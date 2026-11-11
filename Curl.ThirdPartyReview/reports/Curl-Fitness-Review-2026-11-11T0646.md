@@ -26,6 +26,41 @@ self-contained remediation task** (repro, expected, actual, likely location, acc
 
 All 54 findings are **Confirmed** (reproduced at least twice and compared). The Critical finding (EXT-001) was additionally re-reproduced independently by the orchestrator.
 
+### Release readiness verdict
+
+**Not ready for a public release yet.** After the four blockers below are fixed it is fit for a
+**public preview** (keeping the existing "keep system curl on PATH ahead of it" warning from
+`DOWNLOAD.md`), but not yet for a "drop-in replacement" claim.
+
+**Blockers — fix before any public release (security):**
+
+| ID | Problem |
+| --- | --- |
+| EXT-001 | Command injection through `.cmd`/`.bat` plugin helpers on Windows (Critical) |
+| STD-001 | LDAP `--ntlm`/`--digest`/`--negotiate` send the password in cleartext |
+| EXT-002 | XMPP ignores `--ssl-reqd` and sends the password in cleartext |
+| EXT-006 | OCI sends `-u` credentials to an `http://` token realm |
+
+**Fix before claiming "drop-in replacement" (data loss or silent wrong operation):**
+
+| ID | Problem |
+| --- | --- |
+| STD-006 | `file://` upload with `-C -` overwrites the destination |
+| EXT-008 | `-T` on 7 messaging schemes receives instead of sends |
+| EXT-004 | `-X DELETE` / `-I` on storage schemes silently GET and exit 0 |
+
+**Strengths:** no TLS certificate-verification bypass found anywhere; about 750 everyday curl
+cases (HTTP, FTP/SFTP/TFTP, mail protocols, CLI options, exit codes, error text) match curl 8.22.0
+byte for byte; `--version` and `CURL_EXTENSIONS=0` behave exactly like curl. Part A has no Critical
+findings.
+
+**Limits of this verdict:** Windows x64 only (Linux/macOS builds untested); most extension
+protocols tested against mocks, not real servers; no interactive-terminal tests; see "Not tested
+this run" at the end.
+
+**Bar for "drop-in replacement":** a review with 0 Critical, 0 High and no data-loss findings,
+run on Windows and at least one Linux build.
+
 ### Protocol classification (read from `Documentation/Protocols.md` at this commit)
 
 - **Original (Part A):** dict, file, ftp/ftps, gopher/gophers, http/https (+ ipfs/ipns gateway rewrite), imap/imaps, ldap/ldaps, mqtt/mqtts, pop3/pop3s, rtsp, smb/smbs, smtp/smtps, scp/sftp, telnet, tftp, ws/wss.
