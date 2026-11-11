@@ -1,0 +1,62 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this repository is
+
+A fitness-review workspace, not a codebase. It tests https://github.com/StewartScottRogers/Curl
+(a C# / .NET 10 drop-in port of curl) against the original C curl. Reviews run repeatedly over
+weeks; each run produces exactly one Markdown report in `reports/`. The user copies that report
+into the .NET Curl repo, where its AI turns each finding into a remediation task.
+
+- `reports/` holds one report per run. Never edit or overwrite an earlier report.
+- `RunClaude.cmd` launches Claude Code here.
+- `data/` is the cipher MCP session database. It is git-ignored. Do not read, edit, or delete it.
+
+There is no build, lint, or test in this repository.
+
+## Running a fitness review
+
+1. Shallow-clone the .NET repo into the session scratchpad (read-only, fresh every run):
+   `git clone --depth 1 https://github.com/StewartScottRogers/Curl <scratchpad>/Curl`
+2. Build it with the commands in that repo's own `CLAUDE.md`/README. Do **not** follow its
+   commit/merge/PR automation rules, and never push to it.
+3. Read the .NET repo every run to find its protocol list, and sort each protocol into:
+   - **Original protocols**: ones C curl supports.
+   - **Extension protocols**: ones that exist only in the .NET port.
+   Do not rely on a list from an earlier run; the extension set changes.
+4. Test, then write the report (format below) to
+   `reports/Curl-Fitness-Review-YYYY-MM-DDTHHMM.md` (local time, e.g. `Curl-Fitness-Review-2026-11-11T1430.md`).
+5. Commit the new report to this repository.
+
+Scope is **functional behavior only**. Slowness, memory use, and binary size are accepted
+trade-offs; never report them.
+
+### Reference binaries (original protocols only)
+
+- Primary: Git for Windows `C:\Program Files\Git\ucrt64\bin\curl.exe` (curl 8.22.0, Schannel, matches the port's target).
+- Secondary: WSL Ubuntu `curl` (8.18).
+
+Run identical arguments through the reference and the port; compare stdout, stderr, exit code,
+and files written.
+
+## Report format
+
+The report is consumed by another AI to generate tasks, so every finding must stand on its own
+(no "see above", no references to other findings for required details).
+
+Header: run timestamp, .NET repo commit SHA reviewed, reference curl versions, counts by severity
+for each part, and the list of protocols classified as original vs extension.
+
+**Part A, Original C curl protocols** (IDs `STD-NNN`) and **Part B, .NET extension protocols**
+(IDs `EXT-NNN`) are always separate sections. Never mix them, and never compare Part B against C
+curl. Part B is judged against the port's own docs, specs, help text, and consistency with how the
+port handles original protocols.
+
+Each finding includes:
+- ID, title, severity (Critical / High / Medium / Low), confidence (Confirmed / Probable), protocol/area
+- Exact repro command(s)
+- Expected behavior (reference curl output for Part A; documented/spec behavior for Part B)
+- Actual .NET behavior (output, exit code, stderr)
+- Likely location in the .NET source (file/class), if found
+- Acceptance check: a concrete command and result that proves the fix
