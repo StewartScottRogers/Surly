@@ -57,6 +57,14 @@ The report is consumed by another AI to generate tasks, so every finding must st
 Header: run timestamp, .NET repo commit SHA reviewed, reference curl versions, counts by severity
 for each part, and the list of protocols classified as original vs extension.
 
+Right after the header, a **Release readiness verdict** section:
+- One-line verdict (not ready / public preview / drop-in replacement).
+- Blockers table (ID + problem): every Critical, and every finding that leaks credentials or weakens security.
+- "Before claiming drop-in" table: data-loss or silent-wrong-operation findings.
+- Strengths, and limits of the verdict (platforms tested, mocks vs real servers, untested areas).
+- The bar for "drop-in replacement": 0 Critical, 0 High, no data-loss findings, on Windows and at least one Linux build.
+- If an earlier report exists in `reports/`, say which of its blockers are now fixed.
+
 **Part A, Original C curl protocols** (IDs `STD-NNN`) and **Part B, .NET extension protocols**
 (IDs `EXT-NNN`) are always separate sections. Never mix them, and never compare Part B against C
 curl. Part B is judged against the port's own docs, specs, help text, and consistency with how the
