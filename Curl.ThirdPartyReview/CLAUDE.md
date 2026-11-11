@@ -19,8 +19,12 @@ There is no build, lint, or test in this repository.
 
 1. Shallow-clone the .NET repo into the session scratchpad (read-only, fresh every run):
    `git clone --depth 1 https://github.com/StewartScottRogers/Curl <scratchpad>/Curl`
-2. Build it with the commands in that repo's own `CLAUDE.md`/README. Do **not** follow its
-   commit/merge/PR automation rules, and never push to it.
+2. Get a binary. This machine lacks the SDK pinned in the repo's `global.json`, so use the official
+   rolling release built from `master`: `gh release download preview -R StewartScottRogers/Curl -p curl-win-x64.zip -p SHA256SUMS`,
+   check it with `sha256sum --check --ignore-missing SHA256SUMS`, and confirm the release's target commit
+   (`gh release view preview -R StewartScottRogers/Curl --json targetCommitish`) equals the cloned HEAD.
+   If an SDK matching `global.json` is installed, `dotnet build` per that repo's `CLAUDE.md` also works.
+   Do **not** follow the .NET repo's commit/merge/PR automation rules, and never push to it.
 3. Read the .NET repo every run to find its protocol list, and sort each protocol into:
    - **Original protocols**: ones C curl supports.
    - **Extension protocols**: ones that exist only in the .NET port.
@@ -28,6 +32,11 @@ There is no build, lint, or test in this repository.
 4. Test, then write the report (format below) to
    `reports/Curl-Fitness-Review-YYYY-MM-DDTHHMM.md` (local time, e.g. `Curl-Fitness-Review-2026-11-11T1430.md`).
 5. Commit the new report to this repository.
+
+When fanning out to parallel review agents: give each its own port range, have each return findings
+as text (subagents cannot write report files; save them to the scratchpad yourself), and forbid killing
+processes by image name or broad pattern (`taskkill /IM python.exe`, `/IM curl.exe`) since that kills
+other agents' servers — kill by PID only. Re-verify any Critical finding yourself before reporting it.
 
 Scope is **functional behavior only**. Slowness, memory use, and binary size are accepted
 trade-offs; never report them.
