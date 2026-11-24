@@ -38,6 +38,10 @@ as text (subagents cannot write report files; save them to the scratchpad yourse
 processes by image name or broad pattern (`taskkill /IM python.exe`, `/IM curl.exe`) since that kills
 other agents' servers — kill by PID only. Re-verify any Critical finding yourself before reporting it.
 
+Docker containers are used only as real protocol servers, never to run the port. `TestServers.md` lists every image,
+what it tests and why. Give agents that list, require container names prefixed with the agent ID and removal of their
+own containers when done, and update `TestServers.md` in the report commit whenever a run uses a new image or a new reason.
+
 Scope is **functional behavior only**. Slowness, memory use, and binary size are accepted
 trade-offs; never report them.
 
