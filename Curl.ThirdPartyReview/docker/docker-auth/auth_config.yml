@@ -1,0 +1,23 @@
+server:
+  addr: ":5001"
+token:
+  issuer: "curlreview-auth"
+  expiration: 900
+  certificate: "/config/certs/auth.crt"
+  key: "/config/certs/auth.key"
+users:
+  "admin":
+    password: "$2y$10$e0mDFdCT4b8zHI2SDnZNROEf94oL439BAHfG4Wf0qeQ0YcFbcNSbC"
+  "reader":
+    password: "$2y$10$pRaSulSQ1IW/c1.7aEtngOzdIR6DHwUIaHysYmBxB3a0JIeFshsNS"
+  "": {}
+acl:
+  - match: {account: "admin"}
+    actions: ["*"]
+    comment: "admin can push/pull anything and list the catalog"
+  - match: {account: "reader"}
+    actions: ["pull"]
+    comment: "reader can pull only"
+  - match: {account: ""}
+    actions: []
+    comment: "anonymous gets nothing"

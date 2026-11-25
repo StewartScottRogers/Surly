@@ -1,0 +1,11 @@
+{
+	local_certs
+	skip_install_trust
+	servers {
+		protocols h1 h2 h3
+	}
+}
+https://localhost:39010 {
+	tls internal
+	respond "hello from caddy {http.request.proto}" 200
+}

@@ -1,0 +1,33 @@
+{
+  "realm": "curlreview",
+  "enabled": true,
+  "clients": [
+    {
+      "clientId": "curl-device",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": true,
+      "redirectUris": ["http://127.0.0.1/*", "http://localhost/*"],
+      "attributes": {
+        "oauth2.device.authorization.grant.enabled": "true",
+        "pkce.code.challenge.method": "S256"
+      }
+    },
+    {
+      "clientId": "curl-confidential",
+      "publicClient": false,
+      "secret": "curl-secret",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": true,
+      "redirectUris": ["http://127.0.0.1/*", "http://localhost/*"],
+      "attributes": { "oauth2.device.authorization.grant.enabled": "true" }
+    }
+  ],
+  "users": [
+    {
+      "username": "alice", "enabled": true, "email": "alice@example.test", "emailVerified": true,
+      "firstName": "Alice", "lastName": "Test",
+      "credentials": [ { "type": "password", "value": "alice", "temporary": false } ]
+    }
+  ]
+}

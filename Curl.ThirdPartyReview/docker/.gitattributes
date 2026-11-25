@@ -1,0 +1,2 @@
+# Files here are copied into Linux containers: keep LF line endings on every checkout.
+* text=auto eol=lf
