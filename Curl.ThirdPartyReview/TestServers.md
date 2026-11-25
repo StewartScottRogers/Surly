@@ -171,10 +171,96 @@ pins below; always name the pin in a repro.
 ⚪ `a6-img`, ⚪ `darkfactory-cell` and an untagged ⚪ `alpine` are on the machine. No review run is recorded as creating
 them. Do not remove them as review clean-up.
 
+## Researched candidates (2026-11-25, not yet downloaded)
+
+Found by four research passes (HTTP/TLS/proxies, other original protocols, extended protocols, extension options).
+Tags were verified against the registries; nothing here has been pulled or smoke-tested yet, so every image is 🔴.
+Docker Hub rate-limits anonymous pulls: run `docker login` before pulling these.
+
+### High priority: closes a gap we cannot test today
+
+| Area | Image (verified tag) | Size | What it lets a review find |
+|---|---|---|---|
+| Fault injection, every TCP protocol | 🔴 `ghcr.io/shopify/toxiproxy:2.13.0` | 15 MB | Resets, truncation, stalls, tiny TCP segments in front of any real server: wrong exit codes (18/28/52/56), `--retry` and `-C -` after a cut, framing bugs that assume one read = one frame. |
+| HTTP features | 🔴 `mccutchen/go-httpbin:2.26.0` | 5 MB | Digest SHA-256, trailers, SSE, slow and flaky bodies, every compression, redirects, cookies, ETag/cache, ranges, header echo. Serves about 10 extension options too. |
+| Proxies | 🔴 `gogost/gost:3.3.3` | 22 MB | HTTPS proxy (TLS to the proxy), HTTP/2 proxy, SOCKS4/4a: none covered today. |
+| PROXY protocol, TLS front end | 🔴 `haproxy:3.2.27-alpine` | 18 MB | `--haproxy-protocol`/`--haproxy-clientip`; TLS terminator for wss, gophers, smbs; a third HTTP server. |
+| WebSocket conformance | 🔴 `crossbario/autobahn-testsuite:25.10.1` | 389 MB | About 500 frame/UTF-8/close/deflate cases (full run needs the port's `--ws-repl`, so Part B). |
+| Kerberos end to end | 🔴 `freeipa/freeipa-server:almalinux-10-4.13.4` | 332 MB (~1.5 GB installed) | KDC + SPNEGO HTTPS + LDAP SASL GSSAPI + CA in one: real `--negotiate`, `--delegation`, Kerberos LDAP binds. Needs `--privileged`; 5–10 min first start. |
+| SSH/FTP second stack | 🔴 `drakkan/sftpgo:v2.7.6-alpine` | 28 MB | Go SSH (not OpenSSH), multi-prompt keyboard-interactive, implicit FTPS on 990, WebDAV. AGPL. |
+| Mail with OAuth | 🔴 `stalwartlabs/stalwart:v1.2.0` | 146 MB | OAUTHBEARER/XOAUTH2 on IMAP, POP3, SMTP: `--oauth2-bearer` end to end (STD-199 area). AGPL. |
+| Mail, current Dovecot | 🔴 `dovecot/dovecot:2.4.5` | 66 MB | Replaces 2.3.21; OAuth against our Keycloak (expired/revoked/wrong-audience tokens). New config syntax. |
+| SMTP extensions | 🔴 `foxcpp/maddy:0.9.8` | 31 MB | SMTPUTF8, CHUNKING, BINARYMIME, SIZE. |
+| SMB, maintained | 🔴 `servercontainers/samba:smbd-only-a3.24.1-s4.23.8-r0` | 26 MB | Samba 4.23 to replace abandoned `dperson/samba`; confirm SMB1 (NT1) still works. |
+| gRPC reflection v1 | 🔴 `ghcr.io/stefanprodan/podinfo:6.17.0` | 35 MB | Reflection v1 + health, any status code, deadlines, metadata echo. Replaces grpcbin. |
+| XMPP, current | 🔴 `prosodyim/prosody:13.0` (digest pin) | 64 MB | Official image moved namespace; replaces end-of-life 0.11.9. SCRAM-SHA-256(-PLUS). |
+| XMPP second stack | 🔴 `ghcr.io/processone/ejabberd:26.09.1` | ~120 MB | Erlang server, SCRAM-1/256/512, different XML serialization. |
+| Kafka 4.x | 🔴 `apache/kafka:4.4.0` | 240 MB | Kafka 4 removed old API versions; the port sends versions near the new minimum. |
+| Kafka second stack | 🔴 `redpandadata/redpanda:v26.3.1` | 124 MB | C++ broker, different ApiVersions/Metadata replies. BSL licence. |
+| DNS over QUIC | 🔴 `powerdns/dnsdist-20:2.0.11`; 🔴 `adguard/dnsproxy:v0.86.0` | 102 MB, 13 MB | DoQ (no server today), DoH h1+h2, DoH3, rule-based truncation. |
+| abfs (Data Lake) | 🔴 `floci/floci-az:0.17.0` | 50 MB | First ADLS Gen2 DFS endpoint (Azurite has none). Young, unofficial. |
+| gs uploads | 🔴 `floci/floci-gcp:0.13.0` | 69 MB | GCS XML API PUT (fake-gcs rejects it). No HMAC check. |
+| Resumable upload | 🔴 `tusproject/tusd:v2.10.3` | 41 MB | Reference tus server, also the IETF draft. |
+| gRPC-Web, Connect, extended CONNECT | 🔴 `envoyproxy/envoy:v1.39.6` (distroless) | 43 MB | Real gRPC-Web and Connect translation, RFC 8441 extended CONNECT, grpcs with trailers-only replies, HTTP/2 CONNECT proxy. |
+| GraphQL | 🔴 `hasura/graphql-engine:v2.51.9-ce.ubuntu` + 🔴 `postgres:19.0-alpine` | 176 + 123 MB | Errors with 200, partial data, operationName, introspection, `graphql-transport-ws` and `graphql-ws`. |
+| OpenAPI | 🔴 `stoplight/prism:5.15.10` | 65 MB | Validates every request against the spec (422 with reason): wrong parameter serialization. |
+| OpenTelemetry | 🔴 `otel/opentelemetry-collector-contrib:0.166.0` | 96 MB | Real OTLP/HTTP receiver rejects malformed exports. |
+| OAuth2 error paths | 🔴 `ghcr.io/navikt/mock-oauth2-server:7.0.2` | ~250 MB | Scriptable `slow_down`, `authorization_pending`, `invalid_client`, `expires_in` for token-cache expiry. |
+| HTTP NTLM/Negotiate (IIS) | 🔴 `mcr.microsoft.com/windows/servercore/iis:20261110-windowsservercore-ltsc2025` | 2–3 GB | The server Schannel/SSPI curl targets. **Needs Docker Desktop in Windows-containers mode, which stops all Linux test servers**: run in a separate session. |
+
+### Medium priority: second implementations and wider coverage
+
+| Area | Images (verified tags) |
+|---|---|
+| HTTP/TLS | 🔴 `mendhak/http-https-echo:43` (echoes the client cert), 🔴 `ghostunnel/ghostunnel:v1.11.5-alpine` (mTLS terminator), 🔴 `wiremock/wiremock:3.13.2-alpine`, 🔴 `litespeedtech/openlitespeed:1.9.4-lsphp82` (HTTP/3 lsquic, 0-RTT), 🔴 `ghcr.io/tls-attacker/tlsattacker` (digest pin; malformed TLS server), build 🔵 `apache-gssapi` (Negotiate + NTLM on Linux) |
+| Proxies | 🔴 `3proxy/3proxy:0.9.9.4`, 🔴 `bykva/dante:1.4.4-trixie` (SOCKS5 GSSAPI) |
+| Mail | 🔴 `apache/james:memory-3.9.1`, 🔴 `mailserver/docker-mailserver:17.0.0` (Postfix submission with AUTH), 🔴 `wodby/opensmtpd:7.8.0-r19` |
+| FTP / SSH | 🔴 `instantlinux/proftpd:1.3.9e-r1` (MLSD, mod_sftp), 🔴 `hectorm/dropbear:v39` |
+| MQTT / MQTT 5 | 🔴 `hivemq/hivemq-ce:2026.5`, 🔴 `emqx/nanomq:0.25.7-full`; RabbitMQ `rabbitmq_mqtt` plugin (no download) |
+| LDAP | 🔴 `glauth/glauth:v2.5.5`, 🔴 `lldap/lldap:2026-09-22-alpine`; build 🔵 `openldap` 2.6 to replace osixia (OpenLDAP 2.4) |
+| Redis | 🔴 `valkey/valkey:9.2.0-alpine`, 🔴 `redis:8.8.4-alpine` (RESP3 types), 🔴 `ghcr.io/dragonflydb/dragonfly:v2.1.0` (BSL) |
+| OCI | 🔴 `ghcr.io/project-zot/zot-linux-amd64:v2.1.23` (referrers), 🔴 `registry:3.1.2` |
+| AMQP / STOMP | 🔴 `apache/activemq-classic:6.2.0`, 🔴 `apache/qpid-broker-j:10.1.1-alpine` (AMQP 0-9-1 and 1.0), 🔴 `cloudamqp/lavinmq:2.11.2`; RabbitMQ `rabbitmq_web_stomp` (no download) |
+| DNS | 🔴 `internetsystemsconsortium/bind9:9.20` (DNSSEC; digest pin), 🔴 `cznic/knot-resolver:v6.5.1`, 🔴 `adguard/adguardhome:v0.107.80` |
+| S3 | 🔴 `dxflrs/garage:v2.6.0` (AGPL), 🔴 `versity/versitygw:v1.11.0` (streaming SigV4) |
+| gs | 🔴 `linuxuser586/gcpemu:0.17.0` (claims HMAC checking; very new, unproven) |
+| OAuth2 / WebDAV / SSE / JSON-RPC | 🔴 `ghcr.io/dexidp/dex:v2.46.1`, 🔴 `rclone/rclone:1.76.0` (WebDAV), 🔴 `dunglas/mercure:v1.1.6` (SSE replay; AGPL), 🔴 `ethereum/client-go:v1.17.10` (`geth --dev` JSON-RPC) |
+| WireGuard | 🔴 `linuxserver/wireguard:1.0.20260223-r0-ls130` (needs `NET_ADMIN`; UDP from the host untested) |
+| ODoH / OHTTP / sigstore | build 🔵 ODoH from DNSCrypt/doh-server 0.11.1; build 🔵 OHTTP gateway from cloudflare/privacy-gateway-server-go v0.0.4; 🔴 sigstore stack (`fulcio:v1.8.4`, `rekor-server:v1.6.5`, `cosign:v3.0.2`; heavy) |
+
+### Low priority
+
+🔴 `kalaksi/tinyproxy:1.7`, 🔴 `gaiaadm/pumba:1.6.0` (UDP loss), 🔴 `mockserver/mockserver:9.4.0-http3`, build badssl.com
+locally (the published image's certificates have aged), 🔴 `389ds/dirsrv:3.1` (stale), 🔴 `rustfs/rustfs:1.0.6`,
+🔴 `floci/floci:2.5.0`, 🔴 `adobe/s3mock:5.2.3`, 🔴 `quay.io/skupper/skupper-router:3.5.4`, 🔴 `moqdev/moq-relay:0.17.18`,
+🔴 `ghcr.io/igniterealtime/openfire:v5.1.2`, Californium plugtest (build; stale), Harbor (heavy),
+🔴 `openquantumsafe/nginx` (ML-DSA; digest pin), 🔴 `ghcr.io/transparency-dev/tesseract/posix:v0.2.0` (CT log),
+QUIC interop endpoints for `--quic-migrate`.
+
+### Rejected
+
+LocalStack (needs an account token since 2026-03), KeyDB and zenko/cloudserver (stale since 2023), `ceph/demo`
+(deprecated), VerneMQ (EULA, paid commercial use), Solace (proprietary), old Openfire images, `shopify/toxiproxy` on
+Docker Hub (stale; use ghcr), the published badssl.com image (aged certificates).
+
+### No image exists: keep a mock or build one
+
+ECH server (needs nginx + OpenSSL 4.0), Digest `userhash`/SHA-512-256, HTTP/2 push and scripted GOAWAY, RTSP second
+implementation (build live555), FTP IIS-style LIST, FTP `--krb`, smbs natively, MASQUE (CONNECT-UDP/IP), Privacy Pass
+issuer, Compression Dictionary Transport, Certificate Transparency end to end, positive DANE (needs public DNSSEC),
+WAMP router, Content-Digest from a real server, native ConnectRPC server, second WebTransport echo, second SignalR /
+Socket.IO / MCP implementations (would be local builds), an HTTP/3 reference client.
+
+### Config-only upgrades (no new image)
+
+Mosquitto TLS listener with client certificates (bump to `2.1.4-alpine`); Dovecot SASL GSSAPI with a keytab from
+`curlreview/krb5-kdc:1`; Dovecot SCRAM; `--ssh-jump` via openssh-server with `AllowTcpForwarding yes`; nginx HTTP/3,
+TLS 1.0/1.1-only, OCSP stapling and early data; Apache `mod_dav` on the pinned httpd for WebDAV.
+
 ## Open follow-ups
 
-- Replace `prosody/prosody:0.11.9` (end-of-life) with a current 13.x tag.
-- Find a gRPC test server with reflection **v1** (grpcbin offers v1alpha only).
+- Replace `prosody/prosody:0.11.9` (end-of-life) with `prosodyim/prosody:13.0` (researched above).
+- Replace grpcbin with `podinfo` for reflection **v1** (researched above).
 - Smoke-test still-untested pairings: wss (echo-server behind caddy), gophers and smbs behind a TLS forwarder,
   squid NTLM and CONNECT, mosquitto TLS listener, MQTT over WebSocket on EMQX, STOMP over TLS, Kerberos from the host.
-- Next goal: research test-server images not yet discovered (second implementations, missing features, auth servers).
+- Pull and smoke-test the researched candidates above, High priority first.
