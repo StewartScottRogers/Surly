@@ -22,7 +22,7 @@ self-contained remediation task**: it has the repro, expected and actual behavio
 | Part | Critical | High | Medium | Low | Total |
 | --- | --- | --- | --- | --- | --- |
 | A — Original C curl protocols (`STD-`) | 0 | 5 | 0 | 25 | 30 |
-| B — .NET extension protocols and options (`EXT-`) | 0 | 1 | 4 | 8 | 13 |
+| B — .NET extended protocols and options (`EXT-`) | 0 | 1 | 4 | 8 | 13 |
 
 About 2,180 differential and spec cases were run by 8 parallel reviewers. All findings are **Confirmed** (reproduced at least twice) unless a finding says Probable.
 The orchestrator independently re-reproduced all six High findings (STD-117, STD-158, STD-159, STD-160, STD-161, EXT-103).
@@ -74,7 +74,7 @@ After the blockers below are fixed, the port is fit for a **public preview**. It
 - Mail (~330 cases): STARTTLS `--ssl-reqd` fails before credentials on every protocol, STARTTLS injection is rejected, CRLF injection rejected like REF, uploads byte-identical. The first Linux mail pass matched REF2.
 - LDAP (~260 cases): Windows auth is wire-identical to REF for every mechanism; the auth-conf layer (3des, rc4, maxbuf) works against real OpenLDAP; every previous filter difference is fixed.
 - FTP/SFTP/SMB/FILE/TFTP (~230 cases): SSH known_hosts handling matches libssh2 quirk for quirk; no data-loss difference.
-- Part B (~460 cases against RabbitMQ, Mosquitto, Redis, NATS, Kafka, Prosody, SeaweedFS, Azurite, fake-gcs-server): all 12 TLS extension schemes exit 60 without `-k` and send nothing; no credential in `-v`/`--trace`/`--log-file`; the injection probes (STOMP, NATS, XMPP, Redis, MQTT5, DNS, plugin metacharacters) are all safe; the new socketio `--oauth2-bearer` token is not leaked.
+- Part B (~460 cases against RabbitMQ, Mosquitto, Redis, NATS, Kafka, Prosody, SeaweedFS, Azurite, fake-gcs-server): all 12 TLS extended schemes exit 60 without `-k` and send nothing; no credential in `-v`/`--trace`/`--log-file`; the injection probes (STOMP, NATS, XMPP, Redis, MQTT5, DNS, plugin metacharacters) are all safe; the new socketio `--oauth2-bearer` token is not leaked.
 
 **Limits of this verdict:**
 - Windows x64 tested in full; Linux x64 tested for TLS, mail, MQTT, HTTP/1.1, HTTP/2, files, config, LDAP, SMB and SFTP known_hosts, but not for FTP/TFTP this round or most Part B schemes. macOS and arm64 builds were not tested.
@@ -475,7 +475,7 @@ STD-101, STD-113, STD-114, STD-115, STD-116, STD-118 (SAN-based forms; residues 
 
 ---
 
-# Part B — .NET extension protocols and options
+# Part B — .NET extended protocols and options
 
 Part B is judged against the port's own documentation (`curl --extended-help`, `Documentation/Protocols.md`, `Documentation/Conformance/Extended/*.md`, ADRs) and against how the port treats original protocols. It is never compared with C curl.
 
@@ -629,7 +629,7 @@ Common mock used by EXT-103 to EXT-111: a Python HTTP server `srv.py PORT LOGFIL
 - **Likely location:** `Curl.Extended.Protocol.Nats.UnitLibrary/NatsSubject.cs`; `Curl.Extended.Protocol.Amqp0.UnitLibrary/Client/Amqp0ClientMessages.cs` (connection.close reply text).
 - **Acceptance check:** `od -c` of both commands shows `\x0D\x0A` and `\x1B` text instead of raw bytes.
 
-### EXT-097: `-m` timeouts on coap, dns and TLS extension schemes report zero times; a receive ended by `-m` reports `%{time_starttransfer}` 0 (STILL OPEN, partly fixed)
+### EXT-097: `-m` timeouts on coap, dns and TLS extended schemes report zero times; a receive ended by `-m` reports `%{time_starttransfer}` 0 (STILL OPEN, partly fixed)
 - **Severity:** Low
 - **Confidence:** Confirmed (each case 2 runs)
 - **Protocol/area:** write-out for coap, dns, amqps, rediss, stomps, nats, mqtt5, stomp. Plain TCP messaging transfers ended by `-m` now report correct connect/total times.

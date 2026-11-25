@@ -22,7 +22,7 @@ self-contained remediation task** (repro, expected, actual, likely location, acc
 | Part | Critical | High | Medium | Low | Total |
 | --- | --- | --- | --- | --- | --- |
 | A — Original C curl protocols (`STD-`) | 0 | 2 | 10 | 14 | 26 |
-| B — .NET extension protocols and options (`EXT-`) | 1 | 2 | 11 | 14 | 28 |
+| B — .NET extended protocols and options (`EXT-`) | 1 | 2 | 11 | 14 | 28 |
 
 All 54 findings are **Confirmed** (reproduced at least twice and compared). The Critical finding (EXT-001) was additionally re-reproduced independently by the orchestrator.
 
@@ -460,13 +460,13 @@ Each finding has: ID, title, Severity, Confidence, Protocol/area, Repro (with an
 
 ---
 
-# Part B — .NET extension protocols and options (judged against the port's own docs/specs, never against C curl)
+# Part B — .NET extended protocols and options (judged against the port's own docs/specs, never against C curl)
 
 ## What matched (no task needed)
 
-- **Composition:** with `CURL_EXTENSIONS=0` all 18 extension schemes tried give `curl: (1) Protocol "<s>" not supported` and all 71 extension options give the unknown-option message (exit 2), byte-identical to REF, including inside `-K` files. `curl --version` Protocols line is byte-identical to REF with and without extensions. No extension option name collides with a curl 8.22.0 option. Default runs send identical request bytes to REF and write no extra files (no default telemetry/cache/HAR).
+- **Composition:** with `CURL_EXTENSIONS=0` all 18 extended schemes tried give `curl: (1) Protocol "<s>" not supported` and all 71 extension options give the unknown-option message (exit 2), byte-identical to REF, including inside `-K` files. `curl --version` Protocols line is byte-identical to REF with and without extensions. No extension option name collides with a curl 8.22.0 option. Default runs send identical request bytes to REF and write no extra files (no default telemetry/cache/HAR).
 - **Messaging protocols:** redis, nats, stomp, mqtt5 (+TLS, +WS), kafka (valid CRC-32C batches), amqp 0-9-1, amqp1, xmpp (PLAIN/ANONYMOUS/SCRAM-SHA-256, STARTTLS when offered), socketio, signalr — documented commands, wire format, output formats, exit codes 7/22/28/67/8, `-s/-o/-w/-m`.
-- **Cloud/RPC protocols:** s3 (SigV4 verified against AWS's published example for all 14 signed requests; multipart; listing), gs (HMAC verified), az/abfs/abfss (blocks, Data Lake), oci (token flow, cross-origin redirect drops Authorization, digest checks, push), grpc/grpcs (proto and JSON mapping, metadata, status mapping), coap (blockwise, `-i`), dns (dig-style output, TC→TCP retry, JSON for MX/NXDOMAIN), mcp+stdio and mcp/mcps (session, SSE, pagination), plugin helpers (discovery, exchange, `-m` kill, shadowing rules), `-L` into extension schemes refused.
+- **Cloud/RPC protocols:** s3 (SigV4 verified against AWS's published example for all 14 signed requests; multipart; listing), gs (HMAC verified), az/abfs/abfss (blocks, Data Lake), oci (token flow, cross-origin redirect drops Authorization, digest checks, push), grpc/grpcs (proto and JSON mapping, metadata, status mapping), coap (blockwise, `-i`), dns (dig-style output, TC→TCP retry, JSON for MX/NXDOMAIN), mcp+stdio and mcp/mcps (session, SSE, pagination), plugin helpers (discovery, exchange, `-m` kill, shadowing rules), `-L` into extended schemes refused.
 - **Extension options:** `--har`, `--checksum`, `--cache-dir`, `--segments` (file content), `--sse`, `--graphql*`, `--jsonrpc`, `--content-digest`, `--structured-fields`, `--client-hints`, `--otel-endpoint`, `--ratelimit-pace`, `--oauth2-client-credentials`, `--dpop`, `--record/--replay`, `--resumable-upload`, `--http-file/--http-env`, `--openapi*`, `--npipe`, `--csharp/--powershell` (simple requests) work end to end; all others parse and match their help text.
 
 ## Findings
@@ -529,7 +529,7 @@ Each finding has: ID, title, Severity, Confidence, Protocol/area, Repro (with an
 - Likely location: `Curl.Extended.Protocol.S3.UnitLibrary/Client/S3ProtocolHandler.cs` ~line 55 (operation chosen only from upload presence and a trailing `/`); the Azure, GCS and OCI handlers do the same.
 - Acceptance check: `-X DELETE` logs `DELETE /mybucket/obj` (or exits non-zero without sending a GET); `-I` sends HEAD (or exits non-zero) and does not write `hello-object`. Document the supported methods in each conformance file.
 
-### EXT-005: HTTP-based extension schemes show no headers with `-v` and ignore `-i` and `-D`
+### EXT-005: HTTP-based extended schemes show no headers with `-v` and ignore `-i` and `-D`
 - Severity: Medium
 - Confidence: Confirmed
 - Protocol/area: s3, gs, az, oci / `-v`, `-i`, `-D -`
@@ -642,7 +642,7 @@ Each finding has: ID, title, Severity, Confidence, Protocol/area, Repro (with an
 - Likely location: `Curl.Cli.UnitLibrary/CommandLineOptionTable.cs` lines 80–81 and 326 (registered in the core table, not the extension catalogue); `CommandLineOptions.cs`; `Curl.Console/CurlCommandRunner.cs` help text.
 - Acceptance check: with `CURL_EXTENSIONS=0` each option prints REF's two-line unknown-option message and exits 2, no `x.log` is created, and `curl --help` is byte-identical to REF (ignoring REF's debug WARNING line). If any are meant to stay, document the exception in Protocols.md.
 
-### EXT-016: `-w` reports 000 / 0 / empty for response code, HTTP version and content type on HTTP-based extension schemes
+### EXT-016: `-w` reports 000 / 0 / empty for response code, HTTP version and content type on HTTP-based extended schemes
 - Severity: Low
 - Confidence: Confirmed
 - Protocol/area: s3, gs, az, oci, grpc / `-w`

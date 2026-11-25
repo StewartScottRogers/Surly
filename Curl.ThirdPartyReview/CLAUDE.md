@@ -9,7 +9,7 @@ A fitness-review workspace, not a codebase. It tests https://github.com/StewartS
 weeks; each run produces exactly one Markdown report in `reports/`. The user copies that report
 into the .NET Curl repo, where its AI turns each finding into a remediation task.
 
-- `reports/` holds one report per run. Never edit or overwrite an earlier report.
+- `reports/` holds one report per run. Never edit or overwrite an earlier report, except a wording change the user asks for.
 - `RunClaude.cmd` launches Claude Code here.
 - `data/` is the cipher MCP session database. It is git-ignored. Do not read, edit, or delete it.
 

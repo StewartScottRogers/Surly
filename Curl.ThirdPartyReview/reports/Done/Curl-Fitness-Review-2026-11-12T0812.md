@@ -22,7 +22,7 @@ self-contained remediation task**: it has the repro, expected and actual behavio
 | Part | Critical | High | Medium | Low | Total |
 | --- | --- | --- | --- | --- | --- |
 | A — Original C curl protocols (`STD-`) | 0 | 1 | 6 | 15 | 22 |
-| B — .NET extension protocols and options (`EXT-`) | 0 | 2 | 5 | 9 | 16 |
+| B — .NET extended protocols and options (`EXT-`) | 0 | 2 | 5 | 9 | 16 |
 
 All findings are **Confirmed** (reproduced at least twice), except STD-039, which is Probable.
 The orchestrator independently re-reproduced all three High findings (STD-027, EXT-029, EXT-030).
@@ -558,7 +558,7 @@ Mock servers are Python 3, bound to 127.0.0.1. When a finding says "a server tha
 
 ---
 
-# Part B — .NET extension protocols and options (judged against the port's own docs and specs, never against C curl)
+# Part B — .NET extended protocols and options (judged against the port's own docs and specs, never against C curl)
 
 ## What matched (no task needed)
 
@@ -717,7 +717,7 @@ Mock servers are Python 3, bound to 127.0.0.1. When a finding says "a server tha
     2. Run `curl -sS -k -m 6 mcps://127.0.0.1:46040/m`
     3. Run `curl -sS -k -m 6 grpcs://127.0.0.1:46040/a.B/C`
 - **Expected:**
-  - Every other extension scheme against the same servers exits 56. nats, socketio and signalr print `curl: (56) Recv failure: Connection was reset`.
+  - Every other extended scheme against the same servers exits 56. nats, socketio and signalr print `curl: (56) Recv failure: Connection was reset`.
   - stomp, redis, amqp, amqp1, mqtt5, mqtt5+ws and kafka exit 56. xmpps, stomps, natss, kafkas, rediss, amqp1s, amqps, mqtt5s, socketios and signalrs exit 56.
 - **Actual:** `curl: (2) Unable to read data from the transport connection: An existing connection was forcibly closed by the remote host..`. This is raw .NET text with a doubled period. Exit 2, on all three commands.
 - **Likely location:**

@@ -22,7 +22,7 @@ self-contained remediation task**: it has the repro, expected and actual behavio
 | Part | Critical | High | Medium | Low | Total |
 | --- | --- | --- | --- | --- | --- |
 | A — Original C curl protocols (`STD-`) | 0 | 1 | 6 | 17 | 24 |
-| B — .NET extension protocols and options (`EXT-`) | 0 | 1 | 4 | 6 | 11 |
+| B — .NET extended protocols and options (`EXT-`) | 0 | 1 | 4 | 6 | 11 |
 
 All findings are **Confirmed** (reproduced at least twice) except where a finding says Probable.
 The orchestrator independently re-reproduced both High findings (STD-072 and EXT-062).
@@ -69,7 +69,7 @@ blocker, and one data-corruption finding (EXT-067) and several wrong-exit-code f
 - No credential leak on HTTP redirect (~35 cases); CR/LF in user values handled exactly like curl; STARTTLS stripping and response injection refused like curl.
 - About 530 TLS cases on Windows and Linux: hostname matching, chain, expiry, revocation, keyUsage, pinning and `-k` isolation match on every route except STD-072 (EKU via a CA directory on Linux) and STD-055 (fails closed).
 - SMB/SMBS, newly enabled (ADR-1281), is byte-identical to curl 8.18 on the wire, including the NTLM session setup, on Windows and Linux (~95 cases).
-- Part B against real servers (RabbitMQ 4, Redis 7.4, NATS, Mosquitto, Kafka 3.9, grpcio, aiocoap, aioquic, the official MCP SDK): ~190 cases; every TLS extension scheme exits 60 without `-k` and sends nothing.
+- Part B against real servers (RabbitMQ 4, Redis 7.4, NATS, Mosquitto, Kafka 3.9, grpcio, aiocoap, aioquic, the official MCP SDK): ~190 cases; every TLS extended scheme exits 60 without `-k` and sends nothing.
 - The Linux build matched REF2 in about 520 cases.
 
 **Limits of this verdict:**
@@ -396,7 +396,7 @@ Port numbers in repros are examples; any free port works.
 
 ---
 
-# Part B — .NET extension protocols and options (judged against the port's own docs and specs)
+# Part B — .NET extended protocols and options (judged against the port's own docs and specs)
 
 ## What matched (no task needed)
 

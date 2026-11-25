@@ -22,7 +22,7 @@ self-contained remediation task**: it has the repro, expected and actual behavio
 | Part | Critical | High | Medium | Low | Total |
 | --- | --- | --- | --- | --- | --- |
 | A — Original C curl protocols (`STD-`) | 0 | 2 | 3 | 20 | 25 |
-| B — .NET extension protocols and options (`EXT-`) | 0 | 1 | 2 | 9 | 12 |
+| B — .NET extended protocols and options (`EXT-`) | 0 | 1 | 2 | 9 | 12 |
 
 All findings are **Confirmed** (reproduced at least twice) unless a finding says Probable.
 The orchestrator independently re-reproduced all three High findings (STD-092, STD-093, EXT-073).
@@ -66,7 +66,7 @@ for a **public preview**. It is not yet fit for a "drop-in replacement" claim.
 - TLS: ~150 Windows cases (pinning, versions, ciphers, revocation, CONNECT auth, NO_PROXY in 41 shapes) and 84 Linux trust-route cases match except the findings below. Every Linux EKU case now matches OpenSSL curl.
 - File transfer (~230 cases: FTP/FTPS, SFTP/SCP against OpenSSH 10.3, TFTP, FILE, SMB) matches apart from write-out values.
 - Mail, DICT, Gopher, TELNET, MQTT, RTSP and WS (~240 cases on the wire) match; LDAP against a real OpenLDAP matches for simple binds, scopes and filters.
-- Part B against real servers (RabbitMQ 4, Mosquitto 2.1, Redis 7, NATS 2, Kafka 3.9, Prosody, registry:2, SeaweedFS S3, Azurite, grpcio, the official MCP SDK): ~400 cases. Every TLS extension scheme exits 60 without `-k` and sends nothing; CR/LF injection is refused on every text protocol; no password appears in `-v`.
+- Part B against real servers (RabbitMQ 4, Mosquitto 2.1, Redis 7, NATS 2, Kafka 3.9, Prosody, registry:2, SeaweedFS S3, Azurite, grpcio, the official MCP SDK): ~400 cases. Every TLS extended scheme exits 60 without `-k` and sends nothing; CR/LF injection is refused on every text protocol; no password appears in `-v`.
 
 **Limits of this verdict:**
 - Windows x64 tested in full. Linux x64 had a Part A pass and a Part B smoke pass. macOS and arm64 builds were not tested.
@@ -410,7 +410,7 @@ Port numbers in repros are examples; any free port works.
 
 ---
 
-# Part B — .NET extension protocols and options (judged against the port's own docs and specs)
+# Part B — .NET extended protocols and options (judged against the port's own docs and specs)
 
 ## What matched (no task needed)
 
@@ -460,7 +460,7 @@ Port numbers in repros are examples; any free port works.
 - **Likely location:** `Curl.Extended.Protocol.Kafka.UnitLibrary/Client/KafkaClientFlow.cs` `FindLeaderAsync`/`ThrowOnError`: retry Metadata (bounded, within `-m`) while the partition reports UNKNOWN_TOPIC_OR_PARTITION (3) or LEADER_NOT_AVAILABLE (5) after auto-creation.
 - **Acceptance check:** on a fresh broker, step 2 with a new topic name exits 0 and step 3 prints `A`.
 
-### EXT-076: HTTPS-carried extension schemes ignore `HTTPS_PROXY` / `https_proxy`
+### EXT-076: HTTPS-carried extended schemes ignore `HTTPS_PROXY` / `https_proxy`
 - **Severity:** Low (follows ADR-0024's `<scheme>_proxy` rule, and `ALL_PROXY` / `oci_proxy` work, but differs from how the port and curl treat `wss://`; users setting only `HTTPS_PROXY` get a direct connection)
 - **Confidence:** Confirmed (Windows 2 runs; oci on Linux once)
 - **Protocol/area:** oci, s3, gs, az, signalrs
@@ -471,7 +471,7 @@ Port numbers in repros are examples; any free port works.
   4. Controls: `HTTPS_PROXY=… curl https://reg.test/v2/` and `HTTPS_PROXY=… curl wss://reg.test/x` use the proxy; `ALL_PROXY=…` or `OCI_PROXY=…` with the oci command uses it.
 - **Expected:** these schemes always speak HTTPS (`--extended-help` for oci says "over HTTPS"); for consistency with `wss` (which maps to `https_proxy`) they should honour `HTTPS_PROXY`, or the docs for each scheme should say that `<scheme>_proxy` or `ALL_PROXY` is required.
 - **Actual (PORT):** oci and signalrs give `curl: (6) Could not resolve host: reg.test`; s3, gs and az connect directly. The proxy receives nothing.
-- **Likely location:** the per-scheme environment lookup in `ProxySelector` / `TransferProxySelection` (`Curl.Core.UnitLibrary`): map HTTPS-carried extension schemes to `https_proxy` as for `wss`, or document the rule in `Documentation/Protocols.md` and each scheme's help.
+- **Likely location:** the per-scheme environment lookup in `ProxySelector` / `TransferProxySelection` (`Curl.Core.UnitLibrary`): map HTTPS-carried extended schemes to `https_proxy` as for `wss`, or document the rule in `Documentation/Protocols.md` and each scheme's help.
 - **Acceptance check:** step 2 exits 0 and the proxy logs `CONNECT reg.test:443`; each step-3 command makes the proxy log a CONNECT. (Or: the docs state the rule, and an ADR records the choice.)
 
 ### EXT-077: `--log-level verbose --log-file` writes the password from a `-e` / `-H Referer` URL
@@ -553,7 +553,7 @@ Port numbers in repros are examples; any free port works.
 - **Likely location:** `Curl.Extended.Protocol.Nats.UnitLibrary/NatsConnect.cs` (CONNECT lacks `headers`/`no_responders`); `NatsSession.cs` `RequestLines`/`IsDoneAfterAsync` (no HMSG 503 handling).
 - **Acceptance check:** the command exits non-zero within about 1 s with a message naming "no responders".
 
-### EXT-083: `%{time_connect}`, `%{time_total}`, `%{size_upload}` and `%{speed_upload}` are always 0 for the messaging extension protocols
+### EXT-083: `%{time_connect}`, `%{time_total}`, `%{size_upload}` and `%{speed_upload}` are always 0 for the messaging extended protocols
 - **Severity:** Low
 - **Confidence:** Confirmed (each protocol, repeated)
 - **Protocol/area:** amqp, amqp1, stomp, mqtt5, nats, redis, kafka, xmpp write-out
@@ -593,7 +593,7 @@ Port numbers in repros are examples; any free port works.
 - Cache-dir cross-credential reuse (ADR-1069).
 - Windows ECDSA/Ed25519 SSH user keys rejected as in REF (ADR-0122).
 - OCI drops the token on a same-origin redirect (documented in `OciPullFlow`).
-- `HTTPS_PROXY` for extension schemes follows ADR-0024's `<scheme>_proxy` rule; reported only as a consistency gap (EXT-076).
+- `HTTPS_PROXY` for extended schemes follows ADR-0024's `<scheme>_proxy` rule; reported only as a consistency gap (EXT-076).
 - On protocol errors (WS RSV1, bad opcodes; telnet bad `-t`) the port resets the TCP connection where REF closes it; output and exit codes match.
 - WinLDAP retries a failed NTLM/Negotiate/Digest bind once (REF repeats the RootDSE+bind round); the port tries once. Same exit 38.
 

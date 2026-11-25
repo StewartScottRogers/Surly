@@ -22,7 +22,7 @@ self-contained remediation task**: it has the repro, expected and actual behavio
 | Part | Critical | High | Medium | Low | Total |
 | --- | --- | --- | --- | --- | --- |
 | A — Original C curl protocols (`STD-`) | 0 | 2 | 6 | 18 | 26 |
-| B — .NET extension protocols and options (`EXT-`) | 0 | 2 | 7 | 10 | 19 |
+| B — .NET extended protocols and options (`EXT-`) | 0 | 2 | 7 | 10 | 19 |
 
 All findings are **Confirmed** (reproduced at least twice), except STD-062, which is Probable.
 The orchestrator independently re-reproduced STD-048, STD-050, EXT-044, EXT-045 and EXT-046, and confirmed STD-049 by reading the source.
@@ -427,7 +427,7 @@ Port numbers in repros are examples; any free port works.
 
 ---
 
-# Part B — .NET extension protocols and options (judged against the port's own docs and specs)
+# Part B — .NET extended protocols and options (judged against the port's own docs and specs)
 
 ## What matched (no task needed)
 
@@ -586,7 +586,7 @@ Port numbers in repros are examples; any free port works.
 - **Confidence:** Confirmed (twice)
 - **Protocol/area:** webtransport `-v`
 - **Repro:** with the aioquic WebTransport server described in EXT-048 (UDP 127.0.0.1:27083): `curl -sS -m 5 -k -v -d v webtransport://127.0.0.1:27083/wt 2>err.txt`
-- **Expected:** `CurlSurface-Transfer-Realtime.md` row `CurlSurface:verbose-webtransport-1` (MUST): `-v` writes `* Established connection to … (127.0.0.1 port N) from …` and the TLS backend lines; every other extension scheme does (e.g. signalrs prints `*   Trying`, `* schannel:` lines and `* Established connection`).
+- **Expected:** `CurlSurface-Transfer-Realtime.md` row `CurlSurface:verbose-webtransport-1` (MUST): `-v` writes `* Established connection to … (127.0.0.1 port N) from …` and the TLS backend lines; every other extended scheme does (e.g. signalrs prints `*   Trying`, `* schannel:` lines and `* Established connection`).
 - **Actual (PORT):** stdout `echo:v`, exit 0, `err.txt` empty.
 - **Likely location:** `Curl.Extended.Protocol.WebTransport.UnitLibrary/Session/WebTransportSession.cs` never feeds the QUIC connect or TLS events to `context.Events` or the verbose sink.
 - **Acceptance check:** `curl -sS -k -v -d v webtransport://127.0.0.1:27083/wt 2>&1 >/dev/null | grep -c "Established connection"` prints 1.

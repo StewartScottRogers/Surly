@@ -22,7 +22,7 @@ self-contained remediation task**: it has the repro, expected and actual behavio
 | Part | Critical | High | Medium | Low | Total |
 | --- | --- | --- | --- | --- | --- |
 | A — Original C curl protocols (`STD-`) | 0 | 5 | 8 | 35 | 48 |
-| B — .NET extension protocols and options (`EXT-`) | 0 | 1 | 4 | 13 | 18 |
+| B — .NET extended protocols and options (`EXT-`) | 0 | 1 | 4 | 13 | 18 |
 
 All findings are **Confirmed** (reproduced at least twice) unless a finding says Probable.
 The orchestrator independently re-reproduced all six High findings (STD-113, STD-114, STD-115, STD-116, STD-117, EXT-085) and EXT-091.
@@ -73,7 +73,7 @@ After the blockers below are fixed, the port is fit for a **public preview**. It
 - About 1,800 differential and spec cases were run. The HTTP/1.1 and CLI sweep (255 cases), SOCKS (~75 cases) and HTTP/2 vs REF2 (~60) showed no differences beyond the findings listed.
 - The new LDAP DIGEST-MD5 `auth-conf` layer works end to end against real OpenLDAP: searches from 62 bytes to 336 KB over multiple SASL buffers are byte-identical to curl.
 - Windows revocation below an intermediate anchor (STD-055) and the Linux EKU/verify-reason fixes now match their references; every unusable-CRL variant fails closed.
-- Part B against real servers (RabbitMQ 4, Mosquitto 2, Redis 7, NATS 2, Kafka 3.9, Prosody, registry:2, SeaweedFS, Azurite, fake-gcs-server, the MCP SDK): ~470 cases. Every TLS extension scheme exits 60 without `-k` and sends nothing; no password appears in `-v` or `--log-file` for the messaging schemes; SignalR now drops all credentials on a cross-origin redirect.
+- Part B against real servers (RabbitMQ 4, Mosquitto 2, Redis 7, NATS 2, Kafka 3.9, Prosody, registry:2, SeaweedFS, Azurite, fake-gcs-server, the MCP SDK): ~470 cases. Every TLS extended scheme exits 60 without `-k` and sends nothing; no password appears in `-v` or `--log-file` for the messaging schemes; SignalR now drops all credentials on a cross-origin redirect.
 
 **Limits of this verdict:**
 - Windows x64 tested in full; Linux x64 tested for TLS, HTTP, files, FTP/TFTP, LDAP, SMB and SFTP, but not for mail, MQTT or most Part B schemes. macOS and arm64 builds were not tested.
@@ -86,7 +86,7 @@ After the blockers below are fixed, the port is fit for a **public preview**. It
 ### Protocol classification (read from `Documentation/Protocols.md` at this commit)
 
 - **Original (Part A):** dict, file, ftp/ftps, gopher/gophers, http/https (plus ipfs/ipns gateway rewrite), imap/imaps, ldap/ldaps, mqtt/mqtts, pop3/pop3s, rtsp, smb/smbs, smtp/smtps, scp/sftp, telnet, tftp, ws/wss. Unchanged since the previous run.
-- **Extended (Part B):** amqp/amqps, amqp1/amqp1s, az/abfs/abfss, coap/coaps, dns, gs, grpc/grpcs, kafka/kafkas, mcp/mcps/mcp+stdio, mqtt5/mqtt5s/mqtt5+ws, nats/natss, oci, plugin (`curl-proto-<scheme>` helpers on PATH), redis/rediss, s3, signalr/signalrs, socketio/socketios, stomp/stomps, webtransport, xmpp/xmpps. Unchanged since the previous run; `Protocols.md` gained the ADR-1297 proxy rule for HTTPS-carried extension schemes.
+- **Extended (Part B):** amqp/amqps, amqp1/amqp1s, az/abfs/abfss, coap/coaps, dns, gs, grpc/grpcs, kafka/kafkas, mcp/mcps/mcp+stdio, mqtt5/mqtt5s/mqtt5+ws, nats/natss, oci, plugin (`curl-proto-<scheme>` helpers on PATH), redis/rediss, s3, signalr/signalrs, socketio/socketios, stomp/stomps, webtransport, xmpp/xmpps. Unchanged since the previous run; `Protocols.md` gained the ADR-1297 proxy rule for HTTPS-carried extended schemes.
 - **Extension options (Part B):** the options listed by `curl --extended-help` (`Curl.Extension.*` libraries), plus the port-only `--ai-help`, `--extended-help`, `--log-level` and `--log-file`.
 
 ### Previous findings (report 2026-11-17T1358), status now
@@ -694,12 +694,12 @@ Port numbers in repros are examples; any free port works.
 
 ---
 
-# Part B — .NET extension protocols and options (judged against the port's own docs and specs)
+# Part B — .NET extended protocols and options (judged against the port's own docs and specs)
 
 ## What matched (no task needed)
 
 - **Previous-finding neighbours (~120 cases):** SignalR negotiate redirects in 10 variants (cross-host, port-only, https→http, userinfo, `--oauth2-bearer`, `-H Authorization`, `-b`, `-H Cookie`): cross-origin drops Cookie and Authorization on both the negotiate POST and the upgrade; same-origin, case-only host change and `--location-trusted` keep them, as ADR-1286 says. socketio, mcp (HTTP) and webtransport follow no redirects. `--log-file` at every level (21 credential shapes, plus failure paths) leaks nothing except EXT-091; `--har` redacts `url`, `redirectURL`, `Location`, `Content-Location`, `Referer`. `--segments` in 17 shapes (strong-ETag join with `If-Range`, weak/no validator → plain GET, server ignoring Range, wrong Content-Range, short or stalled segment leaves the `-o` file untouched, `-L`, `-C -`).
-- **Messaging against real brokers (~150):** Kafka 3.9 (auto-create on first produce now works, partitions, 1.5 MB records, SASL PLAIN on SASL_PLAINTEXT/SASL_SSL, kafkas), NATS 2 (no-responders now fails fast, request/HPUB, 1 MB replies, injection refused), Redis 7, RabbitMQ 4 AMQP 0-9-1 and 1.0, STOMP, MQTT5 (mosquitto), XMPP (Prosody); every TLS extension scheme (kafkas, natss, rediss, amqps, amqp1s, stomps, mqtt5s, xmpps, mcps, socketios, signalrs, grpcs) exits 60 without `-k` and sends nothing; no password in `-v`, `--trace-ascii` or `--log-file`; plugin helpers in 17 misbehaviours; MCP over HTTP, SSE and stdio; DNS; CoAP.
+- **Messaging against real brokers (~150):** Kafka 3.9 (auto-create on first produce now works, partitions, 1.5 MB records, SASL PLAIN on SASL_PLAINTEXT/SASL_SSL, kafkas), NATS 2 (no-responders now fails fast, request/HPUB, 1 MB replies, injection refused), Redis 7, RabbitMQ 4 AMQP 0-9-1 and 1.0, STOMP, MQTT5 (mosquitto), XMPP (Prosody); every TLS extended scheme (kafkas, natss, rediss, amqps, amqp1s, stomps, mqtt5s, xmpps, mcps, socketios, signalrs, grpcs) exits 60 without `-k` and sends nothing; no password in `-v`, `--trace-ascii` or `--log-file`; plugin helpers in 17 misbehaviours; MCP over HTTP, SSE and stdio; DNS; CoAP.
 - **Storage, registry and options (~200):** S3 on SeaweedFS (signing from `-u`/URL/env, `AWS_ENDPOINT_URL`, region and virtual-host, 9 MiB multipart); az on Azurite (path-style emulator now lists, SAS, bearer, special blob names, 9 MiB); gs GET on fake-gcs-server; oci on registry:2 TLS; `HTTPS_PROXY` order for oci/s3/gs/az/signalrs per ADR-1297 with credentials only inside the CONNECT tunnel; all 59 value options give "requires parameter" with exit 2; ~25 bad values refused cleanly; `--dane` fails closed; `--zsync`, `--resumable-upload` (tus), `--dpop` with real EC and RSA keys, `--oauth2` client-credentials and device flows (no bearer on a cross-host `-L`), `--ratelimit-pace`.
 
 ## Findings
@@ -799,7 +799,7 @@ Port numbers in repros are examples; any free port works.
 - **Confidence:** Confirmed (2 runs)
 - **Protocol/area:** abfs, abfss proxy
 - **Repro:** a logging CONNECT proxy on 127.0.0.1:47051. `HTTPS_PROXY=http://127.0.0.1:47051 curl -sS -m 5 "abfss://fs@acct/x"` (also `abfs://`). Controls: `ALL_PROXY=…` or `abfss_proxy=…` use the proxy; `HTTPS_PROXY=… curl -sS -m 5 az://acct/c/x` uses it.
-- **Expected:** AzureStorage.md: "The request is always HTTPS" for az, abfs, abfss; ADR-1297 and `Documentation/Protocols.md`: HTTPS-carried extension schemes use `https_proxy`/`HTTPS_PROXY`. The proxy logs `CONNECT acct.dfs.core.windows.net:443`.
+- **Expected:** AzureStorage.md: "The request is always HTTPS" for az, abfs, abfss; ADR-1297 and `Documentation/Protocols.md`: HTTPS-carried extended schemes use `https_proxy`/`HTTPS_PROXY`. The proxy logs `CONNECT acct.dfs.core.windows.net:443`.
 - **Actual (PORT):** a direct connection to `acct.dfs.core.windows.net:443` (here `curl: (60) … untrusted root`); the proxy log is empty.
 - **Likely location:** `Curl.Core.UnitLibrary/ProxySelector.cs` `HttpsProxySchemes = ["wss", "oci", "s3", "gs", "az", "signalrs"]` lacks `abfs` and `abfss`; also update the azure-storage `--extended-help` sentence that names only `az_proxy`.
 - **Acceptance check:** the command makes the proxy log `CONNECT acct.dfs.core.windows.net:443`; `http_proxy` alone still connects directly.
@@ -879,7 +879,7 @@ Port numbers in repros are examples; any free port works.
 - **Likely location:** `Curl.Engine.UnitLibrary/EndPointReportingProtocolHandler.cs` `UploadedBy` returns `context.PostData.Length` whenever there is `-d` data; have handlers report bytes actually published (`report.UploadSize`), or report 0 on failure.
 - **Acceptance check:** the redis command prints `[67 up=0]`; with `-u :rpw` it prints `[0 up=9]`.
 
-### EXT-099: `%{time_pretransfer}` and `%{time_starttransfer}` are always 0 for extension schemes; UDP schemes report `%{local_port}` 0, an empty `%{local_ip}` and `%{time_connect}` 0
+### EXT-099: `%{time_pretransfer}` and `%{time_starttransfer}` are always 0 for extended schemes; UDP schemes report `%{local_port}` 0, an empty `%{local_ip}` and `%{time_connect}` 0
 - **Severity:** Low
 - **Confidence:** Confirmed (twice per scheme)
 - **Protocol/area:** write-out for redis, kafka, mcp, dns, coap (all messaging schemes show the same zeros)
@@ -894,7 +894,7 @@ Port numbers in repros are examples; any free port works.
 ### EXT-100: `dns://localhost` and `coap://localhost` fail with exit 7 against a server listening only on 127.0.0.1; the IPv4 address is never tried
 - **Severity:** Low
 - **Confidence:** Confirmed (dns twice, coap twice)
-- **Protocol/area:** dns (UDP), coap (and probably every UDP extension scheme)
+- **Protocol/area:** dns (UDP), coap (and probably every UDP extended scheme)
 - **Repro:** a UDP DNS server bound to 127.0.0.1:46908 only (also listening on TCP for the control) and a CoAP server bound to 127.0.0.1:46905 only.
   - `curl -sS -m 5 dns://localhost:46908/example.com`
   - `curl -sS -m 5 --dns-transport tcp dns://localhost:46908/example.com` (control)
