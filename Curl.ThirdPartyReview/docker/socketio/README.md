@@ -1,6 +1,6 @@
 # curlreview/socketio:1
 
-Socket.IO v4 reference server (Node `socket.io@4.8.4` on `node:22.23.5-alpine`) for the port's `socketio` extension protocol.
+Socket.IO v4 reference server (Node `socket.io@4.8.4` on `node:22.23.5-alpine`) for the port's `socketio` extended protocol.
 
 - Port: 3000/tcp, plain HTTP. Engine.IO v4 path `/socket.io/`, polling plus websocket upgrade. No TLS: `socketios` needs a TLS proxy in front.
 - Namespaces: `/` (open) and `/admin` (needs handshake auth `{"token":"secret"}`, otherwise `connect_error: unauthorized`).

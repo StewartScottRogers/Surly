@@ -1,6 +1,6 @@
 # curlreview/signalr:1
 
-Minimal ASP.NET Core SignalR hub (net11.0) for the port's `signalr` extension protocol. It is built and run on
+Minimal ASP.NET Core SignalR hub (net11.0) for the port's `signalr` extended protocol. It is built and run on
 `mcr.microsoft.com/dotnet/sdk:11.0` pinned by digest (SDK 11.0.100, the image already on the review machine), so no other base image is pulled.
 
 - Port: 8080/tcp, plain HTTP. No TLS: `signalrs` needs a TLS proxy. JSON hub protocol only (no MessagePack).

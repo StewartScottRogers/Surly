@@ -27,8 +27,8 @@ There is no build, lint, or test in this repository.
    Do **not** follow the .NET repo's commit/merge/PR automation rules, and never push to it.
 3. Read the .NET repo every run to find its protocol list, and sort each protocol into:
    - **Original protocols**: ones C curl supports.
-   - **Extension protocols**: ones that exist only in the .NET port.
-   Do not rely on a list from an earlier run; the extension set changes.
+   - **Extended protocols**: ones that exist only in the .NET port.
+   Do not rely on a list from an earlier run; the extended set changes.
 4. Test, then write the report (format below) to
    `reports/Curl-Fitness-Review-YYYY-MM-DDTHHMM.md` (local time, e.g. `Curl-Fitness-Review-2026-11-11T1430.md`).
 5. Commit the new report to this repository.
@@ -41,6 +41,9 @@ other agents' servers — kill by PID only. Re-verify any Critical finding yours
 Docker containers are used only as real protocol servers, never to run the port. `TestServers.md` lists every image,
 what it tests and why. Give agents that list, require container names prefixed with the agent ID and removal of their
 own containers when done, and update `TestServers.md` in the report commit whenever a run uses a new image or a new reason.
+
+Terminology: say **extended protocols** for the port-only schemes (the port names them `Curl.Extended.Protocol.*`),
+never "extension protocols". "Extension options" stays for the port-only command-line options (`Curl.Extension.*`).
 
 Scope is **functional behavior only**. Slowness, memory use, and binary size are accepted
 trade-offs; never report them.
@@ -59,7 +62,7 @@ The report is consumed by another AI to generate tasks, so every finding must st
 (no "see above", no references to other findings for required details).
 
 Header: run timestamp, .NET repo commit SHA reviewed, reference curl versions, counts by severity
-for each part, and the list of protocols classified as original vs extension.
+for each part, and the list of protocols classified as original vs extended.
 
 Right after the header, a **Release readiness verdict** section:
 - One-line verdict (not ready / public preview / drop-in replacement).
@@ -69,7 +72,7 @@ Right after the header, a **Release readiness verdict** section:
 - The bar for "drop-in replacement": 0 Critical, 0 High, no data-loss findings, on Windows and at least one Linux build.
 - If an earlier report exists in `reports/`, say which of its blockers are now fixed.
 
-**Part A, Original C curl protocols** (IDs `STD-NNN`) and **Part B, .NET extension protocols**
+**Part A, Original C curl protocols** (IDs `STD-NNN`) and **Part B, .NET extended protocols**
 (IDs `EXT-NNN`) are always separate sections. Never mix them, and never compare Part B against C
 curl. Part B is judged against the port's own docs, specs, help text, and consistency with how the
 port handles original protocols.

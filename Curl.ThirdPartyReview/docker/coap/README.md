@@ -1,6 +1,6 @@
 # curlreview/coap:1
 
-libcoap 4.3.4a `coap-server-openssl` (Alpine 3.20.9 package `libcoap=4.3.4a-r0`) for the port's `coap` and `coaps` extension protocols.
+libcoap 4.3.4a `coap-server-openssl` (Alpine 3.20.9 package `libcoap=4.3.4a-r0`) for the port's `coap` and `coaps` extended protocols.
 
 - Ports: 5683/udp `coap://`, 5683/tcp `coap+tcp://`, 5684/udp `coaps://` (DTLS), 5684/tcp `coaps+tcp://` (TLS).
 - DTLS/TLS credentials: PSK identity `curl`, key `secretPSK` (identity hint `curl`). Also a self-signed EC P-256 certificate

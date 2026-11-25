@@ -100,7 +100,7 @@ Re-check markers with `docker images` whenever this file is updated.
 | OCSP / CRL / AIA responders | Mock only | — | — | Python responders give exact control over every revocation edge case (found STD-196, STD-197). |
 | DNS for `--doh-url`, `--resolve` | Ready | 🟢 `coredns/coredns:1.15.0` | `coredns` | Serves DoH over HTTP/1.1, so it works with Git for Windows curl. |
 
-## Part B: extension protocols (only in the .NET port)
+## Part B: extended protocols (only in the .NET port)
 
 | Protocol | Status | Image | `docker/` | Comment |
 |---|---|---|---|---|

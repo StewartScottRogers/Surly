@@ -1,6 +1,6 @@
 # curlreview/webtransport:1
 
-HTTP/3 and WebTransport echo server written on aioquic 1.9.2 (`python:3.12.16-slim`), for the port's `webtransport` extension protocol.
+HTTP/3 and WebTransport echo server written on aioquic 1.9.2 (`python:3.12.16-slim`), for the port's `webtransport` extended protocol.
 
 - Port: 4433/udp (QUIC, ALPN h3). Map it with `-p 127.0.0.1:<PORT>:4433/udp`.
 - Certificate: each start generates a fresh self-signed ECDSA P-256 certificate (10-day validity, SAN localhost, wt.test.local, 127.0.0.1).

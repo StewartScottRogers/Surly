@@ -1,6 +1,6 @@
 # curlreview/mcp:1
 
-MCP reference server `@modelcontextprotocol/server-everything@2.3.1` (on `node:22.23.5-alpine`) over Streamable HTTP, for the port's `mcp` extension protocol.
+MCP reference server `@modelcontextprotocol/server-everything@2.3.1` (on `node:22.23.5-alpine`) over Streamable HTTP, for the port's `mcp` extended protocol.
 
 - Port: 3001/tcp, endpoint `/mcp`. No TLS (`mcps` needs a TLS proxy). The image sets `HOST=0.0.0.0`; the server binds 127.0.0.1 by default.
 - One URL serves 2025-era clients (`initialize` handshake, `mcp-session-id` sessions, SSE responses) and 2026-07-28 clients (`server/discover`, stateless, per-request envelope).
