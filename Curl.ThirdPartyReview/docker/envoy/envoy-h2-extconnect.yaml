@@ -1,0 +1,33 @@
+# (c) RFC 8441 extended CONNECT: h2c listener on :8080 advertises SETTINGS_ENABLE_CONNECT_PROTOCOL,
+# converts CONNECT :protocol=websocket to an HTTP/1.1 Upgrade towards jmalloc/echo-server.
+static_resources:
+  listeners:
+  - name: h2ws
+    address: {socket_address: {address: 0.0.0.0, port_value: 8080}}
+    filter_chains:
+    - filters:
+      - name: envoy.filters.network.http_connection_manager
+        typed_config:
+          "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+          stat_prefix: h2ws
+          codec_type: AUTO
+          http2_protocol_options: {allow_connect: true}
+          upgrade_configs: [{upgrade_type: websocket}]
+          route_config:
+            virtual_hosts:
+            - name: all
+              domains: ["*"]
+              routes:
+              - match: {prefix: "/"}
+                route: {cluster: echo, timeout: 0s}
+          http_filters:
+          - name: envoy.filters.http.router
+            typed_config: {"@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router}
+  clusters:
+  - name: echo
+    type: STRICT_DNS
+    load_assignment:
+      cluster_name: echo
+      endpoints:
+      - lb_endpoints:
+        - endpoint: {address: {socket_address: {address: smoke-h4-echo, port_value: 8080}}}

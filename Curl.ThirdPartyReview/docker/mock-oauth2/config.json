@@ -1,0 +1,13 @@
+{
+  "interactiveLogin": false,
+  "httpServer": "NettyWrapper",
+  "tokenCallbacks": [
+    {
+      "issuerId": "short",
+      "tokenExpiry": 5,
+      "requestMappings": [
+        {"requestParam": "scope", "match": "*", "claims": {"sub": "short-lived", "aud": ["api"]}}
+      ]
+    }
+  ]
+}

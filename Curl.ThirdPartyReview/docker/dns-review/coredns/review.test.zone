@@ -1,0 +1,7 @@
+$ORIGIN review.test.
+@   3600 IN SOA ns.review.test. admin.review.test. 2026112501 7200 3600 1209600 3600
+@   3600 IN NS  ns.review.test.
+ns  3600 IN A   192.0.2.53
+www 3600 IN A   192.0.2.10
+www 3600 IN AAAA 2001:db8::10
+txt 3600 IN TXT "curl-review-smoke"
