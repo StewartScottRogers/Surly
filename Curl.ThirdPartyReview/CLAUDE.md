@@ -40,7 +40,9 @@ other agents' servers — kill by PID only. Re-verify any Critical finding yours
 
 Docker containers are used only as real protocol servers, never to run the port. `TestServers.md` lists every image,
 what it tests and why. Give agents that list, require container names prefixed with the agent ID and removal of their
-own containers when done, and update `TestServers.md` in the report commit whenever a run uses a new image or a new reason.
+own containers when done with `docker rm -fv <name>` (the `-v` deletes the container's anonymous volumes, which
+otherwise pile up: 228 had accumulated by 2026-11-25), and update `TestServers.md` in the report commit whenever a
+run uses a new image or a new reason. Named volumes an agent creates (`-v <name>:/path`) must be removed by name too.
 
 Terminology: say **extended protocols** for the port-only schemes (the port names them `Curl.Extended.Protocol.*`),
 never "extension protocols". "Extension options" stays for the port-only command-line options (`Curl.Extension.*`).

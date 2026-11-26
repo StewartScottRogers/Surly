@@ -19,7 +19,8 @@ in the same commit as the report.
   needed for edge cases. A real server checks that the port interoperates with real software: real password checking,
   real SASL, real wire formats.
 - Each review agent names its containers with its own agent ID prefix (for example `d6-dovecot`), maps ports only inside
-  its assigned port range bound to `127.0.0.1`, and removes only its own containers when it finishes. Containers are
+  its assigned port range bound to `127.0.0.1`, and removes only its own containers when it finishes, with
+  `docker rm -fv <name>` so their anonymous volumes go too (plus any named volume it created). Containers are
   never left running. Images stay cached.
 - Both reference clients reach `127.0.0.1`-bound container ports: Git for Windows curl directly, WSL curl too
   (re-checked 2026-11-25: HTTP 200 from WSL).
@@ -218,7 +219,7 @@ nothing below has been pulled yet.
 
 | Area | Image (verified tag) | Size | Why it waits |
 |---|---|---|---|
-| HTTP NTLM/Negotiate (IIS) | 🔴 `mcr.microsoft.com/windows/servercore/iis:20261110-windowsservercore-ltsc2025` | 2–3 GB | The server Schannel/SSPI curl targets. Needs Docker Desktop in **Windows-containers mode**, which stops all Linux test servers. |
+| HTTP NTLM/Negotiate (IIS) | 🔴 `mcr.microsoft.com/windows/servercore/iis:20261110-windowsservercore-ltsc2025` → 🔵 `curlreview/iis:1` (draft) | 2–3 GB | The server Schannel/SSPI curl targets. Needs Docker Desktop in **Windows-containers mode**, which stops all Linux test servers. Plan, steps and draft Dockerfile: `docker/iis/`. |
 
 ### Medium priority: second implementations and wider coverage
 
