@@ -114,6 +114,7 @@ Re-check markers with `docker images` whenever this file is updated.
 |---|---|---|---|---|
 | Fault injection (any TCP protocol) | Ready (limits) | 🟢 `ghcr.io/shopify/toxiproxy:2.13.0` | — | REST-controlled proxy. `limit_data` → exit 18, `reset_peer` → exit 52, `latency` + `--max-time` → exit 28. A mid-body reset (exit 56) was not reproduced. |
 | Kerberos / Negotiate / GSSAPI | Ready | 🟢 `freeipa/freeipa-server:almalinux-10-4.13.4`; 🔵 `curlreview/krb5-kdc:1`; 🟢 `nowsci/samba-domain` | `freeipa`, `krb5-kdc` | FreeIPA: `curl --negotiate -u :` gets 200 + session cookie over SPNEGO, 401 without a ticket; LDAP GSSAPI bind needs `-N`. Needs `--privileged`; first start ~7 min. |
+| HTTP NTLM and Negotiate on Linux (IIS stand-in) | Ready (limits) | 🔵 `curlreview/apache-gssapi:1` (Apache + mod_auth_gssapi 1.6.4 + gss-ntlmssp 1.3.2 built from source) with 🔵 `curlreview/krb5-kdc:1` | `apache-gssapi` | Sends both `WWW-Authenticate: Negotiate` and `NTLM`. Kerberos `--negotiate` (Linux curl) 200; **Git for Windows curl `--ntlm` (SSPI) 200**, wrong password 401. Limits: curl's own NTLM (Linux builds) is refused at the type-3 message (gss-ntlmssp decode, undiagnosed; type-1 needed a small source patch); Windows `--negotiate`/`--anyauth` with user:password fail client-side (`SEC_E_NO_CREDENTIALS`, non-domain PC). Details in `docker/apache-gssapi/README.md`. |
 | OCSP / CRL / AIA responders | Mock only | — | — | Python responders give exact control over every revocation edge case (found STD-196, STD-197). |
 | DNS for `--doh-url`, `--resolve` | Ready | 🟢 `coredns/coredns:1.15.0`; 🟢 `adguard/dnsproxy:v0.86.0` | `coredns` | Both serve DoH over HTTP/1.1, so they work with Git for Windows curl. |
 
@@ -219,7 +220,7 @@ nothing below has been pulled yet.
 
 | Area | Image (verified tag) | Size | Why it waits |
 |---|---|---|---|
-| HTTP NTLM/Negotiate (IIS) | 🔴 `mcr.microsoft.com/windows/servercore/iis:20261110-windowsservercore-ltsc2025` → 🔵 `curlreview/iis:1` (draft) | 2–3 GB | The server Schannel/SSPI curl targets. Needs Docker Desktop in **Windows-containers mode**, which stops all Linux test servers. Plan, steps and draft Dockerfile: `docker/iis/`. |
+| HTTP NTLM/Negotiate (IIS) | 🔴 `mcr.microsoft.com/windows/servercore/iis:20261110-windowsservercore-ltsc2025` → 🔵 `curlreview/iis:1` (draft) | 2–3 GB | Optional now: `curlreview/apache-gssapi:1` covers Windows-curl NTLM and Linux Kerberos. IIS would add exact Microsoft behaviour and might accept curl's own NTLM. Needs Docker Desktop in **Windows-containers mode**, which stops all Linux test servers. Plan, steps and draft Dockerfile: `docker/iis/`. |
 
 ### Medium priority: second implementations and wider coverage
 
