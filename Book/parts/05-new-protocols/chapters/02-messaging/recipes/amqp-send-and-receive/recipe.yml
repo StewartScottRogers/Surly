@@ -16,10 +16,11 @@ references: [surl-readme, curl-readme, curl-protocols, amqp091, amqp10, rfc8446]
 setup:
   - openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
 
-# main is the recipe: one account over amqps, nothing loosened. bus adds an AMQP 1.0
+# plaintext is the recipe: one account on amqp://, its password accepted in clear for a test.
+# main is the same account over amqps, nothing loosened. bus adds an AMQP 1.0
 # listener (amqp1s) beside AMQP 0-9-1 in one surl, so both share its message bus.
 # plain has the account on amqp:// with no TLS; plaintext adds --allow-plaintext-auth
-# to it; anonymous has no account, only --allow-anonymous.
+# to it (the Solution's server); anonymous has no account, only --allow-anonymous.
 servers:
   main:
     command: surl --user alice:s3cret --cert server.pem --key server.key amqps://127.0.0.1:{{port}}/
@@ -45,9 +46,8 @@ cases:
       exit: 0
       stdout: ""
 
-  - id: solution
-    role: solution
-    claim: curl logs in over TLS as alice, sends hello to the queue orders in the virtual host / with -d, then, after --next, takes it off the queue and writes its body, exit 0.
+  - id: over-tls
+    claim: Over amqps://, with the certificate and nothing loosened, curl logs in as alice, sends hello to the queue orders in the virtual host / with -d, then, after --next, takes it off the queue and writes its body, exit 0.
     run: curl --cacert server.pem -u alice:s3cret -d hello amqps://127.0.0.1:{{port}}/%2F/orders --next --cacert server.pem -u alice:s3cret amqps://127.0.0.1:{{port}}/%2F/orders
     expect:
       exit: 0
@@ -142,9 +142,10 @@ cases:
       stdout: ""
       stderr-contains: 'AMQP server offers no mechanism this client can use (it offers "CRAM-MD5")'
 
-  - id: clear-password-allowed
-    claim: With --allow-plaintext-auth, surl offers PLAIN over amqp:// and checks the password; the send and the receive both log in.
-    run: curl -s -u alice:s3cret -d hello amqp://127.0.0.1:{{port5}}/%2F/orders --next -s -u alice:s3cret amqp://127.0.0.1:{{port5}}/%2F/orders
+  - id: solution
+    role: solution
+    claim: With --allow-plaintext-auth, surl offers PLAIN over amqp:// and checks the password; curl logs in as alice, sends hello to the queue orders in the virtual host / with -d, then, after --next, takes it off the queue and writes its body, exit 0.
+    run: curl -u alice:s3cret -d hello amqp://127.0.0.1:{{port5}}/%2F/orders --next -u alice:s3cret amqp://127.0.0.1:{{port5}}/%2F/orders
     expect:
       exit: 0
       stdout: "hello"
