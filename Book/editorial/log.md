@@ -24,3 +24,4 @@ One line per decision by the author, newest last. This is the record of human au
 | 2026-11-27 | http-accept-a-bearer-token, http-log-in-with-digest | Accepted | The author's review of the first five drafted recipes; verified on Surl v0.1.11 and Curl v0.4.0-preview.5 on all three platforms |
 | 2026-11-27 | http-log-in-with-ntlm | Accepted | Kept the Negotiate sentence, which now cites curl-changes |
 | 2026-11-28 | ldap-bind-with-ntlm, az-put-and-get-a-blob | Accepted | The author's review of recipes 6-10, as written |
+| 2026-11-28 | mqtt-publish-and-subscribe, mqtt-grant-a-topic, ldap-search-a-directory, http-time-out-an-idle-client, amqp-send-and-receive | Accepted | The author's review; mqtt-grant-a-topic shows mqtt:// and mqtts://, amqp-send-and-receive leads with amqp:// and --allow-plaintext-auth |

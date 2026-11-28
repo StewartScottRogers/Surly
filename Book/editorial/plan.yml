@@ -383,7 +383,7 @@ recipes:
   - mqtt
   task: A test needs a local MQTT broker to publish a message to and read it back from, with `curl` and nothing else installed.
   batch: pilot-2026-11-19
-  status: drafted
+  status: accepted
 - key: http-share-a-folder-read-only
   title: Sharing a Folder Read-Only over HTTP
   part: 02-working-servers
@@ -405,7 +405,7 @@ recipes:
   task: You want a Message Queuing Telemetry Transport (MQTT) broker for a test in which one account may publish to a set
     of topics, another may only subscribe, and everyone else is refused.
   batch: pilot-2026-11-19
-  status: drafted
+  status: accepted
 - key: smtp-serve-a-mail-domain
   title: Serving Mail for One Domain
   part: 02-working-servers
@@ -716,7 +716,7 @@ recipes:
   task: A test looks people up in a directory over the Lightweight Directory Access Protocol (LDAP), and you want a local
     directory server with a few known entries that answers `curl`{apos}s searches after a password login.
   batch: pilot-2026-11-19
-  status: drafted
+  status: accepted
 - key: smb-read-a-share
   title: Reading a File from an SMB Share
   part: 03-secure-servers
@@ -837,7 +837,7 @@ recipes:
   task: You want a Hypertext Transfer Protocol (HTTP) server that closes a connection a client has left open and unused, or
     kept too long, so you can check that your client notices and connects again.
   batch: pilot-2026-11-19
-  status: drafted
+  status: accepted
 - key: http-port-a-c-program-with-libcurl
   title: Porting a libcurl C Program to C#
   part: 04-advanced
@@ -966,7 +966,7 @@ recipes:
   task: A test needs a local AMQP 0-9-1 broker, the protocol RabbitMQ speaks, to put a message on a queue and take it off
     again, with `curl` and nothing else installed.
   batch: pilot-2026-11-19
-  status: drafted
+  status: accepted
 - key: kafka-produce-and-consume
   title: Producing and Consuming Kafka Records
   part: 05-new-protocols
