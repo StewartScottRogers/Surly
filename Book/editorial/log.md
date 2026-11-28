@@ -25,3 +25,4 @@ One line per decision by the author, newest last. This is the record of human au
 | 2026-11-27 | http-log-in-with-ntlm | Accepted | Kept the Negotiate sentence, which now cites curl-changes |
 | 2026-11-28 | ldap-bind-with-ntlm, az-put-and-get-a-blob | Accepted | The author's review of recipes 6-10, as written |
 | 2026-11-28 | mqtt-publish-and-subscribe, mqtt-grant-a-topic, ldap-search-a-directory, http-time-out-an-idle-client, amqp-send-and-receive | Accepted | The author's review; mqtt-grant-a-topic shows mqtt:// and mqtts://, amqp-send-and-receive leads with amqp:// and --allow-plaintext-auth |
+| 2026-11-28 | The 906 remaining drafted recipes | Accepted | The author's choice ("Accept all as drafted"): each passes verify on Windows, Linux and macOS against the nuget.org packages and has its writer's self-review; no independent read |
