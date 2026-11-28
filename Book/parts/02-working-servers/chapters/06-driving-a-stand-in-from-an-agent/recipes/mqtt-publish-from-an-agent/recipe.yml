@@ -62,7 +62,7 @@ cases:
     args: [subscriber]
     expect:
       exit: 0
-      stdout: "surl: warning: --allow-anonymous: every request and login is accepted without checking credentials\npublish_message sensors/1: {\"published\":true}\ncurl exit 0, output \"\\u0000\\tsensors/121.5\"\n"
+      stdout: "surl: warning: --allow-anonymous: most requests and logins are accepted without checking credentials (see surl --help --allow-anonymous)\npublish_message sensors/1: {\"published\":true}\ncurl exit 0, output \"\\u0000\\tsensors/121.5\"\n"
 
   - id: client-publish-not-kept
     claim: A client's publish without the RETAIN flag, curl -d 22.0 to sensors/3, is not kept either, and read_retained_message answers retained false.
@@ -70,4 +70,4 @@ cases:
     args: [client-publish]
     expect:
       exit: 0
-      stdout: "surl: warning: --allow-anonymous: every request and login is accepted without checking credentials\ncurl exit 0, output \"\"\nread_retained_message sensors/3: {\"retained\":false}\n"
+      stdout: "surl: warning: --allow-anonymous: most requests and logins are accepted without checking credentials (see surl --help --allow-anonymous)\ncurl exit 0, output \"\"\nread_retained_message sensors/3: {\"retained\":false}\n"

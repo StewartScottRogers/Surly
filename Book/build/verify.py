@@ -251,6 +251,29 @@ def run_case(case, recipe, root, values, bins, built, program_env=None):
     return (not problems), "; ".join(problems)
 
 
+def listener_count(command):
+    """How many "Listening on" lines a surl command line prints: one per listen URL and per --proxy
+    URL. A --control URL prints "Control endpoint listening on", and a --user-ldap URL is a directory
+    surl queries; neither counts (build.py's listen_lines says the same)."""
+    try:
+        args = shlex.split(command)
+    except ValueError:
+        return 0
+    count, skip = 0, False
+    for i, arg in enumerate(args[1:], 1):
+        if skip:
+            skip = False
+            continue
+        name, eq, _ = arg.partition("=")
+        if name in ("--control", "--proxy", "--user-ldap"):
+            skip = not eq
+            count += name == "--proxy"
+            continue
+        if re.fullmatch(r"[a-z][a-z0-9+.-]*://\S+", arg):
+            count += 1
+    return count
+
+
 def start_server(name, server, root, values, ports, bins):
     """Start one server and wait until it is ready; returns (process, why it failed or None)."""
     cmd = resolve(substitute(server["command"], values), bins)
@@ -263,6 +286,17 @@ def start_server(name, server, root, values, ports, bins):
     missed = [port for port in waits if not wait_port(port)] if server.get("ready", "port") == "port" else []
     if missed:
         return p, f"server {name} never listened on {', '.join(map(str, missed))}"
+    # A UDP listener (TFTP, DNS, CoAP, QUIC) cannot be probed from outside, and a surl run as a .NET
+    # tool takes longer to start than a native one: wait for surl's own "Listening on" lines, one per
+    # listen URL on its command line, before the first case (up to 10 s). A command that is not surl,
+    # or prints none, falls back to the short pause.
+    expected = listener_count(substitute(server["command"], values)) if server["command"].split()[0] == "surl" else 0
+    end = time.time() + 10
+    while expected and time.time() < end and p.poll() is None:
+        log.seek(0)
+        if log.read().count(b"Listening on ") >= expected:
+            break
+        time.sleep(0.1)
     time.sleep(0.2)
     return p, None
 

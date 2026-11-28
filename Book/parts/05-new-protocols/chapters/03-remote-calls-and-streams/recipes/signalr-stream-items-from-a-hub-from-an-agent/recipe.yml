@@ -22,7 +22,7 @@ cases:
     args: [stream]
     expect:
       exit: 0
-      stdout: "surl: warning: --allow-anonymous: every request and login is accepted without checking credentials\nCount: exit 0, output \"1\\n2\\n3\\n4\\n5\\n\", tool error no\nhub saw 2 exchanges, scheme signalr\n"
+      stdout: "surl: warning: --allow-anonymous: most requests and logins are accepted without checking credentials (see surl --help --allow-anonymous)\nCount: exit 0, output \"1\\n2\\n3\\n4\\n5\\n\", tool error no\nhub saw 2 exchanges, scheme signalr\n"
 
   - id: empty-stream
     claim: A stream of no items, Count with 0, answers an empty output, exit 0 and no tool error.
