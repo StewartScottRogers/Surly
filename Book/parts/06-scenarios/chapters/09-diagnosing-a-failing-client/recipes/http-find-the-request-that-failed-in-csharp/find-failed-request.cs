@@ -5,7 +5,7 @@
 //   (no argument)  fetch reports 1 to 50; report 37 is missing
 //   clean          fetch reports 1 to 36, which are all there
 #:package Surly.Surl.Api@0.1.12
-#:package Surly.Curl.Api@0.4.0-preview.7
+#:package Surly.Curl.Api@0.4.0-preview.8
 
 using System.Text;
 using Curl.Api;

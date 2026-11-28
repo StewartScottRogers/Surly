@@ -7,7 +7,7 @@
 //   seed           the test delivers through the alias itself, with no SMTP
 //   typo-target    the alerts@ alias names opps@, which has no mailbox
 #:package Surly.Surl.Api@0.1.12
-#:package Surly.Curl.Api@0.4.0-preview.7
+#:package Surly.Curl.Api@0.4.0-preview.8
 
 using System.Text;
 using Curl.Api;
