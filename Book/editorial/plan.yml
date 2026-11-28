@@ -705,7 +705,7 @@ recipes:
     (NTLM), as it would to Active Directory, and you want a local directory server that accepts that login without a certificate
     and without the password crossing the wire.
   batch: pilot-2026-11-19
-  status: drafted
+  status: accepted
 - key: ldap-search-a-directory
   title: Searching a Directory over LDAP
   part: 03-secure-servers
@@ -917,7 +917,7 @@ recipes:
   task: A test needs a local stand-in for Azure Blob Storage, addressed as the Azurite emulator is, that it can put a blob
     into and get the blob back from with a Bearer token, without an Azure subscription.
   batch: pilot-2026-11-19
-  status: drafted
+  status: accepted
 - key: gs-put-and-get-an-object
   title: Putting and Getting a Google Cloud Storage Object
   part: 05-new-protocols
