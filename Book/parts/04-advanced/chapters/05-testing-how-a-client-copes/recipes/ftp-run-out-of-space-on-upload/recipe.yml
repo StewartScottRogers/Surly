@@ -7,7 +7,7 @@ protocols: [ftp]
 tier: advanced
 surl-options: [--allow-anonymous, --allow-uploads, --list-directories, --directory, --fault]
 curl-options: [-T, --append, --ftp-create-dirs, -l, -s, -S, -v]
-exit-codes: [0, 25]
+exit-codes: [0, 25, 70]
 references: [surl-readme, curl-readme, rfc959]
 
 # Tonight's dump on the client's disk; last night's already on the server.
@@ -28,18 +28,18 @@ servers:
 cases:
   - id: solution
     role: solution
-    claim: An upload into /backups is refused as a full disk would be; curl exits 25, Failed FTP upload, with the server's reply 552.
+    claim: An upload into /backups is refused as a full disk would be, with the server's reply 552; curl exits 70, Exceeded storage allocation.
     run: curl -sS -T db.dump ftp://127.0.0.1:{{port}}/backups/2026-11-20.dump
     expect:
-      exit: 25
+      exit: 70
       stdout: ""
-      stderr-contains: "curl: (25) Failed FTP upload: 552"
+      stderr-contains: "curl: (70) Exceeded storage allocation"
 
   - id: reply-is-552
     claim: surl answers the STOR itself with 552 Upload exceeds the size limit, the reply RFC 959 gives for exceeded storage.
     run: curl -sS -v -T db.dump ftp://127.0.0.1:{{port}}/backups/2026-11-20.dump
     expect:
-      exit: 25
+      exit: 70
       stderr-contains: "< 552 Upload exceeds the size limit"
 
   - id: nothing-written
@@ -50,20 +50,20 @@ cases:
       stdout: "2026-11-19.dump\n"
 
   - id: append-refused
-    claim: Appending to last night's dump is refused the same way, exit 25, and the file is unchanged.
+    claim: Appending to last night's dump is refused the same way, exit 70, and the file is unchanged.
     run: curl -sS -T db.dump --append ftp://127.0.0.1:{{port}}/backups/2026-11-19.dump
     expect:
-      exit: 25
-      stderr-contains: "552"
+      exit: 70
+      stderr-contains: "curl: (70) Exceeded storage allocation"
       files:
         site/backups/2026-11-19.dump: "pg_dump of 2026-11-19\n"
 
   - id: subfolder-full-too
-    claim: The rule covers every folder under /backups; --ftp-create-dirs still makes /backups/2026, but the file is refused, exit 25.
+    claim: The rule covers every folder under /backups; --ftp-create-dirs still makes /backups/2026, but the file is refused, exit 70.
     run: curl -sS -T db.dump --ftp-create-dirs ftp://127.0.0.1:{{port}}/backups/2026/2026-11-20.dump
     expect:
-      exit: 25
-      stderr-contains: "552"
+      exit: 70
+      stderr-contains: "curl: (70) Exceeded storage allocation"
 
   - id: subfolder-empty
     claim: The new folder /backups/2026 is empty.
@@ -89,7 +89,7 @@ cases:
         site/backups-old/2026-11-20.dump: "pg_dump of 2026-11-20\n"
 
   - id: uploads-off-is-550
-    claim: On a server without --allow-uploads the same upload is also exit 25, but the reply is 550, not 552; only the reply code tells a closed server from a full one.
+    claim: On a server without --allow-uploads the same upload is refused with 550, not 552, and curl exits 25, Failed FTP upload, not 70; the exit code tells a closed server from a full one.
     run: curl -sS -T db.dump ftp://127.0.0.1:{{port2}}/2026-11-20.dump
     expect:
       exit: 25

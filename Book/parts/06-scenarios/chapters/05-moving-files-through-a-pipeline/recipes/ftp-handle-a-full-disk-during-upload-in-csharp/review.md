@@ -5,3 +5,4 @@ Checked against local builds on 2026-11-20 (not releases): surl 1.0.0 (Surl comm
 ## Findings
 1. Mid-upload refusal is RemoteDiskFull or SendError by the same race; the case matches either.
 Re-pinned to Surl a423807a5d / Curl 0680b97577: the 404 read now has a 14-byte body (BL-1444); the partway upload always throws RemoteDiskFull (Curl BL-5663); the log line names the rule, so 'naming no rule' was dropped.
+Re-pinned to Surl v0.1.15 / Curl v0.4.0-preview.8: the fault's refusal now throws RemoteDiskFull, as the partway one does.

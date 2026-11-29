@@ -7,7 +7,7 @@ protocols: [ftp, http]
 tier: scenarios
 surl-options: [--allow-anonymous, --allow-uploads, --max-filesize, --directory, --fault, -v, --log-file]
 curl-options: [-T, -f, -s, -S, -w]
-exit-codes: [0, 22, 25, 55, 70]
+exit-codes: [0, 22, 55, 70]
 references: [surl-readme, curl-readme, rfc959, rfc9110]
 
 # Tonight's export, and last night's already published.
@@ -30,12 +30,12 @@ servers:
 cases:
   - id: solution
     role: solution
-    claim: Tonight's export uploaded to /archive, which is out of space, is refused with 552; curl exits 25, so the uploader reports the failure.
+    claim: Tonight's export uploaded to /archive, which is out of space, is refused with 552; curl exits 70 (Exceeded storage allocation), so the uploader reports the failure.
     run: curl -sS -T export.csv ftp://127.0.0.1:{{port}}/archive/2026-11-20.csv
     expect:
-      exit: 25
+      exit: 70
       stdout: ""
-      stderr-contains: "curl: (25) Failed FTP upload: 552"
+      stderr-contains: "curl: (70) Exceeded storage allocation"
 
   - id: nothing-to-read
     claim: The next step, reading over HTTP, finds no file for tonight; 404, exit 22 with -f.
@@ -68,7 +68,7 @@ cases:
       stdout: "id,total\n1,1200\n2,950\n"
 
   - id: fills-partway
-    claim: A 300,000-byte export to /incoming runs out of room partway; surl stops it at 100,000 bytes, answers 552 and resets the data connection, and curl, which waits for that reply when its write fails, exits 70 (Exceeded storage allocation).
+    claim: A 300,000-byte export to /incoming runs out of room partway; surl stops it at 100,000 bytes and answers 552, and curl exits 70 (Exceeded storage allocation), as for the refusal at once.
     run: curl -sS -T big.csv ftp://127.0.0.1:{{port}}/incoming/big.csv
     expect:
       exit: 70
