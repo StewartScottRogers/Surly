@@ -4,7 +4,7 @@
 set -e
 cd "$(dirname "$0")"
 openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
-surl --user alice:s3cret --cert server.pem --key server.key amqps://127.0.0.1:8080/ &
+surl --user alice:s3cret --allow-plaintext-auth amqp://127.0.0.1:8084/ &
 sleep 1
-curl --cacert server.pem -u alice:s3cret -d hello amqps://127.0.0.1:8080/%2F/orders --next --cacert server.pem -u alice:s3cret amqps://127.0.0.1:8080/%2F/orders
+curl -u alice:s3cret -d hello amqp://127.0.0.1:8084/%2F/orders --next -u alice:s3cret amqp://127.0.0.1:8084/%2F/orders
 kill $(jobs -p)
