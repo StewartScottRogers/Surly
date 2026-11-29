@@ -4,7 +4,7 @@
 //   folder        where the files land (default: downloads)
 //   --no-create   skip creating the folders first
 //   path ...      what to fetch (default: docs/guide.txt reports/2026/summary.txt)
-#:package Surly.Surl.Api@0.1.14
+#:package Surly.Surl.Api@0.1.15
 #:package Surly.Curl.Api@0.4.0-preview.8
 
 using Curl.Api;

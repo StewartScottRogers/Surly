@@ -5,7 +5,7 @@
 //   refused    log in with Digest; the server was not given AllowUploads (the default)
 //   no-login   the same upload with no login
 //   allowed    log in with Digest; the server allows uploads
-#:package Surly.Surl.Api@0.1.14
+#:package Surly.Surl.Api@0.1.15
 #:package Surly.Curl.Api@0.4.0-preview.8
 
 using System.Text;
