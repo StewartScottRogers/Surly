@@ -6,7 +6,7 @@
 //   event     the fault event the server records for the one failed request
 //   point     what the decision is told about each request
 //   remove    take the override away while the test still says broken
-#:package Surly.Surl.Api@0.1.12
+#:package Surly.Surl.Api@0.1.14
 #:package Surly.Curl.Api@0.4.0-preview.8
 
 using System.Collections.Concurrent;

@@ -30,7 +30,7 @@ cases:
     args: [warning]
     expect:
       exit: 0
-      stdout-matches: '^surl: warning: --allow-anonymous: every request and login is accepted without checking credentials\nListening on http://127\.0\.0\.1:\d+/\nListening on ftp://127\.0\.0\.1:\d+/\nListening on tftp://127\.0\.0\.1:\d+/\nListening on gopher://127\.0\.0\.1:\d+/\nListening on dict://127\.0\.0\.1:\d+/\nListening on ws://127\.0\.0\.1:\d+/\n$'
+      stdout-matches: '^surl: warning: --allow-anonymous: most requests and logins are accepted without checking credentials \(see surl --help --allow-anonymous\)\nListening on http://127\.0\.0\.1:\d+/\nListening on ftp://127\.0\.0\.1:\d+/\nListening on tftp://127\.0\.0\.1:\d+/\nListening on gopher://127\.0\.0\.1:\d+/\nListening on dict://127\.0\.0\.1:\d+/\nListening on ws://127\.0\.0\.1:\d+/\n$'
 
   - id: ftp-needs-a-login
     claim: Started without --allow-anonymous and with no account, the server refuses transfer's anonymous FTP login with 530, curl exit 67, and the call is a tool error.

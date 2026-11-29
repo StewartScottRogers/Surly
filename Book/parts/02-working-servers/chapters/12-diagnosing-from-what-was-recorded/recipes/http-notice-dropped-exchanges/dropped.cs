@@ -7,7 +7,7 @@
 //   oldest         the same, then the oldest and newest requests the record still holds
 //   roomy          room for 2,000 exchanges
 //   no-session     room for 2,000; the app never opens its session
-#:package Surly.Surl.Api@0.1.12
+#:package Surly.Surl.Api@0.1.14
 #:package Surly.Curl.Api@0.4.0-preview.8
 
 using System.Text;
