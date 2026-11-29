@@ -18,20 +18,20 @@ fixtures: {}
 cases:
   - id: solution
     role: solution
-    claim: An upload into /backups, out of space by fault rule, throws CurlException UploadFailed with the server's 552; /backups still holds only last night's 22-byte dump.
+    claim: An upload into /backups, out of space by fault rule, throws CurlException RemoteDiskFull, Exceeded storage allocation; /backups still holds only last night's 22-byte dump.
     program: program.cs
     args: []
     expect:
       exit: 0
-      stdout: "upload backups/2026-11-20.dump: UploadFailed (Failed FTP upload: 552)\n/backups: 2026-11-19.dump 22 bytes\n/backups/2026: none\n/backups-old: none\n/staging: none\n"
+      stdout: "upload backups/2026-11-20.dump: RemoteDiskFull (Exceeded storage allocation)\n/backups: 2026-11-19.dump 22 bytes\n/backups/2026: none\n/backups-old: none\n/staging: none\n"
 
-  - id: reply-is-552
-    claim: The exception's message carries the server's reply code, 552, the reply FTP keeps for exceeded storage.
+  - id: code-is-disk-full
+    claim: The exception's Code is RemoteDiskFull, curl's exit 70, and its message is Exceeded storage allocation, what the client makes of the server's 552.
     program: program.cs
     args: []
     expect:
       exit: 0
-      stdout-matches: "^upload backups/2026-11-20.dump: UploadFailed [(]Failed FTP upload: 552[)]\n"
+      stdout-matches: "^upload backups/2026-11-20.dump: RemoteDiskFull [(]Exceeded storage allocation[)]\n"
 
   - id: nothing-written
     claim: After the refusal /backups holds only last night's dump; nothing half-written was left.
@@ -42,20 +42,20 @@ cases:
       stdout-matches: "\n/backups: 2026-11-19.dump 22 bytes\n"
 
   - id: append-refused
-    claim: Appending to last night's dump is refused the same way, UploadFailed 552, and the dump keeps its 22 bytes.
+    claim: Appending to last night's dump is refused the same way, RemoteDiskFull, and the dump keeps its 22 bytes.
     program: program.cs
     args: [append]
     expect:
       exit: 0
-      stdout: "upload backups/2026-11-19.dump: UploadFailed (Failed FTP upload: 552)\n/backups: 2026-11-19.dump 22 bytes\n/backups/2026: none\n/backups-old: none\n/staging: none\n"
+      stdout: "upload backups/2026-11-19.dump: RemoteDiskFull (Exceeded storage allocation)\n/backups: 2026-11-19.dump 22 bytes\n/backups/2026: none\n/backups-old: none\n/staging: none\n"
 
   - id: subfolder-full-too
-    claim: The rule covers every folder under /backups; CreateMissingDirectories still makes /backups/2026, but the file in it is refused, UploadFailed 552, and the new folder stays empty.
+    claim: The rule covers every folder under /backups; CreateMissingDirectories still makes /backups/2026, but the file in it is refused, RemoteDiskFull, and the new folder stays empty.
     program: program.cs
     args: [subfolder]
     expect:
       exit: 0
-      stdout: "upload backups/2026/2026-11-20.dump: UploadFailed (Failed FTP upload: 552)\n/backups: 2026/, 2026-11-19.dump 22 bytes\n/backups/2026: \n/backups-old: none\n/staging: none\n"
+      stdout: "upload backups/2026/2026-11-20.dump: RemoteDiskFull (Exceeded storage allocation)\n/backups: 2026/, 2026-11-19.dump 22 bytes\n/backups/2026: \n/backups-old: none\n/staging: none\n"
 
   - id: staging-has-space
     claim: The same upload to /staging, outside the rule, is stored whole, 22 bytes.
@@ -74,15 +74,15 @@ cases:
       stdout: "upload backups-old/2026-11-20.dump: stored\n/backups: 2026-11-19.dump 22 bytes\n/backups/2026: none\n/backups-old: 2026-11-20.dump 22 bytes\n/staging: none\n"
 
   - id: disk-fills-and-frees
-    claim: A rule added while the server runs fills /staging at once (UploadFailed 552 for the next upload), and removing it frees the space, so the same upload tried again is stored.
+    claim: A rule added while the server runs fills /staging at once (RemoteDiskFull for the next upload), and removing it frees the space, so the same upload tried again is stored.
     program: program.cs
     args: [fills]
     expect:
       exit: 0
-      stdout: "upload staging/a.dump: stored\nupload staging/b.dump: UploadFailed (Failed FTP upload: 552)\nupload staging/b.dump: stored\n/backups: 2026-11-19.dump 22 bytes\n/backups/2026: none\n/backups-old: none\n/staging: a.dump 22 bytes, b.dump 22 bytes\n"
+      stdout: "upload staging/a.dump: stored\nupload staging/b.dump: RemoteDiskFull (Exceeded storage allocation)\nupload staging/b.dump: stored\n/backups: 2026-11-19.dump 22 bytes\n/backups/2026: none\n/backups-old: none\n/staging: a.dump 22 bytes, b.dump 22 bytes\n"
 
   - id: uploads-off-is-550
-    claim: A server without AllowUploads also throws UploadFailed, but the reply is 550, not 552; only the message tells a closed server from a full one.
+    claim: A server without AllowUploads refuses with 550 and throws UploadFailed, Failed FTP upload 550, not RemoteDiskFull; the Code tells a closed server from a full one.
     program: program.cs
     args: [closed]
     expect:

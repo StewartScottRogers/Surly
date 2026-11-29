@@ -6,7 +6,7 @@
 //   no-retry       the same server; the client tries once
 //   one-attempt    refuse one attempt; the client tries once
 //   wrong-password refuse two attempts; the client retries once with a wrong password
-#:package Surly.Surl.Api@0.1.14
+#:package Surly.Surl.Api@0.1.15
 #:package Surly.Curl.Api@0.4.0-preview.8
 
 using Curl.Api;

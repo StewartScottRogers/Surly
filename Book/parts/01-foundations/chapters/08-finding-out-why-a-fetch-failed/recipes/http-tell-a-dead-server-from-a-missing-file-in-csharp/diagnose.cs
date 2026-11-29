@@ -7,7 +7,7 @@
 //   no-listener  a port where nothing was ever listening
 //   unresolved   a host name that does not resolve
 // The exit code is the one curl would have used: 0, 22 for an error status with -f, or the libcurl code.
-#:package Surly.Surl.Api@0.1.14
+#:package Surly.Surl.Api@0.1.15
 #:package Surly.Curl.Api@0.4.0-preview.8
 
 using System.Net;

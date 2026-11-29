@@ -8,7 +8,7 @@
 //   https-proxy  through the https proxy, trusting both certificates
 //   proxy-only   through the https proxy, trusting only the origin's certificate
 //   refused      through a proxy whose fault rule answers CONNECT with 503
-#:package Surly.Surl.Api@0.1.14
+#:package Surly.Surl.Api@0.1.15
 #:package Surly.Curl.Api@0.4.0-preview.8
 
 using System.Text;

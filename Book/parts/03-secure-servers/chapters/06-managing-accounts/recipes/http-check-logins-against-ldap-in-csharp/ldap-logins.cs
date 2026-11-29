@@ -9,7 +9,7 @@
 //   events    the starter's logins as the web server judged them
 //   shadow    bob, whom the web server also holds with a password of its own
 //   no-login  a request with no login
-#:package Surly.Surl.Api@0.1.14
+#:package Surly.Surl.Api@0.1.15
 #:package Surly.Curl.Api@0.4.0-preview.8
 
 using Curl.Api;

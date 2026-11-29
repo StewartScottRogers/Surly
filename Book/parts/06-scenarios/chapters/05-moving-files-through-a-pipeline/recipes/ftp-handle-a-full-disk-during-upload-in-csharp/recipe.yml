@@ -18,12 +18,12 @@ fixtures: {}
 cases:
   - id: solution
     role: solution
-    claim: The export uploaded over FTP to /archive, out of space by fault rule, throws CurlException UploadFailed with 552; the next step's HTTP GET of the same path is 404, the store has nothing there, the log records the refusal as a deleted partial upload, and the test exits 1.
+    claim: The export uploaded over FTP to /archive, out of space by fault rule, throws CurlException RemoteDiskFull, Exceeded storage allocation; the next step's HTTP GET of the same path is 404, the store has nothing there, the log records the refusal as a deleted partial upload, and the test exits 1.
     program: program.cs
     args: []
     expect:
       exit: 1
-      stdout: "upload /archive/2026-11-20.csv: UploadFailed (Failed FTP upload: 552)\nnext step: 404, 14 bytes\nstore: nothing at /archive/2026-11-20.csv\nlog: 1 partial uploads deleted\n"
+      stdout: "upload /archive/2026-11-20.csv: RemoteDiskFull (Exceeded storage allocation)\nnext step: 404, 14 bytes\nstore: nothing at /archive/2026-11-20.csv\nlog: 1 partial uploads deleted\n"
 
   - id: nothing-to-read
     claim: The next step's HTTP GET of tonight's path in /archive returns a CurlResponse with StatusCode 404 and a 14-byte body, the error text 404 Not Found, not the export; nothing is thrown.
@@ -58,7 +58,7 @@ cases:
       stdout: "upload /incoming/2026-11-20.csv: stored\nnext step: 200, the export byte for byte\nstore: 22 bytes at /incoming/2026-11-20.csv\nlog: 0 partial uploads deleted\n"
 
   - id: fills-partway
-    claim: A 300,000-byte export to /incoming runs past its 100,000 bytes of room partway and fails with RemoteDiskFull, since the client waits for the 552 when its write fails; the next step gets 404 and the store has nothing half-written.
+    claim: A 300,000-byte export to /incoming runs past its 100,000 bytes of room partway and fails with RemoteDiskFull too; the next step gets 404 and the store has nothing half-written.
     program: program.cs
     args: [big]
     expect:
