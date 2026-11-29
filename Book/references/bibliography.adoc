@@ -46,6 +46,7 @@ Every off-site source the recipes lean on, under a stable key. A recipe cites th
 * [[[rfc3207]]] Hoffman, P. _SMTP Service Extension for Secure SMTP over Transport Layer Security_, RFC 3207, February 2002. https://www.rfc-editor.org/rfc/rfc3207
 * [[[rfc4251]]] Ylonen, T., Lonvick, C. _The Secure Shell (SSH) Protocol Architecture_, RFC 4251, January 2006. https://www.rfc-editor.org/rfc/rfc4251
 * [[[rfc4252]]] Ylonen, T., Lonvick, C. _The Secure Shell (SSH) Authentication Protocol_, RFC 4252, January 2006. https://www.rfc-editor.org/rfc/rfc4252
+* [[[sftp-draft]]] Galbraith, J., Saarenmaa, O. _SSH File Transfer Protocol_, Internet-Draft draft-ietf-secsh-filexfer-02, October 2001. https://datatracker.ietf.org/doc/html/draft-ietf-secsh-filexfer-02
 * [[[rfc4511]]] Sermersheim, J. (ed.) _Lightweight Directory Access Protocol (LDAP): The Protocol_, RFC 4511, June 2006. https://www.rfc-editor.org/rfc/rfc4511
 * [[[rfc2849]]] Good, G. _The LDAP Data Interchange Format (LDIF) - Technical Specification_, RFC 2849, June 2000. https://www.rfc-editor.org/rfc/rfc2849
 * [[[rfc4516]]] Smith, M., Howes, T. _Lightweight Directory Access Protocol (LDAP): Uniform Resource Locator_, RFC 4516, June 2006. https://www.rfc-editor.org/rfc/rfc4516
@@ -78,6 +79,7 @@ Every off-site source the recipes lean on, under a stable key. A recipe cites th
 * [[[mcp-spec]]] _Model Context Protocol Specification, 2025-06-18_. https://modelcontextprotocol.io/specification/2025-06-18
 * [[[rfc7252]]] Shelby, Z., Hartke, K., Bormann, C. _The Constrained Application Protocol (CoAP)_, RFC 7252, June 2014. https://www.rfc-editor.org/rfc/rfc7252
 * [[[rfc1035]]] Mockapetris, P. _Domain Names - Implementation and Specification_, RFC 1035, November 1987. https://www.rfc-editor.org/rfc/rfc1035
+* [[[rfc7858]]] Hu, Z., Zhu, L., Heidemann, J., Mankin, A., Wessels, D., Hoffman, P. _Specification for DNS over Transport Layer Security (TLS)_, RFC 7858, May 2016. https://www.rfc-editor.org/rfc/rfc7858
 * [[[rfc4501]]] Josefsson, S. _Domain Name System Uniform Resource Identifiers_, RFC 4501, May 2006. https://www.rfc-editor.org/rfc/rfc4501
 * [[[redis-resp]]] Redis. _Redis serialization protocol specification_. https://redis.io/docs/latest/develop/reference/protocol-spec/
 * [[[mqtt311]]] Banks, A., Gupta, R. (eds.) _MQTT Version 3.1.1_, OASIS Standard, October 2014. https://docs.oasis-open.org/mqtt/mqtt/v3.1.1/mqtt-v3.1.1.html
@@ -85,6 +87,7 @@ Every off-site source the recipes lean on, under a stable key. A recipe cites th
 * [[[rfc4291]]] Hinden, R., Deering, S. _IP Version 6 Addressing Architecture_, RFC 4291, February 2006. https://www.rfc-editor.org/rfc/rfc4291
 * [[[rfc2449]]] Gellens, R., Newman, C., Lundblade, L. _POP3 Extension Mechanism_, RFC 2449, November 1998. https://www.rfc-editor.org/rfc/rfc2449
 * [[[rfc7641]]] Hartke, K. _Observing Resources in the Constrained Application Protocol (CoAP)_, RFC 7641, September 2015. https://www.rfc-editor.org/rfc/rfc7641
+* [[[rfc862]]] Postel, J. _Echo Protocol_, RFC 862, May 1983. https://www.rfc-editor.org/rfc/rfc862
 * [[[rfc8314]]] Moore, K., Newman, C. _Cleartext Considered Obsolete: Use of Transport Layer Security (TLS) for Email Submission and Access_, RFC 8314, January 2018. https://www.rfc-editor.org/rfc/rfc8314
 * [[[rfc7677]]] Hansen, T. _SCRAM-SHA-256 and SCRAM-SHA-256-PLUS Simple Authentication and Security Layer (SASL) Mechanisms_, RFC 7677, November 2015. https://www.rfc-editor.org/rfc/rfc7677
 * [[[rfc7541]]] Peon, R., Ruellan, H. _HPACK: Header Compression for HTTP/2_, RFC 7541, May 2015. https://www.rfc-editor.org/rfc/rfc7541
