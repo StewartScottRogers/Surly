@@ -348,20 +348,43 @@ def run(cmd):
 def protocols_appendix(by_proto):
     """The Protocols: every protocol the recipes use, numbered, with its URL schemes, the standard
     that defines it, a summary, its sources and how many recipes use it (references/protocols.yml)."""
+    data = protocol_rows(by_proto)
+    cell = lambda t: str(t).replace("|", "\\|")
+    rows = [f"| {p['number']} | <<{p['id']},{cell(p['name'])}>> +\n{', '.join(f'`{s}`' for s in p['schemes'])} | "
+            f"{cell(p['standard'])} | {cell(p['summary'])} | {', '.join(f'<<{c}>>' for c in p['cites'])} | {len(p['recipes'])}"
+            for p in data]
+    sections = []
+    for p in data:
+        sections.append(
+            f"\n[[{p['id']}]]\n=== {p['number']}. {p['name']}\n\n"
+            f"{p['summary']}\n\n"
+            f"URL schemes:: {', '.join(f'`{s}`' for s in p['schemes'])}\n"
+            f"Standard:: {p['standard']}\n"
+            f"Sources:: {', '.join(f'<<{c}>>' for c in p['cites'])}\n\n"
+            f".The {len(p['recipes'])} recipe{'s' if len(p['recipes']) != 1 else ''} that use it\n"
+            + "".join(f"* <<{k}>>\n" for k in p["recipes"]))
+    return ("[appendix]\n== The Protocols\n\n"
+            f"The {len(data)} protocols the recipes use, with the URL schemes `surl` and `curl` give each, the standard that "
+            "defines it, and its sources in the bibliography. Each has a section of its own below, with the recipes that "
+            "use any of its schemes.\n\n"
+            "[cols=\"1,4,4,6,3,1\",options=\"header\"]\n|===\n| No. | Protocol | Standard | Summary | Sources | Recipes\n"
+            + "\n".join(rows) + "\n|===\n"
+            # Each section carries the protocol's own number, as the table does, so AsciiDoc's
+            # appendix numbering (A.1, A.2) is off for them and back on after.
+            + "\n:sectnums!:\n" + "".join(sections) + "\n:sectnums:\n")
+
+
+def protocol_rows(by_proto):
+    """references/protocols.yml, numbered, each with its anchor id and the recipes of all its schemes,
+    in book order. build.py's appendix and site.py's contents both read it from here."""
     data = yaml.safe_load((BOOK / "references" / "protocols.yml").read_text(encoding="utf-8"))["protocols"]
     rows = []
     for n, p in enumerate(data, 1):
-        recipes = {k for s in p["schemes"] for k in by_proto.get(s, [])}
-        schemes = ", ".join(f"`{s}`" for s in p["schemes"])
-        cites = ", ".join(f"<<{c}>>" for c in p["cites"])
-        cell = lambda t: str(t).replace("|", "\\|")
-        rows.append(f"| {n} | *{cell(p['name'])}* +\n{schemes} | {cell(p['standard'])} | {cell(p['summary'])} | {cites} | {len(recipes)}")
-    return ("[appendix]\n== The Protocols\n\n"
-            f"The {len(data)} protocols the recipes use, with the URL schemes `surl` and `curl` give each, the standard that "
-            "defines it, and its sources in the bibliography. Recipes counts the recipes that use any of its schemes; "
-            "the next appendix lists them.\n\n"
-            "[cols=\"1,4,4,6,3,1\",options=\"header\"]\n|===\n| No. | Protocol | Standard | Summary | Sources | Recipes\n"
-            + "\n".join(rows) + "\n|===\n")
+        keys = []
+        for s in p["schemes"]:
+            keys += [k for k in by_proto.get(s, []) if k not in keys]
+        rows.append({**p, "number": n, "id": "protocol-" + p["schemes"][0].replace("+", "-"), "recipes": keys})
+    return rows
 
 
 def version_attributes():
@@ -425,10 +448,7 @@ def main():
 
     (GEN / "spine.adoc").write_text("".join(spine), encoding="utf-8")
     (GEN / "index.json").write_text(json.dumps({"book": ident, "recipes": index}, indent=2), encoding="utf-8")
-    lines = ["// Generated. Do not edit.\n" + protocols_appendix(by_proto) + "\n[appendix]\n== Recipes by Protocol\n"]
-    for p in sorted(by_proto):
-        lines.append(f"\n=== {p}\n\n" + "".join(f"* <<{k}>>\n" for k in by_proto[p]))
-    (GEN / "by-protocol.adoc").write_text("".join(lines), encoding="utf-8")
+    (GEN / "by-protocol.adoc").write_text("// Generated. Do not edit.\n" + protocols_appendix(by_proto), encoding="utf-8")
     run(["asciidoctor", "-o", str(OUT / "surly.html"), str(BOOK / "book.adoc")])
     print(f"{len(index)} recipe(s); book at {OUT / 'surly.html'}; index at {GEN / 'index.json'}")
 

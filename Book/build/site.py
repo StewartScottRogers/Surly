@@ -211,6 +211,23 @@ def write_book_pages(values, index, titles):
                             f'{badges(r)}<p>{inline(r["problem"])}</p></li>')
             body.append("</ol></details>")
         body.append("</details>")
+    # The Protocols, as in the book's appendix: one leaf per protocol, with its standard, summary and
+    # recipes. Its list items carry no data-search, so a search counts each recipe once, in its part.
+    import yaml
+    protocols = yaml.safe_load((BOOK / "references" / "protocols.yml").read_text(encoding="utf-8"))["protocols"]
+    title_of = {r["key"]: r["title"] for r in index}
+    body.append(f'<details class="fold part" id="protocols"><summary><h2>The Protocols</h2>'
+                f'<span class="count">{len(protocols)} protocols</span></summary>'
+                '<p>Every protocol the recipes use, numbered, with the standard that defines it and the recipes that use it.</p>')
+    for n, p in enumerate(protocols, 1):
+        keys = [r["key"] for r in index if set(r.get("protocols") or []) & set(p["schemes"])]
+        schemes = ", ".join(f"<code>{html.escape(s)}</code>" for s in p["schemes"])
+        body.append(f'<details class="fold chapter" id="protocol-{html.escape(p["schemes"][0].replace("+", "-"))}">'
+                    f'<summary><h3>{n}. {html.escape(p["name"])}</h3><span class="count">{len(keys)}</span></summary>'
+                    f'<p>{html.escape(p["summary"])}</p><p>{schemes}. Standard: {html.escape(p["standard"])}.</p><ol>')
+        body += [f'<li><a href="recipes/{k}.html">{html.escape(title_of[k])}</a></li>' for k in keys]
+        body.append("</ol></details>")
+    body.append("</details>")
     (OUT / "contents.html").write_text(
         page(values, "Contents", "Every recipe in the book, by part and chapter, with a search.",
              '<div class="contents">' + "\n".join(body) + "</div>", current="contents", path="contents.html"),
