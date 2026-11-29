@@ -1,0 +1,192 @@
+# Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; see ../LICENSE.txt.
+# Every protocol the recipes use, in the order the "The Protocols" appendix numbers them: its name,
+# the URL schemes surl and curl give it, the standard that defines it (with its number where it has
+# one), a summary, and the bibliography keys it cites. build.py makes the appendix from this file,
+# with each protocol's recipe count; lint checks every scheme in plan.yml appears here once and every
+# key is in bibliography.adoc.
+protocols:
+  - name: Hypertext Transfer Protocol (HTTP)
+    schemes: [http, https]
+    standard: RFC 9110 (semantics), RFC 9113 (HTTP/2), RFC 9114 (HTTP/3)
+    summary: The web's request and response protocol, on which many of the others ride; https is HTTP inside Transport Layer Security (TLS).
+    cites: [rfc9110, rfc9113, rfc9114]
+  - name: WebSocket
+    schemes: [ws, wss]
+    standard: RFC 6455
+    summary: A two-way stream of messages over one connection, opened by an HTTP upgrade.
+    cites: [rfc6455]
+  - name: File Transfer Protocol (FTP)
+    schemes: [ftp, ftps]
+    standard: RFC 959; RFC 4217 (FTP over TLS)
+    summary: Files and folder listings over a control connection and a separate data connection for each transfer.
+    cites: [rfc959, rfc2428, rfc3659, rfc4217]
+  - name: SSH File Transfer Protocol (SFTP)
+    schemes: [sftp]
+    standard: Internet-Draft draft-ietf-secsh-filexfer-02, over SSH (RFC 4251)
+    summary: File access as requests and replies inside a Secure Shell session.
+    cites: [sftp-draft, rfc4251, rfc4252]
+  - name: Secure Copy (SCP)
+    schemes: [scp]
+    standard: No published standard; OpenSSH's scp, over SSH (RFC 4251)
+    summary: Copies one file at a time inside a Secure Shell session, as OpenSSH's scp does.
+    cites: [rfc4251, surl-readme]
+  - name: Trivial File Transfer Protocol (TFTP)
+    schemes: [tftp]
+    standard: RFC 1350; RFC 2347 and RFC 2348 (options and block size)
+    summary: Files over UDP in numbered blocks, with no login; network devices fetch their configuration with it.
+    cites: [rfc1350, rfc2347, rfc2348]
+  - name: Telnet
+    schemes: [telnet]
+    standard: RFC 854
+    summary: A remote text terminal over TCP, line by line, with no encryption.
+    cites: [rfc854]
+  - name: Dictionary Server Protocol (DICT)
+    schemes: [dict]
+    standard: RFC 2229
+    summary: Looks words up in dictionary databases and matches them by prefix or pattern.
+    cites: [rfc2229]
+  - name: Gopher
+    schemes: [gopher]
+    standard: RFC 1436
+    summary: Menus of documents and folders, the web's predecessor.
+    cites: [rfc1436]
+  - name: Simple Mail Transfer Protocol (SMTP)
+    schemes: [smtp, smtps]
+    standard: RFC 5321; RFC 3207 (STARTTLS), RFC 8314 (implicit TLS)
+    summary: Sends mail to a server, which delivers it to mailboxes.
+    cites: [rfc5321, rfc5322, rfc3207, rfc8314]
+  - name: Internet Message Access Protocol (IMAP)
+    schemes: [imap, imaps]
+    standard: RFC 9051
+    summary: Reads, searches and files mail in folders kept on the server.
+    cites: [rfc9051, rfc8314]
+  - name: Post Office Protocol version 3 (POP3)
+    schemes: [pop3, pop3s]
+    standard: RFC 1939; RFC 2449 (extensions)
+    summary: Downloads mail from one mailbox and deletes it on the server.
+    cites: [rfc1939, rfc2449, rfc8314]
+  - name: Lightweight Directory Access Protocol (LDAP)
+    schemes: [ldap, ldaps]
+    standard: RFC 4511; RFC 4516 (LDAP URLs)
+    summary: Searches and changes a directory of people, groups and machines, and checks their logins.
+    cites: [rfc4511, rfc4516, rfc2849]
+  - name: Server Message Block (SMB)
+    schemes: [smb, smbs]
+    standard: "[MS-SMB] (Microsoft)"
+    summary: Windows file sharing, reading and writing files on a share.
+    cites: [ms-smb, ms-nlmp]
+  - name: SOCKS
+    schemes: [socks5, socks5h]
+    standard: RFC 1928; RFC 1929 (user name and password)
+    summary: A proxy that relays any TCP connection, with the name resolved by the client (socks5) or the proxy (socks5h).
+    cites: [rfc1928, rfc1929]
+  - name: Real Time Streaming Protocol (RTSP)
+    schemes: [rtsp]
+    standard: RFC 2326
+    summary: Controls a media stream, setting it up, playing and pausing it.
+    cites: [rfc2326, rfc3550]
+  - name: Domain Name System (DNS)
+    schemes: [dns]
+    standard: RFC 1035; RFC 7858 (DNS over TLS)
+    summary: Answers questions about names, such as the address a host name stands for.
+    cites: [rfc1035, rfc7858]
+  - name: MQTT 3.1.1
+    schemes: [mqtt, mqtts]
+    standard: MQTT Version 3.1.1, OASIS Standard
+    summary: Lightweight publish and subscribe through a broker, with topics and retained messages, for devices.
+    cites: [mqtt311]
+  - name: MQTT 5
+    schemes: [mqtt5, mqtt5s, mqtt5+ws]
+    standard: MQTT Version 5.0, OASIS Standard
+    summary: MQTT with reason codes, properties and shared subscriptions, also carried over WebSocket.
+    cites: [mqtt5, rfc6455]
+  - name: Advanced Message Queuing Protocol (AMQP) 0-9-1
+    schemes: [amqp, amqps]
+    standard: AMQP 0-9-1 Specification
+    summary: Queues and exchanges in a broker, the protocol RabbitMQ speaks.
+    cites: [amqp091]
+  - name: AMQP 1.0
+    schemes: [amqp1, amqp1s]
+    standard: OASIS AMQP Version 1.0
+    summary: A message transfer protocol between peers and brokers, different from 0-9-1 despite the name.
+    cites: [amqp10]
+  - name: Simple Text Oriented Messaging Protocol (STOMP)
+    schemes: [stomp, stomps]
+    standard: STOMP Protocol Specification, Version 1.2
+    summary: Text frames to send to and subscribe to destinations on a message broker.
+    cites: [stomp12]
+  - name: Apache Kafka
+    schemes: [kafka, kafkas]
+    standard: Apache Kafka protocol guide
+    summary: Records appended to the partitions of a topic and read back by offset.
+    cites: [kafka-protocol]
+  - name: NATS
+    schemes: [nats, natss]
+    standard: NATS client protocol
+    summary: Text-based publish and subscribe on subjects, with request and reply.
+    cites: [nats-protocol]
+  - name: Redis
+    schemes: [redis, rediss]
+    standard: Redis serialization protocol (RESP)
+    summary: Commands to an in-memory key and value store, with expiry and publish and subscribe.
+    cites: [redis-resp]
+  - name: Extensible Messaging and Presence Protocol (XMPP)
+    schemes: [xmpp, xmpps]
+    standard: RFC 6120; RFC 6121 (instant messaging)
+    summary: Chat and presence as XML streams between clients and servers.
+    cites: [rfc6120, rfc6121]
+  - name: Constrained Application Protocol (CoAP)
+    schemes: [coap, coaps]
+    standard: RFC 7252; RFC 7641 (observing resources)
+    summary: A small HTTP-like protocol over UDP for constrained devices, with observable resources.
+    cites: [rfc7252, rfc7641]
+  - name: gRPC
+    schemes: [grpc, grpcs]
+    standard: gRPC over HTTP/2
+    summary: Remote procedure calls with Protocol Buffers messages over HTTP/2, including streams.
+    cites: [grpc-http2, rfc9113]
+  - name: SignalR
+    schemes: [signalr, signalrs]
+    standard: ASP.NET Core SignalR hub protocol
+    summary: Calls between a client and a hub, both ways, over WebSocket.
+    cites: [signalr-hub-protocol]
+  - name: Socket.IO
+    schemes: [socketio, socketios]
+    standard: Socket.IO protocol
+    summary: Named events in namespaces between a client and a server, over WebSocket.
+    cites: [socketio-protocol]
+  - name: WebTransport
+    schemes: [webtransport]
+    standard: WebTransport over HTTP/3 (Internet-Draft)
+    summary: Streams and datagrams between a client and a server over one HTTP/3 connection.
+    cites: [webtransport-http3, rfc9114, rfc9000]
+  - name: Amazon Simple Storage Service (S3)
+    schemes: [s3]
+    standard: Amazon S3 REST API
+    summary: Objects in buckets over HTTPS, each request signed with the caller's secret key.
+    cites: [aws-s3-api]
+  - name: Azure Blob Storage
+    schemes: [az]
+    standard: Azure Blob service REST API
+    summary: Blobs in containers over HTTPS, Microsoft's object store.
+    cites: [azure-blob-api]
+  - name: Google Cloud Storage
+    schemes: [gs]
+    standard: Cloud Storage XML API
+    summary: Objects in buckets over HTTPS, Google's object store.
+    cites: [gcs-xml-api]
+  - name: OCI Distribution
+    schemes: [oci]
+    standard: Open Container Initiative Distribution Specification
+    summary: Pushes and pulls container images, as manifests and content-addressed blobs, to and from a registry.
+    cites: [oci-distribution, oci-image-spec]
+  - name: Model Context Protocol (MCP)
+    schemes: [mcp, mcps, mcp+stdio]
+    standard: Model Context Protocol Specification, 2025-06-18
+    summary: JSON-RPC calls by which an AI agent lists and calls a server's tools; surl-mcp and curl-mcp are such servers.
+    cites: [mcp-spec]
+  - name: Echo
+    schemes: [echo]
+    standard: RFC 862
+    summary: A server that sends back whatever it is sent; the recipes use it as the simplest protocol of one's own.
+    cites: [rfc862]

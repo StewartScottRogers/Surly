@@ -345,6 +345,25 @@ def run(cmd):
         print(r.stderr.strip(), file=sys.stderr)
 
 
+def protocols_appendix(by_proto):
+    """The Protocols: every protocol the recipes use, numbered, with its URL schemes, the standard
+    that defines it, a summary, its sources and how many recipes use it (references/protocols.yml)."""
+    data = yaml.safe_load((BOOK / "references" / "protocols.yml").read_text(encoding="utf-8"))["protocols"]
+    rows = []
+    for n, p in enumerate(data, 1):
+        recipes = {k for s in p["schemes"] for k in by_proto.get(s, [])}
+        schemes = ", ".join(f"`{s}`" for s in p["schemes"])
+        cites = ", ".join(f"<<{c}>>" for c in p["cites"])
+        cell = lambda t: str(t).replace("|", "\\|")
+        rows.append(f"| {n} | *{cell(p['name'])}* +\n{schemes} | {cell(p['standard'])} | {cell(p['summary'])} | {cites} | {len(recipes)}")
+    return ("[appendix]\n== The Protocols\n\n"
+            f"The {len(data)} protocols the recipes use, with the URL schemes `surl` and `curl` give each, the standard that "
+            "defines it, and its sources in the bibliography. Recipes counts the recipes that use any of its schemes; "
+            "the next appendix lists them.\n\n"
+            "[cols=\"1,4,4,6,3,1\",options=\"header\"]\n|===\n| No. | Protocol | Standard | Summary | Sources | Recipes\n"
+            + "\n".join(rows) + "\n|===\n")
+
+
 def version_attributes():
     """AsciiDoc attributes for the versions a reader installs (ADR-0010), so the preface's install
     commands follow every re-pin: {surly-curl-version} and the like from packages.yml, one per
@@ -406,7 +425,7 @@ def main():
 
     (GEN / "spine.adoc").write_text("".join(spine), encoding="utf-8")
     (GEN / "index.json").write_text(json.dumps({"book": ident, "recipes": index}, indent=2), encoding="utf-8")
-    lines = ["// Generated. Do not edit.\n[appendix]\n== Recipes by Protocol\n"]
+    lines = ["// Generated. Do not edit.\n" + protocols_appendix(by_proto) + "\n[appendix]\n== Recipes by Protocol\n"]
     for p in sorted(by_proto):
         lines.append(f"\n=== {p}\n\n" + "".join(f"* <<{k}>>\n" for k in by_proto[p]))
     (GEN / "by-protocol.adoc").write_text("".join(lines), encoding="utf-8")

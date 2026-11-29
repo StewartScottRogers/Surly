@@ -63,6 +63,29 @@ def lint_programs(recipe, spec, pins):
     return found
 
 
+def protocol_findings(bib):
+    """references/protocols.yml, which the Protocols appendix is made from, names every URL scheme a
+    recipe uses exactly once, and cites only keys in the bibliography."""
+    import yaml
+    found = []
+    rel = "references/protocols.yml"
+    data = yaml.safe_load((BOOK / rel).read_text(encoding="utf-8"))["protocols"]
+    listed = [s for p in data for s in p["schemes"]]
+    for s in sorted({s for s in listed if listed.count(s) > 1}):
+        found.append(f"{rel}: scheme {s} is listed more than once")
+    used = {s for _, _, _, spec in recipes() for s in spec.get("protocols", [])}
+    for s in sorted(used - set(listed)):
+        found.append(f"{rel}: scheme {s} is used by a recipe but no protocol lists it")
+    for p in data:
+        for key in ("name", "schemes", "standard", "summary", "cites"):
+            if not p.get(key):
+                found.append(f"{rel}: {p.get('name', '?')}: no {key}")
+        for c in p.get("cites") or []:
+            if c not in bib:
+                found.append(f"{rel}: {p['name']}: reference '{c}' is not in the bibliography")
+    return found
+
+
 def main():
     findings = []
     # cross-references need every key, not every spec: folder names, so a half-written recipe
@@ -141,6 +164,8 @@ def main():
             for k, v in (c.get("expect") or {}).items():
                 if k.endswith("-matches") and isinstance(v, str) and re.search(r"(?<!\\)\\z", v):
                     findings.append(f"{rel}: case {c['id']}: {k} uses \\z, which older Python refuses; write \\Z")
+    if not only:
+        findings += protocol_findings(bib)
     for f in findings:
         print(f)
     print(f"{len(findings)} finding(s)")
