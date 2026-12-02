@@ -1,0 +1,19 @@
+# Copyright (c) 2026 Stewart Rogers.
+# Faults: a verifier lane's judgment of each broken recipe (ADR-0006 item 3, ADR-0011).
+#
+# One entry per recipe key, written by the lane that judged it, following the defaults in
+# Policy/Defaults.md ("A failing case: program or book", "Which program a fault belongs to"):
+#
+#   <recipe-key>:
+#     program: surl | curl | both | book
+#     reason: >-
+#       Why: which case fails, what the program did, and the upstream curl behaviour or
+#       program documentation that agrees with the recipe's claim.
+#     title: Make a one-shot MQTT 5 read wait for the retained message   # optional; imperative
+#     touches_surl: [Surl.Protocol.Mqtt]                                   # optional, per board
+#
+# Then `python3 Book/build/verify.py --program-tasks <Curl> <Surl>` files one task on each
+# named program's board for every broken recipe judged here that has none yet, and records
+# the pointer in its verified.yml. `book` files nothing: the recipe gets a revision task here.
+# A judgment for a recipe that now passes is ignored; delete it once the loop has closed.
+{}

@@ -24,6 +24,9 @@ Only the tools a recipe uses are needed, and only their versions are recorded.
 
 Usage:  python3 build/verify.py [-j N] [key ...]   (all recipes when no key is given;
         -j N or SURLY_JOBS=N runs N recipes side by side)
+        python3 build/verify.py --program-tasks <Curl> <Surl> [key ...]   (runs no cases: files a
+        task on the program's board for each broken recipe Factory/Faults.yml judges its fault,
+        and records it in verified.yml; see program_tasks.py and ADR-0011)
 Exit:   0 when every recipe passed; 1 when any failed or the binaries are missing.
 Then run build.py so the book shows the new status.
 """
@@ -426,6 +429,10 @@ def check_one(recipe, spec, bins, tool_versions, today):
               "platforms": platforms, "cases": results}
     if failures:
         record["failures"] = failures
+        # A broken recipe keeps its program tasks (--program-tasks) until it passes: the
+        # program's release then closes the loop, and a verified record carries none.
+        if previous.get("program_tasks"):
+            record["program_tasks"] = previous["program_tasks"]
     if WRITE[0]:
         (recipe / "verified.yml").write_text(
             "# Written by build/verify.py. Do not edit; re-run verify.py instead.\n"
@@ -449,7 +456,20 @@ def main():
                              "printed as flaky with its first failure (for CI, whose loaded runners lose races)")
     parser.add_argument("--shard", metavar="I/N",
                         help="run only every Nth recipe starting at the Ith (1-based), so N machines share the book")
+    parser.add_argument("--program-tasks", nargs=2, metavar=("CURL", "SURL"),
+                        help="run no cases: for each broken recipe judged the program's fault in Factory/Faults.yml, "
+                             "write a task on the Curl or Surl board (paths to those repositories) and record it "
+                             "in verified.yml (ADR-0011)")
     opts = parser.parse_args()
+    if opts.program_tasks:
+        from program_tasks import board_script, file_tasks
+        selected = [(recipe, spec) for _, _, recipe, spec in recipes(set(opts.keys) or None)]
+        repos = dict(zip(("curl", "surl"), opts.program_tasks))
+        for repo in repos.values():
+            board_script(repo)
+        lines = file_tasks(selected, repos, datetime.date.today().isoformat())
+        print("\n".join(lines) if lines else "No broken recipe is judged a program's fault without a task.")
+        return
     jobs, wanted = opts.jobs, set(opts.keys)
     WRITE[0] = not opts.no_write
     RETRY[0] = max(0, opts.retry_broken)
