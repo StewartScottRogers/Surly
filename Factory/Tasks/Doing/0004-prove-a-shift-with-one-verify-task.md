@@ -12,3 +12,4 @@ ADR-0006 item 6: the factory proves itself before it runs small. Task 0001 was f
 - [ ] The run is recorded in this task's Log: the agent command, how long it took, and the outcome
 ## Log
 - 2026-12-02 planner (interactive, at the author's "write them"): written; depends on 0003.
+- 2026-12-02 mechanic (interactive, at the author's "start 0004"): started; moved to Doing so the runner does not take this task itself. Wrote 0005, the verify task the shift will run.
