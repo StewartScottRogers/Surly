@@ -1,0 +1,13 @@
+# Test gateway: plaintext HTTP on 8080, metrics off. Targets: see entrypoint.sh (--allow-any-target unless
+# ALLOWED_ONLY=1, in which case only "target" and "target:80" below are allowed).
+[server]
+listen_addr = "0.0.0.0:8080"
+shutdown_grace_seconds = 1
+max_in_flight_requests = 128
+
+[forwarding]
+allowed_targets = ["target", "target:80"]
+
+[[generations]]
+x25519 = { key_id = 128 }
+seed = { env = "OBLIVIOUS_GATEWAY_SEED" }

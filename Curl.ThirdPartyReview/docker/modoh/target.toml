@@ -1,0 +1,14 @@
+## modoh-server 0.3.3 as ODoH target. Plain HTTP on 8080; a TLS terminator (Caddy) must sit in front,
+## because relays always forward to https://<targethost><targetpath>.
+listen_address = "0.0.0.0"
+listen_port = 8080
+## Must equal the Host header that reaches it (the TLS front end keeps the client's Host).
+hostname = "odoh-target.test"
+
+[target]
+path = "/dns-query"
+## Upstream plain-DNS resolver: must be IP:port (a name fails with "invalid socket address syntax"). CoreDNS at a fixed IP in the smoke test.
+upstream = "10.239.4.53:53"
+error_ttl = 2
+max_ttl = 604800
+min_ttl = 10

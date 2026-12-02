@@ -1,0 +1,58 @@
+# IPv4 version of connect-ip-go v0.8.0 integration/docker-compose.yml, using one image (curlreview/connect-ip:1).
+# Run: PREFIX=h4 TESTCASE=ping docker compose -p h4-cip up --exit-code-from client
+# TESTCASE: ping | http | http3 | filtertcp (set FILTER_IP_PROTOCOL=6 for filtertcp) | filetransfer
+services:
+  proxy:
+    image: curlreview/connect-ip:1
+    container_name: ${PREFIX:-cip}-proxy
+    hostname: proxy
+    init: true
+    environment:
+      - ROLE=proxy
+      - PROXY_ADDR=194.166.0.2
+      - PROXY_PORT=443
+      - ASSIGN_ADDR=194.166.0.10
+      - ROUTE=194.166.100.0/24
+      - FILTER_IP_PROTOCOL=${FILTER_IP_PROTOCOL:-0}
+      - GATEWAY_IPV4=194.166.100.2
+    cap_add: [NET_ADMIN]
+    devices: ["/dev/net/tun:/dev/net/tun"]
+    ports: ["127.0.0.1:${PROXY_HOST_PORT:-39610}:443/udp"]
+    networks:
+      clientnet: {ipv4_address: 194.166.0.2}
+      servernet: {ipv4_address: 194.166.100.2}
+  client:
+    image: curlreview/connect-ip:1
+    container_name: ${PREFIX:-cip}-client
+    hostname: client
+    environment:
+      - ROLE=client
+      - TESTCASE=${TESTCASE:-ping}
+      - PROXY_ADDR=194.166.0.2
+      - PROXY_PORT=443
+      - SERVER_ADDR=194.166.100.3
+    cap_add: [NET_ADMIN]
+    devices: ["/dev/net/tun:/dev/net/tun"]
+    depends_on: [proxy, server]
+    networks:
+      clientnet: {ipv4_address: 194.166.0.3}
+  server:
+    image: curlreview/connect-ip:1
+    container_name: ${PREFIX:-cip}-server
+    hostname: server
+    init: true
+    environment:
+      - ROLE=server
+      - GATEWAY=194.166.100.2
+    cap_add: [NET_ADMIN]
+    networks:
+      servernet: {ipv4_address: 194.166.100.3}
+networks:
+  clientnet:
+    driver: bridge
+    driver_opts: {com.docker.network.bridge.enable_ip_masquerade: 'false'}
+    ipam: {config: [{subnet: 194.166.0.0/24}]}
+  servernet:
+    driver: bridge
+    driver_opts: {com.docker.network.bridge.enable_ip_masquerade: 'false'}
+    ipam: {config: [{subnet: 194.166.100.0/24}]}

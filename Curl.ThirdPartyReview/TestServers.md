@@ -11,6 +11,10 @@ in the same commit as the report.
 - Four images are now superseded (listed at the end). Only RTMP is deliberately not downloaded.
 - Smoke checks used reference curl or the protocol's own client, never the .NET port.
 
+**Round 3 (2026-12-02):** research found ~82 new candidates; the 44 High rows (IIS FTP excepted) were pulled or built
+and smoke-tested by 5 agents in ~45 minutes: **44 pass, 19 of them with limits, none failed.** Results, pins and
+limits are in "Round 3 smoke results" near the end; the rows are not yet folded into the Part A / Part B tables.
+
 ## How Docker is used
 
 - The .NET port under test is **never** run inside Docker. It runs on the Windows host (`curl.exe`) and in WSL Ubuntu
@@ -30,7 +34,12 @@ in the same commit as the report.
   run `docker/gen-test-certs.sh` first (it writes the certificates for coredns, unbound, docker-auth, maddy, sftpgo,
   dnsdist/dnsproxy and haproxy).
 - Run commands in Git Bash need `MSYS_NO_PATHCONV=1` whenever they mount files or pass `/`-leading arguments. Discard
-  output with `-o /dev/null`, never `-o NUL` (Git Bash writes a real file named `nul`).
+  output with `-o /dev/null`, never `-o NUL` (Git Bash writes a real file named `nul`). Two more traps (2026-12-02):
+  `wsl curl … -o /dev/null` **without** `MSYS_NO_PATHCONV=1` also writes `nul` (Git Bash rewrites the path for
+  `wsl.exe`); and Git for Windows curl's `-o /dev/null` **with** `MSYS_NO_PATHCONV=1` exported fails with exit 23. Set
+  the variable per command, only for `wsl`/`docker` calls, or use `-o /dev/null` via `wsl -e`.
+- `wsl.exe` turns some curl exit codes into its own (curl 67 came back as 127 `WSL_E_USER_NOT_FOUND`). Read the real
+  code with `wsl -e sh -c 'curl …; echo rc=$?'`.
 
 ## Colour key for images
 
@@ -64,7 +73,19 @@ Re-check markers with `docker images` whenever this file is updated.
   `j�rg`). Send UTF-8 mail addresses and user names from WSL.
 - **`--haproxy-clientip`:** the two reference curls write different destination addresses into the PROXY header
   (Git for Windows: the client IP; WSL: 127.0.0.1). Compare only the source address.
-- **WSL curl 8.18** has no HTTP/3. No reference client here speaks HTTP/3; only aioquic was used.
+- **WSL curl 8.18** has no HTTP/3. Neither host reference speaks HTTP/3. Since 2026-12-02 two container clients do:
+  🔴→🟢 `i81b4u/byo-curl:8.23.0-2026120101` (HTTP/3 + ECH) and 🔵 `curlreview/curl-fedora:1` (curl 8.21, HTTP/3, no
+  ECH). Run them on the server's Docker network or against `host.docker.internal`.
+- **Neither reference curl has FTP Kerberos**: curl 8.17 removed it (`--krb is deprecated and has no function
+  anymore`, then 530). Judge the port's `--krb` against MIT `gssftp` and RFC 2228 (`curlreview/gssftpd:1`).
+- **Git for Windows NTLM (SSPI) cannot log in to Cyrus or Exim** (0x80090302 / exit 94: their NTLM challenge has no
+  target info). Use WSL curl as the NTLM reference for IMAP/POP3/SMTP. C curl has no SCRAM at all.
+- **Git for Windows curl (WinLDAP)** needs `-u DN:pw` or `-u ":"` (without it, it tries a Negotiate bind → 38) and has
+  no StartTLS (exit 4). Neither reference curl sends the LDAP paged-results control.
+- **WSL curl 8.18 treats a mid-body HTTP/2 RST_STREAM(NO_ERROR) as a clean end** (exit 0, truncated body). Compare the
+  port's behaviour with that, not with "must fail".
+- **Digest `auth-int` with a request body**: C curl hashes an empty body, so the server answers 401. Git for Windows
+  curl cannot do `auth-int` at all (exit 94).
 - **C curl's command line can only send RTSP OPTIONS** (`-X DESCRIBE` still sends OPTIONS). RTSP comparisons with the
   reference are limited to OPTIONS.
 - **curl's SMB is SMB1 only**: Samba needs `server min protocol = NT1` (and `ntlm auth = yes`).
@@ -124,7 +145,7 @@ Re-check markers with `docker images` whenever this file is updated.
 |---|---|---|---|---|
 | amqp / amqps | Ready | 🟢 `rabbitmq:4.4.0-alpine` | — | AMQP 0-9-1 and 1.0 share port 5672 in 4.x. Queues must be durable. |
 | amqp1 / amqp1s | Ready | 🟢 `rabbitmq:4.4.0-alpine`; 🟢 `apache/activemq-artemis:2.44.0-alpine` | `artemis` | Artemis AMQP smoke uses its own CLI. No TLS configured. |
-| az / abfs / abfss | Ready (limits) | 🟢 `mcr.microsoft.com/azure-storage/azurite:3.37.0`; 🟢 `floci/floci-az:0.17.0` | `azurite` | Azurite: blobs with Shared Key. floci-az: the **Data Lake (dfs) endpoint** — filesystem/dir/file create, append, flush, read, list, rename, ACLs — but only with `Host: {account}.dfs.core.windows.net` (path style returns 501), and it **never checks signatures**. Use it for abfs paths, not for signing. |
+| az / abfs / abfss | Ready (limits) | 🟢 `mcr.microsoft.com/azure-storage/azurite:3.38.0`; 🟢 `floci/floci-az:0.17.0` | `azurite` | Azurite: blobs with Shared Key. floci-az: the **Data Lake (dfs) endpoint** — filesystem/dir/file create, append, flush, read, list, rename, ACLs — but only with `Host: {account}.dfs.core.windows.net` (path style returns 501), and it **never checks signatures**. Use it for abfs paths, not for signing. |
 | coap / coaps | Ready | 🔵 `curlreview/coap:1` (libcoap 4.3.4) | `coap` | Plain, PSK (`curl`/`secretPSK`) and certificate coaps over UDP and TCP pass. Cert generated at build time. No RPK. |
 | dns | Ready | 🟢 `coredns/coredns:1.15.0`; 🟢 `klutchell/unbound:1.26.2`; 🟢 `powerdns/dnsdist-20:2.0.11`; 🟢 `adguard/dnsproxy:v0.86.0`; client 🟢 `cznic/knot:v3.6.2` | `coredns`, `unbound`, `dnsdist`, `dns-review` | **DNS over QUIC now has two servers** (dnsdist, dnsproxy), plus DoH3. dnsdist's DoH is HTTP/2 only (505 for HTTP/1.1) and its backend must be an IP; dnsproxy needs `--entrypoint /opt/dnsproxy/dnsproxy`. `kdig +quic/+tls` is the DoQ/DoT client. |
 | gs | Ready (limits) | 🟢 `fsouza/fake-gcs-server:1.56.1`; 🟢 `floci/floci-gcp:0.13.0` | — | fake-gcs: JSON API. floci-gcp: **XML API PUT/GET/list/DELETE** (path style; create the bucket via JSON). Neither checks GOOG4-HMAC signatures. |
@@ -177,7 +198,7 @@ pins below; always name the pin in a repro. Sizes are on disk.
 | 🟢 `prosodyim/prosody:13.0@sha256:62b053fd…`, 🟢 `ghcr.io/processone/ejabberd:26.09.1` | 261, 137 MB | |
 | 🟢 `registry:2.8.3`, 🟢 `cesanta/docker_auth:1.14.0` | 37, 79 MB | |
 | 🟢 `chrislusf/seaweedfs:4.54`, 🟢 `pgsty/minio:RELEASE.2026-08-04T00-00-00Z` | 1.08 GB, 216 MB | |
-| 🟢 `mcr.microsoft.com/azure-storage/azurite:3.37.0`, 🟢 `floci/floci-az:0.17.0` | 596, 194 MB | |
+| 🟢 `mcr.microsoft.com/azure-storage/azurite:3.38.0`, 🟢 `floci/floci-az:0.17.0` | 509, 194 MB | 3.38.0 replaces 3.37.0 (2026-12-02). `docker/azurite/azsk.py` signs Shared Key requests. |
 | 🟢 `fsouza/fake-gcs-server:1.56.1`, 🟢 `floci/floci-gcp:0.13.0` | 84, 286 MB | |
 | 🟢 `nginx:1.30.8-alpine`, 🟢 `httpd:2.4.71-alpine`, 🟢 `caddy:2.11.9-alpine`, 🟢 `mccutchen/go-httpbin:2.26.0` | 101, 96, 92, 21 MB | |
 | 🟢 `ubuntu/squid:6.6-24.04_edge`, 🟢 `mitmproxy/mitmproxy:12.3.1`, 🟢 `gogost/gost:3.3.3`, 🟢 `haproxy:3.2.27-alpine` | 337, 355, 87, 58 MB | |
@@ -292,7 +313,7 @@ protocol list was re-read from .NET commit `19d21f2`: the same 20 libraries as b
 | Digest SHA-512-256 and `userhash` | build lighttpd (Alpine 1.4.85) |
 | brotli/zstd from a real server | build lighttpd; `traefik:v3.8.0` |
 | HTTP/3 reference client (and ECH client) | `i81b4u/byo-curl:8.23.0-2026120101`; build Fedora 45 curl |
-| ECH server | build OpenSSL 4.0 `s_server` on `fedora:45` (nginx `ssl_ech_file` there is Probable) |
+| ECH server | build OpenSSL 4.0 `s_server` on `fedora:45`; nginx `ssl_ech_file` there also works (confirmed in round 3) |
 | Scripted HTTP/2 GOAWAY / RST_STREAM | build gRPC `test/http2_test` negative server |
 | RTSP second implementation | build live555 (Debian sid `livemedia-utils` 2026.11.22) |
 | FTP `--krb` | build MIT krb5-appl `gssftpd` with `curlreview/krb5-kdc:1` (WSL curl only) |
@@ -306,6 +327,9 @@ protocol list was re-read from .NET commit `19d21f2`: the same 20 libraries as b
 | Second WebTransport / SignalR / Socket.IO / MCP | `martenseemann/webtransport-go-interop:v0.14.0`; `mcr.microsoft.com/signalr/signalr-emulator:1.7.2`; build python-socketio 5.18.1; Spring AI MCP demo + MCP conformance harness |
 
 ### High priority
+
+All rows below except IIS FTP were pulled or built and smoke-tested on 2026-12-02: see "Round 3 smoke results". The
+🔴/🔵 markers in this table are as researched.
 
 | Area | Image (verified tag) | What it adds |
 |---|---|---|
@@ -377,7 +401,7 @@ Rejected this round: `mochimqtt/server`, `bytebeamio/rumqttd`, `helia-http-gatew
 ### Pin upgrades for images already in use
 
 - `mcr.microsoft.com/azure-storage/azurite:3.37.0` → `3.38.0`: fixes Shared Key checking when both `Date` and
-  `x-ms-date` are sent.
+  `x-ms-date` are sent. **Done 2026-12-02** (smoke-tested; 3.37.0 stays cached).
 
 ### Still no image (current list)
 
@@ -393,6 +417,10 @@ Rejected this round: `mochimqtt/server`, `bytebeamio/rumqttd`, `helia-http-gatew
 - **CoAP with RPK, block-wise, observe:** nothing maintained; rebuild `curlreview/coap` on libcoap 4.3.5 with GnuTLS.
 - **STOMP 1.0/1.1-only server, scriptable malformed HTTP/3 server, RFC 3229 server, vsock endpoint:** none found.
 - **WAMP router:** not searched (Crossbar is the obvious candidate).
+- **`--webdav-sync` (RFC 6578 `sync-collection`):** neither dufs nor hacdias/webdav supports it (found in round 3
+  smoke tests). Pull the Medium candidate `ghcr.io/jelmer/xandikos:v0.4.11`, or keep a mock.
+- **A real OHTTP relay:** only gateways are smoke-tested; relays (`kpcyrd/ocloak`, `thibmeu/ohttp-relay`) are Medium.
+- **A reference client for MASQUE, ODoH, OHTTP and Privacy Pass:** none; round 3 used each project's own client.
 
 ### Config-only additions (no new image)
 
@@ -400,10 +428,73 @@ nginx `early_hints` (103) and `keepalive_requests N` (HTTP/2 GOAWAY after N requ
 listener (MQTT over WS without EMQX); NATS JetStream, NKey/JWT and TLS on the pinned image; `apache/kafka` SASL
 PLAIN/SCRAM and TLS; RabbitMQ STOMP over TLS and STOMP 1.0/1.1 negotiation.
 
+## Round 3 smoke results (2026-12-02)
+
+Five agents (h1 HTTP/TLS, h2 other original, h3 extended protocols, h4 privacy/tunnel options, h5 HTTP extension
+options) pulled or built every High row except IIS FTP, and smoke-tested each with reference curl or the project's own
+client, never the port. Each folder's `README.md` has the run and smoke commands. 🟢 = pulled and pinned, 🔵 = built.
+Keys, keytabs and seeds are generated at build or start time and never committed (the RFC 9421 test keys in
+`httpsig-verify` and Azurite's dev key in `azurite/azsk.py` are published test values).
+
+### Part A (original protocols)
+
+| Area | Status | Image as pinned | `docker/` | Proven | Limits |
+|---|---|---|---|---|---|
+| HTTP Digest SHA-512-256 / userhash, br, zstd, mTLS | Ready (limits) | 🔵 `curlreview/lighttpd:1` (lighttpd 1.4.85 source + Nettle, `alpine:3.24.4`) | `lighttpd` | WSL `--digest` picks SHA-512-256 from a 3-algorithm 401; SHA-256, userhash pass; br/zstd/gzip; h2; client certs (401 vs handshake refusal on two ports) | Alpine's package cannot do SHA-512-256, hence the source build. No `auth-int`. `stale`/`nextnonce` untested. Git for Windows Digest fails (SSPI). |
+| HTTP encodings, PROXY protocol, HTTP/3 | Ready (limits) | 🟢 `traefik:v3.8.0@sha256:00c97349…`, 🟢 `traefik/whoami:v1.12.0@sha256:c4717a8d…` | `traefik` | zstd/br/gzip by q-value, server preference zstd; `--haproxy-clientip` → `X-Real-Ip`; HTTP/3 200 | PROXY header is optional (no "required" test). Self-signed default cert. |
+| HTTP/3 + ECH reference client | Ready | 🟢 `i81b4u/byo-curl:8.23.0-2026120101@sha256:cfbea717…` | `byo-curl` | curl 8.23, OpenSSL 4.1.1, ngtcp2 1.26; `--http3-only` 200 | One-person build: cross-check with Fedora curl. |
+| HTTP/3 reference client (distro) | Ready (limits) | 🔵 `curlreview/curl-fedora:1` (`fedora:45@sha256:a7d72ba2…`, curl-8.21.0-9.fc45) | `curl-fedora` | HTTP/3 200 from caddy, traefik, `host.docker.internal` | No ECH (`--ech` exit 2). |
+| ECH server | Ready (limits) | 🔵 `curlreview/ech:1` (fedora:45, openssl-4.0.3, nginx-1.30.7) | `ech` | `--ech hard` succeeds; wrong config → exit 101 with retry_configs; GREASE; **nginx `ssl_ech_file` works** (HTTP/2) | `s_server` mode is one connection at a time; use nginx mode. curl 8.23 does not retry with retry_configs. Clients need `--ech ecl:`. |
+| HTTP/2 GOAWAY / RST_STREAM / max streams / padding | Ready (limits) | 🔵 `curlreview/h2-negative:1` (grpc `4d052614`, h2 2.6.1, `python:3.12.16-slim`) | `h2-negative` | GOAWAY → new connection for request 2; max_streams; padding | Upstream Python 2 code, patched. RST is NO_ERROR, and WSL curl exits 0 with a truncated body. gRPC-framed POST, h2c only. |
+| Malformed TLS servers | Ready (limits) | 🟢 `ghcr.io/tls-attacker/tlsanvil:v1.7.1@sha256:7137ab5b…` | `tlsanvil` | Client mode with `trigger.sh` → host `trigger-listener.py` → curl; feature extraction and 44/452 tests ran | A full run is long. Point the listener at the port's `curl.exe` and diff `report.json` with a reference run. Stop the listener by PID. |
+| HTTP Digest `auth-int`, scripted replies | Ready (limits) | 🟢 `sharat87/httpbun:e6260370…@sha256:f1e54135…` | `httpbun` | `auth-int` 200 (no body); `/mix` status, headers, cookies, body, redirect, delay | `auth-int` with a body → 401 (C curl hashes an empty body). Absolute `r=` → 403. Use `wsl -e curl` (bash splits at `&`). |
+| `--aws-sigv4` for STS / SQS | Ready (limits) | 🟢 `motoserver/moto:5.2.6@sha256:344e076f…` | `moto` | Good key 200; wrong secret 403 `SignatureDoesNotMatch`; unknown key 403 `InvalidClientTokenId` | `INITIAL_NO_AUTH_ACTION_COUNT=3`. Region in the scope is not checked. No Authorization → 500. |
+| SFTP / SCP third stack | Ready | 🔵 `curlreview/asyncssh:1` (asyncssh 2.24.2) | `asyncssh` | Password, key, kbd 1 prompt; 2 prompts → 67; `--hostpubsha256`/`--hostpubmd5`; wrong host key → 60 | Full server-sig-algs list crashes WSL libssh2 1.11.1 ("double free"): default `SIGALGS` is short; `-e SIGALGS=` restores the crash as a robustness case. Git for Windows needs `HOSTKEY=rsa` and a PEM key. |
+| SMB1 second server | Ready | 🔵 `curlreview/impacket-smb:1` (impacket 0.13.1, patched) | `impacket-smb` | WSL download, upload; wrong password 67; missing file 78 | Stock impacket accepts any password on curl's login path: `patch_basic_auth.py` adds the check (build fails if upstream changes). `-smb2support` still falls back to SMB1. |
+| TELNET options | Ready | 🔵 `curlreview/inetutils-telnetd:1` (inetutils 2:2.6-3+deb13u3) | `inetutils-telnetd` | `-t TTYPE`, `XDISPLOC`, `NEW_ENV` arrive as TERM, DISPLAY, USER, FOO (both curls); `NEW_ENV=USER,x` skips login | Debian's CVE-2026-24061 fix drops env vars not named in `ACCEPT_ENV`. Syntax is `NEW_ENV=name,value`. |
+| gopher + native gophers | Ready | 🔵 `curlreview/geomyidae:1` (v0.99 @ `a50f344d`, libretls) | `geomyidae` | Menus, text, type-7 search, `-k gophers://` (one port for both) | Set `GPORT` to the published port. Build needs outbound git:// (9418). |
+| LDAP referrals, StartTLS, large results | Ready | 🟢 `openidentityplatform/opendj:5.2.0@sha256:111f7270…` | `opendj` | WSL search, ldaps, `--ssl-reqd` StartTLS, 250 entries, referral → 39, wrong bind → 67 | WinLDAP needs `-u`, has no StartTLS. No reference sends paged results. 611 MB. |
+| IMAP / POP3 SASL incl. NTLM | Ready (limits) | 🔵 `curlreview/cyrus:1` (cyrus-imapd 3.10.2-1+deb13u2) | `cyrus` | PLAIN, LOGIN, CRAM-MD5, DIGEST-MD5 (both curls); NTLM (WSL); imaps, pop3s, STARTTLS/STLS | Git for Windows NTLM fails (SSPI). SCRAM testable for the port only. |
+| SMTP SASL incl. NTLM | Ready (limits) | 🔵 `curlreview/exim:1` (exim4-daemon-heavy 4.98.2-1+deb13u6) | `exim` | NTLM (WSL), PLAIN, LOGIN, CRAM-MD5 (both); smtps, STARTTLS; no auth → 55 | Git for Windows NTLM → 94. Without a URL path curl sends `EHLO <upload file name>`. |
+| RTSP second implementation | Ready | 🔵 `curlreview/live555:1` (`debian:sid-20261123-slim`, livemedia-utils 2026.11.22-1) | `live555` | OPTIONS (both curls); `openRTSP` DESCRIBE, interleaved SETUP, PLAY, RTSP over HTTP | References send only OPTIONS. If sid drops the version, use snapshot.debian.org. |
+| FTP `--krb` | Ready (limits) | 🔵 `curlreview/gssftpd:1` (krb5-appl 1.0.3 + OpenMandriva patches) + 🔵 `curlreview/krb5-kdc:1` | `gssftpd` | `gssftp` ADAT, PROT P/S/C, get/ls/put; plain login with both curls (`FTPD_OPTS="-l -d"`) | No reference curl has `--krb` (removed in 8.17). Keytab copied in at run time. |
+
+### Part B (extended protocols and extension options)
+
+| Area | Status | Image as pinned | `docker/` | Proven | Limits |
+|---|---|---|---|---|---|
+| dns: DoH (HTTP/1.1, HTTPS), DoT, DoQ | Ready | 🟢 `technitium/dns-server:15.6.2` | `technitium` (`setup.sh`) | Git for Windows `--doh-url` http and https; kdig UDP, `+tls`, `+quic` | Plain-HTTP DoH needs the ACL `setup.sh` sets. DoQ via `host.docker.internal` fails (`--network host` works). DoH3 untested. No JSON API. |
+| grpcs native TLS / mTLS | Ready | 🟢 `ghcr.io/bavix/gripmock:3.23.8` | `gripmock` | reflection v1, statuses, server stream, deadline; TLS and mTLS refusal | One container is plaintext **or** TLS. Wrong mode shows only as a timeout. Key files need `chmod 644`. |
+| `--connect-rpc` JSON | Ready | 🔵 `curlreview/connect-demo:1` (examples-go `3fcc9258`) | `connect-demo` | Connect JSON 200; bad JSON 400; unknown 501; GET; h2c; grpcurl reflection and stream | No TLS. No health service. Replies are random text. |
+| kafka OAUTHBEARER | Ready | 🟢 `quay.io/strimzi/kafka:1.3.1-0-kafka-4.3.0` + cached Keycloak | `kafka-oauth` | Produce/consume with client credentials (inside and via host listener); wrong secret and unsecured token refused | `KC_HOSTNAME` must fix `iss`. JAAS needs `unsecuredLoginStringClaim_sub`. No SASL_SSL/SCRAM. 1.15 GB. |
+| mcp with OAuth (second implementation) | Ready | 🟢 `springdocdemos/demo-spring-boot-mcp:fbdd92b9…` + `…-authorization-server:` same | `spring-mcp` | 401 + `resource_metadata`; token → initialize, tools/list (SSE), tools/call; bad token 401 | `iss` must equal `OAUTH2_ISSUER_URI` (fetch with `--connect-to`). No TLS. One tool calls the internet. |
+| mcp client conformance | Ready (limits) | 🔵 `curlreview/mcp-conformance:1` (`@modelcontextprotocol/conformance@0.1.16`) | `mcp-conformance` | 32 server + 26 client scenarios; initialize and tools_call PASS; auth negative control FAILs as it should | Client must run beside the harness: for the port, run with `npx` on the host. |
+| signalr second implementation | Ready | 🟢 `mcr.microsoft.com/signalr/signalr-emulator:1.7.2` | `signalr-emulator` (`jwt.py`) | JWT negotiate (401 without/wrong); long polling; REST broadcast and user send | WebSockets, SSE, MessagePack offered but untested. Serverless only. |
+| socketio second implementation | Ready | 🔵 `curlreview/socketio-py:1` (python-socketio 5.18.1) | `socketio-py` | EIO4 polling, echo + ack, `/admin` auth, TLS; websocket via python client | Cert names localhost only. Git for Windows `--cacert` needs a relative path. |
+| webtransport second implementation | Ready | 🟢 `martenseemann/webtransport-go-interop:v0.14.0` | `webtransport-go` (`wt-get.py`) | Subprotocol negotiation; bidi, uni, datagram hashes match; aioquic client via host UDP | One session per process. `transfer` on both sides deadlocks. |
+| s3 strict SigV4 | Ready | 🟢 `andrewgaul/s3proxy:4.3.0` | `s3proxy` (`presign.py`) | `--aws-sigv4` PUT/GET/list; wrong key, anonymous, tampered presign → 403; bad payload hash rejected | `aws-chunked` untested (no reference sends it). 1.5 GB. |
+| az (pin bump) | Ready | 🟢 `mcr.microsoft.com/azure-storage/azurite:3.38.0` | `azurite` (`azsk.py`) | Shared Key 201/200; `Date` + `x-ms-date` → 200; bad signature 403 | Container names ≥ 3 characters. |
+| `--content-digest`, `--segments`, `--checksum` | Ready | 🔵 `curlreview/geminabox:1` (geminabox 4.1.1, `ruby:3.4.13-alpine3.24`) | `geminabox` | `Repr-Digest` equals SHA-256 of the full body, also on 206 | No `Content-Digest`, no `Want-*`. Bad ranges → 200, never 416. |
+| `--privacy-pass` | Ready (limits) | 🔵 `curlreview/privacypass:1` (privacypass-config `fbed718`, `node:22.23.5-bookworm-slim`) | `privacypass` | 401 `PrivateToken` challenge; directory; issue → redeem 200 (`redeem.mjs`); tampered token 400 | No attester. 1.65 GB (workerd needs glibc). Same host and container port numbers. |
+| `--masque` CONNECT-UDP | Ready (limits) | 🔵 `curlreview/masque-udp:1` (masque-go v0.6.0) | `masque-udp` | HTTP/3 to Caddy through CONNECT-UDP, in-network and via udp/39600 | Only quic-go's own client. Needs Go 1.26. |
+| `--masque` CONNECT-IP | Ready (limits) | 🔵 `curlreview/connect-ip:1` (connect-ip-go v0.8.0) | `connect-ip` | Upstream integration: ping, http, http3, 1 MiB transfer, TCP filter | NET_ADMIN + `/dev/net/tun`. Fixed subnets: one copy at a time. IPv4 only. |
+| `--odoh-proxy`, `--odoh-target` | Ready | 🟢 `jqtype/modoh-server@sha256:42bad512…` (0.3.3) + 🔵 `curlreview/odoh-client:1` | `modoh` | Client → relay → target answers; `/.well-known/odohconfigs` 200 | Relay forwards only over https: Caddy TLS front end, upstream as IP:port. |
+| `--ohttp-relay`, `--ohttp-keys` | Ready | 🔵 `curlreview/ohttp-gateway:1` (oblivious-gateway-rs v0.3.1; ohttp-client v0.8.0) | `ohttp-gateway` | `/ohttp-keys` (X25519 + X-Wing); round trip with both; garbage → 400 | Keys change per start. A gateway, not a relay. |
+| `--wireguard` | Ready | 🔵 `curlreview/wireproxy:1` (wireproxy v1.1.3) | `wireproxy` | Both reference curls fetch through a wireproxy client peer (tunnel and HTTP proxy) | Keys from env (`wg genkey`). One peer. |
+| `--httpsig-*` | Ready | 🔵 `curlreview/httpsig-verify:1` (yaronf/httpsign v0.6.5, Go 1.27.4) | `httpsig-verify` | hmac-sha256 and ed25519 valid → 200; changed header/path/method or unsigned → 401 | Needs `@method @authority @path` and `created` within 300 s. Built-in `sign` subcommand makes test requests. |
+| `--ratelimit-pace`, `--structured-fields` | Ready | 🔵 `curlreview/ratelimit:1` (express-rate-limit 8.7.5) | `ratelimit` | draft-8, draft-7 and draft-6 header shapes; 429 + `Retry-After` | `pk` hashes the client IP (differs host vs WSL). |
+| `--cache-dir` | Ready | 🟢 `varnish:9.1.0` + go-httpbin | `varnish` | MISS/HIT with `Age`; 304 on INM and IMS; `Vary` | go-httpbin `/cache` sends `… UTC` dates, so IMS is ignored there. |
+| `--cache-dir` with RFC 9211 `Cache-Status` | Ready (limits) | 🟢 `darkweak/souin:v1.7.10` + go-httpbin | `souin` | `Cache-Status` miss/stored then hit with ttl; 304; `no-store` detail | `key=` holds the URL as a bare token, invalid when the URL has a query: strict SF checks on `/cache/N` only. |
+| `--sse` | Ready (limits) | 🔵 `curlreview/nchan:1` (nginx 1.30.8-r1 + nchan 1.30.8-r1 = Nchan 1.3.8) | `nchan` | Publish by POST; subscribe; `Last-Event-ID` resume returns only later messages; `event:` lines | No `retry:` field. The stream never ends: use `-m`. Ids are time-based. |
+| `--jsonrpc` | Ready | 🟢 `ghcr.io/foundry-rs/foundry:v1.10.1` (`--entrypoint anvil`) | — | Single, batch, -32601, -32602, -32700, -32600; notification → 204 empty | Errors come as HTTP 200. 899 MB. |
+| `--webdav-list` | Ready (limits) | 🟢 `sigoden/dufs:v0.47.0`; 🟢 `ghcr.io/hacdias/webdav:v5.18.0` | `webdav` | MKCOL, PUT, ETag 304, range 206, PROPFIND depth 1; hacdias depth infinity 207 | dufs: depth infinity 400, no `getetag`, empty PROPPATCH prop. Neither stores dead properties nor does `sync-collection`. |
+| `--oauth2-*` device flow, `--dpop` | Ready (limits) | 🔵 `curlreview/oidc-provider:1` (oidc-provider 9.16.0) | `oidc-provider` | `authorization_pending`, `slow_down`, scripted approve → token, `access_denied`, `expired_token`; `use_dpop_nonce` + `DPoP-Nonce`, replay and wrong htu refused | `slow_down` is added by the wrapper (re-poll within 5 s). No `interval` in the device response. `ISSUER` must equal the published URL. |
+
 ## Open follow-ups
 
 - Smoke-test still-untested pairings: gophers and smbs behind HAProxy, squid NTLM and CONNECT, mosquitto TLS listener,
   MQTT over WebSocket on EMQX, STOMP over TLS, Kerberos from the Windows host, Kafka with SASL/TLS.
 - Decide whether to run IIS in a Windows-containers session (now also covers FTP MS-DOS LIST).
-- Pull, build and smoke-test the round 3 High candidates (43 rows), then the 2026-11-25 Medium list.
+- Fold the round 3 smoke results into the Part A / Part B tables and the pinned-images list.
+- Pull and smoke-test the Medium lists (2026-11-25 and round 3).
 - Decide RTMP: `ossrs/srs:v7.0.218` is a maintained alternative to `tiangolo/nginx-rtmp`.

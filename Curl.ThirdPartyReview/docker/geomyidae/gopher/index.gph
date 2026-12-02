@@ -1,0 +1,6 @@
+geomyidae test server for curl reviews
+[0|hello.txt|/hello.txt|server|port]
+[1|sub directory|/sub|server|port]
+[0|CGI: environment|/env.cgi|server|port]
+[7|search (type 7)|/env.cgi|server|port]
+[h|web link|URL:https://example.com/|server|port]

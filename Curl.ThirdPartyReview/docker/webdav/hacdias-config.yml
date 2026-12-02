@@ -1,0 +1,10 @@
+# ghcr.io/hacdias/webdav:v5.18.0 config: mount at /config.yml and pass --config /config.yml.
+address: 0.0.0.0
+port: 6065
+directory: /data
+permissions: CRUD
+behindProxy: false
+debug: true
+users:
+  - username: user
+    password: pass
