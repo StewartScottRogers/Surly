@@ -261,6 +261,9 @@ Docker Hub (stale; use ghcr), the published badssl.com image (aged certificates)
 
 ### No image exists: keep a mock or build one
 
+As of 2026-11-25. Round 3 (next section) found a server or a build for most of these; its "Still no image" list is
+the current one.
+
 ECH server (needs nginx + OpenSSL 4.0), Digest `userhash`/SHA-512-256, HTTP/2 push and scripted GOAWAY, RTSP second
 implementation (build live555), FTP IIS-style LIST, FTP `--krb`, smbs natively, MASQUE (CONNECT-UDP/IP), Privacy Pass
 issuer, Compression Dictionary Transport, Certificate Transparency end to end, positive DANE (needs public DNSSEC),
@@ -274,9 +277,133 @@ Mosquitto TLS listener with client certificates (bump to `2.1.4-alpine`); Doveco
 wrong-audience tokens through Dovecot); `--ssh-jump` via openssh-server with `AllowTcpForwarding yes`; nginx HTTP/3,
 TLS 1.0/1.1-only, OCSP stapling and early data; Apache `mod_dav` on the pinned httpd for WebDAV.
 
+## Researched candidates, round 3 (2026-12-02)
+
+Goal: find servers not yet known, above all for the "No image exists" gaps. Four research agents (r1 HTTP/TLS/proxy,
+r2 other original protocols, r3 extended protocols, r4 extension options) checked every tag against its registry API
+(Docker Hub, ghcr, quay, MCR) or the GitHub/package index on 2026-12-02. **Nothing was pulled or run.** "Build" rows
+are small `curlreview/*` images to write in `docker/`; many use Debian trixie or Alpine packages. The extended
+protocol list was re-read from .NET commit `19d21f2`: the same 20 libraries as before.
+
+### Gaps now filled (by a candidate below)
+
+| Gap | Candidate |
+|---|---|
+| Digest SHA-512-256 and `userhash` | build lighttpd (Alpine 1.4.85) |
+| brotli/zstd from a real server | build lighttpd; `traefik:v3.8.0` |
+| HTTP/3 reference client (and ECH client) | `i81b4u/byo-curl:8.23.0-2026120101`; build Fedora 45 curl |
+| ECH server | build OpenSSL 4.0 `s_server` on `fedora:45` (nginx `ssl_ech_file` there is Probable) |
+| Scripted HTTP/2 GOAWAY / RST_STREAM | build gRPC `test/http2_test` negative server |
+| RTSP second implementation | build live555 (Debian sid `livemedia-utils` 2026.11.22) |
+| FTP `--krb` | build MIT krb5-appl `gssftpd` with `curlreview/krb5-kdc:1` (WSL curl only) |
+| FTP IIS-style LIST | add the FTP role to the IIS draft (Windows containers only) |
+| MASQUE CONNECT-UDP / CONNECT-IP | build quic-go `masque-go` / `connect-ip-go` |
+| Privacy Pass issuer | build `cloudflare/privacypass-config` (issuer + origin + attester) |
+| Content-Digest / Repr-Digest from a real server | build geminabox 4.1.1 |
+| Certificate Transparency end to end | Let's Encrypt Boulder dev stack (heavy) |
+| OAuth2 device-flow errors, DPoP nonce | build `panva/node-oidc-provider` 9.16.0 |
+| Native ConnectRPC server (Connect JSON) | build `connectrpc/examples-go` demoserver |
+| Second WebTransport / SignalR / Socket.IO / MCP | `martenseemann/webtransport-go-interop:v0.14.0`; `mcr.microsoft.com/signalr/signalr-emulator:1.7.2`; build python-socketio 5.18.1; Spring AI MCP demo + MCP conformance harness |
+
+### High priority
+
+| Area | Image (verified tag) | What it adds |
+|---|---|---|
+| HTTP Digest, encodings, TLS | build 🔵 `curlreview/lighttpd` (`apk add lighttpd lighttpd-mod_auth`, 1.4.85) | Digest SHA-256 / SHA-512-256 / `userhash`, several algorithm challenges in one 401, `stale=true`, `nextnonce`; brotli and zstd; client certs, CRL file, OCSP staple file. No `auth-int`. |
+| HTTP encodings, PROXY protocol | 🔴 `traefik:v3.8.0` + 🔴 `traefik/whoami:v1.12.0` | Second gzip/br/zstd implementation with priorities; `proxyProtocol`; HTTP/3. Use the file provider, not the Docker socket. |
+| HTTP/3 + ECH reference client | 🔴 `i81b4u/byo-curl:8.23.0-2026120101` | curl 8.23 with ngtcp2/nghttp3, OpenSSL 4.1.1, `--ech`, libssh. Run as a client container on the server's network. One-person project: pin the dated tag. |
+| HTTP/3 reference client (distro) | build 🔵 `curlreview/curl-fedora` from 🔴 `fedora:45` | Fedora curl 8.21 with HTTP/3 on OpenSSL 4.0.3. Check `curl -V` lists HTTP3 (and whether ECH is on). |
+| ECH server | build 🔵 `curlreview/ech` from 🔴 `fedora:45` | `openssl s_server -ech_key … -WWW`: accept, retry_configs, GREASE, for `--ech true/hard/false`. Needs an ECH client (byo-curl) for the reference side. |
+| HTTP/2 misbehaviour | build 🔵 `curlreview/h2-negative` from `grpc/grpc` `test/http2_test/` | GOAWAY between requests, RST_STREAM after headers/data, MAX_CONCURRENT_STREAMS=1, PING, heavy padding. h2c prior knowledge; gRPC-framed POSTs. |
+| Malformed TLS servers | 🔴 `ghcr.io/tls-attacker/tlsanvil:v1.7.1` | ~408 RFC-derived tests; in client mode it is the TLS server and runs a trigger script that must start the port on the host. |
+| HTTP scripted replies, Digest `auth-int` | 🔴 `sharat87/httpbun:e6260370f331ac1a5c150ff6aa516a9ca1ca34c8` | Digest `qop=auth-int`; `/mix` builds status, headers, cookies, redirects and body from the URL. Tags are commit SHAs. |
+| `--aws-sigv4` beyond S3 | 🔴 `motoserver/moto:5.2.6` | Checks SigV4 for STS, SQS, DynamoDB, IAM (`SignatureDoesNotMatch`). Set `INITIAL_NO_AUTH_ACTION_COUNT` to the number of setup calls. |
+| SFTP / SCP auth and host keys | build 🔵 on `python:3.12.16-slim` + `asyncssh==2.24.2` | Third SSH stack: exact keyboard-interactive rounds, partial-success chains, banners, every host-key type for `--hostpubsha256`/`--hostpubmd5`. EPL-2.0. |
+| SMB1 second server | build 🔵 on `python:3.12.16-slim` + `impacket==0.13.1` (`smbserver.py`) | NT LM 0.12 with NTLM user/password; `-smb2support` gives a "server prefers SMB2" negative case. WSL curl only. |
+| TELNET options | build 🔵 Debian trixie `inetutils-telnetd` 2.6 | Real TTYPE, XDISPLOC, NEW-ENVIRON, so `-t TTYPE=`, `-t XDISPLOC=`, `-t NEW_ENV=` have visible effects (BusyBox ignores them). |
+| Native gophers | build 🔵 geomyidae (source, with libretls) | Gopher over TLS without HAProxy, plus a second gopher stack (`.gph`, CGI). The Alpine package has no TLS. |
+| LDAP referrals, paged results | 🔴 `openidentityplatform/opendj:5.2.0` | StartTLS, LDAPS, paged results, referrals, SASL (DIGEST-MD5, EXTERNAL, GSSAPI, PLAIN). CDDL. ~1 min start. |
+| IMAP / POP3 `AUTH NTLM` | build 🔵 Debian trixie `cyrus-imapd` 3.10.2 + `libsasl2-modules` + sasldb | NTLM, CRAM-MD5, DIGEST-MD5, SCRAM from a real server; third IMAP/POP3 stack. Dovecot removed NTLM in 2.3.13. |
+| SMTP `AUTH NTLM` | build 🔵 Debian trixie `exim4-daemon-heavy` (`spa` authenticator) | SMTP NTLM, CRAM-MD5; a fourth SMTP stack. Check `exim -bV` lists `spa`. |
+| RTSP second implementation | build 🔵 `curlreview/live555` on `debian:sid-slim` (`livemedia-utils` 2026.11.22) | Interleaved RTP over TCP (`--rtsp-transport`), GET_PARAMETER, `--rtsp-session-id`, RTSP over HTTP. |
+| FTP `--krb` | build 🔵 `curlreview/gssftpd` from MIT `krb5-appl` 1.0.3 + OpenMandriva patches | RFC 2228 AUTH GSSAPI / ADAT / PROT / PBSZ for `--krb clear/safe/confidential/private`. Compare with WSL curl only. |
+| FTP IIS-style LIST | IIS draft (Needs a separate session) + `Install-WindowsFeature Web-Ftp-Server` | MS-DOS listing style, IIS FTPS, IIS reply texts. No Linux server emits DOS-style LIST. |
+| dns | 🔴 `technitium/dns-server:15.6.2` | DoT, DoQ, DNSSEC signing, DoH over HTTP/1.1, /2 and /3 in one server; HTTP/1.1 DoH works with Git for Windows curl. GPL-3.0. Certs set in its web console. |
+| grpc / grpcs | 🔴 `ghcr.io/bavix/gripmock:3.23.8` | Native TLS and mTLS (no proxy in front), reflection v1, all four streaming kinds, YAML-scripted status/trailers/delays. |
+| `--connect-rpc` (JSON) | build 🔵 from `connectrpc/examples-go` (`cmd/demoserver`, own Dockerfile) | Native Connect server with JSON and proto codecs, gRPC-Web, reflection v1, health, streaming. Plaintext h2c; HAProxy for TLS. |
+| kafka OAUTHBEARER | 🔴 `quay.io/strimzi/kafka:1.3.1-0-kafka-4.3.0` | strimzi-kafka-oauth validates real JWTs from our Keycloak; also SCRAM and TLS. Run with your own `server.properties`. |
+| mcp (OAuth-protected) | 🔴 `springdocdemos/demo-spring-boot-mcp:fbdd92b97265424f9db85b1a59749b6cdb198b6d` + `…-authorization-server:` same SHA | Second MCP implementation (Java SDK), Streamable HTTP, `/mcp` protected by OAuth2. Pin the SHA. |
+| mcp client conformance | npm `@modelcontextprotocol/conformance@0.1.16` on cached `node:22.23.5-alpine` | The official harness acting as an MCP server: `core`, `auth` (discovery, DCR, PKCE, client_credentials), `backcompat`. Needs a wrapper script that runs the port. |
+| signalr | 🔴 `mcr.microsoft.com/signalr/signalr-emulator:1.7.2` | Second SignalR server: JWT access token, JSON and MessagePack, REST push. Serverless mode only. |
+| socketio / socketios | build 🔵 python-socketio 5.18.1 on `python:3.12.16-slim` | Second Socket.IO server (EIO4/v5): acks, namespaces, auth, native TLS. ~20 lines. |
+| webtransport | 🔴 `martenseemann/webtransport-go-interop:v0.14.0` | Second WebTransport server (quic-go): handshake, transfer, uni/bidi/datagram, subprotocols. Interop endpoint, run with `ROLE=server TESTCASE=…`; may need `NET_ADMIN`. |
+| s3 | 🔴 `andrewgaul/s3proxy:4.3.0` | Strict SigV4 including `aws-chunked` streaming, presigned URLs, SigV2. `S3PROXY_AUTHORIZATION=aws-v2-or-v4`. |
+| `--content-digest`, `--segments`, `--checksum` | build 🔵 geminabox 4.1.1 on a Ruby Alpine base | The only real RFC 9530 `Repr-Digest` server found; on 206 the digest covers the whole file. rubygems.org sends a non-conformant quoted form (tolerance test, no image). |
+| `--privacy-pass` | build 🔵 `cloudflare/privacypass-config` on cached `node:22.23.5-alpine` | Real `PrivateToken` 401 challenge, issuer directory, Blind RSA type 2 issuance and redemption. Check the licence file. |
+| `--masque` CONNECT-UDP | build 🔵 `quic-go/masque-go` v0.6.0 `cmd/proxy` | RFC 9298 proxy over HTTP/3 with a URI template; Caddy as the QUIC target. |
+| `--masque` CONNECT-IP | build 🔵 `quic-go/connect-ip-go` v0.8.0 `integration/proxy` | RFC 9484: address assignment, routes, capsules. Needs `NET_ADMIN` and `/dev/net/tun`. |
+| `--odoh-proxy`, `--odoh-target` | 🔴 `jqtype/modoh-server:latest-slim` (= 0.3.3; pin the digest) | First real ODoH relay; two containers give a true relay → target chain. |
+| `--ohttp-relay`, `--ohttp-keys` | build 🔵 `worldcoin/oblivious-gateway-rs` v0.3.1 | Second OHTTP gateway with RFC 9540 `/ohttp-keys`. Needs `OBLIVIOUS_GATEWAY_SEED`. |
+| `--httpsig-*` | build 🔵 Go verifier on `yaronf/httpsign` v0.6.5 `WrapHandler` | A server that verifies RFC 9421 signatures (hmac-sha256, ed25519): 200 valid, 401 wrong key / tampered / missing component. |
+| `--ratelimit-pace`, `--structured-fields` | build 🔵 Node + `express-rate-limit` 8.7.5 (`standardHeaders: 'draft-8'`) | Real `RateLimit` / `RateLimit-Policy` structured fields and 429; `draft-6` gives the old headers as a negative case. |
+| `--cache-dir` | 🔴 `varnish:9.1.0`; 🔴 `darkweak/souin:v1.7.10` | Real shared caches: `Age`, revalidation, 304, `Vary`; Souin sends RFC 9211 `Cache-Status` (a structured field). |
+| `--sse` | build 🔵 Alpine `nginx` + `nginx-mod-http-nchan` 1.3.9 | Second SSE server (besides Mercure, AGPL): `Last-Event-ID` resume, `retry:`, publish by POST. |
+| `--jsonrpc` | 🔴 `ghcr.io/foundry-rs/foundry:v1.10.1` (`anvil`) | Strict JSON-RPC 2.0: batches, error codes -32601/-32602/-32700, id pairing. Starts instantly. |
+| `--webdav-list`, `--webdav-sync` | 🔴 `sigoden/dufs:v0.47.0`; 🔴 `ghcr.io/hacdias/webdav:v5.18.0` | Two independent WebDAV servers: PROPFIND depth 1 / infinity, ETags, ranges. |
+| `--oauth2-*` device flow, `--dpop` | build 🔵 `panva/node-oidc-provider` 9.16.0 on cached `node:22.23.5-alpine` | Device flow `authorization_pending`, `slow_down`, `expired_token`, `access_denied`; `DPoP-Nonce` challenges; scripted approval (no browser). |
+| `--wireguard` | build 🔵 `windtf/wireproxy` v1.1.3 | Userspace WireGuard peer forwarding to an HTTP server; no `NET_ADMIN`, UDP published to the host. |
+
+### Medium priority
+
+- **HTTP/TLS:** 🔴 `jitesoft/lighttpd:1.4.85` (prebuilt Digest, no zstd); 🔴 `debian:sid-20261123` curl (GnuTLS HTTP/3 flavour); build nghttp2 1.71.0 `nghttpd`/`nghttpx` (tiny windows, HPACK size, trailers); 🔴 `alpine/openssl:3.5.9` `s_server` (TLS 1.0/1.1-only, fixed OCSP staple, 0-RTT, tickets) and `openssl ocsp -port` as a real responder; 🔴 `smallstep/step-ca:0.30.2` (client certs, CRL over HTTP); 🔴 `ghcr.io/psf/httpbin:0.10.4` (`/brotli`, Digest SHA-512, `stale_after`).
+- **FTP / SSH:** 🔴 `fclairamb/ftpserver:0.16.9` (Go FTP, MLSD, implicit TLS); build pyftpdlib 2.2.0 (scriptable: ACCT `332`, custom LIST); 🔴 `erlang:29.1.3-alpine` `ssh:daemon` (4th SSH stack, SFTP only); build wolfSSH 1.6.0 `wolfsshd` (GPLv3).
+- **Other original:** build GNU Dico 2.12 `dicod` (second DICT); build `atftpd` 0.8.0 (blksize/tsize/windowsize); 🔴 `r.xmox.nl/mox:v0.0.17` (IMAP4rev2, SCRAM-PLUS); 🔴 `ghcr.io/cyrusimap/cyrus-docker-test-server` (digest pin; any password accepted, `/` separator); 🔴 `privatecoder/flashmq:v1.27.4` (third MQTT 3.1.1 broker); Artemis MQTT acceptor (config only); 🔴 `ossrs/srs:v7.0.218` (RTSP third implementation **and** an RTMP server, for the RTMP decision); 🔴 `ghcr.io/ipfs/rainbow:v1.24.1` (subdomain gateway, trustless formats; back it with the offline kubo).
+- **Extended protocols:** 🔴 `folbricht/routedns:v1.0.4` (every DNS transport); 🔴 `mcr.microsoft.com/azure-messaging/eventhubs-emulator:2.2.1` (third Kafka wire implementation, SASL PLAIN; needs Azurite; EULA); build MCP Python SDK v2.3.0 `everything-server` / `simple-auth`; build `philippseith/signalr` (Go, MessagePack, SSE); 🔴 `ghcr.io/microsoft/garnet:2.2.14` (RESP3, TLS, cluster MOVED/ASK); 🔴 `apache/kvrocks:2.17.0`; 🔴 `apache/bifromq:4.0.1-incubating` (MQTT 5); 🔴 `ghcr.io/olareg/olareg:v0.2.2` (referrers); 🔴 `tigase/tigase-xmpp-server:8.4.3` (AGPL).
+- **Extension options:** build `cloudflare/pat-app` (second Privacy Pass; pre-RFC directory path); Envoy CONNECT-UDP on the cached image (config only, Probable); build `kpcyrd/ocloak` or `thibmeu/ohttp-relay` (a real OHTTP **relay**); build `martinthomson/ohttp` `ohttp-server`; build Caddy + `cloudflare/web-bot-auth` plugin (ed25519 signatures); 🔴 `fanout/pushpin:1.42.0-1` (GRIP SSE); 🔴 `bitcoin/bitcoin:32.1-alpine` (JSON-RPC notifications get 204; unofficial image); 🔴 `ghcr.io/jelmer/xandikos:v0.4.11` (PROPPATCH, sync-collection; GPL-3.0); 🔴 `oryd/hydra:v26.2.0` (device flow, admin-API approval); Let's Encrypt Boulder (`letsencrypt/boulder-tools:go1.27.4_2026-11-10`, embedded SCTs, ready v3 log list; heavy); ML-DSA CA chain on cached nginx (config only; check its OpenSSL is ≥ 3.5); build `zsync` 0.6.2 + nginx (the port's delta download is zsync, not RFC 3229); `--npipe` against Docker Desktop's `\\.\pipe\docker_engine` (GET `/_ping` only, no image).
+
+### Low priority
+
+🔴 `1kamran/curl-http3-ech:sha-fead837`, 🔴 `keyfactor/ejbca-ce:9.6.3` (heavy OCSP/CRL), build Caddy `forwardproxy`,
+🔴 `curlimages/curl:8.23.0` (third reference, no HTTP/3), build Debian `tinysshd` (ed25519-only, key-only), build
+`pygopherd` 3.0.1, 🔴 `kanidm/server:1.12.2` (LDAPS-only), 🔴 `rnwood/smtp4dev:3.16.1`, 🔴 `inbucket/inbucket:3.2.0`,
+🔴 `spx01/blocky:v0.37.0`, 🔴 `mcr.microsoft.com/azure-messaging/servicebus-emulator:2.0.1` (needs MS SQL),
+`cloudamqp/amqproxy` (only PR tags), 🔴 `ghcr.io/sparfenyuk/mcp-proxy:v0.15.2`, build socketioxide 0.18.9,
+🔴 `grokzen/redis-cluster:7.2.5` (stale), 🔴 `rmqtt/rmqtt:0.24.0`, 🔴 `erlangsolutions/mongooseim:6.6.0`.
+
+Rejected this round: `mochimqtt/server`, `bytebeamio/rumqttd`, `helia-http-gateway`, `vimagick/live555` (all stale),
+`bufbuild/bufstream` (licence), `tansu` (no release image), Centrifugo for SSE (no `Last-Event-ID` on uni-SSE),
+`connect-conformance-dockerimage` (runner only, not a server).
+
+### Pin upgrades for images already in use
+
+- `mcr.microsoft.com/azure-storage/azurite:3.37.0` → `3.38.0`: fixes Shared Key checking when both `Date` and
+  `x-ms-date` are sent.
+
+### Still no image (current list)
+
+- **HTTP/2 server push:** C curl always sends ENABLE_PUSH=0 and compliant servers obey it. Keep a mock.
+- **Compression Dictionary Transport (`dcb`/`dcz`):** no server module. Hand-build nginx `map` rules over files made
+  by `pmeenan/compdict`, or keep a mock.
+- **Positive DANE locally:** impossible while the port hard-codes root trust anchors
+  (`RootTrustAnchors.DelegationSigners`). Use public DNSSEC sites with TLSA records (`www.huque.com`,
+  `www.freebsd.org`, `fedoraproject.org`, `www.debian.org`, `nlnetlabs.nl`), or ask for a trust-anchor override.
+- **smbs natively:** no server. Keep HAProxy/stunnel, or wrap impacket's socket in TLS.
+- **FTP IIS-style LIST on Linux and FTP ACCT (`332`):** none; use pyftpdlib with a custom handler, or IIS.
+- **Signature-checking Data Lake (dfs) and GCS emulators:** none (Azurite has no dfs; floci and fake-gcs don't check).
+- **CoAP with RPK, block-wise, observe:** nothing maintained; rebuild `curlreview/coap` on libcoap 4.3.5 with GnuTLS.
+- **STOMP 1.0/1.1-only server, scriptable malformed HTTP/3 server, RFC 3229 server, vsock endpoint:** none found.
+- **WAMP router:** not searched (Crossbar is the obvious candidate).
+
+### Config-only additions (no new image)
+
+nginx `early_hints` (103) and `keepalive_requests N` (HTTP/2 GOAWAY after N requests); Mosquitto `protocol websockets`
+listener (MQTT over WS without EMQX); NATS JetStream, NKey/JWT and TLS on the pinned image; `apache/kafka` SASL
+PLAIN/SCRAM and TLS; RabbitMQ STOMP over TLS and STOMP 1.0/1.1 negotiation.
+
 ## Open follow-ups
 
 - Smoke-test still-untested pairings: gophers and smbs behind HAProxy, squid NTLM and CONNECT, mosquitto TLS listener,
   MQTT over WebSocket on EMQX, STOMP over TLS, Kerberos from the Windows host, Kafka with SASL/TLS.
-- Decide whether to run IIS in a Windows-containers session.
-- Pull and smoke-test the Medium candidates above.
+- Decide whether to run IIS in a Windows-containers session (now also covers FTP MS-DOS LIST).
+- Pull, build and smoke-test the round 3 High candidates (43 rows), then the 2026-11-25 Medium list.
+- Decide RTMP: `ossrs/srs:v7.0.218` is a maintained alternative to `tiangolo/nginx-rtmp`.
