@@ -4,7 +4,7 @@ Questions the factory took a default on, for the author to answer whenever he li
 
 ## Open
 
-(none)
+- **runner-runs-every-gate (0003), Gates.md:** the factory gate said a factory task may change only `Factory/` and `Book/build/`, but `Lanes.md` lets the mechanic change the templates and decision records, and the same gate asks for a decision record. Default taken: the gate now also allows `Book/templates/` and `Documentation/Planning/Decisions/` ("Conflicting instructions": the two policy files agree with the wider reading). Keep it?
 
 ## Answered
 

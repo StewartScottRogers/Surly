@@ -21,7 +21,7 @@ The unattended production line that writes and maintains the book (ADR-0006). It
 python3 Factory/factory.py --hours 4 --lanes 2
 ```
 
-The runner reads `factory.yml`, and for each lane: moves the next ready task from `Backlog/` to `Doing/`, runs the agent command with the task file and `Policy/` as its brief, runs the gates, and moves the task to `Done/` or back to `Backlog/` with the failure appended. It stops when nothing is ready or the shift ends. It never asks a question.
+The runner reads `factory.yml`, and for each lane: moves the next ready task from `Backlog/` to `Doing/`, runs the agent command with the task file and `Policy/` as its brief, runs the gates in `Policy/Gates.md`, and moves the task to `Done/` or back to `Backlog/` with the failure appended; after two failures (`tries`) it moves it to `Parked/` instead. It stops when nothing is ready or the shift ends. It never asks a question.
 
 ## Task file
 
@@ -31,6 +31,7 @@ key: <kebab-case id>
 kind: recipe | revision | verify | program-task | factory
 depends: [<keys>]
 status: ready | done | parked
+recipe: <recipe key>     # optional: the recipe a recipe, revision or program-task task is about; default its key
 ## Why
 ## Acceptance
 - [ ] checkable criterion

@@ -4,3 +4,7 @@ agent: "claude -p --permission-mode bypassPermissions"   # replace with any agen
 lanes: 2
 hours: 4
 gates_timeout_minutes: 30
+tries: 2                      # a task that fails this many times is parked
+boards:                       # the program boards that program tasks are filed on (ADR-0011)
+  Curl: ../Curl
+  Surl: ../Surl
