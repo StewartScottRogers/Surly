@@ -6,7 +6,7 @@
 //   late           the same, then a worker and a plain subscriber that come late
 //   no-share-topic a worker subscribes to $share/workers, with no topic filter
 //   no-anonymous   a worker with no login, on a broker without AllowAnonymous
-#:package Surly.Surl.Api@0.1.15
+#:package Surly.Surl.Api@0.1.16
 #:package Surly.Curl.Api@0.4.0-preview.8
 
 using System.Text;

@@ -5,7 +5,7 @@
 //   (no argument)  ann with Sent, Drafts and Archive; carol with none; dave and erin with odd names; a reset
 //   twice          a folders= list that names Sent twice
 //   empty          folders= with nothing after it
-#:package Surly.Surl.Api@0.1.15
+#:package Surly.Surl.Api@0.1.16
 #:package Surly.Curl.Api@0.4.0-preview.8
 
 using System.Text;

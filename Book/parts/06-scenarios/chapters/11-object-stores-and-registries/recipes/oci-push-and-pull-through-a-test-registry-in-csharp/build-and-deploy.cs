@@ -9,7 +9,7 @@
 //   unknown        the deploy asks for a tag never pushed
 //   password       the deploy logs in with the wrong password
 //   changed        build 41's layer is overwritten in the store before the deploy by digest
-#:package Surly.Surl.Api@0.1.15
+#:package Surly.Surl.Api@0.1.16
 #:package Surly.Curl.Api@0.4.0-preview.8
 
 using System.Security.Cryptography;

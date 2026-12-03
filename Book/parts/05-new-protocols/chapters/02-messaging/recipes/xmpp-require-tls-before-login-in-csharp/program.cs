@@ -14,7 +14,7 @@
 //   plain-login    the same server accepts a PLAIN login in clear
 //   plain-curl     the same server, Curl.Api with no TLS
 //   plain-wrong    the same server, a wrong password
-#:package Surly.Surl.Api@0.1.15
+#:package Surly.Surl.Api@0.1.16
 #:package Surly.Curl.Api@0.4.0-preview.8
 
 using System.Net.Security;

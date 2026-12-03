@@ -7,7 +7,7 @@
 //   twice     the same slow override on two requests
 //   in-time   a decision slower than nothing but inside its limit
 //   range     the limit's own bounds
-#:package Surly.Surl.Api@0.1.15
+#:package Surly.Surl.Api@0.1.16
 #:package Surly.Curl.Api@0.4.0-preview.8
 
 using System.Diagnostics;

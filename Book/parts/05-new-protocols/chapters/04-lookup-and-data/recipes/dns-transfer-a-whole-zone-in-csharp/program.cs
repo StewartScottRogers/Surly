@@ -9,7 +9,7 @@
 //   not-an-apex         allow transfers, ask over TCP for a name inside the zone
 //   text-answer         allow transfers, read the dig-like text and not the JSON
 //   no-incremental-type ask for IXFR
-#:package Surly.Surl.Api@0.1.15
+#:package Surly.Surl.Api@0.1.16
 #:package Surly.Curl.Api@0.4.0-preview.8
 
 using System.Text.Json;

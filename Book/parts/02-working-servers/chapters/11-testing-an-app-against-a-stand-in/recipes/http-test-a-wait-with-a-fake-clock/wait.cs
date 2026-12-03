@@ -6,7 +6,7 @@
 //   arrives        the app uploads the report; the wait ends with the clock where it was
 //   wrong-path     the app uploads under another name; the wait for the report times out
 //   no-advance     the app never uploads and the clock is never moved; only the real-time guard ends the wait
-#:package Surly.Surl.Api@0.1.15
+#:package Surly.Surl.Api@0.1.16
 #:package Surly.Curl.Api@0.4.0-preview.8
 
 using System.Diagnostics;
