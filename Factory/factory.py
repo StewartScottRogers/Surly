@@ -67,7 +67,8 @@ def brief(task_path, role):
     return (f"You are a {role} lane of the Surly book factory. Read Book/AI.md, then the policy below, "
             f"then the task. Do the task. Never ask a question: take the written default, record it in the "
             f"task's Log, and if it is a question for the author append it to Factory/Decisions-Inbox.md. "
-            f"When done, append your Log entry to the task file and exit 0.\n\n"
+            f"Give a long command (a whole-book verify takes about an hour) a time limit that fits it. "
+            f"When done, tick each Acceptance box you met, append your Log entry to the task file and exit 0.\n\n"
             f"TASK FILE: {task_path.relative_to(ROOT) if task_path.is_relative_to(ROOT) else task_path}\n\n{task_path.read_text(encoding='utf-8')}\n\n"
             f"POLICY:\n\n{policy}\n")
 
