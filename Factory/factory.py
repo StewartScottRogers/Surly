@@ -18,9 +18,9 @@ ROOT = Path(__file__).resolve().parent.parent
 FACTORY = ROOT / "Factory"
 TASKS = FACTORY / "Tasks"
 FOLDERS = ("Backlog", "Doing", "Done", "Parked")
-KINDS = ("recipe", "revision", "verify", "program-task", "factory")
+KINDS = ("recipe", "revision", "review", "verify", "program-task", "factory")
 STATUSES = ("ready", "done", "parked")
-ROLE = {"recipe": "author", "revision": "author", "verify": "verifier", "program-task": "verifier", "factory": "mechanic"}
+ROLE = {"recipe": "author", "revision": "author", "review": "reviewer", "verify": "verifier", "program-task": "verifier", "factory": "mechanic"}
 # What a factory task may change (Policy/Gates.md, Policy/Lanes.md: the mechanic).
 FACTORY_PATHS = ("Factory/", "Book/build/", "Book/templates/", "Documentation/Planning/Decisions/")
 FAILED = re.compile(r"^- .* lane-\d+: failed: ", re.M)
@@ -84,6 +84,11 @@ def command(cmd):
     return gate
 
 
+def shown(path):
+    """A path as the Log shows it: relative to the repository when it is inside it."""
+    return path.relative_to(ROOT).as_posix() if path.is_relative_to(ROOT) else str(path)
+
+
 def find_recipe(key):
     """The recipe's folder, or None. A recipe.yml that does not load is a failure, not a crash."""
     from recipes import recipes
@@ -115,12 +120,77 @@ def review_accepted(ctx):
         return f"no recipe folder named {key}"
     review = recipe / "review.md"
     if not review.exists():
-        return f"{review.relative_to(ROOT)} is missing: a review lane must write it"
-    verdict = field(review.read_text(encoding="utf-8"), "Verdict")
+        return f"{shown(review)} is missing: a review lane must write it"
+    text = review.read_text(encoding="utf-8")
+    verdict = field(text, "Verdict")
     if not re.match(r"accept\b", verdict, re.I):
-        return f"{review.relative_to(ROOT)}: verdict is '{verdict or 'missing'}', not accept"
+        # The findings go in the task's Log, so the next author run sees what would satisfy them.
+        findings = text.split(verdict, 1)[-1].strip() if verdict else text.strip()
+        return (f"{shown(review)}: verdict is '{verdict or 'missing'}', not accept. "
+                f"Findings: {findings[:1200]}")
     if re.search(r"self-review|self-checked", verdict, re.I):
-        return f"{review.relative_to(ROOT)}: verdict '{verdict}' is a self-review; a separate review lane must write it"
+        return f"{shown(review)}: verdict '{verdict}' is a self-review; a separate review lane must write it"
+    return ""
+
+
+def folder_hashes(folder):
+    return {p.relative_to(folder).as_posix(): hashlib.sha1(p.read_bytes()).hexdigest()
+            for p in folder.rglob("*") if p.is_file() and p.name != "verified.yml"}
+
+
+def review_brief(recipe):
+    """The reviewer's brief: the recipe, the rubric and its limits; never the task or the author's run."""
+    rubric = (ROOT / "Book" / "REVIEW.md").read_text(encoding="utf-8")
+    lanes = (FACTORY / "Policy" / "Lanes.md").read_text(encoding="utf-8")
+    rel = recipe.relative_to(ROOT).as_posix()
+    return (f"You are a reviewer lane of the Surly book factory, a fresh run that has not seen the author's. "
+            f"Read Book/AI.md, then review the recipe in {rel} against the rubric below: read recipe.yml, "
+            f"recipe.adoc and verified.yml, and run `python3 Book/build/verify.py {recipe.name}` if you need to "
+            f"(in Bash, after `source` of the newest `.rel/p*/env.sh`, which puts the pinned programs on the path). "
+            f"Write {rel}/review.md, replacing any earlier one: the line "
+            f"`<!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->`, `# Review: {recipe.name}`, "
+            f"a line `Verdict: accept`, `Verdict: accept with fixes` or `Verdict: send back`, a line saying what "
+            f"you checked it against, then numbered findings. You may make minor fixes and must list each; you may "
+            f"add a missing case and must say so; you must not change the cases that are there. Never ask a "
+            f"question. Exit 0 when review.md is written.\n\nRUBRIC (Book/REVIEW.md):\n\n{rubric}\n\n"
+            f"LANES (Factory/Policy/Lanes.md; you are the reviewer):\n\n{lanes}\n")
+
+
+def review_lane(ctx):
+    """A fresh reviewer run, which has not seen the author's run, writes review.md (Lanes.md)."""
+    key = recipe_key(ctx["text"])
+    recipe = find_recipe(key)
+    if not recipe:
+        return f"no recipe folder named {key}"
+    before, start = folder_hashes(recipe), datetime.datetime.now()
+    log(ctx["task"], ctx["lane"], f"review of {key}: a separate reviewer run started")
+    try:
+        r = subprocess.run(ctx["cfg"].get("reviewer") or ctx["cfg"]["agent"], shell=True, cwd=ROOT,
+                           input=review_brief(recipe), **TEXT, timeout=ctx["cfg"]["hours"] * 3600)
+    except subprocess.TimeoutExpired:
+        return f"the reviewer ran past {ctx['cfg']['hours']} hours"
+    minutes = (datetime.datetime.now() - start).total_seconds() / 60
+    log(ctx["task"], ctx["lane"], f"review of {key}: the reviewer run ended after {minutes:.0f} min, exit {r.returncode}")
+    if r.returncode:
+        return f"the reviewer exited {r.returncode}: {(r.stdout + r.stderr)[-1500:]}"
+    after = folder_hashes(recipe)
+    if "review.md" not in after or before.get("review.md") == after["review.md"]:
+        return f"the reviewer did not write {shown(recipe / 'review.md')}"
+    ctx["reviewer_changed"] = sorted(p for p in set(before) | set(after)
+                                     if p != "review.md" and before.get(p) != after.get(p))
+    return ""
+
+
+def after_review(ctx):
+    """If the reviewer changed the recipe, it passes lint, verify and build again."""
+    changed = ctx.get("reviewer_changed")
+    if not changed:
+        return ""
+    log(ctx["task"], ctx["lane"], f"the reviewer changed {', '.join(changed)}; lint, verify and build again")
+    for gate in (LINT, verify_recorded, BUILD):
+        why = gate(ctx)
+        if why:
+            return f"after the review, {gate.__name__}: {why}"
     return ""
 
 
@@ -242,8 +312,10 @@ def tasks_parse(ctx):
 
 LINT, BUILD = command("python3 Book/build/lint.py"), command("python3 Book/build/build.py")
 GATES = {
-    "recipe": [LINT, verify_recorded, BUILD, review_accepted],
-    "revision": [LINT, verify_recorded, BUILD, review_accepted],
+    # The review lane is a gate: a fresh run after the author's passes lint, verify and build.
+    "recipe": [LINT, verify_recorded, BUILD, review_lane, review_accepted, after_review],
+    "revision": [LINT, verify_recorded, BUILD, review_lane, review_accepted, after_review],
+    "review": [LINT, verify_recorded, BUILD, review_lane, review_accepted, after_review],
     "verify": [every_recipe_verified, BUILD],
     "program-task": [program_tasks_exist],
     "factory": [factory_scope, tasks_parse, LINT, BUILD],
@@ -263,6 +335,16 @@ def run_gates(ctx):
     return ""
 
 
+def author_run(task, role, cfg):
+    """The lane's agent run on the task; returns "" or why it failed."""
+    try:
+        r = subprocess.run(cfg["agent"], shell=True, cwd=ROOT, input=brief(task, role), **TEXT,
+                           timeout=cfg["hours"] * 3600)
+    except subprocess.TimeoutExpired:
+        return f"agent ran past {cfg['hours']} hours"
+    return "" if r.returncode == 0 else f"agent exited {r.returncode}: {(r.stdout + r.stderr)[-2000:]}"
+
+
 def set_status(path, status):
     text = path.read_text(encoding="utf-8")
     path.write_text(re.sub(r"^status:\s*\S+", f"status: {status}", text, count=1, flags=re.M), encoding="utf-8")
@@ -280,12 +362,8 @@ def work(lane, cfg):
     ctx = {"cfg": cfg, "lane": lane, "task": doing, "kind": kind, "text": text,
            "started": datetime.datetime.now(), "before": changed_files() if kind == "factory" else {}}
     log(doing, lane, f"started as {role}")
-    try:
-        r = subprocess.run(cfg["agent"], shell=True, cwd=ROOT, input=brief(doing, role), **TEXT,
-                           timeout=cfg["hours"] * 3600)
-        failure = "" if r.returncode == 0 else f"agent exited {r.returncode}: {(r.stdout + r.stderr)[-2000:]}"
-    except subprocess.TimeoutExpired:
-        failure = f"agent ran past {cfg['hours']} hours"
+    # A review task has no author run: the review lane in its gates is the work.
+    failure = "" if kind == "review" else author_run(doing, role, cfg)
     ctx["text"] = doing.read_text(encoding="utf-8")
     failure = failure or run_gates(ctx)
     if failure:
