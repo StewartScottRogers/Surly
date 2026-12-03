@@ -82,7 +82,7 @@ def command(cmd):
     def gate(ctx):
         r = subprocess.run(cmd, shell=True, cwd=ROOT, **TEXT,
                            timeout=ctx["cfg"]["gates_timeout_minutes"] * 60)
-        return f"{cmd}\n{(r.stdout + r.stderr)[-2000:]}" if r.returncode else ""
+        return f"{cmd} exited {r.returncode}\n{(r.stdout + r.stderr)[-2000:]}" if r.returncode else ""
     gate.__name__ = cmd
     return gate
 
@@ -129,6 +129,8 @@ def review_accepted(ctx):
     if not re.match(r"accept\b", verdict, re.I):
         # The findings go in the task's Log, so the next author run sees what would satisfy them.
         findings = text.split(verdict, 1)[-1].strip() if verdict else text.strip()
+        if verdict:
+            ctx["sent_back"] = {"key": key, "verdict": verdict, "review": shown(review)}
         return (f"{shown(review)}: verdict is '{verdict or 'missing'}', not accept. "
                 f"Findings: {findings[:1200]}")
     if re.search(r"self-review|self-checked", verdict, re.I):
@@ -190,7 +192,7 @@ def after_review(ctx):
     if not changed:
         return ""
     log(ctx["task"], ctx["lane"], f"the reviewer changed {', '.join(changed)}; lint, verify and build again")
-    for gate in (LINT, verify_recorded, BUILD):
+    for gate in (LINT, verify_recorded, build_one):
         why = gate(ctx)
         if why:
             return f"after the review, {gate.__name__}: {why}"
@@ -314,11 +316,20 @@ def tasks_parse(ctx):
 
 
 LINT, BUILD = command("python3 Book/build/lint.py"), command("python3 Book/build/build.py")
+
+
+def build_one(ctx):
+    """The recipe's own page builds (build.py --only); the whole book builds once, at the end of the shift."""
+    return command(f"python3 Book/build/build.py --only {recipe_key(ctx['text'])}")(ctx)
+
+
+# The review lane is a gate: a fresh run after the author's passes lint, verify and build. A
+# reviewer's fixes are checked (after_review) before its verdict is read.
+RECIPE_GATES = [LINT, verify_recorded, build_one, review_lane, after_review, review_accepted]
 GATES = {
-    # The review lane is a gate: a fresh run after the author's passes lint, verify and build.
-    "recipe": [LINT, verify_recorded, BUILD, review_lane, review_accepted, after_review],
-    "revision": [LINT, verify_recorded, BUILD, review_lane, review_accepted, after_review],
-    "review": [LINT, verify_recorded, BUILD, review_lane, review_accepted, after_review],
+    "recipe": RECIPE_GATES,
+    "revision": RECIPE_GATES,
+    "review": RECIPE_GATES,
     "verify": [every_recipe_verified, BUILD],
     "program-task": [program_tasks_exist],
     "factory": [factory_scope, tasks_parse, LINT, BUILD],
@@ -336,6 +347,26 @@ def run_gates(ctx):
         if why:
             return f"gate {gate.__name__}: {why}"
     return ""
+
+
+def next_number():
+    numbers = [int(m.group(1)) for folder in FOLDERS for p in (TASKS / folder).glob("*.md")
+               if (m := re.match(r"(\d+)-", p.name))]
+    return max(numbers, default=0) + 1
+
+
+def send_back(sent, review_task):
+    """A revision task for a recipe a review task sent back; returns its path."""
+    key, today = sent["key"], datetime.date.today().isoformat()
+    path = TASKS / "Backlog" / f"{next_number():04d}-revise-{key}.md"
+    path.write_text(
+        f"# Revise {key} as its review asks\nkey: revise-{key}-{today}\nkind: revision\nrecipe: {key}\n"
+        f"depends: []\nstatus: ready\n## Why\nThe review in {review_task.name} gave `Verdict: {sent['verdict']}`. "
+        f"Its numbered findings, and what would satisfy each, are in `{sent['review']}`.\n"
+        f"## Acceptance\n- [ ] Every finding in review.md marked for the author is satisfied, or the Log says why not\n"
+        f"- [ ] A fresh review (the runner's review lane) gives accept\n"
+        f"## Log\n- {today} runner: written from {review_task.name}'s send-back.\n", encoding="utf-8")
+    return path
 
 
 def author_run(task, role, cfg):
@@ -369,7 +400,13 @@ def work(lane, cfg):
     failure = "" if kind == "review" else author_run(doing, role, cfg)
     ctx["text"] = doing.read_text(encoding="utf-8")
     failure = failure or run_gates(ctx)
-    if failure:
+    if failure and kind == "review" and failure.startswith("gate review_accepted") and ctx.get("sent_back"):
+        # The review is done; what it asks for is an author's work, so it becomes a revision task.
+        revision = send_back(ctx["sent_back"], doing)
+        log(doing, lane, f"reviewed: {ctx['sent_back']['verdict']}; the findings are revision task {revision.name}")
+        set_status(doing, "done")
+        shutil.move(doing, TASKS / "Done" / task.name)
+    elif failure:
         log(doing, lane, "failed: " + failure.replace("\n", " ")[:1500])
         tries = len(FAILED.findall(doing.read_text(encoding="utf-8")))
         if tries >= cfg.get("tries", 2):
@@ -382,7 +419,7 @@ def work(lane, cfg):
         log(doing, lane, "gates passed; done")
         set_status(doing, "done")
         shutil.move(doing, TASKS / "Done" / task.name)
-    return True
+    return kind
 
 
 def main():
@@ -401,13 +438,20 @@ def main():
         (TASKS / folder).mkdir(parents=True, exist_ok=True)
     end = time.time() + cfg["hours"] * 3600
     lane = 1
+    worked = []
     while time.time() < end:
-        if not work(lane, cfg):
+        kind = work(lane, cfg)
+        if not kind:
             print("nothing ready")
             break
+        worked.append(kind)
         if a.once:
             break
         lane = lane % cfg["lanes"] + 1
+    if set(worked) & {"recipe", "revision", "review"}:
+        # Each task built only its own recipe's page; the whole book builds once, here.
+        why = BUILD({"cfg": cfg})
+        print("whole book: " + ("built" if not why else "FAILED: " + why), flush=True)
     print("shift over")
 
 

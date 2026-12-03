@@ -15,7 +15,7 @@ TASKS = ROOT / "Factory" / "Tasks"
 sys.path.insert(0, str(ROOT / "Book" / "build"))
 sys.path.insert(0, str(ROOT / "Factory"))
 from recipes import recipes
-from factory import FOLDERS, field, recipe_key
+from factory import FOLDERS, field, next_number, recipe_key
 
 UNREVIEWED = re.compile(r"^(draft|drafted)\b|self-review|self-checked", re.I)
 
@@ -39,12 +39,6 @@ def queued():
             if field(t, "kind") == "review":
                 keys.add(recipe_key(t))
     return keys
-
-
-def next_number():
-    numbers = [int(m.group(1)) for folder in FOLDERS for p in (TASKS / folder).glob("*.md")
-               if (m := re.match(r"(\d+)-", p.name))]
-    return max(numbers, default=0) + 1
 
 
 def task_text(key, v, today):

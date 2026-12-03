@@ -24,7 +24,7 @@ python3 Factory/factory.py --hours 4 --lanes 2
 python3 Factory/factory.py --hours 2 --kind review     # a shift of one kind of task only
 ```
 
-The runner reads `factory.yml`, and for each lane: moves the next ready task from `Backlog/` to `Doing/`, runs the agent command with the task file and `Policy/` as its brief, then (for recipe, revision and review tasks; a review task has only this run) a separate reviewer run, runs the gates in `Policy/Gates.md`, and moves the task to `Done/` or back to `Backlog/` with the failure appended; after two failures (`tries`) it moves it to `Parked/` instead. It stops when nothing is ready or the shift ends. It never asks a question.
+The runner reads `factory.yml`, and for each lane: moves the next ready task from `Backlog/` to `Doing/`, runs the agent command with the task file and `Policy/` as its brief, then (for recipe, revision and review tasks; a review task has only this run) a separate reviewer run, runs the gates in `Policy/Gates.md`, and moves the task to `Done/` or back to `Backlog/` with the failure appended; after two failures (`tries`) it moves it to `Parked/` instead. A review task that sends its recipe back is done, and becomes a revision task. Each task builds only its own recipe's page (`build.py --only`); the whole book is built once when the shift ends. It stops when nothing is ready or the shift ends. It never asks a question.
 
 ## Task file
 

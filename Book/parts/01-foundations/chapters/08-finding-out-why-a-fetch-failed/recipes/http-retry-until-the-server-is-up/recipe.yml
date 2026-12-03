@@ -65,3 +65,12 @@ cases:
       exit: 7
       stdout: "2\n"
       stderr-contains: "curl: (7) Failed to connect to 127.0.0.1"
+
+  - id: delay-doubles
+    claim: Without --retry-delay, curl waits one second before the first retry and two before the second.
+    run: curl --no-progress-meter --retry 2 --retry-connrefused -w "%{num_retries}\n" http://127.0.0.1:{{port4}}/hello.txt
+    timeout: 30
+    expect:
+      exit: 7
+      stdout: "2\n"
+      stderr-contains: "Retrying in 2 seconds. 1 retry left."

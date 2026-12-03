@@ -15,7 +15,10 @@ scripts. Then it
 writes generated/ at the book root (identity, spine, index.json, by-protocol)
 and renders out/surly.html and out/recipes/<key>.html with Asciidoctor.
 
-Usage:  python3 build/build.py
+Usage:  python3 build/build.py [--only KEY ...]
+        --only renders just those recipes' pages and not the whole book (the factory's per-task
+        check, which a full build at the end of the shift completes); every generated file is
+        still written.
 Needs:  python3 with PyYAML; asciidoctor on PATH (npm install -g asciidoctor)
 """
 import json, re, shlex, shutil, subprocess, sys
@@ -401,6 +404,13 @@ def version_attributes():
 
 
 def main():
+    import argparse
+    ap = argparse.ArgumentParser(description="Build the book.")
+    ap.add_argument("--only", action="append", metavar="KEY",
+                    help="render only this recipe's page, and not the whole book (repeat for several)")
+    only = set(ap.parse_args().only or [])
+    if only - {spec["key"] for _, _, _, spec in recipes(only)}:
+        sys.exit(f"--only: no recipe named {', '.join(sorted(only - {s['key'] for _, _, _, s in recipes(only)}))}")
     GEN.mkdir(exist_ok=True)
     (OUT / "recipes").mkdir(parents=True, exist_ok=True)
     ident = yaml.safe_load((BOOK / "book.yml").read_text(encoding="utf-8"))
@@ -444,11 +454,15 @@ def main():
                           ":source-highlighter: highlight.js\n:experimental:\n\n"
                           f"include::../{rel}[leveloffset=-1]\n\ninclude::../references/bibliography.adoc[]\n",
                           encoding="utf-8")
-        run(["asciidoctor", "-o", str(OUT / "recipes" / f"{spec['key']}.html"), str(single)])
+        if not only or spec["key"] in only:
+            run(["asciidoctor", "-o", str(OUT / "recipes" / f"{spec['key']}.html"), str(single)])
 
     (GEN / "spine.adoc").write_text("".join(spine), encoding="utf-8")
     (GEN / "index.json").write_text(json.dumps({"book": ident, "recipes": index}, indent=2), encoding="utf-8")
     (GEN / "by-protocol.adoc").write_text("// Generated. Do not edit.\n" + protocols_appendix(by_proto), encoding="utf-8")
+    if only:
+        print(f"{len(index)} recipe(s) generated; rendered {', '.join(sorted(only))}; the whole book was not rendered")
+        return
     run(["asciidoctor", "-o", str(OUT / "surly.html"), str(BOOK / "book.adoc")])
     print(f"{len(index)} recipe(s); book at {OUT / 'surly.html'}; index at {GEN / 'index.json'}")
 
