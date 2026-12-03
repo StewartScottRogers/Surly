@@ -14,22 +14,24 @@ The unattended production line that writes and maintains the book (ADR-0006). It
 | `Tasks/` | The board: `Backlog/`, `Doing/`, `Done/`, `Parked/`, one Markdown file per task |
 | `Lanes/` | Runtime state of running lanes (not committed) |
 | `factory.py` | The runner: takes the next ready task and hands it to the configured agent command |
+| `plan_reviews.py` | The planner's review queue: a `review` task for each recipe with no independent review yet; safe to run again |
 | `factory.yml` | The agent command, lane count, shift length |
 
 ## Run a shift
 
 ```
 python3 Factory/factory.py --hours 4 --lanes 2
+python3 Factory/factory.py --hours 2 --kind review     # a shift of one kind of task only
 ```
 
-The runner reads `factory.yml`, and for each lane: moves the next ready task from `Backlog/` to `Doing/`, runs the agent command with the task file and `Policy/` as its brief, then (for recipe and revision tasks) a separate reviewer run, runs the gates in `Policy/Gates.md`, and moves the task to `Done/` or back to `Backlog/` with the failure appended; after two failures (`tries`) it moves it to `Parked/` instead. It stops when nothing is ready or the shift ends. It never asks a question.
+The runner reads `factory.yml`, and for each lane: moves the next ready task from `Backlog/` to `Doing/`, runs the agent command with the task file and `Policy/` as its brief, then (for recipe, revision and review tasks; a review task has only this run) a separate reviewer run, runs the gates in `Policy/Gates.md`, and moves the task to `Done/` or back to `Backlog/` with the failure appended; after two failures (`tries`) it moves it to `Parked/` instead. It stops when nothing is ready or the shift ends. It never asks a question.
 
 ## Task file
 
 ```
 # <title>
 key: <kebab-case id>
-kind: recipe | revision | verify | program-task | factory
+kind: recipe | revision | review | verify | program-task | factory
 depends: [<keys>]
 status: ready | done | parked
 recipe: <recipe key>     # optional: the recipe a recipe, revision or program-task task is about; default its key

@@ -4,6 +4,7 @@
 |---|---|
 | recipe | All gates passed; the recipe's status is `proposed`; its line is in the Decisions-Inbox for the author's accept |
 | revision | The author's answer or the reviewer's findings are applied; gates passed; the recipe's status is whatever the author's last line in the editorial log says |
+| review | A fresh reviewer run wrote `review.md` with verdict accept; any fix it made passed the gates again. A send-back returns the task with the findings in its Log, and a revision task follows if it is parked |
 | verify | Every recipe has a current `verified.yml` for these binaries on this platform; every `broken` one has a task; the book is rebuilt |
 | program-task | Written on the target board; pointer recorded |
 | factory | Gates passed; the runner still runs a shift on the existing board |

@@ -8,7 +8,7 @@ A task that fails twice (factory.yml `tries`) is parked with the reason in its
 Log, and the lane takes the next ready task. The gates are those of
 Policy/Gates.md that a script can check; the rest are the review lane's.
 
-Usage: python3 Factory/factory.py [--hours H] [--lanes N] [--once]
+Usage: python3 Factory/factory.py [--hours H] [--lanes N] [--once] [--kind KIND ...]
 """
 import argparse, datetime, hashlib, re, shutil, subprocess, sys, time
 from pathlib import Path
@@ -47,10 +47,13 @@ def done_keys():
     return {field(p.read_text(encoding="utf-8"), "key") for p in (TASKS / "Done").glob("*.md")}
 
 
-def next_ready():
+def next_ready(kinds=None):
+    """The first ready task in Backlog whose dependencies are done; only of these kinds, if given."""
     finished = done_keys()
     for p in sorted((TASKS / "Backlog").glob("*.md")):
         t = p.read_text(encoding="utf-8")
+        if kinds and field(t, "kind") not in kinds:
+            continue
         if field(t, "status") == "ready" and all(d in finished for d in depends(t)):
             return p
     return None
@@ -351,7 +354,7 @@ def set_status(path, status):
 
 
 def work(lane, cfg):
-    task = next_ready()
+    task = next_ready(cfg.get("kinds"))
     if not task:
         return False
     doing = TASKS / "Doing" / task.name
@@ -387,10 +390,13 @@ def main():
     ap.add_argument("--hours", type=float)
     ap.add_argument("--lanes", type=int)
     ap.add_argument("--once", action="store_true")
+    ap.add_argument("--kind", action="append", choices=KINDS,
+                    help="take only tasks of this kind (repeat for several); default every kind")
     a = ap.parse_args()
     cfg = yaml.safe_load((FACTORY / "factory.yml").read_text(encoding="utf-8"))
     if a.hours: cfg["hours"] = a.hours
     if a.lanes: cfg["lanes"] = a.lanes
+    if a.kind: cfg["kinds"] = a.kind
     for folder in FOLDERS:
         (TASKS / folder).mkdir(parents=True, exist_ok=True)
     end = time.time() + cfg["hours"] * 3600
