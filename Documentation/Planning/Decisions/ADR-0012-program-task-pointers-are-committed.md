@@ -3,7 +3,7 @@
 
 ## Status
 
-Proposed, 2026-12-02, by the factory task `program-task-pointers-in-git` (0006), from a finding of the first unattended shift (0004). Supersedes ADR-0011 item 4; the rest of ADR-0011 stands.
+Accepted, 2026-12-02, by the author ("accept 0012"). Proposed the same day by the factory task `program-task-pointers-in-git` (0006), from a finding of the first unattended shift (0004). Supersedes ADR-0011 item 4; the rest of ADR-0011 stands.
 
 ## Context
 
