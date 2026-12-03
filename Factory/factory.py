@@ -129,6 +129,11 @@ def verified(recipe):
     return (yaml.safe_load(path.read_text(encoding="utf-8")) or {}) if path.exists() else {}
 
 
+def load_pointers():
+    from program_tasks import load_pointers
+    return load_pointers()
+
+
 def board_file(board, rel, boards):
     """A board moves its tasks between folders, so a pointer's file is found by name in any of them."""
     repo = boards.get(board)
@@ -141,14 +146,15 @@ def board_file(board, rel, boards):
 
 
 def program_tasks_exist(ctx):
-    """The recipe's verified.yml points at a task, and each task file exists on its board (ADR-0011)."""
+    """Factory/Program-Tasks.yml points at a task for the recipe, and each task file exists on its board
+    (ADR-0011, ADR-0012)."""
     key = recipe_key(ctx["text"])
     recipe = find_recipe(key)
     if not recipe:
         return f"no recipe folder named {key}"
-    pointers = verified(recipe).get("program_tasks") or []
+    pointers = load_pointers().get(key) or []
     if not pointers:
-        return f"{key}: verified.yml has no program_tasks pointer"
+        return f"{key}: Factory/Program-Tasks.yml has no task for it"
     missing = [f"{p.get('board')} {p.get('id')} ({p.get('file')})" for p in pointers
                if not board_file(p.get("board"), p.get("file") or "", ctx["cfg"].get("boards") or {})]
     return f"{key}: no such task on the board: {', '.join(missing)}" if missing else ""
@@ -165,13 +171,13 @@ def every_recipe_verified(ctx):
     from recipes import recipes
     from verify import PLATFORM
     since = ctx["started"].date().isoformat()
-    stale, untasked, open_ = [], [], open_task_recipes()
+    stale, untasked, open_, filed = [], [], open_task_recipes(), load_pointers()
     try:
         for _, _, recipe, spec in recipes():
             record = verified(recipe)
             if str(record.get("date", "")) < since or PLATFORM not in (record.get("platforms") or []):
                 stale.append(spec["key"])
-            elif record.get("status") == "broken" and not record.get("program_tasks") and spec["key"] not in open_:
+            elif record.get("status") == "broken" and spec["key"] not in filed and spec["key"] not in open_:
                 untasked.append(spec["key"])
     except SystemExit as e:
         return f"a recipe does not load: {e}"

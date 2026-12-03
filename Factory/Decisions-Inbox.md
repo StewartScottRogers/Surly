@@ -4,7 +4,7 @@ Questions the factory took a default on, for the author to answer whenever he li
 
 ## Open
 
-(none)
+- **program-task-pointers-in-git (0006), ADR-0012:** accept? Program-task pointers move from `verified.yml` (never committed, so known only to the machine that filed) to the committed `Factory/Program-Tasks.yml`, written only by `verify.py`; a pointer is removed when its recipe passes again. Default taken: proposed as written, in use until you answer.
 
 ## Answered
 

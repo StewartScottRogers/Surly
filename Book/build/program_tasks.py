@@ -2,8 +2,8 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See ../LICENSE-CODE.txt.
 """Program tasks (ADR-0006 item 3, ADR-0011): a broken recipe judged the program's
 fault becomes a task on the Curl or Surl board, in that board's own format, with the
-recipe's recipe.yml and the failing output attached; the recipe's verified.yml then
-points at the task.
+recipe's recipe.yml and the failing output attached; Factory/Program-Tasks.yml then
+points at the task (ADR-0012: committed, unlike verified.yml).
 
 The judgment is a verifier lane's, not this script's: the lane writes it in
 Factory/Faults.yml (one entry per recipe key, program surl, curl, both or book, and
@@ -20,10 +20,17 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 FAULTS = ROOT / "Factory" / "Faults.yml"
+# The pointers to filed tasks: committed, unlike verified.yml, so every checkout knows them.
+POINTERS = ROOT / "Factory" / "Program-Tasks.yml"
 BOARDS = ("curl", "surl")
 NAMES = {"curl": "Curl", "surl": "Surl"}
 JUDGMENTS = {"curl": ["curl"], "surl": ["surl"], "both": ["curl", "surl"], "book": []}
-HEADER = "# Written by build/verify.py. Do not edit; re-run verify.py instead.\n"
+POINTERS_HEADER = """# Copyright (c) 2026 Stewart Rogers.
+# Program tasks filed for broken recipes (ADR-0011, ADR-0012). Written by build/verify.py:
+# --program-tasks adds a pointer as soon as it files the task; a verify run that finds the
+# recipe verified again removes it, because the program's release has closed the loop.
+# Do not edit by hand.
+"""
 
 
 def load_faults(path=FAULTS):
@@ -131,21 +138,47 @@ def fill(repo, rel, text_sections, line):
     path.write_text(out.replace("\r\n", "\n").replace("\n", newline), encoding="utf-8", newline="")
 
 
-def write_record(recipe, record):
-    (recipe / "verified.yml").write_text(HEADER + yaml.safe_dump(record, sort_keys=False), encoding="utf-8")
+def load_pointers(path=POINTERS):
+    """{recipe key: [{board, id, file, filed}, ...]} from Factory/Program-Tasks.yml."""
+    if not path.exists():
+        return {}
+    pointers = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    if not isinstance(pointers, dict):
+        raise SystemExit(f"{path}: expected a mapping of recipe key to a list of tasks")
+    return pointers
 
 
-def file_tasks(selected, repos, today, faults=None):
+def save_pointers(pointers, path=POINTERS):
+    text = yaml.safe_dump(dict(sorted(pointers.items())), sort_keys=False) if pointers else "{}\n"
+    path.write_text(POINTERS_HEADER + text, encoding="utf-8")
+
+
+def drop_closed(verified_keys, path=POINTERS):
+    """Remove the pointers of recipes that now pass; returns the lines to print."""
+    pointers = load_pointers(path)
+    closed = sorted(k for k in pointers if k in set(verified_keys))
+    if not closed:
+        return []
+    lines = []
+    for k in closed:
+        tasks = ", ".join(f"{p.get('board')} {p.get('id')}" for p in pointers[k])
+        lines.append(f"{k}: verified again; closes {tasks}")
+    save_pointers({k: v for k, v in pointers.items() if k not in closed}, path)
+    return lines
+
+
+def file_tasks(selected, repos, today, faults=None, pointers_path=POINTERS):
     """For each selected broken recipe with a judgment naming a program and no task yet for
     that program, write the task and record the pointer. Returns the lines to print."""
     faults = load_faults() if faults is None else faults
+    filed = load_pointers(pointers_path)
     lines = []
     for recipe, spec in selected:
         key, record = spec["key"], dict(spec["verified"])
         judgment = faults.get(key)
         if record.get("status") != "broken" or not judgment:
             continue
-        pointers = list(record.get("program_tasks") or [])
+        pointers = list(filed.get(key) or [])
         for board in JUDGMENTS[judgment["program"]]:
             if any(p.get("board") == NAMES[board] for p in pointers):
                 lines.append(f"{key}: already on the {NAMES[board]} board as {next(p['id'] for p in pointers if p.get('board') == NAMES[board])}")
@@ -157,9 +190,9 @@ def file_tasks(selected, repos, today, faults=None):
             fill(repos[board], rel, body(key, board, judgment, record, recipe_yml),
                  f"- {today}: Filed by the Surly book factory for the broken recipe `{key}` (verify.py --program-tasks).")
             pointers.append({"board": NAMES[board], "id": task_id, "file": rel, "filed": today})
-            # Record each pointer as soon as its task exists, so a failure on the other
+            # Record each pointer as soon as its task exists, in the committed file, so a failure on the other
             # board never leaves a filed task unrecorded (and filed twice on the next run).
-            record["program_tasks"] = list(pointers)
-            write_record(recipe, record)
+            filed[key] = list(pointers)
+            save_pointers(filed, pointers_path)
             lines.append(f"{key}: filed {NAMES[board]} {task_id}  {rel}")
     return lines

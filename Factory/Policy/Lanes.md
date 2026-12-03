@@ -6,7 +6,7 @@ A lane is one agent run on one task. The runner tells it its role; the role says
 |---|---|---|---|
 | author | recipe, revision | The recipe's folder, the bibliography, a chapter or part file it creates | Any other recipe; `verified.yml`; anything under `Factory/` |
 | reviewer | a recipe another lane finished | `review.md` beside the recipe; minor fixes it lists there | The specification's cases (it may add a case it finds missing, and must say so) |
-| verifier | verify | `verified.yml` of every recipe (through verify.py); `Faults.yml`, its judgment of each broken recipe; new verify, revision and program tasks on the boards (program tasks through `verify.py --program-tasks`, ADR-0011) | Any prose |
+| verifier | verify | `verified.yml` of every recipe (through verify.py); `Faults.yml`, its judgment of each broken recipe; new verify, revision and program tasks on the boards (program tasks through `verify.py --program-tasks`, which records them in `Program-Tasks.yml`, ADR-0011 and ADR-0012) | Any prose |
 | planner | the board, when `Backlog/` runs low | New tasks in `Backlog/`, from the Surl and Curl documentation and from the inbox answers | Any task in `Doing/` |
 | mechanic | factory | `Factory/`, `Book/build/`, the templates; the decision records | Any recipe |
 

@@ -26,7 +26,7 @@ Usage:  python3 build/verify.py [-j N] [key ...]   (all recipes when no key is g
         -j N or SURLY_JOBS=N runs N recipes side by side)
         python3 build/verify.py --program-tasks <Curl> <Surl> [key ...]   (runs no cases: files a
         task on the program's board for each broken recipe Factory/Faults.yml judges its fault,
-        and records it in verified.yml; see program_tasks.py and ADR-0011)
+        and records it in Factory/Program-Tasks.yml; see program_tasks.py, ADR-0011 and ADR-0012)
 Exit:   0 when every recipe passed; 1 when any failed or the binaries are missing.
 Then run build.py so the book shows the new status.
 """
@@ -389,6 +389,7 @@ def recipe_versions(recipe, spec, tool_versions):
 
 WRITE = [True]
 RETRY = [0]          # --retry-broken: more runs for a broken recipe (CI)
+VERIFIED = []        # keys that passed this run, so their program tasks close (ADR-0012)
 
 
 def show(lines, failed, quiet):
@@ -421,6 +422,8 @@ def check_one(recipe, spec, bins, tool_versions, today):
             lines.append(f"{spec['key']}: flaky: failed, then passed on retry {attempt + 1}; first failure:\n  "
                          + "\n  ".join(first_failures))
     status = "verified" if not failures else "broken"
+    if not failures:
+        VERIFIED.append(spec["key"])
     versions = recipe_versions(recipe, spec, tool_versions)
     previous = spec["verified"]
     platforms = sorted(set(previous.get("platforms", []) if previous.get("status") == "verified"
@@ -429,10 +432,6 @@ def check_one(recipe, spec, bins, tool_versions, today):
               "platforms": platforms, "cases": results}
     if failures:
         record["failures"] = failures
-        # A broken recipe keeps its program tasks (--program-tasks) until it passes: the
-        # program's release then closes the loop, and a verified record carries none.
-        if previous.get("program_tasks"):
-            record["program_tasks"] = previous["program_tasks"]
     if WRITE[0]:
         (recipe / "verified.yml").write_text(
             "# Written by build/verify.py. Do not edit; re-run verify.py instead.\n"
@@ -459,7 +458,7 @@ def main():
     parser.add_argument("--program-tasks", nargs=2, metavar=("CURL", "SURL"),
                         help="run no cases: for each broken recipe judged the program's fault in Factory/Faults.yml, "
                              "write a task on the Curl or Surl board (paths to those repositories) and record it "
-                             "in verified.yml (ADR-0011)")
+                             "in Factory/Program-Tasks.yml (ADR-0011, ADR-0012)")
     opts = parser.parse_args()
     if opts.program_tasks:
         from program_tasks import board_script, file_tasks
@@ -502,6 +501,11 @@ def main():
                 any_failed |= failed
                 counts[failed] += 1
                 show(lines, failed, opts.quiet)
+    if WRITE[0]:
+        # A recipe with a filed program task that passes again closes the loop (ADR-0012).
+        from program_tasks import drop_closed
+        for line in drop_closed(VERIFIED):
+            print(line, flush=True)
     if opts.quiet:
         print(f"{counts[False]} of {counts[False] + counts[True]} verified", flush=True)
     sys.exit(1 if any_failed else 0)

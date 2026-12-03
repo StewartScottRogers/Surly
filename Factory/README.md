@@ -9,6 +9,7 @@ The unattended production line that writes and maintains the book (ADR-0006). It
 | `Policy/Lanes.md` | The roles a lane can take and what each may touch |
 | `Policy/Done.md` | The definition of done for each kind of task |
 | `Faults.yml` | The verifier's judgment of each broken recipe (program or book); `verify.py --program-tasks` files the program's task from it (ADR-0011) |
+| `Program-Tasks.yml` | The program tasks filed for broken recipes, written by `verify.py` and committed; a pointer goes when its recipe passes again (ADR-0012) |
 | `Decisions-Inbox.md` | Questions the author answers whenever he likes; each answer becomes a revision task |
 | `Tasks/` | The board: `Backlog/`, `Doing/`, `Done/`, `Parked/`, one Markdown file per task |
 | `Lanes/` | Runtime state of running lanes (not committed) |

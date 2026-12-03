@@ -3,7 +3,7 @@
 
 ## Status
 
-Accepted, 2026-12-02, by the author ("accept 0011"). Proposed the same day by the factory task `program-task-writer` (0002). Carries out ADR-0006 item 3; adds one key to `verified.yml` (ADR-0005).
+Accepted, 2026-12-02, by the author ("accept 0011"). Proposed the same day by the factory task `program-task-writer` (0002). Carries out ADR-0006 item 3; adds one key to `verified.yml` (ADR-0005). Item 4 superseded by ADR-0012: the pointer is in `Factory/Program-Tasks.yml`, since `verified.yml` is never committed.
 
 ## Context
 

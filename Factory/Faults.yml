@@ -14,6 +14,6 @@
 #
 # Then `python3 Book/build/verify.py --program-tasks <Curl> <Surl>` files one task on each
 # named program's board for every broken recipe judged here that has none yet, and records
-# the pointer in its verified.yml. `book` files nothing: the recipe gets a revision task here.
+# the pointer in Factory/Program-Tasks.yml (ADR-0012). `book` files nothing: the recipe gets a revision task here.
 # A judgment for a recipe that now passes is ignored; delete it once the loop has closed.
 {}
