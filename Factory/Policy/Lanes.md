@@ -11,3 +11,11 @@ A lane is one agent run on one task. The runner tells it its role; the role says
 | mechanic | factory | `Factory/`, `Book/build/`, the templates; the decision records | Any recipe |
 
 Every role reads `Book/AI.md` and `Policy/` first and writes its Log entry last. A reviewer is always a fresh run that has not seen the author's run. Roles may propose changes to their own instructions as factory tasks; they may not change them in the same run.
+
+## Memory: 64 GB for the whole factory
+
+Everything the factory runs at once uses at most 64 GB of memory in total (ADR-0013). That includes the runner, every lane and reviewer run, and everything they start: builds, `verify.py`, test servers, Docker containers and any subagents. Each lane's share is 64 GB divided by `lanes` in `factory.yml`.
+
+- Before a heavy command (a whole-book verify, a `dotnet` build or test, a container), check the machine's free memory. If the command would push the total past 64 GB, run it smaller: fewer parallel jobs (`dotnet build -m:1`), one case at a time, or a container with `--memory` set to the lane's share.
+- Never stop or slow another lane's processes to make room.
+- If the task cannot be done within the lane's share, park it: write the memory you measured in the Log and open a factory task proposing the change, such as fewer lanes or a smaller step.

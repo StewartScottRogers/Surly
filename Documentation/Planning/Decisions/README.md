@@ -17,6 +17,7 @@ Architecture decision records for the Surly monorepo. One file per decision, num
 - [ADR-0010](ADR-0010-the-book-follows-the-nuget-packages.md) - The book follows the nuget.org packages, not the repositories: exact versions in packages.yml, verify restores from nuget.org, agent recipes start hosts with dnx, console recipes keep release binaries until the programs are .NET tools.
 - [ADR-0011](ADR-0011-program-tasks-from-a-judgment-file.md) - A verifier lane's judgment goes in `Factory/Faults.yml`; `verify.py --program-tasks` files each task with the target board's own script and points at it from `verified.yml`.
 - [ADR-0012](ADR-0012-program-task-pointers-are-committed.md) - Program-task pointers live in the committed `Factory/Program-Tasks.yml`, not in `verified.yml`, which is never committed; supersedes ADR-0011 item 4.
+- [ADR-0013](ADR-0013-the-factory-uses-at-most-64-gb.md) - Everything the factory runs at once uses at most 64 GB of memory; each lane gets an equal share; the rule is in `Factory/Policy/Lanes.md`.
 
 ## Open
 
