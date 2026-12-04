@@ -74,3 +74,27 @@ cases:
     expect:
       exit: 0
       stdout: "curl exit 0\nbo@one.test INBOX: 1 message, UID 1 Subject: Welcome to One\nbo@two.test INBOX: 1 message, UID 1 Subject: Welcome to One\n"
+
+  - id: right-password
+    claim: An IMAP login as ann@one.test with that address's own password is accepted, exit 0.
+    program: serve-brands.cs
+    args: [login]
+    expect:
+      exit: 0
+      stdout: "curl exit 0\n"
+
+  - id: no-domain-takes-any
+    claim: A server started with no --mail-domain does not check a recipient's domain; a send to ann@three.test by its one account exits 0.
+    program: serve-brands.cs
+    args: [no-domain]
+    expect:
+      exit: 0
+      stdout: "curl exit 0\n"
+
+  - id: anonymous-drops-domains
+    claim: With --allow-anonymous the --mail-domain check is not applied; a send to ann@three.test without a login exits 0.
+    program: serve-brands.cs
+    args: [anonymous]
+    expect:
+      exit: 0
+      stdout: "curl exit 0\n"

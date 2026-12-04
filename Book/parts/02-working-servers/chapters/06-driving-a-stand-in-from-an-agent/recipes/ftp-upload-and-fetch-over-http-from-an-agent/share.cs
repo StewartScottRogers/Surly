@@ -1,13 +1,15 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 // An agent starts one surl-mcp server that listens for FTP and HTTP, uploads a file over FTP with curl-mcp
 // and fetches it over HTTP from the same server, over the official MCP SDK.
-// Run: dotnet run share.cs [-- ftp-too|http-put|exchanges|uploads-off|no-login]
+// Run: dotnet run share.cs [-- ftp-too|http-put|exchanges|uploads-off|no-login|put-uploads-off|put-no-login]
 //   (no argument) fetch notes.txt over HTTP before and after the FTP upload, then read it from the store
 //   ftp-too       after the upload, fetch the file over FTP as well
 //   http-put      upload over HTTP, fetch over FTP
 //   exchanges     what the server received on each of its two listeners
 //   uploads-off   a server started without --allow-uploads
 //   no-login      a server started without --allow-anonymous
+//   put-uploads-off  upload over HTTP to a server started without --allow-uploads
+//   put-no-login     upload over HTTP to a server started without --allow-anonymous
 #:package ModelContextProtocol.Core@2.4.0
 
 using System.Text.Json;
@@ -37,14 +39,13 @@ await using McpClient curl = await McpClient.CreateAsync(new StdioClientTranspor
 // surl-mcp: one server, two listen URLs, one store. Each option that loosens something is surl's own,
 // passed in surl's own words, and each refusal run leaves one out.
 var surlArguments = new List<string>();
-if (which != "no-login") surlArguments.Add("--allow-anonymous");
-if (which != "uploads-off") surlArguments.Add("--allow-uploads");
+if (which is not ("no-login" or "put-no-login")) surlArguments.Add("--allow-anonymous");
+if (which is not ("uploads-off" or "put-uploads-off")) surlArguments.Add("--allow-uploads");
 
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "ftp://127.0.0.1:0", "http://127.0.0.1:0" },
     ["arguments"] = surlArguments,
-    ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" },
 });
 string serverId = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
 JsonElement bound = started.StructuredContent!.Value.GetProperty("bound_urls");
@@ -57,6 +58,9 @@ switch (which)
     case "http-put":
         await Show("PUT over http", "-s", "-T", "reply.txt", "-o", "reply.out", "-w", "%{http_code}", http + "reply.txt");
         await Show("GET over ftp", "-s", ftp + "reply.txt");
+        break;
+    case "put-uploads-off" or "put-no-login":
+        await Show("PUT over http", "-s", "-T", "reply.txt", "-o", "reply.out", "-w", "%{http_code}", http + "reply.txt");
         break;
     case "uploads-off" or "no-login":
         await Show("STOR over ftp", "-s", "-T", "notes.txt", ftp + "notes.txt");

@@ -41,6 +41,22 @@ cases:
       exit: 0
       stdout: "support@: SMTP 250\ndelivered: ann@example.com/INBOX/;UID=1, bob@example.com/INBOX/;UID=1\nTo: support@example.com\nmentions ann or bob: False\n"
 
+  - id: trace-lines-added
+    claim: Bob's stored copy is a Return-Path line naming the envelope sender, then a Received line, then the message byte for byte as sent.
+    program: forward-mail.cs
+    args: [trace]
+    expect:
+      exit: 0
+      stdout: "support@: SMTP 250\ndelivered: ann@example.com/INBOX/;UID=1, bob@example.com/INBOX/;UID=1\nReturn-Path: <form@example.com>\nthen a Received line: True\nthe rest is as sent: True\n"
+
+  - id: store-read-sets-no-seen
+    claim: ReadMessageAsync leaves Ann's message without the \Seen flag; an IMAP fetch of it, logged in as ann@example.com with Ann's password, is accepted and sets the flag.
+    program: forward-mail.cs
+    args: [seen]
+    expect:
+      exit: 0
+      stdout: "support@: SMTP 250\ndelivered: ann@example.com/INBOX/;UID=1, bob@example.com/INBOX/;UID=1\nafter ReadMessageAsync, seen: False\nafter Ann's IMAP fetch, seen: True\n"
+
   - id: sender-has-none
     claim: Only the alias's targets receive the mail; the sending account's own mailbox holds none.
     program: forward-mail.cs

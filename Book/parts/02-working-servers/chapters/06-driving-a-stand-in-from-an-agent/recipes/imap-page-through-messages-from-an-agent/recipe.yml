@@ -55,3 +55,11 @@ cases:
     expect:
       exit: 0
       stdout: "Request failed (remote): Invalid params: arguments.limit: expected at least 1\n"
+
+  - id: bounds
+    claim: With no limit, list_messages returns 100 of 101 messages and says has_more true; each carries uid, size, flags and internal_date; a limit of 1001 is refused as invalid params, arguments.limit expected at most 1000.
+    program: walk-mailbox.cs
+    args: [bounds]
+    expect:
+      exit: 0
+      stdout: "no limit: 100 messages, has_more true\neach has: uid, size, flags, internal_date\nRequest failed (remote): Invalid params: arguments.limit: expected at most 1000\n"

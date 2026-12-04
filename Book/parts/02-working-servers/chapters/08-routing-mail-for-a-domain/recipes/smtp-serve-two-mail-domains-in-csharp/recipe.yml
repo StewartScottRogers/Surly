@@ -72,3 +72,21 @@ cases:
     expect:
       exit: 0
       stdout: "SMTP 250\ndelivered: bo@one.test/INBOX/;UID=1, bo@two.test/INBOX/;UID=1\nbo@one.test holds 1: Subject: Welcome to One\nbo@two.test holds 1: Subject: Welcome to One\n"
+
+  # Added by review.
+  - id: right-password
+    claim: The same IMAP login as ann@two.test with its own password succeeds; a search of its empty INBOX answers with no message numbers.
+    program: serve-brands.cs
+    args: [right-password]
+    expect:
+      exit: 0
+      stdout: "logged in: * SEARCH\n"
+
+  # Added by review.
+  - id: allow-anonymous
+    claim: With AllowAnonymous, a send with no login to ann@three.test, outside every mail domain, is answered 250.
+    program: serve-brands.cs
+    args: [anonymous]
+    expect:
+      exit: 0
+      stdout: "SMTP 250\n"

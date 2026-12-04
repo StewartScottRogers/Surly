@@ -42,3 +42,13 @@ cases:
     expect:
       exit: 1
       stdout: "SnapshotAsync refused: Content: the store could not be snapshotted. The content store is on disk (--directory): reset, snapshot and restore are refused so a test never empties a real directory.\n"
+
+  - id: contents-untouched
+    claim: After the refused ResetAsync, both files in the DataDirectory folder hold what they held before it, the report as given and the draft as uploaded.
+    program: reset-guard.cs
+    args: []
+    expect:
+      exit: 1
+      files:
+        data/report.txt: "quarterly figures\n"
+        data/draft.txt: "draft\n"

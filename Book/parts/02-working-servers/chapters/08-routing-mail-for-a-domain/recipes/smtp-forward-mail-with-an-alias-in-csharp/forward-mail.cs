@@ -6,6 +6,8 @@
 //   (no argument)  the app mails support@; Ann and Bob each get it
 //   property       the same alias, given through MailAliases
 //   to-field       the To field of the stored copy
+//   trace          the lines the server puts above Bob's stored copy
+//   seen           the \Seen flag after a store read, then after Ann's own IMAP fetch
 //   sender         the sending account's own mailbox
 //   one-copy       one message to support@ and ann@ together
 //   login          IMAP login as the alias
@@ -24,7 +26,7 @@ using Surl.Protocol.Abstractions;
 
 string mode = args.Length > 0 ? args[0] : "arguments";
 
-// SMTP for the app and IMAP for a login test, serving example.com: the form's mailbox, Ann's and Bob's.
+// SMTP for the app and IMAP for the login tests, serving example.com: the form's mailbox, Ann's and Bob's.
 var options = new SurlServerOptions { ListenUrls = { "smtp://127.0.0.1:0", "imap://127.0.0.1:0" } };
 options.MailDomains.Add("example.com");
 foreach (string name in new[] { "form", "ann", "bob" })
@@ -62,7 +64,6 @@ catch (SurlServerStartException refused)
 
 await using (server)
 {
-    string smtp = $"{server.BoundUrls[0]}";
     string imap = $"{server.BoundUrls[1]}";
     var deliveries = new ConcurrentQueue<string>();
     var waiters = new ConcurrentQueue<(int Count, TaskCompletionSource Done)>();
@@ -133,6 +134,24 @@ await using (server)
             Console.WriteLine(Header(copy, "To: "));
             Console.WriteLine($"mentions ann or bob: {Encoding.ASCII.GetString(copy.Bytes.Span).Contains("ann@example.com") || Encoding.ASCII.GetString(copy.Bytes.Span).Contains("bob@example.com")}");
             break;
+        case "trace":
+            string stored = Encoding.ASCII.GetString((await server.Mail.ReadMessageAsync("bob@example.com", "INBOX", 1)).Bytes.Span);
+            string[] added = stored.Split("\r\n").Take(2).ToArray();
+            Console.WriteLine(added[0]);
+            Console.WriteLine($"then a Received line: {added[1].StartsWith("Received: ")}");
+            Console.WriteLine($"the rest is as sent: {stored[(string.Join("\r\n", added).Length + 2)..] == Text("support@example.com")}");
+            break;
+        case "seen":
+            await server.Mail.ReadMessageAsync("ann@example.com", "INBOX", 1);
+            Console.WriteLine($"after ReadMessageAsync, seen: {await Seen()}");
+            var fetch = new CurlRequest(HttpMethod.Get, $"{imap}INBOX;UID=1")
+            {
+                Authentication = new CurlAuthenticationOptions { UserName = "ann@example.com", Password = "annpass" },
+            };
+            CurlResponse fetched = await client.SendAsync(fetch, CancellationToken.None);
+            await fetched.Body.DisposeAsync();
+            Console.WriteLine($"after Ann's IMAP fetch, seen: {await Seen()}");
+            break;
         case "sender":
             Console.WriteLine($"form@example.com holds {await Count("form@example.com")}");
             break;
@@ -180,13 +199,18 @@ async Task<int> Send(string[] to)
     {
         Authentication = new CurlAuthenticationOptions { UserName = "form@example.com", Password = "formpass" },
         Mail = new CurlMailOptions { MailFrom = "form@example.com", MailRecipients = to },
-        Body = CurlContent.FromStream(new MemoryStream(Encoding.ASCII.GetBytes(
-            $"From: form@example.com\r\nTo: {to[0]}\r\nSubject: Cannot log in\r\n\r\nPlease reset my password.\r\n"))),
+        Body = CurlContent.FromStream(new MemoryStream(Encoding.ASCII.GetBytes(Text(to[0])))),
     };
     CurlResponse sent = await app.SendAsync(mail, CancellationToken.None);
     await sent.Body.DisposeAsync();
     return sent.StatusCode;
 }
+
+// The message the form sends.
+string Text(string to) => $"From: form@example.com\r\nTo: {to}\r\nSubject: Cannot log in\r\n\r\nPlease reset my password.\r\n";
+
+// Whether Ann's message has the \Seen flag.
+async Task<bool> Seen() => (await server.Mail.ListMessagesAsync("ann@example.com", "INBOX")).Messages[0].Flags.Contains("\\Seen");
 
 async Task<int> Count(string owner) => (await server.Mail.ListMessagesAsync(owner, "INBOX")).Messages.Count;
 

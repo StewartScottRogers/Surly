@@ -61,3 +61,19 @@ cases:
     expect:
       exit: 0
       stdout: "schemes: ftp http\nSTOR over ftp: exit 67, tool error: yes\n"
+
+  - id: http-put-uploads-off
+    claim: Without --allow-uploads an HTTP PUT is answered 405; curl exits 0 and the tool reports no error.
+    program: share.cs
+    args: [put-uploads-off]
+    expect:
+      exit: 0
+      stdout: "schemes: ftp http\nPUT over http: exit 0, tool error: no, 405\n"
+
+  - id: http-put-anonymous-refused
+    claim: Without --allow-anonymous, on a server with no account, an HTTP PUT is answered 401; curl exits 0 and the tool reports no error.
+    program: share.cs
+    args: [put-no-login]
+    expect:
+      exit: 0
+      stdout: "schemes: ftp http\nPUT over http: exit 0, tool error: no, 401\n"

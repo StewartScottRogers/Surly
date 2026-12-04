@@ -3,11 +3,11 @@
 include::.generated/attributes.adoc[]
 
 [[surl-browse-a-queue-from-an-agent]]
-=== Browsing a Queue
+=== Seeding a Queue and Browsing It from an Agent
 
 ==== Problem
 
-Your test needs a queue that already holds work, and you want an agent to put messages on a queue declared at start and list them with `browse_queue` without consuming any.
+Your test needs a queue that already holds work: you want an agent to put messages on a queue that exists when the server starts, with no client program, and list them without consuming any.
 
 ==== Solution
 
@@ -21,11 +21,13 @@ The program starts `surl-mcp`, the Model Context Protocol (MCP) server for `surl
 
 `publish_message` with `queue` puts one message on that queue, its `payload` the text, and answers `{"published":true}`; it is the test{apos}s own seed, so no client logs in. `browse_queue` takes the `queue`, and answers `messages`, each with a `position`, the `text` of its payload and its `headers`, in delivery order, with `ready_count`, the messages waiting, `in_flight_count`, those delivered and not yet acknowledged, and `has_more`. The three jobs are at positions `0`, `1` and `2`, `ready_count` `3` and `in_flight_count` `0`, and a second browse answers the same: browsing takes nothing off the queue.
 
-A page is a window. With `limit` `2` the answer holds positions `0` and `1` and `has_more` is true; the agent passes the last position it saw as `after_position` and gets position `2` with `has_more` false. A payload that is not text, given as `payload_base64`, is listed with `base64` in place of `text`, here `AP8QgA==`.
+A page is a window. With `limit` `2` the answer holds positions `0` and `1` and `has_more` is true; the agent passes the last position it saw as `after_position` and gets position `2` with `has_more` false. A payload that is not UTF-8 (8-bit Unicode Transformation Format) text, given as `payload_base64`, is listed with `base64` in place of `text`, here `AP8QgA==`.
 
 A queue is not a topic. `publish_message` with `topic` `jobs` and `retain` true publishes to the MQTT topic of that name, and the queue stays empty, `ready_count` `0`; `read_retained_message` of `jobs` finds the message there, with its quality of service, `qos`, `0`.
 
-The queue must be declared. On a broker started without `--queue jobs`, `publish_message` to it is a tool error, `Bus: A message for queue jobs was refused: UnknownQueue.`, and `browse_queue` is the tool error `No queue jobs.`, which is how an agent learns the name is wrong. `reset_server` returns the server to its state at start: the queue is still there, and empty, `ready_count` `0` and no messages, a result and not an error.
+The queue must exist: `publish_message` puts a message into a queue and does not create one, and here `--queue jobs` is what makes `jobs` exist (<<surl-readme>>). On a broker started without `--queue jobs`, `publish_message` to it is a tool error, `Bus: A message for queue jobs was refused: UnknownQueue.`, and `browse_queue` is the tool error `No queue jobs.`, which is how an agent learns the name is wrong. `reset_server` returns the server to its state at start: the queue is still there, and empty, `ready_count` `0` and no messages, a result and not an error.
+
+The program exits `0` in each case, the undeclared queue included: a tool error is an answer, which the program prints after `tool error:`.
 
 include::.generated/claims.adoc[]
 

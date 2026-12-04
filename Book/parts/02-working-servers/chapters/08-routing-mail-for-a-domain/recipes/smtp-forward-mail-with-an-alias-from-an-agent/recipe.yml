@@ -8,7 +8,7 @@ protocols: [smtp, imap]
 tier: working-servers
 surface: mcp
 mcp-tools: [start_server, curl, wait_for_event, list_messages, read_message, seed_mail]
-curl-options: [-s, --crlf, -u, --mail-from, --mail-rcpt, -T]
+curl-options: [-s, -u, --mail-from, --mail-rcpt, -T]
 exit-codes: [0, 2]
 references: [surl-readme, rfc5321, rfc9051]
 
@@ -57,6 +57,14 @@ cases:
     expect:
       exit: 0
       stdout: "delivered: ann@example.com/INBOX/;UID=1, bob@example.com/INBOX/;UID=1\nann@example.com: Cannot log in\nbob@example.com: Cannot log in\n"
+
+  - id: wait-times-out
+    claim: After the two deliveries, a bounded wait_for_event for a third answers timed_out true, and is not a tool error.
+    program: forward-mail.cs
+    args: [quiet]
+    expect:
+      exit: 0
+      stdout: "support@: curl exit 0\ndelivered: ann@example.com/INBOX/;UID=1, bob@example.com/INBOX/;UID=1\nthird delivery: timed_out True, tool error False\n"
 
   - id: alias-is-not-an-account
     claim: An alias is an address, not an account; the curl tool's IMAP login as support@example.com exits 67.

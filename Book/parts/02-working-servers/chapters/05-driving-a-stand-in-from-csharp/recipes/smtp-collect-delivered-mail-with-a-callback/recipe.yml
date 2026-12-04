@@ -56,3 +56,11 @@ cases:
     expect:
       exit: 1
       stdout: "collected 0\n"
+
+  - id: replies
+    claim: Each of the three sends to Ann and Bob, and a fourth to an address in the domain with no mailbox, is answered 250; only the three to mailboxes are collected as deliveries.
+    program: collect-deliveries.cs
+    args: [replies]
+    expect:
+      exit: 0
+      stdout: "reply 250 to ann@example.com\nreply 250 to bob@example.com\nreply 250 to ann@example.com\nreply 250 to cy@example.com\ncollected 3\nDelivered ann@example.com/INBOX/;UID=2\nDelivered bob@example.com/INBOX/;UID=1\nDelivered ann@example.com/INBOX/;UID=3\n"

@@ -3,7 +3,7 @@
 # Each case runs browse.cs, a C# program on the official MCP SDK that starts surl-mcp from PATH.
 schema: 2
 key: surl-browse-a-queue-from-an-agent
-title: Browsing a Queue
+title: Seeding a Queue and Browsing It from an Agent
 protocols: [mqtt]
 tier: working-servers
 surface: mcp

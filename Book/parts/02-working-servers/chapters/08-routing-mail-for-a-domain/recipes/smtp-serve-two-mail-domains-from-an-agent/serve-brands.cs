@@ -10,6 +10,9 @@
 //   subdomain     a send to ann@mail.one.test
 //   unknown       a send to cy@two.test, which has no mailbox
 //   both          one send to Bo in both domains
+//   login         an IMAP login as ann@one.test with that address's own password
+//   no-domain     a send to ann@three.test on a server started without --mail-domain
+//   anonymous     a send to ann@three.test, without a login, on a server given --allow-anonymous too
 #:package ModelContextProtocol.Core@2.4.0
 
 using System.Text.Json;
@@ -38,6 +41,17 @@ foreach (string mailbox in new[] { "noreply@one.test:onepass", "noreply@two.test
     arguments.AddRange(["--mailbox", mailbox]);
 }
 
+// Two servers for comparison: one that names no domain and has one account to send as, and one that
+// asks for no login.
+if (which == "no-domain")
+{
+    arguments = ["--user", "sender:sendpass"];
+}
+else if (which == "anonymous")
+{
+    arguments.Add("--allow-anonymous");
+}
+
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "smtp://127.0.0.1:0", "imap://127.0.0.1:0" },
@@ -49,6 +63,15 @@ string imap = started.StructuredContent!.Value.GetProperty("bound_urls")[1].GetS
 
 switch (which)
 {
+    case "login":
+        Console.WriteLine(Said(await Curl("-s", "-S", "-u", "ann@one.test:annone", imap + "INBOX?ALL")));
+        break;
+    case "no-domain":
+        Console.WriteLine(Said(await Curl("-s", "-S", "--crlf", "-u", "sender:sendpass", "--mail-from", "noreply@two.test", "--mail-rcpt", "ann@three.test", "-T", "two.eml", smtp + "two.test")));
+        break;
+    case "anonymous":
+        Console.WriteLine(Said(await Curl("-s", "-S", "--crlf", "--mail-from", "noreply@two.test", "--mail-rcpt", "ann@three.test", "-T", "two.eml", smtp + "two.test")));
+        break;
     case "own-password":
         Console.WriteLine(Said(await Curl("-s", "-S", "-u", "ann@two.test:annone", imap + "INBOX?ALL")));
         break;

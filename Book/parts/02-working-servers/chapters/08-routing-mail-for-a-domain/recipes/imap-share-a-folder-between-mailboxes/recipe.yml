@@ -52,6 +52,13 @@ cases:
       exit: 0
       stdout: "* LIST (\\HasNoChildren) \"/\" INBOX\n* LIST (\\Noselect \\HasChildren) \"/\" Shared\n* LIST (\\HasNoChildren) \"/\" Shared/ops\n"
 
+  - id: ann-namespace
+    claim: Ann's NAMESPACE names Shared/ as the shared namespace, with / as its separator.
+    run: 'curl -sS -u ann@example.com:annpass -X NAMESPACE imap://127.0.0.1:{{port}}/'
+    expect:
+      exit: 0
+      stdout: "* NAMESPACE ((\"\" \"/\")) NIL ((\"Shared/\" \"/\"))\n"
+
   - id: carol-cannot-read
     claim: Carol's read of Shared/team UID 1 is refused as a folder that does not exist; curl exits 67, Select failed, and prints nothing.
     run: 'curl -sS -u carol@example.com:carolpass "imap://127.0.0.1:{{port}}/Shared/team;UID=1"'

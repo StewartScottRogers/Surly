@@ -41,6 +41,13 @@ cases:
       exit: 0
       stdout: "To: support@example.com\n\n"
 
+  - id: trace-lines-added
+    claim: Bob's stored copy is a Return-Path line naming the sender and a Received line added by surl, then the sent header and body unchanged; no line names Ann or Bob.
+    run: 'curl -sS -u bob@example.com:bobpass "imap://127.0.0.1:{{port2}}/INBOX;UID=1"'
+    expect:
+      exit: 0
+      stdout-matches: '^Return-Path: <form@example\.com>\nReceived: from example\.com \(\[127\.0\.0\.1\]\) by surl with ESMTPA; [^\n]*\nFrom: form@example\.com\nTo: support@example\.com\nSubject: Cannot log in\n\nPlease reset my password\.\n$'
+
   - id: sender-has-none
     claim: Only the alias's targets receive the mail; the sending account's own INBOX is empty.
     run: 'curl -sS -u form@example.com:formpass "imap://127.0.0.1:{{port2}}/INBOX?ALL"'

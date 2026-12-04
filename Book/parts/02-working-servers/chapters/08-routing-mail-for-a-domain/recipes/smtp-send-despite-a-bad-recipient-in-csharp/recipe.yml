@@ -7,7 +7,7 @@ title: Sending Despite One Bad Recipient in C#
 protocols: [smtp]
 tier: working-servers
 surface: csharp
-api-types: [SurlServer, SurlServerOptions, SurlEventQuery, StoreChangedEvent, SurlExchangeRecord, SurlMailMessage, CurlClient, CurlRequest, CurlResponse, CurlMailOptions, CurlAuthenticationOptions, CurlException]
+api-types: [SurlServer, SurlServerOptions, SurlEventQuery, StoreChangedEvent, SurlExchangeRecord, SurlMailMessage, CurlClient, CurlRequest, CurlResponse, CurlMailOptions, CurlAuthenticationOptions, CurlException, CurlInfoType]
 exit-codes: [0]
 references: [surl-readme, rfc5321]
 
@@ -72,3 +72,19 @@ cases:
     expect:
       exit: 0
       stdout-matches: '^refused, curl error 55 SendError: RCPT failed: 550'
+
+  - id: client-trace
+    claim: One request with MailRecipientAllowFails and a CurlRequest.Debug callback hears the login accepted with 235 and each RCPT TO answered, 550 5.7.1 Relaying denied for Carol, a logged-in sender notwithstanding, and 250 2.1.5 Recipient OK for the other three.
+    program: send-minutes.cs
+    args: [trace]
+    expect:
+      exit: 0
+      stdout: "250\ndelivered: ann@example.com/INBOX/;UID=1, bob@example.com/INBOX/;UID=1, cy@example.com/INBOX/;UID=1\n235 2.7.0 Authentication successful\nRCPT TO:<ann@example.com> -> 250 2.1.5 Recipient OK\nRCPT TO:<carol@elsewhere.org> -> 550 5.7.1 Relaying denied\nRCPT TO:<bob@example.com> -> 250 2.1.5 Recipient OK\nRCPT TO:<cy@example.com> -> 250 2.1.5 Recipient OK\n"
+
+  - id: without-sends-no-data
+    claim: Without MailRecipientAllowFails the client hears Dee accepted and Carol refused, and never sends DATA.
+    program: send-minutes.cs
+    args: [without-trace]
+    expect:
+      exit: 0
+      stdout: "refused, curl error 55 SendError: RCPT failed: 550\n235 2.7.0 Authentication successful\nRCPT TO:<dee@example.com> -> 250 2.1.5 Recipient OK\nRCPT TO:<carol@elsewhere.org> -> 550 5.7.1 Relaying denied\nDATA sent: no\n"

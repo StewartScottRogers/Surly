@@ -3,7 +3,7 @@
 include::.generated/attributes.adoc[]
 
 [[ftp-list-and-upload-from-an-agent]]
-=== Listing and Uploading over FTP
+=== Listing and Uploading over FTP from an Agent
 
 ==== Problem
 
@@ -17,13 +17,13 @@ include::.generated/solution.adoc[]
 
 ==== Discussion
 
-The program starts both hosts by name with `StdioClientTransport`, each confined to the folder it runs in by `SURL_MCP_ROOT` or `CURL_MCP_ROOT`; `notes.txt` is written there, so that `curl -T` can read it. `start_server` takes the listen URL, `ftp://127.0.0.1:0`, where port `0` takes a free port, and answers in structured content with `server_id`, which every other `surl-mcp` tool takes, and `bound_urls`. `arguments` are `surl`{apos}s own options in its own words: `--allow-anonymous`, `--list-directories` and `--allow-uploads`, each of which loosens something and is off by default. `files` seeds the store in memory, here a file, a folder and a hidden file.
+The program starts both hosts by name with `StdioClientTransport`, each confined to the folder it runs in by `SURL_MCP_ROOT` or `CURL_MCP_ROOT`; `notes.txt` is written there, so that `curl -T` can read it. `start_server` takes the listen Uniform Resource Locator (URL), `ftp://127.0.0.1:0`, where port `0` takes a free port, and answers in structured content with `server_id`, which `list_files` and `read_file` take, and `bound_urls`. `arguments` are `surl`{apos}s own options in its own words: `--allow-anonymous`, `--list-directories` and `--allow-uploads`, each of which loosens something and is off by default. `files` seeds the store in memory, here a file, a folder and a hidden file.
 
-The `curl` tool runs a `curl` command line in-process and answers its `exitCode`, `standardOutput` and `standardError` as JavaScript Object Notation (JSON) text; `-s` keeps the progress meter out of the way. A URL that ends in a slash names a folder. With `-l` the answer is names only, one to a line, in the order `surl` lists them, and the hidden file is not among them (<<rfc959>>). Without `-l` it is the long listing, a line a name in the style of Unix `ls -l`, a folder{apos}s line starting with `d`. A subfolder is listed by naming it with its trailing slash. `-T notes.txt` uploads the local file to the path in the URL, and the next listing shows it.
+The `curl` tool runs a `curl` command line in-process and answers its `exitCode`, `standardOutput` and `standardError` as JavaScript Object Notation (JSON) text; `-s` keeps the progress meter out of the way. A URL that ends in a slash names a folder. With `-l` the answer is names only, one to a line, the File Transfer Protocol{apos}s name list (<<rfc959>>), and the hidden file is not among them. Without `-l` it is the long listing, a line a name in the style of Unix `ls -l`, a folder{apos}s line starting with `d`. A subfolder is listed by naming it with its trailing slash. `-T notes.txt` uploads the local file to the path in the URL, and the next listing shows it.
 
-The server{apos}s side confirms without a client. `list_files` answers a folder{apos}s `entries`, each with a `name` and a `kind`, `folder` or `file`, and `read_file` answers the stored file{apos}s `byte_count` and `text`: `uploaded by curl`, 17 bytes. They read the store directly, so they need no login and no listing option.
+The server{apos}s side confirms without a client. `list_files` answers a folder{apos}s `entries`, each with a `name` and a `kind`, `folder` or `file`, and `read_file` answers the stored file{apos}s `byte_count` and `text`: `uploaded by curl`, 17 bytes. They need no login and none of the three options, and `list_files` leaves the hidden file out too.
 
-The refusals are surl{apos}s defaults, and each is a `curl` exit code that the tool also marks as a tool error. Without `--list-directories` a listing is answered `550 No such directory`, as if the folder were not there: exit `19`. Without `--allow-uploads` the listing works and the upload is exit `25`. Without `--allow-anonymous` the login `curl` sends, `USER anonymous`, is refused, and both are exit `67`, before anything is listed or uploaded.
+The refusals are `surl`{apos}s defaults: it lets in no anonymous client, shows no listing and takes no upload until the option that says so is given. Each refusal is a `curl` exit code that the tool also marks as a tool error (<<curl-manual>>). Without `--list-directories` a listing is answered `550 No such directory`, as if the folder were not there, and `curl` could not retrieve it: exit `19`. The upload still works. `--list-directories` loosens this. Without `--allow-uploads` the listing works and the upload fails: exit `25`. `--allow-uploads` loosens this. Without `--allow-anonymous` the anonymous login is answered `530 Login needs TLS first: send AUTH TLS`, since this server was given no other way to log in without Transport Layer Security (TLS). The login is denied for the listing and the upload alike: exit `67`. `--allow-anonymous` loosens this.
 
 include::.generated/claims.adoc[]
 
@@ -32,4 +32,4 @@ include::.generated/claims.adoc[]
 * <<ftp-list-and-upload>> for the same task on the console.
 * <<ftp-list-and-upload-in-csharp>> for the same task from a C# program.
 * <<ftp-create-folders-while-uploading-from-an-agent>> for creating the folders an upload needs.
-* <<surl-readme>>, <<curl-readme>>, <<rfc959>>.
+* <<surl-readme>>, <<curl-readme>>, <<curl-manual>>, <<rfc959>>.

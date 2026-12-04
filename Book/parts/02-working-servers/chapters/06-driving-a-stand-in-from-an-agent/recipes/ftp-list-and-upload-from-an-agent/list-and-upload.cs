@@ -1,13 +1,15 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 // An agent lists a folder of an FTP server it starts with surl-mcp and uploads a file into it with curl-mcp,
 // then confirms with list_files and read_file, over the official MCP SDK.
-// Run: dotnet run list-and-upload.cs [-- long|subfolder|listings-off|uploads-off|no-login]
+// Run: dotnet run list-and-upload.cs [-- long|subfolder|listings-off|uploads-off|no-login|listings-off-reply|no-login-reply|store-alone]
 //   (no argument) list names, upload notes.txt, list again, and read it back from the store
 //   long          the long listing, as curl asks for it without -l
 //   subfolder     list a subfolder, named with its trailing slash
 //   listings-off  a server started without --list-directories
 //   uploads-off   a server started without --allow-uploads
 //   no-login      a server started without --allow-anonymous
+//   listings-off-reply, no-login-reply  the reply surl refuses with, from curl -v
+//   store-alone   list_files and read_file on a server started with none of the three options
 #:package ModelContextProtocol.Core@2.4.0
 
 using System.Text.Json;
@@ -36,9 +38,9 @@ await using McpClient curl = await McpClient.CreateAsync(new StdioClientTranspor
 // surl-mcp: an FTP server on a free port. Each option that loosens something is surl's own, passed in
 // surl's own words, and each refusal run leaves one out.
 var surlArguments = new List<string>();
-if (which != "no-login") surlArguments.Add("--allow-anonymous");
-if (which != "listings-off") surlArguments.Add("--list-directories");
-if (which != "uploads-off") surlArguments.Add("--allow-uploads");
+if (which is not ("no-login" or "no-login-reply" or "store-alone")) surlArguments.Add("--allow-anonymous");
+if (which is not ("listings-off" or "listings-off-reply" or "store-alone")) surlArguments.Add("--list-directories");
+if (which is not ("uploads-off" or "store-alone")) surlArguments.Add("--allow-uploads");
 
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
@@ -69,11 +71,14 @@ switch (which)
         await Show("upload", "-s", "-T", "notes.txt", baseUrl + "notes.txt");
         await Show("list /", "-s", "-l", baseUrl);
         await ListFiles("/");
-        CallToolResult read = await surl.CallToolAsync("read_file", new Dictionary<string, object?>
-        {
-            ["server_id"] = serverId, ["path"] = "/notes.txt",
-        });
-        Console.Write($"read_file /notes.txt: {read.StructuredContent!.Value.GetProperty("byte_count")} bytes, {read.StructuredContent!.Value.GetProperty("text").GetString()}");
+        await ReadFile("/notes.txt");
+        break;
+    case "store-alone":
+        await ListFiles("/");
+        await ReadFile("/hello.txt");
+        break;
+    case "listings-off-reply" or "no-login-reply":
+        await Replies("-s", "-v", "-l", baseUrl);
         break;
     default:
         await Show("list /", "-s", "-l", baseUrl);
@@ -97,6 +102,29 @@ async Task Show(string label, params string[] curlArguments)
 {
     var (exit, isError, lines) = await Curl(curlArguments);
     Console.WriteLine($"{label}: exit {exit}, tool error: {(isError ? "yes" : "no")}{(lines.Length > 0 ? ", " + string.Join(" ", lines) : "")}");
+}
+
+// The refusing reply: the server's 5xx lines in the verbose trace curl writes to standard error.
+async Task Replies(params string[] curlArguments)
+{
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
+    using JsonDocument answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);
+    string trace = answer.RootElement.GetProperty("standardError").GetProperty("content").GetString() ?? "";
+    foreach (string line in trace.Split('\n').Where(l => l.StartsWith("< 5")))
+    {
+        Console.WriteLine(line.TrimEnd('\r'));
+    }
+}
+
+// surl-mcp read_file: one stored file, its size and its text.
+async Task ReadFile(string path)
+{
+    CallToolResult result = await surl.CallToolAsync("read_file", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId, ["path"] = path,
+    });
+    JsonElement file = result.StructuredContent!.Value;
+    Console.Write($"read_file {path}: {file.GetProperty("byte_count")} bytes, {file.GetProperty("text").GetString()}");
 }
 
 // surl-mcp list_files: one folder of the server's store, names in order, a folder's with a slash after it.

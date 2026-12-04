@@ -12,6 +12,7 @@
 //   also-mailbox   an alias that is also a mailbox
 //   no-mailbox     an alias whose target is no mailbox
 //   outside        an alias whose target is outside the domain
+//   quiet          a wait for a third delivery, which never comes
 #:package ModelContextProtocol.Core@2.4.0
 
 using System.Text.Json;
@@ -100,6 +101,18 @@ if (which == "one-copy")
     Console.WriteLine($"then delivered: {string.Join(", ", more.Take(2).Order())}, {more[2]}");
 }
 
+if (which == "quiet")
+{
+    // Nothing else is coming, so this wait runs out its bound.
+    CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
+    {
+        ["server_id"] = id, ["kinds"] = new[] { "store_changed" }, ["store"] = "mail", ["after_sequence"] = seen, ["timeout_ms"] = 1000,
+    });
+    bool timedOut = waited.StructuredContent!.Value.TryGetProperty("timed_out", out JsonElement flag) && flag.GetBoolean();
+    Console.WriteLine($"third delivery: timed_out {timedOut}, tool error {waited.IsError == true}");
+    return 0;
+}
+
 // The test: what each mailbox holds, read with surl-mcp's message tools.
 switch (which)
 {
@@ -140,7 +153,7 @@ async Task<JsonElement> Curl(params string[] arguments)
 async Task<int> Send(params string[] to)
 {
     string[] rcpt = to.SelectMany(t => new[] { "--mail-rcpt", t }).ToArray();
-    JsonElement sent = await Curl(["--crlf", "-u", "form@example.com:formpass", "--mail-from", "form@example.com", .. rcpt, "-T", "help.eml", smtp + "example.com"]);
+    JsonElement sent = await Curl(["-u", "form@example.com:formpass", "--mail-from", "form@example.com", .. rcpt, "-T", "help.eml", smtp + "example.com"]);
     return sent.GetProperty("exitCode").GetInt32();
 }
 

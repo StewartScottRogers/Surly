@@ -7,6 +7,7 @@
 //   sizes          the same, and each event's ByteCount beside the stored size
 //   two            one order to Ann and Bob in one send
 //   unknown        one order to an address with no mailbox
+//   replies        the three orders and one to the address with no mailbox; each send's reply
 #:package Surly.Surl.Api@0.1.16
 #:package Surly.Curl.Api@0.4.0-preview.8
 
@@ -49,6 +50,7 @@ string[][] sends = mode switch
 {
     "two" => [["ann@example.com", "bob@example.com"]],
     "unknown" => [["cy@example.com"]],
+    "replies" => [["ann@example.com"], ["bob@example.com"], ["ann@example.com"], ["cy@example.com"]],
     _ => [["ann@example.com"], ["bob@example.com"], ["ann@example.com"]],
 };
 await using (CurlClient client = CurlClient.Create())
@@ -64,6 +66,10 @@ await using (CurlClient client = CurlClient.Create())
             Body = Encoding.ASCII.GetBytes($"From: shop@example.com\r\nSubject: Order {order} confirmed\r\n\r\nThank you.\r\n"),
         }, CancellationToken.None);
         await sent.Body.DisposeAsync();
+        if (mode == "replies")
+        {
+            Console.WriteLine($"reply {sent.StatusCode} to {to[0]}");
+        }
     }
 }
 

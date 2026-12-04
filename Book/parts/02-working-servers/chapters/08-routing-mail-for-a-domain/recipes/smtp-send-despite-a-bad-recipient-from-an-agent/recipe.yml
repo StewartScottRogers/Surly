@@ -9,7 +9,7 @@ tier: working-servers
 surface: mcp
 mcp-tools: [start_server, curl, wait_for_event, get_exchanges, list_messages, read_message]
 curl-options: [-s, -S, --crlf, -u, --mail-from, --mail-rcpt, --mail-rcpt-allowfails, -T]
-exit-codes: [0]
+exit-codes: [0, 1, 55]
 references: [surl-readme, curl-manual, rfc5321]
 
 # The minutes go to four people; Carol's address is at another company, outside the server's domain.

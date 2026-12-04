@@ -7,6 +7,7 @@
 //   arrives  60 messages; one more is seeded after the first page
 //   deleted  60 messages; UID 10, already seen, is deleted over IMAP after the first page
 //   limit    a page with a limit of 0
+//   bounds   101 messages; a page with no limit, then one with a limit of 1001
 #:package ModelContextProtocol.Core@2.4.0
 
 using System.Text.Json;
@@ -39,7 +40,7 @@ string id = started.StructuredContent!.Value.GetProperty("server_id").GetString(
 string imap = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
 
 // The mailbox under test: one order notice per message.
-int count = which == "exact" ? 50 : 60;
+int count = which switch { "exact" => 50, "bounds" => 101, _ => 60 };
 for (int order = 1; order <= count; order++)
 {
     await Seed(order);
@@ -50,6 +51,25 @@ if (which == "limit")
     try
     {
         await Page(0, 0);
+    }
+    catch (McpProtocolException refused)
+    {
+        Console.WriteLine(refused.Message);
+    }
+
+    return 0;
+}
+
+if (which == "bounds")
+{
+    // No limit given: how many come back, and what each one carries.
+    JsonElement unlimited = await Page(0, null);
+    JsonElement messages = unlimited.GetProperty("messages");
+    Console.WriteLine($"no limit: {messages.GetArrayLength()} messages, has_more {unlimited.GetProperty("has_more").GetBoolean().ToString().ToLowerInvariant()}");
+    Console.WriteLine($"each has: {string.Join(", ", messages[0].EnumerateObject().Select(p => p.Name))}");
+    try
+    {
+        await Page(0, 1001);
     }
     catch (McpProtocolException refused)
     {
@@ -103,12 +123,18 @@ if (which == "deleted")
 
 return 0;
 
-async Task<JsonElement> Page(long after, int limit)
+async Task<JsonElement> Page(long after, int? limit)
 {
-    CallToolResult listed = await surl.CallToolAsync("list_messages", new Dictionary<string, object?>
+    var arguments = new Dictionary<string, object?>
     {
-        ["server_id"] = id, ["owner"] = "ann@example.com", ["mailbox"] = "INBOX", ["after_uid"] = after, ["limit"] = limit,
-    });
+        ["server_id"] = id, ["owner"] = "ann@example.com", ["mailbox"] = "INBOX", ["after_uid"] = after,
+    };
+    if (limit is not null)
+    {
+        arguments["limit"] = limit;
+    }
+
+    CallToolResult listed = await surl.CallToolAsync("list_messages", arguments);
     return listed.StructuredContent!.Value.Clone();
 }
 

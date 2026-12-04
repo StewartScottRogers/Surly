@@ -2,13 +2,13 @@
 # Executable specification for a recipe whose subject is surl-mcp or curl-mcp (ADR-0008).
 schema: 2
 key: ftp-list-and-upload-from-an-agent
-title: Listing and Uploading over FTP
+title: Listing and Uploading over FTP from an Agent
 protocols: [ftp]
 tier: working-servers
 surface: mcp
 mcp-tools: [start_server, curl, list_files, read_file]
 exit-codes: [0]
-references: [surl-readme, curl-readme, rfc959]
+references: [surl-readme, curl-readme, curl-manual, rfc959]
 
 fixtures: {}
 
@@ -61,3 +61,27 @@ cases:
     expect:
       exit: 0
       stdout: "list /: exit 67, tool error: yes\nupload: exit 67, tool error: yes\n"
+
+  - id: listings-off-reply
+    claim: The listing refused for want of --list-directories is answered 550 No such directory.
+    program: list-and-upload.cs
+    args: [listings-off-reply]
+    expect:
+      exit: 0
+      stdout: "< 550 No such directory\n"
+
+  - id: anonymous-reply
+    claim: Without --allow-anonymous the login is refused with 530 Login needs TLS first, send AUTH TLS.
+    program: list-and-upload.cs
+    args: [no-login-reply]
+    expect:
+      exit: 0
+      stdout: "< 530 Login needs TLS first: send AUTH TLS\n"
+
+  - id: store-alone
+    claim: On a server started without --allow-anonymous, --list-directories or --allow-uploads, list_files and read_file still answer, and list_files leaves the hidden file out.
+    program: list-and-upload.cs
+    args: [store-alone]
+    expect:
+      exit: 0
+      stdout: "list_files /: hello.txt sub/\nread_file /hello.txt: 16 bytes, hello from surl\n"

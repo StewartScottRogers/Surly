@@ -9,6 +9,8 @@
 //   subdomain      a send to ann@mail.one.test
 //   unknown        a send to cy@two.test, which has no mailbox, then the server's log line for it
 //   both           one send to Bo in both domains
+//   right-password an IMAP login as ann@two.test with its own password
+//   anonymous      with AllowAnonymous, a send with no login to ann@three.test
 #:package Surly.Surl.Api@0.1.16
 #:package Surly.Curl.Api@0.4.0-preview.8
 
@@ -32,6 +34,9 @@ foreach (string mailbox in new[] { "noreply@one.test:onepass", "noreply@two.test
     options.Mailboxes.Add(mailbox);
 }
 
+// AllowAnonymous is --allow-anonymous: for one case only, to show what it loosens.
+options.AllowAnonymous = mode == "anonymous";
+
 await using SurlServer server = await SurlServer.StartAsync(options);
 string smtp = $"{server.BoundUrls[0]}";
 string imap = $"{server.BoundUrls[1]}";
@@ -53,6 +58,12 @@ switch (mode)
         break;
     case "bare-name":
         Console.WriteLine(await Login("ann", "annone"));
+        break;
+    case "right-password":
+        Console.WriteLine(await Login("ann@two.test", "anntwo"));
+        break;
+    case "anonymous":
+        Console.WriteLine(await Send("two", ["ann@three.test"], login: false));
         break;
     case "third":
         Console.WriteLine(await Send("two", ["ann@three.test"]));
@@ -82,7 +93,7 @@ return 0;
 
 // A brand's welcome, sent as that brand's noreply mailbox with a client of its own, since each brand
 // logs in as itself: the server's last reply, or what the CurlException says.
-async Task<string> Send(string brand, string[] to)
+async Task<string> Send(string brand, string[] to, bool login = true)
 {
     await using CurlClient client = CurlClient.Create();
     string from = $"noreply@{brand}.test";
@@ -92,7 +103,7 @@ async Task<string> Send(string brand, string[] to)
     {
         CurlResponse sent = await client.SendAsync(new CurlRequest(HttpMethod.Put, $"{smtp}{brand}.test")
         {
-            Authentication = new CurlAuthenticationOptions { UserName = from, Password = $"{brand}pass" },
+            Authentication = login ? new CurlAuthenticationOptions { UserName = from, Password = $"{brand}pass" } : new CurlAuthenticationOptions(),
             Mail = new CurlMailOptions { MailFrom = from, MailRecipients = to },
             Body = welcome,
         }, CancellationToken.None);

@@ -72,6 +72,13 @@ cases:
       exit: 0
       stdout: "* SEARCH\n"
 
+  - id: no-data-without-allowfails
+    claim: Without --mail-rcpt-allowfails, curl -v shows RCPT TO for Dee and for Carol, then error 55, and never a DATA command.
+    run: curl -v -sS --crlf -u app@example.com:apppass --mail-from app@example.com --mail-rcpt dee@example.com --mail-rcpt carol@elsewhere.org -T minutes.eml smtp://127.0.0.1:{{port}}/example.com 2>&1 | grep -E "^> RCPT|^> DATA|^curl:" | tr -d "\r"
+    expect:
+      exit: 0
+      stdout: "> RCPT TO:<dee@example.com>\n> RCPT TO:<carol@elsewhere.org>\ncurl: (55) RCPT failed: 550\n"
+
   - id: all-refused
     claim: When every recipient is refused, --mail-rcpt-allowfails does not help; curl exits 55 with RCPT failed 550, noted as the last error.
     run: curl -sS --crlf -u app@example.com:apppass --mail-from app@example.com --mail-rcpt carol@elsewhere.org --mail-rcpt dan@elsewhere.org --mail-rcpt-allowfails -T minutes.eml smtp://127.0.0.1:{{port}}/example.com

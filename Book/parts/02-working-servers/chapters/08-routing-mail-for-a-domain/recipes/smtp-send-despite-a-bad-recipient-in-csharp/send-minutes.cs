@@ -7,7 +7,9 @@
 //   which          the same, then the server's answer to each RCPT TO, from its record
 //   log            the same, then the server's log lines for the refusal and the stored message
 //   headers        the same, then the To header of Ann's copy
+//   trace          as allowfails, then the login and RCPT TO answers the client heard (Debug)
 //   without        one request for Dee and Carol, without MailRecipientAllowFails
+//   without-trace  the same, then what the client heard, and whether it sent DATA
 //   all-refused    one request for two outside addresses, with MailRecipientAllowFails
 #:package Surly.Surl.Api@0.1.16
 #:package Surly.Curl.Api@0.4.0-preview.8
@@ -16,6 +18,7 @@ using System.Collections.Concurrent;
 using System.Text;
 using System.Text.RegularExpressions;
 using Curl.Api;
+using Curl.Api.Callbacks;
 using Curl.Api.Errors;
 using Surl.Api;
 using Surl.Output;
@@ -57,6 +60,12 @@ byte[] minutes = Encoding.ASCII.GetBytes(
     "Subject: Minutes of Tuesday's meeting\r\n\r\nThe minutes are on the team site.\r\n");
 await using CurlClient client = CurlClient.Create();
 
+// For the trace cases: the last command the client sent, the server's answers to the login and to
+// each RCPT TO, and whether DATA was ever sent.
+string command = "";
+bool sentData = false;
+var heard = new List<string>();
+
 switch (mode)
 {
     case "report":
@@ -70,6 +79,11 @@ switch (mode)
     case "without":
         Console.WriteLine(await Send(["dee@example.com", "carol@elsewhere.org"], allowFails: false));
         Console.WriteLine($"dee@example.com holds {(await server.Mail.ListMessagesAsync("dee@example.com", "INBOX")).Messages.Count}");
+        return 0;
+    case "without-trace":
+        Console.WriteLine(await Send(["dee@example.com", "carol@elsewhere.org"], allowFails: false));
+        heard.ForEach(Console.WriteLine);
+        Console.WriteLine($"DATA sent: {(sentData ? "yes" : "no")}");
         return 0;
     case "all-refused":
         Console.WriteLine(await Send(["carol@elsewhere.org", "dan@elsewhere.org"], allowFails: true));
@@ -118,6 +132,9 @@ switch (mode)
         }
 
         break;
+    case "trace":
+        heard.ForEach(Console.WriteLine);
+        break;
     case "headers":
         SurlMailMessage copy = await server.Mail.ReadMessageAsync("ann@example.com", "INBOX", 1);
         Console.WriteLine(Encoding.ASCII.GetString(copy.Bytes.Span).Split("\r\n").First(l => l.StartsWith("To: ")));
@@ -136,6 +153,7 @@ async Task<string> Send(string[] to, bool allowFails)
             Authentication = new CurlAuthenticationOptions { UserName = "app@example.com", Password = "apppass" },
             Mail = new CurlMailOptions { MailFrom = "app@example.com", MailRecipients = to, MailRecipientAllowFails = allowFails },
             Body = minutes,
+            Debug = mode.EndsWith("trace") ? Hear : null,
         }, CancellationToken.None);
         await sent.Body.DisposeAsync();
         return $"{sent.StatusCode}";
@@ -144,4 +162,25 @@ async Task<string> Send(string[] to, bool allowFails)
     {
         return $"refused, curl error {(int)refused.Code} {refused.Code}: {refused.Message}";
     }
+}
+
+// curl -v as a callback: one call per piece, commands as HeaderOut and replies as HeaderIn.
+int Hear(CurlInfoType type, ReadOnlySpan<byte> data)
+{
+    string line = Encoding.ASCII.GetString(data).TrimEnd();
+    if (type == CurlInfoType.HeaderOut)
+    {
+        command = line;
+        sentData |= line == "DATA";
+    }
+    else if (type == CurlInfoType.HeaderIn && line.StartsWith("235 "))
+    {
+        heard.Add(line);
+    }
+    else if (type == CurlInfoType.HeaderIn && command.StartsWith("RCPT TO:"))
+    {
+        heard.Add($"{command} -> {line}");
+    }
+
+    return 0;
 }

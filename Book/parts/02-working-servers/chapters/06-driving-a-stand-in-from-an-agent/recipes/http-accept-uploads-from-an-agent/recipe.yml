@@ -69,3 +69,27 @@ cases:
     expect:
       exit: 0
       stdout: "upload: 201\nstore_changed: written /notes.txt\n"
+
+  - id: refused-unstored
+    claim: A refused upload leaves curl's exit code 0; Basic with a wrong password is 403 Forbidden like Basic with the right one; and read_file finds nothing at the paths of the missing-folder, wrong-password and Basic uploads.
+    program: uploads.cs
+    args: [unstored]
+    expect:
+      exit: 0
+      stdout: "missing folder: exit 0, 409\nwrong password: exit 0, 401\nbasic: exit 0, 403\nbasic, wrong password: exit 0, 403\nread_file /nowhere/notes.txt: error: No file at /nowhere/notes.txt.\nread_file /w.txt: error: No file at /w.txt.\nread_file /b.txt: error: No file at /b.txt.\n"
+
+  - id: replaced-content
+    claim: After a second upload of different text to the same path, answered 204 No Content, read_file finds the new text.
+    program: uploads.cs
+    args: [overwrite]
+    expect:
+      exit: 0
+      stdout: "first: 201\nsecond: 204\nread_file /notes.txt: 15 bytes, text/plain, uploaded again\n"
+
+  - id: plaintext-auth
+    claim: With --allow-plaintext-auth, a Basic upload with the right password is accepted, 201 Created, and one with a wrong password is 401 Unauthorized.
+    program: uploads.cs
+    args: [plaintext]
+    expect:
+      exit: 0
+      stdout: "basic: 201\nbasic, wrong password: 401\nread_file /notes.txt: 17 bytes, text/plain, uploaded by curl\n"

@@ -5,9 +5,9 @@ key: smtp-serve-two-mail-domains
 title: Serving Two Mail Domains
 protocols: [smtp, imap]
 tier: working-servers
-surl-options: [--mail-domain, --mailbox, -v, --log-file]
+surl-options: [--mail-domain, --mailbox, -v, --log-file, --user, --allow-anonymous]
 curl-options: [--crlf, -u, --mail-from, --mail-rcpt, -T, -s, -S, -o, -w, -X, --next, --retry, --retry-all-errors, --retry-delay]
-exit-codes: [0, 55, 67]
+exit-codes: [0, 55, 67, 78]
 references: [surl-readme, curl-manual, rfc5321, rfc9051]
 
 # Each brand's welcome mail. wait-log.sh waits, at most 10 s, for a line in surl's log, then prints it.
@@ -32,6 +32,13 @@ fixtures:
 servers:
   main:
     command: surl -v --log-file surl.log --mail-domain one.test --mail-domain two.test --mailbox noreply@one.test:onepass --mailbox noreply@two.test:twopass --mailbox ann@one.test:annone --mailbox ann@two.test:anntwo --mailbox bo@one.test:boone --mailbox bo@two.test:botwo smtp://127.0.0.1:{{port}}/ imap://127.0.0.1:{{port2}}/
+    ready: port
+  # For comparison only: a surl with no --mail-domain, and one that adds --allow-anonymous.
+  no-domain:
+    command: surl --user sender:sendpass smtp://127.0.0.1:{{port3}}/
+    ready: port
+  anonymous:
+    command: surl --allow-anonymous --mail-domain one.test smtp://127.0.0.1:{{port4}}/
     ready: port
 
 cases:
@@ -98,3 +105,24 @@ cases:
     expect:
       exit: 0
       stdout: "* SEARCH 1\n* SEARCH 1\n"
+
+  - id: missing-message
+    claim: Reading a message that is not in the mailbox, ann@one.test's UID 2, fails with exit 78.
+    run: curl -sS -u ann@one.test:annone "imap://127.0.0.1:{{port2}}/INBOX;UID=2"
+    expect:
+      exit: 78
+      stderr-contains: "curl: (78)"
+
+  - id: no-domain-takes-any
+    claim: A surl with no --mail-domain does not check a recipient's domain; mail for ann@three.test is answered 250.
+    run: curl -sS --crlf -u sender:sendpass --mail-from noreply@one.test --mail-rcpt ann@three.test -T one.eml -o {{null}} -w "%{response_code}\n" smtp://127.0.0.1:{{port3}}/one.test
+    expect:
+      exit: 0
+      stdout: "250\n"
+
+  - id: anonymous-drops-domains
+    claim: With --allow-anonymous the --mail-domain check is not applied; mail for ann@three.test, sent without a login, is answered 250.
+    run: curl -sS --crlf --mail-from noreply@one.test --mail-rcpt ann@three.test -T one.eml -o {{null}} -w "%{response_code}\n" smtp://127.0.0.1:{{port4}}/one.test
+    expect:
+      exit: 0
+      stdout: "250\n"

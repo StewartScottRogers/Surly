@@ -64,9 +64,12 @@ switch (mode)
 }
 
 // The client's view: each member's LIST, keeping the folders under Shared/ that can be selected.
-foreach (string who in new[] { "ann", "bob", "carol" })
+bool listsRight = true;
+foreach (var (who, expected) in new[] { ("ann", "Shared/team"), ("bob", "Shared/ops, Shared/team"), ("carol", "Shared/ops") })
 {
-    Console.WriteLine($"{who} shares: {string.Join(", ", await SharedFolders(who))}");
+    string seen = string.Join(", ", await SharedFolders(who));
+    Console.WriteLine($"{who} shares: {seen}");
+    listsRight &= seen == expected;
 }
 
 // Ann appends the rota to team: a PUT with a body of known length is an IMAP APPEND.
@@ -76,7 +79,7 @@ await Send("ann", "Shared/team", body: rota);
 // Bob reads it back.
 string subject = await Send("bob", "Shared/team;UID=1;SECTION=HEADER.FIELDS%20(SUBJECT)");
 Console.WriteLine($"bob reads team: {subject}");
-return subject == "Subject: On-call rota for December" ? 0 : 1;
+return listsRight && subject == "Subject: On-call rota for December" ? 0 : 1;
 
 // The shared folders a member's LIST names: the lines for Shared/..., less the \Noselect parent.
 async Task<List<string>> SharedFolders(string who)
