@@ -4,7 +4,7 @@ Questions the factory took a default on, for the author to answer whenever he li
 
 ## Open
 
-(none)
+- **steady-http-download-many-files-in-parallel-in-csharp (0011):** is Curl at fault for not keeping to `MaxConnectionsPerHost` connections? With `Surly.Curl.Api` 0.4.0-preview.8 and 51 requests on one client, caps up to 5 opened exactly that many connections; caps 6, 7 and 8 opened about 12, 18 and 21. libcurl would be expected to reuse them (not compared against upstream). A cause I infer from the threshold of 5, and did not confirm in the source, is an idle-connection cache of 5. Default taken: the recipe now caps at 4 and a case (`equal-cap-opens-more`) records the churn; no program task filed, since an author lane cannot file one. Should a verifier file it on the Curl board? If Curl changes this, that case will break and the recipe gets revised. The console and agent siblings were not examined.
 
 ## Answered
 

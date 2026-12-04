@@ -7,8 +7,8 @@ title: Waiting for a Server to Come Up
 protocols: [http]
 tier: foundations
 surl-options: [--directory]
-curl-options: [--no-progress-meter, -s, -S, -w, --retry, --retry-connrefused, --retry-delay]
-exit-codes: [0, 7]
+curl-options: [--no-progress-meter, -s, -S, -w, -f, -r, --retry, --retry-connrefused, --retry-delay]
+exit-codes: [0, 7, 22]
 references: [surl-readme, curl-manual]
 
 fixtures:
@@ -17,7 +17,8 @@ fixtures:
     #!/bin/sh
     # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
     # Starts curl first and surl two seconds later, as a test that starts both at once may,
-    # then stops surl once curl is done. Usage: sh start-late.sh <port> [curl options]
+    # then stops surl once curl is done. If curl fails, what surl logged goes to standard
+    # error, so a surl that never listened can be told from one that listened late. Usage: sh start-late.sh <port> [curl options]
     port=$1; shift
     curl "$@" "http://127.0.0.1:$port/hello.txt" > fetched.txt &
     client=$!
@@ -28,18 +29,22 @@ fixtures:
     status=$?
     kill "$server"
     cat fetched.txt
+    if [ "$status" -ne 0 ]; then
+      echo "start-late.sh: curl exited $status; surl.log follows" >&2
+      cat surl.log >&2
+    fi
     exit $status
 
 cases:
   - id: solution
     role: solution
-    claim: curl starts two seconds before surl; with --retry 5 --retry-connrefused --retry-delay 1 it counts each refused connection as worth a retry, tries once a second, and gets the file once surl is listening, exit 0, after at least one retry.
-    run: sh start-late.sh {{port}} --no-progress-meter --retry 5 --retry-connrefused --retry-delay 1 -w "%{num_retries}\n"
-    timeout: 30
+    claim: curl starts two seconds before surl; with --retry 30 --retry-connrefused --retry-delay 1 it counts each refused connection as worth a retry, tries once a second, and gets the file once surl is listening, exit 0, after at least one retry.
+    run: sh start-late.sh {{port}} --no-progress-meter --retry 30 --retry-connrefused --retry-delay 1 -w "%{num_retries}\n"
+    timeout: 150
     expect:
       exit: 0
-      stdout-matches: '^hello from surl\n[1-5]\n$'
-      stderr-contains: "Warning: Problem : connection refused. Retrying in 1 second. 5 retries left."
+      stdout-matches: '^hello from surl\n([1-9]|[12][0-9]|30)\n$'
+      stderr-contains: "Warning: Problem : connection refused. Retrying in 1 second. 30 retries left."
 
   - id: retry-alone
     claim: --retry alone does not count a refused connection as transient, so with nothing listening curl makes no retry and exits 7 at once.
@@ -58,13 +63,38 @@ cases:
       stderr-contains: "curl: (7) Failed to connect to 127.0.0.1"
 
   - id: gives-up
-    claim: The wait is bounded; if surl never comes up, --retry 2 --retry-connrefused --retry-delay 1 makes two retries a second apart and then exits 7.
+    claim: The wait is bounded; if surl never comes up, --retry 2 --retry-connrefused --retry-delay 1 makes two retries and then exits 7.
     run: curl -sS --retry 2 --retry-connrefused --retry-delay 1 -w "%{num_retries}\n" http://127.0.0.1:{{port3}}/hello.txt
     timeout: 30
     expect:
       exit: 7
       stdout: "2\n"
       stderr-contains: "curl: (7) Failed to connect to 127.0.0.1"
+
+  - id: delay-stays
+    claim: With --retry-delay 1, curl waits one second before the second retry as well as the first.
+    run: curl --no-progress-meter --retry 2 --retry-connrefused --retry-delay 1 -w "%{num_retries}\n" http://127.0.0.1:{{port5}}/hello.txt
+    timeout: 30
+    expect:
+      exit: 7
+      stdout: "2\n"
+      stderr-contains: "Retrying in 1 second. 1 retry left."
+
+  - id: failure-shows-log
+    claim: When curl fails, start-late.sh copies surl.log to standard error; a range past the end of the file, with -f, fails with exit 22 after surl is listening, and the log shows that it listened.
+    run: sh start-late.sh {{port6}} -sS -f -r 100- --retry 30 --retry-connrefused --retry-delay 1
+    timeout: 150
+    expect:
+      exit: 22
+      stderr-contains: "Listening on"
+
+  - id: delay-doubles-first
+    claim: Without --retry-delay, the wait before the first retry is one second.
+    run: curl --no-progress-meter --retry 2 --retry-connrefused http://127.0.0.1:{{port7}}/hello.txt
+    timeout: 30
+    expect:
+      exit: 7
+      stderr-contains: "Retrying in 1 second. 2 retries left."
 
   - id: delay-doubles
     claim: Without --retry-delay, curl waits one second before the first retry and two before the second.

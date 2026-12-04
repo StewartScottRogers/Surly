@@ -1,8 +1,9 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 // Serves fifty files from a server that takes eight connections per address, fetches them all
-// at once with one CurlClient, saves them under out/ and checks every saved file is whole.
+// at once with one CurlClient, saves them under out-<case>/ and checks every saved file is whole.
 // Run: dotnet run parallel.cs -- <case>
-//   capped    MaxConnectionsPerHost 8, the server's limit (the default)
+//   capped    MaxConnectionsPerHost 4, under the server's limit (the default)
+//   equal     MaxConnectionsPerHost 8, the server's limit: counts the connections that takes
 //   uncapped  no cap on the client
 //   retry     no cap, and each 503 sent again a second later, up to ten times
 #:package Surly.Surl.Api@0.1.16
@@ -13,12 +14,12 @@ using Curl.Api;
 using Surl.Api;
 
 string which = args.Length > 0 ? args[0] : "capped";
-int cap = which == "capped" ? 8 : 0;
+int cap = which switch { "capped" => 4, "equal" => 8, _ => 0 };
 string folder = $"out-{which}";
 Directory.CreateDirectory(folder);
 
 // The server: fifty files of 100,000 bytes in memory, and at most eight connections from one address.
-var options = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" }, MaxConnectionsPerAddress = 8 };
+var options = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" }, MaxConnectionsPerAddress = 8, RecordExchanges = true };
 options.Files["warm-up.txt"] = "ready\n"u8.ToArray();
 for (int i = 1; i <= 50; i++)
 {
@@ -81,6 +82,9 @@ Console.WriteLine($"server limit per address: 8, client cap: {(cap == 0 ? "none"
 Console.WriteLine($"last status 200: {statuses.Count(s => s == 200)}, 503 Service Unavailable: {statuses.Count(s => s == 503)}, exceptions: {exceptions}");
 Console.WriteLine($"saved under {folder} and whole: {whole} of 50");
 if (which == "retry") Console.WriteLine($"sent again after a 503: {retried}");
+// One exchange is one connection the server admitted; a refused connection is not counted.
+if (cap > 0) Console.WriteLine($"connections the server served: {server.Exchanges.Count}");
 
-// Like curl -f: 22 unless every file arrived whole.
-return whole == 50 ? 0 : 22;
+// Like curl -f: 22 unless every file arrived whole. The equal case only counts connections,
+// because whether one of them is refused depends on timing.
+return whole == 50 || which == "equal" ? 0 : 22;

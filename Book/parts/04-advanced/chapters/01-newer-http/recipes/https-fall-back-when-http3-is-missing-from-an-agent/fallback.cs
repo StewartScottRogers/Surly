@@ -37,31 +37,52 @@ if (mode == "h3")
     arguments.Add("--http3");
 }
 
-JsonElement server = await StartHttps();
-string url = server.GetProperty("bound_urls")[0].GetString()! + "hello.txt";
-
 // With swallowed, a TFTP server takes the same port number on UDP: QUIC packets then reach a
-// listener that does not speak QUIC. A UDP port can be taken when its TCP twin is free, so on
-// a refusal both servers start again on another port.
+// listener that does not speak QUIC. The number has to be free on both transports, and a system
+// can hold a block of UDP ports that TCP still hands out (Windows does), where asking TCP for
+// any free port (0) fails again and again. So the program draws the number itself, at random,
+// until both servers start, and gives up loudly rather than carry on without the listener.
+JsonElement server = default;
 string? tftpId = null;
-for (int attempt = 1; mode.StartsWith("swallowed") && tftpId is null && attempt <= 5; attempt++)
+if (mode.StartsWith("swallowed"))
 {
-    int port = new Uri(url).Port;
-    CallToolResult tftp = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    for (int attempt = 1; tftpId is null && attempt <= 20; attempt++)
     {
-        ["listen_urls"] = new[] { $"tftp://127.0.0.1:{port}" },
-        ["files"] = files,
-    });
-    if (tftp.IsError != true)
-    {
-        tftpId = tftp.StructuredContent!.Value.GetProperty("server_id").GetString();
-        break;
+        int port = Random.Shared.Next(20000, 40000);
+        CallToolResult https = await StartHttps(port);
+        if (https.IsError == true)
+        {
+            continue;
+        }
+
+        server = https.StructuredContent!.Value;
+        CallToolResult tftp = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+        {
+            ["listen_urls"] = new[] { $"tftp://127.0.0.1:{port}" },
+            ["files"] = files,
+        });
+        if (tftp.IsError == true)
+        {
+            await surl.CallToolAsync("stop_server", new Dictionary<string, object?> { ["server_id"] = server.GetProperty("server_id").GetString() });
+        }
+        else
+        {
+            tftpId = tftp.StructuredContent!.Value.GetProperty("server_id").GetString();
+        }
     }
 
-    await surl.CallToolAsync("stop_server", new Dictionary<string, object?> { ["server_id"] = server.GetProperty("server_id").GetString() });
-    server = await StartHttps();
-    url = server.GetProperty("bound_urls")[0].GetString()! + "hello.txt";
+    if (tftpId is null)
+    {
+        Console.Error.WriteLine("could not start both servers on one port number in 20 tries");
+        return 2;
+    }
 }
+else
+{
+    server = (await StartHttps(0)).StructuredContent!.Value;
+}
+
+string url = server.GetProperty("bound_urls")[0].GetString()! + "hello.txt";
 
 // curl-mcp's curl tool: --http3 may fall back to TCP, --http3-only may not, and is bounded
 // by --connect-timeout so a QUIC attempt nobody answers cannot hold the call.
@@ -96,10 +117,10 @@ if (tftpId is not null)
 
 return ran.IsError == true ? 1 : 0;
 
-async Task<JsonElement> StartHttps() =>
-    (await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+ValueTask<CallToolResult> StartHttps(int port) =>
+    surl.CallToolAsync("start_server", new Dictionary<string, object?>
     {
-        ["listen_urls"] = new[] { "https://127.0.0.1:0" },
+        ["listen_urls"] = new[] { $"https://127.0.0.1:{port}" },
         ["arguments"] = arguments,
         ["files"] = files,
-    })).StructuredContent!.Value;
+    });

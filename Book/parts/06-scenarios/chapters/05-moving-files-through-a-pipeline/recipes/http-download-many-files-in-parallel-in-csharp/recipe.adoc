@@ -11,7 +11,7 @@ In a .NET test you fetch fifty files at once from a server that limits connectio
 
 ==== Solution
 
-Start a `SurlServer` holding fifty files with `MaxConnectionsPerAddress` 8, give the `CurlClient` the same cap with `MaxConnectionsPerHost`, start all fifty requests at once, save each to disk, and hash each saved file against the file the server holds:
+Start a `SurlServer` holding fifty files with `MaxConnectionsPerAddress` 8, give the `CurlClient` a cap of 4 with `MaxConnectionsPerHost`, start all fifty requests at once, save each to disk, and hash each saved file against the file the server holds:
 
 include::.generated/solution.adoc[]
 
@@ -23,9 +23,13 @@ include::.generated/solution.adoc[]
 
 The program first sends one request and waits for it, because the first request in a process sets up the engine and takes a few seconds. Then `Task.WhenAll` starts fifty `SendAsync` calls, each with a `CurlRequest` for one file, on the one `CurlClient` without awaiting any of them in turn, which is what runs them side by side. A `200`{apos}s `CurlResponse.Body` is copied to `out-<case>/f<n>.bin`; nothing is written for any other status. Once all fifty have ended, the program hashes each saved file and compares it with the hash of the bytes in `Files`: a `200` alone would not prove the body arrived whole.
 
-With the cap at 8, all fifty end `200`, the fifty files are on disk, and every one is whole. With no cap, some come back `503`, and fewer than fifty files are saved. `SendAsync` throws nothing for them: a `503` is a response like any other, so the program has to count status codes itself, and one that only catches exceptions would report success with files missing. It exits `22` unless all fifty arrived whole, as `curl -f` would.
+With the cap at 4, all fifty end `200`, the server serves four connections for the whole run, the fifty files are on disk, and every one is whole. The program counts the connections from `SurlServer.Exchanges`, which `RecordExchanges` turns on: here one exchange is one connection.
 
-If the limit is not known in advance, retrying is the other cure, as `curl --retry` does on the console. In the `retry` case the program sends each `503` again a second later, up to ten times, with no cap, and counts the requests it sent again; at least one was, and all fifty end `200` and whole. That works, but it keeps hitting the limit on purpose; a cap that matches the server{apos}s limit asks only for what the server will give.
+A cap of 8, equal to the server{apos}s limit, looks like the obvious choice and is not safe. With these releases the client does not hold on to eight connections: it closes some and opens others, and the server serves more than eight in the course of the run. That leaves an opening for a `503` although the client never exceeds its cap: a new connection that reaches the server while it is still counting a closed one is one too many. That explanation is an inference. Whether a request is refused depends on timing, so the `equal` case checks only the count of connections, and its run exits `0` whatever the statuses were. At 4 the whole run is served on four connections, with room to spare under the limit.
+
+With no cap, some come back `503`, and fewer than fifty files are saved. `SendAsync` throws nothing for them: a `503` is a response like any other, so the program has to count status codes itself, and one that only catches exceptions would report success with files missing. Except in the `equal` case, the program exits `22` unless all fifty arrived whole, as `curl -f` does for a `503`.
+
+If the limit is not known in advance, retrying is the other cure, as `curl --retry` does on the console. In the `retry` case the program sends each `503` again a second later, up to ten times, with no cap, and counts the requests it sent again; at least one was, and all fifty end `200` and whole. That works, but it keeps hitting the limit on purpose; a cap of 4 under this limit of 8 asks only for what the server will give.
 
 include::.generated/claims.adoc[]
 

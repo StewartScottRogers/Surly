@@ -36,13 +36,28 @@ id,total
 19,42
 20,42
 EOF
+awk '{printf "%s\r\n", $0}' > notes.txt <<'EOF'
+STOR export.csv
+EOF
+cat > uploads.sh <<'EOF'
+#!/bin/sh
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# uploads.sh PORT: the uploads to be traced. alice stores export.csv, bob replaces it, and alice then tries
+# one past the size limit. Exit 0 when the first two are stored and the third is refused (curl exit 70).
+url="ftp://127.0.0.1:$1/export.csv"
+curl -sS -u alice:north-7 -T good.csv "$url" || exit 1
+curl -sS -u bob:south-9 -T bad.csv "$url" || exit 1
+curl -sS -u alice:north-7 -T big.csv "$url"
+test $? -eq 70
+EOF
 cat > settled.sh <<'EOF'
 #!/bin/sh
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # settled.sh LOG: waits until every exchange surl's log says was opened has ended, so the log holds the whole
-# of each one. It gives up after 5 seconds, leaving the log as it is.
+# of each one. Only exchange lines are counted: a data connection logs "opened" too, and no "ended".
+# It gives up after 25 tries, 0.2 seconds apart, leaving the log as it is.
 tries=0
-while [ "$(grep -c ' opened: ' "$1")" -gt "$(grep -c ' ended; ' "$1")" ] && [ "$tries" -lt 25 ]; do
+while [ "$(grep -c ' [*] Exchange [0-9]* opened: ' "$1")" -gt "$(grep -c ' [*] Exchange [0-9]* ended; ' "$1")" ] && [ "$tries" -lt 25 ]; do
   sleep 0.2
   tries=$((tries + 1))
 done
@@ -52,9 +67,12 @@ cat > who-stored.sh <<'EOF'
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # who-stored.sh LOG NAME: reads surl's verbose log and prints, for each upload of NAME the server completed,
 # the exchange it came in on and the account logged in there, then the account that stored it last.
-# An upload the server refused is left out. Exit 1 when the log shows no completed upload of NAME.
+# What was uploaded is in the log in the same form as a command, so lines read from a data connection are
+# skipped. An upload the server refused is left out. Exit 1 when the log shows no completed upload of NAME.
 tr -d '\r' < "$1" | awk -v name="$2" '
   { n = substr($1, 2) }
+  $2 == "*" && $3 == "Data" && $4 == "connection" { data[n] = ($5 ~ /^opened/) }
+  $2 == "<" && data[n] { next }
   $2 == "*" && $3 == "Login" && $4 == "accepted:" { who[n] = $NF }
   $2 == "<" && $0 == "#" n " < STOR " name "\\r\\n" { asked[n] = 1 }
   $2 == ">" && asked[n] && $3 ~ /^[2-5][0-9][0-9]$/ {
@@ -67,8 +85,6 @@ tr -d '\r' < "$1" | awk -v name="$2" '
   }'
 EOF
 surl -v --log-file surl.log --user alice:north-7 --user bob:south-9 --allow-plaintext-auth --allow-uploads --max-filesize 100 --directory site ftp://127.0.0.1:8080/ &
-surl --log-file quiet.log --user bob:south-9 --allow-plaintext-auth --allow-uploads ftp://127.0.0.1:8081/ &
-surl --user bob:south-9 --allow-uploads ftp://127.0.0.1:8082/ &
 sleep 1
-sh settled.sh surl.log && sh who-stored.sh surl.log export.csv
+sh uploads.sh 8080 && sh settled.sh surl.log && sh who-stored.sh surl.log export.csv
 kill $(jobs -p)

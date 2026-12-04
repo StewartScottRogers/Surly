@@ -10,19 +10,32 @@ exit-codes: [0, 1, 67, 70]
 references: [surl-readme, curl-readme, rfc959]
 
 # Two accounts upload export.csv: alice the right one, bob a wrong one; then alice tries one past the size limit.
-# settled.sh waits, with a bound, until the log has caught up; who-stored.sh reads it.
+# uploads.sh makes those three uploads; settled.sh waits, with a bound, until the log has caught up;
+# who-stored.sh reads it. notes.txt is a file whose one line looks like an upload command.
 fixtures:
   site/README.txt: "Exports land here.\n"
   good.csv: "id,total\n1,42\n"
   bad.csv: "id,total\n1,0\n"
   big.csv: "id,total\n1,42\n2,42\n3,42\n4,42\n5,42\n6,42\n7,42\n8,42\n9,42\n10,42\n11,42\n12,42\n13,42\n14,42\n15,42\n16,42\n17,42\n18,42\n19,42\n20,42\n"
+  notes.txt: "STOR export.csv\r\n"
+  uploads.sh: |
+    #!/bin/sh
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # uploads.sh PORT: the uploads to be traced. alice stores export.csv, bob replaces it, and alice then tries
+    # one past the size limit. Exit 0 when the first two are stored and the third is refused (curl exit 70).
+    url="ftp://127.0.0.1:$1/export.csv"
+    curl -sS -u alice:north-7 -T good.csv "$url" || exit 1
+    curl -sS -u bob:south-9 -T bad.csv "$url" || exit 1
+    curl -sS -u alice:north-7 -T big.csv "$url"
+    test $? -eq 70
   settled.sh: |
     #!/bin/sh
     # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
     # settled.sh LOG: waits until every exchange surl's log says was opened has ended, so the log holds the whole
-    # of each one. It gives up after 5 seconds, leaving the log as it is.
+    # of each one. Only exchange lines are counted: a data connection logs "opened" too, and no "ended".
+    # It gives up after 25 tries, 0.2 seconds apart, leaving the log as it is.
     tries=0
-    while [ "$(grep -c ' opened: ' "$1")" -gt "$(grep -c ' ended; ' "$1")" ] && [ "$tries" -lt 25 ]; do
+    while [ "$(grep -c ' [*] Exchange [0-9]* opened: ' "$1")" -gt "$(grep -c ' [*] Exchange [0-9]* ended; ' "$1")" ] && [ "$tries" -lt 25 ]; do
       sleep 0.2
       tries=$((tries + 1))
     done
@@ -31,9 +44,12 @@ fixtures:
     # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
     # who-stored.sh LOG NAME: reads surl's verbose log and prints, for each upload of NAME the server completed,
     # the exchange it came in on and the account logged in there, then the account that stored it last.
-    # An upload the server refused is left out. Exit 1 when the log shows no completed upload of NAME.
+    # What was uploaded is in the log in the same form as a command, so lines read from a data connection are
+    # skipped. An upload the server refused is left out. Exit 1 when the log shows no completed upload of NAME.
     tr -d '\r' < "$1" | awk -v name="$2" '
       { n = substr($1, 2) }
+      $2 == "*" && $3 == "Data" && $4 == "connection" { data[n] = ($5 ~ /^opened/) }
+      $2 == "<" && data[n] { next }
       $2 == "*" && $3 == "Login" && $4 == "accepted:" { who[n] = $NF }
       $2 == "<" && $0 == "#" n " < STOR " name "\\r\\n" { asked[n] = 1 }
       $2 == ">" && asked[n] && $3 ~ /^[2-5][0-9][0-9]$/ {
@@ -58,6 +74,44 @@ servers:
     ready: port
 
 cases:
+  - id: solution
+    role: solution
+    claim: After alice uploads export.csv, bob replaces it and alice's next upload is refused, who-stored.sh, run once the log has settled, lists each completed upload with the account logged in on that exchange, alice then bob, and names bob as the account that stored it last.
+    run: sh uploads.sh {{port}} && sh settled.sh surl.log && sh who-stored.sh surl.log export.csv
+    expect:
+      exit: 0
+      stdout-matches: '^exchange \d+: alice stored export\.csv\nexchange \d+: bob stored export\.csv\nlast stored by bob\n$'
+      files:
+        site/export.csv: "id,total\n1,0\n"
+
+  - id: refused-store-in-log
+    claim: The log holds three STOR export.csv commands, the refused one included; the script leaves that one out because the server did not answer it with a 2xx reply.
+    run: sh settled.sh surl.log && grep -c -F "< STOR export.csv" surl.log
+    expect:
+      exit: 0
+      stdout: "3\n"
+
+  - id: passwords-withheld
+    claim: Each of the three logins is in the log with its password replaced by ****.
+    run: sh settled.sh surl.log && grep -c -F "< PASS ****" surl.log
+    expect:
+      exit: 0
+      stdout: "3\n"
+
+  - id: password-nowhere
+    claim: bob's password appears nowhere in the log.
+    run: sh settled.sh surl.log && grep -c south-9 surl.log
+    expect:
+      exit: 1
+      stdout: "0\n"
+
+  - id: upload-contents-in-log
+    claim: The verbose log holds what was uploaded as well as the commands; the line only bob's file contains is there.
+    run: sh settled.sh surl.log && grep -c -F "< 1,0" surl.log
+    expect:
+      exit: 0
+      stdout: "1\n"
+
   - id: alice-stores
     claim: alice uploads the right export.csv, and the server stores it.
     run: curl -sS -u alice:north-7 -T good.csv ftp://127.0.0.1:{{port}}/export.csv
@@ -83,41 +137,44 @@ cases:
       files:
         site/export.csv: "id,total\n1,0\n"
 
-  - id: solution
-    role: solution
-    claim: Once the log has settled, who-stored.sh lists each completed upload of export.csv with the account logged in on that exchange, alice then bob, and names bob as the account that stored it last.
-    run: sh settled.sh surl.log && sh who-stored.sh surl.log export.csv
+  - id: command-in-a-file-not-counted
+    claim: bob uploads a file whose one line reads STOR export.csv after alice has stored export.csv again; the script still names alice, and lists no upload for that line or for the refused one.
+    run: curl -sS -u alice:north-7 -T good.csv ftp://127.0.0.1:{{port}}/export.csv && curl -sS -u bob:south-9 -T notes.txt ftp://127.0.0.1:{{port}}/notes.txt && sh settled.sh surl.log && sh who-stored.sh surl.log export.csv
     expect:
       exit: 0
-      stdout-matches: '^exchange \d+: alice stored export\.csv\nexchange \d+: bob stored export\.csv\nlast stored by bob\n$'
+      stdout-matches: '^(exchange \d+: alice stored export\.csv\nexchange \d+: bob stored export\.csv\n){2}exchange \d+: alice stored export\.csv\nlast stored by alice\n$'
 
-  - id: refused-store-in-log
-    claim: The log holds three STOR export.csv commands, the refused one included; the script leaves that one out because the server did not answer it with a 2xx reply.
-    run: sh settled.sh surl.log && grep -c -F "< STOR export.csv" surl.log
+  - id: same-name-in-a-folder-counted
+    claim: The script matches the name sent with STOR, not a path; after bob uploads an export.csv into a folder below, it names bob although alice's top export.csv is untouched, and the log shows the CWD command that tells them apart.
+    run: sh -c "mkdir -p site/old" && curl -sS -u bob:south-9 -T bad.csv ftp://127.0.0.1:{{port}}/old/export.csv && sh settled.sh surl.log && sh who-stored.sh surl.log export.csv && grep -c -F "< CWD old" surl.log
     expect:
       exit: 0
-      stdout: "3\n"
+      stdout-matches: '\nexchange \d+: bob stored export\.csv\nlast stored by bob\n1\n$'
+      files:
+        site/export.csv: "id,total\n1,42\n"
 
-  - id: passwords-withheld
-    claim: Each of the three logins is in the log with its password replaced by ****.
-    run: sh settled.sh surl.log && grep -c -F "< PASS ****" surl.log
+  - id: append-not-counted
+    claim: An append is an APPE command, not STOR; after alice stores ledger.csv and bob appends to it with curl -a, the script lists only alice's upload.
+    run: curl -sS -u alice:north-7 -T good.csv ftp://127.0.0.1:{{port}}/ledger.csv && curl -sS -a -u bob:south-9 -T bad.csv ftp://127.0.0.1:{{port}}/ledger.csv && sh settled.sh surl.log && sh who-stored.sh surl.log ledger.csv && grep -c -F "< APPE ledger.csv" surl.log
     expect:
       exit: 0
-      stdout: "3\n"
-
-  - id: password-nowhere
-    claim: bob's password appears nowhere in the log, so the log can be kept with a failed test's other output.
-    run: sh settled.sh surl.log && grep -c south-9 surl.log
-    expect:
-      exit: 1
-      stdout: "0\n"
+      stdout-matches: '^exchange \d+: alice stored ledger\.csv\nlast stored by alice\n1\n$'
+      files:
+        site/ledger.csv: "id,total\n1,42\nid,total\n1,0\n"
 
   - id: default-level-records-nothing
     claim: At the default log level the same upload leaves no login and no command in the log, so the script finds nothing and exits 1.
-    run: curl -sS -u bob:south-9 -T bad.csv ftp://127.0.0.1:{{port2}}/export.csv && sh settled.sh quiet.log && sh who-stored.sh quiet.log export.csv
+    run: curl -sS -u bob:south-9 -T bad.csv ftp://127.0.0.1:{{port2}}/export.csv && sh who-stored.sh quiet.log export.csv
     expect:
       exit: 1
       stdout: "no completed upload of export.csv in the log\n"
+
+  - id: default-level-records-no-end
+    claim: At the default log level the log records no exchange's end, so there is nothing for settled.sh to wait for there.
+    run: grep -c " ended; " quiet.log
+    expect:
+      exit: 1
+      stdout: "0\n"
 
   - id: plaintext-refused
     claim: Without --allow-plaintext-auth the server refuses a password sent over plain FTP, and curl exits 67.

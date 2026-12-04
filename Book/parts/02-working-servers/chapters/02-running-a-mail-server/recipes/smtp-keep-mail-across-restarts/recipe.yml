@@ -7,15 +7,60 @@ protocols: [smtp, imap]
 tier: working-servers
 surl-options: [--directory, --mail-domain, --mailbox]
 curl-options: [--crlf, -u, --mail-from, --mail-rcpt, -T, --next, -s, -S, -o, -X, --retry, --retry-all-errors, --retry-delay]
-exit-codes: [0, 37, 124]
+exit-codes: [0, 37, 78, 124]
 references: [surl-readme, curl-manual, rfc5321, rfc9051]
 
-# order.eml is the first message, later.eml the one sent after the restart. data/readme.txt only makes the folder
-# data exist, as surl needs; mail goes under data/.surl/mail.
+# order.eml is the first message, later.eml the one sent after a restart. keep.sh is the Solution: it starts surl,
+# mails Ann, stops surl outright, starts it again and reads the mail. It makes its own folder, store, and needs a
+# POSIX shell, Git Bash on Windows. data is the folder of the server the claims use; mail goes under data/.surl/mail.
 fixtures:
   order.eml: "From: shop@example.com\nTo: ann@example.com\nSubject: Order 1042 has shipped\n\nYour order is on its way.\n"
   later.eml: "From: shop@example.com\nTo: ann@example.com\nSubject: Order 1043 has shipped\n\nYour second order is on its way.\n"
-  data/readme.txt: "the server's data directory\n"
+  data/.keep: ""
+  keep.sh: |
+    #!/bin/sh
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # Usage: sh keep.sh <smtp port> <imap port>
+    set -e
+    smtp=smtp://127.0.0.1:$1/example.com
+    inbox=imap://127.0.0.1:$2/INBOX
+    mkdir -p store
+
+    start() {
+      : > surl.log
+      surl --directory store --mail-domain example.com --mailbox shop@example.com:shoppass \
+        --mailbox ann@example.com:annpass "smtp://127.0.0.1:$1/" "imap://127.0.0.1:$2/" >> surl.log 2>&1 &
+      server=$!
+      # Wait, 10 seconds at most, until surl says both ports are listening.
+      try=0
+      until [ "$(grep -c 'Listening on' surl.log)" -ge 2 ]; do
+        try=$((try + 1))
+        if [ "$try" -ge 50 ]; then cat surl.log >&2; exit 1; fi
+        sleep 0.2
+      done
+    }
+    stop() {
+      kill -9 "$server"
+      wait "$server" 2>/dev/null || true
+      server=
+    }
+    trap 'if [ -n "$server" ]; then stop; fi' EXIT
+
+    # Start surl and send the mail.
+    start "$1" "$2"
+    curl -sS --crlf -u shop@example.com:shoppass \
+      --mail-from shop@example.com --mail-rcpt ann@example.com -T order.eml "$smtp"
+    # Wait until Ann can read it, then flag it.
+    curl -sS --retry 10 --retry-all-errors --retry-delay 1 -o /dev/null -u ann@example.com:annpass "$inbox;UID=1"
+    curl -sS -o /dev/null -u ann@example.com:annpass -X 'STORE 1 +FLAGS \Flagged' "$inbox"
+
+    # Stop surl outright, then start it again with the same command.
+    stop
+    start "$1" "$2"
+
+    # Read the message, and ask which messages are flagged.
+    curl -sS -u ann@example.com:annpass "$inbox;UID=1;SECTION=TEXT"
+    curl -sS -u ann@example.com:annpass "$inbox?FLAGGED"
 
 # kept: --directory data, so mail is written to disk. memory: the same options without it.
 servers:
@@ -26,16 +71,25 @@ servers:
     command: surl --mail-domain example.com --mailbox shop@example.com:shoppass --mailbox ann@example.com:annpass smtp://127.0.0.1:{{port3}}/ imap://127.0.0.1:{{port4}}/
     ready: port
 
-# Before the first case: the shop mails Ann on each server; the test waits, bounded, until she can read it, and flags it on the kept one.
-seed:
-  - curl -sS --crlf -u shop@example.com:shoppass --mail-from shop@example.com --mail-rcpt ann@example.com -T order.eml smtp://127.0.0.1:{{port}}/example.com --next -sS --crlf -u shop@example.com:shoppass --mail-from shop@example.com --mail-rcpt ann@example.com -T order.eml smtp://127.0.0.1:{{port3}}/example.com
-  - curl -sS --retry 10 --retry-all-errors --retry-delay 1 -o {{null}} -u ann@example.com:annpass "imap://127.0.0.1:{{port2}}/INBOX;UID=1" --next -sS --retry 10 --retry-all-errors --retry-delay 1 -o {{null}} -u ann@example.com:annpass "imap://127.0.0.1:{{port4}}/INBOX;UID=1"
-  - curl -sS -u ann@example.com:annpass -X "STORE 1 +FLAGS \Flagged" imap://127.0.0.1:{{port2}}/INBOX
-
 cases:
   - id: solution
     role: solution
-    claim: After the server with --directory data is stopped outright and started again with the same command, an IMAP fetch of Ann's first message returns its text.
+    claim: A message sent and flagged before surl is stopped outright is read, still flagged, from a second surl started with the same command on the same folder.
+    run: sh keep.sh {{port5}} {{port6}}
+    timeout: 60
+    expect:
+      exit: 0
+      stdout: "Your order is on its way.\n* SEARCH 1\n"
+
+  - id: delivered
+    claim: The server with --directory data takes a message for Ann, who can then read it and flag it.
+    run: 'curl -sS --crlf -u shop@example.com:shoppass --mail-from shop@example.com --mail-rcpt ann@example.com -T order.eml smtp://127.0.0.1:{{port}}/example.com --next -sS --retry 10 --retry-all-errors --retry-delay 1 -o {{null}} -u ann@example.com:annpass "imap://127.0.0.1:{{port2}}/INBOX;UID=1" --next -sS -o {{null}} -u ann@example.com:annpass -X "STORE 1 +FLAGS \Flagged" imap://127.0.0.1:{{port2}}/INBOX --next -sS -u ann@example.com:annpass "imap://127.0.0.1:{{port2}}/INBOX?FLAGGED"'
+    expect:
+      exit: 0
+      stdout: "* SEARCH 1\n"
+
+  - id: message-kept
+    claim: After that server is stopped outright and started again with the same command, an IMAP fetch of Ann's first message returns its text.
     restart: [kept]
     run: curl -sS -u ann@example.com:annpass "imap://127.0.0.1:{{port2}}/INBOX;UID=1;SECTION=TEXT"
     expect:
@@ -43,7 +97,7 @@ cases:
       stdout-matches: '\AYour order is on its way\.\r?\n\Z'
 
   - id: on-disk
-    claim: The mail store is under data/.surl/mail, an index beside the lock file, and the folder is the one the server was given.
+    claim: The mail store is under data/.surl/mail, with its index at data/.surl/mail/index; the lock file is one folder up, at data/.surl/lock.
     run: curl -sS -o {{null}} -u ann@example.com:annpass "imap://127.0.0.1:{{port2}}/INBOX;UID=1"
     expect:
       exit: 0
@@ -64,6 +118,12 @@ cases:
     expect:
       exit: 0
       stdout: "* SEARCH 1\n"
+
+  - id: not-yet-stored
+    claim: A fetch of a message that is not in the mailbox fails with exit 78, which is what makes the waiting fetch try again.
+    run: curl -sS -o {{null}} -u ann@example.com:annpass "imap://127.0.0.1:{{port2}}/INBOX;UID=99"
+    expect:
+      exit: 78
 
   - id: new-mail-continues
     claim: The restarted server takes new mail as before; a second message to Ann becomes UID 2 and she holds two.
@@ -97,8 +157,8 @@ cases:
       stdout-matches: '^surl: \(37\) Could not open directory nosuch\r?\n'
 
   - id: memory-before
-    claim: The server without --directory holds the same message while it runs.
-    run: curl -sS -u ann@example.com:annpass "imap://127.0.0.1:{{port4}}/INBOX?ALL"
+    claim: The server without --directory takes the same message and holds it while it runs.
+    run: 'curl -sS --crlf -u shop@example.com:shoppass --mail-from shop@example.com --mail-rcpt ann@example.com -T order.eml smtp://127.0.0.1:{{port3}}/example.com --next -sS --retry 10 --retry-all-errors --retry-delay 1 -o {{null}} -u ann@example.com:annpass "imap://127.0.0.1:{{port4}}/INBOX;UID=1" --next -sS -u ann@example.com:annpass "imap://127.0.0.1:{{port4}}/INBOX?ALL"'
     expect:
       exit: 0
       stdout: "* SEARCH 1\n"
