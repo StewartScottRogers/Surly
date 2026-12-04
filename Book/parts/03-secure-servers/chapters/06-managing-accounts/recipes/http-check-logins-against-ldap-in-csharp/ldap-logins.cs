@@ -9,6 +9,8 @@
 //   events    the starter's logins as the web server judged them
 //   shadow    bob, whom the web server also holds with a password of its own
 //   no-login  a request with no login
+//   entry-password  carol with her password in her directory entry and no directory account
+//   own       bob with his directory password, then ops, and how many logins the directory judged
 #:package Surly.Surl.Api@0.1.16
 #:package Surly.Curl.Api@0.4.0-preview.8
 
@@ -26,6 +28,7 @@ await using SurlServer directory = await SurlServer.StartAsync(new SurlServerOpt
     CertificateFile = "server.pem",
     KeyFile = "server.key",
     Accounts = { new SurlAccount("alice", "wonderland"), new SurlAccount("bob", "builder"), new SurlAccount("svc", "svcpass") },
+    RecordExchanges = true,
 });
 await directory.Directory.AddEntriesAsync("""
     dn: dc=example,dc=com
@@ -50,7 +53,7 @@ await directory.Directory.AddEntriesAsync("""
     """);
 
 // The web server: the report over HTTPS, every login it holds no account for checked against the
-// directory, searched as svc. Its own accounts: ops, so every request needs a login, and an old bob.
+// directory, searched as svc. Its own accounts: ops, and an old bob.
 File.WriteAllText("svc.pass", "svcpass\n");
 var options = new SurlServerOptions
 {
@@ -99,6 +102,22 @@ switch (which)
             }
         }
 
+        break;
+    case "entry-password":
+        await directory.Directory.AddEntriesAsync("""
+            dn: uid=carol,ou=people,dc=example,dc=com
+            objectClass: inetOrgPerson
+            uid: carol
+            cn: Carol Danvers
+            sn: Danvers
+            userPassword: marvel
+            """);
+        Console.WriteLine($"carol, password in her entry only: {await Get("carol", "marvel")}");
+        break;
+    case "own":
+        Console.WriteLine($"bob, directory password: {await Get("bob", "builder")}");
+        Console.WriteLine($"ops: {await Get("ops", "opspass")}");
+        Console.WriteLine($"logins the directory judged: {directory.FindEvents(new SurlEventQuery { Kind = SurlEventKind.LoginJudged }).Count()}");
         break;
     case "leaver":
         Console.WriteLine($"alice: {await Get("alice", "wonderland")}");

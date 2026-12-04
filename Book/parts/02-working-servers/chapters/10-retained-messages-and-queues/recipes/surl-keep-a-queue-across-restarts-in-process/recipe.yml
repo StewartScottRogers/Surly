@@ -7,7 +7,7 @@ title: Keeping a Queue Across Restarts
 protocols: [mqtt]
 tier: working-servers
 surface: csharp
-api-types: [SurlServer, SurlServerOptions, SurlQueuePage, SurlQueueMessage, SurlSeedRefusedException, SurlServerStartException]
+api-types: [SurlServer, SurlServerOptions, SurlQueuePage, SurlQueueMessage, SurlSeedRefusedException, SurlNotFoundException, SurlServerStartException]
 exit-codes: [0, 1]
 references: [surl-readme]
 
@@ -56,6 +56,14 @@ cases:
     expect:
       exit: 1
       stdout: "refused: Bus: A message for queue job was refused: UnknownQueue.\n"
+
+  - id: refused-queue-not-created
+    claim: After EnqueueAsync to an unknown queue is refused, BrowseQueueAsync of that name throws SurlNotFoundException; the queue does not exist.
+    program: keep-queue.cs
+    args: [nocreate]
+    expect:
+      exit: 0
+      stdout: "after the refusal, there is no queue job\n"
 
   - id: folder-in-use
     claim: A second server on the folder while the first runs is refused at start, SurlServerStartException with exit code 124, the directory is in use by another surl process.

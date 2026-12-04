@@ -9,7 +9,7 @@ tier: working-servers
 surface: csharp
 api-types: [SurlServer, SurlServerOptions, SurlEventQuery, SurlExchangeRecord, SurlExchangeChunk, SurlMailMessage, CurlClient, CurlRequest, CurlResponse, CurlMailOptions, CurlAuthenticationOptions]
 exit-codes: [0, 1]
-references: [surl-readme, rfc5321, rfc5322]
+references: [surl-readme, rfc2195, rfc5321, rfc5322]
 
 fixtures: {}
 

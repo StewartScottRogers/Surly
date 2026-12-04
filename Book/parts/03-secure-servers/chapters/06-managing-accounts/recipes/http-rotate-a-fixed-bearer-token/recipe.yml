@@ -91,3 +91,10 @@ cases:
     expect:
       exit: 0
       stdout: "{\"error\":\"not_found\",\"message\":\"no Bearer-token account is set\"} 404\n{\"error\":\"not_found\",\"message\":\"no Bearer-token account is set\"} 404\n"
+
+  - id: control-token-required
+    claim: A POST to /v1/accounts with no Authorization header, or with a Bearer token that is not the control token, is answered 401.
+    run: 'curl -s -o {{null}} -w "%{response_code}\n" --json @bearer.json http://127.0.0.1:{{port2}}/v1/accounts --next -s -o {{null}} -w "%{response_code}\n" --json @bearer.json -H "Authorization: Bearer token-two" http://127.0.0.1:{{port2}}/v1/accounts'
+    expect:
+      exit: 0
+      stdout: "401\n401\n"

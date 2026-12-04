@@ -99,10 +99,22 @@ List<string> Dialogue(string from)
     SurlExchangeRecord exchange = server.Exchanges.Last(e => e.Scheme == "smtp");
     var lines = new List<string>();
     bool on = from == "";
+    // A chunk is one read or write and can end part way through a line, so join each side's run of them.
+    var runs = new List<(string Who, StringBuilder Text)>();
     foreach (SurlExchangeChunk chunk in exchange.Chunks)
     {
-        string who = chunk.Direction == SurlExchangeDirection.Received ? "C" : "S";
-        string text = Encoding.ASCII.GetString(chunk.Bytes.Span);
+        string side = chunk.Direction == SurlExchangeDirection.Received ? "C" : "S";
+        if (runs.Count == 0 || runs[^1].Who != side)
+        {
+            runs.Add((side, new StringBuilder()));
+        }
+
+        runs[^1].Text.Append(Encoding.ASCII.GetString(chunk.Bytes.Span));
+    }
+
+    foreach ((string who, StringBuilder run) in runs)
+    {
+        string text = run.ToString();
         foreach (string line in text.EndsWith("\r\n") ? text[..^2].Split("\r\n") : text.Split("\r\n"))
         {
             on = on || (who == "C" && line.StartsWith(from));

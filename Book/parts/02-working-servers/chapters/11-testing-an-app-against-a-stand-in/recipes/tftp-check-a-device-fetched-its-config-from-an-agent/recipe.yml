@@ -27,6 +27,14 @@ cases:
       exit: 0
       stdout: "r1.cfg: read, 27 bytes in 1 data block, all acknowledged\nagreed: blksize 1024\n"
 
+  - id: after-another-file
+    claim: When another file's read ended first, r2.cfg before r1.cfg, the agent passes over that exchange and reports on the read of r1.cfg.
+    program: check-fetch.cs
+    args: [after-another]
+    expect:
+      exit: 0
+      stdout: "r1.cfg: read, 27 bytes in 1 data block, all acknowledged\nagreed: blksize 1024\n"
+
   - id: device-got-the-file
     claim: What the device received is byte for byte the served config.
     program: check-fetch.cs

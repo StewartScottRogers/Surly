@@ -9,6 +9,7 @@
 //   disk           the files the queue is kept in
 //   unknown        EnqueueAsync to a queue the server was not started with
 //   inuse          a second server on the folder while the first runs
+//   nocreate       a browse of the unknown queue after its EnqueueAsync was refused
 #:package Surly.Surl.Api@0.1.16
 
 using System.Text;
@@ -30,6 +31,28 @@ try
 
     await using (SurlServer first = await SurlServer.StartAsync(Options()))
     {
+        if (mode == "nocreate")
+        {
+            try
+            {
+                await first.Messages.EnqueueAsync("job", Encoding.UTF8.GetBytes("resize photo 1"), CancellationToken.None);
+            }
+            catch (SurlSeedRefusedException)
+            {
+                try
+                {
+                    await first.Messages.BrowseQueueAsync("job", -1, 100, CancellationToken.None);
+                }
+                catch (SurlNotFoundException)
+                {
+                    Console.WriteLine("after the refusal, there is no queue job");
+                    return 0;
+                }
+            }
+
+            return 1;
+        }
+
         try
         {
             foreach (string job in new[] { "resize photo 1", "resize photo 2", "resize photo 3" })

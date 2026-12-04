@@ -6,7 +6,7 @@ title: Checking Logins against LDAP
 protocols: [http, ldap]
 tier: secure-servers
 surl-options: [--directory, --cert, --key, -u, -v, --log-file, --user-ldap, --control, --control-token-file]
-curl-options: [-s, -S, -u, --cacert, -o, -w, -H, --data-binary, --json, -X]
+curl-options: [-s, -S, -u, --cacert, -o, -w, -H, --data-binary, --json, -X, --next]
 exit-codes: [0]
 references: [surl-readme, curl-manual, rfc4511, rfc4516, rfc7617]
 
@@ -51,8 +51,8 @@ setup:
 
 # directory: the LDAP server and its accounts, alice, bob and svc, with a control endpoint for
 # managing them at run time. web: the HTTPS server, which asks the directory about every login it
-# holds no account for. It holds two of its own: ops, so that every request needs a login, and an
-# old local bob.
+# holds no account for. It holds two of its own: ops, judged without the directory, and an old
+# local bob.
 servers:
   directory:
     command: surl -v --log-file ldap.log --directory dir --cert server.pem --key server.key -u alice:wonderland -u bob:builder -u svc:svcpass --control http://127.0.0.1:{{port3}}/ --control-token-file control.token ldap://127.0.0.1:{{port}}/
@@ -121,3 +121,17 @@ cases:
     expect:
       exit: 0
       stdout: "401\n"
+
+  - id: own-account
+    claim: ops, an account the web server holds itself and the directory does not, logs in, 200.
+    run: curl -sS --cacert server.pem -u ops:opspass -o {{null}} -w "%{http_code}\n" https://127.0.0.1:{{port2}}/report.txt
+    expect:
+      exit: 0
+      stdout: "200\n"
+
+  - id: directory-side
+    claim: The directory's log shows the web server upgrading its connection with StartTLS, binding as svc, finding one entry under ou=people and binding as alice.
+    run: 'grep -q "LDAP StartTLS accepted" ldap.log && grep -q "Login accepted: simple svc" ldap.log && grep -q "LDAP search ou=people,dc=example,dc=com scope sub: 1 entries" ldap.log && grep -q "Login accepted: simple alice" ldap.log && echo seen'
+    expect:
+      exit: 0
+      stdout: "seen\n"

@@ -7,7 +7,7 @@ title: Rotating a Fixed Bearer Token in C#
 protocols: [https]
 tier: secure-servers
 surface: csharp
-api-types: [SurlServer, SurlServerOptions, SurlServerAccounts, SurlEventQuery, SurlEventKind, LoginJudgedEvent, LogLevel, CurlClient, CurlRequest, CurlResponse, CurlTlsOptions, CurlTlsPeerOptions, CurlAuthenticationOptions, HttpAuthenticationMethods]
+api-types: [SurlServer, SurlServerOptions, SurlServerAccounts, SurlEventQuery, SurlEventKind, LoginJudgedEvent, SurlExchangeRecord, LogLevel, CurlClient, CurlRequest, CurlResponse, CurlTlsOptions, CurlTlsPeerOptions, CurlAuthenticationOptions, HttpAuthenticationMethods, CurlHttpOptions, HttpVersion]
 exit-codes: [0]
 references: [surl-readme, curl-readme, rfc6750, rfc8446]
 
@@ -48,3 +48,27 @@ cases:
     expect:
       exit: 0
       stdout: "Add again: ArgumentException\ntoken-one: 200\nRemove, none set: False\nSetPassword, none set: ArgumentException\n"
+
+  - id: recorded-exchanges-keep-token
+    claim: With RecordExchanges on, a recorded HTTP/1.1 exchange holds the Authorization header with the real token, while the log at Info does not hold it.
+    program: rotate-token.cs
+    args: [recorded]
+    expect:
+      exit: 0
+      stdout: "token-one: 200\ntoken in the recorded exchanges: True\ntoken in the log: False\n"
+
+  - id: reset-reopens
+    claim: On a server started with no account, a GET with no token is 401 after the token is added and removed, and 200 again after ResetAsync.
+    program: rotate-token.cs
+    args: [reopen]
+    expect:
+      exit: 0
+      stdout: "no token, removed: 401\nno token, reset: 200\n"
+
+  - id: allow-anonymous-accepts-any
+    claim: With AllowAnonymous and the token added, a GET with no token and a GET with a wrong token are both 200.
+    program: rotate-token.cs
+    args: [anonymous]
+    expect:
+      exit: 0
+      stdout: "no token: 200\nwrong token: 200\n"

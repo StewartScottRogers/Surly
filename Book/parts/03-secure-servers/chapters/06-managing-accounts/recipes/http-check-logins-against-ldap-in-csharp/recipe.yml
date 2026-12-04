@@ -9,7 +9,7 @@ tier: secure-servers
 surface: csharp
 api-types: [SurlServer, SurlServerOptions, SurlAccount, SurlServerDirectory, SurlEventQuery, SurlEventKind, LoginJudgedEvent, CurlClient, CurlClientOptions, CurlRequest, CurlResponse, CurlAuthenticationOptions, CurlTlsOptions, CurlTlsPeerOptions]
 exit-codes: [0]
-references: [surl-readme, rfc4511, rfc4516, rfc7617]
+references: [surl-readme, rfc2849, rfc4511, rfc4516, rfc7617]
 
 fixtures: {}
 
@@ -73,3 +73,21 @@ cases:
     expect:
       exit: 0
       stdout: "no login: 401\n"
+
+  - id: entry-password
+    claim: A password in a directory entry does not let its owner in; carol, added with a userPassword and no directory account, is refused 401.
+    program: ldap-logins.cs
+    args: [entry-password]
+    timeout: 180
+    expect:
+      exit: 0
+      stdout: "carol, password in her entry only: 401\n"
+
+  - id: own-account
+    claim: A name the web server holds is judged without the directory; after bob with his directory password is refused 401 and ops is served, the directory has judged no login.
+    program: ldap-logins.cs
+    args: [own]
+    timeout: 180
+    expect:
+      exit: 0
+      stdout: "bob, directory password: 401\nops: 200 q3 total: 1200\nlogins the directory judged: 0\n"

@@ -7,7 +7,7 @@ include::.generated/attributes.adoc[]
 
 ==== Problem
 
-Your API{apos}s test server accepts one fixed Bearer token. In a C# test you want to add, replace and remove that token in process, and check the old one is refused.
+The test server for your application programming interface (API) accepts one fixed Bearer token. In a C# test you want to add, replace and remove that token in process, and check the old one is refused.
 
 ==== Solution
 
@@ -23,13 +23,13 @@ A fixed Bearer token is a password with no user name: the client sends `Authoriz
 
 The client is `Get`: a `CurlRequest` for `hello.txt` sent by a fresh `CurlClient`, with the token in `CurlAuthenticationOptions` as `XOAuth2Bearer` and `HttpAuthentication` set to `HttpAuthenticationMethods.Bearer`, which sends it as a Bearer header, the spelling of `curl --oauth2-bearer` (<<curl-readme>>). It returns the `CurlResponse`{apos}s status code: a refusal is a `401` response, not an exception.
 
-`server.Accounts` is a `SurlServerAccounts`, the running server{apos}s accounts, and every change applies from the next request on. Before the token is added a request with no token is answered `200`, because a server with no account needs no login. `Accounts.Add("", "token-one")` closes it: with no token `401`, with `token-one` `200`. `Accounts.SetPassword("", "token-two")` replaces the token in place, with no overlap: `token-one` is refused `401` at once and `token-two` is answered `200`, so every client holding the old token fails from that moment.
+`server.Accounts` is a `SurlServerAccounts`, the running server{apos}s accounts, and every change applies from the next request on. Before the token is added a request with no token is answered `200`, because a server with no account needs no login. `Accounts.Add("", "token-one")` closes it: with no token `401`, with `token-one` `200`. `Accounts.SetPassword("", "token-two")` replaces the token in place, with no overlap: `token-one` is refused `401` at once and `token-two` is answered `200`, so a client still sending the old token is refused from its next request.
 
-`FindEvents` with a `SurlEventQuery` of `SurlEventKind.LoginJudged` returns each judged login as a `LoginJudgedEvent`. There are three, all with `Mechanism` `Bearer` and `Account` `bearer token`, the name every token login is judged under: accepted, refused after the rotation, accepted. No event and no log line holds a token; the log contains neither.
+`FindEvents` with a `SurlEventQuery` of `SurlEventKind.LoginJudged` returns each judged login as a `LoginJudgedEvent`. There are three, all with `Mechanism` `Bearer` and `Account` `bearer token`, the name every token login is judged under: accepted, refused after the rotation, accepted. These events name no token, and the log at `LogLevel.Info` contains neither. The recorded exchanges are different: they keep what the client sent, so with `RecordExchanges` on, `server.Exchanges`, a list of `SurlExchangeRecord`, holds the real token in the `Authorization` header. The `recorded` mode shows it over HTTP/1.1, set as `HttpVersion.Http11` in `CurlHttpOptions`, because HTTP/2 compresses headers and a text search does not find them. Treat a dump of the exchanges as holding the secret.
 
-`Accounts.Remove("")` returns `true`. `token-two` is then refused `401`. The token was the only account, so `HasAccounts` is `false`, but the server does not open: a request with no token is answered `401` too, and the log has `surl: warning: no local account left; the server still asks for a login wherever it did`. A test that removes the token to check its client is refused should check with the old token, not with none.
+`Accounts.Remove("")` returns `true`. `token-two` is then refused `401`. The token was the only account, so `HasAccounts` is `false`, but the server does not open: a request with no token is answered `401` too, and the log has `surl: warning: no local account left; the server still asks for a login wherever it did`. That is the default so that removing the last account does not open a running server (<<surl-readme>>). On this server, started with no account, `server.ResetAsync` returns it to that state and a request with no token is `200` again. The loosening option, `AllowAnonymous` (`surl --allow-anonymous`), is no use to this test: with it, the server answers `200` to no token and to a wrong one even while the token is set.
 
-The refusals are exceptions. A second `Accounts.Add` with the empty user name throws `ArgumentException` and changes nothing; `token-one` still works. With no token set, `Accounts.Remove("")` returns `false` and `Accounts.SetPassword("", ...)` throws `ArgumentException`.
+A server holds one token, so a second `Accounts.Add` with the empty user name throws `ArgumentException`, and `token-one` still works; replacing is the job of `SetPassword`. With no token set, there is nothing to replace: `Accounts.SetPassword("", ...)` throws `ArgumentException`, and `Accounts.Remove("")` returns `false`. Every run of the program shown here exits `0`; a refusal is something it prints, not a failure of the program.
 
 include::.generated/claims.adoc[]
 

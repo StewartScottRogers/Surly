@@ -9,6 +9,7 @@
 //   clear-wrong  a wrong password without TLS
 //   right    the right password over TLS
 //   allowed  the clear case against a server started with --allow-plaintext-auth
+//   record   the clear case, also checking that the record holds the password as sent
 #:package ModelContextProtocol.Core@2.4.0
 
 using System.Text.Json;
@@ -92,6 +93,10 @@ foreach (JsonElement chunk in got.StructuredContent!.Value.GetProperty("exchange
 List<string> commands = lines.Where(l => l.Who == "C").Select(l => l.Line).ToList();
 int pass = commands.FindIndex(c => c.StartsWith("PASS "));
 Console.WriteLine("login commands: " + string.Join(", ", commands.Take(pass).Append($"PASS ({commands[pass].Length - 5} characters, withheld)")));
+if (which == "record")
+{
+    Console.WriteLine($"record holds the password as sent: {commands[pass] == "PASS s3cret"}");
+}
 
 // The agent's reading.
 string refusal = lines.LastOrDefault(l => l.Who == "S" && l.Line.StartsWith("530")).Line ?? "";

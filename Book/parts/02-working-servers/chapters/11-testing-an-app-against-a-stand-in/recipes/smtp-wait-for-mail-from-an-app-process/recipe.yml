@@ -7,7 +7,7 @@ title: Waiting for Mail from an App
 protocols: [smtp]
 tier: working-servers
 surface: csharp
-api-types: [SurlServer, SurlServerOptions, SurlEventQuery, SurlEvent, StoreChangedEvent, SurlMailMessage]
+api-types: [SurlServer, SurlServerOptions, SurlEventQuery, SurlEventKind, StoreKind, SurlEvent, StoreChangedEvent, SurlMailMessage]
 curl-options: [-s, -S, --crlf, -u, --mail-from, --mail-rcpt, -T]
 exit-codes: [0, 1]
 references: [surl-readme, curl-manual, rfc5321]

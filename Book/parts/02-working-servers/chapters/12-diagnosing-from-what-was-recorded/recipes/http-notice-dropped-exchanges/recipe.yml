@@ -33,6 +33,14 @@ cases:
       exit: 0
       stdout-matches: '\Arequests made: 1202; exchanges kept: 100; dropped: 1102; kept \+ dropped: 1202\noldest kept: GET /items/(1[01]\d\d|9\d\d)\nnewest kept: GET /session/end\n\Z'
 
+  - id: kept-open
+    claim: Without Connection close the app's 1,202 requests leave fewer exchanges than requests, none dropped, because a connection kept open is one exchange however many requests it carries.
+    program: dropped.cs
+    args: [kept-open]
+    expect:
+      exit: 0
+      stdout-matches: '\Arequests made: 1202; exchanges kept: \d{1,2}; dropped: 0; kept \+ dropped: \d{1,2}\nfewer exchanges than requests: yes\n\Z'
+
   - id: roomy
     claim: With room for 2,000 exchanges nothing is dropped, every request is kept, GET /session/start is found and the test passes.
     program: dropped.cs

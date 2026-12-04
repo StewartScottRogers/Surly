@@ -10,7 +10,7 @@ surface: mcp
 mcp-tools: [start_server, curl, wait_for_event, get_exchanges, list_messages, read_message]
 curl-options: [-s, -S, --crlf, -u, --mail-from, --mail-rcpt, -T, -w]
 exit-codes: [0, 1]
-references: [surl-readme, rfc5321, rfc5322]
+references: [surl-readme, rfc2195, rfc5321, rfc5322]
 
 # The shop app's shipping notice to Ann. The app's settings still name a test address as the envelope recipient.
 fixtures:

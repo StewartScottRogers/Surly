@@ -9,10 +9,13 @@
 //   missing         the device asks for r9.cfg, which is not served; the check
 //   device-missing  the same fetch, from the device's side
 //   never           no device fetches r5.cfg; the check
+//   late-ack        a device that lets the server send block 1 twice before acknowledging it; the check
 #:package Surly.Surl.Api@0.1.16
 #:package Surly.Curl.Api@0.4.0-preview.8
 
 using System.Buffers.Binary;
+using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using Curl.Api;
 using Curl.Api.Errors;
@@ -67,6 +70,20 @@ switch (which)
             return (int)failure.Code;
         }
 
+    case "late-ack":
+    {
+        // A hand-made device on a bare socket: a read request, silence until the data comes again, then the
+        // acknowledgement of block 1.
+        using var udp = new UdpClient(0, AddressFamily.InterNetwork);
+        byte[] request = [0, 1, .. "r1.cfg"u8, 0, .. "octet"u8, 0];
+        await udp.SendAsync(request, new IPEndPoint(IPAddress.Loopback, server.BoundUrl.Port));
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await udp.ReceiveAsync(limit.Token);
+        UdpReceiveResult again = await udp.ReceiveAsync(limit.Token);
+        await udp.SendAsync(new byte[] { 0, 4, 0, 1 }, again.RemoteEndPoint);
+        return await Check("r1.cfg");
+    }
+
     default:
         return await Check("r5.cfg");
 }
@@ -108,7 +125,8 @@ async Task<int> Check(string name)
             return 1;
         }
 
-        var data = sent.Where(p => Opcode(p) == 3).ToList();
+        // A block the server had to send again is recorded again; count each block number once.
+        var data = sent.Where(p => Opcode(p) == 3).DistinctBy(p => BinaryPrimitives.ReadUInt16BigEndian(p.AsSpan(2))).ToList();
         int lastBlock = data.Count == 0 ? -1 : BinaryPrimitives.ReadUInt16BigEndian(data[^1].AsSpan(2));
         if (!acked.Contains((ushort)lastBlock))
         {

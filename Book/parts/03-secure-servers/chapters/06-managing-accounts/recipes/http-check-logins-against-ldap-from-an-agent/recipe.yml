@@ -66,3 +66,12 @@ cases:
     expect:
       exit: 0
       stdout: "bob, directory password: 401\nbob, the web server's own password: 200 q3 total: 1200\nno login: 401\n"
+
+  - id: own-account
+    claim: ops, an account the web server holds itself and the directory does not, logs in and is served the report, 200.
+    program: ldap-logins.cs
+    args: [own]
+    timeout: 180
+    expect:
+      exit: 0
+      stdout: "ops: 200 q3 total: 1200\n"

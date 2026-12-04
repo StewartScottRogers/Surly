@@ -5,6 +5,7 @@
 //   (no argument)  the app never uploads; the clock moves 59 s, then 1 s more
 //   arrives        the app uploads the report; the wait ends with the clock where it was
 //   wrong-path     the app uploads under another name; the wait for the report times out
+//   longer-name    the app uploads a name that only starts like the report's; the wait times out
 //   no-advance     the app never uploads and the clock is never moved; only the real-time guard ends the wait
 #:package Surly.Surl.Api@0.1.16
 #:package Surly.Curl.Api@0.4.0-preview.8
@@ -40,9 +41,9 @@ var report = new SurlEventQuery { Kind = SurlEventKind.StoreChanged, Store = Sto
 Task<SurlEvent> wait = server.WaitForEventAsync(report, TimeSpan.FromSeconds(60), guard.Token);
 
 // The app: the nightly export, which uploads its report with a Digest login.
-if (which is "arrives" or "wrong-path")
+if (which is "arrives" or "wrong-path" or "longer-name")
 {
-    string name = which == "arrives" ? "daily.csv" : "daily-old.csv";
+    string name = which switch { "arrives" => "daily.csv", "wrong-path" => "daily-old.csv", _ => "daily.csv.bak" };
     await using CurlClient app = CurlClient.Create();
     CurlResponse put = await app.SendAsync(new CurlRequest(HttpMethod.Put, $"{server.BoundUrl}reports/{name}")
     {

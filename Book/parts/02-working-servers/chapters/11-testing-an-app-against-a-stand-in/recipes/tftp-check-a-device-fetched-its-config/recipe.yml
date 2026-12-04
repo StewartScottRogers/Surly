@@ -116,3 +116,27 @@ cases:
     expect:
       exit: 1
       stdout: "r5.cfg: never read\n"
+
+  # Added in review.
+  - id: missing-logged-with-error-1
+    claim: The log's read line for a config the server does not have says "no file at" the path and "answered with ERROR 1".
+    run: grep -a -q "Read of .r9.cfg. .*no file at .*answered with ERROR 1" surl.log && echo logged
+    expect:
+      exit: 0
+      stdout: "logged\n"
+
+  - id: unfinished-read-not-counted
+    claim: A read line with no "were acknowledged" line, here in a copy of the log with those lines removed, is not counted; the check says never read and exits 1.
+    run: grep -a -v "were acknowledged" surl.log > cut.log && sh check.sh cut.log r1.cfg
+    timeout: 60
+    expect:
+      exit: 1
+      stdout: "r1.cfg: never read\n"
+
+  - id: earlier-read-still-counts
+    claim: The check reads the whole log, so the earlier read of r1.cfg satisfies it again with no new fetch.
+    run: sh check.sh surl.log r1.cfg
+    timeout: 60
+    expect:
+      exit: 0
+      stdout: "r1.cfg: read, 27 bytes in blocks of 1024\nagreed: blksize 1024\n"

@@ -60,3 +60,11 @@ cases:
     expect:
       exit: 0
       stdout: "curl exitCode 0\nlogin_judged: account app, mechanism password, is_accepted True\nlogin commands: USER app, PASS (6 characters, withheld)\ndiagnosis: the login was accepted\n"
+
+  - id: record-keeps-password
+    claim: "The exchange get_exchanges answers holds the client's PASS line with the password as sent, here one refused without TLS."
+    program: diagnose-login.cs
+    args: [record]
+    expect:
+      exit: 0
+      stdout: "curl exitCode 67, curl: (67) Access denied: 530\nlogin commands: USER app, PASS (6 characters, withheld)\nrecord holds the password as sent: True\ndiagnosis: no login was judged; the client never asked for TLS and the server refused the password unchecked (530 Login needs TLS first: send AUTH TLS)\n"

@@ -1,15 +1,19 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 // Adds, replaces and removes the fixed Bearer token of an in-process HTTPS server, the account
 // whose user name is empty, and checks after each step which tokens it accepts.
-// Run: dotnet run rotate-token.cs [-- rotate|refusals]
+// Run: dotnet run rotate-token.cs [-- rotate|refusals|recorded|reopen|anonymous]
 //   rotate    add, replace and remove the token (the default)
 //   refusals  a second Add, then SetPassword and Remove with no token set
+//   recorded  look for the token in the recorded exchanges
+//   reopen    remove the token, then ResetAsync
+//   anonymous the same server started with AllowAnonymous
 #:package Surly.Surl.Api@0.1.16
 #:package Surly.Curl.Api@0.4.0-preview.8
 
 using System.Text;
 using Curl.Api;
 using Curl.Api.Options.Authentication;
+using Curl.Api.Options.Http;
 using Surl.Api;
 using Surl.Output;
 using Surl.Protocol.Abstractions;
@@ -22,6 +26,7 @@ var options = new SurlServerOptions
 {
     ListenUrls = { "https://127.0.0.1:0" },
     SelfSigned = true,
+    AllowAnonymous = mode == "anonymous",
     RecordExchanges = true,
     Log = TextWriter.Synchronized(log),
     LogLevel = LogLevel.Info,
@@ -42,6 +47,34 @@ if (mode == "refusals")
     server.Accounts.Remove("");
     Console.WriteLine($"Remove, none set: {server.Accounts.Remove("")}");
     Console.WriteLine($"SetPassword, none set: {Refusal(() => server.Accounts.SetPassword("", "token-two"))}");
+    return 0;
+}
+
+if (mode == "recorded")
+{
+    server.Accounts.Add("", "token-one");
+    Console.WriteLine($"token-one: {await Get("token-one")}");
+    bool isRecorded = server.Exchanges.Any(x => Encoding.Latin1.GetString(x.Received).Contains("Authorization: Bearer token-one"));
+    Console.WriteLine($"token in the recorded exchanges: {isRecorded}");
+    Console.WriteLine($"token in the log: {log.ToString().Contains("token-one")}");
+    return 0;
+}
+
+if (mode == "reopen")
+{
+    server.Accounts.Add("", "token-one");
+    server.Accounts.Remove("");
+    Console.WriteLine($"no token, removed: {await Get(null)}");
+    await server.ResetAsync(CancellationToken.None);
+    Console.WriteLine($"no token, reset: {await Get(null)}");
+    return 0;
+}
+
+if (mode == "anonymous")
+{
+    server.Accounts.Add("", "token-one");
+    Console.WriteLine($"no token: {await Get(null)}");
+    Console.WriteLine($"wrong token: {await Get("wrong")}");
     return 0;
 }
 
@@ -75,6 +108,12 @@ return 0;
 async Task<int> Get(string? token)
 {
     var request = new CurlRequest(HttpMethod.Get, url) { Tls = trust };
+    if (mode == "recorded")
+    {
+        // HTTP/1.1, so the recorded headers are readable text; HTTP/2 compresses them.
+        request = request with { Http = new CurlHttpOptions { HttpVersion = HttpVersion.Http11 } };
+    }
+
     if (token is not null)
     {
         request = request with

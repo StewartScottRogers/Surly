@@ -4,6 +4,7 @@
 // Run: dotnet run check-fetch.cs -- <case>
 //   solution        the device fetches r1.cfg asking for 1,024-byte blocks; the check
 //   got-the-file    the same fetch; are the device's bytes the served ones?
+//   after-another   the device fetches r2.cfg, then r1.cfg; the check for r1.cfg
 //   default         the device asks for no block size of its own; the check
 //   no-options      the device sends no options at all; the check
 //   missing         the device asks for r9.cfg, which is not served; the check
@@ -50,6 +51,10 @@ switch (which)
         await Fetch("r1.cfg", "--tftp-blksize", "1024");
         Console.WriteLine(File.ReadAllText("got.cfg") == configs["r1.cfg"] ? "identical" : "different");
         return 0;
+    case "after-another":
+        await Fetch("r2.cfg");
+        await Fetch("r1.cfg", "--tftp-blksize", "1024");
+        return await Check("r1.cfg");
     case "default":
         await Fetch("r2.cfg");
         return await Check("r2.cfg");
@@ -123,7 +128,14 @@ async Task<int> Check(string name)
             return 1;
         }
 
-        var data = sent.Where(b => b[1] == 3).ToList();
+        // A block sent again after a lost datagram counts once.
+        var data = sent.Where(b => b[1] == 3).DistinctBy(b => b[2] * 256 + b[3]).ToList();
+        if (data.Count == 0)
+        {
+            Console.WriteLine($"{name}: asked for, no data sent");
+            return 1;
+        }
+
         int lastBlock = data[^1][2] * 256 + data[^1][3];
         bool acknowledged = packets.Any(p => !p.Sent && p.Bytes[1] == 4 && p.Bytes[2] * 256 + p.Bytes[3] == lastBlock);
         Console.WriteLine($"{name}: read, {data.Sum(b => b.Length - 4)} bytes in {data.Count} data block{(data.Count == 1 ? "" : "s")}{(acknowledged ? ", all acknowledged" : ", not all acknowledged")}");

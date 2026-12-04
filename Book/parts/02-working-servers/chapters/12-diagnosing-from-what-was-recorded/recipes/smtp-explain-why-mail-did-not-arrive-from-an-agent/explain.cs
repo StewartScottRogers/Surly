@@ -9,6 +9,7 @@
 //   events         the same send, then the store_changed events the server kept
 //   outside        the app's typo is outside the domain, ann@example.cm
 //   catch-all      the server is started with --mail-catch-all; the same typo
+//   delivered      for comparison, the address spelled right, ann@example.com
 #:package ModelContextProtocol.Core@2.4.0
 
 using System.Text.Json;
@@ -16,7 +17,7 @@ using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
 string which = args.Length > 0 ? args[0] : "explain";
-string recipient = which == "outside" ? "ann@example.cm" : "anne@example.com";
+string recipient = which switch { "outside" => "ann@example.cm", "delivered" => "ann@example.com", _ => "anne@example.com" };
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string here = Directory.GetCurrentDirectory();
@@ -85,6 +86,12 @@ switch (which)
     case "catch-all":
         JsonElement caught = waited.GetProperty("event");
         Console.WriteLine($"{caught.GetProperty("change").GetString()} {caught.GetProperty("name").GetString()}");
+        return 0;
+    case "delivered":
+        Console.WriteLine($"RCPT TO:<{recipient}> -> {Reply("RCPT TO")}");
+        Console.WriteLine($". -> {Reply(".")}");
+        JsonElement arrived = waited.GetProperty("event");
+        Console.WriteLine($"{arrived.GetProperty("change").GetString()} {arrived.GetProperty("name").GetString()}");
         return 0;
 }
 

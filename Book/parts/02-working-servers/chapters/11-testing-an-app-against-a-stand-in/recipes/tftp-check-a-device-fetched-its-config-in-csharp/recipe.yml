@@ -73,3 +73,12 @@ cases:
     expect:
       exit: 1
       stdout: "r5.cfg: never read\n"
+
+  # Added in review.
+  - id: resent-block-counted-once
+    claim: A device that acknowledges block 1 only after the server has sent it a second time is still reported as 27 bytes in 1 data block, all acknowledged.
+    program: check-fetch.cs
+    args: [late-ack]
+    expect:
+      exit: 0
+      stdout: "r1.cfg: read, 27 bytes in 1 data block, all acknowledged\nagreed: no options, 512 by default\n"

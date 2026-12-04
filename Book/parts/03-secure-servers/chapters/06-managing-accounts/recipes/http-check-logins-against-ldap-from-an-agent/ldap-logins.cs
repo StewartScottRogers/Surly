@@ -8,6 +8,7 @@
 //   leaver    alice logs in, her directory account is removed, she logs in again
 //   events    the starter's logins as the web server judged them
 //   shadow    bob, whom the web server also holds, and a request with no login
+//   own       ops, whom only the web server holds, logs in
 #:package ModelContextProtocol.Core@2.4.0
 
 using System.Text.Json;
@@ -55,7 +56,7 @@ await AddEntries("""
     """);
 
 // The web server: the report over HTTPS, every login it holds no account for checked against the
-// directory, searched as svc. Its own accounts: ops, so every request needs a login, and an old bob.
+// directory, searched as svc. Its own accounts: ops, the server's own, and an old bob.
 string port = new Uri(ldap).Port.ToString();
 (string web, string https) = await Start("https://127.0.0.1:0",
     ["--cert", "server.pem", "--key", "server.key", "-u", "ops:opspass", "-u", "bob:localpass", "--user-ldap",
@@ -103,6 +104,9 @@ switch (which)
         Console.WriteLine($"bob, directory password: {await Get("bob:builder")}");
         Console.WriteLine($"bob, the web server's own password: {await Get("bob:localpass")}");
         Console.WriteLine($"no login: {await Get(null)}");
+        break;
+    case "own":
+        Console.WriteLine($"ops: {await Get("ops:opspass")}");
         break;
     default:
         Console.WriteLine($"alice: {await Get("alice:wonderland")}");

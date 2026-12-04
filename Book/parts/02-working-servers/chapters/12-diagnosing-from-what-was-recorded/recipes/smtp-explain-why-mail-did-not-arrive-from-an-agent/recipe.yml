@@ -3,7 +3,7 @@
 # Each case runs explain.cs, a C# program on the official MCP SDK that starts both hosts from PATH.
 schema: 2
 key: smtp-explain-why-mail-did-not-arrive-from-an-agent
-title: Explaining Why Mail Never Arrived
+title: Explaining Mail Accepted and Never Delivered
 protocols: [smtp]
 tier: working-servers
 surface: mcp
@@ -65,3 +65,11 @@ cases:
     expect:
       exit: 0
       stdout: "the app: curl exit 0\ndelivered postmaster@example.com/INBOX/;UID=1\n"
+
+  - id: delivered
+    claim: The same send to ann@example.com, which has a mailbox, gets the same two replies, 250 2.1.5 Recipient OK and 250 2.0.0 Message accepted, and is delivered to ann@example.com/INBOX/;UID=1.
+    program: explain.cs
+    args: [delivered]
+    expect:
+      exit: 0
+      stdout: "the app: curl exit 0\nRCPT TO:<ann@example.com> -> 250 2.1.5 Recipient OK\n. -> 250 2.0.0 Message accepted\ndelivered ann@example.com/INBOX/;UID=1\n"

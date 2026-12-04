@@ -7,7 +7,7 @@ include::.generated/attributes.adoc[]
 
 ==== Problem
 
-Your API{apos}s test server accepts one fixed Bearer token. You want to add it, replace it and remove it while the server runs, and see the old token refused.
+The test server for your application programming interface (API) accepts one fixed Bearer token. You want to add it, replace it and remove it while the server runs, and see the old token refused.
 
 ==== Solution
 
@@ -20,6 +20,13 @@ include::.generated/solution.adoc[]
 [source,shell]
 ----
 curl -X PUT --json @rotate.json -H "Authorization: Bearer control-token-0123456789abcdefghij" http://127.0.0.1:8081/v1/bearer-token
+----
+
+From then on the old token is refused. This prints `401`, and the same command with `token-two` prints `200`:
+
+[source,shell]
+----
+curl -s -o /dev/null -w "%{response_code}\n" --cacert server.pem --oauth2-bearer token-one https://127.0.0.1:8080/hello.txt
 ----
 
 To remove it:
@@ -35,17 +42,17 @@ Stop `surl` with kbd:[Ctrl+C].
 
 A fixed Bearer token is a password with no user name: the client sends `Authorization: Bearer <token>` and the server compares the token (<<rfc6750>>). `surl` keeps it as an account like any other, the one whose user name is empty, which `--user :token-one` would give at start (<<surl-readme>>). There is at most one. Here the server starts with none, so it can be added, replaced and removed while it runs.
 
-The server listens for Hypertext Transfer Protocol Secure (HTTPS): `--cert server.pem` and `--key server.key` give it a certificate and its key, made in the first line with `openssl` and never committed, and `curl` trusts that certificate through `--cacert server.pem` (<<rfc8446>>), so the token crosses only inside Transport Layer Security (TLS). `--directory site` serves `hello.txt`, and `-v` with `--log-file surl.log` keeps a verbose log.
+The server listens for Hypertext Transfer Protocol Secure (HTTPS): `--cert server.pem` and `--key server.key` give it a certificate and its key, made by the `openssl` line and never committed, and `curl` trusts that certificate through `--cacert server.pem` (<<rfc8446>>), so the token crosses only inside Transport Layer Security (TLS). `--directory site` serves `hello.txt`, and `-v` with `--log-file surl.log` keeps a verbose log.
 
-`--control http://127.0.0.1:8081` opens a control endpoint on loopback, and `--control-token-file token.txt` names the file whose first line is the token every request to it must carry, a different token from the API{apos}s. It takes plain Hypertext Transfer Protocol (HTTP) and JavaScript Object Notation (JSON). `POST /v1/accounts` with `user` empty and `password` the token adds the token account and is answered `204 No Content`. `--json @bearer.json` sends the file as the body with the JSON content type, which keeps the token off the command line; `-H` adds the control endpoint{apos}s `Authorization` header (<<curl-manual>>). In the same `curl` run, after `--next`, the API is called twice: with no token, `401 Unauthorized`, and with `--oauth2-bearer token-one`, which sends the token as a Bearer header, `200`. `-w "%{scheme} %{response_code}\n"` prints each transfer{apos}s scheme and status, `-o` to the null device drops the bodies, and `-s` hides the progress meter.
+`--control http://127.0.0.1:8081` opens a control endpoint on loopback, and `--control-token-file token.txt` names the file whose first line is the token every request to it must carry, a different token from the API{apos}s; an add with no token, or with another one, is answered `401`. It takes plain Hypertext Transfer Protocol (HTTP) and JavaScript Object Notation (JSON). `POST /v1/accounts` with `user` empty and `password` the token adds the token account and is answered `204 No Content`. `--json @bearer.json` sends the file as the body with the JSON content type, which keeps the new token out of that request{apos}s arguments; `-H` adds the control endpoint{apos}s `Authorization` header (<<curl-manual>>). In the same `curl` run, after `--next`, the API is called twice: with no token, `401 Unauthorized`, and with `--oauth2-bearer token-one`, which sends the token as a Bearer header, `200`. `-w "%{scheme} %{response_code}\n"` prints each transfer{apos}s scheme and status, `-o` to the null device drops the bodies, and `-s` hides the progress meter. `--next` starts a fresh set of options, so `-s`, `-o`, `-w` and `--cacert` are written again where a transfer needs them. The control token and `token-one` after `--oauth2-bearer` are visible on this command line, which is acceptable for test tokens and not for real ones.
 
 Before the add the same `GET` with no token was answered `200`: a server with no account at all needs no login. Adding the token closes it.
 
-A second `POST` with the empty user name is refused `409 Conflict` and changes nothing; `token-one` still fetches `hello.txt`. The token is changed in place instead: `PUT /v1/bearer-token`, the method set with `-X PUT`, with a body holding only `password` is answered `204`, and from the next request on `token-one` is refused `401` and `token-two` is answered `200`. There is no overlap. Every client holding the old token fails from that moment, so move them before the `PUT`, or straight after it if the test can stand the refusals.
+A second `POST` with the empty user name is refused `409 Conflict` and changes nothing; `token-one` still fetches `hello.txt`. The token is changed in place instead: `PUT /v1/bearer-token`, the method set with `-X PUT`, with a body holding only `password` is answered `204`, and from the next request on `token-one` is refused `401` and `token-two` is answered `200`. There is no overlap. Every client holding the old token fails from that moment, and `token-two` is no use to a client before it, so switch clients straight after the `PUT` and expect refusals until they have switched. `curl` exits 0 on these `401` and `409` answers, so read the status that `-w` prints.
 
-The log shows the change without showing a token. Every token login is judged under the account name `bearer token`: `Login accepted: Bearer bearer token` for `token-one` twice, `Login refused: Bearer bearer token` for it after the rotation, then accepted again for `token-two`. Neither token appears anywhere in the log; `grep -c` counts no line holding either and exits 1.
+The log shows the change without showing either API token. Every token login is judged under the account name `bearer token`: `Login accepted: Bearer bearer token` for `token-one` twice, `Login refused: Bearer bearer token` for it after the rotation, then accepted again for `token-two`. Neither token appears anywhere in the log; `grep -c` counts no line holding either and exits 1.
 
-`DELETE /v1/bearer-token` removes the token account and is answered `204`. `token-two` is refused `401` from then on. The token was the server{apos}s only account, but removing it does not open the server: a server that has had an account keeps asking for a login when none is left, so a `GET` with no token is answered `401` too (<<surl-readme>>). The log says so: `surl: warning: no local account left; the server still asks for a login wherever it did`. A test that removes the token to check that its client is refused should check with the old token, not without one. With no token set, `PUT` and `DELETE` of `/v1/bearer-token` are both answered `404`, `no Bearer-token account is set`.
+`DELETE /v1/bearer-token` removes the token account and is answered `204`. `token-two` is refused `401` from then on. The token was the server{apos}s only account, but removing it does not open the server: a server that has had an account keeps asking for a login when none is left, so a `GET` with no token is answered `401` too (<<surl-readme>>). The log says so: `surl: warning: no local account left; the server still asks for a login wherever it did`. A test of the removal should check with the old token: a `GET` with no token was already `401` while the token was set, so it proves nothing about the `DELETE`. With no token set, `PUT` and `DELETE` of `/v1/bearer-token` are both answered `404`, `no Bearer-token account is set`.
 
 include::.generated/claims.adoc[]
 
