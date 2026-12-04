@@ -7,6 +7,8 @@
 //   stale      the same, but the wait leaves out after_sequence
 //   bob-first  send to Bob, then to Ann; the wait is for Ann
 //   never      send to cy@example.com, which has no mailbox
+//   busy       confirm, after 120 more messages are already in Ann's INBOX
+//   one-page   busy, but reading only the first get_events answer
 #:package ModelContextProtocol.Core@2.4.0
 
 using System.Text.Json;
@@ -49,9 +51,37 @@ await surl.CallToolAsync("seed_mail", new Dictionary<string, object?>
     ["server_id"] = id, ["to"] = "ann@example.com", ["message"] = "From: shop@example.com\r\nSubject: Welcome\r\n\r\nWelcome to the shop.\r\n",
 });
 
+// In a longer session: 120 more messages, so more events than one get_events answer holds.
+if (which is "busy" or "one-page")
+{
+    for (int n = 0; n < 120; n++)
+    {
+        await surl.CallToolAsync("seed_mail", new Dictionary<string, object?>
+        {
+            ["server_id"] = id, ["to"] = "ann@example.com", ["message"] = "From: shop@example.com\r\nSubject: Old\r\n\r\nAn old message.\r\n",
+        });
+    }
+}
+
 // Before sending: the sequence number of the last event the server has kept.
-CallToolResult kept = await surl.CallToolAsync("get_events", new Dictionary<string, object?> { ["server_id"] = id });
-long last = kept.StructuredContent!.Value.GetProperty("events").EnumerateArray().Select(e => e.GetProperty("sequence").GetInt64()).DefaultIfEmpty(0).Max();
+// get_events answers a page, oldest first: ask again after the last one until has_more is false.
+long last = 0;
+bool more = true;
+while (more)
+{
+    CallToolResult kept = await surl.CallToolAsync("get_events", new Dictionary<string, object?> { ["server_id"] = id, ["after_sequence"] = last });
+    JsonElement page = kept.StructuredContent!.Value;
+    JsonElement events = page.GetProperty("events");
+    last = events.EnumerateArray().Select(e => e.GetProperty("sequence").GetInt64()).DefaultIfEmpty(last).Max();
+    more = page.GetProperty("has_more").GetBoolean();
+
+    // The mistake, kept to show it: stopping at the first answer.
+    if (which == "one-page")
+    {
+        Console.WriteLine($"first get_events answer: {events.GetArrayLength()} events, has_more {page.GetProperty("has_more").GetRawText()}");
+        break;
+    }
+}
 
 // The send, with the curl tool: one per recipient.
 string[] recipients = which switch { "bob-first" => ["bob@example.com", "ann@example.com"], "never" => ["cy@example.com"], _ => ["ann@example.com"] };

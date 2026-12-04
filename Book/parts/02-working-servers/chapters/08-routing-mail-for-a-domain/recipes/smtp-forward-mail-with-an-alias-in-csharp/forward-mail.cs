@@ -1,19 +1,23 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 // A test of an app that mails a role address: an in-process Surl server forwards support@ to two
-// mailboxes with an alias given through AdditionalArguments, the app sends with Curl.Api, and the test
-// waits for the deliveries and reads both mailboxes from the store.
+// mailboxes with an alias given through MailAliases, the app sends with Curl.Api, and the test waits
+// for the delivery events and reads both mailboxes from the store.
 // Run: dotnet run forward-mail.cs [-- <case>]
 //   (no argument)  the app mails support@; Ann and Bob each get it
-//   property       the same alias, given through MailAliases
+//   arguments      the same alias, given through AdditionalArguments
 //   to-field       the To field of the stored copy
 //   trace          the lines the server puts above Bob's stored copy
 //   seen           the \Seen flag after a store read, then after Ann's own IMAP fetch
 //   sender         the sending account's own mailbox
 //   one-copy       one message to support@ and ann@ together
+//   stored         what the mailboxes hold as soon as the app has its 250, with no wait
+//   unknown        a second mail, to an address of the domain that is neither mailbox nor alias
+//   elsewhere      a second mail, to an address outside the domain
 //   login          IMAP login as the alias
 //   also-mailbox   an alias that is also a mailbox
 //   no-mailbox     an alias whose target is no mailbox
 //   outside        an alias whose target is outside the domain
+//   catch-all      an alias with a mistyped target, in a domain whose catch-all is Bob
 #:package Surly.Surl.Api@0.1.16
 #:package Surly.Curl.Api@0.4.0-preview.8
 
@@ -24,7 +28,7 @@ using Curl.Api.Errors;
 using Surl.Api;
 using Surl.Protocol.Abstractions;
 
-string mode = args.Length > 0 ? args[0] : "arguments";
+string mode = args.Length > 0 ? args[0] : "solution";
 
 // SMTP for the app and IMAP for the login tests, serving example.com: the form's mailbox, Ann's and Bob's.
 var options = new SurlServerOptions { ListenUrls = { "smtp://127.0.0.1:0", "imap://127.0.0.1:0" } };
@@ -39,16 +43,22 @@ string alias = mode switch
     "also-mailbox" => "ann@example.com=bob@example.com",
     "no-mailbox" => "support@example.com=anne@example.com",
     "outside" => "support@example.com=ann@elsewhere.org",
+    "catch-all" => "support@example.com=ann@example.com,anne@example.com",
     _ => "support@example.com=ann@example.com,bob@example.com",
 };
-if (mode == "property")
+if (mode == "catch-all")
 {
-    options.MailAliases.Add(alias);
+    options.MailCatchAlls.Add("example.com=bob@example.com");
 }
-else
+
+if (mode == "arguments")
 {
     options.AdditionalArguments.Add("--mail-alias");
     options.AdditionalArguments.Add(alias);
+}
+else
+{
+    options.MailAliases.Add(alias);
 }
 
 SurlServer server;
@@ -107,6 +117,13 @@ await using (server)
 
     // The app: one mail to support@, as the form, then (in one-copy) a second to support@ and ann@ together.
     Console.WriteLine($"support@: SMTP {await Send(["support@example.com"])}");
+    if (mode is "stored" or "catch-all")
+    {
+        // No wait: the server stores a message before it answers 250.
+        await PrintCounts("ann@example.com", "bob@example.com");
+        return 0;
+    }
+
     if (!await Delivered(2))
     {
         return 1;
@@ -115,13 +132,6 @@ await using (server)
     if (mode == "one-copy")
     {
         Console.WriteLine($"support@ and ann@: SMTP {await Send(["support@example.com", "ann@example.com"])}");
-
-        // Deliveries happen in order. A marker for the form, delivered last, shows nothing is still on its way.
-        Console.WriteLine($"marker: SMTP {await Send(["form@example.com"])}");
-        if (!await Delivered(5))
-        {
-            return 1;
-        }
     }
 
     Console.WriteLine($"delivered: {string.Join(", ", deliveries.Take(2).OrderBy(n => n))}");
@@ -156,9 +166,24 @@ await using (server)
             Console.WriteLine($"form@example.com holds {await Count("form@example.com")}");
             break;
         case "one-copy":
-            Console.WriteLine($"ann@example.com holds {await Count("ann@example.com")}");
-            Console.WriteLine($"bob@example.com holds {await Count("bob@example.com")}");
-            Console.WriteLine($"form@example.com holds {await Count("form@example.com")}");
+            await PrintCounts("ann@example.com", "bob@example.com");
+            break;
+        case "unknown":
+            Console.WriteLine($"anne@: SMTP {await Send(["anne@example.com"])}");
+            await PrintCounts("ann@example.com", "bob@example.com", "form@example.com");
+            break;
+        case "elsewhere":
+            try
+            {
+                Console.WriteLine($"ann@elsewhere.org: SMTP {await Send(["ann@elsewhere.org"])}");
+                return 1;
+            }
+            catch (CurlException refused)
+            {
+                Console.WriteLine($"ann@elsewhere.org: curl error {(int)refused.Code} {refused.Code}");
+                Console.WriteLine($"names reply 550: {refused.Message.Contains("550")}");
+            }
+
             break;
         default:
             foreach (string owner in new[] { "ann@example.com", "bob@example.com" })
@@ -211,6 +236,15 @@ string Text(string to) => $"From: form@example.com\r\nTo: {to}\r\nSubject: Canno
 
 // Whether Ann's message has the \Seen flag.
 async Task<bool> Seen() => (await server.Mail.ListMessagesAsync("ann@example.com", "INBOX")).Messages[0].Flags.Contains("\\Seen");
+
+// How many messages each mailbox's INBOX holds, one line each.
+async Task PrintCounts(params string[] owners)
+{
+    foreach (string owner in owners)
+    {
+        Console.WriteLine($"{owner} holds {await Count(owner)}");
+    }
+}
 
 async Task<int> Count(string owner) => (await server.Mail.ListMessagesAsync(owner, "INBOX")).Messages.Count;
 

@@ -33,6 +33,22 @@ cases:
       exit: 0
       stdout: "curl to ann@example.com: exit 0\nevent: seeded ann@example.com/INBOX/;UID=1\nSubject: Welcome\n"
 
+  - id: more-than-one-page
+    claim: With 120 more messages seeded into Ann's INBOX before the send, asking get_events again after the last sequence until has_more is false still leads the wait to the new delivery, at UID 122.
+    program: confirm-delivery.cs
+    args: [busy]
+    expect:
+      exit: 0
+      stdout: "curl to ann@example.com: exit 0\nevent: delivered ann@example.com/INBOX/;UID=122\nSubject: Order 1042 shipped\n"
+
+  - id: first-page-only
+    claim: One get_events answer is a page, here the oldest 100 events with has_more true; a wait after the last of those answers an old seeded message at UID 101, not the new delivery.
+    program: confirm-delivery.cs
+    args: [one-page]
+    expect:
+      exit: 0
+      stdout: "first get_events answer: 100 events, has_more true\ncurl to ann@example.com: exit 0\nevent: seeded ann@example.com/INBOX/;UID=101\nSubject: Old\n"
+
   - id: other-recipient
     claim: The name filter passes over a delivery to another mailbox; with mail sent to Bob and then Ann, the wait for Ann answers Ann's delivery.
     program: confirm-delivery.cs

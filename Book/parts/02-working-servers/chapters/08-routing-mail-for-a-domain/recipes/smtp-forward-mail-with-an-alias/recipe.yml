@@ -7,7 +7,7 @@ protocols: [smtp, imap]
 tier: working-servers
 surl-options: [--mail-domain, --mailbox, --mail-alias]
 curl-options: [--crlf, -u, --mail-from, --mail-rcpt, -T, --next, -s, -S, -o, --retry, --retry-all-errors, --retry-delay]
-exit-codes: [0, 2, 67]
+exit-codes: [0, 2, 55, 67]
 references: [surl-readme, curl-manual, rfc5321, rfc9051]
 
 # The message a customer's form sends to the role address support@.
@@ -35,7 +35,7 @@ cases:
       stdout: "* SEARCH 1\n* SEARCH 1\n"
 
   - id: to-field-kept
-    claim: Each copy is the message as sent; its To field still names the alias, support@example.com, and no header names Ann or Bob.
+    claim: Ann's copy keeps the To field as sent; it still names the alias, support@example.com.
     run: 'curl -sS -u ann@example.com:annpass "imap://127.0.0.1:{{port2}}/INBOX;UID=1;SECTION=HEADER.FIELDS%20(TO)"'
     expect:
       exit: 0
@@ -67,6 +67,20 @@ cases:
     run: curl -sS -u support@example.com:annpass "imap://127.0.0.1:{{port2}}/INBOX?ALL"
     expect:
       exit: 67
+
+  - id: unknown-address-is-discarded
+    claim: Mail to anne@example.com, an address inside the domain that is neither a mailbox nor an alias, is accepted, exit 0, and is in neither Ann's nor Bob's INBOX after a later message to support@ has arrived.
+    run: 'curl -sS --crlf -u form@example.com:formpass --mail-from form@example.com --mail-rcpt anne@example.com -T help.eml smtp://127.0.0.1:{{port}}/example.com --next -sS --crlf -u form@example.com:formpass --mail-from form@example.com --mail-rcpt support@example.com -T help.eml smtp://127.0.0.1:{{port}}/example.com --next -sS --retry 10 --retry-all-errors --retry-delay 1 -o {{null}} -u bob@example.com:bobpass "imap://127.0.0.1:{{port2}}/INBOX;UID=3" --next -sS -u ann@example.com:annpass "imap://127.0.0.1:{{port2}}/INBOX?ALL" --next -sS -u bob@example.com:bobpass "imap://127.0.0.1:{{port2}}/INBOX?ALL"'
+    expect:
+      exit: 0
+      stdout: "* SEARCH 1 2 3\n* SEARCH 1 2 3\n"
+
+  - id: outside-address-is-refused
+    claim: Mail to ann@elsewhere.org, outside every --mail-domain, is refused with 550 at the recipient, and curl exits 55.
+    run: 'curl -sS --crlf -u form@example.com:formpass --mail-from form@example.com --mail-rcpt ann@elsewhere.org -T help.eml smtp://127.0.0.1:{{port}}/example.com 2>&1'
+    expect:
+      exit: 55
+      stdout-matches: '550'
 
   - id: alias-is-also-a-mailbox
     claim: An address cannot be both an alias and a mailbox; an alias for ann@example.com, which is a --mailbox, is refused at start with exit 2.
