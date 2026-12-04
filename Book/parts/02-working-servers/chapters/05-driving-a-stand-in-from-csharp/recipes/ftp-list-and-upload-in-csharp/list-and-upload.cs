@@ -1,7 +1,8 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 // Lists a folder of an in-process FTP server, uploads a file into it and lists it again.
-// Run: dotnet run list-and-upload.cs [-- subfolder|missing|listings-off|uploads-off|no-login|login]
+// Run: dotnet run list-and-upload.cs [-- names|subfolder|missing|listings-off|uploads-off|no-login|login]
 //   (no argument) list the root, upload notes.txt, list again, read it back from the store
+//   names         list the root, names only, as curl -l does
 //   subfolder     list a subfolder, named with its trailing slash
 //   missing       upload into a folder that is not there, then again with folders created
 //   listings-off  a server that does not answer listings
@@ -37,6 +38,9 @@ try
 {
     switch (which)
     {
+        case "names":
+            await List("", namesOnly: true);
+            break;
         case "subfolder":
             await List("sub/");
             break;
@@ -84,14 +88,17 @@ return 0;
 
 // A GET on a folder URL, which ends in a slash, is the long listing, as curl without -l asks for it.
 // Each line is printed as its type letter, d for a folder, and its name.
-async Task List(string folder)
+// With namesOnly, curl -l, each line is a name and is printed as it came.
+async Task List(string folder, bool namesOnly = false)
 {
     CurlResponse response = await client.SendAsync(
-        new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{folder}"), CancellationToken.None);
+        new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{folder}") { Ftp = new CurlFtpOptions { ListOnly = namesOnly } },
+        CancellationToken.None);
     await using Stream body = response.Body;
     string listing = await new StreamReader(body).ReadToEndAsync();
     string[] lines = listing.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.TrimEnd('\r')).ToArray();
-    Console.WriteLine($"/{folder}: {string.Join(", ", lines.Select(l => $"{l[0]} {l[(l.LastIndexOf(' ') + 1)..]}"))}");
+    IEnumerable<string> shown = namesOnly ? lines : lines.Select(l => $"{l[0]} {l[(l.LastIndexOf(' ') + 1)..]}");
+    Console.WriteLine($"/{folder}: {string.Join(", ", shown)}");
 }
 
 // curl -T: a PUT with a body stores the file, with --ftp-create-dirs when asked.

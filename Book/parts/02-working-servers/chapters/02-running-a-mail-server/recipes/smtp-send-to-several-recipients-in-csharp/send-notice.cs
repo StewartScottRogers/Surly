@@ -6,6 +6,7 @@
 //   (no argument)  one message to Ann, Bob and Cy
 //   header         the To field of Bob's copy
 //   log            the server's log line for the stored message
+//   login          the server's log line for the app's login
 //   refused        Dee and Carol, who is outside the domain
 //   refused-none   the same, and what Dee holds afterwards
 //   allowfails     Fay and Carol, with MailRecipientAllowFails
@@ -111,6 +112,10 @@ switch (mode)
 
         int stored = System.Text.RegularExpressions.Regex.Matches(log.ToString(), storedLine).Count;
         Console.WriteLine($"stored once for 3 recipients: {stored}");
+        break;
+    case "login":
+        // The login is logged before the server answers it, so the line is there once the send is over.
+        Console.WriteLine(System.Text.RegularExpressions.Regex.Match(log.ToString(), @"Login accepted: \S+ \S+").Value);
         break;
     case "refused" or "refused-none":
         if (mode == "refused-none")

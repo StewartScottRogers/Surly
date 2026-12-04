@@ -64,3 +64,27 @@ cases:
     expect:
       exit: 0
       stdout: "not sent: curl error 26 ReadError\n"
+
+  - id: as-is-body
+    claim: Without ContentType and Encoder, the body of a part made with CurlMimePart.Bytes is stored as the 69 bytes given, bare line feeds included.
+    program: send-report.cs
+    args: [as-is-body]
+    expect:
+      exit: 0
+      stdout: "SMTP 250\ndelivered: ann@example.com/INBOX/;UID=1\npart 2: the report's 69 bytes, unencoded\n"
+
+  - id: server-headers
+    claim: The stored message's header is, in order, the server's Return-Path and Received, then Content-Type and Mime-Version, then the request's Subject, From and To.
+    program: send-report.cs
+    args: [header-names]
+    expect:
+      exit: 0
+      stdout: "SMTP 250\ndelivered: ann@example.com/INBOX/;UID=1\nReturn-Path, Received, Content-Type, Mime-Version, Subject, From, To\n"
+
+  - id: no-login
+    claim: Without CurlAuthenticationOptions, surl's default answers MAIL FROM 530, and the send fails with a CurlException, code 55, SendError.
+    program: send-report.cs
+    args: [no-login]
+    expect:
+      exit: 0
+      stdout: "MAIL failed: 530\nnot sent: curl error 55 SendError\n"

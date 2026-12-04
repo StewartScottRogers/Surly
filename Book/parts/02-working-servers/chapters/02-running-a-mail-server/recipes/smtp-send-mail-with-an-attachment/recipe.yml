@@ -7,7 +7,7 @@ protocols: [smtp, imap]
 tier: working-servers
 surl-options: [--mail-domain, --mailbox]
 curl-options: [-F, -H, -u, --mail-from, --mail-rcpt, -s, -S, -o, -w, -X, --retry, --retry-all-errors, --retry-delay]
-exit-codes: [0, 26]
+exit-codes: [0, 26, 78]
 references: [surl-readme, curl-manual, rfc5321, rfc2045, rfc9051]
 
 # The report the mail carries, a file with bare line feeds, as files on disk usually have.
@@ -71,3 +71,53 @@ cases:
     expect:
       exit: 26
       stderr-contains: "curl: (26)"
+
+  # Added by review.
+  - id: part-as-stored
+    claim: Part 2 as stored is base64 text with a carriage return and line feed between its lines.
+    run: curl -sS -u ann@example.com:annpass "imap://127.0.0.1:{{port2}}/INBOX;UID=1;SECTION=2" | tr "\r" "#"
+    expect:
+      exit: 0
+      stdout: "ZGF0ZSxidWlsZHMsZmFpbHVyZXMKMjAyNi0xMS0xNyw0NCwyCjIwMjYtMTEtMTgsNDEsMAoyMDI2#\nLTExLTE5LDQyLDMK"
+
+  - id: whole-header
+    claim: The stored message's header is the server's Return-Path and Received lines, then curl's Content-Type and Mime-Version, then the three -H lines, and nothing else.
+    run: curl -sS -u ann@example.com:annpass "imap://127.0.0.1:{{port2}}/INBOX;UID=1;SECTION=HEADER"
+    expect:
+      exit: 0
+      stdout-matches: '^Return-Path: <app@example\.com>\r?\nReceived: [^\r\n]+\r?\nContent-Type: multipart/mixed; boundary=-+[A-Za-z0-9]+\r?\nMime-Version: 1\.0\r?\nSubject: Nightly build report\r?\nFrom: app@example\.com\r?\nTo: ann@example\.com\r?\n\r?\n$'
+
+  - id: text-part-no-header
+    claim: Part 1's own header is empty.
+    run: curl -sS -u ann@example.com:annpass "imap://127.0.0.1:{{port2}}/INBOX;UID=1;SECTION=1.MIME"
+    expect:
+      exit: 0
+      stdout: "\n"
+
+  - id: file-as-it-is-bytes
+    claim: The part sent without type= and encoder= is report.csv byte for byte, bare line feeds and all.
+    run: curl -sS -u bob@example.com:bobpass "imap://127.0.0.1:{{port2}}/INBOX;UID=1;SECTION=2" | cmp - report.csv && echo stored unencoded
+    expect:
+      exit: 0
+      stdout: "stored unencoded\n"
+
+  - id: missing-message
+    claim: Fetching a message that is not there is exit 78, which is why the retry in the solution needs --retry-all-errors.
+    run: curl -sS -u ann@example.com:annpass "imap://127.0.0.1:{{port2}}/INBOX;UID=99;SECTION=2"
+    expect:
+      exit: 78
+      stderr-contains: "curl: (78)"
+
+  - id: missing-file-before-connecting
+    claim: With a file that is not there, curl exits 26 even when nothing listens at the address, so it fails before it connects.
+    run: curl -sS --mail-from app@example.com --mail-rcpt ann@example.com -F "=@nosuch.csv;type=text/csv;encoder=base64" smtp://127.0.0.1:1/example.com
+    expect:
+      exit: 26
+      stderr-contains: "curl: (26)"
+
+  - id: send-without-o
+    claim: A send returns no body, so without -o the output is still only the 250 from -w.
+    run: curl -sS -u app@example.com:apppass --mail-from app@example.com --mail-rcpt bob@example.com -F "=The nightly build report is attached." -F "=@report.csv;type=text/csv;encoder=base64" -w "%{response_code}\n" smtp://127.0.0.1:{{port}}/example.com
+    expect:
+      exit: 0
+      stdout: "250\n"

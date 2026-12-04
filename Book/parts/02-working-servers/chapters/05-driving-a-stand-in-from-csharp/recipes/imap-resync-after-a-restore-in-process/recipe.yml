@@ -56,3 +56,19 @@ cases:
     expect:
       exit: 0
       stdout: "UIDVALIDITY changed, UIDNEXT 1 MESSAGES 0\n"
+
+  - id: again
+    claim: Restoring the same snapshot a second time gives another new UIDVALIDITY, different from the one before the first restore and the one after it.
+    program: resync.cs
+    args: [again]
+    expect:
+      exit: 0
+      stdout: "3 different UIDVALIDITY values\n"
+
+  - id: past-end
+    claim: UID SEARCH UID 9:* on a mailbox whose largest UID is 2 answers 2, so a client must drop answers below where it started.
+    program: resync.cs
+    args: [past-end]
+    expect:
+      exit: 0
+      stdout: "* SEARCH 2\n"

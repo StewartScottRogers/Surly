@@ -9,6 +9,8 @@
 //   anonymous      a second server with AllowAnonymous: no login, then Ed's login
 //   plaintext      a server without AllowPlaintextAuthentication: Ed's login
 //   bare           a grant that names the group without its @
+//   unchecked      a server with AllowAnonymous: Ed's login with a wrong password
+//   no-uploads     a server without AllowUploads: Ed's upload
 #:package Surly.Surl.Api@0.1.16
 #:package Surly.Curl.Api@0.4.0-preview.8
 
@@ -31,9 +33,9 @@ var options = new SurlServerOptions
     Groups = { "editors=ed,erin", "readers=rita" },
     Shares = { "team=" + team },
     ShareAccess = { mode == "bare" ? "team=editors:rw" : "team=@editors:rw,@readers:r" },
-    AllowUploads = true,
+    AllowUploads = mode != "no-uploads",
     AllowPlaintextAuthentication = mode != "plaintext",
-    AllowAnonymous = mode == "anonymous",
+    AllowAnonymous = mode is "anonymous" or "unchecked",
 };
 
 SurlServer server;
@@ -78,17 +80,25 @@ await using (server)
         case "plaintext":
             Console.WriteLine($"ed reads plan.txt: {await Send(ftp + "plan.txt", "ed", null)}");
             break;
+        case "unchecked":
+            Console.WriteLine($"ed with a wrong password reads plan.txt: {await Send(ftp + "plan.txt", "ed", null, "wrong")}");
+            break;
+        case "no-uploads":
+            Console.WriteLine($"ed uploads draft.txt: {await Send(ftp + "draft.txt", "ed", "draft from ed\n")}");
+            Console.WriteLine($"in the folder: {string.Join(", ", Directory.GetFiles(team).Select(Path.GetFileName))}");
+            break;
     }
 
     return 0;
 
     // One request: a GET, or a PUT of text; with a user, that account logs in. Answers what a GET
-    // read or the status of a PUT, or the CurlException's code.
-    async Task<string> Send(string url, string? user, string? text)
+    // read or the status of a PUT, or the CurlException's code. The password is the user's name and
+    // "pass" unless one is given.
+    async Task<string> Send(string url, string? user, string? text, string? password = null)
     {
         var request = new CurlRequest(text is null ? HttpMethod.Get : HttpMethod.Put, url)
         {
-            Authentication = user is null ? null : new() { UserName = user, Password = user + "pass" },
+            Authentication = user is null ? null : new() { UserName = user, Password = password ?? user + "pass" },
             Body = text is null ? null : CurlContent.FromBytes(Encoding.ASCII.GetBytes(text)),
         };
         try

@@ -7,6 +7,8 @@
 //   arrives        250 messages; one more is delivered after the first page
 //   deleted        250 messages; UID 10, already seen, is deleted over IMAP after the first page
 //   limit          a page of 1001
+//   limit-zero     a page of 0
+//   empty          a mailbox with no messages
 #:package Surly.Surl.Api@0.1.16
 #:package Surly.Curl.Api@0.4.0-preview.8
 
@@ -23,17 +25,17 @@ options.Mailboxes.Add("ann@example.com:annpass");
 await using SurlServer server = await SurlServer.StartAsync(options);
 
 // The mailbox under test: one order notice per message, seeded straight into the store.
-int count = mode == "exact" ? 200 : 250;
+int count = mode == "exact" ? 200 : mode == "empty" ? 0 : 250;
 for (int order = 1; order <= count; order++)
 {
     await server.Mail.DeliverAsync("ann@example.com", Notice(order), CancellationToken.None);
 }
 
-if (mode == "limit")
+if (mode is "limit" or "limit-zero")
 {
     try
     {
-        await server.Mail.ListMessagesAsync("ann@example.com", "INBOX", 0, 1001, CancellationToken.None);
+        await server.Mail.ListMessagesAsync("ann@example.com", "INBOX", 0, mode == "limit" ? 1001 : 0, CancellationToken.None);
     }
     catch (SurlReadRefusedException refused)
     {
@@ -50,6 +52,11 @@ int pages = 0;
 while (true)
 {
     SurlMessagePage page = await server.Mail.ListMessagesAsync("ann@example.com", "INBOX", afterUid, 100, CancellationToken.None);
+    if (page.Messages.Count == 0)
+    {
+        break; // An empty page has no first or last UID to read.
+    }
+
     pages++;
     Console.WriteLine($"page {pages}: {page.Messages.Count} messages, UIDs {page.Messages[0].Uid} to {page.Messages[^1].Uid}, HasMore {page.HasMore}");
     seen.AddRange(page.Messages.Select(m => m.Uid));
@@ -78,7 +85,7 @@ if (mode == "deleted")
     SurlMessagePage all = await server.Mail.ListMessagesAsync("ann@example.com", "INBOX", 0, 1000, CancellationToken.None);
     Console.WriteLine($"by position, the 101st message is now UID {all.Messages[100].Uid}");
 }
-else
+else if (seen.Count > 0)
 {
     // The last message seen, read back from the store.
     SurlMailMessage last = await server.Mail.ReadMessageAsync("ann@example.com", "INBOX", seen[^1], CancellationToken.None);

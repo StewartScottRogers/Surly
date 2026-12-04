@@ -4,6 +4,7 @@
 # again on port 0 and reads the port it chose from its Listening on line. Then fetches
 # hello.txt and stops surl. Any other refusal is passed on. Usage: sh start-surl.sh <port>
 start() {   # start surl on port $1; returns 0 once it listens, or surl's exit code
+  : > listening.txt   # so a line left by an earlier run is never read
   surl --directory site "http://127.0.0.1:$1/" > listening.txt 2> surl.log &
   pid=$!
   tries=0

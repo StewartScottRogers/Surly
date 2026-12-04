@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 // Puts a file into a running in-process HTTP server and takes it away again, fetching it with a
-// client each time. Run: dotnet run files.cs [-- overwrite|folder|events|client-delete|nothing|hidden]
+// client each time. Run: dotnet run files.cs [-- overwrite|folder|events|client-delete|nothing|hidden|dot-files]
 //   (no argument)  put /reports/a.txt, fetch it, delete it, fetch it again
 //   overwrite      put the same path twice
 //   folder         list /reports and the root after the put and after the delete
@@ -8,6 +8,7 @@
 //   client-delete  a client's own DELETE, with no login
 //   nothing        delete a file that is not there, and a folder
 //   hidden         put a path whose name starts with a dot
+//   dot-files      the same put and a GET, on a server with ServeDotFiles
 #:package Surly.Surl.Api@0.1.16
 #:package Surly.Curl.Api@0.4.0-preview.8
 
@@ -18,7 +19,7 @@ using Surl.Protocol.Abstractions;
 
 string which = args.Length > 0 ? args[0] : "solution";
 
-var options = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" }, RecordExchanges = true };
+var options = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" }, RecordExchanges = true, ServeDotFiles = which == "dot-files" };
 options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
 await using SurlServer server = await SurlServer.StartAsync(options);
 await using CurlClient client = CurlClient.Create();
@@ -70,6 +71,10 @@ switch (which)
         break;
     case "hidden":
         await Put(".env", "secret\n");
+        break;
+    case "dot-files":
+        await Put(".env", "secret\n");
+        await Get(".env");
         break;
 }
 

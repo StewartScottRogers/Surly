@@ -6,7 +6,7 @@ title: Sending to Several Recipients
 protocols: [smtp, imap]
 tier: working-servers
 surl-options: [--mail-domain, --mailbox, -v, --log-file]
-curl-options: [--crlf, -u, --mail-from, --mail-rcpt, --mail-rcpt-allowfails, -T, --next, -s, -S, -o, -w, --retry, --retry-all-errors, --retry-delay]
+curl-options: [--crlf, -u, --mail-from, --mail-rcpt, --mail-rcpt-allowfails, -T, --next, -s, -S, -o, -w, --retry, --retry-all-errors, --retry-delay, -v]
 exit-codes: [0, 55]
 references: [surl-readme, curl-manual, rfc5321, rfc9051]
 
@@ -78,3 +78,31 @@ cases:
     expect:
       exit: 0
       stdout: "* SEARCH 1\n"
+
+  - id: stored-before-reply
+    claim: The message is stored before curl exits; a search of the recipient's INBOX in the same command, with no retry, finds it.
+    run: 'curl -sS --crlf -u app@example.com:apppass --mail-from app@example.com --mail-rcpt app@example.com -T notice.eml smtp://127.0.0.1:{{port}}/example.com --next -sS -u app@example.com:apppass "imap://127.0.0.1:{{port2}}/INBOX?ALL"'
+    expect:
+      exit: 0
+      stdout: "* SEARCH 1\n"
+
+  - id: no-header-names-bob
+    claim: No header of Bob's copy names Bob; of the whole header, only the Subject line matches a search for either "bob@" or the subject.
+    run: 'curl -sS -u bob@example.com:bobpass "imap://127.0.0.1:{{port2}}/INBOX;UID=1;SECTION=HEADER" | grep -i -c -e "bob@" -e "^Subject: Maintenance"'
+    expect:
+      exit: 0
+      stdout: "1\n"
+
+  - id: unknown-copy-discarded
+    claim: The server logs that the copy for the address with no mailbox was discarded.
+    run: 'grep -c "Mail for nobody@example.com discarded: no such account" surl.log'
+    expect:
+      exit: 0
+      stdout: "1\n"
+
+  - id: refusal-reply
+    claim: The refusal of a recipient outside every --mail-domain reads 550 5.7.1 Relaying denied.
+    run: curl -v --crlf -u app@example.com:apppass --mail-from app@example.com --mail-rcpt carol@elsewhere.org -T notice.eml smtp://127.0.0.1:{{port}}/example.com
+    expect:
+      exit: 55
+      stderr-contains: "550 5.7.1 Relaying denied"

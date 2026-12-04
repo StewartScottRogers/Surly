@@ -56,3 +56,19 @@ cases:
     expect:
       exit: 0
       stdout: "SurlReadRefusedException: The limit must be 1 to 1000.\n"
+
+  - id: limit-zero
+    claim: A limit of 0 is refused the same way, with SurlReadRefusedException, The limit must be 1 to 1000.
+    program: page-mailbox.cs
+    args: [limit-zero]
+    expect:
+      exit: 0
+      stdout: "SurlReadRefusedException: The limit must be 1 to 1000.\n"
+
+  - id: empty-mailbox
+    claim: An empty mailbox answers a page with no messages, so the walk checks the count before reading a first or last UID and ends having seen 0 messages.
+    program: page-mailbox.cs
+    args: [empty]
+    expect:
+      exit: 0
+      stdout: "0 messages, each once, in UID order\n"

@@ -50,3 +50,27 @@ cases:
     expect:
       exit: 1
       stdout-matches: '^start_server: tool error: .*member editors names no account or group'
+
+  - id: ftp-reply-codes
+    claim: Over FTP Rita's refused write and both of Gus's refused tries answer reply 550, and with no account the reply is 530.
+    program: who-may-write.cs
+    args: [codes]
+    expect:
+      exit: 0
+      stdout: "account  read               write\ned       yes                yes\nerin     yes                yes\nrita     yes                no (exit 25, 550)\ngus      no (exit 9, 550)   no (exit 9, 550)\n(none)   no (exit 67, 530)  no (exit 67, 530)\n"
+
+  - id: without-uploads
+    claim: Without --allow-uploads the rw grant does not turn writes on; Ed's and Erin's writes are refused, curl exit 25, and their reads still work.
+    program: who-may-write.cs
+    args: [nouploads]
+    expect:
+      exit: 0
+      stdout: "account  read         write\ned       yes          no (exit 25)\nerin     yes          no (exit 25)\nrita     yes          no (exit 25)\ngus      no (exit 9)  no (exit 9)\n(none)   no (exit 67) no (exit 67)\n"
+
+  - id: without-plaintext-auth
+    claim: Without --allow-plaintext-auth every FTP login over a clear connection is refused, curl exit 67, whatever the account.
+    program: who-may-write.cs
+    args: [noplain]
+    expect:
+      exit: 0
+      stdout: "account  read         write\ned       no (exit 67) no (exit 67)\nerin     no (exit 67) no (exit 67)\nrita     no (exit 67) no (exit 67)\ngus      no (exit 67) no (exit 67)\n(none)   no (exit 67) no (exit 67)\n"

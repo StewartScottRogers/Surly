@@ -7,7 +7,7 @@ title: Catching a Refused Seed
 protocols: [smtp]
 tier: working-servers
 surface: csharp
-api-types: [SurlServer, SurlServerOptions, SurlSeedRefusedException, SurlEventQuery, SurlMessagePage, CurlClient, CurlRequest, CurlResponse, CurlMailOptions, CurlAuthenticationOptions]
+api-types: [SurlServer, SurlServerOptions, SurlSeedRefusedException, SurlEventQuery, SurlEventKind, StoreKind, SurlMessagePage, CurlClient, CurlRequest, CurlResponse, CurlMailOptions, CurlAuthenticationOptions]
 exit-codes: [0]
 references: [surl-readme, rfc5321]
 

@@ -38,3 +38,11 @@ cases:
     expect:
       exit: 0
       stdout-matches: '^start_server: the same port, tool error: no\ncurl: exit 0, hello from surl \| [1-5] retries\n$'
+
+  - id: curl-retry-alone
+    claim: The curl tool with --retry 5 --retry-delay 1 and no --retry-connrefused does not retry a refused connection; with nothing listening it makes no retry and answers exit code 7.
+    program: wait-for-server.cs
+    args: [alone]
+    expect:
+      exit: 0
+      stdout: "curl: exit 7, 0 retries\n"

@@ -7,9 +7,9 @@ title: Keeping Mail Across Restarts in C#
 protocols: [smtp, imap]
 tier: working-servers
 surface: csharp
-api-types: [SurlServer, SurlServerOptions, SurlServerStartException, SurlEventQuery, StoreChangedEvent, SurlMessagePage, SurlMessageSummary, SurlMailMessage, CurlClient, CurlRequest, CurlResponse, CurlMailOptions, CurlAuthenticationOptions, CurlContent]
+api-types: [SurlServer, SurlServerOptions, SurlServerStartException, SurlEventQuery, StoreChangedEvent, SurlMessagePage, SurlMessageSummary, SurlMailMessage, SurlMailboxInfo, CurlClient, CurlRequest, CurlResponse, CurlMailOptions, CurlAuthenticationOptions, CurlContent]
 exit-codes: [0]
-references: [surl-readme, rfc5321]
+references: [surl-readme, rfc5321, rfc9051]
 
 fixtures: {}
 
@@ -72,3 +72,19 @@ cases:
     expect:
       exit: 0
       stdout: "SMTP 250, delivered ann@example.com/INBOX/;UID=1\nafter the restart: 0 message(s)\n"
+
+  - id: same-message-same-validity
+    claim: After the restart message UID 1 has the same bytes as before it, and the INBOX has the same UIDVALIDITY, so UIDs a client remembered still name the same messages.
+    program: keep-mail.cs
+    args: [same]
+    expect:
+      exit: 0
+      stdout: "SMTP 250, delivered ann@example.com/INBOX/;UID=1\nsame bytes: True\nsame UIDVALIDITY: True\n"
+
+  - id: directory-missing
+    claim: A DataDirectory that does not exist is not made; StartAsync throws SurlServerStartException, ExitCode CouldNotReadFile (37).
+    program: keep-mail.cs
+    args: [missing]
+    expect:
+      exit: 0
+      stdout: "SMTP 250, delivered ann@example.com/INBOX/;UID=1\nmissing folder: CouldNotReadFile (37)\n"

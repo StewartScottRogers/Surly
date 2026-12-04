@@ -7,7 +7,7 @@ protocols: [smtp, imap]
 tier: working-servers
 surl-options: [--directory, --mail-domain, --mailbox]
 curl-options: [--crlf, -u, --mail-from, --mail-rcpt, -T, --next, -s, -S, -o, -X, --retry, --retry-all-errors, --retry-delay]
-exit-codes: [0, 124]
+exit-codes: [0, 37, 124]
 references: [surl-readme, curl-manual, rfc5321, rfc9051]
 
 # order.eml is the first message, later.eml the one sent after the restart. data/readme.txt only makes the folder
@@ -87,6 +87,14 @@ cases:
     expect:
       exit: 124
       stdout-matches: '^surl: \(124\) Directory data is in use by another surl process\n'
+
+  - id: directory-missing
+    claim: The folder given to --directory must exist; surl does not make it, and stops with exit 37 and says so.
+    run: surl --directory nosuch --mail-domain example.com --mailbox ann@example.com:annpass smtp://127.0.0.1:0/ 2>&1
+    timeout: 10
+    expect:
+      exit: 37
+      stdout-matches: '^surl: \(37\) Could not open directory nosuch\r?\n'
 
   - id: memory-before
     claim: The server without --directory holds the same message while it runs.

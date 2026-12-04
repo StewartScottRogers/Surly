@@ -17,13 +17,13 @@ include::.generated/solution.adoc[]
 
 ==== Discussion
 
-The program starts both hosts by name with `StdioClientTransport`, each confined to the folder it runs in by `SURL_MCP_ROOT` or `CURL_MCP_ROOT`; `mcp.json` beside the recipe is the same configuration for an agent's own client. The argument after `--` picks the scenario. The URL the agent is to fetch names a port that is free and where nothing listens yet: the program asks the system for one with a `TcpListener` on port 0 and releases it, as a test fixture handing out a port would.
+The program starts both hosts by name with `StdioClientTransport`, each confined to the folder it runs in by `SURL_MCP_ROOT` or `CURL_MCP_ROOT`; `mcp.json` beside the recipe is the same configuration for an agent's own client. The argument after `--` picks the scenario. The Uniform Resource Locator (URL) the agent is to fetch names a port that is free and where nothing listens yet: the program asks the system for one with a `TcpListener` on port 0 and releases it, as a test fixture handing out a port would.
 
 `transfer` makes one request and answers in text, as JavaScript Object Notation (JSON). With nothing listening, the call is a tool error and its `failure` carries `exitCode` `7`, `curl`{apos}s code for a connection that could not be made. That code is what tells the agent to start a server rather than give up: any other failure ends the program. `start_server` with `listen_urls` naming that very port and `files` holding the file starts a Hypertext Transfer Protocol (HTTP) server; its `bound_urls` names the same port, and the next `transfer` gets the file, `200`.
 
 The tries are bounded. With no server started, the program calls `transfer` three times, a second apart, sees `7` each time, and gives up, exiting `7`. A real agent picks the bound; what matters is that it has one.
 
-An agent can also leave the retrying to `curl`. `curl-mcp`{apos}s `curl` tool runs a `curl` command line in-process and answers its `exitCode` and `standardOutput` as JSON text. `--retry 5` alone would not retry a refused connection (<<curl-manual>>); `--retry-connrefused` makes it worth a retry, and `--retry-delay 1` waits a second between tries. The program starts that call, starts the server two seconds into it on a second MCP client, and the `curl` call ends with the file, exit `0`, and `-w "%{num_retries}\n"` printing how many retries it took, at least one. `-s` keeps `curl` quiet.
+An agent can also leave the retrying to `curl`. `curl-mcp`{apos}s `curl` tool runs a `curl` command line in-process and answers its `exitCode` and `standardOutput` as JSON text. `--retry 5` alone does not retry a refused connection: with nothing listening the call answers exit code `7` after no retries (<<curl-manual>>); `--retry-connrefused` makes it worth a retry, and `--retry-delay 1` waits a second between tries. The program starts that call, starts the server two seconds into it on a second MCP client, and the `curl` call ends with the file, exit `0`, and `-w "%{num_retries}\n"` printing how many retries it took, at least one. `-s` keeps `curl` quiet.
 
 include::.generated/claims.adoc[]
 

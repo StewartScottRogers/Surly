@@ -11,6 +11,7 @@
 //   allowfails    Fay and Carol, with --mail-rcpt-allowfails
 //   unknown       Gus and an address in the domain that is no mailbox
 //   twice         Hal twice and Ivy once
+//   quiet         Gus and no mailbox: the reply to the second, and that no further delivery follows
 #:package ModelContextProtocol.Core@2.4.0
 
 using System.Text;
@@ -55,7 +56,7 @@ string smtp = server.GetProperty("bound_urls")[0].GetString()!;
 {
     "refused" or "refused-none" => (new[] { "dee@example.com", "carol@elsewhere.org" }, ""),
     "allowfails" => (new[] { "fay@example.com", "carol@elsewhere.org" }, "fay@example.com"),
-    "unknown" => (new[] { "gus@example.com", "nobody@example.com" }, "gus@example.com"),
+    "unknown" or "quiet" => (new[] { "gus@example.com", "nobody@example.com" }, "gus@example.com"),
     "twice" => (new[] { "hal@example.com", "hal@example.com", "ivy@example.com" }, "ivy@example.com"),
     _ => (new[] { "ann@example.com", "bob@example.com", "cy@example.com" }, "cy@example.com"),
 };
@@ -68,12 +69,12 @@ int exit = sent.GetProperty("exitCode").GetInt32();
 string error = sent.GetProperty("standardError").GetProperty("content").GetString()!.Trim();
 Console.WriteLine(exit == 0 ? "curl exit 0" : $"curl exit {exit}: {error}");
 
-// Delivery is asynchronous: each delivery is a store_changed event, and the program waits for the last
-// recipient's, with a bound. Deliveries happen in order, so those before it have been dealt with.
+// Each delivery is a store_changed event. The program does not assume the mail has arrived: it waits for
+// the last recipient's event, with a bound.
+long seen = 0;
 if (last != "")
 {
     var names = new List<string>();
-    long seen = 0;
     while (!names.Any(n => n.StartsWith(last + "/")))
     {
         CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
@@ -106,25 +107,22 @@ switch (which)
         Console.WriteLine(text.Split("\r\n").First(l => l.StartsWith("To: ")));
         break;
     case "exchange":
-        // The SMTP conversation, byte for byte: what the client sent is the chunks that were received. The record
-        // of an exchange can trail curl by a moment, so wait for the server to end it first, with a bound.
-        await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
-        {
-            ["server_id"] = id, ["kinds"] = new[] { "exchange_ended" }, ["timeout_ms"] = 10000,
-        });
-        CallToolResult exchanges = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = id, ["scheme"] = "smtp" });
-        var received = new StringBuilder();
-        foreach (JsonElement exchange in exchanges.StructuredContent!.Value.GetProperty("exchanges").EnumerateArray())
-        {
-            foreach (JsonElement chunk in exchange.GetProperty("chunks").EnumerateArray())
-            {
-                received.Append(chunk.GetProperty("direction").GetString() == "received" ? chunk.GetProperty("data").GetString() : "");
-            }
-        }
-
-        string conversation = received.ToString();
+        // The SMTP conversation, byte for byte: what the client sent is the chunks that were received.
+        string conversation = await Conversation("received");
         Console.WriteLine($"RCPT TO commands: {Regex.Matches(conversation, "RCPT TO:<").Count}");
         Console.WriteLine($"DATA commands: {Regex.Matches(conversation, "(?m)^DATA\r?$").Count}");
+        break;
+    case "quiet":
+        // The line after nobody's RCPT in the whole conversation is the server's reply to it.
+        Match reply = Regex.Match(await Conversation("received", "sent"), "RCPT TO:<nobody@example.com>\r\n([^\r]*)");
+        Console.WriteLine($"reply to nobody: {reply.Groups[1].Value}");
+        // Nothing after Gus's delivery: the wait ends at its bound, and that is an answer, not a tool error.
+        CallToolResult none = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
+        {
+            ["server_id"] = id, ["kinds"] = new[] { "store_changed" }, ["store"] = "mail", ["after_sequence"] = seen, ["timeout_ms"] = 2000,
+        });
+        bool timedOut = none.StructuredContent!.Value.TryGetProperty("timed_out", out _);
+        Console.WriteLine($"next delivery: {(timedOut ? "timed out" : "an event")}, tool error: {(none.IsError == true ? "yes" : "no")}");
         break;
     case "refused":
         break;
@@ -154,6 +152,30 @@ async Task<JsonElement> Curl(params string[] curlArguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
     return JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement.Clone();
+}
+
+// The chunks of the SMTP exchange in the given directions, joined. The record of an exchange can trail
+// curl by a moment, so wait for the server to end it first, with a bound.
+async Task<string> Conversation(params string[] directions)
+{
+    await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
+    {
+        ["server_id"] = id, ["kinds"] = new[] { "exchange_ended" }, ["timeout_ms"] = 10000,
+    });
+    CallToolResult exchanges = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = id, ["scheme"] = "smtp" });
+    var text = new StringBuilder();
+    foreach (JsonElement exchange in exchanges.StructuredContent!.Value.GetProperty("exchanges").EnumerateArray())
+    {
+        foreach (JsonElement chunk in exchange.GetProperty("chunks").EnumerateArray())
+        {
+            if (directions.Contains(chunk.GetProperty("direction").GetString()))
+            {
+                text.Append(chunk.GetProperty("data").GetString());
+            }
+        }
+    }
+
+    return text.ToString();
 }
 
 async Task<int> Count(string owner)

@@ -7,6 +7,9 @@
 //   http       the same table over HTTP
 //   anonymous  a server with --allow-anonymous: no account, then Ed
 //   bare       a grant that names the group without its @
+//   codes      the FTP table with the reply code beside each refusal
+//   nouploads  the FTP table from a server without --allow-uploads
+//   noplain    the FTP table from a server without --allow-plaintext-auth
 #:package ModelContextProtocol.Core@2.4.0
 
 using System.Text.Json;
@@ -38,6 +41,16 @@ var arguments = new List<string>
     "--share-access", which == "bare" ? "team=editors:rw" : "team=@editors:rw,@readers:r",
     "--allow-uploads", "--allow-plaintext-auth",
 };
+if (which == "nouploads")
+{
+    arguments.Remove("--allow-uploads");
+}
+
+if (which == "noplain")
+{
+    arguments.Remove("--allow-plaintext-auth");
+}
+
 if (which == "anonymous")
 {
     arguments.Add("--allow-anonymous");
@@ -60,12 +73,13 @@ string http = bound[1].GetString()!;
 
 string[] callers = which == "anonymous" ? ["(none)", "ed"] : ["ed", "erin", "rita", "gus", "(none)"];
 string root = which == "http" ? http : ftp;
-Console.WriteLine($"{"account",-8} {"read",-12} write");
+int width = which == "codes" ? 18 : 12;
+Console.WriteLine($"{"account",-8} {"read".PadRight(width)} write");
 foreach (string caller in callers)
 {
     string read = await Try(caller, root + "team/plan.txt", upload: false);
     string write = await Try(caller, root + $"team/from-{caller.Trim('(', ')')}.txt", upload: true);
-    Console.WriteLine($"{caller,-8} {read,-12} {write}");
+    Console.WriteLine($"{caller,-8} {read.PadRight(width)} {write}");
 }
 
 return 0;
@@ -92,7 +106,7 @@ async Task<string> Try(string caller, string url, bool upload)
     string code = answer.RootElement.GetProperty("standardOutput").GetProperty("content").GetString()!;
     if (exit != 0)
     {
-        return $"no (exit {exit})";
+        return which == "codes" ? $"no (exit {exit}, {code})" : $"no (exit {exit})";
     }
 
     return url.StartsWith("http") && !code.StartsWith('2') ? $"no ({code})" : "yes";

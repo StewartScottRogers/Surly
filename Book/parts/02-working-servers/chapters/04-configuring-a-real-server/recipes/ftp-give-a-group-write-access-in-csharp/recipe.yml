@@ -65,3 +65,19 @@ cases:
     expect:
       exit: 2
       stdout: "refused: FailedInit (2) option --share-access: member editors names no account or group\n"
+
+  - id: unchecked-login
+    claim: With AllowAnonymous a wrong password for Ed is not refused as a login; the caller gets in and finds the share missing, RemoteAccessDenied (9).
+    program: share-rights.cs
+    args: [unchecked]
+    expect:
+      exit: 0
+      stdout: "ed with a wrong password reads plan.txt: refused, RemoteAccessDenied (9)\n"
+
+  - id: no-uploads
+    claim: Without AllowUploads an editor's upload is refused despite the rw grant, UploadFailed (25), and nothing is written.
+    program: share-rights.cs
+    args: [no-uploads]
+    expect:
+      exit: 0
+      stdout: "ed uploads draft.txt: refused, UploadFailed (25)\nin the folder: plan.txt\n"

@@ -9,6 +9,9 @@
 //   text           the same send, then part 1's text
 //   as-is          the report attached with no content type or encoder, then part 2's header
 //   missing        the report attached from a file that is not there
+//   as-is-body     as as-is, then whether part 2's body is the report unchanged
+//   header-names   the same send, then the names of every field in the message's header, in order
+//   no-login       the send with no login, then what the server answered
 #:package Surly.Surl.Api@0.1.16
 #:package Surly.Curl.Api@0.4.0-preview.8
 
@@ -32,7 +35,7 @@ await using SurlServer server = await SurlServer.StartAsync(options);
 // The app: a text part and the report, base64 encoded, as one multipart message.
 CurlMimePart attachment = mode switch
 {
-    "as-is" => CurlMimePart.Bytes(null, report) with { FileName = "report.csv" },
+    "as-is" or "as-is-body" => CurlMimePart.Bytes(null, report) with { FileName = "report.csv" },
     "missing" => CurlMimePart.File(null, "nosuch.csv") with { ContentType = "text/csv", Encoder = "base64" },
     _ => CurlMimePart.Bytes(null, report) with { FileName = "report.csv", ContentType = "text/csv", Encoder = "base64" },
 };
@@ -41,7 +44,7 @@ try
 {
     CurlResponse sent = await client.SendAsync(new CurlRequest(HttpMethod.Post, $"{server.BoundUrl}example.com")
     {
-        Authentication = new CurlAuthenticationOptions { UserName = "app@example.com", Password = "apppass" },
+        Authentication = mode == "no-login" ? null : new CurlAuthenticationOptions { UserName = "app@example.com", Password = "apppass" },
         Mail = new CurlMailOptions { MailFrom = "app@example.com", MailRecipients = ["ann@example.com"] },
         Headers = [new("Subject", "Nightly build report"), new("From", "app@example.com"), new("To", "ann@example.com")],
         Body = new CurlMultipartContent([CurlMimePart.Text(null, "The nightly build report is attached."), attachment]),
@@ -51,6 +54,11 @@ try
 }
 catch (CurlException failed)
 {
+    if (mode == "no-login")
+    {
+        Console.WriteLine(failed.Message);
+    }
+
     Console.WriteLine($"not sent: curl error {(int)failed.Code} {failed.Code}");
     return 0;
 }
@@ -83,6 +91,12 @@ switch (mode)
             Console.WriteLine($"part {i + 1}: {(parts[i].Header == "" ? "no header" : parts[i].Header.Replace("\r\n", " | "))}");
         }
 
+        break;
+    case "as-is-body":
+        Console.WriteLine(parts[1].Body == Encoding.ASCII.GetString(report) ? $"part 2: the report's {parts[1].Body.Length} bytes, unencoded" : "part 2 differs from the report");
+        break;
+    case "header-names":
+        Console.WriteLine(string.Join(", ", header.Split("\r\n").Where(l => !char.IsWhiteSpace(l[0])).Select(l => l[..l.IndexOf(':')])));
         break;
     case "text":
         Console.WriteLine(parts[0].Body);

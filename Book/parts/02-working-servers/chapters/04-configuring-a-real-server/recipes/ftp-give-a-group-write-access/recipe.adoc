@@ -7,7 +7,7 @@ include::.generated/attributes.adoc[]
 
 ==== Problem
 
-You want a File Transfer Protocol (FTP) share that the editors group may write and the readers group may only read, set up with `--group` and `--share-access`, and you want to see that a caller with no account finds the share missing.
+You want a File Transfer Protocol (FTP) share that the editors group may write and the readers group may only read, set up with `--group` and `--share-access`, and you want to see that a caller let in without an account, by `--allow-anonymous`, finds the share missing.
 
 ==== Solution
 
@@ -15,7 +15,7 @@ Name the two groups, share the folder, grant `rw` to one group and `r` to the ot
 
 include::.generated/solution.adoc[]
 
-The other two servers in the checked claims, `open` and `strict`, are there to show the anonymous caller and the refused password. Stop each with kbd:[Ctrl+C].
+The other servers in the checked claims show the anonymous caller (`open`), the refused password (`strict`) and two uploads refused despite the grant (`frozen` and `no-uploads`). Stop each with kbd:[Ctrl+C].
 
 ==== Discussion
 
@@ -29,7 +29,7 @@ A share with a `--share-access` is closed to every account it does not name, and
 
 The `open` server adds `--allow-anonymous`, so a caller with no login is let in, and to that caller the share is missing as well: exit `9` over FTP and `404 Not Found` over HTTP. `--allow-anonymous` accepts every login without checking it, Ed{apos}s included, and a login it accepts counts as anonymous, so on `open` the share is missing to Ed too. Grants by account and `--allow-anonymous` do not mix: a test that needs both the grants and an anonymous caller gets the anonymous caller from a second server, as here. `surl` warns at every start while `--allow-anonymous` is on.
 
-FTP sends the password in clear, so `surl` refuses one over plain `ftp://` without checking it, `530`, exit `67`, as the `strict` server shows. `--allow-plaintext-auth` lets it be checked; it is for a test on your own machine, and `surl` warns at start while it is on. `open` and `strict` share the same folder with `readonly`, which takes no lock on it, so they can run beside `main`, which holds the lock on a writable share. `--list-directories` lets the FTP server answer `-l`. In the checked claims, `-s` silences the progress meter, `-S` keeps error messages, and `-o` with `-w "%{http_code}"` prints only the HTTP status (<<curl-readme>>).
+FTP sends the password in clear, so `surl` refuses one over plain `ftp://` without checking it, `530`, exit `67`, as the `strict` server shows. `--allow-plaintext-auth` lets it be checked; it is for a test on your own machine, and `surl` warns at start while it is on. `open` and `strict` share the same folder with `readonly`, which takes no lock on it, so they can run beside `main`, which holds the lock on a writable share. `--list-directories` lets the FTP server answer `-l`. In the commands, `-s` silences the progress meter, `-S` keeps error messages, and `-o` with `-w "%{http_code}"` prints only the HTTP status (<<curl-readme>>).
 
 include::.generated/claims.adoc[]
 

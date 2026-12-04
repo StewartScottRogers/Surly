@@ -69,3 +69,11 @@ cases:
     expect:
       exit: 0
       stdout: "put /.env: SurlSeedRefusedException: Content: The file /.env was refused: NotPermitted.\n"
+
+  - id: dot-files-served
+    claim: With ServeDotFiles on, PutAsync accepts /.env and a client's GET of it is 200 with the text.
+    program: files.cs
+    args: [dot-files]
+    expect:
+      exit: 0
+      stdout: "put /.env: 7 bytes\nGET .env: 200 secret\n"

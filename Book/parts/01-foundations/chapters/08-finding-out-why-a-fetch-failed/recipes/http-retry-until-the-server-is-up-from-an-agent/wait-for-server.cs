@@ -5,6 +5,7 @@
 //   never   never start it, and give up after the tries
 //   curl    the curl tool with --retry 5 --retry-connrefused --retry-delay 1, the server started
 //           two seconds into it
+//   alone   the curl tool with --retry 5 --retry-delay 1 only, and no server
 //   tries   how many transfers the agent may make in all (3 if not given)
 #:package ModelContextProtocol.Core@2.4.0
 
@@ -37,18 +38,20 @@ int port = ((IPEndPoint)probe.LocalEndpoint).Port;
 probe.Stop();
 string url = $"http://127.0.0.1:{port}/hello.txt";
 
+if (which == "alone")
+{
+    // Without --retry-connrefused, and with nothing ever listening.
+    await RunCurl("-s", "--retry", "5", "--retry-delay", "1", "-w", "%{num_retries}\n", url);
+    return 0;
+}
+
 if (which == "curl")
 {
     // The curl tool runs a curl command line in-process, retrying on its own while the agent starts the server.
-    Task<CallToolResult> running = curl.CallToolAsync("curl", new Dictionary<string, object?>
-    {
-        ["args"] = new[] { "-s", "--retry", "5", "--retry-connrefused", "--retry-delay", "1", "-w", "%{num_retries}\n", url },
-    }).AsTask();
+    Task running = RunCurl("-s", "--retry", "5", "--retry-connrefused", "--retry-delay", "1", "-w", "%{num_retries}\n", url);
     await Task.Delay(TimeSpan.FromSeconds(2));
     await StartServer();
-    JsonElement ran = JsonDocument.Parse((await running).Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    string output = ran.GetProperty("standardOutput").GetProperty("content").GetString()!.Replace("\r", "");
-    Console.WriteLine($"curl: exit {ran.GetProperty("exitCode")}, {output.Replace("\n", " | ").TrimEnd(' ', '|')} retries");
+    await running;
     return 0;
 }
 
@@ -83,6 +86,15 @@ for (int attempt = 1; attempt <= tries; attempt++)
 
 Console.WriteLine($"gave up after {tries} transfers");
 return 7;
+
+// The curl tool answers the command line's exit code and what it wrote, as JSON in text.
+async Task RunCurl(params string[] line)
+{
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = line });
+    JsonElement ran = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
+    string output = ran.GetProperty("standardOutput").GetProperty("content").GetString()!.Replace("\r", "");
+    Console.WriteLine($"curl: exit {ran.GetProperty("exitCode")}, {output.Replace("\n", " | ").TrimEnd(' ', '|')} retries");
+}
 
 // start_server on the agreed port, with the file in memory; it answers the URL it bound.
 async Task StartServer()

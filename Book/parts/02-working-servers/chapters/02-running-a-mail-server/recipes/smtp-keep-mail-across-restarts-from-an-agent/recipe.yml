@@ -8,8 +8,8 @@ protocols: [smtp, imap]
 tier: working-servers
 surface: mcp
 mcp-tools: [start_server, stop_server, curl, wait_for_event, list_messages, read_message, list_mailboxes]
-curl-options: [-s, --crlf, -u, --mail-from, --mail-rcpt, -T]
-exit-codes: [0]
+curl-options: [-s, --crlf, -u, --mail-from, --mail-rcpt, -T, -X]
+exit-codes: [0, 37, 124]
 references: [surl-readme, rfc5321, rfc9051]
 
 fixtures: {}
@@ -71,3 +71,19 @@ cases:
     expect:
       exit: 0
       stdout: "curl exit 0, delivered ann@example.com/INBOX/;UID=1\nafter the restart: 0 message(s)\n"
+
+  - id: uidvalidity-kept
+    claim: After the restart the INBOX has the same UIDVALIDITY as before it, and its next UID is 2.
+    program: keep-mail.cs
+    args: [validity]
+    expect:
+      exit: 0
+      stdout: "curl exit 0, delivered ann@example.com/INBOX/;UID=1\nnext UID after the restart: 2\nUIDVALIDITY unchanged: True\n"
+
+  - id: directory-refused
+    claim: start_server refuses a --directory outside surl-mcp's root, and one that does not exist is a tool error with exit_code 37, CouldNotReadFile.
+    program: keep-mail.cs
+    args: [refused]
+    expect:
+      exit: 0
+      stdout: "curl exit 0, delivered ann@example.com/INBOX/;UID=1\noutside the root: refused True\nmissing folder: 37 CouldNotReadFile\n"

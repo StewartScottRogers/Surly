@@ -9,6 +9,8 @@
 //   twice          two restarts, with a message in between
 //   in-use         a second server on the folder while the first runs
 //   memory         the same test with no DataDirectory
+//   same           the message's bytes and the INBOX's UIDVALIDITY, before and after
+//   missing        a DataDirectory that does not exist
 #:package Surly.Surl.Api@0.1.16
 #:package Surly.Curl.Api@0.4.0-preview.8
 
@@ -50,6 +52,33 @@ try
             }
 
             await server.DisposeAsync();
+            break;
+        case "same":
+            byte[] before = await Bytes(server);
+            uint validity = (uint)(await Inbox(server)).UidValidity;
+            await server.DisposeAsync();
+            server = await Start(true);
+            byte[] after = await Bytes(server);
+            Console.WriteLine($"same bytes: {before.SequenceEqual(after)}");
+            Console.WriteLine($"same UIDVALIDITY: {validity == (uint)(await Inbox(server)).UidValidity}");
+            await server.DisposeAsync();
+            break;
+        case "missing":
+            await server.DisposeAsync();
+            try
+            {
+                await using SurlServer lost = await SurlServer.StartAsync(new SurlServerOptions
+                {
+                    ListenUrls = { "smtp://127.0.0.1:0" },
+                    DataDirectory = Path.Combine(data.FullName, "nosuch"),
+                });
+                Console.WriteLine("missing folder: started");
+            }
+            catch (SurlServerStartException refused)
+            {
+                Console.WriteLine($"missing folder: {refused.ExitCode} ({(int)refused.ExitCode})");
+            }
+
             break;
         case "seen":
             // curl fetches with a plain UID FETCH, which sets \Seen; the store keeps the flag.
@@ -149,7 +178,11 @@ async Task Report(SurlServer server, string when)
     Console.WriteLine($"{when}: {parts.Count} message(s){(parts.Count == 0 ? "" : ": " + string.Join(", ", parts))}");
 }
 
-async Task<int> Unseen(SurlServer server) => (await server.Mail.ListMailboxesAsync("ann@example.com")).Single(m => m.Name == "INBOX").UnseenCount;
+async Task<SurlMailboxInfo> Inbox(SurlServer server) => (await server.Mail.ListMailboxesAsync("ann@example.com")).Single(m => m.Name == "INBOX");
+
+async Task<int> Unseen(SurlServer server) => (await Inbox(server)).UnseenCount;
+
+async Task<byte[]> Bytes(SurlServer server) => (await server.Mail.ReadMessageAsync("ann@example.com", "INBOX", 1)).Bytes.ToArray();
 
 // The app's own read over IMAP, as Ann.
 async Task Fetch(SurlServer server)

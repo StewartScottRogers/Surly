@@ -7,7 +7,7 @@ protocols: [ftp, http]
 tier: working-servers
 surl-options: [--user, --group, --share, --share-access, --allow-uploads, --allow-plaintext-auth, --list-directories, --allow-anonymous]
 curl-options: [-s, -S, -u, -T, -l, -o, -w]
-exit-codes: [0, 2, 9, 25, 67]
+exit-codes: [0, 2, 9, 25, 37, 67]
 references: [surl-readme, curl-readme, rfc959, rfc9110]
 
 # team/ is the folder shared as /team/. draft.txt and notes.txt are the editors' uploads; late.txt the
@@ -17,6 +17,7 @@ fixtures:
   draft.txt: "draft from ed\n"
   notes.txt: "notes from erin\n"
   late.txt: "a reader's edit\n"
+  spare/plan.txt: "plan v1\n"
 
 # main is the recipe: four accounts, two groups, one share with a grant for each group, FTP and HTTP.
 # open accepts every caller unchecked (--allow-anonymous); strict has no --allow-plaintext-auth. Both
@@ -30,6 +31,15 @@ servers:
     ready: port
   strict:
     command: surl --user ed:edpass --group editors=ed --share "team=team;readonly" --share-access team=@editors:rw ftp://127.0.0.1:{{port5}}/
+    ready: port
+
+  # Added by review: frozen is read-only with uploads on; no-uploads has the rw grant without
+  # --allow-uploads, on its own folder so its lock does not collide with main's.
+  frozen:
+    command: surl --user ed:edpass --group editors=ed --share "team=team;readonly" --share-access team=@editors:rw --allow-uploads --allow-plaintext-auth ftp://127.0.0.1:{{port6}}/
+    ready: port
+  no-uploads:
+    command: surl --user ed:edpass --group editors=ed --share team=spare --share-access team=@editors:rw --allow-plaintext-auth ftp://127.0.0.1:{{port7}}/
     ready: port
 
 cases:
@@ -142,3 +152,39 @@ cases:
     expect:
       exit: 2
       stdout: "surl: (2) option --share-access: member editors names no account or group\n"
+
+  - id: outsider-root-is-empty
+    claim: Gus's listing of the root, taken alone, is empty.
+    run: curl -sS -u gus:guspass -l ftp://127.0.0.1:{{port}}/
+    expect:
+      exit: 0
+      stdout: ""
+
+  - id: anonymous-accepts-wrong-password
+    claim: Under --allow-anonymous a wrong password for Ed is accepted too; the login succeeds and the share is missing, exit 9 rather than 67.
+    run: curl -sS -u ed:wrong ftp://127.0.0.1:{{port3}}/team/plan.txt
+    expect:
+      exit: 9
+      stderr-contains: "Server denied you to change to the given directory"
+
+  - id: readonly-beats-grant
+    claim: On a readonly share an upload by an editor holding rw is refused 550, curl exit 25, although --allow-uploads is on.
+    run: curl -sS -u ed:edpass -T draft.txt ftp://127.0.0.1:{{port6}}/team/frozen.txt
+    expect:
+      exit: 25
+      stderr-contains: "Failed FTP upload: 550"
+
+  - id: grant-needs-allow-uploads
+    claim: Without --allow-uploads an upload by an editor holding rw is refused 550, curl exit 25.
+    run: curl -sS -u ed:edpass -T draft.txt ftp://127.0.0.1:{{port7}}/team/draft.txt
+    expect:
+      exit: 25
+      stderr-contains: "Failed FTP upload: 550"
+
+  - id: share-folder-must-exist
+    claim: A share of a folder that does not exist is refused at start, exit 37.
+    run: surl --share team=nosuch ftp://127.0.0.1:0/ 2>&1
+    timeout: 10
+    expect:
+      exit: 37
+      stdout: "surl: (37) Could not open directory nosuch for share team\n"

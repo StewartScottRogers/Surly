@@ -4,13 +4,13 @@
 schema: 2
 key: smtp-send-to-several-recipients-from-an-agent
 title: Sending to Several Recipients from an Agent
-protocols: [smtp, imap]
+protocols: [smtp]
 tier: working-servers
 surface: mcp
 mcp-tools: [start_server, curl, wait_for_event, list_messages, read_message, get_exchanges]
 curl-options: [-s, -S, --crlf, -u, --mail-from, --mail-rcpt, --mail-rcpt-allowfails, -T]
 exit-codes: [0]
-references: [surl-readme, rfc5321]
+references: [surl-readme, curl-manual, rfc5321]
 
 # The notice the app sends. Its To header names Ann only; the envelope decides who gets it.
 fixtures:
@@ -73,6 +73,15 @@ cases:
     expect:
       exit: 0
       stdout: "curl exit 0\ndelivered: gus@example.com/INBOX/;UID=1\ngus@example.com holds 1\n"
+
+  # Added in review.
+  - id: unknown-silent
+    claim: The server answers the RCPT for an address in the domain that is no mailbox 250 2.1.5 Recipient OK; after Gus's delivery event, wait_for_event with a timeout_ms of 2000 sees no further store_changed event and answers timed_out, which is not a tool error.
+    program: send-notice.cs
+    args: [quiet]
+    expect:
+      exit: 0
+      stdout: "curl exit 0\ndelivered: gus@example.com/INBOX/;UID=1\nreply to nobody: 250 2.1.5 Recipient OK\nnext delivery: timed out, tool error: no\n"
 
   - id: same-address-twice
     claim: An address named twice gets one copy, not two; Hal is named twice and Ivy once, and after Ivy's delivery event Hal holds one message.

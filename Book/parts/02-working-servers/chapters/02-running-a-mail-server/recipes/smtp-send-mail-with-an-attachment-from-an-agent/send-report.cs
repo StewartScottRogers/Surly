@@ -8,6 +8,8 @@
 //   parts    the same send, then each part's header
 //   as-is    the report attached with no type= or encoder=, then each part's header
 //   missing  the report attached from a file that is not there
+//   unsent   the same, then what the server recorded of it
+//   trace    the send, then the names of the header lines in the stored message, in order
 #:package ModelContextProtocol.Core@2.4.0
 
 using System.Text.Json;
@@ -42,7 +44,7 @@ string smtp = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetS
 string file = which switch
 {
     "as-is" => "=@report.csv",
-    "missing" => "=@nosuch.csv;type=text/csv;encoder=base64",
+    "missing" or "unsent" => "=@nosuch.csv;type=text/csv;encoder=base64",
     _ => "=@report.csv;type=text/csv;encoder=base64",
 };
 CallToolResult sent = await curl.CallToolAsync("curl", new Dictionary<string, object?>
@@ -59,6 +61,14 @@ int exit = answer.RootElement.GetProperty("exitCode").GetInt32();
 if (exit != 0)
 {
     Console.WriteLine($"curl exit {exit}: {answer.RootElement.GetProperty("standardError").GetProperty("content").GetString()!.Trim()}");
+    if (which == "unsent")
+    {
+        // No exchange ends within two seconds, and the server has recorded none.
+        await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?> { ["server_id"] = id, ["kinds"] = new[] { "exchange_ended" }, ["timeout_ms"] = 2000 });
+        CallToolResult recorded = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = id });
+        Console.WriteLine($"exchanges recorded: {recorded.StructuredContent!.Value.GetProperty("exchanges").GetArrayLength()}");
+    }
+
     return 0;
 }
 
@@ -95,6 +105,9 @@ switch (which)
 {
     case "top":
         header.Split("\r\n").Where(l => Regex.IsMatch(l, "^(Content-Type|Mime-Version|Subject|From|To):")).ToList().ForEach(Console.WriteLine);
+        break;
+    case "trace":
+        header.Split("\r\n").Where(l => Regex.IsMatch(l, "^[A-Za-z-]+:")).ToList().ForEach(l => Console.WriteLine(l[..l.IndexOf(':')]));
         break;
     case "parts" or "as-is":
         for (int i = 0; i < parts.Count; i++)

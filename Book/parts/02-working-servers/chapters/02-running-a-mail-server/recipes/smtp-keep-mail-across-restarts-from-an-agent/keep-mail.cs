@@ -10,10 +10,13 @@
 //   twice     two restarts, with a message in between
 //   in-use    a second server on the folder while the first runs
 //   memory    the same test with no --directory
+//   validity  the mailbox's UIDVALIDITY and next UID, before and after the restart
+//   refused   a --directory outside the root, and one that does not exist
 #:package ModelContextProtocol.Core@2.4.0
 
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
@@ -58,6 +61,22 @@ try
                 ? $"second server: {refused.GetProperty("exit_code")} {refused.GetProperty("exit_code_name")}, in use: {refused.GetProperty("lines")[0].GetString()!.Contains("is in use by another surl process")}"
                 : "second server: started");
             await Stop();
+            break;
+        case "validity":
+            string before = await Status();
+            await Stop();
+            (id, smtp, imap) = await Start();
+            string after = await Status();
+            Console.WriteLine($"next UID after the restart: {Regex.Match(after, @"UIDNEXT (\d+)").Groups[1].Value}");
+            Console.WriteLine($"UIDVALIDITY unchanged: {Regex.Match(before, @"UIDVALIDITY (\d+)").Value == Regex.Match(after, @"UIDVALIDITY (\d+)").Value}");
+            await Stop();
+            break;
+        case "refused":
+            await Stop();
+            CallToolResult outside = await StartOn(Path.GetDirectoryName(here)!);
+            Console.WriteLine($"outside the root: refused {outside.IsError == true && outside.StructuredContent!.Value.GetProperty("refused").GetString()!.Contains("not inside the root")}");
+            CallToolResult missing = await StartOn(Path.Combine(state, "nosuch"));
+            Console.WriteLine($"missing folder: {missing.StructuredContent!.Value.GetProperty("exit_code")} {missing.StructuredContent!.Value.GetProperty("exit_code_name")}");
             break;
         case "seen":
             // curl fetches with a plain UID FETCH, which sets \Seen; the store keeps the flag.
@@ -159,6 +178,17 @@ try
 
         Console.WriteLine($"{when}: {parts.Count} message(s){(parts.Count == 0 ? "" : ": " + string.Join(", ", parts))}");
     }
+
+    async Task<string> Status()
+    {
+        JsonElement answer = await Curl("-u", "ann@example.com:annpass", "-X", "STATUS INBOX (UIDVALIDITY UIDNEXT)", imap);
+        return answer.GetProperty("standardOutput").GetProperty("content").GetString()!;
+    }
+
+    Task<CallToolResult> StartOn(string directory) => surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "smtp://127.0.0.1:0" }, ["arguments"] = new[] { "--directory", directory },
+    }).AsTask();
 
     async Task<int> Unseen()
     {

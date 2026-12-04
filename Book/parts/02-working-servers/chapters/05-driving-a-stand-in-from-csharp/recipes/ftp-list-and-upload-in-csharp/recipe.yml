@@ -22,6 +22,14 @@ cases:
       exit: 0
       stdout: "/: - hello.txt, d sub\nuploaded /notes.txt\n/: - hello.txt, - notes.txt, d sub\nstore: uploaded by curl\n"
 
+  - id: names-only
+    claim: With CurlFtpOptions.ListOnly set, as curl -l, a GET on the root URL answers the names alone, a folder without a slash and the hidden file left out.
+    program: list-and-upload.cs
+    args: [names]
+    expect:
+      exit: 0
+      stdout: "/: hello.txt, sub\n"
+
   - id: subfolder
     claim: A subfolder is listed by naming it with a trailing slash.
     program: list-and-upload.cs

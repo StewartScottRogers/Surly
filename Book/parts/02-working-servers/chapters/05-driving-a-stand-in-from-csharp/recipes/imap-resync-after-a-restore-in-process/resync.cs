@@ -8,6 +8,8 @@
 //   status         STATUS before and after a restore, and the store's own UidValidity
 //   unchanged      a restore with nothing changed since the snapshot
 //   reset          STATUS after ResetAsync instead of a restore
+//   again          the same snapshot restored twice
+//   past-end       a UID search that starts above the largest UID
 #:package Surly.Surl.Api@0.1.16
 #:package Surly.Curl.Api@0.4.0-preview.8
 
@@ -44,6 +46,19 @@ switch (mode)
         string first = await Imap("", "STATUS INBOX (UIDVALIDITY)");
         await server.RestoreAsync(clean);
         Console.WriteLine(first == await Imap("", "STATUS INBOX (UIDVALIDITY)") ? "UIDVALIDITY kept" : "UIDVALIDITY changed");
+        return 0;
+    case "again":
+        var values = new List<long> { UidValidity(await Imap("", "STATUS INBOX (UIDVALIDITY)")) };
+        for (int restore = 0; restore < 2; restore++)
+        {
+            await server.RestoreAsync(clean);
+            values.Add(UidValidity(await Imap("", "STATUS INBOX (UIDVALIDITY)")));
+        }
+
+        Console.WriteLine($"{values.Distinct().Count()} different UIDVALIDITY values");
+        return 0;
+    case "past-end":
+        Console.WriteLine(await Imap("INBOX", "UID SEARCH UID 9:*"));
         return 0;
     case "reset":
         string before = await Imap("", "STATUS INBOX (UIDVALIDITY)");
