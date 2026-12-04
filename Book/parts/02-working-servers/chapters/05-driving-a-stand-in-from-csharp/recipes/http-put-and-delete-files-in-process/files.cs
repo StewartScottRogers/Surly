@@ -1,12 +1,16 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 // Puts a file into a running in-process HTTP server and takes it away again, fetching it with a
-// client each time. Run: dotnet run files.cs [-- overwrite|folder|events|client-delete|nothing|hidden|dot-files]
+// client each time. Run: dotnet run files.cs [-- overwrite|folder|events|client-delete|
+//   client-delete-loosened|client-delete-allow|nothing|nothing-unchanged|hidden|dot-files]
 //   (no argument)  put /reports/a.txt, fetch it, delete it, fetch it again
 //   overwrite      put the same path twice
 //   folder         list /reports and the root after the put and after the delete
 //   events         the store events the put and the delete made
 //   client-delete  a client's own DELETE, with no login
+//   client-delete-loosened  the same DELETE, on a server with AllowUploads and AllowAnonymous
+//   client-delete-allow     the Allow field of that server's answer
 //   nothing        delete a file that is not there, and a folder
+//   nothing-unchanged       the same two deletes, then list the root and /reports
 //   hidden         put a path whose name starts with a dot
 //   dot-files      the same put and a GET, on a server with ServeDotFiles
 #:package Surly.Surl.Api@0.1.16
@@ -19,7 +23,15 @@ using Surl.Protocol.Abstractions;
 
 string which = args.Length > 0 ? args[0] : "solution";
 
-var options = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" }, RecordExchanges = true, ServeDotFiles = which == "dot-files" };
+bool loosened = which is "client-delete-loosened" or "client-delete-allow";
+var options = new SurlServerOptions
+{
+    ListenUrls = { "http://127.0.0.1:0" },
+    RecordExchanges = true,
+    ServeDotFiles = which == "dot-files",
+    AllowUploads = loosened,
+    AllowAnonymous = loosened,
+};
 options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
 await using SurlServer server = await SurlServer.StartAsync(options);
 await using CurlClient client = CurlClient.Create();
@@ -56,18 +68,34 @@ switch (which)
 
         break;
     case "client-delete":
-        CurlResponse denied = await client.SendAsync(
-            new CurlRequest(HttpMethod.Delete, $"{server.BoundUrl}hello.txt"), CancellationToken.None);
-        await using (Stream body = denied.Body) { await body.CopyToAsync(Stream.Null); }
-        Console.WriteLine($"client DELETE hello.txt: {denied.StatusCode}");
+        await ClientDelete("hello.txt");
         await Get("hello.txt");
         await Delete("hello.txt");
         await Get("hello.txt");
+        break;
+    case "client-delete-loosened":
+        await ClientDelete("hello.txt");
+        await Get("hello.txt");
+        break;
+    case "client-delete-allow":
+        CurlResponse refused = await client.SendAsync(
+            new CurlRequest(HttpMethod.Delete, $"{server.BoundUrl}hello.txt"), CancellationToken.None);
+        await using (Stream body = refused.Body) { await body.CopyToAsync(Stream.Null); }
+        string allow = string.Join(", ", refused.Headers
+            .Where(h => h.Key.Equals("Allow", StringComparison.OrdinalIgnoreCase)).Select(h => h.Value));
+        Console.WriteLine($"client DELETE hello.txt: {refused.StatusCode}, Allow: {allow}");
         break;
     case "nothing":
         await Put("reports/a.txt", "quarterly\n");
         await Delete("reports/missing.txt");
         await Delete("reports");
+        break;
+    case "nothing-unchanged":
+        await Put("reports/a.txt", "quarterly\n");
+        await Delete("reports/missing.txt");
+        await Delete("reports");
+        await List("/");
+        await List("/reports");
         break;
     case "hidden":
         await Put(".env", "secret\n");
@@ -99,6 +127,15 @@ async Task Delete(string path)
         Console.WriteLine($"delete /{path}: done");
     }
     catch (Exception e) { Console.WriteLine($"delete /{path}: {e.GetType().Name}: {e.Message}"); }
+}
+
+// A client's own DELETE, sent with no login.
+async Task ClientDelete(string path)
+{
+    CurlResponse response = await client.SendAsync(
+        new CurlRequest(HttpMethod.Delete, $"{server.BoundUrl}{path}"), CancellationToken.None);
+    await using (Stream body = response.Body) { await body.CopyToAsync(Stream.Null); }
+    Console.WriteLine($"client DELETE {path}: {response.StatusCode}");
 }
 
 // The client's side: a GET, as any client of the server would make it.

@@ -54,6 +54,30 @@ cases:
       exit: 0
       stdout: "client DELETE hello.txt: 401\nGET hello.txt: 200 hello from surl\ndelete /hello.txt: done\nGET hello.txt: 404\n"
 
+  - id: client-delete-loosened
+    claim: With AllowUploads and AllowAnonymous both on, a client's own DELETE with no login is 405 and the file stays.
+    program: files.cs
+    args: [client-delete-loosened]
+    expect:
+      exit: 0
+      stdout: "client DELETE hello.txt: 405\nGET hello.txt: 200 hello from surl\n"
+
+  - id: client-delete-allow
+    claim: With AllowUploads and AllowAnonymous both on, the 405 to a client's DELETE carries an Allow field of GET, HEAD, PUT, with no DELETE in it.
+    program: files.cs
+    args: [client-delete-allow]
+    expect:
+      exit: 0
+      stdout: "client DELETE hello.txt: 405, Allow: GET, HEAD, PUT\n"
+
+  - id: nothing-to-delete-unchanged
+    claim: After DeleteAsync is refused for a missing file and for a folder, the root and the folder list what they held before.
+    program: files.cs
+    args: [nothing-unchanged]
+    expect:
+      exit: 0
+      stdout: "put /reports/a.txt: 10 bytes\ndelete /reports/missing.txt: SurlSeedRefusedException: Content: Deleting the file /reports/missing.txt was refused: Absent.\ndelete /reports: SurlSeedRefusedException: Content: Deleting the file /reports was refused: Absent.\n/: hello.txt reports/\n/reports: a.txt\n"
+
   - id: nothing-to-delete
     claim: DeleteAsync on a path with no file, or on a folder, throws SurlSeedRefusedException, refusal Absent, and nothing changes.
     program: files.cs
@@ -63,7 +87,7 @@ cases:
       stdout: "put /reports/a.txt: 10 bytes\ndelete /reports/missing.txt: SurlSeedRefusedException: Content: Deleting the file /reports/missing.txt was refused: Absent.\ndelete /reports: SurlSeedRefusedException: Content: Deleting the file /reports was refused: Absent.\n"
 
   - id: hidden-refused
-    claim: A path whose name starts with a dot is never served, and PutAsync refuses it with SurlSeedRefusedException, NotPermitted.
+    claim: By default a path whose name starts with a dot is hidden, and PutAsync refuses it with SurlSeedRefusedException, NotPermitted.
     program: files.cs
     args: [hidden]
     expect:

@@ -1,29 +1,24 @@
 <!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
 # Review: smtp-send-to-several-recipients
-Verdict: send back
-Checked against Book/REVIEW.md; recipe.yml, recipe.adoc and verified.yml; the pinned releases surl 0.1.16 and Curl v0.4.0-preview.8 (reports curl 8.22.0) on windows, where verify.py passes all 12 cases (the 8 of the author and 4 added here) and lint.py has 0 findings; the Surl README, manual and SMTP server source at the pinned commit (d865bc0e1).
+Verdict: accept with fixes
+Checked against Book/REVIEW.md; recipe.yml, recipe.adoc and verified.yml; surl 0.1.16 and Curl v0.4.0-preview.8 (reports curl 8.22.0) from `.rel/p23` on windows, where verify.py passes all 14 cases (13 as received and 1 added here), lint.py has 0 findings and `build.py --only` is clean; the Surl README and `SmtpSession.cs` in the `.rel/p23` source tree.
 
-## Findings for the author
+## Findings, all fixed here (recipe.adoc)
 
-1. **"Delivery is asynchronous" is false (rubric 4, 5).** `SmtpSession.DeliverAsync` awaits the mail store's delivery, writes the `Message stored` line, saves the store, and only then returns `250 2.0.0 Message accepted`. The message is in every recipient's `INBOX` before `curl` exits. The added case `stored-before-reply` searches straight after a send, with no retry, and finds it. To satisfy: remove the paragraph's claim that mail may not have arrived, and say, with that case, that the message is stored before the `250`.
-2. **The retry fetch is not needed (rubric 1, 3).** `--retry 10 --retry-all-errors --retry-delay 1 -o` and the extra fetch of Cy's UID 1 wait for something that has already happened. They make up much of the Solution command and a paragraph of the Discussion. To satisfy: take the wait out of `solution`, `allowfails`, `unknown-in-domain` and `same-address-twice`; update those claims ("after Ivy's copy has arrived"), the Solution sentence ("waits until the last mailbox can be read"), the `curl-options` list and the Discussion. The reviewer may not change those cases.
-3. **"Deliveries happen in order, so Ivy's arrival shows that nothing for Hal is still on its way" has no case and rests on finding 1 (rubric 4).** To satisfy: delete it. Hal's count is final once `curl` has its `250`.
-4. **The relay refusal does not say why it is the default or what loosens it (rubric 7).** The Discussion gives the `550 5.7.1 Relaying denied` reply only. To satisfy: say that with `--mail-domain` given, `surl` takes mail only for the domains named, and that naming another with a further `--mail-domain` is what admits it, with a case for the loosened form (it needs a second server) or a citation of `surl-readme` that covers what is said.
+1. **The Problem did not name the protocol (rubric 2, 11).** It now reads "over Simple Mail Transfer Protocol (SMTP)", which also spells out the acronym (rubric 9).
+2. **"Every case uses mailboxes of its own" was false (rubric 5).** Dee, Bob and the app appear in more than one case. It now says that no two sends store mail in the same mailbox of a server.
+3. **The `/example.com` path in the `smtp://` URL was not explained (rubric 6).** Added one sentence: it is the name `curl` gives in `EHLO`, citing `curl-manual`; checked by the case in finding 6. The sentence on `curl -v` now says two claims read it.
+4. **The reason for the relay refusal rested on `rfc5321` alone (rubric 7).** Added the `surl-readme` citation, which states the `550 5.7.1 Relaying denied` reply with a mail domain set.
+5. **"Discards that copy, as it would for any address" was unclear (rubric 10).** It now says the server answers `250` "as it does for a mailbox".
 
-## Minor fixes made in recipe.adoc
+## Case added (the thirteen received are unchanged)
 
-5. "pointed at port `8025`" did not match the Solution block, which uses `8080` for `smtp://`. Corrected.
-6. The refused-recipient paragraph cited `rfc9051` (IMAP) for SMTP behaviour. It now cites `rfc5321` and `curl-manual`; `rfc9051` moved to the sentence about the search and UID 1.
-7. Spelled out Uniform Resource Locator (URL) on first use (rubric 9).
-8. Added a `surl-readme` citation to the statement that a sender cannot learn which addresses exist.
-9. "which one claim reads" (the log) is now "which two claims read", because of case 11 below; added one sentence saying what `curl -v` does, because of case 12 below.
+6. `ehlo-name`: `curl -v` with the path `example.com` shows `> EHLO example.com`. It sends to the refused recipient only, so it stores no mail and changes no other case's count. `.generated/` and `verified.yml` were rewritten by build.py and verify.py.
 
-## Cases added (the existing eight are unchanged)
+## The earlier send-back
 
-10. `stored-before-reply`: a send followed at once by a search, no retry, finds the message. One passing run does not prove the ordering; the source cited in finding 1 does.
-11. `no-header-names-bob` and `unknown-copy-discarded`: the Discussion's "no header names him" had only the To field behind it, and "discards that copy" had no check at all. The first reads Bob's whole header; the second reads the log line `Mail for nobody@example.com discarded: no such account`.
-12. `refusal-reply`: the Discussion quotes `550 5.7.1 Relaying denied`, and the existing case checks only `RCPT failed: 550`. Added `-v` to `curl-options` for it.
+7. Its findings 1 to 4 are satisfied: the "asynchronous" paragraph, the retry waits and the ordering sentence are gone, and the relay refusal now has its reason, its loosening option and the case `second-domain-admits`.
 
 ## Outside this recipe
 
-13. The `-in-csharp` and `-from-an-agent` twins also open a paragraph with "Delivery is asynchronous". Their reviews should check it against finding 1.
+8. The `-in-csharp` and `-from-an-agent` twins were reported to open a paragraph with "Delivery is asynchronous". The author's Log for task 0226 says they were not touched. I did not check them.
