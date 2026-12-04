@@ -1,0 +1,20 @@
+'config-type' = 'default'
+'default-virtual-host' = 'localhost'
+admins = [ 'admin@localhost' ]
+debug = [ 'server' ]
+dataSource () {
+    default () {
+        uri = 'jdbc:derby:/home/tigase/tigase-server/tigasedb/xmpp;create=true'
+    }
+}
+http () {
+    setup () {
+        'admin-user' = 'admin'
+        'admin-password' = 'tigase'
+    }
+}
+pubsub () {}
+'sess-man' () {}
+c2s () {}
+bosh () {}
+ws2s () {}

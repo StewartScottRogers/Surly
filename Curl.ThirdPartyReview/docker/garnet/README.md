@@ -52,3 +52,5 @@ Gotchas:
   `--connect-to`-style mapping). Garnet's `ASKING` + `GET` sent inline through `nc` returned nothing; use RESP arrays.
 - Garnet accepts inline `PING` but not every inline command; send RESP arrays in raw tests.
 - Dragonfly is BSL 1.1 (testing use is fine). kvrocks listens on 6666.
+
+Re-checked 2026-12-04: `resp-smoke.sh` on all five (container names edited to the run's prefix): NOAUTH / WRONGPASS (kvrocks `ERR Invalid password`), SET/GET, RESP3 map/set/double/null, unknown command; unchanged.

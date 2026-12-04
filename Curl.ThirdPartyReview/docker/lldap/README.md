@@ -31,3 +31,5 @@ Gotchas:
 - Anonymous binds are refused at bind time (38), where glauth refuses at search time (39) and OpenLDAP allows them.
 - No StartTLS (WSL `--ssl-reqd` -> 64; glauth gives 1 for the same case).
 - Read WSL curl's exit code inside WSL (`wsl -e sh -c '...; echo $?'`): `wsl.exe` turns exit code 67 into 127.
+
+Re-confirmed 2026-12-04 (ports 39405/39406): WSL search admin 0, wrong password 67, ldaps 0; Git search 0.

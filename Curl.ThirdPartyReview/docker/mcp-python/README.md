@@ -46,3 +46,5 @@ Gotchas:
 - Without `notifications/initialized` most calls still work; the server is lenient there.
 - The AS issuer has a trailing slash (`http://localhost:<A>/`).
 - No TLS.
+
+Re-checked 2026-12-04: everything-server initialize -> SSE + session id, initialized -> 202, `test_simple_text` ok, unknown session -> 404 -32600; unchanged (auth mode not re-run).

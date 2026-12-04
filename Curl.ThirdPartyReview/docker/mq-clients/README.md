@@ -21,7 +21,10 @@ Smoke 2026-12-02:
 
 Gotchas:
 - Qpid Broker-J does **not** auto-create AMQP 1.0 targets (`amqp:not-found`): declare the queue first (0-9-1
-  `queue_declare` or the REST API on 8080). Qpid has no STOMP.
+  `queue_declare` or the REST API on 8080). Re-checked 2026-12-04: run `mq.py amqp091` first, then
+  `mq.py amqp10 <host> 5672 admin admin smoke091` (the queue that step declares) -> send/receive ok. Qpid has no STOMP.
 - RabbitMQ `guest` works only from loopback: run the web-stomp client with `--network container:<id>-rmqws`, or add
   a user.
 - ActiveMQ Classic: see `docker/activemq-classic/`.
+
+Re-checked 2026-12-04: qpid 0-9-1 + 1.0, LavinMQ 0-9-1 (1.0 header answered with `AMQP 0 0 9 1`), RabbitMQ web-stomp via `wsstomp.py`: same results, wrong passwords refused.

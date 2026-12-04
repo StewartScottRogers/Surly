@@ -26,3 +26,5 @@ Gotchas:
 - Reference curl can only send OPTIONS from the command line; DESCRIBE/SETUP/PLAY are proven with ffprobe.
 - Until the publisher runs, the stream does not exist. OPTIONS still answers 200.
 - `CANDIDATE` is for SRS's WebRTC side and only silences a warning here.
+
+Re-confirmed 2026-12-04 (port 39480): both curls OPTIONS 200 `Server: SRS/7.0.218(Kai)`; ffprobe aac 44100 + h264 320x240; ffprobe on `/live/nope` → DESCRIBE 404.

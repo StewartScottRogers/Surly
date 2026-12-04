@@ -30,3 +30,5 @@ Make a throwaway client certificate in a scratch folder (never the repo):
   it does not test refusal. For refusal put `ghostunnel` in front (`docker/ghostunnel`).
 - HTTPS speaks HTTP/2 by ALPN; header names arrive lower-case, plus `:method`/`:path` pseudo-headers.
 - Git for Windows curl (Schannel) failed to send any PFX client certificate here and to ghostunnel: use WSL curl.
+
+Re-confirmed 2026-12-04 (ports 39000-39001): client certificate CN `test-client` echoed; `{}` without `--cert`; Git for Windows HTTP 200.

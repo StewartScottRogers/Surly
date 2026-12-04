@@ -25,3 +25,5 @@ Gotchas:
 - Anonymous MQTT connects log in as `guest`; without `loopback_users.guest = false` they are refused from the host.
 - Retained messages live in a DETS store inside the container: `docker rm -fv` clears them.
 - No TLS listener configured (add `mqtt.listeners.ssl.default = 8883` + `ssl_options.*` with run-time certs).
+
+Re-confirmed 2026-12-04 (port 39455): both curls publish, retained read, Git `-u guest:bad` → (8) got 0004.

@@ -31,3 +31,5 @@ Gotchas:
   host reference for mqtts.
 - The WebSocket listener (8083) was not smoke-tested.
 - Clear retained test messages afterwards: `mosquitto_pub -t <topic> -r -n`.
+
+Re-confirmed 2026-12-04 (ports 39450-39452): both curls publish to MQTT 3.1.1 + 5 subscribers, retained read (exit 28 after), Git `-k` mqtts publish 0, without `-k` 60.

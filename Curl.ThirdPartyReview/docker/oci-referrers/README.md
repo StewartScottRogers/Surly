@@ -18,3 +18,5 @@ Gotchas:
 - olareg's delete APIs are off by default (DELETE -> 405); add `--api-delete`.
 - zot's default config logs trivy/extension warnings at start; harmless.
 - registry 3 drops schema1 and still has no referrers endpoint.
+
+Re-checked 2026-12-04: `oci-smoke.sh` on all three: same results (zot/olareg `OCI-Subject` + `OCI-Filters-Applied`, registry:3.1.2 referrers 404).

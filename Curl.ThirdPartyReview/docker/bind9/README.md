@@ -39,3 +39,7 @@ Gotchas:
 - The keys change at every start, so trust anchors must be read from the running server (`dig DNSKEY`).
 - `dnssec-policy default` uses NSEC (not NSEC3). For NSEC3 add a `dnssec-policy` with `nsec3param`.
 - No recursion: only names under `example.test` resolve.
+
+Re-confirmed 2026-12-04 (ports 39420-39423): kdig `+dnssec` A + RRSIG; WSL `--doh-url https://…:<P+2>/dns-query --doh-insecure http://v4only.example.test:<port>/` 302 via 127.0.0.1; without `--doh-insecure` 6; unknown name 6; Git for Windows 6 (no HTTP/2).
+- Seen 2026-12-04: the same WSL DoH command sometimes gave exit 6 ("Could not resolve host") and then passed on the
+  next four tries, including once ~1 minute after start. Retry before calling a DoH resolve failure a port bug.

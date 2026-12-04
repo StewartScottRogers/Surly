@@ -38,3 +38,5 @@ Gotchas:
 - Entries appear twice in subtree results under different DNs (`cn=johndoe,ou=superheros,dc=...` and
   `cn=johndoe,ou=superheros,ou=users,dc=...`): glauth's virtual tree, not a client bug.
 - Read WSL curl's exit code inside WSL (`wsl -e sh -c '...; echo $?'`): `wsl.exe` turns exit code 67 into 127.
+
+Re-confirmed 2026-12-04 (ports 39400/39401): WSL subtree search 3 users, wrong password 67, anonymous 39, ldaps mail; Git ldap search 0, wrong password 38.

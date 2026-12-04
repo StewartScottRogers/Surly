@@ -39,3 +39,7 @@ Gotchas:
   `tls.allow_unencrypted_doh`, which v0.107.80 silently drops); it needs a restart.
 - The setup wizard port (3000) stops answering after the install; the UI and API move to the web port (80).
 - Rewrites answer with TTL 10.
+
+Re-confirmed 2026-12-04 (ports 39440-39444, `setup.sh` OK): Git for Windows `--doh-url` https (`--doh-insecure`) and plain http both 302 via 127.0.0.1; WSL https 302.
+- `blocked.example.test` answers 0.0.0.0, and **WSL curl connects 0.0.0.0 to localhost**, so a request through the
+  block rule still succeeds (exit 0) if something listens on that port. Use a port with no listener to see the block.

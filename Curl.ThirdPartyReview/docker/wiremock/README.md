@@ -38,3 +38,5 @@ Clean up with `docker rm -fv <id>-wiremock`.
   (`docker run --rm --network <net> --entrypoint sh curlreview/curl-fedora:1 -c 'curl ...'`) or use a Python mock.
   The port under test runs on the host, so for it the two faults are the same case.
 - `--https-port` uses WireMock's built-in self-signed certificate (`-k`).
+
+Re-confirmed 2026-12-04 (ports 39020-39021, WSL curl): the four faults give exit 52 / 52 / 56 / 1 as above.

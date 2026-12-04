@@ -48,3 +48,5 @@ MSYS_NO_PATHCONV=1 docker run -d --name <id>-ghostunnel --network <id>-net -v "<
 - Git for Windows curl (Schannel) could not present a PFX client certificate to this server or to
   `mendhak/http-https-echo` (TLS 1.3: `SEC_E_INTERNAL_ERROR`; `--tls-max 1.2`: `SEC_E_ALGORITHM_MISMATCH`; RSA or EC,
   AES or legacy 3DES PFX). Use WSL curl as the client-certificate reference.
+
+Re-confirmed 2026-12-04 (port 39074, step-ca certificates, `--allow-cn alice`): alice 200; no client certificate exit 56.

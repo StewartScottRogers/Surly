@@ -20,3 +20,5 @@ Gotchas:
 - `ACTIVEMQ_CONNECTION_USER` adds `simpleAuthenticationPlugin` on first start only (marker file in the container).
 - Queues auto-create. Address prefixes `queue://` / `topic://` are advertised in the AMQP open properties.
 - No STOMP over TLS configured.
+
+Re-checked 2026-12-04: `mq.py stomp` and `mq.py amqp10`: same results, wrong password refused on both.

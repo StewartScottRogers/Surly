@@ -36,3 +36,5 @@ Gotchas:
 - DTLS (RFC 8094) listener starts but is untested: kdig has no DTLS client.
 - quic-go logs a UDP buffer size warning; harmless.
 - The certificate changes every start: use `-k`/`--doh-insecure`, or mount `/tls` with `server.crt`/`server.key`.
+
+Re-checked 2026-12-04: kdig +tcp `www.example.test` -> 127.0.0.1, `nope.example.test` -> NXDOMAIN, Git for Windows curl `--doh-url https://…/dns-query --doh-insecure` resolves; unchanged.

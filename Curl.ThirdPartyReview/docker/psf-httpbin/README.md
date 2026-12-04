@@ -35,3 +35,5 @@ Clean up with `docker rm -fv <id>-httpbin`.
   only reachable with a hand-made `Authorization` header.
 - The `WWW-Authenticate` header writes `stale=False` (Python capitalisation).
 - The SHA-512 endpoint is a negative case: the port should behave like C curl (no Authorization, 401, exit 0).
+
+Re-confirmed 2026-12-04 (port 39030, WSL curl): Digest MD5 / SHA-256 / SHA-512 = 200 / 200 / 401; wrong password 401; `/brotli` decoded.

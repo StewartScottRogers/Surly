@@ -58,3 +58,5 @@ used because it takes the PEM files as they are (`--cacert /certs/root_ca.crt --
   needs a fresh container.
 - Schannel caches fetched CRLs (Windows URL cache) until their Next Update (24 h): re-using a port with a new CA can
   hit a stale cached CRL.
+
+Re-confirmed 2026-12-04 (ports 39070-39073): CRL 200 `application/pkix-crl`; `--crlfile` revoked exit 60, good 200; Git for Windows on revoked exit 60.

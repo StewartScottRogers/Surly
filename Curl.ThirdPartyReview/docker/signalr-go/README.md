@@ -39,3 +39,5 @@ Gotchas:
 - Git for Windows curl `ws://… -i -m 2` timed out with 0 bytes shown; WSL curl shows the 101. Use WSL curl or a
   real client for WebSocket checks.
 - Keep-alive pings every 15 s.
+
+Re-checked 2026-12-04: negotiate -> WebSockets Text/Binary + ServerSentEvents; `POST /chat?id=nope` -> 404; `ws_smoke.py` JSON and MessagePack (add 40+2 = 42, stream) ok; unchanged.

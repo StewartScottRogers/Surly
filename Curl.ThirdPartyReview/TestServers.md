@@ -16,6 +16,10 @@ and smoke-tested by 5 agents in ~45 minutes: **44 pass, 19 of them with limits, 
 into the Part A / Part B tables and the pinned-images list; "Round 3 smoke results" near the end keeps the full
 proof and limits for each server.
 
+**Medium round (2026-12-04):** the Medium rows of both research lists: 68 rows smoke-tested by 5 agents, **67 Ready
+(34 with limits), 1 Deferred (`--npipe`)**. See "Medium smoke results" near the end; the 🔴 markers in the two Medium
+lists are historical.
+
 ## How Docker is used
 
 - The .NET port under test is **never** run inside Docker. It runs on the Windows host (`curl.exe`) and in WSL Ubuntu
@@ -522,9 +526,117 @@ Keys, keytabs and seeds are generated at build or start time and never committed
 | `--webdav-list` | Ready (limits) | 🟢 `sigoden/dufs:v0.47.0`; 🟢 `ghcr.io/hacdias/webdav:v5.18.0` | `webdav` | MKCOL, PUT, ETag 304, range 206, PROPFIND depth 1; hacdias depth infinity 207 | dufs: depth infinity 400, no `getetag`, empty PROPPATCH prop. Neither stores dead properties nor does `sync-collection`. |
 | `--oauth2-*` device flow, `--dpop` | Ready (limits) | 🔵 `curlreview/oidc-provider:1` (oidc-provider 9.16.0) | `oidc-provider` | `authorization_pending`, `slow_down`, scripted approve → token, `access_denied`, `expired_token`; `use_dpop_nonce` + `DPoP-Nonce`, replay and wrong htu refused | `slow_down` is added by the wrapper (re-poll within 5 s). No `interval` in the device response. `ISSUER` must equal the published URL. |
 
+## Medium smoke results (2026-12-04)
+
+An interrupted session on 2026-12-02 pulled or built most Medium rows (both lists) and left 51 `docker/` folders,
+committed unverified in `173345d`. On 2026-12-04 five agents (m1 HTTP/TLS/proxy, m2 FTP/SSH/mail, m3 LDAP/DNS/MQTT,
+m4 extended protocols, m5 extension options) re-checked every folder that had smoke notes, finished the 18 without a
+README, and smoke-tested every cached Medium image that had no folder. **68 rows (some cover several images): 67 Ready (34 with limits),
+1 Deferred, none failed.** Each folder's `README.md` has the run command, smoke commands, results and digest.
+Fixed on the way: `docker/wolfssh/Dockerfile` copied the libtool wrapper instead of the binary (rebuilt).
+
+### Part A (original protocols)
+
+| Area | Status | Image as pinned | `docker/` | Proven | Limits |
+|---|---|---|---|---|---|
+| HTTP echo + client cert | Ready | 🟢 `mendhak/http-https-echo@sha256:c4a81744…` | `http-https-echo` | Client-cert CN echoed; `{}` without `--cert` | Optional cert only (no refusal); Schannel can't present PFX |
+| TLS mTLS terminator | Ready | 🟢 `ghostunnel/ghostunnel@sha256:65c4e34e…` | `ghostunnel` | `--allow-cn alice` → 200; no cert → 56 | Refusal is a handshake alert only; use WSL curl |
+| HTTP faults / stubs | Ready | 🟢 `wiremock/wiremock@sha256:f8c42a38…` | `wiremock` | Faults → 52/52/56/1 | Docker Desktop turns a reset into a clean close |
+| TLS CRL / revocation | Ready | 🟢 `smallstep/step-ca@sha256:a2b17872…` | `step-ca` | CRL 200; revoked → 60, good → 200 (both curls) | Schannel ignores `--crlfile` |
+| HTTP Digest SHA-512, brotli | Ready (limits) | 🟢 `ghcr.io/psf/httpbin@sha256:c0a0cc39…` | `psf-httpbin` | MD5/SHA-256 200, SHA-512 401, wrong pw 401, br decoded | Needs the gthread command override; `stale` unreachable |
+| HTTP/2 tiny windows, HPACK, trailers | Ready | 🔵 `curlreview/nghttp2:1` (`debian:sid-20261123-slim`, nghttp2 1.71.0) | `nghttp2` | 15-byte windows (hashes match); HPACK 64; trailers; h2c; nghttpx | No HTTP/1.1 (Git curl → 52) |
+| TLS 1.0/1.1-only, OCSP staple + responder | Ready (limits) | 🔵 `curlreview/openssl-tls:1` (`alpine/openssl:3.5.9`) | `openssl-tls` | Legacy TLS only when forced (default → 35); `--cert-status` good 0, revoked 91, none 91; Schannel online OCSP revoked → 60 | 0-RTT and tickets not configured |
+| HTTP/3 reference client (OpenSSL + GnuTLS) | Ready | 🔵 `curlreview/debian-curl:1` (`debian:sid-20261123-slim`, curl 8.24.0~rc2) | `debian-curl` | h3 200 with both; GnuTLS 300 KB hash matches; no `-k` → 60 | rc build; GnuTLS side is a small libcurl program (`h3get.c`) |
+| Malformed TLS server | Ready (limits) | 🟢 `ghcr.io/tls-attacker/tlsattacker@sha256:9452c5a9…` | `tlsattacker` | Alert, bad cert length, bad Finished → 35 (both curls); good handshake → GET | One connection per container; TLS 1.2 RSA only |
+| ML-DSA certificates (also Part B) | Ready (limits) | 🔵 `curlreview/nginx-mldsa:1` (`nginx:1.30.8-alpine`, OpenSSL 3.5.10) | `nginx-mldsa` | WSL curl verifies 4 chains; wrong anchor → 60 | Schannel can't verify ML-DSA (35) |
+| HTTP/3 (lsquic) | Ready (limits) | 🟢 `litespeedtech/openlitespeed@sha256:65b65949…` | `openlitespeed` | h3 200, hash matches, alt-svc, QUIC ticket resumption | 0-RTT not proven; cert has no SAN (`-k`) |
+| HTTP / SOCKS proxy with auth | Ready | 🟢 `3proxy/3proxy@sha256:3594ce85…` | `3proxy` | HTTP + CONNECT 200; bad/no pw 407; socks5h 200, bad → 97 | Basic proxy auth only |
+| SOCKS5 (Dante) | Ready (limits) | 🟢 `bykva/dante@sha256:cdd0dbc7…` | `dante` | Username auth 200 (both curls); bad/no pw → 97 | `/init` broken (entrypoint overridden); **no GSSAPI** in this build |
+| TFTP blksize/tsize/windowsize | Ready (limits) | 🔵 `curlreview/atftpd:1` (`debian:trixie-slim`, atftpd 0.8.0-8) | `atftpd` | Fedora curl on the network: md5 matches; missing → 68 | Container network only (Windows host times out) |
+| DICT second server | Ready | 🔵 `curlreview/dico:1` (dicod 2.12) | `dico` | `d:hacker:jargon` → 150/151; unknown db → 550 | Drop the banner line before diffing |
+| SMTP / IMAP (James) | Ready (limits) | 🟢 `apache/james@sha256:093b35e8…` | `james` | 587 STARTTLS+AUTH 0; wrong pw 67; imaps SEARCH | No reference logs in to its POP3 (APOP); From must match the user |
+| SMTP / IMAP / POP3 (docker-mailserver) | Ready | 🟢 `mailserver/docker-mailserver@sha256:95c25391…` | `docker-mailserver` | 587 AUTH 0; wrong pw 67; pop3s list | 1 GB; ~40 s start |
+| SMTP (OpenSMTPD) | Ready | 🔵 `curlreview/opensmtpd:1` (from `wodby/opensmtpd@sha256:577c523d…`) | `opensmtpd` | 587 AUTH 0; wrong pw 67; relay on 25 → 55 | AUTH user is `test`, not an address |
+| IMAP / SMTP (mox) | Ready (limits) | 🟢 `r.xmox.nl/mox@sha256:8889e7b4…` | `mox` | imaps APPEND + FETCH; smtps wrong pw 67 | Submitted mail never reaches the Inbox (use APPEND) |
+| IMAP / POP3 / SMTP (Cyrus test server) | Ready (limits) | 🟢 `ghcr.io/cyrusimap/cyrus-docker-test-server@sha256:41454bbd…` | `cyrus-docker-test-server` | LIST 6 folders; SMTP 0; SEARCH; POP3 list | **Accepts any password**; no TLS |
+| FTP / FTPS / SFTP (ProFTPD) | Ready | 🔵 `curlreview/proftpd:1` (from `instantlinux/proftpd@sha256:4db4eed5…` + mod_tls) | `proftpd` | MLSD, explicit + implicit FTPS, upload, SFTP; wrong pw 67 (FTP and SFTP) | Passive ports must map P:P |
+| FTP / FTPS (Go) | Ready | 🟢 `fclairamb/ftpserver@sha256:2f03de01…` | `ftpserver` | MLSD, explicit + implicit FTPS, read-only upload → 25, wrong pw 67 | Copy the JSON with ports moved into the agent's range |
+| FTP ACCT and MS-DOS LIST | Ready (limits) | 🔵 `curlreview/pyftpdlib:1` (`python:3.12.16-slim`, pyftpdlib 2.2.0) | `pyftpdlib` | `--ftp-account` → 0; none → 67; wrong → 11; MS-DOS LIST served | No TLS; C curl never parses LIST |
+| SFTP (Erlang ssh) | Ready (limits) | 🟢 `erlang@sha256:3dafa493…` (OTP 29, ssh 6.0.8) | `erlang-ssh` | GET, upload, rename, list; wrong pw 67 (both curls) | No SCP (exec off: curl exits 0 with 0 bytes); blank line after each list entry |
+| SFTP (wolfSSH) | Ready (limits) | 🔵 `curlreview/wolfssh:1` (`debian:trixie-slim`, wolfSSH 1.6.0) | `wolfssh` | WSL: GET, upload, list; wrong pw 67 | Git curl can't exchange keys (2); SCP fails (78/25) |
+| SFTP (Dropbear) | Ready (limits) | 🟢 `hectorm/dropbear@sha256:b7115a77…` (2025.88) | `dropbear` | Both curls: GET, upload, list; wrong pw 67; missing → 78 | SCP broken (78 / 25) |
+| LDAP (glauth) | Ready (limits) | 🟢 `glauth/glauth:v2.5.5` | `glauth` | WSL search; wrong pw 67; anonymous 39; ldaps | No StartTLS |
+| LDAP (lldap) | Ready (limits) | 🟢 `lldap/lldap:2026-09-22-alpine` | `lldap` | WSL search; wrong pw 67; ldaps; Git search | No StartTLS; anonymous refused at bind (38) |
+| LDAP (OpenLDAP 2.6) | Ready | 🔵 `curlreview/openldap26:1` (`alpine:3.24.4`, OpenLDAP 2.6.15) | `openldap26` | Anonymous search; wrong pw 67; `--ssl-reqd` StartTLS; Git ldaps | WinLDAP has no StartTLS |
+| `--doh-url` (BIND, DNSSEC) | Ready (limits) | 🟢 `internetsystemsconsortium/bind9:9.20@sha256:978201d9…` | `bind9` | kdig `+dnssec` A + RRSIG; WSL DoH | DoH is HTTP/2 only; intermittent exit 6 (retry) |
+| `--doh-url` (Knot Resolver) | Ready | 🟢 `cznic/knot-resolver:v6.5.1@sha256:4dc5df42…` | `knot-resolver` | Git DoH (legacy), WSL doh2; `dnssec-failed.org` SERVFAIL EDE 9 | Recursion needs internet |
+| `--doh-url` (AdGuard Home) | Ready | 🟢 `adguard/adguardhome:v0.107.80@sha256:e2e1b48c…` | `adguardhome` | DoH over https and http (Git), https (WSL) | Run `setup.sh` first |
+| MQTT (NanoMQ) | Ready (limits) | 🟢 `emqx/nanomq:0.25.7-full@sha256:d70de1ed…` | `nanomq` | Both curls publish to 3.1.1 and v5 subscribers; retained; mqtts | Anonymous only; WSL curl has no mqtts |
+| MQTT (RabbitMQ plugin) | Ready | 🟢 `rabbitmq:4.4.0-alpine@sha256:7b77c3d3…` | `rabbitmq-mqtt` | Publish, retained; wrong pw → 8 (CONNACK 4) | No TLS |
+| MQTT (FlashMQ) | Ready | 🟢 `privatecoder/flashmq:v1.27.4@sha256:65a8c504…` | `flashmq` | Publish anon and with user; retained; wrong pw → 8 (CONNACK 5) | No TLS; password file made at run time |
+| MQTT (HiveMQ CE) | Ready (limits) | 🟢 `hivemq/hivemq-ce:2026.5@sha256:bac6d4d1…` | `hivemq` | Publish to 3.1.1 and v5; retained; deny-all → 8 (CONNACK 5) | No password store in CE; no TLS |
+| MQTT (Artemis acceptor) | Ready | 🟢 `apache/activemq-artemis:2.44.0-alpine@sha256:1bce124d…` | `artemis-mqtt` | Publish with user; retained; no/wrong pw → 8 (CONNACK 5) | No TLS |
+| RTSP third implementation | Ready (limits) | 🟢 `ossrs/srs:v7.0.218@sha256:36c11cac…` | `srs` | OPTIONS 200 (both); ffprobe DESCRIBE/SETUP/PLAY; missing → 404 | References send only OPTIONS; needs an ffmpeg RTMP feed |
+| IPFS gateway | Ready | 🟢 `ghcr.io/ipfs/rainbow:v1.24.1@sha256:4456aefb…` + `ipfs/kubo:v0.43.2` | `rainbow` | `--ipfs-gateway` ipfs:// (both); CAR 200; bad CID 400; missing 404 | Neither curl follows the subdomain gateway's 301 |
+
+### Part B (extended protocols and extension options)
+
+| Area | Status | Image as pinned | `docker/` | Proven | Limits |
+|---|---|---|---|---|---|
+| dns (every transport) | Ready | 🔵 `curlreview/routedns:1` (routedns v1.0.4) | `routedns` | kdig TCP A, NXDOMAIN; Git `--doh-url` | DTLS untested; DoH3 only by direct GET |
+| redis / rediss (5 servers) | Ready | 🟢 valkey 9.2.0, redis 8.8.4, dragonfly v2.1.0, kvrocks 2.17.0, garnet 2.2.14 | `garnet` | `resp-smoke.sh`: NOAUTH, WRONGPASS, SET/GET, RESP3 types | Garnet has no requirepass; TLS/cluster not re-run |
+| oci referrers | Ready | 🟢 zot v2.1.23, olareg v0.2.2, `registry:3.1.2` | `oci-referrers` | Referrers index with `OCI-Subject` (zot, olareg); registry 3 → 404 (fallback case) | No auth |
+| amqp / amqp1 / stomp clients + brokers | Ready | 🟢 qpid-broker-j 10.1.1, lavinmq 2.11.2, rabbitmq 4.4.0 + web_stomp | `mq-clients` | 0-9-1 and 1.0 send/receive; wrong pw refused; web-stomp | Qpid AMQP 1.0 needs an existing queue; LavinMQ has no 1.0 |
+| stomp / amqp1 (ActiveMQ Classic) | Ready | 🟢 `apache/activemq-classic:6.2.0` | `activemq-classic` | STOMP 1.2, AMQP 1.0; wrong pw refused | Any password accepted unless `ACTIVEMQ_CONNECTION_*` is set |
+| mcp (Python SDK) | Ready | 🔵 `curlreview/mcp-python:1` (SDK v2.3.0) | `mcp-python` | initialize (SSE + session), tools/call; unknown session 404 | Auth mode not re-run; no TLS |
+| signalr (Go) | Ready (limits) | 🔵 `curlreview/signalr-go:1` | `signalr-go` | negotiate; JSON and MessagePack invocation + stream | No long polling, auth or TLS |
+| s3 (Garage) | Ready | 🟢 `dxflrs/garage:v2.6.0@sha256:4b5a318f…` | `garage` | `--aws-sigv4` PUT/GET/list; wrong secret 403; presign; aws-chunked, tampered chunk 400 | Region must be `garage`; no TLS |
+| s3 (versitygw, streaming SigV4) | Ready | 🟢 `versity/versitygw:v1.11.0@sha256:8319a530…` | `versitygw` | aws-chunked PUT byte-exact; tampered chunk 403; presign; wrong secret 403 | Refuses SigV2; no TLS |
+| gs (gcpemu) | Ready (limits) | 🟢 `linuxuser586/gcpemu:0.17.0@sha256:d892a243…` | `gcpemu` | **HMAC checked**: wrong secret 403, unknown id, inactive key refused; bad Bearer 401 | **Anonymous requests act as owner**; GOOG4 needs `x-goog-content-sha256`; no TLS |
+| mqtt5 (BifroMQ) | Ready | 🟢 `apache/bifromq:4.0.1-incubating@sha256:4f1e0f61…` | `bifromq` | paho v5 properties, QoS 1, retained; wrong pw CONNACK 0x86 via `authhook.py` | Any login without the webhook; ~30 s warm-up; no TLS |
+| xmpp (Tigase) | Ready | 🟢 `tigase/tigase-xmpp-server:8.4.3@sha256:6ac163d0…` (AGPL) | `tigase` | STARTTLS; SCRAM-SHA-256/-1, PLAIN; wrong pw not-authorized; BOSH 200, WS 101 | Self-signed cert; 7 volumes (`rm -fv`) |
+| kafka (Event Hubs emulator) | Ready (limits) | 🟢 `mcr.microsoft.com/azure-messaging/eventhubs-emulator:2.2.1@sha256:be413f0d…` + Azurite 3.38.0 | `eventhubs-emulator` | SASL PLAIN produce/consume with keys + headers; malformed pw refused | **Wrong SharedAccessKey accepted**; `ACCEPT_EULA=Y`; advertises `localhost:9092`; no TLS |
+| `--sse` (GRIP) | Ready (limits) | 🟢 `fanout/pushpin:1.42.0-1` | `pushpin` | Event delivered; `close` action ends the stream | No history (origin decides replay) |
+| `--oauth2-*` device flow (Hydra) | Ready (limits) | 🟢 `oryd/hydra:v26.2.0` | `hydra` | Client credentials 200; bad secret 401; pending → approve → token | No `slow_down`, `access_denied`, `expired_token` |
+| `--oauth2-*` device flow (Dex) | Ready | 🟢 `ghcr.io/dexidp/dex:v2.46.1` | `dex` | Client credentials; bad secret 401; pending, `slow_down`, approve → token | Rejection never reaches the poll |
+| `--sse` (replay) | Ready | 🟢 `dunglas/mercure:v1.1.6` (AGPL) | `mercure` | Publish 200; no token 401; `Last-Event-ID: earliest` replays | Stream never ends (use `-m`) |
+| `--httpsig` web-bot-auth | Ready (limits) | 🔵 `curlreview/caddy-webbotauth:1` (Caddy 2.11.9 + plugin `6762be2`) | `caddy-webbotauth` | `sign.sh` headers → 200; none, tampered, wrong authority/tag, expired → 401 | Needs 2 containers (key directory); ed25519 only |
+| `--privacy-pass` (second issuer) | Ready (limits) | 🔵 `curlreview/pat-app:1` (`c614c06`, `alpine:3.24.4`) | `pat-app` | Directory; type-2/3 challenges; bogus token 400; Go client tokens → 200 | Pre-RFC directory path; ports map P:P |
+| `--masque` CONNECT-UDP (Envoy) | Ready (limits) | 🟢 `envoyproxy/envoy:v1.39.6` | `envoy-connect-udp` | masque-go → Envoy → Caddy HTTP/3 200; wrong template 404 | Only quic-go's client; no auth |
+| `--ohttp-*` second gateway | Ready (limits) | 🔵 `curlreview/ohttp-server:1` (ohttp v0.8.0) | `ohttp-server` | Encapsulated echo 200; wrong key / garbage → 422 | Echo only; keys served as `text/plain` |
+| `--ohttp-relay` (real relay) | Ready (limits) | 🔵 `curlreview/ohttp-relay:1` (thibmeu `ccefb8f`) | `ohttp-relay` | Client → relay → ohttp-server and → ohttp-gateway 200; wrong type 415; GET 405 | Header stripping read from source, not observed |
+| zsync delta download | Ready (limits) | 🔵 `curlreview/zsync:1` (zsync 0.6.2 + nginx) | `zsync` | SHA-1 match, 1 MB local / 13 KB fetched; bad SHA-1 → 2; Git multipart 206 | zsync client runs in the container |
+| `--webdav-*` PROPPATCH, sync-collection | Ready (limits) | 🟢 `ghcr.io/jelmer/xandikos:v0.4.11@sha256:8a5f350e…` (GPL-3.0) | `xandikos` | PROPPATCH read back; REPORT sync delta; bogus token 412 | Arbitrary dead props 403; no auth on HTTP; XML Content-Type required |
+| `--webdav-*` second server | Ready (limits) | 🟢 `rclone/rclone:1.76.0@sha256:7cbeec24…` | `rclone` | Basic 401; MKCOL/PUT/COPY/MOVE; `Overwrite: F` 412; LOCK/UNLOCK | PROPPATCH stores nothing; no sync REPORT |
+| `--jsonrpc` (bitcoind) | Ready | 🟢 `bitcoin/bitcoin:32.1-alpine@sha256:84e306bd…` | `bitcoin` | Notification → **204**; batch drops notifications; wrong pw 401 | 1.0-style errors use 404/500 |
+| `--jsonrpc` (geth) | Ready | 🟢 `ethereum/client-go:v1.17.10@sha256:5015dcab…` | `geth` | Notification → **200 empty body**; empty batch -32600; errors | All errors HTTP 200; no auth |
+| `--wireguard` (kernel WireGuard) | Ready (limits) | 🟢 `linuxserver/wireguard:1.0.20260223-r0-ls130@sha256:10db56ad…` | `wireguard` | Peer container via host UDP: handshake, HTTP 200; wrong key → 28 | NET_ADMIN; a Windows host peer is Probable |
+| `--npipe` | Deferred | none (`\\.\pipe\docker_engine`) | `npipe` | PowerShell pipe client and `docker` → `/_ping` 200 | Git curl cannot open a named pipe (7 / 28); waits for a port run |
+
+### Reference-client lessons from this round
+
+- Schannel cannot verify ML-DSA certificates (35); it checks OCSP online through AIA, not the staple.
+- OpenSSL curl needs `--ciphers DEFAULT@SECLEVEL=0` plus `--tlsv1.x --tls-max 1.x` for TLS 1.0/1.1.
+- No reference client shows HTTP/3 0-RTT (no `--ssl-sessions` in the container curls); a packet capture is needed.
+- libssh2 SCP fails against wolfsshd 1.6.0 and the Dropbear image; against an exec-disabled server (Erlang) both
+  curls exit 0 with 0 bytes. Git curl (WinCNG) cannot exchange keys with wolfSSH 1.6.0. Dropbear 2025.88 needs no
+  key-exchange workaround.
+- C curl has no FTP wildcard option, so it never parses LIST output: judge the port's LIST parsing against
+  `ftplistparser` rules.
+- C curl reports any refused MQTT CONNACK as exit 8; compare the code in the message (RabbitMQ 4, others 5). After a
+  QoS 0 publish it exits 0 without waiting, so a broker dropping the connection is not seen.
+- Git curl cannot open Windows named pipes; use PowerShell `NamedPipeClientStream`.
+- No reference can make Privacy Pass tokens, OHTTP encapsulation, CONNECT-UDP or WireGuard: only project clients prove
+  the positive path.
+- C curl GOOG4 is `--aws-sigv4 goog:goog:auto:storage` (curl adds the 4). C curl cannot send streaming aws-chunked:
+  `docker/garage/s3-chunked.py` is the reference. boto3 presigned URLs default to SigV2 on custom endpoints.
+- Servers unfit for "wrong key is refused" tests: Event Hubs emulator, gcpemu (anonymous), Cyrus test server.
+
 ## Open follow-ups
 
 - Smoke-test still-untested pairings: gophers and smbs behind HAProxy, squid NTLM and CONNECT, mosquitto TLS listener,
   MQTT over WebSocket on EMQX, STOMP over TLS, Kerberos from the Windows host, Kafka with SASL/TLS.
 - Decide whether to run IIS in a Windows-containers session (now also covers FTP MS-DOS LIST).
-- Pull and smoke-test the Medium lists (2026-11-25 and round 3).
+- Medium rows still not done (heavy or a build nobody started): sigstore stack, Let's Encrypt Boulder,
+  `oauth-device` build, a gRPC Connect JSON upstream behind Envoy, Dante with GSSAPI, HTTP/3 0-RTT proof.
+- `--npipe`: run the port against `\\.\pipe\docker_engine` (see `docker/npipe/`).

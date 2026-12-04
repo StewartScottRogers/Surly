@@ -20,7 +20,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends openssl \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=build /usr/local/lib/ /usr/local/lib/
 COPY --from=build /usr/local/bin/ /usr/local/bin/
-COPY --from=build /build/wolfssh-1.6.0-stable/apps/wolfsshd/wolfsshd /usr/local/sbin/wolfsshd
+COPY --from=build /build/wolfssh-1.6.0-stable/apps/wolfsshd/.libs/wolfsshd /usr/local/sbin/wolfsshd
 RUN ldconfig && mkdir -p /etc/wolfsshd
 COPY sshd_config /etc/wolfsshd/sshd_config
 COPY start.sh /usr/local/bin/start.sh

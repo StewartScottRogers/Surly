@@ -44,3 +44,5 @@ Gotchas:
 - The admin password is hashed with `slappasswd` at start; changing `LDAP_ADMIN_PASSWORD` on a restarted container
   works because `slapd.conf` is rewritten every start.
 - No paged-results test: neither reference curl sends the control.
+
+Re-confirmed 2026-12-04 (ports 39410/39411): WSL anonymous search 0, wrong admin password 67, `--ssl-reqd` StartTLS 0; Git `-k -u ":"` ldaps 0.

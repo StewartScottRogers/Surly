@@ -32,3 +32,5 @@ Gotchas:
 - Both DoH kinds answer on `/dns-query` (and `/doh`).
 - Runs as root inside (the launcher warns); one worker is enough.
 - A DNSSEC-bogus test needs internet (`dnssec-failed.org`); offline, recursion fails with SERVFAIL for every name.
+
+Re-confirmed 2026-12-04 (ports 39430-39433): Git for Windows `--doh-url` on doh-legacy 302 via 127.0.0.1, on doh2 exit 6; WSL on doh2 302; `dnssec-failed.org` SERVFAIL EDE 9.

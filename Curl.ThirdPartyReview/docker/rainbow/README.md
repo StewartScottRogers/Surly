@@ -35,3 +35,5 @@ Gotchas:
 - The gateway listens on 127.0.0.1 inside the container by default: set `RAINBOW_GATEWAY_LISTEN_ADDRESS`.
 - A CID the backend does not have gives 500 after the backend timeout (~30 s), not 404; a malformed CID gives 400.
 - Rainbow still logs its autoconf URL (`conf.ipfs-mainnet.org`); with the settings above it does not need it.
+
+Re-confirmed 2026-12-04 (port 39490): Git and WSL `--ipfs-gateway http://127.0.0.1:<P> ipfs://<CID>/…` give the file; `-L` subdomain via localhost OK; CAR 200; malformed CID 400; a missing file inside a known directory gives **404** immediately (only an unknown CID waits for the 500).
