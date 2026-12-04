@@ -9,6 +9,7 @@ New-Item -ItemType Directory -Force -Path 'dir/.surl/ldap', 'site' | Out-Null
 [IO.File]::WriteAllText((Join-Path $PWD 'carol.json'), "{`"user`":`"carol`",`"password`":`"marvel`"}")
 [IO.File]::WriteAllText((Join-Path $PWD 'site/report.txt'), "q3 total: 1200`n")
 cmd /c 'openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"'
-$server0 = Start-Process surl -ArgumentList '-v', '--log-file', 'web.log', '--directory', 'site', '--cert', 'server.pem', '--key', 'server.key', '-u', 'ops:opspass', '-u', 'bob:localpass', '--user-ldap', '"ldap://127.0.0.1:8080/ou=people,dc=example,dc=com;bind-dn=cn=svc,dc=example,dc=com;bind-password-file=svc.pass;ca-file=server.pem"', 'https://127.0.0.1:8081/' -PassThru -NoNewWindow
+$server0 = Start-Process surl -ArgumentList '-v', '--log-file', 'ldap.log', '--directory', 'dir', '--cert', 'server.pem', '--key', 'server.key', '-u', 'alice:wonderland', '-u', 'bob:builder', '-u', 'svc:svcpass', '--control', 'http://127.0.0.1:8082/', '--control-token-file', 'control.token', 'ldap://127.0.0.1:8080/' -PassThru -NoNewWindow
+$server1 = Start-Process surl -ArgumentList '-v', '--log-file', 'web.log', '--directory', 'site', '--cert', 'server.pem', '--key', 'server.key', '-u', 'ops:opspass', '-u', 'bob:localpass', '--user-ldap', '"ldap://127.0.0.1:8080/ou=people,dc=example,dc=com;bind-dn=cn=svc,dc=example,dc=com;bind-password-file=svc.pass;ca-file=server.pem"', 'https://127.0.0.1:8081/' -PassThru -NoNewWindow
 Start-Sleep 1
-try { curl.exe -sS --cacert server.pem -u alice:wonderland https://127.0.0.1:8081/report.txt } finally { Stop-Process $server0 }
+try { curl.exe -sS -H "Authorization: Bearer 6f1c0a9e3b7d4c2a8e5f1b0d9c7a3e6f" http://127.0.0.1:8082/v1/directory --next -sS --cacert server.pem -u alice:wonderland https://127.0.0.1:8081/report.txt } finally { Stop-Process $server0; Stop-Process $server1 }

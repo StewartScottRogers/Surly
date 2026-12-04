@@ -1,25 +1,19 @@
 <!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
 # Review: smtp-see-exactly-what-an-app-sent
 
-Verdict: send back
+Verdict: accept with fixes
 
-Checked against surl 0.1.16 and curl 8.22.0 (`.rel/p23`) on Windows, 2026-12-04: `Book/REVIEW.md`; `lint.py` 0 findings; `verify.py` on this key verified, 6 of 6 cases; `build.py --only` on this key clean; `run.sh` run in a scratch folder on other ports (exit 1); a hand probe with no send, with a message holding a long Subject line and a line starting with a dot, and with a refused recipient. `run.ps1` was read, not run.
+Checked against surl 0.1.16 and curl 8.22.0 (`.rel/p23`) on Windows, 2026-12-04: `Book/REVIEW.md`; after the fixes below, `lint.py` 0 findings, `verify.py` on this key verified with 9 of 9 cases, `build.py --only` on this key clean; `run.sh` and `run.ps1` (under PowerShell 7) each run in a scratch folder on other ports, both exit 0 and print the Solution's output; hand probes with body lines of every length from 1 to 199 bytes and one of 2000, body lines made to look like trace lines, lines starting with a dot, non-ASCII bytes and a tab, a refused recipient, a send without `--crlf`, and a fetch of a missing message.
 
 ## Findings
 
-To be fixed by the author:
+All fixed by the reviewer.
 
-1. **The Solution's commands do not produce the Solution's output.** The generated block starts `surl` and at once runs `sh dialogue.sh smtp.trace "MAIL FROM"`. Nothing in it sends mail; `order.eml` is created and never used. The printed dialogue comes from case `app-sees-success`, which `verify.py` runs first and the block leaves out. The shipped `run.sh`, run as written, printed `exchange  has not ended` and exited 1. Because of `set -e` it also never reached `kill`, and left `surl` running. `run.ps1` has the same missing send. "Let the app send" and "the first case below" do not repair a script and an output block that cannot happen. Rubric 1. To satisfy: the `solution` case sends the notice and then reads the trace (or `app-sees-success` becomes part of it), so the generated block, `run.sh` and `run.ps1` run alone and print what the block shows. This changes a case, so the reviewer did not do it.
-2. **A long line is printed as several.** `--trace-ascii` breaks a line after 64 bytes, and `dialogue.sh` prefixes each piece as if it were a protocol line. The probe's Subject came out as `C: Subject: A rather long subject line that goes well past sixty fo` followed by `C: ur characters of text in one line`. A reader looking for what the app sent would conclude the app broke the header. Real mail often has lines this long, and a long `RCPT TO` address would be split the same way, so `grep` for it would miss. The script's own comment says "one line per protocol line", which is false. To satisfy: join the pieces (the hexadecimal offsets show which piece continues the one before: it starts 64 past it, with no line end between), or say plainly in the script comment and the Discussion that lines over 64 bytes are shown in pieces; either way add a case with a line longer than 64 bytes. No case was added by this review, since the right claim depends on which the author chooses.
-3. **With no SMTP exchange in the trace, the error misleads.** `n` is empty, the script waits 10 seconds and says `exchange  has not ended`. A reader whose app never connected, a likely cause of missing mail, is told something else. To satisfy: test for an empty `n` and say that the trace holds no SMTP exchange; a case or a Discussion sentence backed by one.
-4. **Two claims have no case.** "Delivery is asynchronous" has neither case nor citation. "A `Received:` line naming `shop.example.com` and the time": the pattern in `stored-adds-headers` accepts any text after `ESMTPA;`, so the time is not checked. To satisfy: cite or drop the first; drop "and the time", or add a case whose pattern matches a date.
+1. **The trace does not show every byte as sent, and the Discussion did not say so.** In the probe, each byte of an accented letter and a tab showed as a dot, and a body line starting with a dot showed with two. A reader looking for what the app sent could blame the app for either. Added to the Discussion in `recipe.adoc`, with ASCII spelled out and <<rfc5321>> cited for the added dot. Rubric 5.
+2. **Added a missing case, `wire-not-text`,** at the end of `recipe.yml`, to hold finding 1: it sends a two-line message from standard input with an accented Subject and a line starting with a dot. The case checks the accented bytes and the dot; the tab was seen only in the probe and the Discussion's "any other byte" covers it. It comes after `fixed`, so no earlier case reads its exchange.
+3. **"The error a missing message gives" had no case.** Added the missing case `missing-message-is-an-error` (exit 21) to `recipe.yml`, and said the exit code in the Discussion. Rubric 4.
+4. The Discussion named `-X` only for `STATUS`. It now shows `-X "FETCH 1 FLAGS"` too. Rubric 6.
 
-Fixed by the reviewer, in `recipe.adoc` only:
+No existing case was changed. `verify.py` rewrote `verified.yml`; `build.py` rewrote the generated files.
 
-5. "`--trace-ascii` writes every byte of every exchange" contradicted the later `****`. It now says "the bytes of every exchange ... except what a login carries". The comment above `servers:` in `recipe.yml` still says "every byte"; the author should change it with the other edits.
-6. Spelled out Portable Operating System Interface (POSIX), Uniform Resource Locator (URL) and Challenge-Response Authentication Mechanism with Message Digest 5 (CRAM-MD5). Rubric 9.
-7. Said in the Discussion that the trace carries a line longer than 64 bytes over onto the next, and replaced "prints the dialogue a line at a time" with "as the trace lays it out". This stops the prose overstating; it does not close finding 2. The 64-byte break was seen in the hand probe and has no case yet.
-
-No case was changed or added. `verify.py` rewrote `verified.yml`; `build.py` rewrote the generated files.
-
-Checked and sound: the six cases pass; the login's password did not appear in the probe's trace; a refused recipient shows in the dialogue as `550 5.7.1 Relaying denied`.
+Checked and sound: the four findings of the earlier review that were left to the author are satisfied. The Solution block sends and then reads the trace. Every probed line length came out of `dialogue.sh` whole; the only differences from the file sent were those in finding 1. A trace with no SMTP exchange gets its own message and exit 1. The `Received:` date is matched by the pattern. A refused recipient shows in the dialogue as `550 5.7.1 Relaying denied`. Without `--crlf` the send was still answered 250, but the whole message arrived as one line, which bears out "the line ends mail needs".

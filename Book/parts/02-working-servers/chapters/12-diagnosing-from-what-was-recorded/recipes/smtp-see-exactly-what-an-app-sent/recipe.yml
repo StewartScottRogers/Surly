@@ -10,10 +10,11 @@ curl-options: [-s, -S, --crlf, -u, --mail-from, --mail-rcpt, -T, -w, -o, -X, --n
 exit-codes: [0]
 references: [surl-readme, curl-manual, rfc5321, rfc5322]
 
-# order.eml is the shop app's shipping notice to Ann. The app's settings still name a test address,
-# test@example.com, as the envelope recipient. dialogue.sh reads one exchange out of surl's trace.
+# order.eml is the shop app's shipping notice to Ann; its Subject line is longer than the 64 bytes
+# the trace shows in a row. The app's settings still name a test address, test@example.com, as the
+# envelope recipient. dialogue.sh reads one exchange out of surl's trace.
 fixtures:
-  order.eml: "From: app@example.com\nTo: ann@example.com\nSubject: Your order has shipped\n\nOrder 1042 left the warehouse today.\n"
+  order.eml: "From: app@example.com\nTo: ann@example.com\nSubject: Your order 1042 has shipped and should reach you within three working days\n\nOrder 1042 left the warehouse today.\n"
   dialogue.sh: |
     #!/bin/sh
     # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
@@ -21,47 +22,80 @@ fixtures:
     # waits (at most 10 s) until surl has ended it, then prints its dialogue, one line per protocol
     # line: C: for what the client sent, S: for what surl answered. With FIRST, it starts at the
     # first client line that begins with FIRST.
+    # The trace shows at most 64 bytes in a row, so a longer line comes in pieces. A line has
+    # ended only where the next offset, or the block's size, leaves room for the CR and LF that
+    # the trace does not show; until then the script joins the pieces.
     trace=$1
     n=$(grep 'opened: smtp ' "$trace" | tail -n 1 | sed 's/^#\([0-9]*\) .*/\1/')
+    if [ -z "$n" ]; then echo "no SMTP exchange in $trace" >&2; exit 1; fi
     tries=0
     until grep -q "^#$n \* Exchange $n ended" "$trace"; do
       tries=$((tries + 1))
       if [ "$tries" -gt 10 ]; then echo "exchange $n has not ended" >&2; exit 1; fi
       sleep 1
     done
-    tr -d '\r' < "$trace" | awk -v n="$n" -v first="$2" '
+    tr -d '\r' < "$trace" | LC_ALL=C awk -v n="$n" -v first="$2" '
+      function hex(s,   i, v) {
+        for (i = 1; i <= length(s); i++) v = v * 16 + index("0123456789abcdef", substr(s, i, 1)) - 1
+        return v + 0
+      }
+      function show() {
+        if (!held) return
+        if (!on && from == "C" && index(line, first) == 1) on = 1
+        if (on) print from ": " line
+        held = 0; line = ""
+      }
+      function close_block() {
+        if (who != "" && size > next_at) show()
+        who = ""
+      }
+      function open_block(dir) {
+        if (held && from != dir) show()
+        who = dir; size = $(NF - 2) + 0; next_at = -1
+      }
       BEGIN { on = (first == "") }
-      index($0, "#" n " <= Recv data") == 1 { who = "C"; next }
-      index($0, "#" n " => Send data") == 1 { who = "S"; next }
-      /^#/ { who = ""; next }
-      who != "" && /^[0-9a-f][0-9a-f][0-9a-f][0-9a-f]: / {
-        line = substr($0, 7)
-        if (!on && who == "C" && index(line, first) == 1) on = 1
-        if (on) print who ": " line
-      }'
+      /^#/ {
+        close_block()
+        if (index($0, "#" n " <= Recv data") == 1) open_block("C")
+        if (index($0, "#" n " => Send data") == 1) open_block("S")
+        next
+      }
+      who != "" && /^[0-9a-f]+: / {
+        colon = index($0, ":")
+        at = hex(substr($0, 1, colon - 1))
+        if (next_at >= 0 && at > next_at) show()
+        piece = substr($0, colon + 2)
+        line = line piece; from = who; held = 1; next_at = at + length(piece)
+      }
+      END { close_block(); show() }'
 
 # One surl: SMTP for the app, IMAP to look in the mailboxes, one mail store. --trace-ascii keeps
-# every byte of every exchange in smtp.trace, with surl's log lines between them.
+# the bytes of every exchange in smtp.trace, except what a login carries, with surl's log lines
+# between them. quiet is a second surl whose SMTP listener nothing connects to, so its trace holds
+# no exchange; ready: none, because a port probe would be a connection.
 servers:
   main:
     command: surl --trace-ascii smtp.trace --mail-domain example.com --mailbox app@example.com:apppass --mailbox ann@example.com:annpass --mailbox test@example.com:testpass smtp://127.0.0.1:{{port}}/ imap://127.0.0.1:{{port2}}/
     ready: port
+  quiet:
+    command: surl --trace-ascii quiet.trace smtp://127.0.0.1:{{port3}}/
+    ready: none
 
 cases:
-  - id: app-sees-success
-    claim: The app sends Ann's shipping notice with the test address left in its settings; curl exits 0 and the server's last reply is 250, so the app has nothing to report.
-    run: curl -sS --crlf -u app@example.com:apppass --mail-from app@example.com --mail-rcpt test@example.com -T order.eml -o {{null}} -w "%{response_code}\n" smtp://127.0.0.1:{{port}}/shop.example.com
+  - id: no-exchange
+    claim: Run on a trace that holds no SMTP exchange, as when the app never connected, the script says so and exits 1.
+    run: sh dialogue.sh quiet.trace 2>&1
     expect:
-      exit: 0
-      stdout: "250\n"
+      exit: 1
+      stdout: "no SMTP exchange in quiet.trace\n"
 
   - id: solution
     role: solution
-    claim: From MAIL FROM on, the trace of that exchange shows the envelope sender app@example.com, the envelope recipient test@example.com with 250 Recipient OK, and after DATA the message itself, whose To header names Ann, then 250 Message accepted.
-    run: sh dialogue.sh smtp.trace "MAIL FROM"
+    claim: The app sends Ann's shipping notice with the test address left in its settings and is answered 250; from MAIL FROM on, the trace of that exchange shows the envelope sender app@example.com, the envelope recipient test@example.com with 250 Recipient OK, and after DATA the message itself, whose To header names Ann, then 250 Message accepted.
+    run: curl -sS --crlf -u app@example.com:apppass --mail-from app@example.com --mail-rcpt test@example.com -T order.eml -o {{null}} -w "%{response_code}\n" smtp://127.0.0.1:{{port}}/shop.example.com && sh dialogue.sh smtp.trace "MAIL FROM"
     expect:
       exit: 0
-      stdout: "C: MAIL FROM:<app@example.com> SIZE=112\nS: 250 2.1.0 Sender OK\nC: RCPT TO:<test@example.com>\nS: 250 2.1.5 Recipient OK\nC: DATA\nS: 354 End data with <CR><LF>.<CR><LF>\nC: From: app@example.com\nC: To: ann@example.com\nC: Subject: Your order has shipped\nC: \nC: Order 1042 left the warehouse today.\nC: .\nS: 250 2.0.0 Message accepted\nC: QUIT\nS: 221 2.0.0 Bye\n"
+      stdout: "250\nC: MAIL FROM:<app@example.com> SIZE=164\nS: 250 2.1.0 Sender OK\nC: RCPT TO:<test@example.com>\nS: 250 2.1.5 Recipient OK\nC: DATA\nS: 354 End data with <CR><LF>.<CR><LF>\nC: From: app@example.com\nC: To: ann@example.com\nC: Subject: Your order 1042 has shipped and should reach you within three working days\nC: \nC: Order 1042 left the warehouse today.\nC: .\nS: 250 2.0.0 Message accepted\nC: QUIT\nS: 221 2.0.0 Bye\n"
 
   - id: landed-in-test
     claim: The notice went where the envelope said; once the test mailbox's message 1 exists, waited for a try a second for at most ten, the test mailbox holds one message and Ann's none.
@@ -77,12 +111,19 @@ cases:
       exit: 0
       stdout: "C: EHLO shop.example.com\nC: AUTH CRAM-MD5\nC: ****\n"
 
+  - id: long-line-in-pieces
+    claim: The trace itself breaks the Subject line, which is longer than 64 bytes, into two pieces, at offsets 002c and 006c; the script prints it as one line.
+    run: 'grep -A 1 ": Subject: " smtp.trace && sh dialogue.sh smtp.trace | grep "^C: Subject: "'
+    expect:
+      exit: 0
+      stdout: "002c: Subject: Your order 1042 has shipped and should reach you within\n006c:  three working days\nC: Subject: Your order 1042 has shipped and should reach you within three working days\n"
+
   - id: stored-adds-headers
-    claim: The stored copy is not byte for byte what the trace shows; surl puts Return-Path, the envelope sender, and a Received line above the headers the app sent.
+    claim: The stored copy is not byte for byte what the trace shows; surl puts Return-Path, the envelope sender, and a Received line, which names shop.example.com and ends in the date and time, above the headers the app sent.
     run: curl -sS -u test@example.com:testpass "imap://127.0.0.1:{{port2}}/INBOX;UID=1;SECTION=HEADER.FIELDS%20(RETURN-PATH%20RECEIVED%20TO)"
     expect:
       exit: 0
-      stdout-matches: '^Return-Path: <app@example\.com>\r?\nReceived: from shop\.example\.com \(\[127\.0\.0\.1\]\) by surl with ESMTPA; [^\n]+\nTo: ann@example\.com\r?\n\r?\n$'
+      stdout-matches: '^Return-Path: <app@example\.com>\r?\nReceived: from shop\.example\.com \(\[127\.0\.0\.1\]\) by surl with ESMTPA; [A-Z][a-z]{2}, \d{1,2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} [+-]\d{4}\r?\nTo: ann@example\.com\r?\n\r?\n$'
 
   - id: fixed
     claim: With the app's setting corrected and the notice sent again, the trace of the new exchange names Ann in RCPT TO.
@@ -90,3 +131,16 @@ cases:
     expect:
       exit: 0
       stdout: "C: RCPT TO:<ann@example.com>\n"
+
+  - id: missing-message-is-an-error
+    claim: Asking for the flags of a message the test mailbox does not hold is an error to curl, which exits 21.
+    run: curl -sS -o {{null}} -u test@example.com:testpass -X "FETCH 99 FLAGS" imap://127.0.0.1:{{port2}}/INBOX
+    expect:
+      exit: 21
+
+  - id: wire-not-text
+    claim: The trace shows each byte outside printable ASCII, here the two that encode an accented e, as a dot, and a message line that starts with a dot with the second dot added to it for sending.
+    run: 'printf "Subject: caf\303\251\n\n.5 off today\n" | curl -sS --crlf -u app@example.com:apppass --mail-from app@example.com --mail-rcpt ann@example.com -T - smtp://127.0.0.1:{{port}}/shop.example.com && sh dialogue.sh smtp.trace | grep -e "^C: Subject: " -e "off today"'
+    expect:
+      exit: 0
+      stdout: "C: Subject: caf..\nC: ..5 off today\n"
