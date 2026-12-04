@@ -1,0 +1,7 @@
+<workflowTrace>
+    <Receive><expectedMessages><ClientHello/></expectedMessages></Receive>
+    <Send><messages><ServerHello><extensions><ECPointFormat/><RenegotiationInfoExtension/></extensions></ServerHello><Certificate>
+        <certificatesListLength><IntegerAddModification><summand>1</summand></IntegerAddModification></certificatesListLength>
+    </Certificate><ServerHelloDone/></messages></Send>
+    <GenericReceive/>
+</workflowTrace>

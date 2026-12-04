@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "listen_address": ":2121",
+  "public_host": "127.0.0.1",
+  "passive_transfer_port_range": { "start": 2122, "end": 2130 },
+  "tls_required": "ClearOrEncrypted",
+  "tls": { "server_cert": { "cert": "/app/cert.pem", "key": "/app/key.pem" } },
+  "extensions": { "enable_hash": true },
+  "logging": { "ftp_exchanges": true, "file_accesses": true },
+  "accesses": [
+    { "user": "test", "pass": "secret", "fs": "os", "params": { "basePath": "/tmp" } },
+    { "user": "ro", "pass": "secret", "fs": "os", "read_only": true, "params": { "basePath": "/tmp" } }
+  ]
+}
