@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 // An agent starts a server with a 1 KiB request-head limit through surl-mcp and fetches from it
 // through curl-mcp with a long cookie. Run: dotnet run refuse-big-heads.cs -- <case>
-//   big        a 1,200-byte cookie under the 1 KiB limit (the default)
+//   big        a 1,200-byte cookie against the 1 KiB limit (run when no case is named)
 //   small      a 600-byte cookie under the same limit
 //   default    the 1,200-byte cookie, with surl's own limit left in place
 //   recorded   the 1,200-byte cookie, then what the server says it sent back
@@ -70,10 +70,11 @@ if (which == "recorded")
     for (DateTime deadline = DateTime.UtcNow.AddSeconds(10); ; await Task.Delay(100))
     {
         CallToolResult exchanges = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = server });
-        JsonElement last = exchanges.StructuredContent!.Value.GetProperty("exchanges").EnumerateArray().Last();
-        sent = string.Concat(last.GetProperty("chunks").EnumerateArray()
-            .Where(c => c.GetProperty("direction").GetString() == "sent")
-            .Select(c => c.GetProperty("data").GetString()));
+        JsonElement[] all = [.. exchanges.StructuredContent!.Value.GetProperty("exchanges").EnumerateArray()];
+        if (all.Length > 0)
+            sent = string.Concat(all[^1].GetProperty("chunks").EnumerateArray()
+                .Where(c => c.GetProperty("direction").GetString() == "sent")
+                .Select(c => c.GetProperty("data").GetString()));
         if (sent.Contains("\r\n") || DateTime.UtcNow >= deadline) break;
     }
     Console.WriteLine($"get_exchanges: sent {sent.Split("\r\n")[0]}");

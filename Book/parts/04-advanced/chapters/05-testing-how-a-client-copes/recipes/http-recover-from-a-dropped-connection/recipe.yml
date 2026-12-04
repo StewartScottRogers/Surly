@@ -7,7 +7,7 @@ protocols: [http]
 tier: advanced
 surl-options: [--directory, --fault]
 curl-options: [-s, -w, --retry, --retry-all-errors]
-exit-codes: [0, 56]
+exit-codes: [0, 2, 56, 124]
 references: [surl-readme, curl-manual]
 
 fixtures:
@@ -67,3 +67,19 @@ cases:
     expect:
       exit: 0
       stdout-matches: 'A rule at the `accept` stage spends one of its `times` on every connection it matches, a readiness probe that opens and closes without a byte included'
+
+  - id: path-needs-command-stage
+    claim: Without stage, a drop rule acts at the accept stage, where there is no path to match, so surl refuses the rule and exits 2.
+    run: surl --fault "drop;path=/hello.txt;times=1" http://127.0.0.1:0/
+    timeout: 30
+    expect:
+      exit: 2
+      stderr-matches: 'key path cannot be given at stage accept'
+
+  - id: folder-held
+    claim: A second surl cannot serve a folder that a running surl holds; it exits 124.
+    run: surl --directory site http://127.0.0.1:0/
+    timeout: 30
+    expect:
+      exit: 124
+      stderr-matches: 'is in use by another surl process'

@@ -10,7 +10,7 @@ tier: advanced
 surface: mcp
 mcp-tools: [start_server, transfer, get_exchanges]
 exit-codes: [0]
-references: [surl-readme, curl-readme]
+references: [surl-readme, curl-readme, rfc6585]
 
 fixtures: {}
 

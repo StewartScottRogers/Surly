@@ -4,6 +4,7 @@
 //   retry      the curl tool with --retry 1 --retry-all-errors (the default)
 //   retry-alone  the curl tool with --retry 1 only
 //   transfer   transfer twice: it makes no retry of its own
+//   other-path two requests for another path on one connection: the rule does not act
 #:package ModelContextProtocol.Core@2.4.0
 
 using System.Text.Json;
@@ -47,6 +48,18 @@ if (which is "retry" or "retry-alone")
         ["args"] = which == "retry"
             ? new[] { "-s", "--retry", "1", "--retry-all-errors", "-w", "%{num_retries}\n", url }
             : new[] { "-s", "--retry", "1", "-w", "%{num_retries}\n", url },
+    });
+    JsonElement answer = JsonDocument.Parse(ran.Content.OfType<TextContentBlock>().Single().Text).RootElement;
+    string output = answer.GetProperty("standardOutput").GetProperty("content").GetString()!;
+    Console.WriteLine($"curl: exit {answer.GetProperty("exitCode")}, {output.Replace("\n", " | ").TrimEnd(' ', '|')}");
+}
+else if (which == "other-path")
+{
+    // Two requests for a path the rule does not name, on one connection.
+    string other = url.Replace("hello.txt", "other.txt");
+    CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?>
+    {
+        ["args"] = new[] { "-s", "-w", "%{http_code} %{num_connects}\n", other, other },
     });
     JsonElement answer = JsonDocument.Parse(ran.Content.OfType<TextContentBlock>().Single().Text).RootElement;
     string output = answer.GetProperty("standardOutput").GetProperty("content").GetString()!;

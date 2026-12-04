@@ -8,7 +8,7 @@ tier: advanced
 surl-options: [--directory, --max-request-head]
 curl-options: [-H, -s, -o, -w, -D, -f]
 exit-codes: [0, 2, 22]
-references: [surl-readme, curl-manual]
+references: [surl-readme, curl-manual, rfc6585]
 
 # Each cookie file is one header line for curl -H @file: a cookie of 1,200 bytes and one of 600.
 fixtures:
@@ -56,6 +56,13 @@ cases:
     expect:
       exit: 0
       stdout-matches: '^HTTP/1\.1 431 Request Header Fields Too Large\r?\n.*Content-Length: 36\r?\nConnection: close\r?\n'
+
+  - id: body-repeats-the-status
+    claim: The body of the 431 is one line of text that repeats the status code and reason.
+    run: curl -s -H @big-cookie.txt http://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "431 Request Header Fields Too Large\n"
 
   - id: fail-on-431
     claim: With -f, curl treats the 431 as an error and exits 22.

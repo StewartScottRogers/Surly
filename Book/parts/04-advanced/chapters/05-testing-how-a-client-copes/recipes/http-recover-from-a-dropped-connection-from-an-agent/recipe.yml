@@ -38,3 +38,11 @@ cases:
     expect:
       exit: 0
       stdout: "add_fault: f1\ntransfer 1: curl exit 56, tool error: yes\ntransfer 2: 200 hello from surl\nlist_servers: exchange_count 2\nget_events: 1 fault_applied\nlist_faults: f1 remaining 0\n"
+
+  - id: other-path
+    claim: A rule with path=/hello.txt does not act on requests for another path, and the server counts two requests on one connection as one exchange.
+    program: recover.cs
+    args: [other-path]
+    expect:
+      exit: 0
+      stdout: "add_fault: f1\ncurl: exit 0, 404 Not Found | 404 1 | 404 Not Found | 404 0\nlist_servers: exchange_count 1\nget_events: 0 fault_applied\nlist_faults: f1 remaining 1\n"

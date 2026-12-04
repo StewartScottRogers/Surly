@@ -71,6 +71,14 @@ cases:
       exit: 78
       stderr-matches: 'A003 OK \[READ-WRITE\] SELECT completed\s+[\s\S]*A004 UID FETCH 1 BODY\[TEXT\]\s+[\s\S]*A004 NO \[SERVERBUG\] fetch failed'
 
+  # Added in review: the Discussion compares the refused fetch with an absent message.
+  - id: absent-message
+    claim: A fetch of a UID the folder does not hold is answered OK with no message, and curl exits 78 as it does for the refused fetch.
+    run: curl -v -o {{null}} -u fay@example.com:faypass "imap://127.0.0.1:{{port2}}/INBOX;UID=99;SECTION=TEXT"
+    expect:
+      exit: 78
+      stderr-matches: 'A004 UID FETCH 99 BODY\[TEXT\]\s+[\s\S]*A004 OK FETCH completed'
+
   - id: select-fails
     claim: A rule can name another command; the first SELECT of Dee's session is answered NO and curl exits 67, "Select failed".
     run: curl -sS -u dee@example.com:deepass "imap://127.0.0.1:{{port2}}/INBOX?ALL"

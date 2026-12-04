@@ -3,7 +3,7 @@ key: review-http-refuse-an-oversized-request-head-in-csharp
 kind: review
 recipe: http-refuse-an-oversized-request-head-in-csharp
 depends: []
-status: ready
+status: done
 ## Why
 ADR-0006 item 2: a recipe is `proposed` only after an independent review. Its review.md says `Verdict: drafted, ready for review`, which no separate review lane gave.
 ## Acceptance
@@ -11,3 +11,8 @@ ADR-0006 item 2: a recipe is `proposed` only after an independent review. Its re
 - [ ] Any fix the reviewer makes passes lint, verify and build again
 ## Log
 - 2026-12-03 planner (`Factory/plan_reviews.py`): queued; verdict was `drafted, ready for review`.
+- 2026-12-04 14:48 lane-1: started as reviewer
+- 2026-12-04 14:49 lane-1: verify http-refuse-an-oversized-request-head-in-csharp: exit 0: http-refuse-an-oversized-request-head-in-csharp: verified
+- 2026-12-04 14:49 lane-1: review of http-refuse-an-oversized-request-head-in-csharp: a separate reviewer run started
+- 2026-12-04 14:52 lane-1: review of http-refuse-an-oversized-request-head-in-csharp: the reviewer run ended after 3 min, exit 0
+- 2026-12-04 14:52 lane-1: reviewed: send back; the findings are revision task 0233-revise-http-refuse-an-oversized-request-head-in-csharp.md

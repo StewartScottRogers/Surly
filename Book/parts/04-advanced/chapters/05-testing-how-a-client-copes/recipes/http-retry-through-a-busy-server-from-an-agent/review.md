@@ -1,9 +1,14 @@
 <!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
 # Review: http-retry-through-a-busy-server-from-an-agent
-Verdict: drafted, ready for review
-Checked against local builds on 2026-11-20 (not releases): surl 1.0.0 (Surl commit 9ad60d80c), Curl port (Curl commit 7d167fa10a), Curl.Api 0.2.0, Surl.Api 1.0.0, surl-mcp 1.0.0, curl-mcp 0.1.0.0, ModelContextProtocol.Core 2.2.0: 4 cases pass on windows.
+Verdict: accept with fixes
+
+Checked against `recipe.yml`, `recipe.adoc`, `busy.cs`, `verified.yml`, `Book/REVIEW.md`, the `--retry` entry of the pinned `curl --manual`, and a fresh `verify.py` run on Windows with the `.rel/p23` pins (Surl release v0.1.16, Curl release v0.4.0-preview.8, ModelContextProtocol.Core 2.4.0), 2026-12-04: 4 of 4 cases pass.
+
 ## Findings
-1. Warm-up transfer to /health.txt before the clock; the timing claim is a range. Request counts come from the received chunks of get_exchanges.
-2. surl-mcp and curl-mcp are not on PATH outside verify, so the program only runs under verify.
-Re-pinned to Surl a423807a5d / Curl 0680b97577: each 503 now carries the body 503 Service Unavailable in standardOutput (BL-1444).
-3. Bounded wait before reading the server's record (CI race sweep).
+
+All fixed by the reviewer in `recipe.adoc`. No case was added or changed.
+
+1. Rubric 8: the Discussion did not say where the two hosts are found or what `mcp.json` is for. Added "from `PATH`" and a clause saying `mcp.json` is the same configuration for an agent's own client.
+2. Rubric 9: "URL" was not spelled out on first use. Now "Uniform Resource Locator (URL)".
+3. Rubric 9: "ID" was an unexplained abbreviation. Now "identifier".
+4. Rubric 5: "The rule is added after the server started, so nothing else had a chance to spend it" did not follow, since a client could ask after the rule is added. Replaced with what the program does: it does not ask for `/report.txt` between adding the rule and the timed fetch.

@@ -47,6 +47,14 @@ cases:
       exit: 0
       stdout-matches: '^200 [5-9]\.\d+$'
 
+  - id: slow-itself
+    claim: path=/slow holds /slow itself too; it is answered only after the five-second hold, with 404 because it names a folder.
+    run: curl -s -o {{null}} -w "%{http_code} %{time_total}" http://127.0.0.1:{{port}}/slow
+    timeout: 30
+    expect:
+      exit: 0
+      stdout-matches: '^404 [5-9]\.\d+$'
+
   - id: segment-prefix
     claim: path=/slow matches /slow and what is under it, segment by segment, not every path that starts with those letters; /slowness.txt is fast.
     run: curl -s -m 2 http://127.0.0.1:{{port}}/slowness.txt

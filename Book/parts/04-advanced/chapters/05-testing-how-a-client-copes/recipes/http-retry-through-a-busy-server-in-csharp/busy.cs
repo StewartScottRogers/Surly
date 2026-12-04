@@ -34,7 +34,7 @@ await using CurlClient client = CurlClient.Create();
 await Fetch("health.txt");
 
 // A busy answer is a response, not an exception; these are the statuses curl --retry counts as transient.
-int[] transient = [408, 429, 500, 502, 503, 504];
+int[] transient = [408, 429, 500, 502, 503, 504, 522, 524];
 var clock = Stopwatch.StartNew();
 int retries = 0, status;
 for (int attempt = 1; ; attempt++)

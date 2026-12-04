@@ -7,7 +7,7 @@ protocols: [http]
 tier: advanced
 surl-options: [--directory, --fault, -v, --log-file]
 curl-options: [--no-progress-meter, -s, -f, -w, --retry, --retry-delay]
-exit-codes: [0, 22]
+exit-codes: [0, 2, 22, 124]
 references: [surl-readme, curl-manual, rfc9110]
 
 fixtures:
@@ -15,6 +15,8 @@ fixtures:
   site/health.txt: "up\n"
   few/report.txt: "report ready\n"
   timed/report.txt: "report ready\n"
+  scoped/report.txt: "report ready\n"
+  scoped/health.txt: "up\n"
   timed.sh: |
     #!/bin/sh
     # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
@@ -39,6 +41,9 @@ servers:
     ready: port
   timed:
     command: surl --directory timed --fault "error;scheme=http;reply=503;path=/report.txt;times=1" http://127.0.0.1:{{port3}}/
+    ready: port
+  scoped:
+    command: surl --directory scoped --fault "error;scheme=http;reply=503;path=/report.txt;times=2" http://127.0.0.1:{{port4}}/
     ready: port
 
 cases:
@@ -102,3 +107,33 @@ cases:
     expect:
       exit: 0
       stdout: "waited at least 1 second\n"
+
+  - id: other-path-served-while-rule-unspent
+    claim: On a server whose rule has answered nothing yet, /health.txt is served at once while the next request, for /report.txt, is still answered 503.
+    run: curl -s -w "%{http_code} %{num_retries}\n" http://127.0.0.1:{{port4}}/health.txt http://127.0.0.1:{{port4}}/report.txt
+    expect:
+      exit: 0
+      stdout: "up\n200 0\n503 Service Unavailable\n503 0\n"
+
+  - id: server-warns-of-fault-rule
+    claim: On start surl warns that the fault rule makes the server misbehave on purpose; with --log-file the warning is in the log.
+    run: grep -c "1 fault rule(s) make this server misbehave on purpose" surl.log
+    expect:
+      exit: 0
+      stdout: "1\n"
+
+  - id: reply-must-be-an-error-status
+    claim: surl refuses an HTTP error rule whose reply is 200, and exits 2.
+    run: surl --directory site --fault "error;scheme=http;reply=200;path=/report.txt;times=2" http://127.0.0.1:{{port5}}/
+    timeout: 30
+    expect:
+      exit: 2
+      stderr-contains: "key reply does not fit the http error shape"
+
+  - id: folder-held-by-one-surl
+    claim: A second surl told to serve a folder that a running surl holds refuses to start, and exits 124.
+    run: surl --directory site http://127.0.0.1:{{port5}}/
+    timeout: 30
+    expect:
+      exit: 124
+      stderr-contains: "is in use by another surl process"

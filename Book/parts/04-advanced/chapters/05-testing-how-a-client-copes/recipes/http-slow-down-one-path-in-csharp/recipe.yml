@@ -39,3 +39,12 @@ cases:
     expect:
       exit: 0
       stdout: "/slowness.txt: 200 OK, within 10 s\n/slow/report.txt: CurlException 28 (OperationTimedOut), within 10 s\n"
+
+  - id: slow-itself
+    claim: Path /slow holds /slow itself too, and without Times the rule holds every matching request; /slow and /slow/report.txt fetched at once with a two-second limit both fail with CurlException 28.
+    program: slow-path.cs
+    args: ["2", "/slow"]
+    timeout: 90
+    expect:
+      exit: 0
+      stdout-matches: '^(/slow: CurlException 28 \(OperationTimedOut\), within 10 s\n/slow/report\.txt: CurlException 28 \(OperationTimedOut\), within 10 s\n|/slow/report\.txt: CurlException 28 \(OperationTimedOut\), within 10 s\n/slow: CurlException 28 \(OperationTimedOut\), within 10 s\n)$'

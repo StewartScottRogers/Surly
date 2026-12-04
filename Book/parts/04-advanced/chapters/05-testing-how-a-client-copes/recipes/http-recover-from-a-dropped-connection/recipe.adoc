@@ -17,7 +17,7 @@ include::.generated/solution.adoc[]
 
 ==== Discussion
 
-`--fault "drop;stage=command;path=/hello.txt;times=1"` is one fault rule. `drop` cuts the connection with nothing written back. `stage=command` makes the rule wait until a request has arrived, and `path=/hello.txt` limits it to requests for that path. `times=1` spends the rule after one use, so every request after the first is served from `site`, the folder `--directory site` serves. The quotes keep the semicolons from the shell.
+`--fault "drop;stage=command;path=/hello.txt;times=1"` is one fault rule. `drop` cuts the connection with nothing written back. `stage=command` makes the rule wait until a request has arrived, and `path=/hello.txt` limits it to requests for that path. `times=1` spends the rule after one use, so later requests are served from `site`, the folder `--directory site` serves. The quotes keep the semicolons from the shell.
 
 `stage=command` matters for a second reason. A rule at the `accept` stage, which is where a `drop` acts without `stage`, spends one of its `times` on every connection it matches, even one that opens and closes without sending a byte (see <<http-inject-a-fault>>). A script that checks the port is open before it starts its test would spend a `times=1` rule on that check, and the test would see no drop at all.
 

@@ -38,3 +38,11 @@ cases:
     expect:
       exit: 0
       stdout: "attempt 1: CurlException 56 (RecvError)\nattempt 2: 200 hello from surl\nretries: 1\nexchanges: 2\nfault applied: 1\nf1 remaining: 0\n"
+
+  - id: other-path
+    claim: The rule is limited to /hello.txt; a request for /other.txt is served at once, and the rule is not applied and keeps its one use.
+    program: recover.cs
+    args: ["1", "other.txt"]
+    expect:
+      exit: 0
+      stdout: "attempt 1: 200 left alone\nretries: 0\nexchanges: 1\nfault applied: 0\nf1 remaining: 1\n"
