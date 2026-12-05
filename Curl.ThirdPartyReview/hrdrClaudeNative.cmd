@@ -17,7 +17,8 @@ REM  WHAT THIS IS
 REM  ------------
 REM  A single, self-contained batch file. Email it to yourself, run it on a bare
 REM  Windows machine, and in one execution it stands up a working dev environment
-REM  for the Curl project -- no other files required.
+REM  for the Curl.ThirdPartyReview folder of the Surly monorepo -- no other
+REM  files required.
 REM
 REM  It performs these steps, each a no-op if already satisfied:
 REM
@@ -26,9 +27,9 @@ REM      [2/8] Ensure Node.js / npm  (installs via winget if missing)
 REM      [3/8] Ensure Claude Code    (installs/updates via npm)
 REM      [4/8] Ensure ByteRover      (byterover-cli: installs/updates, registers MCP)
 REM      [5/8] Ensure herdr          (installs/updates the terminal multiplexer)
-REM      [6/8] Clone / update repo   (into %USERPROFILE%\Curl)
+REM      [6/8] Clone / update repo   (Surly, into %USERPROFILE%\Surly)
 REM      [7/8] Ensure herdr server   (starts a compatible one if needed)
-REM      [8/8] Launch Claude         (as a tracked pane anchored to the repo)
+REM      [8/8] Launch Claude         (as a tracked pane in Curl.ThirdPartyReview)
 REM
 REM  Claude shows up as a tracked "Claude" pane in herdr's sidebar; its live state
 REM  (idle / working / blocked) is reported by herdr's native Claude integration
@@ -37,10 +38,14 @@ REM  are installed, running each install unless status confirms it already is.
 REM
 REM  WHERE IT RUNS THE REPO FROM
 REM  ---------------------------
-REM  * Script file sits in the root of ANY git checkout -> uses that checkout
-REM    as-is, whatever repository it belongs to.
-REM  * Script file sits anywhere else (e.g. Downloads) -> clones a fresh copy into
-REM    %USERPROFILE%\Curl.
+REM  This folder used to be its own repository; since 2026-12-05 it is the
+REM  Curl.ThirdPartyReview folder of the Surly monorepo (Surly's ADR-0015).
+REM  * Script file sits in Curl.ThirdPartyReview of a Surly checkout -> uses that
+REM    checkout as-is and never pulls or changes it.
+REM  * Script file sits anywhere else (e.g. Downloads) -> clones (or fast-forwards)
+REM    Surly in %USERPROFILE%\Surly.
+REM  Either way Claude starts in the checkout's Curl.ThirdPartyReview folder, so
+REM  that folder's CLAUDE.md governs the session.
 REM
 REM  REQUIREMENTS ON A BARE MACHINE
 REM  ------------------------------
@@ -68,20 +73,26 @@ REM ----------------------------------------------------------------------------
 REM  Configuration
 REM -----------------------------------------------------------------------------
 if not defined CLAUDE_MODEL set "CLAUDE_MODEL=opus"
-set "REPO_URL=https://github.com/StewartScottRogers/Curl.git"
-set "DEFAULT_REPO_DIR=%USERPROFILE%\Curl"
-REM  The herdr workspace Claude always opens in. Step 8 reuses the workspace with
-REM  this label, or creates it when none exists yet.
-set "HERDR_WORKSPACE_LABEL=Curl"
+set "REPO_URL=https://github.com/StewartScottRogers/Surly.git"
+set "DEFAULT_REPO_DIR=%USERPROFILE%\Surly"
+REM  The folder of the monorepo Claude works in.
+set "WORK_SUBDIR=Curl.ThirdPartyReview"
+REM  The herdr workspace Claude always opens in: the same one Surly's root launcher
+REM  uses, so all Surly tabs sit together. Step 8 reuses the workspace with this
+REM  label, or creates it when none exists yet.
+set "HERDR_WORKSPACE_LABEL=Surly"
 
 REM  Decide which checkout to use. %~dp0 is the folder this script lives in (with a
-REM  trailing backslash, which we strip so the path quotes cleanly later). If that
-REM  folder is any git checkout we use it in place -- nothing here is tied to one
-REM  project -- otherwise we fall back to the clone location and clone in step 6.
+REM  trailing backslash, which we strip so the path quotes cleanly later). If its
+REM  parent is a git checkout (the script sits in Curl.ThirdPartyReview of Surly)
+REM  we use that checkout in place; otherwise we fall back to the clone location
+REM  and clone in step 6.
 set "SELF_DIR=%~dp0"
 if "%SELF_DIR:~-1%"=="\" set "SELF_DIR=%SELF_DIR:~0,-1%"
+for %%I in ("%SELF_DIR%\..") do set "PARENT_DIR=%%~fI"
+if "%PARENT_DIR:~-1%"=="\" set "PARENT_DIR=%PARENT_DIR:~0,-1%"
 set "REPO_DIR=%DEFAULT_REPO_DIR%"
-if exist "%SELF_DIR%\.git" set "REPO_DIR=%SELF_DIR%"
+if exist "%PARENT_DIR%\.git" set "REPO_DIR=%PARENT_DIR%"
 
 REM  winget is our fallback installer for git and Node.js. Locate it once; a blank
 REM  WINGET means "not available", which is only fatal if a tool actually needs it.
@@ -322,6 +333,11 @@ if not exist "%REPO_DIR%\.git" (
     set "ERRMSG=no repo checkout found at %REPO_DIR%."
     goto :die
 )
+set "WORK_DIR=%REPO_DIR%\%WORK_SUBDIR%"
+if not exist "%WORK_DIR%\CLAUDE.md" (
+    set "ERRMSG=%WORK_DIR% is missing or has no CLAUDE.md; is %REPO_DIR% a Surly checkout?"
+    goto :die
+)
 
 
 REM -----------------------------------------------------------------------------
@@ -381,30 +397,30 @@ REM  counting the claude agents herdr already tracks. The agent itself is
 REM  identified by detection (herdr's integration hook), not by this label, so the
 REM  label is display-only. PowerShell parses herdr's JSON API output for the count.
 REM  Every value handed to PowerShell here and below is read from the environment
-REM  ($env:HERDR, $env:REPO_DIR, ...) rather than pasted into a quoted string, so a
+REM  ($env:HERDR, $env:WORK_DIR, ...) rather than pasted into a quoted string, so a
 REM  path or label containing an apostrophe cannot end the string early.
 set "CLAUDE_COUNT=0"
 for /f "usebackq delims=" %%N in (`powershell -NoProfile -Command "@((& $env:HERDR agent list | ConvertFrom-Json).result.agents | Where-Object { $_.agent -eq 'claude' }).Count"`) do set "CLAUDE_COUNT=%%N"
 set /a LABEL_N=CLAUDE_COUNT+1
 REM  Put the containing folder's name in the tab caption so Claude tabs opened on
 REM  different checkouts/folders are easy to tell apart. %%~nxI is the last path
-REM  component of REPO_DIR (the tab's --cwd), i.e. the folder name.
-for %%I in ("%REPO_DIR%") do set "REPO_NAME=%%~nxI"
+REM  component of WORK_DIR (the tab's --cwd), i.e. the folder name.
+for %%I in ("%WORK_DIR%") do set "REPO_NAME=%%~nxI"
 if "%LABEL_N%"=="1" (set "AGENT_LABEL=Claude - %REPO_NAME%") else (set "AGENT_LABEL=Claude %LABEL_N% - %REPO_NAME%")
 
 REM  Create the pane that will host Claude. Newer herdr (protocol 17+) redesigned
 REM  the launch flow: `agent start` now attaches to an EXISTING pane by id, and the
 REM  cwd/env options moved onto pane/tab creation. So we create a labelled tab
-REM  anchored to the repo (with CLAUDE_MODEL forwarded into its environment) and
+REM  anchored to the working folder (with CLAUDE_MODEL forwarded into its environment) and
 REM  read the new pane's id out of the JSON response.
 REM
 REM  The tab always goes into the workspace labelled HERDR_WORKSPACE_LABEL
-REM  ("Curl"), never into whichever workspace happens to be focused. If that
+REM  ("Surly"), never into whichever workspace happens to be focused. If that
 REM  workspace does not exist yet it is created, and its own first tab hosts
 REM  Claude (renamed to the agent label) so no empty tab is left behind. Either
 REM  way the workspace is then focused so Claude is on screen.
 set "PANE_ID="
-for /f "usebackq delims=" %%P in (`powershell -NoProfile -Command "$ws = @((& $env:HERDR workspace list | ConvertFrom-Json).result.workspaces | Where-Object { $_.label -eq $env:HERDR_WORKSPACE_LABEL })[0]; if ($ws) { $r = (& $env:HERDR tab create --workspace $ws.workspace_id --cwd $env:REPO_DIR --env ('CLAUDE_MODEL=' + $env:CLAUDE_MODEL) --label $env:AGENT_LABEL --focus | ConvertFrom-Json).result } else { $r = (& $env:HERDR workspace create --cwd $env:REPO_DIR --env ('CLAUDE_MODEL=' + $env:CLAUDE_MODEL) --label $env:HERDR_WORKSPACE_LABEL --focus | ConvertFrom-Json).result; & $env:HERDR tab rename $r.tab.tab_id $env:AGENT_LABEL | Out-Null }; & $env:HERDR workspace focus $r.root_pane.workspace_id | Out-Null; $r.root_pane.pane_id"`) do set "PANE_ID=%%P"
+for /f "usebackq delims=" %%P in (`powershell -NoProfile -Command "$ws = @((& $env:HERDR workspace list | ConvertFrom-Json).result.workspaces | Where-Object { $_.label -eq $env:HERDR_WORKSPACE_LABEL })[0]; if ($ws) { $r = (& $env:HERDR tab create --workspace $ws.workspace_id --cwd $env:WORK_DIR --env ('CLAUDE_MODEL=' + $env:CLAUDE_MODEL) --label $env:AGENT_LABEL --focus | ConvertFrom-Json).result } else { $r = (& $env:HERDR workspace create --cwd $env:WORK_DIR --env ('CLAUDE_MODEL=' + $env:CLAUDE_MODEL) --label $env:HERDR_WORKSPACE_LABEL --focus | ConvertFrom-Json).result; & $env:HERDR tab rename $r.tab.tab_id $env:AGENT_LABEL | Out-Null }; & $env:HERDR workspace focus $r.root_pane.workspace_id | Out-Null; $r.root_pane.pane_id"`) do set "PANE_ID=%%P"
 if not defined PANE_ID (
     set "ERRMSG=herdr could not create a pane for Claude."
     goto :die

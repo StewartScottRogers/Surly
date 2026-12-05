@@ -1,10 +1,10 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+This file provides guidance to Claude Code (claude.ai/code) when working in this folder.
 
-## What this repository is
+## What this folder is
 
-This workspace is the `Curl.ThirdPartyReview/` folder of the Surly monorepo (ADR-0015); it was its own repository until 2026-12-05. "This repository" below means this folder: commit reports to Surly, and touch nothing outside the folder. The Surly repository is public, so a report or a file here is public once pushed.
+This workspace is the `Curl.ThirdPartyReview/` folder of the Surly monorepo (ADR-0015); it was its own repository until 2026-12-05. Commit to Surly, and touch nothing outside the folder. The Surly repository is public, so a report or a file here is public once pushed.
 
 A fitness-review workspace, not a codebase. It tests https://github.com/StewartScottRogers/Curl
 (a C# / .NET 10 drop-in port of curl) against the original C curl. Reviews run repeatedly over
@@ -12,10 +12,11 @@ weeks; each run produces exactly one Markdown report in `reports/`. The user cop
 into the .NET Curl repo, where its AI turns each finding into a remediation task.
 
 - `reports/` holds one report per run. Never edit or overwrite an earlier report, except a wording change the user asks for.
-- `RunClaude.cmd` launches Claude Code here.
-- `data/` is the cipher MCP session database. It is git-ignored. Do not read, edit, or delete it.
+- `reports/Done/` holds reports already handed to the .NET Curl repo. Moving a report there, or deleting one, is the user's call, not the agent's.
+- `RunClaude.cmd` launches Claude Code here. `hrdrClaudeNative.cmd` does the same in a herdr pane, in the `Surly` workspace; run from outside a Surly checkout, it first clones Surly into `%USERPROFILE%\Surly`.
+- `data/` is the cipher MCP session database, written in the folder Claude starts in (here, or Surly's root). It is git-ignored in both places. Do not read, edit, or delete it.
 
-There is no build, lint, or test in this repository.
+There is no build, lint, or test in this folder.
 
 ## Running a fitness review
 
@@ -33,7 +34,8 @@ There is no build, lint, or test in this repository.
    Do not rely on a list from an earlier run; the extended set changes.
 4. Test, then write the report (format below) to
    `reports/Curl-Fitness-Review-YYYY-MM-DDTHHMM.md` (local time, e.g. `Curl-Fitness-Review-2026-11-11T1430.md`).
-5. Commit the new report to this repository.
+5. Before committing, search the report for local paths and user names (`C:\Users\…`, the scratchpad path) and replace them with neutral ones: once pushed, it is public.
+6. Commit the new report to Surly. Stage only paths in this folder (`git add -- reports/<file> TestServers.md docker/<server>`), never `git add -A` or `git commit -a`: Surly's working tree often holds other sessions' uncommitted work.
 
 When fanning out to parallel review agents: give each its own port range, have each return findings
 as text (subagents cannot write report files; save them to the scratchpad yourself), and forbid killing
@@ -81,7 +83,7 @@ Right after the header, a **Release readiness verdict** section:
 - "Before claiming drop-in" table: data-loss or silent-wrong-operation findings.
 - Strengths, and limits of the verdict (platforms tested, mocks vs real servers, untested areas).
 - The bar for "drop-in replacement": 0 Critical, 0 High, no data-loss findings, on Windows and at least one Linux build.
-- If an earlier report exists in `reports/`, say which of its blockers are now fixed.
+- If an earlier report exists (in `reports/`, `reports/Done/`, or only in git history: `git log -- reports`), say which of the latest one's blockers are now fixed.
 
 **Part A, Original C curl protocols** (IDs `STD-NNN`) and **Part B, .NET extended protocols**
 (IDs `EXT-NNN`) are always separate sections. Never mix them, and never compare Part B against C
