@@ -9,6 +9,7 @@
 //   wrong          a wrong password at the token endpoint
 //   scope          a token scoped to another repository
 //   pages          the tag list two at a time, following the Link header
+//   anonymous      a registry with AllowAnonymous and no account, listed with no token
 #:package Surly.Surl.Api@0.1.16
 #:package Surly.Curl.Api@0.4.0-preview.8
 
@@ -20,7 +21,7 @@ using Surl.Api;
 
 string mode = args.Length > 0 ? args[0] : "";
 
-// The registry: TLS with a certificate it makes, one account, and the repository demo/app seeded
+// The registry: TLS with a certificate it makes, one account (none when anonymous), and the repository demo/app seeded
 // as an OCI image layout in memory, one manifest under three tags.
 const string Manifest = "{\"schemaVersion\":2,\"mediaType\":\"application/vnd.oci.image.manifest.v1+json\",\"config\":{\"mediaType\":\"application/vnd.oci.empty.v1+json\",\"digest\":\"sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a\",\"size\":2},\"layers\":[{\"mediaType\":\"text/plain\",\"digest\":\"sha256:33984613b0129bf0f7350dad5e7e372ccbfd585857d4cc9da2f1e333ac5b7603\",\"size\":13}]}\n";
 const string Digest = "sha256:267a1a95fbd5b9ea80c16d403cfb6c46dfa46b3abc615dafa13acb32e452c275";
@@ -28,8 +29,9 @@ var options = new SurlServerOptions
 {
     ListenUrls = { "oci://127.0.0.1:0" },
     SelfSigned = true,
-    Accounts = { new SurlAccount("alice", "s3cret") },
+    AllowAnonymous = mode == "anonymous",
 };
+if (mode != "anonymous") options.Accounts.Add(new SurlAccount("alice", "s3cret"));
 options.Files["demo/app/oci-layout"] = "{\"imageLayoutVersion\":\"1.0.0\"}"u8.ToArray();
 options.Files[$"demo/app/blobs/sha256/{Digest[7..]}"] = Encoding.ASCII.GetBytes(Manifest);
 options.Files["demo/app/index.json"] = Encoding.ASCII.GetBytes(
@@ -53,6 +55,10 @@ switch (mode)
     case "no-token":
         (CurlResponse bare, _) = await Get("/v2/demo/app/tags/list", null);
         Console.WriteLine($"{bare.StatusCode} {Header(bare, "WWW-Authenticate")}");
+        return 0;
+    case "anonymous":
+        (CurlResponse open, string tags) = await Get("/v2/demo/app/tags/list", null);
+        Console.WriteLine($"{open.StatusCode} {tags}");
         return 0;
     case "password":
         Console.WriteLine($"{(await Get("/v2/demo/app/tags/list", basic)).Response.StatusCode}");

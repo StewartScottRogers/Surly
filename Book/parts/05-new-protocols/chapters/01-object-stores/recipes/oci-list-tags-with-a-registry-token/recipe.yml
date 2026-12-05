@@ -5,7 +5,7 @@ key: oci-list-tags-with-a-registry-token
 title: Listing Tags with a Token
 protocols: [oci, https]
 tier: new-protocols
-surl-options: [--directory, --cert, --key, --user]
+surl-options: [--directory, --cert, --key, --user, --allow-anonymous]
 curl-options: [--cacert, -u, --oauth2-bearer, -s, -S, -f, -D, -o, -w]
 exit-codes: [0, 1, 22]
 references: [surl-readme, curl-readme, oci-distribution, oci-image-spec, rfc6750, rfc7617, rfc8446]
@@ -16,6 +16,9 @@ fixtures:
   store/demo/app/oci-layout: "{\"imageLayoutVersion\":\"1.0.0\"}"
   store/demo/app/blobs/sha256/267a1a95fbd5b9ea80c16d403cfb6c46dfa46b3abc615dafa13acb32e452c275: "{\"schemaVersion\":2,\"mediaType\":\"application/vnd.oci.image.manifest.v1+json\",\"config\":{\"mediaType\":\"application/vnd.oci.empty.v1+json\",\"digest\":\"sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a\",\"size\":2},\"layers\":[{\"mediaType\":\"text/plain\",\"digest\":\"sha256:33984613b0129bf0f7350dad5e7e372ccbfd585857d4cc9da2f1e333ac5b7603\",\"size\":13}]}\n"
   store/demo/app/index.json: "{\"schemaVersion\":2,\"mediaType\":\"application/vnd.oci.image.index.v1+json\",\"manifests\":[{\"mediaType\":\"application/vnd.oci.image.manifest.v1+json\",\"digest\":\"sha256:267a1a95fbd5b9ea80c16d403cfb6c46dfa46b3abc615dafa13acb32e452c275\",\"size\":359,\"annotations\":{\"org.opencontainers.image.ref.name\":\"latest\"}},{\"mediaType\":\"application/vnd.oci.image.manifest.v1+json\",\"digest\":\"sha256:267a1a95fbd5b9ea80c16d403cfb6c46dfa46b3abc615dafa13acb32e452c275\",\"size\":359,\"annotations\":{\"org.opencontainers.image.ref.name\":\"1.0\"}},{\"mediaType\":\"application/vnd.oci.image.manifest.v1+json\",\"digest\":\"sha256:267a1a95fbd5b9ea80c16d403cfb6c46dfa46b3abc615dafa13acb32e452c275\",\"size\":359,\"annotations\":{\"org.opencontainers.image.ref.name\":\"1.1\"}}]}"
+  # open-store is a second, empty repository for the --allow-anonymous case: one surl holds a store.
+  open-store/demo/app/oci-layout: "{\"imageLayoutVersion\":\"1.0.0\"}"
+  open-store/demo/app/index.json: "{\"schemaVersion\":2,\"manifests\":[]}"
   tags.sh: |
     #!/bin/sh
     # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
@@ -40,6 +43,9 @@ setup:
 servers:
   main:
     command: surl --directory store --cert server.pem --key server.key --user alice:s3cret oci://127.0.0.1:{{port}}/
+    ready: port
+  open:
+    command: surl --directory open-store --cert server.pem --key server.key --allow-anonymous oci://127.0.0.1:{{port2}}/
     ready: port
 
 cases:
@@ -105,3 +111,10 @@ cases:
     expect:
       exit: 0
       stdout: "200 {\"name\":\"demo/app\",\"tags\":[\"latest\"]}\n"
+
+  - id: anonymous-needs-no-token
+    claim: A registry started with --allow-anonymous answers a repository's tag list 200 to a request with no token and no password.
+    run: curl -s --cacert server.pem -w " %{http_code}\n" https://127.0.0.1:{{port2}}/v2/demo/app/tags/list
+    expect:
+      exit: 0
+      stdout: "{\"name\":\"demo/app\",\"tags\":[]} 200\n"

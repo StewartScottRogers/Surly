@@ -75,3 +75,12 @@ cases:
     expect:
       exit: 0
       stdout: "token endpoint: 200, a token good for 300 s\n200 {\"name\":\"demo/app\",\"tags\":[\"1.0\",\"1.1\"]}\nLink: </v2/demo/app/tags/list?n=2&last=1.1>; rel=\"next\"\n200 {\"name\":\"demo/app\",\"tags\":[\"latest\"]}\n"
+
+  - id: anonymous-needs-no-token
+    claim: A registry started with --allow-anonymous instead of --user answers the tag list 200 to a request with no token and no password.
+    program: list-tags.cs
+    args: [anonymous]
+    timeout: 120
+    expect:
+      exit: 0
+      stdout: "200 {\"name\":\"demo/app\",\"tags\":[\"1.0\",\"1.1\",\"latest\"]}\n"

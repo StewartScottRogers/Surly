@@ -9,6 +9,7 @@
 //   wrong      a wrong password at the token endpoint
 //   scope      a token scoped to another repository
 //   pages      the tag list two at a time, following the Link header
+//   anonymous  the tag list with no token, from a registry started with --allow-anonymous
 #:package ModelContextProtocol.Core@2.4.0
 
 using System.Text.Json;
@@ -40,7 +41,8 @@ string index = "{\"schemaVersion\":2,\"mediaType\":\"application/vnd.oci.image.i
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "oci://127.0.0.1:0" },
-    ["arguments"] = new[] { "--cert", "server.pem", "--key", "server.key", "--user", "alice:s3cret" },
+    ["arguments"] = new[] { "--cert", "server.pem", "--key", "server.key" }
+        .Concat(which == "anonymous" ? new[] { "--allow-anonymous" } : new[] { "--user", "alice:s3cret" }).ToArray(),
     ["files"] = new Dictionary<string, string>
     {
         ["demo/app/oci-layout"] = "{\"imageLayoutVersion\":\"1.0.0\"}",
@@ -54,6 +56,9 @@ switch (which)
 {
     case "no-token":
         Report(await Get("/v2/demo/app/tags/list"), "WWW-Authenticate");
+        return 0;
+    case "anonymous":
+        Report(await Get("/v2/demo/app/tags/list"), "Link");
         return 0;
     case "password":
         Report(await Get("/v2/demo/app/tags/list", "-u", "alice:s3cret"));
