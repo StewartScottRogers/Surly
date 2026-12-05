@@ -1,20 +1,21 @@
 <!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
 # Review: ftp-abort-from-a-progress-callback
-Verdict: send back
-Checked against surl 0.1.16, Surly.Libcurl 0.4.0-preview.8 and dotnet 11.0.100 on Windows (`verify.py`: verified, 6 of 6 cases), plus two probes outside the recipe: a copy of `fetch.cs` with `CURLOPT_VERBOSE` and a line per callback, and upstream libcurl 8.22.0 (the MSYS2 `libcurl-4.dll`, driven from Python with the same callback test) against the same fault rule.
+Verdict: accept with fixes
+Checked against surl 0.1.16, Surly.Libcurl 0.4.0-preview.8 and dotnet 11.0.100 on Windows (`lint.py`: 0 findings; `verify.py`: broken, 4 of 6 pass, `solution` and `called-during-the-hold` fail), plus one probe outside the recipe: upstream libcurl 8.21.0 (Git for Windows' `libcurl-4.dll`, driven from Python with the same callback test) against the `hung.bin` fault rule.
 
 ## Findings
 
-1. **The claim of libcurl behaviour during the hold is false (rubric 4 and 5; the Problem asks for a port that stops "the same way").** Upstream libcurl gives up with `giving up after 2 s with 0 of 1000000 bytes`, result 42. The port gives `with 0 of 0 bytes`. The port sends `SIZE slow.bin` and gets `213 1000000` before `RETR`, yet its callback gets `dltotal` 0 until the `150` reply to `RETR`; upstream passes the size to the callback during the hold. So two statements are wrong: the Discussion's "nothing expected yet either, since the size comes with that answer" (the size has already come, in the answer to `SIZE`), and the `called-during-the-hold` claim "As in libcurl ... with 0 of 0 bytes". The `solution` case also requires `0 of 0 bytes`, so it pins the difference. The error code and exit status, 42, match.
-   To satisfy: the author judges this as a Curl port difference, to be recorded through `Factory/Faults.yml` and `verify.py --program-tasks`, and then either (a) writes `solution` and `called-during-the-hold` to libcurl's `0 of 1000000 bytes`, leaving the recipe broken until Curl is fixed, or (b) keeps the observed `0 of 0`, removes "As in libcurl" from that claim, and says in the Discussion that libcurl reports the 1,000,000 bytes expected and the port does not yet. The reason given about the size must go in either case.
-2. **`CURLOPT_TIMEOUT` has no case (rubric 4).** "or bound the whole transfer with `CURLOPT_TIMEOUT`" is cited but never run, and `fetch.cs` does not set it. To satisfy: remove the clause, or add a case that sets a timeout shorter than the hold and claims its exit code.
-3. **"About once a second" is wider than its case (rubric 5).** `called-during-the-hold` proves at least one call 2 s or more into the transfer, not a rate. The probe did show calls at 0.54, 1.54, 2.54 and 3.55 s. To satisfy: say only that the callback is also called while the server holds the download, or add a case that counts the calls.
-4. **`called-during-the-hold` adds little to `solution` (rubric 12).** Same arguments, same exit, and its pattern is the first line of the `solution` pattern. Not a reason to send back; the author may leave it.
-5. The two start-up warnings (`--allow-anonymous`, `--fault`) have no case. No change asked.
-6. The C listing is not compiled by `verify.py`, and was not compiled here (no `gcc` found). The upstream probe in finding 1 reproduces its callback test, not the listing itself.
+1. **The recipe is broken, and the fault is the program's.** The two failing cases claim `0 of 1000000 bytes`. The upstream probe printed `giving up after 2 s with 0 of 1000000 bytes`, result 42. The port prints `0 of 0 bytes` with the same code. The claims follow libcurl, as the Problem asks, and the Discussion states the port's difference. The recipe must not be published as passing until Curl is fixed. For a verifier, not the author: record `program: curl` in `Factory/Faults.yml` and run `verify.py --program-tasks`. The question is already in `Factory/Decisions-Inbox.md`.
+2. The Solution block creates `held/hung.bin`, which the Solution's own command does not use; only `called-during-the-hold` does. It comes from `setup`, and the Discussion says what the second server is for. No change asked.
+3. The Solution's expected output shows libcurl's `0 of 1000000 bytes`, which a reader on 0.4.0-preview.8 will not see. The generated warning and the Discussion both say so. No change asked.
+4. The two start-up warnings (`--allow-anonymous`, `--fault`) have no case. No change asked.
+5. The C listing is not compiled by `verify.py`, and was not compiled here. The upstream probe reproduces its callback test, not the listing itself.
+
+The earlier review's findings 1 to 4 are dealt with: the false reason about the size is gone, the `CURLOPT_TIMEOUT` clause and "about once a second" are removed, and `called-during-the-hold` now differs from `solution` by using a hold longer than the case may run.
 
 ## Minor fixes made
 
-* `recipe.adoc`: "however short the limit" became "although the limit is 1 second". Only a limit of 1 s is run with the switch left alone (`noprogress-left-on`).
+* `recipe.adoc`: spelled out Uniform Resource Locator (URL) on first use (rubric 9).
+* `recipe.adoc`: removed "every time" after the 3-second wait; no case claims it for every download (rubric 5).
 
 No case was added or changed.

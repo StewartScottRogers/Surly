@@ -17,7 +17,7 @@ include::.generated/solution.adoc[]
 
 ==== Discussion
 
-The C program downloads the URL on its command line, counts the bytes and drops them, and gives up once the download has run longer than the number of seconds it is given:
+The C program downloads the Uniform Resource Locator (URL) on its command line, counts the bytes and drops them, and gives up once the download has run longer than the number of seconds it is given:
 
 [source,c]
 ----
@@ -82,9 +82,11 @@ The callback is called only when `CURLOPT_NOPROGRESS` is 0. Its default is 1, an
 
 When the callback answers anything but 0, libcurl stops the transfer and `curl_easy_perform` answers `CURLE_ABORTED_BY_CALLBACK`, 42, with the text `Operation was aborted by an application callback`. The port answers the same code and text, and the program returns the code as its exit status, as the C program does, so a script that ran the C program sees no difference.
 
-`surl` serves `site` over FTP with `--directory site` (<<rfc959>>), and `--allow-anonymous` lets the program in without an account, which is what the C program does when its URL names no user; it warns on start. `--fault "delay;stage=command;command=RETR;path=/slow.bin;ms=3000"` makes it read the `RETR` command for `/slow.bin` and wait 3 seconds before it answers, every time (<<surl-readme>>). `--fault` is for tests only, and `surl` warns on start for it too. `fast.bin`, the same million bytes, is sent at once, so the limit of 1 second never fires on it. A limit of 10 seconds is longer than the hold, and `slow.bin` arrives whole. A file the server does not have is `CURLE_REMOTE_FILE_NOT_FOUND`, 78: the transfer failed before the callback had anything to give up on.
+`surl` serves `site` over FTP with `--directory site` (<<rfc959>>), and `--allow-anonymous` lets the program in without an account, which is what the C program does when its URL names no user; it warns on start. `--fault "delay;stage=command;command=RETR;path=/slow.bin;ms=3000"` makes it read the `RETR` command for `/slow.bin` and wait 3 seconds before it answers (<<surl-readme>>). `--fault` is for tests only, and `surl` warns on start for it too. `fast.bin`, the same million bytes, is sent at once, so the limit of 1 second never fires on it. A limit of 10 seconds is longer than the hold, and `slow.bin` arrives whole. A file the server does not have is `CURLE_REMOTE_FILE_NOT_FOUND`, 78: the transfer failed before the callback had anything to give up on.
 
-The port calls the progress callback as libcurl does, about once a second while it waits for the server as well as when bytes move (<<libcurl-api>>). So the program gives up during the 3-second hold, once more than its second has passed, before the server has answered `RETR`: nothing received, and nothing expected yet either, since the size comes with that answer, so it reports 0 of 0 bytes. A program that must give up on a server that sends nothing at all can count on the callback, or bound the whole transfer with `CURLOPT_TIMEOUT` (<<libcurl-api>>).
+libcurl also calls the progress callback while it waits for the server, when no bytes move, and by then it passes the size of the file as the total expected (<<libcurl-api>>). So the program gives up during the hold, with nothing received of 1,000,000 bytes expected. A second server shows that the call comes during the hold: it serves a folder of its own, `held`, and holds `hung.bin` in it for 600 seconds, longer than the test may run, and the program still gives up.
+
+With `Surly.Libcurl` 0.4.0-preview.8 the port differs in one figure: it gives up with the same code but reports `0 of 0 bytes`, because during the hold its callback is not yet given the total. The cases claim libcurl{apos}s figure, so the two that check it fail until the library passes the total during the hold. A callback that uses the total has to allow for 0, as this one does with `dltotal == 0`.
 
 include::.generated/claims.adoc[]
 

@@ -17,26 +17,32 @@ fixtures: {}
 # Two copies of one 1,000,000-byte file: the server holds every download of slow.bin 3 s before it
 # sends a byte, and sends fast.bin at once.
 setup:
-  - mkdir -p site
+  - mkdir -p site held
   - head -c 1000000 /dev/urandom > site/slow.bin
   - cp site/slow.bin site/fast.bin
+  - cp site/slow.bin held/hung.bin
 
-# The program is only the client.
+# The program is only the client. The second server, with a folder of its own because surl refuses a
+# folder another surl serves, holds hung.bin for 600 s, longer than a case may run, so a program that
+# gives up there has had its callback called during the hold.
 servers:
   main:
     command: surl --allow-anonymous --directory site --fault "delay;stage=command;command=RETR;path=/slow.bin;ms=3000" ftp://127.0.0.1:{{port}}/
     ready: port
+  held:
+    command: surl --allow-anonymous --directory held --fault "delay;stage=command;command=RETR;path=/hung.bin;ms=600000" ftp://127.0.0.1:{{port2}}/
+    ready: port2
 
 # Elapsed seconds are claimed as 2 or more, with no ceiling: a loaded runner is slow, never fast.
 cases:
   - id: solution
     role: solution
-    claim: With a limit of 1 s, the download of slow.bin is still unfinished when the limit has passed; the progress callback returns 1, curl_easy_perform answers CURLE_ABORTED_BY_CALLBACK, 42, with curl_easy_strerror's text Operation was aborted by an application callback, and the program exits 42.
+    claim: With a limit of 1 s, the download of slow.bin is still unfinished when the limit has passed; the progress callback returns 1, curl_easy_perform answers CURLE_ABORTED_BY_CALLBACK, 42, with curl_easy_strerror's text Operation was aborted by an application callback, and the program exits 42. As in libcurl, the callback is given the file's 1,000,000 bytes as the total expected, with 0 received.
     program: fetch.cs
     args: ["ftp://127.0.0.1:{{port}}/slow.bin", "1"]
     expect:
       exit: 42
-      stdout-matches: '\Agiving up after (?:[2-9]|[1-9]\d+) s with 0 of 0 bytes\nprogress callback called\n\Z'
+      stdout-matches: '\Agiving up after (?:[2-9]|[1-9]\d+) s with 0 of 1000000 bytes\nprogress callback called\n\Z'
       stderr-contains: "curl_easy_perform() failed: Operation was aborted by an application callback"
 
   - id: fast-file-not-aborted
@@ -64,12 +70,12 @@ cases:
       stdout: "received 1000000 bytes\nprogress callback never called\n"
 
   - id: called-during-the-hold
-    claim: As in libcurl, the callback is called about once a second while the server holds the download, so the program gives up during the 3 s hold, before the server has answered RETR, with 0 of 0 bytes.
+    claim: As in libcurl, the callback is also called while the server holds the download; against a server that holds hung.bin for 600 s, longer than the case may run, the program still gives up, with 0 of 1000000 bytes, exit 42.
     program: fetch.cs
-    args: ["ftp://127.0.0.1:{{port}}/slow.bin", "1"]
+    args: ["ftp://127.0.0.1:{{port2}}/hung.bin", "1"]
     expect:
       exit: 42
-      stdout-matches: '\Agiving up after (?:[2-9]|[1-9]\d+) s with 0 of 0 bytes\n'
+      stdout-matches: '\Agiving up after (?:[2-9]|[1-9]\d+) s with 0 of 1000000 bytes\n'
 
   - id: missing-file
     claim: A file the server does not have is CURLE_REMOTE_FILE_NOT_FOUND, 78, not an abort; the program reports curl_easy_strerror's text and exits 78.
