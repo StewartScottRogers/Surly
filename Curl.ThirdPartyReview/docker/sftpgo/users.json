@@ -1,0 +1,10 @@
+{
+  "users": [
+    { "id": 1, "status": 1, "username": "alice", "password": "alice", "home_dir": "/srv/sftpgo/data/alice",
+      "permissions": { "/": ["*"] } },
+    { "id": 2, "status": 1, "username": "bob", "password": "bob", "home_dir": "/srv/sftpgo/data/bob",
+      "permissions": { "/": ["*"] },
+      "filters": { "denied_login_methods": ["password", "publickey"] } }
+  ],
+  "folders": [], "admins": [], "version": 15
+}

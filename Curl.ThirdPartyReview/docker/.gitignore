@@ -1,0 +1,7 @@
+# Generated test TLS material: run gen-test-certs.sh; never commit keys.
+*.key
+key.pem
+cert.pem
+*.crt
+server.pem
+*.pem

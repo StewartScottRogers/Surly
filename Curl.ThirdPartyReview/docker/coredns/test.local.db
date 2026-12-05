@@ -1,0 +1,7 @@
+$ORIGIN test.local.
+@   3600 IN SOA ns.test.local. admin.test.local. 2026112501 7200 3600 1209600 3600
+@   3600 IN NS  ns.test.local.
+ns  3600 IN A   127.0.0.1
+www 3600 IN A   192.0.2.10
+www 3600 IN AAAA 2001:db8::10
+txt 3600 IN TXT "hello from coredns"

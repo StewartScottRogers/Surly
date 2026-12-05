@@ -1,0 +1,25 @@
+# Dex v2.46.1 smoke config: in-memory storage, mockCallback connector (no password),
+# approval screen on so a device code can be approved or rejected by script (dex-device.sh).
+# The issuer must equal the URL clients use: change 39700 to your published port.
+issuer: http://127.0.0.1:39700/dex
+storage:
+  type: memory
+web:
+  http: 0.0.0.0:5556
+oauth2:
+  grantTypes: ["authorization_code","refresh_token","urn:ietf:params:oauth:grant-type:device_code","client_credentials"]
+  skipApprovalScreen: false
+connectors:
+- type: mockCallback
+  id: mock
+  name: Example
+staticClients:
+- id: curl-cli
+  name: curl
+  secret: smokesecret          # test value, not a real secret
+  redirectURIs: ["/dex/device/callback","http://localhost:8765/callback"]
+- id: curl-public
+  name: curl public
+  public: true
+expiry:
+  deviceRequests: "8s"         # short so expired_token is quick to reach; raise for slow tests

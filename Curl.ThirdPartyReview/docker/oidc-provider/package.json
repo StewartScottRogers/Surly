@@ -1,0 +1,10 @@
+{
+  "name": "curlreview-oidc-provider",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "server.js",
+  "dependencies": {
+    "oidc-provider": "9.16.0"
+  }
+}

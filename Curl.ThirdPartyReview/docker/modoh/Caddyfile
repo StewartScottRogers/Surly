@@ -1,0 +1,13 @@
+# TLS front end for both modoh-server roles (certs from a throw-away test CA, mounted at /certs).
+{
+	auto_https disable_redirects
+	admin off
+}
+https://odoh-target.test:443 {
+	tls /certs/odoh-target.test.pem /certs/odoh-target.test.key
+	reverse_proxy odoh-target-app:8080
+}
+https://odoh-relay.test:443 {
+	tls /certs/odoh-relay.test.pem /certs/odoh-relay.test.key
+	reverse_proxy odoh-relay-app:8080
+}

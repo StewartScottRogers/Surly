@@ -1,0 +1,40 @@
+- service: review.v1.Greeter
+  method: SayHello
+  input:
+    equals:
+      name: alpha
+  output:
+    data:
+      message: Hello Alpha
+      code: 1
+    headers:
+      x-review-header: h1
+- service: review.v1.Greeter
+  method: SayHello
+  input:
+    equals:
+      name: bad
+  output:
+    error: Validation failed
+    code: 3
+    headers:
+      x-request-id: req-123
+- service: review.v1.Greeter
+  method: SayHello
+  input:
+    equals:
+      name: slow
+  output:
+    delay: 3s
+    data:
+      message: Hello Slow
+- service: review.v1.Greeter
+  method: SayHelloStream
+  input:
+    equals:
+      name: alpha
+  output:
+    stream:
+      - message: one
+      - message: two
+      - message: three
