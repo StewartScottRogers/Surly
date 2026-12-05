@@ -1,0 +1,14 @@
+# Souin v1.7.10 standalone reverse-proxy cache in front of mccutchen/go-httpbin (network alias "httpbin").
+# Sends RFC 9211 Cache-Status, e.g. `Souin; fwd=uri-miss; stored; key=...` then `Souin; hit; ttl=...; key=...`.
+api:
+  basepath: /souin-api
+  souin: {}
+default_cache:
+  headers: []
+  port:
+    web: 80
+    tls: 443
+  ttl: 60s
+  stale: 0s
+log_level: info
+reverse_proxy_url: 'http://httpbin:8080'

@@ -1,0 +1,15 @@
+# BifroMQ 4.0.1 standalone, with the bundled demo auth provider (webhook based).
+# The webhook URL comes from -Dplugin.authprovider.url (EXTRA_JVM_OPTS); authhook.py is the webhook.
+authProviderFQN: "org.apache.bifromq.demo.plugin.DemoAuthProvider"
+metricsTags:
+  env: Test
+mqttServiceConfig:
+  server:
+    tcpListener:
+      port: 1883
+clusterConfig:
+  env: "Test"
+  host:
+  port:
+  clusterDomainName:
+  seedEndpoints:

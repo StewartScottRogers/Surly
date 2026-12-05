@@ -1,0 +1,7 @@
+<workflowTrace>
+    <Receive><expectedMessages><ClientHello/></expectedMessages></Receive>
+    <Send><messages><ServerHello><extensions><ECPointFormat/><RenegotiationInfoExtension/></extensions></ServerHello><Certificate/><ServerHelloDone/></messages></Send>
+    <Receive><expectedMessages><RSAClientKeyExchange/><ChangeCipherSpec/><Finished/></expectedMessages></Receive>
+    <Send><messages><ChangeCipherSpec/><Finished/></messages></Send>
+    <GenericReceive/>
+</workflowTrace>

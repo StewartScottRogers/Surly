@@ -1,0 +1,12 @@
+# curlreview/odoh-client:1 - cloudflare/odoh-client-go (last commit 2021-08-10, vendored deps, odoh-go v1.0.0 = RFC 9230)
+# Smoke client for jqtype/modoh-server. Trust a test CA with -e SSL_CERT_FILE=/certs/ca.pem.
+FROM golang:1.26.11-alpine3.24 AS build
+RUN apk add --no-cache git
+RUN git clone https://github.com/cloudflare/odoh-client-go /src && cd /src \
+ && git checkout -q 8d45d054d3e85da96d5764c0634475deb5e88c4c
+WORKDIR /src
+RUN CGO_ENABLED=0 go build -mod=vendor -trimpath -o /out/odoh-client ./cmd
+
+FROM alpine:3.24.4
+COPY --from=build /out/odoh-client /usr/local/bin/odoh-client
+ENTRYPOINT ["odoh-client"]

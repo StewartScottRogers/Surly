@@ -1,0 +1,4 @@
+review.test:53 {
+    file /etc/coredns/review.test.zone
+    log
+}

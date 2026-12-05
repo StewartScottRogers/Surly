@@ -1,0 +1,12 @@
+test.local:53 {
+    file /etc/coredns/test.local.db
+    log
+}
+tls://test.local:853 {
+    tls /etc/coredns/cert.pem /etc/coredns/key.pem
+    file /etc/coredns/test.local.db
+}
+https://test.local:443 {
+    tls /etc/coredns/cert.pem /etc/coredns/key.pem
+    file /etc/coredns/test.local.db
+}

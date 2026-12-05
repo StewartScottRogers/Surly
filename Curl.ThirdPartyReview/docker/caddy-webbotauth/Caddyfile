@@ -1,0 +1,23 @@
+{
+	admin off
+	auto_https off
+	order httpsig before respond
+}
+# Key directory (served by this same Caddy on :8081; DIRECTORY_BASE points the verifier at it, or at another host).
+:8081 {
+	root * /srv/dir
+	header /.well-known/http-message-signatures-directory Content-Type application/http-message-signatures-directory+json
+	file_server
+}
+:8080 {
+	handle /health {
+		respond "ok" 200
+	}
+	route {
+		httpsig {
+			directory_base {$DIRECTORY_BASE:http://127.0.0.1:8081}
+			fail_on_load_error false
+		}
+		respond "Signature verification succeeded!" 200
+	}
+}

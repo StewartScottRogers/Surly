@@ -1,0 +1,78 @@
+# Every RouteDNS listener transport in front of one static responder (no internet needed).
+# Answers: www.example.test A 127.0.0.1 / AAAA ::1, txt.example.test TXT; blocked.example.test -> NXDOMAIN;
+# everything else NXDOMAIN.
+[listeners.udp]
+address = ":53"
+protocol = "udp"
+resolver = "router"
+
+[listeners.tcp]
+address = ":53"
+protocol = "tcp"
+resolver = "router"
+
+[listeners.dot]
+address = ":853"
+protocol = "dot"
+resolver = "router"
+server-crt = "/tls/server.crt"
+server-key = "/tls/server.key"
+
+[listeners.doq]
+address = ":853"
+protocol = "doq"
+resolver = "router"
+server-crt = "/tls/server.crt"
+server-key = "/tls/server.key"
+
+[listeners.doh]
+address = ":443"
+protocol = "doh"
+resolver = "router"
+server-crt = "/tls/server.crt"
+server-key = "/tls/server.key"
+
+[listeners.doh3]
+address = ":1443"
+protocol = "doh"
+transport = "quic"
+resolver = "router"
+server-crt = "/tls/server.crt"
+server-key = "/tls/server.key"
+
+[listeners.doh-plain]
+address = ":8080"
+protocol = "doh"
+no-tls = true
+resolver = "router"
+
+[listeners.dtls]
+address = ":8853"
+protocol = "dtls"
+resolver = "router"
+server-crt = "/tls/server.crt"
+server-key = "/tls/server.key"
+
+[routers.router]
+routes = [
+  { name = '^www\.example\.test\.$', types = ["A"], resolver = "www-a" },
+  { name = '^www\.example\.test\.$', types = ["AAAA"], resolver = "www-aaaa" },
+  { name = '^txt\.example\.test\.$', types = ["TXT"], resolver = "txt" },
+  { resolver = "nx" },
+]
+
+[groups.www-a]
+type = "static-responder"
+answer = ["IN A 127.0.0.1"]
+
+[groups.www-aaaa]
+type = "static-responder"
+answer = ["IN AAAA ::1"]
+
+[groups.txt]
+type = "static-responder"
+answer = ['IN TXT "hello from routedns"']
+
+[groups.nx]
+type = "static-responder"
+rcode = 3

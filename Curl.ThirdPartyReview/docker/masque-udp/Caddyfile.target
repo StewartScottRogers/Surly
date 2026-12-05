@@ -1,0 +1,8 @@
+{
+	auto_https disable_redirects
+	admin off
+}
+https://masque-target:443 {
+	tls /certs/masque-target.pem /certs/masque-target.key
+	respond "hello over HTTP/3 via CONNECT-UDP {http.request.proto}" 200
+}

@@ -1,0 +1,9 @@
+{"using":["urn:ietf:params:jmap:core","urn:stalwart:jmap"],
+ "methodCalls":[
+  ["x:Domain/set",{"create":{"d1":{"name":"test.local","aliases":{},"certificateManagement":{"@type":"Manual"},"dnsManagement":{"@type":"Manual"},"subAddressing":{"@type":"Enabled"}}}},"c1"],
+  ["x:Account/set",{"create":{"u1":{"@type":"User","name":"alice","domainId":"#d1","aliases":{},"credentials":{"0":{"@type":"Password","secret":"Curl-Review-Pass-2026"}},"memberGroupIds":{},"roles":{"@type":"User"},"permissions":{"@type":"Inherit"},"quotas":{},"encryptionAtRest":{"@type":"Disabled"}}}},"c2"],
+  ["x:NetworkListener/set",{"create":{
+   "l1":{"name":"imap","protocol":"imap","bind":{"[::]:143":true}},
+   "l2":{"name":"pop3","protocol":"pop3","bind":{"[::]:110":true}},
+   "l3":{"name":"submission","protocol":"smtp","bind":{"[::]:587":true}}}},"c3"]
+ ]}

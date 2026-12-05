@@ -1,0 +1,11 @@
+$TTL 300
+@       IN SOA  ns1.example.test. hostmaster.example.test. 1 3600 600 86400 300
+@       IN NS   ns1.example.test.
+ns1     IN A    127.0.0.1
+www     IN A    127.0.0.1
+www     IN AAAA ::1
+v4only  IN A    127.0.0.1
+@       IN MX   10 mail.example.test.
+mail    IN A    127.0.0.1
+txt     IN TXT  "hello from bind9"
+@       IN HTTPS 1 . alpn="h2,http/1.1" port=443

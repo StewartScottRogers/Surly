@@ -1,0 +1,6 @@
+Port 22
+HostKey /etc/wolfsshd/ssh_host_ecdsa_key
+PasswordAuthentication yes
+PermitRootLogin no
+UsePrivilegeSeparation no
+Subsystem sftp internal-sftp

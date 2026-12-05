@@ -1,0 +1,31 @@
+openapi: 3.0.3
+info: {title: curl smoke, version: "1.0"}
+paths:
+  /items/{id}:
+    post:
+      operationId: updateItem
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+        - {name: verbose, in: query, required: true, schema: {type: boolean}}
+        - {name: X-Request-Id, in: header, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, qty]
+              properties:
+                name: {type: string}
+                qty: {type: integer, minimum: 1}
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: {type: integer}
+                  name: {type: string}
+              example: {id: 7, name: widget}

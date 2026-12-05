@@ -1,0 +1,5 @@
+<workflowTrace>
+    <Receive><expectedMessages><ClientHello/></expectedMessages></Receive>
+    <Send><messages><ServerHello><extensions><ECPointFormat/><RenegotiationInfoExtension/></extensions></ServerHello><Alert><level><ByteExplicitValueModification><explicitValue>2</explicitValue></ByteExplicitValueModification></level><description><ByteExplicitValueModification><explicitValue>40</explicitValue></ByteExplicitValueModification></description></Alert></messages></Send>
+    <GenericReceive/>
+</workflowTrace>

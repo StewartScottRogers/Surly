@@ -1,0 +1,19 @@
+# Knot Resolver 6.5.1: recursive, DNSSEC-validating resolver with DoT, DoH (HTTP/2) and legacy DoH (HTTP/1.1).
+# TLS uses a self-signed certificate that kresd makes at start (no key stored here).
+workers: 1
+logging:
+  level: info
+network:
+  do-ipv6: false    # Docker Desktop has no IPv6 route out; avoids log noise
+  listen:
+    - interface: 0.0.0.0@53
+    - interface: 0.0.0.0@853
+      kind: dot
+    - interface: 0.0.0.0@443
+      kind: doh2
+    - interface: 0.0.0.0@4443
+      kind: doh-legacy
+local-data:
+  records: |
+    www.example.test. 300 A 127.0.0.1
+    txt.example.test. 300 TXT "hello from knot-resolver"

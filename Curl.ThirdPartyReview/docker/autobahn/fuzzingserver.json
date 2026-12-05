@@ -1,0 +1,7 @@
+{
+  "url": "ws://0.0.0.0:39040",
+  "outdir": "/reports/clients",
+  "cases": ["1.1.1", "1.1.2", "2.1", "7.1.1"],
+  "exclude-cases": [],
+  "exclude-agent-cases": {}
+}

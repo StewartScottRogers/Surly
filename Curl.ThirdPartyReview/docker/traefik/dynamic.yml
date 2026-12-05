@@ -1,0 +1,37 @@
+http:
+  middlewares:
+    # Server preference order: zstd, then br, then gzip. minResponseBodyBytes 1 so small replies compress too.
+    compress-all:
+      compress:
+        encodings: ["zstd", "br", "gzip"]
+        minResponseBodyBytes: 1
+    strip-c:
+      stripPrefix:
+        prefixes: ["/c"]
+  routers:
+    # /c/... is compressed (prefix stripped before whoami); everything else passes through untouched.
+    plain:
+      entryPoints: ["web", "pp"]
+      rule: "PathPrefix(`/`)"
+      service: whoami
+    compressed:
+      entryPoints: ["web", "pp"]
+      rule: "PathPrefix(`/c/`)"
+      middlewares: ["compress-all", "strip-c"]
+      service: whoami
+    tls-plain:
+      entryPoints: ["websecure"]
+      rule: "PathPrefix(`/`)"
+      service: whoami
+      tls: {}
+    tls-compressed:
+      entryPoints: ["websecure"]
+      rule: "PathPrefix(`/c/`)"
+      middlewares: ["compress-all", "strip-c"]
+      service: whoami
+      tls: {}
+  services:
+    whoami:
+      loadBalancer:
+        servers:
+          - url: "http://whoami:80"

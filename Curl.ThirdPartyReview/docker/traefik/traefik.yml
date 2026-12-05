@@ -1,0 +1,18 @@
+# Static config for traefik:v3.8.0 (file provider only; no Docker socket).
+entryPoints:
+  web:
+    address: ":80"
+  # Every connection on :81 MUST start with a PROXY protocol v1/v2 header (from any source address).
+  pp:
+    address: ":81"
+    proxyProtocol:
+      trustedIPs: ["0.0.0.0/0", "::/0"]
+  websecure:
+    address: ":443"
+    http3: {}
+providers:
+  file:
+    filename: /etc/traefik/dynamic.yml
+log:
+  level: INFO
+accessLog: {}
