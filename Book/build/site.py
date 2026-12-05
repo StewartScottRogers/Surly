@@ -109,9 +109,10 @@ def json_ld(data):
 
 
 def page(values, page_title, description, body, root="", crumbs="", prevnext="", current="", path="",
-         og_type="website", ld=None):
+         og_type="website", ld=None, markdown=""):
     """One book page in the site's frame (site/page.html). path is the page's address under the site
-    (contents.html, recipes/<key>.html), for its canonical URL; ld is its structured data."""
+    (contents.html, recipes/<key>.html), for its canonical URL; ld is its structured data; markdown is
+    the address of the same content as Markdown, for machines (machine.py), or llms.txt by default."""
     out = (SITE / "page.html").read_text(encoding="utf-8")
     url = SITE_URL + path
     ld = ld or {"@context": "https://schema.org", "@type": "WebPage", "name": page_title, "url": url,
@@ -120,6 +121,7 @@ def page(values, page_title, description, body, root="", crumbs="", prevnext="",
     fill = {**values, "page_title": html.escape(page_title), "description": html.escape(meta_description(description)),
             "body": body, "url": html.escape(url), "og_type": og_type, "jsonld": json_ld(ld),
             "root": root, "crumbs": crumbs, "prevnext": prevnext,
+            "markdown": html.escape(SITE_URL + (markdown or "llms.txt")),
             "current_contents": ' aria-current="page"' if current == "contents" else "",
             "current_book": ' aria-current="page"' if current == "book" else ""}
     for k, v in fill.items():
@@ -170,8 +172,9 @@ def fold_claims_and_references(content):
 
 
 def search_text(r):
-    """What the contents page's search looks in: title, Problem, protocols, options, types, tools, key."""
-    words = [r["title"], r["problem"], r["key"], r["surface"], " ".join(r["protocols"]),
+    """What the contents page's search looks in besides the item's own text (its title and Problem,
+    which surly.js reads from the page): key, surface, protocols, options, types, tools."""
+    words = [r["key"], r["surface"], " ".join(r["protocols"]),
              " ".join(r.get("surl-options", [])), " ".join(r.get("curl-options", [])),
              " ".join(r.get("api-types", [])), " ".join(r.get("mcp-tools", []))]
     return html.escape(" ".join(words).lower(), quote=True)
@@ -234,11 +237,11 @@ def write_book_pages(values, index, titles):
         encoding="utf-8")
 
     # One page per recipe, its claims and references folded.
-    bodies = {}
+    bodies, cited = {}, {}
     for i, r in enumerate(index):
         content = rendered_content(BOOK / r["rendered"])
         bodies[r["key"]] = content
-        content = cited_references_only(content)
+        content = cited[r["key"]] = cited_references_only(content)
         content = re.sub(r'href="#([a-z0-9-]+)"',
                          lambda m: f'href="{m.group(1)}.html"' if m.group(1) in keys else m.group(0), content)
         content = fold_claims_and_references(content)
@@ -246,7 +249,8 @@ def write_book_pages(values, index, titles):
         part_title = titles.get(r["part"], (r["part"], ""))[0]
         chapter_title = titles.get(r["chapter"], (r["chapter"], ""))[0]
         crumbs = (f'<p class="crumbs"><a href="../contents.html">Contents</a> › '
-                  f'<a href="../contents.html#part-{n}">Part {n}. {html.escape(part_title)}</a> › {html.escape(chapter_title)}</p>')
+                  f'<a href="../contents.html#part-{n}">Part {n}. {html.escape(part_title)}</a> › {html.escape(chapter_title)}'
+                  f' <a class="md" href="{r["key"]}.md" type="text/markdown">This recipe as Markdown</a></p>')
         links = []
         if i > 0:
             prev = index[i - 1]
@@ -257,7 +261,8 @@ def write_book_pages(values, index, titles):
         prevnext = '<nav class="prevnext" aria-label="Recipe">' + "".join(links) + "</nav>"
         (OUT / "recipes" / f'{r["key"]}.html').write_text(
             page(values, r["title"], r["problem"], content, root="../", crumbs=crumbs, prevnext=prevnext,
-                 path=f'recipes/{r["key"]}.html', og_type="article", ld=recipe_ld(values, r)), encoding="utf-8")
+                 path=f'recipes/{r["key"]}.html', og_type="article", ld=recipe_ld(values, r),
+                 markdown=f'recipes/{r["key"]}.md'), encoding="utf-8")
 
     # The whole book on one page: front matter open, then parts > chapters > recipes folded, then
     # the appendix and the references once. A recipe's own heading becomes its fold's summary.
@@ -297,6 +302,10 @@ def write_book_pages(values, index, titles):
     (OUT / "book.html").write_text(
         page(values, "The whole book", values["pitch_one_line"], "\n".join(book), current="book", path="book.html"),
         encoding="utf-8")
+
+    # The path for machines: llms.txt, chapter and protocol lists, Markdown recipes, index.json, sitemap.xml.
+    from machine import write_machine_files
+    write_machine_files(OUT, values, index, titles, cited, protocols, part_numbers)
 
 
 def status_and_parts(index, titles):

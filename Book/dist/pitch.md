@@ -1,6 +1,6 @@
 # Surly: The Surl and Curl Cookbook
 
-*Preview, 2026-11-29. Stewart Rogers. Oh Really Media.*
+*Preview, 2026-12-05. Stewart Rogers. Oh Really Media.*
 
 A cookbook of network protocol recipes in which every example is a test that runs: a surl that listens, a curl that talks to it, and the result printed beside the claim. Every claim is checked against the current builds of the open-source programs it describes, and the book is built to be read by people and by machines.
 

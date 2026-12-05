@@ -44,7 +44,7 @@
     var items = document.querySelectorAll("li[data-search]");
     var shown = 0;
     items.forEach(function (li) {
-      var hay = li.getAttribute("data-search");
+      var hay = li.getAttribute("data-search") + " " + li.textContent.toLowerCase();
       var hit = words.every(function (w) { return hay.indexOf(w) >= 0; });
       li.hidden = words.length > 0 && !hit;
       if (!li.hidden) shown++;

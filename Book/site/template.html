@@ -25,6 +25,9 @@
 <link rel="icon" href="gila-monster.svg">
 <!-- Copyright (c) {{year}} {{author}}. Prose CC BY-ND 4.0; example code Apache 2.0. -->
 <link rel="stylesheet" href="surly.css">
+<link rel="alternate" type="text/markdown" title="Surly for AI agents (llms.txt)" href="{{site_url}}llms.txt">
+<link rel="alternate" type="application/json" title="Index of every recipe" href="{{site_url}}index.json">
+<link rel="sitemap" type="application/xml" href="{{site_url}}sitemap.xml">
 </head>
 <body>
 <header class="hero">
@@ -33,7 +36,7 @@
     <h1>{{title}}</h1>
     <p class="sub">{{subtitle}}</p>
     <p class="pitch">{{pitch}}</p>
-    <p class="cta"><a href="contents.html">Read the book</a> <a class="alt" href="recipes/{{first_recipe}}.html">See a recipe</a> <a class="alt" href="https://www.nuget.org/packages?q=Surly.&amp;includeComputedFrameworks=true&amp;prerel=true">Get the packages</a> <a class="alt" href="{{repo}}">The source</a></p>
+    <p class="cta"><a href="contents.html">Read the book</a> <a class="alt" href="recipes/{{first_recipe}}.html">See a recipe</a> <a class="alt" href="https://www.nuget.org/packages?q=Surly.&amp;includeComputedFrameworks=true&amp;prerel=true">Get the packages</a> <a class="alt" href="{{repo}}">The source</a> <a class="alt" href="{{site_url}}llms.txt">For AI agents</a></p>
   </div>
   <img src="cover.svg" alt="The cover: a scowling Gila monster in black and orange on sand, with the title Surly" width="1200" height="1600">
 </header>
@@ -44,7 +47,7 @@
   <div class="cols">
     <div class="card"><h3>Recipes that run</h3><p>A recipe is an executable specification. Every claim the text makes is a test case that is run against the two programs, and the book prints the result beside the claim. Where a claim can&#8217;t be tested, the recipe says so and cites its source.</p></div>
     <div class="card"><h3>Simple to hard</h3><p>Ordered by difficulty, not by protocol: serve one file first, Kafka and gRPC later, and end-to-end scenarios last. Open at any page; each recipe stands alone.</p></div>
-    <div class="card"><h3>Readable by machines</h3><p>An index of every recipe, by key, problem, protocol, option and exit code, so an AI finds the one it needs and reads nothing else. The recipes' own test specifications can also serve as a conformance suite for other implementations.</p></div>
+    <div class="card"><h3>Readable by machines</h3><p>An index of every recipe, by key, problem, protocol, option and exit code, so an AI finds the one it needs and reads nothing else: an agent starts at <a href="{{site_url}}llms.txt">llms.txt</a>, which lists every chapter, and reads one recipe as Markdown; <a href="{{site_url}}index.json">index.json</a> holds every recipe&#8217;s facts. The recipes' own test specifications can also serve as a conformance suite for other implementations.</p></div>
   </div>
 </section>
 
