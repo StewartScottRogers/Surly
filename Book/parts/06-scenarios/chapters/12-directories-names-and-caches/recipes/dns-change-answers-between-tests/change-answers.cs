@@ -7,7 +7,7 @@
 //   no-reset       the second test adds its zone without a reset first
 //   list           the zones the server holds before and after a reset
 #:package Surly.Surl.Api@0.1.16
-#:package Surly.Curl.Api@0.4.0-preview.10
+#:package Surly.Curl.Api@0.4.0-preview.11
 
 using System.Text.RegularExpressions;
 using Curl.Api;

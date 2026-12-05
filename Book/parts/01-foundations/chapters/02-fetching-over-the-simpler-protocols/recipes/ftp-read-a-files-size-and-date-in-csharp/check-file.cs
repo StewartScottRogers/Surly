@@ -7,7 +7,7 @@
 //   missing       ask about a file that is not there
 //   refused       ask a server that accepts no anonymous login
 #:package Surly.Surl.Api@0.1.16
-#:package Surly.Curl.Api@0.4.0-preview.10
+#:package Surly.Curl.Api@0.4.0-preview.11
 
 using System.Globalization;
 using System.Text;

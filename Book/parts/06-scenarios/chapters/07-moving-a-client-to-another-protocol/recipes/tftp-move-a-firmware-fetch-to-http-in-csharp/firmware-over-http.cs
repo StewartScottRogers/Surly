@@ -8,7 +8,7 @@
 //   missing   ask both for an image that is not there
 //   write     send a file over TFTP and over HTTP
 #:package Surly.Surl.Api@0.1.16
-#:package Surly.Curl.Api@0.4.0-preview.10
+#:package Surly.Curl.Api@0.4.0-preview.11
 
 using System.Security.Cryptography;
 using Curl.Api;

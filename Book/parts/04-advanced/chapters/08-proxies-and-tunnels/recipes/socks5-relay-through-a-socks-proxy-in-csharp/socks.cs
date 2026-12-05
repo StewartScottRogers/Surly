@@ -11,7 +11,7 @@
 //   in-clear     the same server and the right login, sent in clear
 //   plaintext    the same, to a server that allows passwords in clear
 #:package Surly.Surl.Api@0.1.16
-#:package Surly.Curl.Api@0.4.0-preview.10
+#:package Surly.Curl.Api@0.4.0-preview.11
 
 using Curl.Api;
 using Curl.Api.Errors;

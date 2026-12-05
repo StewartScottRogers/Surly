@@ -5,7 +5,7 @@
 //   <path>   a Gopher URL path: "" for the root menu, 0/hello.txt for a file, 1/notes for a sub-menu
 //   off      first argument: the server is started without ListDirectories
 #:package Surly.Surl.Api@0.1.16
-#:package Surly.Curl.Api@0.4.0-preview.10
+#:package Surly.Curl.Api@0.4.0-preview.11
 
 using Curl.Api;
 using Surl.Api;

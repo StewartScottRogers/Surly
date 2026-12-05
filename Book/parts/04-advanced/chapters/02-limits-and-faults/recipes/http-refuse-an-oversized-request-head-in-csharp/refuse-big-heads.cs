@@ -5,7 +5,7 @@
 //   limit    the largest request head in bytes (1024 if not given), or the word
 //            default to leave surl's own limit in place
 #:package Surly.Surl.Api@0.1.16
-#:package Surly.Curl.Api@0.4.0-preview.10
+#:package Surly.Curl.Api@0.4.0-preview.11
 
 using Curl.Api;
 using Surl.Api;

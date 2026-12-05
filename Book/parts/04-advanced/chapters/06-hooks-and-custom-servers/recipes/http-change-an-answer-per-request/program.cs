@@ -7,7 +7,7 @@
 //   point     what the decision is told about each request
 //   remove    take the override away while the test still says broken
 #:package Surly.Surl.Api@0.1.16
-#:package Surly.Curl.Api@0.4.0-preview.10
+#:package Surly.Curl.Api@0.4.0-preview.11
 
 using System.Collections.Concurrent;
 using Curl.Api;
