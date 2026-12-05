@@ -420,7 +420,8 @@ def main():
 
     spine, index, by_proto = [], [], {}
     seen_part = seen_chapter = None
-    for part, chapter, recipe, spec in recipes():
+    # --only reads only those recipes, so a half-written recipe elsewhere cannot stop it.
+    for part, chapter, recipe, spec in recipes(only or None):
         if part != seen_part:
             spine.append(f"include::../{part.relative_to(BOOK).as_posix()}/part.adoc[]\n\n")
             seen_part = part
@@ -455,12 +456,13 @@ def main():
         if not only or spec["key"] in only:
             run(["asciidoctor", "-o", str(OUT / "recipes" / f"{spec['key']}.html"), str(single)])
 
+    if only:
+        # The spine, index and appendix cover the whole book; only a whole build writes them.
+        print(f"rendered {', '.join(sorted(only))}; the whole book was not rendered")
+        return
     (GEN / "spine.adoc").write_text("".join(spine), encoding="utf-8")
     (GEN / "index.json").write_text(json.dumps({"book": ident, "recipes": index}, indent=2), encoding="utf-8")
     (GEN / "by-protocol.adoc").write_text("// Generated. Do not edit.\n" + protocols_appendix(by_proto), encoding="utf-8")
-    if only:
-        print(f"{len(index)} recipe(s) generated; rendered {', '.join(sorted(only))}; the whole book was not rendered")
-        return
     run(["asciidoctor", "-o", str(OUT / "surly.html"), str(BOOK / "book.adoc")])
     print(f"{len(index)} recipe(s); book at {OUT / 'surly.html'}; index at {GEN / 'index.json'}")
 

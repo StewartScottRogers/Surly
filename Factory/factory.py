@@ -192,7 +192,7 @@ def after_review(ctx):
     if not changed:
         return ""
     log(ctx["task"], ctx["lane"], f"the reviewer changed {', '.join(changed)}; lint, verify and build again")
-    for gate in (LINT, verify_recorded, build_one):
+    for gate in (lint_one, verify_recorded, build_one):
         why = gate(ctx)
         if why:
             return f"after the review, {gate.__name__}: {why}"
@@ -318,6 +318,11 @@ def tasks_parse(ctx):
 LINT, BUILD = command("python3 Book/build/lint.py"), command("python3 Book/build/build.py")
 
 
+def lint_one(ctx):
+    """The recipe's own lint (lint.py <key>): a half-written recipe in another lane cannot fail this task."""
+    return command(f"python3 Book/build/lint.py {recipe_key(ctx['text'])}")(ctx)
+
+
 def build_one(ctx):
     """The recipe's own page builds (build.py --only); the whole book builds once, at the end of the shift."""
     return command(f"python3 Book/build/build.py --only {recipe_key(ctx['text'])}")(ctx)
@@ -325,7 +330,7 @@ def build_one(ctx):
 
 # The review lane is a gate: a fresh run after the author's passes lint, verify and build. A
 # reviewer's fixes are checked (after_review) before its verdict is read.
-RECIPE_GATES = [LINT, verify_recorded, build_one, review_lane, after_review, review_accepted]
+RECIPE_GATES = [lint_one, verify_recorded, build_one, review_lane, after_review, review_accepted]
 GATES = {
     "recipe": RECIPE_GATES,
     "revision": RECIPE_GATES,
@@ -449,9 +454,10 @@ def main():
             break
         lane = lane % cfg["lanes"] + 1
     if set(worked) & {"recipe", "revision", "review"}:
-        # Each task built only its own recipe's page; the whole book builds once, here.
-        why = BUILD({"cfg": cfg})
-        print("whole book: " + ("built" if not why else "FAILED: " + why), flush=True)
+        # Each task linted and built only its own recipe; the whole book is linted and built once, here.
+        for name, gate in (("linted", LINT), ("built", BUILD)):
+            why = gate({"cfg": cfg})
+            print("whole book: " + (name if not why else "FAILED: " + why), flush=True)
     print("shift over")
 
 

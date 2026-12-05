@@ -64,7 +64,11 @@ check("unparseable task reported", "0099-bad.md" in f.tasks_parse({}))
 # 6. review gate
 ctx = lambda key: {"text": f"key: x\nrecipe: {key}\n", "cfg": cfg}
 check("accepted review passes", f.review_accepted(ctx("http-fetch-a-file-with-an-awkward-name")) == "")
-check("drafted review fails", "not accept" in f.review_accepted(ctx("http-retry-until-the-server-is-up")))
+# Any recipe still awaiting its review; a fixed key goes stale once the factory reviews it.
+drafted = next(p.parent.name for p in sorted((ROOT / "Book" / "parts").glob("*/chapters/*/recipes/*/review.md"))
+               if "Verdict: drafted" in p.read_text(encoding="utf-8"))
+check("drafted review fails", "not accept" in f.review_accepted(ctx(drafted)))
+check("lint gate passes a clean recipe", f.lint_one(ctx("http-fetch-a-file-with-an-awkward-name")) == "")
 check("missing recipe fails", "no recipe folder" in f.review_accepted(ctx("no-such-recipe")))
 
 # 7. program-task gate and board lookup (the board moves tasks between folders)
