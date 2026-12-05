@@ -69,6 +69,11 @@ Re-check markers with `docker images` whenever this file is updated.
 
 ## What the reference clients cannot do (learned while smoke-testing)
 
+- **Windows' own curl 8.23.0** (`C:\Windows\System32\curl.exe`, Schannel, WinLDAP, a Unicode build) has been the
+  primary Windows reference since the port retargeted to 8.23.0 (ADR-1528; first used 2026-12-04). It has **no brotli,
+  zstd, libssh2 (scp/sftp), PSL, NTLM, HTTP/2 or HTTP/3**: use Git for Windows curl for those, and judge differences
+  between 8.22 and 8.23 against curl 8.23.0 in `i81b4u/byo-curl:8.23.0-2026120101`. It also cannot use PFX client
+  certificates on this machine (`SEC_E_UNKNOWN_CREDENTIALS`, exit 35).
 - **Git for Windows curl 8.22.0** is a debug build (stderr starts with `WARNING: this libcurl is Debug-enabled`; ignore
   it when diffing) and has **no HTTP/2 and no HTTP/3**. HTTP/2 comparisons, and DoH against HTTP/2-only servers
   (unbound, dnsdist), must use WSL curl.
