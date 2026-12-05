@@ -59,12 +59,33 @@ cases:
       exit: 0
       stdout: "401\n"
 
+  - id: basic-is-refused
+    claim: With --auth ntlmv1,digest an HTTP GET that sends the right password as Basic, which is curl -u without --digest, is 403.
+    run: curl -s -o {{null}} -w "%{http_code}\n" -u alice:s3cret http://127.0.0.1:{{port2}}/reports/report-2026-11.csv
+    expect:
+      exit: 0
+      stdout: "403\n"
+
   - id: log-records-the-writes
     claim: The -v log records each upload as a write closed in the share with its byte count, on its own SMB connection after an NTLMv1 login.
     run: 'grep -o -E "(Login accepted: ntlmv1 alice|SMB close .*: [0-9]+ bytes written)" surl.log'
     expect:
       exit: 0
       stdout: "Login accepted: ntlmv1 alice\nSMB close reports\\x5Creport-2026-10.csv: 30 bytes written\nLogin accepted: ntlmv1 alice\nSMB close reports\\x5Creport-2026-11.csv: 31 bytes written\n"
+
+  - id: one-connection-each
+    claim: The two uploads of the one curl command arrive on two SMB connections.
+    run: 'grep "SMB close" surl.log | cut -d" " -f1 | sort -u | grep -c .'
+    expect:
+      exit: 0
+      stdout: "2\n"
+
+  - id: warns-of-the-methods
+    claim: surl given --auth writes a warning at start naming the methods it accepts; with --log-file it is in the log.
+    run: grep -o "warning. --auth. accepted methods are .*" surl.log
+    expect:
+      exit: 0
+      stdout: "warning: --auth: accepted methods are ntlmv1, digest\n"
 
   - id: rerun-replaces
     claim: Copying a corrected report under the same name replaces the file in the share, and HTTP serves the new bytes at once.

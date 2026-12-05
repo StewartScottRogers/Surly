@@ -50,7 +50,7 @@ var steps = new (string Name, string[] Args)[]
 {
     ("ftp", ["-sS", "--ssl-reqd", "--cacert", "server.pem", "-u", "nightly:s3cret", "-T", "report.csv", $"ftp://127.0.0.1:{ports[0]}/inbox/{Name}"]),
     ("https", ["-sS", "-f", "--cacert", "server.pem", "-u", "nightly:s3cret", "-T", "report.csv", "-w", "%{http_code}", $"https://127.0.0.1:{ports[1]}/staging/{Name}"]),
-    ("s3", ["-sS", "--cacert", "server.pem", "--connect-to", $"::127.0.0.1:{ports[2]}", "-u", "AKIAIOSFODNN7EXAMPLE:s3cret", "-T", "report.csv", "-w", "%{http_code}", $"s3://archive/{Name}"]),
+    ("s3", ["-sS", "-f", "--cacert", "server.pem", "--connect-to", $"::127.0.0.1:{ports[2]}", "-u", "AKIAIOSFODNN7EXAMPLE:s3cret", "-T", "report.csv", "-w", "%{http_code}", $"s3://archive/{Name}"]),
 };
 
 // The agent runs the steps in order and, unless told to stop, runs a failed step once more, alone.

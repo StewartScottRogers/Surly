@@ -4,6 +4,7 @@
 // Run: dotnet run kafka-to-mqtt.cs -- <case>
 //   transfer      produce one record, subscribe over MQTT 5 (the default)
 //   store         the same, then read the store under each spelling
+//   ends          the same transfer, then the subscriber's curl exit
 //   reverse       publish_message to shop/orders, then consume shop.orders over Kafka
 //   no-anonymous  a producer with no login, on a server without --allow-anonymous
 #:package ModelContextProtocol.Core@2.4.0
@@ -59,7 +60,12 @@ if (mode == "no-anonymous")
     return 0;
 }
 
-Console.WriteLine($"MQTT subscriber of shop/orders: [{Output(await Curl("-s", "-S", "-m", "10", mqtt5 + "shop/orders"))}]");
+JsonElement subscribed = await Curl("-s", "-S", "-m", "10", mqtt5 + "shop/orders");
+Console.WriteLine($"MQTT subscriber of shop/orders: [{Output(subscribed)}]");
+if (mode == "ends")
+{
+    Console.WriteLine($"subscriber exit {subscribed.GetProperty("exitCode").GetInt32()}");
+}
 
 if (mode == "store")
 {

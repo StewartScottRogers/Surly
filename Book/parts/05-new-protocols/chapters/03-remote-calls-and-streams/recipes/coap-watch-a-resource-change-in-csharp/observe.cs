@@ -2,7 +2,7 @@
 // A test of a gateway that observes a CoAP resource: an in-process Surl server holds thermostat.txt, the
 // gateway registers as an observer (RFC 7641) over a UdpClient, the file is replaced with Curl.Api, and the
 // test prints what the gateway was sent.
-// Run: dotnet run program.cs [-- <case>]
+// Run: dotnet run observe.cs [-- <case>]
 //   coap          replace the file with a CoAP PUT (the default)
 //   http          replace it with an HTTP PUT
 //   delete        delete it with a CoAP DELETE

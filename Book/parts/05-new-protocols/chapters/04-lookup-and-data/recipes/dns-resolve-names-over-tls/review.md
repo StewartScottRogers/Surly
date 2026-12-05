@@ -1,9 +1,15 @@
 <!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
 # Review: dns-resolve-names-over-tls
-Verdict: drafted, ready for review
-Checked against local builds on 2026-11-24 (not releases): surl 1.0.0 (Surl v0.1.5, d64faa4bb), Curl port 8.22.0 (Curl 2145a49eae), Surl.Api 1.0.0, Curl.Api 0.2.0, surl-mcp 1.0.0, curl-mcp 0.1.0.0: 8 of 8 cases pass on windows.
+Verdict: send back
+Checked against `Book/REVIEW.md`, `recipe.yml`, `recipe.adoc`, `verified.yml` and a run of `verify.py` on 2026-12-05 with the `.rel/p23` pins (surl 0.1.16, Curl v0.4.0-preview.8, curl 8.22.0) on windows: 8 of 8 cases pass. Probes outside the cases used the same binaries.
+
 ## Findings
-1. Self-review against REVIEW.md; no independent reviewer yet. Every Discussion claim is a case or cited.
-2. Program finding: curl's `--dns-over-tls host:port` resolver trusts only the system store (`--cacert` and `-k` ignored), so it cannot be used against a test certificate; the recipe resolves with `dns://` + `--dns-transport tls --cacert` and calls with `--resolve`, via a short sh script. The limitation is a case (exit 6).
-3. The question line of curl's dig text has `A` as field 4 with an empty field 5; the script parses answers with `NF == 5`.
-4. Exit 60's message is Schannel text on Windows, so only the exit code is claimed. RFC 7858 is not in the bibliography; surl-readme is cited.
+1. Fitness, rubric 3: the Solution is not the simplest one the two programs offer. The case `dns-over-tls-resolver` shows that `curl --dns-over-tls 127.0.0.1:<port> --cacert server.pem http://api.example.test:<port>/status.txt` does the whole task in one call. The Solution instead shows a shell script that runs `curl` twice, parses the answer with `awk` and needs a POSIX shell. The script was written when `--dns-over-tls` ignored `--cacert` (the earlier self-review, finding 2); that limit is gone. To satisfy: make the one-call command the `solution` case and the generated Solution block. Then either drop the script and its two script cases, or keep it in the Discussion as the way to inspect the answer, with finding 2 met. Update the Problem, Solution sentence, `curl-options`, `exit-codes` and the comment above `fixtures` to match.
+2. Truth, rubric 4 and 5: "The script is still the way when the test must see the answer itself, to tell a name the zone does not hold from a lookup that failed" has no case. Probed: with `--dns-over-tls`, both `old-api.example.test` with `--cacert` and `api.example.test` without it exit `6` with `Could not resolve host`. To satisfy: add a case for each, or remove the sentence. The same applies to "It trusts `--cacert` as the transfer does", where only the success half has a case.
+3. Truth, rubric 4: "`--dns-transport tls` makes the `dns://` listener DoT alone" has no case for "alone". Probed: `curl --dns-transport tcp dns://127.0.0.1:<port>/api.example.test` against this listener exits `56` (connection reset) on windows. To satisfy: add that case (and `56` to `exit-codes`), checking the code on all three platforms, or drop "alone".
+4. Reader, rubric 7: the refusal of `--dns-transport tcp,tls` on one port is explained, but not what to do to serve both. To satisfy: say how, with a case, or say that this recipe serves DoT only and point to `dns-look-up-a-name` for plain queries. The untrusted-certificate refusal is adequately answered by `--cacert`.
+
+## Minor fixes made by the reviewer
+- Spelled out on first use in `recipe.adoc`: HTTP, POSIX, SOA, NS, TCP, URL, TTL; glossed `NXDOMAIN` as "no such name".
+- Cited `rfc7858` (DNS over TLS, already in the bibliography) beside the framing sentence and in See Also, and added it to `references` in `recipe.yml`.
+- No case was added or changed.

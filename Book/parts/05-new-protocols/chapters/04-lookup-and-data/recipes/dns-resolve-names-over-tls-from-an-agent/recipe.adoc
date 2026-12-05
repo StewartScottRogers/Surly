@@ -7,7 +7,7 @@ include::.generated/attributes.adoc[]
 
 ==== Problem
 
-Your client resolves host names over DNS over TLS (DoT), the Domain Name System (DNS) inside Transport Layer Security (TLS), and you want a test name to point at a local server. You want an agent to serve the zone over TLS and make an HTTP request whose host name it resolved there.
+Your client resolves host names over DNS over TLS (DoT), the Domain Name System (DNS) inside Transport Layer Security (TLS), and you want a test name to point at a local server. You want an agent to serve the zone over TLS and make a Hypertext Transfer Protocol (HTTP) request whose host name it resolved there.
 
 ==== Solution
 
@@ -17,13 +17,13 @@ include::.generated/solution.adoc[]
 
 ==== Discussion
 
-`start_server` takes the listen URLs and, in `arguments`, `surl`{apos}s own options (<<surl-readme>>). `--dns-transport tls` makes the `dns://` listener DoT alone, TLS from the first byte and each DNS message behind a two-byte length; `--cert server.pem` and `--key server.key` are the certificate `openssl` made before the program ran, in the folder both hosts are confined to. With no certificate `start_server` is a tool error whose `exit_code` is `58`, as `surl` itself exits. The `http://` listener is the service, its one file in `files`. The answer holds the `server_id` and the `bound_urls` in the order given.
+`start_server` takes the listen Uniform Resource Locators (URLs) and, in `arguments`, `surl`{apos}s own options (<<surl-readme>>). `--dns-transport tls` makes the `dns://` listener DoT alone, TLS from the first byte and each DNS message behind a two-byte length (<<rfc7858>>); `--cert server.pem` and `--key server.key` are the certificate `openssl` made before the program ran, in the folder both hosts are confined to. With no certificate `start_server` is a tool error whose `exit_code` is `58`, as `surl` itself exits. The `http://` listener is the service, its one file in `files`. The answer holds the `server_id` and the `bound_urls` in the order given.
 
-`add_dns_zone` seeds the zone, its `apex` and its `zone_text`, a master file (<<rfc1035>>) with the SOA and NS records and one A record, `api`, the orders service, at `127.0.0.1`.
+`add_dns_zone` seeds the zone, its `apex` and its `zone_text`, a master file (<<rfc1035>>) with the start of authority (SOA) and name server (NS) records and one A record, `api`, the orders service, at `127.0.0.1`.
 
-The `curl` tool runs `curl`{apos}s own arguments and answers `exitCode`, `standardOutput` and `standardError` as JSON. The lookup is the bound `dns://` URL with the name as its path; `--dns-transport tls` speaks DoT, `--cacert server.pem` trusts the test certificate, which is its own authority, and `--dns-json` makes the output one line of JSON (<<curl-manual>>). `-s` keeps the progress meter out, `-S` keeps an error in, and `--max-time 10` bounds each call. The agent reads the `status`, `NOERROR`, and the A record{apos}s `data.address`, `127.0.0.1`, from the `answer` array. The second call is to `http://api.example.test` on the service{apos}s port with `--resolve`, which connects that name and port to the address the lookup gave while the URL keeps the name; it answers the status file.
+The `curl` tool runs `curl`{apos}s own arguments and answers `exitCode`, `standardOutput` and `standardError` as JavaScript Object Notation (JSON). The lookup is the bound `dns://` URL with the name as its path; `--dns-transport tls` speaks DoT, `--cacert server.pem` trusts the test certificate, which is its own authority, and `--dns-json` makes the output one line of JSON (<<curl-manual>>). `-s` keeps the progress meter out, `-S` keeps an error in, and `--max-time 10` bounds each call. The agent reads the `status`, `NOERROR`, and the A record{apos}s `data.address`, `127.0.0.1`, from the `answer` array. The second call is to `http://api.example.test` on the service{apos}s port with `--resolve`, which connects that name and port to the address the lookup gave while the URL keeps the name; it answers the status file.
 
-A name under the apex that the zone does not hold, `old-api.example.test`, is answered `NXDOMAIN` with no A record, and the agent makes no call. Without `--cacert` the lookup fails with exit `60`, because `curl` cannot verify a certificate the test made.
+A name under the apex that the zone does not hold, `old-api.example.test`, is answered `NXDOMAIN`, no such name, with no A record, and the agent makes no call. Without `--cacert` the lookup fails with exit `60`, because `curl` cannot verify a certificate the test made.
 
 `curl` has a DoT resolver of its own, `--dns-over-tls host:port`, which resolves the name for the call directly. It trusts `--cacert` as the transfer does, so against the test server one `curl` call resolves the name and fetches the page. The lookup and `--resolve` are still the way when the agent must see the answer itself.
 
@@ -35,4 +35,4 @@ include::.generated/claims.adoc[]
 * <<dns-resolve-names-over-tls-in-csharp>> for the same task in C#.
 * <<dns-point-a-client-at-a-test-zone-from-an-agent>> for `curl`{apos}s own lookups over DNS over HTTPS.
 * <<dns-read-answers-as-json-from-an-agent>> for reading answers as JSON.
-* <<surl-readme>>, <<curl-manual>>, <<rfc1035>>.
+* <<surl-readme>>, <<curl-manual>>, <<rfc1035>>, <<rfc7858>>.

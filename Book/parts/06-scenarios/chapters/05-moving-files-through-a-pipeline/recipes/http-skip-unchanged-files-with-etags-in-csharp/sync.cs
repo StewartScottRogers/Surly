@@ -6,6 +6,7 @@
 //   same-second  the same, but a.txt is rewritten with the clock not moved
 //   deleted      run, delete b.txt on the server, run again
 //   older        run, run again, rewrite a.txt with the clock moved five seconds back, run again
+//   same-stamp   a.txt is rewritten with the same length and the clock not moved
 //   tags         the changed case, printing each reply's status, ETag and Last-Modified beside the saved tag
 #:package Surly.Surl.Api@0.1.16
 #:package Surly.Curl.Api@0.4.0-preview.8
@@ -28,7 +29,7 @@ await using CurlClient client = CurlClient.Create();
 // Each copy is also written to disk, under local-<case>/.
 var local = new Dictionary<string, (string Text, string ETag)>();
 string folder = Directory.CreateDirectory($"local-{which}").FullName;
-bool showTags = which is "tags" or "older" or "same-second";
+bool showTags = which is "tags" or "older" or "same-second" or "same-stamp";
 int requests = 0;
 
 await Sync(1);
@@ -43,6 +44,10 @@ switch (which)
     case "same-second":
         await server.Files.PutAsync("/a.txt", "alpha, revised\n"u8.ToArray());
         Console.WriteLine("a.txt rewritten in the same second");
+        break;
+    case "same-stamp":
+        await server.Files.PutAsync("/a.txt", "ALPHA\n"u8.ToArray());
+        Console.WriteLine("a.txt rewritten in the same second at the same length");
         break;
     case "older":
         clock.Advance(TimeSpan.FromSeconds(-5));
@@ -103,10 +108,13 @@ async Task Sync(int run)
             case 404:
                 report.Add($"{name} gone, local copy kept");
                 break;
-            default:
+            case 200:
                 local[name] = (await new StreamReader(body).ReadToEndAsync(), Header("ETag"));
                 await File.WriteAllTextAsync(Path.Combine(folder, name), local[name].Text);
                 report.Add($"{name} fetched");
+                break;
+            default:
+                report.Add($"{name} answered {response.StatusCode}, local copy kept");
                 break;
         }
     }

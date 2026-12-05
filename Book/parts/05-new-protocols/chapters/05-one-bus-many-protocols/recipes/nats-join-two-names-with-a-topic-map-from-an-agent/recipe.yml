@@ -32,6 +32,14 @@ cases:
       exit: 0
       stdout: "NATS subscriber, exit 0: shipped\n"
 
+  - id: late-subscriber-missed
+    claim: A NATS subscriber to orders.created that starts after the MQTT publish is kept on shop/orders/new is not sent it, even under --topic "#;retain"; with -m 3 the curl tool answers exitCode 28 and no payload.
+    program: map-topics.cs
+    args: [late]
+    expect:
+      exit: 0
+      stdout: "retained on shop/orders/new: shipped\nlate NATS subscriber, exit 28: (nothing)\n"
+
   - id: without-map
     claim: With no topic map, the NATS publish to orders.created is kept on the MQTT topic orders/created, dots for slashes, and shop/orders/new holds nothing.
     program: map-topics.cs

@@ -4,6 +4,7 @@
 //   cancel     cancel the stuck request after one second with a CancellationToken (the default)
 //   timeout    let the client's own Timeout of one second end it instead
 //   one-slot   cancel as above, against a server that takes one connection per address
+//   freed      as one-slot, then send again until the server has a place and answers 200
 #:package Surly.Surl.Api@0.1.16
 #:package Surly.Curl.Api@0.4.0-preview.8
 
@@ -17,11 +18,11 @@ using Surl.Protocol.Abstractions;
 string which = args.Length > 0 ? args[0] : "cancel";
 
 // The server: /stuck.txt is held for a minute before any reply; /hello.txt is answered at once.
-// In one-slot, the server holds one connection per address at most. It records what each connection carried.
+// In one-slot and freed, the server holds one connection per address at most. It records what each connection carried.
 var options = new SurlServerOptions
 {
     ListenUrls = { "http://127.0.0.1:0" },
-    MaxConnectionsPerAddress = which == "one-slot" ? 1 : null,
+    MaxConnectionsPerAddress = which is "one-slot" or "freed" ? 1 : null,
     RecordExchanges = true,
 };
 options.Files["stuck.txt"] = "too late\n"u8.ToArray();
@@ -89,5 +90,22 @@ bool shared = server.Exchanges.Any(x =>
 });
 Console.WriteLine($"next on the given-up connection: {(shared ? "yes" : "no")}");
 Console.WriteLine($"next took under 30 s: {(clock.Elapsed.TotalSeconds < 30 ? "yes" : "no")}");
+// The place the abandoned request held comes free: send again, after a moment each time, until a 200.
+if (which == "freed")
+{
+    clock.Restart();
+    int status = next.StatusCode;
+    while (status != 200 && clock.Elapsed.TotalSeconds < 30)
+    {
+        await Task.Delay(500);
+        CurlResponse again = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}hello.txt"), CancellationToken.None);
+        await using (again.Body) { }
+        status = again.StatusCode;
+    }
+
+    Console.WriteLine($"answered 200 within 30 s: {(status == 200 && clock.Elapsed.TotalSeconds < 30 ? "yes" : "no")}");
+    return status == 200 ? 0 : 1;
+}
+
 // In one-slot, a 503 or a 200 are both the server's honest answer (see the recipe), so neither fails the run.
 return next.StatusCode == 200 || which == "one-slot" ? 0 : 1;

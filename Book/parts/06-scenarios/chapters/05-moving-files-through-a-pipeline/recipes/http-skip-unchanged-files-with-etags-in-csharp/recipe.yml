@@ -66,3 +66,11 @@ cases:
     expect:
       exit: 0
       stdout-matches: '^  a.txt: 200, ETag ("[0-9a-f]+-6"), Last-Modified Tue, 02 Jan 2024 15:04:05 GMT, saved none\n  b.txt: 200, ETag ("[0-9a-f]+-5"), [^\n]+\nrun 1: a.txt fetched, b.txt fetched\n  a.txt: 304, ETag \1, Last-Modified Tue, 02 Jan 2024 15:04:05 GMT, saved \1\n  b.txt: 304, ETag \2, [^\n]+ saved \2\nrun 2: a.txt unchanged, b.txt unchanged\na.txt rewritten 5 s later\n  a.txt: 200, ETag "[0-9a-f]+-f", Last-Modified Tue, 02 Jan 2024 15:04:10 GMT, saved \1\n'
+
+  - id: same-stamp-missed
+    claim: A rewrite that keeps both the write time and the length keeps the ETag, so the third run gets 304 for a.txt and the job holds the old copy.
+    program: sync.cs
+    args: [same-stamp]
+    expect:
+      exit: 0
+      stdout-matches: 'a.txt rewritten in the same second at the same length\n  a.txt: 304, ETag ("[0-9a-f]+-6"), Last-Modified Tue, 02 Jan 2024 15:04:05 GMT, saved \1\n  b.txt: 304, [^\n]+\nrun 3: a.txt unchanged, b.txt unchanged\nlocal a.txt: alpha\n'

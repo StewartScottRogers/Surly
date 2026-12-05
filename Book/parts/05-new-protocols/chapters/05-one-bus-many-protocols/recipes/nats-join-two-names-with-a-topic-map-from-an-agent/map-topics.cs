@@ -5,6 +5,7 @@
 // Run: dotnet run map-topics.cs -- <case>
 //   forth     a NATS publish to orders.created, read back as the MQTT topic shop/orders/new (the default)
 //   back      an MQTT publish to shop/orders/new, received by a NATS subscriber to orders.created
+//   late      an MQTT publish kept by the bus, then a NATS subscriber that arrives after it
 //   nomap     the same NATS publish with no map: where it lands
 //   wildcard  a map whose NATS side holds a wildcard
 //   locked    the map without --allow-anonymous: a NATS publish with no login
@@ -77,6 +78,17 @@ switch (mode)
         // The subscriber writes the topic's length in two bytes, the topic, then the payload.
         string written = read.GetProperty("standardOutput").GetProperty("content").GetString()!;
         Console.WriteLine($"MQTT subscriber, exit {read.GetProperty("exitCode").GetInt32()}: topic {written[2..17]}, payload {written[17..]}");
+        break;
+    case "late":
+        await Curl("-s", "-S", "-d", "shipped", mqtt + "shop/orders/new");
+        await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
+        {
+            ["server_id"] = id, ["kinds"] = new[] { "store_changed" }, ["store"] = "bus", ["name"] = "shop/orders/new", ["timeout_ms"] = 10000,
+        });
+        Console.WriteLine($"retained on shop/orders/new: {await Retained("shop/orders/new")}");
+        JsonElement missed = await Curl("-s", "-S", "-m", "3", nats + "orders.created?count=1");
+        string sent = missed.GetProperty("standardOutput").GetProperty("content").GetString()!;
+        Console.WriteLine($"late NATS subscriber, exit {missed.GetProperty("exitCode").GetInt32()}: {(sent.Length > 0 ? sent.TrimEnd() : "(nothing)")}");
         break;
     case "nomap":
         await Curl("-s", "-S", "-d", "paid", nats + "orders.created");

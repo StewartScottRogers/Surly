@@ -13,9 +13,11 @@ cat > sync.sh <<'EOF'
 # Usage: sh sync.sh <base URL> <file>...
 base=$1; shift
 mkdir -p local
+status=0
 for f in "$@"; do
-  curl -s -f --etag-compare "local/$f.etag" --etag-save "local/$f.etag" -o "local/$f" -w "%{http_code} $f\n" "$base$f"
+  curl -s -f --etag-compare "local/$f.etag" --etag-save "local/$f.etag" -o "local/$f" -w "%{http_code} $f\n" "$base$f" || status=$?
 done
+exit $status
 EOF
 touch -t 202401021504.05 site/a.txt site/b.txt
 surl --directory site http://127.0.0.1:8080/ &

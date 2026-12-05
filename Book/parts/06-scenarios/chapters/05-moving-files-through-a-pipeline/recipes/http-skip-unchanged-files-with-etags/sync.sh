@@ -4,6 +4,8 @@
 # Usage: sh sync.sh <base URL> <file>...
 base=$1; shift
 mkdir -p local
+status=0
 for f in "$@"; do
-  curl -s -f --etag-compare "local/$f.etag" --etag-save "local/$f.etag" -o "local/$f" -w "%{http_code} $f\n" "$base$f"
+  curl -s -f --etag-compare "local/$f.etag" --etag-save "local/$f.etag" -o "local/$f" -w "%{http_code} $f\n" "$base$f" || status=$?
 done
+exit $status

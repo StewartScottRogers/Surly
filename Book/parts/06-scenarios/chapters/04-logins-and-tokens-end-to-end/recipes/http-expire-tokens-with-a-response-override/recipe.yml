@@ -48,6 +48,14 @@ cases:
       exit: 0
       stdout: "call 4: 401, challenges: Digest, Digest, Digest, Basic, Bearer\nno token at all: 401, challenges: Digest, Digest, Digest, Basic, Bearer\nlogins judged: 5; Bearer accepted: 4 of 4\nfault events: 1, Error on /api/orders.json\n"
 
+  - id: token-needs-login
+    claim: A fetch of /token.txt with no login is answered 401.
+    program: expire.cs
+    args: [locked]
+    expect:
+      exit: 0
+      stdout: "token.txt with no login: 401\n"
+
   - id: no-override
     claim: Without the override the token never expires; six calls are 200 on one fetch.
     program: expire.cs

@@ -3,13 +3,13 @@
 # key MUST equal the folder name and never changes once published.
 schema: 2
 key: dns-resolve-names-over-tls-in-csharp
-title: Resolving over DNS-over-TLS in C#
+title: Resolving Names over DNS over TLS in C#
 protocols: [dns, http]
 tier: new-protocols
 surface: csharp
 api-types: [SurlServer, SurlServerOptions, SurlServerZones, SurlServerStartException, CurlClient, CurlRequest, CurlResponse, CurlDnsOptions, CurlNetworkOptions, CurlTlsOptions, CurlTlsPeerOptions, CurlException]
 exit-codes: [0, 1]
-references: [surl-readme, curl-readme, rfc1035]
+references: [surl-readme, curl-readme, rfc1035, rfc7858]
 
 fixtures: {}
 

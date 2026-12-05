@@ -5,7 +5,7 @@
 url=$1
 
 # The size, from a HEAD request.
-size=$(curl -s -f -I -o /dev/null -w "%header{content-length}" "$url")
+size=$(curl -s -f -I -o /dev/null -w "%header{content-length}" "$url") || exit
 part=$(( (size + 3) / 4 ))
 
 # Four ranges, the last one cut at the end of the file; one curl, four transfers at once.

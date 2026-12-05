@@ -8,6 +8,7 @@
 //   no-refresh     a client that does not refresh: it stops at the first 401
 //   answer         the headers of the override's 401, and what the server judged of the token
 //   no-override    no override: 6 calls on one token
+//   locked         the token file asked for with no login
 #:package Surly.Surl.Api@0.1.16
 #:package Surly.Curl.Api@0.4.0-preview.8
 
@@ -34,8 +35,9 @@ options.Files["api/orders.json"] = """{"orders":3}"""u8.ToArray();
 await using SurlServer server = await SurlServer.StartAsync(options);
 string baseUrl = $"https://127.0.0.1:{server.BoundUrl.Port}/";
 
-// The override: asked at every request. A fetch of the token starts the count again; an API call
-// past the token's lifetime is answered 401, and every other request is left alone (null).
+// The override: asked at requests the server has not already refused. A fetch of the token starts
+// the count again; an API call past the token's lifetime is answered 401, and every other request
+// it is asked about is left alone (null).
 int calls = 0;
 if (mode != "no-override")
 {
@@ -58,6 +60,14 @@ var trust = new CurlTlsOptions
     Origin = new CurlTlsPeerOptions { CertificateAuthorityBlob = Encoding.ASCII.GetBytes(server.SelfSignedCertificatePem!) },
 };
 await using CurlClient curl = CurlClient.Create();
+
+if (mode == "locked")
+{
+    CurlResponse locked = await curl.SendAsync(new CurlRequest(HttpMethod.Get, baseUrl + "token.txt") { Tls = trust }, CancellationToken.None);
+    await locked.Body.DisposeAsync();
+    Console.WriteLine($"token.txt with no login: {locked.StatusCode}");
+    return 0;
+}
 
 if (mode == "answer")
 {

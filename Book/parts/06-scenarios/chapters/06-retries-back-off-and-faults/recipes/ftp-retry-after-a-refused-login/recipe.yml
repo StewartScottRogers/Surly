@@ -125,3 +125,33 @@ cases:
     expect:
       exit: 67
       stdout: "67 1\n"
+
+  - id: password-not-logged
+    claim: The password s3cret appears nowhere in the verbose log.
+    run: grep -c -F "s3cret" surl.log
+    expect:
+      exit: 1
+      stdout: "0
+"
+
+  - id: warns-on-plaintext
+    claim: The server writes a warning on start for --allow-plaintext-auth, here to its log file.
+    run: 'grep -c "surl: warning: --allow-plaintext-auth" surl.log'
+    expect:
+      exit: 0
+      stdout: "1
+"
+
+  - id: wrong-password-reply
+    claim: A wrong password, with no rule left to spend, gets the reply 530 Login incorrect, the same as the rule gives.
+    run: curl --no-progress-meter -v -u app:wrong ftp://127.0.0.1:{{port2}}/hello.txt
+    expect:
+      exit: 67
+      stderr-contains: "< 530 Login incorrect"
+
+  - id: plaintext-refused-reply
+    claim: Without --allow-plaintext-auth the reply to a password sent in clear is 530 Login needs TLS first, send AUTH TLS.
+    run: curl --no-progress-meter -v -u app:s3cret ftp://127.0.0.1:{{port4}}/hello.txt
+    expect:
+      exit: 67
+      stderr-contains: "< 530 Login needs TLS first: send AUTH TLS"

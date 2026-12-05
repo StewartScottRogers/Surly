@@ -6,7 +6,7 @@ title: Skipping Unchanged Files with ETags
 protocols: [http]
 tier: scenarios
 surl-options: [--directory]
-curl-options: [--etag-compare, --etag-save, -f, -s, -o, -w, -v]
+curl-options: [--etag-compare, --etag-save, -f, -s, -o, -w, -v, -z]
 exit-codes: [0, 22]
 references: [surl-readme, curl-manual, rfc9110]
 
@@ -20,9 +20,11 @@ fixtures:
     # Usage: sh sync.sh <base URL> <file>...
     base=$1; shift
     mkdir -p local
+    status=0
     for f in "$@"; do
-      curl -s -f --etag-compare "local/$f.etag" --etag-save "local/$f.etag" -o "local/$f" -w "%{http_code} $f\n" "$base$f"
+      curl -s -f --etag-compare "local/$f.etag" --etag-save "local/$f.etag" -o "local/$f" -w "%{http_code} $f\n" "$base$f" || status=$?
     done
+    exit $status
 
 setup:
   - touch -t 202401021504.05 site/a.txt site/b.txt
@@ -130,3 +132,21 @@ cases:
     expect:
       exit: 0
       stderr-contains: "< HTTP/1.1 304 Not Modified"
+
+  - id: failure-reaches-the-job
+    claim: When one file fails and a later one succeeds, the script still fetches the later one and exits with the failure's code, 22.
+    run: sh sync.sh http://127.0.0.1:{{port}}/ gone.txt b.txt
+    expect:
+      exit: 22
+      stdout: "404 gone.txt\n304 b.txt\n"
+
+  - id: same-time-same-length-missed
+    claim: A rewrite that keeps both the file's length and its last-write time keeps its ETag, so surl answers 304 and the local copy stays old.
+    fixtures:
+      site/b.txt: "BETA, RESTORED\n"
+    run: touch -t 202301010000 site/b.txt && sh sync.sh http://127.0.0.1:{{port}}/ b.txt
+    expect:
+      exit: 0
+      stdout: "304 b.txt\n"
+      files:
+        local/b.txt: "beta, restored\n"

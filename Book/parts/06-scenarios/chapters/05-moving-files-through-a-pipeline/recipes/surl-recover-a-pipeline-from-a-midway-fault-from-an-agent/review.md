@@ -1,8 +1,12 @@
 <!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
 # Review: surl-recover-a-pipeline-from-a-midway-fault-from-an-agent
-Verdict: drafted, ready for review
-Checked against local builds on 2026-11-25 (not releases): surl 1.0.0 (Surl v0.1.8, 9f8005dff), Curl port 8.22.0 (Curl 2145a49eae), Surl.Api 1.0.0, Curl.Api 0.2.0, surl-mcp 1.0.0, curl-mcp 0.1.0.0: 3 of 3 cases pass on windows.
+Verdict: accept with fixes
+Checked against REVIEW.md, recipe.yml, recipe.adoc, program.cs, verified.yml, the console and C# siblings, and a fresh verify.py run after the fixes with the pinned programs in .rel/p23 (surl 0.1.16, surl-mcp 0.1.16, curl-mcp 0.4.0.0, dotnet 11.0.100, ModelContextProtocol.Core 2.4.0), 2026-12-05: 3 of 3 cases pass on windows; lint.py reports 0 findings.
+
 ## Findings
-1. Self-review against REVIEW.md; no independent reviewer yet. Every Discussion claim is a case or cited.
-2. add_fault's close argument becomes close=graceful in the list_faults item; fault_applied for an after-bytes rule has stage accept and the listen URL as target.
-3. One curl call per step, so the agent knows which step failed; curl's own --retry is in the console sibling.
+1. Fixed (program.cs): the S3 step had no `-f`, so an S3 answer with an error status would have been `exitCode` 0 and the pipeline would have gone on without running the step again. Added `-f`, as on the HTTPS step. No case or expected output changed. No case provokes an S3 error status; what `-f` does there rests on the cited curl manual.
+2. Fixed (recipe.adoc): the sentence on `-f` now covers both the HTTPS and S3 steps and cites `curl-manual`.
+3. Fixed (recipe.adoc): spelled out Uniform Resource Locator (URL), identifier (ID), JavaScript Object Notation (JSON) and HTTP Secure (HTTPS) on first use.
+4. Fixed (recipe.adoc): "running a put again is safe, because it replaces the object whole" had no citation, and no case puts different content over an object. Cited `aws-s3-api`, as the console sibling does.
+5. No change needed: the other Discussion claims are cases, restatements of them, or cited. No case was added or changed.
+6. Note: verified on windows only.

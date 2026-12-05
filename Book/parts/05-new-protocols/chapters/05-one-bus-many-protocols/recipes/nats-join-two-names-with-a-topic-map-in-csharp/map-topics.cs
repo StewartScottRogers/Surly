@@ -8,6 +8,7 @@
 //   nomap          the same NATS publish with no map: where it lands
 //   wildcard       a map whose NATS side holds a wildcard
 //   locked         the map without AllowAnonymous: a NATS publish with no login
+//   late           an MQTT publish first, then a NATS subscriber that waits two seconds for it
 #:package Surly.Surl.Api@0.1.16
 #:package Surly.Curl.Api@0.4.0-preview.8
 
@@ -85,7 +86,26 @@ await using (server)
 
                 CurlResponse response = await subscriber;
                 // The subscriber writes each payload and a newline, as curl does.
-                Console.WriteLine($"NATS orders.created: {(await new StreamReader(response.Body).ReadToEndAsync()).TrimEnd('\n')}");
+                string body = await new StreamReader(response.Body).ReadToEndAsync(bound.Token);
+                Console.WriteLine($"NATS orders.created: {(body.EndsWith('\n') ? body[..^1] : body + " (no newline)")}");
+            }
+
+            break;
+        case "late":
+            // The publish comes first and is kept for MQTT. The NATS subscriber arrives after it.
+            await Publish(client, mqtt + "shop/orders/new", "shipped");
+            using (var wait = new CancellationTokenSource(TimeSpan.FromSeconds(2)))
+            {
+                try
+                {
+                    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, nats + "orders.created?count=1"), wait.Token);
+                    string body = await new StreamReader(response.Body).ReadToEndAsync(wait.Token);
+                    Console.WriteLine($"NATS orders.created: {body}");
+                }
+                catch (Exception e) when (wait.IsCancellationRequested && e is OperationCanceledException or CurlException)
+                {
+                    Console.WriteLine("NATS orders.created: (nothing in two seconds)");
+                }
             }
 
             break;

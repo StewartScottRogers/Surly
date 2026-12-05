@@ -10,7 +10,7 @@ surface: mcp
 mcp-tools: [start_server, add_dns_zone, curl]
 curl-options: [-s, -S, --max-time, --dns-transport, --cacert, --dns-json, --resolve, --dns-over-tls]
 exit-codes: [0, 1]
-references: [surl-readme, curl-manual, rfc1035]
+references: [surl-readme, curl-manual, rfc1035, rfc7858]
 
 fixtures: {}
 

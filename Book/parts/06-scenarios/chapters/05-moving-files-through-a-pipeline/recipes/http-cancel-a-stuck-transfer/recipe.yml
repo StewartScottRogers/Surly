@@ -40,3 +40,11 @@ cases:
     expect:
       exit: 0
       stdout-matches: '^stuck\.txt: OperationCanceledException\ngiven up after: 1 to 30 s\nnext: (?:503 Service Unavailable|200 OK hello from surl)\nnext on a new connection: yes\nnext on the given-up connection: no\nnext took under 30 s: yes\n$'
+
+  - id: freed-after-cancel
+    claim: "Against a server that takes one connection per address, the place the cancelled request held comes free well before the one-minute hold ends: sent again every half second, the next request is answered 200 within 30 s."
+    program: cancel.cs
+    args: [freed]
+    expect:
+      exit: 0
+      stdout-matches: '^stuck\.txt: OperationCanceledException\ngiven up after: 1 to 30 s\nnext: (?:503 Service Unavailable|200 OK hello from surl)\nnext on a new connection: yes\nnext on the given-up connection: no\nnext took under 30 s: yes\nanswered 200 within 30 s: yes\n$'

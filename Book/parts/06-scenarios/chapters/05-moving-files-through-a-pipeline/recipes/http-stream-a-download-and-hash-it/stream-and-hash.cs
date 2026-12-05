@@ -41,6 +41,7 @@ await using CurlClient client = CurlClient.Create(new CurlClientOptions { Timeou
 long heapBefore = GC.GetTotalMemory(true);
 using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
 long received = 0;
+long heapPeak = heapBefore;
 string? failure = null;
 CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}big.bin"), CancellationToken.None);
 await using (Stream body = response.Body)
@@ -55,6 +56,8 @@ await using (FileStream file = File.Create("big.bin.part"))
             hash.AppendData(block, 0, read);
             await file.WriteAsync(block.AsMemory(0, read));
             received += read;
+            // At each mebibyte, collect and look at the heap while the transfer is still running.
+            if (received % (1024 * 1024) < read) heapPeak = Math.Max(heapPeak, GC.GetTotalMemory(true));
         }
     }
     catch (CurlException e)
@@ -63,7 +66,7 @@ await using (FileStream file = File.Create("big.bin.part"))
     }
 }
 
-long heapGrowth = GC.GetTotalMemory(true) - heapBefore;
+long heapGrowth = Math.Max(heapPeak, GC.GetTotalMemory(true)) - heapBefore;
 string streamed = Convert.ToHexStringLower(hash.GetHashAndReset());
 
 // The server's own copy, hashed for comparison.

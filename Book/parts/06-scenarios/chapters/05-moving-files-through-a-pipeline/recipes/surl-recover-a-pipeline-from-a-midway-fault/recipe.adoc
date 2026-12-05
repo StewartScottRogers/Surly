@@ -11,7 +11,7 @@ Your upload pipeline sends a report over File Transfer Protocol (FTP), then Hype
 
 ==== Solution
 
-Run one `surl` with an FTP, an HTTPS and an S3 listener and a fault rule that cuts the S3 answers, then run the pipeline as one `curl` command of three transfers, with the retry options on the S3 transfer only:
+Run one `surl` with an FTP, an HTTP Secure (HTTPS) and an S3 listener and a fault rule that cuts the S3 answers, then run the pipeline as one `curl` command of three transfers, with the retry options on the S3 transfer only:
 
 include::.generated/solution.adoc[]
 
@@ -19,7 +19,7 @@ The cases below run the pipeline as first written, with `--retry` alone, and wit
 
 ==== Discussion
 
-One `surl` stands in for all three services, over one store, `--directory store`, where `inbox`, `staging` and `archive` are folders and, to S3, `archive` is a bucket (<<surl-readme>>). Its three listeners are all TCP, so each needs its own port. `--user nightly:s3cret` is the job{apos}s login for FTP and HTTPS, `--user AKIAIOSFODNN7EXAMPLE:s3cret` its S3 access key ID and secret, and `--allow-uploads` lets them write. `--cert` and `--key` give the three listeners the certificate made in setup, which names `127.0.0.1` and the host `curl` gives any bucket, `*.s3.us-east-1.amazonaws.com`; `--cacert server.pem` makes `curl` trust it. `-v` makes the log verbose and `--log-file surl.log` writes it to that file.
+One `surl` stands in for all three services, over one store, `--directory store`, where `inbox`, `staging` and `archive` are folders and, to S3, `archive` is a bucket (<<surl-readme>>). Its three listeners are all Transmission Control Protocol (TCP), so each needs its own port. `--user nightly:s3cret` is the job{apos}s login for FTP and HTTPS, `--user AKIAIOSFODNN7EXAMPLE:s3cret` its S3 access key identifier (ID) and secret, and `--allow-uploads` lets them write. `--cert` and `--key` give the three listeners the certificate made in setup, which names `127.0.0.1` and the host `curl` gives any bucket, `*.s3.us-east-1.amazonaws.com`; `--cacert server.pem` makes `curl` trust it. `-v` makes the log verbose and `--log-file surl.log` writes it to that file.
 
 The fault is `drop;scheme=s3;after-bytes=1;close=graceful;times=3`: on an S3 connection, once `surl` has sent one byte, cut the exchange, three times in all. An S3 put{apos}s answer is only a status line and headers, so the cut falls inside `HTTP/1.1 200 OK`, after the object is stored. `close=graceful` ends the connection cleanly, with the Transport Layer Security (TLS) `close_notify` and a normal close, rather than a reset, so `curl` reads exactly the byte sent and then the end; the default, `close=reset`, aborts the connection, and what the client had not read yet may be lost with it (<<surl-readme>>). `--fault` is for tests only, and `surl` warns on start, the first line of the log.
 
@@ -27,9 +27,9 @@ The pipeline is three transfers joined by `--next`, which starts a fresh set of 
 
 As first written, the pipeline uploads to the inbox and to staging, and its S3 put is cut: that transfer is exit `8`, `The connection closed before the response head ended.`, and so is the command. The object is in the archive, byte for byte; `curl` cannot know that, and neither can the job. With `--retry 1` alone nothing changes: `curl` retries only what it counts as transient, such as a timeout, and a broken answer is not on that list (<<curl-manual>>). `--retry-all-errors` makes it retry any failure. Because the retry options come after the second `--next`, they belong to the S3 transfer: the cut put is tried once more and stored, `-w` prints exit `0` after `1` retry, and the command exits `0`. The first try{apos}s error is still printed.
 
-The log shows where the pipeline resumed. For the solution{apos}s run it has one `STOR` over FTP and one HTTPS `PUT` stored with `201`, but two S3 puts stored with `200`: only the S3 step ran twice. Repeating it is safe, because a put replaces the object whole, and the archived object is the report byte for byte. Over the three runs `surl` logged three cuts, each `closing gracefully`.
+The log shows where the pipeline resumed. For the solution{apos}s run it has one `STOR` over FTP and one HTTPS `PUT` stored with `201`, but two S3 puts stored with `200`: only the S3 step ran twice. Repeating it is safe, because a put replaces the object whole (<<aws-s3-api>>), and the archived object is the report byte for byte. Over the three runs `surl` logged three cuts, each `closing gracefully`.
 
-`--fail-early` makes the pipeline stop at a step that fails rather than go on to the next. An FTP upload into a folder that does not exist is exit `9`, and the command stops there, with no staging copy made.
+`--fail-early` makes the pipeline stop at a step that fails rather than go on to the next. An FTP upload into a folder that does not exist is exit `9`, and the command stops there, with no staging copy made. Without `--fail-early` the same two steps go on: the HTTPS step stores its copy and the command exits `0`, hiding the failed upload.
 
 include::.generated/claims.adoc[]
 

@@ -7,12 +7,16 @@ protocols: [kafka, mqtt5]
 tier: new-protocols
 surl-options: [--allow-anonymous, --topic, --mqtt5-disconnect-after-retained]
 curl-options: [-s, -S, -d, -m, --next]
-exit-codes: [0, 3, 56]
+exit-codes: [0, 3, 28, 56, 67]
 references: [kafka-protocol, mqtt5, surl-readme, curl-protocols]
 
+# listening is main without --mqtt5-disconnect-after-retained.
 # main puts Kafka and MQTT 5 on one bus and keeps the last message on every topic under shop/.
 # plain is the same with no --topic, so it keeps nothing. locked has no --allow-anonymous.
 servers:
+  listening:
+    command: surl --allow-anonymous --topic "shop/#;retain" kafka://127.0.0.1:{{port7}}/ mqtt5://127.0.0.1:{{port8}}/
+    ready: port
   plain:
     command: surl --allow-anonymous --mqtt5-disconnect-after-retained kafka://127.0.0.1:{{port3}}/ mqtt5://127.0.0.1:{{port4}}/
     ready: port
@@ -87,3 +91,18 @@ cases:
     expect:
       exit: 56
       stderr-contains: "Connection disconnected"
+
+  - id: no-disconnect
+    claim: Without --mqtt5-disconnect-after-retained the subscriber is sent the kept record and goes on listening until -m ends it, exit 28.
+    run: curl -s -S -d "order-1001 placed" kafka://127.0.0.1:{{port7}}/shop.orders --next -s -S -m 3 mqtt5://127.0.0.1:{{port8}}/shop/orders
+    expect:
+      exit: 28
+      stdout: "order-1001 placed"
+      stderr-contains: "Operation timed out"
+
+  - id: no-anonymous-subscribe
+    claim: Without --allow-anonymous an MQTT 5 subscriber with no login is refused as NotAuthorized, exit 67.
+    run: curl -s -S -m 10 mqtt5://127.0.0.1:{{port6}}/shop/orders
+    expect:
+      exit: 67
+      stderr-contains: "NotAuthorized"

@@ -8,7 +8,7 @@ tier: new-protocols
 surl-options: [--directory, --cert, --key, --dns-transport]
 curl-options: [-s, -S, --max-time, --dns-transport, --cacert, --resolve, --dns-over-tls]
 exit-codes: [0, 2, 6, 58, 60]
-references: [surl-readme, curl-manual, rfc1035]
+references: [surl-readme, curl-manual, rfc1035, rfc7858]
 
 # The test zone gives api.example.test the loopback address; the service behind it serves one file.
 # call-by-name.sh is the client: it looks the name up over DNS over TLS, then calls the service at

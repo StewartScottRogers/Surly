@@ -7,7 +7,7 @@ protocols: [http]
 tier: scenarios
 surl-options: [--directory, --fault]
 curl-options: [-I, -r, --parallel, --parallel-immediate, --next, -f, -s, -o, -w]
-exit-codes: [0, 1]
+exit-codes: [0, 1, 22]
 references: [surl-readme, curl-manual, rfc9110]
 
 fixtures:
@@ -19,7 +19,7 @@ fixtures:
     url=$1
 
     # The size, from a HEAD request.
-    size=$(curl -s -f -I -o /dev/null -w "%header{content-length}" "$url")
+    size=$(curl -s -f -I -o /dev/null -w "%header{content-length}" "$url") || exit
     part=$(( (size + 3) / 4 ))
 
     # Four ranges, the last one cut at the end of the file; one curl, four transfers at once.
@@ -96,3 +96,24 @@ cases:
     expect:
       exit: 1
       stdout: "joined: 750000 bytes\ndiffers\n"
+
+  - id: without-parallel-immediate
+    claim: With --parallel but without --parallel-immediate, at least one of the four ranges from that server reuses a connection (num_connects 0).
+    run: curl --parallel -s -f -o {{null}} -w "%{num_connects}\n" -r 0-249999 http://127.0.0.1:{{port2}}/big.bin --next -s -f -o {{null}} -w "%{num_connects}\n" -r 250000-499999 http://127.0.0.1:{{port2}}/big.bin --next -s -f -o {{null}} -w "%{num_connects}\n" -r 500000-749999 http://127.0.0.1:{{port2}}/big.bin --next -s -f -o {{null}} -w "%{num_connects}\n" -r 750000-999999 http://127.0.0.1:{{port2}}/big.bin
+    expect:
+      exit: 0
+      stdout-matches: '^([01]\n)*0\n([01]\n)*$'
+
+  - id: next-resets
+    claim: The -r before --next does not carry past it, so the second URL is fetched whole, 200 with all 1,000,000 bytes.
+    run: curl -s -f -r 0-9 -o {{null}} -w "%{http_code} %{size_download}\n" http://127.0.0.1:{{port}}/big.bin --next -s -f -o {{null}} -w "%{http_code} %{size_download}\n" http://127.0.0.1:{{port}}/big.bin
+    expect:
+      exit: 0
+      stdout: "206 10\n200 1000000\n"
+
+  - id: missing-file
+    claim: For a file the server does not have, the HEAD request fails under -f, and the script stops there with exit code 22, printing nothing.
+    run: sh fetch-in-ranges.sh http://127.0.0.1:{{port}}/nope.bin
+    expect:
+      exit: 22
+      stdout: ""

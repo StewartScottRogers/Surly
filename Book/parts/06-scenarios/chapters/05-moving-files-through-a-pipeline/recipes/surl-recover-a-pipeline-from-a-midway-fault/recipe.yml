@@ -50,6 +50,13 @@ cases:
       exit: 0
       stdout: "identical\n"
 
+  - id: first-two-landed
+    claim: In the pipeline as first written the FTP and HTTPS steps before the cut stored their copies; the inbox and staging each hold the report byte for byte.
+    run: cmp report.csv store/inbox/2026-11-24.csv && cmp report.csv store/staging/2026-11-24.csv && echo identical
+    expect:
+      exit: 0
+      stdout: "identical\n"
+
   - id: retry-alone-is-not-enough
     claim: With --retry 1 on the S3 step and no --retry-all-errors, curl does not retry exit 8, which it does not count as a transient error; num_retries is 0 and the command exits 8.
     run: curl --fail-early -sS --ssl-reqd --cacert server.pem -u nightly:s3cret -T report.csv ftp://127.0.0.1:{{port}}/inbox/2026-11-25.csv --next -sS -f --cacert server.pem -u nightly:s3cret -T report.csv https://127.0.0.1:{{port2}}/staging/2026-11-25.csv --next -sS --retry 1 --cacert server.pem --connect-to ::127.0.0.1:{{port3}} -u AKIAIOSFODNN7EXAMPLE:s3cret -T report.csv -w "%{url.path} %{exitcode} %{num_retries}\n" s3://archive/2026-11-25.csv
@@ -96,6 +103,22 @@ cases:
     expect:
       exit: 0
       stdout: "no staging copy\n"
+      stderr-contains: "curl: (9)"
+
+  - id: fail-early-leaves-no-staging
+    claim: After the --fail-early run whose FTP step failed, staging holds no copy for that date.
+    run: test ! -f store/staging/2026-11-27.csv && echo no staging copy
+    expect:
+      exit: 0
+      stdout: "no staging copy\n"
+
+  - id: without-fail-early-goes-on
+    claim: The same two steps without --fail-early go on past the failed FTP upload, exit 9; the HTTPS step stores its copy and the command exits 0.
+    run: curl -sS --ssl-reqd --cacert server.pem -u nightly:s3cret -T report.csv ftp://127.0.0.1:{{port}}/nowhere/2026-11-28.csv --next -sS -f --cacert server.pem -u nightly:s3cret -T report.csv https://127.0.0.1:{{port2}}/staging/2026-11-28.csv && cmp report.csv store/staging/2026-11-28.csv && echo staging copy
+    timeout: 60
+    expect:
+      exit: 0
+      stdout: "staging copy\n"
       stderr-contains: "curl: (9)"
 
   - id: warns-on-start
