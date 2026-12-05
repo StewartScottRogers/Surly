@@ -66,7 +66,7 @@ cases:
     run: sh who-sent-it.sh trace.txt
     expect:
       exit: 0
-      stdout-matches: '\Aexchange \d+ from 127\.0\.0\.1:\d+: No request head was read: MalformedHeaderField\n  GET /hello\.txt HTTP/1\.1\n  Host: 127\.0\.0\.1:\d+\n  User-Agent: curl/8\.22\.0\n  Accept: \*/\*\n  X-Request ID: 7\n\Z'
+      stdout-matches: '\Aexchange \d+ from 127\.0\.0\.1:\d+: No request head was read: MalformedHeaderField\n  GET /hello\.txt HTTP/1\.1\n  Host: 127\.0\.0\.1:\d+\n  User-Agent: curl/\d+\.\d+\.\d+\n  Accept: \*/\*\n  X-Request ID: 7\n\Z'
 
   - id: the-port-names-the-client
     claim: The address and port the script names are the search client's, 127.0.0.1 and the local port it was given, so they point at one client.
