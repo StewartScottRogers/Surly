@@ -6,6 +6,7 @@
 // Run: dotnet run plan-move.cs -- <case>
 //   plan       the job, the commands it used, a trial of each over SFTP and the gaps (the default)
 //   commands   the job, then every command of each FTP exchange
+//   effects    the plan, then what the SFTP trials left in the log and the old upload
 //   workaround the rename gap, worked around: rm the old name first, then rename
 #:package ModelContextProtocol.Core@2.4.0
 
@@ -135,6 +136,15 @@ foreach (string command in used)
     if (!ok)
     {
         gaps.Add(command == "RNFR" ? "RNFR/RNTO" : command);
+    }
+}
+
+if (which == "effects")
+{
+    foreach (string path in new[] { "in/log.txt", "in/upload.csv" })
+    {
+        CallToolResult left = await surl.CallToolAsync("read_file", new Dictionary<string, object?> { ["server_id"] = id, ["path"] = "/" + path });
+        Console.WriteLine($"{path} after SFTP: {left.StructuredContent!.Value.GetProperty("text").GetString()!.Trim().Replace("\n", " / ")}");
     }
 }
 

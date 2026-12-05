@@ -8,7 +8,7 @@ protocols: [dns, http]
 tier: new-protocols
 surface: mcp
 mcp-tools: [start_server, add_dns_zone, curl]
-curl-options: [-s, -S, --max-time, --dns-transport, --cacert, --dns-json, --resolve, --dns-over-tls]
+curl-options: [-s, -S, --max-time, --dns-transport, --cacert, --dns-json, --resolve, --dns-over-tls, --insecure]
 exit-codes: [0, 1]
 references: [surl-readme, curl-manual, rfc1035, rfc7858]
 
@@ -21,15 +21,39 @@ setup:
 cases:
   - id: solution
     role: solution
-    claim: The agent's curl call with a dns URL, --dns-transport tls and --cacert gets NOERROR and 127.0.0.1 for api.example.test from the seeded zone, and its second call, with --resolve giving that address for the name, answers the status file.
+    claim: One curl tool call with --dns-over-tls and --cacert looks api.example.test up over DNS over TLS in the seeded zone and fetches the status file, curl exit 0.
     program: call-by-name.cs
     args: []
+    expect:
+      exit: 0
+      stdout: "curl exit 0\norders api: up\n"
+
+  - id: resolver-not-in-zone
+    claim: With --dns-over-tls, a name the zone does not hold, old-api.example.test, cannot be resolved and curl exits 6.
+    program: call-by-name.cs
+    args: [resolver-not-in-zone]
+    expect:
+      exit: 1
+      stdout: "curl exit 6\ncurl: (6) Could not resolve host: old-api.example.test\n"
+
+  - id: resolver-untrusted
+    claim: With --dns-over-tls and no --cacert, a name the zone holds, api.example.test, cannot be resolved either, with the same exit 6 and message.
+    program: call-by-name.cs
+    args: [resolver-untrusted]
+    expect:
+      exit: 1
+      stdout: "curl exit 6\ncurl: (6) Could not resolve host: api.example.test\n"
+
+  - id: lookup
+    claim: A curl call with a dns URL, --dns-transport tls, --cacert and --dns-json gets NOERROR and 127.0.0.1 for api.example.test, and a second call, with --resolve giving that address for the name, answers the status file.
+    program: call-by-name.cs
+    args: [lookup]
     expect:
       exit: 0
       stdout: "api.example.test: NOERROR, 127.0.0.1\ncall: curl exit 0\norders api: up\n"
 
   - id: not-in-zone
-    claim: A name under the apex that the zone does not hold is answered NXDOMAIN with no address, and the agent makes no call.
+    claim: Asked with the dns URL, a name under the apex that the zone does not hold is answered NXDOMAIN with no address, and the agent makes no further call.
     program: call-by-name.cs
     args: [not-in-zone]
     expect:
@@ -37,25 +61,25 @@ cases:
       stdout: "old-api.example.test: NXDOMAIN, no address\n"
 
   - id: untrusted
-    claim: Without --cacert the lookup cannot verify the server's certificate and curl exits 60.
+    claim: Asked with the dns URL and no --cacert, the lookup cannot verify the server's certificate and curl exits 60.
     program: call-by-name.cs
     args: [untrusted]
     expect:
       exit: 1
       stdout: "lookup: curl exit 60\n"
 
-  - id: own-resolver
-    claim: curl's own --dns-over-tls resolver trusts --cacert as the transfer does, so with the test certificate one call resolves the name over DoT and fetches the page, curl exit 0.
-    program: call-by-name.cs
-    args: [own-resolver]
-    expect:
-      exit: 0
-      stdout: "curl exit 0\norders api: up\n"
-
   - id: no-certificate
-    claim: start_server with a DNS over TLS listener and no certificate is a tool error whose exit_code is 58.
+    claim: start_server with a DNS over TLS listener and neither --cert nor --self-signed is a tool error whose exit_code is 58 and whose text names both options.
     program: call-by-name.cs
     args: [no-certificate]
     expect:
       exit: 1
-      stdout: "start refused: exit 58\n"
+      stdout-matches: '^start refused: exit 58\n[\s\S]*needs a certificate: give --cert <file>, or --self-signed for a throwaway one'
+
+  - id: self-signed
+    claim: With --self-signed the listener starts; a --dns-over-tls call that verifies cannot resolve the name, curl exit 6, and the same call with --insecure resolves it and fetches the status file.
+    program: call-by-name.cs
+    args: [self-signed]
+    expect:
+      exit: 0
+      stdout: "curl exit 6\ncurl: (6) Could not resolve host: api.example.test\ncurl exit 0\norders api: up\n"

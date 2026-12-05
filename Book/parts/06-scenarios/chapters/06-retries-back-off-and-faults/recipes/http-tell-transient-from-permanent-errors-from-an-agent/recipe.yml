@@ -4,7 +4,7 @@
 # with one scenario and one label (the second argument): it prints only that label's lines.
 schema: 2
 key: http-tell-transient-from-permanent-errors-from-an-agent
-title: Telling Transient from Permanent Errors
+title: Telling Transient from Permanent Errors from an Agent
 protocols: [http]
 tier: scenarios
 surface: mcp
@@ -103,3 +103,19 @@ cases:
     expect:
       exit: 0
       stdout: "requests: report.txt 2, missing.txt 1, locked.txt 1, broken.txt 3\n"
+
+  - id: retry-all-errors-403
+    claim: --retry-all-errors asks for the 403 three times too, with the same answer.
+    program: retry-policy.cs
+    args: [all, curl locked.txt]
+    expect:
+      exit: 0
+      stdout: "curl locked.txt: exit 22, 403 2\n"
+
+  - id: transfer-loop-statuses
+    claim: That agent reads the 404 and the 403 as answers and gives up at once, and retries the 500 twice.
+    program: retry-policy.cs
+    args: [transfer, transfer]
+    expect:
+      exit: 0
+      stdout: "transfer report.txt: 200, retries 1\ntransfer missing.txt: 404, retries 0\ntransfer locked.txt: 403, retries 0\ntransfer broken.txt: 500, retries 2\n"

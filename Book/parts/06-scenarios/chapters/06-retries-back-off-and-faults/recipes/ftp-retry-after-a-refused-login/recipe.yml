@@ -131,16 +131,14 @@ cases:
     run: grep -c -F "s3cret" surl.log
     expect:
       exit: 1
-      stdout: "0
-"
+      stdout: "0\n"
 
   - id: warns-on-plaintext
     claim: The server writes a warning on start for --allow-plaintext-auth, here to its log file.
     run: 'grep -c "surl: warning: --allow-plaintext-auth" surl.log'
     expect:
       exit: 0
-      stdout: "1
-"
+      stdout: "1\n"
 
   - id: wrong-password-reply
     claim: A wrong password, with no rule left to spend, gets the reply 530 Login incorrect, the same as the rule gives.

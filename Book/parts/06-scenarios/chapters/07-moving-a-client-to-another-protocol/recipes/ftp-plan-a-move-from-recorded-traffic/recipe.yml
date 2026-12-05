@@ -11,7 +11,7 @@ surface: mcp
 mcp-tools: [start_server, curl, get_exchanges, read_file, reset_server]
 curl-options: [-s, -S, --ssl-reqd, --cacert, -u, -l, -o, -T, --append, -Q, -I, -k]
 exit-codes: [0]
-references: [surl-readme, curl-manual, rfc959, rfc4217]
+references: [surl-readme, curl-manual, rfc959, rfc3659, rfc4217, sftp-draft]
 
 # What the job uploads and appends each night.
 fixtures:
@@ -41,6 +41,15 @@ cases:
     expect:
       exit: 0
       stdout: "FTP commands the job used: NLST, SIZE, RETR, STOR, APPE, RNFR, RNTO, DELE, MDTM\nNLST: sftp -l, exitCode 0, works\nSIZE: sftp long listing, exitCode 0, works\nRETR: sftp get, exitCode 0, works\nSTOR: sftp -T, exitCode 0, works\nAPPE: sftp -T --append, exitCode 0, works\nRNFR: sftp rename onto an existing name, exitCode 21, GAP: curl: (21) rename \"/in/upload.tmp\" to \"/in/upload.csv\" failed: Operation failed\nDELE: sftp rm, exitCode 0, works\nMDTM: sftp -I, exitCode 0, GAP, no Last-Modified\ngaps: RNFR/RNTO, MDTM\n"
+
+  - id: effects
+    claim: After the SFTP trials, in/log.txt holds its old line and then the one -T --append sent, and in/upload.csv, which the refused rename named, still holds what it held before.
+    program: plan-move.cs
+    args: [effects]
+    timeout: 180
+    expect:
+      exit: 0
+      stdout-matches: 'in/log\.txt after SFTP: run 1 / run 2\nin/upload\.csv after SFTP: yesterday\ngaps: RNFR/RNTO, MDTM\n$'
 
   - id: workaround
     claim: Both gaps close with other SFTP steps; rm of the old name, then rename, in one call, works; the long listing gives the file's size and date.

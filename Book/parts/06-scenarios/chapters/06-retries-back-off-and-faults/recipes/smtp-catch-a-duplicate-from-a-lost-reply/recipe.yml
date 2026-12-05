@@ -84,3 +84,11 @@ cases:
     expect:
       exit: 0
       stdout: "201\n250 1\n* SEARCH 1\n"
+
+  - id: cut-before-tries
+    claim: In the trace of that run both tries had been sent 319 bytes by the end of the 354; the first was cut after 319 bytes with no message stored, and the second stored the message and was sent 250 2.0.0 Message accepted (347 bytes) and 221 2.0.0 Bye (362).
+    run: sh tries.sh smtp.trace
+    timeout: 60
+    expect:
+      exit: 0
+      stdout: "try 1: 319 354 End data with <CR><LF>.<CR><LF>\ntry 1: cut after 319 bytes\ntry 2: 319 354 End data with <CR><LF>.<CR><LF>\ntry 2: message stored\ntry 2: 347 250 2.0.0 Message accepted\ntry 2: 362 221 2.0.0 Bye\n"

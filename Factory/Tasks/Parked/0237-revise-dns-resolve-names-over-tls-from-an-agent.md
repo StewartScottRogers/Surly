@@ -1,0 +1,24 @@
+# Revise dns-resolve-names-over-tls-from-an-agent as its review asks
+key: revise-dns-resolve-names-over-tls-from-an-agent-2026-12-05
+kind: revision
+recipe: dns-resolve-names-over-tls-from-an-agent
+depends: []
+status: parked
+## Why
+The review in 0121-review-dns-resolve-names-over-tls-from-an-agent.md gave `Verdict: send back`. Its numbered findings, and what would satisfy each, are in `Book/parts/05-new-protocols/chapters/04-lookup-and-data/recipes/dns-resolve-names-over-tls-from-an-agent/review.md`.
+## Acceptance
+- [x] Every finding in review.md marked for the author is satisfied, or the Log says why not
+- [ ] A fresh review (the runner's review lane) gives accept
+## Log
+- 2026-12-05 runner: written from 0121-review-dns-resolve-names-over-tls-from-an-agent.md's send-back.
+- 2026-12-05 12:12 lane-1: started as author
+- 2026-12-05 lane-1 (author): finding 1: the one-call `--dns-over-tls` path is now the `solution` case; the dns URL lookup with `--resolve` is its own case `lookup`; Problem, Solution sentence, claims, program header and default branch updated.
+- 2026-12-05 lane-1 (author): finding 2: added `resolver-not-in-zone` and `resolver-untrusted` (both curl exit 6); the Discussion gives that as the reason to ask for the answer itself.
+- 2026-12-05 lane-1 (author): finding 3: default taken: dropped "alone" instead of adding a `--dns-transport tcp` case, because its exit code could be checked on windows only (56 there) and the finding asks for all three platforms.
+- 2026-12-05 lane-1 (author): finding 4: the Discussion says why there is no default certificate (cites surl-readme) and names `--self-signed`; `no-certificate` now matches surl's message naming it; new case `self-signed` shows exit 6 when verifying and success with `--insecure`.
+- 2026-12-05 lane-1 (author): `verify.py` with the `.rel/p23` pins on windows: verified, 8 of 8 cases. `build.py --only` exit 0. `lint.py` exit 1 with 1 finding, none in this recipe: surl-count-the-faults-that-fired/recipe.yml:48. Default taken: left alone (an author lane may not edit another recipe); decision-pending, in the Decisions-Inbox.
+- 2026-12-05 12:15 lane-1: failed: gate python3 Book/build/lint.py: python3 Book/build/lint.py exited 1 parts/06-scenarios/chapters/06-retries-back-off-and-faults/recipes/surl-count-the-faults-that-fired/recipe.yml:48: a quoted string runs onto the next line, where YAML folds the line break into a space; write \n or use | 1 finding(s) 
+- 2026-12-05 12:15 lane-1: started as author
+- 2026-12-05 12:17 lane-1 (author), second run: the edits for findings 1 to 4 from the first run are still in the working tree; no recipe file edited by hand. `verify.py` (`.rel/p23` pins, windows): verified, exit 0. `build.py --only` exit 0. `lint.py` exit 1, the same single finding in surl-count-the-faults-that-fired/recipe.yml:48 (task 0195), none in this recipe. Default taken: left alone (an author lane may not edit another recipe); decision-pending, in the Decisions-Inbox. The runner's lint gate is expected to fail again until that string is fixed.
+- 2026-12-05 12:17 lane-1: failed: gate python3 Book/build/lint.py: python3 Book/build/lint.py exited 1 parts/06-scenarios/chapters/06-retries-back-off-and-faults/recipes/surl-count-the-faults-that-fired/recipe.yml:48: a quoted string runs onto the next line, where YAML folds the line break into a space; write \n or use | 1 finding(s) 
+- 2026-12-05 12:17 lane-1: parked after 2 failed tries; the next lane takes the next ready task

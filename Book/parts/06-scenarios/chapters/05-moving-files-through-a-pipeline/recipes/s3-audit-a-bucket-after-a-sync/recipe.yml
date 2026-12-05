@@ -43,6 +43,14 @@ cases:
       exit: 0
       stdout: "sync: exit 0, tool error: no\nstore: a.csv(24) b.csv(23) c.csv(22)\naudit: bucket matches the manifest, 3 objects\n"
 
+  - id: resized
+    claim: An object replaced by a longer one is reported changed with both sizes, and one replaced by bytes of the same length that are not plain text, which read_file answers as base64, is reported changed too.
+    program: audit.cs
+    args: [resized]
+    expect:
+      exit: 0
+      stdout: "sync: exit 0, tool error: no\nstore: a.csv(25) b.csv(23) c.csv(22) old.csv(20)\naudit: changed a.csv: 25 bytes, expected 24; changed b.csv: same size, different bytes; extra old.csv\n"
+
   - id: partial-sync
     claim: A sync that names a file the source does not have puts the files before it, stops there with curl exit 26 and a tool error, and the audit finds the later files missing.
     program: audit.cs
@@ -58,6 +66,30 @@ cases:
     expect:
       exit: 0
       stdout: "sync: exit 0, tool error: no\nclient listing: a.csv b.csv c.csv old.csv\nstore: a.csv(24) b.csv(23) c.csv(22) old.csv(20)\naudit: extra old.csv\n"
+
+  - id: paged
+    claim: Listing two entries at a time, the audit asks again while has_more is true and finds the same four objects in two list_files calls.
+    program: audit.cs
+    args: [paged]
+    expect:
+      exit: 0
+      stdout: "sync: exit 0, tool error: no\nlist_files calls: 2, at most 2 entries each\nstore: a.csv(24) b.csv(23) c.csv(22) old.csv(20)\naudit: extra old.csv\n"
+
+  - id: nested
+    claim: An object whose key has a folder in it, 2026/n.csv, is listed as a folder, which the audit walks, and it is reported extra under its full key.
+    program: audit.cs
+    args: [nested]
+    expect:
+      exit: 0
+      stdout: "sync: exit 0, tool error: no\nstore: 2026/n.csv(6) a.csv(24) b.csv(23) c.csv(22) old.csv(20)\naudit: extra 2026/n.csv; extra old.csv\n"
+
+  - id: read-only
+    claim: Without --allow-uploads the signed puts are refused, and the audit finds all three files missing.
+    program: audit.cs
+    args: [read-only]
+    expect:
+      exit: 0
+      stdout: "sync: exit 22, tool error: yes, curl: (22) S3 returned error 403: AccessDenied: Access Denied\nstore: old.csv(20)\naudit: missing a.csv; missing b.csv; missing c.csv; extra old.csv\n"
 
   - id: no-listing
     claim: Without --list-directories a client's listing is refused, 403 AccessDenied and curl exit 22, but the audit reads the store, so it still works.

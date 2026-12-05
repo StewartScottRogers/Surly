@@ -6,13 +6,12 @@ title: Resolving Names over DNS over TLS
 protocols: [dns, http]
 tier: new-protocols
 surl-options: [--directory, --cert, --key, --dns-transport]
-curl-options: [-s, -S, --max-time, --dns-transport, --cacert, --resolve, --dns-over-tls]
+curl-options: [-s, -S, --max-time, --dns-transport, --cacert, --dns-over-tls]
 exit-codes: [0, 2, 6, 58, 60]
 references: [surl-readme, curl-manual, rfc1035, rfc7858]
 
 # The test zone gives api.example.test the loopback address; the service behind it serves one file.
-# call-by-name.sh is the client: it looks the name up over DNS over TLS, then calls the service at
-# the address the answer gave.
+# The client is one curl: --dns-over-tls looks the name up on the test listener and fetches the file.
 fixtures:
   site/.surl/dns/example.test.zone: |
     $ORIGIN example.test.
@@ -21,17 +20,6 @@ fixtures:
     @   IN NS  ns1.example.test.
     api IN A   127.0.0.1
   site/status.txt: "orders api: up\n"
-  call-by-name.sh: |
-    #!/bin/sh
-    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
-    # Usage: sh call-by-name.sh DNS-PORT NAME HTTP-PORT PATH. Looks NAME up over DNS over TLS on
-    # 127.0.0.1:DNS-PORT, trusting server.pem, then fetches http://NAME:HTTP-PORT/PATH from the
-    # address the answer gave. A failed lookup exits with curl's code; no A record exits 6.
-    answer=$(curl -sS --max-time 10 --dns-transport tls --cacert server.pem "dns://127.0.0.1:$1/$2") || exit
-    addr=$(printf '%s\n' "$answer" | awk -F '\t' 'NF == 5 && $4 == "A" { print $5; exit }')
-    if [ -z "$addr" ]; then echo "$2 did not resolve" >&2; exit 6; fi
-    echo "$2 is $addr"
-    curl -sS --max-time 10 --resolve "$2:$3:$addr" "http://$2:$3$4"
 
 # The certificate the DNS over TLS listener serves; the client trusts it with --cacert.
 setup:
@@ -46,11 +34,11 @@ servers:
 cases:
   - id: solution
     role: solution
-    claim: The script looks api.example.test up over DNS over TLS, gets 127.0.0.1 from the test zone, and its call to that address with the name in the URL reaches the test server, which answers its status file.
-    run: sh call-by-name.sh {{port}} api.example.test {{port2}} /status.txt
+    claim: One curl call with --dns-over-tls and --cacert looks api.example.test up over DNS over TLS in the test zone and fetches the status file from the test server, exit 0.
+    run: curl -sS --max-time 10 --dns-over-tls 127.0.0.1:{{port}} --cacert server.pem http://api.example.test:{{port2}}/status.txt
     expect:
       exit: 0
-      stdout: "api.example.test is 127.0.0.1\norders api: up\n"
+      stdout: "orders api: up\n"
 
   - id: the-answer
     claim: The lookup itself, curl's dns URL with --dns-transport tls and --cacert, is answered NOERROR with the zone's A record, TTL 300.
@@ -67,11 +55,11 @@ cases:
       stdout-matches: 'status: NXDOMAIN,[\s\S]*ANSWER: 0,'
 
   - id: name-not-in-zone
-    claim: For that name the script finds no address, exits 6 and makes no call.
-    run: sh call-by-name.sh {{port}} old-api.example.test {{port2}} /status.txt
+    claim: With --dns-over-tls, a name the zone does not hold, old-api.example.test, cannot be resolved and curl exits 6.
+    run: curl -sS --max-time 10 --dns-over-tls 127.0.0.1:{{port}} --cacert server.pem http://old-api.example.test:{{port2}}/status.txt
     expect:
       exit: 6
-      stderr-contains: "old-api.example.test did not resolve"
+      stderr-contains: "Could not resolve host"
 
   - id: untrusted-certificate
     claim: Without --cacert curl cannot verify the server's self-made certificate and the lookup fails with exit 60.
@@ -79,12 +67,12 @@ cases:
     expect:
       exit: 60
 
-  - id: dns-over-tls-resolver
-    claim: curl's own --dns-over-tls resolver trusts --cacert as the transfer does, so with the test certificate one call looks the name up over DoT and fetches the page, exit 0.
-    run: curl -sS --max-time 10 --dns-over-tls 127.0.0.1:{{port}} --cacert server.pem http://api.example.test:{{port2}}/status.txt
+  - id: resolver-untrusted-certificate
+    claim: With --dns-over-tls and no --cacert the lookup of a name the zone holds, api.example.test, fails and curl exits 6, the same code as for a name the zone does not hold.
+    run: curl -sS --max-time 10 --dns-over-tls 127.0.0.1:{{port}} http://api.example.test:{{port2}}/status.txt
     expect:
-      exit: 0
-      stdout: "orders api: up\n"
+      exit: 6
+      stderr-contains: "Could not resolve host"
 
   - id: needs-a-certificate
     claim: A DNS over TLS listener with no --cert is refused at start, exit 58.

@@ -1,8 +1,11 @@
 <!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
 # Review: http-tune-a-retry-policy-by-experiment
-Verdict: drafted, ready for review
-Checked against local builds on 2026-11-25 (not releases): surl 1.0.0 (Surl v0.1.8, 9f8005dff), Curl port 8.22.0 (Curl 2145a49eae), Surl.Api 1.0.0, Curl.Api 0.2.0, Libcurl 0.2.0, surl-mcp 1.0.0, curl-mcp 0.1.0.0: 3 of 3 cases pass on windows.
+Verdict: accept with fixes
+
+Checked against Book/REVIEW.md, recipe.yml, recipe.adoc, tune.cs, verified.yml, a fresh `verify.py` run on the .rel/p23 pins (surl-mcp 0.1.16, curl-mcp 0.4.0-preview.8; verified on windows), `surl --help testing`, the curl manual text for `--max-time`, `--retry` and `--retry-delay`, and one timing run of the pinned `curl` against `surl --fault delay;ms=3000`.
+
 ## Findings
-1. Self-review against REVIEW.md; no independent reviewer yet. Every Discussion claim is a case or cited.
-2. Reading taken: the plan's 'growing server delays' is a growing outage (the first N requests answered 503, N = 1 to 3); the prose says a time-based outage would need its own sweep. No timing is claimed.
-3. The sweep is about 35 s; timeout 300.
+1. Fixed: the Discussion said `--max-time 30` bounds the whole call. It bounds each attempt; the manual says the counter is reset at each retry. With `--max-time 1 --retry 2 --retry-delay 1` against a 3 s delay, the pinned `curl` timed out three times and took about 5.4 s. The sentence now says so and cites curl-manual. The timing run is not a case; none was added.
+2. Fixed: Model Context Protocol (MCP) was never spelled out, and the prose did not say which hosts the tools belong to, so the recipe did not read alone. One sentence added at the head of the Discussion.
+3. Fixed: Uniform Resource Locator (URL) spelled out on first use in the Discussion.
+4. No cases added or changed. No timing is claimed by any case: "at most 3 s of waiting" is retries times delay, and the prose limits the sweep to an outage that counts requests.

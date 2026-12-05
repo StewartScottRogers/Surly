@@ -7,26 +7,34 @@ title: Sending Mail from a Libcurl Port
 protocols: [smtp, pop3]
 tier: advanced
 surface: csharp
-surl-options: [--mail-domain, --mailbox]
-curl-options: [-s, -u, --retry, --retry-all-errors, --retry-delay]
+surl-options: [--mail-domain, --mailbox, --allow-plaintext-auth, --allow-anonymous]
+curl-options: [-s, -v, -u, --mail-from, --mail-rcpt, -T, --login-options, --retry, --retry-all-errors, --retry-delay]
 api-types: [CurlGlobal, CurlGlobalFlags, CurlLibrary, CurlEasy, CurlOption, CurlSlist, ReadCallback, CurlInfo, CurlCode, CurlErrorText]
 exit-codes: [0, 55, 67]
 references: [surl-readme, libcurl-api, rfc5321, rfc5322, rfc1939]
 
-fixtures: {}
+fixtures:
+  mail.txt: "Subject: Probe\n\nA probe of the server's logins.\n"
 
 # The program is only the client. One surl is the mail server for example.com: app@example.com is
 # the account the program logs in as, ann@example.com the mailbox it sends to, and POP3 is how the
-# test reads that mailbox.
+# test reads that mailbox. plaintext and anonymous are the same server with one secure default
+# loosened each, for the cases that show what each option changes.
 servers:
   main:
     command: surl --mail-domain example.com --mailbox ann@example.com:s3cret --mailbox app@example.com:apppass smtp://127.0.0.1:{{port}}/ pop3://127.0.0.1:{{port2}}/
     ready: port
+  plaintext:
+    command: surl --mail-domain example.com --mailbox app@example.com:apppass --allow-plaintext-auth smtp://127.0.0.1:{{port3}}/
+    ready: port3
+  anonymous:
+    command: surl --mail-domain example.com --mailbox app@example.com:apppass --allow-anonymous smtp://127.0.0.1:{{port4}}/
+    ready: port4
 
 cases:
   - id: solution
     role: solution
-    claim: The program logs in as app@example.com, gives app@example.com as CURLOPT_MAIL_FROM and ann@example.com as the one CURLOPT_MAIL_RCPT, and its read callback hands libcurl the 126-byte message in 5 calls, a line each; the server's last reply is 250 and the program exits 0.
+    claim: The program logs in as app@example.com, gives app@example.com as CURLOPT_MAIL_FROM and ann@example.com as the one CURLOPT_MAIL_RCPT, and its read callback hands libcurl the 123-byte message in five reads that return a line each, and a sixth call that returns 0; libcurl reports 126 bytes uploaded, the 3-byte end-of-message line included, the server's last reply is 250 and the program exits 0.
     program: sendmail.cs
     args: ["smtp://127.0.0.1:{{port}}/reports.example.com", "app@example.com:apppass", "app@example.com", "ann@example.com"]
     expect:
@@ -69,3 +77,38 @@ cases:
     expect:
       exit: 0
       stdout-matches: '\A1 \d+\r?\n\Z'
+
+  - id: cram-md5-only
+    claim: Without TLS the server offers the CRAM-MD5 login alone, and libcurl logs in with it with no option to set.
+    run: curl -s -v -u app@example.com:apppass --mail-from app@example.com --mail-rcpt app@example.com -T mail.txt smtp://127.0.0.1:{{port}}/reports.example.com 2>&1
+    expect:
+      exit: 0
+      stdout-matches: '< 250 AUTH CRAM-MD5\r?\n[\s\S]*> AUTH CRAM-MD5\r?\n[\s\S]*< 235 '
+
+  - id: no-login
+    claim: Without a login the server takes no mail; MAIL FROM is answered 530 and curl exits 55.
+    run: curl -s -v --mail-from app@example.com --mail-rcpt app@example.com -T mail.txt smtp://127.0.0.1:{{port}}/reports.example.com 2>&1
+    expect:
+      exit: 55
+      stdout-matches: '< 530 5\.7\.0 Authentication required'
+
+  - id: plain-refused
+    claim: A client that insists on the PLAIN login over a connection without TLS gets no login; curl exits 67.
+    run: curl -s -v -u app@example.com:apppass --login-options AUTH=PLAIN --mail-from app@example.com --mail-rcpt app@example.com -T mail.txt smtp://127.0.0.1:{{port}}/reports.example.com 2>&1
+    expect:
+      exit: 67
+      stdout-matches: '< 250 AUTH CRAM-MD5'
+
+  - id: allow-plaintext-auth
+    claim: With --allow-plaintext-auth the server accepts the PLAIN login without TLS, and takes the mail.
+    run: curl -s -v -u app@example.com:apppass --login-options AUTH=PLAIN --mail-from app@example.com --mail-rcpt app@example.com -T mail.txt smtp://127.0.0.1:{{port3}}/reports.example.com 2>&1
+    expect:
+      exit: 0
+      stdout-matches: '> AUTH PLAIN[\s\S]*< 235 '
+
+  - id: allow-anonymous
+    claim: With --allow-anonymous the server takes mail with no login.
+    run: curl -s -v --mail-from app@example.com --mail-rcpt app@example.com -T mail.txt smtp://127.0.0.1:{{port4}}/reports.example.com 2>&1
+    expect:
+      exit: 0
+      stdout-matches: '> MAIL FROM:<app@example\.com>[\s\S]*?< 250 2\.1\.0 '
