@@ -52,8 +52,15 @@ trade-offs; never report them.
 
 ### Reference binaries (original protocols only)
 
-- Primary: Git for Windows `C:\Program Files\Git\ucrt64\bin\curl.exe` (curl 8.22.0, Schannel, matches the port's target).
-- Secondary: WSL Ubuntu `curl` (8.18).
+The port targets curl 8.23.0 (its ADR-1528, `Gap/Baselines/target.json`). Re-check that target every run; if it
+moves, move the references with it.
+
+- Primary: Windows' own `C:\Windows\System32\curl.exe` (curl 8.23.0, Schannel, WinLDAP, matches the port's target).
+  It has no brotli, zstd, libssh2 (scp/sftp), PSL, NTLM, HTTP/2 or HTTP/3.
+- For those features only: Git for Windows `C:\Program Files\Git\ucrt64\bin\curl.exe` (curl 8.22.0, Schannel, a Debug
+  build). Where it and the primary differ on something both support, the port must match the primary.
+- Linux: WSL Ubuntu `curl` (8.18). Check any 8.18-vs-8.23 difference against curl 8.23.0 in the container
+  `i81b4u/byo-curl:8.23.0-2026120101` before reporting it.
 
 Run identical arguments through the reference and the port; compare stdout, stderr, exit code,
 and files written.
