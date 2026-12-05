@@ -4,7 +4,7 @@
 //   retries   how many retries the client may make (1 if not given; 0 for none)
 //   file      the file the client fetches: hello.txt (if not given) or other.txt
 #:package Surly.Surl.Api@0.1.16
-#:package Surly.Curl.Api@0.4.0-preview.8
+#:package Surly.Curl.Api@0.4.0-preview.10
 
 using Curl.Api;
 using Curl.Api.Codes;

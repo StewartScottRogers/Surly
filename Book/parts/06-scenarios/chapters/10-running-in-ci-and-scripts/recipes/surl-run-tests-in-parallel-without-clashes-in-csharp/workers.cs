@@ -3,7 +3,7 @@
 // nothing is shared but the Surl.Api package.
 // Run: dotnet run workers.cs [-- <count> [<worker whose tests use a wrong password>] | shared-directory | shared-port]
 #:package Surly.Surl.Api@0.1.16
-#:package Surly.Curl.Api@0.4.0-preview.8
+#:package Surly.Curl.Api@0.4.0-preview.10
 
 using System.Text;
 using Curl.Api;

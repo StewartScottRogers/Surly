@@ -10,7 +10,7 @@
 //   second-zone      seed a second zone for the same apex
 //   no-dns-server    seed a zone into a server with only an HTTP listener
 #:package Surly.Surl.Api@0.1.16
-#:package Surly.Curl.Api@0.4.0-preview.8
+#:package Surly.Curl.Api@0.4.0-preview.10
 
 using System.Text.Encodings.Web;
 using System.Text.Json;
