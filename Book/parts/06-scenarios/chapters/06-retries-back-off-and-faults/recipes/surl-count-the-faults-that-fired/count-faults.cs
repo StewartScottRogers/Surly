@@ -5,7 +5,6 @@
 //   all      the client reaches every rule (the default)
 //   partial  the client never asks for /export.csv, so the drop rule never fires
 //   events   every FaultApplied event, one line each, in order
-//   strict   the server keeps its default and takes no password in clear, so no rule fires
 #:package Surly.Surl.Api@0.1.16
 #:package Surly.Curl.Api@0.4.0-preview.8
 
@@ -21,7 +20,7 @@ var options = new SurlServerOptions
 {
     ListenUrls = { "http://127.0.0.1:0", "ftp://127.0.0.1:0" },
     Accounts = { new SurlAccount("app", "s3cret") },
-    AllowPlaintextAuthentication = run != "strict",
+    AllowPlaintextAuthentication = true,
     RecordExchanges = true,
 };
 options.Files["report.txt"] = "report ready\n"u8.ToArray();

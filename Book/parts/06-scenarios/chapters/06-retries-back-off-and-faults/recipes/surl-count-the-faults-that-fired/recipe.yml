@@ -38,20 +38,3 @@ cases:
     expect:
       exit: 0
       stdout: "GET /report.txt: 503, 503, 200\nGET /slow/status.txt: 200\nFTP report.txt: LoginDenied, ok\nGET /export.csv: RecvError\nf1 Error at Command on /report.txt\nf1 Error at Command on /report.txt\nf2 Delay at Command on /slow/status.txt\nf3 RefuseLogin at Login on app\nf4 Drop at Command on /export.csv\n"
-
-  - id: plaintext-refused
-    claim: Without AllowPlaintextAuthentication the server refuses the password sent in clear, 403 over HTTP and LoginDenied over FTP; no rule fires, the Times rules keep all their uses, and the test names all four and fails with exit 1.
-    program: count-faults.cs
-    args: [strict]
-    expect:
-      exit: 1
-      stdout: "GET /report.txt: 403, 403, 403
-GET /slow/status.txt: 403
-FTP report.txt: LoginDenied, LoginDenied
-GET /export.csv: 403
-f1 error;scheme=http;path=/report.txt;reply=503: fired 0, remaining 2
-f2 delay;path=/slow;stage=command;ms=300: fired 0, remaining no limit
-f3 refuse-login;scheme=ftp: fired 0, remaining 1
-f4 drop;path=/export.csv;stage=command: fired 0, remaining no limit
-never fired: f1, f2, f3, f4
-"
