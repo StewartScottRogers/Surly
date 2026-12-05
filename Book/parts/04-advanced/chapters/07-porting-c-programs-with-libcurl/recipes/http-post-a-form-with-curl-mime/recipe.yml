@@ -70,3 +70,17 @@ cases:
       exit: 7
       stdout: ""
       stderr-contains: "curl_easy_perform() failed: Could not connect to server"
+
+  - id: refused-post
+    claim: surl answers the POST 405 Method Not Allowed with Allow naming GET and HEAD, the methods it serves here.
+    run: 'grep -o -E "(HTTP/1.1 405 .*|Allow: .*)$" trace.txt'
+    expect:
+      exit: 0
+      stdout: "HTTP/1.1 405 Method Not Allowed\nAllow: GET, HEAD\n"
+
+  - id: one-post
+    claim: Of the three runs of the program only the first sends a request to surl; the missing file stops the second before it sends, and the third posts to another port.
+    run: 'grep -c ": POST /reports HTTP/1.1$" trace.txt'
+    expect:
+      exit: 0
+      stdout: "1\n"

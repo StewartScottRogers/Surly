@@ -10,6 +10,7 @@
 //   log            the server's own log of the refusal
 //   reply          the server's side of the refused fetch, from the recorded exchange
 //   count          how often the rule acted, from the rule and from the events
+//   missing        a fetch of a message that is not there, after the rule is spent
 //   late-rule      no rule at start; one is added during the test, then removed
 //   bad-shape      a rule whose reply is not in IMAP's shape
 #:package Surly.Surl.Api@0.1.16
@@ -96,7 +97,7 @@ await using (server)
                 if (server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.ExchangeStarted }).Count == server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded }).Count) break;
             }
 
-            string sent =string.Concat(server.Exchanges.Select(e => Encoding.ASCII.GetString(e.Sent)));
+            string sent = string.Concat(server.Exchanges.Select(e => Encoding.ASCII.GetString(e.Sent)));
             foreach (string line in sent.Split("\r\n").Where(l => Regex.IsMatch(l, "^A00[34] ")))
             {
                 Console.WriteLine(line);
@@ -117,6 +118,10 @@ await using (server)
             SurlFaultRule rule = server.Faults.List().Single();
             Console.WriteLine($"rule {rule.Id} remaining: {rule.Remaining}");
             Console.WriteLine($"fault applied: {server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.FaultApplied }).Count}");
+            break;
+        case "missing":
+            Console.WriteLine($"refused fetch: {await Try("INBOX;UID=1;SECTION=TEXT")}");
+            Console.WriteLine($"missing message: {await Try("INBOX;UID=99;SECTION=TEXT")}");
             break;
         case "late-rule":
             Console.WriteLine($"before: {await Try("INBOX;UID=1;SECTION=TEXT")}");

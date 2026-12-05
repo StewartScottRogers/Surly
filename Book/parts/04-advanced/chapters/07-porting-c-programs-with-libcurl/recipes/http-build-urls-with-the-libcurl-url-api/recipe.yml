@@ -31,6 +31,14 @@ cases:
       exit: 0
       stdout-matches: '^http://127\.0\.0\.1:\d+/reports/my%20file\.txt\?region=north\+east&lang=en\nthe November report\nresponse code 200\n$'
 
+  - id: query-second-equals
+    claim: With CURLU_APPENDQUERY | CURLU_URLENCODE only the first = of a query is kept; a second one becomes %3D.
+    program: urls.cs
+    args: [build, "127.0.0.1", "{{port}}", "/reports/my file.txt", "sum=a=b"]
+    expect:
+      exit: 0
+      stdout-matches: '^http://127\.0\.0\.1:\d+/reports/my%20file\.txt\?sum=a%3[Dd]b\nthe November report\nresponse code 200\n$'
+
   - id: parse-normalises
     claim: Parsing lowercases the scheme, keeps an explicit port 80, and removes the dot segments from the path, as RFC 3986 says; /a/../b/./c is /b/c.
     program: urls.cs

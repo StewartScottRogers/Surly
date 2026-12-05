@@ -64,6 +64,14 @@ cases:
       exit: 0
       stdout: "A003 OK [READ-WRITE] SELECT completed\nA004 NO [SERVERBUG] fetch failed\n"
 
+  - id: absent-message
+    claim: A fetch of UID 99, which Ann does not have, exits 78 with the same error as the refused fetch, but get_exchanges shows it answered OK, where the refused one was answered NO.
+    program: fail-a-fetch.cs
+    args: [absent]
+    expect:
+      exit: 0
+      stdout: "uid 99: exit 78, curl: (78) Remote file not found\nA003 OK [READ-WRITE] SELECT completed\nA004 NO [SERVERBUG] fetch failed\nA003 OK [READ-WRITE] SELECT completed\nA004 OK FETCH completed\n"
+
   - id: in-the-log
     claim: start_server's log lines carry the warning that the rules make the server misbehave on purpose, and one fault_applied event names the rule that acted, its kind and the stage.
     program: fail-a-fetch.cs

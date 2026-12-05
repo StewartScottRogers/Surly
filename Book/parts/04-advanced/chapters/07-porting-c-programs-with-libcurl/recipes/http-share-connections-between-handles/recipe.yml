@@ -9,7 +9,7 @@ tier: advanced
 surface: csharp
 surl-options: [-v, --log-file, --directory]
 api-types: [CurlGlobal, CurlGlobalFlags, CurlLibrary, CurlShare, CurlShareOption, CurlLockData, CurlShareCode, CurlEasy, CurlOption, WriteCallback, CurlInfo, CurlCode, CurlErrorText]
-exit-codes: [0]
+exit-codes: [0, 1]
 references: [surl-readme, libcurl-api]
 
 # Three servers, one per way of running the program, so each verbose log holds one run. One surl
@@ -88,3 +88,11 @@ cases:
     expect:
       exit: 0
       stdout: "curl_share_cleanup: 2 InUse: Share currently in use\nhandle 1: 200, new connections 1\nhandle 2: 200, new connections 0\ncurl_share_cleanup after detaching: 0 Ok\n"
+
+  - id: failed-transfer
+    claim: With nothing listening at either URL, each handle's failure is printed as the name of its code, CouldntConnect, and the program exits 1.
+    program: share.cs
+    args: ["http://127.0.0.1:{{port4}}/a.txt", "http://127.0.0.1:{{port4}}/b.txt"]
+    expect:
+      exit: 1
+      stdout: "handle 1: CouldntConnect, new connections 0\nhandle 2: CouldntConnect, new connections 0\n"

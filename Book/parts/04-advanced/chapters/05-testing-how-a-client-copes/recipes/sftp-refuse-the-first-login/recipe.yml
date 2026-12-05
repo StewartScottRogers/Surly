@@ -79,3 +79,10 @@ cases:
     expect:
       exit: 0
       stdout: "Login refused: password alice\nLogin accepted: keyboard-interactive alice\n"
+
+  - id: server-warns-of-the-fault-rule
+    claim: A server started with one fault rule warns that the rule makes it misbehave on purpose; with --log-file the warning is in that log.
+    run: 'grep -c "surl: warning: --fault: 1 fault rule(s) make this server misbehave on purpose" once.log'
+    expect:
+      exit: 0
+      stdout: "1\n"

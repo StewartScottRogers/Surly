@@ -11,6 +11,7 @@
 //   reply        the server's side of the refused fetch, from get_exchanges
 //   log          the start warning and the fault_applied event
 //   count        list_faults after two fetches
+//   absent       a refused fetch and a message that does not exist, as curl and as the server see them
 //   late-rule    no rule at start; add_fault during the test, then remove_fault
 //   bad-shape    a rule whose reply is not in IMAP's shape
 #:package ModelContextProtocol.Core@2.4.0
@@ -102,7 +103,14 @@ switch (which)
         Console.WriteLine($"search again: {Describe(await Fetch("ann", "INBOX?ALL"))}");
         break;
     case "reply":
+    case "absent":
         await Fetch("ann", Text);
+        if (which == "absent")
+        {
+            // Ann's rule is spent, and her store has no message with UID 99.
+            Console.WriteLine($"uid 99: {Describe(await Fetch("ann", "INBOX;UID=99;SECTION=TEXT"))}");
+        }
+
         // The server records an exchange a moment after curl has its answer: ask until every exchange
         // that started has ended, for at most 10 s, before reading the record.
         for (DateTime deadline = DateTime.UtcNow.AddSeconds(10); DateTime.UtcNow < deadline; await Task.Delay(100))

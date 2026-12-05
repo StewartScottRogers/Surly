@@ -81,6 +81,14 @@ cases:
       exit: 0
       stdout: "rule f1 remaining: 0\nfault applied: 1\n"
 
+  - id: missing-message
+    claim: A fetch of a message that does not exist throws the same CurlException as the refused fetch, code 78 with the same message, so the exception does not tell them apart.
+    program: fail-a-fetch.cs
+    args: [missing]
+    expect:
+      exit: 0
+      stdout: "refused fetch: failed 78 RemoteFileNotFound: Remote file not found\nmissing message: failed 78 RemoteFileNotFound: Remote file not found\n"
+
   - id: late-rule
     claim: A rule added while the server runs acts at once and, with no limit, on every fetch until it is removed; after Remove the fetch works again.
     program: fail-a-fetch.cs

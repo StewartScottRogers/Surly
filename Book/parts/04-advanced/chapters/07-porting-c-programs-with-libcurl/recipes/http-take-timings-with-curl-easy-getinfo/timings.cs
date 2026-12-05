@@ -4,6 +4,7 @@
 // Run: dotnet run timings.cs -- <url>...
 #:package Surly.Libcurl@0.4.0-preview.8
 
+using System.Globalization;
 using Curl.Api.Callbacks;
 using Curl.Api.Codes;
 using Libcurl.Easy;
@@ -46,7 +47,7 @@ foreach (string url in args)                                             // for(
 
     // printf("%s %ld connects %ld connect %s pretransfer %s starttransfer %s total %s (%.6f)\n", ...)
     Console.WriteLine($"{new Uri(url).AbsolutePath} {code} connects {connects} connect {Seconds(connect)} pretransfer {Seconds(pretransfer)} " +
-                      $"starttransfer {Seconds(starttransfer)} total {Seconds(total)} ({starttransferSeconds:F6})");
+                      $"starttransfer {Seconds(starttransfer)} total {Seconds(total)} ({starttransferSeconds.ToString("F6", CultureInfo.InvariantCulture)})");
 }
 
 return (int)res;                                                         // curl_easy_cleanup and curl_global_cleanup run as the usings end

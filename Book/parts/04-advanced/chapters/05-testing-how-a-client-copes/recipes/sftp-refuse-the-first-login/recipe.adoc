@@ -7,7 +7,7 @@ include::.generated/attributes.adoc[]
 
 ==== Problem
 
-Your deploy script must retry a login that fails once, as flaky Secure Shell (SSH) servers make it. You want the first login refused with the right password and the second accepted.
+Your deploy script must retry a login that fails once, as flaky Secure Shell (SSH) servers make it. To test that, you want a server that refuses the first login with the right password and accepts the second.
 
 ==== Solution
 
@@ -17,7 +17,7 @@ include::.generated/solution.adoc[]
 
 ==== Discussion
 
-`--fault "refuse-login;times=2"` makes `surl` refuse a login whatever the password, as a wrong password is refused, for the first two attempts it judges; after that the rule is spent and the account logs in as usual. `--fault` loosens the server on purpose, so `surl` warns on every start that its rules make it misbehave. `-u alice:s3cret` is the one account, `--allow-uploads` lets it write, `--directory deploy` is where the upload lands, and `--throwaway-hostkey` serves a host key made for this run, which `curl` accepts unchecked with `-k`. `-T release.txt` uploads the file to the path the URL names.
+`--fault "refuse-login;times=2"` makes `surl` refuse a login whatever the password, as a wrong password is refused, for the first two attempts it judges; after that the rule is spent and the account logs in as usual. `--fault` loosens the server on purpose, so `surl` warns at start that its rules make it misbehave. `-u alice:s3cret` is the one account, `--allow-uploads` lets it write, `--directory deploy` is where the upload lands, and `--throwaway-hostkey` serves a host key made for this run, which `curl` accepts unchecked with `-k`. `-T release.txt` uploads the file to the path the Uniform Resource Locator (URL) names.
 
 The count is of login attempts, not connections, and that is why the rule says two. An SSH client may try several authentication methods on one connection (<<rfc4252>>): `curl` offers the password as a `password` request and, when that is refused, sends it again as `keyboard-interactive`. With `times=1` the password attempt spends the rule, the keyboard-interactive attempt is accepted, and the upload succeeds on the first connection; the deploy script's retry is never exercised. The log that server writes with `-v` and `--log-file once.log` shows the two attempts on the one connection. `times=2` refuses both, so the whole first connection fails as a flaky server's does.
 
@@ -31,5 +31,5 @@ include::.generated/claims.adoc[]
 
 * <<sftp-refuse-the-first-login-in-csharp>> for the same server and client in one .NET program.
 * <<sftp-refuse-the-first-login-from-an-agent>> for the same test from an agent.
-* <<http-lock-out-one-account>> for `refuse-login` scoped to one account over HTTP.
+* <<http-lock-out-one-account>> for `refuse-login` scoped to one account over Hypertext Transfer Protocol (HTTP).
 * <<surl-readme>>, <<curl-readme>>, <<rfc4252>>.

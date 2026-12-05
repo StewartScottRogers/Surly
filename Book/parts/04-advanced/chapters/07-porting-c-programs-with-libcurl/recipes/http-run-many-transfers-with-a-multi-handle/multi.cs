@@ -23,7 +23,6 @@ if (args.Length < 1)
 await using CurlLibrary library = CurlGlobal.Init(CurlGlobalFlags.Default); // curl_global_init(CURL_GLOBAL_DEFAULT)
 await using CurlMulti multi = library.MultiInit();                      // multi = curl_multi_init()
 
-var handles = new List<CurlEasy>();
 var sizes = new Dictionary<CurlEasy, long>();
 foreach (string url in args)                                             // for(i = 1; i < argc; i++)
 {
@@ -38,7 +37,6 @@ foreach (string url in args)                                             // for(
     easy.SetOption(CurlOption.Url, url);                                 // curl_easy_setopt(easy[i], CURLOPT_URL, argv[i])
     easy.SetOption(CurlOption.Writefunction, count);                     // CURLOPT_WRITEFUNCTION, count (CURLOPT_WRITEDATA, &sizes[i])
     multi.AddHandle(easy);                                               // curl_multi_add_handle(multi, easy[i])
-    handles.Add(easy);
 }
 
 var clock = System.Diagnostics.Stopwatch.StartNew();
