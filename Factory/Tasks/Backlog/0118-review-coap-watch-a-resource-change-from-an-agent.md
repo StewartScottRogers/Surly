@@ -11,3 +11,6 @@ ADR-0006 item 2: a recipe is `proposed` only after an independent review. Its re
 - [ ] Any fix the reviewer makes passes lint, verify and build again
 ## Log
 - 2026-12-03 planner (`Factory/plan_reviews.py`): queued; verdict was `drafted, ready for review`.
+- 2026-12-05 09:09 lane-1: verify coap-watch-a-resource-change-from-an-agent: exit 0: coap-watch-a-resource-change-from-an-agent: verified
+- 2026-12-05 09:09 lane-1: review of coap-watch-a-resource-change-from-an-agent: a separate reviewer run started
+- 2026-12-05 lane-1: stopped mid-review for a reboot; the reviewer's uncommitted edits were discarded. Resume: run the review again from the start.
