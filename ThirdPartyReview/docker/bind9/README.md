@@ -14,7 +14,7 @@ cleartext **HTTP/2 only** (h2c). BIND's DoH is HTTP/2 only (nghttp2), GET and PO
 
 Run (Git Bash):
 
-    MSYS_NO_PATHCONV=1 docker run -d --name <id>-bind9 -v "Z:\repos\Curl.ThirdPartyReview\docker\bind9:/cfg:ro" \
+    MSYS_NO_PATHCONV=1 docker run -d --name <id>-bind9 -v "Z:\repos\Surly\ThirdPartyReview\docker\bind9:/cfg:ro" \
       --entrypoint sh -p 127.0.0.1:<P>:53/udp -p 127.0.0.1:<P>:53/tcp -p 127.0.0.1:<P+1>:853 \
       -p 127.0.0.1:<P+2>:443 -p 127.0.0.1:<P+3>:8053 \
       internetsystemsconsortium/bind9:9.20@sha256:978201d91548ec63c3b1c1befd5e6a3c9fa127f79f9058fd82d8e3493fe90ce1 /cfg/start.sh

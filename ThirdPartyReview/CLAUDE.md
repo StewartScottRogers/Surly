@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working in this
 
 ## What this folder is
 
-This workspace is the `Curl.ThirdPartyReview/` folder of the Surly monorepo (ADR-0015); it was its own repository until 2026-12-05. Commit to Surly, and touch nothing outside the folder. The Surly repository is public, so a report or a file here is public once pushed.
+This workspace is the `ThirdPartyReview/` folder of the Surly monorepo. It was its own repository, `Curl.ThirdPartyReview`, until 2026-12-05 (ADR-0015), and the folder kept that name until ADR-0017. Commit to Surly, and touch nothing outside the folder. The Surly repository is public, so a report or a file here is public once pushed.
 
 A fitness-review workspace, not a codebase. It tests https://github.com/StewartScottRogers/Curl
 (a C# / .NET 10 drop-in port of curl) against the original C curl. Reviews run repeatedly over

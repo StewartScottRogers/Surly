@@ -19,7 +19,7 @@ FlashMQ reads mosquitto 2.1's default `$7$` (PBKDF2-SHA512) hashes.
 Run (Git Bash):
 
     MSYS_NO_PATHCONV=1 docker run -d --name <id>-flashmq \
-      -v "Z:\repos\Curl.ThirdPartyReview\docker\flashmq\flashmq.conf:/etc/flashmq/flashmq.conf:ro" \
+      -v "Z:\repos\Surly\ThirdPartyReview\docker\flashmq\flashmq.conf:/etc/flashmq/flashmq.conf:ro" \
       -v "<dir>\passwd:/etc/flashmq/passwd:ro" -p 127.0.0.1:<P>:1883 privatecoder/flashmq:v1.27.4
 
 Ready in under a second ("Creating IPv4 non-SSL TCP listener on [0.0.0.0]:1883").

@@ -17,7 +17,7 @@ REM  WHAT THIS IS
 REM  ------------
 REM  A single, self-contained batch file. Email it to yourself, run it on a bare
 REM  Windows machine, and in one execution it stands up a working dev environment
-REM  for the Curl.ThirdPartyReview folder of the Surly monorepo -- no other
+REM  for the ThirdPartyReview folder of the Surly monorepo -- no other
 REM  files required.
 REM
 REM  It performs these steps, each a no-op if already satisfied:
@@ -29,7 +29,7 @@ REM      [4/8] Ensure ByteRover      (byterover-cli: installs/updates, registers
 REM      [5/8] Ensure herdr          (installs/updates the terminal multiplexer)
 REM      [6/8] Clone / update repo   (Surly, into %USERPROFILE%\Surly)
 REM      [7/8] Ensure herdr server   (starts a compatible one if needed)
-REM      [8/8] Launch Claude         (as a tracked pane in Curl.ThirdPartyReview)
+REM      [8/8] Launch Claude         (as a tracked pane in ThirdPartyReview)
 REM
 REM  Claude shows up as a tracked "Claude" pane in herdr's sidebar; its live state
 REM  (idle / working / blocked) is reported by herdr's native Claude integration
@@ -39,12 +39,12 @@ REM
 REM  WHERE IT RUNS THE REPO FROM
 REM  ---------------------------
 REM  This folder used to be its own repository; since 2026-12-05 it is the
-REM  Curl.ThirdPartyReview folder of the Surly monorepo (Surly's ADR-0015).
-REM  * Script file sits in Curl.ThirdPartyReview of a Surly checkout -> uses that
+REM  ThirdPartyReview folder of the Surly monorepo (Surly's ADR-0015).
+REM  * Script file sits in ThirdPartyReview of a Surly checkout -> uses that
 REM    checkout as-is and never pulls or changes it.
 REM  * Script file sits anywhere else (e.g. Downloads) -> clones (or fast-forwards)
 REM    Surly in %USERPROFILE%\Surly.
-REM  Either way Claude starts in the checkout's Curl.ThirdPartyReview folder, so
+REM  Either way Claude starts in the checkout's ThirdPartyReview folder, so
 REM  that folder's CLAUDE.md governs the session.
 REM
 REM  REQUIREMENTS ON A BARE MACHINE
@@ -76,7 +76,7 @@ if not defined CLAUDE_MODEL set "CLAUDE_MODEL=opus"
 set "REPO_URL=https://github.com/StewartScottRogers/Surly.git"
 set "DEFAULT_REPO_DIR=%USERPROFILE%\Surly"
 REM  The folder of the monorepo Claude works in.
-set "WORK_SUBDIR=Curl.ThirdPartyReview"
+set "WORK_SUBDIR=ThirdPartyReview"
 REM  The herdr workspace Claude always opens in: the same one Surly's root launcher
 REM  uses, so all Surly tabs sit together. Step 8 reuses the workspace with this
 REM  label, or creates it when none exists yet.
@@ -84,7 +84,7 @@ set "HERDR_WORKSPACE_LABEL=Surly"
 
 REM  Decide which checkout to use. %~dp0 is the folder this script lives in (with a
 REM  trailing backslash, which we strip so the path quotes cleanly later). If its
-REM  parent is a git checkout (the script sits in Curl.ThirdPartyReview of Surly)
+REM  parent is a git checkout (the script sits in ThirdPartyReview of Surly)
 REM  we use that checkout in place; otherwise we fall back to the clone location
 REM  and clone in step 6.
 set "SELF_DIR=%~dp0"
