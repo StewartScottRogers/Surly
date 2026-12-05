@@ -9,14 +9,14 @@ tier: advanced
 surface: csharp
 api-types: [SurlServer, SurlServerOptions, CurlClient, CurlRequest, CurlResponse]
 exit-codes: [0, 22]
-references: [surl-readme, curl-readme]
+references: [surl-readme, curl-readme, curl-manual, rfc6585]
 
 fixtures: {}
 
 cases:
   - id: solution
     role: solution
-    claim: Under a 1 KiB limit set through AdditionalArguments, a request carrying a 1,200-byte cookie is answered 431 Request Header Fields Too Large with a 36-byte text body and Connection close, and SendAsync throws nothing.
+    claim: Under a MaxRequestHeadBytes of 1,024, a request for a file in Files whose Cookie header is session= followed by 1,200 x characters is answered 431 Request Header Fields Too Large with a 36-byte text body and Connection close, and SendAsync throws nothing.
     program: refuse-big-heads.cs
     args: ["1200"]
     expect:
@@ -24,15 +24,23 @@ cases:
       stdout: "431 Request Header Fields Too Large\nbody: 36 bytes, Connection: close\n"
 
   - id: under-the-limit
-    claim: The same request with a 600-byte cookie fits under the limit and is served.
+    claim: The same request with 600 x characters in the cookie fits under the limit and is served.
     program: refuse-big-heads.cs
     args: ["600"]
     expect:
       exit: 0
       stdout: "200 OK\nhello from surl\n"
 
+  - id: raised-limit
+    claim: With MaxRequestHeadBytes raised to 4,096, the request with 1,200 x characters is served.
+    program: refuse-big-heads.cs
+    args: ["1200", "4096"]
+    expect:
+      exit: 0
+      stdout: "200 OK\nhello from surl\n"
+
   - id: default-limit
-    claim: Without the option, the 1,200-byte cookie is well under surl's default limit and is served.
+    claim: With MaxRequestHeadBytes left null, the request with 1,200 x characters is under surl's default limit and is served.
     program: refuse-big-heads.cs
     args: ["1200", "default"]
     expect:
@@ -40,7 +48,7 @@ cases:
       stdout: "200 OK\nhello from surl\n"
 
   - id: past-the-default
-    claim: The default limit is finite; a 200,000-byte cookie is over it and is answered 431.
+    claim: The default limit is finite; a request with 200,000 x characters in the cookie is over it and is answered 431.
     program: refuse-big-heads.cs
     args: ["200000", "default"]
     expect:

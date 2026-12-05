@@ -1,8 +1,9 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 // Serves a file with Surl.Api under a 1 KiB request-head limit and fetches it with Curl.Api,
-// carrying a cookie of the size given. Run: dotnet run refuse-big-heads.cs -- <bytes> [default]
-//   <bytes>   the cookie's length in bytes (1200 if not given)
-//   default   leave surl's own limit in place instead of setting 1 KiB
+// carrying a cookie of the length given. Run: dotnet run refuse-big-heads.cs -- [length] [limit]
+//   length   how many x characters follow session= in the Cookie header (1200 if not given)
+//   limit    the largest request head in bytes (1024 if not given), or the word
+//            default to leave surl's own limit in place
 #:package Surly.Surl.Api@0.1.16
 #:package Surly.Curl.Api@0.4.0-preview.8
 
@@ -10,21 +11,19 @@ using Curl.Api;
 using Surl.Api;
 
 int cookieLength = args.Length > 0 ? int.Parse(args[0]) : 1200;
-bool strict = !args.Contains("default");
+string limit = args.Length > 1 ? args[1] : "1024";
 
-// The server: one file in memory. SurlServerOptions has no property for this limit,
-// so it goes in AdditionalArguments, as surl's own words.
-var options = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" } };
-options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
-if (strict)
+// The server: one file in memory. A null MaxRequestHeadBytes is surl's own limit.
+var options = new SurlServerOptions
 {
-    options.AdditionalArguments.Add("--max-request-head");
-    options.AdditionalArguments.Add("1k");
-}
+    ListenUrls = { "http://127.0.0.1:0" },
+    MaxRequestHeadBytes = limit == "default" ? null : int.Parse(limit),
+};
+options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
 
 await using SurlServer server = await SurlServer.StartAsync(options);
 
-// The client: one GET carrying a cookie of the chosen length.
+// The client: one GET whose Cookie header is session= and then that many x characters.
 await using CurlClient client = CurlClient.Create();
 var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}hello.txt")
 {
