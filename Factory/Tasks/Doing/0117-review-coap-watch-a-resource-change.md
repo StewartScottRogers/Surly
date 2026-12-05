@@ -14,3 +14,4 @@ ADR-0006 item 2: a recipe is `proposed` only after an independent review. Its re
 - 2026-12-05 08:56 lane-1: started as reviewer
 - 2026-12-05 08:58 lane-1: verify coap-watch-a-resource-change: exit 0: coap-watch-a-resource-change: verified
 - 2026-12-05 08:58 lane-1: review of coap-watch-a-resource-change: a separate reviewer run started
+- 2026-12-05 09:10 lane-1: stopped mid-review for a reboot; the reviewer's edits so far are committed in a766b46b. Resume: run the review again from the start.
