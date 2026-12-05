@@ -24,7 +24,7 @@ VOID = {"br", "col", "img", "hr", "input", "meta", "link", "wbr"}
 PROTOCOL_LIST_MAX = 60
 SURFACE = {"console": "the command line", "csharp": "C#", "mcp": "an AI agent (MCP)"}
 STATUS = {"verified": "verified: every claim passed against the released programs named below",
-          "draft": "draft: every claim is a test, but it has not yet been recorded passing against released programs",
+          "draft": "draft: every claim is a test, but this build has no verify result for the recipe as it stands (it is new, or changed since the last verify run)",
           "broken": "broken: at least one claim failed against the released programs; do not rely on it"}
 
 
@@ -284,6 +284,8 @@ def recipe_markdown(r, body, ctx):
     if v.get("versions"):
         versions = ", ".join(f"{k} {val}" for k, val in v["versions"].items())
         facts.append(f"- Last verified: {versions}, on {', '.join(v.get('platforms', []))}, {v.get('date', '')}")
+        if v.get("evidence"):
+            facts.append(f"- Verify run (the evidence): {v['evidence']}")
     facts += [f"- Written for: {SURFACE.get(r['surface'], r['surface'])}",
               f"- Protocols: {', '.join(r['protocols']) or 'none'}",
               f"- In the book: {ctx['part_title'](r)} › {ctx['chapter_title'](r)} "
@@ -296,6 +298,26 @@ def recipe_markdown(r, body, ctx):
     if references:
         out += ["## References", references]
     return "\n\n".join(out) + "\n"
+
+
+def status_sentence(index):
+    """The book's status in one sentence, counted from the verify results this build has (ADR-0016)."""
+    total = len(index)
+    count = lambda s: sum(1 for r in index if r.get("status", "draft") == s)
+    verified, broken = count("verified"), count("broken")
+    draft = total - verified - broken
+    if not verified and not broken:
+        return f"This build has no verify results, so all {total} recipes show as drafts."
+    runs = [r["verified"] for r in index if r.get("status") == "verified" and r.get("verified")]
+    latest = max(runs, key=lambda v: v.get("date", ""))
+    versions = ", ".join(f"{k} {v}" for k, v in latest.get("versions", {}).items() if k in ("surl", "curl"))
+    said = (f"{verified} of {total} recipes are verified: every claim passed against the pinned releases"
+            + (f" ({versions})" if versions else "") + f" on {', '.join(latest.get('platforms', []))}, {latest.get('date')}.")
+    if broken:
+        said += f" {plural(broken, 'recipe')} failed: do not rely on {'it' if broken == 1 else 'them'}."
+    if draft:
+        said += f" {plural(draft, 'recipe')} {'is a draft' if draft == 1 else 'are drafts'}, new or changed since that run."
+    return said
 
 
 def plural(n, word):
@@ -371,8 +393,7 @@ def write_machine_files(out, values, index, titles, bodies, protocols, part_numb
 
     # The map.
     total, verified = len(index), sum(1 for r in index if r.get("status") == "verified")
-    status = (f"{verified} of {total} recipes are verified against released programs; the rest are drafts."
-              if verified else f"All {total} recipes are drafts until each is recorded passing against released programs.")
+    status = status_sentence(index)
     llms = [f"# {values['title']}: {values['subtitle']}",
             f"> A cookbook of network protocol recipes. Each recipe pairs a `surl` that listens with a `curl` "
             f"that talks to it, as two commands, as a C# program, or as an AI agent driving both over the Model "

@@ -23,3 +23,4 @@ The book is written, run, judged and maintained by AI for twenty years. A recipe
 - A recipe can be judged by a machine on all three qualities the author asked for: fitness (does the solution case satisfy the Problem), truth (do the claims pass), and explanation (is every claim a case, is every option explained).
 - A future port can take `recipe.yml` alone as its acceptance test.
 - `verify.py` needs real binaries; until Surl and Curl are released, every recipe stays `draft`, and the book says so on each one.
+  (2026-12-05: both are released; the website now shows CI's verify results, and a recipe is a draft only when it is new or changed since the last verify run. See ADR-0016.)

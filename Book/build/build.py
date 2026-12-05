@@ -242,13 +242,11 @@ def write_recipe_files(recipe, spec):
         status_note = (f"\n[.verified]\n_Verified against {versions_text(v)} on "
                        f"{', '.join(v['platforms'])}, {v['date']}._\n")
     elif v.get("status") == "broken":
-        status_note = f"\nWARNING: This recipe failed verification on {v['date']} against {versions_text(v)}; see verified.yml.\n"
-    elif spec["surface"] == "csharp":
-        status_note = "\nNOTE: Draft: not yet verified against released packages.\n"
-    elif spec["surface"] == "mcp":
-        status_note = "\nNOTE: Draft: not yet verified against a released surl-mcp and curl-mcp.\n"
+        status_note = (f"\nWARNING: This recipe failed verification against {versions_text(v)} on "
+                       f"{', '.join(v['platforms'])}, {v['date']}; do not rely on it until it is fixed.\n")
     else:
-        status_note = "\nNOTE: Draft: not yet verified against a released surl and curl.\n"
+        status_note = ("\nNOTE: Draft: this build has no verify result for the recipe as it stands. "
+                       "It is new, or changed since the last verify run against the pinned releases.\n")
     program = source_block(recipe, sol["program"]) + "\n" if "program" in sol else ""
     who = "a second `surl`" if speaker(sol) == "`surl`" else speaker(sol)
     quiet = not any(expected_lines(sol))
@@ -441,7 +439,7 @@ def main():
             "programs": [f"{recipe.relative_to(BOOK).as_posix()}/{p}" for p in programs(spec)],
             "exit-codes": spec.get("exit-codes", []), "references": spec.get("references", []),
             "claims": [c["claim"] for c in spec["cases"]],
-            "status": v.get("status", "draft"), "verified": {k: v[k] for k in ("versions", "date", "platforms") if k in v},
+            "status": v.get("status", "draft"), "verified": {k: v[k] for k in ("versions", "date", "platforms", "evidence") if k in v},
             "part": part.name, "chapter": chapter.name,
             "source": rel, "spec": f"{recipe.relative_to(BOOK).as_posix()}/recipe.yml",
             "run": f"{recipe.relative_to(BOOK).as_posix()}/{'mcp.json' if 'mcp' in solution_case(spec) else 'run.sh'}",

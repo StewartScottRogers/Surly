@@ -16,6 +16,7 @@ import datetime, html, json, re, shutil, subprocess, sys
 from pathlib import Path
 import yaml
 from recipes import BOOK, recipes
+from machine import status_sentence
 
 SITE, DIST, OUT = BOOK / "site", BOOK / "dist", BOOK / "out" / "site"
 # Past this many recipes the whole book stops inlining every recipe and fetches each one when its
@@ -319,11 +320,7 @@ def status_and_parts(index, titles):
              (surfaces["console"], "on the console"), (surfaces["csharp"], "in C#"), (surfaces["mcp"], "from an agent (MCP)")]
     status = '<div class="stats">' + "".join(f'<div class="stat"><b>{n}</b><span>{label}</span></div>'
                                              for n, label in tiles) + "</div>"
-    if verified:
-        state = f"{verified} of {total} are verified against released programs; the rest are drafts until Surl and Curl are released."
-    else:
-        state = (f"All {total} are drafts: every claim passes against the programs' current builds, and each recipe is "
-                 "marked verified the day it passes against a release.")
+    state = status_sentence(index)
     status += f'<p class="asof">{state} Counted from the build of {datetime.date.today().isoformat()}.</p>'
     parts = []
     for n, part in enumerate(dict.fromkeys(r["part"] for r in index), 1):
