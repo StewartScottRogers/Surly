@@ -32,8 +32,8 @@ def stub(name):
         ran.append(name); return ""
     gate.__name__ = name
     return gate
-f.LINT, f.build_one, f.verify_recorded = stub("lint"), stub("build"), stub("verify")
-G = [f.LINT, f.verify_recorded, f.build_one, f.review_lane, f.after_review, f.review_accepted]
+f.lint_one, f.build_one, f.verify_recorded = stub("lint"), stub("build"), stub("verify")
+G = [f.lint_one, f.verify_recorded, f.build_one, f.review_lane, f.after_review, f.review_accepted]
 f.GATES.update({"recipe": G, "revision": G, "review": G})
 
 py = f'"{sys.executable}"'

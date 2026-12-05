@@ -22,6 +22,7 @@ Architecture decision records for the Surly monorepo. One file per decision, num
 - [ADR-0015](ADR-0015-curl-third-party-review-migrated-with-its-history.md) - Curl.ThirdPartyReview is migrated into Surly with its full history, rewritten under its folder and merged (not a subtree); public, all rights reserved; the old repository may then be deleted.
 - [ADR-0016](ADR-0016-the-website-shows-the-verify-results.md) - The website shows CI's verify results: `book.yml` merges the latest verify run for the same pins into the build, only for recipes unchanged since that run; every status sentence is generated; verify still runs only on a re-pin.
 - [ADR-0017](ADR-0017-curl-third-party-review-folder-renamed-third-party-review.md) - The Curl.ThirdPartyReview folder is renamed ThirdPartyReview, with its placeholder project and every path that names it; history keeps the old name.
+- [ADR-0018](ADR-0018-factory-gates-read-only-the-tasks-own-recipe.md) - A task's lint and build gates read only its own recipe, so one lane's half-written recipe cannot fail another's; the whole book is linted and built once at the end of a shift.
 
 ## Open
 
