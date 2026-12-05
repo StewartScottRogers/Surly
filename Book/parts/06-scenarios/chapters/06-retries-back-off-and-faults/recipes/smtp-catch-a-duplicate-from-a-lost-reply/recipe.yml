@@ -68,13 +68,13 @@ cases:
       stdout: "try 1: 319 354 End data with <CR><LF>.<CR><LF>\ntry 1: message stored\ntry 1: 320 2\ntry 1: cut after 320 bytes\ntry 2: 319 354 End data with <CR><LF>.<CR><LF>\ntry 2: message stored\ntry 2: 347 250 2.0.0 Message accepted\ntry 2: 362 221 2.0.0 Bye\n"
 
   - id: no-retry
-    claim: On a fresh server with the same rule, a sender without retries ends with curl exit 56 and no reply code, 000, yet the search finds the message stored once, UID 1.
+    claim: On a fresh server with the same rule, a sender without retries ends with curl exit 56 and the 354 as its last reply, yet the search finds the message stored once, UID 1.
     restart: main
     run: 'curl -sS -o {{null}} -w "%{http_code}\n" -H "Authorization: Bearer control-token-0123456789abcdefghij" -H "Content-Type: text/plain" -d "drop;scheme=smtp;after-bytes=320;close=graceful;times=1" http://127.0.0.1:{{port3}}/v1/faults && curl -sS --crlf -m 10 -u shop@example.com:shoppass --mail-from shop@example.com --mail-rcpt ann@example.com -T order.eml -w "%{response_code} %{exitcode}\n" smtp://127.0.0.1:{{port}}/shop.example.com || curl -sS -u ann@example.com:annpass -X "UID SEARCH HEADER Message-ID <order-1042@shop.example.com>" imap://127.0.0.1:{{port2}}/INBOX'
     timeout: 60
     expect:
       exit: 0
-      stdout: "201\n000 56\n* SEARCH 1\n"
+      stdout: "201\n354 56\n* SEARCH 1\n"
 
   - id: cut-before
     claim: On a fresh server with the cut one byte sooner, after the 319th byte, the end of the 354, the sender with one retry ends with reply 250 after one retry and the search finds the message once, UID 1.
