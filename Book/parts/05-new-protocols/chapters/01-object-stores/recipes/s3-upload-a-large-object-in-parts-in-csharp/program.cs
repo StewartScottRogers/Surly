@@ -62,8 +62,8 @@ else
 
 return 0;
 
-// The app's uploader: start, one put per part, complete with each part's number and ETag. When a step
-// is refused it aborts the upload.
+// The app's uploader: start, one put per part, complete with each part's number and ETag. When a part
+// or the completion is refused it aborts the upload; it does not check the answer to the start.
 async Task<bool> UploadInParts(string key, byte[] data, int partSize)
 {
     (int status, string body, _) = await Send(HttpMethod.Post, $"{key}?uploads", null);

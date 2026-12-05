@@ -1,7 +1,7 @@
-# Review s3-upload-a-large-object-in-parts-from-an-agent
-key: review-s3-upload-a-large-object-in-parts-from-an-agent
+# Review coap-watch-a-resource-change
+key: review-coap-watch-a-resource-change
 kind: review
-recipe: s3-upload-a-large-object-in-parts-from-an-agent
+recipe: coap-watch-a-resource-change
 depends: []
 status: ready
 ## Why
@@ -11,3 +11,6 @@ ADR-0006 item 2: a recipe is `proposed` only after an independent review. Its re
 - [ ] Any fix the reviewer makes passes lint, verify and build again
 ## Log
 - 2026-12-03 planner (`Factory/plan_reviews.py`): queued; verdict was `drafted, ready for review`.
+- 2026-12-05 08:56 lane-1: started as reviewer
+- 2026-12-05 08:58 lane-1: verify coap-watch-a-resource-change: exit 0: coap-watch-a-resource-change: verified
+- 2026-12-05 08:58 lane-1: review of coap-watch-a-resource-change: a separate reviewer run started

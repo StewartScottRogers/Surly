@@ -7,7 +7,7 @@ protocols: [coap, http]
 tier: new-protocols
 surl-options: [--directory, --allow-anonymous, --allow-uploads]
 curl-options: [-s, -i, -m, -X, -d, -T, -o, --coap-observe, --retry, --retry-all-errors, --retry-delay]
-exit-codes: [0]
+exit-codes: [0, 28]
 references: [rfc7252, rfc7641, surl-readme, curl-protocols]
 
 # site/thermostat.txt is the resource the gateway observes; new.txt is what replaces it.
@@ -129,3 +129,13 @@ cases:
     expect:
       exit: 0
       stdout-matches: '\ACoAP/1\.0 4\.05\r?\n'
+
+  - id: unchanged-sent-again
+    claim: A file nobody changes is sent to the observer again when the Max-Age of 60 seconds runs out, so in 75 seconds the gateway is sent setpoint=68 twice, until -m ends curl with exit 28.
+    timeout: 120
+    fixtures:
+      site/thermostat.txt: "setpoint=68"
+    run: curl -s -m 75 --coap-observe coap://127.0.0.1:{{port}}/thermostat.txt
+    expect:
+      exit: 28
+      stdout: "setpoint=68\nsetpoint=68\n"

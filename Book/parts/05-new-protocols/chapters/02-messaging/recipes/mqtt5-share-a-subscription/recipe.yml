@@ -90,6 +90,14 @@ cases:
       exit: 28
       stdout: "job-6\n"
 
+  - id: second-run-retained-first
+    claim: Run again against the same broker, the script's monitor is sent the retained job-6 from the earlier run first, before any message of the new run.
+    run: sh -c "sh share.sh {{port}} >/dev/null && head -n 1 monitor.txt"
+    timeout: 150
+    expect:
+      exit: 0
+      stdout: "job-6\n"
+
   - id: no-share-name-topic
     claim: A shared filter with no topic filter after the group name, $share/workers, is refused by curl before it subscribes, exit 3.
     run: curl -s -S -m 5 mqtt5://127.0.0.1:{{port}}/%24share/workers
