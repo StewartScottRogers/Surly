@@ -11,3 +11,12 @@ parts/**/recipes/**/*_key
 parts/**/recipes/**/*_key.pub
 parts/**/recipes/**/*.keytab
 parts/**/recipes/**/fingerprint.txt
+
+# Leftovers of running a recipe by hand from Book/ itself; never committed.
+/*.key
+/*.pem
+/pid*
+/note.txt
+/out.txt
+/surl.out
+/Rogers/
