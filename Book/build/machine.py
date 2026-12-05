@@ -226,14 +226,16 @@ class Markdown:
 
     def claims(self, rows):
         """The checked-claims table as a numbered list: a table of code is hard to read as text."""
-        mark = {"✔": "passed", "✘": "failed", "✖": "failed"}
+        # build.py's marks: pass, fail, skipped, and not run (no verify result for this build).
+        mark = {"✔": "passed", "✘": "failed", "–": "skipped",
+                "·": "not recorded: this build has no verify result for it"}
         items = []
         for tr in rows:
             cells = self.cells(tr)
             if len(cells) < 4 or cells[0].tag == "th":
                 continue
             flag = cells[0].text().strip()
-            state = mark.get(flag, flag or "not run")
+            state = mark.get(flag, flag or mark["·"])
             claim, command, result = (" ".join(" ".join(self.blocks(c)).split()) for c in cells[1:4])
             items.append(f"{len(items) + 1}. {claim}\n   - Checked by: {command}\n   - Result: {result} ({state})")
         return ("## Checked claims\n\nEach claim is a test: the command checks it, and the result is what the "
