@@ -23,6 +23,7 @@ Architecture decision records for the Surly monorepo. One file per decision, num
 - [ADR-0016](ADR-0016-the-website-shows-the-verify-results.md) - The website shows CI's verify results: `book.yml` merges the latest verify run for the same pins into the build, only for recipes unchanged since that run; every status sentence is generated; verify still runs only on a re-pin.
 - [ADR-0017](ADR-0017-curl-third-party-review-folder-renamed-third-party-review.md) - The Curl.ThirdPartyReview folder is renamed ThirdPartyReview, with its placeholder project and every path that names it; history keeps the old name.
 - [ADR-0018](ADR-0018-factory-gates-read-only-the-tasks-own-recipe.md) - A task's lint and build gates read only its own recipe, so one lane's half-written recipe cannot fail another's; the whole book is linted and built once at the end of a shift.
+- [ADR-0019](ADR-0019-mstest-not-xunit-and-a-renamed-recipe-forwards.md) - Unit tests are MSTest, never xUnit; smtp-assert-mail-in-an-xunit-fixture is renamed, and a renamed recipe's old address forwards to the new.
 
 ## Open
 

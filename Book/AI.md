@@ -14,7 +14,7 @@ You are writing and maintaining *Surly*, a cookbook in which every recipe pairs 
 
 ## To add a recipe
 
-1. Pick the key: lower-case words joined by hyphens, starting with the protocol, naming the task (`ftp-accept-uploads`). It never changes once published.
+1. Pick the key: lower-case words joined by hyphens, starting with the protocol, naming the task (`ftp-accept-uploads`). It never changes once published, except by a decision record that keeps the old address forwarding to the new (ADR-0019, `RENAMED_RECIPES` in `build/site.py`).
 2. Pick the tier by difficulty, not protocol: `foundations` (one listener, one request, no login, no encryption), `working-servers` (uploads, listings, several listeners, state), `secure-servers` (accounts, Transport Layer Security, host keys, certificates), `advanced` (edge cases, interoperability, and every `Libcurl` recipe), `new-protocols` (anything either program learned recently; see below), `scenarios` (Part 6: an end-to-end use case across several protocols or steps, the way a test suite or an operator really uses the two programs; ADR-0009). Put it in the chapter whose task it belongs to; create the chapter with a `chapter.adoc` if none fits. A C# or MCP recipe is a recipe of its own, never a variant of a console one, and goes in a chapter of C# or MCP recipes inside its tier, with `surface: csharp` or `surface: mcp`.
 3. Copy the template for the surface. Write `recipe.yml` first: the solution case, then one case for every claim the Discussion will make, including the refusals and the failures. A claim you cannot write a case for does not go in the Discussion.
 4. Write `recipe.adoc`: Problem (one or two sentences, the reader's words), Solution (one sentence, then the generated block), Discussion (what each option does here, why the server refuses what it refuses, what the exit codes mean; cite the bibliography by key), See Also.
@@ -36,6 +36,7 @@ Run `python3 build/verify.py` with the new binaries on each platform. Every `bro
 
 - No file appears unannounced. Every file a recipe's commands use is made in front of the reader: `build.py` writes the lines that create each `fixtures:` file at the head of the Solution block, `run.sh` and `run.ps1` (a file the prose shows in full with `include::` is named, not repeated). Declare every file as a fixture, never commit one beside a recipe by hand.
 
+- Unit tests are MSTest (`[TestClass]`, `[TestMethod]`, `[ClassInitialize]`, `[TestCleanup]`, `TestContext`), never xUnit: no xUnit names in code, prose or keys (the author, 2026-12-06; ADR-0019).
 - `recipe.yml` is the recipe. Never edit anything under `.generated/`, `run.sh`, `run.ps1` or `verified.yml`; regenerate them.
 - The book is public and under Creative Commons Attribution-NoDerivatives 4.0 for prose and Apache 2.0 for code; every file carries the copyright line `Copyright (c) 2026 Stewart Rogers`. Nothing from O'Reilly Media or any publisher: no names, series names, trade dress.
 - Nothing off-site is pasted in. A source goes in the bibliography under a key, with a copy in `references/archive/` where its licence allows, and the recipe cites the key.

@@ -27,6 +27,8 @@ SITE_URL = "https://stewartscottrogers.github.io/Surly/"     # canonical URLs, s
 # What the book is, for search engines: every page's keywords meta tag and its structured data.
 SEO_KEYWORDS = ["executable documentation", "a protocol cookbook", "a conformance/test corpus",
                 "a reference for humans", "structured knowledge for AI agents"]
+# Recipes whose published key changed, old key: new key (ADR-0019). The old page forwards to the new.
+RENAMED_RECIPES = {"smtp-assert-mail-in-an-xunit-fixture": "smtp-assert-mail-in-an-mstest-fixture"}
 CURL = "https://github.com/StewartScottRogers/Curl"
 SURL = "https://github.com/StewartScottRogers/Surl"
 
@@ -268,6 +270,18 @@ def write_book_pages(values, index, titles):
             page(values, r["title"], r["problem"], content, root="../", crumbs=crumbs, prevnext=prevnext,
                  path=f'recipes/{r["key"]}.html', og_type="article", ld=recipe_ld(values, r),
                  markdown=f'recipes/{r["key"]}.md'), encoding="utf-8")
+
+    # A renamed recipe's old address forwards to its new one, so no outside link breaks (ADR-0019).
+    keys = {r["key"] for r in index}
+    for old, new in RENAMED_RECIPES.items():
+        if new in keys and old not in keys:
+            target = f"{new}.html"
+            (OUT / "recipes" / f"{old}.html").write_text(
+                f'<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><title>Moved</title>\n'
+                f'<link rel="canonical" href="{SITE_URL}recipes/{target}">\n'
+                f'<meta name="robots" content="noindex">\n<meta http-equiv="refresh" content="0; url={target}">\n'
+                f'</head><body><p>This recipe moved to <a href="{target}">{target}</a>.</p></body></html>\n',
+                encoding="utf-8")
 
     # The whole book on one page: front matter open, then parts > chapters > recipes folded, then
     # the appendix and the references once. A recipe's own heading becomes its fold's summary.
