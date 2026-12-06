@@ -13,7 +13,7 @@
     "curl": {
       "command": "dnx",
       "args": [
-        "Surly.Curl.Mcp@0.4.0-preview.11",
+        "Surly.Curl.Mcp@0.4.0-preview.13",
         "--yes"
       ],
       "env": {

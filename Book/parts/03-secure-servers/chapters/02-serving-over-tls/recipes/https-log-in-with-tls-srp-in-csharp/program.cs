@@ -7,7 +7,7 @@
 //   not-srp   the same calls on a server started without TLS-SRP
 //   tls13     TLS-SRP with --tlsv1.3
 #:package Surly.Surl.Api@0.1.16
-#:package Surly.Curl.Api@0.4.0-preview.11
+#:package Surly.Curl.Api@0.4.0-preview.13
 
 using Curl.Api;
 using Curl.Api.Errors;
