@@ -28,6 +28,27 @@ h2 { font: 700 clamp(28px,3.4vw,40px)/1.15 var(--sans); letter-spacing:-0.02em; 
 .cols { display:grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 28px; }
 .card { background:var(--paper); border-top: 4px solid var(--accent); padding: 20px 22px; }
 .card h3 { margin:0 0 8px; font: 700 20px/1.2 var(--sans); }
+.tagline { font: 700 clamp(24px,3.2vw,34px)/1.15 var(--sans); letter-spacing:-0.01em; margin:0 0 10px; }
+.headline { font: 700 16px/1.3 var(--sans); color: var(--accent); margin:0 0 18px; }
+.hero .sub { font-size: clamp(17px,2vw,21px); color: var(--muted); }
+
+/* One recipe, three readers: three lanes that meet in one recipe */
+.flow { display:grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+.lane { background:var(--paper); border-top: 4px solid var(--accent); padding: 16px 20px 18px; }
+.lane h3 { margin:0 0 10px; font: 700 20px/1.2 var(--sans); }
+.lane ol { list-style:none; margin:0; padding:0; font: 16px/1.4 var(--sans); }
+.lane li { padding: 6px 0; }
+.lane li + li::before { content:"\2193"; display:block; color:var(--accent); font-weight:700; padding-bottom:6px; }
+.arrows { display:grid; grid-template-columns: repeat(3, 1fr); gap: 20px; text-align:center; color:var(--accent);
+          font-size:18px; line-height:1; margin: 10px 0; }
+.joint { background:var(--ink); color:var(--sand); padding: 16px 20px; font: 700 18px/1.35 var(--sans); text-align:center; }
+
+/* Who the corpus is for */
+table.audience { width:100%; border-collapse:collapse; margin-top: 24px; font: 16px/1.45 var(--sans); background:var(--paper); }
+table.audience th, table.audience td { text-align:left; padding: 10px 14px; border-bottom: 1px solid var(--rule); vertical-align:top; }
+table.audience thead th { font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; font-size:13px; }
+table.audience tbody th { font-weight:700; white-space:nowrap; }
+
 .author { display:grid; grid-template-columns: auto 1fr; gap: 24px; align-items:center; }
 .author img { width: 180px; }
 
@@ -99,6 +120,7 @@ nav.bar a:hover, nav.bar a[aria-current] { color: var(--accent); }
 footer { padding: 48px 20px 64px; color: var(--muted); font-size: 15px; border-top: 1px solid var(--rule); margin-top: 64px; }
 @media (max-width: 760px) {
   .hero { grid-template-columns: 1fr; padding-top: 32px; } .author { grid-template-columns: 1fr; }
+  .flow, .arrows { grid-template-columns: 1fr; } .arrows span + span { display:none; } table.audience tbody th { white-space:normal; }
   .book { padding: 4px 16px 20px; } .prevnext { grid-template-columns: 1fr; } .prevnext .next { grid-column: 1; }
 }
 @media print {

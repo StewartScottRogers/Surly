@@ -4,14 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Surly: The Surl and Curl Cookbook</title>
-<meta name="description" content="A cookbook of network protocol recipes in which every example is a test that runs.">
+<meta name="description" content="Network documentation that proves its claims. 1,000 executable network protocol recipes, each a test that runs a server and a client.">
 <meta name="author" content="Stewart Rogers">
+<meta name="keywords" content="executable documentation, a protocol cookbook, a conformance/test corpus, a reference for humans, structured knowledge for AI agents">
 <meta name="robots" content="index, follow">
 <link rel="canonical" href="https://stewartscottrogers.github.io/Surly/">
 <meta property="og:site_name" content="Surly">
 <meta property="og:type" content="book">
 <meta property="og:title" content="Surly: The Surl and Curl Cookbook">
-<meta property="og:description" content="A cookbook of network protocol recipes in which every example is a test that runs.">
+<meta property="og:description" content="Network documentation that proves its claims. 1,000 executable network protocol recipes, each a test that runs a server and a client.">
 <meta property="og:url" content="https://stewartscottrogers.github.io/Surly/">
 <meta property="og:image" content="https://stewartscottrogers.github.io/Surly/cover.png">
 <meta property="og:image:alt" content="The cover of Surly: The Surl and Curl Cookbook">
@@ -19,9 +20,9 @@
 <meta property="book:author" content="Stewart Rogers">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Surly: The Surl and Curl Cookbook">
-<meta name="twitter:description" content="A cookbook of network protocol recipes in which every example is a test that runs.">
+<meta name="twitter:description" content="Network documentation that proves its claims. 1,000 executable network protocol recipes, each a test that runs a server and a client.">
 <meta name="twitter:image" content="https://stewartscottrogers.github.io/Surly/cover.png">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"Book","name":"Surly: The Surl and Curl Cookbook","url":"https://stewartscottrogers.github.io/Surly/","author":{"@type":"Person","name":"Stewart Rogers"},"inLanguage":"en","description":"A cookbook of network protocol recipes in which every example is a test that runs.","image":"https://stewartscottrogers.github.io/Surly/cover.png","genre":"Computer networking","isAccessibleForFree":true,"license":"https://creativecommons.org/licenses/by-nd/4.0/"}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"Book","name":"Surly: The Surl and Curl Cookbook","url":"https://stewartscottrogers.github.io/Surly/","author":{"@type":"Person","name":"Stewart Rogers"},"inLanguage":"en","description":"Network documentation that proves its claims. 1,000 executable network protocol recipes, each a test that runs a server and a client.","image":"https://stewartscottrogers.github.io/Surly/cover.png","genre":"Computer networking","keywords":"executable documentation, a protocol cookbook, a conformance/test corpus, a reference for humans, structured knowledge for AI agents","isAccessibleForFree":true,"license":"https://creativecommons.org/licenses/by-nd/4.0/"}</script>
 <link rel="icon" href="gila-monster.svg">
 <!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0. -->
 <link rel="stylesheet" href="surly.css">
@@ -34,26 +35,57 @@
   <div>
     <span class="preview">Preview · 2026-12-05</span>
     <h1>Surly</h1>
+    <p class="tagline">Network documentation that proves its claims.</p>
+    <p class="headline">1,000 executable recipes · 998 of them verified</p>
     <p class="sub">The Surl and Curl Cookbook</p>
-    <p class="pitch">A cookbook of network protocol recipes in which every example is a test that runs: a surl that listens, a curl that talks to it, and the result printed beside the claim. Every claim is checked against the current builds of the open-source programs it describes, and the book is built to be read by people and by machines.</p>
+    <p class="pitch">Every recipe is a test that runs: a surl that listens, a curl that talks to it, and the observed result printed beside each claim. The claims are checked against the current builds of the open-source programs they describe, and the same recipes are read by people, run as test cases and looked up by AI agents.</p>
     <p class="cta"><a href="contents.html">Read the book</a> <a class="alt" href="recipes/http-choose-the-http-version.html">See a recipe</a> <a class="alt" href="https://www.nuget.org/packages?q=Surly.&amp;includeComputedFrameworks=true&amp;prerel=true">Get the packages</a> <a class="alt" href="https://github.com/StewartScottRogers/Surly">The source</a> <a class="alt" href="https://stewartscottrogers.github.io/Surly/llms.txt">For AI agents</a></p>
   </div>
   <img src="cover.svg" alt="The cover: a scowling Gila monster in black and orange on sand, with the title Surly" width="1200" height="1600">
 </header>
+
+<section id="readers">
+  <h2>One recipe, three readers</h2>
+  <p>The same recipe is documentation, a test and an AI&#8217;s source.</p>
+  <div class="flow">
+    <div class="lane"><h3>People</h3><ol><li>a problem</li><li>the recipe</li><li>why it works</li></ol></div>
+    <div class="lane"><h3>AI agents</h3><ol><li>a key, protocol, option or exit code</li><li><a href="https://stewartscottrogers.github.io/Surly/llms.txt">llms.txt</a> or <a href="https://stewartscottrogers.github.io/Surly/index.json">index.json</a></li><li>one recipe, as Markdown</li></ol></div>
+    <div class="lane"><h3>Tests</h3><ol><li>the recipe&#8217;s specification</li><li>a <code>surl</code> and a <code>curl</code>, run</li><li>the observed result</li></ol></div>
+  </div>
+  <div class="arrows" aria-hidden="true"><span>&#9660;</span><span>&#9660;</span><span>&#9660;</span></div>
+  <div class="joint">One recipe: the text, its executable specification, and the result printed beside each claim</div>
+</section>
+
+<section id="corpus">
+  <h2>A book and a corpus</h2>
+  <div class="cols">
+    <div class="card"><h3>The book</h3><p>Recipes to read, simple to hard: a problem, a solution you can paste, and a discussion of why it works and where it stops.</p></div>
+    <div class="card"><h3>The corpus</h3><p>The same 1,000 recipes as executable protocol cases, each a server, a client and the result it must give. To check another build, point <code>SURLY_CURL</code> or <code>SURLY_SURL</code> at it and run <a href="https://github.com/StewartScottRogers/Surly/blob/master/Book/build/verify.py"><code>verify.py</code></a>: every case passes or shows where your build differs.</p></div>
+  </div>
+  <table class="audience">
+    <thead><tr><th scope="col">Who</th><th scope="col">What they get</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Developers</th><td>&#8220;How do I do X?&#8221; A recipe that runs as printed.</td></tr>
+      <tr><th scope="row">Protocol implementers</th><td>&#8220;Does my implementation behave like curl and surl?&#8221; Cases to run against your own build.</td></tr>
+      <tr><th scope="row">Testers</th><td>Reproducible protocol cases: a server and a client in one command.</td></tr>
+      <tr><th scope="row">AI agents</th><td>One checked, executable answer per question, found by key.</td></tr>
+      <tr><th scope="row">Educators</th><td>Both sides of a network conversation, shown together.</td></tr>
+      <tr><th scope="row">Tool authors</th><td>Recorded behaviour to compare another implementation against.</td></tr>
+    </tbody>
+  </table>
+</section>
 
 <section>
   <h2>What it is</h2>
   <p>Every recipe puts a <code>surl</code> that listens face to face with a <code>curl</code> that talks to it, as two commands, as a C# program, or as an AI agent driving both. <a href="https://github.com/StewartScottRogers/Surl">Surl</a> is the server-side mate of curl, built to answer every scheme curl can request; <a href="https://github.com/StewartScottRogers/Curl">Curl</a> is a drop-in replacement for the curl command-line tool. Both are open source, both written in C# on .NET 10 as a matched pair, so each recipe shows a protocol conversation from both ends. The recipes cover the Hypertext Transfer Protocol, the File Transfer Protocol, Secure Shell, the three mail protocols, WebSocket, the Lightweight Directory Access Protocol, message brokers and object stores, and less common ones such as DICT and Gopher.</p>
   <div class="cols">
     <div class="card"><h3>Recipes that run</h3><p>A recipe is an executable specification. Every claim the text makes is a test case that is run against the two programs, and the book prints the result beside the claim. Where a claim can&#8217;t be tested, the recipe says so and cites its source.</p></div>
-    <div class="card"><h3>Simple to hard</h3><p>Ordered by difficulty, not by protocol: serve one file first, Kafka and gRPC later, and end-to-end scenarios last. Open at any page; each recipe stands alone.</p></div>
-    <div class="card"><h3>Readable by machines</h3><p>An index of every recipe, by key, problem, protocol, option and exit code, so an AI finds the one it needs and reads nothing else: an agent starts at <a href="https://stewartscottrogers.github.io/Surly/llms.txt">llms.txt</a>, which lists every chapter, and reads one recipe as Markdown; <a href="https://stewartscottrogers.github.io/Surly/index.json">index.json</a> holds every recipe&#8217;s facts. The recipes' own test specifications can also serve as a conformance suite for other implementations.</p></div>
-  </div>
+    <div class="card"><h3>Simple to hard</h3><p>Ordered by difficulty, not by protocol: serve one file first, Kafka and gRPC later, and end-to-end scenarios last. Open at any page; each recipe stands alone.</p></div>  </div>
 </section>
 
 <section id="status">
   <h2>The book today</h2>
-  <div class="stats"><div class="stat"><b>1000</b><span>recipes</span></div><div class="stat"><b>7382</b><span>checked claims</span></div><div class="stat"><b>61</b><span>protocols</span></div><div class="stat"><b>334</b><span>on the console</span></div><div class="stat"><b>333</b><span>in C#</span></div><div class="stat"><b>333</b><span>from an agent (MCP)</span></div></div><p class="asof">999 of 1000 are verified against released programs; the rest are drafts until Surl and Curl are released. Counted from the build of 2026-12-05.</p>
+  <div class="stats"><div class="stat"><b>1000</b><span>recipes</span></div><div class="stat"><b>7457</b><span>checked claims</span></div><div class="stat"><b>61</b><span>protocols</span></div><div class="stat"><b>334</b><span>on the console</span></div><div class="stat"><b>333</b><span>in C#</span></div><div class="stat"><b>333</b><span>from an agent (MCP)</span></div></div><p class="asof">998 of 1000 recipes are verified: every claim passed against the pinned releases (surl 0.1.16) on windows, 2026-12-05. 2 recipes failed: do not rely on them. Counted from the build of 2026-12-05.</p>
 </section>
 
 <section id="inside">
