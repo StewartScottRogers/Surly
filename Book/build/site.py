@@ -368,14 +368,21 @@ def main():
     shutil.copy(BOOK / "images" / "gila-monster.svg", OUT / "gila-monster.svg")
     (OUT / "cover.svg").write_text(cover_with_mark_inlined(), encoding="utf-8")
     today = datetime.date.today().isoformat()
-    pitch = ("A cookbook of network protocol recipes in which every example is a test that runs: a surl that listens, "
-             "a curl that talks to it, and the result printed beside the claim. Every claim is checked against "
-             "the current builds of the open-source programs it describes, and the book is built to be read by people "
-             "and by machines.")
+    # The cover leads with what the book does (it proves its claims), then how: Surl and Curl come after.
+    tagline = "Network documentation that proves its claims."
+    pitch = ("Every recipe is a test that runs: a surl that listens, a curl that talks to it, and the observed result "
+             "printed beside each claim. The claims are checked against the current builds of the open-source programs "
+             "they describe, and the same recipes are read by people, run as test cases and looked up by AI agents.")
     index = json.loads((BOOK / "generated" / "index.json").read_text(encoding="utf-8"))["recipes"]
+    total, verified = len(index), sum(1 for r in index if r.get("status") == "verified")
+    # Counted from the verify results this build has, as the status sentence is (machine.status_sentence).
+    headline = f"{total:,} executable recipes · {verified:,} of them verified"
     titles = part_and_chapter_titles()
     status_html, parts_html = status_and_parts(index, titles)
-    values = {**ident, "pitch": pitch, "pitch_one_line": pitch.split(":")[0] + ".", "date": today,
+    values = {**ident, "pitch": pitch, "tagline": tagline, "headline": headline, "recipe_total": f"{total:,}",
+              # The search-result snippet: under 160 characters, so it is not cut.
+              "pitch_one_line": f"{tagline} {total:,} executable network protocol recipes, each a test that runs "
+                                "a server and a client.", "date": today,
               "repo": REPO, "curl": CURL, "surl": SURL, "first_recipe": index[0]["key"],
               "status_html": status_html, "parts_html": parts_html, "site_url": SITE_URL,
               "keywords": html.escape(", ".join(SEO_KEYWORDS))}
@@ -406,7 +413,21 @@ def main():
 
 *Preview, {today}. {ident['author']}. {ident['publisher']}.*
 
+**{tagline}** {headline}.
+
 {pitch}
+
+## One recipe, three readers
+
+The same recipe is documentation, a test and an AI's source.
+
+- **People:** a problem → the recipe → why it works.
+- **AI agents:** a key, protocol, option or exit code → llms.txt or index.json → one recipe, as Markdown.
+- **Tests:** the recipe's specification → a `surl` and a `curl`, run → the observed result, printed beside each claim.
+
+## A book and a corpus
+
+The book is recipes to read, simple to hard. The corpus is the same {total:,} recipes as executable protocol cases: point `SURLY_CURL` or `SURLY_SURL` at another build and run `verify.py`, and every case passes or shows where that build differs. It serves developers, protocol implementers, testers, AI agents, educators and tool authors.
 
 ## What it is
 
@@ -414,8 +435,6 @@ Every recipe puts a `surl` that listens face to face with a `curl` that talks to
 
 - **Recipes that run.** A recipe is an executable specification. Every claim the text makes is a test case run against the two programs, and the book prints the result beside the claim.
 - **Simple to hard.** Ordered by difficulty, not by protocol. Open at any page; each recipe stands alone.
-- **Readable by machines.** An index of every recipe by key, problem, protocol, option and exit code; the recipes' test specifications can also serve as a conformance suite for other implementations.
-
 ## How it is written
 
 Written and checked with AI agents following a published method: every recipe passes three checks (shape, truth, review), and the author decides what is published. Every decision and its reasons are in the repository.

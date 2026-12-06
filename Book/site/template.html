@@ -35,6 +35,8 @@
   <div>
     <span class="preview">Preview · {{date}}</span>
     <h1>{{title}}</h1>
+    <p class="tagline">{{tagline}}</p>
+    <p class="headline">{{headline}}</p>
     <p class="sub">{{subtitle}}</p>
     <p class="pitch">{{pitch}}</p>
     <p class="cta"><a href="contents.html">Read the book</a> <a class="alt" href="recipes/{{first_recipe}}.html">See a recipe</a> <a class="alt" href="https://www.nuget.org/packages?q=Surly.&amp;includeComputedFrameworks=true&amp;prerel=true">Get the packages</a> <a class="alt" href="{{repo}}">The source</a> <a class="alt" href="{{site_url}}llms.txt">For AI agents</a></p>
@@ -42,14 +44,43 @@
   <img src="cover.svg" alt="The cover: a scowling Gila monster in black and orange on sand, with the title Surly" width="1200" height="1600">
 </header>
 
+<section id="readers">
+  <h2>One recipe, three readers</h2>
+  <p>The same recipe is documentation, a test and an AI&#8217;s source.</p>
+  <div class="flow">
+    <div class="lane"><h3>People</h3><ol><li>a problem</li><li>the recipe</li><li>why it works</li></ol></div>
+    <div class="lane"><h3>AI agents</h3><ol><li>a key, protocol, option or exit code</li><li><a href="{{site_url}}llms.txt">llms.txt</a> or <a href="{{site_url}}index.json">index.json</a></li><li>one recipe, as Markdown</li></ol></div>
+    <div class="lane"><h3>Tests</h3><ol><li>the recipe&#8217;s specification</li><li>a <code>surl</code> and a <code>curl</code>, run</li><li>the observed result</li></ol></div>
+  </div>
+  <div class="arrows" aria-hidden="true"><span>&#9660;</span><span>&#9660;</span><span>&#9660;</span></div>
+  <div class="joint">One recipe: the text, its executable specification, and the result printed beside each claim</div>
+</section>
+
+<section id="corpus">
+  <h2>A book and a corpus</h2>
+  <div class="cols">
+    <div class="card"><h3>The book</h3><p>Recipes to read, simple to hard: a problem, a solution you can paste, and a discussion of why it works and where it stops.</p></div>
+    <div class="card"><h3>The corpus</h3><p>The same {{recipe_total}} recipes as executable protocol cases, each a server, a client and the result it must give. To check another build, point <code>SURLY_CURL</code> or <code>SURLY_SURL</code> at it and run <a href="{{repo}}/blob/master/Book/build/verify.py"><code>verify.py</code></a>: every case passes or shows where your build differs.</p></div>
+  </div>
+  <table class="audience">
+    <thead><tr><th scope="col">Who</th><th scope="col">What they get</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Developers</th><td>&#8220;How do I do X?&#8221; A recipe that runs as printed.</td></tr>
+      <tr><th scope="row">Protocol implementers</th><td>&#8220;Does my implementation behave like curl and surl?&#8221; Cases to run against your own build.</td></tr>
+      <tr><th scope="row">Testers</th><td>Reproducible protocol cases: a server and a client in one command.</td></tr>
+      <tr><th scope="row">AI agents</th><td>One checked, executable answer per question, found by key.</td></tr>
+      <tr><th scope="row">Educators</th><td>Both sides of a network conversation, shown together.</td></tr>
+      <tr><th scope="row">Tool authors</th><td>Recorded behaviour to compare another implementation against.</td></tr>
+    </tbody>
+  </table>
+</section>
+
 <section>
   <h2>What it is</h2>
   <p>Every recipe puts a <code>surl</code> that listens face to face with a <code>curl</code> that talks to it, as two commands, as a C# program, or as an AI agent driving both. <a href="{{surl}}">Surl</a> is the server-side mate of curl, built to answer every scheme curl can request; <a href="{{curl}}">Curl</a> is a drop-in replacement for the curl command-line tool. Both are open source, both written in C# on .NET 10 as a matched pair, so each recipe shows a protocol conversation from both ends. The recipes cover the Hypertext Transfer Protocol, the File Transfer Protocol, Secure Shell, the three mail protocols, WebSocket, the Lightweight Directory Access Protocol, message brokers and object stores, and less common ones such as DICT and Gopher.</p>
   <div class="cols">
     <div class="card"><h3>Recipes that run</h3><p>A recipe is an executable specification. Every claim the text makes is a test case that is run against the two programs, and the book prints the result beside the claim. Where a claim can&#8217;t be tested, the recipe says so and cites its source.</p></div>
-    <div class="card"><h3>Simple to hard</h3><p>Ordered by difficulty, not by protocol: serve one file first, Kafka and gRPC later, and end-to-end scenarios last. Open at any page; each recipe stands alone.</p></div>
-    <div class="card"><h3>Readable by machines</h3><p>An index of every recipe, by key, problem, protocol, option and exit code, so an AI finds the one it needs and reads nothing else: an agent starts at <a href="{{site_url}}llms.txt">llms.txt</a>, which lists every chapter, and reads one recipe as Markdown; <a href="{{site_url}}index.json">index.json</a> holds every recipe&#8217;s facts. The recipes' own test specifications can also serve as a conformance suite for other implementations.</p></div>
-  </div>
+    <div class="card"><h3>Simple to hard</h3><p>Ordered by difficulty, not by protocol: serve one file first, Kafka and gRPC later, and end-to-end scenarios last. Open at any page; each recipe stands alone.</p></div>  </div>
 </section>
 
 <section id="status">
