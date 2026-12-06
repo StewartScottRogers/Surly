@@ -84,7 +84,7 @@ cases:
     run: sh narrow.sh surl.log
     expect:
       exit: 0
-      stdout-matches: '^request 37 of the run, exchange #\d+\n> GET /reports/report-37\.csv HTTP/1\.1\n> Host: 127\.0\.0\.1:\d+\n> User-Agent: curl/8\.22\.0\n> Accept: \*/\*\n\* GET /reports/report-37\.csv: 404, nothing exists at [^\n]*report-37\.csv\n< HTTP/1\.1 404 Not Found\n< Server: surl\n< Content-Type: text/plain; charset=utf-8\n< Content-Length: 14\n\n50 requests, 1 answered 400 or more\n$'
+      stdout-matches: '^request 37 of the run, exchange #\d+\n> GET /reports/report-37\.csv HTTP/1\.1\n> Host: 127\.0\.0\.1:\d+\n> User-Agent: curl/\d+\.\d+\.\d+\n> Accept: \*/\*\n\* GET /reports/report-37\.csv: 404, nothing exists at [^\n]*report-37\.csv\n< HTTP/1\.1 404 Not Found\n< Server: surl\n< Content-Type: text/plain; charset=utf-8\n< Content-Length: 14\n\n50 requests, 1 answered 400 or more\n$'
 
   - id: one-line-per-request
     claim: The log has one event line for each request it answered, so the other 49 are there as lines answered 200.

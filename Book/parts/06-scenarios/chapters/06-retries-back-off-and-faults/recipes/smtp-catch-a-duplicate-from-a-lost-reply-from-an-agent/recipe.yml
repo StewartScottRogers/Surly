@@ -35,12 +35,12 @@ cases:
       stdout-matches: '\nexchange 1: 319 bytes to the end of the 354, then 2\nexchange 2: 319 bytes to the end of the 354, then 250 2\.0\.0 Message accepted \| 221 2\.0\.0 Bye\n$'
 
   - id: no-retry
-    claim: A sender without the retry ends with curl exit 56 and no reply, 000, yet the search finds the order once, from one delivery, and the count passes, exit 0.
+    claim: A sender without the retry ends with curl exit 56 and the 354 as its last reply, yet the search finds the order once, from one delivery, and the count passes, exit 0.
     program: lost-reply.cs
     args: [no-retry]
     expect:
       exit: 0
-      stdout: "add_fault: f1\ncurl exit 56, reply 000, retries 0\n<order-1042@shop.example.com>: UIDs 1\ndeliveries: 1, from 1 exchange(s)\nPASS\n"
+      stdout: "add_fault: f1\ncurl exit 56, reply 354, retries 0\n<order-1042@shop.example.com>: UIDs 1\ndeliveries: 1, from 1 exchange(s)\nPASS\n"
 
   - id: cut-before
     claim: With the cut one byte sooner, after the 319th byte, the end of the 354, the sender ends with reply 250 after one retry, and the order is found once, from one delivery, exit 0.

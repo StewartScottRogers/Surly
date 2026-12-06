@@ -23,7 +23,7 @@ cases:
     args: ["{{port2}}", "{{port3}}", "{{port4}}"]
     expect:
       exit: 0
-      stdout-matches: '\nanswered 400: exchange \d+, from 127\.0\.0\.1:\d+, the search client\n  GET /hello\.txt HTTP/1\.1\n  Host: 127\.0\.0\.1:\d+\n  User-Agent: curl/8\.22\.0\n  Accept: \*/\*\n  X-Request ID: 7\n\Z'
+      stdout-matches: '\nanswered 400: exchange \d+, from 127\.0\.0\.1:\d+, the search client\n  GET /hello\.txt HTTP/1\.1\n  Host: 127\.0\.0\.1:\d+\n  User-Agent: curl/\d+\.\d+\.\d+\n  Accept: \*/\*\n  X-Request ID: 7\n\Z'
 
   - id: client-says-nothing
     claim: Every curl tool call ends with exitCode 0; the search client's second request is answered 400, the others 200.

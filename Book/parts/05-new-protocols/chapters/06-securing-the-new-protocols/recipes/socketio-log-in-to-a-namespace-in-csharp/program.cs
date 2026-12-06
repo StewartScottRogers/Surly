@@ -2,7 +2,7 @@
 // A C# file-based app: `dotnet run program.cs -- socketios alice s3cret`. Package versions are the
 // book's pins in Book/build/packages.yml; build/pin.py rewrites these lines, and lint checks they match.
 #:package Surly.Surl.Api@0.1.16
-#:package Surly.Curl.Api@0.4.0-preview.8
+#:package Surly.Curl.Api@0.4.0-preview.11
 
 using Curl.Api;
 using Curl.Api.Errors;

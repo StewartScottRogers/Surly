@@ -7,7 +7,7 @@
 //   origin           the origin's statuses
 //   no-plaintext     log in without AllowPlaintextAuthentication
 #:package Surly.Surl.Api@0.1.16
-#:package Surly.Curl.Api@0.4.0-preview.8
+#:package Surly.Curl.Api@0.4.0-preview.11
 
 using Curl.Api;
 using Curl.Api.Errors;

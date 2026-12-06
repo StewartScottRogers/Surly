@@ -76,11 +76,11 @@ cases:
       stdout: ""
 
   - id: cacert-windows
-    claim: On Windows, --cacert does not make curl trust it, since WinLDAP checks the Windows certificate store, and the search still fails with 60.
+    claim: On Windows, --cacert does not make the search work, since WinLDAP checks the Windows certificate store, not that file; the bind fails with 38, Server Down.
     platforms: [windows]
     run: 'curl -s -S --cacert server.pem -u alice:s3cret "ldaps://127.0.0.1:{{port}}/dc=example,dc=com?mail?sub?(cn=bob)"'
     expect:
-      exit: 60
+      exit: 38
       stdout: ""
 
   - id: needs-a-certificate

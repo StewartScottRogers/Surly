@@ -118,9 +118,9 @@ cases:
       stdout: ""
       stderr-contains: "Login denied"
 
-  - id: curl-has-smb
-    claim: This curl was built with SMB; curl -V lists smb and smbs among its protocols.
+  - id: curl-v-leaves-out-smb
+    claim: curl -V leaves smb and smbs out of its protocols, since curl 8.23.0 removed SMB; this curl reads smb:// as an extended protocol, which -V does not list, and the solution's download shows it works.
     run: curl -V
     expect:
       exit: 0
-      stdout-matches: '\nProtocols: [^\n]* smb smbs '
+      stdout-matches: '\nProtocols: (?![^\n]*\bsmbs?\b)[^\n]*\n'

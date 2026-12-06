@@ -9,7 +9,7 @@
 //   same-stamp   a.txt is rewritten with the same length and the clock not moved
 //   tags         the changed case, printing each reply's status, ETag and Last-Modified beside the saved tag
 #:package Surly.Surl.Api@0.1.16
-#:package Surly.Curl.Api@0.4.0-preview.8
+#:package Surly.Curl.Api@0.4.0-preview.11
 
 using System.Text;
 using Curl.Api;

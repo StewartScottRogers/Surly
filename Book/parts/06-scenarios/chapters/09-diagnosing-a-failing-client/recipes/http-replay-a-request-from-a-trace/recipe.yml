@@ -68,7 +68,7 @@ cases:
     run: cat request.http
     expect:
       exit: 0
-      stdout-matches: '^GET /report\.csv HTTP/1\.1\nHost: 127\.0\.0\.1:\d+\nUser-Agent: curl/8\.22\.0\nAccept: \*/\*\nX-Request ID: 7\n\n$'
+      stdout-matches: '^GET /report\.csv HTTP/1\.1\nHost: 127\.0\.0\.1:\d+\nUser-Agent: curl/\d+\.\d+\.\d+\nAccept: \*/\*\nX-Request ID: 7\n\n$'
 
   - id: same-bytes
     claim: The replay's exchange in the trace received exactly the bytes of the app's, so request-of.sh writes the same file for it.

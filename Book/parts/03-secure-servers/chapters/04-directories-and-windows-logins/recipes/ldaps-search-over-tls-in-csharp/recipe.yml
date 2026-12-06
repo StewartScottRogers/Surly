@@ -52,13 +52,13 @@ cases:
       stdout-matches: '\nldaps, certificate checked: CurlException 60 PeerFailedVerification: [^\n]*\n'
 
   - id: ca-blob-ignored
-    claim: On Windows, giving the client the server's own certificate as CertificateAuthorityBlob does not make the check pass, since WinLDAP uses the Windows certificate store, and SendAsync still throws code 60.
+    claim: On Windows, giving the client the server's own certificate as CertificateAuthorityBlob does not make the search work, since WinLDAP uses the Windows certificate store, not the blob; SendAsync throws code 38, LdapCannotBind, Server Down.
     platforms: [windows]
     program: program.cs
     args: []
     expect:
       exit: 0
-      stdout-matches: '\nldaps, certificate trusted: CurlException 60 PeerFailedVerification: [^\n]*\n$'
+      stdout-matches: '\nldaps, certificate trusted: CurlException 38 LdapCannotBind: [^\n]*Server Down\n$'
 
   - id: wrong-password-on-openldap
     claim: On Linux and macOS, where curl uses the OpenLDAP library, the wrong password over ldaps throws CurlException code 67, LoginDenied, the code that library's build gives invalidCredentials.

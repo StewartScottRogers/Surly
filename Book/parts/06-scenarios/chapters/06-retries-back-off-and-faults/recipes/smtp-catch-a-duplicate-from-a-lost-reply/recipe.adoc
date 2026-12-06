@@ -36,7 +36,7 @@ The server{apos}s side is in the trace. In the first try it stored the message, 
 
 The test is the search. Each order carries its own `Message-ID` header (<<rfc5322>>), and `UID SEARCH HEADER Message-ID <order-1042@shop.example.com>`, sent with `-X` to Ann{apos}s `INBOX` (<<rfc9051>>), answers the unique identifier (UID) of every message that carries it: `1 2`. Exactly one UID is a pass; two is the duplicate. The search runs right after the send, since the server stores the message before it replies.
 
-Two more runs, each on a fresh server with its own rule, bound the claim. A sender without `--retry` meets the same cut and ends with `curl` exit `56` and no reply code, `000`: it reports a failure for a message that was stored once. With the cut one byte sooner, after the 319th byte, the end of the `354`, the server stores nothing in the first try, the retry delivers the message, and the search finds one copy. Of the two cuts, only the one after the message makes the duplicate.
+Two more runs, each on a fresh server with its own rule, bound the claim. A sender without `--retry` meets the same cut and ends with `curl` exit `56`, and the last reply it reports is the `354` that asked for the message: it reports a failure for a message that was stored once. With the cut one byte sooner, after the 319th byte, the end of the `354`, the server stores nothing in the first try, the retry delivers the message, and the search finds one copy. Of the two cuts, only the one after the message makes the duplicate.
 
 include::.generated/claims.adoc[]
 
