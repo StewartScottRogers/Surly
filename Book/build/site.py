@@ -24,6 +24,9 @@ SITE, DIST, OUT = BOOK / "site", BOOK / "dist", BOOK / "out" / "site"
 LAZY_AT = int(__import__("os").environ.get("SURLY_LAZY_AT", "300"))
 REPO = "https://github.com/StewartScottRogers/Surly"
 SITE_URL = "https://stewartscottrogers.github.io/Surly/"     # canonical URLs, social previews, structured data
+# What the book is, for search engines: every page's keywords meta tag and its structured data.
+SEO_KEYWORDS = ["executable documentation", "a protocol cookbook", "a conformance/test corpus",
+                "a reference for humans", "structured knowledge for AI agents"]
 CURL = "https://github.com/StewartScottRogers/Curl"
 SURL = "https://github.com/StewartScottRogers/Surl"
 
@@ -117,10 +120,11 @@ def page(values, page_title, description, body, root="", crumbs="", prevnext="",
     out = (SITE / "page.html").read_text(encoding="utf-8")
     url = SITE_URL + path
     ld = ld or {"@context": "https://schema.org", "@type": "WebPage", "name": page_title, "url": url,
-                "description": meta_description(description),
+                "description": meta_description(description), "keywords": ", ".join(SEO_KEYWORDS),
                 "isPartOf": {"@type": "Book", "name": values["title"], "url": SITE_URL}}
     fill = {**values, "page_title": html.escape(page_title), "description": html.escape(meta_description(description)),
             "body": body, "url": html.escape(url), "og_type": og_type, "jsonld": json_ld(ld),
+            "keywords": html.escape(", ".join(SEO_KEYWORDS)),
             "root": root, "crumbs": crumbs, "prevnext": prevnext,
             "markdown": html.escape(SITE_URL + (markdown or "llms.txt")),
             "current_contents": ' aria-current="page"' if current == "contents" else "",
@@ -136,7 +140,7 @@ def recipe_ld(values, r):
     return {"@context": "https://schema.org", "@type": "TechArticle", "headline": r["title"],
             "description": meta_description(r["problem"]), "url": f'{SITE_URL}recipes/{r["key"]}.html',
             "inLanguage": "en", "author": {"@type": "Person", "name": values["author"]},
-            "keywords": ", ".join([*r.get("protocols", []), "surl", "curl", *([surface] if surface else [])]),
+            "keywords": ", ".join([*r.get("protocols", []), "surl", "curl", *([surface] if surface else []), *SEO_KEYWORDS]),
             "proficiencyLevel": "Beginner" if r.get("tier") == "foundations" else "Expert"
             if r.get("tier") in ("advanced", "scenarios") else "Intermediate",
             "isPartOf": {"@type": "Book", "name": values["title"], "url": SITE_URL},
@@ -373,12 +377,13 @@ def main():
     status_html, parts_html = status_and_parts(index, titles)
     values = {**ident, "pitch": pitch, "pitch_one_line": pitch.split(":")[0] + ".", "date": today,
               "repo": REPO, "curl": CURL, "surl": SURL, "first_recipe": index[0]["key"],
-              "status_html": status_html, "parts_html": parts_html, "site_url": SITE_URL}
+              "status_html": status_html, "parts_html": parts_html, "site_url": SITE_URL,
+              "keywords": html.escape(", ".join(SEO_KEYWORDS))}
     values["cover_jsonld"] = json_ld({
         "@context": "https://schema.org", "@type": "Book", "name": f'{ident["title"]}: {ident["subtitle"]}',
         "url": SITE_URL, "author": {"@type": "Person", "name": ident["author"]}, "inLanguage": "en",
         "description": meta_description(values["pitch_one_line"]), "image": SITE_URL + "cover.png",
-        "genre": "Computer networking", "isAccessibleForFree": True,
+        "genre": "Computer networking", "keywords": ", ".join(SEO_KEYWORDS), "isAccessibleForFree": True,
         "license": "https://creativecommons.org/licenses/by-nd/4.0/"})
     shutil.copy(SITE / "surly.css", OUT / "surly.css")
     shutil.copy(SITE / "surly.js", OUT / "surly.js")
