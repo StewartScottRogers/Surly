@@ -32,6 +32,7 @@ Every off-site source the recipes lean on, under a stable key. A recipe cites th
 * [[[rfc4616]]] Zeilenga, K., Ed. _The PLAIN Simple Authentication and Security Layer (SASL) Mechanism_, RFC 4616, August 2006. https://www.rfc-editor.org/rfc/rfc4616
 * [[[rfc2195]]] Klensin, J., Catoe, R., Krumviede, P. _IMAP/POP AUTHorize Extension for Simple Challenge/Response_, RFC 2195, September 1997. https://www.rfc-editor.org/rfc/rfc2195
 * [[[rfc5322]]] Resnick, P. _Internet Message Format_, RFC 5322, October 2008. https://www.rfc-editor.org/rfc/rfc5322
+* [[[rfc3501]]] Crispin, M. _Internet Message Access Protocol - Version 4rev1_, RFC 3501, March 2003. https://www.rfc-editor.org/rfc/rfc3501
 * [[[rfc9051]]] Melnikov, A., Leiba, B. _Internet Message Access Protocol (IMAP) - Version 4rev2_, RFC 9051, August 2021. https://www.rfc-editor.org/rfc/rfc9051
 * [[[rfc1939]]] Myers, J., Rose, M. _Post Office Protocol - Version 3_, RFC 1939, May 1996. https://www.rfc-editor.org/rfc/rfc1939
 * [[[rfc8446]]] Rescorla, E. _The Transport Layer Security (TLS) Protocol Version 1.3_, RFC 8446, August 2018. https://www.rfc-editor.org/rfc/rfc8446
@@ -91,3 +92,4 @@ Every off-site source the recipes lean on, under a stable key. A recipe cites th
 * [[[rfc8314]]] Moore, K., Newman, C. _Cleartext Considered Obsolete: Use of Transport Layer Security (TLS) for Email Submission and Access_, RFC 8314, January 2018. https://www.rfc-editor.org/rfc/rfc8314
 * [[[rfc7677]]] Hansen, T. _SCRAM-SHA-256 and SCRAM-SHA-256-PLUS Simple Authentication and Security Layer (SASL) Mechanisms_, RFC 7677, November 2015. https://www.rfc-editor.org/rfc/rfc7677
 * [[[rfc7541]]] Peon, R., Ruellan, H. _HPACK: Header Compression for HTTP/2_, RFC 7541, May 2015. https://www.rfc-editor.org/rfc/rfc7541
+* [[[xunit-shared-context]]] _Shared Context between Tests_, the xUnit.net project: class fixtures, collection fixtures and IAsyncLifetime. https://xunit.net/docs/shared-context
