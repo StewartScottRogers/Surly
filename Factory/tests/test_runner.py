@@ -64,10 +64,14 @@ check("unparseable task reported", "0099-bad.md" in f.tasks_parse({}))
 # 6. review gate
 ctx = lambda key: {"text": f"key: x\nrecipe: {key}\n", "cfg": cfg}
 check("accepted review passes", f.review_accepted(ctx("http-fetch-a-file-with-an-awkward-name")) == "")
-# Any recipe still awaiting its review; a fixed key goes stale once the factory reviews it.
-drafted = next(p.parent.name for p in sorted((ROOT / "Book" / "parts").glob("*/chapters/*/recipes/*/review.md"))
-               if "Verdict: drafted" in p.read_text(encoding="utf-8"))
-check("drafted review fails", "not accept" in f.review_accepted(ctx(drafted)))
+# A recipe awaiting its review, in a folder of its own: the real book may have none left.
+drafted_folder = tmp / "drafted-recipe"
+drafted_folder.mkdir()
+(drafted_folder / "review.md").write_text("# Review\nVerdict: drafted\n", encoding="utf-8")
+real_find_recipe = f.find_recipe
+f.find_recipe = lambda key: drafted_folder if key == "drafted-recipe" else real_find_recipe(key)
+check("drafted review fails", "not accept" in f.review_accepted(ctx("drafted-recipe")))
+f.find_recipe = real_find_recipe
 check("lint gate passes a clean recipe", f.lint_one(ctx("http-fetch-a-file-with-an-awkward-name")) == "")
 check("missing recipe fails", "no recipe folder" in f.review_accepted(ctx("no-such-recipe")))
 
@@ -83,6 +87,24 @@ check("unknown board not found", not f.board_file("Surl", "Tasks/Backlog/BL-1-x.
 why = f.every_recipe_verified({"started": datetime.datetime.now() + datetime.timedelta(days=1)})
 check("verify gate reports recipes not verified since the task started", "not verified" in why)
 print("  ", why[:300])
+
+# 8b. reflow tasks: several recipes, one review file (ADR-0022)
+reflow_text = "key: reflow-test\nkind: reflow\nrecipes: [http-fetch-a-file-with-an-awkward-name, http-serve-a-directory]\n"
+check("reflow lists its recipes", f.recipe_keys(reflow_text) == ["http-fetch-a-file-with-an-awkward-name", "http-serve-a-directory"])
+check("a revision task is its one recipe", f.recipe_keys("key: x\nrecipe: http-serve-a-directory\n") == ["http-serve-a-directory"])
+check("reflow lint passes clean recipes", f.lint_all({"text": reflow_text, "cfg": cfg}) == "")
+check("reflow brief carries the skill", "human-readable-csharp" in f.reflow_brief({"text": reflow_text, "cfg": cfg}))
+real_reviews = f.REVIEWS
+f.REVIEWS = tmp / "Reviews"
+f.REVIEWS.mkdir()
+reflow_ctx = {"text": reflow_text, "cfg": cfg}
+check("reflow with no review fails", "is missing" in f.reflow_accepted(reflow_ctx))
+(f.REVIEWS / "reflow-test.md").write_text("# Reflow review\nVerdict: send back\n1. names\n", encoding="utf-8")
+check("reflow sent back fails", "not accept" in f.reflow_accepted(reflow_ctx))
+(f.REVIEWS / "reflow-test.md").write_text("# Reflow review\nVerdict: accept\n", encoding="utf-8")
+check("reflow accepted passes", f.reflow_accepted(reflow_ctx) == "")
+f.REVIEWS = real_reviews
+check("reflow kind has its gates", f.GATES["reflow"] == f.REFLOW_GATES)
 
 # 9. the real board still parses
 f.TASKS = ROOT / "Factory" / "Tasks"

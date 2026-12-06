@@ -26,6 +26,7 @@ Architecture decision records for the Surly monorepo. One file per decision, num
 - [ADR-0019](ADR-0019-mstest-not-xunit-and-a-renamed-recipe-forwards.md) - Unit tests are MSTest, never xUnit; smtp-assert-mail-in-an-xunit-fixture is renamed, and a renamed recipe's old address forwards to the new.
 - [ADR-0020](ADR-0020-every-recipe-as-data-for-agents.md) - Every recipe is published as data for agents (recipes/<key>.json, index.jsonl, a JSON Schema), with derived side effects and the build's source commit and pins.
 - [ADR-0021](ADR-0021-code-on-the-website-is-coloured-at-build-time.md) - Code on the website is coloured when the site is built (Pygments), in the book's palette.
+- [ADR-0022](ADR-0022-the-books-csharp-is-reflowed-for-readability.md) - The book's 666 C# programs are rewritten under the human-readable-csharp skill, behaviour unchanged, by 58 reflow tasks whose verify gate must pass.
 
 ## Open
 

@@ -18,9 +18,9 @@ ROOT = Path(__file__).resolve().parent.parent
 FACTORY = ROOT / "Factory"
 TASKS = FACTORY / "Tasks"
 FOLDERS = ("Backlog", "Doing", "Done", "Parked")
-KINDS = ("recipe", "revision", "review", "verify", "program-task", "factory")
+KINDS = ("recipe", "revision", "review", "verify", "program-task", "factory", "reflow")
 STATUSES = ("ready", "done", "parked")
-ROLE = {"recipe": "author", "revision": "author", "review": "reviewer", "verify": "verifier", "program-task": "verifier", "factory": "mechanic"}
+ROLE = {"recipe": "author", "revision": "author", "reflow": "author", "review": "reviewer", "verify": "verifier", "program-task": "verifier", "factory": "mechanic"}
 # What a factory task may change (Policy/Gates.md, Policy/Lanes.md: the mechanic).
 FACTORY_PATHS = ("Factory/", "Book/build/", "Book/templates/", "Documentation/Planning/Decisions/")
 FAILED = re.compile(r"^- .* lane-\d+: failed: ", re.M)
@@ -328,6 +328,110 @@ def build_one(ctx):
     return command(f"python3 Book/build/build.py --only {recipe_key(ctx['text'])}")(ctx)
 
 
+# ---- reflow: rewrite several recipes' C# programs for readability, behaviour unchanged (ADR-0022) ----
+
+SKILL = Path.home() / ".claude" / "skills" / "human-readable-csharp" / "SKILL.md"
+REVIEWS = FACTORY / "Reviews"
+
+
+def recipe_keys(text):
+    """A reflow task's recipes: its `recipes: [a, b, ...]` line, else the one recipe_key."""
+    listed = [k.strip() for k in field(text, "recipes").strip("[]").split(",") if k.strip()]
+    return listed or [recipe_key(text)]
+
+
+def lint_all(ctx):
+    return command("python3 Book/build/lint.py " + " ".join(recipe_keys(ctx["text"])))(ctx)
+
+
+def build_all(ctx):
+    return command("python3 Book/build/build.py " + " ".join(f"--only {k}" for k in recipe_keys(ctx["text"])))(ctx)
+
+
+def verify_passes_all(ctx):
+    """Every listed recipe verifies: a reflow must not change what any program does or prints."""
+    keys = recipe_keys(ctx["text"])
+    r = subprocess.run([sys.executable, "Book/build/verify.py", "-j", "2", *keys], cwd=ROOT, **TEXT,
+                       timeout=ctx["cfg"]["gates_timeout_minutes"] * 60)
+    out = r.stdout + r.stderr
+    passed = [k for k in keys if re.search(rf"^{re.escape(k)}: verified$", out, re.M)]
+    log(ctx["task"], ctx["lane"], f"verify {len(keys)} recipes: {len(passed)} verified")
+    failed = [k for k in keys if k not in passed]
+    if not failed:
+        return ""
+    detail = [line for line in out.splitlines() if any(line.startswith(k) or line.startswith("  case") for k in failed)]
+    return f"not verified: {', '.join(failed)}. " + " | ".join(detail)[:1500]
+
+
+def reflow_review_file(ctx):
+    return REVIEWS / f"{field(ctx['text'], 'key')}.md"
+
+
+def reflow_brief(ctx):
+    keys = recipe_keys(ctx["text"])
+    folders = [find_recipe(k) for k in keys]
+    listing = "\n".join(f"- {f.relative_to(ROOT).as_posix()}" for f in folders if f)
+    review = reflow_review_file(ctx).relative_to(ROOT).as_posix()
+    skill = SKILL.read_text(encoding="utf-8") if SKILL.exists() else "(the skill file is missing)"
+    return (f"You are a reviewer lane of the Surly book factory, a fresh run that has not seen the author's. "
+            f"An author has rewritten the C# programs (*.cs) of these recipes for readability, under the "
+            f"human-readable-csharp skill below, and the rule that behaviour and output must not change:\n\n{listing}\n\n"
+            f"See the changes with `git diff -- <folder>`. Check every changed program against the skill, check that "
+            f"nothing a program does or prints changed (the recipes already verify; read recipe.yml's expectations), "
+            f"that recipe.adoc still names what the program now calls things, and that Surl and Curl API names, "
+            f"#:package lines and MSTest are untouched. You may make small fixes and must list each. Never ask a "
+            f"question. Write {review}: the line `<!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->`, "
+            f"`# Reflow review: {field(ctx['text'], 'key')}`, a line `Verdict: accept`, `Verdict: accept with fixes` "
+            f"or `Verdict: send back`, then numbered findings naming the recipe and file. Exit 0 when it is written."
+            f"\n\nTHE SKILL ({SKILL}):\n\n{skill}\n")
+
+
+def reflow_review_lane(ctx):
+    """A fresh reviewer run reviews every listed recipe's programs and writes one review file."""
+    REVIEWS.mkdir(exist_ok=True)
+    path = reflow_review_file(ctx)
+    keys = recipe_keys(ctx["text"])
+    before = {k: folder_hashes(find_recipe(k)) for k in keys}
+    old = path.read_bytes() if path.exists() else None
+    log(ctx["task"], ctx["lane"], f"reflow review of {len(keys)} recipes: a separate reviewer run started")
+    try:
+        r = subprocess.run(ctx["cfg"].get("reviewer") or ctx["cfg"]["agent"], shell=True, cwd=ROOT,
+                           input=reflow_brief(ctx), **TEXT, timeout=ctx["cfg"]["hours"] * 3600)
+    except subprocess.TimeoutExpired:
+        return f"the reviewer ran past {ctx['cfg']['hours']} hours"
+    if r.returncode:
+        return f"the reviewer exited {r.returncode}: {(r.stdout + r.stderr)[-1500:]}"
+    if not path.exists() or path.read_bytes() == old:
+        return f"the reviewer did not write {shown(path)}"
+    ctx["reviewer_changed"] = [k for k in keys if folder_hashes(find_recipe(k)) != before[k]]
+    log(ctx["task"], ctx["lane"], f"reflow review written; the reviewer changed {len(ctx['reviewer_changed'])} recipe(s)")
+    return ""
+
+
+def after_reflow_review(ctx):
+    if not ctx.get("reviewer_changed"):
+        return ""
+    for gate in (lint_all, verify_passes_all, build_all):
+        why = gate(ctx)
+        if why:
+            return f"after the review, {gate.__name__}: {why}"
+    return ""
+
+
+def reflow_accepted(ctx):
+    path = reflow_review_file(ctx)
+    if not path.exists():
+        return f"{shown(path)} is missing"
+    text = path.read_text(encoding="utf-8")
+    verdict = field(text, "Verdict")
+    if re.match(r"accept\b", verdict, re.I):
+        return ""
+    return f"{shown(path)}: verdict is '{verdict or 'missing'}', not accept. Findings: {text.split(verdict, 1)[-1].strip()[:1200]}"
+
+
+REFLOW_GATES = [lint_all, verify_passes_all, build_all, reflow_review_lane, after_reflow_review, reflow_accepted]
+
+
 # The review lane is a gate: a fresh run after the author's passes lint, verify and build. A
 # reviewer's fixes are checked (after_review) before its verdict is read.
 RECIPE_GATES = [lint_one, verify_recorded, build_one, review_lane, after_review, review_accepted]
@@ -338,6 +442,7 @@ GATES = {
     "verify": [every_recipe_verified, BUILD],
     "program-task": [program_tasks_exist],
     "factory": [factory_scope, tasks_parse, LINT, BUILD],
+    "reflow": REFLOW_GATES,
 }
 
 
