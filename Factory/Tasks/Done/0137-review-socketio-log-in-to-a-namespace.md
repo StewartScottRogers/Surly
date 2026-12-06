@@ -1,9 +1,9 @@
-# Review signalrs-log-in-to-a-hub-in-csharp
-key: review-signalrs-log-in-to-a-hub-in-csharp
+# Review socketio-log-in-to-a-namespace
+key: review-socketio-log-in-to-a-namespace
 kind: review
-recipe: signalrs-log-in-to-a-hub-in-csharp
+recipe: socketio-log-in-to-a-namespace
 depends: []
-status: ready
+status: done
 ## Why
 ADR-0006 item 2: a recipe is `proposed` only after an independent review. Its review.md says `Verdict: draft (written and self-checked by the recipe writer; not yet independently reviewed)`, which no separate review lane gave.
 ## Acceptance
@@ -11,9 +11,16 @@ ADR-0006 item 2: a recipe is `proposed` only after an independent review. Its re
 - [ ] Any fix the reviewer makes passes lint, verify and build again
 ## Log
 - 2026-12-03 planner (`Factory/plan_reviews.py`): queued; verdict was `draft (written and self-checked by the recipe writer; not yet independently reviewed)`.
-- 2026-12-05 10:14 lane-1: started as reviewer
-- 2026-12-05 10:14 lane-1: failed (book-wide lint, not counted): gate python3 Book/build/lint.py: python3 Book/build/lint.py exited 1 parts/05-new-protocols/chapters/06-securing-the-new-protocols/recipes/rediss-log-in-over-tls/recipe.yml:115: a quoted string runs onto the next line, where YAML folds the line break into a space; write \n or use | 1 finding(s) 
-- 2026-12-05 10:14 lane-1: started as reviewer
+- 2026-12-05 10:15 lane-1: started as reviewer
+- 2026-12-05 10:15 lane-1: failed (book-wide lint, not counted): gate python3 Book/build/lint.py: python3 Book/build/lint.py exited 1 parts/05-new-protocols/chapters/06-securing-the-new-protocols/recipes/rediss-log-in-over-tls/recipe.yml:115: a quoted string runs onto the next line, where YAML folds the line break into a space; write \n or use | 1 finding(s) 
+- 2026-12-05 10:15 lane-1: started as reviewer
 - 2026-12-05 10:15 lane-1: failed (book-wide lint, not counted): gate python3 Book/build/lint.py: python3 Book/build/lint.py exited 1 parts/05-new-protocols/chapters/06-securing-the-new-protocols/recipes/rediss-log-in-over-tls/recipe.yml:115: a quoted string runs onto the next line, where YAML folds the line break into a space; write \n or use | 1 finding(s) 
 - 2026-12-05 10:15 lane-1: parked after 2 failed tries; the next lane takes the next ready task
 - 2026-12-05 13:20 operator: back to Backlog; every failure above was the book-wide lint gate tripping on another lane's half-finished recipe.yml, and lint is clean now. The failures are kept but no longer counted as tries.
+- 2026-12-05 17:29 lane-2: started as reviewer
+- 2026-12-05 17:30 lane-2: verify socketio-log-in-to-a-namespace: exit 0: socketio-log-in-to-a-namespace: verified
+- 2026-12-05 17:30 lane-2: review of socketio-log-in-to-a-namespace: a separate reviewer run started
+- 2026-12-05 17:41 lane-2: review of socketio-log-in-to-a-namespace: the reviewer run ended after 11 min, exit 0
+- 2026-12-05 17:41 lane-2: the reviewer changed recipe.adoc; lint, verify and build again
+- 2026-12-05 17:41 lane-2: verify socketio-log-in-to-a-namespace: exit 0: socketio-log-in-to-a-namespace: verified
+- 2026-12-05 17:41 lane-2: gates passed; done

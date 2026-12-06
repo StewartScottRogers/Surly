@@ -56,6 +56,14 @@ cases:
       exit: 1
       stdout: "tool error True: server s1 has no snapshot p9; it was never taken of this server, or was dropped as one past its newest 4 snapshots\n"
 
+  - id: fifth-snapshot-drops-first
+    claim: After four more snapshots of the server, restore_server with the first snapshot id is a tool error; only the newest four are kept.
+    program: restore-bus.cs
+    args: [dropped]
+    expect:
+      exit: 1
+      stdout: "tool error True: server s1 has no snapshot p1; it was never taken of this server, or was dropped as one past its newest 4 snapshots\n"
+
   - id: no-login-refused
     claim: Without --allow-anonymous, the seeding still works, but the test's MQTT publish with no login is refused with CONNACK 5, and the curl tool answers exitCode 8.
     program: restore-bus.cs

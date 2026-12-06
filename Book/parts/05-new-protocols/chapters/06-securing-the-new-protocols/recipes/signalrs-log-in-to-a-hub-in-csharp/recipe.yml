@@ -54,6 +54,14 @@ cases:
       exit: 22
       stdout: "refused: curl code 22 HttpReturnedError: SignalR: The negotiate request failed with HTTP status 403.\n"
 
+  - id: plain-wrong-password
+    claim: Over plain signalr a wrong password gets the same 403 as the right one, so the status says nothing about the password.
+    program: program.cs
+    args: ["signalr", "alice", "wrong"]
+    expect:
+      exit: 22
+      stdout: "refused: curl code 22 HttpReturnedError: SignalR: The negotiate request failed with HTTP status 403.\n"
+
   - id: plain-no-login
     claim: Over plain signalr a request with no login at all is still refused with 401.
     program: program.cs
@@ -66,6 +74,14 @@ cases:
     claim: With AllowPlaintextAuthentication set, the same login over plain signalr is accepted and Echo answers.
     program: program.cs
     args: ["signalr", "alice", "s3cret", "plaintext"]
+    expect:
+      exit: 0
+      stdout: "Echo: \"hi\"\n"
+
+  - id: anonymous-option-loosens
+    claim: With AllowAnonymous set, a request with no login is accepted over plain signalr and Echo answers, though the server also has an account.
+    program: program.cs
+    args: ["signalr", "none", "x", "anonymous"]
     expect:
       exit: 0
       stdout: "Echo: \"hi\"\n"

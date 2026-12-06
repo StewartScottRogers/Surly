@@ -49,6 +49,14 @@ cases:
       exit: 0
       stdout: "MQTT subscriber of shop/orders: []\n"
 
+  - id: no-filter-log
+    claim: Without a Topics filter the Kafka log still keeps the record, and a Kafka consumer of shop.orders reads it.
+    program: kafka-to-mqtt.cs
+    args: [no-filter-log]
+    expect:
+      exit: 0
+      stdout: "MQTT subscriber of shop/orders: []\nKafka consumer of shop.orders: [order-1001 placed|]\n"
+
   - id: no-anonymous
     claim: Without AllowAnonymous a producer with no login is disconnected; Curl.Api throws CurlException 56, RecvError.
     program: kafka-to-mqtt.cs

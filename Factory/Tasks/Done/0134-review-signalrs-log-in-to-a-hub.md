@@ -3,7 +3,7 @@ key: review-signalrs-log-in-to-a-hub
 kind: review
 recipe: signalrs-log-in-to-a-hub
 depends: []
-status: ready
+status: done
 ## Why
 ADR-0006 item 2: a recipe is `proposed` only after an independent review. Its review.md says `Verdict: draft (written and self-checked by the recipe writer; not yet independently reviewed)`, which no separate review lane gave.
 ## Acceptance
@@ -17,3 +17,10 @@ ADR-0006 item 2: a recipe is `proposed` only after an independent review. Its re
 - 2026-12-05 10:14 lane-1: failed (book-wide lint, not counted): gate python3 Book/build/lint.py: python3 Book/build/lint.py exited 1 parts/05-new-protocols/chapters/06-securing-the-new-protocols/recipes/rediss-log-in-over-tls/recipe.yml:115: a quoted string runs onto the next line, where YAML folds the line break into a space; write \n or use | 1 finding(s) 
 - 2026-12-05 10:14 lane-1: parked after 2 failed tries; the next lane takes the next ready task
 - 2026-12-05 13:20 operator: back to Backlog; every failure above was the book-wide lint gate tripping on another lane's half-finished recipe.yml, and lint is clean now. The failures are kept but no longer counted as tries.
+- 2026-12-05 17:11 lane-1: started as reviewer
+- 2026-12-05 17:12 lane-1: verify signalrs-log-in-to-a-hub: exit 0: signalrs-log-in-to-a-hub: verified
+- 2026-12-05 17:12 lane-1: review of signalrs-log-in-to-a-hub: a separate reviewer run started
+- 2026-12-05 17:16 lane-1: review of signalrs-log-in-to-a-hub: the reviewer run ended after 5 min, exit 0
+- 2026-12-05 17:16 lane-1: the reviewer changed .generated/attributes.adoc, .generated/claims.adoc, .generated/solution.adoc, recipe.adoc, recipe.yml; lint, verify and build again
+- 2026-12-05 17:16 lane-1: verify signalrs-log-in-to-a-hub: exit 0: signalrs-log-in-to-a-hub: verified
+- 2026-12-05 17:16 lane-1: gates passed; done

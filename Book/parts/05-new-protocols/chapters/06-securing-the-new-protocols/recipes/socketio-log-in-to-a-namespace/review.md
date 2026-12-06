@@ -1,10 +1,16 @@
 <!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
 # Review: socketio-log-in-to-a-namespace
-Verdict: draft (written and self-checked by the recipe writer; not yet independently reviewed)
-Checked against local builds on 2026-11-22 (not releases): Surl 5da5b3eaf, Curl c84035f797: 8 of 8 cases pass on windows.
+Verdict: accept with fixes
+Checked against `Book/REVIEW.md` on 2026-12-05 on Windows: 9 of 9 cases pass with surl 0.1.16 and the Curl 0.4.0-preview.11 programs (`.rel/p26`, the newest, reporting curl 8.23.0), and again with the 0.4.0-preview.8 programs that `build/packages.yml` pins (`.rel/p23`, reporting curl 8.22.0), which is the run left in `verified.yml`. Lint (0 findings) and build pass after the fixes.
+
 ## Findings
-1. Truth (4): every claim in the Discussion is a case; certificates come from setup:, never fixtures.
-2. Fitness (1): the Solution answers the Problem as stated; the loosening option is shown refused and then accepted.
-3. Not covered: Linux and macOS were not run here; this protocol is client-first, so the TLS-before-greeting fault (Curl BL-5750) is not expected.
-4. Known fault: a token account (--user :tok123) refuses the right token in this build (BL-1589, fixed in Surl master); the last case records the refusal and becomes an accepted login once the build has the fix.
-Re-pinned to Surl v0.1.5 (d64faa4bb) / Curl 2145a49eae: Curl now ends an emit at the first event sent back, so a join exits 0, not 28. BL-1589 does not reach curl: Surl takes a CONNECT {"token":..}, but curl -u always sends {"username","password"}, so neither -u tok123: nor -u :tok123 logs in to a token account (two refusal cases replace the known-bug case). Finding for Curl: no way to send a Socket.IO token. 9 of 9 pass on windows.
+
+1. Reader (9), fixed: `JSON` was not spelled out. The Discussion now says JavaScript Object Notation (JSON) on first use.
+2. Truth (4, 5), fixed: the token paragraph said a token client sends its token in the join as a `token`, and cited the Socket.IO protocol for it. No case here sends one, and the protocol leaves the contents of the login to the server. The sentence now says only that `--user :tok123` is a token with an empty user name, citing the Surl README. The C# sibling, `socketio-log-in-to-a-namespace-in-csharp`, has the same sentence; it was not changed from this task.
+3. Truth (5), fixed: "the password would cross the network readable, so `surl` does not check it" read as though the refusal kept the password off the network. It does not: `curl` has sent it by then. The sentence now says a password sent that way crosses the network readable, so `surl` refuses it unchecked.
+4. Truth (4), no change: only `wrong-password` asserts the whole error line; the other refusal cases assert `Not authorized` alone. A manual run of the wrong-password, unknown-user, no-login, plain `socketio://` and `-u tok123:` commands printed the identical full line, so "every refusal is the same" holds for what `curl` prints. `surl -v` does tell them apart in its own log (`RefusedCredentials`, `RefusedAnonymous`, `RefusedPlaintext`), which the prose does not deny.
+5. Truth (4), no change: `untrusted-certificate` asserts exit 60 and empty output, not that the login was never sent. A manual run showed the `surl -v` log ending at a failed TLS handshake with no request received, so the claim holds.
+6. Fitness (1 to 3), Reader (8, 10), Machine (11, 12): no findings. The solution uses no loosening option, the refusals asked for in the Problem each have a case, and the recipe reads alone.
+7. Not covered: Linux and macOS were not run here.
+
+No case was added or changed.

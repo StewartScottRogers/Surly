@@ -7,7 +7,7 @@ include::.generated/attributes.adoc[]
 
 ==== Problem
 
-A Kafka producer and an MQTT 5 subscriber must agree on one topic named two ways. You want a C# test in which a Kafka record on `shop.orders` is delivered to the MQTT subscriber of `shop/orders`.
+A Kafka producer and a subscriber of MQTT 5, version 5.0 of Message Queuing Telemetry Transport (MQTT), must agree on one topic named two ways. You want a C# test in which a Kafka record on `shop.orders` is delivered to the MQTT subscriber of `shop/orders`.
 
 ==== Solution
 
@@ -17,15 +17,15 @@ include::.generated/solution.adoc[]
 
 ==== Discussion
 
-`SurlServerOptions` is `surl`{apos}s command line as properties (<<surl-readme>>). `ListenUrls` holds a `kafka://` and an `mqtt5://` URL on port 0, and one server puts both on one message bus; MQTT 5 is version 5.0 of the publish and subscribe protocol MQTT. `Topics` is `--topic`: `shop/#;retain` keeps the last message on every topic under `shop/`, so a subscriber that comes after the record can be sent it. `AdditionalArguments` passes `--mqtt5-disconnect-after-retained`, which makes the broker end a subscribe once the kept messages are sent, so the `GET` returns. `AllowAnonymous` is `--allow-anonymous`, which lets both clients in with no login, a loosening for a test on your own machine. `SurlServer.StartAsync` starts it, and `BoundUrls` holds the URLs in order.
+`SurlServerOptions` is `surl`{apos}s command line as properties (<<surl-readme>>). `ListenUrls` holds a `kafka://` and an `mqtt5://` Uniform Resource Locator (URL) on port 0, which takes a free port, and one server puts both on one message bus. `Topics` is `--topic`: `shop/#;retain` keeps the last message on every topic under `shop/`, so a subscriber that comes after the record can be sent it. `AdditionalArguments` passes `--mqtt5-disconnect-after-retained`, which makes the broker end a subscribe once the kept messages are sent, so the `GET` returns. `AllowAnonymous` is `--allow-anonymous`, which lets both clients in with no login, a loosening for a test on your own machine. `SurlServer.StartAsync` starts it, and `BoundUrls` holds the URLs, with their ports, in order.
 
-Kafka names a topic with dots and MQTT with slashes, so the Kafka topic `shop.orders` is the MQTT topic `shop/orders`. A `CurlClient` sends a `CurlRequest` with `HttpMethod.Post` and a `CurlContent` body to `kafka://.../shop.orders`, which produces the body as one record (<<kafka-protocol>>). A `CurlRequest` with `HttpMethod.Get` to `mqtt5://.../shop/orders` subscribes, and the `CurlResponse` body is the kept record{apos}s payload alone (<<mqtt5>>, <<curl-protocols>>).
+Kafka names a topic with dots and MQTT with slashes, so the Kafka topic `shop.orders` is the MQTT topic `shop/orders`. A `CurlClient` sends a `CurlRequest` with `HttpMethod.Post` and a `CurlContent` body to `kafka://.../shop.orders`, which produces the body as one record (<<kafka-protocol>>). A `CurlRequest` with `HttpMethod.Get` to `mqtt5://.../shop/orders` subscribes, and the `CurlResponse` body is the kept record{apos}s payload alone (<<mqtt5>>, <<curl-protocols>>). Each `GET` is given a `CancellationToken` that cancels after ten seconds, a guard against a read that does not end.
 
-The two keep different things. After a second record the subscriber is sent only `order-1002 placed`, since a topic has one retained message; a `GET` of the Kafka URL consumes the topic{apos}s log from the start and holds both records, a line each. Without a `Topics` filter the record is still produced, but nothing is kept and the subscriber is sent nothing.
+The two keep different things. After a second record the subscriber is sent only `order-1002 placed`, since a topic has one retained message; a `GET` of the Kafka URL consumes the topic{apos}s log from the start and holds both records, a line each. Without a `Topics` filter the record is still produced, and a Kafka consumer reads it, but no message is retained for MQTT and the subscriber is sent nothing.
 
-The server{apos}s own store names topics the MQTT way. `server.Messages.ReadLogAsync("shop/orders", 0)` answers a `SurlLogPage` whose `Records` hold the record at `Offset` `0`; `ReadLogAsync("shop.orders", 0)`, the Kafka spelling, throws `SurlNotFoundException`, `No log for topic shop.orders.`, since nothing was written under that name. A test that reads the log behind a Kafka topic with a dot in it passes the slashed name. A Kafka URL cannot take the slashed name: the part after a slash is the partition, and `Curl.Api` throws `CurlException` with code `3`, `UrlMalformat`, before it connects.
+The server{apos}s own store names topics the MQTT way. `server.Messages.ReadLogAsync("shop/orders", 0)` answers a `SurlLogPage` whose `Records` hold the record at `Offset` `0`; `ReadLogAsync("shop.orders", 0)`, the Kafka spelling, throws `SurlNotFoundException`, `No log for topic shop.orders.`, since nothing was written under that name. A test that reads the log behind a Kafka topic with a dot in it passes the slashed name. A Kafka URL cannot take the slashed name: the part after a slash is the partition, and `Curl.Api` throws `CurlException` with code `3`, `UrlMalformat`, `Kafka partition in the URL is not a number`.
 
-Without `AllowAnonymous` a producer with no login is disconnected, and `Curl.Api` throws `CurlException` with code `56`, `RecvError`, `Connection disconnected`.
+`surl` refuses clients with no login by default, so that not everyone who can reach the port can read and write the topics. Without `AllowAnonymous` a producer with no login is disconnected, and `Curl.Api` throws `CurlException` with code `56`, `RecvError`, `Connection disconnected`.
 
 include::.generated/claims.adoc[]
 

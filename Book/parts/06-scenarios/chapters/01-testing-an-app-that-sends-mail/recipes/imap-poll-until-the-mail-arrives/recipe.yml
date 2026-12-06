@@ -6,7 +6,7 @@ title: Polling Until the Mail Arrives
 protocols: [imap, smtp]
 tier: scenarios
 surl-options: [--mail-domain, --mailbox]
-curl-options: [-s, -S, -u, --crlf, --mail-from, --mail-rcpt, -T]
+curl-options: [-s, -S, -u, --crlf, --mail-from, --mail-rcpt, -T, --retry]
 exit-codes: [0, 1, 67]
 references: [surl-readme, curl-manual, rfc9051]
 
@@ -94,3 +94,11 @@ cases:
       exit: 67
       stdout: ""
       stderr-contains: "curl: (67) Login denied"
+
+  - id: retry-does-not-wait
+    claim: curl's --retry does not wait for mail; a search of carol's empty INBOX with --retry 3 prints one empty SEARCH answer and exits 0.
+    run: 'curl -s --retry 3 -u carol@example.com:carolpass "imap://127.0.0.1:{{port2}}/INBOX?SUBJECT%20%22Reset%20your%20password%22"'
+    timeout: 8
+    expect:
+      exit: 0
+      stdout: "* SEARCH\n"

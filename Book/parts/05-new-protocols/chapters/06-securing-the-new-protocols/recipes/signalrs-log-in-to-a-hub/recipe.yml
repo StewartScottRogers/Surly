@@ -4,7 +4,7 @@ key: signalrs-log-in-to-a-hub
 title: Logging In to a SignalR Hub
 protocols: [signalrs, signalr]
 tier: new-protocols
-surl-options: [--cert, --key, --user, --allow-plaintext-auth]
+surl-options: [--cert, --key, --user, --allow-plaintext-auth, --allow-anonymous]
 curl-options: [--cacert, -u, -d, -s, -S]
 exit-codes: [0, 22, 60]
 references: [surl-readme, curl-readme, signalr-hub-protocol, rfc7617, rfc8446]
@@ -13,7 +13,7 @@ setup:
   - openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
 
 # main: signalrs with one account and no loosening option. plain: the same account over signalr://.
-# plaintext: the same again with --allow-plaintext-auth.
+# plaintext: the same again with --allow-plaintext-auth. anonymous: the same with --allow-anonymous.
 servers:
   main:
     command: surl --cert server.pem --key server.key --user alice:s3cret signalrs://127.0.0.1:{{port}}/
@@ -23,6 +23,9 @@ servers:
     ready: port
   plaintext:
     command: surl --user alice:s3cret --allow-plaintext-auth signalr://127.0.0.1:{{port3}}/
+    ready: port
+  anonymous:
+    command: surl --user alice:s3cret --allow-anonymous signalr://127.0.0.1:{{port4}}/
     ready: port
 
 cases:
@@ -66,6 +69,14 @@ cases:
       stdout: ""
       stderr-contains: "HTTP status 403"
 
+  - id: plain-wrong-password
+    claim: Over plain signalr:// a wrong password gets the same 403 as the right one, so the status says nothing about the password.
+    run: curl -sS -u alice:wrong -d "{\"type\":1,\"target\":\"Echo\",\"arguments\":[\"hi\"]}" signalr://127.0.0.1:{{port2}}/
+    expect:
+      exit: 22
+      stdout: ""
+      stderr-contains: "HTTP status 403"
+
   - id: plain-no-login
     claim: Over plain signalr:// a client with no login at all is still refused with 401.
     run: curl -sS -d "{\"type\":1,\"target\":\"Echo\",\"arguments\":[\"hi\"]}" signalr://127.0.0.1:{{port2}}/
@@ -77,6 +88,13 @@ cases:
   - id: plaintext-option-loosens
     claim: With --allow-plaintext-auth the same login over signalr:// is accepted and Echo answers.
     run: curl -s -u alice:s3cret -d "{\"type\":1,\"target\":\"Echo\",\"arguments\":[\"hi\"]}" signalr://127.0.0.1:{{port3}}/
+    expect:
+      exit: 0
+      stdout: "\"hi\"\n"
+
+  - id: anonymous-option-loosens
+    claim: With --allow-anonymous a client with no login is accepted over signalr:// and Echo answers, though surl also has an account.
+    run: curl -s -d "{\"type\":1,\"target\":\"Echo\",\"arguments\":[\"hi\"]}" signalr://127.0.0.1:{{port4}}/
     expect:
       exit: 0
       stdout: "\"hi\"\n"

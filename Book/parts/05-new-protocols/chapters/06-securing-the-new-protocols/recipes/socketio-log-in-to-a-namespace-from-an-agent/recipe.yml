@@ -94,3 +94,30 @@ cases:
     expect:
       exit: 0
       stdout-matches: '\Acurl exit 22\nout: \nerr: .*Not authorized'
+
+  - id: refusal-message
+    claim: The refused tool call's standard error ends with the line Socket.IO server refused namespace /, followed by the JSON object whose message is Not authorized.
+    program: program.cs
+    args: ["socketios", "alice:wrong"]
+    timeout: 60
+    expect:
+      exit: 0
+      stdout-matches: '\Acurl exit 22\nout: \nerr: .*Socket\.IO server refused namespace /: \{"message":"Not authorized"\}\s*\Z'
+
+  - id: anonymous-option-loosens
+    claim: Started with --allow-anonymous, the server lets a request with no login join over socketios, and the event comes back.
+    program: program.cs
+    args: ["socketios", "none", "anonymous"]
+    timeout: 60
+    expect:
+      exit: 0
+      stdout: "curl exit 0\nout: [\"chat\",\"hi\"]\nerr: \n"
+
+  - id: token-with-oauth2-bearer
+    claim: A token account accepts the curl tool's --oauth2-bearer tok123 over socketios, so the join succeeds and the event comes back.
+    program: program.cs
+    args: ["socketios", "bearer:tok123", "token"]
+    timeout: 60
+    expect:
+      exit: 0
+      stdout: "curl exit 0\nout: [\"chat\",\"hi\"]\nerr: \n"

@@ -5,6 +5,7 @@
 //   latest         produce two records; the subscriber and a Kafka consumer each read the topic
 //   names          read the store by each spelling, and consume the MQTT spelling over Kafka
 //   no-filter      the same produce to a server with no Topics filter
+//   no-filter-log  as no-filter, then a Kafka consumer reads the topic
 //   no-anonymous   a producer with no login, on a server without AllowAnonymous
 #:package Surly.Surl.Api@0.1.16
 #:package Surly.Curl.Api@0.4.0-preview.8
@@ -24,7 +25,7 @@ var options = new SurlServerOptions
     AllowAnonymous = mode != "no-anonymous",
     AdditionalArguments = { "--mqtt5-disconnect-after-retained" },
 };
-if (mode != "no-filter")
+if (!mode.StartsWith("no-filter"))
 {
     options.Topics.Add("shop/#;retain");
 }
@@ -43,7 +44,7 @@ try
     }
 
     Console.WriteLine($"MQTT subscriber of shop/orders: [{await Read(mqtt5 + "shop/orders")}]");
-    if (mode == "latest")
+    if (mode is "latest" or "no-filter-log")
     {
         Console.WriteLine($"Kafka consumer of shop.orders: [{(await Read(kafka + "shop.orders")).Replace("\n", "|")}]");
     }

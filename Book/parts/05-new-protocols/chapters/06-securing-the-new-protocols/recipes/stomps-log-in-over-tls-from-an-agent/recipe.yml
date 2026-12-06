@@ -46,6 +46,22 @@ cases:
       exit: 0
       stdout-matches: '\Acurl exit 67\nerr: .*Authentication failed\nqueue jobs holds 0: \n\Z'
 
+  - id: refusal-message
+    claim: For a wrong password the curl tool's whole error is curl (67) STOMP server sent ERROR, Authentication failed.
+    program: program.cs
+    args: ["stomps", "alice:wrong"]
+    expect:
+      exit: 0
+      stdout: "curl exit 67\nerr: curl: (67) STOMP server sent ERROR: Authentication failed\nqueue jobs holds 0: \n"
+
+  - id: anonymous-option-loosens
+    claim: Over stomps, a server started with --allow-anonymous accepts a client with no login, exit 0, and the queue holds the message.
+    program: program.cs
+    args: ["stomps", "none", "anonymous"]
+    expect:
+      exit: 0
+      stdout: "curl exit 0\nerr: \nqueue jobs holds 1: hello\n"
+
   - id: plain-refuses-the-password
     claim: Over plain stomp the right password gets the same refusal, because the server will not take a password in the clear, and the queue stays empty.
     program: program.cs

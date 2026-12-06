@@ -46,6 +46,14 @@ cases:
       exit: 0
       stdout-matches: '\Acurl exit 67\nout: \nerr: .*NOAUTH'
 
+  - id: anonymous-option-loosens
+    claim: Started with --allow-anonymous, the same server answers a request with no login.
+    program: program.cs
+    args: ["rediss", "none", "anonymous"]
+    expect:
+      exit: 0
+      stdout: "curl exit 0\nout: hello\nerr: \n"
+
   - id: plain-refuses-the-password
     claim: Over plain redis the right password is answered WRONGPASS, because the server will not take a password in the clear.
     program: program.cs

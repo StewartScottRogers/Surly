@@ -3,18 +3,15 @@
 
 Verdict: accept with fixes
 
-Checked against Surly.Surl.Api 0.1.16 and Surly.Curl.Api 0.4.0-preview.8 on dotnet 11.0.100 (p23 pins), windows, 2026-12-03: `lint.py` 0 findings; `verify.py` on this recipe, run before and again after the fixes, verified, 6 of 6 cases pass. The run under parallel load that task 0011 reports was not repeated.
-
-## Change of claim, task 0011
-
-The solution case used to claim that a client cap equal to the server's limit (8) gets all fifty files. The author lane found that it did not hold: 47 of 50 with three 503s, also on an idle machine. The claim is now a cap of 4 under a limit of 8, all fifty whole over exactly four connections. The new case `equal-cap-opens-more` shows that at a cap of 8 the server serves more than eight connections. The change answers the Problem as stated and the cases bear it out.
+Checked against Surly.Surl.Api 0.1.16 and Surly.Curl.Api 0.4.0-preview.8 on dotnet 11.0.100 (p26 environment), windows, 2026-12-05: `verify.py` on this recipe, run before and again after the fixes, verified, 6 of 6 cases pass; `lint.py` on this recipe after the fixes, 0 findings; `build.py --only` after the fixes, rendered. The two defaults the Discussion states (`MaxConnectionsPerAddress` 100, `MaxConnectionsPerHost` 0, no limit) match the XML documentation in those two packages.
 
 ## Findings
 
-1. Fixed. The Discussion stated the cause of the 503 at an equal cap as fact, and said it happens "more often on a busy machine". No case proves either. The explanation is now marked as an inference and the frequency remark is gone.
-2. Fixed. "It exits `22` unless all fifty arrived whole" was untrue of the `equal` case, which exits `0` whatever the statuses. The Discussion now says so, and the comparison with `curl -f` is limited to a `503`.
-3. Fixed. "A cap under the server's limit asks only for what the server will give" was wider than the test: only a cap of 4 is proved, and task 0011's log reports that caps of 6 and 7 also opened extra connections. It now names the cap of 4 under the limit of 8.
-4. Fixed. The comment at the head of `parallel.cs` said the files are saved under `out/`; it now says `out-<case>/`. The generated blocks were rebuilt.
-5. Left. The claim of case `no-cap` says the client opens a connection for each concurrent request. The program prints no connection count when there is no cap, so the case proves the 503s and the missing files but not that part. A reviewer may not change the case. A later revision can print the count and add a case for it, or narrow the claim.
+1. Fixed. The Discussion did not say why the server refuses a connection past the limit, or which setting would let more in (rubric 7). It now says both.
+2. Fixed. `ListenUrls`, with its address `http://127.0.0.1:0`, was used and not explained (rubric 6). The Discussion now says what it does here and where the port is read back.
+3. Fixed. "Fifty requests started together open as many connections as they can" had no case: the uncapped run prints no connection count. The sentence now stops at "0, means no limit".
+4. Fixed. "The first request in a process sets up the engine and takes a few seconds" stated a duration no case measures. The duration is gone from the Discussion and from the matching comment in `parallel.cs`; the Discussion now names `warm-up.txt` as the file that first request fetches. The generated blocks were rebuilt.
+5. Left. The claim of case `no-cap` says the client opens a connection for each concurrent request. The case proves the 503s and the missing files, not that part. A later revision can print the connection count for the uncapped run and check it, or narrow the claim.
+6. Left. The claim of case `a-503-does-not-throw` says every refused request comes back as a `CurlResponse`, but its pattern also matches a run with no 503 at all, or one whose counts do not add to 50. Someone porting from the cases alone needs `no-cap` beside it to know a 503 occurred (rubric 12). A later revision can require a non-zero 503 count in this case.
 
-No case was added or changed. Whether the connection replacement at caps near the limit is a fault in the Curl port is still the author's pending decision (task 0011's log); the recipe says only "with these releases", which is right until that is settled.
+No case was added or changed. Both findings left open need a change to an existing case or to what the program prints for it, which a reviewer may not make, and neither makes a statement in the Discussion untrue.

@@ -17,7 +17,7 @@ include::.generated/solution.adoc[]
 
 ==== Discussion
 
-`MailFixture` is the reusable part. `StartAsync` builds `SurlServerOptions`, `surl`{apos}s command line as properties: one `smtp://` listen URL on port 0, so each run gets a free port, `MailDomains` for `--mail-domain example.com`, and a `Mailboxes` entry, `--mailbox`, for the app and for each person it mails (<<surl-readme>>). `SurlServer.StartAsync` returns once the server is bound, and the fixture hands the app its `BoundUrl`. The server is started once, for every test of the class, and stopped when the fixture is disposed, so the cost of a start is paid once.
+`MailFixture` is the reusable part. `StartAsync` builds `SurlServerOptions`, `surl`{apos}s command line as properties: one `smtp://` listen Uniform Resource Locator (URL) on port 0, so each run gets a free port, `MailDomains` for `--mail-domain example.com`, and a `Mailboxes` entry, `--mailbox`, for the app and for each person it mails (<<surl-readme>>). `SurlServer.StartAsync` returns once the server is bound, and the fixture hands the app its `BoundUrl`. The server is started once, for every test of the class, and stopped when the fixture is disposed, so the cost of a start is paid once.
 
 A fresh mailbox for each test is a reset, not a new server. `SurlServer.ResetAsync` returns the server{apos}s mail, files and accounts to their state at start: the same mailboxes, all empty (<<surl-readme>>). The runner calls it before each test. Without it, the first test{apos}s mail is still there when the second test looks, and the second test fails although its app did nothing wrong.
 

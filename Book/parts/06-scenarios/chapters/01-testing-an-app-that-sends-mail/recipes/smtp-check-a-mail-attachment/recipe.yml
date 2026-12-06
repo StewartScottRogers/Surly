@@ -7,8 +7,8 @@ protocols: [smtp, imap]
 tier: scenarios
 surl-options: [--mail-domain, --mailbox]
 curl-options: [--crlf, -u, --mail-from, --mail-rcpt, -T, -s, -S, -o, -X, -w]
-exit-codes: [0, 1]
-references: [surl-readme, curl-manual, rfc5321, rfc5322, rfc9051]
+exit-codes: [0, 1, 67]
+references: [surl-readme, curl-manual, rfc5321, rfc5322, rfc9051, rfc2045]
 
 # report.csv is the report the app attaches. report-mail.eml is the mail it should send, with
 # report.csv in base64 as its second part; old-report-mail.eml attaches last week's report, and
@@ -127,3 +127,10 @@ cases:
     expect:
       exit: 1
       stdout: "curl exit 0, 0 bytes\nno such part\n"
+
+  - id: login-refused
+    claim: With a wrong password for ann, surl refuses the IMAP login; the script ends with curl's exit code 67 and prints no verdict on the attachment.
+    run: 'sh check-attachment.sh ann@example.com:wrong "imap://127.0.0.1:{{port2}}/INBOX;UID=1;SECTION=2" report.csv'
+    expect:
+      exit: 67
+      stdout: ""

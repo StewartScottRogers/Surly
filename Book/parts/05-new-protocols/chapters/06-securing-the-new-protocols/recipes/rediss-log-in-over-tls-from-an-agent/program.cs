@@ -1,10 +1,10 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 // An agent starts a Redis server with one account using surl-mcp, seeds a key, and logs in with
 // curl-mcp's curl tool.
-// Run: dotnet run program.cs -- <scheme> <login> [plaintext] [untrusted]
+// Run: dotnet run program.cs -- <scheme> <login> [plaintext] [anonymous] [untrusted]
 //   rediss alice:s3cret   TLS and the right password
 //   rediss alice:wrong    TLS and a wrong password
-//   rediss none           TLS and no login
+//   rediss none           TLS and no login; add anonymous to loosen the server
 //   redis alice:s3cret    no TLS, the right password; add plaintext to loosen the server
 #:package ModelContextProtocol.Core@2.4.0
 
@@ -15,6 +15,7 @@ using ModelContextProtocol.Protocol;
 string scheme = args[0];
 string login = args[1];
 bool plaintext = args.Contains("plaintext");
+bool anonymous = args.Contains("anonymous");
 bool untrusted = args.Contains("untrusted");
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it. It holds
@@ -31,10 +32,11 @@ await using McpClient curl = await McpClient.CreateAsync(new StdioClientTranspor
     EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
 }));
 
-// surl-mcp: one account; --allow-plaintext-auth only when asked for.
+// surl-mcp: one account; the two loosening options only when asked for.
 var serverArguments = new List<string> { "--user", "alice:s3cret" };
 if (scheme == "rediss") serverArguments.AddRange(["--cert", "server.pem", "--key", "server.key"]);
 if (plaintext) serverArguments.Add("--allow-plaintext-auth");
+if (anonymous) serverArguments.Add("--allow-anonymous");
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { $"{scheme}://127.0.0.1:0" },

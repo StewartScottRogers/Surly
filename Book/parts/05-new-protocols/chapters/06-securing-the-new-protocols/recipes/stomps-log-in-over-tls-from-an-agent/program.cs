@@ -1,10 +1,10 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 // An agent starts a STOMP broker with one account using surl-mcp, sends a message with curl-mcp's
 // curl tool, and asks the broker what its queue holds.
-// Run: dotnet run program.cs -- <scheme> <login> [plaintext] [untrusted]
+// Run: dotnet run program.cs -- <scheme> <login> [plaintext] [untrusted] [anonymous]
 //   stomps alice:s3cret   TLS and the right password
 //   stomps alice:wrong    TLS and a wrong password
-//   stomps none           TLS and no login
+//   stomps none           TLS and no login; add anonymous to loosen the server
 //   stomp alice:s3cret    no TLS, the right password; add plaintext to loosen the server
 #:package ModelContextProtocol.Core@2.4.0
 
@@ -16,6 +16,7 @@ string scheme = args[0];
 string login = args[1];
 bool plaintext = args.Contains("plaintext");
 bool untrusted = args.Contains("untrusted");
+bool anonymous = args.Contains("anonymous");
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it. It holds
 // server.pem and server.key, which openssl wrote.
@@ -31,10 +32,11 @@ await using McpClient curl = await McpClient.CreateAsync(new StdioClientTranspor
     EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
 }));
 
-// surl-mcp: one account; --allow-plaintext-auth only when asked for.
+// surl-mcp: one account; --allow-plaintext-auth and --allow-anonymous only when asked for.
 var serverArguments = new List<string> { "--user", "alice:s3cret", "--queue", "jobs" };
 if (scheme == "stomps") serverArguments.AddRange(["--cert", "server.pem", "--key", "server.key"]);
 if (plaintext) serverArguments.Add("--allow-plaintext-auth");
+if (anonymous) serverArguments.Add("--allow-anonymous");
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { $"{scheme}://127.0.0.1:0" },
@@ -73,6 +75,6 @@ string texts = string.Join(", ", page.GetProperty("messages").EnumerateArray().S
 Console.WriteLine($"queue jobs holds {page.GetProperty("ready_count").GetInt32()}: {texts}");
 return 0;
 
-// A stream is null when empty, else an object with content.
+// A stream is null or an object with content, which may be empty.
 static string Text(JsonElement stream) =>
     stream.ValueKind == JsonValueKind.Null ? "" : stream.GetProperty("content").GetString()!.Trim();

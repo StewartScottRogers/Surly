@@ -33,7 +33,7 @@ await using var server = await SurlServer.StartAsync(options);
 // The client: MaxConnectionsPerHost is the most connections its concurrent requests may hold to one host.
 await using CurlClient client = CurlClient.Create(new CurlClientOptions { MaxConnectionsPerHost = cap });
 
-// The first request in a process sets the engine up, which takes a few seconds: get it out of the way.
+// The first request in a process also sets the engine up: get that out of the way.
 CurlResponse warm = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}warm-up.txt"), CancellationToken.None);
 await using (warm.Body) { }
 

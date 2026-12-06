@@ -7,7 +7,7 @@ include::.generated/attributes.adoc[]
 
 ==== Problem
 
-A Kafka producer and an MQTT 5 subscriber must agree on one topic named two ways. You want a Kafka record on `shop.orders` delivered to the MQTT subscriber of `shop/orders`.
+A Kafka producer and a subscriber of MQTT 5, version 5.0 of Message Queuing Telemetry Transport (MQTT), must agree on one topic named two ways. You want a Kafka record on `shop.orders` delivered to the MQTT subscriber of `shop/orders`.
 
 ==== Solution
 
@@ -17,9 +17,9 @@ include::.generated/solution.adoc[]
 
 ==== Discussion
 
-Kafka and MQTT 5, version 5.0 of the publish and subscribe protocol Message Queuing Telemetry Transport (MQTT), are served here by one `surl` over one message bus (<<surl-readme>>). Kafka names a topic with dots and MQTT with slashes, so the Kafka topic `shop.orders` is the MQTT topic `shop/orders`: the record `curl -d "order-1001 placed"` produces to `kafka://.../shop.orders` (<<kafka-protocol>>) is what a subscriber of `mqtt5://.../shop/orders` is sent (<<mqtt5>>), the payload alone. `--next` runs the second transfer after the first in one `curl`; `-s` keeps it quiet and `-S` keeps an error in (<<curl-protocols>>). Both are given again after `--next`, which starts the second transfer with options of its own.
+Kafka and MQTT 5 are served here by one `surl` over one message bus (<<surl-readme>>). On that bus a dot in a Kafka topic name stands where MQTT has a slash: the Kafka topic `shop.orders` is the MQTT topic `shop/orders`, and the record `curl -d "order-1001 placed"` produces to `kafka://.../shop.orders` (<<kafka-protocol>>) is what a subscriber of `mqtt5://.../shop/orders` is sent (<<mqtt5>>), the payload alone. `--next` runs the second transfer after the first in one `curl`; `-s` keeps it quiet and `-S` keeps an error in (<<curl-protocols>>). Both are given again after `--next`, which starts the second transfer with options of its own. `-m 10` on the subscribe is a guard: it would end a subscribe still running after ten seconds.
 
-A subscriber that comes after the record can be sent it only if the broker kept it. `--topic "shop/#;retain"` keeps the last message on every topic under `shop/`, as a retained message. `--mqtt5-disconnect-after-retained` makes the broker end a subscribe once it has sent the retained messages, so `curl` exits `0` with the record. Without that option the subscriber prints the record and goes on listening until its time limit, `-m`, in seconds, ends it with exit `28`. Without `--topic` the record is still produced, but nothing is kept and the later subscriber is sent nothing.
+A subscriber that comes after the record can be sent it only if the broker kept it. `--topic "shop/#;retain"` keeps the last message on every topic under `shop/`, as a retained message. `--mqtt5-disconnect-after-retained` makes the broker end a subscribe once it has sent the retained messages, so `curl` exits `0` with the record. Without that option the subscriber prints the record and goes on listening until its time limit, `-m`, in seconds, ends it with exit `28`. Without `--topic` the record is still produced, and a Kafka consumer reads it, but nothing is kept for MQTT and the later subscriber is sent nothing.
 
 The two keep different things. After a second record the MQTT subscriber is sent only `order-1002 placed`, the latest, since a topic has one retained message; a Kafka consumer, `curl` with no `-d`, reads the topic{apos}s log from the start and still has both records, a line each.
 

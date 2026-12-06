@@ -69,3 +69,51 @@ cases:
     expect:
       exit: 60
       stdout-matches: '\Arefused: curl code 60 PeerFailedVerification'
+
+  - id: wrong-password-full-error
+    claim: 'A wrong password makes SendAsync throw CurlException LoginDenied with the whole message "Redis server answered HELLO with error: WRONGPASS invalid username-password pair or user is disabled."'
+    program: program.cs
+    args: ["rediss", "alice", "wrong"]
+    expect:
+      exit: 67
+      stdout-matches: '\Arefused: curl code 67 LoginDenied: Redis server answered HELLO with error: WRONGPASS invalid username-password pair or user is disabled\.\r?\n\Z'
+
+  - id: unknown-user-full-error
+    claim: 'A user name the server has no account for gives the same message, word for word, as a wrong password.'
+    program: program.cs
+    args: ["rediss", "bob", "s3cret"]
+    expect:
+      exit: 67
+      stdout-matches: '\Arefused: curl code 67 LoginDenied: Redis server answered HELLO with error: WRONGPASS invalid username-password pair or user is disabled\.\r?\n\Z'
+
+  - id: plain-wrong-password-same
+    claim: 'Over plain redis a wrong password gets the same message, word for word, as the right one is refused with.'
+    program: program.cs
+    args: ["redis", "alice", "wrong"]
+    expect:
+      exit: 67
+      stdout-matches: '\Arefused: curl code 67 LoginDenied: Redis server answered HELLO with error: WRONGPASS invalid username-password pair or user is disabled\.\r?\n\Z'
+
+  - id: plain-right-password-full-error
+    claim: 'Over plain redis the right password gets that same whole WRONGPASS message.'
+    program: program.cs
+    args: ["redis", "alice", "s3cret"]
+    expect:
+      exit: 67
+      stdout-matches: '\Arefused: curl code 67 LoginDenied: Redis server answered HELLO with error: WRONGPASS invalid username-password pair or user is disabled\.\r?\n\Z'
+
+  - id: no-login-hello-error
+    claim: 'A request with no login fails with a message that starts "Redis server answered HELLO with error: NOAUTH".'
+    program: program.cs
+    args: ["rediss", "none", "x"]
+    expect:
+      exit: 67
+      stdout-matches: '\Arefused: curl code 67 LoginDenied: Redis server answered HELLO with error: NOAUTH '
+
+  - id: anonymous-option-loosens
+    claim: With AllowAnonymous set, a request with no login reads the key.
+    program: program.cs
+    args: ["rediss", "none", "x", "anonymous"]
+    expect:
+      exit: 0
+      stdout: "read: hello\n"

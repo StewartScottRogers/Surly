@@ -60,6 +60,13 @@ cases:
       exit: 0
       stdout-matches: '(?m)^503$'
 
+  - id: refusal-has-a-body
+    claim: surl's 503 for a connection past the per-address limit carries a 24-byte body, which curl without -f receives and counts as the transfer's download.
+    run: curl -s --parallel -o {{null}} -w "%{http_code} %{size_download}\n" "http://127.0.0.1:{{port}}/f[1-50].bin"
+    expect:
+      exit: 0
+      stdout-matches: '(?m)^503 24$'
+
   - id: retry-recovers
     claim: --retry counts a 503 as a transient error, so with --retry 10 --retry-delay 1 and no cap every refused transfer is tried again until it gets its 200 and all 100000 bytes.
     timeout: 90

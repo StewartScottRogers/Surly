@@ -85,6 +85,13 @@ cases:
       exit: 0
       stdout: ""
 
+  - id: no-filter-log
+    claim: On that server a Kafka consumer of shop.orders still reads the record.
+    run: curl -s -S -m 10 kafka://127.0.0.1:{{port3}}/shop.orders
+    expect:
+      exit: 0
+      stdout: "order-1001 placed\n"
+
   - id: no-anonymous
     claim: Without --allow-anonymous a Kafka producer with no login is disconnected, exit 56.
     run: curl -s -S -m 10 -d "order-1001 placed" kafka://127.0.0.1:{{port5}}/shop.orders

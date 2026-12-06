@@ -56,7 +56,8 @@ for (int tries = 0; !await Answered() && tries < 100; tries++)
 // The file is replaced, or deleted, by another client.
 if (how == "put_file")
 {
-    await surl.CallToolAsync("put_file", new Dictionary<string, object?> { ["server_id"] = id, ["path"] = "/thermostat.txt", ["text"] = "setpoint=70" });
+    CallToolResult put = await surl.CallToolAsync("put_file", new Dictionary<string, object?> { ["server_id"] = id, ["path"] = "/thermostat.txt", ["text"] = "setpoint=70" });
+    if (put.IsError == true) throw new InvalidOperationException("put_file failed");
     Console.WriteLine("put_file done");
 }
 else

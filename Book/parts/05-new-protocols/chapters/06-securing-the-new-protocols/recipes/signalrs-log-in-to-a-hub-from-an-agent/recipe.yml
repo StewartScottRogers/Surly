@@ -54,6 +54,14 @@ cases:
       exit: 0
       stdout-matches: '\Acurl exit 22\nout: \nerr: .*HTTP status 403'
 
+  - id: plain-wrong-password
+    claim: Over plain signalr a wrong password gets the same 403 as the right one, so the status says nothing about the password.
+    program: program.cs
+    args: ["signalr", "alice:wrong"]
+    expect:
+      exit: 0
+      stdout-matches: '\Acurl exit 22\nout: \nerr: .*HTTP status 403'
+
   - id: plain-no-login
     claim: Over plain signalr a request with no login at all is still refused with 401.
     program: program.cs
@@ -66,6 +74,14 @@ cases:
     claim: Started with --allow-plaintext-auth, the same server accepts the login over plain signalr and Echo answers.
     program: program.cs
     args: ["signalr", "alice:s3cret", "plaintext"]
+    expect:
+      exit: 0
+      stdout: "curl exit 0\nout: \"hi\"\nerr: \n"
+
+  - id: anonymous-option-loosens
+    claim: Started with --allow-anonymous as well as the account, the server accepts a signalrs request with no login and Echo answers.
+    program: program.cs
+    args: ["signalrs", "none", "anonymous"]
     expect:
       exit: 0
       stdout: "curl exit 0\nout: \"hi\"\nerr: \n"

@@ -102,3 +102,19 @@ cases:
     expect:
       exit: 21
       stderr-contains: "NO [NOPERM] A shared folder cannot be deleted"
+
+  # Added by review.
+  - id: uid-search
+    claim: With nothing removed from Shared/team, UID SEARCH ALL lists unique identifiers 1, 2 and 3, the same numbers SEARCH ALL gave as sequence numbers.
+    run: 'curl -s -u bob@example.com:bobpass -X "UID SEARCH ALL" imap://127.0.0.1:{{port2}}/Shared/team'
+    expect:
+      exit: 0
+      stdout: "* SEARCH 1 2 3\n"
+
+  # Added by review.
+  - id: non-member-read-reply
+    claim: The server answers carol's SELECT of Shared/team with NO [NONEXISTENT] Mailbox does not exist, and curl exits 67.
+    run: 'curl -sS -v -u carol@example.com:carolpass "imap://127.0.0.1:{{port2}}/Shared/team;UID=1"'
+    expect:
+      exit: 67
+      stderr-contains: "NO [NONEXISTENT] Mailbox does not exist"

@@ -9,19 +9,22 @@ using Curl.Api.Errors;
 using Surl.Api;
 
 // The scheme to listen on, signalrs (TLS) or signalr (plain); the user name and password to log in
-// with, or "none" for no login; "plaintext" to loosen the server; "untrusted" to leave the certificate untrusted.
+// with, or "none" for no login; "plaintext" or "anonymous" to loosen the server; "untrusted" to leave the certificate untrusted.
 string scheme = args[0];
 string user = args[1];
 string password = args[2];
 bool plaintext = args.Contains("plaintext");
+bool anonymous = args.Contains("anonymous");
 bool untrusted = args.Contains("untrusted");
 
-// The server, in-process: one account. AllowPlaintextAuthentication is --allow-plaintext-auth.
+// The server, in-process: one account. AllowPlaintextAuthentication is
+// --allow-plaintext-auth, AllowAnonymous is --allow-anonymous; both are off unless asked for.
 var options = new SurlServerOptions
 {
     ListenUrls = { $"{scheme}://127.0.0.1:0" },
     Accounts = { new SurlAccount("alice", "s3cret") },
     AllowPlaintextAuthentication = plaintext,
+    AllowAnonymous = anonymous,
 };
 if (scheme == "signalrs")
 {

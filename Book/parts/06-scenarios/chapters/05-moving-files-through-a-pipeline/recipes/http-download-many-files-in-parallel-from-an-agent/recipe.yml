@@ -51,6 +51,64 @@ cases:
       exit: 1
       stdout-matches: '^curl: exit 0, tool error: no\n200: (\d|[1-4]\d), 503: [1-9]\d?\nsaved and whole: (\d|[1-4]\d) of 50\n$'
 
+  - id: refused-leave-files
+    claim: Without -f the uncapped call leaves a file on disk for every one of the fifty URLs, out-no-fail/f1.txt to out-no-fail/f50.txt, although fewer than fifty of them are whole, so counting files does not find the refused transfers.
+    program: parallel.cs
+    args: [no-fail]
+    expect:
+      exit: 1
+      files:
+        out-no-fail/f1.txt: null
+        out-no-fail/f2.txt: null
+        out-no-fail/f3.txt: null
+        out-no-fail/f4.txt: null
+        out-no-fail/f5.txt: null
+        out-no-fail/f6.txt: null
+        out-no-fail/f7.txt: null
+        out-no-fail/f8.txt: null
+        out-no-fail/f9.txt: null
+        out-no-fail/f10.txt: null
+        out-no-fail/f11.txt: null
+        out-no-fail/f12.txt: null
+        out-no-fail/f13.txt: null
+        out-no-fail/f14.txt: null
+        out-no-fail/f15.txt: null
+        out-no-fail/f16.txt: null
+        out-no-fail/f17.txt: null
+        out-no-fail/f18.txt: null
+        out-no-fail/f19.txt: null
+        out-no-fail/f20.txt: null
+        out-no-fail/f21.txt: null
+        out-no-fail/f22.txt: null
+        out-no-fail/f23.txt: null
+        out-no-fail/f24.txt: null
+        out-no-fail/f25.txt: null
+        out-no-fail/f26.txt: null
+        out-no-fail/f27.txt: null
+        out-no-fail/f28.txt: null
+        out-no-fail/f29.txt: null
+        out-no-fail/f30.txt: null
+        out-no-fail/f31.txt: null
+        out-no-fail/f32.txt: null
+        out-no-fail/f33.txt: null
+        out-no-fail/f34.txt: null
+        out-no-fail/f35.txt: null
+        out-no-fail/f36.txt: null
+        out-no-fail/f37.txt: null
+        out-no-fail/f38.txt: null
+        out-no-fail/f39.txt: null
+        out-no-fail/f40.txt: null
+        out-no-fail/f41.txt: null
+        out-no-fail/f42.txt: null
+        out-no-fail/f43.txt: null
+        out-no-fail/f44.txt: null
+        out-no-fail/f45.txt: null
+        out-no-fail/f46.txt: null
+        out-no-fail/f47.txt: null
+        out-no-fail/f48.txt: null
+        out-no-fail/f49.txt: null
+        out-no-fail/f50.txt: null
+
   - id: retry-recovers
     claim: With --retry 10 --retry-delay 1 and no cap, curl counts each 503 as transient and sends it again until all fifty are 200 and saved whole.
     program: parallel.cs

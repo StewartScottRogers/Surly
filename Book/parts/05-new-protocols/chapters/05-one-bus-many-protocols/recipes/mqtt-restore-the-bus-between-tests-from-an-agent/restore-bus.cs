@@ -8,6 +8,7 @@
 //   twice     a test, a restore, a second test, the same restore again
 //   reset     a test, then reset_server in place of the restore
 //   unknown   restore_server with a snapshot never taken
+//   dropped   four more snapshots, then restore_server with the first
 //   locked    the same server without --allow-anonymous: the test's first publish
 #:package ModelContextProtocol.Core@2.4.0
 
@@ -79,6 +80,15 @@ switch (mode)
     case "unknown":
         CallToolResult failed = await surl.CallToolAsync("restore_server", new Dictionary<string, object?> { ["server_id"] = id, ["snapshot_id"] = "p9" });
         Console.WriteLine($"tool error {failed.IsError}: {failed.Content.OfType<TextContentBlock>().Single().Text}");
+        return 1;
+    case "dropped":
+        for (int i = 0; i < 4; i++)
+        {
+            await Surl("snapshot_server", new() { ["server_id"] = id });
+        }
+
+        CallToolResult gone = await surl.CallToolAsync("restore_server", new Dictionary<string, object?> { ["server_id"] = id, ["snapshot_id"] = snapshot });
+        Console.WriteLine($"tool error {gone.IsError}: {gone.Content.OfType<TextContentBlock>().Single().Text}");
         return 1;
 }
 
