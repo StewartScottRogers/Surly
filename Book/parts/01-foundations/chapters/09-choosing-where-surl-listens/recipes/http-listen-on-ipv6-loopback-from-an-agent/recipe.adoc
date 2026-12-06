@@ -25,7 +25,7 @@ include::.generated/solution.adoc[]
 
 A server listening only on `[::1]` is closed to IPv4. `transfer` to `127.0.0.1` at the same port has nothing to connect to: `failure` is `CurlExit` with `exitCode` 7 and the call is a tool error. That is how an agent shows an IPv6-only server, and a client that must fall back.
 
-The bare address is wrong on both sides. A listen URL `http://::1:0` is a tool error carrying `surl`{apos}s own exit code, `exit_code` 3 and `exit_code_name` `MalformedUrl`, and nothing is bound. A request URL written the same way never reaches `curl`: `transfer` refuses it as an `InvalidRequest`, not an absolute URL with a scheme, again a tool error.
+The bare address is wrong on both sides. A listen URL `+http://::1:0+` is a tool error carrying `surl`{apos}s own exit code, `exit_code` 3 and `exit_code_name` `MalformedUrl`, and nothing is bound. A request URL written the same way never reaches `curl`: `transfer` refuses it as an `InvalidRequest`, not an absolute URL with a scheme, again a tool error.
 
 A listen URL on `[::]`, every IPv6 address, is refused before it is bound: the host is not loopback, and exposing a test server to the network is for whoever starts `surl-mcp`, with `--allow-non-loopback`, not for the agent driving it. The answer is a `refused` text instead of an exit code.
 

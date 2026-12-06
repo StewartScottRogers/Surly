@@ -25,7 +25,7 @@ include::.generated/solution.adoc[]
 
 A server with only `http://[::1]:0` is closed to IPv4. A request to `127.0.0.1` at its port finds nothing listening, and `SendAsync` throws a `CurlException` whose `Code` is `CouldntConnect`, 7, the exit code `curl` gives. That is how a test shows an IPv6-only server and a client that must fall back.
 
-The bare address is wrong on both sides. A listen URL `http://::1:0` makes `StartAsync` throw `SurlServerStartException` with `ExitCode` `MalformedUrl`, 3, the code `surl` would exit with, and nothing is bound. A request to `http://::1:port/` is the same mistake for the client: its colons are read as a port, and `SendAsync` throws `CurlException` with `Code` `UrlMalformat`, 3, before it connects. The program{apos}s own exit code, `1`, is its choice.
+The bare address is wrong on both sides. A listen URL `+http://::1:0+` makes `StartAsync` throw `SurlServerStartException` with `ExitCode` `MalformedUrl`, 3, the code `surl` would exit with, and nothing is bound. A request to `+http://::1:port/+` is the same mistake for the client: its colons are read as a port, and `SendAsync` throws `CurlException` with `Code` `UrlMalformat`, 3, before it connects. The program{apos}s own exit code, `1`, is its choice.
 
 include::.generated/claims.adoc[]
 

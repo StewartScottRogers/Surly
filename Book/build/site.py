@@ -233,12 +233,13 @@ def write_book_pages(values, index, titles):
                 f'<span class="count">{len(protocols)} protocols</span></summary>'
                 '<p>Every protocol the recipes use, numbered, with the standard that defines it and the recipes that use it.</p>')
     for n, p in enumerate(protocols, 1):
-        keys = [r["key"] for r in index if set(r.get("protocols") or []) & set(p["schemes"])]
+        # Not "keys": that name holds every recipe's key, which the recipe pages below need for their links.
+        in_protocol = [r["key"] for r in index if set(r.get("protocols") or []) & set(p["schemes"])]
         schemes = ", ".join(f"<code>{html.escape(s)}</code>" for s in p["schemes"])
         body.append(f'<details class="fold chapter" id="protocol-{html.escape(p["schemes"][0].replace("+", "-"))}">'
-                    f'<summary><h3>{n}. {html.escape(p["name"])}</h3><span class="count">{len(keys)}</span></summary>'
+                    f'<summary><h3>{n}. {html.escape(p["name"])}</h3><span class="count">{len(in_protocol)}</span></summary>'
                     f'<p>{html.escape(p["summary"])}</p><p>{schemes}. Standard: {html.escape(p["standard"])}.</p><ol>')
-        body += [f'<li><a href="recipes/{k}.html">{html.escape(title_of[k])}</a></li>' for k in keys]
+        body += [f'<li><a href="recipes/{k}.html">{html.escape(title_of[k])}</a></li>' for k in in_protocol]
         body.append("</ol></details>")
     body.append("</details>")
     (OUT / "contents.html").write_text(
@@ -354,6 +355,33 @@ def status_and_parts(index, titles):
     return status, '<ul class="parts">' + "".join(parts) + "</ul>"
 
 
+def check_links(out):
+    """Fail the build if a page links to a file the site lacks, or to an anchor its target page lacks.
+    The recipe pages' cross-references broke unnoticed from 2026-11-29 to 2026-12-06; this keeps it from
+    happening again. External links are not fetched."""
+    pages = list(out.rglob("*.html"))
+    anchors = {p.resolve(): set(re.findall(r'\b(?:id|name)="([^"]+)"', p.read_text(encoding="utf-8"))) for p in pages}
+    broken = []
+    for p in pages:
+        for href in re.findall(r'<a\b[^>]*\bhref="([^"]*)"', p.read_text(encoding="utf-8")):
+            href = html.unescape(href)
+            if href.startswith(SITE_URL):
+                href = str(out / href[len(SITE_URL):])
+            elif re.match(r"^[a-z][a-z0-9+.-]*:", href):
+                continue
+            path, _, frag = href.partition("#")
+            target = (p.parent / path).resolve() if path else p.resolve()
+            if target.is_dir():
+                target = target / "index.html"
+            if not target.exists():
+                broken.append(f"{p.relative_to(out)}: {href} (no such file)")
+            elif frag and target.suffix == ".html" and frag not in anchors.get(target, set()):
+                broken.append(f"{p.relative_to(out)}: {href} (no such anchor)")
+    if broken:
+        sys.exit(f"{len(broken)} broken link(s) in the site, for example:\n  " + "\n  ".join(broken[:20]))
+    print(f"links: every internal link and anchor in {len(pages)} pages resolves")
+
+
 def render_png_and_pdf():
     script = f"""
 const {{chromium}} = require('playwright');
@@ -418,6 +446,7 @@ def main():
     (OUT / "index.html").write_text(cover, encoding="utf-8")
     (OUT / ".nojekyll").write_text("", encoding="utf-8")
     write_book_pages(values, index, titles)
+    check_links(OUT)
     made_images = render_png_and_pdf()
 
     # Distribution copies of the pitch.

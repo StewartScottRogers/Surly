@@ -57,7 +57,7 @@ Every off-site source the recipes lean on, under a stable key. A recipe cites th
 * [[[rfc9000]]] Iyengar, J., Thomson, M. (eds.) _QUIC: A UDP-Based Multiplexed and Secure Transport_, RFC 9000, May 2021. https://www.rfc-editor.org/rfc/rfc9000
 * [[[rfc2326]]] Schulzrinne, H., Rao, A., Lanphier, R. _Real Time Streaming Protocol (RTSP)_, RFC 2326, April 1998. https://www.rfc-editor.org/rfc/rfc2326
 * [[[rfc3550]]] Schulzrinne, H., et al. _RTP: A Transport Protocol for Real-Time Applications_, RFC 3550, July 2003. https://www.rfc-editor.org/rfc/rfc3550
-* [[[openssh-certkeys]]] OpenSSH. _PROTOCOL.certkeys: OpenSSH certificate key formats_. https://cvsweb.openbsd.org/src/usr.bin/ssh/PROTOCOL.certkeys
+* [[[openssh-certkeys]]] OpenSSH. _PROTOCOL.certkeys: OpenSSH certificate key formats_. https://github.com/openssh/openssh-portable/blob/V_9_9_P2/PROTOCOL.certkeys
 * [[[rfc8332]]] Bider, D. _Use of RSA Keys with SHA-256 and SHA-512 in the Secure Shell (SSH) Protocol_, RFC 8332, March 2018. https://www.rfc-editor.org/rfc/rfc8332
 * [[[curl-protocols]]] _Protocols_: every URL scheme the Curl port serves, original and extended, with its specification. https://github.com/StewartScottRogers/Curl/blob/master/Documentation/Protocols.md
 * [[[aws-s3-api]]] Amazon Web Services. _Amazon S3 API Reference_. https://docs.aws.amazon.com/AmazonS3/latest/API/
