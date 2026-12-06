@@ -21,13 +21,13 @@ include::.generated/solution.adoc[]
 
 There is no default certificate: `surl` is secure by default, and a throwaway certificate is one no client can verify, so it is served only on request (<<surl-readme>>). With neither `--cert` nor `--self-signed`, `start_server` is a tool error whose `exit_code` is `58`, and its text names both options. `--self-signed` lets the listener start without a certificate file. The client then has to skip verification: a call that verifies cannot resolve the name, exit `6`, and the same call with `--insecure` resolves it and fetches the page. `--insecure` is for a test only; the Solution keeps verification on.
 
-`add_dns_zone` seeds the zone, its `apex` and its `zone_text`, a master file (<<rfc1035>>) with the start of authority (SOA) and name server (NS) records and one A record, `api`, the orders service, at `127.0.0.1`.
+`add_dns_zone` seeds the zone, its `apex` and its `zone_text`, a master file (<<rfc1035>>) with the start of authority (SOA) and name server (NS) records and one address (A) record, `api`, the orders service, at `127.0.0.1`.
 
 The `curl` tool runs `curl`{apos}s own arguments and answers `exitCode`, `standardOutput` and `standardError` as JavaScript Object Notation (JSON). `--dns-over-tls host:port`, taken from the bound `dns://` URL, is the DoT server on which `curl` looks up the host of the `http://api.example.test` URL (<<curl-manual>>). `--cacert server.pem` trusts the test certificate, which is its own authority, for that lookup. `-s` keeps the progress meter out, `-S` keeps an error in, and `--max-time 10` bounds the call. The answer is the status file, `orders api: up`.
 
 Through the resolver, a name the zone does not hold, `old-api.example.test`, ends the call with exit `6`, `Could not resolve host`. So does `api.example.test` when `--cacert` is left off: the exit code and message do not tell a missing name from an untrusted server.
 
-To tell the two apart, the agent asks for the answer itself. The lookup is the bound `dns://` URL with the name as its path; `--dns-transport tls` speaks DoT, `--cacert` trusts the certificate, and `--dns-json` makes the output one line of JSON (<<curl-manual>>). For `api.example.test` the `status` is `NOERROR` and the A record{apos}s `data.address`, in the `answer` array, is `127.0.0.1`. A second call with `--resolve` connects that name and port to the address while the URL keeps the name; it answers the status file. For `old-api.example.test` the `status` is `NXDOMAIN`, no such name, with no address, and the agent makes no further call. Without `--cacert` this lookup fails with exit `60`, because `curl` cannot verify the certificate.
+To tell the two apart, the agent asks for the answer itself. The lookup is the bound `dns://` URL with the name as its path; `--dns-transport tls` speaks DoT, `--cacert` trusts the certificate, and `--dns-json` makes the output one line of JSON (<<curl-manual>>). For `api.example.test` the `status` is `NOERROR`, no error, and the A record{apos}s `data.address`, in the `answer` array, is `127.0.0.1`. A second call with `--resolve` connects that name and port to the address while the URL keeps the name; it answers the status file. For `old-api.example.test` the `status` is `NXDOMAIN`, no such name, with no address, and the agent makes no further call. Without `--cacert` this lookup fails with exit `60`, because `curl` cannot verify the certificate.
 
 include::.generated/claims.adoc[]
 
@@ -35,6 +35,6 @@ include::.generated/claims.adoc[]
 
 * <<dns-resolve-names-over-tls>> for the same task on the console.
 * <<dns-resolve-names-over-tls-in-csharp>> for the same task in C#.
-* <<dns-point-a-client-at-a-test-zone-from-an-agent>> for `curl`{apos}s own lookups over DNS over HTTPS.
+* <<dns-point-a-client-at-a-test-zone-from-an-agent>> for `curl`{apos}s own lookups over DNS over Hypertext Transfer Protocol Secure (HTTPS).
 * <<dns-read-answers-as-json-from-an-agent>> for reading answers as JSON.
 * <<surl-readme>>, <<curl-manual>>, <<rfc1035>>, <<rfc7858>>.

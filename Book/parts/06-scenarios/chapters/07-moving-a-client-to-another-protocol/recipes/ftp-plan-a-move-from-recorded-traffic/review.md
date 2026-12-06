@@ -1,17 +1,14 @@
 <!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
 # Review: ftp-plan-a-move-from-recorded-traffic
 
-Verdict: accept with fixes
+Verdict: accept
 
-Checked against Book/REVIEW.md, recipe.yml, recipe.adoc, plan-move.cs and verified.yml, with `python3 Book/build/verify.py ftp-plan-a-move-from-recorded-traffic` on the .rel/p23 pins (Surl v0.1.16, surl-mcp 0.1.16, Curl v0.4.0-preview.8, curl-mcp 0.4.0-preview.8, ModelContextProtocol.Core 2.4.0), windows, 2026-12-05: 3 of 3 cases passed as received, 4 of 4 after the fixes.
+Checked against Book/REVIEW.md, recipe.yml, recipe.adoc and verified.yml, with `python3 Book/build/verify.py ftp-plan-a-move-from-recorded-traffic` on the newest `.rel/p*` pins (windows, 2026-12-05): all 4 cases pass (commands, solution, effects, workaround). I made no edits and added no case. The See Also targets and the bibliography keys `sftp-draft` and `rfc4217` exist.
 
 ## Findings
 
-1. Added a missing case, `effects`. The Discussion said `-T --append` appends over SFTP, but the trial only checked exit `0`, and nothing showed what the refused rename left behind. The case reads `in/log.txt` (old line, then the appended one) and `in/upload.csv` (unchanged) after the SFTP trials. It needed an `effects` mode and its header comment line in plan-move.cs. The three existing cases are unchanged.
-2. Fixed: "`-k` in place of `--ssl-reqd`" was wrong. SFTP is encrypted from the start, so `--ssl-reqd` and `--cacert` drop out; `-k` skips the host key check.
-3. Fixed: `reset_server` runs once, before the trials, which then build on each other. "Each SFTP trial meets the files the job met" now says the trials start from those files.
-4. Fixed: the rename refusal had no reason. The Discussion now cites the SFTP draft (`sftp-draft`), which makes an existing new name an error. No `surl` option that changes this was tried, and the recipe claims none.
-5. Fixed: the workaround now says that, unlike one `RNTO`, `rm` then `rename` leaves a moment with no `in/upload.csv`.
-6. Fixed: "each file's size and date" went past the case, which lists one file; now "the report's". Added that the listing date (month, day, time or year) is coarser than the seconds `MDTM` answers.
-7. Fixed: `SIZE` and `MDTM` are defined in RFC 3659, not RFC 959; added `rfc3659` to the references, the citation and See Also.
-8. Fixed: spelled out Uniform Resource Locator (URL) and JavaScript Object Notation (JSON); `--cert` and `--key` now read as a certificate and its private key.
+1. Fitness: the Problem is the reader's (read the FTP commands a client uses, try each over SFTP, report gaps) and the Solution does that and no more. No option is there only to pass the test.
+2. Truth: each Discussion claim traces to a case. The command list, the `SIZE` that came with `RETR`, and `MDTM` coming from `-I` follow from `commands`. The rename replacing the file follows from `commands`. The exit `21` refusal, the `-I` gap and the unchanged `in/upload.csv` follow from `solution` and `effects`. Both workarounds follow from `workaround`. The refusal gets its reason (the SFTP draft) and says no loosening option was tried.
+3. Nit, not fixed: "A file's bytes travel in the same record, between the server's `150` and its next reply" has no case of its own. It explains how to parse `get_exchanges` and is the only claim of that kind. An author may add a case that shows the `150` line, or cut the sentence.
+4. Reader: acronyms are spelled out on first use; the FTP command names are protocol verbs, not acronyms. The recipe reads alone. The voice is plain, with no exclamation marks, "simply" or "just".
+5. Machine: the case ids and claims are specific enough to port from, and the Problem sentence is enough to select the recipe from the index.

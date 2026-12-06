@@ -1,9 +1,16 @@
 <!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
 # Review: surl-count-the-faults-that-fired
-Verdict: drafted, ready for review
-Checked against local builds on 2026-11-21 (not releases): surl 1.0.0 (Surl commit 9ad60d80c), Curl port (Curl commit 7d167fa10a), dotnet 11.0.100, Surl.Api 1.0.0, Curl.Api 0.2.0: 3 of 3 cases pass on windows.
-## Findings
-1. One server, http and ftp listeners, four rules; FaultApplied per RuleId vs Faults.List().
-2. Finding: SurlFaultRule.Item gives 'error;scheme=http;path=%2Freport.txt;reply=503' (path percent-encoded, times dropped); expected the rule as given. Claimed as observed.
-3. A wrong password does not spend refuse-login (see ftp-retry-after-a-refused-login-in-csharp); here the password is right.
-Re-pinned to Surl a423807a5d / Curl 0680b97577: SurlFaultRule.Item keeps / in path= (Surl BL-1539); finding 2's percent-encoding is fixed, times still left out.
+
+Verdict: accept with fixes
+
+Checked against Book/REVIEW.md (items 1 to 12), with `python3 Book/build/verify.py surl-count-the-faults-that-fired` run on the newest pin (Surl.Api 0.1.16, Curl.Api 0.4.0-preview.11, dotnet 11.0.100, windows): verified, 3 of 3 cases pass. This replaces the earlier review, which was written against older local builds.
+
+1. Fitness: the Problem is the reader's (a test passes without proving each fault was met) and the Solution answers it exactly: count `FaultApplied` events per rule, fail on zero. The simplest route the API offers; no option exists only to pass the test. Accept.
+2. Truth, minor fix made: the `f2` bullet said the delay holds "every request under `/slow`". Only one request is tested. Reworded to "a request", with the true statement that the rule has no `Times`, so it stays in force (case `solution` shows `remaining no limit`).
+3. Truth, minor fix made: the `f3` bullet stated the reply `530` as fact. No case shows it; the client only sees `LoginDenied`. Reworded to say what the case proves and to cite <<rfc959>> for `530` as the defined reply.
+4. Truth, left as is: `Item` is described as "the rule written as `surl --fault` takes it". The cases show the string, not that `surl --fault` accepts it. Low risk; a later revision could add a case or soften the sentence.
+5. Truth, left as is: `AllowPlaintextAuthentication = true` is explained, but the Discussion does not say the server refuses plaintext passwords by default or why, and no case shows the refusal (item 7). Acceptable here because the refusal is not this recipe's subject; a one-sentence pointer to a recipe that covers it would help.
+6. Reader: acronyms are spelled out (HTTP, FTP); `RecvError` and `LoginDenied` are API names. Cross-references in See Also are pointers only and all three keys exist. Voice is plain; no exclamation marks, "simply" or "just".
+7. Machine: case ids (`solution`, `rule-never-fired`, `what-each-event-says`) and claims give exact stdout and exit codes, enough for a port to implement without the prose. The Problem sentence is enough for an index search.
+
+No cases were changed or added.

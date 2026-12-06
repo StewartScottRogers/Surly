@@ -87,9 +87,36 @@ cases:
       stdout-matches: '\Arefused: curl code 22 \w+: .*Not authorized'
 
   - id: token-as-password-refused
-    claim: It refuses an empty user name with the token as the password the same way, so no CurlAuthenticationOptions logs in to a token account.
+    claim: It refuses an empty user name with the token as the password the same way.
     program: program.cs
     args: ["socketios", "", "tok123", "token"]
+    timeout: 60
+    expect:
+      exit: 22
+      stdout-matches: '\Arefused: curl code 22 \w+: .*Not authorized'
+
+  - id: token-as-bearer-joins
+    claim: The same token account joins when the token is sent as XOAuth2Bearer (curl --oauth2-bearer), and the server judged the login accepted.
+    program: program.cs
+    args: ["socketios", "", "tok123", "token", "bearer"]
+    timeout: 60
+    expect:
+      exit: 0
+      stdout: "joined: [\"chat\",\"hi\"]; login accepted True\n"
+
+  - id: wrong-bearer-refused
+    claim: A wrong token sent as XOAuth2Bearer is refused with code 22 and Not authorized.
+    program: program.cs
+    args: ["socketios", "", "wrongtok", "token", "bearer"]
+    timeout: 60
+    expect:
+      exit: 22
+      stdout-matches: '\Arefused: curl code 22 \w+: .*Not authorized'
+
+  - id: bearer-over-plain-refused
+    claim: Over plain socketio the right token as XOAuth2Bearer is refused the same way, because the server will not take a token in the clear.
+    program: program.cs
+    args: ["socketio", "", "tok123", "token", "bearer"]
     timeout: 60
     expect:
       exit: 22

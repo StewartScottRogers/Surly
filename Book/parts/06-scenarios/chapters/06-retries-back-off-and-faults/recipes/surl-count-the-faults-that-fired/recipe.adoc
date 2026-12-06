@@ -20,8 +20,8 @@ include::.generated/solution.adoc[]
 The server listens on `http://` and `ftp://` from one `SurlServerOptions`, so both share one `SurlAccount`, `app`, and one set of files; `server.BoundUrls` gives the two URLs in that order. `AllowPlaintextAuthentication = true` lets it check a password sent in clear, as it is over both plain listeners. Rules in `SurlServerOptions.Faults` are numbered in the order added:
 
 * `f1`, `SurlFault.ProtocolError("503")` with `Scheme = "http"`, `Path = "/report.txt"` and `Times = 2`, answers the first two requests for that path `503 Service Unavailable` (<<rfc9110>>).
-* `f2`, `SurlFault.Delay` with `Stage`, a `FaultStage`, set to `Command` and `Path = "/slow"`, holds every request under `/slow` 300 milliseconds and then serves it.
-* `f3`, `SurlFault.RefuseLogin()` with `Scheme = "ftp"` and `Times = 1`, refuses the first FTP login, `530` (<<rfc959>>).
+* `f2`, `SurlFault.Delay` with `Stage`, a `FaultStage`, set to `Command` and `Path = "/slow"`, holds a request under `/slow` 300 milliseconds and then serves it; it has no `Times`, so it stays in force.
+* `f3`, `SurlFault.RefuseLogin()` with `Scheme = "ftp"` and `Times = 1`, refuses the first FTP login, which the client sees as `LoginDenied`; <<rfc959>> defines `530` as the reply for a failed login.
 * `f4`, `SurlFault.DropConnection()` at the command stage with `Path = "/export.csv"`, closes the connection instead of answering.
 
 The client is a stand-in for the one under test: each request comes from a new `CurlClient`, with the account in `CurlAuthenticationOptions` on the `CurlRequest`. A `503` and a `200` are statuses on the `CurlResponse`; the refused login and the dropped connection throw a `CurlException`, `LoginDenied` and `RecvError`. The program prints what it saw, but that alone does not prove much: a delay of 300 milliseconds looks like a normal answer, and a test that never asked for `/export.csv` would see no failure to miss.

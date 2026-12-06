@@ -24,7 +24,7 @@ include::.generated/solution.adoc[]
 
 ==== Discussion
 
-`surl` reads the zone from `--directory`, the master file `site/.surl/dns/example.test.zone`, named for its apex (<<surl-readme>>, <<rfc1035>>). It holds the apex{apos}s start of authority (SOA) and name server (NS) records and one A record, `api`, the orders service, at `127.0.0.1`; `status.txt` in the same folder is what the `http://` listener on the second port serves.
+`surl` reads the zone from `--directory`, the master file `site/.surl/dns/example.test.zone`, named for its apex (<<surl-readme>>, <<rfc1035>>). It holds the apex{apos}s start of authority (SOA) and name server (NS) records and one address (A) record, `api`, the orders service, at `127.0.0.1`; `status.txt` in the same folder is what the `http://` listener on the second port serves.
 
 `--dns-transport tls` makes the `dns://` listener speak DoT: TLS from the first byte, then each DNS message behind a two-byte length, as over the Transmission Control Protocol (TCP) (<<surl-readme>>, <<rfc7858>>). TLS needs a certificate, `--cert server.pem` with `--key server.key`, which `openssl` made before the server started, naming `127.0.0.1`. Without one `surl` will not start, exit `58`, and tells you to give `--cert` or `--self-signed`. Plain TCP and TLS cannot share a port, since the first bytes of a connection could be either: `--dns-transport tcp,tls` on one port is refused, exit `2`. This recipe serves its zone over DoT; for plain queries, see <<dns-look-up-a-name>>.
 
@@ -40,6 +40,6 @@ include::.generated/claims.adoc[]
 
 * <<dns-resolve-names-over-tls-in-csharp>> for the same task in C#.
 * <<dns-resolve-names-over-tls-from-an-agent>> for the same task run by an agent.
-* <<dns-point-a-client-at-a-test-zone>> for `curl`{apos}s own lookups over DNS over HTTPS.
+* <<dns-point-a-client-at-a-test-zone>> for `curl`{apos}s own lookups over DNS over Hypertext Transfer Protocol Secure (HTTPS).
 * <<dns-look-up-a-name>> for plain DNS queries.
 * <<surl-readme>>, <<curl-manual>>, <<rfc1035>>, <<rfc7858>>.

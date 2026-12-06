@@ -4,12 +4,12 @@
 schema: 2
 key: imap-test-a-shared-team-folder-in-csharp
 title: Testing a Shared Team Folder in C#
-protocols: [imap, smtp]
+protocols: [imap]
 tier: scenarios
 surface: csharp
 api-types: [SurlServer, SurlServerOptions, SurlServerMail, SurlSeedRefusedException, CurlClient, CurlRequest, CurlResponse, CurlContent, CurlAuthenticationOptions, CurlException]
 exit-codes: [0, 1]
-references: [surl-readme, rfc2195, rfc9051]
+references: [surl-readme, rfc9051]
 
 fixtures: {}
 
@@ -18,7 +18,7 @@ fixtures: {}
 cases:
   - id: solution
     role: solution
-    claim: ann appends the notice to Shared/team with a Curl.Api PUT, bob and ann both read its Subject with Curl.Api, bob's STORE answers \Flagged, ann's SEARCH FLAGGED finds UID 1, the store lists UID 1 with \Seen and \Flagged, and the program exits 0.
+    claim: ann appends the notice to Shared/team with a Curl.Api PUT, bob and ann both read its Subject with Curl.Api, bob's STORE, sent with CustomRequest on message number 1, answers \Flagged, ann's SEARCH FLAGGED finds message number 1, the store lists UID 1 with \Seen and \Flagged, and the program exits 0 because the search answers * SEARCH 1.
     program: team-folder.cs
     args: []
     expect:
@@ -40,11 +40,3 @@ cases:
     expect:
       exit: 1
       stdout: "not delivered: Mail: Mail for team@example.com was refused: NoSuchAccount.\n"
-
-  - id: curl-store
-    claim: Curl.Api cannot send STORE; an HttpMethod holding an IMAP command with arguments throws FormatException before any request.
-    program: team-folder.cs
-    args: [curl-store]
-    expect:
-      exit: 1
-      stdout: "FormatException: The format of the HTTP method is invalid.\n"

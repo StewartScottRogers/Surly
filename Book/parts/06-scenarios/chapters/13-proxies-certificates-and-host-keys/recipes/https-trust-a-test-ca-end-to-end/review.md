@@ -1,8 +1,12 @@
 <!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
 # Review: https-trust-a-test-ca-end-to-end
-Verdict: drafted, ready for review
-Checked against local builds on 2026-11-25 (not releases): surl 1.0.0 (Surl v0.1.8, 9f8005dff), Curl port 8.22.0 (Curl 2145a49eae), Surl.Api, Curl.Api, surl-mcp and curl-mcp from the same pins: 10 of 10 cases pass on windows.
-## Findings
-1. Self-review against REVIEW.md; no independent reviewer yet. Every Discussion claim is a case or cited.
-2. Two surls because surl serves one --cert per process; the mail one serves SMTPS and IMAPS. A third (stray) carries a certificate another CA signed: --cacert ca.pem refuses it 60, -k accepts it (the loosening shown both ways).
-3. Windows Schannel needs --ssl-no-revoke even for a leaf signed directly by the root (60 'revocation status is unknown' without); that case is [windows]; Linux and macOS not probed, CI checks the rest.
+Verdict: accept
+Checked against Book/REVIEW.md, reading recipe.yml, recipe.adoc and verified.yml (status verified, 2026-12-06, surl 0.1.16, curl 8.23.0, windows only, all 10 cases pass); I did not re-run verify. The See Also targets and the bibliography keys (`rfc5280`, `rfc8314`) exist. I changed nothing.
+
+1. Fitness (1-3): the Solution does what the Problem asks, and the Problem is in the reader's words. The Problem names HTTPS and SMTPS, and the IMAPS read is only the proof that the mail arrived. The options are all used by a case. `-k` appears only as the thing the recipe refuses to use, and `insecure-hides-it` backs it.
+2. Truth (4-6): every Discussion claim traces to a case: trust and exit 0 (`solution`, `smtps-send`, `imaps-read`), exit 60 without the CA (`https-without-the-ca`, `smtps-without-the-ca`), the stray server (`other-authority-refused`, `other-authority-not-in-chain`), `-k` (`insecure-hides-it`), `--ssl-no-revoke` (`windows-checks-revocation`). Every option used is explained as it is used here. Two statements rest on citation or advice, not a case, and are acceptable as written: "`surl` serves one `--cert` per process" (cites `surl-readme`) and "keep `ca.key` out of the test folder" (advice, not a claim about the programs).
+3. Truth (5), non-blocking: the claim text of `smtps-without-the-ca` says "nothing is sent", but the case checks only exit 60 and empty stdout. It does not look in the mailbox. The Discussion says only that the send exits `60`, so the prose does not overreach. A later revision could tighten the claim or add an IMAPS read that finds no message. I left the case alone, as the rules require.
+4. Truth (7): the Discussion says why curl refuses (the server is unverified without a trusted authority) and names the loosening option, `-k`, with its cost. It does not say that exit 60 is curl's code for a failed certificate check. The tests show the number but not the meaning. Minor; the claims block lists the exit code.
+5. Reader (8-10): the recipe reads alone. Acronyms are spelled out on first use (HTTPS, SMTPS, CA, IMAPS, TLS). `SAN` is not used as an acronym; `subjectAltName` appears only as the extension name. No exclamation marks, "simply" or "just". The voice is dry.
+6. Machine (11-12): the Problem sentence names both protocols and the single-CA constraint, which is enough to pick this recipe from the index. The case ids and claims are specific enough to port, and the `platforms: [windows]` case marks the one platform difference.
+7. Coverage note: the verification has run on Windows only. Section 4 of AI.md expects all three platforms before a move out of a preview tier. This recipe is in `scenarios`, so it does not block acceptance, but the Linux and macOS runs should come from CI.

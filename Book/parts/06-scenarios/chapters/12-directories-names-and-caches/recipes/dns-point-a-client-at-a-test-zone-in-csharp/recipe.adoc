@@ -19,7 +19,7 @@ include::.generated/solution.adoc[]
 
 `SurlServerOptions` is `surl`{apos}s command line as properties (<<surl-readme>>). `ListenUrls` holds a `dns://` and an `http://` URL on port 0, so the system picks two free ports; `BoundUrls` lists them in that order. `AdditionalArguments` carries `--dns-transport https`, which has no property of its own: the DNS listener then answers DoH, Transport Layer Security (TLS) from the first byte and one resource, `/dns-query`. `SelfSigned` is `--self-signed`, a certificate the server makes for itself, a loosening for a test on one machine. `Files` holds the status file the service answers with.
 
-`SurlServerZones.AddZoneAsync` seeds the zone as master-file text under its apex (<<rfc1035>>): the SOA and NS records and one A record, `api`, the orders service, at `127.0.0.1`.
+`SurlServerZones.AddZoneAsync` seeds the zone as master-file text under its apex (<<rfc1035>>): the start-of-authority (SOA) and name-server (NS) records and one address (A) record, `api`, the orders service, at `127.0.0.1`.
 
 The client{apos}s settings are a `CurlClientOptions` for every request it sends (<<curl-readme>>). `CurlNetworkOptions.DohUrl`, `curl`{apos}s `--doh-url`, sends the client{apos}s name lookups to the server{apos}s `/dns-query` instead of the machine{apos}s resolver. `CurlTlsOptions` with a `CurlTlsPeerOptions` whose `CertificateAuthorityBlob` is `SelfSignedCertificatePem` trusts exactly the certificate this server made, and the DoH lookup uses that trust too, so verification stays on. `Timeout` bounds each transfer at ten seconds.
 

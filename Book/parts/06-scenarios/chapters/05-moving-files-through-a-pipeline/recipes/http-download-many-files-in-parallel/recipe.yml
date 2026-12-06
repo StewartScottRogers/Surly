@@ -33,7 +33,7 @@ servers:
 cases:
   - id: solution
     role: solution
-    claim: With --parallel-max 6, below the server's per-address limit of 8, curl fetches all fifty files at once in groups of eight, each 200 with all 100000 bytes, and exits 0.
+    claim: With --parallel-max 6, below the server's per-address limit of 8, curl fetches all fifty files, no more than six at a time, each 200 with all 100000 bytes, and exits 0.
     run: curl -s -f --parallel --parallel-max 6 --create-dirs -o "out/f#1.bin" -w "%{http_code} %{size_download}\n" "http://127.0.0.1:{{port}}/f[1-50].bin"
     expect:
       exit: 0
@@ -47,7 +47,7 @@ cases:
       stdout: ""
 
   - id: default-is-over-the-limit
-    claim: Without --parallel-max, curl starts up to 50 transfers at once; surl answers the connections past eight 503 Service Unavailable with an empty body, and with -f curl exits 22.
+    claim: Without --parallel-max, curl starts up to 50 transfers at once; surl answers the connections past eight 503 Service Unavailable; with -f curl saves nothing for them and exits 22.
     run: curl -s -f --parallel -o {{null}} -w "%{http_code} %{size_download}\n" "http://127.0.0.1:{{port}}/f[1-50].bin"
     expect:
       exit: 22

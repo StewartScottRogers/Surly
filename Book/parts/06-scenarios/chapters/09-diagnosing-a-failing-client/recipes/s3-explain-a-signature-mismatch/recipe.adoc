@@ -17,7 +17,7 @@ include::.generated/solution.adoc[]
 
 ==== Discussion
 
-`start_server` takes the listen URL and, in `arguments`, `surl`{apos}s own options (<<surl-readme>>). `s3://` is served over Transport Layer Security (TLS), so `--cert` and `--key` name a certificate made in setup, which names any bucket{apos}s host in `us-east-1`; `--user` is the access key ID and its secret, and `files` puts `hello.txt` in the bucket `photos`.
+`start_server` takes the listen URL and, in `arguments`, `surl`{apos}s own options (<<surl-readme>>). `s3://` is served over Transport Layer Security (TLS), so `--cert` and `--key` name a certificate made in setup, which names any bucket{apos}s host in `us-east-1`; `--user` is the access key identifier and its secret, and `files` puts `hello.txt` in the bucket `photos`.
 
 An S3 request is signed with Signature Version 4 (<<aws-s3-api>>). The client builds a canonical request, the method, the path, the query, the headers it chooses to sign and the hash of the body, hashes it into a string to sign with the date and a scope of date, region and service, and signs that with a key derived from the secret. The `Authorization` header carries the scope, the names of the signed headers and the signature; the server builds the same canonical request from what arrived and compares. A part signed differently and a wrong secret get the same answer here, `403 SignatureDoesNotMatch`, so the answer alone does not say which part.
 

@@ -95,3 +95,11 @@ cases:
     expect:
       exit: 22
       stdout: "report.txt: 503, retries 0\n"
+
+  - id: no-retry-requests
+    claim: Under a client that never retries, the server counts one request for each of the four paths.
+    program: retry-policy.cs
+    args: ["none", "requests"]
+    expect:
+      exit: 22
+      stdout: "requests: report.txt 1, missing.txt 1, locked.txt 1, broken.txt 1\n"

@@ -7,7 +7,7 @@ include::.generated/attributes.adoc[]
 
 ==== Problem
 
-Your test keeps `surl`{apos}s verbose log as evidence, and its clients log in to services through `surl`{apos}s SOCKS5 proxy. You want to see that those logins are masked in the proxy{apos}s log, not written in clear.
+Your test keeps `surl`{apos}s verbose log as evidence, and its clients log in to services through `surl`{apos}s Socket Secure version 5 (SOCKS5) proxy. You want to see that those logins are masked in the proxy{apos}s log, not written in clear.
 
 ==== Solution
 
@@ -26,11 +26,11 @@ grep -E "< (USER|PASS) " proxy.log
 
 SOCKS5 relays a Transmission Control Protocol (TCP) connection: the client names a host and port, the proxy connects there, and from then on it passes bytes both ways without being told what protocol they are (<<rfc1928>>). So a login made through the proxy crosses it, and a proxy that logs what it relays would log the password. `surl`{apos}s does not.
 
-Two `surl` processes play the test network (<<surl-readme>>). The first serves the folder `site` (`--directory site`) over the Hypertext Transfer Protocol (HTTP) and the File Transfer Protocol (FTP) on `localhost`, with one account, `--user app:s3cret-pw`. A login over plain HTTP is refused unchecked by default, because the password would cross in clear; `--allow-plaintext-auth` lets this test service check it anyway. The second is the proxy alone, on `socks5h://127.0.0.1`, with `-v` for a verbose log and `--log-file proxy.log` to write it to a file, so the log holds the proxy{apos}s exchanges and nothing else. The proxy asks for no login of its own.
+Two `surl` processes play the test network (<<surl-readme>>). The first serves the folder `site` (`--directory site`) over the Hypertext Transfer Protocol (HTTP) and the File Transfer Protocol (FTP) on `localhost`, with one account, `--user app:s3cret-pw`. A login over plain HTTP is refused unchecked by default, because the password would cross in clear; `--allow-plaintext-auth` lets this test service check it anyway. The second is the proxy alone, on `socks5h://127.0.0.1`, with `-v` for a verbose log and `--log-file proxy.log` to write it to a file. The proxy asks for no login of its own.
 
 `curl` names the proxy with `-x socks5h://127.0.0.1:<port>`, the `h` meaning the proxy resolves `localhost`; `-u app:s3cret-pw` is the login, and `-s` hides the progress meter (<<curl-manual>>). Over FTP `curl` sends it as `USER app` then `PASS s3cret-pw` (<<rfc959>>), and fetches `hello.txt`. Over HTTP, with `--basic`, it sends `Authorization: Basic` and the user name and password in base64, `YXBwOnMzY3JldC1wdw==` (<<rfc7617>>). Both fetches work.
 
-The proxy{apos}s log writes each relayed line with its exchange number and `<` for what the client sent. The FTP login appears as `USER app` and `PASS ****`: the user name as sent, the password masked. The HTTP request appears with its request line as sent, `GET /hello.txt HTTP/1.1`, and `Authorization: Basic ****`, the scheme kept and the credentials masked. Every other line is written as it crossed, so the log still shows who logged in to what. Neither the password nor its base64 form appears anywhere in the log: `grep -c` counts no line holding either and exits 1.
+The proxy{apos}s log writes each relayed line with its exchange number and `<` for what the client sent. The FTP login appears as `USER app` and `PASS ****`: the user name as sent, the password masked. The HTTP request appears with its request line as sent, `GET /hello.txt HTTP/1.1`, and `Authorization: Basic ****`, the scheme kept and the credentials masked. The user name stays in the log, so it still shows who logged in. Neither the password nor its base64 form appears anywhere in the log: `grep -c` counts no line holding either and exits 1.
 
 `--trace-ascii proxy.trace`, on a second proxy, keeps a full trace of every byte instead of the log, and masks the same way: the relayed login is the line `0000: PASS ****`, and the password is nowhere in the trace.
 

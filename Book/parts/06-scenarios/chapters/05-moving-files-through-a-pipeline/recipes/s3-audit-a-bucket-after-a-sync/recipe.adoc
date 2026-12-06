@@ -17,7 +17,7 @@ include::.generated/solution.adoc[]
 
 ==== Discussion
 
-`start_server` takes the S3 listen Uniform Resource Locator (URL), `s3://127.0.0.1:0`, with `--cert` and `--key` from `setup:` (S3 is Transport Layer Security (TLS) from the first byte), `--user` for the access key and secret that signs requests, and two options that loosen the server, `--allow-uploads` and `--list-directories`. `files` seeds the bucket: each top-level folder is a bucket, and `reports/old.csv` is an object a past run left behind. The answer holds `server_id`, which every other `surl-mcp` tool takes, and `bound_urls`.
+`start_server` takes the S3 listen Uniform Resource Locator (URL), `s3://127.0.0.1:0`, with `--cert` and `--key` from `setup:` (the S3 listener here is Transport Layer Security (TLS), so the client needs the certificate), `--user` for the access key and secret that signs requests, and two options that loosen the server, `--allow-uploads` and `--list-directories`. `files` seeds the bucket: each top-level folder is a bucket, and `reports/old.csv` is an object a past run left behind. The answer holds `server_id`, which the other `surl-mcp` tools used here take, and `bound_urls`.
 
 The sync is one `curl` call with a `-T file s3://reports/name` pair for each file. `s3://reports/a.csv` names the bucket as the host, so `--connect-to ::127.0.0.1:port` routes it to the server and `--cacert server.pem` trusts the certificate, which the setup made to cover every bucket{apos}s host name; `-u` signs with the access key; `-sS` hides the progress meter and keeps the error message. The tool answers `exitCode` `0`, and the audit does not take that as proof.
 

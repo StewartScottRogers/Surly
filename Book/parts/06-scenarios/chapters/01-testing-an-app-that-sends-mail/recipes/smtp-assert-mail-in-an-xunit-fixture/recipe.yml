@@ -9,7 +9,7 @@ tier: scenarios
 surface: csharp
 api-types: [SurlServer, SurlServerOptions, SurlServerMail, SurlMessagePage, SurlMessageSummary, SurlMailMessage, CurlClient, CurlRequest, CurlResponse, CurlMailOptions, CurlContent, CurlAuthenticationOptions]
 exit-codes: [0, 1]
-references: [surl-readme, rfc5321]
+references: [surl-readme, rfc5321, xunit-shared-context]
 
 fixtures: {}
 
@@ -17,7 +17,7 @@ fixtures: {}
 cases:
   - id: solution
     role: solution
-    claim: With one server for both tests and a reset before each, each sign-up test finds exactly one welcome mail in the whole store, to the address it signed up, and both pass; the program exits 0.
+    claim: With one server for both tests, a catch-all mailbox and a reset before each, each sign-up test finds exactly one welcome mail in the whole store, to the address it signed up, and both pass; the program exits 0.
     program: mail-fixture.cs
     args: []
     expect:
@@ -39,3 +39,19 @@ cases:
     expect:
       exit: 1
       stdout: "PASS Signup_sends_one_welcome_mail\nFAIL Second_signup_sees_only_its_own_mail: the server holds [ann@example.com: Welcome to Example; bob@example.com: Welcome to Example], want [bob@example.com: Welcome to Example]\n"
+
+  - id: stranger
+    claim: An app that also mails an address in the domain that has no mailbox fails both tests, because the catch-all mailbox holds that copy and the assertion lists it beside the wanted mail.
+    program: mail-fixture.cs
+    args: [stranger]
+    expect:
+      exit: 1
+      stdout: "FAIL Signup_sends_one_welcome_mail: the server holds [ann@example.com: Welcome to Example; catchall@example.com: Welcome to Example], want [ann@example.com: Welcome to Example]\nFAIL Second_signup_sees_only_its_own_mail: the server holds [bob@example.com: Welcome to Example; catchall@example.com: Welcome to Example], want [bob@example.com: Welcome to Example]\n"
+
+  - id: wrong-person
+    claim: An app that mails the other known person fails both tests, and each failure shows the mail in the wrong mailbox next to the one wanted.
+    program: mail-fixture.cs
+    args: [wrong-person]
+    expect:
+      exit: 1
+      stdout: "FAIL Signup_sends_one_welcome_mail: the server holds [bob@example.com: Welcome to Example], want [ann@example.com: Welcome to Example]\nFAIL Second_signup_sees_only_its_own_mail: the server holds [ann@example.com: Welcome to Example], want [bob@example.com: Welcome to Example]\n"

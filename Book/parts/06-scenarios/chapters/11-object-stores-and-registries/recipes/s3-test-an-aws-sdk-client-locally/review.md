@@ -1,9 +1,13 @@
 <!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
 # Review: s3-test-an-aws-sdk-client-locally
-Verdict: drafted, ready for review
-Checked against local builds on 2026-11-24 (not releases): surl 1.0.0 (Surl v0.1.5, d64faa4bb), Curl port 8.22.0 (Curl 2145a49eae), Surl.Api 1.0.0, Curl.Api 0.2.0, surl-mcp 1.0.0, curl-mcp 0.1.0.0: 4 of 4 cases pass on windows.
-## Findings
-1. Self-review against REVIEW.md; no independent reviewer yet. Every Discussion claim is a case or cited.
-2. AWSSDK.S3 4.1.2 added to build/packages.yml (the only non-Surly package so far).
-3. Finding for Surl: the SDK's default PutObject (aws-chunked, STREAMING-AWS4-HMAC-SHA256-PAYLOAD-TRAILER, CRC32 trailer) is 501 NotImplemented; the recipe sets RequestChecksumCalculation.WHEN_REQUIRED and claims the 501 as this build's behaviour (case default-checksums). Revisit when surl takes aws-chunked uploads.
-4. Plain HTTP (--s3-plaintext) only; the SDK over TLS with a test certificate not tried.
+Verdict: accept with fixes
+Checked against Book/REVIEW.md, with `python3 build/verify.py s3-test-an-aws-sdk-client-locally` run on windows against the pinned .rel/p26 (Surl.Api 0.1.16, AWSSDK.S3 4.1.2, .NET 11.0.100): verified, 4 of 4 cases pass; `build/lint.py` reports 0 findings after my fixes.
+
+1. Minor fix: acronyms spelled out on first use. The Problem used AWS, SDK and S3-adjacent terms bare; the Solution used HTTP; the Discussion used ID, ETag, MD5 and CRC32 bare. Now: Amazon Web Services (AWS), Software Development Kit (SDK), Hypertext Transfer Protocol (HTTP), identifier (ID), entity tag (`ETag`), Message-Digest algorithm 5 (MD5), 32-bit cyclic redundancy check (CRC32).
+2. Minor fix: removed ", which `127.0.0.1` cannot carry" after `ForcePathStyle`. No case shows a host-style request failing, so it was a guess. The sentence now says only what the solution case does (bucket in the path).
+3. Minor fix: replaced "The server takes that form of upload as AWS does, so the test needs no change ... beyond its endpoint" with "The server takes that form of upload, so in this test the app's client needed no change beyond its endpoint". The comparison with AWS has no case; the rest is the `default-checksums` case.
+4. Minor fix: removed "A test that sees this has a credentials problem, not a server problem." It is advice, not a claim any case proves.
+5. Not fixed, for the author (rubric 7): the Discussion says what `AllowUploads` and `ListDirectories` do but no case shows the refusal without them, and the `wrong-secret` paragraph does not say why the server refuses by default or which option would change it. Satisfied by adding two cases (a put without `AllowUploads`, a list without `ListDirectories`) and a sentence on each default. I did not add them; they are not needed for the Problem as stated.
+6. Not fixed (rubric 4): "The `s3://` listen URL normally speaks TLS from the first byte" has no case here; it is covered by the cited sibling recipe. Satisfied by one case, or by pointing to `s3-serve-a-plain-http-endpoint-in-csharp` at that sentence.
+7. The earlier review.md (finding 3: default checksums answered 501, recipe forced WHEN_REQUIRED) is out of date. The recipe now keeps the SDK defaults and `default-checksums` proves a 200. Nothing to do; noted so no one acts on it.
+8. Fitness, voice and machine checks passed: the Solution is the simplest the two programs offer (no option exists only to pass a test); the Problem and title are findable; case ids and claims are specific (ETag value, header names, status and error codes); no exclamation marks, "simply" or "just"; both See Also keys exist. TLS is spelled out; the SDK over TLS with a test certificate is untried, and the recipe makes no claim about it.

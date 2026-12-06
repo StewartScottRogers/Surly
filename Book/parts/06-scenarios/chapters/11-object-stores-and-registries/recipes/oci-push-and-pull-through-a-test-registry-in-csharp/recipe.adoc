@@ -11,15 +11,15 @@ In a C# test, your build pushes a container image and a deploy step pulls it, an
 
 ==== Solution
 
-Start a `SurlServer` as an Open Container Initiative (OCI) registry, push the image with `Curl.Api`, then pull the manifest, compare its SHA-256 digest with the build{apos}s, and pull and check each blob it names:
+Start a `SurlServer` as an Open Container Initiative (OCI) registry, push the image with `Curl.Api`, then pull the manifest, compare its Secure Hash Algorithm 256 (SHA-256) digest with the build{apos}s, and pull and check each blob it names:
 
 include::.generated/solution.adoc[]
 
 ==== Discussion
 
-`SurlServerOptions` is `surl`{apos}s command line as properties (<<surl-readme>>). `ListenUrls` holds `oci://127.0.0.1:0`, a registry on a free port that speaks the OCI Distribution Specification (<<oci-distribution>>). The listener is Transport Layer Security (TLS) from the first byte (<<rfc8446>>), and `SelfSigned` makes the server generate its own certificate, which it exposes as `SelfSignedCertificatePem`. `Accounts` holds a `SurlAccount` for the build and one for the deploy, and `AllowUploads` lets a login push. The store is in memory, and `server.Files` reads and writes it as the test{apos}s own hand.
+`SurlServerOptions` is `surl`{apos}s command line as properties (<<surl-readme>>). `ListenUrls` holds `oci://127.0.0.1:0`, a registry on a free port that speaks the OCI Distribution Specification (<<oci-distribution>>). The listener speaks Transport Layer Security (TLS, <<rfc8446>>), and `SelfSigned` makes the server generate its own certificate, which it exposes as `SelfSignedCertificatePem`. `Accounts` holds a `SurlAccount` for the build and one for the deploy, and `AllowUploads` lets a login push. `server.Files` reads and writes the store as the test{apos}s own hand.
 
-The client is a `CurlClient`. Each `CurlRequest` carries `CurlTlsOptions` whose `CurlTlsPeerOptions` trust exactly the server{apos}s certificate through `CertificateAuthorityBlob`, so verification stays on, and an account in `Authentication`, with which `Curl.Api` logs in at the registry{apos}s token endpoint for a Bearer token. A URL that ends `@sha256:DIGEST` is a blob and one that ends `:1.0` a manifest; `HttpMethod.Put` with a `Body` made by `CurlContent.FromBytes` pushes, and `HttpMethod.Get` pulls.
+The client is a `CurlClient`. Each `CurlRequest` carries `CurlTlsOptions` whose `CurlTlsPeerOptions` trust exactly the server{apos}s certificate through `CertificateAuthorityBlob`, so verification stays on, and an account in `Authentication`, with which `Curl.Api` logs in at the registry{apos}s token endpoint for a Bearer token. A URL that ends `:1.0` names a manifest by its tag, and one that ends `@sha256:DIGEST` names content by its digest, here a blob or, in the pinned deploy, the manifest; `HttpMethod.Put` with a `Body` made by `CurlContent.FromBytes` pushes, and `HttpMethod.Get` pulls.
 
 The build makes the image in code: the empty config `{}`, one layer, and a manifest, a JavaScript Object Notation (JSON) document naming both by digest and size (<<oci-image-spec>>). It pushes the blobs first and the manifest last, under the tag `1.0`, and keeps the manifest{apos}s digest, the SHA-256 of its bytes. The deploy pulls `:1.0`, hashes the body, and compares: they agree, and so does the `Docker-Content-Digest` header of the `CurlResponse`. It then pulls the config and the layer by digest and checks that each is the size the manifest gives and hashes to its name, and the test passes.
 

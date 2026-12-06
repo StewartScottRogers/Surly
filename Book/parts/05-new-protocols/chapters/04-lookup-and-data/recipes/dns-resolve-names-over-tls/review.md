@@ -1,15 +1,14 @@
 <!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
 # Review: dns-resolve-names-over-tls
-Verdict: send back
-Checked against `Book/REVIEW.md`, `recipe.yml`, `recipe.adoc`, `verified.yml` and a run of `verify.py` on 2026-12-05 with the `.rel/p23` pins (surl 0.1.16, Curl v0.4.0-preview.8, curl 8.22.0) on windows: 8 of 8 cases pass. Probes outside the cases used the same binaries.
 
-## Findings
-1. Fitness, rubric 3: the Solution is not the simplest one the two programs offer. The case `dns-over-tls-resolver` shows that `curl --dns-over-tls 127.0.0.1:<port> --cacert server.pem http://api.example.test:<port>/status.txt` does the whole task in one call. The Solution instead shows a shell script that runs `curl` twice, parses the answer with `awk` and needs a POSIX shell. The script was written when `--dns-over-tls` ignored `--cacert` (the earlier self-review, finding 2); that limit is gone. To satisfy: make the one-call command the `solution` case and the generated Solution block. Then either drop the script and its two script cases, or keep it in the Discussion as the way to inspect the answer, with finding 2 met. Update the Problem, Solution sentence, `curl-options`, `exit-codes` and the comment above `fixtures` to match.
-2. Truth, rubric 4 and 5: "The script is still the way when the test must see the answer itself, to tell a name the zone does not hold from a lookup that failed" has no case. Probed: with `--dns-over-tls`, both `old-api.example.test` with `--cacert` and `api.example.test` without it exit `6` with `Could not resolve host`. To satisfy: add a case for each, or remove the sentence. The same applies to "It trusts `--cacert` as the transfer does", where only the success half has a case.
-3. Truth, rubric 4: "`--dns-transport tls` makes the `dns://` listener DoT alone" has no case for "alone". Probed: `curl --dns-transport tcp dns://127.0.0.1:<port>/api.example.test` against this listener exits `56` (connection reset) on windows. To satisfy: add that case (and `56` to `exit-codes`), checking the code on all three platforms, or drop "alone".
-4. Reader, rubric 7: the refusal of `--dns-transport tcp,tls` on one port is explained, but not what to do to serve both. To satisfy: say how, with a case, or say that this recipe serves DoT only and point to `dns-look-up-a-name` for plain queries. The untrusted-certificate refusal is adequately answered by `--cacert`.
+Verdict: accept with fixes
 
-## Minor fixes made by the reviewer
-- Spelled out on first use in `recipe.adoc`: HTTP, POSIX, SOA, NS, TCP, URL, TTL; glossed `NXDOMAIN` as "no such name".
-- Cited `rfc7858` (DNS over TLS, already in the bibliography) beside the framing sentence and in See Also, and added it to `references` in `recipe.yml`.
-- No case was added or changed.
+Checked against Book/REVIEW.md, Book/AI.md, recipe.yml, recipe.adoc and verified.yml (verified 2026-12-06 on Windows, surl 0.1.16, curl 8.23.0, all 8 cases pass). I did not re-run verify.py.
+
+1. Fitness (1-3): the Solution is one `curl --dns-over-tls --cacert` call that resolves the name from the zone and fetches the file. It is the simplest route the two programs offer. Every option in recipe.yml (`--directory`, `--cert`, `--key`, `--dns-transport`, `-s`, `-S`, `--max-time`, `--cacert`, `--dns-over-tls`) is explained in the Discussion, and exit codes 0, 2, 6, 58 and 60 are all covered by cases.
+2. Truth (4-7): every Discussion claim maps to a case. The exit-6 collapse (untrusted certificate and missing name give the same code) is shown by `name-not-in-zone` and `resolver-untrusted-certificate`. The refusals (58 with no certificate, 2 for TCP plus TLS on one port) give their reason and name the loosening option (`--self-signed`). The two-byte length framing is cited to the README and RFC 7858, not tested. The citation is acceptable, but a port could not take it from the cases alone.
+3. Reader (8-10), fixed minor: "A record" was not spelled out on first use. It now reads "address (A) record". See Also used "DNS over HTTPS" with HTTPS unexpanded. It now spells out Hypertext Transfer Protocol Secure (HTTPS). Cross-references are pointers only, and all four targets exist. Voice is plain, with no exclamation marks, "simply" or "just".
+4. Machine (11-12): the title and Problem are enough for an index lookup. Case ids and claims are specific. Nit, not required: no case proves that `--cacert` also leaves the later plain-HTTP fetch unaffected. It is irrelevant here because that fetch is plain HTTP.
+5. Note: verified.yml lists only Windows. Linux and macOS verification is pending before the recipe is published on all three platforms.
+
+No cases were changed or added.

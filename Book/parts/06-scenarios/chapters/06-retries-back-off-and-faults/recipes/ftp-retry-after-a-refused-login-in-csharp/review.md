@@ -1,8 +1,12 @@
 <!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
 # Review: ftp-retry-after-a-refused-login-in-csharp
-Verdict: drafted, ready for review
-Checked against local builds on 2026-11-21 (not releases): surl 1.0.0 (Surl commit 9ad60d80c), Curl port (Curl commit 7d167fa10a), dotnet 11.0.100, Surl.Api 1.0.0, Curl.Api 0.2.0: 14 of 14 cases pass on windows, one claim per case (a label argument prints one line).
+Verdict: accept with fixes
+Checked against Book/REVIEW.md (items 1 to 12), recipe.yml (14 cases), recipe.adoc, retry-login.cs and verified.yml (status verified 2026-12-05 on windows: Surly.Surl.Api 0.1.16, Surly.Curl.Api 0.4.0-preview.11, dotnet 11.0.100, 14 of 14 cases pass). I did not re-run verify.py; the cases were read against the program, and the See Also keys and bibliography keys were checked to exist.
+
 ## Findings
-1. Curl.Api has no retry option; the program catches LoginDenied and retries with a new CurlClient.
-2. Found: the server checks the password before refuse-login, so a wrong password never spends the rule (IsRefusedByFault false, Remaining unchanged).
-3. A clear password refused for want of AllowPlaintextAuthentication raises no LoginJudged event and no '530 Login incorrect' line.
+
+1. Fixed (minor): the Discussion said `SurlFault.RefuseLogin()` refuses a login "whatever the password". The cases `wrong-password-not-the-rule` and `wrong-password-keeps-rule` show the server checks the password first, so a wrong one never reaches the rule. Reworded in recipe.adoc to say the rule refuses a login with the right password and that a wrong one is refused before the rule is asked. No case changed.
+2. Open, minor (rubric 7): the Discussion says what `AllowPlaintextAuthentication` changes and that the server refuses the clear password unread, but not why refusal is the default. One sentence on the reason (a password sent in clear can be read on the wire) would satisfy it; I left it out because no case proves that reason and the author should word it or cite a source.
+3. Open, minor (rubric 4): "as `surl --fault refuse-login` does" and "the same log as `surl -v`" have no case here. The console sibling `ftp-retry-after-a-refused-login` runs both commands, so they are true, but a reader of this recipe alone has no case to point to. Acceptable as a pointer; cite the sibling by name or drop the comparisons if a stricter reading is wanted.
+4. Open, minor (rubric 5): "`curl --retry` counts a `530` as a permanent failure" is cited to `curl-manual` and not a case here; the `permanent` case proves only what a client that agrees does. The citation is the right treatment; keep it.
+5. Checked and sound: the Solution solves the stated Problem (one refusal, a wait, a second login); every option and type in the Discussion appears in `api-types`; the case ids are specific and each prints one labelled line, so a port could implement from them; the claims are restated in the Discussion without "always", "never" or "every" beyond what a case shows; FTP is spelled out on first use; no exclamation marks, "simply" or "just"; See Also keys exist.

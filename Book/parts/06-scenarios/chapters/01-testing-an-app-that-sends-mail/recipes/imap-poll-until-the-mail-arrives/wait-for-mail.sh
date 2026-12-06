@@ -8,7 +8,7 @@ while [ "$tries" -gt 0 ]; do
   found=$(printf '%s' "$found" | tr -d '\r')
   case $found in
     "* SEARCH "[0-9]*)
-      echo "found: UID ${found#\* SEARCH }"
+      echo "found: message ${found#\* SEARCH }"
       exit 0 ;;
   esac
   tries=$((tries - 1))

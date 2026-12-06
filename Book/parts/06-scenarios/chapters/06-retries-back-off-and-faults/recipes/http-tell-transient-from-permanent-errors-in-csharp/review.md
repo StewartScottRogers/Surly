@@ -1,6 +1,14 @@
 <!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
 # Review: http-tell-transient-from-permanent-errors-in-csharp
-Verdict: drafted, ready for review
-Checked against local builds on 2026-11-21 (not releases): surl 1.0.0 (Surl commit 9ad60d80c), Curl port (Curl commit 7d167fa10a), dotnet 11.0.100, Surl.Api 1.0.0, Curl.Api 0.2.0: 10 of 10 cases pass on windows, one claim per case (a label argument prints one line).
-## Findings
-1. Policy in the program (Curl.Api has none); requests counted per path in the verbose Log and FaultApplied events per RuleId.
+Verdict: accept with fixes
+Checked against Book/REVIEW.md, recipe.yml, recipe.adoc, retry-policy.cs and verified.yml (verified 2026-12-05 on windows against Surl.Api 0.1.16 and Curl.Api 0.4.0-preview.11, 10 of 10 cases pass). I ran the program with `none requests` and `none "rules applied"` against the pins in .rel/p26 to check the one case I added.
+
+1. Fitness (1 to 3): the Problem is the reader's, names both statuses, and the title and first sentence would be found by a search for transient versus permanent errors. The Solution does what it says and nothing more. Every option in the program is used by the Discussion. Fine as it stands.
+2. Added case, `no-retry-requests` (a missing case, not a change to any existing one): the Discussion said that under a never-retry client "each path is asked for once", and no case backed it. The program prints `requests: report.txt 1, missing.txt 1, locked.txt 1, broken.txt 1` under `none`, so the case asserts exactly that. It has no entry in verified.yml until the verifier runs; lint and verify must be run again.
+3. Minor fix: the sentence became "the server counts each path asked for once", so it says what the case proved (the server's count) and not what the client did.
+4. Minor fix: `ListenUrls` (`http://127.0.0.1:0`) and `BoundUrl` were used in the program but unexplained. One sentence now says port 0 asks the operating system for a free port and `BoundUrl` reports it (rubric item 6).
+5. Truth (4, 5): the other claims map to cases: the 503 retried once (`solution`), 404 and 403 final (`not-found-is-final`, `forbidden-is-final`), 500 retried twice and exit 22 (`transient-that-stays`), the request counts (`server-counts-requests`), rule ids f1, f3, f2 (`server-counts-rules`), the retry-all policy (`retry-all`, `retry-all-503`, `retry-all-requests`). The `surl --fault error;reply=503` equivalence is shown by the console sibling recipe's command. The transient status list and `curl -f` exit 22 are cited to curl-manual and rfc9110.
+6. Not proved, and the prose does not claim otherwise: the one-second delay between retries is in the program but no case times it. The Discussion states it as the program's policy, which is true of the code. A future port should treat it as a parameter, not a tested value.
+7. Reader (8 to 10): no prerequisite recipes; Hypertext Transfer Protocol is spelled out on first use; no exclamation marks, "simply" or "just". The Discussion does not use `LogLevel.Verbose` or `Times` in a way that needs more explanation.
+8. Machine (11, 12): the Problem sentence is enough to select the recipe from the index. Case ids and claims state statuses, retry counts and per-path counts exactly, so a port could implement from them.
+9. Rubric item 7 (refusals): the 404 for a path not in `Files` is the server's default, and the Discussion says so. No refusal in this recipe needs a loosening option.

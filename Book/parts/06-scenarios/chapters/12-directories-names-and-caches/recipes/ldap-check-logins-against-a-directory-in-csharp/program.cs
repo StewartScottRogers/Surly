@@ -4,7 +4,9 @@
 // the directory's users. server.pem and server.key are in the folder.
 // Run: dotnet run program.cs [-- <case>]
 //   (none)    alice logs in with her directory password (the default)
-//   refused   a wrong password, a name not in the directory, and no login
+//   wrong-password   alice with a password the directory does not hold for her
+//   unknown-login    carol, whom the directory does not hold
+//   no-login         a request with no login
 //   events    what each server recorded about alice's login
 #:package Surly.Surl.Api@0.1.16
 #:package Surly.Curl.Api@0.4.0-preview.11
@@ -71,14 +73,19 @@ var trust = new CurlTlsOptions { Origin = new CurlTlsPeerOptions { CertificateAu
 
 switch (which)
 {
-    case "refused":
+    case "wrong-password":
         Console.WriteLine($"alice, wrong password: {await Get("alice", "queenofhearts")}");
+        break;
+    case "unknown-login":
         Console.WriteLine($"carol: {await Get("carol", "x")}");
+        break;
+    case "no-login":
         Console.WriteLine($"no login: {await Get(null, null)}");
         break;
     case "events":
         Console.WriteLine($"alice: {await Get("alice", "wonderland")}");
-        // The web server judged alice's login; the directory judged two binds on one connection.
+        // The web server judged alice's login; the directory judged two binds on one connection. The wait
+        // below is a harness concession: the directory's exchange ends after the HTTP response is sent.
         foreach (LoginJudgedEvent e in web.FindEvents(new SurlEventQuery { Kind = SurlEventKind.LoginJudged }).OfType<LoginJudgedEvent>())
             Console.WriteLine($"web: {e.Scheme} {e.Account} {(e.IsAccepted ? "accepted" : "refused")}");
         await directory.WaitForEventAsync(new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded, Scheme = "ldap" }, TimeSpan.FromSeconds(10));

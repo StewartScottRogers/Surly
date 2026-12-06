@@ -11,13 +11,15 @@ using Surl.Api;
 
 // The scheme to listen on, socketios (TLS) or socketio (plain); the user name and password to log in
 // with, or "none" for no login; "plaintext" to loosen the server; "untrusted" to leave the certificate
-// untrusted; "token" to serve a token account (:tok123).
+// untrusted; "token" to serve a token account (:tok123); "bearer" to send the password argument as a
+// bearer token (--oauth2-bearer) instead of a user name and password.
 string scheme = args[0];
 string user = args[1];
 string password = args[2];
 bool plaintext = args.Contains("plaintext");
 bool untrusted = args.Contains("untrusted");
 bool token = args.Contains("token");
+bool bearer = args.Contains("bearer");
 
 // The server, in-process: one account. AllowPlaintextAuthentication is --allow-plaintext-auth.
 var options = new SurlServerOptions
@@ -35,12 +37,14 @@ if (scheme == "socketios")
 
 await using var server = await SurlServer.StartAsync(options);
 
-// The client: a login (curl -u), the certificate to trust (--cacert) and one event to emit (-d). The
+// The client: a login (curl -u, or --oauth2-bearer), the certificate to trust (--cacert) and one event to emit (-d). The
 // call ends at the first event the server sends back; Timeout (curl -m 3) bounds it all the same.
 var request = new CurlRequest(HttpMethod.Post, server.BoundUrl.ToString())
 {
     Body = CurlContent.FromBytes("[\"chat\",\"hi\"]"u8.ToArray()),
-    Authentication = user == "none" ? null : new CurlAuthenticationOptions { UserName = user, Password = password == "" ? null : password },
+    Authentication = user == "none" ? null
+        : bearer ? new CurlAuthenticationOptions { XOAuth2Bearer = password }
+        : new CurlAuthenticationOptions { UserName = user, Password = password == "" ? null : password },
 };
 var tls = new CurlTlsPeerOptions { CertificateAuthorityFile = untrusted ? null : "server.pem" };
 await using CurlClient client = CurlClient.Create(new CurlClientOptions

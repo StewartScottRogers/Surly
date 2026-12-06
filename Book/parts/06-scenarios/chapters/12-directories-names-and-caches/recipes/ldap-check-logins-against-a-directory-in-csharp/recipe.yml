@@ -30,14 +30,32 @@ cases:
       exit: 0
       stdout: "alice: 200 q3 total: 1200\nbob: 200 q3 total: 1200\n"
 
-  - id: refused
-    claim: alice with a wrong password, carol whom the directory does not hold, and a request with no login are each answered 401.
+  - id: wrong-password
+    claim: alice with a password the directory does not hold for her is answered 401.
     program: program.cs
-    args: [refused]
+    args: [wrong-password]
     timeout: 180
     expect:
       exit: 0
-      stdout: "alice, wrong password: 401\ncarol: 401\nno login: 401\n"
+      stdout: "alice, wrong password: 401\n"
+
+  - id: unknown-login
+    claim: carol, whom the directory does not hold, is answered 401.
+    program: program.cs
+    args: [unknown-login]
+    timeout: 180
+    expect:
+      exit: 0
+      stdout: "carol: 401\n"
+
+  - id: no-login
+    claim: A request with no login is answered 401.
+    program: program.cs
+    args: [no-login]
+    timeout: 180
+    expect:
+      exit: 0
+      stdout: "no login: 401\n"
 
   - id: events
     claim: The web server records one login judged, https, alice, accepted; the directory records two binds, svc's for the search and then alice's, both accepted.

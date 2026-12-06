@@ -8,7 +8,7 @@ tier: scenarios
 surl-options: [--mail-domain, --mailbox]
 curl-options: [-s, -S, -u, --crlf, --mail-from, --mail-rcpt, -T, --retry]
 exit-codes: [0, 1, 67]
-references: [surl-readme, curl-manual, rfc9051]
+references: [surl-readme, curl-manual, rfc3501]
 
 # reset.eml is the mail the app sends. slow-app.sh stands in for the app: it answers at once and
 # sends the mail a few seconds later. wait-for-mail.sh is the test's wait.
@@ -36,7 +36,7 @@ fixtures:
       found=$(printf '%s' "$found" | tr -d '\r')
       case $found in
         "* SEARCH "[0-9]*)
-          echo "found: UID ${found#\* SEARCH }"
+          echo "found: message ${found#\* SEARCH }"
           exit 0 ;;
       esac
       tries=$((tries - 1))
@@ -56,27 +56,27 @@ servers:
 cases:
   - id: solution
     role: solution
-    claim: The app answers at once and sends the reset mail three seconds later; wait-for-mail.sh searches ann's INBOX once a second, for at most ten tries, and finds it as UID 1, exit 0.
+    claim: The app answers at once and sends the reset mail three seconds later; wait-for-mail.sh searches ann's INBOX once a second, for at most ten tries, and finds it as message 1, exit 0.
     run: 'sh slow-app.sh {{port}} 3 ann@example.com reset.eml && sh wait-for-mail.sh ann@example.com:annpass "imap://127.0.0.1:{{port2}}/INBOX?SUBJECT%20%22Reset%20your%20password%22" 10'
     timeout: 30
     expect:
       exit: 0
-      stdout: "found: UID 1\n"
+      stdout: "found: message 1\n"
 
   - id: one-search-is-too-early
-    claim: A single SEARCH made right after the request, before the app has sent, answers no UID and exits 0, so a test that searches once fails though the app works.
+    claim: A single SEARCH made right after the request, before the app has sent, answers no message number and exits 0, so a test that searches once fails though the app works.
     run: 'sh slow-app.sh {{port}} 3 bob@example.com reset.eml && curl -s -u bob@example.com:bobpass "imap://127.0.0.1:{{port2}}/INBOX?SUBJECT%20%22Reset%20your%20password%22"'
     expect:
       exit: 0
       stdout: "* SEARCH\n"
 
   - id: arrives-later
-    claim: The same mail is in bob's INBOX a few seconds later; wait-for-mail.sh finds it as UID 1.
+    claim: The same mail is in bob's INBOX a few seconds later; wait-for-mail.sh finds it as message 1.
     run: 'sh wait-for-mail.sh bob@example.com:bobpass "imap://127.0.0.1:{{port2}}/INBOX?SUBJECT%20%22Reset%20your%20password%22" 10'
     timeout: 30
     expect:
       exit: 0
-      stdout: "found: UID 1\n"
+      stdout: "found: message 1\n"
 
   - id: deadline
     claim: When the mail never comes, the wait ends after its last try; for carol, with three tries, the script says so and exits 1.

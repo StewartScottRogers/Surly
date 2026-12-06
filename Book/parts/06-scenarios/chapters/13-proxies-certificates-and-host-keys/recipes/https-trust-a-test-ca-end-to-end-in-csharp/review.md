@@ -1,8 +1,11 @@
 <!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
 # Review: https-trust-a-test-ca-end-to-end-in-csharp
-Verdict: drafted, ready for review
-Checked against local builds on 2026-11-25 (not releases): surl 1.0.0 (Surl v0.1.8, 9f8005dff), Curl port 8.22.0 (Curl 2145a49eae), Surl.Api, Curl.Api, surl-mcp and curl-mcp from the same pins: 5 of 5 cases pass on windows.
-## Findings
-1. Self-review against REVIEW.md; no independent reviewer yet. Every Discussion claim is a case or cited.
-2. CertificateAuthorityFile is --cacert, SslOptions.NoRevoke is --ssl-no-revoke; VerifyPeer and VerifyHost false together are -k (shown, never used for the real servers).
-3. The revocation case is [windows]; a null CertificateAuthorityFile falls back to the system store, which does not hold the test CA on any platform.
+Verdict: accept with fixes
+Checked against Book/REVIEW.md and Book/AI.md, reading recipe.yml, recipe.adoc, trust-ca.cs and verified.yml (verified 2026-12-06 on Windows: Surly.Surl.Api 0.1.16, Surly.Curl.Api 0.4.0-preview.11, 5 of 5 cases pass). I did not re-run verify.py; I relied on the recorded result and read the program against each case.
+
+1. Fixed (minor): the Discussion said "A server serves one certificate, so there are two", which states a general fact about Surl no case proves. It now reads "Each server is given one certificate, so there are two", which restates what the program does.
+2. Fitness: the Solution does what the Problem asks (one test CA, two signed certificates, one client trusting only that CA, never skipping the check). The title and first sentence name HTTPS, SMTPS, test CA and C#, so a search finds it. The only option that exists for a platform, `SslOptions.NoRevoke`, is explained and has its own Windows case, so it is not there merely to pass the test.
+3. Truth: each Discussion claim traces to a case: `solution` (200, 250, one message in Ann's mailbox), `without-the-ca` (both refused, 60), `other-authority-refused`, `skipping-the-check-hides-it`, `windows-checks-revocation`. The `-k` mapping and the option-to-flag mappings are restatements, cited to the Surl readme. "Delivery is asynchronous" and "RecordExchanges lets the test wait on its events" have no case of their own; both are exercised by the solution case, so I left them.
+4. Reader: every acronym is spelled out on first use (HTTPS, SMTPS, CA, TLS). `IP:127.0.0.1` appears only as certificate-extension syntax. Cross-references in See Also are pointers only. The voice is plain; no exclamation marks, "simply" or "just".
+5. Machine: case ids and claims are specific enough to port. A gap I did not fill, since the Discussion does not claim it: no case shows SMTPS refused for a stray certificate, and none shows `VerifyHost` failing alone on a name mismatch.
+6. The earlier self-review's finding that a null `CertificateAuthorityFile` falls back to the system store is not in the Discussion, and no case tests it. It is correctly left out.

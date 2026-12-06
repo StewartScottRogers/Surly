@@ -7,7 +7,7 @@ include::.generated/attributes.adoc[]
 
 ==== Problem
 
-Several workers subscribe as one shared group so each message reaches only one of them. You want an MQTT 5 shared subscription whose messages are split among its members, and a test that shows no message goes to two workers.
+Several workers subscribe as one shared group so each message reaches only one of them. You want a Message Queuing Telemetry Transport (MQTT) 5 shared subscription whose messages are split among its members, and a test that shows no message goes to two workers.
 
 ==== Solution
 
@@ -28,7 +28,7 @@ Each `curl` with no data to send subscribes and writes each payload it is sent a
 
 A worker is subscribed some time after its `curl` starts, and a job published before then would be lost to the test. So the script publishes `ping` until all three files hold something: the group hands each ping to one worker, so both workers{apos} files fill only when both are members. It then publishes the six jobs, waits until the workers hold six between them, stops the three with `kill`, and counts the lines holding `job`. Each worker was sent at least one and at most five, and between them they were sent each job once. Which member is sent which message is left to the broker (<<mqtt5>>), so the test claims only that neither worker was left out.
 
-`--topic "jobs;retain"` keeps the last message on `jobs`, here `job-6`, for subscribers that come later. A worker that subscribes to the group after the run, when the first two are gone, is not sent it, since retained messages are not sent for a shared subscription (<<mqtt5>>, section 4.8.2), and its `curl` ends at `-m 3` with exit `28`, nothing written. A plain subscriber to `jobs` as late is sent `job-6`. So is the monitor if the script is run again against the same broker: its file starts with the `job-6` of the earlier run, which its count then includes. Start a fresh broker for each run.
+`--topic "jobs;retain"` keeps the last message on `jobs`, here `job-6`, for subscribers that come later. A worker that subscribes to the group after the run, when the first two are gone, is not sent it, since retained messages are not sent for a shared subscription (<<mqtt5>>, section 4.8.2), and its `curl` ends at `-m 3` with exit `28`, nothing written. A plain subscriber to `jobs` as late is sent `job-6`. The script does not claim what the monitor is sent first on a second run against the same broker: the script publishes `ping` while the monitor may not yet be subscribed, and each `ping` replaces the retained `job-6`, so the monitor's first message is `job-6` or a `ping` depending on which `curl` the broker serves first. Start a fresh broker for each run.
 
 The share name must be followed by `/` and a topic filter. `$share/workers` has none, and `curl` refuses it before subscribing: exit `3`, `Invalid MQTT 5 topic: "$share/workers" has no ShareName followed by '/'`; `-S` shows the error that `-s` would hide.
 
