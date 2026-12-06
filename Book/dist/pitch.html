@@ -28,15 +28,16 @@
 <link rel="stylesheet" href="surly.css">
 <link rel="alternate" type="text/markdown" title="Surly for AI agents (llms.txt)" href="https://stewartscottrogers.github.io/Surly/llms.txt">
 <link rel="alternate" type="application/json" title="Index of every recipe" href="https://stewartscottrogers.github.io/Surly/index.json">
+<link rel="describedby" type="application/schema+json" title="The JSON Schema of a recipe" href="https://stewartscottrogers.github.io/Surly/schema/recipe.schema.json">
 <link rel="sitemap" type="application/xml" href="https://stewartscottrogers.github.io/Surly/sitemap.xml">
 </head>
 <body>
 <header class="hero">
   <div>
-    <span class="preview">Preview · 2026-12-05</span>
+    <span class="preview">Preview · 2026-12-06</span>
     <h1>Surly</h1>
     <p class="tagline">Network documentation that proves its claims.</p>
-    <p class="headline">1,000 executable recipes · 998 of them verified</p>
+    <p class="headline">1,000 executable recipes · 999 of them verified</p>
     <p class="sub">The Surl and Curl Cookbook</p>
     <p class="pitch">Every recipe is a test that runs: a surl that listens, a curl that talks to it, and the observed result printed beside each claim. The claims are checked against the current builds of the open-source programs they describe, and the same recipes are read by people, run as test cases and looked up by AI agents.</p>
     <p class="cta"><a href="contents.html">Read the book</a> <a class="alt" href="recipes/http-choose-the-http-version.html">See a recipe</a> <a class="alt" href="https://www.nuget.org/packages?q=Surly.&amp;includeComputedFrameworks=true&amp;prerel=true">Get the packages</a> <a class="alt" href="https://github.com/StewartScottRogers/Surly">The source</a> <a class="alt" href="https://stewartscottrogers.github.io/Surly/llms.txt">For AI agents</a></p>
@@ -49,7 +50,7 @@
   <p>The same recipe is documentation, a test and an AI&#8217;s source.</p>
   <div class="flow">
     <div class="lane"><h3>People</h3><ol><li>a problem</li><li>the recipe</li><li>why it works</li></ol></div>
-    <div class="lane"><h3>AI agents</h3><ol><li>a key, protocol, option or exit code</li><li><a href="https://stewartscottrogers.github.io/Surly/llms.txt">llms.txt</a> or <a href="https://stewartscottrogers.github.io/Surly/index.json">index.json</a></li><li>one recipe, as Markdown</li></ol></div>
+    <div class="lane"><h3>AI agents</h3><ol><li>a key, protocol, option or exit code</li><li><a href="https://stewartscottrogers.github.io/Surly/llms.txt">llms.txt</a> or <a href="https://stewartscottrogers.github.io/Surly/index.json">index.json</a></li><li>one recipe, as Markdown or JSON</li></ol></div>
     <div class="lane"><h3>Tests</h3><ol><li>the recipe&#8217;s specification</li><li>a <code>surl</code> and a <code>curl</code>, run</li><li>the observed result</li></ol></div>
   </div>
   <div class="arrows" aria-hidden="true"><span>&#9660;</span><span>&#9660;</span><span>&#9660;</span></div>
@@ -75,6 +76,17 @@
   </table>
 </section>
 
+<section id="agents">
+  <h2>For agents</h2>
+  <p>Every recipe is published as data as well as prose, so an agent can find one, run it and check the result without reading a page meant for people.</p>
+<pre class="endpoints">GET https://stewartscottrogers.github.io/Surly/llms.txt                      the map: what Surly is and where things are
+GET https://stewartscottrogers.github.io/Surly/index.jsonl                   one line per recipe: key, Problem, protocols, options, exit codes, status
+GET https://stewartscottrogers.github.io/Surly/recipes/&lt;key&gt;.json            one recipe to run: servers and readiness, commands, timeouts, expected results, side effects
+GET https://stewartscottrogers.github.io/Surly/recipes/&lt;key&gt;.md              the same recipe to read
+GET https://stewartscottrogers.github.io/Surly/schema/recipe.schema.json     the JSON Schema of both</pre>
+  <p>Each record names the source commit it was built from and the Surl and Curl releases it was verified against, and lists what a run does: listeners opened, files written, test credentials, checks turned off. Recipes are written to listen and connect on loopback only, and to write only in their own working folder; any other host name a command mentions is listed. Run them in a sandbox all the same.</p>
+</section>
+
 <section>
   <h2>What it is</h2>
   <p>Every recipe puts a <code>surl</code> that listens face to face with a <code>curl</code> that talks to it, as two commands, as a C# program, or as an AI agent driving both. <a href="https://github.com/StewartScottRogers/Surl">Surl</a> is the server-side mate of curl, built to answer every scheme curl can request; <a href="https://github.com/StewartScottRogers/Curl">Curl</a> is a drop-in replacement for the curl command-line tool. Both are open source, both written in C# on .NET 10 as a matched pair, so each recipe shows a protocol conversation from both ends. The recipes cover the Hypertext Transfer Protocol, the File Transfer Protocol, Secure Shell, the three mail protocols, WebSocket, the Lightweight Directory Access Protocol, message brokers and object stores, and less common ones such as DICT and Gopher.</p>
@@ -85,7 +97,7 @@
 
 <section id="status">
   <h2>The book today</h2>
-  <div class="stats"><div class="stat"><b>1000</b><span>recipes</span></div><div class="stat"><b>7457</b><span>checked claims</span></div><div class="stat"><b>61</b><span>protocols</span></div><div class="stat"><b>334</b><span>on the console</span></div><div class="stat"><b>333</b><span>in C#</span></div><div class="stat"><b>333</b><span>from an agent (MCP)</span></div></div><p class="asof">998 of 1000 recipes are verified: every claim passed against the pinned releases (surl 0.1.16) on windows, 2026-12-05. 2 recipes failed: do not rely on them. Counted from the build of 2026-12-05.</p>
+  <div class="stats"><div class="stat"><b>1000</b><span>recipes</span></div><div class="stat"><b>7464</b><span>checked claims</span></div><div class="stat"><b>61</b><span>protocols</span></div><div class="stat"><b>334</b><span>on the console</span></div><div class="stat"><b>333</b><span>in C#</span></div><div class="stat"><b>333</b><span>from an agent (MCP)</span></div></div><p class="asof">999 of 1000 recipes are verified: every claim passed against the pinned releases (surl 0.1.16, curl 8.23.0) on windows, 2026-12-06. 1 recipe failed: do not rely on it. Counted from the build of 2026-12-06.</p>
 </section>
 
 <section id="inside">

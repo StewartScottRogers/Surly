@@ -28,6 +28,7 @@
 <link rel="stylesheet" href="surly.css">
 <link rel="alternate" type="text/markdown" title="Surly for AI agents (llms.txt)" href="{{site_url}}llms.txt">
 <link rel="alternate" type="application/json" title="Index of every recipe" href="{{site_url}}index.json">
+<link rel="describedby" type="application/schema+json" title="The JSON Schema of a recipe" href="{{site_url}}schema/recipe.schema.json">
 <link rel="sitemap" type="application/xml" href="{{site_url}}sitemap.xml">
 </head>
 <body>
@@ -49,7 +50,7 @@
   <p>The same recipe is documentation, a test and an AI&#8217;s source.</p>
   <div class="flow">
     <div class="lane"><h3>People</h3><ol><li>a problem</li><li>the recipe</li><li>why it works</li></ol></div>
-    <div class="lane"><h3>AI agents</h3><ol><li>a key, protocol, option or exit code</li><li><a href="{{site_url}}llms.txt">llms.txt</a> or <a href="{{site_url}}index.json">index.json</a></li><li>one recipe, as Markdown</li></ol></div>
+    <div class="lane"><h3>AI agents</h3><ol><li>a key, protocol, option or exit code</li><li><a href="{{site_url}}llms.txt">llms.txt</a> or <a href="{{site_url}}index.json">index.json</a></li><li>one recipe, as Markdown or JSON</li></ol></div>
     <div class="lane"><h3>Tests</h3><ol><li>the recipe&#8217;s specification</li><li>a <code>surl</code> and a <code>curl</code>, run</li><li>the observed result</li></ol></div>
   </div>
   <div class="arrows" aria-hidden="true"><span>&#9660;</span><span>&#9660;</span><span>&#9660;</span></div>
@@ -73,6 +74,17 @@
       <tr><th scope="row">Tool authors</th><td>Recorded behaviour to compare another implementation against.</td></tr>
     </tbody>
   </table>
+</section>
+
+<section id="agents">
+  <h2>For agents</h2>
+  <p>Every recipe is published as data as well as prose, so an agent can find one, run it and check the result without reading a page meant for people.</p>
+<pre class="endpoints">GET {{site_url}}llms.txt                      the map: what Surly is and where things are
+GET {{site_url}}index.jsonl                   one line per recipe: key, Problem, protocols, options, exit codes, status
+GET {{site_url}}recipes/&lt;key&gt;.json            one recipe to run: servers and readiness, commands, timeouts, expected results, side effects
+GET {{site_url}}recipes/&lt;key&gt;.md              the same recipe to read
+GET {{site_url}}schema/recipe.schema.json     the JSON Schema of both</pre>
+  <p>Each record names the source commit it was built from and the Surl and Curl releases it was verified against, and lists what a run does: listeners opened, files written, test credentials, checks turned off. Recipes are written to listen and connect on loopback only, and to write only in their own working folder; any other host name a command mentions is listed. Run them in a sandbox all the same.</p>
 </section>
 
 <section>

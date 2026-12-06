@@ -25,7 +25,7 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: npm install -g asciidoctor && npm install playwright && npx playwright install --with-deps chromium
-      - run: pip install pyyaml
+      - run: pip install pyyaml pygments
       - run: python3 Book/build/lint.py
       - name: Bring in the latest verify results for these pins (ADR-0016)
         env:

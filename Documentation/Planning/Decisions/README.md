@@ -24,6 +24,8 @@ Architecture decision records for the Surly monorepo. One file per decision, num
 - [ADR-0017](ADR-0017-curl-third-party-review-folder-renamed-third-party-review.md) - The Curl.ThirdPartyReview folder is renamed ThirdPartyReview, with its placeholder project and every path that names it; history keeps the old name.
 - [ADR-0018](ADR-0018-factory-gates-read-only-the-tasks-own-recipe.md) - A task's lint and build gates read only its own recipe, so one lane's half-written recipe cannot fail another's; the whole book is linted and built once at the end of a shift.
 - [ADR-0019](ADR-0019-mstest-not-xunit-and-a-renamed-recipe-forwards.md) - Unit tests are MSTest, never xUnit; smtp-assert-mail-in-an-xunit-fixture is renamed, and a renamed recipe's old address forwards to the new.
+- [ADR-0020](ADR-0020-every-recipe-as-data-for-agents.md) - Every recipe is published as data for agents (recipes/<key>.json, index.jsonl, a JSON Schema), with derived side effects and the build's source commit and pins.
+- [ADR-0021](ADR-0021-code-on-the-website-is-coloured-at-build-time.md) - Code on the website is coloured when the site is built (Pygments), in the book's palette.
 
 ## Open
 

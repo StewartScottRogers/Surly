@@ -17,6 +17,7 @@ from pathlib import Path
 import yaml
 from recipes import BOOK, recipes
 from machine import status_sentence
+from highlight import colour
 
 SITE, DIST, OUT = BOOK / "site", BOOK / "dist", BOOK / "out" / "site"
 # Past this many recipes the whole book stops inlining every recipe and fetches each one when its
@@ -129,6 +130,8 @@ def page(values, page_title, description, body, root="", crumbs="", prevnext="",
             "keywords": html.escape(", ".join(SEO_KEYWORDS)),
             "root": root, "crumbs": crumbs, "prevnext": prevnext,
             "markdown": html.escape(SITE_URL + (markdown or "llms.txt")),
+            # A recipe page's data is its recipes/<key>.json; any other page's is the index.
+            "data": html.escape(SITE_URL + (markdown[:-3] + ".json" if markdown.startswith("recipes/") else "index.json")),
             "current_contents": ' aria-current="page"' if current == "contents" else "",
             "current_book": ' aria-current="page"' if current == "book" else ""}
     for k, v in fill.items():
@@ -249,6 +252,7 @@ def write_book_pages(values, index, titles):
         content = rendered_content(BOOK / r["rendered"])
         bodies[r["key"]] = content
         content = cited[r["key"]] = cited_references_only(content)
+        content = colour(content)               # the web page's code in colour; machines get it plain
         content = re.sub(r'href="#([a-z0-9-]+)"',
                          lambda m: f'href="{m.group(1)}.html"' if m.group(1) in keys else m.group(0), content)
         content = fold_claims_and_references(content)
@@ -302,7 +306,7 @@ def write_book_pages(values, index, titles):
             book.append(f'<details class="fold chapter"><summary><h3>{html.escape(chapter_title)}</h3>'
                         f'<span class="count">{len(in_chapter)}</span></summary><p>{inline(chapter_about)}</p>')
             for r in in_chapter:
-                content = bodies[r["key"]]
+                content = colour(bodies[r["key"]])
                 if '<h2 id="_references">' in content:
                     content = content[:content.rfind('<div class="sect1">', 0, content.find('<h2 id="_references">'))]
                 content = re.sub(r'<h2 id="' + re.escape(r["key"]) + r'">.*?</h2>', "", content, count=1, flags=re.S)

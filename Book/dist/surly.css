@@ -44,6 +44,7 @@ h2 { font: 700 clamp(28px,3.4vw,40px)/1.15 var(--sans); letter-spacing:-0.02em; 
 .joint { background:var(--ink); color:var(--sand); padding: 16px 20px; font: 700 18px/1.35 var(--sans); text-align:center; }
 
 /* Who the corpus is for */
+pre.endpoints { background:var(--paper); border:1px solid var(--rule); padding: 12px 14px; overflow:auto; font: 14px/1.5 var(--mono); }
 table.audience { width:100%; border-collapse:collapse; margin-top: 24px; font: 16px/1.45 var(--sans); background:var(--paper); }
 table.audience th, table.audience td { text-align:left; padding: 10px 14px; border-bottom: 1px solid var(--rule); vertical-align:top; }
 table.audience thead th { font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; font-size:13px; }
@@ -104,6 +105,23 @@ nav.bar a:hover, nav.bar a[aria-current] { color: var(--accent); }
 .book pre { background:var(--sand); padding: 12px 14px; overflow:auto; font: 15px/1.45 var(--mono); }
 .book code { font: 0.95em var(--mono); }
 .book pre code { font-size: inherit; }
+/* Code colours (build/highlight.py, Pygments' short classes). Colour plus weight or slant, so a
+   reader who cannot tell the colours apart still sees keywords bold and comments in italics. */
+:root { --code-keyword:#9A3F0C; --code-string:#2F6B45; --code-type:#1F5A73; --code-number:#6E3F8A;
+        --code-comment:#6B5E4D; --code-name:#5A3A1A; }
+@media (prefers-color-scheme: dark) {
+  :root { --code-keyword:#F0A066; --code-string:#8CCFA6; --code-type:#86C6E0; --code-number:#CFA8E6;
+          --code-comment:#A8997F; --code-name:#E8C9A0; }
+}
+.book pre [class^="k"] { color:var(--code-keyword); font-weight:600; }
+.book pre .kc, .book pre [class^="m"] { color:var(--code-number); font-weight:normal; }
+.book pre .kt, .book pre .nc, .book pre .nn, .book pre .ne { color:var(--code-type); font-weight:normal; }
+.book pre [class^="s"] { color:var(--code-string); }
+.book pre [class^="c"] { color:var(--code-comment); font-style:italic; }
+.book pre .cp { font-style:normal; }
+.book pre .nf, .book pre .nb, .book pre .bp { color:var(--code-name); }
+.book pre .nv, .book pre .na, .book pre .nt { color:var(--code-type); }
+.book pre .err { color:inherit; background:none; }
 .listingblock .title, .tableblock caption, .tableblock .title { font: 600 14px/1.3 var(--sans); color: var(--muted); text-align:left; margin: 14px 0 4px; }
 .book table { border-collapse: collapse; width:100%; font-size: 16px; }
 .book td, .book th { border:1px solid var(--rule); padding: 8px; vertical-align: top; text-align:left; }

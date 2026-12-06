@@ -13,10 +13,13 @@ site.py calls write_machine_files() after the HTML pages. It writes, under out/s
                                    references it cites
   index.json                       the machine index, every recipe, with absolute addresses
   sitemap.xml                      every page, for crawlers (sitemaps.org)
+and, through agent.py, recipes/<key>.json, index.jsonl, schema/recipe.schema.json and robots.txt.
 Every link in them is an absolute address, so a file read on its own still leads somewhere.
 """
 import html, json, re
 from html.parser import HTMLParser
+
+from agent import SCHEMA_PATH, build_identity, write_agent_files
 from xml.sax.saxutils import escape as xml_escape
 
 VOID = {"br", "col", "img", "hr", "input", "meta", "link", "wbr"}
@@ -291,6 +294,7 @@ def recipe_markdown(r, body, ctx):
               f"- In the book: {ctx['part_title'](r)} › {ctx['chapter_title'](r)} "
               f"([chapter list]({ctx['chapter_url'](r)}))",
               f"- Web page: {urls['html'](r['key'])}",
+              f"- As data (to run it): {ctx['site']}recipes/{r['key']}.json",
               f"- Source: [recipe.adoc]({urls['source'](r['source'])}); every claim's test: "
               f"[recipe.yml]({urls['source'](r['spec'])})",
               "- Licence: text CC BY-ND 4.0, example code Apache 2.0"]
@@ -345,7 +349,7 @@ def write_machine_files(out, values, index, titles, bodies, protocols, part_numb
     chapter_title = lambda r: titles.get(r["chapter"], (r["chapter"], ""))[0]
     chapter_url = lambda r: f"{site}chapters/{r['part']}/{r['chapter']}.md"
     ctx = {"urls": urls, "keys": keys, "title_of": {r["key"]: r["title"] for r in index}, "part_title": part_title, "chapter_title": chapter_title,
-           "chapter_url": chapter_url}
+           "chapter_url": chapter_url, "site": site}
 
     for r in index:
         (out / "recipes" / f"{r['key']}.md").write_text(recipe_markdown(r, bodies[r["key"]], ctx), encoding="utf-8")
@@ -393,6 +397,7 @@ def write_machine_files(out, values, index, titles, bodies, protocols, part_numb
 
     # The map.
     total, verified = len(index), sum(1 for r in index if r.get("status") == "verified")
+    build = build_identity()
     status = status_sentence(index)
     llms = [f"# {values['title']}: {values['subtitle']}",
             f"> A cookbook of network protocol recipes. Each recipe pairs a `surl` that listens with a `curl` "
@@ -406,6 +411,25 @@ def write_machine_files(out, values, index, titles, bodies, protocols, part_numb
             "API type or MCP tool, read index.json. Every recipe's Markdown is at "
             f"{site}recipes/<key>.md and its web page at {site}recipes/<key>.html.",
             status,
+            "## For agents",
+            "\n".join([
+                f"- `GET {site}llms.txt`: this map",
+                f"- `GET {site}index.jsonl`: one JSON line per recipe (key, title, Problem, protocols, options, exit "
+                f"codes, claims, status, addresses); `{site}index.json` holds the same as one array",
+                f"- `GET {site}recipes/<key>.json`: one recipe as data, to run it without reading prose: fixtures, "
+                f"setup, servers with their readiness condition, seed, and each case's command, timeout and expected "
+                f"exit code, stdout, stderr and files; then cleanup, side effects and verification",
+                f"- `GET {site}recipes/<key>.md`: the same recipe as Markdown, for reading",
+                f"- `GET {site}{SCHEMA_PATH}`: the JSON Schema of recipes/<key>.json and of an index entry",
+                "- Keys never change; a renamed recipe's old address forwards to the new one.",
+                "- Before running a recipe, read its `sideEffects`: every recipe listens and connects on loopback "
+                "only unless `networkScope` says otherwise, writes only in its own working folder, and uses made-up "
+                "test accounts; `relaxesSecurity` and `injectsFaults` say when a recipe turns a check off or makes "
+                "the server misbehave on purpose. Run recipes in a sandbox or a throwaway folder.",
+                "- Cite a recipe by its web page address and key, with the versions in its `verified` field.",
+                f"- This build: source commit {build['sourceCommit'] or 'unknown'} of {repo}; "
+                + "; ".join(f"{name} {p['release']} ({p['commit'][:10]})" for name, p in build["programs"].items())
+                + ". Every recipe's JSON repeats them."]),
             "## Start here",
             "\n".join([
                 f"- [Index of every recipe]({site}index.json): JSON, one entry per recipe with key, title, Problem, "
@@ -448,8 +472,12 @@ def write_machine_files(out, values, index, titles, bodies, protocols, part_numb
         e.update({"markdown": urls["md"](r["key"]), "html": urls["html"](r["key"]),
                   "source": urls["source"](r["source"]), "spec": urls["source"](r["spec"])})
         public.append(e)
+    # Each recipe as data (recipes/<key>.json), index.jsonl, the schema and robots.txt (agent.py, ADR-0020).
+    build = write_agent_files(out, site, index, public, bodies)
     meta = {"title": values["title"], "subtitle": values["subtitle"], "author": values["author"], "url": site,
-            "llms": f"{site}llms.txt", "built": values["date"], "recipes": len(public)}
+            "llms": f"{site}llms.txt", "built": values["date"], "recipes": len(public),
+            "schema": f"{site}{SCHEMA_PATH}", "jsonl": f"{site}index.jsonl",
+            "sourceCommit": build["sourceCommit"], "programs": build["programs"]}
     (out / "index.json").write_text(json.dumps({"book": meta, "recipes": public}, ensure_ascii=False,
                                                separators=(",", ":")), encoding="utf-8")
 

@@ -30,4 +30,9 @@ Curl and Surl are open source under their own licences. The book is copyright ©
 
 ## Status
 
-Skeleton only. The two solutions have not been migrated and the book has not been started. Decisions still open are listed in `Documentation/Planning/Decisions/README.md`.
+- **The book is written and published.** 1,000 recipes in six parts, each with its claims run as tests on Windows, Linux and macOS. The live count is on the [website](https://stewartscottrogers.github.io/Surly/), built from this repository's `master` by `.github/workflows/book.yml`.
+- **The book's source is here, in `Book/`.** The website, its Markdown and JSON copies, and its counts are generated from it. Every page names the source commit it was built from.
+- **Curl and Surl are not here yet.** `Curl/` and `Surl/` are placeholders until the two solutions are migrated with their history. Until then their source and releases are in their own repositories, linked above. The book verifies against the releases pinned in `Book/build/pins.yml` (commits) and `Book/build/packages.yml` (nuget.org versions), not against these folders.
+- **For AI agents:** start at [llms.txt](https://stewartscottrogers.github.io/Surly/llms.txt). Every recipe is also data at `recipes/<key>.json`, described by [the recipe schema](https://stewartscottrogers.github.io/Surly/schema/recipe.schema.json).
+
+Decisions and their reasons are in `Documentation/Planning/Decisions/README.md`.
