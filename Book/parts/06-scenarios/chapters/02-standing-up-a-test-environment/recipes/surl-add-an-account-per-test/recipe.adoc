@@ -31,5 +31,5 @@ include::.generated/claims.adoc[]
 
 * <<surl-give-each-task-its-own-account>> for the same pattern from an agent.
 * <<surl-share-one-server-across-a-test-class>> for resetting the files and mail between tests.
-* <<smtp-assert-mail-in-an-xunit-fixture>> for a mailbox per address, emptied before each test.
+* <<smtp-assert-mail-in-an-mstest-fixture>> for a mailbox per address, emptied before each test.
 * <<surl-readme>>, <<rfc9110>>, <<rfc7616>>, <<rfc9051>>.

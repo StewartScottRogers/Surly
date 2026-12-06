@@ -31,5 +31,5 @@ include::.generated/claims.adoc[]
 
 * <<imap-poll-until-the-mail-arrives>> for waiting on the console by searching the mailbox.
 * <<smtp-wait-for-an-apps-mail>> for an agent waiting on the same delivery event.
-* <<smtp-assert-mail-in-an-xunit-fixture>> for a fixture that checks exactly what each test sent.
+* <<smtp-assert-mail-in-an-mstest-fixture>> for a fixture that checks exactly what each test sent.
 * <<surl-readme>>, <<rfc5321>>.

@@ -1,0 +1,40 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[smtp-assert-mail-in-an-mstest-fixture]]
+=== Asserting Mail in an MSTest Fixture
+
+==== Problem
+
+Your C# tests exercise an app that sends mail over Simple Mail Transfer Protocol (SMTP); you want an MSTest test class that starts the server once, gives each test a fresh mailbox and asserts on exactly what the app sent.
+
+==== Solution
+
+Write a test class that starts a `SurlServer` in `[ClassInitialize]`, stops it in `[ClassCleanup]`, resets the server{apos}s store in `[TestInitialize]`, and has each test compare every message in the store with the list it expects. The program below is that class, with its `MailFixture` helper; `dotnet run` runs it as a Microsoft Testing Platform test host, so the run is a real MSTest run:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`MailFixture` is the reusable part: the helper a test class holds. `StartAsync` builds `SurlServerOptions`, `surl`{apos}s command line as properties: one `smtp://` listen Uniform Resource Locator (URL) on port 0, so each run gets a free port, `MailDomains` for `--mail-domain example.com`, and a `Mailboxes` entry, `--mailbox`, for the app and for each person it mails (<<surl-readme>>). `SurlServer.StartAsync` returns once the server is bound, and the fixture hands the app its `BoundUrl`.
+
+One more mailbox, `catchall@example.com`, catches what the app should not have sent. By the account of <<smtp-serve-a-mail-domain>> (this recipe has no case for it), the server accepts mail for any address in `example.com` and discards it when the address has no mailbox, so a stray copy to `eve@example.com` would never reach the store and the assertion would pass over it. `MailCatchAlls`, `--mail-catch-all`, set to `example.com=catchall@example.com`, sends every such unknown address to the catch-all, and the fixture reads that mailbox with the others. A test that wants mail in the catch-all would have to list it, so any mail there is a failure. An address outside `example.com` is a different case: the server refuses it as a relay it does not serve, as <<smtp-serve-a-mail-domain>> shows, and this recipe makes no claim about what a test sees then. The class starts the server once, in `[ClassInitialize]`, for every test of the class, and `[ClassCleanup]` disposes the fixture, which stops it, so the cost of a start is paid once.
+
+A fresh mailbox for each test is a reset, not a new server. `SurlServer.ResetAsync` returns the server{apos}s mail, files and accounts to their state at start: the same mailboxes, all empty (<<surl-readme>>). `[TestInitialize]` calls it before each test (<<mstest-documentation>>). Without it, the first test{apos}s mail is still there when the second test looks, and the second test fails although its app did nothing wrong.
+
+`AssertMailAsync` checks exactly the mail in the four mailboxes it reads. `SurlServer.Mail`, a `SurlServerMail`, reads the store without a client: `ListMessagesAsync` returns a `SurlMessagePage` of each mailbox{apos}s `INBOX`, a `SurlMessageSummary` per message with its `Uid`, and `ReadMessageAsync` returns the `SurlMailMessage` with its exact `Bytes`, from which the fixture takes the `Subject`. It lists every message of the `INBOX` of each of those four mailboxes as `owner: subject`, asking again with the last `Uid` as `afterUid` while `HasMore` says more follow, and compares the whole list with the expected one, so a mail sent twice, to the wrong person, to an unknown address in the domain or left over from another test fails the assertion, and the message shows what the server holds next to what was wanted.
+
+The app under test is `SignupMailer`, which sends a welcome mail with `Curl.Api`: a `CurlClient`, and a `CurlRequest` with `HttpMethod.Put` to the SMTP URL, with the domain `example.com` as the path, which is the name `curl` gives the server in its `EHLO` (Extended HELLO) greeting, `CurlAuthenticationOptions` with the app{apos}s login, `CurlMailOptions` for the envelope sender and recipient, and the message as `CurlContent.FromStream`, a stream body, which `Curl.Api` uploads as the mail (<<rfc5321>>). `SendAsync` returns a `CurlResponse`; the program only disposes its body and makes no claim about how a refused send shows itself. A test of a real app hands it `fixture.Smtp` in its configuration instead.
+
+The program is an MSTest test project in one file. `#:sdk MSTest.Sdk@4.5.3` makes `dotnet run` build it as a test host, which discovers the `[TestClass]` and runs each `[TestMethod]`, so there is no separate `dotnet test`. The host prints a line for each failure, with the assertion message, and a summary of how many tests ran, failed and passed. It exits `0` when every test passed and `2` when any failed. The cases read that output; `Assert.Fail` in `AssertMailAsync` is what puts the server{apos}s mail beside the wanted mail in it.
+
+The cases that break the app or the reset choose their bug with `--test-parameter mode=<name>`, which the host hands to `TestContext.Properties` and `[ClassInitialize]` reads. A real test project would not have a `mode`; it is here so the recipe can show each failure. The `no-reset` case leaves `ResetAsync` out of `[TestInitialize]`. It relies on MSTest running the class{apos}s tests in the order they are written, as it does by default, so the second test is the one that finds the first one{apos}s mail. To use the fixture in a test project, copy `MailFixture` and the three attributes{apos} methods.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<smtp-collect-mail-as-it-arrives>> for collecting mail as it is delivered rather than reading the store afterwards.
+* <<smtp-check-the-mail-an-app-sent-in-csharp>> for checking one mail{apos}s fields over Internet Message Access Protocol (IMAP).
+* <<surl-readme>>, <<rfc5321>>.

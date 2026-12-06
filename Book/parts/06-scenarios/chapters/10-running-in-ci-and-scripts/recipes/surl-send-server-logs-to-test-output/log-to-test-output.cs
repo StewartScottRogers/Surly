@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 // Each test gets its own in-process server whose log goes to the test's output, line by line,
 // so a failing test shows what the server saw. A small runner stands in for the test framework:
-// it keeps each test's output and prints it only when the test fails, as xUnit and NUnit do.
+// it keeps each test's output and prints it only when the test fails, as MSTest and NUnit do.
 // Run: dotnet run log-to-test-output.cs [-- verbose|info]
 #:package Surly.Surl.Api@0.1.16
 #:package Surly.Curl.Api@0.4.0-preview.11
@@ -61,8 +61,8 @@ static async Task<int> Run(string name, Func<Action<string>, Task> test)
     }
 }
 
-// A TextWriter that hands each whole line to the test's output, such as xUnit's
-// ITestOutputHelper.WriteLine. The server writes from several threads, so it locks.
+// A TextWriter that hands each whole line to the test's output, such as MSTest's
+// TestContext.WriteLine. The server writes from several threads, so it locks.
 sealed class TestOutputWriter(Action<string> writeLine) : TextWriter
 {
     private readonly StringBuilder _line = new();

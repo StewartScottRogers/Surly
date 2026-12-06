@@ -1,72 +1,69 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
-// A fixture for mail tests: MailFixture starts one in-process Surl server for every test, empties its
-// store before each, and asserts on exactly the mail in it. The top of the file runs the two tests as
-// an xUnit runner would: the fixture once, then each test after a reset.
-// Run: dotnet run mail-fixture.cs [-- <case>]
+// An MSTest class for mail tests. The class's one in-process Surl server starts in [ClassInitialize] and
+// stops in [ClassCleanup]; [TestInitialize] empties its store before each test; each test signs someone up
+// and asserts on exactly the mail in the store.
+// Run: dotnet run mail-fixture.cs [-- --test-parameter mode=<case>]
 //   (no argument)  the app sends one welcome mail per sign-up; both tests pass
 //   sends-twice    the app has a bug and sends each welcome mail twice
-//   no-reset       the runner skips the reset between tests
+//   no-reset       the store is not emptied between tests
 //   stranger       the app also mails eve@example.com, who has no mailbox
 //   wrong-person   the app mails bob when ann signs up, and ann when bob signs up
+#:sdk MSTest.Sdk@4.5.3
 #:package Surly.Surl.Api@0.1.16
 #:package Surly.Curl.Api@0.4.0-preview.11
 
 using System.Text;
 using Curl.Api;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Surl.Api;
 
-string mode = args.Length > 0 ? args[0] : "right";
-
-// The runner: one fixture for the class, a reset before each test, a line per result.
-await using MailFixture fixture = new();
-await fixture.InitializeAsync();
-var app = new SignupMailer(fixture.Smtp, copies: mode == "sends-twice" ? 2 : 1, stranger: mode == "stranger", swap: mode == "wrong-person");
-var tests = new SignupMailTests(fixture, app);
-(string Name, Func<Task> Run)[] all =
-[
-    (nameof(SignupMailTests.Signup_sends_one_welcome_mail), tests.Signup_sends_one_welcome_mail),
-    (nameof(SignupMailTests.Second_signup_sees_only_its_own_mail), tests.Second_signup_sees_only_its_own_mail),
-];
-int failed = 0;
-foreach ((string name, Func<Task> run) in all)
+[TestClass]
+public sealed class SignupMailTests
 {
-    if (mode != "no-reset")
+    private static MailFixture fixture = null!;
+    private static string mode = "right";
+
+    // Once for the class: start the server.
+    [ClassInitialize]
+    public static async Task StartServer(TestContext context)
     {
-        await fixture.ResetAsync();
+        mode = context.Properties.TryGetValue("mode", out object? value) ? (string)value! : "right";
+        fixture = new MailFixture();
+        await fixture.StartAsync();
     }
 
-    try
-    {
-        await run();
-        Console.WriteLine($"PASS {name}");
-    }
-    catch (MailAssertException failure)
-    {
-        Console.WriteLine($"FAIL {name}: {failure.Message}");
-        failed++;
-    }
-}
+    // Once after the last test: stop it.
+    [ClassCleanup]
+    public static async Task StopServer() => await fixture.DisposeAsync();
 
-return failed == 0 ? 0 : 1;
+    // Before each test: every mailbox empty again (unless the case turns the reset off).
+    [TestInitialize]
+    public async Task ResetStore()
+    {
+        if (mode != "no-reset")
+        {
+            await fixture.ResetAsync();
+        }
+    }
 
-// The tests: each signs someone up and asserts on every mail the server holds.
-sealed class SignupMailTests(MailFixture fixture, SignupMailer app)
-{
+    private SignupMailer App => new(fixture.Smtp, copies: mode == "sends-twice" ? 2 : 1, stranger: mode == "stranger", swap: mode == "wrong-person");
+
+    [TestMethod]
     public async Task Signup_sends_one_welcome_mail()
     {
-        await app.SignUpAsync("ann@example.com");
+        await App.SignUpAsync("ann@example.com");
         await fixture.AssertMailAsync("ann@example.com: Welcome to Example");
     }
 
+    [TestMethod]
     public async Task Second_signup_sees_only_its_own_mail()
     {
-        await app.SignUpAsync("bob@example.com");
+        await App.SignUpAsync("bob@example.com");
         await fixture.AssertMailAsync("bob@example.com: Welcome to Example");
     }
 }
 
-// The fixture: one server for the whole class; a fresh, empty store for each test. It is public, with
-// a public parameterless constructor and asynchronous start and stop, so an xUnit project can lift it.
+// The helper the class uses: one server, a reset, and an assertion over everything in the store.
 public sealed class MailFixture : IAsyncDisposable
 {
     // The mailboxes the fixture reads: the app's, the two people it mails, and the catch-all.
@@ -76,7 +73,7 @@ public sealed class MailFixture : IAsyncDisposable
 
     public Uri Smtp => server!.BoundUrl;
 
-    public async ValueTask InitializeAsync()
+    public async ValueTask StartAsync()
     {
         var options = new SurlServerOptions { ListenUrls = { "smtp://127.0.0.1:0" } };
         options.MailDomains.Add("example.com");
@@ -117,14 +114,12 @@ public sealed class MailFixture : IAsyncDisposable
 
         if (!got.SequenceEqual(want))
         {
-            throw new MailAssertException($"the server holds [{string.Join("; ", got)}], want [{string.Join("; ", want)}]");
+            Assert.Fail($"the server holds [{string.Join("; ", got)}], want [{string.Join("; ", want)}]");
         }
     }
 
     public ValueTask DisposeAsync() => server?.DisposeAsync() ?? ValueTask.CompletedTask;
 }
-
-public sealed class MailAssertException(string message) : Exception(message);
 
 // The app under test: it sends a welcome mail on sign-up, over SMTP with Curl.Api.
 sealed class SignupMailer(Uri smtp, int copies, bool stranger, bool swap)

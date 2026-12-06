@@ -1,7 +1,11 @@
 <!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
 # Review: surl-share-one-server-across-a-test-class
-Verdict: accept with a narrowed premise
-Checked against local builds on 2026-11-20 (not releases): surl 1.0.0 (Surl commit 9ad60d80c), Curl port (Curl commit 7d167fa10a), Surl.Api 1.0.0, Curl.Api 0.2.0, surl-mcp 1.0.0, curl-mcp 0.1.0.0, dotnet 11.0.100: 3 of 3 cases pass on windows.
-## Findings
-1. The plan's premise ('starting a server per test is slow') does not hold strongly here: in-process StartAsync took about 5 ms warm (about 0.4 s for the first in a process), ResetAsync 0 to 20 ms. The Problem is reworded (wire the app once, clean state per test); no timing is claimed.
-2. Order independence shown by running the tests reversed; leakage shown without the reset.
+Verdict: accept with fixes
+Checked against Book/REVIEW.md, recipe.yml, recipe.adoc, class-fixture.cs and verified.yml (verified on windows, Surly.Surl.Api 0.1.16, Surly.Curl.Api 0.4.0-preview.11, dotnet 11.0.100, 2026-12-06: 3 of 3 cases pass). I did not re-run verify.py. This replaces the 2026-11-20 review, which named older builds.
+
+1. Fixed (minor, rubric 4): the Discussion said NUnit's `[OneTimeSetUp]` "plays the same part". No case covers NUnit; removed the clause. The MSTest sentence stays as the framework the runner stands in for.
+2. Fixed (minor, rubric 4/5): "Open connections stay open" had no case. Restated as what the run shows: the app's `CurlClient` is made once and keeps working across the resets.
+3. Fixed (minor, rubric 6): `AllowUploads`, the mail domain and the mailbox protocol list were used but not explained. Added one clause each, limited to what the program does with them here. I did not claim what happens without `AllowUploads`, as no case shows it.
+4. Open, not changed (rubric 4): "the accounts to those given at start" and the disk refusal on `DataDirectory` have no case in this recipe. Both are cited (`surl-readme`, the `http-reset-and-snapshot-in-process` recipe), so they stand as restatements. If the author wants this recipe to stand alone, add a case that adds an account after start and logs in after the reset, and one for the refusal.
+5. Open, not changed (rubric 5): "a test that crashed half-way cannot leave anything for the next" is a design rationale, not a tested claim. No case crashes a test. It is true by construction of reset-before-each; acceptable as stated, but a case would settle it.
+6. Fit: Problem is in the reader's words and the solution is the simplest the two programs offer (one fixture, one reset call). Cases `solution`, `order-does-not-matter` and `without-the-reset` carry specific, port-ready claims. Acronyms (HTTP, SMTP) are spelled out; no exclamation marks, "simply" or "just". The earlier review's point that the premise "a server per test is slow" does not hold is respected: the Problem makes no timing claim.

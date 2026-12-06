@@ -92,4 +92,4 @@ Every off-site source the recipes lean on, under a stable key. A recipe cites th
 * [[[rfc8314]]] Moore, K., Newman, C. _Cleartext Considered Obsolete: Use of Transport Layer Security (TLS) for Email Submission and Access_, RFC 8314, January 2018. https://www.rfc-editor.org/rfc/rfc8314
 * [[[rfc7677]]] Hansen, T. _SCRAM-SHA-256 and SCRAM-SHA-256-PLUS Simple Authentication and Security Layer (SASL) Mechanisms_, RFC 7677, November 2015. https://www.rfc-editor.org/rfc/rfc7677
 * [[[rfc7541]]] Peon, R., Ruellan, H. _HPACK: Header Compression for HTTP/2_, RFC 7541, May 2015. https://www.rfc-editor.org/rfc/rfc7541
-* [[[xunit-shared-context]]] _Shared Context between Tests_, the xUnit.net project: class fixtures, collection fixtures and IAsyncLifetime. https://xunit.net/docs/shared-context
+* [[[mstest-documentation]]] _Write tests with MSTest_, Microsoft: the `[TestClass]`, `[TestMethod]`, `[ClassInitialize]`, `[ClassCleanup]`, `[TestInitialize]` and `[TestCleanup]` attributes, and the `TestContext`. https://learn.microsoft.com/en-us/dotnet/core/testing/unit-testing-mstest-writing-tests

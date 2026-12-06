@@ -4115,8 +4115,8 @@ recipes:
     the speed with -w.
   status: accepted
   batch: batch-04
-- key: smtp-assert-mail-in-an-xunit-fixture
-  title: Asserting Mail in an xUnit Fixture
+- key: smtp-assert-mail-in-an-mstest-fixture
+  title: Asserting Mail in an MSTest Fixture
   part: 06-scenarios
   chapter: 01-testing-an-app-that-sends-mail
   chapter_title: Testing an App That Sends Mail
@@ -4124,7 +4124,7 @@ recipes:
   protocols:
   - smtp
   - imap
-  task: You want a reusable xUnit fixture that starts the server once, gives each test a fresh mailbox and asserts on exactly
+  task: You want a reusable MSTest fixture that starts the server once, gives each test a fresh mailbox and asserts on exactly
     what the app sent.
   status: accepted
   batch: batch-04

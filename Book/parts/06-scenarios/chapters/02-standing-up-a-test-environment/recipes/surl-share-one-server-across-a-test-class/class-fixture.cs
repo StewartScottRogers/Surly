@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
-// One in-process Surl.Api server for a whole test class, as an xUnit class fixture holds it: started
+// One in-process Surl.Api server for a whole test class, as MSTest's [ClassInitialize] and [ClassCleanup] hold it: started
 // once, reset before each test, stopped after the last. A small runner stands in for the framework.
 // Run: dotnet run class-fixture.cs [-- reverse|no-reset]
 //   (no argument)  the three tests in order, each after a reset

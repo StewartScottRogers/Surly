@@ -17,3 +17,5 @@ Surly.Curl.Mcp: "0.4.0-preview.11"
 Surly.Curl: "0.4.0-preview.11"
 ModelContextProtocol.Core: "2.4.0"
 AWSSDK.S3: "4.1.2"
+# Not a #:package: the MSTest SDK a unit-test recipe names on its #:sdk line (#:sdk MSTest.Sdk@<version>).
+MSTest.Sdk: "4.5.3"

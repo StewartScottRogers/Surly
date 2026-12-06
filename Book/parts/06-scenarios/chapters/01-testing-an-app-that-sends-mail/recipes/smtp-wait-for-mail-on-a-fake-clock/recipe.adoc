@@ -31,5 +31,5 @@ include::.generated/claims.adoc[]
 
 * <<smtp-wait-for-an-apps-mail>> for waiting with `wait_for_event` and a real timeout from an agent.
 * <<smtp-check-the-mail-an-app-sent-in-csharp>> for checking a mail once it has arrived.
-* <<smtp-assert-mail-in-an-xunit-fixture>> for a fixture that resets the store between tests.
+* <<smtp-assert-mail-in-an-mstest-fixture>> for a fixture that resets the store between tests.
 * <<surl-readme>>, <<rfc5321>>.

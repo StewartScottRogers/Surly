@@ -11,7 +11,7 @@ You want the server's log lines written to the test framework's output, so each 
 
 ==== Solution
 
-Give each test{apos}s `SurlServer` a `Log` that hands every whole line to the test{apos}s output, such as xUnit{apos}s `ITestOutputHelper.WriteLine`, at `LogLevel.Verbose`. The program carries a small runner in place of the framework, which keeps each test{apos}s output and prints it only for a failure, as the common .NET frameworks do:
+Give each test{apos}s `SurlServer` a `Log` that hands every whole line to the test{apos}s output, such as MSTest{apos}s `TestContext.WriteLine`, at `LogLevel.Verbose`. The program carries a small runner in place of the framework, which keeps each test{apos}s output and prints it only for a failure, as the common .NET frameworks do:
 
 include::.generated/solution.adoc[]
 

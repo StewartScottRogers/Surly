@@ -301,7 +301,7 @@ smtp-route-mail-through-aliases (+ twins), smtp-log-in-with-cram-md5 (+ twins),
 surl-stand-up-mail-files-and-messages (+ twins), smtp-send-a-batch-of-mails-from-files,
 smtp-wait-for-an-apps-mail, surl-give-each-task-its-own-account, surl-smoke-test-every-listener (+ twins), surl-run-a-test-server-in-ci (+ twins),
 imap-test-a-shared-team-folder (+ twins), smtp-check-a-mail-attachment (+ twins), imap-poll-until-the-mail-arrives,
-smtp-assert-mail-in-an-xunit-fixture, smtp-collect-mail-as-it-arrives,
+smtp-assert-mail-in-an-mstest-fixture, smtp-collect-mail-as-it-arrives,
 smtp-survive-a-temporary-rcpt-failure (+ twins), smtp-test-a-password-reset-mail (+ twins), smtp-review-an-apps-mail-against-rules,
 imap-check-unread-counts (+ twins), imap-start-a-mailbox-with-folders (+ twins), pop3-peek-at-headers-with-top (+ twins),
 smtp-catch-mail-for-unknown-addresses (+ twins).
