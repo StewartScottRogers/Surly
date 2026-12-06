@@ -30,7 +30,7 @@ cases:
     args: [--no-ansi, --test-parameter, mode=sends-twice]
     expect:
       exit: 2
-      stdout-matches: '(?s)failed Signup_sends_one_welcome_mail \(\d+ms\)\s+Assertion failed\.\s+the server holds \[ann@example.com: Welcome to Example; ann@example.com: Welcome to Example\], want \[ann@example.com: Welcome to Example\].*failed Second_signup_sees_only_its_own_mail \(\d+ms\)\s+Assertion failed\.\s+the server holds \[bob@example.com: Welcome to Example; bob@example.com: Welcome to Example\], want \[bob@example.com: Welcome to Example\].*Test run summary: Failed!.*total: 2\s+failed: 2'
+      stdout-matches: '(?s)failed Signup_sends_one_welcome_mail \([^)]*\)\s+Assertion failed\.\s+the server holds \[ann@example.com: Welcome to Example; ann@example.com: Welcome to Example\], want \[ann@example.com: Welcome to Example\].*failed Second_signup_sees_only_its_own_mail \([^)]*\)\s+Assertion failed\.\s+the server holds \[bob@example.com: Welcome to Example; bob@example.com: Welcome to Example\], want \[bob@example.com: Welcome to Example\].*Test run summary: Failed!.*total: 2\s+failed: 2'
 
   - id: no-reset
     claim: With the reset left out of `[TestInitialize]`, the first test's mail is still in the store, so the second test, though its app is right, fails on ann's mail while the first passes.
@@ -38,7 +38,7 @@ cases:
     args: [--no-ansi, --test-parameter, mode=no-reset]
     expect:
       exit: 2
-      stdout-matches: '(?s)failed Second_signup_sees_only_its_own_mail \(\d+ms\)\s+Assertion failed\.\s+the server holds \[ann@example.com: Welcome to Example; bob@example.com: Welcome to Example\], want \[bob@example.com: Welcome to Example\].*Test run summary: Failed!.*total: 2\s+failed: 1\s+succeeded: 1'
+      stdout-matches: '(?s)failed Second_signup_sees_only_its_own_mail \([^)]*\)\s+Assertion failed\.\s+the server holds \[ann@example.com: Welcome to Example; bob@example.com: Welcome to Example\], want \[bob@example.com: Welcome to Example\].*Test run summary: Failed!.*total: 2\s+failed: 1\s+succeeded: 1'
 
   - id: stranger
     claim: An app that also mails an address in the domain that has no mailbox fails both tests, because the catch-all mailbox holds that copy and the assertion lists it beside the wanted mail.
@@ -46,7 +46,7 @@ cases:
     args: [--no-ansi, --test-parameter, mode=stranger]
     expect:
       exit: 2
-      stdout-matches: '(?s)failed Signup_sends_one_welcome_mail \(\d+ms\)\s+Assertion failed\.\s+the server holds \[ann@example.com: Welcome to Example; catchall@example.com: Welcome to Example\], want \[ann@example.com: Welcome to Example\].*failed Second_signup_sees_only_its_own_mail \(\d+ms\)\s+Assertion failed\.\s+the server holds \[bob@example.com: Welcome to Example; catchall@example.com: Welcome to Example\], want \[bob@example.com: Welcome to Example\].*Test run summary: Failed!.*total: 2\s+failed: 2'
+      stdout-matches: '(?s)failed Signup_sends_one_welcome_mail \([^)]*\)\s+Assertion failed\.\s+the server holds \[ann@example.com: Welcome to Example; catchall@example.com: Welcome to Example\], want \[ann@example.com: Welcome to Example\].*failed Second_signup_sees_only_its_own_mail \([^)]*\)\s+Assertion failed\.\s+the server holds \[bob@example.com: Welcome to Example; catchall@example.com: Welcome to Example\], want \[bob@example.com: Welcome to Example\].*Test run summary: Failed!.*total: 2\s+failed: 2'
 
   - id: wrong-person
     claim: An app that mails the other known person fails both tests, and each failure shows the mail in the wrong mailbox next to the one wanted.
@@ -54,4 +54,4 @@ cases:
     args: [--no-ansi, --test-parameter, mode=wrong-person]
     expect:
       exit: 2
-      stdout-matches: '(?s)failed Signup_sends_one_welcome_mail \(\d+ms\)\s+Assertion failed\.\s+the server holds \[bob@example.com: Welcome to Example\], want \[ann@example.com: Welcome to Example\].*failed Second_signup_sees_only_its_own_mail \(\d+ms\)\s+Assertion failed\.\s+the server holds \[ann@example.com: Welcome to Example\], want \[bob@example.com: Welcome to Example\].*Test run summary: Failed!.*total: 2\s+failed: 2'
+      stdout-matches: '(?s)failed Signup_sends_one_welcome_mail \([^)]*\)\s+Assertion failed\.\s+the server holds \[bob@example.com: Welcome to Example\], want \[ann@example.com: Welcome to Example\].*failed Second_signup_sees_only_its_own_mail \([^)]*\)\s+Assertion failed\.\s+the server holds \[ann@example.com: Welcome to Example\], want \[bob@example.com: Welcome to Example\].*Test run summary: Failed!.*total: 2\s+failed: 2'
