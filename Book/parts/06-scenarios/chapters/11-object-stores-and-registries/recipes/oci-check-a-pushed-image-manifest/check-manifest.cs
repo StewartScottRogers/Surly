@@ -20,7 +20,8 @@ using Curl.Api;
 using Curl.Api.Errors;
 using Surl.Api;
 
-string mode = args.Length > 0 ? args[0] : "";
+string scenario = args.Length > 0 ? args[0] : "";
+const string BlobFolder = "/demo/app/blobs/sha256";
 
 // The registry: TLS with a certificate it makes, one account, pushes allowed, the store in memory.
 var options = new SurlServerOptions
@@ -31,70 +32,29 @@ var options = new SurlServerOptions
     AllowUploads = true,
 };
 await using SurlServer server = await SurlServer.StartAsync(options);
-string repo = $"{server.BoundUrl}demo/app";
-var trust = new CurlTlsOptions
+string repository = $"{server.BoundUrl}demo/app";
+var trustTheRegistry = new CurlTlsOptions
 {
-    Origin = new CurlTlsPeerOptions { CertificateAuthorityBlob = Encoding.ASCII.GetBytes(server.SelfSignedCertificatePem!) },
+    Origin = new CurlTlsPeerOptions
+    {
+        CertificateAuthorityBlob = Encoding.ASCII.GetBytes(server.SelfSignedCertificatePem!),
+    },
 };
 await using CurlClient client = CurlClient.Create();
 
 // The image: the empty config, two layers and the manifest that names them by digest and size.
 byte[] config = "{}"u8.ToArray();
-byte[] layer1 = "layer one bytes\n"u8.ToArray();
-byte[] layer2 = "layer two is a bit longer\n"u8.ToArray();
-byte[] manifest = Manifest(mode == "missing-layer" ? "never pushed\n"u8.ToArray() : layer2);
+byte[] firstLayer = "layer one bytes\n"u8.ToArray();
+byte[] secondLayer = "layer two is a bit longer\n"u8.ToArray();
+byte[] layerTheManifestNames = scenario == "missing-layer" ? "never pushed\n"u8.ToArray() : secondLayer;
+byte[] manifest = BuildManifest(layerTheManifestNames);
 
-// The build's push: each blob by its digest, then the manifest under the tag 1.0.
-var pushes = new List<(string Target, byte[] Bytes)> { ($"@{Digest(config)}", config), ($"@{Digest(layer1)}", layer1) };
-if (mode != "missing-layer")
-{
-    pushes.Add((mode == "digest-checked" ? $"@{Digest(layer1)}" : $"@{Digest(layer2)}", layer2));
-}
-
-if (mode != "no-manifest")
-{
-    pushes.Add((":1.0", manifest));
-}
-
-try
-{
-    foreach ((string target, byte[] bytes) in pushes)
-    {
-        CurlResponse pushed = await client.SendAsync(new CurlRequest(HttpMethod.Put, repo + target)
-        {
-            Tls = trust,
-            Authentication = new() { UserName = "build", Password = "b1ld" },
-            Body = CurlContent.FromBytes(bytes),
-        }, CancellationToken.None);
-        await pushed.Body.DisposeAsync();
-    }
-}
-catch (CurlException failure)
-{
-    Console.WriteLine($"push failed: {failure.Code} ({(int)failure.Code}) {failure.Message}");
-}
-
-if (mode == "lost-layer")
-{
-    await server.Files.DeleteAsync($"/demo/app/blobs/sha256/{Digest(layer2)[7..]}");
-}
-else if (mode == "corrupt-layer")
-{
-    await server.Files.PutAsync($"/demo/app/blobs/sha256/{Digest(layer1)[7..]}", "LAYER ONE BYTES\n"u8.ToArray());
-}
+await PushTheImage();
+await DamageTheStore();
 
 // The check, from the store: the tag, the manifest it names, and each blob the manifest names.
-int problems = 0;
-string tagged;
-try
-{
-    using JsonDocument index = JsonDocument.Parse((await server.Files.ReadAsync("/demo/app/index.json")).Bytes);
-    JsonElement entry = index.RootElement.GetProperty("manifests").EnumerateArray()
-        .First(m => m.GetProperty("annotations").GetProperty("org.opencontainers.image.ref.name").GetString() == "1.0");
-    tagged = entry.GetProperty("digest").GetString()!;
-    Console.WriteLine($"index.json: 1.0 -> {tagged[..19]}, {entry.GetProperty("size")} bytes");
-}
-catch (SurlNotFoundException)
+string? taggedDigest = await FindTheTaggedManifest();
+if (taggedDigest is null)
 {
     Console.WriteLine("index.json: none, so no tag points at a manifest");
     Console.WriteLine($"blobs in the store: {await CountBlobs()}");
@@ -102,38 +62,162 @@ catch (SurlNotFoundException)
     return 1;
 }
 
-byte[] stored = (await server.Files.ReadAsync($"/demo/app/blobs/sha256/{tagged[7..]}")).Bytes.ToArray();
-Console.WriteLine($"manifest {tagged[..19]}: {(Digest(stored) == tagged ? "hash ok" : "HASH DIFFERS")}, the pushed bytes: {stored.AsSpan().SequenceEqual(manifest)}");
-using JsonDocument parsed = JsonDocument.Parse(stored);
-foreach (JsonElement descriptor in new[] { parsed.RootElement.GetProperty("config") }.Concat(parsed.RootElement.GetProperty("layers").EnumerateArray()))
+byte[] storedManifest = await ReadBlob(taggedDigest);
+string manifestHash = Digest(storedManifest) == taggedDigest ? "hash ok" : "HASH DIFFERS";
+bool isThePushedManifest = storedManifest.AsSpan().SequenceEqual(manifest);
+Console.WriteLine($"manifest {ShortDigest(taggedDigest)}: {manifestHash}, the pushed bytes: {isThePushedManifest}");
+
+int problemCount = await CheckEveryBlobTheManifestNames(storedManifest);
+if (problemCount > 0)
 {
-    string digest = descriptor.GetProperty("digest").GetString()!;
-    int size = descriptor.GetProperty("size").GetInt32();
-    string verdict;
+    Console.WriteLine($"FAIL: image 1.0 landed with {problemCount} problem(s)");
+    return 1;
+}
+
+Console.WriteLine("PASS: image 1.0 landed whole");
+return 0;
+
+// The build's push: each blob by its digest, then the manifest under the tag 1.0. The first refusal ends it.
+async Task PushTheImage()
+{
+    var pushes = new List<(string Target, byte[] Bytes)>
+    {
+        ($"@{Digest(config)}", config),
+        ($"@{Digest(firstLayer)}", firstLayer),
+    };
+    if (scenario != "missing-layer")
+    {
+        string secondLayerDigest = scenario == "digest-checked" ? Digest(firstLayer) : Digest(secondLayer);
+        pushes.Add(($"@{secondLayerDigest}", secondLayer));
+    }
+
+    if (scenario != "no-manifest")
+    {
+        pushes.Add((":1.0", manifest));
+    }
+
     try
     {
-        byte[] blob = (await server.Files.ReadAsync($"/demo/app/blobs/sha256/{digest[7..]}")).Bytes.ToArray();
-        verdict = blob.Length != size ? $"{blob.Length} bytes, the manifest says {size}"
-            : Digest(blob) != digest ? $"{size} bytes as the manifest says, but the content does not hash to its name"
-            : $"present, {size} bytes, hash ok";
+        foreach ((string target, byte[] bytes) in pushes)
+        {
+            await Push(target, bytes);
+        }
+    }
+    catch (CurlException failure)
+    {
+        Console.WriteLine($"push failed: {failure.Code} ({(int)failure.Code}) {failure.Message}");
+    }
+}
+
+async Task Push(string target, byte[] bytes)
+{
+    var request = new CurlRequest(HttpMethod.Put, repository + target)
+    {
+        Tls = trustTheRegistry,
+        Authentication = new() { UserName = "build", Password = "b1ld" },
+        Body = CurlContent.FromBytes(bytes),
+    };
+    CurlResponse pushed = await client.SendAsync(request, CancellationToken.None);
+    await pushed.Body.DisposeAsync();
+}
+
+// The lost-layer and corrupt-layer cases change the store after the push, as a faulty registry might.
+async Task DamageTheStore()
+{
+    if (scenario == "lost-layer")
+    {
+        await server.Files.DeleteAsync(BlobPath(Digest(secondLayer)));
+    }
+
+    if (scenario == "corrupt-layer")
+    {
+        await server.Files.PutAsync(BlobPath(Digest(firstLayer)), "LAYER ONE BYTES\n"u8.ToArray());
+    }
+}
+
+// The digest index.json gives the tag 1.0, or null when there is no index.json.
+async Task<string?> FindTheTaggedManifest()
+{
+    SurlFileContents indexFile;
+    try
+    {
+        indexFile = await server.Files.ReadAsync("/demo/app/index.json");
     }
     catch (SurlNotFoundException)
     {
-        verdict = "MISSING";
+        return null;
     }
 
-    problems += verdict.StartsWith("present") ? 0 : 1;
-    Console.WriteLine($"blob {digest[..19]}: {verdict}");
+    using JsonDocument index = JsonDocument.Parse(indexFile.Bytes);
+    JsonElement entry = index.RootElement
+        .GetProperty("manifests")
+        .EnumerateArray()
+        .First(m => m.GetProperty("annotations").GetProperty("org.opencontainers.image.ref.name").GetString() == "1.0");
+    string digest = entry.GetProperty("digest").GetString()!;
+    Console.WriteLine($"index.json: 1.0 -> {ShortDigest(digest)}, {entry.GetProperty("size")} bytes");
+    return digest;
 }
 
-Console.WriteLine(problems == 0 ? "PASS: image 1.0 landed whole" : $"FAIL: image 1.0 landed with {problems} problem(s)");
-return problems == 0 ? 0 : 1;
+async Task<int> CheckEveryBlobTheManifestNames(byte[] manifestBytes)
+{
+    using JsonDocument parsed = JsonDocument.Parse(manifestBytes);
+    IEnumerable<JsonElement> descriptors = new[] { parsed.RootElement.GetProperty("config") }
+        .Concat(parsed.RootElement.GetProperty("layers").EnumerateArray());
+    int problemCount = 0;
+    foreach (JsonElement descriptor in descriptors)
+    {
+        string digest = descriptor.GetProperty("digest").GetString()!;
+        int size = descriptor.GetProperty("size").GetInt32();
+        string verdict = await JudgeBlob(digest, size);
+        if (!verdict.StartsWith("present"))
+        {
+            problemCount++;
+        }
+
+        Console.WriteLine($"blob {ShortDigest(digest)}: {verdict}");
+    }
+
+    return problemCount;
+}
+
+// Whether a blob is there, the size the manifest says, and hashes to its name.
+async Task<string> JudgeBlob(string digest, int expectedSize)
+{
+    byte[] blob;
+    try
+    {
+        blob = await ReadBlob(digest);
+    }
+    catch (SurlNotFoundException)
+    {
+        return "MISSING";
+    }
+
+    if (blob.Length != expectedSize)
+    {
+        return $"{blob.Length} bytes, the manifest says {expectedSize}";
+    }
+
+    if (Digest(blob) != digest)
+    {
+        return $"{expectedSize} bytes as the manifest says, but the content does not hash to its name";
+    }
+
+    return $"present, {expectedSize} bytes, hash ok";
+}
+
+async Task<byte[]> ReadBlob(string digest)
+{
+    SurlFileContents blob = await server.Files.ReadAsync(BlobPath(digest));
+    return blob.Bytes.ToArray();
+}
 
 async Task<int> CountBlobs()
 {
     try
     {
-        return (await server.Files.ListAsync("/demo/app/blobs/sha256")).Entries.Count;
+        SurlFolderPage blobs = await server.Files.ListAsync(BlobFolder);
+        return blobs.Entries.Count;
     }
     catch (SurlNotFoundException)
     {
@@ -141,10 +225,24 @@ async Task<int> CountBlobs()
     }
 }
 
-byte[] Manifest(byte[] secondLayer) => Encoding.ASCII.GetBytes(
-    "{\"schemaVersion\":2,\"mediaType\":\"application/vnd.oci.image.manifest.v1+json\","
-    + $"\"config\":{{\"mediaType\":\"application/vnd.oci.empty.v1+json\",\"digest\":\"{Digest(config)}\",\"size\":{config.Length}}},"
-    + $"\"layers\":[{{\"mediaType\":\"text/plain\",\"digest\":\"{Digest(layer1)}\",\"size\":{layer1.Length}}},"
-    + $"{{\"mediaType\":\"text/plain\",\"digest\":\"{Digest(secondLayer)}\",\"size\":{secondLayer.Length}}}]}}\n");
+byte[] BuildManifest(byte[] lastLayer)
+{
+    string configDescriptor =
+        $"{{\"mediaType\":\"application/vnd.oci.empty.v1+json\",\"digest\":\"{Digest(config)}\",\"size\":{config.Length}}}";
+    string firstLayerDescriptor =
+        $"{{\"mediaType\":\"text/plain\",\"digest\":\"{Digest(firstLayer)}\",\"size\":{firstLayer.Length}}}";
+    string lastLayerDescriptor =
+        $"{{\"mediaType\":\"text/plain\",\"digest\":\"{Digest(lastLayer)}\",\"size\":{lastLayer.Length}}}";
+    string json = "{\"schemaVersion\":2,\"mediaType\":\"application/vnd.oci.image.manifest.v1+json\","
+        + $"\"config\":{configDescriptor},"
+        + $"\"layers\":[{firstLayerDescriptor},{lastLayerDescriptor}]}}\n";
+    return Encoding.ASCII.GetBytes(json);
+}
+
+// A blob is stored under its hex hash, without the "sha256:" in front.
+static string BlobPath(string digest) => $"{BlobFolder}/{digest["sha256:".Length..]}";
+
+// "sha256:" and the first twelve hex digits: enough to tell the blobs apart in the output.
+static string ShortDigest(string digest) => digest[..19];
 
 static string Digest(byte[] bytes) => "sha256:" + Convert.ToHexStringLower(SHA256.HashData(bytes));

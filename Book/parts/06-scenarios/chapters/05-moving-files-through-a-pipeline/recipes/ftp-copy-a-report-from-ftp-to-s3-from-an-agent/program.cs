@@ -12,74 +12,120 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "copy";
+string scenario = args.Length > 0 ? args[0] : "copy";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // surl-mcp: the FTP server with tonight's report, and the S3 server with a bucket. Both in memory.
-const string Report = "region,total\r\nnorth,1200\r\nsouth,950\r\n";
-(string Id, int Port) ftp = await Start("ftp://127.0.0.1:0", ["--user", "nightly:s3cret"], new() { ["out/report.csv"] = Report });
-(string Id, int Port) s3 = await Start("s3://127.0.0.1:0", ["--user", "AKIAIOSFODNN7EXAMPLE:s3cret", "--allow-uploads"],
-    new() { ["reports/2026-11-19.csv"] = "region,total\r\nnorth,1180\r\nsouth,940\r\n" });
+const string TonightsReport = "region,total\r\nnorth,1200\r\nsouth,950\r\n";
+const string LastNightsReport = "region,total\r\nnorth,1180\r\nsouth,940\r\n";
+(string Id, int Port) ftpServer = await StartServer(
+    "ftp://127.0.0.1:0",
+    ["--user", "nightly:s3cret"],
+    new() { ["out/report.csv"] = TonightsReport });
+(string Id, int Port) s3Server = await StartServer(
+    "s3://127.0.0.1:0",
+    ["--user", "AKIAIOSFODNN7EXAMPLE:s3cret", "--allow-uploads"],
+    new() { ["reports/2026-11-19.csv"] = LastNightsReport });
 
 // The job: one curl call, the download, --next, the upload.
-if (which == "stale")
+switch (scenario)
 {
-    await Hop("out/report.csv", "2026-11-20.csv", failEarly: true);
-    await Hop("out/missing.csv", "2026-11-21.csv", failEarly: false);
-}
-else
-{
-    await Hop(which == "missing" ? "out/missing.csv" : "out/report.csv", which == "missing" ? "2026-11-21.csv" : "2026-11-20.csv", failEarly: true);
+    case "stale":
+        await CopyReport("out/report.csv", "2026-11-20.csv", shouldFailEarly: true);
+        await CopyReport("out/missing.csv", "2026-11-21.csv", shouldFailEarly: false);
+        break;
+    case "missing":
+        await CopyReport("out/missing.csv", "2026-11-21.csv", shouldFailEarly: true);
+        break;
+    default:
+        await CopyReport("out/report.csv", "2026-11-20.csv", shouldFailEarly: true);
+        break;
 }
 
 // surl-mcp: compare the object with the source, both read from the servers' stores.
-string source = await Read(ftp.Id, "/out/report.csv") ?? "";
-foreach (string date in new[] { "2026-11-20.csv", "2026-11-21.csv" })
+string sourceReport = await ReadStoredText(ftpServer.Id, "/out/report.csv") ?? "";
+foreach (string objectName in new[] { "2026-11-20.csv", "2026-11-21.csv" })
 {
-    string? stored = await Read(s3.Id, "/reports/" + date);
-    Console.WriteLine($"{date}: {(stored is null ? "none" : stored == source ? $"{stored.Length} bytes, identical to the source" : "different from the source")}");
+    string? storedObject = await ReadStoredText(s3Server.Id, "/reports/" + objectName);
+    Console.WriteLine($"{objectName}: {DescribeObject(storedObject, sourceReport)}");
 }
 
 return 0;
 
-async Task<(string, int)> Start(string listen, string[] extra, Dictionary<string, string> files)
+static string DescribeObject(string? storedObject, string sourceReport)
+{
+    if (storedObject is null)
+    {
+        return "none";
+    }
+
+    if (storedObject == sourceReport)
+    {
+        return $"{storedObject.Length} bytes, identical to the source";
+    }
+
+    return "different from the source";
+}
+
+async Task<(string, int)> StartServer(string listenUrl, string[] extraArguments, Dictionary<string, string> files)
 {
     CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
     {
-        ["listen_urls"] = new[] { listen },
-        ["arguments"] = (string[])["--cert", "server.pem", "--key", "server.key", .. extra],
+        ["listen_urls"] = new[] { listenUrl },
+        ["arguments"] = (string[])["--cert", "server.pem", "--key", "server.key", .. extraArguments],
         ["files"] = files,
     });
-    JsonElement server = started.StructuredContent!.Value;
-    return (server.GetProperty("server_id").GetString()!, new Uri(server.GetProperty("bound_urls")[0].GetString()!).Port);
+    JsonElement startedServer = started.StructuredContent!.Value;
+    string serverId = startedServer.GetProperty("server_id").GetString()!;
+    var boundUrl = new Uri(startedServer.GetProperty("bound_urls")[0].GetString()!);
+    return (serverId, boundUrl.Port);
 }
 
-async Task Hop(string from, string to, bool failEarly)
+async Task CopyReport(string sourcePath, string objectName, bool shouldFailEarly)
 {
-    List<string> argv = [.. failEarly ? new[] { "--fail-early" } : [], "-sS",
-        "--ssl-reqd", "--cacert", "server.pem", "-u", "nightly:s3cret", "-o", "report.csv", $"ftp://127.0.0.1:{ftp.Port}/{from}",
-        "--next", "--cacert", "server.pem", "--connect-to", $"::127.0.0.1:{s3.Port}", "-u", "AKIAIOSFODNN7EXAMPLE:s3cret",
-        "-T", "report.csv", $"s3://reports/{to}"];
-    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = argv });
+    string[] failEarlyOption = shouldFailEarly ? ["--fail-early"] : [];
+    List<string> curlArguments =
+    [
+        .. failEarlyOption, "-sS",
+        "--ssl-reqd", "--cacert", "server.pem", "-u", "nightly:s3cret", "-o", "report.csv", $"ftp://127.0.0.1:{ftpServer.Port}/{sourcePath}",
+        "--next", "--cacert", "server.pem", "--connect-to", $"::127.0.0.1:{s3Server.Port}", "-u", "AKIAIOSFODNN7EXAMPLE:s3cret",
+        "-T", "report.csv", $"s3://reports/{objectName}",
+    ];
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
     using JsonDocument answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);
-    string errors = answer.RootElement.GetProperty("standardError").GetProperty("content").GetString()!.Replace("\r", "").Trim();
-    Console.WriteLine($"{from} -> {to}: exitCode {answer.RootElement.GetProperty("exitCode")}, tool error {(result.IsError == true ? "yes" : "no")}{(errors.Length > 0 ? ", " + errors : "")}");
+    JsonElement curlRun = answer.RootElement;
+    string errors = curlRun.GetProperty("standardError").GetProperty("content").GetString()!.Replace("\r", "").Trim();
+    string toolError = result.IsError == true ? "yes" : "no";
+    string errorSuffix = errors.Length > 0 ? ", " + errors : "";
+    Console.WriteLine($"{sourcePath} -> {objectName}: exitCode {curlRun.GetProperty("exitCode")}, tool error {toolError}{errorSuffix}");
 }
 
-async Task<string?> Read(string id, string path)
+async Task<string?> ReadStoredText(string serverId, string path)
 {
-    CallToolResult read = await surl.CallToolAsync("read_file", new Dictionary<string, object?> { ["server_id"] = id, ["path"] = path });
-    return read.IsError == true ? null : read.StructuredContent!.Value.GetProperty("text").GetString();
+    CallToolResult read = await surl.CallToolAsync("read_file", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["path"] = path,
+    });
+    if (read.IsError == true)
+    {
+        return null;
+    }
+
+    return read.StructuredContent!.Value.GetProperty("text").GetString();
+}
+
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
 }

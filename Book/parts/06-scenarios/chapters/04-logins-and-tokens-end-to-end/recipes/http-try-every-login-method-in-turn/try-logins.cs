@@ -13,33 +13,25 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string server = args.Length > 0 ? args[0] : "";
+string serverKind = args.Length > 0 ? args[0] : "";
 string password = args.Length > 1 ? args[1] : "s3cret";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // The server: one password account, app, and one Bearer token (the empty user name), plus the
 // options this run is about.
-var arguments = new List<string> { "--user", "app:s3cret", "--user", ":tok-7f3a9c" };
+var serverArguments = new List<string> { "--user", "app:s3cret", "--user", ":tok-7f3a9c" };
 string scheme = "http";
-switch (server)
+switch (serverKind)
 {
     case "plaintext":
-        arguments.AddRange(["--allow-plaintext-auth", "--auth", "digest,bearer"]);
+        serverArguments.AddRange(["--allow-plaintext-auth", "--auth", "digest,bearer"]);
         break;
     case "basic-only":
-        arguments.AddRange(["--cert", "server.pem", "--key", "server.key", "--auth", "basic"]);
+        serverArguments.AddRange(["--cert", "server.pem", "--key", "server.key", "--auth", "basic"]);
         scheme = "https";
         break;
 }
@@ -47,70 +39,112 @@ switch (server)
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { $"{scheme}://127.0.0.1:0" },
-    ["arguments"] = arguments.ToArray(),
+    ["arguments"] = serverArguments.ToArray(),
     ["files"] = new Dictionary<string, string> { ["report.txt"] = "quarterly report\n" },
 });
-string id = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()! + "report.txt";
-long last = 0;
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string reportUrl = startedServer.GetProperty("bound_urls")[0].GetString()! + "report.txt";
+long lastEndedExchange = 0;
+
+await PrintWhatNoLoginIsOffered();
+await TryEachLoginMethod();
+await PrintRecordedLogins();
+return 0;
 
 // What a request with no login is offered: the schemes of its WWW-Authenticate headers.
-string head = await Curl("-s", "-D", "-", "-o", "body.out", url);
-string[] offered = head.Split('\n').Where(l => l.StartsWith("WWW-Authenticate:", StringComparison.OrdinalIgnoreCase))
-    .Select(l => l.Split(' ', 3)[1]).Distinct().ToArray();
-Console.WriteLine($"no login: {head.Split('\n')[0].Split(' ')[1]}, offered [{string.Join(", ", offered)}]");
+async Task PrintWhatNoLoginIsOffered()
+{
+    string headers = await Curl("-s", "-D", "-", "-o", "body.out", reportUrl);
+    string[] headerLines = headers.Split('\n');
+    string status = headerLines[0].Split(' ')[1];
+    string[] offeredSchemes = headerLines
+        .Where(line => line.StartsWith("WWW-Authenticate:", StringComparison.OrdinalIgnoreCase))
+        .Select(line => line.Split(' ', 3)[1])
+        .Distinct()
+        .ToArray();
+    Console.WriteLine($"no login: {status}, offered [{string.Join(", ", offeredSchemes)}]");
+}
 
 // Each method in turn, one curl call each: the status it got.
-var methods = new (string Name, string[] Login)[]
+async Task TryEachLoginMethod()
 {
-    ("basic", ["--basic", "-u", $"app:{password}"]),
-    ("digest", ["--digest", "-u", $"app:{password}"]),
-    ("bearer", ["--oauth2-bearer", "tok-7f3a9c"]),
-};
-var usable = new List<string>();
-foreach (var (name, login) in methods)
-{
-    string status = await Curl([.. login, "-s", "-o", "body.out", "-w", "%{http_code}", url]);
-    Console.WriteLine($"{name}: {status}");
-    if (status == "200")
+    var loginMethods = new (string Name, string[] LoginArguments)[]
     {
-        usable.Add(name);
+        ("basic", ["--basic", "-u", $"app:{password}"]),
+        ("digest", ["--digest", "-u", $"app:{password}"]),
+        ("bearer", ["--oauth2-bearer", "tok-7f3a9c"]),
+    };
+    var usableMethods = new List<string>();
+    foreach ((string name, string[] loginArguments) in loginMethods)
+    {
+        string status = await Curl([.. loginArguments, "-s", "-o", "body.out", "-w", "%{http_code}", reportUrl]);
+        Console.WriteLine($"{name}: {status}");
+        if (status == "200")
+        {
+            usableMethods.Add(name);
+        }
+    }
+
+    Console.WriteLine($"usable: {string.Join(", ", usableMethods)}");
+}
+
+// What the server judged, read once every exchange has ended: logins checked, refused or accepted.
+async Task PrintRecordedLogins()
+{
+    CallToolResult recorded = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "login_judged" },
+    });
+    JsonElement loginEvents = recorded.StructuredContent!.Value.GetProperty("events");
+    foreach (JsonElement judged in loginEvents.EnumerateArray())
+    {
+        string verdict = judged.GetProperty("is_accepted").GetBoolean() ? "accepted" : "refused";
+        Console.WriteLine($"recorded: {judged.GetProperty("mechanism")} {judged.GetProperty("account")} {verdict}");
     }
 }
 
-Console.WriteLine($"usable: {string.Join(", ", usable)}");
-
-// What the server judged, read once every exchange has ended: logins checked, refused or accepted.
-CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
+async Task<McpClient> StartHost(string command, string rootVariable)
 {
-    ["server_id"] = id, ["kinds"] = new[] { "login_judged" },
-});
-foreach (JsonElement judged in events.StructuredContent!.Value.GetProperty("events").EnumerateArray())
-{
-    Console.WriteLine($"recorded: {judged.GetProperty("mechanism")} {judged.GetProperty("account")} {(judged.GetProperty("is_accepted").GetBoolean() ? "accepted" : "refused")}");
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
 }
-
-return 0;
 
 // curl-mcp's curl tool, trusting server.pem: its standard output. Then wait, at most 10 seconds,
 // for the server to end the exchange, so the record is complete before anyone reads it.
-async Task<string> Curl(params string[] more)
+async Task<string> Curl(params string[] requestArguments)
 {
+    string[] curlArguments = ["--cacert", "server.pem", "--max-time", "10", .. requestArguments];
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
-        ["args"] = new[] { "--cacert", "server.pem", "--max-time", "10" }.Concat(more).ToArray(),
+        ["args"] = curlArguments,
     });
     using JsonDocument answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);
-    JsonElement output = answer.RootElement.GetProperty("standardOutput");
+    JsonElement standardOutput = answer.RootElement.GetProperty("standardOutput");
 
+    await WaitForTheExchangeToEnd();
+
+    bool hasOutput = standardOutput.ValueKind == JsonValueKind.Object;
+    return hasOutput ? standardOutput.GetProperty("content").GetString() ?? "" : "";
+}
+
+async Task WaitForTheExchangeToEnd()
+{
     CallToolResult ended = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
     {
-        ["server_id"] = id, ["kinds"] = new[] { "exchange_ended" }, ["after_sequence"] = last, ["timeout_ms"] = 10000,
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "exchange_ended" },
+        ["after_sequence"] = lastEndedExchange,
+        ["timeout_ms"] = 10_000,
     });
-    if (ended.StructuredContent!.Value.TryGetProperty("event", out JsonElement e))
+    if (ended.StructuredContent!.Value.TryGetProperty("event", out JsonElement endedEvent))
     {
-        last = e.GetProperty("sequence").GetInt64();
+        lastEndedExchange = endedEvent.GetProperty("sequence").GetInt64();
     }
-
-    return output.ValueKind == JsonValueKind.Object ? output.GetProperty("content").GetString() ?? "" : "";
 }

@@ -14,85 +14,135 @@ using Curl.Api;
 using Surl.Api;
 using Surl.Protocol.Abstractions;
 
-string which = args.Length > 0 ? args[0] : "plain";
+string scenario = args.Length > 0 ? args[0] : "plain";
 
-var options = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" }, RecordExchanges = true };
+var options = new SurlServerOptions
+{
+    ListenUrls = { "http://127.0.0.1:0" },
+    RecordExchanges = true,
+};
 options.Files["report.txt"] = "totals\n"u8.ToArray();
 options.Files["other.txt"] = "other\n"u8.ToArray();
 await using SurlServer server = await SurlServer.StartAsync(options);
 await using CurlClient client = CurlClient.Create();
 
 // One untimed fetch first: the first one in a process takes seconds to set up.
-await Fetch("other.txt");
+await FetchStatus("other.txt");
 
 // The override: it counts the requests it is asked about and fails the third with 503.
 // Interlocked, because the server calls it on its own threads.
-int asked = 0;
-var scope = new SurlFaultScope { Scheme = "http", Stage = FaultStage.Command, Path = which == "path" ? "/report.txt" : null };
-server.Faults.AddOverride(scope, (point, cancel) =>
+int overrideAskedCount = 0;
+string? scopedPath = scenario == "path" ? "/report.txt" : null;
+var scope = new SurlFaultScope { Scheme = "http", Stage = FaultStage.Command, Path = scopedPath };
+server.Faults.AddOverride(scope, (faultPoint, cancellationToken) =>
 {
-    SurlFault? answer = Interlocked.Increment(ref asked) == 3 ? SurlFault.ProtocolError("503") : null;
-    return ValueTask.FromResult(answer!);
+    int requestNumber = Interlocked.Increment(ref overrideAskedCount);
+    bool isThirdRequest = requestNumber == 3;
+    SurlFault? decision = isThirdRequest ? SurlFault.ProtocolError("503") : null;
+    return ValueTask.FromResult(decision!);
 });
 
-switch (which)
+switch (scenario)
 {
     case "plain":
+        await FetchFiveTimes();
+        break;
+
     case "record":
-        for (int n = 1; n <= 5; n++)
-        {
-            Console.WriteLine($"request {n}: {await Fetch("report.txt")}");
-        }
-        if (which == "record")
-        {
-            var applied = (FaultAppliedEvent)await server.WaitForEventAsync(
-                new SurlEventQuery { Kind = SurlEventKind.FaultApplied }, TimeSpan.FromSeconds(30));
-            Console.WriteLine($"fault events: {server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.FaultApplied }).Count}; {applied.Kind} on {applied.Target}");
-        }
+        await FetchFiveTimes();
+        await PrintFaultRecord();
         break;
 
     case "retry":
-        for (int n = 1; n <= 5; n++)
-        {
-            int attempts = 0, status;
-            do
-            {
-                attempts++;
-                status = await Fetch("report.txt");
-            }
-            while (status >= 500 && attempts < 3);
-            Console.WriteLine($"fetch {n}: {status} after {attempts} attempt(s)");
-        }
-        Console.WriteLine($"the override was asked {asked} times");
+        await FetchFiveTimesRetrying();
         break;
 
     case "stop":
-        for (int n = 1; n <= 5; n++)
-        {
-            int status = await Fetch("report.txt");
-            if (status >= 500)
-            {
-                Console.WriteLine($"fetch {n} failed with {status}; stopping");
-                break;
-            }
-            Console.WriteLine($"fetch {n}: {status}");
-        }
-        Console.WriteLine($"the override was asked {asked} times");
+        await FetchUntilTheFirstFailure();
         break;
 
     case "path":
-        foreach (string file in new[] { "other.txt", "report.txt", "other.txt", "report.txt", "report.txt", "other.txt" })
-        {
-            Console.WriteLine($"{file}: {await Fetch(file)}");
-        }
-        Console.WriteLine($"the override was asked {asked} times");
+        await FetchTwoFilesMixed();
         break;
 }
+
 return 0;
 
-async Task<int> Fetch(string path)
+async Task FetchFiveTimes()
 {
-    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{path}"), CancellationToken.None);
+    for (int requestNumber = 1; requestNumber <= 5; requestNumber++)
+    {
+        Console.WriteLine($"request {requestNumber}: {await FetchStatus("report.txt")}");
+    }
+}
+
+async Task PrintFaultRecord()
+{
+    var faultApplied = new SurlEventQuery { Kind = SurlEventKind.FaultApplied };
+    var applied = (FaultAppliedEvent)await server.WaitForEventAsync(faultApplied, TimeSpan.FromSeconds(30));
+    int faultEventCount = server.FindEvents(faultApplied).Count;
+    Console.WriteLine($"fault events: {faultEventCount}; {applied.Kind} on {applied.Target}");
+}
+
+async Task FetchFiveTimesRetrying()
+{
+    for (int fetchNumber = 1; fetchNumber <= 5; fetchNumber++)
+    {
+        (int status, int attempts) = await FetchReportRetryingServerErrors();
+        Console.WriteLine($"fetch {fetchNumber}: {status} after {attempts} attempt(s)");
+    }
+
+    Console.WriteLine($"the override was asked {overrideAskedCount} times");
+}
+
+async Task<(int Status, int Attempts)> FetchReportRetryingServerErrors()
+{
+    const int maximumAttempts = 3;
+    int attempts = 0;
+    int status;
+    do
+    {
+        attempts++;
+        status = await FetchStatus("report.txt");
+    }
+    while (status >= 500 && attempts < maximumAttempts);
+
+    return (status, attempts);
+}
+
+async Task FetchUntilTheFirstFailure()
+{
+    for (int fetchNumber = 1; fetchNumber <= 5; fetchNumber++)
+    {
+        int status = await FetchStatus("report.txt");
+        bool isServerError = status >= 500;
+        if (isServerError)
+        {
+            Console.WriteLine($"fetch {fetchNumber} failed with {status}; stopping");
+            break;
+        }
+
+        Console.WriteLine($"fetch {fetchNumber}: {status}");
+    }
+
+    Console.WriteLine($"the override was asked {overrideAskedCount} times");
+}
+
+async Task FetchTwoFilesMixed()
+{
+    string[] files = ["other.txt", "report.txt", "other.txt", "report.txt", "report.txt", "other.txt"];
+    foreach (string file in files)
+    {
+        Console.WriteLine($"{file}: {await FetchStatus(file)}");
+    }
+
+    Console.WriteLine($"the override was asked {overrideAskedCount} times");
+}
+
+async Task<int> FetchStatus(string path)
+{
+    var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{path}");
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await using Stream body = response.Body;
     await body.CopyToAsync(Stream.Null);
     return response.StatusCode;

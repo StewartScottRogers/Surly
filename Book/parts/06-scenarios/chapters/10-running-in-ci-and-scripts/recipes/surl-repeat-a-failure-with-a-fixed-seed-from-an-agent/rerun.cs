@@ -10,31 +10,19 @@ using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 if (args is ["nonces"])
 {
-    // Two HTTP servers with the same seed and one account: compare their Digest nonces.
-    string first = await Nonce(), second = await Nonce();
-    Console.WriteLine($"same seed, same nonce: {first == second}");
+    await CompareNonces();
     return 0;
 }
 
 if (args is ["bad-seed"])
 {
-    CallToolResult refused = await Start("http://127.0.0.1:0", "--random-seed", "soon");
-    JsonElement why = refused.StructuredContent!.Value;
-    Console.WriteLine($"tool error {refused.IsError == true}: exit_code {why.GetProperty("exit_code")}, {why.GetProperty("lines")[0]}");
+    await StartWithABadSeed();
     return 2;
 }
 
@@ -53,65 +41,113 @@ if (args is [_, "probe"])
     await Curl("-s", "-o", "probe.out", endpoint);
 }
 
-// The app under test: a multipart upload of big.bin into the photos bucket, each step signed.
-string[] sign = ["--aws-sigv4", "aws:amz:us-east-1:s3", "-u", "AKIAIOSFODNN7EXAMPLE:s3cret"];
-string url = endpoint + "photos/big.bin";
-string id = Regex.Match((await Curl([.. sign, "-sS", "-X", "POST", url + "?uploads"])).Output,
-    "<UploadId>([0-9a-f]+)</UploadId>").Groups[1].Value;
-Console.WriteLine($"upload {id}");
+int uploadExitCode = await UploadBigFile(endpoint);
+await PrintWhatTheServerStored(serverId);
+return uploadExitCode;
 
-int result = 0;
-
-// The bug the test run trips over, standing in for your app's: it uses the upload ID as a
-// name, and a name may not begin with a digit. Only some IDs bring it out.
-if (char.IsAsciiDigit(id[0]))
+async Task<McpClient> StartHost(string command, string rootVariable)
 {
-    Console.WriteLine($"failed: upload {id} cannot be named");
-    result = 1;
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
 }
-else
+
+// Two HTTP servers with the same seed and one account: compare their Digest nonces.
+async Task CompareNonces()
 {
+    string firstNonce = await FirstDigestNonce();
+    string secondNonce = await FirstDigestNonce();
+    Console.WriteLine($"same seed, same nonce: {firstNonce == secondNonce}");
+}
+
+async Task StartWithABadSeed()
+{
+    CallToolResult refused = await Start("http://127.0.0.1:0", "--random-seed", "soon");
+    JsonElement refusal = refused.StructuredContent!.Value;
+    bool isToolError = refused.IsError is true;
+    Console.WriteLine($"tool error {isToolError}: exit_code {refusal.GetProperty("exit_code")}, {refusal.GetProperty("lines")[0]}");
+}
+
+// The app under test: a multipart upload of big.bin into the photos bucket, each step signed.
+async Task<int> UploadBigFile(string endpointUrl)
+{
+    string[] signing = ["--aws-sigv4", "aws:amz:us-east-1:s3", "-u", "AKIAIOSFODNN7EXAMPLE:s3cret"];
+    string objectUrl = endpointUrl + "photos/big.bin";
+
+    (_, string initiateAnswer) = await Curl([.. signing, "-sS", "-X", "POST", objectUrl + "?uploads"]);
+    string uploadId = Regex.Match(initiateAnswer, "<UploadId>([0-9a-f]+)</UploadId>").Groups[1].Value;
+    Console.WriteLine($"upload {uploadId}");
+
+    // The bug the test run trips over, standing in for your app's: it uses the upload ID as a
+    // name, and a name may not begin with a digit. Only some IDs bring it out.
+    if (char.IsAsciiDigit(uploadId[0]))
+    {
+        Console.WriteLine($"failed: upload {uploadId} cannot be named");
+        return 1;
+    }
+
     File.WriteAllText("part1.bin", "part one\n");
-    string etag = Regex.Match((await Curl([.. sign, "-sS", "-D", "-", "-o", "part1.out", "-T", "part1.bin",
-        $"{url}?partNumber=1&uploadId={id}"])).Output, "(?im)^etag: *(\\S+)").Groups[1].Value;
+    (_, string partHeaders) = await Curl([.. signing, "-sS", "-D", "-", "-o", "part1.out", "-T", "part1.bin",
+        $"{objectUrl}?partNumber=1&uploadId={uploadId}"]);
+    string etag = Regex.Match(partHeaders, "(?im)^etag: *(\\S+)").Groups[1].Value;
+
     File.WriteAllText("complete.xml",
         $"<CompleteMultipartUpload><Part><PartNumber>1</PartNumber><ETag>{etag}</ETag></Part></CompleteMultipartUpload>");
-    (int exitCode, _) = await Curl([.. sign, "-sS", "-f", "-o", "complete.out", "--data-binary", "@complete.xml", $"{url}?uploadId={id}"]);
-    Console.WriteLine(exitCode == 0 ? "stored big.bin" : $"complete: curl exit {exitCode}");
-    result = exitCode;
+    (int completeExitCode, _) = await Curl([.. signing, "-sS", "-f", "-o", "complete.out", "--data-binary", "@complete.xml",
+        $"{objectUrl}?uploadId={uploadId}"]);
+    string outcome = completeExitCode == 0 ? "stored big.bin" : $"complete: curl exit {completeExitCode}";
+    Console.WriteLine(outcome);
+    return completeExitCode;
 }
 
 // What the server recorded: the object, if the upload completed.
-CallToolResult stored = await surl.CallToolAsync("read_file", new Dictionary<string, object?>
+async Task PrintWhatTheServerStored(string recordedServerId)
 {
-    ["server_id"] = serverId, ["path"] = "/photos/big.bin",
-});
-Console.WriteLine(stored.IsError == true
-    ? "server holds no big.bin"
-    : $"server holds big.bin: {stored.StructuredContent!.Value.GetProperty("text").GetString()!.TrimEnd()}");
-return result;
+    CallToolResult stored = await surl.CallToolAsync("read_file", new Dictionary<string, object?>
+    {
+        ["server_id"] = recordedServerId,
+        ["path"] = "/photos/big.bin",
+    });
+    if (stored.IsError is true)
+    {
+        Console.WriteLine("server holds no big.bin");
+        return;
+    }
+
+    string storedText = stored.StructuredContent!.Value.GetProperty("text").GetString()!.TrimEnd();
+    Console.WriteLine($"server holds big.bin: {storedText}");
+}
 
 // start_server with these listen URL and arguments; the bucket is a folder in its in-memory store.
-async Task<CallToolResult> Start(string listenUrl, params string[] arguments) =>
-    await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+async Task<CallToolResult> Start(string listenUrl, params string[] serverArguments)
+{
+    return await surl.CallToolAsync("start_server", new Dictionary<string, object?>
     {
         ["listen_urls"] = new[] { listenUrl },
-        ["arguments"] = arguments,
+        ["arguments"] = serverArguments,
         ["files"] = new Dictionary<string, string> { ["photos/readme.txt"] = "the bucket the app uploads to\n" },
     });
+}
 
 // The curl tool with these arguments: curl's exit code and standard output.
-async Task<(int ExitCode, string Output)> Curl(params string[] arguments)
+async Task<(int ExitCode, string Output)> Curl(params string[] curlArguments)
 {
-    CallToolResult answer = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = arguments });
+    CallToolResult answer = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
     JsonElement root = JsonDocument.Parse(answer.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    return (root.GetProperty("exitCode").GetInt32(), root.GetProperty("standardOutput").GetProperty("content").GetString() ?? "");
+    int exitCode = root.GetProperty("exitCode").GetInt32();
+    string output = root.GetProperty("standardOutput").GetProperty("content").GetString() ?? "";
+    return (exitCode, output);
 }
 
 // The first Digest nonce a fresh server with seed 3 and an account sends.
-async Task<string> Nonce()
+async Task<string> FirstDigestNonce()
 {
-    JsonElement http = (await Start("http://127.0.0.1:0", "--random-seed", "3", "--user", "alice:s3cret")).StructuredContent!.Value;
-    string headers = (await Curl("-s", "-o", "challenge.out", "-D", "-", http.GetProperty("bound_urls")[0].GetString() + "a.txt")).Output;
+    CallToolResult nonceServer = await Start("http://127.0.0.1:0", "--random-seed", "3", "--user", "alice:s3cret");
+    string boundUrl = nonceServer.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+    (_, string headers) = await Curl("-s", "-o", "challenge.out", "-D", "-", boundUrl + "a.txt");
     return Regex.Match(headers, "nonce=\"([0-9a-f]+)\"").Groups[1].Value;
 }

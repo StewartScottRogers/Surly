@@ -13,16 +13,16 @@ using Curl.Api.Options.Authentication;
 using Curl.Api.Options.Tls;
 using Surl.Api;
 
-string which = args.Length > 0 ? args[0] : "trusted";
+string scenario = args.Length > 0 ? args[0] : "trusted";
 
 // The server: gRPC over TLS with the certificate setup made, and one account.
 // server.pem and server.key are read from the working directory.
 var options = new SurlServerOptions
 {
-    ListenUrls = { which == "in-clear" ? "grpc://127.0.0.1:0" : "grpcs://127.0.0.1:0" },
+    ListenUrls = { scenario == "in-clear" ? "grpc://127.0.0.1:0" : "grpcs://127.0.0.1:0" },
     Accounts = { new SurlAccount("alice", "s3cret") },
 };
-if (which != "no-certificate")
+if (scenario != "no-certificate")
 {
     options.CertificateFile = "server.pem";
     options.KeyFile = "server.key";
@@ -33,43 +33,46 @@ try
 {
     server = await SurlServer.StartAsync(options);
 }
-catch (SurlServerStartException e)
+catch (SurlServerStartException refused)
 {
-    Console.WriteLine($"start refused: {e.ExitCode} ({(int)e.ExitCode})");
+    Console.WriteLine($"start refused: {refused.ExitCode} ({(int)refused.ExitCode})");
     return 1;
 }
 
-await using (server)
+await using SurlServer runningServer = server;
+string scheme = server.BoundUrl.Scheme;
+
+// The client trusts server.pem as its certificate authority, unless the case is untrusted.
+string? certificateAuthorityFile = scenario == "untrusted" ? null : "server.pem";
+var originTrust = new CurlTlsPeerOptions { CertificateAuthorityFile = certificateAuthorityFile };
+await using CurlClient client = CurlClient.Create(new CurlClientOptions { Tls = new CurlTlsOptions { Origin = originTrust } });
+
+string host = scenario == "wrong-name" ? "localhost" : "127.0.0.1";
+string echoUrl = $"{scheme}://{host}:{server.BoundUrl.Port}/surl.test.Echo/Echo";
+string password = scenario == "wrong-password" ? "wrong" : "s3cret";
+var echoRequest = new CurlRequest(HttpMethod.Get, echoUrl)
 {
-    // The client trusts server.pem as its certificate authority, unless the case is untrusted.
-    var tls = new CurlTlsPeerOptions { CertificateAuthorityFile = which == "untrusted" ? null : "server.pem" };
-    await using CurlClient client = CurlClient.Create(new CurlClientOptions { Tls = new CurlTlsOptions { Origin = tls } });
+    Authentication = new CurlAuthenticationOptions { UserName = "alice", Password = password },
+};
+if (scenario != "empty")
+{
+    // A POST's body is the request message, as JSON; a GET sends the empty message.
+    echoRequest = echoRequest with { Method = HttpMethod.Post, Body = "{\"message\":\"hello\"}"u8.ToArray() };
+}
 
-    string host = which == "wrong-name" ? "localhost" : "127.0.0.1";
-    string url = $"{server.BoundUrl.Scheme}://{host}:{server.BoundUrl.Port}/surl.test.Echo/Echo";
-    var request = new CurlRequest(HttpMethod.Get, url)
-    {
-        Authentication = new CurlAuthenticationOptions { UserName = "alice", Password = which == "wrong-password" ? "wrong" : "s3cret" },
-    };
-    if (which != "empty")
-    {
-        // A POST's body is the request message, as JSON; a GET sends the empty message.
-        request = request with { Method = HttpMethod.Post, Body = "{\"message\":\"hello\"}"u8.ToArray() };
-    }
-
-    try
-    {
-        CurlResponse response = await client.SendAsync(request, CancellationToken.None);
-        await using Stream body = response.Body;
-        // The reply is JSON; ToJsonString writes it on one line.
-        string reply = JsonNode.Parse(await new StreamReader(body).ReadToEndAsync())!.ToJsonString();
-        Console.WriteLine($"{server.BoundUrl.Scheme}: reply {reply}");
-        return 0;
-    }
-    catch (CurlException e)
-    {
-        Console.WriteLine($"{server.BoundUrl.Scheme}: CurlException {e.Code} ({(int)e.Code})");
-        Console.WriteLine(e.Message);
-        return (int)e.Code;
-    }
+try
+{
+    CurlResponse response = await client.SendAsync(echoRequest, CancellationToken.None);
+    await using Stream body = response.Body;
+    string replyJson = await new StreamReader(body).ReadToEndAsync();
+    // ToJsonString writes the reply on one line.
+    string reply = JsonNode.Parse(replyJson)!.ToJsonString();
+    Console.WriteLine($"{scheme}: reply {reply}");
+    return 0;
+}
+catch (CurlException refused)
+{
+    Console.WriteLine($"{scheme}: CurlException {refused.Code} ({(int)refused.Code})");
+    Console.WriteLine(refused.Message);
+    return (int)refused.Code;
 }

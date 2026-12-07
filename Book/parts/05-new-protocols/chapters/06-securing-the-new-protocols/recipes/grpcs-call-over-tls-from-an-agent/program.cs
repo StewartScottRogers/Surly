@@ -13,61 +13,77 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "trusted";
+string scenario = args.Length > 0 ? args[0] : "trusted";
 
 // Both hosts are confined to this folder, which holds server.pem and server.key.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // surl-mcp: surl's TLS options go in arguments; the files are read from SURL_MCP_ROOT.
-var arguments = new List<string> { "--user", "alice:s3cret" };
-if (which is not ("in-clear" or "no-certificate"))
+bool isInClear = scenario == "in-clear";
+bool servesCertificate = scenario is not ("in-clear" or "no-certificate");
+
+var serverArguments = new List<string> { "--user", "alice:s3cret" };
+if (servesCertificate)
 {
-    arguments.AddRange(["--cert", "server.pem", "--key", "server.key"]);
+    serverArguments.AddRange(["--cert", "server.pem", "--key", "server.key"]);
 }
 
+string listenUrl = isInClear ? "grpc://127.0.0.1:0" : "grpcs://127.0.0.1:0";
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
-    ["listen_urls"] = new[] { which == "in-clear" ? "grpc://127.0.0.1:0" : "grpcs://127.0.0.1:0" },
-    ["arguments"] = arguments,
+    ["listen_urls"] = new[] { listenUrl },
+    ["arguments"] = serverArguments,
 });
 if (started.IsError == true)
 {
     JsonElement refused = started.StructuredContent!.Value;
     Console.WriteLine($"exit_code: {refused.GetProperty("exit_code")} ({refused.GetProperty("exit_code_name")})");
-    Console.WriteLine(started.Content.OfType<TextContentBlock>().Single().Text);
+    Console.WriteLine(TextOf(started));
     return 1;
 }
 
-string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+string serverUrl = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
 
 // curl-mcp: the curl tool runs curl with this command line; it answers in text, as JSON.
-var curlArgs = new List<string> { "-s", "-S" };
-if (which is "trusted" or "wrong-password")
+bool trustsCertificate = scenario is "trusted" or "wrong-password";
+string login = scenario == "wrong-password" ? "alice:wrong" : "alice:s3cret";
+
+var curlArguments = new List<string> { "-s", "-S" };
+if (trustsCertificate)
 {
-    curlArgs.AddRange(["--cacert", "server.pem"]);
+    curlArguments.AddRange(["--cacert", "server.pem"]);
 }
 
-curlArgs.AddRange(["-u", which == "wrong-password" ? "alice:wrong" : "alice:s3cret", "-d", "{\"message\":\"hello\"}", url + "surl.test.Echo/Echo"]);
-CallToolResult called = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArgs });
-JsonElement answer = JsonDocument.Parse(called.Content.OfType<TextContentBlock>().Single().Text).RootElement;
+curlArguments.AddRange(["-u", login, "-d", "{\"message\":\"hello\"}", serverUrl + "surl.test.Echo/Echo"]);
+CallToolResult called = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
+JsonElement answer = JsonDocument.Parse(TextOf(called)).RootElement;
 Console.WriteLine($"exitCode: {answer.GetProperty("exitCode")}");
 Console.Write(answer.GetProperty("standardOutput").GetProperty("content").GetString());
-string? errors = answer.GetProperty("standardError").GetProperty("content").GetString();
-if (!string.IsNullOrEmpty(errors))
+
+string? standardError = answer.GetProperty("standardError").GetProperty("content").GetString();
+if (!string.IsNullOrEmpty(standardError))
 {
     // The first line is curl's own; what follows the code is the TLS library's or the server's words.
-    Console.WriteLine(errors.Split('\n')[0].TrimEnd('\r'));
+    string firstErrorLine = standardError.Split('\n')[0].TrimEnd('\r');
+    Console.WriteLine(firstErrorLine);
 }
 
-Console.WriteLine($"tool error: {(called.IsError == true ? "yes" : "no")}");
-return called.IsError == true ? 1 : 0;
+bool isToolError = called.IsError == true;
+string toolErrorShown = isToolError ? "yes" : "no";
+Console.WriteLine($"tool error: {toolErrorShown}");
+return isToolError ? 1 : 0;
+
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+static string TextOf(CallToolResult result) => result.Content.OfType<TextContentBlock>().Single().Text;

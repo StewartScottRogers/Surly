@@ -13,7 +13,7 @@ using System.Net.Mail;
 using Surl.Api;
 using Surl.Protocol.Abstractions;
 
-string which = args.Length > 0 ? args[0] : "arrives";
+string scenario = args.Length > 0 ? args[0] : "arrives";
 
 // The server is built on the test's clock. RecordExchanges keeps the events the wait looks for.
 var clock = new FakeClock();
@@ -22,54 +22,44 @@ var options = new SurlServerOptions
     ListenUrls = { "smtp://127.0.0.1:0" },
     TimeProvider = clock,
     RecordExchanges = true,
-    AllowPlaintextAuthentication = which != "no-plaintext",
+    AllowPlaintextAuthentication = scenario != "no-plaintext",
 };
 options.MailDomains.Add("example.com");
 options.Mailboxes.Add("app@example.com:apppass");
 options.Mailboxes.Add("ann@example.com:annpass");
 options.Mailboxes.Add("bob@example.com:bobpass");
-await using var server = await SurlServer.StartAsync(options);
+await using SurlServer server = await SurlServer.StartAsync(options);
 
 // The wait: mail delivered to ann, thirty seconds of the test's clock at most. The token is real time, a
 // guard so that a wait the clock does not govern fails after twenty seconds and does not hang the test.
-using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-var ann = new SurlEventQuery { Kind = SurlEventKind.StoreChanged, Store = StoreKind.Mail, Name = "ann@example.com" };
-var real = Stopwatch.StartNew();
-Task<SurlEvent> wait = server.WaitForEventAsync(ann, TimeSpan.FromSeconds(30), guard.Token);
+using var realTimeGuard = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+var mailForAnn = new SurlEventQuery { Kind = SurlEventKind.StoreChanged, Store = StoreKind.Mail, Name = "ann@example.com" };
+Stopwatch realTime = Stopwatch.StartNew();
+Task<SurlEvent> wait = server.WaitForEventAsync(mailForAnn, TimeSpan.FromSeconds(30), realTimeGuard.Token);
 
-if (which != "missing")
+if (scenario != "missing")
 {
-    string to = which == "wrong-recipient" ? "bob@example.com" : "ann@example.com";
-    Uri smtp = server.BoundUrl;
-    await Task.Run(() =>
-    {
-        try
-        {
-            using var app = new SmtpClient(smtp.Host, smtp.Port) { Credentials = new NetworkCredential("app@example.com", "apppass") };
-            app.Send("app@example.com", to, "Welcome", "Thanks for signing up.");
-        }
-        catch (SmtpException refused)
-        {
-            Console.WriteLine($"app could not send: {refused.StatusCode}");
-        }
-    });
+    string recipient = scenario == "wrong-recipient" ? "bob@example.com" : "ann@example.com";
+    await Task.Run(() => SendWelcomeMailAsTheApp(server.BoundUrl, recipient));
 }
 
-if (which == "arrives")
+if (scenario == "arrives")
 {
-    SurlEvent delivered = await wait;
-    Console.WriteLine($"mail for ann: {((StoreChangedEvent)delivered).Change}");
-    Console.WriteLine($"fake time spent waiting: {(clock.GetUtcNow() - FakeClock.Start).TotalSeconds} s");
+    var delivered = (StoreChangedEvent)await wait;
+    double fakeSecondsWaited = (clock.GetUtcNow() - FakeClock.Start).TotalSeconds;
+    Console.WriteLine($"mail for ann: {delivered.Change}");
+    Console.WriteLine($"fake time spent waiting: {fakeSecondsWaited} s");
     return 0;
 }
 
 // Nothing has arrived for ann, so the wait is still open however long real time runs.
 await Task.Delay(300);
-Console.WriteLine($"after 0 s of fake time: {(wait.IsCompleted ? "ended" : "waiting")}");
+Console.WriteLine($"after 0 s of fake time: {WaitState()}");
 clock.Advance(TimeSpan.FromSeconds(29));
 await Task.Delay(300);
-Console.WriteLine($"after 29 s of fake time: {(wait.IsCompleted ? "ended" : "waiting")}");
+Console.WriteLine($"after 29 s of fake time: {WaitState()}");
 clock.Advance(TimeSpan.FromSeconds(1));
+
 try
 {
     await wait;
@@ -81,14 +71,34 @@ catch (TimeoutException)
     Console.WriteLine("after 30 s of fake time: TimeoutException");
 }
 
-Console.WriteLine($"real time spent: under ten seconds: {real.Elapsed < TimeSpan.FromSeconds(10)}");
-if (which == "wrong-recipient")
+bool tookUnderTenRealSeconds = realTime.Elapsed < TimeSpan.FromSeconds(10);
+Console.WriteLine($"real time spent: under ten seconds: {tookUnderTenRealSeconds}");
+
+if (scenario == "wrong-recipient")
 {
-    SurlMessagePage bob = await server.Mail.ListMessagesAsync("bob@example.com", "INBOX");
-    Console.WriteLine($"bob's inbox: {bob.Messages.Count} message");
+    SurlMessagePage bobsInbox = await server.Mail.ListMessagesAsync("bob@example.com", "INBOX");
+    Console.WriteLine($"bob's inbox: {bobsInbox.Messages.Count} message");
 }
 
 return 1;
+
+string WaitState()
+{
+    return wait.IsCompleted ? "ended" : "waiting";
+}
+
+static void SendWelcomeMailAsTheApp(Uri smtpUrl, string recipient)
+{
+    try
+    {
+        using var app = new SmtpClient(smtpUrl.Host, smtpUrl.Port) { Credentials = new NetworkCredential("app@example.com", "apppass") };
+        app.Send("app@example.com", recipient, "Welcome", "Thanks for signing up.");
+    }
+    catch (SmtpException refused)
+    {
+        Console.WriteLine($"app could not send: {refused.StatusCode}");
+    }
+}
 
 // A clock the test moves. Advance sets the time forward and fires every timer that has come due, which is
 // what ends a wait: the server asks TimeProvider for the timer behind its timeout.
@@ -96,19 +106,22 @@ sealed class FakeClock : TimeProvider
 {
     public static readonly DateTimeOffset Start = new(2030, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
-    private readonly object gate = new();
-    private readonly List<FakeTimer> timers = [];
+    private readonly object stateLock = new();
+    private readonly List<FakeTimer> armedTimers = [];
     private DateTimeOffset now = Start;
 
     public override DateTimeOffset GetUtcNow()
     {
-        lock (gate)
+        lock (stateLock)
         {
             return now;
         }
     }
 
-    public override long GetTimestamp() => GetUtcNow().UtcTicks;
+    public override long GetTimestamp()
+    {
+        return GetUtcNow().UtcTicks;
+    }
 
     public override long TimestampFrequency => TimeSpan.TicksPerSecond;
 
@@ -119,16 +132,19 @@ sealed class FakeClock : TimeProvider
         return timer;
     }
 
-    public void Advance(TimeSpan by)
+    public void Advance(TimeSpan duration)
     {
-        FakeTimer[] due;
-        lock (gate)
+        FakeTimer[] dueTimers;
+        lock (stateLock)
         {
-            now += by;
-            due = timers.Where(timer => timer.Due <= now).ToArray();
+            now += duration;
+            dueTimers = armedTimers
+                .Where(timer => timer.Due <= now)
+                .ToArray();
         }
 
-        foreach (FakeTimer timer in due)
+        // Fired outside the lock: a callback runs the server's code, which may read the clock from another thread.
+        foreach (FakeTimer timer in dueTimers)
         {
             timer.Fire();
         }
@@ -136,20 +152,22 @@ sealed class FakeClock : TimeProvider
 
     internal void Arm(FakeTimer timer)
     {
-        lock (gate)
+        lock (stateLock)
         {
-            if (!timers.Contains(timer))
+            if (armedTimers.Contains(timer))
             {
-                timers.Add(timer);
+                return;
             }
+
+            armedTimers.Add(timer);
         }
     }
 
     internal void Disarm(FakeTimer timer)
     {
-        lock (gate)
+        lock (stateLock)
         {
-            timers.Remove(timer);
+            armedTimers.Remove(timer);
         }
     }
 }
@@ -159,6 +177,8 @@ sealed class FakeTimer(FakeClock clock, TimerCallback callback, object? state) :
     private TimeSpan period = Timeout.InfiniteTimeSpan;
 
     public DateTimeOffset Due { get; private set; }
+
+    private bool IsOneShot => period == Timeout.InfiniteTimeSpan || period == TimeSpan.Zero;
 
     public bool Change(TimeSpan dueTime, TimeSpan newPeriod)
     {
@@ -176,7 +196,7 @@ sealed class FakeTimer(FakeClock clock, TimerCallback callback, object? state) :
 
     public void Fire()
     {
-        if (period == Timeout.InfiniteTimeSpan || period == TimeSpan.Zero)
+        if (IsOneShot)
         {
             clock.Disarm(this);
         }
@@ -188,7 +208,10 @@ sealed class FakeTimer(FakeClock clock, TimerCallback callback, object? state) :
         callback(state);
     }
 
-    public void Dispose() => clock.Disarm(this);
+    public void Dispose()
+    {
+        clock.Disarm(this);
+    }
 
     public ValueTask DisposeAsync()
     {

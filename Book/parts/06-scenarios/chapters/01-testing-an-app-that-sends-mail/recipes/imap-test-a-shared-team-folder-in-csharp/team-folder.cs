@@ -12,84 +12,104 @@ using Curl.Api;
 using Curl.Api.Errors;
 using Surl.Api;
 
-string mode = args.Length > 0 ? args[0] : "test";
+string scenario = args.Length > 0 ? args[0] : "test";
 
 // IMAP over a mail store for example.com; ann and bob share the folder team.
 var options = new SurlServerOptions { ListenUrls = { "imap://127.0.0.1:0" } };
 options.MailDomains.Add("example.com");
-foreach (string who in new[] { "ann", "bob", "carol" })
+foreach (string member in new[] { "ann", "bob", "carol" })
 {
-    options.Mailboxes.Add($"{who}@example.com:{who}pass");
+    options.Mailboxes.Add($"{member}@example.com:{member}pass");
 }
 options.SharedFolders.Add("team=ann@example.com,bob@example.com");
-await using var server = await SurlServer.StartAsync(options);
-Uri imap = server.BoundUrls[0];
+await using SurlServer server = await SurlServer.StartAsync(options);
+Uri imapUrl = server.BoundUrls[0];
 byte[] notice = "From: app@example.com\r\nTo: team@example.com\r\nSubject: Server maintenance tonight\r\n\r\nThe build server is down from 22:00.\r\n"u8.ToArray();
 await using CurlClient client = CurlClient.Create();
 
-switch (mode)
+if (scenario == "deliver")
 {
-    case "deliver":
-        // The folder has no address, so the store will not deliver to one.
-        try
-        {
-            await server.Mail.DeliverAsync("team@example.com", notice);
-        }
-        catch (SurlSeedRefusedException refused)
-        {
-            Console.WriteLine($"not delivered: {refused.Message}");
-        }
-
-        return 1;
+    await TryDeliveringToTheTeamAddress();
+    return 1;
 }
 
 // Ann puts the notice in the folder: a PUT with a body of known length is an IMAP APPEND, which answers no body.
-string appended = await Fetch("ann", "Shared/team", notice);
-Console.WriteLine($"ann appends: {(appended == "" ? "done" : appended)}");
+string appendAnswer = await Fetch("ann", "Shared/team", notice);
+string appendOutcome = appendAnswer == "" ? "done" : appendAnswer;
+Console.WriteLine($"ann appends: {appendOutcome}");
 
-if (mode == "non-member")
+if (scenario == "non-member")
 {
-    Console.WriteLine($"carol reads: {await Fetch("carol", "Shared/team;UID=1")}");
-    foreach (string owner in new[] { "ann@example.com", "carol@example.com" })
-    {
-        var names = (await server.Mail.ListMailboxesAsync(owner)).Select(box => box.Name);
-        Console.WriteLine($"{owner} has: {string.Join(", ", names)}");
-    }
-
+    await ShowCarolIsKeptOut();
     return 1;
 }
 
 // Both members read it with Curl.Api.
-foreach (string who in new[] { "bob", "ann" })
+foreach (string member in new[] { "bob", "ann" })
 {
-    Console.WriteLine($"{who} reads: {await Fetch(who, "Shared/team;UID=1;SECTION=HEADER.FIELDS%20(SUBJECT)")}");
+    string subjectLine = await Fetch(member, "Shared/team;UID=1;SECTION=HEADER.FIELDS%20(SUBJECT)");
+    Console.WriteLine($"{member} reads: {subjectLine}");
 }
 
 // Bob flags it: CustomRequest sends the IMAP command STORE unchanged, on message number 1.
-Console.WriteLine($"bob flags: {await Fetch("bob", "Shared/team", command: @"STORE 1 +FLAGS (\Flagged)")}");
+string storeAnswer = await Fetch("bob", "Shared/team", command: @"STORE 1 +FLAGS (\Flagged)");
+Console.WriteLine($"bob flags: {storeAnswer}");
 
 // Ann sees the flag, by search and in the store.
-string found = await Fetch("ann", "Shared/team?FLAGGED");
-Console.WriteLine($"ann searches: {found}");
-var listed = await server.Mail.ListMessagesAsync("ann@example.com", "Shared/team");
-Console.WriteLine($"store: UID {listed.Messages[0].Uid} {string.Join(" ", listed.Messages[0].Flags)}");
-return found == "* SEARCH 1" ? 0 : 1;
+string searchResult = await Fetch("ann", "Shared/team?FLAGGED");
+Console.WriteLine($"ann searches: {searchResult}");
+SurlMessagePage listed = await server.Mail.ListMessagesAsync("ann@example.com", "Shared/team");
+SurlMessageSummary teamNotice = listed.Messages[0];
+Console.WriteLine($"store: UID {teamNotice.Uid} {string.Join(" ", teamNotice.Flags)}");
+
+bool didAnnFindTheFlaggedNotice = searchResult == "* SEARCH 1";
+return didAnnFindTheFlaggedNotice ? 0 : 1;
+
+// The folder has no address, so the store will not deliver to one.
+async Task TryDeliveringToTheTeamAddress()
+{
+    try
+    {
+        await server.Mail.DeliverAsync("team@example.com", notice);
+    }
+    catch (SurlSeedRefusedException refused)
+    {
+        Console.WriteLine($"not delivered: {refused.Message}");
+    }
+}
+
+async Task ShowCarolIsKeptOut()
+{
+    string carolRead = await Fetch("carol", "Shared/team;UID=1");
+    Console.WriteLine($"carol reads: {carolRead}");
+
+    foreach (string owner in new[] { "ann@example.com", "carol@example.com" })
+    {
+        IEnumerable<string> mailboxNames = (await server.Mail.ListMailboxesAsync(owner))
+            .Select(mailbox => mailbox.Name);
+        Console.WriteLine($"{owner} has: {string.Join(", ", mailboxNames)}");
+    }
+}
 
 // One Curl.Api request as a member: a GET, with a body a PUT, with a command a custom IMAP command.
 // Answers the body's first line, or the error.
-async Task<string> Fetch(string who, string path, byte[]? body = null, string? command = null)
+async Task<string> Fetch(string member, string path, byte[]? body = null, string? command = null)
 {
-    var request = new CurlRequest(body is null ? HttpMethod.Get : HttpMethod.Put, $"{imap}{path}")
+    bool isUpload = body is not null;
+    HttpMethod method = isUpload ? HttpMethod.Put : HttpMethod.Get;
+    var request = new CurlRequest(method, $"{imapUrl}{path}")
     {
-        Authentication = new CurlAuthenticationOptions { UserName = $"{who}@example.com", Password = $"{who}pass" },
+        Authentication = new CurlAuthenticationOptions { UserName = $"{member}@example.com", Password = $"{member}pass" },
         CustomRequest = command,
         Body = body is null ? null : CurlContent.FromStream(new MemoryStream(body), body.Length),
     };
+
     try
     {
         CurlResponse response = await client.SendAsync(request, CancellationToken.None);
-        await using Stream stream = response.Body;
-        return (await new StreamReader(stream).ReadToEndAsync()).Split("\r\n")[0];
+        await using Stream responseBody = response.Body;
+        string text = await new StreamReader(responseBody).ReadToEndAsync();
+        return text.Split("\r\n")[0];
     }
     catch (CurlException failure)
     {

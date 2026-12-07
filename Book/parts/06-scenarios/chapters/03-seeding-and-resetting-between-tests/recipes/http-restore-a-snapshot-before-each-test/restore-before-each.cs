@@ -17,32 +17,24 @@ using Curl.Api.Errors;
 using Curl.Api.Options.Authentication;
 using Surl.Api;
 
-string mode = args.Length > 0 ? args[0] : "in-order";
+string scenario = args.Length > 0 ? args[0] : "in-order";
 
 // One server: HTTP and FTP over one content store, SMTP into one mail store.
 var options = new SurlServerOptions
 {
     ListenUrls = { "http://127.0.0.1:0", "ftp://127.0.0.1:0", "smtp://127.0.0.1:0" },
     AllowUploads = true,
-    AllowPlaintextAuthentication = mode != "strict",
+    AllowPlaintextAuthentication = scenario != "strict",
 };
 options.Accounts.Add(new SurlAccount("app", "apppass"));
 options.MailDomains.Add("example.com");
 options.Mailboxes.Add("ann@example.com:annpass");
 await using SurlServer server = await SurlServer.StartAsync(options);
-string http = $"{server.BoundUrls[0]}", ftp = $"{server.BoundUrls[1]}", smtp = $"{server.BoundUrls[2]}";
+string httpUrl = $"{server.BoundUrls[0]}";
+string ftpUrl = $"{server.BoundUrls[1]}";
+string smtpUrl = $"{server.BoundUrls[2]}";
 
-// Once, before the first test: seed a catalog of 100 items and ann's three earlier mails, then snapshot.
-for (int i = 1; i <= 100; i++)
-{
-    await server.Files.PutAsync($"/catalog/item-{i:000}.json", Encoding.UTF8.GetBytes($"{{\"id\":{i},\"price\":10}}\n"));
-}
-
-for (int i = 1; i <= 3; i++)
-{
-    await server.Mail.DeliverAsync("ann@example.com", Encoding.UTF8.GetBytes($"From: shop@example.com\r\nSubject: Order {i}\r\n\r\nThanks.\r\n"));
-}
-
+await SeedCatalogAndInbox();
 SurlSnapshot seeded = await server.SnapshotAsync();
 Console.WriteLine($"seeded and snapshot taken: {seeded.ByteCount} bytes");
 
@@ -51,66 +43,108 @@ await using CurlClient client = CurlClient.Create();
 var login = new CurlAuthenticationOptions { UserName = "app", Password = "apppass" };
 (string Name, Func<Task> Run)[] tests =
 [
-    ("Price_change_rewrites_one_item", async () =>
-    {
-        await Send(new CurlRequest(HttpMethod.Put, $"{http}catalog/item-007.json")
-        {
-            Authentication = login with { HttpAuthentication = HttpAuthenticationMethods.Digest },
-            Body = "{\"id\":7,\"price\":12}\n"u8.ToArray(),
-        });
-        await Expect(item7: "{\"id\":7,\"price\":12}", mail: 3);
-    }),
-    ("Order_mail_adds_one_message", async () =>
-    {
-        await Send(new CurlRequest(HttpMethod.Put, $"{smtp}example.com")
-        {
-            Authentication = login,
-            Mail = new CurlMailOptions { MailFrom = "shop@example.com", MailRecipients = ["ann@example.com"] },
-            Body = CurlContent.FromStream(new MemoryStream("From: shop@example.com\r\nSubject: Order 4\r\n\r\nThanks.\r\n"u8.ToArray())),
-        });
-        await Expect(item7: "{\"id\":7,\"price\":10}", mail: 4);
-    }),
-    ("Ftp_reader_sees_the_seeded_price", async () =>
-    {
-        string item = await Send(new CurlRequest(HttpMethod.Get, $"{ftp}catalog/item-007.json") { Authentication = login });
-        if (item.Trim() != "{\"id\":7,\"price\":10}")
-        {
-            throw new Exception($"FTP read {item.Trim()}");
-        }
-
-        await Expect(item7: "{\"id\":7,\"price\":10}", mail: 3);
-    }),
+    ("Price_change_rewrites_one_item", PriceChangeRewritesOneItem),
+    ("Order_mail_adds_one_message", OrderMailAddsOneMessage),
+    ("Ftp_reader_sees_the_seeded_price", FtpReaderSeesTheSeededPrice),
 ];
-if (mode == "reverse")
+if (scenario == "reverse")
 {
     Array.Reverse(tests);
 }
 
-int failed = 0;
+int failedTests = 0;
 foreach ((string name, Func<Task> run) in tests)
 {
-    if (mode == "reset")
+    await PrepareForTheNextTest();
+    bool hasPassed = await RunTest(name, run);
+    if (!hasPassed)
     {
-        await server.ResetAsync();
+        failedTests++;
     }
-    else if (mode != "none")
+}
+
+return failedTests == 0 ? 0 : 1;
+
+// Once, before the first test: seed a catalog of 100 items and ann's three earlier mails.
+async Task SeedCatalogAndInbox()
+{
+    for (int itemNumber = 1; itemNumber <= 100; itemNumber++)
     {
-        await server.RestoreAsync(seeded);
+        byte[] item = Encoding.UTF8.GetBytes($"{{\"id\":{itemNumber},\"price\":10}}\n");
+        await server.Files.PutAsync($"/catalog/item-{itemNumber:000}.json", item);
     }
 
+    for (int orderNumber = 1; orderNumber <= 3; orderNumber++)
+    {
+        byte[] mail = Encoding.UTF8.GetBytes($"From: shop@example.com\r\nSubject: Order {orderNumber}\r\n\r\nThanks.\r\n");
+        await server.Mail.DeliverAsync("ann@example.com", mail);
+    }
+}
+
+async Task PrepareForTheNextTest()
+{
+    switch (scenario)
+    {
+        case "reset":
+            await server.ResetAsync();
+            break;
+        case "none":
+            break;
+        default:
+            await server.RestoreAsync(seeded);
+            break;
+    }
+}
+
+async Task<bool> RunTest(string name, Func<Task> run)
+{
     try
     {
         await run();
         Console.WriteLine($"PASS {name}");
+        return true;
     }
     catch (Exception failure)
     {
-        Console.WriteLine($"FAIL {name}: {(failure is CurlException curl ? $"CurlException {curl.Code}: " : "")}{failure.Message}");
-        failed++;
+        string curlCode = failure is CurlException curlFailure ? $"CurlException {curlFailure.Code}: " : "";
+        Console.WriteLine($"FAIL {name}: {curlCode}{failure.Message}");
+        return false;
     }
 }
 
-return failed == 0 ? 0 : 1;
+async Task PriceChangeRewritesOneItem()
+{
+    await Send(new CurlRequest(HttpMethod.Put, $"{httpUrl}catalog/item-007.json")
+    {
+        Authentication = login with { HttpAuthentication = HttpAuthenticationMethods.Digest },
+        Body = "{\"id\":7,\"price\":12}\n"u8.ToArray(),
+    });
+    await Expect(item7: "{\"id\":7,\"price\":12}", mail: 3);
+}
+
+async Task OrderMailAddsOneMessage()
+{
+    byte[] orderMail = "From: shop@example.com\r\nSubject: Order 4\r\n\r\nThanks.\r\n"u8.ToArray();
+    await Send(new CurlRequest(HttpMethod.Put, $"{smtpUrl}example.com")
+    {
+        Authentication = login,
+        Mail = new CurlMailOptions { MailFrom = "shop@example.com", MailRecipients = ["ann@example.com"] },
+        Body = CurlContent.FromStream(new MemoryStream(orderMail)),
+    });
+    await Expect(item7: "{\"id\":7,\"price\":10}", mail: 4);
+}
+
+async Task FtpReaderSeesTheSeededPrice()
+{
+    string item = await Send(new CurlRequest(HttpMethod.Get, $"{ftpUrl}catalog/item-007.json") { Authentication = login });
+    string itemText = item.Trim();
+    if (itemText != "{\"id\":7,\"price\":10}")
+    {
+        throw new Exception($"FTP read {itemText}");
+    }
+
+    await Expect(item7: "{\"id\":7,\"price\":10}", mail: 3);
+}
 
 async Task<string> Send(CurlRequest request)
 {
@@ -122,21 +156,40 @@ async Task<string> Send(CurlRequest request)
 // The whole catalog must still be there, item 7 as given, and ann's inbox must hold this many mails.
 async Task Expect(string item7, int mail)
 {
-    int items = 0;
-    string? after = null;
+    int catalogItemCount = await CountCatalogItems();
+    string actualItem7 = catalogItemCount == 0 ? "(none)" : await ReadItem7();
+    SurlMessagePage inbox = await server.Mail.ListMessagesAsync("ann@example.com", "INBOX");
+    int mailCount = inbox.Messages.Count;
+
+    bool isAsSeededOrChanged = catalogItemCount == 100 && actualItem7 == item7 && mailCount == mail;
+    if (!isAsSeededOrChanged)
+    {
+        throw new Exception($"{catalogItemCount} items, item 7 {actualItem7}, {mailCount} mails; want 100, {item7}, {mail}");
+    }
+}
+
+// The listing comes in pages: each page starts after the last name of the one before.
+async Task<int> CountCatalogItems()
+{
+    int itemCount = 0;
+    string? afterName = null;
     SurlFolderPage page;
     do
     {
-        page = await server.Files.ListAsync("/catalog", after, 1000);
-        items += page.Entries.Count;
-        after = page.Entries.Count > 0 ? page.Entries[^1].Name : after;
+        page = await server.Files.ListAsync("/catalog", afterName, 1000);
+        itemCount += page.Entries.Count;
+        if (page.Entries.Count > 0)
+        {
+            afterName = page.Entries[^1].Name;
+        }
     }
     while (page.HasMore);
 
-    string got7 = items == 0 ? "(none)" : Encoding.UTF8.GetString((await server.Files.ReadAsync("/catalog/item-007.json")).Bytes.Span).Trim();
-    int gotMail = (await server.Mail.ListMessagesAsync("ann@example.com", "INBOX")).Messages.Count;
-    if (items != 100 || got7 != item7 || gotMail != mail)
-    {
-        throw new Exception($"{items} items, item 7 {got7}, {gotMail} mails; want 100, {item7}, {mail}");
-    }
+    return itemCount;
+}
+
+async Task<string> ReadItem7()
+{
+    SurlFileContents item7File = await server.Files.ReadAsync("/catalog/item-007.json");
+    return Encoding.UTF8.GetString(item7File.Bytes.Span).Trim();
 }

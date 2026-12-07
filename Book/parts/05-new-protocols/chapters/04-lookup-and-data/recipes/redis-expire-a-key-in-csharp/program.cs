@@ -12,21 +12,50 @@ using Curl.Api;
 using Curl.Api.Errors;
 using Surl.Api;
 
-string which = args.Length > 0 ? args[0] : "expire";
+string scenario = args.Length > 0 ? args[0] : "expire";
 
 // The server: a Redis store on a free port and one account, whose password may cross the plain listener.
 var options = new SurlServerOptions
 {
     ListenUrls = { "redis://127.0.0.1:0" },
-    AllowPlaintextAuthentication = which != "no-plaintext",
+    AllowPlaintextAuthentication = scenario != "no-plaintext",
 };
 options.Accounts.Add(new SurlAccount("alice", "s3cret"));
-await using var server = await SurlServer.StartAsync(options);
+await using SurlServer server = await SurlServer.StartAsync(options);
 
 // The seed: a string key set as a SET would, with no client and no login. The expiry is a TimeSpan.
-if (which == "bounds")
+if (scenario == "bounds")
 {
-    foreach (TimeSpan expiry in new[] { TimeSpan.Zero, TimeSpan.FromDays(366) })
+    await TryExpiriesOutOfBounds();
+    return 0;
+}
+
+// A minute is far longer than the reads take, even on a slow machine.
+TimeSpan? firstExpiry = scenario == "no-expiry" ? null : TimeSpan.FromMinutes(1);
+await server.Keys.SetAsync("session", "abc", firstExpiry);
+if (scenario == "no-plaintext")
+{
+    return await GetThroughClient();
+}
+
+await ReadWithoutClient("before");
+await GetThroughClient();
+if (scenario == "no-expiry")
+{
+    return 0;
+}
+
+// Set it again with an expiry of one second, then wait two: a slow machine only waits longer.
+await server.Keys.SetAsync("session", "abc", TimeSpan.FromSeconds(1));
+await Task.Delay(2000);
+await ReadWithoutClient("after");
+await GetThroughClient();
+return 0;
+
+async Task TryExpiriesOutOfBounds()
+{
+    TimeSpan[] refusedExpiries = [TimeSpan.Zero, TimeSpan.FromDays(366)];
+    foreach (TimeSpan expiry in refusedExpiries)
     {
         try
         {
@@ -40,37 +69,15 @@ if (which == "bounds")
 
     await server.Keys.SetAsync("session", "abc", TimeSpan.FromMilliseconds(1));
     Console.WriteLine("expiry 1 millisecond: accepted");
-    return 0;
 }
-
-// A minute is far longer than the reads take, even on a slow machine.
-await server.Keys.SetAsync("session", "abc", which == "no-expiry" ? null : TimeSpan.FromMinutes(1));
-if (which == "no-plaintext")
-{
-    return await Curl("GET");
-}
-
-await Read("before");
-await Curl("GET");
-if (which == "no-expiry")
-{
-    return 0;
-}
-
-// Set it again with an expiry of one second, then wait two: a slow machine only waits longer.
-await server.Keys.SetAsync("session", "abc", TimeSpan.FromSeconds(1));
-await Task.Delay(2000);
-await Read("after");
-await Curl("GET");
-return 0;
 
 // The store as the test sees it, read without a client: the value and when it expires.
-async Task Read(string when)
+async Task ReadWithoutClient(string when)
 {
     try
     {
         SurlKeyContents key = await server.Keys.GetAsync("session");
-        Console.WriteLine($"{when}: {key.Info.Type} \"{key.Text}\", expires {(key.Info.ExpiresAt is not { } at ? "never" : at > DateTimeOffset.UtcNow ? "in the future" : "in the past")}");
+        Console.WriteLine($"{when}: {key.Info.Type} \"{key.Text}\", expires {DescribeExpiry(key.Info)}");
     }
     catch (SurlNotFoundException)
     {
@@ -78,10 +85,21 @@ async Task Read(string when)
     }
 }
 
-// The client: Redis over the URL path, GET session, logged in as alice; null is an empty body.
-async Task<int> Curl(string command)
+static string DescribeExpiry(SurlKeyInfo info)
 {
-    var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{command}/session")
+    if (info.ExpiresAt is not { } expiresAt)
+    {
+        return "never";
+    }
+
+    bool isInTheFuture = expiresAt > DateTimeOffset.UtcNow;
+    return isInTheFuture ? "in the future" : "in the past";
+}
+
+// The client: Redis over the URL path, GET session, logged in as alice; null is an empty body.
+async Task<int> GetThroughClient()
+{
+    var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}GET/session")
     {
         Authentication = new CurlAuthenticationOptions { UserName = "alice", Password = "s3cret" },
     };

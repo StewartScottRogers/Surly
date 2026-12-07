@@ -13,8 +13,6 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string mode = args.Length > 0 ? args[0] : "";
-
 const string Tree = """
     dn: dc=example,dc=com
     objectClass: domain
@@ -44,82 +42,115 @@ const string Bob = """
     userPassword: b0b-pass
     """;
 
+const string TesterLogin = "tester:t3st-pass";
+const string FindBob = "ou=people,dc=example,dc=com?cn,mail?sub?(uid=bob)";
+
+string mode = args.Length > 0 ? args[0] : "";
+bool isStrict = mode == "strict";
+
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
 // The server: tester is the account the test searches as. A password over ldap:// needs
 // --allow-plaintext-auth, which strict leaves out.
-var arguments = new List<string> { "--user", "tester:t3st-pass" };
-if (mode != "strict")
+var serverOptions = new List<string> { "--user", TesterLogin };
+if (!isStrict)
 {
-    arguments.Add("--allow-plaintext-auth");
+    serverOptions.Add("--allow-plaintext-auth");
 }
 
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
-    ["listen_urls"] = new[] { "ldap://127.0.0.1:0" }, ["arguments"] = arguments.ToArray(),
+    ["listen_urls"] = new[] { "ldap://127.0.0.1:0" },
+    ["arguments"] = serverOptions.ToArray(),
 });
-string id = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
-await Tool("add_ldap_entries", new() { ["ldif"] = Tree });
+JsonElement startAnswer = started.StructuredContent!.Value;
+string serverId = startAnswer.GetProperty("server_id").GetString()!;
+string serverUrl = startAnswer.GetProperty("bound_urls")[0].GetString()!;
+await CallServerToolAsync("add_ldap_entries", new() { ["ldif"] = Tree });
 
-if (mode == "strict")
+if (isStrict)
 {
-    Console.WriteLine($"bind as tester: {await Search("ou=people,dc=example,dc=com?cn?sub?(uid=alice)", "tester:t3st-pass")}");
+    Console.WriteLine($"bind as tester: {await SearchAsync("ou=people,dc=example,dc=com?cn?sub?(uid=alice)", TesterLogin)}");
     return 0;
 }
 
-const string FindBob = "ou=people,dc=example,dc=com?cn,mail?sub?(uid=bob)";
-Console.WriteLine($"before the job: {await Search(FindBob, "tester:t3st-pass")}");
+Console.WriteLine($"before the job: {await SearchAsync(FindBob, TesterLogin)}");
 
 // The job. The agent stands in for it here; yours runs its own code against the server.
-await Tool("add_ldap_entries", new() { ["ldif"] = Bob });
-if (mode != "entry-only")
+await CallServerToolAsync("add_ldap_entries", new() { ["ldif"] = Bob });
+bool shouldAddAccount = mode != "entry-only";
+if (shouldAddAccount)
 {
-    await Tool("add_account", new() { ["user"] = "bob", ["password"] = "b0b-pass" });
+    await CallServerToolAsync("add_account", new() { ["user"] = "bob", ["password"] = "b0b-pass" });
 }
 
-Console.WriteLine($"search as tester: {await Search(FindBob, "tester:t3st-pass")}");
-string password = mode == "guess" ? "guess" : "b0b-pass";
-Console.WriteLine($"bind as bob: {await Search($"{BobDn}?uid?base", $"{BobDn}:{password}")}");
+Console.WriteLine($"search as tester: {await SearchAsync(FindBob, TesterLogin)}");
+string bobsPassword = mode == "guess" ? "guess" : "b0b-pass";
+Console.WriteLine($"bind as bob: {await SearchAsync($"{BobDn}?uid?base", $"{BobDn}:{bobsPassword}")}");
 
-// What the server recorded, each read waiting up to 10 seconds for its event.
-JsonElement login = (await Tool("wait_for_event", new()
-{
-    ["kinds"] = new[] { "login_judged" }, ["account"] = "bob", ["timeout_ms"] = 10000,
-})).GetProperty("event");
-Console.WriteLine($"recorded: {login.GetProperty("scheme")} {login.GetProperty("mechanism")} {login.GetProperty("account")} {(login.GetProperty("is_accepted").GetBoolean() ? "accepted" : "refused")}");
-JsonElement seeded = (await Tool("wait_for_event", new()
-{
-    ["kinds"] = new[] { "store_changed" }, ["store"] = "directory", ["name"] = BobDn, ["timeout_ms"] = 10000,
-})).GetProperty("event");
-Console.WriteLine($"recorded: {seeded.GetProperty("store")} {seeded.GetProperty("change")} {seeded.GetProperty("name")}");
-
-CallToolResult read = await surl.CallToolAsync("read_directory", new Dictionary<string, object?> { ["server_id"] = id });
-string exported = read.StructuredContent!.Value.GetProperty("ldif").GetString()!;
-Console.WriteLine($"export: bob {Has(exported, $"dn: {BobDn}")}, userPassword {Has(exported, "userPassword")}, b0b-pass {Has(exported, "b0b-pass")}");
+await PrintRecordedEventsAsync();
+await PrintExportAsync();
 return 0;
 
-static string Has(string text, string what) => text.Contains(what) ? "present" : "absent";
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
+{
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
+
+static string PresentOrAbsent(string text, string wanted) => text.Contains(wanted) ? "present" : "absent";
+
+// What the server recorded, each read waiting up to 10 seconds for its event.
+async Task PrintRecordedEventsAsync()
+{
+    JsonElement waitedForLogin = await CallServerToolAsync("wait_for_event", new()
+    {
+        ["kinds"] = new[] { "login_judged" },
+        ["account"] = "bob",
+        ["timeout_ms"] = 10000,
+    });
+    JsonElement login = waitedForLogin.GetProperty("event");
+    string verdict = login.GetProperty("is_accepted").GetBoolean() ? "accepted" : "refused";
+    Console.WriteLine($"recorded: {login.GetProperty("scheme")} {login.GetProperty("mechanism")} {login.GetProperty("account")} {verdict}");
+
+    JsonElement waitedForSeed = await CallServerToolAsync("wait_for_event", new()
+    {
+        ["kinds"] = new[] { "store_changed" },
+        ["store"] = "directory",
+        ["name"] = BobDn,
+        ["timeout_ms"] = 10000,
+    });
+    JsonElement seeded = waitedForSeed.GetProperty("event");
+    Console.WriteLine($"recorded: {seeded.GetProperty("store")} {seeded.GetProperty("change")} {seeded.GetProperty("name")}");
+}
+
+async Task PrintExportAsync()
+{
+    CallToolResult read = await surl.CallToolAsync("read_directory", new Dictionary<string, object?> { ["server_id"] = serverId });
+    string exported = read.StructuredContent!.Value.GetProperty("ldif").GetString()!;
+    string bobsEntry = PresentOrAbsent(exported, $"dn: {BobDn}");
+    string passwordAttribute = PresentOrAbsent(exported, "userPassword");
+    string passwordValue = PresentOrAbsent(exported, "b0b-pass");
+    Console.WriteLine($"export: bob {bobsEntry}, userPassword {passwordAttribute}, b0b-pass {passwordValue}");
+}
 
 // A surl-mcp tool on this server; its structured answer.
-async Task<JsonElement> Tool(string name, Dictionary<string, object?> more)
+async Task<JsonElement> CallServerToolAsync(string toolName, Dictionary<string, object?> toolArguments)
 {
-    more["server_id"] = id;
-    CallToolResult result = await surl.CallToolAsync(name, more);
-    if (result.IsError == true)
+    toolArguments["server_id"] = serverId;
+    CallToolResult result = await surl.CallToolAsync(toolName, toolArguments);
+    bool isToolError = result.IsError == true;
+    if (isToolError)
     {
-        throw new InvalidOperationException($"{name}: {result.Content.OfType<TextContentBlock>().First().Text}");
+        throw new InvalidOperationException($"{toolName}: {result.Content.OfType<TextContentBlock>().First().Text}");
     }
 
     return result.StructuredContent!.Value;
@@ -128,11 +159,11 @@ async Task<JsonElement> Tool(string name, Dictionary<string, object?> more)
 // One search through curl-mcp's curl tool, bound as user:password. The entries print as one line,
 // each DN with its attributes, so the layout of the LDAP library underneath does not matter; a
 // refusal prints curl's exit code.
-async Task<string> Search(string search, string login)
+async Task<string> SearchAsync(string search, string login)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
-        ["args"] = new[] { "-s", "-S", "-u", login, url + search },
+        ["args"] = new[] { "-s", "-S", "-u", login, serverUrl + search },
     });
     using JsonDocument answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);
     int exitCode = answer.RootElement.GetProperty("exitCode").GetInt32();
@@ -141,10 +172,37 @@ async Task<string> Search(string search, string login)
         return $"refused, curl exit {exitCode}";
     }
 
-    JsonElement output = answer.RootElement.GetProperty("standardOutput");
-    string text = output.ValueKind == JsonValueKind.Object ? output.GetProperty("content").GetString() ?? "" : "";
-    string[] entries = text.Replace("\r", "").Split("DN: ", StringSplitOptions.RemoveEmptyEntries)
-        .Select(e => string.Join(", ", e.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim())))
-        .Order().ToArray();
-    return $"{entries.Length} [{string.Join(" | ", entries)}]";
+    string[] entries = DescribeEntriesSorted(ReadStandardOutput(answer.RootElement));
+    string entryList = string.Join(" | ", entries);
+    return $"{entries.Length} [{entryList}]";
+}
+
+// standardOutput is null when curl wrote nothing to it.
+static string ReadStandardOutput(JsonElement answer)
+{
+    JsonElement standardOutput = answer.GetProperty("standardOutput");
+    if (standardOutput.ValueKind is not JsonValueKind.Object)
+    {
+        return "";
+    }
+
+    return standardOutput.GetProperty("content").GetString() ?? "";
+}
+
+static string[] DescribeEntriesSorted(string searchOutput)
+{
+    return searchOutput
+        .Replace("\r", "")
+        .Split("DN: ", StringSplitOptions.RemoveEmptyEntries)
+        .Select(DescribeEntryOnOneLine)
+        .Order()
+        .ToArray();
+}
+
+static string DescribeEntryOnOneLine(string entry)
+{
+    IEnumerable<string> lines = entry
+        .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+        .Select(line => line.Trim());
+    return string.Join(", ", lines);
 }

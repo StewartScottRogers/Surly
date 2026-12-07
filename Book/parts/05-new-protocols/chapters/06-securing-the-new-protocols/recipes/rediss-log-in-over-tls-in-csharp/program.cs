@@ -13,9 +13,9 @@ using Surl.Api;
 string scheme = args[0];
 string user = args[1];
 string password = args[2];
-bool plaintext = args.Contains("plaintext");
-bool untrusted = args.Contains("untrusted");
-bool anonymous = args.Contains("anonymous");
+bool allowsPlaintextLogin = args.Contains("plaintext");
+bool isCertificateUntrusted = args.Contains("untrusted");
+bool allowsAnonymous = args.Contains("anonymous");
 
 // The server, in-process: one account. AllowPlaintextAuthentication is --allow-plaintext-auth
 // and AllowAnonymous is --allow-anonymous.
@@ -23,8 +23,8 @@ var options = new SurlServerOptions
 {
     ListenUrls = { $"{scheme}://127.0.0.1:0" },
     Accounts = { new SurlAccount("alice", "s3cret") },
-    AllowPlaintextAuthentication = plaintext,
-    AllowAnonymous = anonymous,
+    AllowPlaintextAuthentication = allowsPlaintextLogin,
+    AllowAnonymous = allowsAnonymous,
 };
 if (scheme == "rediss")
 {
@@ -32,28 +32,32 @@ if (scheme == "rediss")
     options.KeyFile = "server.key";
 }
 
-await using var server = await SurlServer.StartAsync(options);
+await using SurlServer server = await SurlServer.StartAsync(options);
 
 // Seeding the key needs no login: the server holds it for the test.
 await server.Keys.SetAsync("greeting", "hello", null, 0);
 
 // The client: a login, and for rediss the certificate to trust (curl -u and --cacert).
+CurlAuthenticationOptions? login = user == "none"
+    ? null
+    : new CurlAuthenticationOptions { UserName = user, Password = password };
 var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}GET/greeting")
 {
-    Authentication = user == "none" ? null : new CurlAuthenticationOptions { UserName = user, Password = password },
+    Authentication = login,
 };
-var tls = new CurlTlsPeerOptions { CertificateAuthorityFile = untrusted ? null : "server.pem" };
-await using CurlClient client = CurlClient.Create(new CurlClientOptions { Tls = new CurlTlsOptions { Origin = tls } });
+var originTrust = new CurlTlsPeerOptions { CertificateAuthorityFile = isCertificateUntrusted ? null : "server.pem" };
+await using CurlClient client = CurlClient.Create(new CurlClientOptions { Tls = new CurlTlsOptions { Origin = originTrust } });
 try
 {
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await using Stream body = response.Body;
-    Console.Write("read: " + await new StreamReader(body).ReadToEndAsync());
+    string reply = await new StreamReader(body).ReadToEndAsync();
+    Console.Write($"read: {reply}");
 }
-catch (CurlException e)
+catch (CurlException refused)
 {
-    Console.WriteLine($"refused: curl code {(int)e.Code} {e.Code}: {e.Message}");
-    return (int)e.Code;
+    Console.WriteLine($"refused: curl code {(int)refused.Code} {refused.Code}: {refused.Message}");
+    return (int)refused.Code;
 }
 
 return 0;

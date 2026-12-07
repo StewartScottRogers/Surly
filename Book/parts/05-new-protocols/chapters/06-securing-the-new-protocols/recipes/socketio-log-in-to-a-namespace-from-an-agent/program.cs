@@ -17,51 +17,94 @@ using ModelContextProtocol.Protocol;
 
 string scheme = args[0];
 string login = args[1];
-bool plaintext = args.Contains("plaintext");
-bool untrusted = args.Contains("untrusted");
-bool token = args.Contains("token");
-bool anonymous = args.Contains("anonymous");
+bool allowsPlaintextLogin = args.Contains("plaintext");
+bool isCertificateUntrusted = args.Contains("untrusted");
+bool hasTokenAccount = args.Contains("token");
+bool allowsAnonymous = args.Contains("anonymous");
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it. It holds
 // server.pem and server.key, which openssl wrote.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // surl-mcp: one account; the two loosening options only when asked for.
-var serverArguments = new List<string> { "--user", token ? ":tok123" : "alice:s3cret" };
-if (scheme == "socketios") serverArguments.AddRange(["--cert", "server.pem", "--key", "server.key"]);
-if (plaintext) serverArguments.Add("--allow-plaintext-auth");
-if (anonymous) serverArguments.Add("--allow-anonymous");
+string account = hasTokenAccount ? ":tok123" : "alice:s3cret";
+var serverArguments = new List<string> { "--user", account };
+if (scheme == "socketios")
+{
+    serverArguments.AddRange(["--cert", "server.pem", "--key", "server.key"]);
+}
+
+if (allowsPlaintextLogin)
+{
+    serverArguments.Add("--allow-plaintext-auth");
+}
+
+if (allowsAnonymous)
+{
+    serverArguments.Add("--allow-anonymous");
+}
+
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { $"{scheme}://127.0.0.1:0" },
     ["arguments"] = serverArguments,
 });
-string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+string namespaceUrl = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
 
 // curl-mcp's curl tool takes curl's arguments, one list item each: -u is the login, --cacert the
 // certificate to trust, -d the event to emit, -m 3 a bound on the call, which ends at the first event sent back. -sS hides the progress meter and keeps the error text.
-var curlArgs = new List<string> { "-sS", "-m", "3" };
-if (!untrusted) curlArgs.AddRange(["--cacert", "server.pem"]);
-if (login.StartsWith("bearer:")) curlArgs.AddRange(["--oauth2-bearer", login["bearer:".Length..]]);
-else if (login != "none") curlArgs.AddRange(["-u", login]);
-curlArgs.AddRange(["-d", "[\"chat\",\"hi\"]", url]);
-CallToolResult called = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArgs });
+var curlArguments = new List<string> { "-sS", "-m", "3" };
+if (!isCertificateUntrusted)
+{
+    curlArguments.AddRange(["--cacert", "server.pem"]);
+}
+
+curlArguments.AddRange(LoginArguments(login));
+curlArguments.AddRange(["-d", "[\"chat\",\"hi\"]", namespaceUrl]);
+CallToolResult called = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
 JsonElement answer = JsonDocument.Parse(called.Content.OfType<TextContentBlock>().Single().Text).RootElement;
 Console.WriteLine($"curl exit {answer.GetProperty("exitCode").GetInt32()}");
-Console.WriteLine($"out: {Text(answer.GetProperty("standardOutput"))}");
-Console.WriteLine($"err: {Text(answer.GetProperty("standardError"))}");
+Console.WriteLine($"out: {StreamText(answer.GetProperty("standardOutput"))}");
+Console.WriteLine($"err: {StreamText(answer.GetProperty("standardError"))}");
 return 0;
 
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+// bearer:<token> sends the token itself; none sends no login; anything else is a user name and password.
+static string[] LoginArguments(string login)
+{
+    const string bearerPrefix = "bearer:";
+    if (login.StartsWith(bearerPrefix))
+    {
+        return ["--oauth2-bearer", login[bearerPrefix.Length..]];
+    }
+
+    if (login == "none")
+    {
+        return [];
+    }
+
+    return ["-u", login];
+}
+
 // A stream is an object with content; a null one is read as empty.
-static string Text(JsonElement stream) =>
-    stream.ValueKind == JsonValueKind.Null ? "" : stream.GetProperty("content").GetString()!.Trim();
+static string StreamText(JsonElement stream)
+{
+    if (stream.ValueKind is JsonValueKind.Null)
+    {
+        return "";
+    }
+
+    return stream.GetProperty("content").GetString()!.Trim();
+}

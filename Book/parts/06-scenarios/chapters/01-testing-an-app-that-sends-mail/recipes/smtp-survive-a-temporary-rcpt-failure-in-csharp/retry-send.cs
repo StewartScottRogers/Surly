@@ -13,55 +13,87 @@ using System.Net;
 using System.Net.Mail;
 using Surl.Api;
 
-string mode = args.Length > 0 ? args[0] : "temporary";
+string scenario = args.Length > 0 ? args[0] : "temporary";
 
 // The server: SMTP on a free port for example.com, and one fault rule on RCPT.
 var options = new SurlServerOptions
 {
     ListenUrls = { "smtp://127.0.0.1:0" },
     RecordExchanges = true,
-    AllowPlaintextAuthentication = mode != "no-plaintext",
+    AllowPlaintextAuthentication = scenario != "no-plaintext",
 };
 options.MailDomains.Add("example.com");
 options.Mailboxes.Add("app@example.com:apppass");
 options.Mailboxes.Add("ann@example.com:annpass");
-options.Faults.Add(mode == "permanent"
-    ? SurlFault.ProtocolError("550 5.1.1 mailbox unavailable") with { Scheme = "smtp", Command = "RCPT" }
-    : SurlFault.ProtocolError("451 4.3.0 try later") with { Scheme = "smtp", Command = "RCPT", Times = 1 });
-await using var server = await SurlServer.StartAsync(options);
-Uri smtp = server.BoundUrls[0];
+options.Faults.Add(RcptFaultFor(scenario));
+await using SurlServer server = await SurlServer.StartAsync(options);
+Uri smtpUrl = server.BoundUrls[0];
 
-// The app's sender: up to three tries, the next one only after a temporary (4xx) refusal.
-int tries = mode == "no-retry" ? 1 : 3;
-int result = 1;
-using (var app = new SmtpClient(smtp.Host, smtp.Port) { Credentials = new NetworkCredential("app@example.com", "apppass") })
-{
-    for (int attempt = 1; attempt <= tries; attempt++)
-    {
-        try
-        {
-            app.Send("app@example.com", "ann@example.com", "Order 1042 has shipped", "Your order is on its way.");
-            Console.WriteLine($"try {attempt}: sent");
-            result = 0;
-            break;
-        }
-        catch (SmtpException refused)
-        {
-            int code = (int)refused.StatusCode;
-            Console.WriteLine($"try {attempt}: {refused.GetType().Name}, {code} {refused.StatusCode}: {refused.Message}");
-            if (code >= 500)
-            {
-                break;
-            }
-
-            await Task.Delay(TimeSpan.FromSeconds(1));
-        }
-    }
-}
+int allowedTries = scenario == "no-retry" ? 1 : 3;
+bool wasSent = await SendWithRetries(allowedTries);
 
 // What the server did and stored, read with no client.
-Console.WriteLine($"rule {server.Faults.List()[0].Id} remaining: {server.Faults.List()[0].Remaining?.ToString() ?? "no limit"}");
-Console.WriteLine($"fault applied: {server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.FaultApplied }).Count}");
+SurlFaultRule rule = server.Faults.List()[0];
+string remaining = rule.Remaining?.ToString() ?? "no limit";
+Console.WriteLine($"rule {rule.Id} remaining: {remaining}");
+int appliedCount = server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.FaultApplied }).Count;
+Console.WriteLine($"fault applied: {appliedCount}");
 SurlMailboxInfo inbox = (await server.Mail.ListMailboxesAsync("ann@example.com")).Single();
 Console.WriteLine($"messages for ann: {inbox.MessageCount}");
-return result == 0 && inbox.MessageCount == 1 ? 0 : 1;
+
+bool holdsTheOneMessage = inbox.MessageCount == 1;
+return wasSent && holdsTheOneMessage ? 0 : 1;
+
+SurlFault RcptFaultFor(string scenarioName)
+{
+    if (scenarioName == "permanent")
+    {
+        return SurlFault.ProtocolError("550 5.1.1 mailbox unavailable") with { Scheme = "smtp", Command = "RCPT" };
+    }
+
+    return SurlFault.ProtocolError("451 4.3.0 try later") with { Scheme = "smtp", Command = "RCPT", Times = 1 };
+}
+
+// The app's sender: up to the allowed tries, the next one only after a temporary (4xx) refusal.
+async Task<bool> SendWithRetries(int maximumTries)
+{
+    using var app = new SmtpClient(smtpUrl.Host, smtpUrl.Port)
+    {
+        Credentials = new NetworkCredential("app@example.com", "apppass"),
+    };
+    for (int attempt = 1; attempt <= maximumTries; attempt++)
+    {
+        int? refusalCode = TrySendOnce(app, attempt);
+        if (refusalCode is null)
+        {
+            return true;
+        }
+
+        bool isPermanentRefusal = refusalCode >= 500;
+        if (isPermanentRefusal)
+        {
+            return false;
+        }
+
+        await Task.Delay(TimeSpan.FromSeconds(1));
+    }
+
+    return false;
+}
+
+// One try: no reply code when the mail was sent, or the code the server refused it with.
+int? TrySendOnce(SmtpClient app, int attempt)
+{
+    try
+    {
+        app.Send("app@example.com", "ann@example.com", "Order 1042 has shipped", "Your order is on its way.");
+        Console.WriteLine($"try {attempt}: sent");
+        return null;
+    }
+    catch (SmtpException refused)
+    {
+        int replyCode = (int)refused.StatusCode;
+        Console.WriteLine($"try {attempt}: {refused.GetType().Name}, {replyCode} {refused.StatusCode}: {refused.Message}");
+        return replyCode;
+    }
+}

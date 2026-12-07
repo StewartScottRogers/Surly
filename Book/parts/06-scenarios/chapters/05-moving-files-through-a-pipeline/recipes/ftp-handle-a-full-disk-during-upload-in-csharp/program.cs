@@ -16,7 +16,7 @@ using Curl.Api.Errors;
 using Surl.Api;
 using Surl.Output;
 
-string which = args.Length > 0 ? args[0] : "archive";
+string scenario = args.Length > 0 ? args[0] : "archive";
 
 // One server, one store: FTP for the uploader, HTTP for the next step. Its log is kept to read at the end.
 var log = new StringWriter();
@@ -30,20 +30,21 @@ var options = new SurlServerOptions
     Log = log,
     LogLevel = LogLevel.Verbose,
 };
-byte[] lastNight = "id,total\n1,1180\n2,940\n"u8.ToArray();
-options.Files["archive/2026-11-19.csv"] = lastNight;
+byte[] lastNightsExport = "id,total\n1,1180\n2,940\n"u8.ToArray();
+options.Files["archive/2026-11-19.csv"] = lastNightsExport;
 options.Files["incoming/README.txt"] = "drop exports here\n"u8.ToArray();
 await using SurlServer server = await SurlServer.StartAsync(options);
-Uri ftp = server.BoundUrls[0], http = server.BoundUrls[1];
+Uri ftpUrl = server.BoundUrls[0];
+Uri httpUrl = server.BoundUrls[1];
 
 byte[] export = "id,total\n1,1200\n2,950\n"u8.ToArray();
-if (which == "big")
+if (scenario == "big")
 {
     export = new byte[300_000];
     new Random(7).NextBytes(export);
 }
 
-string path = which switch
+string exportPath = scenario switch
 {
     "big" => "incoming/big.csv",
     "incoming" => "incoming/2026-11-20.csv",
@@ -52,47 +53,75 @@ string path = which switch
 };
 await using CurlClient client = CurlClient.Create();
 
-// The uploader: a PUT with a body on an ftp:// URL is STOR (on http://, an HTTP PUT). A failure makes the
-// test exit 1: its report.
+// A failed upload makes the test exit 1: its report.
 int exitCode = 0;
-if (which != "last-night")
+if (scenario != "last-night")
 {
+    exitCode = await UploadTheExport();
+}
+
+await ReadThePathAsTheNextStep();
+await PrintWhatTheStoreHolds();
+PrintDeletedPartialUploads();
+return exitCode;
+
+// The uploader: a PUT with a body on an ftp:// URL is STOR (on http://, an HTTP PUT).
+async Task<int> UploadTheExport()
+{
+    bool isHttpPut = scenario == "http-put";
+    Uri listener = isHttpPut ? httpUrl : ftpUrl;
     try
     {
-        Uri listener = which == "http-put" ? http : ftp;
-        CurlResponse stored = await client.SendAsync(new CurlRequest(HttpMethod.Put, $"{listener}{path}") { Body = export }, CancellationToken.None);
+        var request = new CurlRequest(HttpMethod.Put, $"{listener}{exportPath}") { Body = export };
+        CurlResponse stored = await client.SendAsync(request, CancellationToken.None);
         await stored.Body.DisposeAsync();
-        Console.WriteLine($"upload /{path}: {(which == "http-put" ? stored.StatusCode.ToString() : "stored")}");
-        exitCode = stored.StatusCode >= 400 ? 1 : 0;
+        string outcome = isHttpPut ? stored.StatusCode.ToString() : "stored";
+        Console.WriteLine($"upload /{exportPath}: {outcome}");
+        bool isRefused = stored.StatusCode >= 400;
+        return isRefused ? 1 : 0;
     }
     catch (CurlException failure)
     {
-        Console.WriteLine($"upload /{path}: {failure.Code} ({failure.Message})");
-        exitCode = 1;
+        Console.WriteLine($"upload /{exportPath}: {failure.Code} ({failure.Message})");
+        return 1;
     }
 }
 
 // The next step: read the same path over HTTP.
-CurlResponse got = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{http}{path}"), CancellationToken.None);
-var body = new MemoryStream();
-await using (Stream stream = got.Body)
+async Task ReadThePathAsTheNextStep()
 {
-    await stream.CopyToAsync(body);
+    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{httpUrl}{exportPath}"), CancellationToken.None);
+    var body = new MemoryStream();
+    await using (Stream stream = response.Body)
+    {
+        await stream.CopyToAsync(body);
+    }
+
+    byte[] expectedExport = scenario == "last-night" ? lastNightsExport : export;
+    bool isTheExport = response.StatusCode == 200 && body.ToArray().AsSpan().SequenceEqual(expectedExport);
+    string received = isTheExport ? "the export byte for byte" : $"{body.Length} bytes";
+    Console.WriteLine($"next step: {response.StatusCode}, {received}");
 }
 
-byte[] expected = which == "last-night" ? lastNight : export;
-Console.WriteLine($"next step: {got.StatusCode}, {(got.StatusCode == 200 && body.ToArray().AsSpan().SequenceEqual(expected) ? "the export byte for byte" : $"{body.Length} bytes")}");
-
-// The test's check: nothing half-written in the server's store, and what the server logged.
-try
+// The test's check: nothing half-written in the server's store.
+async Task PrintWhatTheStoreHolds()
 {
-    SurlFileContents kept = await server.Files.ReadAsync("/" + path);
-    Console.WriteLine($"store: {kept.Bytes.Length} bytes at /{path}");
-}
-catch (SurlNotFoundException)
-{
-    Console.WriteLine($"store: nothing at /{path}");
+    try
+    {
+        SurlFileContents kept = await server.Files.ReadAsync("/" + exportPath);
+        Console.WriteLine($"store: {kept.Bytes.Length} bytes at /{exportPath}");
+    }
+    catch (SurlNotFoundException)
+    {
+        Console.WriteLine($"store: nothing at /{exportPath}");
+    }
 }
 
-Console.WriteLine($"log: {log.ToString().Split('\n').Count(line => line.Contains("the partial upload was deleted"))} partial uploads deleted");
-return exitCode;
+// And what the server logged.
+void PrintDeletedPartialUploads()
+{
+    int deletedCount = log.ToString()
+        .Split('\n')
+        .Count(line => line.Contains("the partial upload was deleted"));
+    Console.WriteLine($"log: {deletedCount} partial uploads deleted");
+}

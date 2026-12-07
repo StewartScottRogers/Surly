@@ -11,49 +11,92 @@ using System.Security.Cryptography;
 using Curl.Api;
 using Surl.Api;
 
-string which = args.Length > 0 ? args[0] : "upload";
+string caseName = args.Length > 0 ? args[0] : "upload";
+bool doesServerTakeUploads = caseName == "upload";
 
 // The server: anyone may log in, and uploads are taken only in the upload case. Both loosen surl's defaults.
 var options = new SurlServerOptions
 {
     ListenUrls = { "http://127.0.0.1:0" },
     AllowAnonymous = true,
-    AllowUploads = which == "upload",
+    AllowUploads = doesServerTakeUploads,
 };
 options.Files["warm-up.txt"] = "ready\n"u8.ToArray();
-await using var server = await SurlServer.StartAsync(options);
+await using SurlServer server = await SurlServer.StartAsync(options);
 await using CurlClient client = CurlClient.Create();
 
 // The first request in a process sets the engine up, which takes a few seconds: get it out of the way.
-CurlResponse warm = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}warm-up.txt"), CancellationToken.None);
-await using (warm.Body) { }
+await WarmUpTheEngine(client, server);
 
-// 16 MiB to upload, from a stream; Progress is told about the transfer as it goes.
-byte[] data = new byte[16 * 1024 * 1024];
-new Random(1).NextBytes(data);
-var reports = new ProgressLog();
-CurlResponse put = await client.SendAsync(
-    new CurlRequest(HttpMethod.Put, $"{server.BoundUrl}upload.bin") { Body = CurlContent.FromStream(new MemoryStream(data), data.Length), Progress = reports },
-    CancellationToken.None);
-await using (put.Body) { }
-Console.WriteLine($"PUT: {put.StatusCode} {put.ReasonPhrase}");
+byte[] uploadedBytes = MakeSixteenMebibytesOfData();
+var progressLog = new ProgressLog();
+CurlResponse putResponse = await UploadWithProgress(client, server, uploadedBytes, progressLog);
+Console.WriteLine($"PUT: {putResponse.StatusCode} {putResponse.ReasonPhrase}");
 
-// What the reports say.
-List<CurlTransferProgress> all = reports.All;
-CurlTransferProgress last = all[^1];
-bool climbs = all.Zip(all.Skip(1)).All(pair => pair.Second.UploadNow >= pair.First.UploadNow);
-Console.WriteLine($"reports: {(all.Count >= 10 ? "10 or more" : all.Count.ToString())}, never going back: {(climbs ? "yes" : "no")}");
-Console.WriteLine($"last report: {last.UploadNow} of {last.UploadTotal} bytes");
-Console.WriteLine($"phases seen: {string.Join(", ", all.Select(p => p.Phase).Distinct())}");
+PrintWhatTheReportsSay(progressLog.All);
 
-// What the server stored.
-if (which == "upload")
+if (doesServerTakeUploads)
 {
-    SurlFileContents stored = await server.Files.ReadAsync("/upload.bin");
-    Console.WriteLine($"server stored: {stored.ByteCount} bytes, same SHA-256: {(SHA256.HashData(stored.Bytes.Span).SequenceEqual(SHA256.HashData(data)) ? "yes" : "no")}");
+    await PrintWhatTheServerStored(server, uploadedBytes);
 }
 
-return put.StatusCode is 201 or 204 ? 0 : 1;
+bool wasUploadAccepted = putResponse.StatusCode is 201 or 204;
+return wasUploadAccepted ? 0 : 1;
+
+static async Task WarmUpTheEngine(CurlClient client, SurlServer server)
+{
+    var warmUpRequest = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}warm-up.txt");
+    CurlResponse warmUpResponse = await client.SendAsync(warmUpRequest, CancellationToken.None);
+    await using (warmUpResponse.Body) { }
+}
+
+static byte[] MakeSixteenMebibytesOfData()
+{
+    byte[] data = new byte[16 * 1024 * 1024];
+    new Random(1).NextBytes(data);
+    return data;
+}
+
+// The body comes from a stream; Progress is told about the transfer as it goes.
+static async Task<CurlResponse> UploadWithProgress(
+    CurlClient client, SurlServer server, byte[] uploadedBytes, ProgressLog progressLog)
+{
+    var putRequest = new CurlRequest(HttpMethod.Put, $"{server.BoundUrl}upload.bin")
+    {
+        Body = CurlContent.FromStream(new MemoryStream(uploadedBytes), uploadedBytes.Length),
+        Progress = progressLog,
+    };
+    CurlResponse putResponse = await client.SendAsync(putRequest, CancellationToken.None);
+    await using (putResponse.Body) { }
+    return putResponse;
+}
+
+static void PrintWhatTheReportsSay(List<CurlTransferProgress> reports)
+{
+    CurlTransferProgress lastReport = reports[^1];
+    bool neverGoesBack = reports
+        .Zip(reports.Skip(1))
+        .All(pair => pair.Second.UploadNow >= pair.First.UploadNow);
+    string reportCount = reports.Count >= 10 ? "10 or more" : reports.Count.ToString();
+    IEnumerable<CurlTransferPhase> phasesSeen = reports
+        .Select(report => report.Phase)
+        .Distinct();
+
+    Console.WriteLine($"reports: {reportCount}, never going back: {YesOrNo(neverGoesBack)}");
+    Console.WriteLine($"last report: {lastReport.UploadNow} of {lastReport.UploadTotal} bytes");
+    Console.WriteLine($"phases seen: {string.Join(", ", phasesSeen)}");
+}
+
+static async Task PrintWhatTheServerStored(SurlServer server, byte[] uploadedBytes)
+{
+    SurlFileContents storedFile = await server.Files.ReadAsync("/upload.bin");
+    byte[] storedHash = SHA256.HashData(storedFile.Bytes.Span);
+    byte[] uploadedHash = SHA256.HashData(uploadedBytes);
+    bool isSameHash = storedHash.SequenceEqual(uploadedHash);
+    Console.WriteLine($"server stored: {storedFile.ByteCount} bytes, same SHA-256: {YesOrNo(isSameHash)}");
+}
+
+static string YesOrNo(bool answer) => answer ? "yes" : "no";
 
 // Keeps every report, in the order the engine made them. Report runs on the engine's own thread.
 sealed class ProgressLog : IProgress<CurlTransferProgress>
@@ -62,7 +105,13 @@ sealed class ProgressLog : IProgress<CurlTransferProgress>
 
     public List<CurlTransferProgress> All
     {
-        get { lock (reports) { return reports.ToList(); } }
+        get
+        {
+            lock (reports)
+            {
+                return reports.ToList();
+            }
+        }
     }
 
     public void Report(CurlTransferProgress value)

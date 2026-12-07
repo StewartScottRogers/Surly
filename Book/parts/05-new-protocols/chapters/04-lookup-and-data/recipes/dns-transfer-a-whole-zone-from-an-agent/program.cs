@@ -14,34 +14,28 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "transfer";
-bool allowed = !which.StartsWith("refused-by-default");
+string scenario = args.Length > 0 ? args[0] : "transfer";
+bool areTransfersAllowed = !scenario.StartsWith("refused-by-default");
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // A DNS server on a free port; UDP and TCP share it. --allow-zone-transfer goes in arguments, in surl's own words.
+string[] serverArguments = areTransfersAllowed ? ["--allow-zone-transfer"] : [];
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "dns://127.0.0.1:0" },
-    ["arguments"] = allowed ? new[] { "--allow-zone-transfer" } : Array.Empty<string>(),
+    ["arguments"] = serverArguments,
 });
-string server = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string dns = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string dnsUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 
-CallToolResult last = await surl.CallToolAsync("add_dns_zone", new Dictionary<string, object?>
+await surl.CallToolAsync("add_dns_zone", new Dictionary<string, object?>
 {
-    ["server_id"] = server,
+    ["server_id"] = serverId,
     ["apex"] = "example.test",
     ["zone_text"] = """
         $ORIGIN example.test.
@@ -55,46 +49,89 @@ CallToolResult last = await surl.CallToolAsync("add_dns_zone", new Dictionary<st
 });
 
 // The curl tool runs curl's own arguments: the type AXFR in the URL, the transport and the JSON switch before it.
-string name = which == "not-an-apex" ? "mail.example.test" : "example.test";
-string type = which == "no-incremental-type" ? "IXFR" : "AXFR";
-string transport = which is "refused-by-default-udp" or "refused-over-udp" ? "udp" : "tcp";
-var curlArgs = new List<string> { "-s", "-S", "--dns-transport", transport };
-if (which != "text-answer")
+string name = scenario == "not-an-apex" ? "mail.example.test" : "example.test";
+string type = scenario == "no-incremental-type" ? "IXFR" : "AXFR";
+bool shouldAskOverUdp = scenario is "refused-by-default-udp" or "refused-over-udp";
+string transport = shouldAskOverUdp ? "udp" : "tcp";
+bool wantsTextAnswer = scenario == "text-answer";
+
+List<string> curlArguments = ["-s", "-S", "--dns-transport", transport];
+if (!wantsTextAnswer)
 {
-    curlArgs.Add("--dns-json");
+    curlArguments.Add("--dns-json");
 }
 
-curlArgs.Add($"{dns}{name}?type={type}");
-last = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArgs.ToArray() });
-JsonElement result = JsonDocument.Parse(last.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-int exit = result.GetProperty("exitCode").GetInt32();
-string output = result.GetProperty("standardOutput").GetProperty("content").GetString()!;
+curlArguments.Add($"{dnsUrl}{name}?type={type}");
+CallToolResult transfer = await curl.CallToolAsync("curl", new Dictionary<string, object?>
+{
+    ["args"] = curlArguments.ToArray(),
+});
+JsonElement curlRun = JsonDocument.Parse(transfer.Content.OfType<TextContentBlock>().Single().Text).RootElement;
+int exitCode = curlRun.GetProperty("exitCode").GetInt32();
+string output = ContentOf(curlRun, "standardOutput");
 
-if (exit != 0)
+if (exitCode != 0)
 {
     // curl refused the type itself; its message is on standard error.
-    Console.WriteLine($"curl exit {exit}: {result.GetProperty("standardError").GetProperty("content").GetString()!.Trim()}");
+    string error = ContentOf(curlRun, "standardError").Trim();
+    Console.WriteLine($"curl exit {exitCode}: {error}");
 }
-else if (which == "text-answer")
+else if (wantsTextAnswer)
 {
-    // The text form: a header line that counts the answers, then a tab-separated line per record.
-    string[] lines = output.Split('\n');
-    Console.WriteLine(lines.Single(l => l.StartsWith(";; flags:")));
-    string[] records = lines.SkipWhile(l => l != ";; ANSWER SECTION:").Skip(1).TakeWhile(l => l != "").ToArray();
-    Console.WriteLine($"first: {records[0].Split('\t')[3]}, last: {records[^1].Split('\t')[3]}");
+    PrintTextAnswer(output);
 }
 else
 {
-    // The JSON form: curl-mcp's output is itself the JSON the server answered.
+    PrintJsonAnswer(output, exitCode);
+}
+
+// The exit code says whether the curl call was a tool error.
+bool wasToolError = transfer.IsError == true;
+Console.WriteLine($"tool error: {(wasToolError ? "yes" : "no")}");
+return wasToolError ? 1 : 0;
+
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var hostTransport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(hostTransport);
+}
+
+static string ContentOf(JsonElement curlRun, string stream)
+{
+    return curlRun.GetProperty(stream).GetProperty("content").GetString()!;
+}
+
+// The text form: a header line that counts the answers, then a tab-separated line per record.
+static void PrintTextAnswer(string output)
+{
+    string[] lines = output.Split('\n');
+    string flagsLine = lines.Single(line => line.StartsWith(";; flags:"));
+    Console.WriteLine(flagsLine);
+
+    string[] records = lines
+        .SkipWhile(line => line != ";; ANSWER SECTION:")
+        .Skip(1)
+        .TakeWhile(line => line != "")
+        .ToArray();
+    string firstType = records[0].Split('\t')[3];
+    string lastType = records[^1].Split('\t')[3];
+    Console.WriteLine($"first: {firstType}, last: {lastType}");
+}
+
+// The JSON form: curl-mcp's output is itself the JSON the server answered.
+static void PrintJsonAnswer(string output, int exitCode)
+{
     using JsonDocument answer = JsonDocument.Parse(output);
     JsonElement[] records = answer.RootElement.GetProperty("answer").EnumerateArray().ToArray();
-    Console.WriteLine($"{answer.RootElement.GetProperty("status")}: {records.Length} records, curl exit {exit}");
+    JsonElement status = answer.RootElement.GetProperty("status");
+    Console.WriteLine($"{status}: {records.Length} records, curl exit {exitCode}");
     foreach (JsonElement record in records)
     {
         Console.WriteLine($"{record.GetProperty("name")} {record.GetProperty("type")}");
     }
 }
-
-// The exit code says whether the last call was a tool error.
-Console.WriteLine($"tool error: {(last.IsError == true ? "yes" : "no")}");
-return last.IsError == true ? 1 : 0;

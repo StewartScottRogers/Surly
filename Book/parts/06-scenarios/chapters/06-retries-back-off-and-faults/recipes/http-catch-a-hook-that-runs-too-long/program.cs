@@ -15,106 +15,156 @@ using Curl.Api;
 using Surl.Api;
 using Surl.Protocol.Abstractions;
 
-string which = args.Length > 0 ? args[0] : "slow";
-TimeSpan limit = which == "in-time" ? TimeSpan.FromSeconds(5) : TimeSpan.FromMilliseconds(300);
+string scenario = args.Length > 0 ? args[0] : "slow";
+bool isInTime = scenario == "in-time";
+TimeSpan hookTimeLimit = isInTime ? TimeSpan.FromSeconds(5) : TimeSpan.FromMilliseconds(300);
 
-if (which == "range")
+if (scenario == "range")
 {
-    foreach (TimeSpan bad in new[] { TimeSpan.FromSeconds(31), TimeSpan.Zero })
+    await TryLimitsOutsideTheRange();
+    await using SurlServer longest = await SurlServer.StartAsync(new SurlServerOptions
     {
-        try
-        {
-            await using var refused = await SurlServer.StartAsync(new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" }, HookTimeLimit = bad });
-            Console.WriteLine($"{bad}: started");
-        }
-        catch (ArgumentException failure)
-        {
-            Console.WriteLine($"{bad}: {failure.Message}");
-        }
-    }
-    await using var longest = await SurlServer.StartAsync(new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" }, HookTimeLimit = TimeSpan.FromSeconds(30) });
+        ListenUrls = { "http://127.0.0.1:0" },
+        HookTimeLimit = TimeSpan.FromSeconds(30),
+    });
     Console.WriteLine("00:00:30: started");
     return 0;
 }
 
-var options = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" }, RecordExchanges = true, HookTimeLimit = limit };
+var options = new SurlServerOptions
+{
+    ListenUrls = { "http://127.0.0.1:0" },
+    RecordExchanges = true,
+    HookTimeLimit = hookTimeLimit,
+};
 options.Files["report.txt"] = "totals\n"u8.ToArray();
 await using SurlServer server = await SurlServer.StartAsync(options);
 await using CurlClient client = CurlClient.Create();
-var failed = new SurlEventQuery { Kind = SurlEventKind.HookFailed };
-long last = 0;   // the sequence number of the last failure event the test has read
+var hookFailed = new SurlEventQuery { Kind = SurlEventKind.HookFailed };
+long lastReadFailureSequence = 0;
 
 // One untimed request first: the first one in a process takes seconds to set up, and no timed case may include it.
-await Get();
+await GetReport();
 
 // The decision: it waits as long as asked, unless the server cancels its token at the limit.
-var cancelled = new TaskCompletionSource();
-TimeSpan wait = which == "in-time" ? TimeSpan.FromMilliseconds(300) : TimeSpan.FromSeconds(30);
-server.Faults.AddOverride(new SurlFaultScope { Scheme = "http", Stage = FaultStage.Command }, async (point, cancel) =>
+var decisionTokenCancelled = new TaskCompletionSource();
+TimeSpan decisionWait = isInTime ? TimeSpan.FromMilliseconds(300) : TimeSpan.FromSeconds(30);
+var overrideScope = new SurlFaultScope { Scheme = "http", Stage = FaultStage.Command };
+server.Faults.AddOverride(overrideScope, async (faultPoint, cancellationToken) =>
 {
     try
     {
-        await Task.Delay(wait, cancel);
+        await Task.Delay(decisionWait, cancellationToken);
     }
     catch (OperationCanceledException)
     {
-        cancelled.TrySetResult();
+        decisionTokenCancelled.TrySetResult();
         throw;
     }
+
     return SurlFault.ProtocolError("503");
 });
 
-switch (which)
+switch (scenario)
 {
     case "slow":
-        (string served, TimeSpan took) = await Timed();
-        Console.WriteLine(served);
-        // Ranges, not exact times: at least the limit, and far less than the decision's 30 seconds.
-        Console.WriteLine($"took at least the limit: {took >= limit - TimeSpan.FromMilliseconds(50)}; took less than 20 s: {took < TimeSpan.FromSeconds(20)}");
-        Console.WriteLine(await Failure());
+        await RunSlowDecision();
         break;
 
     case "token":
-        await Get();
-        await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(30));
-        Console.WriteLine("the decision's token was cancelled");
+        await ShowTokenCancelled();
         break;
 
     case "twice":
-        Console.WriteLine(await Get());
-        await Failure();
-        Console.WriteLine(await Get());
-        await Failure();
-        Console.WriteLine($"failure events: {server.FindEvents(failed).Count}");
+        await RunSlowDecisionTwice();
         break;
 
     case "in-time":
-        (string answered, TimeSpan inTime) = await Timed();
-        Console.WriteLine(answered);
-        Console.WriteLine($"took at least the decision's wait: {inTime >= wait - TimeSpan.FromMilliseconds(50)}");
-        Console.WriteLine($"failure events: {server.FindEvents(failed).Count}");
+        await RunDecisionInsideItsLimit();
         break;
 }
+
 return 0;
 
-async Task<string> Get()
+async Task TryLimitsOutsideTheRange()
 {
-    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}report.txt"), CancellationToken.None);
-    await using Stream body = response.Body;
-    return $"GET /report.txt: {response.StatusCode} {(await new StreamReader(body).ReadToEndAsync()).Trim()}";
+    TimeSpan[] outOfRangeLimits = [TimeSpan.FromSeconds(31), TimeSpan.Zero];
+    foreach (TimeSpan outOfRangeLimit in outOfRangeLimits)
+    {
+        try
+        {
+            await using SurlServer refused = await SurlServer.StartAsync(new SurlServerOptions
+            {
+                ListenUrls = { "http://127.0.0.1:0" },
+                HookTimeLimit = outOfRangeLimit,
+            });
+            Console.WriteLine($"{outOfRangeLimit}: started");
+        }
+        catch (ArgumentException failure)
+        {
+            Console.WriteLine($"{outOfRangeLimit}: {failure.Message}");
+        }
+    }
 }
 
-async Task<(string, TimeSpan)> Timed()
+async Task RunSlowDecision()
+{
+    (string servedLine, TimeSpan elapsed) = await GetReportTimed();
+    Console.WriteLine(servedLine);
+
+    // Ranges, not exact times: at least the limit, and far less than the decision's 30 seconds.
+    bool tookAtLeastTheLimit = elapsed >= hookTimeLimit - TimeSpan.FromMilliseconds(50);
+    bool tookLessThanTwentySeconds = elapsed < TimeSpan.FromSeconds(20);
+    Console.WriteLine($"took at least the limit: {tookAtLeastTheLimit}; took less than 20 s: {tookLessThanTwentySeconds}");
+    Console.WriteLine(await WaitForNextHookFailure());
+}
+
+async Task ShowTokenCancelled()
+{
+    await GetReport();
+    await decisionTokenCancelled.Task.WaitAsync(TimeSpan.FromSeconds(30));
+    Console.WriteLine("the decision's token was cancelled");
+}
+
+async Task RunSlowDecisionTwice()
+{
+    Console.WriteLine(await GetReport());
+    await WaitForNextHookFailure();
+    Console.WriteLine(await GetReport());
+    await WaitForNextHookFailure();
+    Console.WriteLine($"failure events: {server.FindEvents(hookFailed).Count}");
+}
+
+async Task RunDecisionInsideItsLimit()
+{
+    (string answeredLine, TimeSpan elapsed) = await GetReportTimed();
+    Console.WriteLine(answeredLine);
+    bool tookAtLeastTheDecisionsWait = elapsed >= decisionWait - TimeSpan.FromMilliseconds(50);
+    Console.WriteLine($"took at least the decision's wait: {tookAtLeastTheDecisionsWait}");
+    Console.WriteLine($"failure events: {server.FindEvents(hookFailed).Count}");
+}
+
+async Task<string> GetReport()
+{
+    var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}report.txt");
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+    await using Stream body = response.Body;
+    string content = await new StreamReader(body).ReadToEndAsync();
+    return $"GET /report.txt: {response.StatusCode} {content.Trim()}";
+}
+
+async Task<(string Line, TimeSpan Elapsed)> GetReportTimed()
 {
     var clock = Stopwatch.StartNew();
-    string text = await Get();
-    return (text, clock.Elapsed);
+    string line = await GetReport();
+    return (line, clock.Elapsed);
 }
 
 // Wait, bounded, for the next failure event after the last one read.
-async Task<string> Failure()
+async Task<string> WaitForNextHookFailure()
 {
-    var hook = (HookFailedEvent)await server.WaitForEventAsync(failed with { AfterSequence = last }, TimeSpan.FromSeconds(30));
-    last = hook.Sequence;
-    return $"{hook.Failure}: {hook.Message}";
+    SurlEventQuery nextFailure = hookFailed with { AfterSequence = lastReadFailureSequence };
+    var failure = (HookFailedEvent)await server.WaitForEventAsync(nextFailure, TimeSpan.FromSeconds(30));
+    lastReadFailureSequence = failure.Sequence;
+    return $"{failure.Failure}: {failure.Message}";
 }

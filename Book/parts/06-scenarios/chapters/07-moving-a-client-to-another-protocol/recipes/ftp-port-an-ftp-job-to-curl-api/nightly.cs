@@ -19,94 +19,101 @@ using Surl.Api;
 
 #pragma warning disable SYSLIB0014 // FtpWebRequest is obsolete: it is the code being ported away from.
 
-string which = args.Length > 0 ? args[0] : "jobs";
+const string RightPassword = "s3cret";
+const string WrongPassword = "wrong";
+
+string scenario = args.Length > 0 ? args[0] : "jobs";
 
 // The stand-in: the night's three files under /out, one account. The job's password crosses the wire
 // in clear, as it does against the real server, so AllowPlaintextAuthentication is on but for "plaintext".
-byte[] blob = new byte[5000];
-new Random(11).NextBytes(blob);
-var files = new Dictionary<string, byte[]>
+byte[] scan = new byte[5000];
+new Random(11).NextBytes(scan);
+var serverFiles = new Dictionary<string, byte[]>
 {
     ["orders.csv"] = "id,total\r\n1,40\r\n2,75\r\n"u8.ToArray(),
     ["refunds.csv"] = "id,total\r\n7,-15\r\n"u8.ToArray(),
-    ["scan.bin"] = blob,
+    ["scan.bin"] = scan,
 };
+bool shouldAllowPlaintextPasswords = scenario != "plaintext";
 var options = new SurlServerOptions
 {
     ListenUrls = { "ftp://127.0.0.1:0" },
-    Accounts = { new SurlAccount("nightly", "s3cret") },
-    AllowPlaintextAuthentication = which != "plaintext",
+    Accounts = { new SurlAccount("nightly", RightPassword) },
+    AllowPlaintextAuthentication = shouldAllowPlaintextPasswords,
     ListDirectories = true,
     RecordExchanges = true,
 };
-foreach (var (name, bytes) in files)
+foreach ((string name, byte[] bytes) in serverFiles)
 {
     options.Files[$"out/{name}"] = bytes;
 }
 
 await using SurlServer server = await SurlServer.StartAsync(options);
-string folder = $"{server.BoundUrl}out/";
+string outFolderUrl = $"{server.BoundUrl}out/";
 await using CurlClient client = CurlClient.Create();
 
-switch (which)
+switch (scenario)
 {
     case "jobs":
-        Report("old job", await OldJob("old", "s3cret"));
-        Report("new job", await NewJob("new", "s3cret"));
+        ReportCopies("old job", await RunOldJob("old", RightPassword));
+        ReportCopies("new job", await RunNewJob("new", RightPassword));
         break;
     case "listing":
-        Console.WriteLine($"old job lists: {string.Join(" ", await OldList("s3cret"))}");
-        Console.WriteLine($"new job lists: {string.Join(" ", await NewList("s3cret"))}");
+        Console.WriteLine($"old job lists: {string.Join(" ", await ListWithOldApi(RightPassword))}");
+        Console.WriteLine($"new job lists: {string.Join(" ", await ListWithCurlApi(RightPassword))}");
         break;
     case "missing":
-        await Try("old job", () => OldGet("missing.csv", "s3cret"));
-        await Try("new job", () => NewGet("missing.csv", "s3cret"));
+        await ReportFailure("old job", () => DownloadWithOldApi("missing.csv", RightPassword));
+        await ReportFailure("new job", () => DownloadWithCurlApi("missing.csv", RightPassword));
         break;
     case "password":
+        await ReportFailure("old job", () => ListWithOldApi(WrongPassword));
+        await ReportFailure("new job", () => ListWithCurlApi(WrongPassword));
+        break;
     case "plaintext":
-        string password = which == "password" ? "wrong" : "s3cret";
-        await Try("old job", () => OldList(password));
-        await Try("new job", () => NewList(password));
+        await ReportFailure("old job", () => ListWithOldApi(RightPassword));
+        await ReportFailure("new job", () => ListWithCurlApi(RightPassword));
         break;
     case "commands":
-        await OldJob("old", "s3cret");
-        int split = server.Exchanges.Count;
-        await NewJob("new", "s3cret");
-        Commands("old job", server.Exchanges.Take(split));
-        Commands("new job", server.Exchanges.Skip(split));
+        await CompareCommandsSent();
         break;
 }
 
 return 0;
 
 // The old job: list the folder, then download each file, all with FtpWebRequest.
-async Task<string> OldJob(string into, string password)
+async Task<string> RunOldJob(string intoFolder, string password)
 {
-    Directory.CreateDirectory(into);
-    foreach (string name in await OldList(password))
+    Directory.CreateDirectory(intoFolder);
+    foreach (string name in await ListWithOldApi(password))
     {
-        await File.WriteAllBytesAsync(Path.Combine(into, name), await OldGet(name, password));
+        byte[] bytes = await DownloadWithOldApi(name, password);
+        await File.WriteAllBytesAsync(Path.Combine(intoFolder, name), bytes);
     }
 
-    return into;
+    return intoFolder;
 }
 
-async Task<List<string>> OldList(string password)
+async Task<List<string>> ListWithOldApi(string password)
 {
-    using var response = (FtpWebResponse)await Old(folder, WebRequestMethods.Ftp.ListDirectory, password).GetResponseAsync();
-    string text = await new StreamReader(response.GetResponseStream()).ReadToEndAsync();
-    return text.Split("\r\n", StringSplitOptions.RemoveEmptyEntries).ToList();
+    FtpWebRequest request = CreateOldRequest(outFolderUrl, WebRequestMethods.Ftp.ListDirectory, password);
+    using var response = (FtpWebResponse)await request.GetResponseAsync();
+    string listing = await new StreamReader(response.GetResponseStream()).ReadToEndAsync();
+    return listing
+        .Split("\r\n", StringSplitOptions.RemoveEmptyEntries)
+        .ToList();
 }
 
-async Task<byte[]> OldGet(string name, string password)
+async Task<byte[]> DownloadWithOldApi(string name, string password)
 {
-    using var response = (FtpWebResponse)await Old(folder + name, WebRequestMethods.Ftp.DownloadFile, password).GetResponseAsync();
+    FtpWebRequest request = CreateOldRequest(outFolderUrl + name, WebRequestMethods.Ftp.DownloadFile, password);
+    using var response = (FtpWebResponse)await request.GetResponseAsync();
     using var copy = new MemoryStream();
     await response.GetResponseStream().CopyToAsync(copy);
     return copy.ToArray();
 }
 
-FtpWebRequest Old(string url, string method, string password)
+FtpWebRequest CreateOldRequest(string url, string method, string password)
 {
     var request = (FtpWebRequest)WebRequest.Create(url);
     request.Method = method;
@@ -117,31 +124,43 @@ FtpWebRequest Old(string url, string method, string password)
 }
 
 // The new job: the same steps with Curl.Api, through one CurlClient, so one control connection.
-async Task<string> NewJob(string into, string password)
+async Task<string> RunNewJob(string intoFolder, string password)
 {
-    Directory.CreateDirectory(into);
-    foreach (string name in await NewList(password))
+    Directory.CreateDirectory(intoFolder);
+    foreach (string name in await ListWithCurlApi(password))
     {
-        await File.WriteAllBytesAsync(Path.Combine(into, name), await NewGet(name, password));
+        byte[] bytes = await DownloadWithCurlApi(name, password);
+        await File.WriteAllBytesAsync(Path.Combine(intoFolder, name), bytes);
     }
 
-    return into;
+    return intoFolder;
 }
 
-async Task<List<string>> NewList(string password)
+// A GET on a folder URL is the long listing; the name is the last word of each line.
+async Task<List<string>> ListWithCurlApi(string password)
 {
-    // A GET on a folder URL is the long listing; the name is the last word of each line.
-    string text = Encoding.UTF8.GetString(await NewGet("", password));
-    return text.Split('\n', StringSplitOptions.RemoveEmptyEntries)
-        .Select(line => line.TrimEnd('\r')).Select(line => line[(line.LastIndexOf(' ') + 1)..]).ToList();
+    byte[] folderBytes = await DownloadWithCurlApi("", password);
+    string longListing = Encoding.UTF8.GetString(folderBytes);
+    return longListing
+        .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+        .Select(line => line.TrimEnd('\r'))
+        .Select(LastWord)
+        .ToList();
 }
 
-async Task<byte[]> NewGet(string name, string password)
+static string LastWord(string line)
 {
-    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, folder + name)
+    int lastSpace = line.LastIndexOf(' ');
+    return line[(lastSpace + 1)..];
+}
+
+async Task<byte[]> DownloadWithCurlApi(string name, string password)
+{
+    var request = new CurlRequest(HttpMethod.Get, outFolderUrl + name)
     {
         Authentication = new CurlAuthenticationOptions { UserName = "nightly", Password = password },
-    }, CancellationToken.None);
+    };
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await using Stream body = response.Body;
     using var copy = new MemoryStream();
     await body.CopyToAsync(copy);
@@ -149,24 +168,36 @@ async Task<byte[]> NewGet(string name, string password)
 }
 
 // The test: every file the job wrote against the server's bytes.
-void Report(string job, string into)
+void ReportCopies(string job, string intoFolder)
 {
-    string[] names = Directory.GetFiles(into).Select(Path.GetFileName).Order().ToArray()!;
-    bool same = names.SequenceEqual(files.Keys.Order()) && names.All(n => File.ReadAllBytes(Path.Combine(into, n)).AsSpan().SequenceEqual(files[n]));
-    Console.WriteLine($"{job}: {names.Length} files, {(same ? "identical to the server's" : "DIFFERENT from the server's")}");
+    string[] namesWritten = Directory
+        .GetFiles(intoFolder)
+        .Select(Path.GetFileName)
+        .Order()
+        .ToArray()!;
+    bool hasEveryServerFile = namesWritten.SequenceEqual(serverFiles.Keys.Order());
+    bool isEveryCopyIdentical = hasEveryServerFile && namesWritten.All(name => IsCopyIdentical(intoFolder, name));
+    string verdict = isEveryCopyIdentical ? "identical to the server's" : "DIFFERENT from the server's";
+    Console.WriteLine($"{job}: {namesWritten.Length} files, {verdict}");
+}
+
+bool IsCopyIdentical(string intoFolder, string name)
+{
+    byte[] copy = File.ReadAllBytes(Path.Combine(intoFolder, name));
+    return copy.AsSpan().SequenceEqual(serverFiles[name]);
 }
 
 // A step that should fail: how each API says so.
-async Task Try(string job, Func<Task> step)
+async Task ReportFailure(string job, Func<Task> step)
 {
     try
     {
         await step();
         Console.WriteLine($"{job}: no failure");
     }
-    catch (WebException failure) when (failure.Response is FtpWebResponse ftp)
+    catch (WebException failure) when (failure.Response is FtpWebResponse ftpResponse)
     {
-        Console.WriteLine($"{job}: WebException, {(int)ftp.StatusCode} {ftp.StatusCode}");
+        Console.WriteLine($"{job}: WebException, {(int)ftpResponse.StatusCode} {ftpResponse.StatusCode}");
     }
     catch (CurlException failure)
     {
@@ -174,12 +205,25 @@ async Task Try(string job, Func<Task> step)
     }
 }
 
+// Both jobs against the one server; the exchanges recorded before the new job starts are the old job's.
+async Task CompareCommandsSent()
+{
+    await RunOldJob("old", RightPassword);
+    int oldJobExchangeCount = server.Exchanges.Count;
+    await RunNewJob("new", RightPassword);
+    ReportCommands("old job", server.Exchanges.Take(oldJobExchangeCount));
+    ReportCommands("new job", server.Exchanges.Skip(oldJobExchangeCount));
+}
+
 // The commands one job sent, from the control connections the server recorded: how many connections,
 // and the distinct command words in the order first sent.
-void Commands(string job, IEnumerable<SurlExchangeRecord> exchanges)
+void ReportCommands(string job, IEnumerable<SurlExchangeRecord> exchanges)
 {
-    var list = exchanges.ToList();
-    var words = list.SelectMany(x => Encoding.ASCII.GetString(x.Received).Split("\r\n", StringSplitOptions.RemoveEmptyEntries))
-        .Select(line => line.Split(' ')[0]).Where(word => word.All(char.IsUpper)).Distinct();
-    Console.WriteLine($"{job}: {list.Count} connection(s), {string.Join(" ", words)}");
+    List<SurlExchangeRecord> connections = exchanges.ToList();
+    IEnumerable<string> commandWords = connections
+        .SelectMany(connection => Encoding.ASCII.GetString(connection.Received).Split("\r\n", StringSplitOptions.RemoveEmptyEntries))
+        .Select(line => line.Split(' ')[0])
+        .Where(word => word.All(char.IsUpper))
+        .Distinct();
+    Console.WriteLine($"{job}: {connections.Count} connection(s), {string.Join(" ", commandWords)}");
 }

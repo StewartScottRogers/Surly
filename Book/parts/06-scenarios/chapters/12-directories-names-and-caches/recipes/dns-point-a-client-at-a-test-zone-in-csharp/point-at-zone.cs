@@ -14,17 +14,17 @@ using Curl.Api;
 using Curl.Api.Errors;
 using Surl.Api;
 
-string which = args.Length > 0 ? args[0] : "call";
+string scenario = args.Length > 0 ? args[0] : "call";
 
 // DNS over HTTPS on one free port, the service on another; a throwaway certificate for the TLS.
-var options = new SurlServerOptions
+var serverOptions = new SurlServerOptions
 {
     ListenUrls = { "dns://127.0.0.1:0", "http://127.0.0.1:0" },
     SelfSigned = true,
     AdditionalArguments = { "--dns-transport", "https" },
 };
-options.Files["status.txt"] = "orders api: up\n"u8.ToArray();
-await using var server = await SurlServer.StartAsync(options);
+serverOptions.Files["status.txt"] = "orders api: up\n"u8.ToArray();
+await using SurlServer server = await SurlServer.StartAsync(serverOptions);
 
 // The test zone: the orders service, api, at the loopback address.
 await server.Zones.AddZoneAsync("example.test", """
@@ -38,29 +38,38 @@ string dohUrl = $"https://127.0.0.1:{server.BoundUrls[0].Port}/dns-query";
 int httpPort = server.BoundUrls[1].Port;
 
 // The client's settings for every request: lookups go to the test server, whose certificate it trusts.
-var client = CurlClient.Create(new CurlClientOptions
+bool shouldUseTestResolver = scenario != "no-doh";
+bool shouldTrustCertificate = scenario != "untrusted";
+var clientOptions = new CurlClientOptions
 {
-    Network = which == "no-doh" ? null : new CurlNetworkOptions { DohUrl = dohUrl },
-    Tls = which == "untrusted" ? null : new CurlTlsOptions
-    {
-        Origin = new CurlTlsPeerOptions { CertificateAuthorityBlob = Encoding.ASCII.GetBytes(server.SelfSignedCertificatePem!) },
-    },
+    Network = shouldUseTestResolver ? new CurlNetworkOptions { DohUrl = dohUrl } : null,
+    Tls = shouldTrustCertificate ? TrustTheServerCertificate(server) : null,
     Timeout = TimeSpan.FromSeconds(10),
-});
-await using (client)
+};
+await using CurlClient client = CurlClient.Create(clientOptions);
+
+// The call the code under test makes: by name, as its configuration says.
+string serviceName = scenario == "not-in-zone" ? "old-api.example.test" : "api.example.test";
+try
 {
-    // The call the code under test makes: by name, as its configuration says.
-    string name = which == "not-in-zone" ? "old-api.example.test" : "api.example.test";
-    try
+    var request = new CurlRequest(HttpMethod.Get, $"http://{serviceName}:{httpPort}/status.txt");
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+    await using Stream body = response.Body;
+    string statusPage = await new StreamReader(body).ReadToEndAsync();
+    Console.Write($"{response.StatusCode} {statusPage}");
+    return 0;
+}
+catch (CurlException failed)
+{
+    Console.WriteLine($"{serviceName}: curl error {(int)failed.Code} ({failed.Code})");
+    return 1;
+}
+
+static CurlTlsOptions TrustTheServerCertificate(SurlServer server)
+{
+    byte[] certificate = Encoding.ASCII.GetBytes(server.SelfSignedCertificatePem!);
+    return new CurlTlsOptions
     {
-        CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"http://{name}:{httpPort}/status.txt"), CancellationToken.None);
-        await using Stream body = response.Body;
-        Console.Write($"{response.StatusCode} {await new StreamReader(body).ReadToEndAsync()}");
-        return 0;
-    }
-    catch (CurlException failed)
-    {
-        Console.WriteLine($"{name}: curl error {(int)failed.Code} ({failed.Code})");
-        return 1;
-    }
+        Origin = new CurlTlsPeerOptions { CertificateAuthorityBlob = certificate },
+    };
 }

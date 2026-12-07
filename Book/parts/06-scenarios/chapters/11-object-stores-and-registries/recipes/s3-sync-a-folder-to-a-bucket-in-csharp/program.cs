@@ -27,7 +27,7 @@ using Curl.Api.Options.Http;
 using Surl.Api;
 using Surl.Protocol.Abstractions;
 
-string which = args.Length > 0 ? args[0] : "sync";
+string scenario = args.Length > 0 ? args[0] : "sync";
 
 // The folder to sync: three small reports.
 Directory.CreateDirectory("site");
@@ -35,166 +35,234 @@ File.WriteAllText("site/a.csv", "region,total\nnorth,1200\n");
 File.WriteAllText("site/b.csv", "region,total\nsouth,950\n");
 File.WriteAllText("site/c.csv", "region,total\neast,700\n");
 
-// The bucket: one key pair, and an object that was there before the sync.
-var options = new SurlServerOptions
-{
-    ListenUrls = { "s3://127.0.0.1:0" },
-    CertificateFile = "server.pem",
-    KeyFile = "server.key",
-    Accounts = { new SurlAccount("AKIAIOSFODNN7EXAMPLE", "s3cret") },
-    AllowUploads = which is not ("uploads-off" or "nothing-arrived"),
-    ListDirectories = which != "listing-off",
-    RecordExchanges = true,
-};
-options.Files["reports/old.csv"] = "stale\n"u8.ToArray();
-await using SurlServer server = await SurlServer.StartAsync(options);
+await using SurlServer server = await StartTheBucket();
 
 await using CurlClient client = CurlClient.Create();
-var network = new CurlNetworkOptions { ConnectTo = [$"::127.0.0.1:{server.BoundUrl.Port}"] };
-var trust = new CurlTlsOptions { Origin = new CurlTlsPeerOptions { CertificateAuthorityBlob = File.ReadAllBytes("server.pem") } };
-string secret = which == "wrong-secret" ? "wrong" : "s3cret";
+var routeToTheServer = new CurlNetworkOptions { ConnectTo = [$"::127.0.0.1:{server.BoundUrl.Port}"] };
+var trustTheServerCertificate = new CurlTlsOptions
+{
+    Origin = new CurlTlsPeerOptions { CertificateAuthorityBlob = File.ReadAllBytes("server.pem") },
+};
+string secret = scenario == "wrong-secret" ? "wrong" : "s3cret";
 
-switch (which)
+switch (scenario)
 {
     case "one-put-per-file":
         await Sync();
-        Console.WriteLine($"puts so far: {Puts()}");
+        Console.WriteLine($"puts so far: {CountStoredPuts()}");
         break;
-
     case "listing-with-sizes":
-        await Sync();
-        foreach ((string key, (long size, string etag)) in await Remote()) Console.WriteLine($"{key} {size} {etag}");
+        await ShowTheListingWithSizes();
         break;
-
     case "resync-one-file" or "one-more-put":
-        await Sync();
-        File.WriteAllText("site/b.csv", "region,total\nsouth,19500\n");
-        Console.WriteLine($"changed: {string.Join(" ", await Sync())}");
-        Console.WriteLine(which == "one-more-put" ? $"puts so far: {Puts()}" : $"listing: {await ListNames()}");
+        await ResyncAfterOneFileChanges();
         break;
-
     case "listing-proves-it":
-        await Sync();
-        var before = await Remote();
-        File.WriteAllText("site/b.csv", "region,total\nsouth,19500\n");
-        await Sync();
-        foreach ((string key, (long size, string etag)) in await Remote())
-        {
-            (long oldSize, string oldEtag) = before[key];
-            Console.WriteLine(oldEtag == etag ? $"{key}: unchanged, {size} bytes" : $"{key}: {oldSize} -> {size} bytes, new ETag");
-        }
-
+        await CompareTheListingBeforeAndAfter();
         break;
-
     case "changed-file-reads-back":
         await Sync();
-        File.WriteAllText("site/b.csv", "region,total\nsouth,19500\n");
+        ChangeOneFile();
         await Sync();
-        Console.Write(await Text("s3://reports/b.csv"));
+        Console.Write(await GetText("s3://reports/b.csv"));
         break;
-
     case "nothing-changed":
-        await Sync();
-        Console.WriteLine($"second sync put: {(await Sync() is { Count: > 0 } again ? string.Join(" ", again) : "nothing")}");
-        Console.WriteLine($"puts so far: {Puts()}");
+        await SyncTwiceWithNoChange();
         break;
-
     case "wrong-secret" or "uploads-off":
-        Console.WriteLine($"put a.csv: {await Failure(() => Put("a.csv"))}");
+        Console.WriteLine($"put a.csv: {await DescribeRefusal(() => Put("a.csv"))}");
         break;
-
     case "nothing-arrived":
-        Console.WriteLine($"put a.csv: {await Failure(() => Put("a.csv"))}");
-        Console.WriteLine($"get a.csv: {await Failure(() => Text("s3://reports/a.csv"))}");
+        Console.WriteLine($"put a.csv: {await DescribeRefusal(() => Put("a.csv"))}");
+        Console.WriteLine($"get a.csv: {await DescribeRefusal(() => GetText("s3://reports/a.csv"))}");
         break;
-
     case "listing-off":
-        Console.WriteLine($"list: {await Failure(ListNames)}");
+        Console.WriteLine($"list: {await DescribeRefusal(ListNames)}");
         break;
-
     default:
-        Console.WriteLine($"synced: {string.Join(" ", await Sync())}");
-        Console.WriteLine($"listing: {await ListNames()}");
-        foreach (string file in Directory.GetFiles("site").Order(StringComparer.Ordinal))
-        {
-            SurlFileContents stored = await server.Files.ReadAsync($"/reports/{Path.GetFileName(file)}");
-            Console.WriteLine($"{Path.GetFileName(file)} in the store matches the folder: {stored.Bytes.Span.SequenceEqual(File.ReadAllBytes(file))}");
-        }
-
+        await SyncAndCompareTheStoreWithTheFolder();
         break;
 }
 
 return 0;
 
+// The bucket: one key pair, and an object that was there before the sync.
+async Task<SurlServer> StartTheBucket()
+{
+    bool areUploadsOff = scenario is "uploads-off" or "nothing-arrived";
+    var options = new SurlServerOptions
+    {
+        ListenUrls = { "s3://127.0.0.1:0" },
+        CertificateFile = "server.pem",
+        KeyFile = "server.key",
+        Accounts = { new SurlAccount("AKIAIOSFODNN7EXAMPLE", "s3cret") },
+        AllowUploads = !areUploadsOff,
+        ListDirectories = scenario != "listing-off",
+        RecordExchanges = true,
+    };
+    options.Files["reports/old.csv"] = "stale\n"u8.ToArray();
+    return await SurlServer.StartAsync(options);
+}
+
+void ChangeOneFile() => File.WriteAllText("site/b.csv", "region,total\nsouth,19500\n");
+
+IEnumerable<string> FilesToSync() => Directory.GetFiles("site").Order(StringComparer.Ordinal);
+
+async Task SyncAndCompareTheStoreWithTheFolder()
+{
+    Console.WriteLine($"synced: {string.Join(" ", await Sync())}");
+    Console.WriteLine($"listing: {await ListNames()}");
+    foreach (string file in FilesToSync())
+    {
+        string name = Path.GetFileName(file);
+        SurlFileContents stored = await server.Files.ReadAsync($"/reports/{name}");
+        bool isTheSameAsTheFolder = stored.Bytes.Span.SequenceEqual(File.ReadAllBytes(file));
+        Console.WriteLine($"{name} in the store matches the folder: {isTheSameAsTheFolder}");
+    }
+}
+
+async Task ShowTheListingWithSizes()
+{
+    await Sync();
+    foreach ((string key, ListedObject listed) in await ListSizesAndETags())
+    {
+        Console.WriteLine($"{key} {listed.Size} {listed.ETag}");
+    }
+}
+
+async Task ResyncAfterOneFileChanges()
+{
+    await Sync();
+    ChangeOneFile();
+    Console.WriteLine($"changed: {string.Join(" ", await Sync())}");
+    if (scenario == "one-more-put")
+    {
+        Console.WriteLine($"puts so far: {CountStoredPuts()}");
+        return;
+    }
+
+    Console.WriteLine($"listing: {await ListNames()}");
+}
+
+async Task CompareTheListingBeforeAndAfter()
+{
+    await Sync();
+    Dictionary<string, ListedObject> before = await ListSizesAndETags();
+    ChangeOneFile();
+    await Sync();
+    foreach ((string key, ListedObject after) in await ListSizesAndETags())
+    {
+        ListedObject earlier = before[key];
+        bool isUnchanged = earlier.ETag == after.ETag;
+        string comparison = isUnchanged
+            ? $"unchanged, {after.Size} bytes"
+            : $"{earlier.Size} -> {after.Size} bytes, new ETag";
+        Console.WriteLine($"{key}: {comparison}");
+    }
+}
+
+async Task SyncTwiceWithNoChange()
+{
+    await Sync();
+    List<string> putAgain = await Sync();
+    string secondSync = putAgain.Count > 0 ? string.Join(" ", putAgain) : "nothing";
+    Console.WriteLine($"second sync put: {secondSync}");
+    Console.WriteLine($"puts so far: {CountStoredPuts()}");
+}
+
 // A sync: put each file of site/ whose MD5 is not the ETag of the object of that name. Returns what it put.
 async Task<List<string>> Sync()
 {
-    Dictionary<string, (long Size, string ETag)> remote = await Remote();
-    var put = new List<string>();
-    foreach (string file in Directory.GetFiles("site").Order(StringComparer.Ordinal))
+    Dictionary<string, ListedObject> inTheBucket = await ListSizesAndETags();
+    var namesPut = new List<string>();
+    foreach (string file in FilesToSync())
     {
         string name = Path.GetFileName(file);
         string md5 = Convert.ToHexStringLower(MD5.HashData(File.ReadAllBytes(file)));
-        if (remote.TryGetValue(name, out var known) && known.ETag == md5) continue;
+        bool isAlreadyThere = inTheBucket.TryGetValue(name, out ListedObject? listed) && listed.ETag == md5;
+        if (isAlreadyThere)
+        {
+            continue;
+        }
+
         await Put(name);
-        put.Add(name);
+        namesPut.Add(name);
     }
 
-    return put;
+    return namesPut;
 }
+
+CurlAuthenticationOptions KeyPair() => new() { UserName = "AKIAIOSFODNN7EXAMPLE", Password = secret };
 
 // A put of one file of site/ through s3://, signed from the login alone.
 async Task Put(string name)
 {
-    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Put, $"s3://reports/{name}")
+    var request = new CurlRequest(HttpMethod.Put, $"s3://reports/{name}")
     {
-        Network = network,
-        Tls = trust,
-        Authentication = new CurlAuthenticationOptions { UserName = "AKIAIOSFODNN7EXAMPLE", Password = secret },
+        Network = routeToTheServer,
+        Tls = trustTheServerCertificate,
+        Authentication = KeyPair(),
         Body = CurlContent.FromBytes(File.ReadAllBytes($"site/{name}")),
-    }, CancellationToken.None);
+    };
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await using Stream body = response.Body;
 }
 
 // A get of a URL through the server, as text.
-async Task<string> Text(string url)
+async Task<string> GetText(string url)
 {
-    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, url)
+    var request = new CurlRequest(HttpMethod.Get, url)
     {
-        Network = network,
-        Tls = trust,
-        Authentication = new CurlAuthenticationOptions { UserName = "AKIAIOSFODNN7EXAMPLE", Password = secret },
-    }, CancellationToken.None);
+        Network = routeToTheServer,
+        Tls = trustTheServerCertificate,
+        Authentication = KeyPair(),
+    };
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await using Stream body = response.Body;
     return await new StreamReader(body).ReadToEndAsync();
 }
 
 // The bucket's names, from the s3:// listing: one a line.
-async Task<string> ListNames() => string.Join(" ", (await Text("s3://reports/")).Split('\n', StringSplitOptions.RemoveEmptyEntries));
+async Task<string> ListNames()
+{
+    string listing = await GetText("s3://reports/");
+    string[] names = listing.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+    return string.Join(" ", names);
+}
 
 // The size and ETag of each key, from ListObjectsV2 signed with AWS Signature Version 4 over HTTPS to the
 // bucket's host name. The signed request is HTTP/1.1.
-async Task<Dictionary<string, (long Size, string ETag)>> Remote()
+async Task<Dictionary<string, ListedObject>> ListSizesAndETags()
 {
-    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, "https://reports.s3.us-east-1.amazonaws.com/?list-type=2")
+    var request = new CurlRequest(HttpMethod.Get, "https://reports.s3.us-east-1.amazonaws.com/?list-type=2")
     {
-        Network = network,
-        Tls = trust,
+        Network = routeToTheServer,
+        Tls = trustTheServerCertificate,
         Http = new CurlHttpOptions { HttpVersion = HttpVersion.Http11 },
-        Authentication = new CurlAuthenticationOptions { UserName = "AKIAIOSFODNN7EXAMPLE", Password = secret, AwsSigV4 = "aws:amz:us-east-1:s3" },
-    }, CancellationToken.None);
+        Authentication = new CurlAuthenticationOptions
+        {
+            UserName = "AKIAIOSFODNN7EXAMPLE",
+            Password = secret,
+            AwsSigV4 = "aws:amz:us-east-1:s3",
+        },
+    };
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await using Stream body = response.Body;
-    string xml = await new StreamReader(body).ReadToEndAsync();
-    return Regex.Matches(xml, "<Key>([^<]*)</Key>.*?<ETag>\"([^\"]*)\"</ETag><Size>(\\d+)</Size>")
-        .ToDictionary(m => m.Groups[1].Value, m => (long.Parse(m.Groups[3].Value), m.Groups[2].Value));
+    string listingXml = await new StreamReader(body).ReadToEndAsync();
+    return Regex.Matches(listingXml, "<Key>([^<]*)</Key>.*?<ETag>\"([^\"]*)\"</ETag><Size>(\\d+)</Size>")
+        .ToDictionary(
+            m => m.Groups[1].Value,
+            m => new ListedObject(long.Parse(m.Groups[3].Value), m.Groups[2].Value));
 }
 
 // How many objects the server has stored for requests, as the store's own change events tell it. The object
 // that was there before the sync was seeded, not put, so it has no request behind it.
-int Puts() => server.FindEvents(new SurlEventQuery { Store = StoreKind.Content }).Count(e => e.ExchangeId is not null);
+int CountStoredPuts() => server
+    .FindEvents(new SurlEventQuery { Store = StoreKind.Content })
+    .Count(e => e.ExchangeId is not null);
 
 // What a refusal says: the exception's code and, from its message, the status and error code.
-async Task<string> Failure(Func<Task> call)
+async Task<string> DescribeRefusal(Func<Task> call)
 {
     try
     {
@@ -203,7 +271,11 @@ async Task<string> Failure(Func<Task> call)
     }
     catch (CurlException failure)
     {
-        Match named = Regex.Match(failure.Message, @"returned error (\d+): (\w+)");
-        return $"{failure.Code} {named.Groups[1]} {named.Groups[2]}";
+        Match refusal = Regex.Match(failure.Message, @"returned error (\d+): (\w+)");
+        string status = refusal.Groups[1].Value;
+        string errorCode = refusal.Groups[2].Value;
+        return $"{failure.Code} {status} {errorCode}";
     }
 }
+
+record ListedObject(long Size, string ETag);

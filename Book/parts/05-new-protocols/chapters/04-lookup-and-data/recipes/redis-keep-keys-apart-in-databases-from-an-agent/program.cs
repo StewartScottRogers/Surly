@@ -13,20 +13,12 @@ using ModelContextProtocol;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "apart";
+string scenario = args.Length > 0 ? args[0] : "apart";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // A Redis listener on a free port and one account, alice, whose password may cross it in clear.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -34,19 +26,20 @@ CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary
     ["listen_urls"] = new[] { "redis://127.0.0.1:0" },
     ["arguments"] = new[] { "--user", "alice:s3cret", "--allow-plaintext-auth" },
 });
-string server = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string redis = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string redisUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 
-if (which == "range")
+if (scenario == "range")
 {
     await SetKey("greeting", "x", 16);
-    await Curl("-u", "alice:s3cret", redis + "16/GET/greeting");
+    await RunCurl("-u", "alice:s3cret", redisUrl + "16/GET/greeting");
     return 0;
 }
 
-if (which == "no-login")
+if (scenario == "no-login")
 {
-    await Curl(redis + "1/GET/greeting");
+    await RunCurl(redisUrl + "1/GET/greeting");
     return 0;
 }
 
@@ -54,29 +47,31 @@ if (which == "no-login")
 await SetKey("greeting", "from-app-one", 1);
 await SetKey("greeting", "from-app-two", 2);
 
-switch (which)
+switch (scenario)
 {
     case "delete":
         // DEL runs in database 1 only, and answers how many keys it removed.
-        await Curl("-u", "alice:s3cret", redis + "1/DEL/greeting");
+        await RunCurl("-u", "alice:s3cret", redisUrl + "1/DEL/greeting");
         await ReadKey("greeting", 1);
         await ReadKey("greeting", 2);
         break;
     case "list":
         await SetKey("other", "x", 1);
-        foreach (int database in new[] { 0, 1, 2 })
+        int[] listedDatabases = [0, 1, 2];
+        foreach (int database in listedDatabases)
         {
             await ListKeys(database);
-            await Curl("-u", "alice:s3cret", redis + $"{database}/DBSIZE");
+            await RunCurl("-u", "alice:s3cret", redisUrl + $"{database}/DBSIZE");
         }
 
         break;
     default:
-        foreach (int database in new[] { 1, 2, 0 })
+        int[] readDatabases = [1, 2, 0];
+        foreach (int database in readDatabases)
         {
             await ReadKey("greeting", database);
             // The database number is the first segment of the URL path, then the command and its arguments.
-            await Curl("-u", "alice:s3cret", redis + $"{database}/GET/greeting");
+            await RunCurl("-u", "alice:s3cret", redisUrl + $"{database}/GET/greeting");
         }
 
         break;
@@ -84,20 +79,39 @@ switch (which)
 
 return 0;
 
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
 // set_key takes the database, 0 to 15; a value outside that never reaches surl, and the host answers an invalid-params error.
 async Task SetKey(string key, string value, int database)
 {
     var arguments = new Dictionary<string, object?>
     {
-        ["server_id"] = server, ["key"] = key, ["value"] = value, ["database"] = database,
+        ["server_id"] = serverId,
+        ["key"] = key,
+        ["value"] = value,
+        ["database"] = database,
     };
     string label = $"set_key {key} in database {database}";
     try
     {
         CallToolResult result = await surl.CallToolAsync("set_key", arguments);
-        Console.WriteLine(result.IsError == true
-            ? $"{label}: tool error: {result.Content.OfType<TextContentBlock>().Single().Text}"
-            : $"{label}: {result.StructuredContent!.Value.GetProperty("byte_count")} bytes");
+        if (result.IsError == true)
+        {
+            Console.WriteLine($"{label}: tool error: {TextOf(result)}");
+            return;
+        }
+
+        JsonElement byteCount = result.StructuredContent!.Value.GetProperty("byte_count");
+        Console.WriteLine($"{label}: {byteCount} bytes");
     }
     catch (McpProtocolException refused)
     {
@@ -110,11 +124,18 @@ async Task ReadKey(string key, int database)
 {
     CallToolResult result = await surl.CallToolAsync("read_key", new Dictionary<string, object?>
     {
-        ["server_id"] = server, ["key"] = key, ["database"] = database,
+        ["server_id"] = serverId,
+        ["key"] = key,
+        ["database"] = database,
     });
-    Console.WriteLine(result.IsError == true
-        ? $"read_key database {database}: error: {result.Content.OfType<TextContentBlock>().Single().Text}"
-        : $"read_key database {database}: {result.StructuredContent!.Value.GetProperty("text")}");
+    if (result.IsError == true)
+    {
+        Console.WriteLine($"read_key database {database}: error: {TextOf(result)}");
+        return;
+    }
+
+    JsonElement value = result.StructuredContent!.Value.GetProperty("text");
+    Console.WriteLine($"read_key database {database}: {value}");
 }
 
 // list_keys answers the keys of one database, in order.
@@ -122,22 +143,34 @@ async Task ListKeys(int database)
 {
     CallToolResult result = await surl.CallToolAsync("list_keys", new Dictionary<string, object?>
     {
-        ["server_id"] = server, ["database"] = database,
+        ["server_id"] = serverId,
+        ["database"] = database,
     });
-    IEnumerable<string> keys = result.StructuredContent!.Value.GetProperty("keys").EnumerateArray().Select(k => k.GetProperty("key").GetString()!);
+    IEnumerable<string> keys = result.StructuredContent!.Value
+        .GetProperty("keys")
+        .EnumerateArray()
+        .Select(entry => entry.GetProperty("key").GetString()!);
     Console.Write($"list_keys database {database}: [{string.Join(", ", keys)}]; ");
 }
 
 // The curl tool runs curl's own arguments, the URL path being the Redis command; -s keeps the progress meter out.
-async Task Curl(params string[] arguments)
+async Task RunCurl(params string[] arguments)
 {
+    string[] curlArguments = ["-s", "-S", .. arguments];
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
-        ["args"] = new[] { "-s", "-S" }.Concat(arguments).ToArray(),
+        ["args"] = curlArguments,
     });
-    JsonElement answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    string output = answer.GetProperty("standardOutput").GetProperty("content").GetString()!.TrimEnd();
-    string error = answer.GetProperty("standardError").GetProperty("content").GetString()!.TrimEnd();
-    string command = arguments[^1].Split('/', 4)[^1];
-    Console.WriteLine($"curl {command}: exit {answer.GetProperty("exitCode")}, {(output == "" ? "null" : output)}{(error == "" ? "" : $" ({error})")}");
+    JsonElement curlRun = JsonDocument.Parse(TextOf(result)).RootElement;
+    string output = curlRun.GetProperty("standardOutput").GetProperty("content").GetString()!.TrimEnd();
+    string error = curlRun.GetProperty("standardError").GetProperty("content").GetString()!.TrimEnd();
+
+    // The URL is the last argument; splitting off "redis:", "" and the authority leaves its path.
+    string url = arguments[^1];
+    string commandPath = url.Split('/', 4)[^1];
+    string reply = output == "" ? "null" : output;
+    string errorShown = error == "" ? "" : $" ({error})";
+    Console.WriteLine($"curl {commandPath}: exit {curlRun.GetProperty("exitCode")}, {reply}{errorShown}");
 }
+
+static string TextOf(CallToolResult result) => result.Content.OfType<TextContentBlock>().Single().Text;

@@ -27,51 +27,74 @@ var options = new SurlServerOptions
 };
 options.Files["token.txt"] = "tok-7f3a9c\n"u8.ToArray();
 options.Files["api/orders.json"] = "[{\"id\":1,\"total\":40}]\n"u8.ToArray();
-await using var server = await SurlServer.StartAsync(options);
+await using SurlServer server = await SurlServer.StartAsync(options);
 
 // The client trusts exactly the certificate the server made, so verification stays on.
-var trust = new CurlTlsOptions
+var trustTheServerCertificate = new CurlTlsOptions
 {
     Origin = new CurlTlsPeerOptions { CertificateAuthorityBlob = Encoding.ASCII.GetBytes(server.SelfSignedCertificatePem!) },
 };
 await using CurlClient client = CurlClient.Create();
-int exitCode = 0;
 
-// Step 1: Basic login; the body is the token.
-(int status, string body) = await Get("token.txt", new CurlAuthenticationOptions
+int exitCode = await RunLoginFlow();
+PrintRecordedLogins();
+return exitCode;
+
+// Step 1 logs in with Basic and reads the token from the body;
+// step 2 calls the API with that token as a Bearer token.
+async Task<int> RunLoginFlow()
 {
-    UserName = "app", Password = password, HttpAuthentication = HttpAuthenticationMethods.Basic,
-});
-Console.WriteLine($"login: {status}");
-if (status != 200)
-{
-    exitCode = 1;
-}
-else
-{
-    // Step 2: the API, with the token as a Bearer token.
-    string token = tokenOverride ?? body.TrimEnd();
-    (status, body) = await Get("api/orders.json", new CurlAuthenticationOptions
+    var basicLogin = new CurlAuthenticationOptions
     {
-        XOAuth2Bearer = token, HttpAuthentication = HttpAuthenticationMethods.Bearer,
-    });
-    Console.WriteLine($"api: {status} {body.TrimEnd()}".TrimEnd());
-    exitCode = status == 200 ? 0 : 1;
+        UserName = "app",
+        Password = password,
+        HttpAuthentication = HttpAuthenticationMethods.Basic,
+    };
+    (int loginStatus, string issuedToken) = await Get("token.txt", basicLogin);
+    Console.WriteLine($"login: {loginStatus}");
+    if (loginStatus != 200)
+    {
+        return 1;
+    }
+
+    var bearerLogin = new CurlAuthenticationOptions
+    {
+        XOAuth2Bearer = tokenOverride ?? issuedToken.TrimEnd(),
+        HttpAuthentication = HttpAuthenticationMethods.Bearer,
+    };
+    (int apiStatus, string orders) = await Get("api/orders.json", bearerLogin);
+    Console.WriteLine($"api: {apiStatus} {orders.TrimEnd()}".TrimEnd());
+    return apiStatus == 200 ? 0 : 1;
 }
 
 // What the server recorded: every login it judged, in order.
-foreach (LoginJudgedEvent login in server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.LoginJudged }).Cast<LoginJudgedEvent>())
+void PrintRecordedLogins()
 {
-    Console.WriteLine($"recorded: {login.Mechanism} {login.Account} {(login.IsAccepted ? "accepted" : "refused")}");
+    IEnumerable<LoginJudgedEvent> judgedLogins = server
+        .FindEvents(new SurlEventQuery { Kind = SurlEventKind.LoginJudged })
+        .Cast<LoginJudgedEvent>();
+    foreach (LoginJudgedEvent login in judgedLogins)
+    {
+        string verdict = login.IsAccepted ? "accepted" : "refused";
+        Console.WriteLine($"recorded: {login.Mechanism} {login.Account} {verdict}");
+    }
 }
 
-return exitCode;
-
-// One GET over HTTPS with the given login: the status and the body.
-async Task<(int, string)> Get(string path, CurlAuthenticationOptions login)
+// One GET over HTTPS with the given login: the status, and the body when the status is 200.
+async Task<(int Status, string Body)> Get(string path, CurlAuthenticationOptions login)
 {
-    var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{path}") { Tls = trust, Authentication = login };
+    var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{path}")
+    {
+        Tls = trustTheServerCertificate,
+        Authentication = login,
+    };
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);
-    await using Stream stream = response.Body;
-    return (response.StatusCode, response.StatusCode == 200 ? await new StreamReader(stream).ReadToEndAsync() : "");
+    await using Stream bodyStream = response.Body;
+    if (response.StatusCode != 200)
+    {
+        return (response.StatusCode, "");
+    }
+
+    string body = await new StreamReader(bodyStream).ReadToEndAsync();
+    return (response.StatusCode, body);
 }

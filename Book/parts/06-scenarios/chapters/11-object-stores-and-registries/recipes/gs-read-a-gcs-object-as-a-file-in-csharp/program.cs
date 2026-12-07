@@ -24,152 +24,202 @@ using Curl.Api.Errors;
 using Curl.Api.Options.Authentication;
 using Surl.Api;
 
-string which = args.Length > 0 ? args[0] : "write-and-read";
+string scenario = args.Length > 0 ? args[0] : "write-and-read";
+byte[] greeting = "hello from gcs\n"u8.ToArray();
 
-// One store, served as Cloud Storage and as HTTPS, with two logins: an HMAC key pair and an OAuth token.
-var options = new SurlServerOptions
-{
-    ListenUrls = { "gs://127.0.0.1:0", "https://127.0.0.1:0" },
-    CertificateFile = "server.pem",
-    KeyFile = "server.key",
-    AllowUploads = !which.StartsWith("uploads-off"),
-};
-options.Accounts.Add(new SurlAccount("GOOGTESTKEY", "s3cret"));
-options.Accounts.Add(new SurlAccount("", "ya29.t0ken"));
-options.Files["photos/seed.txt"] = "already here\n"u8.ToArray();
-await using SurlServer server = await SurlServer.StartAsync(options);
+await using SurlServer server = await StartTheStore();
 
 // BoundUrls holds one address per listen URL, in order: gs:// first, https:// second.
 int gsPort = server.BoundUrls[0].Port;
 string https = $"https://127.0.0.1:{server.BoundUrls[1].Port}";
 
 await using CurlClient client = CurlClient.Create();
-var trust = new CurlTlsOptions { Origin = new CurlTlsPeerOptions { CertificateAuthorityBlob = File.ReadAllBytes("server.pem") } };
-var viaServer = new CurlNetworkOptions { ConnectTo = [$"::127.0.0.1:{gsPort}"] };
-CurlAuthenticationOptions Hmac(string secret = "s3cret") => new() { UserName = "GOOGTESTKEY", Password = secret };
-CurlAuthenticationOptions Token() => new() { XOAuth2Bearer = "ya29.t0ken", HttpAuthentication = HttpAuthenticationMethods.Bearer };
-CurlAuthenticationOptions Basic() => new() { UserName = "GOOGTESTKEY", Password = "s3cret", HttpAuthentication = HttpAuthenticationMethods.Basic };
+var trustTheServerCertificate = new CurlTlsOptions
+{
+    Origin = new CurlTlsPeerOptions { CertificateAuthorityBlob = File.ReadAllBytes("server.pem") },
+};
+var routeToTheServer = new CurlNetworkOptions { ConnectTo = [$"::127.0.0.1:{gsPort}"] };
 
-switch (which)
+switch (scenario)
 {
     case "no-trailing-newline":
-        byte[] tail = "line one\nline two"u8.ToArray();
-        await Put("gs://photos/tail.txt", tail, Hmac());
-        (int _, byte[] got, _) = await Get($"{https}/photos/tail.txt", Token());
-        Console.WriteLine($"read {got.Length} bytes, identical to the upload: {got.AsSpan().SequenceEqual(tail)}");
+        await CompareAnObjectWithoutATrailingNewline();
         break;
-
     case "nested-name":
-        await Put("gs://photos/2026/q1/report.txt", "q1 totals\n"u8.ToArray(), Hmac());
-        (_, got, _) = await Get($"{https}/photos/2026/q1/report.txt", Token());
-        Console.Write($"read: {Encoding.UTF8.GetString(got)}");
-        Console.WriteLine($"stored at /photos/2026/q1/report.txt: {Encoding.UTF8.GetString((await server.Files.ReadAsync("/photos/2026/q1/report.txt")).Bytes.Span).TrimEnd()}");
+        await ReadANestedName();
         break;
-
     case "file-is-an-object":
-        Console.WriteLine(await Show("get", () => Get("gs://photos/seed.txt", Hmac())));
+        Console.WriteLine(await Describe("get", () => Get("gs://photos/seed.txt", HmacKey())));
         break;
-
     case "put-with-the-token":
-        Console.WriteLine(await Show("put", () => Put("gs://photos/by-token.txt", "hello from gcs\n"u8.ToArray(), Token())));
-        Console.WriteLine(await Show("read", () => Get($"{https}/photos/by-token.txt", Basic())));
+        Console.WriteLine(await Describe("put", () => Put("gs://photos/by-token.txt", greeting, OAuthToken())));
+        Console.WriteLine(await Describe("read", () => Get($"{https}/photos/by-token.txt", BasicLogin())));
         break;
-
     case "content-type":
-        (_, _, string type) = await Get($"{https}/photos/seed.txt", Token());
-        Console.WriteLine($"Content-Type: {type}");
+        ObjectAnswer seed = await Get($"{https}/photos/seed.txt", OAuthToken());
+        Console.WriteLine($"Content-Type: {seed.ContentType}");
         break;
-
     case "https-needs-a-login":
-        (int status, _, _) = await Get($"{https}/photos/seed.txt", new CurlAuthenticationOptions());
-        Console.WriteLine($"read with no login: {status}");
+        ObjectAnswer withoutLogin = await Get($"{https}/photos/seed.txt", new CurlAuthenticationOptions());
+        Console.WriteLine($"read with no login: {withoutLogin.Status}");
         break;
-
     case "wrong-secret":
-        Console.WriteLine(await Show("put", () => Put("gs://photos/refused.txt", "hello from gcs\n"u8.ToArray(), Hmac("wrong"))));
+        Console.WriteLine(await Describe("put", () => Put("gs://photos/refused.txt", greeting, HmacKey("wrong"))));
         break;
-
     case "refused-is-not-written":
-        Console.WriteLine(await Show("put", () => Put("gs://photos/refused.txt", "hello from gcs\n"u8.ToArray(), Hmac("wrong"))));
-        (status, _, _) = await Get($"{https}/photos/refused.txt", Token());
-        Console.WriteLine($"read over https: {status}");
-        try
-        {
-            await server.Files.ReadAsync("/photos/refused.txt");
-            Console.WriteLine("store: the object is there");
-        }
-        catch (SurlNotFoundException)
-        {
-            Console.WriteLine("store: no such object");
-        }
-
+        await ShowThatARefusedPutWritesNothing();
         break;
-
     case "missing-object":
-        Console.WriteLine(await Show("get", () => Get("gs://photos/missing.txt", Hmac())));
+        Console.WriteLine(await Describe("get", () => Get("gs://photos/missing.txt", HmacKey())));
         break;
-
     case "uploads-off":
-        Console.WriteLine(await Show("put", () => Put("gs://photos/note.txt", "hello from gcs\n"u8.ToArray(), Hmac())));
+        Console.WriteLine(await Describe("put", () => Put("gs://photos/note.txt", greeting, HmacKey())));
         break;
-
     case "uploads-off-reads":
-        Console.WriteLine(await Show("gs get", () => Get("gs://photos/seed.txt", Hmac())));
-        Console.WriteLine(await Show("https get", () => Get($"{https}/photos/seed.txt", Basic())));
+        Console.WriteLine(await Describe("gs get", () => Get("gs://photos/seed.txt", HmacKey())));
+        Console.WriteLine(await Describe("https get", () => Get($"{https}/photos/seed.txt", BasicLogin())));
         break;
-
     default:
-        // The write goes through gs:// with the HMAC key pair, the read over https:// with the token.
-        Console.WriteLine(await Show("put", () => Put("gs://photos/note.txt", "hello from gcs\n"u8.ToArray(), Hmac())));
-        Console.WriteLine(await Show("read", () => Get($"{https}/photos/note.txt", Token())));
-        SurlFileContents stored = await server.Files.ReadAsync("/photos/note.txt");
-        Console.WriteLine($"stored: {Encoding.UTF8.GetString(stored.Bytes.Span).TrimEnd()}");
+        await WriteThroughCloudStorageAndReadOverHttps();
         break;
 }
 
 return 0;
 
-// A request: gs:// goes to Google's host name, so it is routed to the server; https:// names the server.
-CurlRequest Build(HttpMethod method, string url, CurlAuthenticationOptions login, byte[]? body = null) => new(method, url)
+// One store, served as Cloud Storage and as HTTPS, with two logins: an HMAC key pair and an OAuth token.
+async Task<SurlServer> StartTheStore()
 {
-    Network = url.StartsWith("gs:") ? viaServer : null,
-    Tls = trust,
-    Authentication = login,
-    Body = body is null ? null : CurlContent.FromBytes(body),
+    bool areUploadsOff = scenario.StartsWith("uploads-off");
+    var options = new SurlServerOptions
+    {
+        ListenUrls = { "gs://127.0.0.1:0", "https://127.0.0.1:0" },
+        CertificateFile = "server.pem",
+        KeyFile = "server.key",
+        AllowUploads = !areUploadsOff,
+    };
+    options.Accounts.Add(new SurlAccount("GOOGTESTKEY", "s3cret"));
+    options.Accounts.Add(new SurlAccount("", "ya29.t0ken"));
+    options.Files["photos/seed.txt"] = "already here\n"u8.ToArray();
+    return await SurlServer.StartAsync(options);
+}
+
+CurlAuthenticationOptions HmacKey(string secret = "s3cret") => new()
+{
+    UserName = "GOOGTESTKEY",
+    Password = secret,
 };
 
-// A put, answered with its status.
-async Task<(int Status, byte[] Body, string Type)> Put(string url, byte[] body, CurlAuthenticationOptions login)
+CurlAuthenticationOptions OAuthToken() => new()
 {
-    CurlResponse response = await client.SendAsync(Build(HttpMethod.Put, url, login, body), CancellationToken.None);
-    await using Stream stream = response.Body;
-    return (response.StatusCode, [], "");
+    XOAuth2Bearer = "ya29.t0ken",
+    HttpAuthentication = HttpAuthenticationMethods.Bearer,
+};
+
+CurlAuthenticationOptions BasicLogin() => new()
+{
+    UserName = "GOOGTESTKEY",
+    Password = "s3cret",
+    HttpAuthentication = HttpAuthenticationMethods.Basic,
+};
+
+// The write goes through gs:// with the HMAC key pair, the read over https:// with the token.
+async Task WriteThroughCloudStorageAndReadOverHttps()
+{
+    Console.WriteLine(await Describe("put", () => Put("gs://photos/note.txt", greeting, HmacKey())));
+    Console.WriteLine(await Describe("read", () => Get($"{https}/photos/note.txt", OAuthToken())));
+    SurlFileContents stored = await server.Files.ReadAsync("/photos/note.txt");
+    Console.WriteLine($"stored: {Encoding.UTF8.GetString(stored.Bytes.Span).TrimEnd()}");
+}
+
+async Task CompareAnObjectWithoutATrailingNewline()
+{
+    byte[] lastLineUnended = "line one\nline two"u8.ToArray();
+    await Put("gs://photos/tail.txt", lastLineUnended, HmacKey());
+    ObjectAnswer read = await Get($"{https}/photos/tail.txt", OAuthToken());
+    bool isIdenticalToTheUpload = read.Body.AsSpan().SequenceEqual(lastLineUnended);
+    Console.WriteLine($"read {read.Body.Length} bytes, identical to the upload: {isIdenticalToTheUpload}");
+}
+
+async Task ReadANestedName()
+{
+    const string NestedPath = "/photos/2026/q1/report.txt";
+    await Put("gs://photos/2026/q1/report.txt", "q1 totals\n"u8.ToArray(), HmacKey());
+    ObjectAnswer read = await Get($"{https}{NestedPath}", OAuthToken());
+    Console.Write($"read: {Encoding.UTF8.GetString(read.Body)}");
+    SurlFileContents stored = await server.Files.ReadAsync(NestedPath);
+    Console.WriteLine($"stored at {NestedPath}: {Encoding.UTF8.GetString(stored.Bytes.Span).TrimEnd()}");
+}
+
+async Task ShowThatARefusedPutWritesNothing()
+{
+    Console.WriteLine(await Describe("put", () => Put("gs://photos/refused.txt", greeting, HmacKey("wrong"))));
+    ObjectAnswer read = await Get($"{https}/photos/refused.txt", OAuthToken());
+    Console.WriteLine($"read over https: {read.Status}");
+    try
+    {
+        await server.Files.ReadAsync("/photos/refused.txt");
+        Console.WriteLine("store: the object is there");
+    }
+    catch (SurlNotFoundException)
+    {
+        Console.WriteLine("store: no such object");
+    }
+}
+
+// A request: gs:// goes to Google's host name, so it is routed to the server; https:// names the server.
+CurlRequest BuildRequest(HttpMethod method, string url, CurlAuthenticationOptions login, byte[]? upload = null)
+{
+    bool isCloudStorage = url.StartsWith("gs:");
+    return new CurlRequest(method, url)
+    {
+        Network = isCloudStorage ? routeToTheServer : null,
+        Tls = trustTheServerCertificate,
+        Authentication = login,
+        Body = upload is null ? null : CurlContent.FromBytes(upload),
+    };
+}
+
+// A put, answered with its status alone.
+async Task<ObjectAnswer> Put(string url, byte[] upload, CurlAuthenticationOptions login)
+{
+    CurlRequest request = BuildRequest(HttpMethod.Put, url, login, upload);
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+    await using Stream body = response.Body;
+    return new ObjectAnswer(response.StatusCode, [], "");
 }
 
 // A get: the status, the bytes and the Content-Type header.
-async Task<(int Status, byte[] Body, string Type)> Get(string url, CurlAuthenticationOptions login)
+async Task<ObjectAnswer> Get(string url, CurlAuthenticationOptions login)
 {
-    CurlResponse response = await client.SendAsync(Build(HttpMethod.Get, url, login), CancellationToken.None);
-    await using Stream stream = response.Body;
+    CurlRequest request = BuildRequest(HttpMethod.Get, url, login);
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+    await using Stream body = response.Body;
     using var bytes = new MemoryStream();
-    await stream.CopyToAsync(bytes);
-    string type = response.Headers.FirstOrDefault(h => h.Key.Equals("Content-Type", StringComparison.OrdinalIgnoreCase)).Value ?? "";
-    return (response.StatusCode, bytes.ToArray(), type);
+    await body.CopyToAsync(bytes);
+    string contentType = response.Headers
+        .FirstOrDefault(h => h.Key.Equals("Content-Type", StringComparison.OrdinalIgnoreCase))
+        .Value ?? "";
+    return new ObjectAnswer(response.StatusCode, bytes.ToArray(), contentType);
 }
 
 // One line for a call: its status and text, or, when a gs:// refusal throws, the status and error code from
 // the exception's message.
-async Task<string> Show(string label, Func<Task<(int Status, byte[] Body, string Type)>> call)
+async Task<string> Describe(string label, Func<Task<ObjectAnswer>> call)
 {
     try
     {
-        (int status, byte[] body, _) = await call();
-        string text = Encoding.UTF8.GetString(body).TrimEnd();
-        return $"{label}: {status}{(text.Length > 0 ? " " + text : "")}";
+        ObjectAnswer answer = await call();
+        string text = Encoding.UTF8.GetString(answer.Body).TrimEnd();
+        string textSuffix = text.Length > 0 ? $" {text}" : "";
+        return $"{label}: {answer.Status}{textSuffix}";
     }
     catch (CurlException failure)
     {
-        Match named = Regex.Match(failure.Message, @"returned error (\d+): (\w+)");
-        return $"{label}: {failure.Code} {named.Groups[1]} {named.Groups[2]}";
+        Match refusal = Regex.Match(failure.Message, @"returned error (\d+): (\w+)");
+        string status = refusal.Groups[1].Value;
+        string errorCode = refusal.Groups[2].Value;
+        return $"{label}: {failure.Code} {status} {errorCode}";
     }
 }
+
+record ObjectAnswer(int Status, byte[] Body, string ContentType);

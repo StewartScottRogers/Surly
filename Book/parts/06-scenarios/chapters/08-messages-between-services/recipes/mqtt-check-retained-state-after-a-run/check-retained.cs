@@ -14,103 +14,148 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "ok";
+string scenario = args.Length > 0 ? args[0] : "ok";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
-
-// surl-mcp: an MQTT broker that keeps what is published under devices/ and lets devices in without a login.
-var arguments = new List<string> { "--allow-anonymous", "--topic", "devices/#;retain" };
-if (which == "no-retain")
-{
-    arguments = ["--allow-anonymous"];
-}
-
-if (which == "refused")
-{
-    arguments = ["--topic", "devices/#;retain"];
-}
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "mqtt://127.0.0.1:0" },
-    ["arguments"] = arguments,
+    ["arguments"] = ChooseBrokerArguments(scenario),
 });
-string serverId = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string broker = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
-
-// The run: each device publishes with curl-mcp's curl tool, as curl -d <state> mqtt://host/<topic>.
-// The lamp reports twice, and the second report is the one that counts.
-var run = new List<(string Topic, string State)>
-{
-    ("devices/lamp/state", "on"),
-    ("devices/lamp/state", "off"),
-    ("devices/door/state", "closed"),
-    ("devices/heater/state", which == "wrong" ? "on" : "off"),
-};
-if (which == "outside")
-{
-    run.Add(("lab/heater/state", "on"));
-}
+JsonElement startedBroker = started.StructuredContent!.Value;
+string serverId = startedBroker.GetProperty("server_id").GetString()!;
+string broker = startedBroker.GetProperty("bound_urls")[0].GetString()!;
 
 long lastSequence = 0;
-foreach ((string topic, string state) in run)
+foreach ((string topic, string state) in PlanTheRun(scenario))
+{
+    JsonElement answer = await PublishState(topic, state);
+    if (scenario == "refused")
+    {
+        Console.WriteLine($"publish {topic}: exitCode {answer.GetProperty("exitCode")}");
+    }
+
+    lastSequence = await WaitForTheConnectionToEnd(topic, lastSequence);
+}
+
+Dictionary<string, string> expectedStates = ChooseExpectedStates(scenario);
+int wrongTopicCount = 0;
+foreach ((string topic, string expectedState) in expectedStates)
+{
+    bool isKeptAsExpected = await CheckRetainedState(topic, expectedState);
+    if (!isKeptAsExpected)
+    {
+        wrongTopicCount++;
+    }
+}
+
+if (wrongTopicCount > 0)
+{
+    Console.WriteLine($"{wrongTopicCount} of {expectedStates.Count} topics are wrong");
+    return 1;
+}
+
+Console.WriteLine("every device left the state it should");
+return 0;
+
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = here },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+// surl-mcp: an MQTT broker that keeps what is published under devices/ and lets devices in without a login.
+static List<string> ChooseBrokerArguments(string scenario) => scenario switch
+{
+    "no-retain" => ["--allow-anonymous"],
+    "refused" => ["--topic", "devices/#;retain"],
+    _ => ["--allow-anonymous", "--topic", "devices/#;retain"],
+};
+
+// The lamp reports twice, and the second report is the one that counts.
+static List<(string Topic, string State)> PlanTheRun(string scenario)
+{
+    string heaterState = scenario == "wrong" ? "on" : "off";
+    var run = new List<(string Topic, string State)>
+    {
+        ("devices/lamp/state", "on"),
+        ("devices/lamp/state", "off"),
+        ("devices/door/state", "closed"),
+        ("devices/heater/state", heaterState),
+    };
+    if (scenario == "outside")
+    {
+        run.Add(("lab/heater/state", "on"));
+    }
+
+    return run;
+}
+
+// What each topic should hold once the run is over.
+static Dictionary<string, string> ChooseExpectedStates(string scenario)
+{
+    var expected = new Dictionary<string, string>
+    {
+        ["devices/lamp/state"] = "off",
+        ["devices/door/state"] = "closed",
+        ["devices/heater/state"] = "off",
+    };
+    if (scenario == "silent")
+    {
+        expected["devices/pump/state"] = "off";
+    }
+
+    if (scenario == "outside")
+    {
+        expected["lab/heater/state"] = "off";
+    }
+
+    return expected;
+}
+
+// A device publishes with curl-mcp's curl tool, as curl -d <state> mqtt://host/<topic>.
+async Task<JsonElement> PublishState(string topic, string state)
 {
     CallToolResult sent = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
         ["args"] = new[] { "-s", "-d", state, broker + topic },
     });
-    JsonElement answer = JsonDocument.Parse(sent.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    if (which == "refused")
-    {
-        Console.WriteLine($"publish {topic}: exitCode {answer.GetProperty("exitCode")}");
-    }
+    string answerText = sent.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerText).RootElement;
+}
 
-    // A QoS 0 publish is not acknowledged, so curl can return before the broker has kept it. The broker
-    // records the end of each device's connection, after what it sent is applied: wait for that, not a sleep.
+// A QoS 0 publish is not acknowledged, so curl can return before the broker has kept it. The broker
+// records the end of each device's connection, after what it sent is applied: wait for that, not a sleep.
+async Task<long> WaitForTheConnectionToEnd(string topic, long afterSequence)
+{
     CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
     {
-        ["server_id"] = serverId, ["after_sequence"] = lastSequence, ["kinds"] = new[] { "exchange_ended" }, ["timeout_ms"] = 10000,
+        ["server_id"] = serverId,
+        ["after_sequence"] = afterSequence,
+        ["kinds"] = new[] { "exchange_ended" },
+        ["timeout_ms"] = 10000,
     });
     JsonElement found = waited.StructuredContent!.Value;
-    JsonElement ended = found.TryGetProperty("event", out JsonElement inner) ? inner : found;
-    if (!ended.TryGetProperty("sequence", out JsonElement sequence))
+    JsonElement endedEvent = found.TryGetProperty("event", out JsonElement inner) ? inner : found;
+    if (!endedEvent.TryGetProperty("sequence", out JsonElement sequence))
     {
         throw new TimeoutException($"the broker did not end the connection for {topic} in 10 s");
     }
 
-    lastSequence = sequence.GetInt64();
+    return sequence.GetInt64();
 }
 
-// The check: what each topic should hold, against what the broker kept.
-var expected = new Dictionary<string, string>
-{
-    ["devices/lamp/state"] = "off",
-    ["devices/door/state"] = "closed",
-    ["devices/heater/state"] = "off",
-};
-if (which == "silent")
-{
-    expected["devices/pump/state"] = "off";
-}
-
-if (which == "outside")
-{
-    expected["lab/heater/state"] = "off";
-}
-
-int bad = 0;
-foreach ((string topic, string want) in expected)
+// The check: what the topic should hold, against what the broker kept. Prints one line either way.
+async Task<bool> CheckRetainedState(string topic, string expectedState)
 {
     CallToolResult read = await surl.CallToolAsync("read_retained_message", new Dictionary<string, object?>
     {
@@ -118,21 +163,21 @@ foreach ((string topic, string want) in expected)
         ["topic"] = topic,
     });
     JsonElement kept = read.StructuredContent!.Value;
-    if (kept.TryGetProperty("retained", out JsonElement retained) && !retained.GetBoolean())
-    {
-        Console.WriteLine($"{topic}: nothing retained, expected {want}");
-        bad++;
-    }
-    else if (kept.GetProperty("text").GetString() != want)
-    {
-        Console.WriteLine($"{topic}: {kept.GetProperty("text").GetString()}, expected {want}");
-        bad++;
-    }
-    else
-    {
-        Console.WriteLine($"{topic}: {want}");
-    }
-}
 
-Console.WriteLine(bad == 0 ? "every device left the state it should" : $"{bad} of {expected.Count} topics are wrong");
-return bad == 0 ? 0 : 1;
+    bool isNothingRetained = kept.TryGetProperty("retained", out JsonElement retained) && !retained.GetBoolean();
+    if (isNothingRetained)
+    {
+        Console.WriteLine($"{topic}: nothing retained, expected {expectedState}");
+        return false;
+    }
+
+    string? keptState = kept.GetProperty("text").GetString();
+    if (keptState != expectedState)
+    {
+        Console.WriteLine($"{topic}: {keptState}, expected {expectedState}");
+        return false;
+    }
+
+    Console.WriteLine($"{topic}: {expectedState}");
+    return true;
+}

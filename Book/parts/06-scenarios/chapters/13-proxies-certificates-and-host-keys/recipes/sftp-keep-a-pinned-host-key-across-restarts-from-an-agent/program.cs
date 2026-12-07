@@ -17,40 +17,131 @@ using ModelContextProtocol.Protocol;
 string scenario = args[0];
 
 // Both hosts are confined to this folder, which holds the keys ssh-keygen made.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+
+string pin = PinFromPublicKeyFile("host_key.pub");
+
+return scenario switch
 {
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
+    "kept" => await RestartWithKeptKey(),
+    "rekeyed" => await StartWithChangedKey(),
+    "throwaway" => await RestartWithThrowawayKeys(),
+    _ => await StartWithNoHostKey(),
+};
+
+async Task<McpClient> StartHost(string command, string rootVariable)
 {
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
 
 // The pin, made once from host_key.pub before any server runs, as ssh-keygen -l prints it.
-byte[] blob = Convert.FromBase64String(File.ReadAllText("host_key.pub").Split(' ')[1]);
-string pin = Convert.ToBase64String(SHA256.HashData(blob)).TrimEnd('=');
+string PinFromPublicKeyFile(string publicKeyFile)
+{
+    string encodedKeyBlob = File.ReadAllText(publicKeyFile).Split(' ')[1];
+    byte[] keyBlob = Convert.FromBase64String(encodedKeyBlob);
+    byte[] fingerprint = SHA256.HashData(keyBlob);
+    return Convert.ToBase64String(fingerprint).TrimEnd('=');
+}
+
+async Task<int> RestartWithKeptKey()
+{
+    var servedFingerprints = new List<string>();
+    for (int start = 1; start <= 3; start++)
+    {
+        JsonElement server = await StartServer("--hostkey", "host_key");
+        string fetched = await FetchWithPin(server);
+        Console.WriteLine($"start {start}: {fetched}");
+        servedFingerprints.Add(ServedFingerprint(server));
+        await StopServer(server);
+    }
+
+    bool wasOneKeyServed = servedFingerprints.Distinct().Count() == 1;
+    Console.WriteLine(wasOneKeyServed ? "one key served" : "keys differ");
+    return 0;
+}
+
+// What the server judged: the connection ended, and no login was ever judged on it.
+async Task<int> StartWithChangedKey()
+{
+    JsonElement server = await StartServer("--hostkey", "other_key");
+    Console.WriteLine(await FetchWithPin(server));
+    string serverId = server.GetProperty("server_id").GetString()!;
+    await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "exchange_ended" },
+        ["timeout_ms"] = 5000,
+    });
+    CallToolResult logins = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "login_judged" },
+    });
+    int loginsJudged = logins.StructuredContent!.Value.GetProperty("events").GetArrayLength();
+    Console.WriteLine($"login_judged events: {loginsJudged}");
+    return 1;
+}
+
+async Task<int> RestartWithThrowawayKeys()
+{
+    JsonElement firstServer = await StartServer("--throwaway-hostkey");
+    await StopServer(firstServer);
+    JsonElement secondServer = await StartServer("--throwaway-hostkey");
+    Console.WriteLine(firstServer.GetProperty("log_lines")[0].GetString());
+    bool isSameKey = ServedFingerprint(firstServer) == ServedFingerprint(secondServer);
+    Console.WriteLine(isSameKey ? "same key" : "a different key after the restart");
+    return 0;
+}
+
+async Task<int> StartWithNoHostKey()
+{
+    JsonElement refusal = await StartServer();
+    JsonElement exitCode = refusal.GetProperty("exit_code");
+    Console.WriteLine($"exit_code: {exitCode} ({refusal.GetProperty("exit_code_name")})");
+    Console.WriteLine(refusal.GetProperty("lines")[0].GetString());
+    return exitCode.GetInt32();
+}
 
 // One start: the key option, -v so the log names the key served, one account and one file.
-async Task<JsonElement> Start(params string[] keyOption)
+async Task<JsonElement> StartServer(params string[] keyOption)
 {
+    string[] serverArguments = [.. keyOption, "-v", "--user", "alice:s3cret"];
     CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
     {
         ["listen_urls"] = new[] { "sftp://127.0.0.1:0" },
-        ["arguments"] = keyOption.Concat(["-v", "--user", "alice:s3cret"]).ToArray(),
+        ["arguments"] = serverArguments,
         ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" },
     });
     return started.StructuredContent!.Value;
 }
 
+async Task StopServer(JsonElement server)
+{
+    string? serverId = server.GetProperty("server_id").GetString();
+    await surl.CallToolAsync("stop_server", new Dictionary<string, object?> { ["server_id"] = serverId });
+}
+
 // The fingerprint a start's log_lines say it served.
-string Served(JsonElement server) => server.GetProperty("log_lines").EnumerateArray()
-    .Select(line => Regex.Match(line.GetString()!, @"--hostpubsha256 (\S+?)[ )]")).First(m => m.Success).Groups[1].Value;
+string ServedFingerprint(JsonElement server)
+{
+    Match servedKeyLine = server
+        .GetProperty("log_lines")
+        .EnumerateArray()
+        .Select(line => Regex.Match(line.GetString()!, @"--hostpubsha256 (\S+?)[ )]"))
+        .First(match => match.Success);
+    return servedKeyLine.Groups[1].Value;
+}
 
 // A fetch with the pin through curl-mcp's curl tool: the file, or the exit code and first error line.
-async Task<string> Fetch(JsonElement server)
+async Task<string> FetchWithPin(JsonElement server)
 {
     string url = server.GetProperty("bound_urls")[0].GetString()!;
     CallToolResult fetched = await curl.CallToolAsync("curl", new Dictionary<string, object?>
@@ -58,53 +149,14 @@ async Task<string> Fetch(JsonElement server)
         ["args"] = new[] { "-sS", "--hostpubsha256", pin, "-u", "alice:s3cret", url + "hello.txt" },
     });
     JsonElement answer = JsonDocument.Parse(fetched.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    return answer.GetProperty("exitCode").GetInt32() == 0
-        ? answer.GetProperty("standardOutput").GetProperty("content").GetString()!.TrimEnd()
-        : $"exitCode {answer.GetProperty("exitCode")}: {answer.GetProperty("standardError").GetProperty("content").GetString()!.Split('\n')[0].TrimEnd('\r')}";
-}
+    JsonElement exitCode = answer.GetProperty("exitCode");
+    if (exitCode.GetInt32() != 0)
+    {
+        string standardError = answer.GetProperty("standardError").GetProperty("content").GetString()!;
+        string firstErrorLine = standardError.Split('\n')[0].TrimEnd('\r');
+        return $"exitCode {exitCode}: {firstErrorLine}";
+    }
 
-async Task Stop(JsonElement server) =>
-    await surl.CallToolAsync("stop_server", new Dictionary<string, object?> { ["server_id"] = server.GetProperty("server_id").GetString() });
-
-switch (scenario)
-{
-    case "kept":
-        var served = new List<string>();
-        for (int start = 1; start <= 3; start++)
-        {
-            JsonElement server = await Start("--hostkey", "host_key");
-            Console.WriteLine($"start {start}: {await Fetch(server)}");
-            served.Add(Served(server));
-            await Stop(server);
-        }
-
-        Console.WriteLine(served.Distinct().Count() == 1 ? "one key served" : "keys differ");
-        return 0;
-    case "rekeyed":
-        JsonElement rekeyed = await Start("--hostkey", "other_key");
-        Console.WriteLine(await Fetch(rekeyed));
-        // What the server judged: the connection ended, and no login was ever judged on it.
-        string id = rekeyed.GetProperty("server_id").GetString()!;
-        await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
-        {
-            ["server_id"] = id, ["kinds"] = new[] { "exchange_ended" }, ["timeout_ms"] = 5000,
-        });
-        CallToolResult logins = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
-        {
-            ["server_id"] = id, ["kinds"] = new[] { "login_judged" },
-        });
-        Console.WriteLine($"login_judged events: {logins.StructuredContent!.Value.GetProperty("events").GetArrayLength()}");
-        return 1;
-    case "throwaway":
-        JsonElement first = await Start("--throwaway-hostkey");
-        await Stop(first);
-        JsonElement second = await Start("--throwaway-hostkey");
-        Console.WriteLine(first.GetProperty("log_lines")[0].GetString());
-        Console.WriteLine(Served(first) == Served(second) ? "same key" : "a different key after the restart");
-        return 0;
-    default:
-        JsonElement refused = await Start();
-        Console.WriteLine($"exit_code: {refused.GetProperty("exit_code")} ({refused.GetProperty("exit_code_name")})");
-        Console.WriteLine(refused.GetProperty("lines")[0].GetString());
-        return refused.GetProperty("exit_code").GetInt32();
+    string standardOutput = answer.GetProperty("standardOutput").GetProperty("content").GetString()!;
+    return standardOutput.TrimEnd();
 }

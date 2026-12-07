@@ -12,91 +12,111 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "expire";
+string scenario = args.Length > 0 ? args[0] : "expire";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // Redis and HTTP side by side, one account for both, and the origin's file in memory.
-var accounts = which == "no-plaintext" ? new[] { "--user", "alice:s3cret" } : new[] { "--user", "alice:s3cret", "--allow-plaintext-auth" };
+string[] accountArguments = scenario == "no-plaintext"
+    ? ["--user", "alice:s3cret"]
+    : ["--user", "alice:s3cret", "--allow-plaintext-auth"];
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "redis://127.0.0.1:0", "http://127.0.0.1:0" },
-    ["arguments"] = accounts,
+    ["arguments"] = accountArguments,
     ["files"] = new Dictionary<string, string> { ["products.json"] = "{\"items\":[\"tea\",\"coffee\"]}\n" },
 });
-string server = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string redis = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
-string http = started.StructuredContent!.Value.GetProperty("bound_urls")[1].GetString()!;
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string redisUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
+string httpUrl = startedServer.GetProperty("bound_urls")[1].GetString()!;
 
 // The seed: the setting has no expiry. set_key needs no client and no login.
 await SetKey("settings:currency", "EUR", null);
 
-switch (which)
+switch (scenario)
 {
     case "no-plaintext":
-        await Curl(redis + "GET/settings:currency");
+        await Curl(redisUrl + "GET/settings:currency");
         return 0;
     case "origin":
-        await Status(http + "products.json", login: true);
-        await Status(http + "missing.json", login: true);
-        await Status(http + "products.json", login: false);
+        await ShowOriginStatuses();
         return 0;
     case "ttl":
-        await SetKey("cache:prices", "seeded", 60000);
-        foreach (string key in new[] { "settings:currency", "cache:prices", "never-seeded" })
-        {
-            await ReadKey(key);
-            await Curl(redis + $"TTL/{key}");
-        }
-
+        await ShowTimesToLive();
         return 0;
     case "miss-now":
-        await SetKey("cache:orders", "old", 60000);
-        await Curl(redis + "DEL/cache:orders");
-        await Curl(redis + "GET/cache:orders");
-        await SetKey("cache:orders", "refilled", 60000);
-        await Curl(redis + "GET/cache:orders");
+        await ForceAMissAndRefill();
         return 0;
 }
 
-// The agent's first curl call can take seconds to start: it is made first, before any short expiry is running.
-await Curl(redis + "GET/settings:currency");
-
-// The cached copy lives four seconds. It is read through both tools at once, while it lives.
-await SetKey("cache:products", "cached-copy", 4000);
-await ReadKey("cache:products");
-await Curl(redis + "GET/cache:products");
-
-// Wait one second past its life, and read again. A slow machine only waits longer.
-await Task.Delay(5000);
-await Curl(redis + "GET/settings:currency");
-await ReadKey("cache:products");
-await Curl(redis + "GET/cache:products");
-await Curl(http + "products.json");
+await LetTheCachedCopyExpire();
 return 0;
 
-// set_key writes as a SET would, with no client and no login; expire_ms is the key's life in milliseconds.
-async Task SetKey(string key, string value, long? expireMs)
+async Task LetTheCachedCopyExpire()
 {
-    var arguments = new Dictionary<string, object?> { ["server_id"] = server, ["key"] = key, ["value"] = value };
-    if (expireMs is not null)
+    // The agent's first curl call can take seconds to start: it is made first, before any short expiry is running.
+    await Curl(redisUrl + "GET/settings:currency");
+
+    // The cached copy lives four seconds. It is read through both tools at once, while it lives.
+    await SetKey("cache:products", "cached-copy", 4000);
+    await ReadKey("cache:products");
+    await Curl(redisUrl + "GET/cache:products");
+
+    // Wait one second past its life, and read again. A slow machine only waits longer.
+    await Task.Delay(5000);
+    await Curl(redisUrl + "GET/settings:currency");
+    await ReadKey("cache:products");
+    await Curl(redisUrl + "GET/cache:products");
+    await Curl(httpUrl + "products.json");
+}
+
+async Task ShowOriginStatuses()
+{
+    await Status(httpUrl + "products.json", login: true);
+    await Status(httpUrl + "missing.json", login: true);
+    await Status(httpUrl + "products.json", login: false);
+}
+
+async Task ShowTimesToLive()
+{
+    await SetKey("cache:prices", "seeded", 60000);
+    foreach (string key in new[] { "settings:currency", "cache:prices", "never-seeded" })
     {
-        arguments["expire_ms"] = expireMs;
+        await ReadKey(key);
+        await Curl(redisUrl + $"TTL/{key}");
+    }
+}
+
+async Task ForceAMissAndRefill()
+{
+    await SetKey("cache:orders", "old", 60000);
+    await Curl(redisUrl + "DEL/cache:orders");
+    await Curl(redisUrl + "GET/cache:orders");
+    await SetKey("cache:orders", "refilled", 60000);
+    await Curl(redisUrl + "GET/cache:orders");
+}
+
+// set_key writes as a SET would, with no client and no login; expire_ms is the key's life in milliseconds.
+async Task SetKey(string key, string value, long? expireMilliseconds)
+{
+    var setKeyArguments = new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["key"] = key,
+        ["value"] = value,
+    };
+    if (expireMilliseconds is not null)
+    {
+        setKeyArguments["expire_ms"] = expireMilliseconds;
     }
 
-    CallToolResult result = await surl.CallToolAsync("set_key", arguments);
-    Console.WriteLine($"set_key {key}, expire_ms {(expireMs is null ? "none" : expireMs)}: {result.StructuredContent!.Value.GetProperty("byte_count")} bytes");
+    CallToolResult result = await surl.CallToolAsync("set_key", setKeyArguments);
+    string expiry = expireMilliseconds?.ToString() ?? "none";
+    Console.WriteLine($"set_key {key}, expire_ms {expiry}: {result.StructuredContent!.Value.GetProperty("byte_count")} bytes");
 }
 
 // read_key answers the value and expires_at, a time while the key has a limit; a key that is gone is a tool error.
@@ -104,7 +124,8 @@ async Task ReadKey(string key)
 {
     CallToolResult result = await surl.CallToolAsync("read_key", new Dictionary<string, object?>
     {
-        ["server_id"] = server, ["key"] = key,
+        ["server_id"] = serverId,
+        ["key"] = key,
     });
     if (result.IsError == true)
     {
@@ -113,44 +134,65 @@ async Task ReadKey(string key)
     }
 
     JsonElement value = result.StructuredContent!.Value;
-    string expires = value.TryGetProperty("expires_at", out JsonElement at) && at.ValueKind != JsonValueKind.Null ? "a time" : "none";
+    bool hasExpiry = value.TryGetProperty("expires_at", out JsonElement expiresAt) && expiresAt.ValueKind != JsonValueKind.Null;
+    string expires = hasExpiry ? "a time" : "none";
     Console.WriteLine($"read_key {key}: {value.GetProperty("text")}, expires_at {expires}");
 }
 
 // The curl tool runs curl's own arguments, as alice; -s keeps the progress meter out and -S puts an error message back.
-async Task<JsonElement> Run(params string[] arguments)
+async Task<JsonElement> RunAsAlice(params string[] arguments)
 {
-    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
-    {
-        ["args"] = new[] { "-s", "-S", "-u", "alice:s3cret" }.Concat(arguments).ToArray(),
-    });
-    return JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
+    string[] curlArguments = new[] { "-s", "-S", "-u", "alice:s3cret" }.Concat(arguments).ToArray();
+    return await CallCurlTool(curlArguments);
 }
 
 // The answer of a request: its exit code and body, with the line feed off and an empty body shown as null.
 async Task Curl(string url)
 {
-    JsonElement answer = await Run(url);
+    JsonElement answer = await RunAsAlice(url);
     string output = answer.GetProperty("standardOutput").GetProperty("content").GetString()!.TrimEnd();
     string error = answer.GetProperty("standardError").GetProperty("content").GetString()!.TrimEnd();
-    string shown = url.Contains("/TTL/") && int.TryParse(output, out int seconds) && seconds > 0 ? "positive" : output;
-    Console.WriteLine($"curl {url[url.IndexOf('/', 8)..].TrimStart('/')}: exit {answer.GetProperty("exitCode")}, {(shown == "" ? "null" : shown)}{(error == "" ? "" : $" ({error})")}");
+
+    // A time to live counts down, so only its sign is shown.
+    bool isPositiveTimeToLive = url.Contains("/TTL/") && int.TryParse(output, out int seconds) && seconds > 0;
+    string shown = isPositiveTimeToLive ? "positive" : output;
+    string body = shown == "" ? "null" : shown;
+    string errorNote = error == "" ? "" : $" ({error})";
+    string command = url[url.IndexOf('/', 8)..].TrimStart('/');
+    Console.WriteLine($"curl {command}: exit {answer.GetProperty("exitCode")}, {body}{errorNote}");
 }
 
 // The status line of an HTTP request, from curl -i; a 404 or a 401 is an answer, not a failure.
 async Task Status(string url, bool login)
 {
-    JsonElement answer = login ? await Run("-i", url) : await Curl2("-i", url);
+    JsonElement answer = login ? await RunAsAlice("-i", url) : await RunWithNoLogin("-i", url);
     string statusLine = answer.GetProperty("standardOutput").GetProperty("content").GetString()!.Split('\n')[0].TrimEnd();
-    Console.WriteLine($"{url[(url.LastIndexOf('/') + 1)..]} {(login ? "with a login" : "with no login")}: {statusLine}");
+    string fileName = url[(url.LastIndexOf('/') + 1)..];
+    string loginNote = login ? "with a login" : "with no login";
+    Console.WriteLine($"{fileName} {loginNote}: {statusLine}");
 }
 
 // The same call with no login: curl-mcp's args are exactly what is given.
-async Task<JsonElement> Curl2(params string[] arguments)
+async Task<JsonElement> RunWithNoLogin(params string[] arguments)
 {
-    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
+    string[] curlArguments = new[] { "-s", "-S" }.Concat(arguments).ToArray();
+    return await CallCurlTool(curlArguments);
+}
+
+async Task<JsonElement> CallCurlTool(string[] curlArguments)
+{
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerText).RootElement;
+}
+
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
-        ["args"] = new[] { "-s", "-S" }.Concat(arguments).ToArray(),
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
     });
-    return JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
+    return await McpClient.CreateAsync(transport);
 }

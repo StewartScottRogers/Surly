@@ -14,107 +14,136 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "log";
+string scenario = args.Length > 0 ? args[0] : "log";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // A Kafka broker. Every topic has one partition. --allow-anonymous lets the producer in with no login.
+string[] serverArguments = scenario == "closed" ? [] : ["--allow-anonymous"];
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "kafka://127.0.0.1:0" },
-    ["arguments"] = which == "closed" ? Array.Empty<string>() : new[] { "--allow-anonymous" },
+    ["arguments"] = serverArguments,
 });
-string server = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string orders = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()! + "orders";
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string ordersTopicUrl = startedServer.GetProperty("bound_urls")[0].GetString()! + "orders";
 
-// The producer under test: one record for each step of an order, written with curl.
-if (which != "no-topic")
+if (scenario != "no-topic")
 {
-    foreach (string step in new[] { "order-1001:placed", "order-1001:paid", "order-1001:packed", "order-1001:shipped" })
-    {
-        (int exit, _, string error) = await Curl("-d", step, orders);
-        if (exit != 0)
-        {
-            Console.WriteLine($"producer could not write: exit {exit} ({error})");
-            break;
-        }
-    }
+    await ProduceOrderSteps();
 }
 
-switch (which)
+switch (scenario)
 {
     case "from":
-        Print(await Read("orders", 2, 100));
+        PrintPage(await ReadLog("orders", 2, 100));
         break;
     case "paging":
-        long next = 0;
-        while (true)
-        {
-            JsonElement page = await Read("orders", next, 2);
-            Print(page, $"page from {next}");
-            if (!page.GetProperty("has_more").GetBoolean())
-            {
-                break;
-            }
-
-            next = page.GetProperty("next_offset").GetInt64();
-        }
-
+        await ReadTwoAtATime();
         break;
     case "replay":
-        Print(await Read("orders", 0, 100), "read_log");
-        // A consumer starts where it likes: the records are still there.
-        (_, string consumed, _) = await Curl(orders + "?offset=2");
-        Console.WriteLine($"consumer from offset 2: {consumed.Replace("\r", "").Replace("\n", ", ").TrimEnd(',', ' ')}");
-        Print(await Read("orders", 0, 100), "read_log again");
+        await ReplayAsConsumer();
         break;
     case "past-end":
-        await Refused("orders", 9);
+        await ShowRefusedRead("orders", 9);
         break;
     case "no-topic":
-        await Refused("refunds", 0);
+        await ShowRefusedRead("refunds", 0);
         break;
     case "closed":
-        await Refused("orders", 0);
+        await ShowRefusedRead("orders", 0);
         break;
     default:
-        Print(await Read("orders", 0, 100));
+        PrintPage(await ReadLog("orders", 0, 100));
         break;
 }
 
 return 0;
 
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+// The producer under test: one record for each step of an order, written with curl.
+async Task ProduceOrderSteps()
+{
+    string[] orderSteps = ["order-1001:placed", "order-1001:paid", "order-1001:packed", "order-1001:shipped"];
+    foreach (string step in orderSteps)
+    {
+        CurlRun run = await RunCurl("-d", step, ordersTopicUrl);
+        if (run.ExitCode != 0)
+        {
+            Console.WriteLine($"producer could not write: exit {run.ExitCode} ({run.Error})");
+            return;
+        }
+    }
+}
+
+async Task ReadTwoAtATime()
+{
+    long nextOffset = 0;
+    while (true)
+    {
+        JsonElement page = await ReadLog("orders", nextOffset, 2);
+        PrintPage(page, $"page from {nextOffset}");
+        if (!page.GetProperty("has_more").GetBoolean())
+        {
+            return;
+        }
+
+        nextOffset = page.GetProperty("next_offset").GetInt64();
+    }
+}
+
+// A consumer starts where it likes: the records are still there.
+async Task ReplayAsConsumer()
+{
+    PrintPage(await ReadLog("orders", 0, 100), "read_log");
+    CurlRun consumer = await RunCurl(ordersTopicUrl + "?offset=2");
+    string consumedRecords = consumer.Output
+        .Replace("\r", "")
+        .Replace("\n", ", ")
+        .TrimEnd(',', ' ');
+    Console.WriteLine($"consumer from offset 2: {consumedRecords}");
+    PrintPage(await ReadLog("orders", 0, 100), "read_log again");
+}
+
 // read_log reads the log of a topic from an offset, as many records as the limit, and takes nothing.
-async Task<JsonElement> Read(string topic, long fromOffset, int limit)
+async Task<JsonElement> ReadLog(string topic, long fromOffset, int limit)
 {
     CallToolResult result = await surl.CallToolAsync("read_log", new Dictionary<string, object?>
     {
-        ["server_id"] = server, ["topic"] = topic, ["from_offset"] = fromOffset, ["limit"] = limit,
+        ["server_id"] = serverId,
+        ["topic"] = topic,
+        ["from_offset"] = fromOffset,
+        ["limit"] = limit,
     });
     return result.StructuredContent!.Value;
 }
 
-async Task Refused(string topic, long fromOffset)
+async Task ShowRefusedRead(string topic, long fromOffset)
 {
     CallToolResult result = await surl.CallToolAsync("read_log", new Dictionary<string, object?>
     {
-        ["server_id"] = server, ["topic"] = topic, ["from_offset"] = fromOffset,
+        ["server_id"] = serverId,
+        ["topic"] = topic,
+        ["from_offset"] = fromOffset,
     });
-    Console.WriteLine($"read_log of {topic} from {fromOffset}: tool error {result.IsError}, {result.Content.OfType<TextContentBlock>().Single().Text}");
+    Console.WriteLine($"read_log of {topic} from {fromOffset}: tool error {result.IsError}, {TextOf(result)}");
 }
 
-void Print(JsonElement page, string label = "read_log")
+void PrintPage(JsonElement page, string label = "read_log")
 {
     JsonElement[] records = page.GetProperty("records").EnumerateArray().ToArray();
     Console.WriteLine($"{label}: {records.Length} records, next_offset {page.GetProperty("next_offset")}, has_more {page.GetProperty("has_more")}");
@@ -125,14 +154,20 @@ void Print(JsonElement page, string label = "read_log")
 }
 
 // The curl tool runs curl's own arguments; -s keeps the progress meter out and -S puts an error message back.
-async Task<(int Exit, string Output, string Error)> Curl(params string[] curlArguments)
+async Task<CurlRun> RunCurl(params string[] curlArguments)
 {
+    string[] allArguments = ["-s", "-S", "--max-time", "20", .. curlArguments];
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
-        ["args"] = new[] { "-s", "-S", "--max-time", "20" }.Concat(curlArguments).ToArray(),
+        ["args"] = allArguments,
     });
-    JsonElement answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    return (answer.GetProperty("exitCode").GetInt32(),
-        answer.GetProperty("standardOutput").GetProperty("content").GetString()!,
-        answer.GetProperty("standardError").GetProperty("content").GetString()!.TrimEnd());
+    JsonElement answer = JsonDocument.Parse(TextOf(result)).RootElement;
+    int exitCode = answer.GetProperty("exitCode").GetInt32();
+    string output = answer.GetProperty("standardOutput").GetProperty("content").GetString()!;
+    string error = answer.GetProperty("standardError").GetProperty("content").GetString()!.TrimEnd();
+    return new CurlRun(exitCode, output, error);
 }
+
+static string TextOf(CallToolResult result) => result.Content.OfType<TextContentBlock>().Single().Text;
+
+record CurlRun(int ExitCode, string Output, string Error);

@@ -17,113 +17,204 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "tag";
-const string Build41 = "sha256:33984613b0129bf0f7350dad5e7e372ccbfd585857d4cc9da2f1e333ac5b7603";
+string scenario = args.Length > 0 ? args[0] : "tag";
+const string Build41LayerDigest = "sha256:33984613b0129bf0f7350dad5e7e372ccbfd585857d4cc9da2f1e333ac5b7603";
+const string Build42LayerDigest = "sha256:cdb288a305e18bfa3b50b6762520d8b133efab26e67ba430d803221c6bc976fc";
+const string EmptyConfigDigest = "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string thisFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
-// The test registry: TLS with the certificate from setup, an account for the build and one for
-// the deploy, pushes allowed, the store in memory.
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
-{
-    ["listen_urls"] = new[] { "oci://127.0.0.1:0" },
-    ["arguments"] = new[] { "--cert", "server.pem", "--key", "server.key", "--user", "build:b1ld", "--user", "deploy:d3ploy", "--allow-uploads" },
-});
-string id = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string repo = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()! + "demo/app";
+(string serverId, string repository) = await StartTheRegistry();
 
-// The build: one call pushes the config, the layer and the manifest under 1.0.
-(int pushExit, _) = await Curl("build:b1ld",
-    "-T", "empty.json", $"{repo}@sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
-    "-T", "app.txt", $"{repo}@{Build41}", "-T", "manifest.json", $"{repo}:1.0");
-string pushed = Digest(File.ReadAllBytes(Path.Combine(here, "manifest.json")));
-Console.WriteLine($"push: exit {pushExit}, manifest.json is {pushed}");
-if (which is "moved" or "pinned")
+string pushedDigest = await PushBuild41();
+if (scenario is "moved" or "pinned")
 {
-    (int rebuilt, _) = await Curl("build:b1ld",
-        "-T", "app-42.txt", $"{repo}@sha256:cdb288a305e18bfa3b50b6762520d8b133efab26e67ba430d803221c6bc976fc", "-T", "manifest-42.json", $"{repo}:1.0");
-    Console.WriteLine($"rebuild push: exit {rebuilt}");
+    await PushBuild42UnderTheSameTag();
 }
 
-if (which == "changed")
+if (scenario == "changed")
 {
-    // Other bytes of the same length over build 41's layer, as the store's owner, not a client.
-    await surl.CallToolAsync("put_file", new Dictionary<string, object?>
-    {
-        ["server_id"] = id, ["path"] = $"/demo/app/blobs/sha256/{Build41[7..]}", ["text"] = "app build 42\n",
-    });
-    Console.WriteLine("layer overwritten with put_file");
+    await OverwriteBuild41sLayer();
 }
 
-// What the registry recorded: the tag in index.json, and the digest it points at.
-CallToolResult index = await surl.CallToolAsync("read_file", new Dictionary<string, object?> { ["server_id"] = id, ["path"] = "/demo/app/index.json" });
-using (JsonDocument layout = JsonDocument.Parse(index.StructuredContent!.Value.GetProperty("text").GetString()!))
-{
-    foreach (JsonElement entry in layout.RootElement.GetProperty("manifests").EnumerateArray())
-    {
-        string tag = entry.TryGetProperty("annotations", out JsonElement notes) ? notes.GetProperty("org.opencontainers.image.ref.name").GetString()! : "(no tag)";
-        Console.WriteLine($"index.json: {tag} -> {entry.GetProperty("digest").GetString()}");
-    }
-}
+await ShowWhatTheRegistryRecorded();
 
 // The deploy: pull the manifest, compare, then pull and check each blob it names.
-string reference = which switch { "pinned" or "changed" => "@" + pushed, "unknown" => ":2.0", _ => ":1.0" };
-(int pullExit, string manifest) = await Curl("deploy:d3ploy", repo + reference);
-if (pullExit != 0)
+string reference = scenario switch
 {
-    Console.WriteLine($"pull {reference}: exit {pullExit}, {manifest}");
+    "pinned" or "changed" => "@" + pushedDigest,
+    "unknown" => ":2.0",
+    _ => ":1.0",
+};
+CurlCall pull = await Curl("deploy:d3ploy", repository + reference);
+if (pull.Exit != 0)
+{
+    Console.WriteLine($"pull {reference}: exit {pull.Exit}, {pull.Text}");
     return 1;
 }
 
-string got = Digest(Encoding.UTF8.GetBytes(manifest));
-Console.WriteLine($"pulled {reference}: {got}");
-if (got != pushed)
+string pulledDigest = Digest(Encoding.UTF8.GetBytes(pull.Text));
+Console.WriteLine($"pulled {reference}: {pulledDigest}");
+if (pulledDigest != pushedDigest)
 {
     Console.WriteLine("verdict: not the image the build pushed");
     return 1;
 }
 
-using JsonDocument parsed = JsonDocument.Parse(manifest);
-foreach (JsonElement descriptor in new[] { parsed.RootElement.GetProperty("config") }.Concat(parsed.RootElement.GetProperty("layers").EnumerateArray()))
+bool isEveryBlobIntact = await CheckEveryBlobTheManifestNames(pull.Text);
+if (!isEveryBlobIntact)
 {
-    string digest = descriptor.GetProperty("digest").GetString()!;
-    (int exit, string blob) = await Curl("deploy:d3ploy", $"{repo}@{digest}");
-    if (exit != 0)
-    {
-        Console.WriteLine($"blob {digest[..19]}: exit {exit}, {blob}");
-        return 1;
-    }
-
-    Console.WriteLine($"blob {digest[..19]}: {Encoding.UTF8.GetByteCount(blob)} bytes, {(Digest(Encoding.UTF8.GetBytes(blob)) == digest ? "hash ok" : "HASH DIFFERS")}");
+    return 1;
 }
 
 Console.WriteLine($"verdict: {reference} is the image the build pushed");
 return 0;
 
-// One call of the curl tool with the registry's certificate and an account; answers curl's exit
-// code and standard output, or the first line of standard error when curl failed.
-async Task<(int Exit, string Text)> Curl(string account, params string[] rest)
+async Task<McpClient> StartHost(string command, string rootVariable)
 {
-    CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?>
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
-        ["args"] = new[] { "-s", "-S", "--cacert", "server.pem", "-u", account }.Concat(rest).ToArray(),
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = thisFolder },
     });
-    using JsonDocument answer = JsonDocument.Parse(ran.Content.OfType<TextContentBlock>().Single().Text);
-    int exit = answer.RootElement.GetProperty("exitCode").GetInt32();
-    string stream = exit == 0 ? "standardOutput" : "standardError";
-    string text = answer.RootElement.GetProperty(stream).GetProperty("content").GetString()!;
-    return (exit, exit == 0 ? text : text.Split('\n')[0].TrimEnd('\r'));
+    return await McpClient.CreateAsync(transport);
 }
 
+// The test registry: TLS with the certificate from setup, an account for the build and one for
+// the deploy, pushes allowed, the store in memory.
+async Task<(string ServerId, string Repository)> StartTheRegistry()
+{
+    string[] serverArguments =
+    [
+        "--cert", "server.pem",
+        "--key", "server.key",
+        "--user", "build:b1ld",
+        "--user", "deploy:d3ploy",
+        "--allow-uploads",
+    ];
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "oci://127.0.0.1:0" },
+        ["arguments"] = serverArguments,
+    });
+    JsonElement answer = started.StructuredContent!.Value;
+    string id = answer.GetProperty("server_id").GetString()!;
+    string boundUrl = answer.GetProperty("bound_urls")[0].GetString()!;
+    return (id, boundUrl + "demo/app");
+}
+
+// The build: one call pushes the config, the layer and the manifest under 1.0.
+async Task<string> PushBuild41()
+{
+    CurlCall push = await Curl("build:b1ld",
+        "-T", "empty.json", $"{repository}@{EmptyConfigDigest}",
+        "-T", "app.txt", $"{repository}@{Build41LayerDigest}",
+        "-T", "manifest.json", $"{repository}:1.0");
+    byte[] manifestFile = File.ReadAllBytes(Path.Combine(thisFolder, "manifest.json"));
+    string manifestDigest = Digest(manifestFile);
+    Console.WriteLine($"push: exit {push.Exit}, manifest.json is {manifestDigest}");
+    return manifestDigest;
+}
+
+async Task PushBuild42UnderTheSameTag()
+{
+    CurlCall rebuild = await Curl("build:b1ld",
+        "-T", "app-42.txt", $"{repository}@{Build42LayerDigest}",
+        "-T", "manifest-42.json", $"{repository}:1.0");
+    Console.WriteLine($"rebuild push: exit {rebuild.Exit}");
+}
+
+// Other bytes of the same length over build 41's layer, as the store's owner, not a client.
+async Task OverwriteBuild41sLayer()
+{
+    string layerPath = $"/demo/app/blobs/sha256/{Build41LayerDigest["sha256:".Length..]}";
+    await surl.CallToolAsync("put_file", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["path"] = layerPath,
+        ["text"] = "app build 42\n",
+    });
+    Console.WriteLine("layer overwritten with put_file");
+}
+
+// What the registry recorded: the tag in index.json, and the digest it points at.
+async Task ShowWhatTheRegistryRecorded()
+{
+    CallToolResult index = await surl.CallToolAsync("read_file", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["path"] = "/demo/app/index.json",
+    });
+    string indexText = index.StructuredContent!.Value.GetProperty("text").GetString()!;
+    using JsonDocument layout = JsonDocument.Parse(indexText);
+    foreach (JsonElement entry in layout.RootElement.GetProperty("manifests").EnumerateArray())
+    {
+        Console.WriteLine($"index.json: {TagOf(entry)} -> {entry.GetProperty("digest").GetString()}");
+    }
+}
+
+string TagOf(JsonElement indexEntry)
+{
+    if (!indexEntry.TryGetProperty("annotations", out JsonElement annotations))
+    {
+        return "(no tag)";
+    }
+
+    return annotations.GetProperty("org.opencontainers.image.ref.name").GetString()!;
+}
+
+// Pulls each blob the manifest names and checks its hash; stops at the first that will not pull.
+async Task<bool> CheckEveryBlobTheManifestNames(string manifestText)
+{
+    using JsonDocument manifest = JsonDocument.Parse(manifestText);
+    IEnumerable<JsonElement> descriptors = new[] { manifest.RootElement.GetProperty("config") }
+        .Concat(manifest.RootElement.GetProperty("layers").EnumerateArray());
+    foreach (JsonElement descriptor in descriptors)
+    {
+        string digest = descriptor.GetProperty("digest").GetString()!;
+        CurlCall blobPull = await Curl("deploy:d3ploy", $"{repository}@{digest}");
+        if (blobPull.Exit != 0)
+        {
+            Console.WriteLine($"blob {ShortDigest(digest)}: exit {blobPull.Exit}, {blobPull.Text}");
+            return false;
+        }
+
+        byte[] blob = Encoding.UTF8.GetBytes(blobPull.Text);
+        string hashVerdict = Digest(blob) == digest ? "hash ok" : "HASH DIFFERS";
+        Console.WriteLine($"blob {ShortDigest(digest)}: {blob.Length} bytes, {hashVerdict}");
+    }
+
+    return true;
+}
+
+// One call of the curl tool with the registry's certificate and an account; answers curl's exit
+// code and standard output, or the first line of standard error when curl failed.
+async Task<CurlCall> Curl(string account, params string[] transferArguments)
+{
+    string[] curlArguments = new[] { "-s", "-S", "--cacert", "server.pem", "-u", account }
+        .Concat(transferArguments)
+        .ToArray();
+    CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
+    using JsonDocument answer = JsonDocument.Parse(ran.Content.OfType<TextContentBlock>().Single().Text);
+    int exitCode = answer.RootElement.GetProperty("exitCode").GetInt32();
+    if (exitCode == 0)
+    {
+        string standardOutput = answer.RootElement.GetProperty("standardOutput").GetProperty("content").GetString()!;
+        return new CurlCall(exitCode, standardOutput);
+    }
+
+    string standardError = answer.RootElement.GetProperty("standardError").GetProperty("content").GetString()!;
+    string firstErrorLine = standardError.Split('\n')[0].TrimEnd('\r');
+    return new CurlCall(exitCode, firstErrorLine);
+}
+
+// "sha256:" and the first twelve hex digits: enough to tell the blobs apart in the output.
+static string ShortDigest(string digest) => digest[..19];
+
 static string Digest(byte[] bytes) => "sha256:" + Convert.ToHexStringLower(SHA256.HashData(bytes));
+
+record CurlCall(int Exit, string Text);

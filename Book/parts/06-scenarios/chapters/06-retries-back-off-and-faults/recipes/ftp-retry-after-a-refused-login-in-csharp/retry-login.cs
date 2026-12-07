@@ -25,93 +25,126 @@ if (args.Length > 1)
 {
     Console.SetOut(new LineFilter(Console.Out, args[1]));
 }
-int allowed = scenario switch { "permanent" => 0, "wrong" => 2, "strict" => 1, _ => 3 };
-TimeSpan wait = TimeSpan.FromSeconds(scenario == "slow" ? 2 : 1);
+
+int allowedRetries = scenario switch
+{
+    "permanent" => 0,
+    "wrong" => 2,
+    "strict" => 1,
+    _ => 3,
+};
+TimeSpan waitBetweenAttempts = TimeSpan.FromSeconds(scenario == "slow" ? 2 : 1);
 
 // The server: one account, one file, and a rule that refuses the first login (two for "slow")
 // whatever the password. Its verbose log goes to a StringWriter; its events are recorded.
-var log = new StringWriter();
+bool isStrict = scenario == "strict";
+var serverLog = new StringWriter();
 var options = new SurlServerOptions
 {
     ListenUrls = { "ftp://127.0.0.1:0" },
     Accounts = { new SurlAccount("app", "s3cret") },
-    AllowPlaintextAuthentication = scenario != "strict",
+    AllowPlaintextAuthentication = !isStrict,
     RecordExchanges = true,
-    Log = TextWriter.Synchronized(log),
+    Log = TextWriter.Synchronized(serverLog),
     LogLevel = LogLevel.Verbose,
 };
 options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
-if (scenario != "strict")
+if (!isStrict)
 {
-    options.Faults.Add(SurlFault.RefuseLogin() with { Times = scenario == "slow" ? 2 : 1 });
+    int refusedLogins = scenario == "slow" ? 2 : 1;
+    options.Faults.Add(SurlFault.RefuseLogin() with { Times = refusedLogins });
 }
 
 await using SurlServer server = await SurlServer.StartAsync(options);
+string password = scenario == "wrong" ? "wrong" : "s3cret";
 var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}hello.txt")
 {
-    Authentication = new CurlAuthenticationOptions { UserName = "app", Password = scenario == "wrong" ? "wrong" : "s3cret" },
+    Authentication = new CurlAuthenticationOptions { UserName = "app", Password = password },
 };
 
 // The client: a refused login throws CurlException with LoginDenied (67); wait and try again,
-// up to `allowed` retries. Any other failure is not this program's to retry.
+// up to `allowedRetries` retries. Any other failure is not this program's to retry.
 int retries = 0;
-bool done = false;
-for (int attempt = 1; !done; attempt++)
+int attempt = 1;
+bool hasFetchedFile = await TryFetchFile(attempt);
+while (!hasFetchedFile && retries < allowedRetries)
 {
-    try
-    {
-        await using CurlClient client = CurlClient.Create();
-        CurlResponse response = await client.SendAsync(request, CancellationToken.None);
-        await using Stream body = response.Body;
-        Console.Write($"attempt {attempt}: {await new StreamReader(body).ReadToEndAsync()}");
-        done = true;
-    }
-    catch (CurlException failure) when (failure.Code == CurlCode.LoginDenied)
-    {
-        Console.Write($"attempt {attempt}: {failure.Code} ({(int)failure.Code})");
-        if (retries == allowed)
-        {
-            Console.WriteLine();
-            break;
-        }
+    Console.WriteLine($", waiting {waitBetweenAttempts.TotalSeconds} s");
+    await Task.Delay(waitBetweenAttempts);
+    retries++;
+    attempt++;
+    hasFetchedFile = await TryFetchFile(attempt);
+}
 
-        Console.WriteLine($", waiting {wait.TotalSeconds} s");
-        await Task.Delay(wait);
-        retries++;
-    }
+if (!hasFetchedFile)
+{
+    Console.WriteLine();
 }
 
 Console.WriteLine($"retries: {retries}");
 if (scenario == "permanent")
 {
     // The rule is spent, so the next fetch logs in.
-    await using CurlClient again = CurlClient.Create();
-    CurlResponse response = await again.SendAsync(request, CancellationToken.None);
-    await using Stream body = response.Body;
-    Console.Write($"next fetch: {await new StreamReader(body).ReadToEndAsync()}");
+    string nextContent = await FetchFile();
+    Console.Write($"next fetch: {nextContent}");
 }
 
 // What the server judged: each login, accepted or refused, and whether the rule refused it.
 await server.StopAsync();
-var logins = server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.LoginJudged }).Cast<LoginJudgedEvent>();
-Console.WriteLine($"logins: {string.Join(", ", logins.Select(l => l.IsAccepted ? "accepted" : l.IsRefusedByFault ? "refused by the rule" : "refused"))}");
+IEnumerable<string> logins = server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.LoginJudged })
+    .Cast<LoginJudgedEvent>()
+    .Select(DescribeLogin);
+Console.WriteLine($"logins: {string.Join(", ", logins)}");
 foreach (SurlFaultRule rule in server.Faults.List())
 {
     Console.WriteLine($"rule {rule.Id}: {rule.Remaining} left");
 }
 
-string text = log.ToString();
-Console.WriteLine($"530 sent: {Count(text, "530 Login incorrect")}");
-Console.WriteLine($"PASS ****: {Count(text, "PASS ****")}");
-return done ? 0 : 67;
+string logText = serverLog.ToString();
+Console.WriteLine($"530 sent: {CountLinesContaining(logText, "530 Login incorrect")}");
+Console.WriteLine($"PASS ****: {CountLinesContaining(logText, "PASS ****")}");
+return hasFetchedFile ? 0 : 67;
 
-static int Count(string text, string what) => text.Split('\n').Count(line => line.Contains(what));
+// Prints the attempt's outcome, leaving the line open after a refusal for what the caller does next.
+async Task<bool> TryFetchFile(int attemptNumber)
+{
+    try
+    {
+        string content = await FetchFile();
+        Console.Write($"attempt {attemptNumber}: {content}");
+        return true;
+    }
+    catch (CurlException failure) when (failure.Code == CurlCode.LoginDenied)
+    {
+        Console.Write($"attempt {attemptNumber}: {failure.Code} ({(int)failure.Code})");
+        return false;
+    }
+}
+
+// A new client for each fetch, so each is a fresh connection and a fresh login.
+async Task<string> FetchFile()
+{
+    await using CurlClient client = CurlClient.Create();
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+    await using Stream body = response.Body;
+    return await new StreamReader(body).ReadToEndAsync();
+}
+
+static string DescribeLogin(LoginJudgedEvent login) => login switch
+{
+    { IsAccepted: true } => "accepted",
+    { IsRefusedByFault: true } => "refused by the rule",
+    _ => "refused",
+};
+
+static int CountLinesContaining(string text, string fragment) =>
+    text.Split('\n').Count(line => line.Contains(fragment));
 
 // Shows only the lines that start with one label, and the indented lines under them.
 sealed class LineFilter(TextWriter inner, string label) : TextWriter
 {
-    private readonly StringBuilder line = new();
-    private bool keeping;
+    private readonly StringBuilder currentLine = new();
+    private bool isKeeping;
 
     public override Encoding Encoding => inner.Encoding;
 
@@ -124,17 +157,21 @@ sealed class LineFilter(TextWriter inner, string label) : TextWriter
 
         if (value != '\n')
         {
-            line.Append(value);
+            currentLine.Append(value);
             return;
         }
 
-        string text = line.ToString();
-        line.Clear();
-        keeping = text.StartsWith(label) || (keeping && text.StartsWith(' '));
-        if (keeping)
+        string text = currentLine.ToString();
+        currentLine.Clear();
+        bool isLabelled = text.StartsWith(label);
+        bool isIndentedUnderKeptLine = isKeeping && text.StartsWith(' ');
+        isKeeping = isLabelled || isIndentedUnderKeptLine;
+        if (!isKeeping)
         {
-            inner.Write(text + "\n");
-            inner.Flush();
+            return;
         }
+
+        inner.Write(text + "\n");
+        inner.Flush();
     }
 }

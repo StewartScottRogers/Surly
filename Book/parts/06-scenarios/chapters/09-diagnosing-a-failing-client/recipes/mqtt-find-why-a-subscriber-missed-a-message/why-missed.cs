@@ -10,148 +10,283 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
+const int ConnackType = 2;
+const int PublishType = 3;
+const int SubscribeType = 8;
+const int SubackType = 9;
+const int SubackRefused = 0x80;
+
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", here);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", here);
 
-bool clear = args.Length == 0 || args[0] != "no-plaintext";
+bool isPlaintextAuthAllowed = args.Length == 0 || args[0] != "no-plaintext";
 
 // The broker: temperatures are retained; sensor1 may publish on line 1 only; dash may subscribe to the plant; guest to nothing.
+var brokerArguments = new List<string> { "--user", "sensor1:s1pass", "--user", "dash:dashpass", "--user", "guest:guestpass" };
+if (isPlaintextAuthAllowed)
+{
+    brokerArguments.Add("--allow-plaintext-auth");
+}
+
+brokerArguments.AddRange(["--topic", "plant/+/temp;retain", "--topic-access", "plant/line1/#=sensor1:pub", "--topic-access", "plant/#=dash:sub"]);
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "mqtt://127.0.0.1:0" },
-    ["arguments"] = (string[])
-    [
-        "--user", "sensor1:s1pass", "--user", "dash:dashpass", "--user", "guest:guestpass", .. (clear ? ["--allow-plaintext-auth"] : Array.Empty<string>()),
-        "--topic", "plant/+/temp;retain", "--topic-access", "plant/line1/#=sensor1:pub", "--topic-access", "plant/#=dash:sub",
-    ],
+    ["arguments"] = brokerArguments.ToArray(),
 });
-string server = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string broker = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string brokerUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 long lastSequence = 0;
 
-if (!clear)
+if (!isPlaintextAuthAllowed)
 {
     // Without --allow-plaintext-auth a password over mqtt:// is refused unchecked: CONNACK return code 5.
-    JsonElement refused = default;
-    long id = await Client("sensor1:s1pass", "plant/line1/temp", "21.5", a => refused = a);
-    var connack = Packets(await Exchange(id)).First(p => p.Type == 2);
-    Console.WriteLine($"sensor1 publishing: curl exit {refused.GetProperty("exitCode")}, {refused.GetProperty("standardError").GetProperty("content").GetString()!.Trim()}; CONNACK return code {connack.Body[1]}");
+    (JsonElement refused, long exchangeId) = await RunClientAsync("sensor1:s1pass", "plant/line1/temp", "21.5");
+    Packet connack = PacketsOf(await GetExchangeAsync(exchangeId)).First(packet => packet.Type == ConnackType);
+    string curlError = refused.GetProperty("standardError").GetProperty("content").GetString()!.Trim();
+    Console.WriteLine($"sensor1 publishing: curl exit {refused.GetProperty("exitCode")}, {curlError}; CONNACK return code {connack.Body[1]}");
     return 0;
 }
 
 // The sensor publishes three readings; each publish is one connection. Then the dashboards subscribe.
-await Client("sensor1:s1pass", "plant/line1/temp", "21.5");
-await Client("sensor1:s1pass", "plant/line2/temp", "19.0");
-await Client("sensor1:s1pass", "plant/line1/humidity", "40");
-await Missed("plant/line1/temp", "dash:dashpass", "plant/line1/temp");
-await Missed("plant/line2/temp", "dash:dashpass", "plant/line2/temp");
-await Missed("plant/line1/humidity", "dash:dashpass", "plant/line1/humidity");
-await Missed("plant/line1/temp", "guest:guestpass", "plant/line1/temp");
-await Missed("plant/line1/temp", "dash:dashpass", "plant/line1/tmp");
+await RunClientAsync("sensor1:s1pass", "plant/line1/temp", "21.5");
+await RunClientAsync("sensor1:s1pass", "plant/line2/temp", "19.0");
+await RunClientAsync("sensor1:s1pass", "plant/line1/humidity", "40");
+await DiagnoseMissedReadingAsync("plant/line1/temp", "dash:dashpass", "plant/line1/temp");
+await DiagnoseMissedReadingAsync("plant/line2/temp", "dash:dashpass", "plant/line2/temp");
+await DiagnoseMissedReadingAsync("plant/line1/humidity", "dash:dashpass", "plant/line1/humidity");
+await DiagnoseMissedReadingAsync("plant/line1/temp", "guest:guestpass", "plant/line1/temp");
+await DiagnoseMissedReadingAsync("plant/line1/temp", "dash:dashpass", "plant/line1/tmp");
 return 0;
 
-// One curl call: a publish with -d, else a subscribe. Waits (at most 10 s) for its exchange to end and returns its id.
-async Task<long> Client(string login, string topic, string? payload, Action<JsonElement>? seen = null)
+// One curl call: a publish with -d, else a subscribe. Waits (at most 10 s) for its exchange to end and returns
+// curl's answer and the exchange's id.
+async Task<(JsonElement CurlAnswer, long ExchangeId)> RunClientAsync(string login, string topic, string? payload)
 {
-    string[] arguments = payload is null ? ["-s", "-S", "-m", "10", "-u", login, broker + topic] : ["-s", "-S", "-m", "10", "-u", login, "-d", payload, broker + topic];
-    CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = arguments });
-    seen?.Invoke(JsonDocument.Parse(ran.Content.OfType<TextContentBlock>().Single().Text).RootElement.Clone());
+    string[] curlArguments = payload is null
+        ? ["-s", "-S", "-m", "10", "-u", login, brokerUrl + topic]
+        : ["-s", "-S", "-m", "10", "-u", login, "-d", payload, brokerUrl + topic];
+    CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
+    string answerText = ran.Content.OfType<TextContentBlock>().Single().Text;
+    JsonElement curlAnswer = JsonDocument.Parse(answerText).RootElement.Clone();
+
     CallToolResult ended = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
     {
-        ["server_id"] = server, ["kinds"] = new[] { "exchange_ended" }, ["after_sequence"] = lastSequence, ["timeout_ms"] = 10000,
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "exchange_ended" },
+        ["after_sequence"] = lastSequence,
+        ["timeout_ms"] = 10000,
     });
-    JsonElement end = ended.StructuredContent!.Value.GetProperty("event");
-    lastSequence = end.GetProperty("sequence").GetInt64();
-    return end.GetProperty("exchange_id").GetInt64();
+    JsonElement endEvent = ended.StructuredContent!.Value.GetProperty("event");
+    lastSequence = endEvent.GetProperty("sequence").GetInt64();
+    return (curlAnswer, endEvent.GetProperty("exchange_id").GetInt64());
 }
 
-// The diagnosis for one reading a subscriber expected on `topic`.
-async Task Missed(string topic, string login, string filter)
+// The diagnosis for one reading a subscriber expected on `expectedTopic`.
+async Task DiagnoseMissedReadingAsync(string expectedTopic, string login, string filter)
 {
-    JsonElement answer = default;
-    long subscriber = await Client(login, filter, null, a => answer = a);
-    JsonElement output = answer.GetProperty("standardOutput");
-    int got = output.GetProperty("totalBytes").GetInt32();
-    string error = answer.GetProperty("standardError").GetProperty("content").GetString()!.Trim();
-    Console.WriteLine($"{login.Split(':')[0]} on {filter}: curl exit {answer.GetProperty("exitCode")}, {got} bytes{(error == "" ? "" : ", " + error)}");
+    string accountName = login.Split(':')[0];
+    (JsonElement curlAnswer, long subscriberExchangeId) = await RunClientAsync(login, filter, null);
+    int receivedByteCount = curlAnswer.GetProperty("standardOutput").GetProperty("totalBytes").GetInt32();
+    string curlError = curlAnswer.GetProperty("standardError").GetProperty("content").GetString()!.Trim();
+    string errorSuffix = curlError == "" ? "" : ", " + curlError;
+    Console.WriteLine($"{accountName} on {filter}: curl exit {curlAnswer.GetProperty("exitCode")}, {receivedByteCount} bytes{errorSuffix}");
 
     // 1. The subscriber's side: what it asked for and what the broker granted (SUBACK 0x80 is a refusal).
-    var (subscribed, granted) = Packets(await Exchange(subscriber)).Aggregate(("", -1), (acc, p) =>
-        p.Type == 8 && p.Direction == "received" ? (Topic(p.Body, 2), acc.Item2) : p.Type == 9 && p.Direction == "sent" ? (acc.Item1, p.Body[2]) : acc);
-    Console.WriteLine($"  SUBSCRIBE {subscribed}, SUBACK 0x{granted:X2}");
-    if (granted == 0x80) { Console.WriteLine($"  why: the subscribe was refused; {login.Split(':')[0]} may not subscribe to {subscribed}"); return; }
+    List<Packet> subscriberPackets = PacketsOf(await GetExchangeAsync(subscriberExchangeId));
+    Packet? subscribe = subscriberPackets.LastOrDefault(packet => packet is { Type: SubscribeType, Direction: "received" });
+    Packet? suback = subscriberPackets.LastOrDefault(packet => packet is { Type: SubackType, Direction: "sent" });
+    string subscribedFilter = subscribe is null ? "" : TopicAt(subscribe.Body, 2);
+    int grantedCode = suback is null ? -1 : suback.Body[2];
+    Console.WriteLine($"  SUBSCRIBE {subscribedFilter}, SUBACK 0x{grantedCode:X2}");
+    if (grantedCode == SubackRefused)
+    {
+        Console.WriteLine($"  why: the subscribe was refused; {accountName} may not subscribe to {subscribedFilter}");
+        return;
+    }
 
     // 2. The store: is a message kept on the topic it expected?
-    CallToolResult retained = await surl.CallToolAsync("read_retained_message", new Dictionary<string, object?> { ["server_id"] = server, ["topic"] = topic });
-    JsonElement kept = retained.StructuredContent!.Value;
-    Console.WriteLine($"  retained on {topic}: {(kept.TryGetProperty("text", out JsonElement text) ? text.GetString() : "nothing")}");
-    if (subscribed != topic && kept.TryGetProperty("text", out _)) { Console.WriteLine($"  why: it subscribed to {subscribed}, not {topic}"); return; }
-    if (got > 0) { Console.WriteLine("  why: nothing missed"); return; }
+    CallToolResult retained = await surl.CallToolAsync("read_retained_message", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["topic"] = expectedTopic,
+    });
+    bool hasRetainedMessage = retained.StructuredContent!.Value.TryGetProperty("text", out JsonElement retainedText);
+    string retainedDescription = hasRetainedMessage ? retainedText.GetString()! : "nothing";
+    Console.WriteLine($"  retained on {expectedTopic}: {retainedDescription}");
+    if (subscribedFilter != expectedTopic && hasRetainedMessage)
+    {
+        Console.WriteLine($"  why: it subscribed to {subscribedFilter}, not {expectedTopic}");
+        return;
+    }
+
+    if (receivedByteCount > 0)
+    {
+        Console.WriteLine("  why: nothing missed");
+        return;
+    }
 
     // 3. The bus events for the topic, and 4. who published on it, from the PUBLISH packets the broker received.
+    List<string?> busChanges = await GetBusChangesAsync(expectedTopic);
+    string busChangesDescription = busChanges.Count == 0 ? "none" : string.Join(", ", busChanges);
+    Console.WriteLine($"  bus events for {expectedTopic}: {busChangesDescription}");
+    string publisher = await FindPublisherAsync(expectedTopic, subscriberExchangeId);
+    Console.WriteLine($"  PUBLISH on {expectedTopic} from: {publisher}");
+    Console.WriteLine("  why: " + ExplainMiss(publisher, busChanges, expectedTopic));
+}
+
+async Task<List<string?>> GetBusChangesAsync(string topic)
+{
     CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
-        ["server_id"] = server, ["kinds"] = new[] { "store_changed" }, ["store"] = "bus", ["name"] = topic,
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "store_changed" },
+        ["store"] = "bus",
+        ["name"] = topic,
     });
-    var changes = events.StructuredContent!.Value.GetProperty("events").EnumerateArray().Select(e => e.GetProperty("change").GetString()).ToList();
-    Console.WriteLine($"  bus events for {topic}: {(changes.Count == 0 ? "none" : string.Join(", ", changes))}");
+    return events.StructuredContent!.Value
+        .GetProperty("events")
+        .EnumerateArray()
+        .Select(busEvent => busEvent.GetProperty("change").GetString())
+        .ToList();
+}
+
+// The last account to publish on the topic in any exchange before the subscriber's, or "nobody".
+async Task<string> FindPublisherAsync(string topic, long subscriberExchangeId)
+{
     string publisher = "nobody";
-    for (long id = 1; id < subscriber; id++)
+    for (long exchangeId = 1; exchangeId < subscriberExchangeId; exchangeId++)
     {
-        if (Packets(await Exchange(id)).Any(p => p.Type == 3 && p.Direction == "received" && Topic(p.Body, 0) == topic))
+        List<Packet> packets = PacketsOf(await GetExchangeAsync(exchangeId));
+        bool hasPublishedOnTopic = packets.Any(packet => packet is { Type: PublishType, Direction: "received" } && TopicAt(packet.Body, 0) == topic);
+        if (hasPublishedOnTopic)
         {
-            publisher = await Account(id);
+            publisher = await GetLoginAccountAsync(exchangeId);
         }
     }
 
-    Console.WriteLine($"  PUBLISH on {topic} from: {publisher}");
-    Console.WriteLine("  why: " + (publisher == "nobody" ? "no client published on it"
-        : changes.Count == 0 ? $"the broker dropped the publish; {publisher} may not publish on {topic}"
-        : !changes.Contains("written") ? "the broker accepted the publish but did not retain it, so a subscriber that comes later gets nothing"
-        : "a message is kept; read the subscribe"));
+    return publisher;
 }
 
-async Task<JsonElement> Exchange(long id)
+async Task<JsonElement> GetExchangeAsync(long exchangeId)
 {
-    CallToolResult r = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = server, ["after_exchange_id"] = id - 1, ["max_exchanges"] = 1 });
-    return r.StructuredContent!.Value.GetProperty("exchanges")[0].Clone();
+    CallToolResult recorded = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["after_exchange_id"] = exchangeId - 1,
+        ["max_exchanges"] = 1,
+    });
+    return recorded.StructuredContent!.Value.GetProperty("exchanges")[0].Clone();
 }
 
-async Task<string> Account(long id)
+async Task<string> GetLoginAccountAsync(long exchangeId)
 {
-    CallToolResult r = await surl.CallToolAsync("get_events", new Dictionary<string, object?> { ["server_id"] = server, ["kinds"] = new[] { "login_judged" } });
-    return r.StructuredContent!.Value.GetProperty("events").EnumerateArray().First(e => e.GetProperty("exchange_id").GetInt64() == id).GetProperty("account").GetString()!;
+    CallToolResult judged = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "login_judged" },
+    });
+    JsonElement loginEvent = judged.StructuredContent!.Value
+        .GetProperty("events")
+        .EnumerateArray()
+        .First(judgedEvent => judgedEvent.GetProperty("exchange_id").GetInt64() == exchangeId);
+    return loginEvent.GetProperty("account").GetString()!;
+}
+
+static string ExplainMiss(string publisher, List<string?> busChanges, string topic)
+{
+    if (publisher == "nobody")
+    {
+        return "no client published on it";
+    }
+
+    if (busChanges.Count == 0)
+    {
+        return $"the broker dropped the publish; {publisher} may not publish on {topic}";
+    }
+
+    if (!busChanges.Contains("written"))
+    {
+        return "the broker accepted the publish but did not retain it, so a subscriber that comes later gets nothing";
+    }
+
+    return "a message is kept; read the subscribe";
+}
+
+static async Task<McpClient> StartHostAsync(string hostName, string rootVariable, string root)
+{
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = hostName,
+        Command = hostName,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = root },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
 }
 
 // MQTT control packets, each way: the chunks' bytes joined in order, then cut at each fixed header.
-static List<(string Direction, int Type, byte[] Body)> Packets(JsonElement exchange)
+static List<Packet> PacketsOf(JsonElement exchange)
 {
-    var packets = new List<(string, int, byte[])>();
+    var packets = new List<Packet>();
     foreach (string direction in new[] { "received", "sent" })
     {
-        byte[] bytes = exchange.GetProperty("chunks").EnumerateArray().Where(c => c.GetProperty("direction").GetString() == direction)
-            .SelectMany(c => c.GetProperty("encoding").GetString() == "base64" ? Convert.FromBase64String(c.GetProperty("data").GetString()!) : Encoding.UTF8.GetBytes(c.GetProperty("data").GetString()!)).ToArray();
-        for (int at = 0; at < bytes.Length;)
+        byte[] bytes = BytesSentOneWay(exchange, direction);
+        int packetStart = 0;
+        while (packetStart < bytes.Length)
         {
-            int type = bytes[at] >> 4, length = 0, shift = 0, i = at + 1;
-            do { length |= (bytes[i] & 0x7F) << shift; shift += 7; } while ((bytes[i++] & 0x80) != 0);
-            packets.Add((direction, type, bytes[i..(i + length)]));
-            at = i + length;
+            int packetType = bytes[packetStart] >> 4;
+            (int bodyLength, int bodyStart) = ReadRemainingLength(bytes, packetStart + 1);
+            packets.Add(new Packet(direction, packetType, bytes[bodyStart..(bodyStart + bodyLength)]));
+            packetStart = bodyStart + bodyLength;
         }
     }
 
     return packets;
 }
 
+static byte[] BytesSentOneWay(JsonElement exchange, string direction)
+{
+    return exchange
+        .GetProperty("chunks")
+        .EnumerateArray()
+        .Where(chunk => chunk.GetProperty("direction").GetString() == direction)
+        .SelectMany(DecodeChunk)
+        .ToArray();
+}
+
+static byte[] DecodeChunk(JsonElement chunk)
+{
+    string data = chunk.GetProperty("data").GetString()!;
+    bool isBase64 = chunk.GetProperty("encoding").GetString() == "base64";
+    return isBase64 ? Convert.FromBase64String(data) : Encoding.UTF8.GetBytes(data);
+}
+
+// The fixed header's remaining length: seven bits a byte, low first, while the top bit says another byte follows.
+static (int Length, int NextPosition) ReadRemainingLength(byte[] bytes, int position)
+{
+    int length = 0;
+    int shift = 0;
+    bool hasMoreBytes = true;
+    while (hasMoreBytes)
+    {
+        byte encodedByte = bytes[position];
+        position++;
+        length |= (encodedByte & 0x7F) << shift;
+        shift += 7;
+        hasMoreBytes = (encodedByte & 0x80) != 0;
+    }
+
+    return (length, position);
+}
+
 // A topic or filter: two bytes of length, then UTF-8 (in a SUBSCRIBE after the two-byte packet identifier).
-static string Topic(byte[] body, int at) => Encoding.UTF8.GetString(body, at + 2, body[at] << 8 | body[at + 1]);
+static string TopicAt(byte[] body, int position)
+{
+    int topicLength = body[position] << 8 | body[position + 1];
+    return Encoding.UTF8.GetString(body, position + 2, topicLength);
+}
+
+record Packet(string Direction, int Type, byte[] Body);

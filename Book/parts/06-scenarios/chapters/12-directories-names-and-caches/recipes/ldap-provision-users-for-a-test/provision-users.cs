@@ -13,101 +13,157 @@ using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
 string mode = args.Length > 0 ? args[0] : "";
+bool isDefaultMode = mode == "";
 
 // The users the test needs: uid, full name and the branch they sit under.
-var users = new List<(string Uid, string Name, string Branch)>
+var users = new List<TestUser>
 {
-    ("ann", "Ann Archer", "ou=people"), ("ben", "Ben Baker", "ou=people"), ("cat", "Cat Carter", "ou=people"),
+    new("ann", "Ann Archer", "ou=people"),
+    new("ben", "Ben Baker", "ou=people"),
+    new("cat", "Cat Carter", "ou=people"),
 };
 if (mode == "bad-batch")
 {
-    users.Add(("dan", "Dan Dyer", "ou=contractors"));
-}
-
-// One LDIF batch: the top of the tree, then one entry per user.
-var ldif = new StringBuilder("""
-    dn: dc=example,dc=com
-    objectClass: domain
-    dc: example
-
-    dn: ou=people,dc=example,dc=com
-    objectClass: organizationalUnit
-    ou: people
-
-    """);
-foreach (var (uid, name, branch) in users)
-{
-    ldif.Append($"\ndn: uid={uid},{branch},dc=example,dc=com\nobjectClass: inetOrgPerson\nuid: {uid}\ncn: {name}\nsn: {name.Split(' ')[1]}\nuserPassword: {uid}-pass\n");
+    users.Add(new("dan", "Dan Dyer", "ou=contractors"));
 }
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
 // The server: an empty directory that anyone may search, except in strict mode.
+bool shouldAllowAnonymous = mode != "strict";
+string[] serverOptions = shouldAllowAnonymous ? ["--allow-anonymous"] : [];
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "ldap://127.0.0.1:0" },
-    ["arguments"] = mode == "strict" ? Array.Empty<string>() : new[] { "--allow-anonymous" },
+    ["arguments"] = serverOptions,
 });
-string id = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+JsonElement startAnswer = started.StructuredContent!.Value;
+string serverId = startAnswer.GetProperty("server_id").GetString()!;
+string serverUrl = startAnswer.GetProperty("bound_urls")[0].GetString()!;
 
 CallToolResult added = await surl.CallToolAsync("add_ldap_entries", new Dictionary<string, object?>
 {
-    ["server_id"] = id, ["ldif"] = ldif.ToString(),
+    ["server_id"] = serverId,
+    ["ldif"] = BuildLdifBatch(users),
 });
-Console.WriteLine(added.IsError == true ? "added: refused" : $"added: entry_count {added.StructuredContent!.Value.GetProperty("entry_count")}");
-
-if (added.IsError != true)
+bool wasBatchRefused = added.IsError == true;
+if (wasBatchRefused)
 {
-    // Wait, at most 10 seconds, for the batch to be recorded, then read the directory back.
-    CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
-    {
-        ["server_id"] = id, ["kinds"] = new[] { "store_changed" }, ["store"] = "directory",
-        ["name"] = $"uid={users[^1].Uid},ou=people,dc=example,dc=com", ["timeout_ms"] = 10000,
-    });
-    Console.WriteLine($"recorded: {(waited.StructuredContent!.Value.TryGetProperty("event", out JsonElement e) ? e.GetProperty("change").GetString() : "nothing")}");
+    Console.WriteLine("added: refused");
+}
+else
+{
+    Console.WriteLine($"added: entry_count {added.StructuredContent!.Value.GetProperty("entry_count")}");
+    Console.WriteLine($"recorded: {await WaitForBatchAsync(users[^1])}");
 }
 
-// read_directory answers {"ldif": ...}, the directory as LDIF text.
-string exported = (await surl.CallToolAsync("read_directory", new Dictionary<string, object?> { ["server_id"] = id }))
-    .StructuredContent!.Value.GetProperty("ldif").GetString()!;
-string[] dns = exported.Replace("\r", "").Split('\n').Where(l => l.StartsWith("dn: ")).Select(l => l[4..]).ToArray();
-Console.WriteLine($"read back: {dns.Length} [{string.Join(" | ", dns)}]");
-Console.WriteLine($"read back: userPassword {(exported.Contains("userPassword") ? "present" : "absent")}");
+await PrintDirectoryReadBackAsync();
 
-foreach (var (uid, _, _) in users.Take(3))
+foreach (TestUser user in users.Take(3))
 {
-    Console.WriteLine($"search {uid}: {await Search($"dc=example,dc=com?cn?sub?(uid={uid})")}");
+    Console.WriteLine($"search {user.Uid}: {await SearchAsync($"dc=example,dc=com?cn?sub?(uid={user.Uid})")}");
 }
 
-if (mode == "")
+if (isDefaultMode)
 {
     // Between tests: a reset returns the directory to how the server started, empty.
-    await surl.CallToolAsync("reset_server", new Dictionary<string, object?> { ["server_id"] = id });
-    Console.WriteLine($"after reset, search ann: {await Search("dc=example,dc=com?cn?sub?(uid=ann)")}");
+    await surl.CallToolAsync("reset_server", new Dictionary<string, object?> { ["server_id"] = serverId });
+    Console.WriteLine($"after reset, search ann: {await SearchAsync("dc=example,dc=com?cn?sub?(uid=ann)")}");
 }
 
 return 0;
 
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
+{
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
+
+// One LDIF batch: the top of the tree, then one entry per user.
+static string BuildLdifBatch(IEnumerable<TestUser> users)
+{
+    var ldif = new StringBuilder("""
+        dn: dc=example,dc=com
+        objectClass: domain
+        dc: example
+
+        dn: ou=people,dc=example,dc=com
+        objectClass: organizationalUnit
+        ou: people
+
+        """);
+    foreach (TestUser user in users)
+    {
+        ldif.Append(DescribeUserEntry(user));
+    }
+
+    return ldif.ToString();
+}
+
+static string DescribeUserEntry(TestUser user)
+{
+    string surname = user.FullName.Split(' ')[1];
+    return $"\ndn: uid={user.Uid},{user.Branch},dc=example,dc=com\n"
+        + "objectClass: inetOrgPerson\n"
+        + $"uid: {user.Uid}\n"
+        + $"cn: {user.FullName}\n"
+        + $"sn: {surname}\n"
+        + $"userPassword: {user.Uid}-pass\n";
+}
+
+// Wait, at most 10 seconds, for the batch to be recorded: the change to the last user's entry.
+async Task<string?> WaitForBatchAsync(TestUser lastUser)
+{
+    CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "store_changed" },
+        ["store"] = "directory",
+        ["name"] = $"uid={lastUser.Uid},ou=people,dc=example,dc=com",
+        ["timeout_ms"] = 10000,
+    });
+    bool hasEvent = waited.StructuredContent!.Value.TryGetProperty("event", out JsonElement recordedEvent);
+    if (!hasEvent)
+    {
+        return "nothing";
+    }
+
+    return recordedEvent.GetProperty("change").GetString();
+}
+
+// read_directory answers {"ldif": ...}, the directory as LDIF text.
+async Task PrintDirectoryReadBackAsync()
+{
+    CallToolResult read = await surl.CallToolAsync("read_directory", new Dictionary<string, object?> { ["server_id"] = serverId });
+    string exported = read.StructuredContent!.Value.GetProperty("ldif").GetString()!;
+    string[] distinguishedNames = exported
+        .Replace("\r", "")
+        .Split('\n')
+        .Where(line => line.StartsWith("dn: "))
+        .Select(line => line[4..])
+        .ToArray();
+    Console.WriteLine($"read back: {distinguishedNames.Length} [{string.Join(" | ", distinguishedNames)}]");
+
+    string passwordAttribute = exported.Contains("userPassword") ? "present" : "absent";
+    Console.WriteLine($"read back: userPassword {passwordAttribute}");
+}
+
 // One anonymous search (an empty name and password, curl's -u :) through curl-mcp's curl tool.
 // The entries print as one line, so the layout of the LDAP library underneath does not matter;
 // a failure prints curl's exit code.
-async Task<string> Search(string search)
+async Task<string> SearchAsync(string search)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
-        ["args"] = new[] { "-s", "-S", "-u", ":", url + search },
+        ["args"] = new[] { "-s", "-S", "-u", ":", serverUrl + search },
     });
     using JsonDocument answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);
     int exitCode = answer.RootElement.GetProperty("exitCode").GetInt32();
@@ -116,10 +172,40 @@ async Task<string> Search(string search)
         return $"curl exit {exitCode}";
     }
 
-    JsonElement output = answer.RootElement.GetProperty("standardOutput");
-    string text = output.ValueKind == JsonValueKind.Object ? output.GetProperty("content").GetString() ?? "" : "";
-    string[] entries = text.Replace("\r", "").Split("DN: ", StringSplitOptions.RemoveEmptyEntries)
-        .Select(e => string.Join(", ", e.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim())))
-        .Order().ToArray();
-    return $"{entries.Length} [{string.Join(" | ", entries)}]";
+    string[] entries = DescribeEntriesSorted(ReadStandardOutput(answer.RootElement));
+    string entryList = string.Join(" | ", entries);
+    return $"{entries.Length} [{entryList}]";
 }
+
+// standardOutput is null when curl wrote nothing to it.
+static string ReadStandardOutput(JsonElement answer)
+{
+    JsonElement standardOutput = answer.GetProperty("standardOutput");
+    if (standardOutput.ValueKind is not JsonValueKind.Object)
+    {
+        return "";
+    }
+
+    return standardOutput.GetProperty("content").GetString() ?? "";
+}
+
+static string[] DescribeEntriesSorted(string searchOutput)
+{
+    return searchOutput
+        .Replace("\r", "")
+        .Split("DN: ", StringSplitOptions.RemoveEmptyEntries)
+        .Select(DescribeEntryOnOneLine)
+        .Order()
+        .ToArray();
+}
+
+static string DescribeEntryOnOneLine(string entry)
+{
+    IEnumerable<string> lines = entry
+        .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+        .Select(line => line.Trim());
+    return string.Join(", ", lines);
+}
+
+// A user the test needs: the uid, the full name, and the branch of the tree the entry sits under.
+record TestUser(string Uid, string FullName, string Branch);

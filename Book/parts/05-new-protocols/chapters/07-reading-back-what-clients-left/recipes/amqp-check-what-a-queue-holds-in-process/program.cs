@@ -14,96 +14,126 @@ using Curl.Api;
 using Curl.Api.Errors;
 using Surl.Api;
 
-string which = args.Length > 0 ? args[0] : "queued";
+string scenario = args.Length > 0 ? args[0] : "queued";
 
 // One server, one bus: the app queues over STOMP, a worker reads over AMQP, and both reach the queue jobs.
 var options = new SurlServerOptions
 {
     ListenUrls = { "stomp://127.0.0.1:0", "amqp://127.0.0.1:0" },
-    AllowAnonymous = which != "no-anonymous",
+    AllowAnonymous = scenario != "no-anonymous",
 };
 options.Queues.Add("jobs");
-await using var server = await SurlServer.StartAsync(options);
+await using SurlServer server = await SurlServer.StartAsync(options);
 await using CurlClient client = CurlClient.Create();
+Uri stompUrl = server.BoundUrls[0];
+Uri amqpUrl = server.BoundUrls[1];
 
-// The app under test queues three jobs, in this order.
-string[] queued = ["resize cat.png", "resize dog.png", "mail ann"];
-string destination = which == "wrong-queue" ? "job" : "jobs";
-try
-{
-    foreach (string job in queued)
-    {
-        await Send(destination, job);
-    }
+string[] queuedJobs = ["resize cat.png", "resize dog.png", "mail ann"];
+string appQueueName = scenario == "wrong-queue" ? "job" : "jobs";
+await QueueJobsAsApp(appQueueName, queuedJobs);
 
-    Console.WriteLine($"app queued {queued.Length} jobs");
-}
-catch (CurlException refused)
+string[] expectedJobs = queuedJobs;
+if (scenario == "taken")
 {
-    Console.WriteLine($"app could not queue: curl error {(int)refused.Code}");
+    await TakeOneJobAsWorker();
+    expectedJobs = queuedJobs[1..];
 }
 
-if (which == "taken")
+if (scenario == "paging")
 {
-    // A worker takes the first job off the queue, as curl does with amqp://.
-    CurlResponse took = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{server.BoundUrls[1]}%2F/jobs"), CancellationToken.None);
-    await using Stream body = took.Body;
-    Console.WriteLine($"worker took {await new StreamReader(body).ReadToEndAsync()}");
-    queued = queued[1..];  // what the test now expects
-}
-
-if (which == "paging")
-{
-    // Two at a time: after_position -1 is the start, and each page names the position to go on from.
-    int after = -1;
-    while (true)
-    {
-        SurlQueuePage page = await Browse(after, 2);
-        Console.WriteLine($"page after {after}: {string.Join(", ", page.Messages.Select(m => $"{m.Position} {Text(m)}"))} (more: {page.HasMore})");
-        if (!page.HasMore)
-        {
-            return 0;
-        }
-
-        after = page.Messages[^1].Position;
-    }
+    await BrowseTwoAtATime();
+    return 0;
 }
 
 // The check: what the queue holds, in order, without taking anything.
-SurlQueuePage held = await Browse(-1, 100);
+SurlQueuePage held = await BrowseJobs(-1, 100);
 Console.WriteLine($"browse: ready {held.ReadyCount}, in flight {held.InFlightCount}");
 foreach (SurlQueueMessage message in held.Messages)
 {
-    Console.WriteLine($"  {message.Position} {Text(message)}");
+    Console.WriteLine($"  {message.Position} {TextOf(message)}");
 }
 
-SurlQueuePage again = await Browse(-1, 100);
-Console.WriteLine($"browse again: ready {again.ReadyCount}");
+SurlQueuePage browsedAgain = await BrowseJobs(-1, 100);
+Console.WriteLine($"browse again: ready {browsedAgain.ReadyCount}");
 
-bool same = held.Messages.Select(Text).SequenceEqual(queued);
-Console.WriteLine($"queue holds exactly what the test expects: {same}");
-if (which == "wrong-queue")
+bool holdsExactlyWhatIsExpected = held.Messages
+    .Select(TextOf)
+    .SequenceEqual(expectedJobs);
+Console.WriteLine($"queue holds exactly what the test expects: {holdsExactlyWhatIsExpected}");
+if (scenario == "wrong-queue")
 {
-    // The server made a queue of the app's name: the three jobs are there, in a queue nobody reads.
-    SurlQueuePage strayed = await server.Messages.BrowseQueueAsync("job", -1, 100, CancellationToken.None);
-    Console.WriteLine($"queue job: ready {strayed.ReadyCount}");
+    await ShowStrayQueue();
 }
 
-return same ? 0 : 1;
+return holdsExactlyWhatIsExpected ? 0 : 1;
 
-// Browsing reads the queue and takes nothing; the page is a snapshot, in delivery order.
-Task<SurlQueuePage> Browse(int afterPosition, int limit) =>
-    server.Messages.BrowseQueueAsync("jobs", afterPosition, limit, CancellationToken.None);
+// The app under test queues three jobs, in this order.
+async Task QueueJobsAsApp(string queueName, string[] jobs)
+{
+    try
+    {
+        foreach (string job in jobs)
+        {
+            await SendOverStomp(queueName, job);
+        }
 
-static string Text(SurlQueueMessage message) => Encoding.UTF8.GetString(message.Payload.Span);
+        Console.WriteLine($"app queued {jobs.Length} jobs");
+    }
+    catch (CurlException refused)
+    {
+        Console.WriteLine($"app could not queue: curl error {(int)refused.Code}");
+    }
+}
 
 // The app's side: one STOMP SEND to /queue/<name>. The URL path is the destination, the body is the message.
-async Task Send(string queue, string text)
+async Task SendOverStomp(string queueName, string text)
 {
-    var send = new CurlRequest(HttpMethod.Post, $"{server.BoundUrls[0]}queue/{queue}")
+    var send = new CurlRequest(HttpMethod.Post, $"{stompUrl}queue/{queueName}")
     {
         Body = CurlContent.FromBytes(Encoding.UTF8.GetBytes(text)),
     };
     CurlResponse response = await client.SendAsync(send, CancellationToken.None);
     await response.Body.DisposeAsync();
 }
+
+// A worker takes the first job off the queue, as curl does with amqp://.
+async Task TakeOneJobAsWorker()
+{
+    var take = new CurlRequest(HttpMethod.Get, $"{amqpUrl}%2F/jobs");
+    CurlResponse took = await client.SendAsync(take, CancellationToken.None);
+    await using Stream body = took.Body;
+    string job = await new StreamReader(body).ReadToEndAsync();
+    Console.WriteLine($"worker took {job}");
+}
+
+// Two at a time: after_position -1 is the start, and each page names the position to go on from.
+async Task BrowseTwoAtATime()
+{
+    int afterPosition = -1;
+    while (true)
+    {
+        SurlQueuePage page = await BrowseJobs(afterPosition, 2);
+        IEnumerable<string> listed = page.Messages
+            .Select(message => $"{message.Position} {TextOf(message)}");
+        Console.WriteLine($"page after {afterPosition}: {string.Join(", ", listed)} (more: {page.HasMore})");
+        if (!page.HasMore)
+        {
+            return;
+        }
+
+        afterPosition = page.Messages[^1].Position;
+    }
+}
+
+// The server made a queue of the app's name: the three jobs are there, in a queue nobody reads.
+async Task ShowStrayQueue()
+{
+    SurlQueuePage strayed = await server.Messages.BrowseQueueAsync("job", -1, 100, CancellationToken.None);
+    Console.WriteLine($"queue job: ready {strayed.ReadyCount}");
+}
+
+// Browsing reads the queue and takes nothing; the page is a snapshot, in delivery order.
+Task<SurlQueuePage> BrowseJobs(int afterPosition, int limit) =>
+    server.Messages.BrowseQueueAsync("jobs", afterPosition, limit, CancellationToken.None);
+
+static string TextOf(SurlQueueMessage message) => Encoding.UTF8.GetString(message.Payload.Span);

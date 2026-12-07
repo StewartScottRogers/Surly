@@ -25,39 +25,51 @@ var options = new SurlServerOptions
 };
 options.Files["health.txt"] = "ok\n"u8.ToArray();
 await using SurlServer environment = await SurlServer.StartAsync(options);
-Uri http = environment.BoundUrls[0], ftp = environment.BoundUrls[1], imap = environment.BoundUrls[3];
+Uri httpUrl = environment.BoundUrls[0];
+Uri ftpUrl = environment.BoundUrls[1];
+Uri imapUrl = environment.BoundUrls[3];
 
-int result;
-switch (mode)
+if (mode == "hung")
 {
-    case "hung":
-        // An SMTP listener that holds every connection for a minute before it says anything.
-        var hungOptions = new SurlServerOptions { ListenUrls = { "smtp://127.0.0.1:0" } };
-        hungOptions.Faults.Add(SurlFault.Delay(TimeSpan.FromMinutes(1)));
-        await using (SurlServer hung = await SurlServer.StartAsync(hungOptions))
-        {
-            result = await Smoke(http, hung.BoundUrl, imap);
-        }
-
-        break;
-
-    case "gone":
-        // A server that was started and stopped: nothing listens at its URL any more.
-        SurlServer stopped = await SurlServer.StartAsync(new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" } });
-        Uri gone = stopped.BoundUrl;
-        await stopped.DisposeAsync();
-        result = await Smoke(gone, ftp);
-        break;
-
-    default:
-        result = await Smoke([.. environment.BoundUrls]);
-
-        // What the server saw: one exchange per listener.
-        Console.WriteLine("exchanges: " + string.Join(", ", environment.Exchanges.GroupBy(x => x.Scheme).Select(g => $"{g.Key} {g.Count()}")));
-        break;
+    return await SmokeWithAHungListener(httpUrl, imapUrl);
 }
 
-return result;
+if (mode == "gone")
+{
+    Uri goneUrl = await UrlOfAStoppedServer();
+    return await Smoke(goneUrl, ftpUrl);
+}
+
+int smokeExitCode = await Smoke([.. environment.BoundUrls]);
+PrintTheExchangesPerScheme(environment);
+return smokeExitCode;
+
+// An SMTP listener that holds every connection for a minute before it says anything.
+static async Task<int> SmokeWithAHungListener(Uri httpUrl, Uri imapUrl)
+{
+    var hungOptions = new SurlServerOptions { ListenUrls = { "smtp://127.0.0.1:0" } };
+    hungOptions.Faults.Add(SurlFault.Delay(TimeSpan.FromMinutes(1)));
+    await using SurlServer hung = await SurlServer.StartAsync(hungOptions);
+    return await Smoke(httpUrl, hung.BoundUrl, imapUrl);
+}
+
+// A server that was started and stopped: nothing listens at its URL any more.
+static async Task<Uri> UrlOfAStoppedServer()
+{
+    SurlServer stopped = await SurlServer.StartAsync(new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" } });
+    Uri goneUrl = stopped.BoundUrl;
+    await stopped.DisposeAsync();
+    return goneUrl;
+}
+
+// What the server saw: one exchange per listener.
+static void PrintTheExchangesPerScheme(SurlServer environmentServer)
+{
+    IEnumerable<string> exchangesPerScheme = environmentServer.Exchanges
+        .GroupBy(exchange => exchange.Scheme)
+        .Select(schemeGroup => $"{schemeGroup.Key} {schemeGroup.Count()}");
+    Console.WriteLine("exchanges: " + string.Join(", ", exchangesPerScheme));
+}
 
 // One quick request to each URL in turn, in its own protocol: a GET over HTTP, a NOOP over the
 // others. A listener passes if it answers at all, a refusal included. The first that does not
@@ -66,11 +78,11 @@ static async Task<int> Smoke(params Uri[] urls)
 {
     foreach (Uri url in urls)
     {
-        HttpMethod ask = url.Scheme == "http" ? HttpMethod.Get : new HttpMethod("NOOP");
+        HttpMethod request = url.Scheme == "http" ? HttpMethod.Get : new HttpMethod("NOOP");
         try
         {
             await using CurlClient client = CurlClient.Create(new CurlClientOptions { Timeout = TimeSpan.FromSeconds(3) });
-            CurlResponse response = await client.SendAsync(new CurlRequest(ask, url.ToString()), CancellationToken.None);
+            CurlResponse response = await client.SendAsync(new CurlRequest(request, url.ToString()), CancellationToken.None);
             await response.Body.DisposeAsync();
             Console.WriteLine($"ok {url.Scheme}: {response.StatusCode}");
         }

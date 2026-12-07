@@ -17,18 +17,18 @@ using Curl.Api;
 using Curl.Api.Errors;
 using Surl.Api;
 
-string which = args.Length > 0 ? args[0] : "transfer";
-bool allowed = !which.StartsWith("refused-by-default");
+string scenario = args.Length > 0 ? args[0] : "transfer";
+bool areTransfersAllowed = !scenario.StartsWith("refused-by-default");
 
 // The server: DNS on a free port of the loopback address, UDP and TCP on it. --allow-zone-transfer has no
 // property, so it goes through AdditionalArguments in surl's own words.
 var options = new SurlServerOptions { ListenUrls = { "dns://127.0.0.1:0" } };
-if (allowed)
+if (areTransfersAllowed)
 {
     options.AdditionalArguments.Add("--allow-zone-transfer");
 }
 
-await using var server = await SurlServer.StartAsync(options);
+await using SurlServer server = await SurlServer.StartAsync(options);
 await server.Zones.AddZoneAsync("example.test", """
     $ORIGIN example.test.
     $TTL 300
@@ -40,12 +40,14 @@ await server.Zones.AddZoneAsync("example.test", """
     """);
 
 // The request: AXFR as the type, the transport and the JSON switch in Dns.
-string name = which == "not-an-apex" ? "mail.example.test" : "example.test";
-string type = which == "no-incremental-type" ? "IXFR" : "AXFR";
-string transport = which is "refused-by-default-udp" or "refused-over-udp" ? "udp" : "tcp";
+string name = scenario == "not-an-apex" ? "mail.example.test" : "example.test";
+string type = scenario == "no-incremental-type" ? "IXFR" : "AXFR";
+bool shouldAskOverUdp = scenario is "refused-by-default-udp" or "refused-over-udp";
+string transport = shouldAskOverUdp ? "udp" : "tcp";
+bool wantsTextAnswer = scenario == "text-answer";
 var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{name}?type={type}")
 {
-    Dns = new CurlDnsOptions { Transport = transport, Json = which != "text-answer" },
+    Dns = new CurlDnsOptions { Transport = transport, Json = !wantsTextAnswer },
 };
 
 await using CurlClient client = CurlClient.Create();
@@ -61,25 +63,43 @@ catch (CurlException refused)
 }
 
 await using Stream body = response.Body;
-string text = await new StreamReader(body).ReadToEndAsync();
+string answerText = await new StreamReader(body).ReadToEndAsync();
 
-if (which == "text-answer")
+if (wantsTextAnswer)
 {
-    // The text form: a header line that counts the answers, then a tab-separated line per record.
-    string[] lines = text.Split('\n');
-    Console.WriteLine(lines.Single(l => l.StartsWith(";; flags:")));
-    string[] records = lines.SkipWhile(l => l != ";; ANSWER SECTION:").Skip(1).TakeWhile(l => l != "").ToArray();
-    Console.WriteLine($"first: {records[0].Split('\t')[3]}, last: {records[^1].Split('\t')[3]}");
+    PrintTextAnswer(answerText);
     return 0;
 }
 
-// The JSON form: the status, then one entry per record.
-using JsonDocument answer = JsonDocument.Parse(text);
-JsonElement[] answers = answer.RootElement.GetProperty("answer").EnumerateArray().ToArray();
-Console.WriteLine($"{answer.RootElement.GetProperty("status")}: {answers.Length} records");
-foreach (JsonElement record in answers)
+PrintJsonAnswer(answerText);
+return 0;
+
+// The text form: a header line that counts the answers, then a tab-separated line per record.
+static void PrintTextAnswer(string answerText)
 {
-    Console.WriteLine($"{record.GetProperty("name")} {record.GetProperty("type")}");
+    string[] lines = answerText.Split('\n');
+    string flagsLine = lines.Single(line => line.StartsWith(";; flags:"));
+    Console.WriteLine(flagsLine);
+
+    string[] records = lines
+        .SkipWhile(line => line != ";; ANSWER SECTION:")
+        .Skip(1)
+        .TakeWhile(line => line != "")
+        .ToArray();
+    string firstType = records[0].Split('\t')[3];
+    string lastType = records[^1].Split('\t')[3];
+    Console.WriteLine($"first: {firstType}, last: {lastType}");
 }
 
-return 0;
+// The JSON form: the status, then one entry per record.
+static void PrintJsonAnswer(string answerJson)
+{
+    using JsonDocument answer = JsonDocument.Parse(answerJson);
+    JsonElement[] records = answer.RootElement.GetProperty("answer").EnumerateArray().ToArray();
+    JsonElement status = answer.RootElement.GetProperty("status");
+    Console.WriteLine($"{status}: {records.Length} records");
+    foreach (JsonElement record in records)
+    {
+        Console.WriteLine($"{record.GetProperty("name")} {record.GetProperty("type")}");
+    }
+}

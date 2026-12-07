@@ -28,51 +28,100 @@ var options = new SurlServerOptions
 };
 options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
 await using SurlServer server = await SurlServer.StartAsync(options);
-int httpPort = server.BoundUrls[0].Port, ftpPort = server.BoundUrls[1].Port, socksPort = server.BoundUrls[2].Port;
+int httpPort = server.BoundUrls[0].Port;
+int ftpPort = server.BoundUrls[1].Port;
+int socksPort = server.BoundUrls[2].Port;
 
 // An FTP service as surl starts by default: no anonymous login.
 await using SurlServer locked = await SurlServer.StartAsync(new SurlServerOptions { ListenUrls = { "ftp://localhost:0" } });
 int lockedPort = locked.BoundUrl.Port;
 
+string[] targets = mode == "locked"
+    ? [$"ftp://localhost:{lockedPort}/hello.txt"]
+    : [$"http://localhost:{httpPort}/hello.txt", $"ftp://localhost:{ftpPort}/hello.txt"];
+await CallEachThroughProxy(targets);
+
+await server.StopAsync();
+PrintProxyConnections(log.ToString());
+return 0;
+
 // The client: every call goes through the proxy, which resolves localhost (socks5h).
-await using (CurlClient client = CurlClient.Create(new CurlClientOptions
+async Task CallEachThroughProxy(string[] targetUrls)
 {
-    Proxy = new CurlProxyOptions { Proxy = $"socks5h://127.0.0.1:{socksPort}" },
-    Timeout = TimeSpan.FromSeconds(20),
-}))
-{
-    string[] targets = mode == "locked"
-        ? [$"ftp://localhost:{lockedPort}/hello.txt"]
-        : [$"http://localhost:{httpPort}/hello.txt", $"ftp://localhost:{ftpPort}/hello.txt"];
-    foreach (string target in targets)
+    var clientOptions = new CurlClientOptions
     {
-        try
-        {
-            CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, target), CancellationToken.None);
-            await using Stream body = response.Body;
-            Console.WriteLine($"{target[..target.IndexOf(':')]}: {(await new StreamReader(body).ReadToEndAsync()).TrimEnd()}");
-        }
-        catch (CurlException failure)
-        {
-            Console.WriteLine($"{target[..target.IndexOf(':')]}: CurlException {failure.Code} ({(int)failure.Code})");
-        }
+        Proxy = new CurlProxyOptions { Proxy = $"socks5h://127.0.0.1:{socksPort}" },
+        Timeout = TimeSpan.FromSeconds(20),
+    };
+    await using CurlClient client = CurlClient.Create(clientOptions);
+    foreach (string target in targetUrls)
+    {
+        string scheme = target[..target.IndexOf(':')];
+        string outcome = await Fetch(client, target);
+        Console.WriteLine($"{scheme}: {outcome}");
     }
 }
 
-// The proxy's record: each "Connected to" line of its log, named by the port it went to. The FTP
-// passive port is the one in the FTP service's 229 reply.
-await server.StopAsync();
-string text = log.ToString();
-Match passive = Regex.Match(text, @"229 Entering Extended Passive Mode \(\|\|\|(\d+)\|\)");
-foreach (Match connected in Regex.Matches(text, @"\* Connected to localhost:(\d+); answered 05 00\."))
+async Task<string> Fetch(CurlClient client, string target)
 {
-    int port = int.Parse(connected.Groups[1].Value);
-    string what = port == httpPort ? "the HTTP service"
-        : port == ftpPort ? "the FTP service"
-        : port == lockedPort ? "the locked FTP service"
-        : passive.Success && port == int.Parse(passive.Groups[1].Value) ? "the FTP passive port from the 229 reply"
-        : $"port {port}";
-    Console.WriteLine($"proxy connected to {what}");
+    try
+    {
+        CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, target), CancellationToken.None);
+        await using Stream body = response.Body;
+        string text = await new StreamReader(body).ReadToEndAsync();
+        return text.TrimEnd();
+    }
+    catch (CurlException failure)
+    {
+        return $"CurlException {failure.Code} ({(int)failure.Code})";
+    }
 }
 
-return 0;
+// The proxy's record: each "Connected to" line of its log, read once the server has stopped.
+void PrintProxyConnections(string logText)
+{
+    int? passivePort = PassivePortFromReply(logText);
+    MatchCollection connections = Regex.Matches(logText, @"\* Connected to localhost:(\d+); answered 05 00\.");
+    foreach (Match connected in connections)
+    {
+        int port = int.Parse(connected.Groups[1].Value);
+        Console.WriteLine($"proxy connected to {DescribePort(port, passivePort)}");
+    }
+}
+
+// The FTP passive port is the one in the FTP service's 229 reply.
+int? PassivePortFromReply(string logText)
+{
+    Match passiveReply = Regex.Match(logText, @"229 Entering Extended Passive Mode \(\|\|\|(\d+)\|\)");
+    if (!passiveReply.Success)
+    {
+        return null;
+    }
+
+    return int.Parse(passiveReply.Groups[1].Value);
+}
+
+string DescribePort(int port, int? passivePort)
+{
+    if (port == httpPort)
+    {
+        return "the HTTP service";
+    }
+
+    if (port == ftpPort)
+    {
+        return "the FTP service";
+    }
+
+    if (port == lockedPort)
+    {
+        return "the locked FTP service";
+    }
+
+    if (port == passivePort)
+    {
+        return "the FTP passive port from the 229 reply";
+    }
+
+    return $"port {port}";
+}

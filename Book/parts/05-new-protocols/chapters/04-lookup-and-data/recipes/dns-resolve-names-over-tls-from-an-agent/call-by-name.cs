@@ -17,24 +17,16 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "solution";
+string scenario = args.Length > 0 ? args[0] : "solution";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // DNS over TLS on one free port, with the certificate setup made unless the case says otherwise;
 // the service on another.
-string[] serverArgs = which switch
+string[] serverArguments = scenario switch
 {
     "no-certificate" => ["--dns-transport", "tls"],
     "self-signed" => ["--self-signed", "--dns-transport", "tls"],
@@ -43,83 +35,131 @@ string[] serverArgs = which switch
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "dns://127.0.0.1:0", "http://127.0.0.1:0" },
-    ["arguments"] = serverArgs,
+    ["arguments"] = serverArguments,
     ["files"] = new Dictionary<string, string> { ["status.txt"] = "orders api: up\n" },
 });
 if (started.IsError == true)
 {
-    Console.WriteLine($"start refused: exit {started.StructuredContent!.Value.GetProperty("exit_code").GetInt32()}");
-    Console.WriteLine(started.Content.OfType<TextContentBlock>().First().Text.TrimEnd());
+    int startExitCode = started.StructuredContent!.Value.GetProperty("exit_code").GetInt32();
+    string startMessage = started.Content.OfType<TextContentBlock>().First().Text;
+    Console.WriteLine($"start refused: exit {startExitCode}");
+    Console.WriteLine(startMessage.TrimEnd());
     return 1;
 }
 
-string id = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string dns = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
-int httpPort = new Uri(started.StructuredContent!.Value.GetProperty("bound_urls")[1].GetString()!).Port;
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string dnsUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
+string httpUrl = startedServer.GetProperty("bound_urls")[1].GetString()!;
+int httpPort = new Uri(httpUrl).Port;
+
+const string Zone =
+    "$ORIGIN example.test.\n" +
+    "$TTL 300\n" +
+    "@ IN SOA ns1.example.test. hostmaster.example.test. 1 3600 600 86400 300\n" +
+    "@ IN NS ns1.example.test.\n" +
+    "api IN A 127.0.0.1\n";
+
 await surl.CallToolAsync("add_dns_zone", new Dictionary<string, object?>
 {
-    ["server_id"] = id,
+    ["server_id"] = serverId,
     ["apex"] = "example.test",
-    ["zone_text"] = "$ORIGIN example.test.\n$TTL 300\n@ IN SOA ns1.example.test. hostmaster.example.test. 1 3600 600 86400 300\n@ IN NS ns1.example.test.\napi IN A 127.0.0.1\n",
+    ["zone_text"] = Zone,
 });
-string name = which is "not-in-zone" or "resolver-not-in-zone" ? "old-api.example.test" : "api.example.test";
-string url = $"http://{name}:{httpPort}/status.txt";
-string resolver = new Uri(dns).Authority;
 
-if (which is "solution" or "resolver-not-in-zone" or "resolver-untrusted")
+bool isNameOutsideZone = scenario is "not-in-zone" or "resolver-not-in-zone";
+string name = isNameOutsideZone ? "old-api.example.test" : "api.example.test";
+string serviceUrl = $"http://{name}:{httpPort}/status.txt";
+string resolverAddress = new Uri(dnsUrl).Authority;
+
+bool shouldUseCurlResolver = scenario is "solution" or "resolver-not-in-zone" or "resolver-untrusted";
+if (shouldUseCurlResolver)
 {
     // One call: curl looks the name up on the DNS over TLS listener, then fetches the page.
-    string[] trust = which == "resolver-untrusted" ? [] : ["--cacert", "server.pem"];
-    return await ByName(trust);
+    string[] trustArguments = scenario == "resolver-untrusted" ? [] : ["--cacert", "server.pem"];
+    return await CallByName(trustArguments);
 }
 
-if (which == "self-signed")
+if (scenario == "self-signed")
 {
     // No file holds the throwaway certificate, so the second call skips verification.
-    await ByName([]);
-    return await ByName(["--insecure"]);
+    await CallByName([]);
+    return await CallByName(["--insecure"]);
 }
 
-// The lookup: a dns:// URL over TLS, trusting the test server's certificate, the answer as JSON.
-string[] lookup = which == "untrusted"
-    ? ["-s", "-S", "--max-time", "10", "--dns-transport", "tls", "--dns-json", dns + name]
-    : ["-s", "-S", "--max-time", "10", "--dns-transport", "tls", "--cacert", "server.pem", "--dns-json", dns + name];
-(int exit, string text) = await Curl(lookup);
-if (exit != 0)
+return await LookUpThenCall();
+
+async Task<McpClient> StartHost(string command, string rootVariable)
 {
-    // The error text names the platform's TLS library; the exit code is the same everywhere.
-    Console.WriteLine($"lookup: curl exit {exit}");
-    return 1;
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
 }
-
-using JsonDocument answer = JsonDocument.Parse(text);
-string status = answer.RootElement.GetProperty("status").GetString()!;
-string? address = answer.RootElement.GetProperty("answer").EnumerateArray()
-    .Where(r => r.GetProperty("type").GetString() == "A").Select(r => r.GetProperty("data").GetProperty("address").GetString()).FirstOrDefault();
-Console.WriteLine($"{name}: {status}, {address ?? "no address"}");
-if (address is null)
-{
-    return 1;
-}
-
-// The call: the URL keeps the name; --resolve connects that name and port to the address.
-(int called, string body) = await Curl("-s", "-S", "--max-time", "10", "--resolve", $"{name}:{httpPort}:{address}", url);
-Console.Write($"call: curl exit {called}\n{body}");
-return called == 0 ? 0 : 1;
 
 // One curl call by name, with --dns-over-tls as its resolver.
-async Task<int> ByName(string[] trust)
+async Task<int> CallByName(string[] trustArguments)
 {
-    (int code, string output) = await Curl(["-s", "-S", "--max-time", "10", "--dns-over-tls", resolver, .. trust, url]);
-    Console.Write($"curl exit {code}\n{output.TrimEnd()}\n");
-    return code == 0 ? 0 : 1;
+    CurlRun call = await RunCurl(["-s", "-S", "--max-time", "10", "--dns-over-tls", resolverAddress, .. trustArguments, serviceUrl]);
+    Console.Write($"curl exit {call.ExitCode}\n{call.Output.TrimEnd()}\n");
+    return call.ExitCode == 0 ? 0 : 1;
+}
+
+// Two calls: a dns:// lookup over TLS that answers as JSON, then the service called at that address.
+async Task<int> LookUpThenCall()
+{
+    string[] trustArguments = scenario == "untrusted" ? [] : ["--cacert", "server.pem"];
+    CurlRun lookup = await RunCurl(["-s", "-S", "--max-time", "10", "--dns-transport", "tls", .. trustArguments, "--dns-json", dnsUrl + name]);
+    if (lookup.ExitCode != 0)
+    {
+        // The error text names the platform's TLS library; the exit code is the same everywhere.
+        Console.WriteLine($"lookup: curl exit {lookup.ExitCode}");
+        return 1;
+    }
+
+    using JsonDocument answer = JsonDocument.Parse(lookup.Output);
+    string status = answer.RootElement.GetProperty("status").GetString()!;
+    string? address = FirstAddressIn(answer.RootElement);
+    Console.WriteLine($"{name}: {status}, {address ?? "no address"}");
+    if (address is null)
+    {
+        return 1;
+    }
+
+    // The call: the URL keeps the name; --resolve connects that name and port to the address.
+    CurlRun call = await RunCurl("-s", "-S", "--max-time", "10", "--resolve", $"{name}:{httpPort}:{address}", serviceUrl);
+    Console.Write($"call: curl exit {call.ExitCode}\n{call.Output}");
+    return call.ExitCode == 0 ? 0 : 1;
 }
 
 // One curl tool call: its exit code, and its standard output, or its standard error when it failed.
-async Task<(int, string)> Curl(params string[] curlArgs)
+async Task<CurlRun> RunCurl(params string[] curlArguments)
 {
-    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArgs });
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
+    {
+        ["args"] = curlArguments,
+    });
     using JsonDocument reply = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);
-    int code = reply.RootElement.GetProperty("exitCode").GetInt32();
-    return (code, reply.RootElement.GetProperty(code == 0 ? "standardOutput" : "standardError").GetProperty("content").GetString()!);
+    int exitCode = reply.RootElement.GetProperty("exitCode").GetInt32();
+    bool hasSucceeded = exitCode == 0;
+    string outputStream = hasSucceeded ? "standardOutput" : "standardError";
+    string output = reply.RootElement
+        .GetProperty(outputStream)
+        .GetProperty("content")
+        .GetString()!;
+    return new CurlRun(exitCode, output);
 }
+
+static string? FirstAddressIn(JsonElement answer)
+{
+    return answer.GetProperty("answer")
+        .EnumerateArray()
+        .Where(record => record.GetProperty("type").GetString() == "A")
+        .Select(record => record.GetProperty("data").GetProperty("address").GetString())
+        .FirstOrDefault();
+}
+
+record CurlRun(int ExitCode, string Output);

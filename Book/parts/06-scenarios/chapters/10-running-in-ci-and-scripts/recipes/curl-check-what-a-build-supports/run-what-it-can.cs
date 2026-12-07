@@ -11,27 +11,27 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "all";
+string scenario = args.Length > 0 ? args[0] : "all";
+const string NeedsPrefix = "needs=";
+string ipv6TestFeature = scenario.StartsWith(NeedsPrefix) ? scenario[NeedsPrefix.Length..] : "IPv6";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // What this curl has: version answers in text, as JSON.
 CallToolResult versionResult = await curl.CallToolAsync("version", new Dictionary<string, object?>());
-JsonElement version = JsonDocument.Parse(versionResult.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-var protocols = version.GetProperty("protocols").EnumerateArray().Concat(version.GetProperty("extendedProtocols").EnumerateArray())
-    .Select(p => p.GetString()!).ToHashSet();
-var features = version.GetProperty("features").EnumerateArray().Select(f => f.GetString()!).ToHashSet();
+JsonElement version = ReadTextAsJson(versionResult);
+HashSet<string> protocols = version.GetProperty("protocols")
+    .EnumerateArray()
+    .Concat(version.GetProperty("extendedProtocols").EnumerateArray())
+    .Select(protocol => protocol.GetString()!)
+    .ToHashSet();
+HashSet<string> features = version.GetProperty("features")
+    .EnumerateArray()
+    .Select(feature => feature.GetString()!)
+    .ToHashSet();
 Console.WriteLine($"curl {version.GetProperty("version")}: {protocols.Count} protocols, {features.Count} features");
 
 // The tests: a name, the scheme it fetches, the feature it needs (if any), where surl listens,
@@ -39,50 +39,102 @@ Console.WriteLine($"curl {version.GetProperty("version")}: {protocols.Count} pro
 (string Name, string Scheme, string? Feature, string Listen, string File, string Fetch, string Expect)[] tests =
 [
     ("page", "http", null, "http://127.0.0.1:0", "hello.txt", "hello.txt", "hello"),
-    ("page over IPv6", "http", which.StartsWith("needs=") ? which["needs=".Length..] : "IPv6", "http://[::1]:0", "hello.txt", "hello.txt", "hello"),
+    ("page over IPv6", "http", ipv6TestFeature, "http://[::1]:0", "hello.txt", "hello.txt", "hello"),
     ("definition", "dict", null, "dict://127.0.0.1:0", "surl", "d:surl", "a server"),
     ("block", "tftp", null, "tftp://127.0.0.1:0", "hello.txt", "hello.txt", "hello"),
     ("stream", "rtmp", null, "rtmp://127.0.0.1:0", "clip", "clip", ""),
 ];
 
-int failed = 0;
+int failedCount = 0;
 foreach (var test in tests)
 {
-    // Skip what this curl cannot do, and say which need was missing.
-    if (!protocols.Contains(test.Scheme))
+    string? missingNeed = MissingNeed(test.Scheme, test.Feature);
+    if (missingNeed is not null)
     {
-        Console.WriteLine($"skip {test.Name}: curl has no {test.Scheme}");
+        Console.WriteLine($"skip {test.Name}: curl has no {missingNeed}");
         continue;
     }
 
-    if (test.Feature is not null && !features.Contains(test.Feature))
+    bool hasPassed = await RunTest(test.Name, test.Listen, test.File, test.Fetch, test.Expect);
+    if (!hasPassed)
     {
-        Console.WriteLine($"skip {test.Name}: curl has no {test.Feature}");
-        continue;
+        failedCount++;
+    }
+}
+
+await PrintTheServersSurlStarted();
+
+return failedCount == 0 ? 0 : 1;
+
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+// What this curl cannot do for a test: its scheme first, then the feature it needs; null if nothing.
+string? MissingNeed(string scheme, string? feature)
+{
+    if (!protocols.Contains(scheme))
+    {
+        return scheme;
     }
 
-    // Run it: a server holding the test's file (or, for missing-file, not), then one transfer.
-    string content = test.File == "surl" ? "a server that answers curl\n" : "hello\n";
-    bool withFile = !(which == "missing-file" && test.Name == "page");
+    bool isFeatureMissing = feature is not null && !features.Contains(feature);
+    return isFeatureMissing ? feature : null;
+}
+
+// Run one test: a server holding the test's file (or, for missing-file, not), then one transfer.
+async Task<bool> RunTest(string name, string listenUrl, string fileName, string fetchPath, string expectedText)
+{
+    string fileContent = fileName == "surl" ? "a server that answers curl\n" : "hello\n";
+    bool isFileLeftOut = scenario == "missing-file" && name == "page";
+    Dictionary<string, string> files = isFileLeftOut
+        ? new Dictionary<string, string>()
+        : new Dictionary<string, string> { [fileName] = fileContent };
+
     CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
     {
-        ["listen_urls"] = new[] { test.Listen },
-        ["files"] = withFile ? new Dictionary<string, string> { [test.File] = content } : new Dictionary<string, string>(),
+        ["listen_urls"] = new[] { listenUrl },
+        ["files"] = files,
     });
-    string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
-    CallToolResult fetched = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = url + test.Fetch });
-    JsonElement answer = JsonDocument.Parse(fetched.Content.OfType<TextContentBlock>().Single().Text).RootElement;
+    string boundUrl = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+
+    CallToolResult fetched = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = boundUrl + fetchPath });
+    JsonElement answer = ReadTextAsJson(fetched);
     string body = answer.GetProperty("body").GetProperty("content").GetString() ?? "";
-    bool passed = fetched.IsError != true && answer.GetProperty("statusCode").GetInt32() is 0 or 200 && body.Contains(test.Expect);
-    Console.WriteLine($"{(passed ? "pass" : "FAIL")} {test.Name}: status {answer.GetProperty("statusCode")}");
-    failed += passed ? 0 : 1;
+
+    bool hasPassed = fetched.IsError is not true
+        && HasSuccessStatus(answer)
+        && body.Contains(expectedText);
+    string verdict = hasPassed ? "pass" : "FAIL";
+    Console.WriteLine($"{verdict} {name}: status {answer.GetProperty("statusCode")}");
+    return hasPassed;
 }
 
 // What surl recorded: the servers this host started, one per test that ran, and their exchanges.
-JsonElement servers = (await surl.CallToolAsync("list_servers", new Dictionary<string, object?>())).StructuredContent!.Value;
-foreach (JsonElement server in servers.GetProperty("servers").EnumerateArray())
+async Task PrintTheServersSurlStarted()
 {
-    Console.WriteLine($"server {server.GetProperty("listen_urls")[0]}: {server.GetProperty("exchange_count")} exchange(s)");
+    CallToolResult listed = await surl.CallToolAsync("list_servers", new Dictionary<string, object?>());
+    JsonElement servers = listed.StructuredContent!.Value;
+    foreach (JsonElement server in servers.GetProperty("servers").EnumerateArray())
+    {
+        Console.WriteLine($"server {server.GetProperty("listen_urls")[0]}: {server.GetProperty("exchange_count")} exchange(s)");
+    }
 }
 
-return failed == 0 ? 0 : 1;
+bool HasSuccessStatus(JsonElement answer)
+{
+    return answer.GetProperty("statusCode").GetInt32() is 0 or 200;
+}
+
+JsonElement ReadTextAsJson(CallToolResult result)
+{
+    string text = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(text).RootElement;
+}

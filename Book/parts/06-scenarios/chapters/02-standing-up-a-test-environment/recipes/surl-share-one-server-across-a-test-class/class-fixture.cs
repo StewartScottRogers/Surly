@@ -13,46 +13,57 @@ using Curl.Api;
 using Curl.Api.Options.Authentication;
 using Surl.Api;
 
-string mode = args.Length > 0 ? args[0] : "in-order";
+string scenario = args.Length > 0 ? args[0] : "in-order";
+bool shouldResetBeforeEachTest = scenario != "no-reset";
 
 // The runner: the fixture once for the class, a reset before each test, a line per result.
 await using ServerFixture fixture = await ServerFixture.StartAsync();
 var tests = new ShopTests(fixture);
-(string Name, Func<Task> Run)[] all =
+(string Name, Func<Task> Run)[] testsToRun =
 [
     (nameof(ShopTests.Upload_adds_one_report), tests.Upload_adds_one_report),
     (nameof(ShopTests.Signup_sends_one_mail), tests.Signup_sends_one_mail),
     (nameof(ShopTests.Starts_from_the_seeded_state), tests.Starts_from_the_seeded_state),
 ];
-if (mode == "reverse")
+if (scenario == "reverse")
 {
-    Array.Reverse(all);
+    Array.Reverse(testsToRun);
 }
 
-var urls = new HashSet<string>();
-int failed = 0;
-foreach ((string name, Func<Task> run) in all)
+var serverAddressesSeen = new HashSet<string>();
+int failedCount = 0;
+foreach ((string testName, Func<Task> runTest) in testsToRun)
 {
-    if (mode != "no-reset")
+    if (shouldResetBeforeEachTest)
     {
         await fixture.ResetAsync();
     }
 
-    urls.Add($"{fixture.Http} {fixture.Smtp}");
-    try
+    serverAddressesSeen.Add($"{fixture.Http} {fixture.Smtp}");
+    bool hasPassed = await RunOneTest(testName, runTest);
+    if (!hasPassed)
     {
-        await run();
-        Console.WriteLine($"PASS {name}");
-    }
-    catch (Exception failure)
-    {
-        Console.WriteLine($"FAIL {name}: {failure.Message}");
-        failed++;
+        failedCount++;
     }
 }
 
-Console.WriteLine($"server addresses the tests saw: {urls.Count}");
-return failed == 0 ? 0 : 1;
+Console.WriteLine($"server addresses the tests saw: {serverAddressesSeen.Count}");
+return failedCount == 0 ? 0 : 1;
+
+static async Task<bool> RunOneTest(string testName, Func<Task> runTest)
+{
+    try
+    {
+        await runTest();
+        Console.WriteLine($"PASS {testName}");
+        return true;
+    }
+    catch (Exception failure)
+    {
+        Console.WriteLine($"FAIL {testName}: {failure.Message}");
+        return false;
+    }
+}
 
 // The test class: each test changes the server, then asserts on everything it holds.
 sealed class ShopTests(ServerFixture fixture)
@@ -60,17 +71,19 @@ sealed class ShopTests(ServerFixture fixture)
     public async Task Upload_adds_one_report()
     {
         await fixture.App.UploadReportAsync("report.csv", "id,total\n1,40\n");
-        await fixture.AssertAsync(files: "config.json, report.csv", mail: 0);
+        await fixture.AssertAsync(expectedFiles: "config.json, report.csv", expectedMailCount: 0);
     }
 
     public async Task Signup_sends_one_mail()
     {
         await fixture.App.SignUpAsync("ann@example.com");
-        await fixture.AssertAsync(files: "config.json", mail: 1);
+        await fixture.AssertAsync(expectedFiles: "config.json", expectedMailCount: 1);
     }
 
-    public async Task Starts_from_the_seeded_state() =>
-        await fixture.AssertAsync(files: "config.json", mail: 0);
+    public async Task Starts_from_the_seeded_state()
+    {
+        await fixture.AssertAsync(expectedFiles: "config.json", expectedMailCount: 0);
+    }
 }
 
 // The fixture: one server for the class. ResetAsync puts back what StartAsync gave it.
@@ -92,25 +105,37 @@ sealed class ServerFixture : IAsyncDisposable
 
     public static async Task<ServerFixture> StartAsync()
     {
-        var options = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0", "smtp://127.0.0.1:0" }, AllowUploads = true };
+        var options = new SurlServerOptions
+        {
+            ListenUrls = { "http://127.0.0.1:0", "smtp://127.0.0.1:0" },
+            AllowUploads = true,
+        };
         options.Files["config.json"] = "{\"shop\":\"open\"}\n"u8.ToArray();
         options.MailDomains.Add("example.com");
         options.Mailboxes.Add("app@example.com:apppass;protocols=smtp,http");
         options.Mailboxes.Add("ann@example.com:annpass");
-        return new ServerFixture(await SurlServer.StartAsync(options));
+        SurlServer server = await SurlServer.StartAsync(options);
+        return new ServerFixture(server);
     }
 
     // Files back to config.json alone, every mailbox empty, accounts as at start.
-    public Task ResetAsync() => server.ResetAsync();
+    public Task ResetAsync()
+    {
+        return server.ResetAsync();
+    }
 
     // The served files, by name, and the number of messages in ann's inbox, must be as given.
-    public async Task AssertAsync(string files, int mail)
+    public async Task AssertAsync(string expectedFiles, int expectedMailCount)
     {
-        string gotFiles = string.Join(", ", (await server.Files.ListAsync("/")).Entries.Select(e => e.Name));
-        int gotMail = (await server.Mail.ListMessagesAsync("ann@example.com", "INBOX")).Messages.Count;
-        if (gotFiles != files || gotMail != mail)
+        SurlFolderPage rootListing = await server.Files.ListAsync("/");
+        string actualFiles = string.Join(", ", rootListing.Entries.Select(entry => entry.Name));
+        SurlMessagePage inbox = await server.Mail.ListMessagesAsync("ann@example.com", "INBOX");
+        int actualMailCount = inbox.Messages.Count;
+
+        bool isAsExpected = actualFiles == expectedFiles && actualMailCount == expectedMailCount;
+        if (!isAsExpected)
         {
-            throw new Exception($"server holds files [{gotFiles}] and {gotMail} mail, want [{files}] and {mail}");
+            throw new Exception($"server holds files [{actualFiles}] and {actualMailCount} mail, want [{expectedFiles}] and {expectedMailCount}");
         }
     }
 
@@ -122,23 +147,32 @@ sealed class ServerFixture : IAsyncDisposable
 }
 
 // The app under test: it uploads reports over HTTP and mails new customers over SMTP.
-sealed class ShopApp(Uri http, Uri smtp) : IAsyncDisposable
+sealed class ShopApp(Uri httpUrl, Uri smtpUrl) : IAsyncDisposable
 {
     private readonly CurlClient client = CurlClient.Create();
     private readonly CurlAuthenticationOptions login = new() { UserName = "app@example.com", Password = "apppass" };
 
-    public Task UploadReportAsync(string name, string text) => Send(new CurlRequest(HttpMethod.Put, $"{http}{name}")
+    public Task UploadReportAsync(string fileName, string text)
     {
-        Authentication = login with { HttpAuthentication = HttpAuthenticationMethods.Digest },
-        Body = Encoding.UTF8.GetBytes(text),
-    });
+        var upload = new CurlRequest(HttpMethod.Put, $"{httpUrl}{fileName}")
+        {
+            Authentication = login with { HttpAuthentication = HttpAuthenticationMethods.Digest },
+            Body = Encoding.UTF8.GetBytes(text),
+        };
+        return Send(upload);
+    }
 
-    public Task SignUpAsync(string address) => Send(new CurlRequest(HttpMethod.Put, $"{smtp}example.com")
+    public Task SignUpAsync(string address)
     {
-        Authentication = login,
-        Mail = new CurlMailOptions { MailFrom = "app@example.com", MailRecipients = [address] },
-        Body = CurlContent.FromStream(new MemoryStream(Encoding.UTF8.GetBytes($"From: app@example.com\r\nTo: {address}\r\nSubject: Welcome\r\n\r\nThanks for signing up.\r\n"))),
-    });
+        string welcomeMessage = $"From: app@example.com\r\nTo: {address}\r\nSubject: Welcome\r\n\r\nThanks for signing up.\r\n";
+        var welcomeMail = new CurlRequest(HttpMethod.Put, $"{smtpUrl}example.com")
+        {
+            Authentication = login,
+            Mail = new CurlMailOptions { MailFrom = "app@example.com", MailRecipients = [address] },
+            Body = CurlContent.FromStream(new MemoryStream(Encoding.UTF8.GetBytes(welcomeMessage))),
+        };
+        return Send(welcomeMail);
+    }
 
     private async Task Send(CurlRequest request)
     {
@@ -146,5 +180,8 @@ sealed class ShopApp(Uri http, Uri smtp) : IAsyncDisposable
         await response.Body.DisposeAsync();
     }
 
-    public ValueTask DisposeAsync() => client.DisposeAsync();
+    public ValueTask DisposeAsync()
+    {
+        return client.DisposeAsync();
+    }
 }

@@ -18,8 +18,10 @@ using Curl.Api.Options.Authentication;
 using Surl.Api;
 using Surl.Protocol.Abstractions;
 
+const int CallsTheClientMakes = 6;
+
 string mode = args.Length > 0 ? args[0] : "";
-int lifetime = mode == "twice" ? 2 : 3;
+int tokenLifetimeInCalls = mode == "twice" ? 2 : 3;
 
 // The server: HTTPS with a certificate it makes itself; app's password for the token endpoint,
 // and one Bearer token, the account with no user name. token.txt stands in for the endpoint.
@@ -35,27 +37,14 @@ options.Files["api/orders.json"] = """{"orders":3}"""u8.ToArray();
 await using SurlServer server = await SurlServer.StartAsync(options);
 string baseUrl = $"https://127.0.0.1:{server.BoundUrl.Port}/";
 
-// The override: asked at requests the server has not already refused. A fetch of the token starts
-// the count again; an API call past the token's lifetime is answered 401, and every other request
-// it is asked about is left alone (null).
-int calls = 0;
+int callsOnThisToken = 0;
 if (mode != "no-override")
 {
-    server.Faults.AddOverride(new SurlFaultScope { Scheme = "https", Stage = FaultStage.Command }, (point, cancel) =>
-    {
-        if (point.Path == "/token.txt")
-        {
-            Interlocked.Exchange(ref calls, 0);
-            return ValueTask.FromResult<SurlFault?>(null);
-        }
-
-        bool expired = point.Path!.StartsWith("/api/") && Interlocked.Increment(ref calls) > lifetime;
-        return ValueTask.FromResult(expired ? SurlFault.ProtocolError("401") : null);
-    });
+    server.Faults.AddOverride(new SurlFaultScope { Scheme = "https", Stage = FaultStage.Command }, ExpireTheTokenAfterItsLifetime);
 }
 
 // The client trusts exactly the certificate the server made, so verification stays on.
-var trust = new CurlTlsOptions
+var trustTheServerCertificate = new CurlTlsOptions
 {
     Origin = new CurlTlsPeerOptions { CertificateAuthorityBlob = Encoding.ASCII.GetBytes(server.SelfSignedCertificatePem!) },
 };
@@ -63,85 +52,166 @@ await using CurlClient curl = CurlClient.Create();
 
 if (mode == "locked")
 {
-    CurlResponse locked = await curl.SendAsync(new CurlRequest(HttpMethod.Get, baseUrl + "token.txt") { Tls = trust }, CancellationToken.None);
-    await locked.Body.DisposeAsync();
-    Console.WriteLine($"token.txt with no login: {locked.StatusCode}");
+    int statusWithNoLogin = await CallWithNoLogin("token.txt");
+    Console.WriteLine($"token.txt with no login: {statusWithNoLogin}");
     return 0;
 }
 
 if (mode == "answer")
 {
-    // Three calls spend the token; the fourth is the override's 401.
-    string token = await FetchToken();
-    for (int i = 0; i < 3; i++)
+    await ShowTheOverridesAnswer();
+    return 0;
+}
+
+return await RunTheClientUnderTest();
+
+// The override: asked at requests the server has not already refused. A fetch of the token starts
+// the count again; an API call past the token's lifetime is answered 401, and every other request
+// it is asked about is left alone (null).
+ValueTask<SurlFault?> ExpireTheTokenAfterItsLifetime(FaultPoint point, CancellationToken cancellation)
+{
+    if (point.Path == "/token.txt")
     {
-        await Call(token);
+        Interlocked.Exchange(ref callsOnThisToken, 0);
+        return ValueTask.FromResult<SurlFault?>(null);
+    }
+
+    bool isApiCall = point.Path!.StartsWith("/api/");
+    bool hasTokenExpired = isApiCall && Interlocked.Increment(ref callsOnThisToken) > tokenLifetimeInCalls;
+    SurlFault? answer = hasTokenExpired ? SurlFault.ProtocolError("401") : null;
+    return ValueTask.FromResult(answer);
+}
+
+// The client under test: it fetches a token once, keeps it, and on a 401 fetches one again and
+// retries the call once. The no-refresh client gives up instead.
+async Task<int> RunTheClientUnderTest()
+{
+    bool shouldRefresh = mode != "no-refresh";
+    string keptToken = await FetchToken();
+    int tokenFetches = 1;
+    for (int callNumber = 1; callNumber <= CallsTheClientMakes; callNumber++)
+    {
+        int status = await CallApi(keptToken);
+        if (status == 401 && shouldRefresh)
+        {
+            keptToken = await FetchToken();
+            tokenFetches++;
+            int retryStatus = await CallApi(keptToken);
+            Console.WriteLine($"call {callNumber}: 401, token fetched again, retry {retryStatus}");
+            continue;
+        }
+
+        Console.WriteLine($"call {callNumber}: {status}");
+        if (status != 200)
+        {
+            Console.WriteLine($"FAIL: call {callNumber} was answered {status}");
+            return 1;
+        }
+    }
+
+    Console.WriteLine($"token fetches: {tokenFetches}");
+    return 0;
+}
+
+// Three calls spend the token; the fourth is the override's 401.
+async Task ShowTheOverridesAnswer()
+{
+    string token = await FetchToken();
+    for (int callNumber = 1; callNumber <= 3; callNumber++)
+    {
+        await CallApi(token);
     }
 
     CurlResponse refused = await Send("api/orders.json", Bearer(token));
     await refused.Body.DisposeAsync();
     Console.WriteLine($"call 4: {refused.StatusCode}, challenges: {Challenges(refused)}");
-    CurlResponse bare = await curl.SendAsync(new CurlRequest(HttpMethod.Get, baseUrl + "api/orders.json") { Tls = trust }, CancellationToken.None);
-    await bare.Body.DisposeAsync();
-    Console.WriteLine($"no token at all: {bare.StatusCode}, challenges: {Challenges(bare)}");
-    var logins = server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.LoginJudged }).Cast<LoginJudgedEvent>().ToList();
-    Console.WriteLine($"logins judged: {logins.Count}; Bearer accepted: {logins.Count(l => l.Mechanism == "Bearer" && l.IsAccepted)} of {logins.Count(l => l.Mechanism == "Bearer")}");
-    var faults = server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.FaultApplied }).Cast<FaultAppliedEvent>().ToList();
-    Console.WriteLine($"fault events: {faults.Count}, {faults[0].Kind} on {faults[0].Target}");
-    return 0;
+
+    CurlResponse callWithNoToken = await Send("api/orders.json", login: null);
+    await callWithNoToken.Body.DisposeAsync();
+    Console.WriteLine($"no token at all: {callWithNoToken.StatusCode}, challenges: {Challenges(callWithNoToken)}");
+
+    PrintJudgedLogins();
+    PrintAppliedFaults();
 }
 
-// The client under test: it fetches a token once, keeps it, and on a 401 fetches one again and
-// retries the call once. The no-refresh client gives up instead.
-string kept = await FetchToken();
-int fetches = 1;
-for (int n = 1; n <= 6; n++)
+void PrintJudgedLogins()
 {
-    int status = await Call(kept);
-    if (status == 401 && mode != "no-refresh")
-    {
-        kept = await FetchToken();
-        fetches++;
-        int retried = await Call(kept);
-        Console.WriteLine($"call {n}: 401, token fetched again, retry {retried}");
-        continue;
-    }
-
-    Console.WriteLine($"call {n}: {status}");
-    if (status != 200)
-    {
-        Console.WriteLine($"FAIL: call {n} was answered {status}");
-        return 1;
-    }
+    List<LoginJudgedEvent> judgedLogins = server
+        .FindEvents(new SurlEventQuery { Kind = SurlEventKind.LoginJudged })
+        .Cast<LoginJudgedEvent>()
+        .ToList();
+    List<LoginJudgedEvent> bearerLogins = judgedLogins
+        .Where(login => login.Mechanism == "Bearer")
+        .ToList();
+    int acceptedBearerLogins = bearerLogins.Count(login => login.IsAccepted);
+    Console.WriteLine($"logins judged: {judgedLogins.Count}; Bearer accepted: {acceptedBearerLogins} of {bearerLogins.Count}");
 }
 
-Console.WriteLine($"token fetches: {fetches}");
-return 0;
+void PrintAppliedFaults()
+{
+    List<FaultAppliedEvent> appliedFaults = server
+        .FindEvents(new SurlEventQuery { Kind = SurlEventKind.FaultApplied })
+        .Cast<FaultAppliedEvent>()
+        .ToList();
+    FaultAppliedEvent firstFault = appliedFaults[0];
+    Console.WriteLine($"fault events: {appliedFaults.Count}, {firstFault.Kind} on {firstFault.Target}");
+}
 
 // GET /token.txt with app's password: the token.
 async Task<string> FetchToken()
 {
-    CurlResponse response = await Send("token.txt", new CurlAuthenticationOptions { UserName = "app", Password = "s3cret", HttpAuthentication = HttpAuthenticationMethods.Basic });
+    var basicLogin = new CurlAuthenticationOptions
+    {
+        UserName = "app",
+        Password = "s3cret",
+        HttpAuthentication = HttpAuthenticationMethods.Basic,
+    };
+    CurlResponse response = await Send("token.txt", basicLogin);
     await using Stream body = response.Body;
-    return (await new StreamReader(body).ReadToEndAsync()).Trim();
+    string token = await new StreamReader(body).ReadToEndAsync();
+    return token.Trim();
 }
 
 // One API call with the kept token: the status.
-async Task<int> Call(string token)
+async Task<int> CallApi(string token)
 {
     CurlResponse response = await Send("api/orders.json", Bearer(token));
     await response.Body.DisposeAsync();
     return response.StatusCode;
 }
 
-// The WWW-Authenticate values of a response, or none.
-string Challenges(CurlResponse response)
+async Task<int> CallWithNoLogin(string path)
 {
-    var values = response.Headers.Where(h => h.Key.Equals("WWW-Authenticate", StringComparison.OrdinalIgnoreCase)).Select(h => h.Value.Split(' ')[0]).ToList();
-    return values.Count == 0 ? "none" : string.Join(", ", values);
+    CurlResponse response = await Send(path, login: null);
+    await response.Body.DisposeAsync();
+    return response.StatusCode;
 }
 
-CurlAuthenticationOptions Bearer(string token) => new() { XOAuth2Bearer = token, HttpAuthentication = HttpAuthenticationMethods.Bearer };
+// The first word of each WWW-Authenticate value of a response, or none.
+string Challenges(CurlResponse response)
+{
+    List<string> challengeSchemes = response.Headers
+        .Where(header => header.Key.Equals("WWW-Authenticate", StringComparison.OrdinalIgnoreCase))
+        .Select(header => header.Value.Split(' ')[0])
+        .ToList();
+    return challengeSchemes.Count == 0 ? "none" : string.Join(", ", challengeSchemes);
+}
 
-Task<CurlResponse> Send(string path, CurlAuthenticationOptions login) =>
-    curl.SendAsync(new CurlRequest(HttpMethod.Get, baseUrl + path) { Tls = trust, Authentication = login }, CancellationToken.None);
+CurlAuthenticationOptions Bearer(string token)
+{
+    return new CurlAuthenticationOptions
+    {
+        XOAuth2Bearer = token,
+        HttpAuthentication = HttpAuthenticationMethods.Bearer,
+    };
+}
+
+Task<CurlResponse> Send(string path, CurlAuthenticationOptions? login)
+{
+    var request = new CurlRequest(HttpMethod.Get, baseUrl + path)
+    {
+        Tls = trustTheServerCertificate,
+        Authentication = login,
+    };
+    return curl.SendAsync(request, CancellationToken.None);
+}

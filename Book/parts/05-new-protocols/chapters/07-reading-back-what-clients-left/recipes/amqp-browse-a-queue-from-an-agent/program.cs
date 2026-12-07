@@ -13,85 +13,52 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "browse";
+string scenario = args.Length > 0 ? args[0] : "browse";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // An AMQP broker with the queue jobs from the start. --allow-anonymous lets the app in with no account.
-var arguments = new List<string> { "--queue", "jobs" };
-if (which != "closed")
+var serverArguments = new List<string> { "--queue", "jobs" };
+bool shouldAllowAnonymous = scenario != "closed";
+if (shouldAllowAnonymous)
 {
-    arguments.Add("--allow-anonymous");
+    serverArguments.Add("--allow-anonymous");
 }
 
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "amqp://127.0.0.1:0" },
-    ["arguments"] = arguments,
+    ["arguments"] = serverArguments,
 });
-string server = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string amqp = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
-string jobs = amqp + "%2F/jobs";
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string amqpUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
+string jobsQueueUrl = amqpUrl + "%2F/jobs";
 long lastSequence = 0;
 
-// The app under test queues three jobs, in this order.
-if (which != "empty" && which != "no-queue")
+bool doesAppQueueJobs = scenario is not ("empty" or "no-queue");
+if (doesAppQueueJobs)
 {
-    foreach (string job in new[] { "resize cat.png", "resize dog.png", "mail ann" })
-    {
-        (int exit, string error) = await Curl("-d", job, jobs);
-        if (exit != 0)
-        {
-            Console.WriteLine($"app could not queue: exit {exit} ({error})");
-            break;
-        }
-
-        await WaitForEnqueue();
-    }
+    await QueueThreeJobs();
 }
 
-switch (which)
+switch (scenario)
 {
     case "paging":
-        int after = -1;
-        while (true)
-        {
-            JsonElement page = await Browse(after, 2);
-            JsonElement[] messages = page.GetProperty("messages").EnumerateArray().ToArray();
-            Console.WriteLine($"page after {after}: {string.Join(", ", messages.Select(m => $"{m.GetProperty("position")} {m.GetProperty("text").GetString()}"))} (has_more {page.GetProperty("has_more")})");
-            if (!page.GetProperty("has_more").GetBoolean())
-            {
-                break;
-            }
-
-            after = messages[^1].GetProperty("position").GetInt32();
-        }
-
+        await BrowseTwoAtATime();
         break;
     case "no-queue":
-        CallToolResult missing = await surl.CallToolAsync("browse_queue", new Dictionary<string, object?> { ["server_id"] = server, ["queue"] = "nope" });
-        Console.WriteLine($"browse of nope: tool error {missing.IsError}, {missing.Content.OfType<TextContentBlock>().Single().Text}");
+        await BrowseMissingQueue();
         break;
     default:
-        Print("browse", await Browse(-1, 100));
-        Print("browse again", await Browse(-1, 100));
-        if (which == "untouched")
+        PrintPage("browse", await BrowseJobs(-1, 100));
+        PrintPage("browse again", await BrowseJobs(-1, 100));
+        if (scenario == "untouched")
         {
-            // A worker takes a job with curl's get: the first one, because the browse took nothing.
-            (_, string took) = await CurlOutput(jobs);
-            Console.WriteLine($"worker took: {took}");
-            Print("browse after the worker", await Browse(-1, 100));
+            await TakeOneJobAsWorker();
         }
 
         break;
@@ -99,17 +66,86 @@ switch (which)
 
 return 0;
 
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+// The app under test queues three jobs, in this order.
+async Task QueueThreeJobs()
+{
+    string[] jobs = ["resize cat.png", "resize dog.png", "mail ann"];
+    foreach (string job in jobs)
+    {
+        CurlRun run = await RunCurl("-d", job, jobsQueueUrl);
+        if (run.ExitCode != 0)
+        {
+            Console.WriteLine($"app could not queue: exit {run.ExitCode} ({run.Error})");
+            return;
+        }
+
+        await WaitForEnqueue();
+    }
+}
+
+async Task BrowseTwoAtATime()
+{
+    int afterPosition = -1;
+    while (true)
+    {
+        JsonElement page = await BrowseJobs(afterPosition, 2);
+        JsonElement[] messages = page.GetProperty("messages").EnumerateArray().ToArray();
+        IEnumerable<string> listed = messages
+            .Select(message => $"{message.GetProperty("position")} {message.GetProperty("text").GetString()}");
+        JsonElement hasMore = page.GetProperty("has_more");
+        Console.WriteLine($"page after {afterPosition}: {string.Join(", ", listed)} (has_more {hasMore})");
+        if (!hasMore.GetBoolean())
+        {
+            return;
+        }
+
+        afterPosition = messages[^1].GetProperty("position").GetInt32();
+    }
+}
+
+async Task BrowseMissingQueue()
+{
+    CallToolResult missing = await surl.CallToolAsync("browse_queue", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["queue"] = "nope",
+    });
+    Console.WriteLine($"browse of nope: tool error {missing.IsError}, {TextOf(missing)}");
+}
+
+// A worker takes a job with curl's get: the first one, because the browse took nothing.
+async Task TakeOneJobAsWorker()
+{
+    CurlRun run = await RunCurl(jobsQueueUrl);
+    Console.WriteLine($"worker took: {run.Output}");
+    PrintPage("browse after the worker", await BrowseJobs(-1, 100));
+}
+
 // browse_queue lists messages from a position, in delivery order, and counts the ready and in-flight ones.
-async Task<JsonElement> Browse(int afterPosition, int limit)
+async Task<JsonElement> BrowseJobs(int afterPosition, int limit)
 {
     CallToolResult result = await surl.CallToolAsync("browse_queue", new Dictionary<string, object?>
     {
-        ["server_id"] = server, ["queue"] = "jobs", ["after_position"] = afterPosition, ["limit"] = limit,
+        ["server_id"] = serverId,
+        ["queue"] = "jobs",
+        ["after_position"] = afterPosition,
+        ["limit"] = limit,
     });
     return result.StructuredContent!.Value;
 }
 
-void Print(string label, JsonElement page)
+void PrintPage(string label, JsonElement page)
 {
     Console.WriteLine($"{label}: ready {page.GetProperty("ready_count")}, in flight {page.GetProperty("in_flight_count")}");
     foreach (JsonElement message in page.GetProperty("messages").EnumerateArray())
@@ -119,28 +155,18 @@ void Print(string label, JsonElement page)
 }
 
 // The curl tool runs curl's own arguments; -s keeps the progress meter out and -S puts an error message back.
-async Task<(int Exit, string Error)> Curl(params string[] curlArguments)
+async Task<CurlRun> RunCurl(params string[] curlArguments)
 {
-    (int exit, string output, string error) = await Run(curlArguments);
-    return (exit, error);
-}
-
-async Task<(int Exit, string Output)> CurlOutput(params string[] curlArguments)
-{
-    (int exit, string output, _) = await Run(curlArguments);
-    return (exit, output);
-}
-
-async Task<(int Exit, string Output, string Error)> Run(string[] curlArguments)
-{
+    string[] allArguments = ["-s", "-S", .. curlArguments];
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
-        ["args"] = new[] { "-s", "-S" }.Concat(curlArguments).ToArray(),
+        ["args"] = allArguments,
     });
-    JsonElement answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    return (answer.GetProperty("exitCode").GetInt32(),
-        answer.GetProperty("standardOutput").GetProperty("content").GetString()!,
-        answer.GetProperty("standardError").GetProperty("content").GetString()!.TrimEnd());
+    JsonElement answer = JsonDocument.Parse(TextOf(result)).RootElement;
+    int exitCode = answer.GetProperty("exitCode").GetInt32();
+    string output = answer.GetProperty("standardOutput").GetProperty("content").GetString()!;
+    string error = answer.GetProperty("standardError").GetProperty("content").GetString()!.TrimEnd();
+    return new CurlRun(exitCode, output, error);
 }
 
 // A send is done when the broker has recorded the message as queued: wait for that event, at most ten seconds.
@@ -148,14 +174,22 @@ async Task WaitForEnqueue()
 {
     CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
     {
-        ["server_id"] = server, ["after_sequence"] = lastSequence, ["kinds"] = new[] { "store_changed" },
-        ["store"] = "bus", ["name"] = "$queue/jobs", ["timeout_ms"] = 10000,
+        ["server_id"] = serverId,
+        ["after_sequence"] = lastSequence,
+        ["kinds"] = new[] { "store_changed" },
+        ["store"] = "bus",
+        ["name"] = "$queue/jobs",
+        ["timeout_ms"] = 10_000,
     });
     JsonElement found = waited.StructuredContent!.Value;
-    if (!found.TryGetProperty("event", out JsonElement queued))
+    if (!found.TryGetProperty("event", out JsonElement queuedEvent))
     {
         throw new TimeoutException("the broker did not record the job in 10 s");
     }
 
-    lastSequence = queued.GetProperty("sequence").GetInt64();
+    lastSequence = queuedEvent.GetProperty("sequence").GetInt64();
 }
+
+static string TextOf(CallToolResult result) => result.Content.OfType<TextContentBlock>().Single().Text;
+
+record CurlRun(int ExitCode, string Output, string Error);

@@ -12,63 +12,86 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "capped";
+const int FileCount = 50;
+
+string chosenCase = args.Length > 0 ? args[0] : "capped";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // surl-mcp: fifty files of 50,000 characters, and surl's own limit of four connections per address.
-var files = new Dictionary<string, string>();
-for (int i = 1; i <= 50; i++)
-{
-    files[$"f{i}.txt"] = new string((char)('a' + i % 26), 49_999) + "\n";
-}
-
+Dictionary<string, string> servedFiles = MakeTheFiles();
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "http://127.0.0.1:0" },
     ["arguments"] = new[] { "--max-connections-per-address", "4" },
-    ["files"] = files,
+    ["files"] = servedFiles,
 });
-string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+string serverUrl = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
 
 // curl-mcp: one curl command line for all fifty, saved under out/ by the number the glob matched.
-string folder = which == "capped" ? "out" : $"out-{which}";
-var line = new List<string> { "-s", "--parallel" };
-if (which != "no-fail")
-{
-    line.Add("-f");
-}
-
-if (which == "capped")
-{
-    line.AddRange(["--parallel-max", "4"]);
-}
-
-if (which == "retry")
-{
-    line.AddRange(["--retry", "10", "--retry-delay", "1"]);
-}
-
-line.AddRange(["--create-dirs", "-o", $"{folder}/f#1.txt", "-w", "%{http_code}\\n", url + "f[1-50].txt"]);
-CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = line });
+string saveFolder = chosenCase == "capped" ? "out" : $"out-{chosenCase}";
+List<string> curlArguments = BuildTheCommandLine(chosenCase, saveFolder, serverUrl);
+CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
 using JsonDocument answer = JsonDocument.Parse(ran.Content.OfType<TextContentBlock>().Single().Text);
-string[] codes = (answer.RootElement.GetProperty("standardOutput").GetProperty("content").GetString() ?? "")
+JsonElement curlResult = answer.RootElement;
+
+string[] statusCodes = (curlResult.GetProperty("standardOutput").GetProperty("content").GetString() ?? "")
     .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-Console.WriteLine($"curl: exit {answer.RootElement.GetProperty("exitCode")}, tool error: {(ran.IsError == true ? "yes" : "no")}");
-Console.WriteLine($"200: {codes.Count(c => c == "200")}, 503: {codes.Count(c => c == "503")}");
+string toolError = ran.IsError == true ? "yes" : "no";
+Console.WriteLine($"curl: exit {curlResult.GetProperty("exitCode")}, tool error: {toolError}");
+Console.WriteLine($"200: {statusCodes.Count(code => code == "200")}, 503: {statusCodes.Count(code => code == "503")}");
 
 // The check: every file saved is the file served, byte for byte.
-int whole = files.Count(f => File.Exists(Path.Combine(here, folder, f.Key)) && File.ReadAllText(Path.Combine(here, folder, f.Key)) == f.Value);
-Console.WriteLine($"saved and whole: {whole} of 50");
-return whole == 50 ? 0 : 1;
+int wholeFiles = servedFiles.Count(served => IsSavedAndWhole(served.Key, served.Value));
+Console.WriteLine($"saved and whole: {wholeFiles} of 50");
+return wholeFiles == FileCount ? 0 : 1;
+
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+static Dictionary<string, string> MakeTheFiles()
+{
+    return Enumerable.Range(1, FileCount)
+        .ToDictionary(
+            number => $"f{number}.txt",
+            number => new string((char)('a' + number % 26), 49_999) + "\n");
+}
+
+static List<string> BuildTheCommandLine(string chosenCase, string saveFolder, string serverUrl)
+{
+    var curlArguments = new List<string> { "-s", "--parallel" };
+    if (chosenCase != "no-fail")
+    {
+        curlArguments.Add("-f");
+    }
+
+    if (chosenCase == "capped")
+    {
+        curlArguments.AddRange(["--parallel-max", "4"]);
+    }
+
+    if (chosenCase == "retry")
+    {
+        curlArguments.AddRange(["--retry", "10", "--retry-delay", "1"]);
+    }
+
+    curlArguments.AddRange(["--create-dirs", "-o", $"{saveFolder}/f#1.txt", "-w", "%{http_code}\\n", serverUrl + "f[1-50].txt"]);
+    return curlArguments;
+}
+
+bool IsSavedAndWhole(string fileName, string servedText)
+{
+    string savedPath = Path.Combine(workingFolder, saveFolder, fileName);
+    return File.Exists(savedPath) && File.ReadAllText(savedPath) == servedText;
+}

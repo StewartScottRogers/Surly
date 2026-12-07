@@ -27,8 +27,9 @@ var options = new SurlServerOptions
     LogLevel = LogLevel.Verbose,
 };
 options.Files["report.csv"] = "id,total\n1,40\n"u8.ToArray();
-await using var server = await SurlServer.StartAsync(options);
-string https = server.BoundUrls[0].ToString(), ftps = server.BoundUrls[1].ToString();
+await using SurlServer server = await SurlServer.StartAsync(options);
+string httpsUrl = server.BoundUrls[0].ToString();
+string ftpsUrl = server.BoundUrls[1].ToString();
 
 // The client trusts exactly the certificate the server made.
 var trust = new CurlTlsOptions
@@ -36,12 +37,25 @@ var trust = new CurlTlsOptions
     Origin = new CurlTlsPeerOptions { CertificateAuthorityBlob = Encoding.ASCII.GetBytes(server.SelfSignedCertificatePem!) },
 };
 
+var passwordLogin = new CurlAuthenticationOptions
+{
+    UserName = "app",
+    Password = "s3cret",
+    HttpAuthentication = HttpAuthenticationMethods.Basic,
+};
+var tokenLogin = new CurlAuthenticationOptions
+{
+    XOAuth2Bearer = "tok-7f3a9c",
+    HttpAuthentication = HttpAuthenticationMethods.Bearer,
+};
+var ftpsLogin = new CurlAuthenticationOptions { UserName = "app", Password = ftpsPassword };
+
 // The tests: the first failure ends the run.
-bool passed =
-    await Fetch("https password", https, new CurlAuthenticationOptions { UserName = "app", Password = "s3cret", HttpAuthentication = HttpAuthenticationMethods.Basic })
-    && await Fetch("https token", https, new CurlAuthenticationOptions { XOAuth2Bearer = "tok-7f3a9c", HttpAuthentication = HttpAuthenticationMethods.Bearer })
-    && await Fetch("ftps password", ftps, new CurlAuthenticationOptions { UserName = "app", Password = ftpsPassword });
-if (passed)
+bool hasRunPassed =
+    await Fetch("https password", httpsUrl, passwordLogin)
+    && await Fetch("https token", httpsUrl, tokenLogin)
+    && await Fetch("ftps password", ftpsUrl, ftpsLogin);
+if (hasRunPassed)
 {
     return 0;
 }

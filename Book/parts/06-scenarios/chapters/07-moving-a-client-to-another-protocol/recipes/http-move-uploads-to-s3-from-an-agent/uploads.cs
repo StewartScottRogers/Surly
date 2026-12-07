@@ -16,29 +16,25 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "move";
-const string Login = "AKIAIOSFODNN7EXAMPLE:s3cret";
+const string KeyPairLogin = "AKIAIOSFODNN7EXAMPLE:s3cret";
+const string WrongSecretLogin = "AKIAIOSFODNN7EXAMPLE:wrong";
+const string WriteStatusCode = "%{http_code}";
+
+string scenario = args.Length > 0 ? args[0] : "move";
+bool isSignedOnly = scenario == "cutover";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // surl-mcp: one store, an s3:// listener for the new client and an https:// one for the old, one key pair
 // for both, uploads on, in surl's own words. "cutover" adds --auth aws-sigv4: signed requests only.
 var surlArguments = new List<string>
 {
-    "--cert", "server.pem", "--key", "server.key", "--user", Login, "--allow-uploads", "--list-directories",
+    "--cert", "server.pem", "--key", "server.key", "--user", KeyPairLogin, "--allow-uploads", "--list-directories",
 };
-if (which == "cutover")
+if (isSignedOnly)
 {
     surlArguments.AddRange(["--auth", "aws-sigv4"]);
 }
@@ -49,94 +45,175 @@ CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary
     ["arguments"] = surlArguments,
     ["files"] = new Dictionary<string, string> { ["uploads/readme.txt"] = "uploads land here\n" },
 });
-string serverId = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string[] urls = started.StructuredContent!.Value.GetProperty("bound_urls").EnumerateArray().Select(u => u.GetString()!).ToArray();
-string s3Port = new Uri(urls[0]).Port.ToString();
-string https = urls[1];
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string[] boundUrls = startedServer
+    .GetProperty("bound_urls")
+    .EnumerateArray()
+    .Select(url => url.GetString()!)
+    .ToArray();
+string s3Port = new Uri(boundUrls[0]).Port.ToString();
+string httpsRoot = boundUrls[1];
 
-switch (which)
+switch (scenario)
 {
     case "move":
-        Console.WriteLine($"old client, HTTP PUT report.csv: {(await Https("-T", "report.csv", "-w", "%{http_code}", https + "uploads/report.csv")).Out}");
-        Console.WriteLine($"new client, S3 put summary.csv: {(await S3("-T", "summary.csv", "-w", "%{http_code}", "s3://uploads/summary.csv")).Out}");
-        Console.Write((await S3("s3://uploads/")).Out);
-        Console.WriteLine($"store: {string.Join(", ", await Names())}");
-        Console.WriteLine($"store: report.csv {await Stored("report.csv", "report.csv")}, summary.csv {await Stored("summary.csv", "summary.csv")}");
-        foreach (JsonElement e in (await Call(surl, "get_events", new() { ["server_id"] = serverId, ["kinds"] = new[] { "login_judged" } })).GetProperty("events").EnumerateArray())
-        {
-            Console.WriteLine($"login judged: {e.GetProperty("scheme").GetString()} {e.GetProperty("mechanism").GetString()} {e.GetProperty("account").GetString()}");
-        }
-
+        await UploadOnceEachWay();
         break;
     case "across":
-        await Https("-T", "report.csv", https + "uploads/report.csv");
-        await S3("-T", "summary.csv", "s3://uploads/summary.csv");
-        string overS3 = (await S3("s3://uploads/report.csv")).Out;
-        string overHttps = (await Https(https + "uploads/summary.csv")).Out;
-        Console.WriteLine($"HTTP upload read over S3: {(overS3 == File.ReadAllText("report.csv") ? "identical" : "DIFFERENT")}");
-        Console.WriteLine($"S3 upload read over HTTPS: {(overHttps == File.ReadAllText("summary.csv") ? "identical" : "DIFFERENT")}");
+        await ReadEachUploadOverTheOtherProtocol();
         break;
     case "codes":
-        Console.WriteLine($"HTTP PUT, new: {(await Https("-T", "report.csv", "-w", "%{http_code}", https + "uploads/again.csv")).Out}");
-        Console.WriteLine($"HTTP PUT, replacing: {(await Https("-T", "report.csv", "-w", "%{http_code}", https + "uploads/again.csv")).Out}");
-        Console.WriteLine($"S3 put, new: {(await S3("-T", "summary.csv", "-w", "%{http_code}", "s3://uploads/twice.csv")).Out}");
-        Console.WriteLine($"S3 put, replacing: {(await S3("-T", "summary.csv", "-w", "%{http_code}", "s3://uploads/twice.csv")).Out}");
+        Console.WriteLine($"HTTP PUT, new: {await UploadWithOldClient("report.csv", httpsRoot + "uploads/again.csv")}");
+        Console.WriteLine($"HTTP PUT, replacing: {await UploadWithOldClient("report.csv", httpsRoot + "uploads/again.csv")}");
+        Console.WriteLine($"S3 put, new: {await UploadWithNewClient("summary.csv", "s3://uploads/twice.csv")}");
+        Console.WriteLine($"S3 put, replacing: {await UploadWithNewClient("summary.csv", "s3://uploads/twice.csv")}");
         break;
     case "refused":
-        Console.WriteLine($"HTTP PUT, no login: {(await Curl("-s", "--cacert", "server.pem", "-T", "report.csv", "-w", "%{http_code}", https + "uploads/nobody.csv")).Out}");
-        var unsigned = await Curl("-sS", "--cacert", "server.pem", "--connect-to", $"::127.0.0.1:{s3Port}", "-T", "summary.csv", "s3://uploads/nobody.csv");
-        Console.WriteLine($"S3 put, unsigned: exit {unsigned.Code}, {unsigned.Err.Trim()}");
-        var wrong = await Curl("-sS", "--cacert", "server.pem", "--connect-to", $"::127.0.0.1:{s3Port}", "-u", "AKIAIOSFODNN7EXAMPLE:wrong", "-T", "summary.csv", "s3://uploads/nobody.csv");
-        Console.WriteLine($"S3 put, wrong secret: exit {wrong.Code}, {wrong.Err.Trim()}");
-        Console.WriteLine($"store: nobody.csv {await Stored("nobody.csv", "report.csv")}");
+        await TryUploadsTheServerRefuses();
         break;
     case "cutover":
-        Console.WriteLine($"old client, HTTP PUT report.csv: {(await Https("-T", "report.csv", "-w", "%{http_code}", https + "uploads/report.csv")).Out}");
-        Console.WriteLine($"store: report.csv {await Stored("report.csv", "report.csv")}");
-        Console.WriteLine($"new client, S3 put report.csv: {(await S3("-T", "report.csv", "-w", "%{http_code}", "s3://uploads/report.csv")).Out}");
-        Console.WriteLine($"store: report.csv {await Stored("report.csv", "report.csv")}");
+        Console.WriteLine($"old client, HTTP PUT report.csv: {await UploadWithOldClient("report.csv", httpsRoot + "uploads/report.csv")}");
+        Console.WriteLine($"store: report.csv {await CompareStored("report.csv", "report.csv")}");
+        Console.WriteLine($"new client, S3 put report.csv: {await UploadWithNewClient("report.csv", "s3://uploads/report.csv")}");
+        Console.WriteLine($"store: report.csv {await CompareStored("report.csv", "report.csv")}");
         break;
 }
 
 return 0;
 
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+// One upload each way, the bucket listed, then the store and the server's judged logins.
+async Task UploadOnceEachWay()
+{
+    Console.WriteLine($"old client, HTTP PUT report.csv: {await UploadWithOldClient("report.csv", httpsRoot + "uploads/report.csv")}");
+    Console.WriteLine($"new client, S3 put summary.csv: {await UploadWithNewClient("summary.csv", "s3://uploads/summary.csv")}");
+    CurlRun bucketListing = await RunNewClient("s3://uploads/");
+    Console.Write(bucketListing.StandardOutput);
+
+    Console.WriteLine($"store: {string.Join(", ", await ListStoredNames())}");
+    string reportStored = await CompareStored("report.csv", "report.csv");
+    string summaryStored = await CompareStored("summary.csv", "summary.csv");
+    Console.WriteLine($"store: report.csv {reportStored}, summary.csv {summaryStored}");
+
+    JsonElement loginEvents = await CallTool(surl, "get_events", new()
+    {
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "login_judged" },
+    });
+    foreach (JsonElement login in loginEvents.GetProperty("events").EnumerateArray())
+    {
+        string scheme = login.GetProperty("scheme").GetString()!;
+        string mechanism = login.GetProperty("mechanism").GetString()!;
+        string account = login.GetProperty("account").GetString()!;
+        Console.WriteLine($"login judged: {scheme} {mechanism} {account}");
+    }
+}
+
+async Task ReadEachUploadOverTheOtherProtocol()
+{
+    await RunOldClient("-T", "report.csv", httpsRoot + "uploads/report.csv");
+    await RunNewClient("-T", "summary.csv", "s3://uploads/summary.csv");
+    string reportOverS3 = (await RunNewClient("s3://uploads/report.csv")).StandardOutput;
+    string summaryOverHttps = (await RunOldClient(httpsRoot + "uploads/summary.csv")).StandardOutput;
+
+    bool isReportIdentical = reportOverS3 == File.ReadAllText("report.csv");
+    bool isSummaryIdentical = summaryOverHttps == File.ReadAllText("summary.csv");
+    Console.WriteLine($"HTTP upload read over S3: {(isReportIdentical ? "identical" : "DIFFERENT")}");
+    Console.WriteLine($"S3 upload read over HTTPS: {(isSummaryIdentical ? "identical" : "DIFFERENT")}");
+}
+
+// An HTTP PUT with no login, an S3 put with no signature, and one signed with the wrong secret.
+async Task TryUploadsTheServerRefuses()
+{
+    CurlRun noLogin = await RunCurl("-s", "--cacert", "server.pem", "-T", "report.csv", "-w", WriteStatusCode, httpsRoot + "uploads/nobody.csv");
+    Console.WriteLine($"HTTP PUT, no login: {noLogin.StandardOutput}");
+
+    string[] toS3Port = ["--connect-to", $"::127.0.0.1:{s3Port}"];
+    CurlRun unsigned = await RunCurl(["-sS", "--cacert", "server.pem", .. toS3Port, "-T", "summary.csv", "s3://uploads/nobody.csv"]);
+    Console.WriteLine($"S3 put, unsigned: exit {unsigned.ExitCode}, {unsigned.StandardError.Trim()}");
+
+    CurlRun wrongSecret = await RunCurl(["-sS", "--cacert", "server.pem", .. toS3Port, "-u", WrongSecretLogin, "-T", "summary.csv", "s3://uploads/nobody.csv"]);
+    Console.WriteLine($"S3 put, wrong secret: exit {wrongSecret.ExitCode}, {wrongSecret.StandardError.Trim()}");
+
+    Console.WriteLine($"store: nobody.csv {await CompareStored("nobody.csv", "report.csv")}");
+}
+
 // One tool call; the structured answer, or the text answer parsed as JSON (curl-mcp answers in text).
-async Task<JsonElement> Call(McpClient host, string tool, Dictionary<string, object?> arguments)
+static async Task<JsonElement> CallTool(McpClient host, string tool, Dictionary<string, object?> arguments)
 {
     CallToolResult result = await host.CallToolAsync(tool, arguments);
-    return result.StructuredContent ?? JsonDocument.Parse(result.Content.OfType<TextContentBlock>().First().Text).RootElement;
+    if (result.StructuredContent is JsonElement structured)
+    {
+        return structured;
+    }
+
+    string answerText = result.Content.OfType<TextContentBlock>().First().Text;
+    return JsonDocument.Parse(answerText).RootElement;
 }
 
 // One curl-mcp call: the exit code, standard output and standard error.
-async Task<(int Code, string Out, string Err)> Curl(params string[] curlArguments)
+async Task<CurlRun> RunCurl(params string[] curlArguments)
 {
-    JsonElement answer = await Call(curl, "curl", new() { ["args"] = curlArguments });
-    return (answer.GetProperty("exitCode").GetInt32(),
+    JsonElement answer = await CallTool(curl, "curl", new() { ["args"] = curlArguments });
+    return new CurlRun(
+        answer.GetProperty("exitCode").GetInt32(),
         answer.GetProperty("standardOutput").GetProperty("content").GetString()!,
         answer.GetProperty("standardError").GetProperty("content").GetString()!);
 }
 
 // The old client: HTTPS with the key pair as user and password, Basic over TLS.
-Task<(int Code, string Out, string Err)> Https(params string[] rest) =>
-    Curl(["-s", "--cacert", "server.pem", "-u", Login, .. rest]);
+Task<CurlRun> RunOldClient(params string[] rest) =>
+    RunCurl(["-s", "--cacert", "server.pem", "-u", KeyPairLogin, .. rest]);
 
 // The new client: an s3:// URL signed with the key pair, sent to the server's s3 port.
-Task<(int Code, string Out, string Err)> S3(params string[] rest) =>
-    Curl(["-s", "--cacert", "server.pem", "--connect-to", $"::127.0.0.1:{s3Port}", "-u", Login, .. rest]);
+Task<CurlRun> RunNewClient(params string[] rest) =>
+    RunCurl(["-s", "--cacert", "server.pem", "--connect-to", $"::127.0.0.1:{s3Port}", "-u", KeyPairLogin, .. rest]);
+
+// An upload's status code, as curl -w writes it.
+async Task<string> UploadWithOldClient(string localFile, string url) =>
+    (await RunOldClient("-T", localFile, "-w", WriteStatusCode, url)).StandardOutput;
+
+async Task<string> UploadWithNewClient(string localFile, string url) =>
+    (await RunNewClient("-T", localFile, "-w", WriteStatusCode, url)).StandardOutput;
 
 // The names surl-mcp's list_files finds in the bucket's folder.
-async Task<IEnumerable<string>> Names() =>
-    (await Call(surl, "list_files", new() { ["server_id"] = serverId, ["path"] = "/uploads" }))
-        .GetProperty("entries").EnumerateArray().Select(e => e.GetProperty("name").GetString()!);
+async Task<IEnumerable<string>> ListStoredNames()
+{
+    JsonElement listing = await CallTool(surl, "list_files", new() { ["server_id"] = serverId, ["path"] = "/uploads" });
+    return listing
+        .GetProperty("entries")
+        .EnumerateArray()
+        .Select(entry => entry.GetProperty("name").GetString()!);
+}
 
 // What the store holds under /uploads, read with read_file, against a local file: the same, other, or nothing.
-async Task<string> Stored(string name, string local)
+async Task<string> CompareStored(string name, string localFile)
 {
-    CallToolResult result = await surl.CallToolAsync("read_file", new Dictionary<string, object?> { ["server_id"] = serverId, ["path"] = $"/uploads/{name}" });
+    CallToolResult result = await surl.CallToolAsync("read_file", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["path"] = $"/uploads/{name}",
+    });
     if (result.IsError == true)
     {
         return "absent";
     }
 
-    return result.StructuredContent!.Value.GetProperty("text").GetString() == File.ReadAllText(local) ? "identical" : "DIFFERENT";
+    string stored = result.StructuredContent!.Value.GetProperty("text").GetString()!;
+    bool isIdentical = stored == File.ReadAllText(localFile);
+    return isIdentical ? "identical" : "DIFFERENT";
 }
+
+// What one curl run left: its exit code, standard output and standard error.
+record CurlRun(int ExitCode, string StandardOutput, string StandardError);

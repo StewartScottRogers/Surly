@@ -13,9 +13,9 @@ using Surl.Api;
 string scheme = args[0];
 string user = args[1];
 string password = args[2];
-bool plaintext = args.Contains("plaintext");
-bool anonymous = args.Contains("anonymous");
-bool untrusted = args.Contains("untrusted");
+bool allowsPlaintextLogin = args.Contains("plaintext");
+bool allowsAnonymous = args.Contains("anonymous");
+bool isCertificateUntrusted = args.Contains("untrusted");
 
 // The server, in-process: one account. AllowPlaintextAuthentication is
 // --allow-plaintext-auth, AllowAnonymous is --allow-anonymous; both are off unless asked for.
@@ -23,8 +23,8 @@ var options = new SurlServerOptions
 {
     ListenUrls = { $"{scheme}://127.0.0.1:0" },
     Accounts = { new SurlAccount("alice", "s3cret") },
-    AllowPlaintextAuthentication = plaintext,
-    AllowAnonymous = anonymous,
+    AllowPlaintextAuthentication = allowsPlaintextLogin,
+    AllowAnonymous = allowsAnonymous,
 };
 if (scheme == "signalrs")
 {
@@ -32,28 +32,32 @@ if (scheme == "signalrs")
     options.KeyFile = "server.key";
 }
 
-await using var server = await SurlServer.StartAsync(options);
+await using SurlServer server = await SurlServer.StartAsync(options);
 
 // The Body is one hub invocation, sent as curl -d sends it: Curl.Api negotiates with the login,
 // opens the hub's WebSocket and answers the completion's result.
-var request = new CurlRequest(HttpMethod.Post, server.BoundUrl.ToString())
+CurlAuthenticationOptions? login = user == "none"
+    ? null
+    : new CurlAuthenticationOptions { UserName = user, Password = password };
+var echoInvocation = new CurlRequest(HttpMethod.Post, server.BoundUrl.ToString())
 {
-    Authentication = user == "none" ? null : new CurlAuthenticationOptions { UserName = user, Password = password },
+    Authentication = login,
     Body = """{"type":1,"target":"Echo","arguments":["hi"]}"""u8.ToArray(),
 };
-var tls = new CurlTlsPeerOptions { CertificateAuthorityFile = untrusted ? null : "server.pem" };
-await using CurlClient client = CurlClient.Create(new CurlClientOptions { Tls = new CurlTlsOptions { Origin = tls } });
+var originTrust = new CurlTlsPeerOptions { CertificateAuthorityFile = isCertificateUntrusted ? null : "server.pem" };
+await using CurlClient client = CurlClient.Create(new CurlClientOptions { Tls = new CurlTlsOptions { Origin = originTrust } });
 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
 try
 {
-    CurlResponse response = await client.SendAsync(request, timeout.Token);
+    CurlResponse response = await client.SendAsync(echoInvocation, timeout.Token);
     await using Stream body = response.Body;
-    Console.Write($"Echo: {await new StreamReader(body).ReadToEndAsync()}");
+    string echoed = await new StreamReader(body).ReadToEndAsync();
+    Console.Write($"Echo: {echoed}");
 }
-catch (CurlException e)
+catch (CurlException refused)
 {
-    Console.WriteLine($"refused: curl code {(int)e.Code} {e.Code}: {e.Message}");
-    return (int)e.Code;
+    Console.WriteLine($"refused: curl code {(int)refused.Code} {refused.Code}: {refused.Message}");
+    return (int)refused.Code;
 }
 
 return 0;

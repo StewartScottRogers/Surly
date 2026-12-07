@@ -11,52 +11,44 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "start";
+string scenario = args.Length > 0 ? args[0] : "start";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // The file, read the way surl reads it: url lines are listen URLs, every other line an option.
-List<string> listenUrls = [], arguments = [];
-foreach (string line in File.ReadLines(which is "start" or "config" ? "test-env.conf" : which).Select(l => l.Trim()))
+string configFile = scenario is "start" or "config" ? "test-env.conf" : scenario;
+List<string> listenUrls = [];
+List<string> serverArguments = [];
+foreach (string line in File.ReadLines(configFile).Select(line => line.Trim()))
 {
-    if (line.Length == 0 || line.StartsWith('#'))
+    bool isBlankOrComment = line.Length == 0 || line.StartsWith('#');
+    if (isBlankOrComment)
     {
         continue;
     }
 
-    int gap = line.IndexOfAny([' ', '\t', '=']);
-    string name = gap < 0 ? line : line[..gap];
-    string rest = gap < 0 ? "" : line[gap..].TrimStart(' ', '\t', '=');
-    string value = rest.StartsWith('"') ? rest[1..rest.IndexOf('"', 1)] : rest.Split('#')[0].Trim();
+    (string name, string value) = ParseConfigLine(line);
     if (name == "url")
     {
         listenUrls.Add(value);
+        continue;
     }
-    else
+
+    serverArguments.Add("--" + name);
+    if (value.Length > 0)
     {
-        arguments.Add("--" + name);
-        if (value.Length > 0)
-        {
-            arguments.Add(value);
-        }
+        serverArguments.Add(value);
     }
 }
 
+List<string> argumentsToPass = scenario == "config" ? ["--config", "test-env.conf"] : serverArguments;
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = listenUrls,
-    ["arguments"] = which == "config" ? new List<string> { "--config", "test-env.conf" } : arguments,
+    ["arguments"] = argumentsToPass,
 });
 if (started.IsError == true)
 {
@@ -65,38 +57,96 @@ if (started.IsError == true)
     return 1;
 }
 
-JsonElement server = started.StructuredContent!.Value;
-string id = server.GetProperty("server_id").GetString()!;
-string[] urls = server.GetProperty("bound_urls").EnumerateArray().Select(u => u.GetString()!).ToArray();
-Console.WriteLine($"started {listenUrls.Count} listeners with: {string.Join(" ", arguments)}");
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string[] boundUrls = startedServer
+    .GetProperty("bound_urls")
+    .EnumerateArray()
+    .Select(url => url.GetString()!)
+    .ToArray();
+string httpUrl = boundUrls[0];
+string ftpUrl = boundUrls[1];
+string smtpUrl = boundUrls[2];
+Console.WriteLine($"started {listenUrls.Count} listeners with: {string.Join(" ", serverArguments)}");
 
 // The tests, with curl-mcp's curl tool: HTTP and FTP share the directory; SMTP takes the app's mail.
-int before = await MessageCount();
-Console.WriteLine((await Curl(["-fsS", "-u", "tester:secret", urls[0] + "hello.txt"])).TrimEnd());
-await Curl(["-sS", "-u", "tester:secret", "-T", "-", urls[1] + "upload.txt"], "uploaded over FTP\n");
-Console.WriteLine((await Curl(["-fsS", "-u", "tester:secret", urls[0] + "upload.txt"])).TrimEnd());
-await Curl(["-sS", "-u", "app@example.com:secret", "--mail-from", "app@example.com", "--mail-rcpt", "app@example.com",
-    "-T", "-", urls[2] + "example.com"], "Subject: Ready\r\n\r\nThe environment is up.\r\n");
-Console.WriteLine($"stored: {await MessageCount() - before} more message in INBOX");
+int messageCountBefore = await InboxMessageCount();
+
+string hello = await Curl(["-fsS", "-u", "tester:secret", httpUrl + "hello.txt"]);
+Console.WriteLine(hello.TrimEnd());
+
+await Curl(["-sS", "-u", "tester:secret", "-T", "-", ftpUrl + "upload.txt"], "uploaded over FTP\n");
+string uploaded = await Curl(["-fsS", "-u", "tester:secret", httpUrl + "upload.txt"]);
+Console.WriteLine(uploaded.TrimEnd());
+
+await Curl(
+    ["-sS", "-u", "app@example.com:secret", "--mail-from", "app@example.com", "--mail-rcpt", "app@example.com",
+     "-T", "-", smtpUrl + "example.com"],
+    "Subject: Ready\r\n\r\nThe environment is up.\r\n");
+int messageCountAfter = await InboxMessageCount();
+Console.WriteLine($"stored: {messageCountAfter - messageCountBefore} more message in INBOX");
 return 0;
 
-// One curl command line; curl-mcp answers in text, as JSON. A failure stops the run.
-async Task<string> Curl(string[] curlArgs, string? stdin = null)
+// A line is a name, then a space, tab or "=", then a value: quoted, or up to a "#" comment.
+static (string Name, string Value) ParseConfigLine(string line)
 {
-    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArgs, ["stdin"] = stdin });
-    JsonElement answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    if (answer.GetProperty("exitCode").GetInt32() != 0)
+    int separatorIndex = line.IndexOfAny([' ', '\t', '=']);
+    if (separatorIndex < 0)
     {
-        Console.WriteLine($"curl exit {answer.GetProperty("exitCode")}: {answer.GetProperty("standardError").GetProperty("content").GetString()!.Trim()}");
-        Environment.Exit(answer.GetProperty("exitCode").GetInt32());
+        return (line, "");
+    }
+
+    string name = line[..separatorIndex];
+    string rest = line[separatorIndex..].TrimStart(' ', '\t', '=');
+    if (rest.StartsWith('"'))
+    {
+        int closingQuoteIndex = rest.IndexOf('"', 1);
+        return (name, rest[1..closingQuoteIndex]);
+    }
+
+    string valueBeforeComment = rest.Split('#')[0].Trim();
+    return (name, valueBeforeComment);
+}
+
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+// One curl command line; curl-mcp answers in text, as JSON. A failure stops the run.
+async Task<string> Curl(string[] curlArguments, string? standardInput = null)
+{
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
+    {
+        ["args"] = curlArguments,
+        ["stdin"] = standardInput,
+    });
+    JsonElement answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
+    int exitCode = answer.GetProperty("exitCode").GetInt32();
+    if (exitCode != 0)
+    {
+        string errorText = answer.GetProperty("standardError").GetProperty("content").GetString()!.Trim();
+        Console.WriteLine($"curl exit {answer.GetProperty("exitCode")}: {errorText}");
+        Environment.Exit(exitCode);
     }
 
     return answer.GetProperty("standardOutput").GetProperty("content").GetString()!;
 }
 
 // The app's INBOX, read from the server's side; the directory keeps mail from earlier runs.
-async Task<int> MessageCount()
+async Task<int> InboxMessageCount()
 {
-    CallToolResult boxes = await surl.CallToolAsync("list_mailboxes", new Dictionary<string, object?> { ["server_id"] = id, ["owner"] = "app@example.com" });
-    return boxes.StructuredContent!.Value.GetProperty("mailboxes")[0].GetProperty("message_count").GetInt32();
+    CallToolResult listed = await surl.CallToolAsync("list_mailboxes", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["owner"] = "app@example.com",
+    });
+    JsonElement inbox = listed.StructuredContent!.Value.GetProperty("mailboxes")[0];
+    return inbox.GetProperty("message_count").GetInt32();
 }

@@ -12,20 +12,12 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "changed";
+string caseName = args.Length > 0 ? args[0] : "changed";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
 // surl-mcp: a server holding two files in memory.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -33,63 +25,135 @@ CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary
     ["listen_urls"] = new[] { "http://127.0.0.1:0" },
     ["files"] = new Dictionary<string, string> { ["a.txt"] = "alpha\n", ["b.txt"] = "beta\n" },
 });
-string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
-string server = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string folder = $"local-{which}";
-bool fail = which != "no-fail";
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string localFolder = $"local-{caseName}";
+bool shouldFailOnHttpErrors = caseName != "no-fail";
 
 await Sync(1);
-if (which == "tags")
+if (caseName == "tags")
 {
-    // transfer: a HEAD request, answered as JSON text with the headers as name and value pairs.
-    CallToolResult head = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = url + "a.txt", ["method"] = "HEAD" });
-    using JsonDocument headAnswer = JsonDocument.Parse(head.Content.OfType<TextContentBlock>().Single().Text);
-    string etag = headAnswer.RootElement.GetProperty("headers").EnumerateArray()
-        .First(h => h.GetProperty("name").GetString() == "ETag").GetProperty("value").GetString()!;
-    string saved = File.ReadAllText(Path.Combine(here, folder, "a.txt.etag")).Trim();
-    Console.WriteLine($"HEAD a.txt: {headAnswer.RootElement.GetProperty("statusCode")}");
-    Console.WriteLine($"saved tag is the server's ETag: {(saved == etag ? "yes" : "no")}");
-
-    // The condition curl sends, and the answer: -v writes both heads to standard error.
-    CallToolResult verbose = await curl.CallToolAsync("curl", new Dictionary<string, object?>
-    {
-        ["args"] = new[] { "-s", "-v", "--etag-compare", $"{folder}/a.txt.etag", "-o", $"{folder}/a.txt", url + "a.txt" },
-    });
-    using JsonDocument verboseAnswer = JsonDocument.Parse(verbose.Content.OfType<TextContentBlock>().Single().Text);
-    string heads = verboseAnswer.RootElement.GetProperty("standardError").GetProperty("content").GetString()!;
-    Console.WriteLine($"curl sent If-None-Match with that tag: {(heads.Contains($"> If-None-Match: {etag}") ? "yes" : "no")}");
-    Console.WriteLine($"surl answered 304 itself: {(heads.Contains("< HTTP/1.1 304 Not Modified") ? "yes" : "no")}");
+    await ShowTheTags();
     return 0;
 }
 
 await Sync(2);
-if (which is "deleted" or "no-fail")
+await ChangeTheServerBetweenRuns();
+await Sync(3);
+string localText = File.ReadAllText(Path.Combine(workingFolder, localFolder, "a.txt"));
+Console.WriteLine($"local a.txt: {localText.TrimEnd()}");
+return 0;
+
+async Task ChangeTheServerBetweenRuns()
 {
-    await surl.CallToolAsync("delete_file", new Dictionary<string, object?> { ["server_id"] = server, ["path"] = "/a.txt" });
-    Console.WriteLine("a.txt deleted");
-}
-else
-{
-    await surl.CallToolAsync("put_file", new Dictionary<string, object?> { ["server_id"] = server, ["path"] = "/a.txt", ["text"] = "alpha, revised\n" });
+    bool shouldDelete = caseName is "deleted" or "no-fail";
+    if (shouldDelete)
+    {
+        await surl.CallToolAsync("delete_file", new Dictionary<string, object?>
+        {
+            ["server_id"] = serverId,
+            ["path"] = "/a.txt",
+        });
+        Console.WriteLine("a.txt deleted");
+        return;
+    }
+
+    await surl.CallToolAsync("put_file", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["path"] = "/a.txt",
+        ["text"] = "alpha, revised\n",
+    });
     Console.WriteLine("a.txt rewritten");
 }
-
-await Sync(3);
-Console.WriteLine($"local a.txt: {File.ReadAllText(Path.Combine(here, folder, "a.txt")).TrimEnd()}");
-return 0;
 
 // One run of the job: one curl tool call per file, sending the saved tag and saving the new one.
 async Task Sync(int run)
 {
     var report = new List<string>();
-    foreach (string name in new[] { "a.txt", "b.txt" })
+    foreach (string fileName in new[] { "a.txt", "b.txt" })
     {
-        string[] line = [fail ? "-f" : "-s", "-s", "--create-dirs", "--etag-compare", $"{folder}/{name}.etag", "--etag-save", $"{folder}/{name}.etag", "-o", $"{folder}/{name}", "-w", "%{http_code}", url + name];
-        CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = line });
-        using JsonDocument answer = JsonDocument.Parse(ran.Content.OfType<TextContentBlock>().Single().Text);
-        string code = answer.RootElement.GetProperty("standardOutput").GetProperty("content").GetString()!.Trim();
-        report.Add($"{name} {code} (exit {answer.RootElement.GetProperty("exitCode")})");
+        string outcome = await FetchIfChanged(fileName);
+        report.Add(outcome);
     }
 
     Console.WriteLine($"run {run}: {string.Join(", ", report)}");
 }
+
+async Task<string> FetchIfChanged(string fileName)
+{
+    string tagFile = $"{localFolder}/{fileName}.etag";
+    string[] commandLine =
+    [
+        shouldFailOnHttpErrors ? "-f" : "-s",
+        "-s",
+        "--create-dirs",
+        "--etag-compare", tagFile,
+        "--etag-save", tagFile,
+        "-o", $"{localFolder}/{fileName}",
+        "-w", "%{http_code}",
+        serverUrl + fileName,
+    ];
+    CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = commandLine });
+    using JsonDocument answer = ReadTextAnswer(ran);
+    string statusCode = answer.RootElement.GetProperty("standardOutput").GetProperty("content").GetString()!.Trim();
+    JsonElement exitCode = answer.RootElement.GetProperty("exitCode");
+    return $"{fileName} {statusCode} (exit {exitCode})";
+}
+
+async Task ShowTheTags()
+{
+    string serverETag = await FetchTheServerETag("a.txt");
+    string savedTag = File.ReadAllText(Path.Combine(workingFolder, localFolder, "a.txt.etag")).Trim();
+    bool isSavedTagCurrent = savedTag == serverETag;
+    Console.WriteLine($"saved tag is the server's ETag: {YesOrNo(isSavedTagCurrent)}");
+
+    // The condition curl sends, and the answer: -v writes both heads to standard error.
+    CallToolResult verbose = await curl.CallToolAsync("curl", new Dictionary<string, object?>
+    {
+        ["args"] = new[] { "-s", "-v", "--etag-compare", $"{localFolder}/a.txt.etag", "-o", $"{localFolder}/a.txt", serverUrl + "a.txt" },
+    });
+    using JsonDocument verboseAnswer = ReadTextAnswer(verbose);
+    string heads = verboseAnswer.RootElement.GetProperty("standardError").GetProperty("content").GetString()!;
+    bool didSendTheTag = heads.Contains($"> If-None-Match: {serverETag}");
+    bool didSurlAnswer304 = heads.Contains("< HTTP/1.1 304 Not Modified");
+    Console.WriteLine($"curl sent If-None-Match with that tag: {YesOrNo(didSendTheTag)}");
+    Console.WriteLine($"surl answered 304 itself: {YesOrNo(didSurlAnswer304)}");
+}
+
+// transfer: a HEAD request, answered as JSON text with the headers as name and value pairs.
+async Task<string> FetchTheServerETag(string fileName)
+{
+    CallToolResult head = await curl.CallToolAsync("transfer", new Dictionary<string, object?>
+    {
+        ["url"] = serverUrl + fileName,
+        ["method"] = "HEAD",
+    });
+    using JsonDocument headAnswer = ReadTextAnswer(head);
+    Console.WriteLine($"HEAD {fileName}: {headAnswer.RootElement.GetProperty("statusCode")}");
+    JsonElement etagHeader = headAnswer.RootElement
+        .GetProperty("headers")
+        .EnumerateArray()
+        .First(header => header.GetProperty("name").GetString() == "ETag");
+    return etagHeader.GetProperty("value").GetString()!;
+}
+
+static async Task<McpClient> StartHost(string command, string rootVariable, string rootFolder)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+static JsonDocument ReadTextAnswer(CallToolResult result)
+{
+    string text = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(text);
+}
+
+static string YesOrNo(bool answer) => answer ? "yes" : "no";

@@ -17,93 +17,128 @@ using Surl.Api;
 using Surl.Output;
 using Surl.Protocol.Abstractions;
 
-string which = args.Length > 0 ? args[0] : "move";
+const string BillingPassword = "b1lling";
+const string SearchPassword = "s3arch";
+
+string scenario = args.Length > 0 ? args[0] : "move";
 
 // The server: one account per client. Basic over plain HTTP is refused unless
 // AllowPlaintextAuthentication says otherwise, so the move is the loosened server and "cutover" is not.
-var log = new StringWriter();
+bool shouldAllowPlaintextPasswords = scenario != "cutover";
+var serverLog = new StringWriter();
 var options = new SurlServerOptions
 {
     ListenUrls = { "http://127.0.0.1:0" },
-    Accounts = { new SurlAccount("billing", "b1lling"), new SurlAccount("search", "s3arch") },
-    AllowPlaintextAuthentication = which != "cutover",
+    Accounts = { new SurlAccount("billing", BillingPassword), new SurlAccount("search", SearchPassword) },
+    AllowPlaintextAuthentication = shouldAllowPlaintextPasswords,
     RecordExchanges = true,
-    Log = log,
+    Log = serverLog,
     LogLevel = LogLevel.Verbose,
 };
 options.Files["report.txt"] = "quarterly report\n"u8.ToArray();
 await using SurlServer server = await SurlServer.StartAsync(options);
 
-switch (which)
+switch (scenario)
 {
     case "move":
-        await Get("billing, Basic", "billing", "b1lling", HttpAuthenticationMethods.Basic);
-        await Get("search, Digest", "search", "s3arch", HttpAuthenticationMethods.Digest);
-        Judged();
-        Console.WriteLine($"still sending Basic: {string.Join(", ", Accounts("Basic"))}");
-        Console.WriteLine($"moved to Digest: {string.Join(", ", Accounts("Digest"))}");
-        Console.WriteLine($"log holds a password: {(log.ToString().Contains("b1lling") || log.ToString().Contains("s3arch") ? "yes" : "no")}");
+        await LogInAndReport("billing, Basic", "billing", BillingPassword, HttpAuthenticationMethods.Basic);
+        await LogInAndReport("search, Digest", "search", SearchPassword, HttpAuthenticationMethods.Digest);
+        ReportJudgedLogins();
+        Console.WriteLine($"still sending Basic: {string.Join(", ", AccountsAcceptedWith("Basic"))}");
+        Console.WriteLine($"moved to Digest: {string.Join(", ", AccountsAcceptedWith("Digest"))}");
+        Console.WriteLine($"log holds a password: {(DoesLogHoldAPassword() ? "yes" : "no")}");
         break;
     case "challenge":
-        await Get("no login", null, null, null);
+        await FetchWithoutLogin();
         break;
     case "wrong":
-        await Get("billing, Basic, wrong password", "billing", "wrong", HttpAuthenticationMethods.Basic);
-        Judged();
+        await LogInAndReport("billing, Basic, wrong password", "billing", "wrong", HttpAuthenticationMethods.Basic);
+        ReportJudgedLogins();
         break;
     case "any":
-        await Get("billing, any method", "billing", "b1lling", HttpAuthenticationMethods.Any);
-        Judged();
+        await LogInAndReport("billing, any method", "billing", BillingPassword, HttpAuthenticationMethods.Any);
+        ReportJudgedLogins();
         break;
     case "cutover":
-        await Get("billing, Basic", "billing", "b1lling", HttpAuthenticationMethods.Basic);
-        await Get("no login", null, null, null);
-        await Get("search, Digest", "search", "s3arch", HttpAuthenticationMethods.Digest);
-        await Get("billing, any method", "billing", "b1lling", HttpAuthenticationMethods.Any);
-        Console.WriteLine($"Basic logins judged: {Accounts("Basic").Count()}");
-        int basic = server.Exchanges.Count(x => Encoding.ASCII.GetString(x.Received).Contains("Authorization: Basic "));
-        Console.WriteLine($"requests that arrived with Basic: {basic}");
+        await LogInAndReport("billing, Basic", "billing", BillingPassword, HttpAuthenticationMethods.Basic);
+        await FetchWithoutLogin();
+        await LogInAndReport("search, Digest", "search", SearchPassword, HttpAuthenticationMethods.Digest);
+        await LogInAndReport("billing, any method", "billing", BillingPassword, HttpAuthenticationMethods.Any);
+        Console.WriteLine($"Basic logins judged: {AccountsAcceptedWith("Basic").Count()}");
+        Console.WriteLine($"requests that arrived with Basic: {CountRequestsThatArrivedWithBasic()}");
         break;
 }
 
 return 0;
 
+Task FetchWithoutLogin() => FetchAndReport("no login", login: null);
+
+Task LogInAndReport(string label, string user, string password, HttpAuthenticationMethods method)
+{
+    var login = new CurlAuthenticationOptions
+    {
+        UserName = user,
+        Password = password,
+        HttpAuthentication = method,
+    };
+    return FetchAndReport(label, login);
+}
+
 // One GET through a client of its own, so a connection of its own: the status and what a 401 or 403 offers.
-async Task Get(string label, string? user, string? password, HttpAuthenticationMethods? method)
+async Task FetchAndReport(string label, CurlAuthenticationOptions? login)
 {
     await using CurlClient client = CurlClient.Create();
     var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}report.txt")
     {
-        Authentication = user is null ? null : new CurlAuthenticationOptions
-        {
-            UserName = user,
-            Password = password,
-            HttpAuthentication = method!.Value,
-        },
+        Authentication = login,
     };
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await using Stream body = response.Body;
     await body.CopyToAsync(Stream.Null);
     Console.WriteLine($"{label}: {response.StatusCode}");
-    if (response.StatusCode is 401 or 403)
+
+    bool isRefused = response.StatusCode is 401 or 403;
+    if (!isRefused)
     {
-        var offered = response.Headers
-            .Where(h => h.Key.Equals("WWW-Authenticate", StringComparison.OrdinalIgnoreCase))
-            .Select(h => h.Value.Split(' ')[0]).ToList();
-        Console.WriteLine($"{response.StatusCode} offers: {(offered.Count == 0 ? "nothing" : string.Join(", ", offered))}");
+        return;
     }
+
+    List<string> offeredSchemes = response.Headers
+        .Where(header => header.Key.Equals("WWW-Authenticate", StringComparison.OrdinalIgnoreCase))
+        .Select(header => header.Value.Split(' ')[0])
+        .ToList();
+    string offered = offeredSchemes.Count == 0 ? "nothing" : string.Join(", ", offeredSchemes);
+    Console.WriteLine($"{response.StatusCode} offers: {offered}");
 }
 
+IEnumerable<LoginJudgedEvent> JudgedLogins() =>
+    server
+        .FindEvents(new SurlEventQuery { Kind = SurlEventKind.LoginJudged })
+        .Cast<LoginJudgedEvent>();
+
 // Every login the server judged: method, account, verdict.
-void Judged()
+void ReportJudgedLogins()
 {
-    foreach (LoginJudgedEvent login in server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.LoginJudged }).Cast<LoginJudgedEvent>())
+    foreach (LoginJudgedEvent login in JudgedLogins())
     {
-        Console.WriteLine($"login judged: {login.Mechanism} {login.Account} {(login.IsAccepted ? "accepted" : "refused")}");
+        string verdict = login.IsAccepted ? "accepted" : "refused";
+        Console.WriteLine($"login judged: {login.Mechanism} {login.Account} {verdict}");
     }
 }
 
 // The accounts whose logins with one method were accepted: the clients that use it.
-IEnumerable<string> Accounts(string mechanism) =>
-    server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.LoginJudged }).Cast<LoginJudgedEvent>()
-        .Where(l => l.Mechanism == mechanism && l.IsAccepted).Select(l => l.Account).Distinct();
+IEnumerable<string> AccountsAcceptedWith(string mechanism) =>
+    JudgedLogins()
+        .Where(login => login.Mechanism == mechanism)
+        .Where(login => login.IsAccepted)
+        .Select(login => login.Account)
+        .Distinct();
+
+bool DoesLogHoldAPassword()
+{
+    string logText = serverLog.ToString();
+    return logText.Contains(BillingPassword) || logText.Contains(SearchPassword);
+}
+
+int CountRequestsThatArrivedWithBasic() =>
+    server.Exchanges.Count(exchange => Encoding.ASCII.GetString(exchange.Received).Contains("Authorization: Basic "));

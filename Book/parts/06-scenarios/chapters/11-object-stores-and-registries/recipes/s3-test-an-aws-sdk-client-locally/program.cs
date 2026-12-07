@@ -15,7 +15,7 @@ using Amazon.S3;
 using Amazon.S3.Model;
 using Surl.Api;
 
-string which = args.Length > 0 ? args[0] : "run";
+string scenario = args.Length > 0 ? args[0] : "run";
 
 // The bucket reports, holding last quarter's report, served as plain HTTP for the SDK's custom endpoint.
 var options = new SurlServerOptions
@@ -37,40 +37,25 @@ var config = new AmazonS3Config
     ForcePathStyle = true,
     AuthenticationRegion = "us-east-1",
 };
-var credentials = new BasicAWSCredentials("AKIAIOSFODNN7EXAMPLE", which == "secret" ? "wrong" : "s3cret");
+string secret = scenario == "secret" ? "wrong" : "s3cret";
+var credentials = new BasicAWSCredentials("AKIAIOSFODNN7EXAMPLE", secret);
 using var s3 = new AmazonS3Client(credentials, config);
 
 try
 {
-    // What the app does: write this quarter's report.
-    PutObjectResponse put = await s3.PutObjectAsync(new PutObjectRequest
+    await PutThisQuartersReport();
+    switch (scenario)
     {
-        BucketName = "reports", Key = "2026-q3.csv", ContentBody = "region,total\nnorth,1200\n",
-    });
-    Console.WriteLine($"put: {(int)put.HttpStatusCode}, ETag {put.ETag}");
-
-    if (which == "checksum")
-    {
-        // How the put was sent, from the server's record of the exchange: the request head's two checksum headers.
-        string head = Encoding.ASCII.GetString(server.Exchanges[0].Received).Split("\r\n\r\n")[0];
-        foreach (string line in head.Split("\r\n").Where(l => l.StartsWith("X-Amz-Content-SHA256") || l.StartsWith("X-Amz-Trailer")).Order())
-            Console.WriteLine($"sent {line}");
-        return 0;
+        case "checksum":
+            ShowHowThePutWasSent();
+            break;
+        case "get":
+            await GetTheReportAndAMissingOne();
+            break;
+        default:
+            await CheckWhatTheAppWrote();
+            break;
     }
-
-    if (which == "get")
-    {
-        using GetObjectResponse got = await s3.GetObjectAsync("reports", "2026-q3.csv");
-        Console.Write($"get: {(int)got.HttpStatusCode}\n{await new StreamReader(got.ResponseStream).ReadToEndAsync()}");
-        await s3.GetObjectAsync("reports", "2026-q4.csv");
-        return 0;
-    }
-
-    // What the test checks: the object in the server's store, and the bucket as the SDK lists it.
-    SurlFileContents stored = await server.Files.ReadAsync("/reports/2026-q3.csv");
-    Console.Write($"stored:\n{Encoding.UTF8.GetString(stored.Bytes.Span)}");
-    ListObjectsV2Response listed = await s3.ListObjectsV2Async(new ListObjectsV2Request { BucketName = "reports" });
-    Console.WriteLine($"listed: {string.Join(", ", listed.S3Objects.Select(o => $"{o.Key} {o.Size} bytes"))}");
 }
 catch (AmazonS3Exception refused)
 {
@@ -80,3 +65,49 @@ catch (AmazonS3Exception refused)
 }
 
 return 0;
+
+// What the app does: write this quarter's report.
+async Task PutThisQuartersReport()
+{
+    PutObjectResponse put = await s3.PutObjectAsync(new PutObjectRequest
+    {
+        BucketName = "reports",
+        Key = "2026-q3.csv",
+        ContentBody = "region,total\nnorth,1200\n",
+    });
+    Console.WriteLine($"put: {(int)put.HttpStatusCode}, ETag {put.ETag}");
+}
+
+// How the put was sent, from the server's record of the exchange: the request head's two checksum headers.
+void ShowHowThePutWasSent()
+{
+    string received = Encoding.ASCII.GetString(server.Exchanges[0].Received);
+    string requestHead = received.Split("\r\n\r\n")[0];
+    IEnumerable<string> checksumHeaders = requestHead
+        .Split("\r\n")
+        .Where(line => line.StartsWith("X-Amz-Content-SHA256") || line.StartsWith("X-Amz-Trailer"))
+        .Order();
+    foreach (string header in checksumHeaders)
+    {
+        Console.WriteLine($"sent {header}");
+    }
+}
+
+// The second get names a key that is not there, so it throws, and the catch reports it.
+async Task GetTheReportAndAMissingOne()
+{
+    using GetObjectResponse report = await s3.GetObjectAsync("reports", "2026-q3.csv");
+    string reportText = await new StreamReader(report.ResponseStream).ReadToEndAsync();
+    Console.Write($"get: {(int)report.HttpStatusCode}\n{reportText}");
+    await s3.GetObjectAsync("reports", "2026-q4.csv");
+}
+
+// What the test checks: the object in the server's store, and the bucket as the SDK lists it.
+async Task CheckWhatTheAppWrote()
+{
+    SurlFileContents stored = await server.Files.ReadAsync("/reports/2026-q3.csv");
+    Console.Write($"stored:\n{Encoding.UTF8.GetString(stored.Bytes.Span)}");
+    ListObjectsV2Response listed = await s3.ListObjectsV2Async(new ListObjectsV2Request { BucketName = "reports" });
+    IEnumerable<string> objects = listed.S3Objects.Select(o => $"{o.Key} {o.Size} bytes");
+    Console.WriteLine($"listed: {string.Join(", ", objects)}");
+}

@@ -8,6 +8,7 @@
 //   refused    a server started without --allow-anonymous
 #:package ModelContextProtocol.Core@2.4.0
 
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -20,171 +21,152 @@ string scenario = args.Length > 0 ? args[0] : "solution";
 // folder of its own under it, made for this scenario and removed at the end. The STOMP frames of the worker are
 // in worker.stomp and two.stomp beside the program: a NUL ends each frame.
 string here = Directory.GetCurrentDirectory();
-string state = Path.Combine(here, "state-" + scenario);
-Directory.CreateDirectory(state);
+string stateFolder = Path.Combine(here, "state-" + scenario);
+Directory.CreateDirectory(stateFolder);
 
 try
 {
-    await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-    {
-        Name = "surl-mcp", Command = "surl-mcp",
-        EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-    }));
-    await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-    {
-        Name = "curl-mcp", Command = "curl-mcp",
-        EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-    }));
+    await using McpClient surlHost = await StartHost("surl-mcp", "SURL_MCP_ROOT", here);
+    await using McpClient curlHost = await StartHost("curl-mcp", "CURL_MCP_ROOT", here);
 
-    (string id, string amqp, string stomp) = await Start(scenario != "refused");
     long lastSequence = 0;
+    bool shouldAllowAnonymous = scenario != "refused";
+    (string serverId, string amqpUrl, string stompUrl) = await StartServer(shouldAllowAnonymous);
 
     switch (scenario)
     {
         case "solution":
-            await Queue("job-1", "job-2", "job-3");
-            Console.WriteLine($"worker received: {await Work("worker.stomp")}");
-            await Check(acknowledged: 3);
+            await QueueJobs("job-1", "job-2", "job-3");
+            Console.WriteLine($"worker received: {await RunWorker("worker.stomp")}");
+            await CheckQueueAndRecord(expectedAcknowledgements: 3);
             break;
         case "restart":
-            await Queue("job-4", "job-5");
-            await Stop();
-            (id, amqp, stomp) = await Start(true);
-            Console.WriteLine($"after the restart the worker received: {await Work("two.stomp")}");
-            await Check(acknowledged: 2);
+            await QueueJobs("job-4", "job-5");
+            await StopServer();
+            (serverId, amqpUrl, stompUrl) = await StartServer(shouldAllowAnonymous: true);
+            Console.WriteLine($"after the restart the worker received: {await RunWorker("two.stomp")}");
+            await CheckQueueAndRecord(expectedAcknowledgements: 2);
             break;
         case "fails":
-            await Queue("job-6", "job-7", "job-8");
-            Console.WriteLine($"worker received: {await Work("two.stomp")}");
-            Console.WriteLine($"after the worker: ready {await Browse()}");
-            (_, _, string again, _) = await Curl("-sS", "-m", "5", $"{amqp}%2F/jobs");
-            Console.WriteLine($"second receive: [{again}]");
-            await Check(acknowledged: 3);
+            await QueueJobs("job-6", "job-7", "job-8");
+            Console.WriteLine($"worker received: {await RunWorker("two.stomp")}");
+            Console.WriteLine($"after the worker: ready {await BrowseJobs()}");
+            (_, _, string secondReceive, _) = await RunCurl("-sS", "-m", "5", $"{amqpUrl}%2F/jobs");
+            Console.WriteLine($"second receive: [{secondReceive}]");
+            await CheckQueueAndRecord(expectedAcknowledgements: 3);
             break;
         case "refused":
-            (int code, bool toolError, _, string error) = await Curl("-sS", "-m", "5", $"{amqp}%2F/jobs");
-            Console.WriteLine($"receive: exit {code}, tool error {(toolError ? "yes" : "no")}, error {error}");
-            Console.WriteLine($"worker: {(await Work("worker.stomp")).Split('\n')[0]}");
+            (int exitCode, bool isToolError, _, string error) = await RunCurl("-sS", "-m", "5", $"{amqpUrl}%2F/jobs");
+            string toolErrorAnswer = isToolError ? "yes" : "no";
+            Console.WriteLine($"receive: exit {exitCode}, tool error {toolErrorAnswer}, error {error}");
+            string workerAnswer = await RunWorker("worker.stomp");
+            Console.WriteLine($"worker: {workerAnswer.Split('\n')[0]}");
             break;
     }
 
-    await Stop();
+    await StopServer();
     return 0;
 
     // The same options every time; --directory is what keeps the durable queue.
-    async Task<(string, string, string)> Start(bool anonymous)
+    async Task<(string ServerId, string AmqpUrl, string StompUrl)> StartServer(bool shouldAllowAnonymous)
     {
-        var arguments = new List<string> { "--directory", state, "--queue", "jobs;durable" };
-        if (anonymous)
+        var arguments = new List<string> { "--directory", stateFolder, "--queue", "jobs;durable" };
+        if (shouldAllowAnonymous)
         {
             arguments.Add("--allow-anonymous");
         }
 
-        CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+        CallToolResult started = await surlHost.CallToolAsync("start_server", new Dictionary<string, object?>
         {
-            ["listen_urls"] = new[] { "amqp://127.0.0.1:0", "stomp://127.0.0.1:0" }, ["arguments"] = arguments,
+            ["listen_urls"] = new[] { "amqp://127.0.0.1:0", "stomp://127.0.0.1:0" },
+            ["arguments"] = arguments,
         });
         JsonElement server = started.StructuredContent!.Value;
+        JsonElement boundUrls = server.GetProperty("bound_urls");
         lastSequence = 0;
-        return (server.GetProperty("server_id").GetString()!, server.GetProperty("bound_urls")[0].GetString()!,
-            server.GetProperty("bound_urls")[1].GetString()!);
+        return (server.GetProperty("server_id").GetString()!, boundUrls[0].GetString()!, boundUrls[1].GetString()!);
     }
 
-    Task Stop() => surl.CallToolAsync("stop_server", new Dictionary<string, object?> { ["server_id"] = id }).AsTask();
+    Task StopServer() =>
+        surlHost.CallToolAsync("stop_server", new Dictionary<string, object?> { ["server_id"] = serverId }).AsTask();
 
     // curl-mcp's curl tool runs curl with the arguments given; its answer is text, as JSON.
-    async Task<(int, bool, string, string)> Curl(params string[] curlArguments)
+    async Task<CurlAnswer> RunCurl(params string[] curlArguments)
     {
-        CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
-        JsonElement answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-        JsonElement output = answer.GetProperty("standardOutput");
-        string text = output.GetProperty("content").GetString()!;
-        if (output.GetProperty("isBase64").GetBoolean())
-        {
-            text = Encoding.UTF8.GetString(Convert.FromBase64String(text));
-        }
+        CallToolResult result = await curlHost.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
+        string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+        JsonElement answer = JsonDocument.Parse(answerText).RootElement;
 
-        return (answer.GetProperty("exitCode").GetInt32(), result.IsError == true, text,
-            answer.GetProperty("standardError").GetProperty("content").GetString()!.Trim());
+        string output = DecodeOutput(answer.GetProperty("standardOutput"));
+        int exitCode = answer.GetProperty("exitCode").GetInt32();
+        bool isToolError = result.IsError == true;
+        string error = answer.GetProperty("standardError").GetProperty("content").GetString()!.Trim();
+        return new CurlAnswer(exitCode, isToolError, output, error);
     }
 
     // The app: curl -d queues one job over AMQP, and a send is asynchronous, so wait, with a bound, for the bus
     // to report it before the next.
-    async Task Queue(params string[] jobs)
+    async Task QueueJobs(params string[] jobs)
     {
         foreach (string job in jobs)
         {
-            await Curl("-sS", "-m", "5", "-d", job, $"{amqp}%2F/jobs");
-            for (int attempt = 0; attempt < 10; attempt++)
-            {
-                CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
-                {
-                    ["server_id"] = id, ["kinds"] = new[] { "store_changed" }, ["store"] = "bus",
-                    ["after_sequence"] = lastSequence, ["timeout_ms"] = 10000,
-                });
-                if (!waited.StructuredContent!.Value.TryGetProperty("event", out JsonElement change))
-                {
-                    throw new TimeoutException($"the bus did not report {job} in 10 s");
-                }
+            await RunCurl("-sS", "-m", "5", "-d", job, $"{amqpUrl}%2F/jobs");
+            await WaitUntilEnqueued(job);
+        }
+    }
 
-                lastSequence = change.GetProperty("sequence").GetInt64();
-                if (change.GetProperty("change").GetString() == "enqueued")
-                {
-                    break;
-                }
+    async Task WaitUntilEnqueued(string job)
+    {
+        for (int attempt = 0; attempt < 10; attempt++)
+        {
+            (long sequence, string? change) = await WaitForNextBusChange(job);
+            lastSequence = sequence;
+            if (change == "enqueued")
+            {
+                return;
             }
         }
     }
 
-    // The worker: curl -T sends a file of STOMP frames to a telnet:// URL and writes what the server answers.
-    async Task<string> Work(string frames)
+    async Task<(long Sequence, string? Change)> WaitForNextBusChange(string job)
     {
-        Uri port = new(stomp);
-        (_, _, string answer, _) = await Curl("-sS", "-m", "10", "-T", frames, $"telnet://{port.Host}:{port.Port}/");
-        if (answer.StartsWith("ERROR", StringComparison.Ordinal))
+        CallToolResult waited = await surlHost.CallToolAsync("wait_for_event", new Dictionary<string, object?>
         {
-            return answer.Replace("\0", "");
+            ["server_id"] = serverId,
+            ["kinds"] = new[] { "store_changed" },
+            ["store"] = "bus",
+            ["after_sequence"] = lastSequence,
+            ["timeout_ms"] = 10000,
+        });
+        bool hasEvent = waited.StructuredContent!.Value.TryGetProperty("event", out JsonElement busChange);
+        if (!hasEvent)
+        {
+            throw new TimeoutException($"the bus did not report {job} in 10 s");
         }
 
-        string jobs = string.Join(", ", Regex.Matches(answer, @"job-\d+").Select(m => m.Value));
-        return answer.Contains("RECEIPT", StringComparison.Ordinal) ? $"{jobs}, then the receipt" : jobs;
+        return (busChange.GetProperty("sequence").GetInt64(), busChange.GetProperty("change").GetString());
+    }
+
+    // The worker: curl -T sends a file of STOMP frames to a telnet:// URL and writes what the server answers.
+    async Task<string> RunWorker(string framesFile)
+    {
+        Uri stompAddress = new(stompUrl);
+        string telnetUrl = $"telnet://{stompAddress.Host}:{stompAddress.Port}/";
+        (_, _, string answer, _) = await RunCurl("-sS", "-m", "10", "-T", framesFile, telnetUrl);
+        return DescribeWorkerAnswer(answer);
     }
 
     // browse_queue counts what is ready and what a consumer holds, and lists the ready messages, without taking any.
     // The server puts back what a consumer held only once it notices the consumer has gone, so browse until
     // nothing is in flight, for at most 10 s.
-    async Task<string> Browse()
+    async Task<string> BrowseJobs()
     {
         JsonElement page = default;
-        for (var waited = System.Diagnostics.Stopwatch.StartNew(); waited.Elapsed.TotalSeconds < 10; await Task.Delay(100))
+        Stopwatch waited = Stopwatch.StartNew();
+        while (waited.Elapsed.TotalSeconds < 10)
         {
-            CallToolResult browsed = await surl.CallToolAsync("browse_queue", new Dictionary<string, object?> { ["server_id"] = id, ["queue"] = "jobs" });
-            page = browsed.StructuredContent!.Value.Clone();
+            page = await BrowseQueueOnce();
             if (page.GetProperty("in_flight_count").GetInt32() == 0)
-            {
-                break;
-            }
-        }
-
-        string ready = string.Join(", ", page.GetProperty("messages").EnumerateArray().Select(m => m.GetProperty("text").GetString()));
-        return $"{page.GetProperty("ready_count").GetInt32()} [{ready}], in flight {page.GetProperty("in_flight_count").GetInt32()}";
-    }
-
-    // What the test checks afterwards: the queue, and the bus record of what happened to the messages. The record
-    // is written as the server works, so poll get_events, with a bound, until the last acknowledgement is in.
-    async Task Check(int acknowledged)
-    {
-        Console.WriteLine($"queue: ready {await Browse()}");
-        var counts = new Dictionary<string, int>();
-        for (int attempt = 0; attempt < 50; attempt++)
-        {
-            CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
-            {
-                ["server_id"] = id, ["kinds"] = new[] { "store_changed" }, ["store"] = "bus", ["max_events"] = 200,
-            });
-            counts = events.StructuredContent!.Value.GetProperty("events").EnumerateArray()
-                .GroupBy(e => e.GetProperty("change").GetString()!).ToDictionary(g => g.Key, g => g.Count());
-            if (counts.GetValueOrDefault("acknowledged") >= acknowledged)
             {
                 break;
             }
@@ -192,10 +174,121 @@ try
             await Task.Delay(100);
         }
 
-        Console.WriteLine($"events: enqueued {counts.GetValueOrDefault("enqueued")}, delivered {counts.GetValueOrDefault("delivered")}, acknowledged {counts.GetValueOrDefault("acknowledged")}");
+        return DescribeQueuePage(page);
+    }
+
+    async Task<JsonElement> BrowseQueueOnce()
+    {
+        CallToolResult browsed = await surlHost.CallToolAsync("browse_queue", new Dictionary<string, object?>
+        {
+            ["server_id"] = serverId,
+            ["queue"] = "jobs",
+        });
+        return browsed.StructuredContent!.Value.Clone();
+    }
+
+    // What the test checks afterwards: the queue, and the bus record of what happened to the messages. The record
+    // is written as the server works, so poll get_events, with a bound, until the last acknowledgement is in.
+    async Task CheckQueueAndRecord(int expectedAcknowledgements)
+    {
+        Console.WriteLine($"queue: ready {await BrowseJobs()}");
+        Dictionary<string, int> counts = await WaitForAcknowledgements(expectedAcknowledgements);
+        int enqueued = counts.GetValueOrDefault("enqueued");
+        int delivered = counts.GetValueOrDefault("delivered");
+        int acknowledged = counts.GetValueOrDefault("acknowledged");
+        Console.WriteLine($"events: enqueued {enqueued}, delivered {delivered}, acknowledged {acknowledged}");
+    }
+
+    async Task<Dictionary<string, int>> WaitForAcknowledgements(int expectedAcknowledgements)
+    {
+        var counts = new Dictionary<string, int>();
+        for (int attempt = 0; attempt < 50; attempt++)
+        {
+            counts = await CountBusChanges();
+            if (counts.GetValueOrDefault("acknowledged") >= expectedAcknowledgements)
+            {
+                break;
+            }
+
+            await Task.Delay(100);
+        }
+
+        return counts;
+    }
+
+    async Task<Dictionary<string, int>> CountBusChanges()
+    {
+        CallToolResult events = await surlHost.CallToolAsync("get_events", new Dictionary<string, object?>
+        {
+            ["server_id"] = serverId,
+            ["kinds"] = new[] { "store_changed" },
+            ["store"] = "bus",
+            ["max_events"] = 200,
+        });
+        return events.StructuredContent!.Value
+            .GetProperty("events")
+            .EnumerateArray()
+            .GroupBy(busEvent => busEvent.GetProperty("change").GetString()!)
+            .ToDictionary(group => group.Key, group => group.Count());
     }
 }
 finally
 {
-    Directory.Delete(state, true);
+    Directory.Delete(stateFolder, true);
 }
+
+static async Task<McpClient> StartHost(string command, string rootVariable, string root)
+{
+    var options = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = root },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(options));
+}
+
+// The tool's standard output comes as Base64 when it is not text.
+static string DecodeOutput(JsonElement standardOutput)
+{
+    string content = standardOutput.GetProperty("content").GetString()!;
+    bool isBase64 = standardOutput.GetProperty("isBase64").GetBoolean();
+    if (!isBase64)
+    {
+        return content;
+    }
+
+    return Encoding.UTF8.GetString(Convert.FromBase64String(content));
+}
+
+static string DescribeWorkerAnswer(string answer)
+{
+    if (answer.StartsWith("ERROR", StringComparison.Ordinal))
+    {
+        return answer.Replace("\0", "");
+    }
+
+    IEnumerable<string> jobsReceived = Regex.Matches(answer, @"job-\d+").Select(match => match.Value);
+    string jobs = string.Join(", ", jobsReceived);
+    bool hasReceipt = answer.Contains("RECEIPT", StringComparison.Ordinal);
+    if (!hasReceipt)
+    {
+        return jobs;
+    }
+
+    return $"{jobs}, then the receipt";
+}
+
+static string DescribeQueuePage(JsonElement page)
+{
+    IEnumerable<string?> readyTexts = page
+        .GetProperty("messages")
+        .EnumerateArray()
+        .Select(message => message.GetProperty("text").GetString());
+    string ready = string.Join(", ", readyTexts);
+    int readyCount = page.GetProperty("ready_count").GetInt32();
+    int inFlightCount = page.GetProperty("in_flight_count").GetInt32();
+    return $"{readyCount} [{ready}], in flight {inFlightCount}";
+}
+
+record CurlAnswer(int ExitCode, bool IsToolError, string Output, string Error);

@@ -33,26 +33,41 @@ await Seed("file /.surl/seed.txt", () => server.Files.PutAsync("/.surl/seed.txt"
 await Seed("file /big.txt, 100 bytes", () => server.Files.PutAsync("/big.txt", new byte[100]));
 await Seed("file seed.txt", () => server.Files.PutAsync("seed.txt", "x"u8.ToArray()));
 
+ReportRecordedChanges();
+await PutToTheReservedPathAsAClient();
+return 0;
+
 // What the server recorded: only the seed it took changed a store.
-foreach (StoreChangedEvent change in server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.StoreChanged }).Cast<StoreChangedEvent>())
+void ReportRecordedChanges()
 {
-    Console.WriteLine($"recorded: {change.Store} {change.Change} {change.Name}");
+    var storeChanges = new SurlEventQuery { Kind = SurlEventKind.StoreChanged };
+    IEnumerable<StoreChangedEvent> changes = server
+        .FindEvents(storeChanges)
+        .Cast<StoreChangedEvent>();
+    foreach (StoreChangedEvent change in changes)
+    {
+        Console.WriteLine($"recorded: {change.Store} {change.Change} {change.Name}");
+    }
 }
 
 // A client is refused the reserved path the same way: a PUT, logged in and with uploads on.
-await using (CurlClient client = CurlClient.Create())
+async Task PutToTheReservedPathAsAClient()
 {
+    await using CurlClient client = CurlClient.Create();
     var put = new CurlRequest(HttpMethod.Put, $"{server.BoundUrls[1]}.surl/seed.txt")
     {
         Body = "x"u8.ToArray(),
-        Authentication = new CurlAuthenticationOptions { UserName = "tester", Password = "secret", HttpAuthentication = HttpAuthenticationMethods.Digest },
+        Authentication = new CurlAuthenticationOptions
+        {
+            UserName = "tester",
+            Password = "secret",
+            HttpAuthentication = HttpAuthenticationMethods.Digest,
+        },
     };
     CurlResponse response = await client.SendAsync(put, CancellationToken.None);
     await response.Body.DisposeAsync();
     Console.WriteLine($"HTTP PUT /.surl/seed.txt: {response.StatusCode}");
 }
-
-return 0;
 
 // One seed: done, refused by the store (which store, its name for the refusal, the message),
 // or misused (a path no request may name).

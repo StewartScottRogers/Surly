@@ -16,119 +16,187 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string mode = args.Length > 0 ? args[0] : "restore";
+string scenario = args.Length > 0 ? args[0] : "restore";
+bool shouldAllowAnonymous = scenario != "locked";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // MQTT and AMQP on one bus: the queue jobs, and every message under devices/ kept.
-var arguments = new List<string> { "--queue", "jobs", "--topic", "devices/#;retain" };
-if (mode != "locked")
+var serverArguments = new List<string> { "--queue", "jobs", "--topic", "devices/#;retain" };
+if (shouldAllowAnonymous)
 {
-    arguments.Add("--allow-anonymous");
+    serverArguments.Add("--allow-anonymous");
 }
 
-JsonElement started = await Surl("start_server", new() { ["listen_urls"] = new[] { "mqtt://127.0.0.1:0", "amqp://127.0.0.1:0" }, ["arguments"] = arguments });
-string id = started.GetProperty("server_id").GetString()!;
-string mqtt = started.GetProperty("bound_urls")[0].GetString()!;
-string amqp = started.GetProperty("bound_urls")[1].GetString()!;
-long last = 0;
-
-// The state every test starts from, seeded once and snapshotted once.
-await Surl("publish_message", new() { ["server_id"] = id, ["topic"] = "devices/lamp/state", ["payload"] = "off", ["retain"] = true });
-await Surl("publish_message", new() { ["server_id"] = id, ["queue"] = "jobs", ["payload"] = "job-1" });
-await Surl("publish_message", new() { ["server_id"] = id, ["queue"] = "jobs", ["payload"] = "job-2" });
-string snapshot = (await Surl("snapshot_server", new() { ["server_id"] = id })).GetProperty("snapshot_id").GetString()!;
-
-if (mode == "locked")
+CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
-    JsonElement refused = await Curl("-s", "-S", "-d", "on", mqtt + "devices/lamp/state");
-    Console.WriteLine($"publish refused: exit {refused.GetProperty("exitCode").GetInt32()}, {refused.GetProperty("standardError").GetProperty("content").GetString()!.TrimEnd()}");
+    ["listen_urls"] = new[] { "mqtt://127.0.0.1:0", "amqp://127.0.0.1:0" },
+    ["arguments"] = serverArguments,
+});
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+JsonElement boundUrls = startedServer.GetProperty("bound_urls");
+string mqttBaseUrl = boundUrls[0].GetString()!;
+string amqpBaseUrl = boundUrls[1].GetString()!;
+long lastEventSequence = 0;
+
+string snapshotId = await SeedAndSnapshotTheStartingState();
+
+if (scenario == "locked")
+{
+    await PrintTheRefusedPublish();
     return 1;
 }
 
 await RunTest();
-switch (mode)
+switch (scenario)
 {
     case "restore":
-        await Surl("restore_server", new() { ["server_id"] = id, ["snapshot_id"] = snapshot });
-        await Print($"after restore_server {snapshot}");
+        await RestoreSnapshot();
+        await PrintWhatTheNextTestFinds($"after restore_server {snapshotId}");
         break;
     case "dirty":
-        await Print("after the test");
+        await PrintWhatTheNextTestFinds("after the test");
         break;
     case "twice":
-        await Surl("restore_server", new() { ["server_id"] = id, ["snapshot_id"] = snapshot });
+        await RestoreSnapshot();
         await RunTest();
-        await Surl("restore_server", new() { ["server_id"] = id, ["snapshot_id"] = snapshot });
-        await Print($"after a second test and restore_server {snapshot} again");
+        await RestoreSnapshot();
+        await PrintWhatTheNextTestFinds($"after a second test and restore_server {snapshotId} again");
         break;
     case "reset":
-        await Surl("reset_server", new() { ["server_id"] = id });
-        await Print("after reset_server");
+        await CallServerTool("reset_server", new());
+        await PrintWhatTheNextTestFinds("after reset_server");
         break;
     case "unknown":
-        CallToolResult failed = await surl.CallToolAsync("restore_server", new Dictionary<string, object?> { ["server_id"] = id, ["snapshot_id"] = "p9" });
-        Console.WriteLine($"tool error {failed.IsError}: {failed.Content.OfType<TextContentBlock>().Single().Text}");
+        await PrintTheFailedRestore("p9");
         return 1;
     case "dropped":
-        for (int i = 0; i < 4; i++)
-        {
-            await Surl("snapshot_server", new() { ["server_id"] = id });
-        }
-
-        CallToolResult gone = await surl.CallToolAsync("restore_server", new Dictionary<string, object?> { ["server_id"] = id, ["snapshot_id"] = snapshot });
-        Console.WriteLine($"tool error {gone.IsError}: {gone.Content.OfType<TextContentBlock>().Single().Text}");
+        await TakeFourMoreSnapshots();
+        await PrintTheFailedRestore(snapshotId);
         return 1;
 }
 
 return 0;
 
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+// The state every test starts from, seeded once and snapshotted once.
+async Task<string> SeedAndSnapshotTheStartingState()
+{
+    await CallServerTool("publish_message", new() { ["topic"] = "devices/lamp/state", ["payload"] = "off", ["retain"] = true });
+    await CallServerTool("publish_message", new() { ["queue"] = "jobs", ["payload"] = "job-1" });
+    await CallServerTool("publish_message", new() { ["queue"] = "jobs", ["payload"] = "job-2" });
+    JsonElement snapshot = await CallServerTool("snapshot_server", new());
+    return snapshot.GetProperty("snapshot_id").GetString()!;
+}
+
+async Task PrintTheRefusedPublish()
+{
+    JsonElement refused = await RunCurl("-s", "-S", "-d", "on", mqttBaseUrl + "devices/lamp/state");
+    int exitCode = refused.GetProperty("exitCode").GetInt32();
+    string errorText = refused.GetProperty("standardError").GetProperty("content").GetString()!.TrimEnd();
+    Console.WriteLine($"publish refused: exit {exitCode}, {errorText}");
+}
+
+async Task RestoreSnapshot()
+{
+    await CallServerTool("restore_server", new() { ["snapshot_id"] = snapshotId });
+}
+
+async Task TakeFourMoreSnapshots()
+{
+    for (int snapshotNumber = 0; snapshotNumber < 4; snapshotNumber++)
+    {
+        await CallServerTool("snapshot_server", new());
+    }
+}
+
+// A restore that fails is a tool error, so it is called directly to read the error text.
+async Task PrintTheFailedRestore(string missingSnapshotId)
+{
+    CallToolResult failed = await surl.CallToolAsync("restore_server", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["snapshot_id"] = missingSnapshotId,
+    });
+    string errorText = failed.Content.OfType<TextContentBlock>().Single().Text;
+    Console.WriteLine($"tool error {failed.IsError}: {errorText}");
+}
+
 // A test that changes the bus: it turns the lamp on, takes a job over AMQP and adds a device.
 async Task RunTest()
 {
-    await Curl("-s", "-S", "-d", "on", mqtt + "devices/lamp/state");
-    await Curl("-s", "-S", amqp + "%2F/jobs");
-    await Curl("-s", "-S", "-d", "on", mqtt + "devices/hall/state");
+    await RunCurl("-s", "-S", "-d", "on", mqttBaseUrl + "devices/lamp/state");
+    await RunCurl("-s", "-S", amqpBaseUrl + "%2F/jobs");
+    await RunCurl("-s", "-S", "-d", "on", mqttBaseUrl + "devices/hall/state");
 }
 
 // What the next test would find: two retained topics and the queue.
-async Task Print(string when)
+async Task PrintWhatTheNextTestFinds(string when)
 {
     Console.WriteLine(when + ":");
     foreach (string topic in new[] { "devices/lamp/state", "devices/hall/state" })
     {
-        JsonElement kept = await Surl("read_retained_message", new() { ["server_id"] = id, ["topic"] = topic });
-        Console.WriteLine($"  {topic}: {(kept.TryGetProperty("text", out JsonElement text) ? text.GetString() : "(nothing)")}");
+        Console.WriteLine($"  {topic}: {await ReadRetainedText(topic)}");
     }
 
-    JsonElement queued = await Surl("browse_queue", new() { ["server_id"] = id, ["queue"] = "jobs" });
-    Console.WriteLine($"  jobs: [{string.Join(", ", queued.GetProperty("messages").EnumerateArray().Select(m => m.GetProperty("text").GetString()))}]");
+    JsonElement queued = await CallServerTool("browse_queue", new() { ["queue"] = "jobs" });
+    IEnumerable<string?> jobs = queued.GetProperty("messages")
+        .EnumerateArray()
+        .Select(message => message.GetProperty("text").GetString());
+    Console.WriteLine($"  jobs: [{string.Join(", ", jobs)}]");
 }
 
-// A surl-mcp tool's structured answer.
-async Task<JsonElement> Surl(string tool, Dictionary<string, object?> arguments)
+async Task<string?> ReadRetainedText(string topic)
 {
-    CallToolResult result = await surl.CallToolAsync(tool, arguments);
+    JsonElement kept = await CallServerTool("read_retained_message", new() { ["topic"] = topic });
+    bool hasRetainedMessage = kept.TryGetProperty("text", out JsonElement text);
+    if (!hasRetainedMessage)
+    {
+        return "(nothing)";
+    }
+
+    return text.GetString();
+}
+
+// A surl-mcp tool on this server: its structured answer.
+async Task<JsonElement> CallServerTool(string tool, Dictionary<string, object?> toolArguments)
+{
+    toolArguments["server_id"] = serverId;
+    CallToolResult result = await surl.CallToolAsync(tool, toolArguments);
     return result.StructuredContent!.Value;
 }
 
 // The curl tool runs curl's own arguments; a publish is not acknowledged, so the agent then waits,
 // at most ten seconds, for the server to end the exchange.
-async Task<JsonElement> Curl(params string[] curlArgs)
+async Task<JsonElement> RunCurl(params string[] curlArguments)
 {
-    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArgs });
-    JsonElement ended = await Surl("wait_for_event", new() { ["server_id"] = id, ["kinds"] = new[] { "exchange_ended" }, ["after_sequence"] = last, ["timeout_ms"] = 10000 });
-    last = ended.GetProperty("event").GetProperty("sequence").GetInt64();
-    return JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
+    await WaitForTheExchangeToEnd();
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerText).RootElement;
+}
+
+async Task WaitForTheExchangeToEnd()
+{
+    JsonElement ended = await CallServerTool("wait_for_event", new()
+    {
+        ["kinds"] = new[] { "exchange_ended" },
+        ["after_sequence"] = lastEventSequence,
+        ["timeout_ms"] = 10_000,
+    });
+    lastEventSequence = ended.GetProperty("event").GetProperty("sequence").GetInt64();
 }

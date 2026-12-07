@@ -14,57 +14,44 @@ using System.Text;
 using Curl.Api;
 using Surl.Api;
 
-string which = args.Length > 0 ? args[0] : "small";
+string recordingCase = args.Length > 0 ? args[0] : "small";
 
-// The server records every exchange; how much it keeps is the case's choice.
-var options = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" }, RecordExchanges = which != "not-recording" };
-if (which == "small")
-{
-    options.MaxRecordedExchanges = 5;
-    options.MaxRecordedBytesPerExchange = 4096;
-}
-else if (which == "events")
-{
-    options.MaxRecordedEvents = 10;
-}
-
+SurlServerOptions options = CreateServerOptions(recordingCase);
 options.Files["status.txt"] = "orders api: up\n"u8.ToArray();
-options.Files["export.csv"] = Encoding.ASCII.GetBytes(string.Concat(Enumerable.Range(1, 1000).Select(i => $"{i:D6},order\n")));
-await using var server = await SurlServer.StartAsync(options);
+options.Files["export.csv"] = Encoding.ASCII.GetBytes(BuildOrderExport());
+await using SurlServer server = await SurlServer.StartAsync(options);
 
 // The run: eight status checks and one export, each on its own connection, so each is one exchange.
 string[] paths = [.. Enumerable.Repeat("status.txt", 8), "export.csv"];
 foreach (string path in paths)
 {
-    await using CurlClient client = CurlClient.Create();
-    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{path}"), CancellationToken.None);
-    await using Stream body = response.Body;
-    await body.CopyToAsync(Stream.Null);
+    await FetchOnItsOwnConnection($"{server.BoundUrl}{path}");
 }
 
 // Before judging the client, the test checks that the record is whole.
-long dropped;
+long droppedExchangeCount;
 try
 {
-    dropped = server.DroppedExchangeCount;
+    droppedExchangeCount = server.DroppedExchangeCount;
 }
-catch (InvalidOperationException off)
+catch (InvalidOperationException notRecording)
 {
-    Console.WriteLine($"no record: {off.GetType().Name}");
+    Console.WriteLine($"no record: {notRecording.GetType().Name}");
     return 1;
 }
 
-IReadOnlyList<SurlExchangeRecord> kept = server.Exchanges;
-List<SurlExchangeRecord> cut = kept.Where(e => e.IsTruncated).ToList();
-Console.WriteLine($"{paths.Length} fetches, {kept.Count} exchanges kept, {dropped} dropped, {cut.Count} truncated, {server.DroppedEventCount} events dropped");
-foreach (SurlExchangeRecord exchange in cut)
+IReadOnlyList<SurlExchangeRecord> keptExchanges = server.Exchanges;
+List<SurlExchangeRecord> truncatedExchanges = keptExchanges
+    .Where(exchange => exchange.IsTruncated)
+    .ToList();
+Console.WriteLine($"{paths.Length} fetches, {keptExchanges.Count} exchanges kept, {droppedExchangeCount} dropped, {truncatedExchanges.Count} truncated, {server.DroppedEventCount} events dropped");
+foreach (SurlExchangeRecord exchange in truncatedExchanges)
 {
-    string request = Encoding.ASCII.GetString(exchange.Received).Split("\r\n")[0];
-    int bytes = exchange.Received.Length + exchange.Sent.Length;
-    Console.WriteLine($"truncated: exchange {exchange.ExchangeId}, {request}, {(bytes <= 4096 ? "at most 4096" : $"{bytes}")} bytes kept");
+    ReportTruncatedExchange(exchange);
 }
 
-if (dropped > 0 || cut.Count > 0 || server.DroppedEventCount > 0)
+bool isRecordingPartial = droppedExchangeCount > 0 || truncatedExchanges.Count > 0 || server.DroppedEventCount > 0;
+if (isRecordingPartial)
 {
     Console.WriteLine("FAIL: the recording is partial; raise the limits or record a shorter run");
     return 1;
@@ -72,3 +59,45 @@ if (dropped > 0 || cut.Count > 0 || server.DroppedEventCount > 0)
 
 Console.WriteLine("the recording is whole");
 return 0;
+
+// The server records every exchange; how much it keeps is the case's choice.
+static SurlServerOptions CreateServerOptions(string recordingCase)
+{
+    var options = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" }, RecordExchanges = recordingCase != "not-recording" };
+    if (recordingCase == "small")
+    {
+        options.MaxRecordedExchanges = 5;
+        options.MaxRecordedBytesPerExchange = 4096;
+    }
+
+    if (recordingCase == "events")
+    {
+        options.MaxRecordedEvents = 10;
+    }
+
+    return options;
+}
+
+static string BuildOrderExport()
+{
+    IEnumerable<string> orderLines = Enumerable
+        .Range(1, 1000)
+        .Select(orderNumber => $"{orderNumber:D6},order\n");
+    return string.Concat(orderLines);
+}
+
+static async Task FetchOnItsOwnConnection(string url)
+{
+    await using CurlClient client = CurlClient.Create();
+    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, url), CancellationToken.None);
+    await using Stream body = response.Body;
+    await body.CopyToAsync(Stream.Null);
+}
+
+static void ReportTruncatedExchange(SurlExchangeRecord exchange)
+{
+    string requestLine = Encoding.ASCII.GetString(exchange.Received).Split("\r\n")[0];
+    int keptByteCount = exchange.Received.Length + exchange.Sent.Length;
+    string keptBytesText = keptByteCount <= 4096 ? "at most 4096" : $"{keptByteCount}";
+    Console.WriteLine($"truncated: exchange {exchange.ExchangeId}, {requestLine}, {keptBytesText} bytes kept");
+}

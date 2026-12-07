@@ -15,19 +15,7 @@ using Curl.Api;
 using Surl.Api;
 using Surl.Protocol.Abstractions;
 
-string which = args.Length > 0 ? args[0] : "run";
-
-// The directory: an LDAP server, seeded at run time with the people. Its accounts check binds: alice,
-// bob, and svc, the web server's service account. The certificate lets it upgrade with StartTLS.
-await using SurlServer directory = await SurlServer.StartAsync(new SurlServerOptions
-{
-    ListenUrls = { "ldap://127.0.0.1:0" },
-    CertificateFile = "server.pem",
-    KeyFile = "server.key",
-    Accounts = { new SurlAccount("alice", "wonderland"), new SurlAccount("bob", "builder"), new SurlAccount("svc", "svcpass") },
-    RecordExchanges = true,
-});
-await directory.Directory.AddEntriesAsync("""
+const string People = """
     dn: dc=example,dc=com
     objectClass: domain
     dc: example
@@ -47,69 +35,108 @@ await directory.Directory.AddEntriesAsync("""
     uid: bob
     cn: Bob Builder
     sn: Builder
-    """);
+    """;
+
+string scenario = args.Length > 0 ? args[0] : "run";
+
+// The directory: an LDAP server, seeded at run time with the people. Its accounts check binds: alice,
+// bob, and svc, the web server's service account. The certificate lets it upgrade with StartTLS.
+await using SurlServer directory = await SurlServer.StartAsync(new SurlServerOptions
+{
+    ListenUrls = { "ldap://127.0.0.1:0" },
+    CertificateFile = "server.pem",
+    KeyFile = "server.key",
+    Accounts = { new SurlAccount("alice", "wonderland"), new SurlAccount("bob", "builder"), new SurlAccount("svc", "svcpass") },
+    RecordExchanges = true,
+});
+await directory.Directory.AddEntriesAsync(People);
 
 // The web server: the report over HTTPS, ops its one account of its own, every other login checked
 // against the directory, searched as svc, whose password is read from a file.
 File.WriteAllText("svc.pass", "svcpass\n");
-var options = new SurlServerOptions
+string directoryLogins =
+    $"ldap://127.0.0.1:{directory.BoundUrl.Port}/ou=people,dc=example,dc=com;bind-dn=cn=svc,dc=example,dc=com;bind-password-file=svc.pass;ca-file=server.pem";
+var webOptions = new SurlServerOptions
 {
     ListenUrls = { "https://127.0.0.1:0" },
     CertificateFile = "server.pem",
     KeyFile = "server.key",
     Accounts = { new SurlAccount("ops", "opspass") },
-    AdditionalArguments =
-    {
-        "--user-ldap",
-        $"ldap://127.0.0.1:{directory.BoundUrl.Port}/ou=people,dc=example,dc=com;bind-dn=cn=svc,dc=example,dc=com;bind-password-file=svc.pass;ca-file=server.pem",
-    },
+    AdditionalArguments = { "--user-ldap", directoryLogins },
     RecordExchanges = true,
 };
-options.Files["report.txt"] = "q3 total: 1200\n"u8.ToArray();
-await using SurlServer web = await SurlServer.StartAsync(options);
+webOptions.Files["report.txt"] = "q3 total: 1200\n"u8.ToArray();
+await using SurlServer web = await SurlServer.StartAsync(webOptions);
 
 await using CurlClient client = CurlClient.Create(new CurlClientOptions { Timeout = TimeSpan.FromSeconds(30) });
-var trust = new CurlTlsOptions { Origin = new CurlTlsPeerOptions { CertificateAuthorityBlob = File.ReadAllBytes("server.pem") } };
+var trustServerCertificate = new CurlTlsOptions
+{
+    Origin = new CurlTlsPeerOptions { CertificateAuthorityBlob = File.ReadAllBytes("server.pem") },
+};
 
-switch (which)
+switch (scenario)
 {
     case "wrong-password":
-        Console.WriteLine($"alice, wrong password: {await Get("alice", "queenofhearts")}");
+        Console.WriteLine($"alice, wrong password: {await GetReportAsync("alice", "queenofhearts")}");
         break;
     case "unknown-login":
-        Console.WriteLine($"carol: {await Get("carol", "x")}");
+        Console.WriteLine($"carol: {await GetReportAsync("carol", "x")}");
         break;
     case "no-login":
-        Console.WriteLine($"no login: {await Get(null, null)}");
+        Console.WriteLine($"no login: {await GetReportAsync(null, null)}");
         break;
     case "events":
-        Console.WriteLine($"alice: {await Get("alice", "wonderland")}");
-        // The web server judged alice's login; the directory judged two binds on one connection. The wait
-        // below is a harness concession: the directory's exchange ends after the HTTP response is sent.
-        foreach (LoginJudgedEvent e in web.FindEvents(new SurlEventQuery { Kind = SurlEventKind.LoginJudged }).OfType<LoginJudgedEvent>())
-            Console.WriteLine($"web: {e.Scheme} {e.Account} {(e.IsAccepted ? "accepted" : "refused")}");
-        await directory.WaitForEventAsync(new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded, Scheme = "ldap" }, TimeSpan.FromSeconds(10));
-        foreach (LoginJudgedEvent e in directory.FindEvents(new SurlEventQuery { Kind = SurlEventKind.LoginJudged }).OfType<LoginJudgedEvent>())
-            Console.WriteLine($"directory: {e.Scheme} {e.Account} {(e.IsAccepted ? "accepted" : "refused")}");
+        Console.WriteLine($"alice: {await GetReportAsync("alice", "wonderland")}");
+        await PrintJudgedLoginsAsync();
         break;
     default:
-        Console.WriteLine($"alice: {await Get("alice", "wonderland")}");
-        Console.WriteLine($"bob: {await Get("bob", "builder")}");
+        Console.WriteLine($"alice: {await GetReportAsync("alice", "wonderland")}");
+        Console.WriteLine($"bob: {await GetReportAsync("bob", "builder")}");
         break;
 }
 
 return 0;
 
 // One GET of the report, with HTTP Basic when a name is given: the status, and the body when it is 200.
-async Task<string> Get(string? user, string? password)
+async Task<string> GetReportAsync(string? userName, string? password)
 {
+    bool hasLogin = userName is not null;
     var request = new CurlRequest(HttpMethod.Get, $"{web.BoundUrl}report.txt")
     {
-        Tls = trust,
-        Authentication = user is null ? null : new CurlAuthenticationOptions { UserName = user, Password = password },
+        Tls = trustServerCertificate,
+        Authentication = hasLogin ? new CurlAuthenticationOptions { UserName = userName, Password = password } : null,
     };
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await using Stream body = response.Body;
-    string text = await new StreamReader(body).ReadToEndAsync();
-    return response.StatusCode == 200 ? $"200 {text.TrimEnd()}" : $"{response.StatusCode}";
+    string report = await new StreamReader(body).ReadToEndAsync();
+    if (response.StatusCode != 200)
+    {
+        return $"{response.StatusCode}";
+    }
+
+    return $"200 {report.TrimEnd()}";
+}
+
+// The web server judged alice's login; the directory judged two binds on one connection.
+async Task PrintJudgedLoginsAsync()
+{
+    PrintJudgedLogins("web", web);
+
+    // A harness concession: the directory's exchange ends after the HTTP response is sent.
+    var directoryExchangeEnded = new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded, Scheme = "ldap" };
+    await directory.WaitForEventAsync(directoryExchangeEnded, TimeSpan.FromSeconds(10));
+    PrintJudgedLogins("directory", directory);
+}
+
+static void PrintJudgedLogins(string label, SurlServer server)
+{
+    var judgedLogins = new SurlEventQuery { Kind = SurlEventKind.LoginJudged };
+    IEnumerable<LoginJudgedEvent> logins = server
+        .FindEvents(judgedLogins)
+        .OfType<LoginJudgedEvent>();
+    foreach (LoginJudgedEvent login in logins)
+    {
+        string verdict = login.IsAccepted ? "accepted" : "refused";
+        Console.WriteLine($"{label}: {login.Scheme} {login.Account} {verdict}");
+    }
 }

@@ -12,76 +12,113 @@ using ModelContextProtocol.Protocol;
 
 string scenario = args[0];
 
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // surl-mcp: the origin is the listen URL, and --proxy in arguments adds the proxy listener.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "http://127.0.0.1:0" },
     ["arguments"] = new[] { "--proxy", "http://127.0.0.1:0" },
-    ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n", ["prices.json"] = "{\"widget\": 3}\n" },
+    ["files"] = new Dictionary<string, string>
+    {
+        ["hello.txt"] = "hello from surl\n",
+        ["prices.json"] = "{\"widget\": 3}\n",
+    },
 });
-JsonElement server = started.StructuredContent!.Value;
-string serverId = server.GetProperty("server_id").GetString()!;
-string origin = server.GetProperty("bound_urls")[0].GetString()!, proxy = server.GetProperty("bound_urls")[1].GetString()!;
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+JsonElement boundUrls = startedServer.GetProperty("bound_urls");
+string origin = boundUrls[0].GetString()!;
+string proxy = boundUrls[1].GetString()!;
+
+if (scenario == "proxied")
+{
+    await Fetch("hello.txt", shouldUseProxy: true);
+    await Fetch("prices.json", shouldUseProxy: true);
+}
+else
+{
+    await Fetch("hello.txt", shouldUseProxy: true);
+    await Fetch("hello.txt", shouldUseProxy: false);
+}
+
+List<string> headsAtProxy = await RequestHeadsReceivedBy(proxy);
+int requestsForwardedByProxy = headsAtProxy.Count(head => head.StartsWith($"GET {origin}"));
+List<string> headsAtOrigin = await RequestHeadsReceivedBy(origin);
+int headsViaProxy = headsAtOrigin.Count(head => head.Contains("\r\nVia: 1.1 surl"));
+int headsDirect = headsAtOrigin.Count - headsViaProxy;
+
+Console.WriteLine($"proxy received {requestsForwardedByProxy} requests for the origin");
+Console.WriteLine($"origin: {headsViaProxy} via the proxy, {headsDirect} direct");
+
+bool didEveryRequestUseProxy = headsDirect == 0;
+return didEveryRequestUseProxy ? 0 : 1;
+
+// Each host is confined to this folder by its root variable.
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
 
 // curl-mcp's transfer tool is the client; its proxy field is curl -x.
-async Task Fetch(string path, bool useProxy)
+async Task Fetch(string path, bool shouldUseProxy)
 {
     var fields = new Dictionary<string, object?> { ["url"] = origin + path };
-    if (useProxy)
+    if (shouldUseProxy)
     {
         fields["proxy"] = proxy;
     }
 
     CallToolResult result = await curl.CallToolAsync("transfer", fields);
-    JsonElement answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    string via = answer.GetProperty("headers").EnumerateArray()
-        .Where(h => h.GetProperty("name").GetString()!.Equals("Via", StringComparison.OrdinalIgnoreCase))
-        .Select(h => h.GetProperty("value").GetString()).FirstOrDefault() ?? "none";
-    Console.WriteLine($"{path}: {answer.GetProperty("statusCode")}, {answer.GetProperty("body").GetProperty("totalBytes")} bytes, Via: {via}");
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    JsonElement answer = JsonDocument.Parse(answerText).RootElement;
+    JsonElement statusCode = answer.GetProperty("statusCode");
+    JsonElement totalBytes = answer.GetProperty("body").GetProperty("totalBytes");
+    string via = ViaHeaderOf(answer);
+    Console.WriteLine($"{path}: {statusCode}, {totalBytes} bytes, Via: {via}");
 }
 
-if (scenario == "proxied")
+string ViaHeaderOf(JsonElement answer)
 {
-    await Fetch("hello.txt", true);
-    await Fetch("prices.json", true);
-}
-else
-{
-    await Fetch("hello.txt", true);
-    await Fetch("hello.txt", false);
+    return answer
+        .GetProperty("headers")
+        .EnumerateArray()
+        .Where(header => header.GetProperty("name").GetString()!.Equals("Via", StringComparison.OrdinalIgnoreCase))
+        .Select(header => header.GetProperty("value").GetString())
+        .FirstOrDefault() ?? "none";
 }
 
 // The test: every request head a listener received, from get_exchanges with listen_url. Text chunks
 // that were received are joined, then split at the blank line that ends each head (GET has no body).
-async Task<List<string>> Heads(string listener)
+async Task<List<string>> RequestHeadsReceivedBy(string listener)
 {
-    CallToolResult exchanges = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
+    CallToolResult recorded = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
     {
-        ["server_id"] = serverId, ["listen_url"] = listener,
+        ["server_id"] = serverId,
+        ["listen_url"] = listener,
     });
-    return exchanges.StructuredContent!.Value.GetProperty("exchanges").EnumerateArray()
-        .Select(e => string.Concat(e.GetProperty("chunks").EnumerateArray()
-            .Where(c => c.GetProperty("direction").GetString() == "received")
-            .Select(c => c.GetProperty("data").GetString())))
+    return recorded.StructuredContent!.Value
+        .GetProperty("exchanges")
+        .EnumerateArray()
+        .Select(exchange => ReceivedText(exchange))
         .SelectMany(text => text.Split("\r\n\r\n", StringSplitOptions.RemoveEmptyEntries))
         .ToList();
 }
 
-int forwarded = (await Heads(proxy)).Count(h => h.StartsWith($"GET {origin}"));
-List<string> atOrigin = await Heads(origin);
-int proxied = atOrigin.Count(h => h.Contains("\r\nVia: 1.1 surl"));
-Console.WriteLine($"proxy received {forwarded} requests for the origin");
-Console.WriteLine($"origin: {proxied} via the proxy, {atOrigin.Count - proxied} direct");
-return atOrigin.Count == proxied ? 0 : 1;
+string ReceivedText(JsonElement exchange)
+{
+    IEnumerable<string?> receivedChunks = exchange
+        .GetProperty("chunks")
+        .EnumerateArray()
+        .Where(chunk => chunk.GetProperty("direction").GetString() == "received")
+        .Select(chunk => chunk.GetProperty("data").GetString());
+    return string.Concat(receivedChunks);
+}

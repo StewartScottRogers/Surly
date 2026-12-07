@@ -12,11 +12,13 @@
 #:package Surly.Surl.Api@0.1.17
 #:package Surly.Curl.Api@0.4.0-preview.13
 
+using System.Diagnostics;
 using System.Text;
 using Curl.Api;
 using Surl.Api;
 
-string which = args.Length > 0 ? args[0] : "transfer";
+string scenario = args.Length > 0 ? args[0] : "transfer";
+bool shouldKeepMessagesUnderDevices = scenario != "no-filter";
 
 // The server: STOMP and MQTT on one message bus. --topic keeps what is sent under devices/ (Topics); --idle-timeout
 // ends a STOMP subscriber once nothing arrives. No account is set up, so both clients are let in anonymously.
@@ -27,17 +29,17 @@ var options = new SurlServerOptions
     RecordExchanges = true,
     AdditionalArguments = { "--idle-timeout", "1" },
 };
-if (which != "no-filter")
+if (shouldKeepMessagesUnderDevices)
 {
     options.Topics.Add("devices/#;retain");
 }
 
 await using SurlServer server = await SurlServer.StartAsync(options);
-string stomp = server.BoundUrls[0].ToString();
-string mqtt = server.BoundUrls[1].ToString();
+string stompBaseUrl = server.BoundUrls[0].ToString();
+string mqttBaseUrl = server.BoundUrls[1].ToString();
 await using CurlClient client = CurlClient.Create();
 
-switch (which)
+switch (scenario)
 {
     case "latest-wins":
         await Send("topic/devices/fan/state", "on");
@@ -78,9 +80,11 @@ return 0;
 // A STOMP send: a POST of the body to the destination.
 async Task Send(string destination, string body)
 {
-    CurlResponse response = await client.SendAsync(
-        new CurlRequest(HttpMethod.Post, stomp + destination) { Body = CurlContent.FromBytes(Encoding.UTF8.GetBytes(body)) },
-        CancellationToken.None);
+    var request = new CurlRequest(HttpMethod.Post, stompBaseUrl + destination)
+    {
+        Body = CurlContent.FromBytes(Encoding.UTF8.GetBytes(body)),
+    };
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await using Stream ignored = response.Body;
     await WaitForEndsAsync();
 }
@@ -89,18 +93,8 @@ async Task Send(string destination, string body)
 // and the subscribe ends by itself once they are sent. The program prints one line per message and the byte count.
 async Task Read(string topic)
 {
-    byte[] bytes = await Fetch(mqtt + topic);
-    var messages = new List<string>();
-    for (int at = 0; at < bytes.Length;)
-    {
-        int length = (bytes[at] << 8) | bytes[at + 1];
-        string name = Encoding.UTF8.GetString(bytes, at + 2, length);
-        int end = Array.IndexOf(bytes, (byte)0, at + 2 + length);
-        end = end < 0 ? bytes.Length : end;
-        messages.Add($"{name}: {Encoding.UTF8.GetString(bytes, at + 2 + length, end - at - 2 - length)}");
-        at = end;
-    }
-
+    byte[] bytes = await Fetch(mqttBaseUrl + topic);
+    List<string> messages = DecodeRetainedMessages(bytes);
     foreach (string line in messages.Order())
     {
         Console.WriteLine(line);
@@ -112,29 +106,61 @@ async Task Read(string topic)
 // A STOMP subscribe: surl ends the idle subscription after the idle timeout; the token is only a ceiling.
 async Task Subscribe(string destination)
 {
-    byte[] bytes = await Fetch(stomp + destination);
+    byte[] bytes = await Fetch(stompBaseUrl + destination);
     Console.WriteLine($"STOMP subscriber was sent {bytes.Length} bytes");
 }
 
 async Task<byte[]> Fetch(string url)
 {
-    using var ceiling = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, url), ceiling.Token);
+    using var tenSecondLimit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, url), tenSecondLimit.Token);
     await using Stream body = response.Body;
-    using var memory = new MemoryStream();
-    await body.CopyToAsync(memory, ceiling.Token);
+    using var received = new MemoryStream();
+    await body.CopyToAsync(received, tenSecondLimit.Token);
     await WaitForEndsAsync();
-    return memory.ToArray();
+    return received.ToArray();
 }
 
 // The server records an exchange a moment after the client has gone, so wait (at most 10 s) until every exchange it
 // started has ended, before the next call reads what the last one left.
 async Task WaitForEndsAsync()
 {
-    var started = new SurlEventQuery { Kind = SurlEventKind.ExchangeStarted };
-    var ended = new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded };
-    for (var waited = System.Diagnostics.Stopwatch.StartNew(); server.FindEvents(ended).Count < server.FindEvents(started).Count && waited.Elapsed.TotalSeconds < 10;)
+    var startedExchanges = new SurlEventQuery { Kind = SurlEventKind.ExchangeStarted };
+    var endedExchanges = new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded };
+    var waited = Stopwatch.StartNew();
+    while (waited.Elapsed.TotalSeconds < 10)
     {
+        bool hasEveryExchangeEnded = server.FindEvents(endedExchanges).Count >= server.FindEvents(startedExchanges).Count;
+        if (hasEveryExchangeEnded)
+        {
+            return;
+        }
+
         await Task.Delay(50);
     }
+}
+
+// Each message is a two-byte topic length, the topic and the payload; a zero byte or the end closes the payload.
+static List<string> DecodeRetainedMessages(byte[] bytes)
+{
+    var messages = new List<string>();
+    int messageStart = 0;
+    while (messageStart < bytes.Length)
+    {
+        int topicLength = (bytes[messageStart] << 8) | bytes[messageStart + 1];
+        int topicStart = messageStart + 2;
+        int payloadStart = topicStart + topicLength;
+        int payloadEnd = Array.IndexOf(bytes, (byte)0, payloadStart);
+        if (payloadEnd < 0)
+        {
+            payloadEnd = bytes.Length;
+        }
+
+        string topic = Encoding.UTF8.GetString(bytes, topicStart, topicLength);
+        string payload = Encoding.UTF8.GetString(bytes, payloadStart, payloadEnd - payloadStart);
+        messages.Add($"{topic}: {payload}");
+        messageStart = payloadEnd;
+    }
+
+    return messages;
 }

@@ -16,92 +16,153 @@ using Curl.Api.Errors;
 using Surl.Api;
 using Surl.Protocol.Abstractions;
 
-string mode = args.Length > 0 ? args[0] : "retry";
-const string MessageId = "<order-1042@shop.example.com>";
+string scenario = args.Length > 0 ? args[0] : "retry";
+const string OrderMessageId = "<order-1042@shop.example.com>";
 
 // SMTP on a free port for example.com, recording every exchange. The rule cuts the next SMTP
 // connection cleanly once the server has sent 320 bytes: the 319 up to the end of its 354, and one more.
-var options = new SurlServerOptions { ListenUrls = { "smtp://127.0.0.1:0" }, RecordExchanges = true };
+int cutAfterBytes = scenario == "cut-before" ? 319 : 320;
+var options = new SurlServerOptions
+{
+    ListenUrls = { "smtp://127.0.0.1:0" },
+    RecordExchanges = true,
+};
 options.MailDomains.Add("example.com");
 options.Mailboxes.Add("shop@example.com:shoppass");
 options.Mailboxes.Add("ann@example.com:annpass");
 options.Faults.Add(SurlFault.DropConnection() with
 {
-    Scheme = "smtp", AfterBytes = mode == "cut-before" ? 319 : 320, Close = FaultClose.Graceful, Times = 1,
+    Scheme = "smtp",
+    AfterBytes = cutAfterBytes,
+    Close = FaultClose.Graceful,
+    Times = 1,
 });
 await using SurlServer server = await SurlServer.StartAsync(options);
 
 // The sender under test: one send, and one more if it fails.
-int allowed = mode == "no-retry" ? 1 : 2;
+int allowedTries = scenario == "no-retry" ? 1 : 2;
 await using (CurlClient client = CurlClient.Create(new CurlClientOptions { Timeout = TimeSpan.FromSeconds(10) }))
 {
-    for (int attempt = 1; attempt <= allowed; attempt++)
-    {
-        try
-        {
-            CurlResponse sent = await client.SendAsync(new CurlRequest(HttpMethod.Put, $"{server.BoundUrl}shop.example.com")
-            {
-                Authentication = new CurlAuthenticationOptions { UserName = "shop@example.com", Password = "shoppass" },
-                Mail = new CurlMailOptions { MailFrom = "shop@example.com", MailRecipients = ["ann@example.com"] },
-                Body = Encoding.ASCII.GetBytes(
-                    $"From: shop@example.com\r\nTo: ann@example.com\r\nSubject: Order 1042 confirmed\r\nMessage-ID: {MessageId}\r\n\r\nThank you for order 1042.\r\n"),
-            }, CancellationToken.None);
-            await sent.Body.DisposeAsync();
-            Console.WriteLine($"try {attempt}: SMTP {sent.StatusCode}");
-            break;
-        }
-        catch (CurlException e)
-        {
-            Console.WriteLine($"try {attempt}: CurlException {e.Code}");
-        }
-    }
+    await SendOrderConfirmation(client, allowedTries);
 }
 
 // The test: how many messages in Ann's INBOX carry the order's Message-ID.
-int copies = 0;
-foreach (SurlMessageSummary info in (await server.Mail.ListMessagesAsync("ann@example.com", "INBOX")).Messages)
+int copies = await CountCopiesOfTheOrder();
+Console.WriteLine($"{OrderMessageId} stored {copies} time(s)");
+bool wasStoredOnce = copies == 1;
+Console.WriteLine(wasStoredOnce ? "PASS" : "FAIL: the order was not stored exactly once");
+
+if (scenario == "tries")
 {
-    SurlMailMessage message = await server.Mail.ReadMessageAsync("ann@example.com", "INBOX", info.Uid);
-    copies += Encoding.ASCII.GetString(message.Bytes.Span).Split("\r\n").Count(l => l == $"Message-ID: {MessageId}");
+    await WaitForBothExchangesToEnd();
+    PrintWhatEachExchangeSentAfterThe354();
+    PrintDeliveringExchanges();
 }
 
-Console.WriteLine($"{MessageId} stored {copies} time(s)");
-Console.WriteLine(copies == 1 ? "PASS" : "FAIL: the order was not stored exactly once");
+return wasStoredOnce ? 0 : 1;
 
-if (mode == "tries")
+async Task SendOrderConfirmation(CurlClient client, int triesAllowed)
 {
-    // The client is disposed and has sent QUIT; wait, with a bound, until both exchanges have ended.
-    for (int waited = 0; server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded, Scheme = "smtp" }).Count < 2 && waited < 100; waited++)
+    for (int attempt = 1; attempt <= triesAllowed; attempt++)
     {
-        await Task.Delay(100);
+        try
+        {
+            CurlResponse sent = await client.SendAsync(BuildOrderConfirmation(), CancellationToken.None);
+            await sent.Body.DisposeAsync();
+            Console.WriteLine($"try {attempt}: SMTP {sent.StatusCode}");
+            return;
+        }
+        catch (CurlException failure)
+        {
+            Console.WriteLine($"try {attempt}: CurlException {failure.Code}");
+        }
+    }
+}
+
+CurlRequest BuildOrderConfirmation()
+{
+    string message = "From: shop@example.com\r\nTo: ann@example.com\r\nSubject: Order 1042 confirmed\r\n"
+        + $"Message-ID: {OrderMessageId}\r\n\r\nThank you for order 1042.\r\n";
+    return new CurlRequest(HttpMethod.Put, $"{server.BoundUrl}shop.example.com")
+    {
+        Authentication = new CurlAuthenticationOptions { UserName = "shop@example.com", Password = "shoppass" },
+        Mail = new CurlMailOptions { MailFrom = "shop@example.com", MailRecipients = ["ann@example.com"] },
+        Body = Encoding.ASCII.GetBytes(message),
+    };
+}
+
+async Task<int> CountCopiesOfTheOrder()
+{
+    SurlMessagePage inbox = await server.Mail.ListMessagesAsync("ann@example.com", "INBOX");
+    int copiesFound = 0;
+    foreach (SurlMessageSummary summary in inbox.Messages)
+    {
+        SurlMailMessage message = await server.Mail.ReadMessageAsync("ann@example.com", "INBOX", summary.Uid);
+        string text = Encoding.ASCII.GetString(message.Bytes.Span);
+        copiesFound += text.Split("\r\n").Count(line => line == $"Message-ID: {OrderMessageId}");
     }
 
-    foreach (SurlExchangeRecord exchange in server.Exchanges.Where(e => e.Scheme == "smtp"))
+    return copiesFound;
+}
+
+// The client is disposed and has sent QUIT; wait, with a bound, until both exchanges have ended.
+async Task WaitForBothExchangesToEnd()
+{
+    var endedQuery = new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded, Scheme = "smtp" };
+    for (int poll = 0; poll < 100; poll++)
     {
-        // What the server sent, a reply line at a time, with the bytes it had sent by the end of each.
-        long total = 0;
-        var after354 = new List<string>();
-        long at354 = -1;
-        foreach (SurlExchangeChunk chunk in exchange.Chunks.Where(c => c.Direction == SurlExchangeDirection.Sent))
+        bool haveBothEnded = server.FindEvents(endedQuery).Count >= 2;
+        if (haveBothEnded)
         {
-            total += chunk.Bytes.Length;
-            string text = Encoding.ASCII.GetString(chunk.Bytes.Span).TrimEnd('\r', '\n');
-            if (at354 >= 0)
-            {
-                after354.Add(text);
-            }
-            else if (text.StartsWith("354 "))
-            {
-                at354 = total;
-            }
+            return;
         }
 
-        Console.WriteLine($"exchange {exchange.ExchangeId}: {at354} bytes to the end of the 354, then {string.Join(" | ", after354)}");
+        await Task.Delay(100);
     }
-
-    var deliveries = server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.StoreChanged, Store = StoreKind.Mail, Scheme = "smtp" })
-        .Cast<StoreChangedEvent>().Select(e => $"{e.ExchangeId}");
-    Console.WriteLine($"deliveries from exchanges {string.Join(", ", deliveries)}");
 }
 
-return copies == 1 ? 0 : 1;
+void PrintWhatEachExchangeSentAfterThe354()
+{
+    IEnumerable<SurlExchangeRecord> smtpExchanges = server.Exchanges.Where(exchange => exchange.Scheme == "smtp");
+    foreach (SurlExchangeRecord exchange in smtpExchanges)
+    {
+        PrintSentAfterThe354(exchange);
+    }
+}
+
+// What the server sent, a reply line at a time, with the bytes it had sent by the end of each.
+static void PrintSentAfterThe354(SurlExchangeRecord exchange)
+{
+    IEnumerable<SurlExchangeChunk> sentChunks = exchange.Chunks.Where(chunk => chunk.Direction == SurlExchangeDirection.Sent);
+
+    long bytesSent = 0;
+    long bytesSentByThe354 = -1;
+    var repliesAfterThe354 = new List<string>();
+    foreach (SurlExchangeChunk chunk in sentChunks)
+    {
+        bytesSent += chunk.Bytes.Length;
+        string reply = Encoding.ASCII.GetString(chunk.Bytes.Span).TrimEnd('\r', '\n');
+        bool hasThe354BeenSent = bytesSentByThe354 >= 0;
+        if (hasThe354BeenSent)
+        {
+            repliesAfterThe354.Add(reply);
+            continue;
+        }
+
+        if (reply.StartsWith("354 "))
+        {
+            bytesSentByThe354 = bytesSent;
+        }
+    }
+
+    Console.WriteLine($"exchange {exchange.ExchangeId}: {bytesSentByThe354} bytes to the end of the 354, then {string.Join(" | ", repliesAfterThe354)}");
+}
+
+void PrintDeliveringExchanges()
+{
+    var deliveryQuery = new SurlEventQuery { Kind = SurlEventKind.StoreChanged, Store = StoreKind.Mail, Scheme = "smtp" };
+    IEnumerable<string> deliveringExchangeIds = server.FindEvents(deliveryQuery)
+        .Cast<StoreChangedEvent>()
+        .Select(delivery => $"{delivery.ExchangeId}");
+    Console.WriteLine($"deliveries from exchanges {string.Join(", ", deliveringExchangeIds)}");
+}

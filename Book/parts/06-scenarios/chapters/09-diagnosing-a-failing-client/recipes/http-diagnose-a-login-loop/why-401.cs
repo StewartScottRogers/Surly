@@ -30,72 +30,141 @@ CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary
     ["arguments"] = new[] { "--user", "app:s3cret", "--user", "reports:r3ports" },
     ["files"] = new Dictionary<string, string> { ["report.csv"] = "id,total\n1,42\n" },
 });
-string server = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
-long lastSequence = 0, lastExchange = 0;
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string baseUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
+long lastSequence = 0;
+long lastExchangeId = 0;
 
 // Each client fails as it is configured, retrying as an app in a loop would: -f with --retry-all-errors retries a 401.
-string[] loop = ["-s", "-S", "-m", "10", "-f", "--retry", "2", "--retry-all-errors", "--retry-delay", "1"];
-await Diagnose("wrong password", [.. loop, "--digest", "-u", "app:S3cret"]);
-await Diagnose("wrong user", [.. loop, "--digest", "-u", "ap:s3cret"]);
-await Diagnose("wrong method", [.. loop, "--ntlm", "-u", "app:s3cret"]);
-await Diagnose("no login", [.. loop]);
-await Diagnose("fixed", [.. loop, "--digest", "-u", "app:s3cret"]);
+string[] retryLoop = ["-s", "-S", "-m", "10", "-f", "--retry", "2", "--retry-all-errors", "--retry-delay", "1"];
+await Diagnose("wrong password", [.. retryLoop, "--digest", "-u", "app:S3cret"]);
+await Diagnose("wrong user", [.. retryLoop, "--digest", "-u", "ap:s3cret"]);
+await Diagnose("wrong method", [.. retryLoop, "--ntlm", "-u", "app:s3cret"]);
+await Diagnose("no login", [.. retryLoop]);
+await Diagnose("fixed", [.. retryLoop, "--digest", "-u", "app:s3cret"]);
 return 0;
 
-async Task Diagnose(string client, string[] options)
+async Task Diagnose(string clientName, string[] curlOptions)
 {
-    CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = (string[])[.. options, "-o", "report.csv", url + "report.csv"] });
-    JsonElement answer = JsonDocument.Parse(ran.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    Console.WriteLine($"{client}: curl exit {answer.GetProperty("exitCode")}");
+    string[] arguments = [.. curlOptions, "-o", "report.csv", baseUrl + "report.csv"];
+    CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = arguments });
+    JsonElement curlAnswer = JsonDocument.Parse(ran.Content.OfType<TextContentBlock>().Single().Text).RootElement;
+    Console.WriteLine($"{clientName}: curl exit {curlAnswer.GetProperty("exitCode")}");
 
-    // The record is whole once every exchange that started has ended: poll for that, at most 10 s.
-    List<JsonElement> events = [];
-    for (int tries = 0; tries < 50; tries++)
+    List<JsonElement> events = await WaitForEveryExchangeToEnd();
+    lastSequence = events.Max(serverEvent => serverEvent.GetProperty("sequence").GetInt64());
+    List<JsonElement> judgedLogins = events
+        .Where(serverEvent => KindOf(serverEvent) == "login_judged")
+        .ToList();
+
+    List<JsonElement> exchanges = await NewExchanges();
+    lastExchangeId = exchanges[^1].GetProperty("exchange_id").GetInt64();
+    IEnumerable<string> finalStatuses = exchanges
+        .Select(FinalStatus)
+        .Distinct();
+    Console.WriteLine($"  {exchanges.Count} connection(s), each ending {string.Join(", ", finalStatuses)}");
+
+    if (judgedLogins.Count > 0)
     {
-        events = await Events(new() { ["server_id"] = server, ["after_sequence"] = lastSequence });
-        int opened = events.Count(e => e.GetProperty("kind").GetString() == "exchange_started");
-        if (opened > 0 && opened == events.Count(e => e.GetProperty("kind").GetString() == "exchange_ended")) break;
+        ReportJudgedLogins(judgedLogins, accounts);
+        return;
+    }
+
+    ReportUnjudgedAttempt(exchanges);
+}
+
+// The record is whole once every exchange that started has ended: poll for that, at most 10 s.
+async Task<List<JsonElement>> WaitForEveryExchangeToEnd()
+{
+    List<JsonElement> events = [];
+    for (int attempt = 0; attempt < 50; attempt++)
+    {
+        events = await Events(new() { ["server_id"] = serverId, ["after_sequence"] = lastSequence });
+        int startedCount = events.Count(serverEvent => KindOf(serverEvent) == "exchange_started");
+        int endedCount = events.Count(serverEvent => KindOf(serverEvent) == "exchange_ended");
+        bool isRecordWhole = startedCount > 0 && startedCount == endedCount;
+        if (isRecordWhole)
+        {
+            break;
+        }
+
         await Task.Delay(200);
     }
+    return events;
+}
 
-    lastSequence = events.Max(e => e.GetProperty("sequence").GetInt64());
-    var judged = events.Where(e => e.GetProperty("kind").GetString() == "login_judged").ToList();
+async Task<List<JsonElement>> NewExchanges()
+{
     CallToolResult recorded = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
     {
-        ["server_id"] = server, ["after_exchange_id"] = lastExchange,
+        ["server_id"] = serverId, ["after_exchange_id"] = lastExchangeId,
     });
-    var exchanges = recorded.StructuredContent!.Value.GetProperty("exchanges").EnumerateArray().ToList();
-    lastExchange = exchanges[^1].GetProperty("exchange_id").GetInt64();
-    var statuses = exchanges.Select(x => Lines(x, "sent").Last(l => l.StartsWith("HTTP/1.1 "))[9..12]).ToList();
-    Console.WriteLine($"  {exchanges.Count} connection(s), each ending {string.Join(", ", statuses.Distinct())}");
-
-    if (judged.Count > 0)
-    {
-        // A judged login names the account the client claimed and how it logged in.
-        foreach (var group in judged.GroupBy(e => (Account: e.GetProperty("account").GetString()!, Mechanism: e.GetProperty("mechanism").GetString()!, Accepted: e.GetProperty("is_accepted").GetBoolean())))
-        {
-            var (account, mechanism, accepted) = group.Key;
-            string verdict = accepted ? "logged in" : accounts.Contains(account) ? "the password is wrong" : "the user name is wrong";
-            Console.WriteLine($"  judged: {account}, {mechanism}, {(accepted ? "accepted" : "refused")} x{group.Count()}; {account} {(accounts.Contains(account) ? "is" : "is not")} an account: {verdict}");
-        }
-    }
-    else
-    {
-        // No login judged: compare what the client sent with what the server offered.
-        var sentMethods = exchanges.SelectMany(x => Lines(x, "received")).Where(l => l.StartsWith("Authorization: ")).Select(l => l.Split(' ')[1]).Distinct().ToList();
-        var offered = exchanges.SelectMany(x => Lines(x, "sent")).Where(l => l.StartsWith("WWW-Authenticate: ")).Select(l => l.Split(' ')[1]).Distinct().ToList();
-        Console.WriteLine($"  judged: none; client sent {(sentMethods.Count == 0 ? "no Authorization" : "Authorization " + string.Join(", ", sentMethods))}; server offered {string.Join(", ", offered)}: " +
-            (sentMethods.Count == 0 ? "the client sends no login" : "the method is wrong"));
-    }
+    return recorded.StructuredContent!.Value.GetProperty("exchanges").EnumerateArray().ToList();
 }
 
 async Task<List<JsonElement>> Events(Dictionary<string, object?> query)
 {
-    CallToolResult r = await surl.CallToolAsync("get_events", query);
-    return r.StructuredContent!.Value.GetProperty("events").EnumerateArray().Select(e => e.Clone()).ToList();
+    CallToolResult result = await surl.CallToolAsync("get_events", query);
+    return result.StructuredContent!.Value
+        .GetProperty("events")
+        .EnumerateArray()
+        .Select(serverEvent => serverEvent.Clone())
+        .ToList();
 }
 
+// A judged login names the account the client claimed and how it logged in.
+static void ReportJudgedLogins(List<JsonElement> judgedLogins, string[] accounts)
+{
+    IEnumerable<IGrouping<(string Account, string Mechanism, bool IsAccepted), JsonElement>> groups = judgedLogins.GroupBy(login => (
+        Account: login.GetProperty("account").GetString()!,
+        Mechanism: login.GetProperty("mechanism").GetString()!,
+        IsAccepted: login.GetProperty("is_accepted").GetBoolean()));
+    foreach (IGrouping<(string Account, string Mechanism, bool IsAccepted), JsonElement> group in groups)
+    {
+        (string account, string mechanism, bool isAccepted) = group.Key;
+        bool isKnownAccount = accounts.Contains(account);
+        string judgement = isAccepted ? "accepted" : "refused";
+        string accountState = isKnownAccount ? "is" : "is not";
+        string verdict = Verdict(isAccepted, isKnownAccount);
+        Console.WriteLine($"  judged: {account}, {mechanism}, {judgement} x{group.Count()}; {account} {accountState} an account: {verdict}");
+    }
+}
+
+static string Verdict(bool isAccepted, bool isKnownAccount)
+{
+    if (isAccepted)
+    {
+        return "logged in";
+    }
+
+    return isKnownAccount ? "the password is wrong" : "the user name is wrong";
+}
+
+// No login judged: compare what the client sent with what the server offered.
+static void ReportUnjudgedAttempt(List<JsonElement> exchanges)
+{
+    List<string> sentMethods = SchemesIn(exchanges, "received", "Authorization: ");
+    List<string> offeredMethods = SchemesIn(exchanges, "sent", "WWW-Authenticate: ");
+    bool hasSentLogin = sentMethods.Count > 0;
+    string clientSent = hasSentLogin ? "Authorization " + string.Join(", ", sentMethods) : "no Authorization";
+    string verdict = hasSentLogin ? "the method is wrong" : "the client sends no login";
+    Console.WriteLine($"  judged: none; client sent {clientSent}; server offered {string.Join(", ", offeredMethods)}: " + verdict);
+}
+
+static List<string> SchemesIn(List<JsonElement> exchanges, string direction, string headerPrefix) =>
+    exchanges
+        .SelectMany(exchange => Lines(exchange, direction))
+        .Where(line => line.StartsWith(headerPrefix))
+        .Select(line => line.Split(' ')[1])
+        .Distinct()
+        .ToList();
+
+static string FinalStatus(JsonElement exchange) =>
+    Lines(exchange, "sent").Last(line => line.StartsWith("HTTP/1.1 "))[9..12];
+
+static string? KindOf(JsonElement serverEvent) => serverEvent.GetProperty("kind").GetString();
+
 static IEnumerable<string> Lines(JsonElement exchange, string direction) => exchange.GetProperty("chunks").EnumerateArray()
-    .Where(c => c.GetProperty("direction").GetString() == direction)
-    .SelectMany(c => c.GetProperty("data").GetString()!.Split("\r\n"));
+    .Where(chunk => chunk.GetProperty("direction").GetString() == direction)
+    .SelectMany(chunk => chunk.GetProperty("data").GetString()!.Split("\r\n"));

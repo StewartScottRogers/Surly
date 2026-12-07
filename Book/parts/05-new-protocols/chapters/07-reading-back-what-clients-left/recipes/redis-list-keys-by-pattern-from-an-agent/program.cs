@@ -13,138 +13,172 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "list";
+string scenario = args.Length > 0 ? args[0] : "list";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // A Redis server with one account, whose password may cross the plain listener unless the case says no.
-var arguments = new List<string> { "--user", "app:s3cret" };
-if (which != "closed")
+var serverArguments = new List<string> { "--user", "app:s3cret" };
+bool shouldAllowPlaintextPassword = scenario != "closed";
+if (shouldAllowPlaintextPassword)
 {
-    arguments.Add("--allow-plaintext-auth");
+    serverArguments.Add("--allow-plaintext-auth");
 }
 
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "redis://127.0.0.1:0" },
-    ["arguments"] = arguments,
+    ["arguments"] = serverArguments,
 });
-string server = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string redis = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string redisUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 
-// The cache under test writes its keys: one curl run with several URLs, each a SET. The last key has a life of ten minutes.
-string[] writes =
-[
-    "SET/cache:page:1/home", "SET/cache:page:2/about", "SET/cache:page:3/contact", "SET/cache:page:4/pricing",
-    "SET/cache:user:ann/Ann", "SET/session:abc/ann", "SET/cache:page:5/blog/EX/600",
-];
-(int exit, _, string error) = await Curl(["-u", "app:s3cret", .. writes.Select(w => redis + w)]);
-if (exit != 0)
-{
-    Console.WriteLine($"cache could not write: exit {exit}, WRONGPASS in the message: {error.Contains("WRONGPASS")}");
-}
-else
-{
-    await WaitForWrite("0/cache:page:5");
-}
+await WriteCacheKeys();
 
-switch (which)
+switch (scenario)
 {
     case "paging":
-        string? after = null;
-        while (true)
-        {
-            JsonElement page = await List("cache:page:*", after, 2);
-            JsonElement[] keys = page.GetProperty("keys").EnumerateArray().ToArray();
-            Console.WriteLine($"cache:page:* after {after ?? "(start)"}: {string.Join(", ", keys.Select(k => k.GetProperty("key").GetString()))} (has_more {page.GetProperty("has_more")})");
-            if (!page.GetProperty("has_more").GetBoolean())
-            {
-                break;
-            }
-
-            after = keys[^1].GetProperty("key").GetString();
-        }
-
+        await ListTwoAtATime("cache:page:*");
         break;
     case "patterns":
-        await Show("cache:page:?");
-        await Show("cache:page:[1-2]");
-        await Show("nothing:*");
+        await ShowMatchingKeys("cache:page:?");
+        await ShowMatchingKeys("cache:page:[1-2]");
+        await ShowMatchingKeys("nothing:*");
         break;
     case "read":
-        await Read("cache:page:2");
-        await Read("cache:page:5");
+        await ShowKey("cache:page:2");
+        await ShowKey("cache:page:5");
         break;
     case "no-key":
-        await Read("cache:page:9");
+        await ShowKey("cache:page:9");
         break;
     case "closed":
-        await Show("*");
+        await ShowMatchingKeys("*");
         break;
     default:
-        await Show("cache:*");
-        await Read("cache:page:3");
+        await ShowMatchingKeys("cache:*");
+        await ShowKey("cache:page:3");
         break;
 }
 
 return 0;
 
-// list_keys answers the keys that match a Redis glob, in order, a page at a time.
-async Task<JsonElement> List(string pattern, string? afterKey, int limit)
+async Task<McpClient> StartHost(string command, string rootVariable)
 {
-    var arguments = new Dictionary<string, object?> { ["server_id"] = server, ["pattern"] = pattern, ["limit"] = limit };
-    if (afterKey is not null)
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
-        arguments["after_key"] = afterKey;
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+// The cache under test writes its keys: one curl run with several URLs, each a SET. The last key has a life of ten minutes.
+async Task WriteCacheKeys()
+{
+    string[] setCommands =
+    [
+        "SET/cache:page:1/home", "SET/cache:page:2/about", "SET/cache:page:3/contact", "SET/cache:page:4/pricing",
+        "SET/cache:user:ann/Ann", "SET/session:abc/ann", "SET/cache:page:5/blog/EX/600",
+    ];
+    IEnumerable<string> setUrls = setCommands.Select(command => redisUrl + command);
+    CurlRun run = await RunCurl(["-u", "app:s3cret", .. setUrls]);
+    if (run.ExitCode != 0)
+    {
+        bool isWrongPassword = run.Error.Contains("WRONGPASS");
+        Console.WriteLine($"cache could not write: exit {run.ExitCode}, WRONGPASS in the message: {isWrongPassword}");
+        return;
     }
 
-    CallToolResult result = await surl.CallToolAsync("list_keys", arguments);
+    await WaitForWrite("0/cache:page:5");
+}
+
+async Task ListTwoAtATime(string pattern)
+{
+    string? afterKey = null;
+    while (true)
+    {
+        JsonElement page = await ListKeys(pattern, afterKey, 2);
+        JsonElement[] keys = page.GetProperty("keys").EnumerateArray().ToArray();
+        IEnumerable<string?> keyNames = keys.Select(key => key.GetProperty("key").GetString());
+        JsonElement hasMore = page.GetProperty("has_more");
+        Console.WriteLine($"{pattern} after {afterKey ?? "(start)"}: {string.Join(", ", keyNames)} (has_more {hasMore})");
+        if (!hasMore.GetBoolean())
+        {
+            return;
+        }
+
+        afterKey = keys[^1].GetProperty("key").GetString();
+    }
+}
+
+// list_keys answers the keys that match a Redis glob, in order, a page at a time.
+async Task<JsonElement> ListKeys(string pattern, string? afterKey, int limit)
+{
+    var toolArguments = new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["pattern"] = pattern,
+        ["limit"] = limit,
+    };
+    if (afterKey is not null)
+    {
+        toolArguments["after_key"] = afterKey;
+    }
+
+    CallToolResult result = await surl.CallToolAsync("list_keys", toolArguments);
     return result.StructuredContent!.Value;
 }
 
-async Task Show(string pattern)
+async Task ShowMatchingKeys(string pattern)
 {
-    JsonElement page = await List(pattern, null, 100);
-    string[] keys = page.GetProperty("keys").EnumerateArray().Select(k => k.GetProperty("key").GetString()!).ToArray();
-    Console.WriteLine($"{pattern}: {keys.Length} keys{(keys.Length == 0 ? "" : ": " + string.Join(", ", keys))} (has_more {page.GetProperty("has_more")})");
+    JsonElement page = await ListKeys(pattern, null, 100);
+    string[] keyNames = page.GetProperty("keys")
+        .EnumerateArray()
+        .Select(key => key.GetProperty("key").GetString()!)
+        .ToArray();
+    string keysShown = keyNames.Length == 0 ? "" : ": " + string.Join(", ", keyNames);
+    Console.WriteLine($"{pattern}: {keyNames.Length} keys{keysShown} (has_more {page.GetProperty("has_more")})");
 }
 
 // read_key answers the type, the size and the value of one key, and when it expires if it does.
-async Task Read(string key)
+async Task ShowKey(string key)
 {
-    CallToolResult result = await surl.CallToolAsync("read_key", new Dictionary<string, object?> { ["server_id"] = server, ["key"] = key });
+    CallToolResult result = await surl.CallToolAsync("read_key", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["key"] = key,
+    });
     if (result.IsError == true)
     {
-        Console.WriteLine($"{key}: tool error, {result.Content.OfType<TextContentBlock>().Single().Text}");
+        Console.WriteLine($"{key}: tool error, {TextOf(result)}");
         return;
     }
 
     JsonElement answer = result.StructuredContent!.Value;
-    Console.WriteLine($"{key}: {answer.GetProperty("type")}, {answer.GetProperty("byte_count")} bytes, text {answer.GetProperty("text")}, expires {(answer.TryGetProperty("expires_at", out _) ? "set" : "never")}");
+    bool hasExpiry = answer.TryGetProperty("expires_at", out _);
+    string expiryShown = hasExpiry ? "set" : "never";
+    Console.WriteLine($"{key}: {answer.GetProperty("type")}, {answer.GetProperty("byte_count")} bytes, text {answer.GetProperty("text")}, expires {expiryShown}");
 }
 
 // The curl tool runs curl's own arguments; -s keeps the progress meter out and -S puts an error message back.
-async Task<(int Exit, string Output, string Error)> Curl(string[] curlArguments)
+async Task<CurlRun> RunCurl(string[] curlArguments)
 {
+    string[] allArguments = ["-s", "-S", .. curlArguments];
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
-        ["args"] = new[] { "-s", "-S" }.Concat(curlArguments).ToArray(),
+        ["args"] = allArguments,
     });
-    JsonElement answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    return (answer.GetProperty("exitCode").GetInt32(),
-        answer.GetProperty("standardOutput").GetProperty("content").GetString()!,
-        answer.GetProperty("standardError").GetProperty("content").GetString()!.TrimEnd());
+    JsonElement answer = JsonDocument.Parse(TextOf(result)).RootElement;
+    int exitCode = answer.GetProperty("exitCode").GetInt32();
+    string output = answer.GetProperty("standardOutput").GetProperty("content").GetString()!;
+    string error = answer.GetProperty("standardError").GetProperty("content").GetString()!.TrimEnd();
+    return new CurlRun(exitCode, output, error);
 }
 
 // The last write is done when the keyspace has recorded it: wait for that event, at most ten seconds.
@@ -152,10 +186,19 @@ async Task WaitForWrite(string name)
 {
     CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
     {
-        ["server_id"] = server, ["kinds"] = new[] { "store_changed" }, ["store"] = "keyspace", ["name"] = name, ["timeout_ms"] = 10000,
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "store_changed" },
+        ["store"] = "keyspace",
+        ["name"] = name,
+        ["timeout_ms"] = 10_000,
     });
-    if (!waited.StructuredContent!.Value.TryGetProperty("event", out _))
+    bool hasRecordedWrite = waited.StructuredContent!.Value.TryGetProperty("event", out _);
+    if (!hasRecordedWrite)
     {
         throw new TimeoutException($"the keyspace did not record {name} in 10 s");
     }
 }
+
+static string TextOf(CallToolResult result) => result.Content.OfType<TextContentBlock>().Single().Text;
+
+record CurlRun(int ExitCode, string Output, string Error);

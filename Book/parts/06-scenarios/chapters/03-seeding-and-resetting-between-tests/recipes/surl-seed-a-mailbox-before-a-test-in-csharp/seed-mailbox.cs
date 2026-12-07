@@ -7,68 +7,111 @@
 #:package Surly.Surl.Api@0.1.17
 #:package Surly.Curl.Api@0.4.0-preview.13
 
+using System.Text;
 using Curl.Api;
 using Surl.Api;
 
-string to = args.Length > 0 ? args[0] : "ann@example.com";
+string recipient = args.Length > 0 ? args[0] : "ann@example.com";
 
 // The server: SMTP, IMAP and POP3 over one mail store, with one mailbox.
-var options = new SurlServerOptions { ListenUrls = { "smtp://127.0.0.1:0", "imap://127.0.0.1:0", "pop3://127.0.0.1:0" } };
+var options = new SurlServerOptions
+{
+    ListenUrls = { "smtp://127.0.0.1:0", "imap://127.0.0.1:0", "pop3://127.0.0.1:0" },
+};
 options.MailDomains.Add("example.com");
 options.Mailboxes.Add("ann@example.com:secret");
 await using SurlServer server = await SurlServer.StartAsync(options);
 
-// The seed: ten messages, delivered as SMTP would deliver them, before any client connects.
-try
+bool wasTheSeedAccepted = await SeedTenMessages();
+if (!wasTheSeedAccepted)
 {
-    for (int i = 1; i <= 10; i++)
-    {
-        await server.Mail.DeliverAsync(to, System.Text.Encoding.UTF8.GetBytes(
-            $"From: shop@example.com\r\nTo: ann@example.com\r\nSubject: Order {i:00}\r\n\r\nOrder {i:00} is ready.\r\n"));
-    }
-}
-catch (SurlSeedRefusedException refused)
-{
-    Console.WriteLine($"seed refused: {refused.Store} {refused.Refusal}");
     return 1;
 }
 
 SurlMailboxInfo inbox = await Inbox();
 Console.WriteLine($"seeded: {inbox.MessageCount} messages, {inbox.UnseenCount} unseen");
 
-// The client under test: it reads UID 3 over IMAP and deletes message 1 over POP3.
-var ann = new CurlAuthenticationOptions { UserName = "ann@example.com", Password = "secret" };
-await using (CurlClient client = CurlClient.Create())
+await RunTheClient();
+
+int messagesBeforeTheDelete = inbox.MessageCount;
+inbox = await WaitForTheCountToDrop(messagesBeforeTheDelete);
+Console.WriteLine($"after: {inbox.MessageCount} messages, {inbox.UnseenCount} unseen");
+
+SurlMessagePage inboxPage = await server.Mail.ListMessagesAsync("ann@example.com", "INBOX");
+IReadOnlyList<SurlMessageSummary> messagesLeft = inboxPage.Messages;
+IEnumerable<uint> seenUids = messagesLeft
+    .Where(summary => summary.Flags.Contains(@"\Seen"))
+    .Select(summary => summary.Uid);
+IEnumerable<uint> leftUids = messagesLeft.Select(summary => summary.Uid);
+Console.WriteLine($"seen: UID {string.Join(" ", seenUids)}");
+Console.WriteLine($"left: UID {string.Join(" ", leftUids)}");
+return 0;
+
+// The seed: ten messages, delivered as SMTP would deliver them, before any client connects.
+async Task<bool> SeedTenMessages()
 {
-    CurlResponse read = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{server.BoundUrls[1]}INBOX;UID=3") { Authentication = ann }, CancellationToken.None);
-    await using (Stream body = read.Body)
+    try
     {
-        string message = await new StreamReader(body).ReadToEndAsync();
-        Console.WriteLine($"the client read: {message.Split("\r\n").First(l => l.StartsWith("Subject:"))}");
+        for (int orderNumber = 1; orderNumber <= 10; orderNumber++)
+        {
+            string order = $"From: shop@example.com\r\nTo: ann@example.com\r\nSubject: Order {orderNumber:00}\r\n\r\nOrder {orderNumber:00} is ready.\r\n";
+            await server.Mail.DeliverAsync(recipient, Encoding.UTF8.GetBytes(order));
+        }
+    }
+    catch (SurlSeedRefusedException refused)
+    {
+        Console.WriteLine($"seed refused: {refused.Store} {refused.Refusal}");
+        return false;
     }
 
-    CurlResponse deleted = await client.SendAsync(new CurlRequest(new HttpMethod("DELE"), $"{server.BoundUrls[2]}1") { Authentication = ann }, CancellationToken.None);
+    return true;
+}
+
+// The client under test: it reads UID 3 over IMAP and deletes message 1 over POP3, then closes.
+async Task RunTheClient()
+{
+    var ann = new CurlAuthenticationOptions { UserName = "ann@example.com", Password = "secret" };
+    await using CurlClient client = CurlClient.Create();
+
+    var readUid3 = new CurlRequest(HttpMethod.Get, $"{server.BoundUrls[1]}INBOX;UID=3") { Authentication = ann };
+    CurlResponse read = await client.SendAsync(readUid3, CancellationToken.None);
+    string message = await ReadBody(read);
+    string subjectLine = message.Split("\r\n").First(line => line.StartsWith("Subject:"));
+    Console.WriteLine($"the client read: {subjectLine}");
+
+    var deleteMessage1 = new CurlRequest(new HttpMethod("DELE"), $"{server.BoundUrls[2]}1") { Authentication = ann };
+    CurlResponse deleted = await client.SendAsync(deleteMessage1, CancellationToken.None);
     await deleted.Body.DisposeAsync();
     Console.WriteLine("the client sent DELE 1");
-    Console.WriteLine($"before the client closed: {(await Inbox()).MessageCount} messages");
+
+    SurlMailboxInfo inboxBeforeClose = await Inbox();
+    Console.WriteLine($"before the client closed: {inboxBeforeClose.MessageCount} messages");
+}
+
+static async Task<string> ReadBody(CurlResponse response)
+{
+    await using Stream body = response.Body;
+    return await new StreamReader(body).ReadToEndAsync();
 }
 
 // After: the store as the client left it, read from the server's side. The server commits the DELE
 // when it sees the POP3 session end, a moment after the client closes, so the test reads again until
 // the count drops, for at most 10 s.
-int held = inbox.MessageCount;
-inbox = await Inbox();
-DateTime deadline = DateTime.UtcNow.AddSeconds(10);
-while (inbox.MessageCount >= held && DateTime.UtcNow < deadline)
+async Task<SurlMailboxInfo> WaitForTheCountToDrop(int messagesBefore)
 {
-    await Task.Delay(100);
-    inbox = await Inbox();
+    SurlMailboxInfo currentInbox = await Inbox();
+    DateTime deadline = DateTime.UtcNow.AddSeconds(10);
+    while (currentInbox.MessageCount >= messagesBefore && DateTime.UtcNow < deadline)
+    {
+        await Task.Delay(100);
+        currentInbox = await Inbox();
+    }
+
+    return currentInbox;
 }
 
-Console.WriteLine($"after: {inbox.MessageCount} messages, {inbox.UnseenCount} unseen");
-IReadOnlyList<SurlMessageSummary> left = (await server.Mail.ListMessagesAsync("ann@example.com", "INBOX")).Messages;
-Console.WriteLine($"seen: UID {string.Join(" ", left.Where(m => m.Flags.Contains(@"\Seen")).Select(m => m.Uid))}");
-Console.WriteLine($"left: UID {string.Join(" ", left.Select(m => m.Uid))}");
-return 0;
-
-async Task<SurlMailboxInfo> Inbox() => (await server.Mail.ListMailboxesAsync("ann@example.com")).Single(m => m.Name == "INBOX");
+async Task<SurlMailboxInfo> Inbox()
+{
+    IReadOnlyList<SurlMailboxInfo> mailboxes = await server.Mail.ListMailboxesAsync("ann@example.com");
+    return mailboxes.Single(mailbox => mailbox.Name == "INBOX");
+}

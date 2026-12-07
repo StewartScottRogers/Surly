@@ -22,82 +22,124 @@ if (args.Length > 1)
 {
     Console.SetOut(new LineFilter(Console.Out, args[1]));
 }
-int allowed = scenario == "no-budget" ? 3 : 10;
-TimeSpan? budget = scenario switch { "budget" => TimeSpan.FromSeconds(5), "hang" => TimeSpan.FromSeconds(3), _ => null };
+
+bool isHanging = scenario == "hang";
+int retriesAllowed = scenario == "no-budget" ? 3 : 10;
+TimeSpan? timeBudget = TimeBudgetFor(scenario);
 
 var options = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" }, RecordExchanges = true };
 options.Files["report.txt"] = "report ready\n"u8.ToArray();
 await using SurlServer server = await SurlServer.StartAsync(options);
-string url = $"{server.BoundUrl}report.txt";
+string reportUrl = $"{server.BoundUrl}report.txt";
+
+await WarmUp();
+AddFaults();
+
+// The retry loop. Each try gets a new client, so a new connection; "hang" limits each try to 1 s.
+// After a failed try: stop if no retries are left or the budget has passed, else wait 1 s.
+CurlClientOptions clientOptions = isHanging
+    ? new CurlClientOptions { Timeout = TimeSpan.FromSeconds(1) }
+    : new CurlClientOptions();
+Stopwatch clock = Stopwatch.StartNew();
+int retries = 0;
+string outcome = await TryOnce();
+while (!ShouldGiveUp(outcome))
+{
+    await Task.Delay(TimeSpan.FromSeconds(1));
+    retries++;
+    outcome = await TryOnce();
+}
+
+double seconds = clock.Elapsed.TotalSeconds;
+Console.WriteLine($"gave up: {outcome} after {retries} retries");
+Console.WriteLine(DescribeLoopTime(seconds));
+ReportWhatTheServerSaw();
+return outcome == "200" ? 0 : 22;
 
 // The first Curl.Api request in a process pays a one-time set-up; make it before any rule and any clock.
-await using (CurlClient warmUp = CurlClient.Create())
+async Task WarmUp()
 {
-    CurlResponse first = await warmUp.SendAsync(new CurlRequest(HttpMethod.Get, url), CancellationToken.None);
-    await first.Body.DisposeAsync();
+    await using CurlClient warmUpClient = CurlClient.Create();
+    CurlResponse response = await warmUpClient.SendAsync(new CurlRequest(HttpMethod.Get, reportUrl), CancellationToken.None);
+    await response.Body.DisposeAsync();
 }
 
 // Now the faults: hold each connection 1.5 s and answer every request 503, or hold every request 5 s.
-if (scenario == "hang")
+void AddFaults()
 {
-    server.Faults.Add(SurlFault.Delay(TimeSpan.FromSeconds(5)) with { Stage = FaultStage.Command });
-}
-else
-{
+    if (isHanging)
+    {
+        server.Faults.Add(SurlFault.Delay(TimeSpan.FromSeconds(5)) with { Stage = FaultStage.Command });
+        return;
+    }
+
     server.Faults.Add(SurlFault.Delay(TimeSpan.FromMilliseconds(1500)));
     server.Faults.Add(SurlFault.ProtocolError("503") with { Scheme = "http" });
 }
 
-// The retry loop. Each try gets a new client, so a new connection; "hang" limits each try to 1 s.
-// After a failed try: stop if no retries are left or the budget has passed, else wait 1 s.
-var clientOptions = scenario == "hang" ? new CurlClientOptions { Timeout = TimeSpan.FromSeconds(1) } : new CurlClientOptions();
-var clock = Stopwatch.StartNew();
-int retries = 0;
-string last;
-while (true)
+// One try on a new client: the status it was answered with, or the curl error it failed with.
+async Task<string> TryOnce()
 {
-    await using (CurlClient client = CurlClient.Create(clientOptions))
+    await using CurlClient client = CurlClient.Create(clientOptions);
+    try
     {
-        try
-        {
-            CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, url), CancellationToken.None);
-            await response.Body.DisposeAsync();
-            last = $"{response.StatusCode}";
-        }
-        catch (CurlException failure)
-        {
-            last = $"{failure.Code} ({(int)failure.Code})";
-        }
+        CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, reportUrl), CancellationToken.None);
+        await response.Body.DisposeAsync();
+        return $"{response.StatusCode}";
     }
-
-    if (last == "200" || retries == allowed || (budget is { } b && clock.Elapsed >= b))
+    catch (CurlException failure)
     {
-        break;
+        return $"{failure.Code} ({(int)failure.Code})";
     }
-
-    await Task.Delay(TimeSpan.FromSeconds(1));
-    retries++;
 }
 
-double seconds = clock.Elapsed.TotalSeconds;
-Console.WriteLine($"gave up: {last} after {retries} retries");
-Console.WriteLine(scenario switch
+bool ShouldGiveUp(string lastOutcome)
 {
-    "budget" => $"loop took 5 to 10 s: {(seconds >= 5 && seconds < 10 ? "yes" : $"no, {seconds:0.0} s")}",
-    "hang" => $"loop took 3 to 8 s: {(seconds >= 3 && seconds < 8 ? "yes" : $"no, {seconds:0.0} s")}",
-    _ => $"loop took at least 9 s: {(seconds >= 9 ? "yes" : $"no, {seconds:0.0} s")}",
-});
+    bool isServed = lastOutcome == "200";
+    bool hasNoRetriesLeft = retries == retriesAllowed;
+    bool hasBudgetPassed = timeBudget is { } budget && clock.Elapsed >= budget;
+    return isServed || hasNoRetriesLeft || hasBudgetPassed;
+}
+
+string DescribeLoopTime(double elapsedSeconds) => scenario switch
+{
+    "budget" => $"loop took 5 to 10 s: {Verdict(elapsedSeconds >= 5 && elapsedSeconds < 10, elapsedSeconds)}",
+    "hang" => $"loop took 3 to 8 s: {Verdict(elapsedSeconds >= 3 && elapsedSeconds < 8, elapsedSeconds)}",
+    _ => $"loop took at least 9 s: {Verdict(elapsedSeconds >= 9, elapsedSeconds)}",
+};
 
 // What the server saw: one use of each rule per try, so tries = retries + 1.
-var applied = server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.FaultApplied }).Cast<FaultAppliedEvent>().ToList();
-Console.WriteLine($"server agrees: {(applied.GroupBy(e => e.RuleId).All(g => g.Count() == retries + 1) ? "yes" : "no")}, rules {string.Join(" ", applied.Select(e => e.RuleId).Distinct())}");
-return last == "200" ? 0 : 22;
+void ReportWhatTheServerSaw()
+{
+    List<FaultAppliedEvent> appliedFaults = server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.FaultApplied })
+        .Cast<FaultAppliedEvent>()
+        .ToList();
+    int tries = retries + 1;
+    bool isOncePerTry = appliedFaults
+        .GroupBy(applied => applied.RuleId)
+        .All(rule => rule.Count() == tries);
+    IEnumerable<string> ruleIds = appliedFaults
+        .Select(applied => applied.RuleId)
+        .Distinct();
+    string agreement = isOncePerTry ? "yes" : "no";
+    Console.WriteLine($"server agrees: {agreement}, rules {string.Join(" ", ruleIds)}");
+}
+
+static TimeSpan? TimeBudgetFor(string scenario) => scenario switch
+{
+    "budget" => TimeSpan.FromSeconds(5),
+    "hang" => TimeSpan.FromSeconds(3),
+    _ => null,
+};
+
+static string Verdict(bool isWithinRange, double elapsedSeconds) =>
+    isWithinRange ? "yes" : $"no, {elapsedSeconds:0.0} s";
 
 // Shows only the lines that start with one label, and the indented lines under them.
 sealed class LineFilter(TextWriter inner, string label) : TextWriter
 {
     private readonly StringBuilder line = new();
-    private bool keeping;
+    private bool isKeeping;
 
     public override Encoding Encoding => inner.Encoding;
 
@@ -116,8 +158,8 @@ sealed class LineFilter(TextWriter inner, string label) : TextWriter
 
         string text = line.ToString();
         line.Clear();
-        keeping = text.StartsWith(label) || (keeping && text.StartsWith(' '));
-        if (keeping)
+        isKeeping = text.StartsWith(label) || (isKeeping && text.StartsWith(' '));
+        if (isKeeping)
         {
             inner.Write(text + "\n");
             inner.Flush();

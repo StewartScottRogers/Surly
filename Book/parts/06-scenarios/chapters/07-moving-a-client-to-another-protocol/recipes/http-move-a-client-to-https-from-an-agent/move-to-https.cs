@@ -18,116 +18,172 @@ using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
 string step = args.Length > 0 ? args[0] : "moved";
+bool isAfterTheMove = step.StartsWith("after");
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 if (step == "no-certificate")
 {
-    CallToolResult refused = await surl.CallToolAsync("start_server", new Dictionary<string, object?> { ["listen_urls"] = new[] { "https://127.0.0.1:0" } });
-    JsonElement why = refused.StructuredContent!.Value;
-    Console.WriteLine($"exit_code: {why.GetProperty("exit_code")} ({why.GetProperty("exit_code_name")})");
-    Console.WriteLine($"tool error: {(refused.IsError == true ? "yes" : "no")}");
+    await ReportStartWithoutCertificate();
     return 0;
 }
 
 // During the move: the same file over plain HTTP and HTTPS, with the certificate setup: made.
-CallToolResult started = await Start("http://127.0.0.1:0", "https://127.0.0.1:0");
-JsonElement server = started.StructuredContent!.Value;
-string plain = server.GetProperty("bound_urls")[0].GetString()! + "hello.txt";
-string secure = server.GetProperty("bound_urls")[1].GetString()! + "hello.txt";
+JsonElement server = await StartServer("http://127.0.0.1:0", "https://127.0.0.1:0");
+string plainUrl = BoundUrl(server, 0) + "hello.txt";
+string secureUrl = BoundUrl(server, 1) + "hello.txt";
 
-if (step.StartsWith("after"))
+if (isAfterTheMove)
 {
-    // After the move: stop the server and start it again on its HTTPS address alone.
-    CallToolResult stopped = await surl.CallToolAsync("stop_server", new Dictionary<string, object?> { ["server_id"] = server.GetProperty("server_id").GetString() });
-    Console.WriteLine($"stopped: {stopped.StructuredContent!.Value.GetProperty("exit_code_name")}");
-    server = (await Start(server.GetProperty("bound_urls")[1].GetString()!)).StructuredContent!.Value;
-    Console.WriteLine($"bound_urls: {string.Join(" ", server.GetProperty("bound_urls").EnumerateArray().Select(u => u.GetString()!.Split(':')[0]))}");
+    server = await RestartOnHttpsAlone();
 }
 
 switch (step)
 {
     case "moved" or "after":
-        await Moved(secure);
+        await FetchWithMovedClient(secureUrl);
         break;
     case "unmoved" or "after-plain":
-        await Unmoved(plain);
+        await FetchWithUnmovedClient(plainUrl);
         break;
     case "guard":
-        await Moved(plain);
+        await FetchWithMovedClient(plainUrl);
         break;
     case "untrusted":
-        await Curl("client without the CA certificate, https", "-sS", "--proto", "=https", secure);
+        await RunCurlAndReport("client without the CA certificate, https", "-sS", "--proto", "=https", secureUrl);
         break;
     case "record":
-        await Moved(secure);
-        await Unmoved(plain);
-        await Moved(plain);
-        await Record();
+        await FetchWithMovedClient(secureUrl);
+        await FetchWithUnmovedClient(plainUrl);
+        await FetchWithMovedClient(plainUrl);
+        await ReportRecord();
         break;
     case "after-record":
-        await Moved(secure);
-        await Unmoved(plain);
-        await Record();
+        await FetchWithMovedClient(secureUrl);
+        await FetchWithUnmovedClient(plainUrl);
+        await ReportRecord();
         break;
 }
 
 return 0;
 
-async Task<CallToolResult> Start(params string[] listenUrls) =>
-    await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+// An https listen URL with no certificate: start_server answers why it would not start.
+async Task ReportStartWithoutCertificate()
+{
+    CallToolResult refused = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "https://127.0.0.1:0" },
+    });
+    JsonElement reason = refused.StructuredContent!.Value;
+    bool isToolError = refused.IsError == true;
+    Console.WriteLine($"exit_code: {reason.GetProperty("exit_code")} ({reason.GetProperty("exit_code_name")})");
+    Console.WriteLine($"tool error: {(isToolError ? "yes" : "no")}");
+}
+
+async Task<JsonElement> StartServer(params string[] listenUrls)
+{
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
     {
         ["listen_urls"] = listenUrls,
         ["arguments"] = new[] { "--cert", "server.pem", "--key", "server.key" },
         ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" },
     });
+    return started.StructuredContent!.Value;
+}
+
+static string BoundUrl(JsonElement startedServer, int index) =>
+    startedServer.GetProperty("bound_urls")[index].GetString()!;
+
+static string SchemeOf(string url) => url.Split(':')[0];
+
+// After the move: stop the server and start it again on its HTTPS address alone.
+async Task<JsonElement> RestartOnHttpsAlone()
+{
+    CallToolResult stopped = await surl.CallToolAsync("stop_server", new Dictionary<string, object?>
+    {
+        ["server_id"] = server.GetProperty("server_id").GetString(),
+    });
+    Console.WriteLine($"stopped: {stopped.StructuredContent!.Value.GetProperty("exit_code_name")}");
+
+    JsonElement restarted = await StartServer(BoundUrl(server, 1));
+    IEnumerable<string> schemes = restarted
+        .GetProperty("bound_urls")
+        .EnumerateArray()
+        .Select(url => SchemeOf(url.GetString()!));
+    Console.WriteLine($"bound_urls: {string.Join(" ", schemes)}");
+    return restarted;
+}
 
 // The moved client: the curl tool with --proto =https, trusting the test certificate with --cacert.
-Task Moved(string url) => Curl($"moved client, {url.Split(':')[0]}", "-sS", "--proto", "=https", "--cacert", "server.pem", url);
+Task FetchWithMovedClient(string url) =>
+    RunCurlAndReport($"moved client, {SchemeOf(url)}", "-sS", "--proto", "=https", "--cacert", "server.pem", url);
 
-async Task Curl(string who, params string[] curlArgs)
+// What curl printed: the page when it succeeded, else the first line of its error.
+async Task RunCurlAndReport(string clientDescription, params string[] curlArguments)
 {
-    CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArgs });
-    JsonElement run = JsonDocument.Parse(ran.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    string output = run.GetProperty("exitCode").GetInt32() == 0
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    JsonElement run = JsonDocument.Parse(answerText).RootElement;
+
+    JsonElement exitCode = run.GetProperty("exitCode");
+    bool hasSucceeded = exitCode.GetInt32() == 0;
+    string shown = hasSucceeded
         ? run.GetProperty("standardOutput").GetProperty("content").GetString()!
         : run.GetProperty("standardError").GetProperty("content").GetString()!.Split('\n')[0];
-    Console.WriteLine($"{who}: exitCode {run.GetProperty("exitCode")}, {output.TrimEnd()}");
+    Console.WriteLine($"{clientDescription}: exitCode {exitCode}, {shown.TrimEnd()}");
 }
 
 // A client not yet moved: transfer, which takes any scheme.
-async Task Unmoved(string url)
+async Task FetchWithUnmovedClient(string url)
 {
     CallToolResult result = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = url });
-    JsonElement answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    Console.WriteLine(answer.GetProperty("failure").ValueKind == JsonValueKind.Null
-        ? $"unmoved client, http: statusCode {answer.GetProperty("statusCode")}"
-        : $"unmoved client, http: {answer.GetProperty("failure").GetProperty("kind")} exit {answer.GetProperty("failure").GetProperty("exitCode")}");
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    JsonElement answer = JsonDocument.Parse(answerText).RootElement;
+
+    JsonElement failure = answer.GetProperty("failure");
+    if (failure.ValueKind == JsonValueKind.Null)
+    {
+        Console.WriteLine($"unmoved client, http: statusCode {answer.GetProperty("statusCode")}");
+        return;
+    }
+
+    Console.WriteLine($"unmoved client, http: {failure.GetProperty("kind")} exit {failure.GetProperty("exitCode")}");
 }
 
 // The record: the scheme of every exchange, and those that came in over plain http.
-async Task Record()
+async Task ReportRecord()
 {
-    Console.WriteLine($"exchanges: {await Schemes(null)}");
-    Console.WriteLine($"exchanges over http: {await Schemes("http")}");
+    Console.WriteLine($"exchanges: {await ListRecordedSchemes(onlyScheme: null)}");
+    Console.WriteLine($"exchanges over http: {await ListRecordedSchemes(onlyScheme: "http")}");
 }
 
-async Task<string> Schemes(string? scheme)
+async Task<string> ListRecordedSchemes(string? onlyScheme)
 {
-    var arguments = new Dictionary<string, object?> { ["server_id"] = server.GetProperty("server_id").GetString() };
-    if (scheme is not null) arguments["scheme"] = scheme;
-    CallToolResult result = await surl.CallToolAsync("get_exchanges", arguments);
-    string[] found = result.StructuredContent!.Value.GetProperty("exchanges").EnumerateArray().Select(e => e.GetProperty("scheme").GetString()!).ToArray();
-    return found.Length == 0 ? "none" : string.Join(" ", found);
+    var query = new Dictionary<string, object?> { ["server_id"] = server.GetProperty("server_id").GetString() };
+    if (onlyScheme is not null)
+    {
+        query["scheme"] = onlyScheme;
+    }
+
+    CallToolResult result = await surl.CallToolAsync("get_exchanges", query);
+    string[] schemes = result.StructuredContent!.Value
+        .GetProperty("exchanges")
+        .EnumerateArray()
+        .Select(exchange => exchange.GetProperty("scheme").GetString()!)
+        .ToArray();
+    return schemes.Length == 0 ? "none" : string.Join(" ", schemes);
 }

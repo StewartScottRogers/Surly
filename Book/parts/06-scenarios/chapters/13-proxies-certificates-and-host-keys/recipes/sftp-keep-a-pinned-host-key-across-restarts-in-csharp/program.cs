@@ -18,13 +18,85 @@ using Surl.Output;
 
 string scenario = args[0];
 
-// The pin, made once from host_key.pub before any server runs: the SHA-256 of the key's blob,
-// in base64 without padding, as ssh-keygen -l writes it (curl --hostpubsha256).
-byte[] blob = Convert.FromBase64String(File.ReadAllText("host_key.pub").Split(' ')[1]);
-string pin = Convert.ToBase64String(SHA256.HashData(blob)).TrimEnd('=');
+string pin = PinFromPublicKeyFile("host_key.pub");
 await using CurlClient client = CurlClient.Create();
 
+try
+{
+    return scenario switch
+    {
+        "kept" => await RestartWithKeptKey(),
+        "rekeyed" => await StartWithChangedKey(),
+        "throwaway" => await RestartWithThrowawayKeys(),
+        _ => await StartWithNoHostKey(),
+    };
+}
+catch (SurlServerStartException refusal)
+{
+    Console.WriteLine($"server refused to start: {(int)refusal.ExitCode} {refusal.ExitCode}");
+    Console.WriteLine(refusal.Lines[0]);
+    return (int)refusal.ExitCode;
+}
+
+// The pin, made once from host_key.pub before any server runs: the SHA-256 of the key's blob,
+// in base64 without padding, as ssh-keygen -l writes it (curl --hostpubsha256).
+string PinFromPublicKeyFile(string publicKeyFile)
+{
+    string encodedKeyBlob = File.ReadAllText(publicKeyFile).Split(' ')[1];
+    byte[] keyBlob = Convert.FromBase64String(encodedKeyBlob);
+    byte[] fingerprint = SHA256.HashData(keyBlob);
+    return Convert.ToBase64String(fingerprint).TrimEnd('=');
+}
+
+async Task<int> RestartWithKeptKey()
+{
+    var servedFingerprints = new List<string>();
+    for (int start = 1; start <= 3; start++)
+    {
+        var log = new StringWriter();
+        string fetched = await StartAndFetch("host_key", log);
+        Console.WriteLine($"start {start}: {fetched}");
+        servedFingerprints.Add(ServedFingerprint(log));
+    }
+
+    bool wasOneKeyServed = servedFingerprints.Distinct().Count() == 1;
+    Console.WriteLine(wasOneKeyServed ? "one key served" : "keys differ");
+    return 0;
+}
+
+async Task<int> StartWithChangedKey()
+{
+    var log = new StringWriter();
+    Console.WriteLine(await StartAndFetch("other_key", log));
+    string logText = log.ToString();
+    bool wasKeyExchangeLogged = logText.Contains("SSH negotiated kex");
+    bool wasLoginRequestLogged = logText.Contains("login request");
+    Console.WriteLine($"key exchange logged: {wasKeyExchangeLogged}, login request logged: {wasLoginRequestLogged}");
+    return 1;
+}
+
+async Task<int> RestartWithThrowawayKeys()
+{
+    var firstLog = new StringWriter();
+    var secondLog = new StringWriter();
+    await StartAndFetch(null, firstLog);
+    await StartAndFetch(null, secondLog);
+    string firstLogLine = firstLog.ToString().Split('\n')[0].TrimEnd('\r');
+    Console.WriteLine(firstLogLine);
+    bool isSameKey = ServedFingerprint(firstLog) == ServedFingerprint(secondLog);
+    Console.WriteLine(isSameKey ? "same key" : "a different key after the restart");
+    return 0;
+}
+
+async Task<int> StartWithNoHostKey()
+{
+    var options = new SurlServerOptions { ListenUrls = { "sftp://127.0.0.1:0" } };
+    await using SurlServer server = await SurlServer.StartAsync(options);
+    return 0;
+}
+
 // One start of the server, with its verbose log kept, and one fetch with the pin.
+// No key file means a throwaway key.
 async Task<string> StartAndFetch(string? keyFile, StringWriter log)
 {
     var options = new SurlServerOptions
@@ -42,7 +114,12 @@ async Task<string> StartAndFetch(string? keyFile, StringWriter log)
 
     options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
     await using SurlServer server = await SurlServer.StartAsync(options);
-    var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}hello.txt")
+    return await FetchWithPin($"{server.BoundUrl}hello.txt");
+}
+
+async Task<string> FetchWithPin(string url)
+{
+    var request = new CurlRequest(HttpMethod.Get, url)
     {
         Authentication = new CurlAuthenticationOptions { UserName = "alice", Password = "s3cret" },
         Ssh = new CurlSshOptions { HostPublicKeySha256 = pin },
@@ -51,58 +128,18 @@ async Task<string> StartAndFetch(string? keyFile, StringWriter log)
     {
         CurlResponse response = await client.SendAsync(request, CancellationToken.None);
         await using Stream body = response.Body;
-        return (await new StreamReader(body).ReadToEndAsync()).TrimEnd();
+        string text = await new StreamReader(body).ReadToEndAsync();
+        return text.TrimEnd();
     }
-    catch (CurlException e)
+    catch (CurlException refusal)
     {
-        return $"refused: {e.Code}";
+        return $"refused: {refusal.Code}";
     }
 }
 
 // The fingerprint a start's log says it served.
-string Served(StringWriter log) => Regex.Match(log.ToString(), @"Serving SSH host key \S+ --hostpubsha256 (\S+)").Groups[1].Value;
-
-try
+string ServedFingerprint(StringWriter log)
 {
-    switch (scenario)
-    {
-        case "kept":
-            var served = new List<string>();
-            for (int start = 1; start <= 3; start++)
-            {
-                var log = new StringWriter();
-                Console.WriteLine($"start {start}: {await StartAndFetch("host_key", log)}");
-                served.Add(Served(log));
-            }
-
-            Console.WriteLine(served.Distinct().Count() == 1 ? "one key served" : "keys differ");
-            return 0;
-        case "rekeyed":
-            var rekeyed = new StringWriter();
-            Console.WriteLine(await StartAndFetch("other_key", rekeyed));
-            string text = rekeyed.ToString();
-            Console.WriteLine($"key exchange logged: {text.Contains("SSH negotiated kex")}, login request logged: {text.Contains("login request")}");
-            return 1;
-        case "throwaway":
-            var first = new StringWriter();
-            var second = new StringWriter();
-            await StartAndFetch(null, first);
-            await StartAndFetch(null, second);
-            Console.WriteLine(first.ToString().Split('\n')[0].TrimEnd('\r'));
-            Console.WriteLine(Served(first) == Served(second) ? "same key" : "a different key after the restart");
-            return 0;
-        default:
-            var none = new SurlServerOptions { ListenUrls = { "sftp://127.0.0.1:0" } };
-            await using (await SurlServer.StartAsync(none))
-            {
-            }
-
-            return 0;
-    }
-}
-catch (SurlServerStartException e)
-{
-    Console.WriteLine($"server refused to start: {(int)e.ExitCode} {e.ExitCode}");
-    Console.WriteLine(e.Lines[0]);
-    return (int)e.ExitCode;
+    Match servedKeyLine = Regex.Match(log.ToString(), @"Serving SSH host key \S+ --hostpubsha256 (\S+)");
+    return servedKeyLine.Groups[1].Value;
 }

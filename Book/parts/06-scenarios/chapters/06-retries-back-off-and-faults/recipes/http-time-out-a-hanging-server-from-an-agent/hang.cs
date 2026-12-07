@@ -12,20 +12,12 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "timeout";
+string scenario = args.Length > 0 ? args[0] : "timeout";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // The rule is surl's own --fault option, passed in arguments: hold the first request for /hello.txt 5 s.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -34,58 +26,110 @@ CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary
     ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" },
     ["arguments"] = new[] { "--fault", "delay;ms=5000;stage=command;path=/hello.txt;times=1" },
 });
-string server = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()! + "hello.txt";
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string helloUrl = startedServer.GetProperty("bound_urls")[0].GetString()! + "hello.txt";
 
 var clock = Stopwatch.StartNew();
-CallToolResult result;
-if (which == "retry")
+CallToolResult result = scenario == "retry"
+    ? await FetchWithCurlTool()
+    : await FetchWithTransfer(hasTimeLimit: scenario == "timeout");
+
+bool isToolError = result.IsError == true;
+string toolErrorShown = isToolError ? "yes" : "no";
+string timing = clock.Elapsed.TotalSeconds < 5 ? "within" : "after";
+Console.WriteLine($"tool error: {toolErrorShown}, {timing} 5 s");
+
+// What the server kept: an event each time the rule held a request, and what is left of the rule.
+await PrintFaultsApplied();
+await PrintRemainingRule();
+return isToolError ? 1 : 0;
+
+async Task<McpClient> StartHost(string command, string rootVariable)
 {
-    // The curl tool runs a curl command line in-process; -m limits each try and --retry retries a timeout.
-    result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
-        ["args"] = new[] { "--no-progress-meter", "-m", "2", "--retry", "1", "-w", "%{http_code} %{num_retries}\n", url },
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
     });
-    JsonElement answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    Console.WriteLine($"curl: exit {answer.GetProperty("exitCode")}");
-    foreach (string stream in new[] { "standardOutput", "standardError" })
-    {
-        foreach (string line in (answer.GetProperty(stream).GetProperty("content").GetString() ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries))
-        {
-            Console.WriteLine($"  {line.TrimEnd('\r')}");
-        }
-    }
+    return await McpClient.CreateAsync(transport);
 }
-else
+
+// The curl tool runs a curl command line in-process; -m limits each try and --retry retries a timeout.
+async Task<CallToolResult> FetchWithCurlTool()
 {
-    // transfer: one attempt, with timeoutSeconds as the limit on the whole transfer, or none.
-    var request = new Dictionary<string, object?> { ["url"] = url };
-    if (which == "timeout")
+    CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?>
+    {
+        ["args"] = new[] { "--no-progress-meter", "-m", "2", "--retry", "1", "-w", "%{http_code} %{num_retries}\n", helloUrl },
+    });
+    JsonElement curlRun = ParseTextAnswer(ran);
+    Console.WriteLine($"curl: exit {curlRun.GetProperty("exitCode")}");
+    PrintIndented(curlRun, "standardOutput");
+    PrintIndented(curlRun, "standardError");
+    return ran;
+}
+
+// transfer: one attempt, with timeoutSeconds as the limit on the whole transfer, or none.
+async Task<CallToolResult> FetchWithTransfer(bool hasTimeLimit)
+{
+    var request = new Dictionary<string, object?> { ["url"] = helloUrl };
+    if (hasTimeLimit)
     {
         request["timeoutSeconds"] = 2;
     }
 
-    result = await curl.CallToolAsync("transfer", request);
-    JsonElement answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    JsonElement failure = answer.GetProperty("failure");
-    Console.WriteLine(failure.ValueKind == JsonValueKind.Object
-        ? $"transfer: curl exit {failure.GetProperty("exitCode")}, {failure.GetProperty("kind")}"
-        : $"transfer: {answer.GetProperty("statusCode")}, {answer.GetProperty("body").GetProperty("content").GetString()!.TrimEnd()}");
+    CallToolResult fetched = await curl.CallToolAsync("transfer", request);
+    JsonElement transferred = ParseTextAnswer(fetched);
+    Console.WriteLine(DescribeTransfer(transferred));
+    return fetched;
 }
 
-Console.WriteLine($"tool error: {(result.IsError == true ? "yes" : "no")}, {(clock.Elapsed.TotalSeconds < 5 ? "within" : "after")} 5 s");
-
-// What the server kept: an event each time the rule held a request, and what is left of the rule.
-CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
+async Task PrintFaultsApplied()
 {
-    ["server_id"] = server, ["kinds"] = new[] { "fault_applied" },
-});
-foreach (JsonElement e in events.StructuredContent!.Value.GetProperty("events").EnumerateArray())
-{
-    Console.WriteLine($"get_events: {e.GetProperty("fault_kind")} on {e.GetProperty("target")}");
+    CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "fault_applied" },
+    });
+    foreach (JsonElement faultEvent in events.StructuredContent!.Value.GetProperty("events").EnumerateArray())
+    {
+        Console.WriteLine($"get_events: {faultEvent.GetProperty("fault_kind")} on {faultEvent.GetProperty("target")}");
+    }
 }
 
-CallToolResult faults = await surl.CallToolAsync("list_faults", new Dictionary<string, object?> { ["server_id"] = server });
-JsonElement rule = faults.StructuredContent!.Value.GetProperty("faults")[0];
-Console.WriteLine($"list_faults: {rule.GetProperty("fault_id")} remaining {rule.GetProperty("remaining")}");
-return result.IsError == true ? 1 : 0;
+async Task PrintRemainingRule()
+{
+    CallToolResult faults = await surl.CallToolAsync("list_faults", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+    });
+    JsonElement rule = faults.StructuredContent!.Value.GetProperty("faults")[0];
+    Console.WriteLine($"list_faults: {rule.GetProperty("fault_id")} remaining {rule.GetProperty("remaining")}");
+}
+
+// A failed transfer is a tool error whose failure carries curl's exit code; otherwise the status and body.
+static string DescribeTransfer(JsonElement transferred)
+{
+    JsonElement failure = transferred.GetProperty("failure");
+    if (failure.ValueKind is JsonValueKind.Object)
+    {
+        return $"transfer: curl exit {failure.GetProperty("exitCode")}, {failure.GetProperty("kind")}";
+    }
+
+    string body = transferred.GetProperty("body").GetProperty("content").GetString()!.TrimEnd();
+    return $"transfer: {transferred.GetProperty("statusCode")}, {body}";
+}
+
+static void PrintIndented(JsonElement curlRun, string streamName)
+{
+    string content = curlRun.GetProperty(streamName).GetProperty("content").GetString() ?? "";
+    foreach (string line in content.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+    {
+        Console.WriteLine($"  {line.TrimEnd('\r')}");
+    }
+}
+
+// curl-mcp answers in text, as JSON.
+static JsonElement ParseTextAnswer(CallToolResult result) =>
+    JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;

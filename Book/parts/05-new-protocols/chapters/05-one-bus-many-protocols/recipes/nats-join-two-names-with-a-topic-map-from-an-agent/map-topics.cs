@@ -15,118 +15,194 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string mode = args.Length > 0 ? args[0] : "forth";
+string scenario = args.Length > 0 ? args[0] : "forth";
+bool shouldAllowAnonymous = scenario != "locked";
+bool shouldMapTheTwoNames = scenario != "nomap";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // NATS and MQTT on one bus, every publish kept for a later subscriber, the two names joined.
-var arguments = new List<string> { "--topic", "#;retain" };
-if (mode != "locked")
+var serverArguments = new List<string> { "--topic", "#;retain" };
+if (shouldAllowAnonymous)
 {
-    arguments.Add("--allow-anonymous");
+    serverArguments.Add("--allow-anonymous");
 }
 
-if (mode != "nomap")
+if (shouldMapTheTwoNames)
 {
-    arguments.AddRange(["--topic-map", mode == "wildcard" ? "nats:orders.*=mqtt:shop/orders/new" : "nats:orders.created=mqtt:shop/orders/new"]);
+    string topicMap = scenario == "wildcard"
+        ? "nats:orders.*=mqtt:shop/orders/new"
+        : "nats:orders.created=mqtt:shop/orders/new";
+    serverArguments.AddRange(["--topic-map", topicMap]);
 }
 
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "nats://127.0.0.1:0", "mqtt://127.0.0.1:0" },
-    ["arguments"] = arguments,
+    ["arguments"] = serverArguments,
 });
 if (started.IsError == true)
 {
     JsonElement refusal = started.StructuredContent!.Value;
-    Console.WriteLine($"start_server refused, exit {refusal.GetProperty("exit_code").GetInt32()}: {refusal.GetProperty("lines")[0].GetString()}");
+    int exitCode = refusal.GetProperty("exit_code").GetInt32();
+    string firstLine = refusal.GetProperty("lines")[0].GetString()!;
+    Console.WriteLine($"start_server refused, exit {exitCode}: {firstLine}");
     return 2;
 }
 
-string id = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string nats = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
-string mqtt = started.StructuredContent!.Value.GetProperty("bound_urls")[1].GetString()!;
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+JsonElement boundUrls = startedServer.GetProperty("bound_urls");
+string natsBaseUrl = boundUrls[0].GetString()!;
+string mqttBaseUrl = boundUrls[1].GetString()!;
 
-switch (mode)
+switch (scenario)
 {
     case "forth" or "locked":
-        JsonElement published = await Curl("-s", "-S", "-d", "paid", nats + "orders.created");
-        if (published.GetProperty("exitCode").GetInt32() != 0)
+        bool wasPublished = await PublishOverNatsAndReadOverMqtt();
+        if (!wasPublished)
         {
-            Console.WriteLine($"NATS publish refused: exit {published.GetProperty("exitCode").GetInt32()}, {published.GetProperty("standardError").GetProperty("content").GetString()!.TrimEnd()}");
             return 1;
         }
 
-        // A NATS publish is not acknowledged: wait for the bus to keep it, then read it two ways.
-        await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
-        {
-            ["server_id"] = id, ["kinds"] = new[] { "store_changed" }, ["store"] = "bus", ["name"] = "shop/orders/new", ["timeout_ms"] = 10000,
-        });
-        Console.WriteLine($"retained on shop/orders/new: {await Retained("shop/orders/new")}");
-        JsonElement read = await Curl("-s", "-S", mqtt + "shop/orders/new");
-        // The subscriber writes the topic's length in two bytes, the topic, then the payload.
-        string written = read.GetProperty("standardOutput").GetProperty("content").GetString()!;
-        Console.WriteLine($"MQTT subscriber, exit {read.GetProperty("exitCode").GetInt32()}: topic {written[2..17]}, payload {written[17..]}");
         break;
     case "late":
-        await Curl("-s", "-S", "-d", "shipped", mqtt + "shop/orders/new");
-        await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
-        {
-            ["server_id"] = id, ["kinds"] = new[] { "store_changed" }, ["store"] = "bus", ["name"] = "shop/orders/new", ["timeout_ms"] = 10000,
-        });
-        Console.WriteLine($"retained on shop/orders/new: {await Retained("shop/orders/new")}");
-        JsonElement missed = await Curl("-s", "-S", "-m", "3", nats + "orders.created?count=1");
-        string sent = missed.GetProperty("standardOutput").GetProperty("content").GetString()!;
-        Console.WriteLine($"late NATS subscriber, exit {missed.GetProperty("exitCode").GetInt32()}: {(sent.Length > 0 ? sent.TrimEnd() : "(nothing)")}");
+        await PublishOverMqttThenSubscribeLateOverNats();
         break;
     case "nomap":
-        await Curl("-s", "-S", "-d", "paid", nats + "orders.created");
-        await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
-        {
-            ["server_id"] = id, ["kinds"] = new[] { "store_changed" }, ["store"] = "bus", ["timeout_ms"] = 10000,
-        });
-        Console.WriteLine($"retained on orders/created: {await Retained("orders/created")}");
-        Console.WriteLine($"retained on shop/orders/new: {await Retained("shop/orders/new")}");
+        await PublishOverNatsWithNoMap();
         break;
     case "back":
-        // NATS keeps nothing for a late subscriber: start the subscriber, for one message, and publish
-        // over MQTT every half second until it has one, for at most ten seconds.
-        Task<JsonElement> subscriber = Curl("-s", "-S", "-m", "10", nats + "orders.created?count=1");
-        for (int tries = 0; !subscriber.IsCompleted && tries < 20; tries++)
-        {
-            await Curl("-s", "-S", "-d", "shipped", mqtt + "shop/orders/new");
-            await Task.WhenAny(subscriber, Task.Delay(500));
-        }
-
-        JsonElement got = await subscriber;
-        Console.Write($"NATS subscriber, exit {got.GetProperty("exitCode").GetInt32()}: {got.GetProperty("standardOutput").GetProperty("content").GetString()}");
+        await PublishOverMqttUntilTheNatsSubscriberHasIt();
         break;
 }
 
 return 0;
 
-// The curl tool runs curl's own arguments and answers exitCode, standardOutput and standardError.
-async Task<JsonElement> Curl(params string[] curlArgs)
+async Task<McpClient> StartHost(string command, string rootVariable)
 {
-    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArgs });
-    return JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+async Task<bool> PublishOverNatsAndReadOverMqtt()
+{
+    JsonElement published = await RunCurl("-s", "-S", "-d", "paid", natsBaseUrl + "orders.created");
+    int publishExitCode = ExitCode(published);
+    if (publishExitCode != 0)
+    {
+        string errorText = published.GetProperty("standardError").GetProperty("content").GetString()!.TrimEnd();
+        Console.WriteLine($"NATS publish refused: exit {publishExitCode}, {errorText}");
+        return false;
+    }
+
+    // A NATS publish is not acknowledged: wait for the bus to keep it, then read it two ways.
+    await WaitForTheBusToChange("shop/orders/new");
+    Console.WriteLine($"retained on shop/orders/new: {await ReadRetainedText("shop/orders/new")}");
+
+    JsonElement read = await RunCurl("-s", "-S", mqttBaseUrl + "shop/orders/new");
+    // The subscriber writes the topic's length in two bytes, the topic, then the payload.
+    string written = StandardOutput(read);
+    int topicLength = (written[0] << 8) | written[1];
+    int payloadStart = 2 + topicLength;
+    string topic = written[2..payloadStart];
+    string payload = written[payloadStart..];
+    Console.WriteLine($"MQTT subscriber, exit {ExitCode(read)}: topic {topic}, payload {payload}");
+    return true;
+}
+
+async Task PublishOverMqttThenSubscribeLateOverNats()
+{
+    await RunCurl("-s", "-S", "-d", "shipped", mqttBaseUrl + "shop/orders/new");
+    await WaitForTheBusToChange("shop/orders/new");
+    Console.WriteLine($"retained on shop/orders/new: {await ReadRetainedText("shop/orders/new")}");
+
+    JsonElement missed = await RunCurl("-s", "-S", "-m", "3", natsBaseUrl + "orders.created?count=1");
+    string sent = StandardOutput(missed);
+    string whatArrived = sent.Length > 0 ? sent.TrimEnd() : "(nothing)";
+    Console.WriteLine($"late NATS subscriber, exit {ExitCode(missed)}: {whatArrived}");
+}
+
+async Task PublishOverNatsWithNoMap()
+{
+    await RunCurl("-s", "-S", "-d", "paid", natsBaseUrl + "orders.created");
+    await WaitForTheBusToChange(topic: null);
+    Console.WriteLine($"retained on orders/created: {await ReadRetainedText("orders/created")}");
+    Console.WriteLine($"retained on shop/orders/new: {await ReadRetainedText("shop/orders/new")}");
+}
+
+// NATS keeps nothing for a late subscriber: start the subscriber, for one message, and publish
+// over MQTT every half second until it has one, for at most ten seconds.
+async Task PublishOverMqttUntilTheNatsSubscriberHasIt()
+{
+    Task<JsonElement> subscriber = RunCurl("-s", "-S", "-m", "10", natsBaseUrl + "orders.created?count=1");
+    for (int publishCount = 0; publishCount < 20; publishCount++)
+    {
+        if (subscriber.IsCompleted)
+        {
+            break;
+        }
+
+        await RunCurl("-s", "-S", "-d", "shipped", mqttBaseUrl + "shop/orders/new");
+        await Task.WhenAny(subscriber, Task.Delay(500));
+    }
+
+    JsonElement received = await subscriber;
+    Console.Write($"NATS subscriber, exit {ExitCode(received)}: {StandardOutput(received)}");
+}
+
+// Waits, at most ten seconds, for the bus to keep a message: on the topic named, or on any topic.
+async Task WaitForTheBusToChange(string? topic)
+{
+    var waitArguments = new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "store_changed" },
+        ["store"] = "bus",
+    };
+    if (topic is not null)
+    {
+        waitArguments["name"] = topic;
+    }
+
+    waitArguments["timeout_ms"] = 10_000;
+    await surl.CallToolAsync("wait_for_event", waitArguments);
+}
+
+// The curl tool runs curl's own arguments and answers exitCode, standardOutput and standardError.
+async Task<JsonElement> RunCurl(params string[] curlArguments)
+{
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerText).RootElement;
 }
 
 // read_retained_message reads the bus by its MQTT topic name: the text kept, or retained false.
-async Task<string> Retained(string topic)
+async Task<string> ReadRetainedText(string topic)
 {
-    CallToolResult result = await surl.CallToolAsync("read_retained_message", new Dictionary<string, object?> { ["server_id"] = id, ["topic"] = topic });
+    CallToolResult result = await surl.CallToolAsync("read_retained_message", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["topic"] = topic,
+    });
     JsonElement kept = result.StructuredContent!.Value;
-    return kept.TryGetProperty("text", out JsonElement text) ? text.GetString()! : "(nothing)";
+    bool hasRetainedMessage = kept.TryGetProperty("text", out JsonElement text);
+    if (!hasRetainedMessage)
+    {
+        return "(nothing)";
+    }
+
+    return text.GetString()!;
 }
+
+static int ExitCode(JsonElement answer) => answer.GetProperty("exitCode").GetInt32();
+
+static string StandardOutput(JsonElement answer) => answer.GetProperty("standardOutput").GetProperty("content").GetString()!;

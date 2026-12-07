@@ -9,7 +9,7 @@
 using Curl.Api;
 using Surl.Api;
 
-int allowed = args.Length > 0 ? int.Parse(args[0]) : 3;
+int retriesAllowed = args.Length > 0 ? int.Parse(args[0]) : 3;
 string path = args.Length > 1 ? args[1] : "hello.txt";
 
 // The server: one file in memory, a rule that answers the first two requests for it 503,
@@ -20,39 +20,51 @@ options.Faults.Add(SurlFault.ProtocolError("503") with { Scheme = "http", Path =
 await using SurlServer server = await SurlServer.StartAsync(options);
 
 // The statuses curl --retry counts as transient. Any other status is the answer.
-int[] transient = [408, 429, 500, 502, 503, 504];
+int[] transientStatuses = [408, 429, 500, 502, 503, 504];
 
-// The client: the first attempt, then up to `allowed` retries, waiting 1 s, 2 s, 4 s... between them.
+// The client: the first attempt, then up to `retriesAllowed` retries, waiting 1 s, 2 s, 4 s... between them.
 await using CurlClient client = CurlClient.Create();
-int retries = 0, status;
+int retries = 0;
+int attempt = 1;
 TimeSpan wait = TimeSpan.FromSeconds(1);
-for (int attempt = 1; ; attempt++)
+(int status, string body) = await FetchOnce(attempt);
+while (ShouldRetry(status))
 {
-    CurlResponse response = await client.SendAsync(
-        new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{path}"), CancellationToken.None);
-    status = response.StatusCode;
-    await using (Stream body = response.Body)
-    {
-        string text = await new StreamReader(body).ReadToEndAsync();
-        Console.Write($"attempt {attempt}: {response.StatusCode} {response.ReasonPhrase}");
-        if (!transient.Contains(status) || retries == allowed)
-        {
-            Console.Write(status == 200 ? $", {text}" : "\n");
-            break;
-        }
-    }
-
     Console.WriteLine($", waiting {wait.TotalSeconds} s");
     await Task.Delay(wait);
     wait *= 2;
     retries++;
+    attempt++;
+    (status, body) = await FetchOnce(attempt);
 }
+
+string attemptEnding = status == 200 ? $", {body}" : "\n";
+Console.Write(attemptEnding);
 
 // What each side counted: the client its retries, the server the times the rule answered.
 Console.WriteLine($"retries: {retries}");
-Console.WriteLine($"fault applied: {server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.FaultApplied }).Count}");
+int timesApplied = server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.FaultApplied }).Count;
+Console.WriteLine($"fault applied: {timesApplied}");
 SurlFaultRule rule = server.Faults.List().Single();
 Console.WriteLine($"{rule.Id} remaining: {rule.Remaining}");
 
 // Like curl -f: 22 for an error status, 0 otherwise.
 return status >= 400 ? 22 : 0;
+
+// One request, its body read to the end and disposed before the next; the line it starts is ended by the caller.
+async Task<(int Status, string Body)> FetchOnce(int attemptNumber)
+{
+    CurlResponse response = await client.SendAsync(
+        new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{path}"), CancellationToken.None);
+    await using Stream responseBody = response.Body;
+    string text = await new StreamReader(responseBody).ReadToEndAsync();
+    Console.Write($"attempt {attemptNumber}: {response.StatusCode} {response.ReasonPhrase}");
+    return (response.StatusCode, text);
+}
+
+bool ShouldRetry(int lastStatus)
+{
+    bool isTransient = transientStatuses.Contains(lastStatus);
+    bool hasRetriesLeft = retries != retriesAllowed;
+    return isTransient && hasRetriesLeft;
+}

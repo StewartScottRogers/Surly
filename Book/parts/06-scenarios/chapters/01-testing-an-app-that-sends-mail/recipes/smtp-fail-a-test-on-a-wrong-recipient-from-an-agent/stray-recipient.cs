@@ -12,81 +12,144 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "stray";
+string scenario = args.Length > 0 ? args[0] : "stray";
+bool hasMailDomain = scenario != "no-domain";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // SMTP on a free port: mail for example.com only, with the app's mailbox and ann's.
-string[] options = which == "no-domain"
-    ? ["--user", "app@example.com:apppass"]
-    : ["--mail-domain", "example.com", "--mailbox", "app@example.com:apppass", "--mailbox", "ann@example.com:annpass"];
+string[] serverArguments = hasMailDomain
+    ? ["--mail-domain", "example.com", "--mailbox", "app@example.com:apppass", "--mailbox", "ann@example.com:annpass"]
+    : ["--user", "app@example.com:apppass"];
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "smtp://127.0.0.1:0" },
-    ["arguments"] = options,
+    ["arguments"] = serverArguments,
 });
-string id = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string smtp = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string smtpUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 
-if (which == "seed")
+if (scenario == "seed")
 {
-    // seed_mail delivers as SMTP would, so the mail domain applies to it too.
-    CallToolResult seeded = await surl.CallToolAsync("seed_mail", new Dictionary<string, object?>
-    {
-        ["server_id"] = id, ["to"] = "carol@elsewhere.org", ["message"] = "Subject: Welcome\r\n\r\nThanks for signing up.\r\n",
-    });
-    Console.WriteLine($"seed_mail: tool error {(seeded.IsError == true ? "yes" : "no")}, {seeded.Content.OfType<TextContentBlock>().Single().Text}");
-    return seeded.IsError == true ? 1 : 0;
+    return await SeedMailForCarol();
 }
 
-// The app: logged in, sending welcome.eml from this folder to the recipient the case chooses.
-string to = which == "own-domain" ? "ann@example.com" : "carol@elsewhere.org";
-CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
+// The app: logged in, sending welcome.eml from this folder to the recipient the scenario chooses.
+string recipient = scenario == "own-domain" ? "ann@example.com" : "carol@elsewhere.org";
+CallToolResult sendResult = await curl.CallToolAsync("curl", new Dictionary<string, object?>
 {
-    ["args"] = new[] { "-s", "-S", "--crlf", "-u", "app@example.com:apppass", "--mail-from", "app@example.com", "--mail-rcpt", to, "-T", "welcome.eml", smtp + "example.com" },
+    ["args"] = new[] { "-s", "-S", "--crlf", "-u", "app@example.com:apppass", "--mail-from", "app@example.com", "--mail-rcpt", recipient, "-T", "welcome.eml", smtpUrl + "example.com" },
 });
-using JsonDocument answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);
-string error = answer.RootElement.GetProperty("standardError").GetProperty("content").GetString()!.TrimEnd();
-Console.WriteLine($"curl to {to}: exit {answer.RootElement.GetProperty("exitCode")}, tool error {(result.IsError == true ? "yes" : "no")}{(error == "" ? "" : $", {error}")}");
+bool wasSendRefused = sendResult.IsError is true;
+using JsonDocument answer = JsonDocument.Parse(sendResult.Content.OfType<TextContentBlock>().Single().Text);
+JsonElement curlAnswer = answer.RootElement;
+string standardError = curlAnswer.GetProperty("standardError").GetProperty("content").GetString()!.TrimEnd();
+string errorNote = standardError == "" ? "" : $", {standardError}";
+Console.WriteLine($"curl to {recipient}: exit {curlAnswer.GetProperty("exitCode")}, tool error {YesOrNo(wasSendRefused)}{errorNote}");
+
+(string recipientCommand, string serverReply) = await RecipientCommandAndReply();
+Console.WriteLine($"get_exchanges: {recipientCommand} -> {serverReply}");
+
+// What the server stored for ann, read with no client.
+if (hasMailDomain)
+{
+    CallToolResult mailboxes = await surl.CallToolAsync("list_mailboxes", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["owner"] = "ann@example.com",
+    });
+    JsonElement inbox = mailboxes.StructuredContent!.Value.GetProperty("mailboxes")[0];
+    Console.WriteLine($"list_mailboxes ann@example.com: message_count {inbox.GetProperty("message_count")}");
+}
+
+return wasSendRefused ? 1 : 0;
+
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+string YesOrNo(bool answerIsYes)
+{
+    return answerIsYes ? "yes" : "no";
+}
+
+// seed_mail delivers as SMTP would, so the mail domain applies to it too.
+async Task<int> SeedMailForCarol()
+{
+    CallToolResult seeded = await surl.CallToolAsync("seed_mail", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["to"] = "carol@elsewhere.org",
+        ["message"] = "Subject: Welcome\r\n\r\nThanks for signing up.\r\n",
+    });
+    bool wasSeedRefused = seeded.IsError is true;
+    string toolText = seeded.Content.OfType<TextContentBlock>().Single().Text;
+    Console.WriteLine($"seed_mail: tool error {YesOrNo(wasSeedRefused)}, {toolText}");
+    return wasSeedRefused ? 1 : 0;
+}
 
 // What the server answered RCPT TO, byte for byte as recorded. The record of the exchange can lag
 // curl's answer a moment, so the agent reads it again until it holds the reply, for at most 10 s.
-JsonElement[] chunks = await Chunks();
-int rcpt = Array.FindIndex(chunks, c => c.GetProperty("data").GetString()!.StartsWith("RCPT TO:"));
-DateTime deadline = DateTime.UtcNow.AddSeconds(10);
-while ((rcpt < 0 || rcpt + 1 >= chunks.Length) && DateTime.UtcNow < deadline)
+async Task<(string Command, string Reply)> RecipientCommandAndReply()
 {
-    await Task.Delay(100);
-    chunks = await Chunks();
-    rcpt = Array.FindIndex(chunks, c => c.GetProperty("data").GetString()!.StartsWith("RCPT TO:"));
+    DateTime deadline = DateTime.UtcNow.AddSeconds(10);
+    JsonElement[] chunks = await RecordedSmtpChunks();
+    int commandIndex = RecipientCommandIndex(chunks);
+    while (!HasReplyAfter(commandIndex, chunks) && DateTime.UtcNow < deadline)
+    {
+        await Task.Delay(100);
+        chunks = await RecordedSmtpChunks();
+        commandIndex = RecipientCommandIndex(chunks);
+    }
+
+    string command = ChunkText(chunks[commandIndex]);
+    string reply = ChunkText(chunks[commandIndex + 1]);
+    return (command, reply);
 }
 
-Console.WriteLine($"get_exchanges: {chunks[rcpt].GetProperty("data").GetString()!.TrimEnd()} -> {chunks[rcpt + 1].GetProperty("data").GetString()!.TrimEnd()}");
-
-// What the server stored for ann, read with no client.
-if (which != "no-domain")
+int RecipientCommandIndex(JsonElement[] chunks)
 {
-    CallToolResult boxes = await surl.CallToolAsync("list_mailboxes", new Dictionary<string, object?> { ["server_id"] = id, ["owner"] = "ann@example.com" });
-    Console.WriteLine($"list_mailboxes ann@example.com: message_count {boxes.StructuredContent!.Value.GetProperty("mailboxes")[0].GetProperty("message_count")}");
+    return Array.FindIndex(chunks, chunk => chunk.GetProperty("data").GetString()!.StartsWith("RCPT TO:"));
 }
 
-return result.IsError == true ? 1 : 0;
+bool HasReplyAfter(int commandIndex, JsonElement[] chunks)
+{
+    return commandIndex >= 0 && commandIndex + 1 < chunks.Length;
+}
+
+string ChunkText(JsonElement chunk)
+{
+    return chunk.GetProperty("data").GetString()!.TrimEnd();
+}
 
 // The chunks of the server's first SMTP exchange, or none while it has not recorded one.
-async Task<JsonElement[]> Chunks()
+async Task<JsonElement[]> RecordedSmtpChunks()
 {
-    CallToolResult exchanges = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = id, ["scheme"] = "smtp" });
-    JsonElement all = exchanges.StructuredContent!.Value.GetProperty("exchanges");
-    return all.GetArrayLength() == 0 ? [] : [.. all[0].GetProperty("chunks").EnumerateArray().Select(c => c.Clone())];
+    CallToolResult recorded = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["scheme"] = "smtp",
+    });
+    JsonElement exchanges = recorded.StructuredContent!.Value.GetProperty("exchanges");
+    if (exchanges.GetArrayLength() == 0)
+    {
+        return [];
+    }
+
+    return exchanges[0]
+        .GetProperty("chunks")
+        .EnumerateArray()
+        .Select(chunk => chunk.Clone())
+        .ToArray();
 }

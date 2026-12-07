@@ -11,21 +11,22 @@ using Curl.Api;
 using Surl.Api;
 using Surl.Output;
 
-LogLevel level = args.Length > 0 && args[0] == "info" ? LogLevel.Info : LogLevel.Verbose;
+bool isInfoAsked = args is ["info", ..];
+LogLevel logLevel = isInfoAsked ? LogLevel.Info : LogLevel.Verbose;
 
-int failed = 0;
-failed += await Run("fetches the report", output => FetchTest(output, "report.csv"));
-failed += await Run("fetches the summary", output => FetchTest(output, "summary.csv"));
-return failed == 0 ? 0 : 1;
+int failedCount = 0;
+failedCount += await Run("fetches the report", output => FetchTest(output, "report.csv"));
+failedCount += await Run("fetches the summary", output => FetchTest(output, "summary.csv"));
+return failedCount == 0 ? 0 : 1;
 
 // One test: a server with report.csv, its log in this test's output; fetch a path, expect 200.
-async Task FetchTest(Action<string> output, string path)
+async Task FetchTest(Action<string> writeTestOutput, string path)
 {
     var options = new SurlServerOptions
     {
         ListenUrls = { "http://127.0.0.1:0" },
-        Log = new TestOutputWriter(output),
-        LogLevel = level,
+        Log = new TestOutputWriter(writeTestOutput),
+        LogLevel = logLevel,
     };
     options.Files["report.csv"] = "id,total\n1,40\n"u8.ToArray();
     await using SurlServer server = await SurlServer.StartAsync(options);
@@ -40,19 +41,27 @@ async Task FetchTest(Action<string> output, string path)
 }
 
 // The stand-in framework: runs a test with its own output, reports it, and shows the output of a failure.
-static async Task<int> Run(string name, Func<Action<string>, Task> test)
+static async Task<int> Run(string testName, Func<Action<string>, Task> test)
 {
-    var output = new List<string>();
+    var outputLines = new List<string>();
+    void WriteTestOutput(string line)
+    {
+        lock (outputLines)
+        {
+            outputLines.Add(line);
+        }
+    }
+
     try
     {
-        await test(line => { lock (output) { output.Add(line); } });
-        Console.WriteLine($"PASS {name}");
+        await test(WriteTestOutput);
+        Console.WriteLine($"PASS {testName}");
         return 0;
     }
     catch (Exception failure)
     {
-        Console.WriteLine($"FAIL {name}: {failure.Message}");
-        foreach (string line in output)
+        Console.WriteLine($"FAIL {testName}: {failure.Message}");
+        foreach (string line in outputLines)
         {
             Console.WriteLine($"  {line}");
         }
@@ -65,43 +74,47 @@ static async Task<int> Run(string name, Func<Action<string>, Task> test)
 // TestContext.WriteLine. The server writes from several threads, so it locks.
 sealed class TestOutputWriter(Action<string> writeLine) : TextWriter
 {
-    private readonly StringBuilder _line = new();
+    private readonly StringBuilder _currentLine = new();
 
     public override Encoding Encoding => Encoding.UTF8;
 
     public override void Write(char value)
     {
-        lock (_line)
+        lock (_currentLine)
         {
             if (value == '\n')
             {
-                writeLine("[surl] " + _line.ToString().TrimEnd('\r'));
-                _line.Clear();
+                HandOverTheCurrentLine();
+                return;
             }
-            else
-            {
-                _line.Append(value);
-            }
+
+            _currentLine.Append(value);
         }
     }
 
     public override void Write(string? value)
     {
-        lock (_line)
+        lock (_currentLine)
         {
-            foreach (char c in value ?? "")
+            foreach (char character in value ?? "")
             {
-                Write(c);
+                Write(character);
             }
         }
     }
 
     public override void WriteLine(string? value)
     {
-        lock (_line)
+        lock (_currentLine)
         {
             Write(value);
             Write('\n');
         }
+    }
+
+    private void HandOverTheCurrentLine()
+    {
+        writeLine("[surl] " + _currentLine.ToString().TrimEnd('\r'));
+        _currentLine.Clear();
     }
 }

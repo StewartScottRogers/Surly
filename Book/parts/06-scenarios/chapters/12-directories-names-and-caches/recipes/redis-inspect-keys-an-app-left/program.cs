@@ -12,20 +12,13 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "inspect";
+string scenario = args.Length > 0 ? args[0] : "inspect";
+bool isWrongPassword = scenario == "wrong-password";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
 // The store: a Redis listener on a free port and one account, app, whose password may cross it in clear.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -33,104 +26,191 @@ CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary
     ["listen_urls"] = new[] { "redis://127.0.0.1:0" },
     ["arguments"] = new[] { "--user", "app:pw", "--allow-plaintext-auth" },
 });
-string server = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string redis = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+JsonElement startAnswer = started.StructuredContent!.Value;
+string serverId = startAnswer.GetProperty("server_id").GetString()!;
+string redisUrl = startAnswer.GetProperty("bound_urls")[0].GetString()!;
 
-// The app: one curl run per write, as the account app. Two keys carry an hour's expiry (EX 3600), two forgot it,
-// and one is not the app's namespace. With the wrong password the app writes nothing.
-string password = which == "wrong-password" ? "wrong" : "pw";
-foreach (string write in new[]
-{
-    "SET/app:session:1/s1/EX/3600", "SET/app:session:2/s2/EX/3600", "SET/app:cache:home/page", "SET/app:config/v1", "SET/other:x/1",
-})
-{
-    CallToolResult run = await curl.CallToolAsync("curl", new Dictionary<string, object?>
-    {
-        ["args"] = new[] { "-s", "-S", "-u", $"app:{password}", redis + write },
-    });
-    JsonElement answer = JsonDocument.Parse(run.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    if (which == "wrong-password")
-    {
-        string error = answer.GetProperty("standardError").GetProperty("content").GetString()!;
-        Console.WriteLine($"app: exit {answer.GetProperty("exitCode")}, {error[..error.IndexOf("WRONGPASS", StringComparison.Ordinal)]}WRONGPASS");
-        break;
-    }
-}
+string password = isWrongPassword ? "wrong" : "pw";
+await RunTheAppAsync(password);
 
-switch (which)
+switch (scenario)
 {
     case "pages":
-        // list_keys cuts a page at limit and says has_more; after_key starts the next page after the key given.
-        JsonElement page = await ListKeys(new() { ["pattern"] = "app:*", ["limit"] = 2 });
-        string last = page.GetProperty("keys").EnumerateArray().Last().GetProperty("key").GetString()!;
-        Console.WriteLine($"page 1: {Names(page)}, has_more {page.GetProperty("has_more")}");
-        page = await ListKeys(new() { ["pattern"] = "app:*", ["limit"] = 2, ["after_key"] = last });
-        Console.WriteLine($"page 2: {Names(page)}, has_more {page.GetProperty("has_more")}");
+        await PrintKeysPageByPageAsync();
         break;
-
     case "recorded":
-        // get_events keeps what the server saw: each login it judged and each change to the keyspace.
-        CallToolResult changes = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
-        {
-            ["server_id"] = server, ["kinds"] = new[] { "store_changed" }, ["store"] = "keyspace",
-        });
-        foreach (JsonElement change in changes.StructuredContent!.Value.GetProperty("events").EnumerateArray())
-        {
-            Console.WriteLine($"{change.GetProperty("change")}: {change.GetProperty("name")}");
-        }
-
-        CallToolResult logins = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
-        {
-            ["server_id"] = server, ["kinds"] = new[] { "login_judged" }, ["account"] = "app",
-        });
-        int accepted = logins.StructuredContent!.Value.GetProperty("events").EnumerateArray().Count(e => e.GetProperty("is_accepted").GetBoolean());
-        Console.WriteLine($"logins as app: {accepted} accepted");
+        await PrintRecordedWritesAsync();
         break;
-
     case "wrong-password":
-        // The refused logins are in the record, and the store holds nothing of the app's.
-        CallToolResult refused = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
-        {
-            ["server_id"] = server, ["kinds"] = new[] { "login_judged" },
-        });
-        JsonElement.ArrayEnumerator judged = refused.StructuredContent!.Value.GetProperty("events").EnumerateArray();
-        Console.WriteLine($"login judged: account {judged.First().GetProperty("account")}, accepted {judged.First().GetProperty("is_accepted")}");
-        Console.WriteLine($"app's keys: [{Names(await ListKeys(new() { ["pattern"] = "app:*" }))}]");
-        CallToolResult missing = await surl.CallToolAsync("read_key", new Dictionary<string, object?> { ["server_id"] = server, ["key"] = "app:config" });
-        Console.WriteLine($"read_key app:config: {(missing.IsError == true ? "error: " + missing.Content.OfType<TextContentBlock>().Single().Text : "found")}");
+        await PrintWhatTheRefusedAppLeftAsync();
         break;
-
     default:
-        // list_keys answers each key with its type and size, and expires_at only for a key that has one.
-        JsonElement list = await ListKeys(new() { ["pattern"] = "app:*" });
-        int unlimited = 0;
-        foreach (JsonElement key in list.GetProperty("keys").EnumerateArray())
-        {
-            string name = key.GetProperty("key").GetString()!;
-            CallToolResult read = await surl.CallToolAsync("read_key", new Dictionary<string, object?> { ["server_id"] = server, ["key"] = name });
-            string value = read.StructuredContent!.Value.GetProperty("text").GetString()!;
-            if (key.TryGetProperty("expires_at", out JsonElement at))
-            {
-                Console.WriteLine($"{name} = {value}, expires in about {Math.Round((DateTimeOffset.Parse(at.GetString()!) - DateTimeOffset.UtcNow).TotalMinutes)} minutes");
-            }
-            else
-            {
-                unlimited++;
-                Console.WriteLine($"{name} = {value}, NO EXPIRY");
-            }
-        }
-
-        Console.WriteLine($"{list.GetProperty("keys").GetArrayLength()} keys, {unlimited} without an expiry");
+        await InspectKeysAsync();
         break;
 }
 
 return 0;
 
-async Task<JsonElement> ListKeys(Dictionary<string, object?> arguments)
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
 {
-    arguments["server_id"] = server;
-    return (await surl.CallToolAsync("list_keys", arguments)).StructuredContent!.Value;
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
 }
 
-static string Names(JsonElement page) =>
-    string.Join(", ", page.GetProperty("keys").EnumerateArray().Select(k => k.GetProperty("key").GetString()));
+// The app: one curl run per write, as the account app. Two keys carry an hour's expiry (EX 3600), two forgot it,
+// and one is not the app's namespace. With the wrong password the app writes nothing.
+async Task RunTheAppAsync(string appPassword)
+{
+    string[] writes =
+    [
+        "SET/app:session:1/s1/EX/3600",
+        "SET/app:session:2/s2/EX/3600",
+        "SET/app:cache:home/page",
+        "SET/app:config/v1",
+        "SET/other:x/1",
+    ];
+    foreach (string write in writes)
+    {
+        CallToolResult run = await curl.CallToolAsync("curl", new Dictionary<string, object?>
+        {
+            ["args"] = new[] { "-s", "-S", "-u", $"app:{appPassword}", redisUrl + write },
+        });
+        if (isWrongPassword)
+        {
+            PrintRefusal(run);
+            return;
+        }
+    }
+}
+
+// The first refused write is enough: its exit code and curl's error, cut after WRONGPASS.
+static void PrintRefusal(CallToolResult run)
+{
+    JsonElement answer = ReadJsonAnswer(run);
+    string error = answer.GetProperty("standardError").GetProperty("content").GetString()!;
+    int wrongPassAt = error.IndexOf("WRONGPASS", StringComparison.Ordinal);
+    Console.WriteLine($"app: exit {answer.GetProperty("exitCode")}, {error[..wrongPassAt]}WRONGPASS");
+}
+
+// list_keys cuts a page at limit and says has_more; after_key starts the next page after the key given.
+async Task PrintKeysPageByPageAsync()
+{
+    JsonElement firstPage = await ListKeysAsync(new() { ["pattern"] = "app:*", ["limit"] = 2 });
+    string lastKey = firstPage
+        .GetProperty("keys")
+        .EnumerateArray()
+        .Last()
+        .GetProperty("key")
+        .GetString()!;
+    Console.WriteLine($"page 1: {KeyNames(firstPage)}, has_more {firstPage.GetProperty("has_more")}");
+
+    JsonElement secondPage = await ListKeysAsync(new() { ["pattern"] = "app:*", ["limit"] = 2, ["after_key"] = lastKey });
+    Console.WriteLine($"page 2: {KeyNames(secondPage)}, has_more {secondPage.GetProperty("has_more")}");
+}
+
+// get_events keeps what the server saw: each login it judged and each change to the keyspace.
+async Task PrintRecordedWritesAsync()
+{
+    JsonElement changes = await GetEventsAsync(new() { ["kinds"] = new[] { "store_changed" }, ["store"] = "keyspace" });
+    foreach (JsonElement change in changes.EnumerateArray())
+    {
+        Console.WriteLine($"{change.GetProperty("change")}: {change.GetProperty("name")}");
+    }
+
+    JsonElement logins = await GetEventsAsync(new() { ["kinds"] = new[] { "login_judged" }, ["account"] = "app" });
+    int acceptedLogins = logins
+        .EnumerateArray()
+        .Count(login => login.GetProperty("is_accepted").GetBoolean());
+    Console.WriteLine($"logins as app: {acceptedLogins} accepted");
+}
+
+// The refused logins are in the record, and the store holds nothing of the app's.
+async Task PrintWhatTheRefusedAppLeftAsync()
+{
+    JsonElement logins = await GetEventsAsync(new() { ["kinds"] = new[] { "login_judged" } });
+    JsonElement firstLogin = logins.EnumerateArray().First();
+    Console.WriteLine($"login judged: account {firstLogin.GetProperty("account")}, accepted {firstLogin.GetProperty("is_accepted")}");
+
+    JsonElement appKeys = await ListKeysAsync(new() { ["pattern"] = "app:*" });
+    Console.WriteLine($"app's keys: [{KeyNames(appKeys)}]");
+
+    CallToolResult missing = await ReadKeyAsync("app:config");
+    bool isToolError = missing.IsError == true;
+    string outcome = isToolError ? "error: " + missing.Content.OfType<TextContentBlock>().Single().Text : "found";
+    Console.WriteLine($"read_key app:config: {outcome}");
+}
+
+// list_keys answers each key with its type and size, and expires_at only for a key that has one.
+async Task InspectKeysAsync()
+{
+    JsonElement listed = await ListKeysAsync(new() { ["pattern"] = "app:*" });
+    JsonElement keys = listed.GetProperty("keys");
+    int keysWithoutExpiry = 0;
+    foreach (JsonElement key in keys.EnumerateArray())
+    {
+        string keyName = key.GetProperty("key").GetString()!;
+        CallToolResult read = await ReadKeyAsync(keyName);
+        string value = read.StructuredContent!.Value.GetProperty("text").GetString()!;
+        bool hasExpiry = key.TryGetProperty("expires_at", out JsonElement expiresAt);
+        if (!hasExpiry)
+        {
+            keysWithoutExpiry++;
+            Console.WriteLine($"{keyName} = {value}, NO EXPIRY");
+            continue;
+        }
+
+        Console.WriteLine($"{keyName} = {value}, expires in about {MinutesUntil(expiresAt)} minutes");
+    }
+
+    Console.WriteLine($"{keys.GetArrayLength()} keys, {keysWithoutExpiry} without an expiry");
+}
+
+static double MinutesUntil(JsonElement expiresAt)
+{
+    DateTimeOffset expiry = DateTimeOffset.Parse(expiresAt.GetString()!);
+    return Math.Round((expiry - DateTimeOffset.UtcNow).TotalMinutes);
+}
+
+async Task<JsonElement> ListKeysAsync(Dictionary<string, object?> listArguments)
+{
+    listArguments["server_id"] = serverId;
+    CallToolResult listed = await surl.CallToolAsync("list_keys", listArguments);
+    return listed.StructuredContent!.Value;
+}
+
+async Task<CallToolResult> ReadKeyAsync(string keyName)
+{
+    return await surl.CallToolAsync("read_key", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["key"] = keyName,
+    });
+}
+
+async Task<JsonElement> GetEventsAsync(Dictionary<string, object?> filter)
+{
+    filter["server_id"] = serverId;
+    CallToolResult got = await surl.CallToolAsync("get_events", filter);
+    return got.StructuredContent!.Value.GetProperty("events");
+}
+
+static JsonElement ReadJsonAnswer(CallToolResult result)
+{
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    using JsonDocument document = JsonDocument.Parse(answerText);
+    return document.RootElement.Clone();
+}
+
+static string KeyNames(JsonElement page)
+{
+    IEnumerable<string?> names = page
+        .GetProperty("keys")
+        .EnumerateArray()
+        .Select(key => key.GetProperty("key").GetString());
+    return string.Join(", ", names);
+}

@@ -13,6 +13,8 @@ using Curl.Api.Options.Authentication;
 using Surl.Api;
 using Surl.Protocol.Abstractions;
 
+const int MaximumRetries = 3;
+
 string mode = args.Length > 0 ? args[0] : "careful";
 
 // Two accounts; the rule refuses every login of app, whatever its password.
@@ -28,38 +30,65 @@ if (mode != "no-rule")
 }
 
 options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
-await using var server = await SurlServer.StartAsync(options);
+await using SurlServer server = await SurlServer.StartAsync(options);
 
 // The client under test: up to three retries, and a rule for which statuses are worth one.
 await using CurlClient client = CurlClient.Create();
-Func<int, bool> worthRetrying = mode == "hammering" ? status => status >= 400 : status => status is 429 or 503;
-(int status, int retries) = await GetWithRetries("app", "s3cret", maxRetries: 3, worthRetrying);
-Console.WriteLine($"app: {status} after {retries} retries");
-Console.WriteLine($"other: {(await GetWithRetries("other", "o-secret", 3, worthRetrying)).Status}");
+Func<int, bool> isWorthRetrying = mode == "hammering" ? IsAnyFailure : IsTemporaryFailure;
+(int appStatus, int appRetries) = await GetWithRetries("app", "s3cret", isWorthRetrying);
+Console.WriteLine($"app: {appStatus} after {appRetries} retries");
+(int otherStatus, int _) = await GetWithRetries("other", "o-secret", isWorthRetrying);
+Console.WriteLine($"other: {otherStatus}");
+
+PrintWhatTheServerSaw();
+return appStatus == 200 ? 0 : 22;
+
+bool IsAnyFailure(int status) => status >= 400;
+
+bool IsTemporaryFailure(int status) => status is 429 or 503;
 
 // What the server saw: every login it judged for app, and how many the rule refused.
-var logins = server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.LoginJudged, Account = "app" }).Cast<LoginJudgedEvent>().ToList();
-Console.WriteLine($"logins judged for app: {logins.Count}, refused by the rule: {logins.Count(l => l.IsRefusedByFault)}");
-return status == 200 ? 0 : 22;
+void PrintWhatTheServerSaw()
+{
+    List<LoginJudgedEvent> appLogins = server
+        .FindEvents(new SurlEventQuery { Kind = SurlEventKind.LoginJudged, Account = "app" })
+        .Cast<LoginJudgedEvent>()
+        .ToList();
+    int refusedByTheRule = appLogins.Count(login => login.IsRefusedByFault);
+    Console.WriteLine($"logins judged for app: {appLogins.Count}, refused by the rule: {refusedByTheRule}");
+}
 
 // One GET with Digest, retried while the policy says so; the last status and the retries made.
-async Task<(int Status, int Retries)> GetWithRetries(string user, string password, int maxRetries, Func<int, bool> retry)
+async Task<(int Status, int Retries)> GetWithRetries(string user, string password, Func<int, bool> isWorthRetrying)
 {
     var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}hello.txt")
     {
-        Authentication = new CurlAuthenticationOptions { UserName = user, Password = password, HttpAuthentication = HttpAuthenticationMethods.Digest },
-    };
-    for (int tries = 0; ; tries++)
-    {
-        CurlResponse response = await client.SendAsync(request, CancellationToken.None);
-        await using (Stream body = response.Body)
+        Authentication = new CurlAuthenticationOptions
         {
-            await body.CopyToAsync(Stream.Null);
+            UserName = user,
+            Password = password,
+            HttpAuthentication = HttpAuthenticationMethods.Digest,
+        },
+    };
+    int retriesMade = 0;
+    while (true)
+    {
+        int status = await SendAndDrain(request);
+        bool hasSucceeded = status < 400;
+        bool hasRetriesLeft = retriesMade < MaximumRetries;
+        if (hasSucceeded || !hasRetriesLeft || !isWorthRetrying(status))
+        {
+            return (status, retriesMade);
         }
 
-        if (response.StatusCode < 400 || tries == maxRetries || !retry(response.StatusCode))
-        {
-            return (response.StatusCode, tries);
-        }
+        retriesMade++;
     }
+}
+
+async Task<int> SendAndDrain(CurlRequest request)
+{
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+    await using Stream body = response.Body;
+    await body.CopyToAsync(Stream.Null);
+    return response.StatusCode;
 }

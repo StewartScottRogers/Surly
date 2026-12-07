@@ -19,16 +19,17 @@ using Curl.Api;
 using Curl.Api.Errors;
 using Surl.Api;
 
-string which = args.Length > 0 ? args[0] : "login";
+string scenario = args.Length > 0 ? args[0] : "login";
 
 // One server, two listeners: AMQPS with the certificate that setup made, and plain AMQP. One account and, unless a
 // case asks for it, no loosening: AllowPlaintextAuthentication is --allow-plaintext-auth.
+bool startsWithoutCertificate = scenario == "needs-a-certificate";
 var options = new SurlServerOptions
 {
     ListenUrls = { "amqps://127.0.0.1:0", "amqp://127.0.0.1:0" },
-    CertificateFile = which == "needs-a-certificate" ? null : "server.pem",
-    KeyFile = which == "needs-a-certificate" ? null : "server.key",
-    AllowPlaintextAuthentication = which is "plaintext-allowed" or "plaintext-wrong-password",
+    CertificateFile = startsWithoutCertificate ? null : "server.pem",
+    KeyFile = startsWithoutCertificate ? null : "server.key",
+    AllowPlaintextAuthentication = scenario is "plaintext-allowed" or "plaintext-wrong-password",
 };
 options.Accounts.Add(new SurlAccount("alice", "s3cret"));
 options.Queues.Add("orders");
@@ -45,60 +46,72 @@ catch (SurlServerStartException refused)
     return 1;
 }
 
-await using SurlServer running = server;
-Uri amqps = server.BoundUrls[0];
-Uri amqp = server.BoundUrls[1];
+await using SurlServer runningServer = server;
+Uri amqpsListener = server.BoundUrls[0];
+Uri amqpListener = server.BoundUrls[1];
 
 // The client trusts the certificate setup made, except in the case that leaves it out (curl --cacert).
-CurlClientOptions clientOptions = which == "untrusted-certificate"
-    ? new CurlClientOptions()
-    : new CurlClientOptions { Tls = new CurlTlsOptions { Origin = new CurlTlsPeerOptions { CertificateAuthorityFile = "server.pem" } } };
+bool trustsCertificate = scenario != "untrusted-certificate";
+CurlClientOptions clientOptions = trustsCertificate
+    ? OptionsTrustingCertificate("server.pem")
+    : new CurlClientOptions();
 await using CurlClient client = CurlClient.Create(clientOptions);
 
 // Curl.Api does not publish over AMQP, so the message is put on the queue from the server's side.
 await server.Messages.EnqueueAsync("orders", Encoding.UTF8.GetBytes("paid"));
 
-switch (which)
+string outcome = scenario switch
 {
-    case "plain-refused" or "plaintext-allowed":
-        Console.WriteLine(await Receive(amqp, "alice", "s3cret"));
-        break;
-    case "plaintext-wrong-password":
-        Console.WriteLine(await Receive(amqp, "alice", "wrong"));
-        break;
-    case "wrong-password":
-        Console.WriteLine(await Receive(amqps, "alice", "wrong"));
-        break;
-    case "unknown-user":
-        Console.WriteLine(await Receive(amqps, "bob", "s3cret"));
-        break;
-    case "no-login":
-        Console.WriteLine(await Receive(amqps, null, null));
-        break;
-    default:
-        Console.WriteLine(await Receive(amqps, "alice", "s3cret"));
-        break;
-}
+    "plain-refused" or "plaintext-allowed" => await ReadOneMessage(amqpListener, "alice", "s3cret"),
+    "plaintext-wrong-password" => await ReadOneMessage(amqpListener, "alice", "wrong"),
+    "wrong-password" => await ReadOneMessage(amqpsListener, "alice", "wrong"),
+    "unknown-user" => await ReadOneMessage(amqpsListener, "bob", "s3cret"),
+    "no-login" => await ReadOneMessage(amqpsListener, null, null),
+    _ => await ReadOneMessage(amqpsListener, "alice", "s3cret"),
+};
+Console.WriteLine(outcome);
 
 return 0;
 
+static CurlClientOptions OptionsTrustingCertificate(string certificateFile)
+{
+    var origin = new CurlTlsPeerOptions { CertificateAuthorityFile = certificateFile };
+    return new CurlClientOptions { Tls = new CurlTlsOptions { Origin = origin } };
+}
+
 // A GET takes one message and answers its body. AMQP 0-9-1 names a virtual host and then the queue: %2F is the
 // virtual host /. A refusal is a CurlException with curl's own code, not a status.
-async Task<string> Receive(Uri listener, string? user, string? password)
+async Task<string> ReadOneMessage(Uri listener, string? user, string? password)
 {
+    CurlAuthenticationOptions? login = user is null
+        ? null
+        : new CurlAuthenticationOptions { UserName = user, Password = password };
     var request = new CurlRequest(HttpMethod.Get, $"{listener}%2F/orders")
     {
-        Authentication = user is null ? null : new CurlAuthenticationOptions { UserName = user, Password = password },
+        Authentication = login,
     };
     try
     {
         CurlResponse response = await client.SendAsync(request, CancellationToken.None);
         await using Stream body = response.Body;
-        return $"read: {await new StreamReader(body).ReadToEndAsync()}";
+        string message = await new StreamReader(body).ReadToEndAsync();
+        return $"read: {message}";
     }
     catch (CurlException failed)
     {
-        // Only a login refusal has words of surl's; a certificate refusal is the TLS library's, so the code is enough.
-        return $"refused: {(int)failed.Code} {failed.Code}" + ((int)failed.Code == 67 ? $": {failed.Message}" : "");
+        return DescribeRefusal(failed);
     }
+}
+
+// Only a login refusal has words of surl's; a certificate refusal is the TLS library's, so the code is enough.
+static string DescribeRefusal(CurlException failed)
+{
+    string refusal = $"refused: {(int)failed.Code} {failed.Code}";
+    bool isLoginRefusal = (int)failed.Code == 67;
+    if (isLoginRefusal)
+    {
+        return $"{refusal}: {failed.Message}";
+    }
+
+    return refusal;
 }

@@ -14,49 +14,98 @@ using Curl.Api;
 using Surl.Api;
 using Surl.Protocol.Abstractions;
 
-string which = args.Length > 0 ? args[0] : "capped";
-int cap = which switch { "capped" => 4, "equal" => 8, _ => 0 };
-string folder = $"out-{which}";
-Directory.CreateDirectory(folder);
+const int FileCount = 50;
+const int ServerLimitPerAddress = 8;
+const int MostRetries = 10;
+
+string chosenCase = args.Length > 0 ? args[0] : "capped";
+bool isEqualCase = chosenCase == "equal";
+bool shouldRetryRefusals = chosenCase == "retry";
+int clientCap = chosenCase switch
+{
+    "capped" => 4,
+    "equal" => 8,
+    _ => 0,
+};
+bool hasClientCap = clientCap > 0;
+string saveFolder = $"out-{chosenCase}";
+Directory.CreateDirectory(saveFolder);
 
 // The server: fifty files of 100,000 bytes in memory, and at most eight connections from one address.
-var options = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" }, MaxConnectionsPerAddress = 8, RecordExchanges = true };
-options.Files["warm-up.txt"] = "ready\n"u8.ToArray();
-for (int i = 1; i <= 50; i++)
+var options = new SurlServerOptions
 {
-    byte[] bytes = new byte[100_000];
-    new Random(i).NextBytes(bytes);
-    options.Files[$"f{i}.bin"] = bytes;
+    ListenUrls = { "http://127.0.0.1:0" },
+    MaxConnectionsPerAddress = ServerLimitPerAddress,
+    RecordExchanges = true,
+};
+options.Files["warm-up.txt"] = "ready\n"u8.ToArray();
+for (int number = 1; number <= FileCount; number++)
+{
+    byte[] contents = new byte[100_000];
+    new Random(number).NextBytes(contents);
+    options.Files[$"f{number}.bin"] = contents;
 }
 
 // In the equal case the server holds each response a quarter of a second before it answers,
 // so the requests overlap however fast the machine is, and the client has to open all it may.
-if (which == "equal")
+if (isEqualCase)
 {
     options.Faults.Add(SurlFault.Delay(TimeSpan.FromMilliseconds(250)) with { Stage = FaultStage.Command });
 }
 
-await using var server = await SurlServer.StartAsync(options);
+await using SurlServer server = await SurlServer.StartAsync(options);
 
 // The client: MaxConnectionsPerHost is the most connections its concurrent requests may hold to one host.
-await using CurlClient client = CurlClient.Create(new CurlClientOptions { MaxConnectionsPerHost = cap });
+await using CurlClient client = CurlClient.Create(new CurlClientOptions { MaxConnectionsPerHost = clientCap });
 
 // The first request in a process also sets the engine up: get that out of the way.
-CurlResponse warm = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}warm-up.txt"), CancellationToken.None);
-await using (warm.Body) { }
+CurlResponse warmUp = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}warm-up.txt"), CancellationToken.None);
+await using (warmUp.Body) { }
 
 // All fifty at once: each task saves one file, a 200's body only, and answers its last status.
 int exceptions = 0;
 int retried = 0;
-int[] statuses = await Task.WhenAll(Enumerable.Range(1, 50).Select(async i =>
+IEnumerable<Task<int>> downloads = Enumerable.Range(1, FileCount).Select(DownloadOneFile);
+int[] lastStatuses = await Task.WhenAll(downloads);
+
+int wholeFiles = Enumerable.Range(1, FileCount).Count(IsSavedAndWhole);
+
+string capDescription = hasClientCap ? clientCap.ToString() : "none";
+string retryNote = shouldRetryRefusals ? ", 503 retried" : "";
+Console.WriteLine($"server limit per address: 8, client cap: {capDescription}{retryNote}");
+Console.WriteLine($"last status 200: {lastStatuses.Count(status => status == 200)}, 503 Service Unavailable: {lastStatuses.Count(status => status == 503)}, exceptions: {exceptions}");
+Console.WriteLine($"saved under {saveFolder} and whole: {wholeFiles} of 50");
+if (shouldRetryRefusals)
+{
+    Console.WriteLine($"sent again after a 503: {retried}");
+}
+
+// One exchange is one connection the server admitted; a refused connection is not counted.
+if (hasClientCap)
+{
+    Console.WriteLine($"connections the server served: {server.Exchanges.Count}");
+}
+
+if (isEqualCase)
+{
+    Console.WriteLine($"most connections open at once: {MostOpenAtOnce(server.Exchanges)}");
+}
+
+// Like curl -f: 22 unless every file arrived whole. The equal case only counts connections,
+// because whether one of them is refused depends on timing.
+bool hasEveryFileWhole = wholeFiles == FileCount;
+return hasEveryFileWhole || isEqualCase ? 0 : 22;
+
+async Task<int> DownloadOneFile(int number)
 {
     for (int attempt = 0; ; attempt++)
     {
         try
         {
-            CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}f{i}.bin"), CancellationToken.None);
+            CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}f{number}.bin"), CancellationToken.None);
             await using Stream body = response.Body;
-            if (response.StatusCode == 503 && which == "retry" && attempt < 10)
+            bool shouldSendAgain = response.StatusCode == 503 && shouldRetryRefusals && attempt < MostRetries;
+            if (shouldSendAgain)
             {
                 Interlocked.Increment(ref retried);
                 await Task.Delay(TimeSpan.FromSeconds(1));
@@ -65,7 +114,7 @@ int[] statuses = await Task.WhenAll(Enumerable.Range(1, 50).Select(async i =>
 
             if (response.StatusCode == 200)
             {
-                await using FileStream file = File.Create(Path.Combine(folder, $"f{i}.bin"));
+                await using FileStream file = File.Create(Path.Combine(saveFolder, $"f{number}.bin"));
                 await body.CopyToAsync(file);
             }
 
@@ -77,26 +126,21 @@ int[] statuses = await Task.WhenAll(Enumerable.Range(1, 50).Select(async i =>
             return 0;
         }
     }
-}));
+}
 
 // The check: each saved file has the SHA-256 of the file the server holds.
-int whole = Enumerable.Range(1, 50).Count(i =>
+bool IsSavedAndWhole(int number)
 {
-    string path = Path.Combine(folder, $"f{i}.bin");
-    return File.Exists(path) && SHA256.HashData(File.ReadAllBytes(path)).SequenceEqual(SHA256.HashData(options.Files[$"f{i}.bin"]));
-});
+    string savedPath = Path.Combine(saveFolder, $"f{number}.bin");
+    if (!File.Exists(savedPath))
+    {
+        return false;
+    }
 
-Console.WriteLine($"server limit per address: 8, client cap: {(cap == 0 ? "none" : cap)}{(which == "retry" ? ", 503 retried" : "")}");
-Console.WriteLine($"last status 200: {statuses.Count(s => s == 200)}, 503 Service Unavailable: {statuses.Count(s => s == 503)}, exceptions: {exceptions}");
-Console.WriteLine($"saved under {folder} and whole: {whole} of 50");
-if (which == "retry") Console.WriteLine($"sent again after a 503: {retried}");
-// One exchange is one connection the server admitted; a refused connection is not counted.
-if (cap > 0) Console.WriteLine($"connections the server served: {server.Exchanges.Count}");
-if (which == "equal") Console.WriteLine($"most connections open at once: {MostOpenAtOnce(server.Exchanges)}");
-
-// Like curl -f: 22 unless every file arrived whole. The equal case only counts connections,
-// because whether one of them is refused depends on timing.
-return whole == 50 || which == "equal" ? 0 : 22;
+    byte[] savedHash = SHA256.HashData(File.ReadAllBytes(savedPath));
+    byte[] servedHash = SHA256.HashData(options.Files[$"f{number}.bin"]);
+    return savedHash.SequenceEqual(servedHash);
+}
 
 // A connection is open from its first byte to its last, as the server saw them. At a tie a
 // connection that ends is counted before one that starts: the client opens the new one only
@@ -107,7 +151,7 @@ static int MostOpenAtOnce(IReadOnlyList<SurlExchangeRecord> connections)
         .SelectMany(connection => new[]
         {
             (At: connection.StartedAt, Change: +1),
-            (At: connection.Chunks.Count > 0 ? connection.Chunks[^1].At : connection.StartedAt, Change: -1),
+            (At: LastByteAt(connection), Change: -1),
         })
         .OrderBy(step => step.At)
         .ThenBy(step => step.Change);
@@ -121,4 +165,14 @@ static int MostOpenAtOnce(IReadOnlyList<SurlExchangeRecord> connections)
     }
 
     return mostOpen;
+}
+
+static DateTimeOffset LastByteAt(SurlExchangeRecord connection)
+{
+    if (connection.Chunks.Count == 0)
+    {
+        return connection.StartedAt;
+    }
+
+    return connection.Chunks[^1].At;
 }

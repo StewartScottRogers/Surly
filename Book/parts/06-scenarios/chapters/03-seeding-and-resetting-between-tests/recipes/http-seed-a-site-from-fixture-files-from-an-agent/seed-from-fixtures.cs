@@ -12,68 +12,96 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string mode = args.Length > 0 ? args[0] : "test";
+string scenario = args.Length > 0 ? args[0] : "test";
+bool isServingTheFolderItself = scenario == "on-disk";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
-// Every file under fixtures/, by its '/' separated path, as text for start_server's files.
-var files = Directory.EnumerateFiles("fixtures", "*", SearchOption.AllDirectories).Order()
-    .ToDictionary(f => Path.GetRelativePath("fixtures", f).Replace('\\', '/'), File.ReadAllText);
-string[] loosen = mode switch
+Dictionary<string, string> fixtureFiles = ReadFixtureFiles();
+string[] serverArguments = scenario switch
 {
     "strict" => [],
     "no-uploads" => ["--allow-anonymous"],
     "on-disk" => ["--directory", "fixtures", "--allow-anonymous", "--allow-uploads"],
     _ => ["--allow-anonymous", "--allow-uploads"],
 };
-var start = new Dictionary<string, object?> { ["listen_urls"] = new[] { "http://127.0.0.1:0", "ftp://127.0.0.1:0" }, ["arguments"] = loosen };
-if (mode != "on-disk")
+var startRequest = new Dictionary<string, object?>
 {
-    start["files"] = files;
+    ["listen_urls"] = new[] { "http://127.0.0.1:0", "ftp://127.0.0.1:0" },
+    ["arguments"] = serverArguments,
+};
+if (!isServingTheFolderItself)
+{
+    startRequest["files"] = fixtureFiles;
 }
 
-CallToolResult started = await surl.CallToolAsync("start_server", start);
-JsonElement server = started.StructuredContent!.Value;
-string id = server.GetProperty("server_id").GetString()!;
-string http = server.GetProperty("bound_urls")[0].GetString()!, ftp = server.GetProperty("bound_urls")[1].GetString()!;
-Console.WriteLine($"seeded: {string.Join(", ", mode == "on-disk" ? ["(the folder itself)"] : files.Keys)}");
+CallToolResult started = await surl.CallToolAsync("start_server", startRequest);
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string httpUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
+string ftpUrl = startedServer.GetProperty("bound_urls")[1].GetString()!;
+IEnumerable<string> seededNames = isServingTheFolderItself ? ["(the folder itself)"] : fixtureFiles.Keys;
+Console.WriteLine($"seeded: {string.Join(", ", seededNames)}");
 
 // The test: replace users.json over FTP with curl -T, then read it over HTTP.
-CallToolResult upload = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = new[] { "-s", "-T", "new-users.json", ftp + "users.json" } });
-using (JsonDocument answer = JsonDocument.Parse(upload.Content.OfType<TextContentBlock>().Single().Text))
-{
-    Console.WriteLine($"FTP upload users.json: curl exit {answer.RootElement.GetProperty("exitCode")}");
-}
-
+await UploadNewUsersOverFtp();
 Console.WriteLine($"HTTP GET users.json: {await Get("users.json")}");
 Console.WriteLine($"fixtures/users.json on disk: {File.ReadAllText("fixtures/users.json").TrimEnd()}");
 
 // The next test starts from the originals: reset_server returns the store to its state at start.
-CallToolResult reset = await surl.CallToolAsync("reset_server", new Dictionary<string, object?> { ["server_id"] = id });
+CallToolResult reset = await surl.CallToolAsync("reset_server", new Dictionary<string, object?> { ["server_id"] = serverId });
 if (reset.IsError == true)
 {
-    Console.WriteLine($"reset_server refused: {reset.Content.OfType<TextContentBlock>().Single().Text}");
+    Console.WriteLine($"reset_server refused: {Text(reset)}");
     return 1;
 }
 
 Console.WriteLine($"after reset, HTTP GET users.json: {await Get("users.json")}");
 return 0;
 
+// Every file under fixtures/, by its '/' separated path, as text for start_server's files.
+static Dictionary<string, string> ReadFixtureFiles()
+{
+    return Directory.EnumerateFiles("fixtures", "*", SearchOption.AllDirectories)
+        .Order()
+        .ToDictionary(
+            fixturePath => Path.GetRelativePath("fixtures", fixturePath).Replace('\\', '/'),
+            File.ReadAllText);
+}
+
+async Task UploadNewUsersOverFtp()
+{
+    CallToolResult upload = await curl.CallToolAsync("curl", new Dictionary<string, object?>
+    {
+        ["args"] = new[] { "-s", "-T", "new-users.json", ftpUrl + "users.json" },
+    });
+    using JsonDocument answer = JsonDocument.Parse(Text(upload));
+    Console.WriteLine($"FTP upload users.json: curl exit {answer.RootElement.GetProperty("exitCode")}");
+}
+
 // curl-mcp's transfer: one GET over HTTP, the body as text.
 async Task<string> Get(string path)
 {
-    CallToolResult fetched = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = http + path });
-    using JsonDocument answer = JsonDocument.Parse(fetched.Content.OfType<TextContentBlock>().Single().Text);
+    CallToolResult fetched = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = httpUrl + path });
+    using JsonDocument answer = JsonDocument.Parse(Text(fetched));
     return answer.RootElement.GetProperty("body").GetProperty("content").GetString()!.TrimEnd();
+}
+
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+static string Text(CallToolResult result)
+{
+    return result.Content.OfType<TextContentBlock>().Single().Text;
 }

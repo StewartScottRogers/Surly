@@ -13,67 +13,101 @@ using System.Text.RegularExpressions;
 using Curl.Api;
 using Surl.Api;
 
-string which = args.Length > 0 ? args[0] : "tests";
+const string ServiceName = "api.example.test";
+const string OldAddress = "192.0.2.10";
+const string NewAddress = "192.0.2.20";
+
+string scenario = args.Length > 0 ? args[0] : "tests";
 
 // One DNS server for every test, on a free port of the loopback address; no zone yet.
-await using var server = await SurlServer.StartAsync(new SurlServerOptions { ListenUrls = { "dns://127.0.0.1:0" } });
+var serverOptions = new SurlServerOptions { ListenUrls = { "dns://127.0.0.1:0" } };
+await using SurlServer server = await SurlServer.StartAsync(serverOptions);
 await using CurlClient client = CurlClient.Create();
 
-switch (which)
+switch (scenario)
 {
     case "no-reset":
-        await Seed("192.0.2.10");
-        Console.WriteLine($"test 1: {await Lookup("api.example.test")}");
-        try
-        {
-            await Seed("192.0.2.20");
-        }
-        catch (SurlSeedRefusedException refused)
-        {
-            Console.WriteLine($"test 2 seed refused: {refused.Store} {refused.Refusal}");
-            Console.WriteLine($"test 2: {await Lookup("api.example.test")}");
-            return 1;
-        }
-
-        return 0;
+        return await RunWithoutResetAsync();
     case "list":
-        await Seed("192.0.2.10");
-        Console.WriteLine($"zones: {string.Join(" ", await server.Zones.ListAsync())}");
-        await server.ResetAsync();
-        Console.WriteLine($"after ResetAsync: {(await server.Zones.ListAsync()).Count} zones");
+        await ListZonesAroundResetAsync();
         return 0;
     default:
-        // Test 1: the service at its old address.
-        await Seed("192.0.2.10");
-        Console.WriteLine($"test 1: {await Lookup("api.example.test")}");
-
-        // Test 2: the service moved; the zone is replaced by a reset and a new seed.
-        await server.ResetAsync();
-        await Seed("192.0.2.20");
-        Console.WriteLine($"test 2: {await Lookup("api.example.test")}");
-
-        // Test 3: the name must not resolve at all; a reset alone leaves no zone.
-        await server.ResetAsync();
-        Console.WriteLine($"test 3: {await Lookup("api.example.test")}");
+        await RunThreeTestsAsync();
         return 0;
 }
 
+async Task RunThreeTestsAsync()
+{
+    // Test 1: the service at its old address.
+    await SeedZoneAsync(OldAddress);
+    Console.WriteLine($"test 1: {await LookUpAsync(ServiceName)}");
+
+    // Test 2: the service moved; the zone is replaced by a reset and a new seed.
+    await server.ResetAsync();
+    await SeedZoneAsync(NewAddress);
+    Console.WriteLine($"test 2: {await LookUpAsync(ServiceName)}");
+
+    // Test 3: the name must not resolve at all; a reset alone leaves no zone.
+    await server.ResetAsync();
+    Console.WriteLine($"test 3: {await LookUpAsync(ServiceName)}");
+}
+
+async Task<int> RunWithoutResetAsync()
+{
+    await SeedZoneAsync(OldAddress);
+    Console.WriteLine($"test 1: {await LookUpAsync(ServiceName)}");
+    try
+    {
+        await SeedZoneAsync(NewAddress);
+    }
+    catch (SurlSeedRefusedException refused)
+    {
+        Console.WriteLine($"test 2 seed refused: {refused.Store} {refused.Refusal}");
+        Console.WriteLine($"test 2: {await LookUpAsync(ServiceName)}");
+        return 1;
+    }
+
+    return 0;
+}
+
+async Task ListZonesAroundResetAsync()
+{
+    await SeedZoneAsync(OldAddress);
+    IReadOnlyList<string> zonesBeforeReset = await server.Zones.ListAsync();
+    Console.WriteLine($"zones: {string.Join(" ", zonesBeforeReset)}");
+
+    await server.ResetAsync();
+    IReadOnlyList<string> zonesAfterReset = await server.Zones.ListAsync();
+    Console.WriteLine($"after ResetAsync: {zonesAfterReset.Count} zones");
+}
+
 // The zone a test wants: api.example.test at the address it names.
-Task Seed(string address) => server.Zones.AddZoneAsync("example.test", $"""
-    $ORIGIN example.test.
-    $TTL 300
-    @   IN SOA ns1.example.test. hostmaster.example.test. 1 3600 600 86400 300
-    @   IN NS  ns1.example.test.
-    api IN A   {address}
-    """);
+Task SeedZoneAsync(string address)
+{
+    string zoneText = $"""
+        $ORIGIN example.test.
+        $TTL 300
+        @   IN SOA ns1.example.test. hostmaster.example.test. 1 3600 600 86400 300
+        @   IN NS  ns1.example.test.
+        api IN A   {address}
+        """;
+    return server.Zones.AddZoneAsync("example.test", zoneText);
+}
 
 // One A lookup over UDP: the status from the header line and the address from the answer line, if any.
-async Task<string> Lookup(string name)
+async Task<string> LookUpAsync(string name)
 {
-    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{name}?type=A"), CancellationToken.None);
+    var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{name}?type=A");
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await using Stream body = response.Body;
-    string text = await new StreamReader(body).ReadToEndAsync();
-    string status = Regex.Match(text, @"status: (\w+)").Groups[1].Value;
-    Match address = Regex.Match(text, @"\tA\t(\S+)");
-    return address.Success ? $"{status} {address.Groups[1].Value}" : status;
+    string answerText = await new StreamReader(body).ReadToEndAsync();
+
+    string status = Regex.Match(answerText, @"status: (\w+)").Groups[1].Value;
+    Match addressRecord = Regex.Match(answerText, @"\tA\t(\S+)");
+    if (!addressRecord.Success)
+    {
+        return status;
+    }
+
+    return $"{status} {addressRecord.Groups[1].Value}";
 }

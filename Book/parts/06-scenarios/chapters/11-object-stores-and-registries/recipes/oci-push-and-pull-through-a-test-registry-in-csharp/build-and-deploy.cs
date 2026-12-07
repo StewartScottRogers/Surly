@@ -19,7 +19,7 @@ using Curl.Api;
 using Curl.Api.Errors;
 using Surl.Api;
 
-string mode = args.Length > 0 ? args[0] : "";
+string scenario = args.Length > 0 ? args[0] : "";
 
 // The test registry: TLS with a certificate it makes, an account for the build and one for the
 // deploy, pushes allowed, the store in memory.
@@ -31,39 +31,45 @@ var options = new SurlServerOptions
     AllowUploads = true,
 };
 await using SurlServer server = await SurlServer.StartAsync(options);
-string repo = $"{server.BoundUrl}demo/app";
+string repository = $"{server.BoundUrl}demo/app";
 
 // The client trusts exactly the certificate the server made, so verification stays on.
-var trust = new CurlTlsOptions
+var trustTheRegistry = new CurlTlsOptions
 {
-    Origin = new CurlTlsPeerOptions { CertificateAuthorityBlob = Encoding.ASCII.GetBytes(server.SelfSignedCertificatePem!) },
+    Origin = new CurlTlsPeerOptions
+    {
+        CertificateAuthorityBlob = Encoding.ASCII.GetBytes(server.SelfSignedCertificatePem!),
+    },
 };
 await using CurlClient client = CurlClient.Create();
 
 // The build: push build 41 under 1.0, and keep the manifest's digest for the deploy.
-string pushed = await Build("app build 41\n", "1.0");
-Console.WriteLine($"build pushed 1.0: {pushed}");
-if (mode is "moved" or "pinned")
+string pushedDigest = await Build("app build 41\n", "1.0");
+Console.WriteLine($"build pushed 1.0: {pushedDigest}");
+if (scenario is "moved" or "pinned")
 {
-    Console.WriteLine($"rebuild pushed 1.0: {await Build("app build 42\n", "1.0")}");
+    string rebuiltDigest = await Build("app build 42\n", "1.0");
+    Console.WriteLine($"rebuild pushed 1.0: {rebuiltDigest}");
 }
 
-if (mode == "changed")
+if (scenario == "changed")
 {
     // Other bytes of the same length over build 41's layer, as the store's owner, not a client.
-    await server.Files.PutAsync($"/demo/app/blobs/sha256/{Hex("app build 41\n"u8.ToArray())}", "app build 42\n"u8.ToArray());
+    string build41LayerPath = $"/demo/app/blobs/sha256/{Hex("app build 41\n"u8.ToArray())}";
+    await server.Files.PutAsync(build41LayerPath, "app build 42\n"u8.ToArray());
     Console.WriteLine("layer overwritten in the store");
 }
 
-string reference = mode switch
+string reference = scenario switch
 {
-    "pinned" or "changed" => $"@{pushed}",
+    "pinned" or "changed" => $"@{pushedDigest}",
     "unknown" => ":2.0",
     _ => ":1.0",
 };
+string deployPassword = scenario == "password" ? "wrong" : "d3ploy";
 try
 {
-    return await Deploy(reference, pushed, mode == "password" ? "wrong" : "d3ploy");
+    return await Deploy(reference, pushedDigest, deployPassword);
 }
 catch (CurlException failure)
 {
@@ -77,61 +83,107 @@ async Task<string> Build(string layerText, string tag)
 {
     byte[] config = "{}"u8.ToArray();
     byte[] layer = Encoding.ASCII.GetBytes(layerText);
-    byte[] manifest = Encoding.ASCII.GetBytes(
-        "{\"schemaVersion\":2,\"mediaType\":\"application/vnd.oci.image.manifest.v1+json\","
-        + $"\"config\":{{\"mediaType\":\"application/vnd.oci.empty.v1+json\",\"digest\":\"sha256:{Hex(config)}\",\"size\":{config.Length}}},"
-        + $"\"layers\":[{{\"mediaType\":\"text/plain\",\"digest\":\"sha256:{Hex(layer)}\",\"size\":{layer.Length}}}]}}\n");
-    foreach ((string target, byte[] bytes) in new[] { ($"@sha256:{Hex(config)}", config), ($"@sha256:{Hex(layer)}", layer), (":" + tag, manifest) })
+    byte[] manifest = BuildManifest(config, layer);
+    var pushes = new (string Target, byte[] Bytes)[]
     {
-        CurlResponse response = await client.SendAsync(Request(HttpMethod.Put, repo + target, "build", "b1ld") with { Body = CurlContent.FromBytes(bytes) }, CancellationToken.None);
+        ($"@sha256:{Hex(config)}", config),
+        ($"@sha256:{Hex(layer)}", layer),
+        (":" + tag, manifest),
+    };
+    foreach ((string target, byte[] bytes) in pushes)
+    {
+        CurlRequest request = Request(HttpMethod.Put, repository + target, "build", "b1ld") with
+        {
+            Body = CurlContent.FromBytes(bytes),
+        };
+        CurlResponse response = await client.SendAsync(request, CancellationToken.None);
         await response.Body.DisposeAsync();
     }
 
     return $"sha256:{Hex(manifest)}";
 }
 
+byte[] BuildManifest(byte[] config, byte[] layer)
+{
+    string configDescriptor =
+        $"{{\"mediaType\":\"application/vnd.oci.empty.v1+json\",\"digest\":\"sha256:{Hex(config)}\",\"size\":{config.Length}}}";
+    string layerDescriptor =
+        $"{{\"mediaType\":\"text/plain\",\"digest\":\"sha256:{Hex(layer)}\",\"size\":{layer.Length}}}";
+    string json = "{\"schemaVersion\":2,\"mediaType\":\"application/vnd.oci.image.manifest.v1+json\","
+        + $"\"config\":{configDescriptor},"
+        + $"\"layers\":[{layerDescriptor}]}}\n";
+    return Encoding.ASCII.GetBytes(json);
+}
+
 // Pulls the manifest at the reference, checks it against the digest the build pushed, then pulls
 // and checks each blob it names. 0 when the image is the one the build pushed.
-async Task<int> Deploy(string reference, string expected, string password)
+async Task<int> Deploy(string reference, string expectedDigest, string password)
 {
-    (CurlResponse response, byte[] manifest) = await Pull(repo + reference, password);
-    string got = $"sha256:{Hex(manifest)}";
-    string said = response.Headers.First(h => h.Key.Equals("Docker-Content-Digest", StringComparison.OrdinalIgnoreCase)).Value;
-    Console.WriteLine($"deploy pulled {reference}: {got}, the registry says {said}");
-    if (got != expected)
+    PulledContent manifest = await Pull(repository + reference, password);
+    string pulledDigest = $"sha256:{Hex(manifest.Bytes)}";
+    string registryDigest = manifest.Response.Headers
+        .First(h => h.Key.Equals("Docker-Content-Digest", StringComparison.OrdinalIgnoreCase))
+        .Value;
+    Console.WriteLine($"deploy pulled {reference}: {pulledDigest}, the registry says {registryDigest}");
+    if (pulledDigest != expectedDigest)
     {
-        Console.WriteLine($"FAIL: not the manifest the build pushed ({expected})");
+        Console.WriteLine($"FAIL: not the manifest the build pushed ({expectedDigest})");
         return 1;
     }
 
-    using JsonDocument parsed = JsonDocument.Parse(manifest);
-    var blobs = new[] { parsed.RootElement.GetProperty("config") }.Concat(parsed.RootElement.GetProperty("layers").EnumerateArray());
-    foreach (JsonElement descriptor in blobs)
+    bool isEveryBlobIntact = await CheckEveryBlobTheManifestNames(manifest.Bytes, password);
+    if (!isEveryBlobIntact)
     {
-        string digest = descriptor.GetProperty("digest").GetString()!;
-        (_, byte[] bytes) = await Pull($"{repo}@{digest}", password);
-        bool ok = $"sha256:{Hex(bytes)}" == digest && bytes.Length == descriptor.GetProperty("size").GetInt32();
-        Console.WriteLine($"blob {digest[..19]}: {bytes.Length} bytes, {(ok ? "hash ok" : "HASH DIFFERS")}");
-        if (!ok)
-        {
-            return 1;
-        }
+        return 1;
     }
 
     Console.WriteLine("PASS: the deployed image is the one the build pushed");
     return 0;
 }
 
-async Task<(CurlResponse Response, byte[] Bytes)> Pull(string url, string password)
+// Stops at the first blob whose hash or size is not what the manifest says.
+async Task<bool> CheckEveryBlobTheManifestNames(byte[] manifestBytes, string password)
 {
-    CurlResponse response = await client.SendAsync(Request(HttpMethod.Get, url, "deploy", password), CancellationToken.None);
+    using JsonDocument manifest = JsonDocument.Parse(manifestBytes);
+    IEnumerable<JsonElement> descriptors = new[] { manifest.RootElement.GetProperty("config") }
+        .Concat(manifest.RootElement.GetProperty("layers").EnumerateArray());
+    foreach (JsonElement descriptor in descriptors)
+    {
+        string digest = descriptor.GetProperty("digest").GetString()!;
+        int expectedSize = descriptor.GetProperty("size").GetInt32();
+        PulledContent blob = await Pull($"{repository}@{digest}", password);
+        bool hasTheRightHash = $"sha256:{Hex(blob.Bytes)}" == digest;
+        bool isIntact = hasTheRightHash && blob.Bytes.Length == expectedSize;
+        string verdict = isIntact ? "hash ok" : "HASH DIFFERS";
+        Console.WriteLine($"blob {ShortDigest(digest)}: {blob.Bytes.Length} bytes, {verdict}");
+        if (!isIntact)
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+async Task<PulledContent> Pull(string url, string password)
+{
+    CurlRequest request = Request(HttpMethod.Get, url, "deploy", password);
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await using Stream body = response.Body;
     using var copy = new MemoryStream();
     await body.CopyToAsync(copy);
-    return (response, copy.ToArray());
+    return new PulledContent(response, copy.ToArray());
 }
 
-CurlRequest Request(HttpMethod method, string url, string user, string password) =>
-    new(method, url) { Tls = trust, Authentication = new() { UserName = user, Password = password } };
+CurlRequest Request(HttpMethod method, string url, string userName, string password) => new(method, url)
+{
+    Tls = trustTheRegistry,
+    Authentication = new() { UserName = userName, Password = password },
+};
+
+// "sha256:" and the first twelve hex digits: enough to tell the blobs apart in the output.
+static string ShortDigest(string digest) => digest[..19];
 
 static string Hex(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
+
+record PulledContent(CurlResponse Response, byte[] Bytes);

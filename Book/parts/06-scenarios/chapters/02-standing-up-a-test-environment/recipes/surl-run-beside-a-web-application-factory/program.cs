@@ -21,13 +21,13 @@ using Microsoft.Extensions.Logging;
 using Surl.Api;
 using Surl.Protocol.Abstractions;
 
-string which = args.Length > 0 ? args[0] : "beside";
+string scenario = args.Length > 0 ? args[0] : "beside";
 
 // The server the app depends on: its rates over HTTP, its mail over SMTP. Port 0 takes a free port for each.
 var options = new SurlServerOptions
 {
     ListenUrls = { "http://127.0.0.1:0", "smtp://127.0.0.1:0" },
-    AllowPlaintextAuthentication = which != "no-plaintext",
+    AllowPlaintextAuthentication = scenario != "no-plaintext",
     RecordExchanges = true,
 };
 options.Files["rates.json"] = "{\"eur\":1.08}"u8.ToArray();
@@ -35,55 +35,76 @@ options.MailDomains.Add("example.com");
 options.Mailboxes.Add("app@example.com:apppass");
 options.Mailboxes.Add("ann@example.com:annpass");
 await using var surl = await SurlServer.StartAsync(options);
+Uri ratesUrl = surl.BoundUrls[0];
+Uri smtpUrl = surl.BoundUrls[1];
 
 // The factory: what the app needs from the server, written as configuration, as a test host would.
 var settings = new Dictionary<string, string?>();
-if (which != "no-injection")
+bool shouldInjectTheAddresses = scenario != "no-injection";
+if (shouldInjectTheAddresses)
 {
-    settings["Rates:Url"] = surl.BoundUrls[0].ToString();
-    settings["Smtp:Host"] = surl.BoundUrls[1].Host;
-    settings["Smtp:Port"] = surl.BoundUrls[1].Port.ToString();
+    settings["Rates:Url"] = ratesUrl.ToString();
+    settings["Smtp:Host"] = smtpUrl.Host;
+    settings["Smtp:Port"] = smtpUrl.Port.ToString();
 }
 
 await using App app = await App.StartAsync(settings);
 using var client = new HttpClient { BaseAddress = app.Address };
 
-if (which == "two-apps")
+if (scenario == "two-apps")
 {
-    await using App second = await App.StartAsync(settings);
-    using var other = new HttpClient { BaseAddress = second.Address };
-    Console.WriteLine($"two ports: {app.Address.Port != second.Address.Port}");
-    Console.WriteLine($"first app /rates: {(int)(await client.GetAsync("/rates")).StatusCode}");
-    Console.WriteLine($"second app /rates: {(int)(await other.GetAsync("/rates")).StatusCode}");
+    await StartASecondAppFromTheSameSettings();
     return 0;
 }
 
-Console.WriteLine($"app and server on different ports: {app.Address.Port != surl.BoundUrls[0].Port}");
+bool areOnDifferentPorts = app.Address.Port != ratesUrl.Port;
+Console.WriteLine($"app and server on different ports: {areOnDifferentPorts}");
 HttpResponseMessage rates = await client.GetAsync("/rates");
 Console.WriteLine($"/rates: {(int)rates.StatusCode} {await rates.Content.ReadAsStringAsync()}");
-if (which == "no-injection")
+if (!shouldInjectTheAddresses)
 {
     return 1;
 }
 
 HttpResponseMessage signup = await client.PostAsync("/signup?email=ann@example.com", null);
 Console.WriteLine($"/signup: {(int)signup.StatusCode}");
+return await CheckTheMailToAnn();
+
+async Task StartASecondAppFromTheSameSettings()
+{
+    await using App secondApp = await App.StartAsync(settings);
+    using var secondClient = new HttpClient { BaseAddress = secondApp.Address };
+    bool areOnTwoPorts = app.Address.Port != secondApp.Address.Port;
+    Console.WriteLine($"two ports: {areOnTwoPorts}");
+
+    HttpResponseMessage firstRates = await client.GetAsync("/rates");
+    Console.WriteLine($"first app /rates: {(int)firstRates.StatusCode}");
+    HttpResponseMessage secondRates = await secondClient.GetAsync("/rates");
+    Console.WriteLine($"second app /rates: {(int)secondRates.StatusCode}");
+}
 
 // The server's record: mail delivered to ann, waited for at most ten seconds, two in the one case that has none.
-var ann = new SurlEventQuery { Kind = SurlEventKind.StoreChanged, Store = StoreKind.Mail, Name = "ann@example.com" };
-try
+async Task<int> CheckTheMailToAnn()
 {
-    await surl.WaitForEventAsync(ann, TimeSpan.FromSeconds(which == "no-plaintext" ? 2 : 10), CancellationToken.None);
+    var mailToAnn = new SurlEventQuery { Kind = SurlEventKind.StoreChanged, Store = StoreKind.Mail, Name = "ann@example.com" };
+    TimeSpan timeout = scenario == "no-plaintext" ? TimeSpan.FromSeconds(2) : TimeSpan.FromSeconds(10);
+    try
+    {
+        await surl.WaitForEventAsync(mailToAnn, timeout, CancellationToken.None);
+    }
+    catch (TimeoutException)
+    {
+        Console.WriteLine("mail to ann: none");
+        return 1;
+    }
+
     SurlMessagePage inbox = await surl.Mail.ListMessagesAsync("ann@example.com", "INBOX");
     SurlMailMessage mail = await surl.Mail.ReadMessageAsync("ann@example.com", "INBOX", inbox.Messages[0].Uid);
-    string subject = System.Text.Encoding.ASCII.GetString(mail.Bytes.Span).Split("\r\n").First(line => line.StartsWith("Subject: "));
-    Console.WriteLine($"mail to ann: {inbox.Messages.Count} message, {subject}");
+    string subjectLine = System.Text.Encoding.ASCII.GetString(mail.Bytes.Span)
+        .Split("\r\n")
+        .First(line => line.StartsWith("Subject: "));
+    Console.WriteLine($"mail to ann: {inbox.Messages.Count} message, {subjectLine}");
     return 0;
-}
-catch (TimeoutException)
-{
-    Console.WriteLine("mail to ann: none");
-    return 1;
 }
 
 // The app under test, started beside the server. Its configuration is whatever the test hands it.
@@ -110,41 +131,47 @@ sealed class App : IAsyncDisposable
         builder.Services.AddHttpClient();
         WebApplication web = builder.Build();
 
-        // GET /rates: the app asks its upstream for rates.json and passes the answer on.
-        web.MapGet("/rates", async (IHttpClientFactory http, IConfiguration config) =>
-        {
-            try
-            {
-                string body = await http.CreateClient().GetStringAsync(config["Rates:Url"] + "rates.json");
-                return Results.Text(body, "application/json");
-            }
-            catch (HttpRequestException)
-            {
-                return Results.StatusCode(StatusCodes.Status502BadGateway);
-            }
-        });
-
-        // POST /signup: the app mails a welcome to the address it was given.
-        web.MapPost("/signup", async (string email, IConfiguration config) =>
-        {
-            try
-            {
-                using var smtp = new SmtpClient(config["Smtp:Host"], int.Parse(config["Smtp:Port"] ?? "25"))
-                {
-                    Credentials = new NetworkCredential("app@example.com", "apppass"),
-                };
-                await smtp.SendMailAsync("app@example.com", email, "Welcome", "Thanks for signing up.");
-                return Results.Accepted();
-            }
-            catch (SmtpException)
-            {
-                return Results.StatusCode(StatusCodes.Status502BadGateway);
-            }
-        });
+        web.MapGet("/rates", PassOnTheRates);
+        web.MapPost("/signup", MailAWelcome);
 
         await web.StartAsync();
-        string bound = web.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
-        return new App(web, new Uri(bound));
+        IServerAddressesFeature addresses = web.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!;
+        string boundAddress = addresses.Addresses.First();
+        return new App(web, new Uri(boundAddress));
+    }
+
+    // GET /rates: the app asks its upstream for rates.json and passes the answer on.
+    private static async Task<IResult> PassOnTheRates(IHttpClientFactory httpClientFactory, IConfiguration configuration)
+    {
+        try
+        {
+            string ratesJson = await httpClientFactory.CreateClient().GetStringAsync(configuration["Rates:Url"] + "rates.json");
+            return Results.Text(ratesJson, "application/json");
+        }
+        catch (HttpRequestException)
+        {
+            return Results.StatusCode(StatusCodes.Status502BadGateway);
+        }
+    }
+
+    // POST /signup: the app mails a welcome to the address it was given.
+    private static async Task<IResult> MailAWelcome(string email, IConfiguration configuration)
+    {
+        string? smtpHost = configuration["Smtp:Host"];
+        int smtpPort = int.Parse(configuration["Smtp:Port"] ?? "25");
+        try
+        {
+            using var smtp = new SmtpClient(smtpHost, smtpPort)
+            {
+                Credentials = new NetworkCredential("app@example.com", "apppass"),
+            };
+            await smtp.SendMailAsync("app@example.com", email, "Welcome", "Thanks for signing up.");
+            return Results.Accepted();
+        }
+        catch (SmtpException)
+        {
+            return Results.StatusCode(StatusCodes.Status502BadGateway);
+        }
     }
 
     public async ValueTask DisposeAsync()

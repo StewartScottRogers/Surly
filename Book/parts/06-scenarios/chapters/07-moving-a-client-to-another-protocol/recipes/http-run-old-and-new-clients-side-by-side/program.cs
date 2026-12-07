@@ -15,110 +15,161 @@ using Curl.Api;
 using Surl.Api;
 using Surl.Protocol.Abstractions;
 
-string which = args.Length > 0 ? args[0] : "compare";
+string scenario = args.Length > 0 ? args[0] : "compare";
+bool shouldAllowAnonymousUploads = scenario != "refused";
+bool shouldAlignOldClient = scenario == "aligned";
 
 // Two servers with the same options, one for each client, so each record holds one client's calls and no other.
-SurlServerOptions Options()
+await using SurlServer oldServer = await SurlServer.StartAsync(CreateServerOptions());
+await using SurlServer newServer = await SurlServer.StartAsync(CreateServerOptions());
+
+int oldClientPutStatus = await RunOldClient();
+int newClientPutStatus = await RunNewClient();
+
+// Both clients are disposed, so their connections are closed: wait, bounded, for each server to record the end.
+var exchangeEnded = new SurlEventQuery { Scheme = "http", Kind = SurlEventKind.ExchangeEnded };
+await oldServer.WaitForEventAsync(exchangeEnded, TimeSpan.FromSeconds(30));
+await newServer.WaitForEventAsync(exchangeEnded, TimeSpan.FromSeconds(30));
+List<RecordedRequest> oldClientRequests = ReadRecordedRequests(oldServer);
+List<RecordedRequest> newClientRequests = ReadRecordedRequests(newServer);
+
+switch (scenario)
 {
-    var options = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" }, RecordExchanges = true, AllowUploads = true, AllowAnonymous = which != "refused" };
+    case "compare":
+    case "aligned":
+        CompareRequestByRequest();
+        break;
+
+    case "headers":
+        Console.WriteLine($"old, PUT: {string.Join(", ", HeaderNames(oldClientRequests[1]))}");
+        Console.WriteLine($"new, PUT: {string.Join(", ", HeaderNames(newClientRequests[1]))}");
+        break;
+
+    case "refused":
+        Console.WriteLine($"PUT answered {oldClientPutStatus} to the old client and {newClientPutStatus} to the new one");
+        Console.WriteLine($"requests recorded: {oldClientRequests.Count} and {newClientRequests.Count}");
+        break;
+
+    case "stored":
+        SurlFileContents storedByOldClient = await oldServer.Files.ReadAsync("/up.txt");
+        SurlFileContents storedByNewClient = await newServer.Files.ReadAsync("/up.txt");
+        Console.WriteLine($"old server holds: {Encoding.UTF8.GetString(storedByOldClient.Bytes.Span)} ({storedByOldClient.ByteCount} bytes)");
+        Console.WriteLine($"new server holds: {Encoding.UTF8.GetString(storedByNewClient.Bytes.Span)} ({storedByNewClient.ByteCount} bytes)");
+        break;
+}
+return 0;
+
+SurlServerOptions CreateServerOptions()
+{
+    var options = new SurlServerOptions
+    {
+        ListenUrls = { "http://127.0.0.1:0" },
+        RecordExchanges = true,
+        AllowUploads = true,
+        AllowAnonymous = shouldAllowAnonymousUploads,
+    };
     options.Files["report.txt"] = "totals\n"u8.ToArray();
     return options;
 }
-await using SurlServer oldServer = await SurlServer.StartAsync(Options());
-await using SurlServer newServer = await SurlServer.StartAsync(Options());
 
-int oldStatus, newStatus;
-
-// The old client: a GET, then a PUT with a header of its own.
-using (var old = new HttpClient())
+// The old client: a GET, then a PUT with a header of its own. Its answer to the PUT is the status.
+async Task<int> RunOldClient()
 {
-    if (which == "aligned")
+    using var oldClient = new HttpClient();
+    if (shouldAlignOldClient)
     {
-        old.DefaultRequestHeaders.Add("Accept", "*/*");
+        oldClient.DefaultRequestHeaders.Add("Accept", "*/*");
     }
-    await old.GetStringAsync($"{oldServer.BoundUrl}report.txt");
+
+    await oldClient.GetStringAsync($"{oldServer.BoundUrl}report.txt");
     var put = new HttpRequestMessage(HttpMethod.Put, $"{oldServer.BoundUrl}up.txt")
     {
         Content = new StringContent("hello", Encoding.UTF8, "text/plain"),
     };
     put.Headers.Add("X-Trace", "abc");
-    oldStatus = (int)(await old.SendAsync(put)).StatusCode;
+    HttpResponseMessage putResponse = await oldClient.SendAsync(put);
+    return (int)putResponse.StatusCode;
 }
 
 // The new client: the same two calls.
-await using (CurlClient client = CurlClient.Create())
+async Task<int> RunNewClient()
 {
-    CurlResponse get = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{newServer.BoundUrl}report.txt"), CancellationToken.None);
-    await using (Stream body = get.Body)
-    {
-        await body.CopyToAsync(Stream.Null);
-    }
-    CurlResponse put = await client.SendAsync(new CurlRequest(HttpMethod.Put, $"{newServer.BoundUrl}up.txt")
+    await using CurlClient client = CurlClient.Create();
+    CurlResponse getResponse = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{newServer.BoundUrl}report.txt"), CancellationToken.None);
+    await DrainBody(getResponse);
+
+    var put = new CurlRequest(HttpMethod.Put, $"{newServer.BoundUrl}up.txt")
     {
         Body = "hello"u8.ToArray(),
         Headers = [new("X-Trace", "abc"), new("Content-Type", "text/plain; charset=utf-8")],
-    }, CancellationToken.None);
-    newStatus = put.StatusCode;
-    await using (Stream body = put.Body)
+    };
+    CurlResponse putResponse = await client.SendAsync(put, CancellationToken.None);
+    int putStatus = putResponse.StatusCode;
+    await DrainBody(putResponse);
+    return putStatus;
+}
+
+static async Task DrainBody(CurlResponse response)
+{
+    await using Stream body = response.Body;
+    await body.CopyToAsync(Stream.Null);
+}
+
+void CompareRequestByRequest()
+{
+    Console.WriteLine($"requests recorded: {oldClientRequests.Count} and {newClientRequests.Count}");
+    for (int index = 0; index < oldClientRequests.Count; index++)
     {
-        await body.CopyToAsync(Stream.Null);
+        RecordedRequest oldRequest = oldClientRequests[index];
+        RecordedRequest newRequest = newClientRequests[index];
+        bool isSameLine = oldRequest.Line == newRequest.Line;
+        bool isSameBody = oldRequest.Body == newRequest.Body;
+        string onlyInOld = string.Join(", ", oldRequest.Headers.Except(newRequest.Headers));
+        string onlyInNew = string.Join(", ", newRequest.Headers.Except(oldRequest.Headers));
+        Console.WriteLine($"{oldRequest.Line}: same line {isSameLine}, same body {isSameBody}, " +
+            $"headers only in the old: [{onlyInOld}], only in the new: [{onlyInNew}]");
     }
 }
 
-// Both clients are disposed, so their connections are closed: wait, bounded, for each server to record the end.
-var ended = new SurlEventQuery { Scheme = "http", Kind = SurlEventKind.ExchangeEnded };
-await oldServer.WaitForEventAsync(ended, TimeSpan.FromSeconds(30));
-await newServer.WaitForEventAsync(ended, TimeSpan.FromSeconds(30));
-List<Recorded> before = Requests(oldServer);
-List<Recorded> after = Requests(newServer);
-
-switch (which)
-{
-    case "compare":
-    case "aligned":
-        Console.WriteLine($"requests recorded: {before.Count} and {after.Count}");
-        for (int i = 0; i < before.Count; i++)
-        {
-            Console.WriteLine($"{before[i].Line}: same line {before[i].Line == after[i].Line}, same body {before[i].Body == after[i].Body}, " +
-                $"headers only in the old: [{string.Join(", ", before[i].Headers.Except(after[i].Headers))}], only in the new: [{string.Join(", ", after[i].Headers.Except(before[i].Headers))}]");
-        }
-        break;
-
-    case "headers":
-        Console.WriteLine($"old, PUT: {string.Join(", ", before[1].Headers.Select(h => h.Split(':')[0]))}");
-        Console.WriteLine($"new, PUT: {string.Join(", ", after[1].Headers.Select(h => h.Split(':')[0]))}");
-        break;
-
-    case "refused":
-        Console.WriteLine($"PUT answered {oldStatus} to the old client and {newStatus} to the new one");
-        Console.WriteLine($"requests recorded: {before.Count} and {after.Count}");
-        break;
-
-    case "stored":
-        SurlFileContents fromOld = await oldServer.Files.ReadAsync("/up.txt");
-        SurlFileContents fromNew = await newServer.Files.ReadAsync("/up.txt");
-        Console.WriteLine($"old server holds: {Encoding.UTF8.GetString(fromOld.Bytes.Span)} ({fromOld.ByteCount} bytes)");
-        Console.WriteLine($"new server holds: {Encoding.UTF8.GetString(fromNew.Bytes.Span)} ({fromNew.ByteCount} bytes)");
-        break;
-}
-return 0;
+static IEnumerable<string> HeaderNames(RecordedRequest request) =>
+    request.Headers.Select(header => header.Split(':')[0]);
 
 // The requests a server recorded, in order: the request line, the headers (the host's port left out) and the body.
-static List<Recorded> Requests(SurlServer server)
+static List<RecordedRequest> ReadRecordedRequests(SurlServer server)
 {
-    string text = string.Concat(server.Exchanges.OrderBy(e => e.ExchangeId).Select(e => Encoding.UTF8.GetString(e.Received)));
-    var found = new List<Recorded>();
-    while (text.Length > 0)
+    IEnumerable<string> receivedTexts = server.Exchanges
+        .OrderBy(exchange => exchange.ExchangeId)
+        .Select(exchange => Encoding.UTF8.GetString(exchange.Received));
+    string unread = string.Concat(receivedTexts);
+
+    var requests = new List<RecordedRequest>();
+    while (unread.Length > 0)
     {
-        int end = text.IndexOf("\r\n\r\n", StringComparison.Ordinal);
-        string[] lines = text[..end].Split("\r\n");
-        var headers = lines.Skip(1).Select(h => h.StartsWith("Host:") ? "Host: <server>" : h).OrderBy(h => h, StringComparer.Ordinal).ToList();
-        string length = lines.Skip(1).FirstOrDefault(h => h.StartsWith("Content-Length:"))?.Split(':')[1].Trim() ?? "0";
-        int bodyLength = int.Parse(length);
-        found.Add(new Recorded(lines[0], headers, text.Substring(end + 4, bodyLength)));
-        text = text[(end + 4 + bodyLength)..];
+        int headEnd = unread.IndexOf("\r\n\r\n", StringComparison.Ordinal);
+        string[] headLines = unread[..headEnd].Split("\r\n");
+        string[] headerLines = headLines[1..];
+        int bodyLength = ReadContentLength(headerLines);
+        int bodyStart = headEnd + 4;
+
+        List<string> comparableHeaders = headerLines
+            .Select(header => header.StartsWith("Host:") ? "Host: <server>" : header)
+            .OrderBy(header => header, StringComparer.Ordinal)
+            .ToList();
+        requests.Add(new RecordedRequest(headLines[0], comparableHeaders, unread.Substring(bodyStart, bodyLength)));
+        unread = unread[(bodyStart + bodyLength)..];
     }
-    return found;
+    return requests;
 }
 
-record Recorded(string Line, List<string> Headers, string Body);
+static int ReadContentLength(string[] headerLines)
+{
+    string? contentLengthLine = headerLines.FirstOrDefault(header => header.StartsWith("Content-Length:"));
+    if (contentLengthLine is null)
+    {
+        return 0;
+    }
+
+    return int.Parse(contentLengthLine.Split(':')[1].Trim());
+}
+
+record RecordedRequest(string Line, List<string> Headers, string Body);

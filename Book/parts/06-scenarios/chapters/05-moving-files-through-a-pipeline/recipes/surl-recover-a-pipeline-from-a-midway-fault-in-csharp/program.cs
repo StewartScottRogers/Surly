@@ -14,87 +14,150 @@ using Curl.Api.Errors;
 using Surl.Api;
 using Surl.Protocol.Abstractions;
 
-string which = args.Length > 0 ? args[0] : "resume";
+string scenario = args.Length > 0 ? args[0] : "resume";
+bool shouldStopAtFirstFailure = scenario == "stop";
 byte[] report = "region,total\r\nnorth,1200\r\nsouth,950\r\n"u8.ToArray();
-byte[] yesterday = "region,total\r\nnorth,1180\r\nsouth,940\r\n"u8.ToArray();
+byte[] yesterdaysReport = "region,total\r\nnorth,1180\r\nsouth,940\r\n"u8.ToArray();
+const string ReportName = "2026-11-24.csv";
 
-// One server for the three services, over one store: FTP over TLS, HTTPS and S3, the job's login and
-// its key pair, uploads on, and yesterday's report in each folder. It cuts one S3 answer after 1 byte.
-var options = new SurlServerOptions
-{
-    ListenUrls = { "ftps://127.0.0.1:0", "https://127.0.0.1:0", "s3://127.0.0.1:0" },
-    CertificateFile = "server.pem",
-    KeyFile = "server.key",
-    Accounts = { new SurlAccount("nightly", "s3cret"), new SurlAccount("AKIAIOSFODNN7EXAMPLE", "s3cret") },
-    AllowUploads = true,
-    RecordExchanges = true,
-};
-foreach (string folder in new[] { "inbox", "staging", "archive" })
-{
-    options.Files[$"{folder}/2026-11-23.csv"] = yesterday;
-}
-
-options.Faults.Add(SurlFault.DropConnection() with { Scheme = "s3", AfterBytes = 1, Close = FaultClose.Graceful, Times = 1 });
-await using SurlServer server = await SurlServer.StartAsync(options);
-
+await using SurlServer server = await StartTheServer();
 await using CurlClient client = CurlClient.Create();
-var trust = new CurlTlsOptions { Origin = new CurlTlsPeerOptions { CertificateAuthorityBlob = File.ReadAllBytes("server.pem") } };
-var job = new CurlAuthenticationOptions { UserName = "nightly", Password = "s3cret" };
-const string Name = "2026-11-24.csv";
+var trustTheServer = new CurlTlsOptions
+{
+    Origin = new CurlTlsPeerOptions { CertificateAuthorityBlob = File.ReadAllBytes("server.pem") },
+};
+var jobLogin = new CurlAuthenticationOptions { UserName = "nightly", Password = "s3cret" };
 
 // The pipeline's three steps, in order; each returns what its server answered.
 var steps = new List<(string Name, Func<Task<string>> Run)>
 {
-    ("ftps", async () => await Put(new CurlRequest(HttpMethod.Put, $"{server.BoundUrls[0]}inbox/{Name}") { Tls = trust, Authentication = job, Body = report })),
-    ("https", async () => await Put(new CurlRequest(HttpMethod.Put, $"{server.BoundUrls[1]}staging/{Name}") { Tls = trust, Authentication = job, Body = report })),
-    ("s3", async () => await Put(new CurlRequest(HttpMethod.Put, $"s3://archive/{Name}")
+    ("ftps", UploadToTheInbox),
+    ("https", UploadToStaging),
+    ("s3", UploadToTheArchive),
+};
+
+int exitCode = await RunThePipeline();
+PrintTheExchanges();
+await PrintTheArchivedCopy();
+
+if (scenario == "events")
+{
+    PrintTheFaultEvents();
+}
+
+return exitCode;
+
+// One server for the three services, over one store: FTP over TLS, HTTPS and S3, the job's login and
+// its key pair, uploads on, and yesterday's report in each folder. It cuts one S3 answer after 1 byte.
+async Task<SurlServer> StartTheServer()
+{
+    var options = new SurlServerOptions
+    {
+        ListenUrls = { "ftps://127.0.0.1:0", "https://127.0.0.1:0", "s3://127.0.0.1:0" },
+        CertificateFile = "server.pem",
+        KeyFile = "server.key",
+        Accounts = { new SurlAccount("nightly", "s3cret"), new SurlAccount("AKIAIOSFODNN7EXAMPLE", "s3cret") },
+        AllowUploads = true,
+        RecordExchanges = true,
+    };
+    foreach (string folder in new[] { "inbox", "staging", "archive" })
+    {
+        options.Files[$"{folder}/2026-11-23.csv"] = yesterdaysReport;
+    }
+
+    SurlFault cutOneS3Answer = SurlFault.DropConnection() with
+    {
+        Scheme = "s3",
+        AfterBytes = 1,
+        Close = FaultClose.Graceful,
+        Times = 1,
+    };
+    options.Faults.Add(cutOneS3Answer);
+    return await SurlServer.StartAsync(options);
+}
+
+async Task<string> UploadToTheInbox() =>
+    await Put(new CurlRequest(HttpMethod.Put, $"{server.BoundUrls[0]}inbox/{ReportName}")
+    {
+        Tls = trustTheServer,
+        Authentication = jobLogin,
+        Body = report,
+    });
+
+async Task<string> UploadToStaging() =>
+    await Put(new CurlRequest(HttpMethod.Put, $"{server.BoundUrls[1]}staging/{ReportName}")
+    {
+        Tls = trustTheServer,
+        Authentication = jobLogin,
+        Body = report,
+    });
+
+async Task<string> UploadToTheArchive() =>
+    await Put(new CurlRequest(HttpMethod.Put, $"s3://archive/{ReportName}")
     {
         Network = new CurlNetworkOptions { ConnectTo = [$"::127.0.0.1:{server.BoundUrls[2].Port}"] },
-        Tls = trust,
+        Tls = trustTheServer,
         Authentication = new CurlAuthenticationOptions { UserName = "AKIAIOSFODNN7EXAMPLE", Password = "s3cret" },
         Body = report,
-    })),
-};
+    });
 
 // Run the steps in order. A failed step is run once more, alone, when the pipeline allows it;
 // the steps before it are done and stay done.
-int exit = 0;
-foreach ((string name, Func<Task<string>> run) in steps)
+async Task<int> RunThePipeline()
 {
-    try
+    foreach ((string name, Func<Task<string>> run) in steps)
     {
-        Console.WriteLine($"{name}: {await run()}");
+        try
+        {
+            Console.WriteLine($"{name}: {await run()}");
+        }
+        catch (CurlException failure) when (shouldStopAtFirstFailure)
+        {
+            Console.WriteLine($"{name}: {failure.Code}, the pipeline stops");
+            return 1;
+        }
+        catch (CurlException failure)
+        {
+            Console.WriteLine($"{name}: {failure.Code}, trying this step again");
+            Console.WriteLine($"{name}: {await run()}");
+        }
     }
-    catch (CurlException failure) when (which != "stop")
-    {
-        Console.WriteLine($"{name}: {failure.Code}, trying this step again");
-        Console.WriteLine($"{name}: {await run()}");
-    }
-    catch (CurlException failure)
-    {
-        Console.WriteLine($"{name}: {failure.Code}, the pipeline stops");
-        exit = 1;
-        break;
-    }
+
+    return 0;
 }
 
 // What the server recorded: one exchange per connection, by scheme.
-string Count(string scheme) => $"{scheme} {server.Exchanges.Count(e => e.Scheme == scheme)}";
-Console.WriteLine($"exchanges: {Count("ftps")}, {Count("https")}, {Count("s3")}");
-
-// The archive's copy, read from the server's store.
-byte[] archived = (await server.Files.ReadAsync($"/archive/{Name}")).Bytes.ToArray();
-Console.WriteLine($"archive: {archived.Length} bytes, {(archived.AsSpan().SequenceEqual(report) ? "identical to the report" : "DIFFERENT from the report")}");
-
-if (which == "events")
+void PrintTheExchanges()
 {
-    foreach (FaultAppliedEvent applied in server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.FaultApplied }).Cast<FaultAppliedEvent>())
-    {
-        Console.WriteLine($"fault {applied.RuleId}: {applied.Kind}, exchange of {server.Exchanges.Single(e => e.ExchangeId == applied.ExchangeId).Scheme}");
-    }
+    Console.WriteLine($"exchanges: {CountExchanges("ftps")}, {CountExchanges("https")}, {CountExchanges("s3")}");
 }
 
-return exit;
+string CountExchanges(string scheme)
+{
+    int count = server.Exchanges.Count(exchange => exchange.Scheme == scheme);
+    return $"{scheme} {count}";
+}
+
+// The archive's copy, read from the server's store.
+async Task PrintTheArchivedCopy()
+{
+    SurlFileContents archivedFile = await server.Files.ReadAsync($"/archive/{ReportName}");
+    byte[] archivedBytes = archivedFile.Bytes.ToArray();
+    bool isIdenticalToReport = archivedBytes.AsSpan().SequenceEqual(report);
+    string comparison = isIdenticalToReport ? "identical to the report" : "DIFFERENT from the report";
+    Console.WriteLine($"archive: {archivedBytes.Length} bytes, {comparison}");
+}
+
+void PrintTheFaultEvents()
+{
+    var faultsApplied = new SurlEventQuery { Kind = SurlEventKind.FaultApplied };
+    IEnumerable<FaultAppliedEvent> appliedFaults = server.FindEvents(faultsApplied).Cast<FaultAppliedEvent>();
+    foreach (FaultAppliedEvent applied in appliedFaults)
+    {
+        string scheme = server.Exchanges.Single(exchange => exchange.ExchangeId == applied.ExchangeId).Scheme;
+        Console.WriteLine($"fault {applied.RuleId}: {applied.Kind}, exchange of {scheme}");
+    }
+}
 
 // One upload; the last reply code, 226 for FTP.
 async Task<string> Put(CurlRequest request)

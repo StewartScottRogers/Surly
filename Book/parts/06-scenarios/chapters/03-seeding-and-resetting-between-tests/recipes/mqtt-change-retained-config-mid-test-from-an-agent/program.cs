@@ -15,42 +15,17 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "change";
+string scenario = args.Length > 0 ? args[0] : "change";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
-// The broker: it keeps what is published under devices/ and lets a device in with no login.
-var arguments = new List<string>();
-if (which != "closed")
-{
-    arguments.Add("--allow-anonymous");
-}
+List<string> brokerArguments = ChooseBrokerArguments();
+(string serverId, string brokerUrl) = await Start();
 
-if (which != "no-retain")
-{
-    arguments.AddRange(["--topic", "devices/#;retain"]);
-}
-
-if (which == "restart")
-{
-    // A directory on disk keeps the retained messages: state/ is in the folder the host is confined to.
-    arguments.AddRange(["--directory", "state"]);
-}
-
-(string server, string broker) = await Start();
-
-switch (which)
+switch (scenario)
 {
     case "twice":
         await Seed("devices/door/config", "interval=30");
@@ -72,45 +47,86 @@ switch (which)
         break;
     case "filter":
     case "no-retain":
-        // A client's publish has the retain flag clear, so only the filter keeps it; a seed sets the flag itself.
-        string topic = which == "filter" ? "lab/lamp/config" : "devices/lamp/config";
-        await Publish(topic, "interval=60");
-        Console.WriteLine($"curl publish, kept: {await Kept(topic)}");
-        await Seed(topic, "interval=60");
-        Console.WriteLine($"seeded, kept: {await Kept(topic)}");
+        await PublishThenSeedOneTopic();
         break;
     case "restart":
-        await Seed("devices/lamp/config", "interval=60");
-        await surl.CallToolAsync("stop_server", new Dictionary<string, object?> { ["server_id"] = server });
-        (server, broker) = await Start();
-        Console.WriteLine($"after the restart: {await Kept("devices/lamp/config")}");
+        await SeedThenRestartTheBroker();
         break;
     case "closed":
         await Seed("devices/lamp/config", "interval=60");
         await Device("devices/lamp/config");
         break;
     default:
-        // The seed, before the test: the retain flag is set by the call itself.
-        await Seed("devices/lamp/config", "interval=60");
-        await Device("devices/lamp/config");
-
-        // The change, in the middle of the test: the new message replaces the old on the topic.
-        await Seed("devices/lamp/config", "interval=15");
-        await Device("devices/lamp/config");
-        Console.WriteLine($"kept: {await Kept("devices/lamp/config")}");
+        await SeedThenChangeMidTest();
         break;
 }
 
 return 0;
 
-async Task<(string Server, string Broker)> Start()
+// The broker: it keeps what is published under devices/ and lets a device in with no login.
+List<string> ChooseBrokerArguments()
+{
+    var arguments = new List<string>();
+    if (scenario != "closed")
+    {
+        arguments.Add("--allow-anonymous");
+    }
+
+    if (scenario != "no-retain")
+    {
+        arguments.AddRange(["--topic", "devices/#;retain"]);
+    }
+
+    if (scenario == "restart")
+    {
+        // A directory on disk keeps the retained messages: state/ is in the folder the host is confined to.
+        arguments.AddRange(["--directory", "state"]);
+    }
+
+    return arguments;
+}
+
+async Task SeedThenChangeMidTest()
+{
+    // The seed, before the test: the retain flag is set by the call itself.
+    await Seed("devices/lamp/config", "interval=60");
+    await Device("devices/lamp/config");
+
+    // The change, in the middle of the test: the new message replaces the old on the topic.
+    await Seed("devices/lamp/config", "interval=15");
+    await Device("devices/lamp/config");
+    Console.WriteLine($"kept: {await Kept("devices/lamp/config")}");
+}
+
+// A client's publish has the retain flag clear, so only the filter keeps it; a seed sets the flag itself.
+async Task PublishThenSeedOneTopic()
+{
+    string topic = scenario == "filter" ? "lab/lamp/config" : "devices/lamp/config";
+    await Publish(topic, "interval=60");
+    Console.WriteLine($"curl publish, kept: {await Kept(topic)}");
+    await Seed(topic, "interval=60");
+    Console.WriteLine($"seeded, kept: {await Kept(topic)}");
+}
+
+async Task SeedThenRestartTheBroker()
+{
+    await Seed("devices/lamp/config", "interval=60");
+    await surl.CallToolAsync("stop_server", new Dictionary<string, object?> { ["server_id"] = serverId });
+    (serverId, brokerUrl) = await Start();
+    Console.WriteLine($"after the restart: {await Kept("devices/lamp/config")}");
+}
+
+async Task<(string ServerId, string BrokerUrl)> Start()
 {
     CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
     {
         ["listen_urls"] = new[] { "mqtt://127.0.0.1:0" },
-        ["arguments"] = arguments,
+        ["arguments"] = brokerArguments,
     });
-    return (started.StructuredContent!.Value.GetProperty("server_id").GetString()!, started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!);
+    JsonElement startedServer = started.StructuredContent!.Value;
+    string startedServerId = startedServer.GetProperty("server_id").GetString()!;
+    string startedBrokerUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
+    return (startedServerId, startedBrokerUrl);
 }
 
 // publish_message publishes as a client would, with no client and no login; retain keeps it as the topic's message.
@@ -118,7 +134,10 @@ async Task Seed(string topic, string text)
 {
     CallToolResult result = await surl.CallToolAsync("publish_message", new Dictionary<string, object?>
     {
-        ["server_id"] = server, ["topic"] = topic, ["payload"] = text, ["retain"] = true,
+        ["server_id"] = serverId,
+        ["topic"] = topic,
+        ["payload"] = text,
+        ["retain"] = true,
     });
     if (result.IsError == true)
     {
@@ -129,36 +148,60 @@ async Task Seed(string topic, string text)
 // The curl tool runs curl's own arguments; -s keeps the progress meter out and -S puts an error message back.
 async Task<JsonElement> Curl(params string[] curlArguments)
 {
-    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
-    {
-        ["args"] = new[] { "-s", "-S" }.Concat(curlArguments).ToArray(),
-    });
-    return JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
+    string[] quietArguments = new[] { "-s", "-S" }.Concat(curlArguments).ToArray();
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = quietArguments });
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerText).RootElement;
 }
 
 // What the device reads: curl subscribes to the topic, and what comes back is the topic's two-byte length, the topic and the message.
 async Task Device(string topic)
 {
-    JsonElement answer = await Curl(broker + topic);
+    JsonElement answer = await Curl(brokerUrl + topic);
+    bool wasRefused = answer.GetProperty("exitCode").GetInt32() != 0;
+    if (wasRefused)
+    {
+        string error = answer.GetProperty("standardError").GetProperty("content").GetString()!.TrimEnd();
+        Console.WriteLine($"{topic}: device refused: exit {answer.GetProperty("exitCode")}, {error}");
+        return;
+    }
+
     string text = answer.GetProperty("standardOutput").GetProperty("content").GetString()!;
-    string error = answer.GetProperty("standardError").GetProperty("content").GetString()!.TrimEnd();
-    Console.WriteLine(answer.GetProperty("exitCode").GetInt32() != 0
-        ? $"{topic}: device refused: exit {answer.GetProperty("exitCode")}, {error}"
-        : $"{topic}: device reads {(text.Length == 0 ? "nothing" : text[(2 + topic.Length)..])}");
+    string message = text.Length == 0 ? "nothing" : text[(2 + topic.Length)..];
+    Console.WriteLine($"{topic}: device reads {message}");
 }
 
 // A publish as the device's own client makes it, with the retain flag clear.
-async Task Publish(string topic, string text) => await Curl("-d", text, broker + topic);
+async Task Publish(string topic, string text)
+{
+    await Curl("-d", text, brokerUrl + topic);
+}
 
 // What the broker holds for a topic: read_retained_message answers topic, qos and text, or retained false, which is not an error.
 async Task<string> Kept(string topic)
 {
     CallToolResult result = await surl.CallToolAsync("read_retained_message", new Dictionary<string, object?>
     {
-        ["server_id"] = server, ["topic"] = topic,
+        ["server_id"] = serverId,
+        ["topic"] = topic,
     });
     JsonElement kept = result.StructuredContent!.Value;
-    return kept.TryGetProperty("retained", out JsonElement retained) && !retained.GetBoolean()
-        ? "nothing"
-        : $"{kept.GetProperty("text")} at QoS {kept.GetProperty("qos")}";
+    bool isNothingRetained = kept.TryGetProperty("retained", out JsonElement retained) && !retained.GetBoolean();
+    if (isNothingRetained)
+    {
+        return "nothing";
+    }
+
+    return $"{kept.GetProperty("text")} at QoS {kept.GetProperty("qos")}";
+}
+
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
 }

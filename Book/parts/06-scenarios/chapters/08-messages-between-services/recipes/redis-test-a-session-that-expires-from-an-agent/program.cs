@@ -13,119 +13,170 @@ using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
 string scenario = args.Length > 0 ? args[0] : "solution";
+bool isStrict = scenario == "strict";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // One server: a Redis store for the sessions and an HTTP listener for the app's page, one account for both.
-var arguments = new List<string> { "--user", "app:s3cret" };
-if (scenario != "strict")
+var serverArguments = new List<string> { "--user", "app:s3cret" };
+if (!isStrict)
 {
-    arguments.Add("--allow-plaintext-auth");
+    serverArguments.Add("--allow-plaintext-auth");
 }
 
-JsonElement started = (await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "redis://127.0.0.1:0", "http://127.0.0.1:0" },
-    ["arguments"] = arguments,
+    ["arguments"] = serverArguments,
     ["files"] = new Dictionary<string, string> { ["account.txt"] = "your orders and settings\n" },
-})).StructuredContent!.Value;
-string id = started.GetProperty("server_id").GetString()!;
-string redis = started.GetProperty("bound_urls")[0].GetString()!, http = started.GetProperty("bound_urls")[1].GetString()!;
+});
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+JsonElement boundUrls = startedServer.GetProperty("bound_urls");
+string redisUrl = boundUrls[0].GetString()!;
+string httpUrl = boundUrls[1].GetString()!;
 
-if (scenario == "strict")
+if (isStrict)
 {
-    (int code, _, string error) = await Curl("-s", "-S", "-u", "app:s3cret", $"{redis}GET/session:abc");
-    Console.WriteLine($"app: exit {code}, {error}");
+    CurlRun refused = await RunCurl("-s", "-S", "-u", "app:s3cret", $"{redisUrl}GET/session:abc");
+    Console.WriteLine($"app: exit {refused.ExitCode}, {refused.Errors}");
     return 0;
 }
 
 // A first call to the curl tool can be slow; make one before the clock starts.
-await App("warm-up");
+await AskTheApp("warm-up");
 
 if (scenario == "solution")
 {
-    await Surl("set_key", new() { ["key"] = "session:abc", ["value"] = "alice", ["expire_ms"] = 6000 });
-    Console.WriteLine($"at once: {await App("abc")}");
+    await TestTheSessionExpires();
+    return 0;
+}
 
-    // Ask again once a second, at most fifteen times, until the app says logged out.
+await TestTheSessionLifetimes();
+return 0;
+
+async Task TestTheSessionExpires()
+{
+    await SetKey("session:abc", "alice", expireMilliseconds: 6_000);
+    Console.WriteLine($"at once: {await AskTheApp("abc")}");
+    string laterAnswer = await AskUntilLoggedOut("abc");
+    Console.WriteLine($"later: {laterAnswer}");
+    Console.WriteLine($"store: {await DescribeStoredKey("session:abc")}");
+}
+
+async Task TestTheSessionLifetimes()
+{
+    await SetKey("session:def", "bob", expireMilliseconds: 60_000);
+    Console.WriteLine($"with a minute: {await DescribeStoredKey("session:def")}");
+    await SetKey("session:ghi", "carol", expireMilliseconds: null);
+    Console.WriteLine($"with no expiry: {await DescribeStoredKey("session:ghi")}");
+    Console.WriteLine($"never seeded: {await AskTheApp("nobody")}");
+}
+
+// Ask again once a second, at most fifteen times, until the app says logged out.
+async Task<string> AskUntilLoggedOut(string session)
+{
     string answer = "";
-    for (int attempt = 0; attempt < 15 && !answer.StartsWith("logged out", StringComparison.Ordinal); attempt++)
+    for (int attempt = 0; attempt < 15 && !IsLoggedOut(answer); attempt++)
     {
         await Task.Delay(TimeSpan.FromSeconds(1));
-        answer = await App("abc");
+        answer = await AskTheApp(session);
     }
 
-    Console.WriteLine($"later: {answer}");
-    Console.WriteLine($"store: {await Stored("session:abc")}");
-}
-else
-{
-    await Surl("set_key", new() { ["key"] = "session:def", ["value"] = "bob", ["expire_ms"] = 60000 });
-    Console.WriteLine($"with a minute: {await Stored("session:def")}");
-    await Surl("set_key", new() { ["key"] = "session:ghi", ["value"] = "carol" });
-    Console.WriteLine($"with no expiry: {await Stored("session:ghi")}");
-    Console.WriteLine($"never seeded: {await App("nobody")}");
+    return answer;
 }
 
-return 0;
+static bool IsLoggedOut(string answer)
+{
+    return answer.StartsWith("logged out", StringComparison.Ordinal);
+}
 
 // The app: looks the session up with GET over Redis, which writes the value and a line feed, or a lone line feed
 // for a missing or expired key. With a user, it shows the account page it fetches over HTTP.
-async Task<string> App(string session)
+async Task<string> AskTheApp(string session)
 {
-    (_, string user, _) = await Curl("-s", "-u", "app:s3cret", $"{redis}GET/session:{session}");
-    if (user.Trim().Length == 0)
+    CurlRun sessionLookup = await RunCurl("-s", "-u", "app:s3cret", $"{redisUrl}GET/session:{session}");
+    string user = sessionLookup.Output.Trim();
+    if (user.Length == 0)
     {
         return "logged out: sign in again";
     }
 
-    (_, string page, _) = await Curl("-s", "-u", "app:s3cret", $"{http}account.txt");
-    return $"logged in as {user.Trim()}: {page.Trim()}";
+    CurlRun accountPage = await RunCurl("-s", "-u", "app:s3cret", $"{httpUrl}account.txt");
+    return $"logged in as {user}: {accountPage.Output.Trim()}";
 }
 
 // The store, read from the server's side: read_key answers the value and expires_at, a key with no expiry has no
 // expires_at, and a missing or expired key is a tool error.
-async Task<string> Stored(string key)
+async Task<string> DescribeStoredKey(string key)
 {
-    CallToolResult read = await surl.CallToolAsync("read_key", new Dictionary<string, object?> { ["server_id"] = id, ["key"] = key });
+    CallToolResult read = await surl.CallToolAsync("read_key", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["key"] = key,
+    });
     if (read.IsError == true)
     {
         return $"tool error, {read.Content.OfType<TextContentBlock>().First().Text}";
     }
 
     JsonElement contents = read.StructuredContent!.Value;
-    if (!contents.TryGetProperty("expires_at", out JsonElement at))
+    string? storedValue = contents.GetProperty("text").GetString();
+    if (!contents.TryGetProperty("expires_at", out JsonElement expiresAt))
     {
-        return $"{contents.GetProperty("text").GetString()}, no expiry";
+        return $"{storedValue}, no expiry";
     }
 
-    double left = (DateTimeOffset.Parse(at.GetString()!) - DateTimeOffset.UtcNow).TotalSeconds;
-    return $"{contents.GetProperty("text").GetString()}, {(left is > 0 and <= 60 ? "expires within 60 s" : $"expires in {left} s")}";
+    double secondsLeft = (DateTimeOffset.Parse(expiresAt.GetString()!) - DateTimeOffset.UtcNow).TotalSeconds;
+    return $"{storedValue}, {DescribeTimeLeft(secondsLeft)}";
 }
 
-async Task<JsonElement> Surl(string tool, Dictionary<string, object?> toolArguments)
+static string DescribeTimeLeft(double secondsLeft)
 {
-    toolArguments["server_id"] = id;
-    CallToolResult result = await surl.CallToolAsync(tool, toolArguments);
-    return result.StructuredContent?.Clone() ?? default;
+    if (secondsLeft is > 0 and <= 60)
+    {
+        return "expires within 60 s";
+    }
+
+    return $"expires in {secondsLeft} s";
+}
+
+async Task SetKey(string key, string value, int? expireMilliseconds)
+{
+    var toolArguments = new Dictionary<string, object?> { ["key"] = key, ["value"] = value };
+    if (expireMilliseconds is int milliseconds)
+    {
+        toolArguments["expire_ms"] = milliseconds;
+    }
+
+    toolArguments["server_id"] = serverId;
+    await surl.CallToolAsync("set_key", toolArguments);
 }
 
 // curl-mcp's curl tool runs curl with the arguments given; its answer is text, as JSON.
-async Task<(int, string, string)> Curl(params string[] curlArguments)
+async Task<CurlRun> RunCurl(params string[] curlArguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
-    JsonElement answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    return (answer.GetProperty("exitCode").GetInt32(), answer.GetProperty("standardOutput").GetProperty("content").GetString()!,
-        answer.GetProperty("standardError").GetProperty("content").GetString()!.Trim());
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    JsonElement answer = JsonDocument.Parse(answerText).RootElement;
+    int exitCode = answer.GetProperty("exitCode").GetInt32();
+    string output = answer.GetProperty("standardOutput").GetProperty("content").GetString()!;
+    string errors = answer.GetProperty("standardError").GetProperty("content").GetString()!.Trim();
+    return new CurlRun(exitCode, output, errors);
 }
+
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+record CurlRun(int ExitCode, string Output, string Errors);

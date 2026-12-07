@@ -13,77 +13,107 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "clean";
+string scenario = args.Length > 0 ? args[0] : "clean";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartSurlMcp();
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // The earlier work: three servers the agent started and never stopped.
-for (int i = 0; i < 3; i++)
+for (int serverNumber = 0; serverNumber < 3; serverNumber++)
 {
-    await surl.CallToolAsync("start_server", new Dictionary<string, object?> { ["listen_urls"] = new[] { "http://127.0.0.1:0" } });
+    await StartHttpServer(surl);
 }
 
-if (which == "other-host")
+if (scenario == "other-host")
 {
-    await using McpClient second = await StartSurlMcp();
-    Console.WriteLine($"first host runs {(await ListServers(surl)).Length}; a second host runs {(await ListServers(second)).Length}");
+    await CompareWithASecondHost();
     return 0;
 }
 
-if (which == "host-exit")
+if (scenario == "host-exit")
 {
-    string url;
-    await using (McpClient second = await StartSurlMcp())
-    {
-        CallToolResult started = await second.CallToolAsync("start_server", new Dictionary<string, object?> { ["listen_urls"] = new[] { "http://127.0.0.1:0" } });
-        url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
-        Console.WriteLine($"second host started a server on {url}, then ended");
-    }
-
-    return await Fetch(url);
+    string urlOfEndedHost = await StartAServerOnAHostThatEnds();
+    return await Fetch(urlOfEndedHost);
 }
 
 // The clean-up: list what is running, stop each one, and list again.
 JsonElement[] leftovers = await ListServers(surl);
-foreach (JsonElement server in leftovers)
+foreach (JsonElement leftover in leftovers)
 {
-    Console.WriteLine($"running: {server.GetProperty("server_id")} on {server.GetProperty("bound_urls")[0]}");
+    Console.WriteLine($"running: {leftover.GetProperty("server_id")} on {leftover.GetProperty("bound_urls")[0]}");
 }
 
-foreach (JsonElement server in leftovers)
+foreach (JsonElement leftover in leftovers)
 {
-    CallToolResult stopped = await surl.CallToolAsync("stop_server", new Dictionary<string, object?> { ["server_id"] = server.GetProperty("server_id").GetString() });
+    CallToolResult stopped = await StopServer(leftover);
     JsonElement exit = stopped.StructuredContent!.Value;
     Console.WriteLine($"stopped {exit.GetProperty("server_id")}: exit_code {exit.GetProperty("exit_code")} ({exit.GetProperty("exit_code_name")})");
 }
 
-Console.WriteLine($"left running: {(await ListServers(surl)).Length}");
+JsonElement[] stillRunning = await ListServers(surl);
+Console.WriteLine($"left running: {stillRunning.Length}");
 
-switch (which)
+return scenario switch
 {
-    case "fetch":
-        return await Fetch(leftovers[0].GetProperty("bound_urls")[0].GetString()!);
-    case "stop-again":
-        CallToolResult again = await surl.CallToolAsync("stop_server", new Dictionary<string, object?> { ["server_id"] = leftovers[0].GetProperty("server_id").GetString() });
-        Console.WriteLine(again.Content.OfType<TextContentBlock>().Single().Text);
-        Console.WriteLine($"tool error: {(again.IsError == true ? "yes" : "no")}");
-        return again.IsError == true ? 1 : 0;
-    default:
-        return 0;
+    "fetch" => await Fetch(leftovers[0].GetProperty("bound_urls")[0].GetString()!),
+    "stop-again" => await StopAgain(leftovers[0]),
+    _ => 0,
+};
+
+async Task CompareWithASecondHost()
+{
+    await using McpClient secondHost = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+    JsonElement[] firstHostServers = await ListServers(surl);
+    JsonElement[] secondHostServers = await ListServers(secondHost);
+    Console.WriteLine($"first host runs {firstHostServers.Length}; a second host runs {secondHostServers.Length}");
+}
+
+// The second host ends before this returns, so the URL names a server whose host is gone.
+async Task<string> StartAServerOnAHostThatEnds()
+{
+    await using McpClient secondHost = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+    CallToolResult started = await StartHttpServer(secondHost);
+    string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+    Console.WriteLine($"second host started a server on {url}, then ended");
+    return url;
+}
+
+async Task<int> StopAgain(JsonElement alreadyStopped)
+{
+    CallToolResult again = await StopServer(alreadyStopped);
+    bool isToolError = again.IsError == true;
+    Console.WriteLine(again.Content.OfType<TextContentBlock>().Single().Text);
+    Console.WriteLine($"tool error: {(isToolError ? "yes" : "no")}");
+    return isToolError ? 1 : 0;
+}
+
+static async Task<CallToolResult> StartHttpServer(McpClient host)
+{
+    return await host.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "http://127.0.0.1:0" },
+    });
+}
+
+async Task<CallToolResult> StopServer(JsonElement server)
+{
+    return await surl.CallToolAsync("stop_server", new Dictionary<string, object?>
+    {
+        ["server_id"] = server.GetProperty("server_id").GetString(),
+    });
 }
 
 // Every server a surl-mcp host started and still runs.
 static async Task<JsonElement[]> ListServers(McpClient host)
 {
     CallToolResult listed = await host.CallToolAsync("list_servers", new Dictionary<string, object?>());
-    return listed.StructuredContent!.Value.GetProperty("servers").EnumerateArray().Select(s => s.Clone()).ToArray();
+    return listed.StructuredContent!.Value
+        .GetProperty("servers")
+        .EnumerateArray()
+        .Select(server => server.Clone())
+        .ToArray();
 }
 
 // A fetch with curl-mcp's transfer; it answers in text, as JSON.
@@ -92,14 +122,25 @@ async Task<int> Fetch(string url)
     CallToolResult result = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = url });
     JsonElement answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
     JsonElement failure = answer.GetProperty("failure");
-    Console.WriteLine(failure.ValueKind == JsonValueKind.Null
-        ? $"statusCode: {answer.GetProperty("statusCode")}"
-        : $"statusCode: null, failure: {failure.GetProperty("kind")}, exitCode {failure.GetProperty("exitCode")}");
+    if (failure.ValueKind == JsonValueKind.Null)
+    {
+        Console.WriteLine($"statusCode: {answer.GetProperty("statusCode")}");
+    }
+    else
+    {
+        Console.WriteLine($"statusCode: null, failure: {failure.GetProperty("kind")}, exitCode {failure.GetProperty("exitCode")}");
+    }
+
     return result.IsError == true ? 1 : 0;
 }
 
-Task<McpClient> StartSurlMcp() => McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
+async Task<McpClient> StartHost(string command, string rootVariable)
 {
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}

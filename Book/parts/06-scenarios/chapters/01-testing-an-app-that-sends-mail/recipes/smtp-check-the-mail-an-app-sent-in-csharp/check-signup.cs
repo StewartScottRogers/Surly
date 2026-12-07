@@ -16,44 +16,86 @@ using Curl.Api;
 using Curl.Api.Errors;
 using Surl.Api;
 
-string mode = args.Length > 0 ? args[0] : "right";
+string scenario = args.Length > 0 ? args[0] : "right";
 
 // The server: SMTP and IMAP on free ports over one mail store, serving example.com.
 var options = new SurlServerOptions
 {
     ListenUrls = { "smtp://127.0.0.1:0", "imap://127.0.0.1:0" },
-    AllowPlaintextAuthentication = mode != "no-plaintext",
+    AllowPlaintextAuthentication = scenario != "no-plaintext",
 };
 options.MailDomains.Add("example.com");
 options.Mailboxes.Add("app@example.com:apppass");
 options.Mailboxes.Add("ann@example.com:annpass");
-await using var server = await SurlServer.StartAsync(options);
-Uri smtp = server.BoundUrls[0];
-string imap = $"{server.BoundUrls[1]}";
+await using SurlServer server = await SurlServer.StartAsync(options);
+Uri smtpUrl = server.BoundUrls[0];
+string imapUrl = $"{server.BoundUrls[1]}";
 
-// The app under test sends its sign-up mail, here with its mistakes chosen by the argument.
-string from = mode == "wrong-sender" ? "noreply@example.org" : "app@example.com";
-string to = mode == "wrong-recipient" ? "an@example.com" : "ann@example.com";
-string subject = mode == "wrong-subject" ? "Welcome to Exmaple" : "Welcome to Example";
-using (var app = new SmtpClient(smtp.Host, smtp.Port) { Credentials = new NetworkCredential("app@example.com", "apppass") })
-using (var mail = new MailMessage(from, to, subject, "Thanks for signing up."))
+bool wasSent = SendSignUpMailAsTheApp();
+if (!wasSent)
 {
+    return 1;
+}
+
+string? headerFields = await FetchAnnsFirstHeaderFields();
+if (headerFields is null)
+{
+    return 1;
+}
+
+Dictionary<string, string> receivedFields = ParseHeaderFields(headerFields);
+var expectedFields = new Dictionary<string, string>
+{
+    ["From"] = "app@example.com",
+    ["To"] = "ann@example.com",
+    ["Subject"] = "Welcome to Example",
+};
+
+int wrongFieldCount = 0;
+foreach ((string fieldName, string expectedValue) in expectedFields)
+{
+    string receivedValue = receivedFields.GetValueOrDefault(fieldName, "(none)");
+    if (receivedValue == expectedValue)
+    {
+        Console.WriteLine($"{fieldName}: {receivedValue}");
+        continue;
+    }
+
+    Console.WriteLine($"FAIL: {fieldName} is {receivedValue}, want {expectedValue}");
+    wrongFieldCount++;
+}
+
+return wrongFieldCount == 0 ? 0 : 1;
+
+// The app under test sends its sign-up mail, here with its mistakes chosen by the scenario.
+bool SendSignUpMailAsTheApp()
+{
+    string sender = scenario == "wrong-sender" ? "noreply@example.org" : "app@example.com";
+    string recipient = scenario == "wrong-recipient" ? "an@example.com" : "ann@example.com";
+    string subject = scenario == "wrong-subject" ? "Welcome to Exmaple" : "Welcome to Example";
+
+    using var app = new SmtpClient(smtpUrl.Host, smtpUrl.Port)
+    {
+        Credentials = new NetworkCredential("app@example.com", "apppass"),
+    };
+    using var mail = new MailMessage(sender, recipient, subject, "Thanks for signing up.");
     try
     {
         app.Send(mail);
+        return true;
     }
     catch (SmtpException refused)
     {
         Console.WriteLine($"app could not send: {refused.StatusCode}: {refused.Message}");
-        return 1;
+        return false;
     }
 }
 
 // The test: Ann's first message, only its From, To and Subject fields, over IMAP.
-string fields;
-await using (CurlClient client = CurlClient.Create())
+async Task<string?> FetchAnnsFirstHeaderFields()
 {
-    CurlRequest fetch = new(HttpMethod.Get, $"{imap}INBOX;UID=1;SECTION=HEADER.FIELDS%20(FROM%20TO%20SUBJECT)")
+    await using CurlClient client = CurlClient.Create();
+    CurlRequest fetch = new(HttpMethod.Get, $"{imapUrl}INBOX;UID=1;SECTION=HEADER.FIELDS%20(FROM%20TO%20SUBJECT)")
     {
         Authentication = new CurlAuthenticationOptions { UserName = "ann@example.com", Password = "annpass" },
     };
@@ -61,28 +103,20 @@ await using (CurlClient client = CurlClient.Create())
     {
         CurlResponse response = await client.SendAsync(fetch, CancellationToken.None);
         await using Stream body = response.Body;
-        fields = await new StreamReader(body).ReadToEndAsync();
+        return await new StreamReader(body).ReadToEndAsync();
     }
     catch (CurlException failure)
     {
         Console.WriteLine($"FAIL: no mail for ann@example.com (curl error {(int)failure.Code}: {failure.Message})");
-        return 1;
+        return null;
     }
 }
 
-// Each field the test expects, compared with what arrived.
-var got = fields.Split("\r\n", StringSplitOptions.RemoveEmptyEntries)
-    .Select(line => line.Split(": ", 2)).ToDictionary(pair => pair[0], pair => pair[1]);
-var want = new Dictionary<string, string>
+// Each "Name: value" line becomes one entry.
+Dictionary<string, string> ParseHeaderFields(string fields)
 {
-    ["From"] = "app@example.com", ["To"] = "ann@example.com", ["Subject"] = "Welcome to Example",
-};
-int wrong = 0;
-foreach ((string name, string value) in want)
-{
-    string actual = got.GetValueOrDefault(name, "(none)");
-    Console.WriteLine(actual == value ? $"{name}: {actual}" : $"FAIL: {name} is {actual}, want {value}");
-    wrong += actual == value ? 0 : 1;
+    return fields
+        .Split("\r\n", StringSplitOptions.RemoveEmptyEntries)
+        .Select(line => line.Split(": ", 2))
+        .ToDictionary(pair => pair[0], pair => pair[1]);
 }
-
-return wrong == 0 ? 0 : 1;

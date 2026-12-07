@@ -16,153 +16,203 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args[0];
+const string HallTemperature = "plant/hall/temp";
+const string LampTemperature = "plant/lamp/temp";
+const string GardenTemperature = "garden/temp";
+const string LampLogin = "lamp:s3cret";
+const string NoLogin = "";
+
+string scenario = args[0];
 string version = args.Length > 1 ? args[1] : "mqtt";
-bool accounts = which is "login" or "wrong-password" or "no-login" or "clear-password";
+bool needsAccounts = scenario is "login" or "wrong-password" or "no-login" or "clear-password";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
-
-// One broker, two listeners: bound_urls[0] is MQTT 3.1.1 and [1] is MQTT 5, on one bus. --topic keeps what a device
-// publishes under plant, and --mqtt5-disconnect-after-retained ends an MQTT 5 subscription once it has been sent.
-var arguments = new List<string> { "--topic", "plant/#;retain", "--mqtt5-disconnect-after-retained" };
-if (accounts)
-{
-    arguments.AddRange(["--user", "lamp:s3cret"]);
-    if (which != "clear-password") arguments.Add("--allow-plaintext-auth");
-}
-else
-{
-    arguments.Add("--allow-anonymous");
-}
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "mqtt://127.0.0.1:0", "mqtt5://127.0.0.1:0" },
-    ["arguments"] = arguments,
+    ["arguments"] = BuildSurlArguments(),
 });
-string server = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string oldUrl = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
-string newUrl = started.StructuredContent!.Value.GetProperty("bound_urls")[1].GetString()!;
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string oldDeviceUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
+string newDeviceUrl = startedServer.GetProperty("bound_urls")[1].GetString()!;
 long lastSequence = 0;
-string topic = "plant/hall/temp";
 
-switch (which)
+switch (scenario)
 {
     case "old-to-new":
-        await Publish("mqtt", oldUrl + topic, "68");
-        await Subscribe("mqtt5", newUrl + topic);
-        await Read(topic);
+        await Publish("mqtt", oldDeviceUrl + HallTemperature, "68");
+        await Subscribe("mqtt5", newDeviceUrl + HallTemperature);
+        await ReportRetained(HallTemperature);
         break;
     case "new-to-old":
-        await Publish("mqtt5", newUrl + topic, "71");
-        await Subscribe("mqtt", oldUrl + topic);
+        await Publish("mqtt5", newDeviceUrl + HallTemperature, "71");
+        await Subscribe("mqtt", oldDeviceUrl + HallTemperature);
         break;
     case "replaced":
-        await Publish("mqtt5", newUrl + topic, "71");
-        await Publish("mqtt", oldUrl + topic, "72");
-        await Subscribe("mqtt5", newUrl + topic);
+        await Publish("mqtt5", newDeviceUrl + HallTemperature, "71");
+        await Publish("mqtt", oldDeviceUrl + HallTemperature, "72");
+        await Subscribe("mqtt5", newDeviceUrl + HallTemperature);
         break;
     case "clear":
-        await Publish("mqtt", oldUrl + topic, "71");
-        await Publish("mqtt5", newUrl + topic, "");
-        await Subscribe("mqtt", oldUrl + topic);
-        await Read(topic);
+        await Publish("mqtt", oldDeviceUrl + HallTemperature, "71");
+        await Publish("mqtt5", newDeviceUrl + HallTemperature, "");
+        await Subscribe("mqtt", oldDeviceUrl + HallTemperature);
+        await ReportRetained(HallTemperature);
         break;
     case "outside":
-        await Publish("mqtt5", newUrl + "garden/temp", "5");
-        await Subscribe("mqtt", oldUrl + "garden/temp");
-        await Read("garden/temp");
+        await Publish("mqtt5", newDeviceUrl + GardenTemperature, "5");
+        await Subscribe("mqtt", oldDeviceUrl + GardenTemperature);
+        await ReportRetained(GardenTemperature);
         break;
     case "login":
-        await Publish("mqtt", oldUrl + "plant/lamp/temp", "21", "lamp:s3cret");
-        await Subscribe("mqtt5", newUrl + "plant/lamp/temp", "lamp:s3cret");
+        await Publish("mqtt", oldDeviceUrl + LampTemperature, "21", LampLogin);
+        await Subscribe("mqtt5", newDeviceUrl + LampTemperature, LampLogin);
         break;
     default:
-        string login = which == "no-login" ? "" : which == "wrong-password" ? "lamp:wrong" : "lamp:s3cret";
-        await Publish(version, (version == "mqtt5" ? newUrl : oldUrl) + "plant/lamp/temp", "1", login);
-        await Read("plant/lamp/temp");
+        await PublishWithTheScenariosLogin();
         break;
 }
 
 return 0;
 
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+// One broker, two listeners: bound_urls[0] is MQTT 3.1.1 and [1] is MQTT 5, on one bus. --topic keeps what a device
+// publishes under plant, and --mqtt5-disconnect-after-retained ends an MQTT 5 subscription once it has been sent.
+List<string> BuildSurlArguments()
+{
+    var surlArguments = new List<string> { "--topic", "plant/#;retain", "--mqtt5-disconnect-after-retained" };
+    if (!needsAccounts)
+    {
+        surlArguments.Add("--allow-anonymous");
+        return surlArguments;
+    }
+
+    surlArguments.AddRange(["--user", LampLogin]);
+    bool shouldAllowPlaintextPasswords = scenario != "clear-password";
+    if (shouldAllowPlaintextPasswords)
+    {
+        surlArguments.Add("--allow-plaintext-auth");
+    }
+
+    return surlArguments;
+}
+
+// wrong-password, no-login and clear-password: one publish on the chosen version, then what the broker kept.
+async Task PublishWithTheScenariosLogin()
+{
+    string login = scenario switch
+    {
+        "no-login" => NoLogin,
+        "wrong-password" => "lamp:wrong",
+        _ => LampLogin,
+    };
+    string deviceUrl = version == "mqtt5" ? newDeviceUrl : oldDeviceUrl;
+    await Publish(version, deviceUrl + LampTemperature, "1", login);
+    await ReportRetained(LampTemperature);
+}
+
 // read_retained_message answers topic, qos and text, or retained false, which is a result and not an error.
-async Task Read(string path)
+async Task ReportRetained(string topic)
 {
     CallToolResult result = await surl.CallToolAsync("read_retained_message", new Dictionary<string, object?>
     {
-        ["server_id"] = server, ["topic"] = path,
+        ["server_id"] = serverId,
+        ["topic"] = topic,
     });
-    JsonElement kept = result.StructuredContent!.Value;
-    Console.WriteLine(kept.TryGetProperty("text", out JsonElement text)
-        ? $"{path}: text {text.GetString()}, qos {kept.GetProperty("qos")}"
-        : $"{path}: nothing retained");
+    JsonElement retained = result.StructuredContent!.Value;
+    if (!retained.TryGetProperty("text", out JsonElement text))
+    {
+        Console.WriteLine($"{topic}: nothing retained");
+        return;
+    }
+
+    Console.WriteLine($"{topic}: text {text.GetString()}, qos {retained.GetProperty("qos")}");
 }
 
-async Task Publish(string label, string url, string message, string login = "")
+static string[] WithLogin(string login, params string[] curlArguments) =>
+    login == NoLogin ? curlArguments : ["-u", login, .. curlArguments];
+
+async Task Publish(string versionLabel, string url, string message, string login = NoLogin)
 {
-    JsonElement answer = await Curl(login == "" ? ["-d", message, url] : ["-u", login, "-d", message, url]);
+    JsonElement answer = await RunCurl(WithLogin(login, "-d", message, url));
     string sent = message == "" ? "an empty message" : message;
     string error = answer.GetProperty("standardError").GetProperty("content").GetString()!.TrimEnd();
-    Console.WriteLine($"curl {label} publish {sent}: exit {answer.GetProperty("exitCode")}{(error == "" ? "" : $" ({error})")}");
+    string errorNote = error == "" ? "" : $" ({error})";
+    Console.WriteLine($"curl {versionLabel} publish {sent}: exit {answer.GetProperty("exitCode")}{errorNote}");
+}
+
+async Task Subscribe(string versionLabel, string url, string login = NoLogin)
+{
+    JsonElement answer = await RunCurl(WithLogin(login, url));
+    string output = answer.GetProperty("standardOutput").GetProperty("content").GetString()!;
+    string seen = DescribeSubscriberOutput(versionLabel, output);
+    Console.WriteLine($"curl {versionLabel} subscribe: exit {answer.GetProperty("exitCode")}, {seen}");
 }
 
 // An MQTT 5 subscriber is written the payload alone; an MQTT 3.1.1 one the topic's length in two bytes, the topic, then the payload.
-async Task Subscribe(string label, string url, string login = "")
+static string DescribeSubscriberOutput(string versionLabel, string output)
 {
-    JsonElement answer = await Curl(login == "" ? [url] : ["-u", login, url]);
-    string output = answer.GetProperty("standardOutput").GetProperty("content").GetString()!;
-    string seen;
     if (output == "")
     {
-        seen = "nothing";
-    }
-    else if (label == "mqtt")
-    {
-        int length = (output[0] << 8) | output[1];
-        seen = $"length {length}, topic {output.Substring(2, length)}, payload {output[(2 + length)..]}";
-    }
-    else
-    {
-        seen = output;
+        return "nothing";
     }
 
-    Console.WriteLine($"curl {label} subscribe: exit {answer.GetProperty("exitCode")}, {seen}");
+    if (versionLabel != "mqtt")
+    {
+        return output;
+    }
+
+    int topicLength = (output[0] << 8) | output[1];
+    string topic = output.Substring(2, topicLength);
+    string payload = output[(2 + topicLength)..];
+    return $"length {topicLength}, topic {topic}, payload {payload}";
 }
 
 // The curl tool runs curl's own arguments; -s keeps the progress meter out and -S puts an error message back.
-async Task<JsonElement> Curl(string[] curlArguments)
+async Task<JsonElement> RunCurl(string[] curlArguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
         ["args"] = new[] { "-s", "-S" }.Concat(curlArguments).ToArray(),
     });
-    JsonElement answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement.Clone();
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    JsonElement answer = JsonDocument.Parse(answerText).RootElement.Clone();
+    await WaitForTheBrokerToEndTheConnection();
+    return answer;
+}
 
-    // A QoS 0 publish is not acknowledged, so curl can return before the broker has kept it. The broker
-    // records the end of each client's connection, after what it sent is applied: wait for that, not a sleep.
+// A QoS 0 publish is not acknowledged, so curl can return before the broker has kept it. The broker
+// records the end of each client's connection, after what it sent is applied: wait for that, not a sleep.
+async Task WaitForTheBrokerToEndTheConnection()
+{
     CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
     {
-        ["server_id"] = server, ["after_sequence"] = lastSequence, ["kinds"] = new[] { "exchange_ended" }, ["timeout_ms"] = 10000,
+        ["server_id"] = serverId,
+        ["after_sequence"] = lastSequence,
+        ["kinds"] = new[] { "exchange_ended" },
+        ["timeout_ms"] = 10000,
     });
     JsonElement found = waited.StructuredContent!.Value;
-    JsonElement ended = found.TryGetProperty("event", out JsonElement inner) ? inner : found;
+    JsonElement ended = found.TryGetProperty("event", out JsonElement wrappedEvent) ? wrappedEvent : found;
     if (!ended.TryGetProperty("sequence", out JsonElement sequence))
     {
         throw new TimeoutException("the broker did not end curl's connection in 10 s");
     }
 
     lastSequence = sequence.GetInt64();
-    return answer;
 }

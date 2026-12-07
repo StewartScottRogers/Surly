@@ -13,53 +13,74 @@ using System.Net;
 using System.Net.Mail;
 using Surl.Api;
 
-string mode = args.Length > 0 ? args[0] : "stray";
+string scenario = args.Length > 0 ? args[0] : "stray";
+bool hasMailDomain = scenario != "no-domain";
+
+SurlServerOptions options = ServerOptions();
+await using SurlServer server = await SurlServer.StartAsync(options);
+Uri smtpUrl = server.BoundUrls[0];
+
+string recipients = RecipientsFor(scenario);
+bool wasRefused = SendWelcomeMailAsTheApp(recipients);
+
+// What the server stored for ann, read with no client.
+if (hasMailDomain)
+{
+    IEnumerable<SurlMailboxInfo> annsMailboxes = await server.Mail.ListMailboxesAsync("ann@example.com");
+    SurlMailboxInfo inbox = annsMailboxes.Single();
+    Console.WriteLine($"messages for ann: {inbox.MessageCount}");
+}
+
+return wasRefused ? 1 : 0;
 
 // The server: SMTP on a free port, mail for example.com only, a mailbox for the app and one for ann.
 // no-domain shows the same test against a server with no mail domain, only an account.
-var options = new SurlServerOptions { ListenUrls = { "smtp://127.0.0.1:0" }, AllowPlaintextAuthentication = true };
-if (mode == "no-domain")
+SurlServerOptions ServerOptions()
 {
-    options.Accounts.Add(new SurlAccount("app@example.com", "apppass"));
-}
-else
-{
-    options.MailDomains.Add("example.com");
-    options.Mailboxes.Add("app@example.com:apppass");
-    options.Mailboxes.Add("ann@example.com:annpass");
+    var serverOptions = new SurlServerOptions
+    {
+        ListenUrls = { "smtp://127.0.0.1:0" },
+        AllowPlaintextAuthentication = true,
+    };
+    if (!hasMailDomain)
+    {
+        serverOptions.Accounts.Add(new SurlAccount("app@example.com", "apppass"));
+        return serverOptions;
+    }
+
+    serverOptions.MailDomains.Add("example.com");
+    serverOptions.Mailboxes.Add("app@example.com:apppass");
+    serverOptions.Mailboxes.Add("ann@example.com:annpass");
+    return serverOptions;
 }
 
-await using var server = await SurlServer.StartAsync(options);
-Uri smtp = server.BoundUrls[0];
+string RecipientsFor(string scenarioName)
+{
+    return scenarioName switch
+    {
+        "own-domain" => "ann@example.com",
+        "mixed" => "ann@example.com,carol@elsewhere.org",
+        _ => "carol@elsewhere.org",
+    };
+}
 
-// The app under test: SmtpClient, logged in, mailing the recipients the case chooses.
-string recipients = mode switch
+// The app under test: SmtpClient, logged in, mailing the recipients the scenario chooses.
+bool SendWelcomeMailAsTheApp(string recipientList)
 {
-    "own-domain" => "ann@example.com",
-    "mixed" => "ann@example.com,carol@elsewhere.org",
-    _ => "carol@elsewhere.org",
-};
-int result = 0;
-using (var app = new SmtpClient(smtp.Host, smtp.Port) { Credentials = new NetworkCredential("app@example.com", "apppass") })
-{
+    using var app = new SmtpClient(smtpUrl.Host, smtpUrl.Port)
+    {
+        Credentials = new NetworkCredential("app@example.com", "apppass"),
+    };
     try
     {
-        app.Send("app@example.com", recipients, "Welcome", "Thanks for signing up.");
-        Console.WriteLine($"sent to {recipients}");
+        app.Send("app@example.com", recipientList, "Welcome", "Thanks for signing up.");
+        Console.WriteLine($"sent to {recipientList}");
+        return false;
     }
     catch (SmtpFailedRecipientException refused)
     {
         // The test fails here: the server named the recipient it would not take.
         Console.WriteLine($"FAIL: refused {refused.FailedRecipient}: {refused.Message}");
-        result = 1;
+        return true;
     }
 }
-
-// What the server stored for ann, read with no client.
-if (mode != "no-domain")
-{
-    SurlMailboxInfo inbox = (await server.Mail.ListMailboxesAsync("ann@example.com")).Single();
-    Console.WriteLine($"messages for ann: {inbox.MessageCount}");
-}
-
-return result;

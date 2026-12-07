@@ -13,7 +13,7 @@ using Curl.Api;
 using Curl.Api.Errors;
 using Surl.Api;
 
-string which = args.Length > 0 ? args[0] : "restore";
+string scenario = args.Length > 0 ? args[0] : "restore";
 
 // Redis, the directory and DNS in one server; the directory answers a client that gives no name.
 var options = new SurlServerOptions
@@ -21,10 +21,10 @@ var options = new SurlServerOptions
     ListenUrls = { "redis://127.0.0.1:0", "ldap://127.0.0.1:0", "dns://127.0.0.1:0" },
     AllowAnonymous = true,
 };
-await using var server = await SurlServer.StartAsync(options);
-string redis = server.BoundUrls[0].ToString();
-string ldap = server.BoundUrls[1].ToString();
-string dns = server.BoundUrls[2].ToString();
+await using SurlServer server = await SurlServer.StartAsync(options);
+string redisUrl = server.BoundUrls[0].ToString();
+string ldapUrl = server.BoundUrls[1].ToString();
+string dnsUrl = server.BoundUrls[2].ToString();
 await using CurlClient client = CurlClient.Create();
 
 await Seed();
@@ -35,29 +35,44 @@ SurlSnapshot snapshot = await server.SnapshotAsync();
 await Change();
 Console.WriteLine($"after the test: {await Show()}");
 
-switch (which)
+switch (scenario)
 {
     case "reset":
-        await server.ResetAsync();
-        Console.WriteLine($"after ResetAsync: {await Show()}");
-        await Seed();
-        Console.WriteLine($"seeded again: {await Show() == baseline}");
+        await ResetAndSeedAgain();
         return 0;
     case "twice":
-        await server.RestoreAsync(snapshot);
-        Console.WriteLine($"first restore is the baseline: {await Show() == baseline}");
-        await Change();
-        await server.RestoreAsync(snapshot);
-        Console.WriteLine($"second restore is the baseline: {await Show() == baseline}");
+        await ChangeAndRestoreTwice();
         return 0;
     case "no-restore":
-        Console.WriteLine($"next test finds the baseline: {await Show() == baseline}");
+        Console.WriteLine($"next test finds the baseline: {await IsAtTheBaseline()}");
         return 1;
     default:
         await server.RestoreAsync(snapshot);
         Console.WriteLine($"after RestoreAsync: {await Show()}");
-        Console.WriteLine($"back at the baseline: {await Show() == baseline}");
+        Console.WriteLine($"back at the baseline: {await IsAtTheBaseline()}");
         return 0;
+}
+
+async Task ResetAndSeedAgain()
+{
+    await server.ResetAsync();
+    Console.WriteLine($"after ResetAsync: {await Show()}");
+    await Seed();
+    Console.WriteLine($"seeded again: {await IsAtTheBaseline()}");
+}
+
+async Task ChangeAndRestoreTwice()
+{
+    await server.RestoreAsync(snapshot);
+    Console.WriteLine($"first restore is the baseline: {await IsAtTheBaseline()}");
+    await Change();
+    await server.RestoreAsync(snapshot);
+    Console.WriteLine($"second restore is the baseline: {await IsAtTheBaseline()}");
+}
+
+async Task<bool> IsAtTheBaseline()
+{
+    return await Show() == baseline;
 }
 
 // What every test starts from: one key, a tree of two entries and one zone.
@@ -103,13 +118,20 @@ async Task Change()
 }
 
 // The three stores as a client sees them: the key and the key count, the entries under the root, two names.
-async Task<string> Show() =>
-    $"greeting {await Redis("GET/greeting")}, keys {await Redis("DBSIZE")}, directory {await Entries()}, "
-    + $"www.example.test {await Lookup("www.example.test")}, www.other.test {await Lookup("www.other.test")}";
+async Task<string> Show()
+{
+    string greeting = await Redis("GET/greeting");
+    string keyCount = await Redis("DBSIZE");
+    string directory = await Entries();
+    string exampleAddress = await Lookup("www.example.test");
+    string otherAddress = await Lookup("www.other.test");
+    return $"greeting {greeting}, keys {keyCount}, directory {directory}, "
+        + $"www.example.test {exampleAddress}, www.other.test {otherAddress}";
+}
 
 async Task<string> Redis(string command)
 {
-    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, redis + command), CancellationToken.None);
+    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, redisUrl + command), CancellationToken.None);
     await using Stream body = response.Body;
     string text = (await new StreamReader(body).ReadToEndAsync()).TrimEnd('\n');
     return text == "" ? "null" : text;
@@ -118,7 +140,7 @@ async Task<string> Redis(string command)
 // Entries under the root, an anonymous search (curl's -u :). A tree with no root is curl exit 39.
 async Task<string> Entries()
 {
-    var search = new CurlRequest(HttpMethod.Get, $"{ldap}dc=example,dc=com?cn?sub?(objectClass=*)")
+    var search = new CurlRequest(HttpMethod.Get, $"{ldapUrl}dc=example,dc=com?cn?sub?(objectClass=*)")
     {
         Authentication = new CurlAuthenticationOptions { UserPassword = ":" },
     };
@@ -127,7 +149,8 @@ async Task<string> Entries()
         CurlResponse response = await client.SendAsync(search, CancellationToken.None);
         await using Stream body = response.Body;
         string text = await new StreamReader(body).ReadToEndAsync();
-        return $"{Regex.Matches(text, "DN: ").Count} entries";
+        int entryCount = Regex.Matches(text, "DN: ").Count;
+        return $"{entryCount} entries";
     }
     catch (CurlException failure)
     {
@@ -138,10 +161,15 @@ async Task<string> Entries()
 // One A lookup: the status from the header line and the address from the answer line, if there is one.
 async Task<string> Lookup(string name)
 {
-    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{dns}{name}?type=A"), CancellationToken.None);
+    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{dnsUrl}{name}?type=A"), CancellationToken.None);
     await using Stream body = response.Body;
     string text = await new StreamReader(body).ReadToEndAsync();
     string status = Regex.Match(text, @"status: (\w+)").Groups[1].Value;
     Match address = Regex.Match(text, @"\tA\t(\S+)");
-    return address.Success ? $"{status} {address.Groups[1].Value}" : status;
+    if (!address.Success)
+    {
+        return status;
+    }
+
+    return $"{status} {address.Groups[1].Value}";
 }

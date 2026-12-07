@@ -15,20 +15,12 @@ using System.Text.RegularExpressions;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "chaos";
+string scenario = args.Length > 0 ? args[0] : "chaos";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // SMTP for example.com: the shop's mailbox and Ann's.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -36,41 +28,22 @@ CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary
     ["listen_urls"] = new[] { "smtp://127.0.0.1:0" },
     ["arguments"] = new[] { "--mail-domain", "example.com", "--mailbox", "shop@example.com:shoppass", "--mailbox", "ann@example.com:annpass" },
 });
-string id = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string smtp = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
-string[] retries = ["--retry", "3", "--retry-all-errors", "--retry-delay", "1"];
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string smtpUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
+string[] retryOptions = ["--retry", "3", "--retry-all-errors", "--retry-delay", "1"];
 
-if (which == "no-retry")
+if (scenario == "no-retry")
 {
     await AddFault("error;scheme=smtp;command=RCPT;reply=451 4.3.0 try later;times=1");
-    await Send(1, []);
-    await Count(1);
+    await SendOrder(1, []);
+    await CountOrdersNotStoredOnce(1);
     return 0;
 }
 
-if (which == "lost-reply")
+if (scenario == "lost-reply")
 {
-    // A clean send first; its record gives the bytes the server sends up to the 354 that asks for the message.
-    await Send(1, retries);
-    long upTo354 = 0;
-    foreach (JsonElement chunk in (await Surl("get_exchanges", new() { ["scheme"] = "smtp" })).StructuredContent!.Value.GetProperty("exchanges")[0].GetProperty("chunks").EnumerateArray())
-    {
-        if (chunk.GetProperty("direction").GetString() == "sent")
-        {
-            string data = chunk.GetProperty("data").GetString()!;
-            upTo354 += Encoding.UTF8.GetByteCount(data);
-            if (data.StartsWith("354"))
-            {
-                break;
-            }
-        }
-    }
-
-    // Cut the next connection one byte into the reply after the message: stored, but not confirmed.
-    await AddFault($"drop;scheme=smtp;after-bytes={upTo354 + 1};times=1", close: "graceful");
-    await Send(2, retries);
-    int twice = await Count(2);
-    return twice == 0 ? 0 : 1;
+    return await LoseTheConfirmationOfASecondOrder();
 }
 
 // The chaos: the next MAIL held 2 seconds, the next DATA's connection dropped, the next RCPT answered 451.
@@ -80,53 +53,135 @@ await AddFault("error;scheme=smtp;command=RCPT;reply=451 4.3.0 try later;times=1
 
 for (int order = 1; order <= 3; order++)
 {
-    await Send(order, retries);
+    await SendOrder(order, retryOptions);
 }
 
-if (which == "faults")
+if (scenario == "faults")
 {
-    JsonElement events = (await Surl("get_events", new() { ["kinds"] = new[] { "fault_applied" } })).StructuredContent!.Value.GetProperty("events");
-    Console.WriteLine($"faults applied: {string.Join(", ", events.EnumerateArray().Select(e => $"{e.GetProperty("rule_id").GetString()} {e.GetProperty("fault_kind").GetString()}"))}");
-    JsonElement left = (await Surl("list_faults", new())).StructuredContent!.Value.GetProperty("faults");
-    Console.WriteLine($"remaining: {string.Join(", ", left.EnumerateArray().Select(f => $"{f.GetProperty("fault_id").GetString()} {f.GetProperty("remaining").GetRawText()}"))}");
+    await PrintFaultsAppliedAndRemaining();
     return 0;
 }
 
-int wrong = await Count(3);
-Console.WriteLine(wrong == 0 ? "every order arrived exactly once" : $"{wrong} order(s) did not arrive exactly once");
-return wrong == 0 ? 0 : 1;
+int wrongOrderCount = await CountOrdersNotStoredOnce(3);
+bool didEveryOrderArriveOnce = wrongOrderCount == 0;
+Console.WriteLine(didEveryOrderArriveOnce ? "every order arrived exactly once" : $"{wrongOrderCount} order(s) did not arrive exactly once");
+return didEveryOrderArriveOnce ? 0 : 1;
+
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+async Task<int> LoseTheConfirmationOfASecondOrder()
+{
+    // A clean send first; its record gives the bytes the server sends up to the 354 that asks for the message.
+    await SendOrder(1, retryOptions);
+    long bytesUpToThe354 = await CountBytesSentUpToThe354();
+
+    // Cut the next connection one byte into the reply after the message: stored, but not confirmed.
+    await AddFault($"drop;scheme=smtp;after-bytes={bytesUpToThe354 + 1};times=1", close: "graceful");
+    await SendOrder(2, retryOptions);
+    int ordersNotStoredOnce = await CountOrdersNotStoredOnce(2);
+    return ordersNotStoredOnce == 0 ? 0 : 1;
+}
+
+async Task<long> CountBytesSentUpToThe354()
+{
+    CallToolResult recorded = await CallSurl("get_exchanges", new() { ["scheme"] = "smtp" });
+    JsonElement firstExchange = recorded.StructuredContent!.Value.GetProperty("exchanges")[0];
+    IEnumerable<string> sentData = firstExchange.GetProperty("chunks").EnumerateArray()
+        .Where(chunk => chunk.GetProperty("direction").GetString() == "sent")
+        .Select(chunk => chunk.GetProperty("data").GetString()!);
+
+    long bytesSent = 0;
+    foreach (string data in sentData)
+    {
+        bytesSent += Encoding.UTF8.GetByteCount(data);
+        if (data.StartsWith("354"))
+        {
+            break;
+        }
+    }
+
+    return bytesSent;
+}
+
+async Task PrintFaultsAppliedAndRemaining()
+{
+    CallToolResult eventsResult = await CallSurl("get_events", new() { ["kinds"] = new[] { "fault_applied" } });
+    IEnumerable<string> faultsApplied = eventsResult.StructuredContent!.Value.GetProperty("events").EnumerateArray()
+        .Select(applied => $"{applied.GetProperty("rule_id").GetString()} {applied.GetProperty("fault_kind").GetString()}");
+    Console.WriteLine($"faults applied: {string.Join(", ", faultsApplied)}");
+
+    CallToolResult faultsResult = await CallSurl("list_faults", new());
+    IEnumerable<string> usesRemaining = faultsResult.StructuredContent!.Value.GetProperty("faults").EnumerateArray()
+        .Select(rule => $"{rule.GetProperty("fault_id").GetString()} {rule.GetProperty("remaining").GetRawText()}");
+    Console.WriteLine($"remaining: {string.Join(", ", usesRemaining)}");
+}
 
 // The sender: curl, with or without retries, sending order<n>.eml to Ann.
-async Task Send(int order, string[] retry)
+async Task SendOrder(int order, string[] retries)
 {
-    string[] sendArgs = ["-s", "-S", "--crlf", "-m", "10", "-u", "shop@example.com:shoppass", "--mail-from", "shop@example.com", "--mail-rcpt", "ann@example.com",
-        .. retry, "-T", $"order{order}.eml", "-w", "%{response_code} %{num_retries}", smtp + "shop.example.com"];
-    CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = sendArgs });
-    using JsonDocument answer = JsonDocument.Parse(ran.Content.OfType<TextContentBlock>().Single().Text);
-    string[] written = answer.RootElement.GetProperty("standardOutput").GetProperty("content").GetString()!.Split(' ');
-    Console.WriteLine($"order {order}: curl exit {answer.RootElement.GetProperty("exitCode").GetInt32()}, reply {written[0]}, retries {written[1]}");
+    string[] sendArguments = [
+        "-s", "-S", "--crlf", "-m", "10",
+        "-u", "shop@example.com:shoppass",
+        "--mail-from", "shop@example.com",
+        "--mail-rcpt", "ann@example.com",
+        .. retries,
+        "-T", $"order{order}.eml",
+        "-w", "%{response_code} %{num_retries}",
+        smtpUrl + "shop.example.com"];
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = sendArguments });
+    using JsonDocument answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);
+    JsonElement curlRun = answer.RootElement;
+    string[] replyAndRetries = curlRun.GetProperty("standardOutput").GetProperty("content").GetString()!.Split(' ');
+    Console.WriteLine($"order {order}: curl exit {curlRun.GetProperty("exitCode").GetInt32()}, reply {replyAndRetries[0]}, retries {replyAndRetries[1]}");
 }
 
 // The proof: how many messages in Ann's INBOX carry each order's Message-ID. Answers how many orders were not there exactly once.
-async Task<int> Count(int orders)
+async Task<int> CountOrdersNotStoredOnce(int orderCount)
 {
-    var ids = new List<string>();
-    foreach (JsonElement message in (await Surl("list_messages", new() { ["owner"] = "ann@example.com", ["mailbox"] = "INBOX" })).StructuredContent!.Value.GetProperty("messages").EnumerateArray())
+    List<string> storedMessageIds = await ReadStoredMessageIds();
+    int ordersNotStoredOnce = 0;
+    for (int order = 1; order <= orderCount; order++)
     {
-        string text = (await Surl("read_message", new() { ["owner"] = "ann@example.com", ["mailbox"] = "INBOX", ["uid"] = message.GetProperty("uid").GetInt64() }))
-            .StructuredContent!.Value.GetProperty("text").GetString()!;
-        ids.Add(Regex.Match(text, @"^Message-ID: (\S+)", RegexOptions.Multiline | RegexOptions.IgnoreCase).Groups[1].Value);
+        string messageId = $"<order-{order}@shop.example.com>";
+        int copies = storedMessageIds.Count(storedId => storedId == messageId);
+        Console.WriteLine($"{messageId} stored {copies} time(s)");
+        if (copies != 1)
+        {
+            ordersNotStoredOnce++;
+        }
     }
 
-    int wrong = 0;
-    for (int order = 1; order <= orders; order++)
+    return ordersNotStoredOnce;
+}
+
+async Task<List<string>> ReadStoredMessageIds()
+{
+    CallToolResult listed = await CallSurl("list_messages", new() { ["owner"] = "ann@example.com", ["mailbox"] = "INBOX" });
+    JsonElement messages = listed.StructuredContent!.Value.GetProperty("messages");
+    var storedMessageIds = new List<string>();
+    foreach (JsonElement message in messages.EnumerateArray())
     {
-        int n = ids.Count(i => i == $"<order-{order}@shop.example.com>");
-        Console.WriteLine($"<order-{order}@shop.example.com> stored {n} time(s)");
-        wrong += n == 1 ? 0 : 1;
+        CallToolResult read = await CallSurl("read_message", new()
+        {
+            ["owner"] = "ann@example.com",
+            ["mailbox"] = "INBOX",
+            ["uid"] = message.GetProperty("uid").GetInt64(),
+        });
+        string text = read.StructuredContent!.Value.GetProperty("text").GetString()!;
+        Match messageIdHeader = Regex.Match(text, @"^Message-ID: (\S+)", RegexOptions.Multiline | RegexOptions.IgnoreCase);
+        storedMessageIds.Add(messageIdHeader.Groups[1].Value);
     }
 
-    return wrong;
+    return storedMessageIds;
 }
 
 async Task AddFault(string fault, string? close = null)
@@ -137,11 +192,11 @@ async Task AddFault(string fault, string? close = null)
         arguments["close"] = close;
     }
 
-    await Surl("add_fault", arguments);
+    await CallSurl("add_fault", arguments);
 }
 
-async Task<CallToolResult> Surl(string tool, Dictionary<string, object?> arguments)
+async Task<CallToolResult> CallSurl(string tool, Dictionary<string, object?> arguments)
 {
-    arguments["server_id"] = id;
+    arguments["server_id"] = serverId;
     return await surl.CallToolAsync(tool, arguments);
 }

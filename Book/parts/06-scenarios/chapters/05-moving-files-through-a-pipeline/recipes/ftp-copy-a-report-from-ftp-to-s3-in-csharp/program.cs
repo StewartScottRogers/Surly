@@ -12,7 +12,7 @@ using Curl.Api;
 using Curl.Api.Errors;
 using Surl.Api;
 
-string which = args.Length > 0 ? args[0] : "copy";
+string scenario = args.Length > 0 ? args[0] : "copy";
 
 // The FTP server: FTP over TLS from the first byte, plain FTP beside it, one account for the job,
 // and tonight's report with Windows line ends.
@@ -42,34 +42,14 @@ await using CurlClient client = CurlClient.Create();
 var trust = new CurlTlsOptions { Origin = new CurlTlsPeerOptions { CertificateAuthorityBlob = File.ReadAllBytes("server.pem") } };
 
 // The job, as the test runs it: any failure stops it before the upload.
-string source = which == "missing" ? "out/missing.csv" : "out/report.csv";
+string sourcePath = scenario == "missing" ? "out/missing.csv" : "out/report.csv";
 try
 {
-    // Download over FTP: ftps:// is TLS before the login is sent; the plain listener is the second URL.
-    Uri listener = which == "plain" ? ftp.BoundUrls[1] : ftp.BoundUrl;
-    CurlResponse got = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{listener}{source}")
-    {
-        Tls = trust,
-        Authentication = new CurlAuthenticationOptions { UserName = "nightly", Password = "s3cret" },
-    }, CancellationToken.None);
-    var report = new MemoryStream();
-    await using (Stream body = got.Body)
-    {
-        await body.CopyToAsync(report);
-    }
-
+    byte[] report = await DownloadReport();
     Console.WriteLine($"ftp: {report.Length} bytes");
 
-    // Upload to S3: a PUT with a body on an s3:// URL, signed with the key pair.
-    CurlResponse put = await client.SendAsync(new CurlRequest(HttpMethod.Put, "s3://reports/2026-11-20.csv")
-    {
-        Network = new CurlNetworkOptions { ConnectTo = [$"::127.0.0.1:{s3.BoundUrl.Port}"] },
-        Tls = trust,
-        Authentication = new CurlAuthenticationOptions { UserName = "AKIAIOSFODNN7EXAMPLE", Password = "s3cret" },
-        Body = report.ToArray(),
-    }, CancellationToken.None);
-    await put.Body.DisposeAsync();
-    Console.WriteLine($"s3: {put.StatusCode}");
+    int uploadStatus = await UploadToTheBucket(report);
+    Console.WriteLine($"s3: {uploadStatus}");
 }
 catch (CurlException failure)
 {
@@ -77,15 +57,51 @@ catch (CurlException failure)
 }
 
 // The test's check: the object's bytes against the source's, both read from the servers' stores.
-byte[] expected = (await ftp.Files.ReadAsync("/out/report.csv")).Bytes.ToArray();
+byte[] sourceBytes = (await ftp.Files.ReadAsync("/out/report.csv")).Bytes.ToArray();
 try
 {
-    byte[] stored = (await s3.Files.ReadAsync("/reports/2026-11-20.csv")).Bytes.ToArray();
-    Console.WriteLine($"object: {stored.Length} bytes, {(stored.AsSpan().SequenceEqual(expected) ? "identical to the source" : "DIFFERENT from the source")}");
-    return stored.AsSpan().SequenceEqual(expected) ? 0 : 1;
+    byte[] storedBytes = (await s3.Files.ReadAsync("/reports/2026-11-20.csv")).Bytes.ToArray();
+    bool isIdenticalToSource = storedBytes.AsSpan().SequenceEqual(sourceBytes);
+    string comparison = isIdenticalToSource ? "identical to the source" : "DIFFERENT from the source";
+    Console.WriteLine($"object: {storedBytes.Length} bytes, {comparison}");
+    return isIdenticalToSource ? 0 : 1;
 }
 catch (SurlNotFoundException)
 {
     Console.WriteLine("object: none");
     return 1;
+}
+
+// Download over FTP: ftps:// is TLS before the login is sent; the plain listener is the second URL.
+async Task<byte[]> DownloadReport()
+{
+    Uri listener = scenario == "plain" ? ftp.BoundUrls[1] : ftp.BoundUrl;
+    var request = new CurlRequest(HttpMethod.Get, $"{listener}{sourcePath}")
+    {
+        Tls = trust,
+        Authentication = new CurlAuthenticationOptions { UserName = "nightly", Password = "s3cret" },
+    };
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+    var report = new MemoryStream();
+    await using (Stream body = response.Body)
+    {
+        await body.CopyToAsync(report);
+    }
+
+    return report.ToArray();
+}
+
+// Upload to S3: a PUT with a body on an s3:// URL, signed with the key pair.
+async Task<int> UploadToTheBucket(byte[] report)
+{
+    var request = new CurlRequest(HttpMethod.Put, "s3://reports/2026-11-20.csv")
+    {
+        Network = new CurlNetworkOptions { ConnectTo = [$"::127.0.0.1:{s3.BoundUrl.Port}"] },
+        Tls = trust,
+        Authentication = new CurlAuthenticationOptions { UserName = "AKIAIOSFODNN7EXAMPLE", Password = "s3cret" },
+        Body = report,
+    };
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+    await response.Body.DisposeAsync();
+    return response.StatusCode;
 }

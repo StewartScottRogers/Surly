@@ -14,169 +14,280 @@ using System.Text.RegularExpressions;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args[0];
-bool faulty = which is "runs" or "failed" or "passing";
+string scenario = args[0];
+bool isServerFaulty = scenario is "runs" or "failed" or "passing";
+bool shouldPrintRuns = scenario is "runs" or "real" or "locked";
+int runCount = isServerFaulty ? 3 : 1;
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it. The job uploads nightly.csv from here.
-string here = Directory.GetCurrentDirectory();
+string workingFolder = Directory.GetCurrentDirectory();
 File.WriteAllText("nightly.csv", "id,total\n1,42\n");
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
 // surl-mcp: the stand-in, with two fault rules spent once each on the faulty server.
-var serverArguments = new List<string>();
-if (which != "locked") serverArguments.Add("--allow-anonymous");
-if (which != "real") serverArguments.Add("--allow-uploads");
-if (faulty)
-{
-    serverArguments.AddRange(["--fault", "error;scheme=ftp;command=STOR;path=/outbox;reply=451 Local error in processing;times=1"]);
-    serverArguments.AddRange(["--fault", "drop;stage=command;command=RETR;path=/inbox;times=1"]);
-}
-
+List<string> serverArguments = BuildServerArguments(scenario, isServerFaulty);
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "ftp://127.0.0.1:0" },
     ["arguments"] = serverArguments,
-    ["files"] = new Dictionary<string, string> { ["outbox/README.txt"] = "Uploads land here.\n", ["inbox/orders.csv"] = "order,qty\n7,3\n" },
+    ["files"] = new Dictionary<string, string>
+    {
+        ["outbox/README.txt"] = "Uploads land here.\n",
+        ["inbox/orders.csv"] = "order,qty\n7,3\n",
+    },
 });
-string server = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string serverUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 
 // The job runs three times on the faulty server, once on the others.
-for (int run = 1; run <= (faulty ? 3 : 1); run++)
+for (int run = 1; run <= runCount; run++)
 {
-    string result = await Job();
-    if (which is "runs" or "real" or "locked") Console.WriteLine($"run {run}: {result}");
+    string result = await RunJobAsync();
+    if (shouldPrintRuns)
+    {
+        Console.WriteLine($"run {run}: {result}");
+    }
 }
 
-await Settled();
+await WaitForRecordToSettleAsync();
 
-switch (which)
+switch (scenario)
 {
     case "failed":
     case "real":
-        await Failed();
+        await ReportFailedSessionsAsync();
         break;
     case "passing":
-        int sent = (await Exchanges()).Count(x => Commands(x).Contains("STOR nightly.csv"));
-        Console.WriteLine($"{sent} sessions sent STOR nightly.csv");
+        await ReportSessionsThatSentTheUploadAsync();
         break;
 }
 
 return 0;
 
-// The FTP job: uploads nightly.csv to outbox/, then fetches inbox/orders.csv. A failed step ends the run.
-async Task<string> Job()
+static List<string> BuildServerArguments(string scenario, bool isServerFaulty)
 {
-    string failed = await Curl(["-sS", "-T", "nightly.csv", url + "outbox/nightly.csv"]);
-    if (failed != "") return failed;
-    failed = await Curl(["-sS", "-o", "orders.csv", url + "inbox/orders.csv"]);
-    return failed != "" ? failed : "passed";
+    List<string> serverArguments = [];
+    if (scenario != "locked")
+    {
+        serverArguments.Add("--allow-anonymous");
+    }
+
+    if (scenario != "real")
+    {
+        serverArguments.Add("--allow-uploads");
+    }
+
+    if (isServerFaulty)
+    {
+        serverArguments.AddRange(["--fault", "error;scheme=ftp;command=STOR;path=/outbox;reply=451 Local error in processing;times=1"]);
+        serverArguments.AddRange(["--fault", "drop;stage=command;command=RETR;path=/inbox;times=1"]);
+    }
+
+    return serverArguments;
+}
+
+// The FTP job: uploads nightly.csv to outbox/, then fetches inbox/orders.csv. A failed step ends the run.
+async Task<string> RunJobAsync()
+{
+    string uploadFailure = await RunCurlAsync(["-sS", "-T", "nightly.csv", serverUrl + "outbox/nightly.csv"]);
+    if (uploadFailure != "")
+    {
+        return uploadFailure;
+    }
+
+    string downloadFailure = await RunCurlAsync(["-sS", "-o", "orders.csv", serverUrl + "inbox/orders.csv"]);
+    if (downloadFailure != "")
+    {
+        return downloadFailure;
+    }
+
+    return "passed";
 }
 
 // The record is kept as exchanges run: wait, with a bound, until every exchange that started has ended.
-async Task Settled()
+async Task WaitForRecordToSettleAsync()
 {
-    for (int tries = 0; tries < 50; tries++)
+    for (int attempt = 0; attempt < 50; attempt++)
     {
-        if ((await Events("exchange_started")).Count == (await Events("exchange_ended")).Count) return;
+        int startedCount = (await GetEventsAsync("exchange_started")).Count;
+        int endedCount = (await GetEventsAsync("exchange_ended")).Count;
+        if (startedCount == endedCount)
+        {
+            return;
+        }
+
         await Task.Delay(200);
     }
 }
 
-// Each session that did not end on a 2xx or 3xx reply to its last command, and the fault rule that acted in it.
-async Task Failed()
+async Task ReportSessionsThatSentTheUploadAsync()
 {
-    List<JsonElement> faults = await Events("fault_applied");
-    bool any = false;
-    foreach (JsonElement exchange in await Exchanges())
+    List<JsonElement> exchanges = await GetExchangesAsync();
+    int uploadSessionCount = exchanges.Count(exchange => ReadCommands(exchange).Contains("STOR nightly.csv"));
+    Console.WriteLine($"{uploadSessionCount} sessions sent STOR nightly.csv");
+}
+
+// Each session that did not end on a 2xx or 3xx reply to its last command, and the fault rule that acted in it.
+async Task ReportFailedSessionsAsync()
+{
+    List<JsonElement> appliedFaults = await GetEventsAsync("fault_applied");
+    bool hasFailedSession = false;
+    foreach (JsonElement exchange in await GetExchangesAsync())
     {
-        (string? command, string? reply) = LastWords(exchange);
-        if (command is null || reply is ['2' or '3', ..]) continue;
-        any = true;
-        long id = exchange.GetProperty("exchange_id").GetInt64();
-        Console.WriteLine($"exchange {id}: {command} -> {reply ?? "no reply"}");
-        foreach (JsonElement fault in faults.Where(f => f.GetProperty("exchange_id").GetInt64() == id))
+        (string? lastCommand, string? lastReply) = ReadLastCommandAndReply(exchange);
+        bool hasEndedWell = lastReply is ['2' or '3', ..];
+        if (lastCommand is null || hasEndedWell)
         {
-            Console.WriteLine($"  fault {fault.GetProperty("rule_id")}: {fault.GetProperty("fault_kind")} at {fault.GetProperty("stage")} stage, on {fault.GetProperty("target")}");
+            continue;
         }
+
+        hasFailedSession = true;
+        long exchangeId = exchange.GetProperty("exchange_id").GetInt64();
+        Console.WriteLine($"exchange {exchangeId}: {lastCommand} -> {lastReply ?? "no reply"}");
+        PrintFaultsInExchange(appliedFaults, exchangeId);
     }
 
-    if (!any) Console.WriteLine("no failed session in the record");
+    if (!hasFailedSession)
+    {
+        Console.WriteLine("no failed session in the record");
+    }
+}
+
+static void PrintFaultsInExchange(List<JsonElement> appliedFaults, long exchangeId)
+{
+    IEnumerable<JsonElement> faultsInExchange = appliedFaults
+        .Where(fault => fault.GetProperty("exchange_id").GetInt64() == exchangeId);
+    foreach (JsonElement fault in faultsInExchange)
+    {
+        Console.WriteLine($"  fault {fault.GetProperty("rule_id")}: {fault.GetProperty("fault_kind")} at {fault.GetProperty("stage")} stage, on {fault.GetProperty("target")}");
+    }
 }
 
 // The last command a session sent before QUIT, and the last reply to it, if any. The chunks are in the order they
 // crossed; a file's bytes cross between a 1xx reply and the next reply, and are not commands.
-(string? Command, string? Reply) LastWords(JsonElement exchange)
+static (string? Command, string? Reply) ReadLastCommandAndReply(JsonElement exchange)
 {
-    string? command = null, reply = null;
-    bool inData = false;
-    foreach ((string direction, string text) in Chunks(exchange))
+    string? lastCommand = null;
+    string? lastReply = null;
+    bool isInFileData = false;
+    foreach ((string direction, string text) in ReadChunks(exchange))
     {
-        if (direction == "sent" && Regex.IsMatch(text, @"^[1-5]\d\d "))
+        if (direction == "sent" && IsReply(text))
         {
-            if (command is not null) reply = text.TrimEnd();
-            inData = text[0] == '1';
+            // The greeting comes before any command, so it answers none.
+            lastReply = lastCommand is null ? null : text.TrimEnd();
+            isInFileData = IsPreliminaryReply(text);
+            continue;
         }
-        else if (direction == "received" && !inData)
+
+        if (direction != "received" || isInFileData)
         {
-            foreach (string line in text.Split("\r\n", StringSplitOptions.RemoveEmptyEntries))
-            {
-                if (line == "QUIT") return (command, reply);
-                (command, reply) = (line, null);
-            }
+            continue;
+        }
+
+        string[] lines = SplitLines(text);
+        string? commandBeforeQuit = lines.TakeWhile(line => line != "QUIT").LastOrDefault();
+        if (commandBeforeQuit is not null)
+        {
+            lastCommand = commandBeforeQuit;
+            lastReply = null;
+        }
+
+        if (lines.Contains("QUIT"))
+        {
+            return (lastCommand, lastReply);
         }
     }
 
-    return (command, reply);
+    return (lastCommand, lastReply);
 }
 
 // The commands a session sent, a file's bytes left out.
-List<string> Commands(JsonElement exchange)
+static List<string> ReadCommands(JsonElement exchange)
 {
-    var commands = new List<string>();
-    bool inData = false;
-    foreach ((string direction, string text) in Chunks(exchange))
+    List<string> commands = [];
+    bool isInFileData = false;
+    foreach ((string direction, string text) in ReadChunks(exchange))
     {
-        if (direction == "sent" && Regex.IsMatch(text, @"^[1-5]\d\d ")) inData = text[0] == '1';
-        else if (direction == "received" && !inData) commands.AddRange(text.Split("\r\n", StringSplitOptions.RemoveEmptyEntries));
+        if (direction == "sent" && IsReply(text))
+        {
+            isInFileData = IsPreliminaryReply(text);
+        }
+        else if (direction == "received" && !isInFileData)
+        {
+            commands.AddRange(SplitLines(text));
+        }
     }
 
     return commands;
 }
 
-IEnumerable<(string Direction, string Text)> Chunks(JsonElement exchange) => exchange.GetProperty("chunks").EnumerateArray()
-    .Select(c => (c.GetProperty("direction").GetString()!, c.GetProperty("data").GetString()!));
+static IEnumerable<(string Direction, string Text)> ReadChunks(JsonElement exchange) => exchange
+    .GetProperty("chunks")
+    .EnumerateArray()
+    .Select(chunk => (chunk.GetProperty("direction").GetString()!, chunk.GetProperty("data").GetString()!));
+
+static bool IsReply(string text) => Regex.IsMatch(text, @"^[1-5]\d\d ");
+
+// A 1xx reply opens the data transfer: the file's bytes follow until the next reply.
+static bool IsPreliminaryReply(string reply) => reply[0] == '1';
+
+static string[] SplitLines(string text) => text.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
 
 // get_exchanges answers each exchange with its chunks, the bytes in the order they crossed.
-async Task<List<JsonElement>> Exchanges()
+async Task<List<JsonElement>> GetExchangesAsync()
 {
-    CallToolResult result = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = server });
-    return [.. result.StructuredContent!.Value.GetProperty("exchanges").EnumerateArray().Select(x => x.Clone())];
+    CallToolResult result = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = serverId });
+    return result.StructuredContent!.Value
+        .GetProperty("exchanges")
+        .EnumerateArray()
+        .Select(exchange => exchange.Clone())
+        .ToList();
 }
 
 // get_events answers the events kept of one kind, oldest first.
-async Task<List<JsonElement>> Events(string kind)
+async Task<List<JsonElement>> GetEventsAsync(string kind)
 {
-    CallToolResult result = await surl.CallToolAsync("get_events", new Dictionary<string, object?> { ["server_id"] = server, ["kinds"] = new[] { kind } });
-    return [.. result.StructuredContent!.Value.GetProperty("events").EnumerateArray().Select(e => e.Clone())];
+    CallToolResult result = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { kind },
+    });
+    return result.StructuredContent!.Value
+        .GetProperty("events")
+        .EnumerateArray()
+        .Select(serverEvent => serverEvent.Clone())
+        .ToList();
 }
 
 // The curl tool runs curl's own arguments, one list item each, with no shell. A refusal is an answer with a
 // non-zero exitCode, not a failure of the call; this answers "" for exit 0, else the exit code and curl's message.
-async Task<string> Curl(string[] curlArguments)
+async Task<string> RunCurlAsync(string[] curlArguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
-    JsonElement answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    JsonElement error = answer.GetProperty("standardError");
-    string said = error.ValueKind == JsonValueKind.Null ? "" : error.GetProperty("content").GetString()!.Trim();
-    return answer.GetProperty("exitCode").GetInt32() == 0 ? "" : $"exit {answer.GetProperty("exitCode")} {said}";
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    JsonElement answer = JsonDocument.Parse(answerText).RootElement;
+    JsonElement exitCode = answer.GetProperty("exitCode");
+    if (exitCode.GetInt32() == 0)
+    {
+        return "";
+    }
+
+    JsonElement standardError = answer.GetProperty("standardError");
+    bool hasNoMessage = standardError.ValueKind == JsonValueKind.Null;
+    string curlMessage = hasNoMessage ? "" : standardError.GetProperty("content").GetString()!.Trim();
+    return $"exit {exitCode} {curlMessage}";
+}
+
+static async Task<McpClient> StartHostAsync(string hostName, string rootVariable, string rootFolder)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = hostName,
+        Command = hostName,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    });
+    return await McpClient.CreateAsync(transport);
 }

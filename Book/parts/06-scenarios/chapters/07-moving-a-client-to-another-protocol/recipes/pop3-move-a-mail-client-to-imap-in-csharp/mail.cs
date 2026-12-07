@@ -17,8 +17,12 @@ using Curl.Api.Errors;
 using Surl.Api;
 using Surl.Protocol.Abstractions;
 
-string which = args.Length > 0 ? args[0] : "move";
 const string Ann = "ann@example.com";
+const string RightPassword = "s3cret";
+const string WrongPassword = "wrong";
+
+string scenario = args.Length > 0 ? args[0] : "move";
+bool isImapOnly = scenario == "cutover";
 
 // The server: one mail store served over POP3 and IMAP, one mailbox, two orders in it.
 var options = new SurlServerOptions
@@ -27,78 +31,97 @@ var options = new SurlServerOptions
     RecordExchanges = true,
 };
 options.MailDomains.Add("example.com");
-options.Mailboxes.Add(which == "cutover" ? $"{Ann}:s3cret;protocols=smtp,imap" : $"{Ann}:s3cret");
+string mailbox = isImapOnly ? $"{Ann}:{RightPassword};protocols=smtp,imap" : $"{Ann}:{RightPassword}";
+options.Mailboxes.Add(mailbox);
 await using SurlServer server = await SurlServer.StartAsync(options);
-string pop3 = server.BoundUrls[0].ToString();
-string imap = server.BoundUrls[1].ToString();
-for (int n = 1; n <= 2; n++)
+string pop3Root = server.BoundUrls[0].ToString();
+string imapRoot = server.BoundUrls[1].ToString();
+foreach (int orderNumber in new[] { 1, 2 })
 {
-    await server.Mail.DeliverAsync(Ann, Encoding.ASCII.GetBytes($"From: shop@example.com\r\nTo: {Ann}\r\nSubject: Order {n}\r\n\r\norder {n}\r\n"));
+    string order = $"From: shop@example.com\r\nTo: {Ann}\r\nSubject: Order {orderNumber}\r\n\r\norder {orderNumber}\r\n";
+    await server.Mail.DeliverAsync(Ann, Encoding.ASCII.GetBytes(order));
 }
 
-switch (which)
+string firstMessageOverPop3 = $"{pop3Root}1";
+string firstMessageOverImap = $"{imapRoot}INBOX;UID=1";
+string imapSearchAll = $"{imapRoot}INBOX?ALL";
+string imapSearchUnseen = $"{imapRoot}INBOX?UNSEEN";
+
+switch (scenario)
 {
     case "move":
-        string? overPop3 = await Read("over pop3", HttpMethod.Get, $"{pop3}1");
-        string? overImap = await Read("over imap", HttpMethod.Get, $"{imap}INBOX;UID=1");
-        Console.WriteLine(overPop3 == overImap ? "the two copies are identical" : "the copies DIFFER");
-        foreach (string scheme in new[] { "pop3", "imap" })
-        {
-            int logins = server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.LoginJudged }).Cast<LoginJudgedEvent>()
-                .Count(l => l.Scheme == scheme && l.Account == Ann && l.IsAccepted);
-            Console.WriteLine($"{scheme} logins recorded: {logins}");
-        }
-
+        await CompareTheTwoCopies();
         break;
     case "ids":
-        Console.Write(await Read(null, HttpMethod.Get, pop3));
-        Console.Write(await Read(null, HttpMethod.Get, $"{imap}INBOX?ALL"));
-        Console.Write(await Read(null, new HttpMethod("UIDL"), pop3));
+        Console.Write(await Read(label: null, HttpMethod.Get, pop3Root));
+        Console.Write(await Read(label: null, HttpMethod.Get, imapSearchAll));
+        Console.Write(await Read(label: null, new HttpMethod("UIDL"), pop3Root));
         break;
     case "flags":
-        await Unseen("at start");
-        await Read(null, HttpMethod.Get, $"{imap}INBOX;UID=1");
-        Console.Write($"IMAP search after an IMAP fetch of UID 1: {await Read(null, HttpMethod.Get, $"{imap}INBOX?UNSEEN")}");
-        await Read(null, HttpMethod.Get, $"{pop3}2");
-        Console.Write($"IMAP search after a POP3 retrieve of 2: {await Read(null, HttpMethod.Get, $"{imap}INBOX?UNSEEN")}");
-        await Unseen("at the end");
+        await ReportInboxCounts("at start");
+        await Read(label: null, HttpMethod.Get, firstMessageOverImap);
+        Console.Write($"IMAP search after an IMAP fetch of UID 1: {await Read(label: null, HttpMethod.Get, imapSearchUnseen)}");
+        await Read(label: null, HttpMethod.Get, $"{pop3Root}2");
+        Console.Write($"IMAP search after a POP3 retrieve of 2: {await Read(label: null, HttpMethod.Get, imapSearchUnseen)}");
+        await ReportInboxCounts("at the end");
         break;
     case "password":
-        await Read("pop3", HttpMethod.Get, pop3, "wrong");
-        await Read("imap", HttpMethod.Get, $"{imap}INBOX?ALL", "wrong");
+        await Read("pop3", HttpMethod.Get, pop3Root, WrongPassword);
+        await Read("imap", HttpMethod.Get, imapSearchAll, WrongPassword);
         break;
     case "delete":
-        await Read(null, new HttpMethod("DELE"), $"{pop3}1");
-        await Unseen("after a POP3 DELE 1");
-        await Read("IMAP fetch of UID 1", HttpMethod.Get, $"{imap}INBOX;UID=1");
+        await Read(label: null, new HttpMethod("DELE"), firstMessageOverPop3);
+        await ReportInboxCounts("after a POP3 DELE 1");
+        await Read("IMAP fetch of UID 1", HttpMethod.Get, firstMessageOverImap);
         break;
     case "cutover":
-        await Read("pop3", HttpMethod.Get, pop3);
-        Console.Write($"imap: {await Read(null, HttpMethod.Get, $"{imap}INBOX?ALL")}");
+        await Read("pop3", HttpMethod.Get, pop3Root);
+        Console.Write($"imap: {await Read(label: null, HttpMethod.Get, imapSearchAll)}");
         break;
 }
 
 return 0;
 
+// The first message over each protocol, compared, then the logins the server accepted over each.
+async Task CompareTheTwoCopies()
+{
+    string? pop3Copy = await Read("over pop3", HttpMethod.Get, firstMessageOverPop3);
+    string? imapCopy = await Read("over imap", HttpMethod.Get, firstMessageOverImap);
+    Console.WriteLine(pop3Copy == imapCopy ? "the two copies are identical" : "the copies DIFFER");
+
+    foreach (string scheme in new[] { "pop3", "imap" })
+    {
+        int acceptedLogins = server
+            .FindEvents(new SurlEventQuery { Kind = SurlEventKind.LoginJudged })
+            .Cast<LoginJudgedEvent>()
+            .Where(login => login.Scheme == scheme)
+            .Where(login => login.Account == Ann)
+            .Count(login => login.IsAccepted);
+        Console.WriteLine($"{scheme} logins recorded: {acceptedLogins}");
+    }
+}
+
 // One request through a client of its own, disposed at the end: a CurlClient keeps its connection, and
 // a POP3 delete is committed when the session ends. The body as text, or null with the refusal.
-async Task<string?> Read(string? label, HttpMethod method, string url, string password = "s3cret")
+async Task<string?> Read(string? label, HttpMethod method, string url, string password = RightPassword)
 {
     await using CurlClient client = CurlClient.Create();
+    var request = new CurlRequest(method, url)
+    {
+        Authentication = new CurlAuthenticationOptions { UserName = Ann, Password = password },
+    };
     try
     {
-        CurlResponse response = await client.SendAsync(new CurlRequest(method, url)
-        {
-            Authentication = new CurlAuthenticationOptions { UserName = Ann, Password = password },
-        }, CancellationToken.None);
+        CurlResponse response = await client.SendAsync(request, CancellationToken.None);
         await using Stream body = response.Body;
-        string text = (await new StreamReader(body).ReadToEndAsync()).Replace("\r\n", "\n");
+        string text = await new StreamReader(body).ReadToEndAsync();
+        string textWithLineFeeds = text.Replace("\r\n", "\n");
         if (label is not null)
         {
-            Console.WriteLine($"{label}: {text.Length} characters");
+            Console.WriteLine($"{label}: {textWithLineFeeds.Length} characters");
         }
 
-        return text;
+        return textWithLineFeeds;
     }
     catch (CurlException failure)
     {
@@ -108,8 +131,9 @@ async Task<string?> Read(string? label, HttpMethod method, string url, string pa
 }
 
 // The store's count for INBOX, read without a protocol.
-async Task Unseen(string when)
+async Task ReportInboxCounts(string when)
 {
-    SurlMailboxInfo inbox = (await server.Mail.ListMailboxesAsync(Ann)).Single(m => m.Name == "INBOX");
+    IReadOnlyList<SurlMailboxInfo> mailboxes = await server.Mail.ListMailboxesAsync(Ann);
+    SurlMailboxInfo inbox = mailboxes.Single(candidate => candidate.Name == "INBOX");
     Console.WriteLine($"INBOX {when}: {inbox.MessageCount} messages, {inbox.UnseenCount} unseen");
 }

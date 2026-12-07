@@ -28,9 +28,13 @@ CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary
     ["listen_urls"] = new[] { "http://127.0.0.1:0", "http://127.0.0.1:0", "http://127.0.0.1:0" },
     ["files"] = new Dictionary<string, string> { ["invoices.csv"] = "id,total\n1,42\n", ["index.csv"] = "term,hits\na,3\n" },
 });
-string server = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string[] endpoints = started.StructuredContent!.Value.GetProperty("bound_urls").EnumerateArray().Select(u => u.GetString()!).ToArray();
-string[] names = ["billing", "search", "reports"];
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string[] endpoints = startedServer.GetProperty("bound_urls")
+    .EnumerateArray()
+    .Select(url => url.GetString()!)
+    .ToArray();
+string[] clientNames = ["billing", "search", "reports"];
 
 // Their runs, in turns; each request is one curl call, so one connection and one exchange.
 string[][][] runs =
@@ -39,66 +43,117 @@ string[][][] runs =
     [["index.csv"], ["-H", "X-Request ID: 7", "index.csv?q=a"], ["-H", "X-Request ID: 8", "index.csv?q=b"], ["index.csv"]],
     [["invoices.csv"], ["index.csv"], ["invoices.csv"]],
 ];
-var exits = new Dictionary<string, List<int>>();
-for (int turn = 0; turn < 4; turn++)
-{
-    for (int client = 0; client < 3; client++)
-    {
-        if (turn >= runs[client].Length) continue;
-        string[] request = runs[client][turn];
-        string[] arguments = ["-s", "-m", "10", "-o", "out.txt", .. request[..^1], endpoints[client] + request[^1]];
-        CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = arguments });
-        int exit = JsonDocument.Parse(ran.Content.OfType<TextContentBlock>().Single().Text).RootElement.GetProperty("exitCode").GetInt32();
-        (exits.TryGetValue(names[client], out var list) ? list : exits[names[client]] = []).Add(exit);
-    }
-}
+Dictionary<string, List<int>> exitCodesByClient = await RunInTurns();
+IEnumerable<string> exitSummaries = clientNames
+    .Select(name => $"{name} {string.Join(" ", exitCodesByClient[name])}");
+Console.WriteLine($"curl exits: {string.Join("; ", exitSummaries)}");
 
-Console.WriteLine($"curl exits: {string.Join("; ", names.Select(n => $"{n} {string.Join(" ", exits[n])}"))}");
-
-// The record is whole once every exchange that started has ended: poll for that, at most 10 s.
-for (int tries = 0; tries < 50; tries++)
-{
-    CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
-    {
-        ["server_id"] = server, ["kinds"] = new[] { "exchange_started", "exchange_ended" }, ["max_events"] = 500,
-    });
-    var all = events.StructuredContent!.Value.GetProperty("events").EnumerateArray().ToList();
-    if (all.Count == 2 * 10 && all.Count(e => e.GetProperty("kind").GetString() == "exchange_ended") == 10) break;
-    await Task.Delay(200);
-}
+await WaitForEveryExchangeToEnd();
 
 // Every exchange, grouped by the endpoint it arrived on.
-CallToolResult recorded = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = server, ["max_exchanges"] = 100 });
-var exchanges = recorded.StructuredContent!.Value.GetProperty("exchanges").EnumerateArray().ToList();
-foreach (var group in exchanges.GroupBy(x => x.GetProperty("listen_url").GetString()!))
+CallToolResult recorded = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = serverId, ["max_exchanges"] = 100 });
+List<JsonElement> exchanges = recorded.StructuredContent!.Value.GetProperty("exchanges").EnumerateArray().ToList();
+foreach (IGrouping<string, JsonElement> endpointGroup in exchanges.GroupBy(ListenUrlOf))
 {
-    string who = names[Array.IndexOf(endpoints, group.Key)];
-    var statuses = group.Select(Status).GroupBy(s => s).OrderBy(s => s.Key).Select(s => $"{s.Key} x{s.Count()}");
-    Console.WriteLine($"{group.Key} ({who}): {group.Count()} requests, {string.Join(", ", statuses)}");
+    string clientName = ClientAt(endpointGroup.Key);
+    IEnumerable<string> statusCounts = endpointGroup
+        .Select(StatusOf)
+        .GroupBy(status => status)
+        .OrderBy(statusGroup => statusGroup.Key)
+        .Select(statusGroup => $"{statusGroup.Key} x{statusGroup.Count()}");
+    Console.WriteLine($"{endpointGroup.Key} ({clientName}): {endpointGroup.Count()} requests, {string.Join(", ", statusCounts)}");
 }
 
 // A 400 means the server could not read the request as HTTP; a 404 is a well-formed request for a missing path.
-var bad = exchanges.Where(x => Status(x) == "400").ToList();
-foreach (var group in bad.GroupBy(x => x.GetProperty("listen_url").GetString()!))
+List<JsonElement> badExchanges = exchanges
+    .Where(exchange => StatusOf(exchange) == "400")
+    .ToList();
+foreach (IGrouping<string, JsonElement> endpointGroup in badExchanges.GroupBy(ListenUrlOf))
 {
-    string who = names[Array.IndexOf(endpoints, group.Key)];
-    Console.WriteLine($"bad requests: {group.Count()}, all from {who}");
-    foreach (JsonElement x in group)
+    string clientName = ClientAt(endpointGroup.Key);
+    Console.WriteLine($"bad requests: {endpointGroup.Count()}, all from {clientName}");
+    foreach (JsonElement exchange in endpointGroup)
     {
-        string[] head = Text(x, "received").Split("\r\n\r\n")[0].Split("\r\n");
-        Console.WriteLine($"  {head[0]}, with {string.Join(", ", head[1..].Where(l => !l.Split(':')[0].All(c => char.IsAsciiLetterOrDigit(c) || c == '-')))}");
+        string[] requestHead = Text(exchange, "received").Split("\r\n\r\n")[0].Split("\r\n");
+        IEnumerable<string> malformedHeaders = requestHead[1..].Where(line => !HasPlainHeaderName(line));
+        Console.WriteLine($"  {requestHead[0]}, with {string.Join(", ", malformedHeaders)}");
     }
 }
 
 // The same answer from one endpoint alone, and why the client address could not have given it.
-string search = endpoints[1];
-CallToolResult one = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = server, ["listen_url"] = search });
-var mine = one.StructuredContent!.Value.GetProperty("exchanges").EnumerateArray().ToList();
-Console.WriteLine($"listen_url {search}: {mine.Count} exchanges, {mine.Count(x => Status(x) == "400")} answered 400");
-Console.WriteLine($"client addresses of search's {mine.Count} connections: {mine.Select(x => x.GetProperty("client").GetString()).Distinct().Count()} different, all 127.0.0.1: {mine.All(x => x.GetProperty("client").GetString()!.StartsWith("127.0.0.1:"))}");
+string searchEndpoint = endpoints[1];
+CallToolResult searchRecorded = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = serverId, ["listen_url"] = searchEndpoint });
+List<JsonElement> searchExchanges = searchRecorded.StructuredContent!.Value.GetProperty("exchanges").EnumerateArray().ToList();
+int searchBadCount = searchExchanges.Count(exchange => StatusOf(exchange) == "400");
+Console.WriteLine($"listen_url {searchEndpoint}: {searchExchanges.Count} exchanges, {searchBadCount} answered 400");
+int distinctAddressCount = searchExchanges
+    .Select(exchange => exchange.GetProperty("client").GetString())
+    .Distinct()
+    .Count();
+bool isEveryAddressLocal = searchExchanges.All(exchange => exchange.GetProperty("client").GetString()!.StartsWith("127.0.0.1:"));
+Console.WriteLine($"client addresses of search's {searchExchanges.Count} connections: {distinctAddressCount} different, all 127.0.0.1: {isEveryAddressLocal}");
 return 0;
 
-static string Text(JsonElement exchange, string direction) => string.Concat(exchange.GetProperty("chunks").EnumerateArray()
-    .Where(c => c.GetProperty("direction").GetString() == direction).Select(c => c.GetProperty("data").GetString()));
+async Task<Dictionary<string, List<int>>> RunInTurns()
+{
+    Dictionary<string, List<int>> exitCodes = clientNames.ToDictionary(name => name, _ => new List<int>());
+    IEnumerable<(int Turn, int Client)> requestsInTurnOrder = Enumerable
+        .Range(0, 4)
+        .SelectMany(turn => Enumerable.Range(0, 3).Select(client => (Turn: turn, Client: client)))
+        .Where(request => request.Turn < runs[request.Client].Length);
+    foreach ((int turn, int client) in requestsInTurnOrder)
+    {
+        int exitCode = await SendRequest(endpoints[client], runs[client][turn]);
+        exitCodes[clientNames[client]].Add(exitCode);
+    }
 
-static string Status(JsonElement exchange) => Text(exchange, "sent")[9..12];
+    return exitCodes;
+}
+
+// A request is its curl options followed by the path, which goes on the client's own endpoint.
+async Task<int> SendRequest(string endpoint, string[] request)
+{
+    string[] arguments = ["-s", "-m", "10", "-o", "out.txt", .. request[..^1], endpoint + request[^1]];
+    CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = arguments });
+    JsonElement curlAnswer = JsonDocument.Parse(ran.Content.OfType<TextContentBlock>().Single().Text).RootElement;
+    return curlAnswer.GetProperty("exitCode").GetInt32();
+}
+
+// The record is whole once every exchange that started has ended: poll for that, at most 10 s.
+async Task WaitForEveryExchangeToEnd()
+{
+    for (int attempt = 0; attempt < 50; attempt++)
+    {
+        CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
+        {
+            ["server_id"] = serverId, ["kinds"] = new[] { "exchange_started", "exchange_ended" }, ["max_events"] = 500,
+        });
+        List<JsonElement> allEvents = events.StructuredContent!.Value.GetProperty("events").EnumerateArray().ToList();
+        int endedCount = allEvents.Count(serverEvent => serverEvent.GetProperty("kind").GetString() == "exchange_ended");
+        bool isRecordWhole = allEvents.Count == 2 * 10 && endedCount == 10;
+        if (isRecordWhole)
+        {
+            return;
+        }
+
+        await Task.Delay(200);
+    }
+}
+
+string ClientAt(string endpoint) => clientNames[Array.IndexOf(endpoints, endpoint)];
+
+static string ListenUrlOf(JsonElement exchange) => exchange.GetProperty("listen_url").GetString()!;
+
+static bool HasPlainHeaderName(string headerLine) =>
+    headerLine.Split(':')[0].All(character => char.IsAsciiLetterOrDigit(character) || character == '-');
+
+static string Text(JsonElement exchange, string direction)
+{
+    IEnumerable<string?> data = exchange.GetProperty("chunks")
+        .EnumerateArray()
+        .Where(chunk => chunk.GetProperty("direction").GetString() == direction)
+        .Select(chunk => chunk.GetProperty("data").GetString());
+    return string.Concat(data);
+}
+
+static string StatusOf(JsonElement exchange) => Text(exchange, "sent")[9..12];

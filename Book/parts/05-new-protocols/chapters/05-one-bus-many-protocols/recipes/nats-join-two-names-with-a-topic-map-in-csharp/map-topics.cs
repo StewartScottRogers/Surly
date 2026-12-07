@@ -17,18 +17,22 @@ using Curl.Api;
 using Curl.Api.Errors;
 using Surl.Api;
 
-string mode = args.Length > 0 ? args[0] : "forth";
+string scenario = args.Length > 0 ? args[0] : "forth";
+bool shouldMapTheTwoNames = scenario != "nomap";
 
 // NATS and MQTT on free ports, one message bus, every publish kept for a later MQTT subscriber.
 var options = new SurlServerOptions
 {
     ListenUrls = { "nats://127.0.0.1:0", "mqtt://127.0.0.1:0" },
-    AllowAnonymous = mode != "locked",
+    AllowAnonymous = scenario != "locked",
     Topics = { "#;retain" },
 };
-if (mode != "nomap")
+if (shouldMapTheTwoNames)
 {
-    options.TopicMaps.Add(mode == "wildcard" ? "nats:orders.*=mqtt:shop/orders/new" : "nats:orders.created=mqtt:shop/orders/new");
+    string topicMap = scenario == "wildcard"
+        ? "nats:orders.*=mqtt:shop/orders/new"
+        : "nats:orders.created=mqtt:shop/orders/new";
+    options.TopicMaps.Add(topicMap);
 }
 
 SurlServer server;
@@ -36,88 +40,117 @@ try
 {
     server = await SurlServer.StartAsync(options);
 }
-catch (SurlServerStartException e)
+catch (SurlServerStartException refused)
 {
-    Console.WriteLine($"refused at start, exit {(int)e.ExitCode}: {e.Lines[0]}");
+    Console.WriteLine($"refused at start, exit {(int)refused.ExitCode}: {refused.Lines[0]}");
     return 2;
 }
 
 await using (server)
 {
-    string nats = server.BoundUrls[0].ToString(), mqtt = server.BoundUrls[1].ToString();
+    string natsBaseUrl = server.BoundUrls[0].ToString();
+    string mqttBaseUrl = server.BoundUrls[1].ToString();
     await using CurlClient client = CurlClient.Create();
-    switch (mode)
+    switch (scenario)
     {
         case "forth" or "locked":
-            try
+            bool wasPublished = await PublishOverNatsAndReadOverMqtt(client, natsBaseUrl, mqttBaseUrl);
+            if (!wasPublished)
             {
-                await Publish(client, nats + "orders.created", "paid");
-            }
-            catch (CurlException e)
-            {
-                Console.WriteLine($"NATS publish refused: curl {(int)e.Code} {e.Message}");
                 return 1;
             }
 
-            Console.WriteLine($"MQTT shop/orders/new: {await Subscribe(client, mqtt + "shop/orders/new")}");
             break;
         case "nomap":
-            await Publish(client, nats + "orders.created", "paid");
-            foreach (string topic in new[] { "orders/created", "shop/orders/new" })
-            {
-                // A topic with nothing kept answers an empty body.
-                string got = await Subscribe(client, mqtt + topic);
-                Console.WriteLine($"MQTT {topic}: {(got == "" ? "(nothing)" : got)}");
-            }
-
+            await PublishOverNatsWithNoMap(client, natsBaseUrl, mqttBaseUrl);
             break;
         case "back":
-            // NATS keeps nothing for a late subscriber: subscribe first, for one message, and publish
-            // over MQTT every 200 ms until it has one, for at most ten seconds.
-            using (var bound = new CancellationTokenSource(TimeSpan.FromSeconds(10)))
-            {
-                Task<CurlResponse> subscriber = client.SendAsync(new CurlRequest(HttpMethod.Get, nats + "orders.created?count=1"), bound.Token);
-                while (!subscriber.IsCompleted && !bound.IsCancellationRequested)
-                {
-                    await using CurlClient shop = CurlClient.Create();
-                    await Publish(shop, mqtt + "shop/orders/new", "shipped");
-                    await Task.WhenAny(subscriber, Task.Delay(200));
-                }
-
-                CurlResponse response = await subscriber;
-                // The subscriber writes each payload and a newline, as curl does.
-                string body = await new StreamReader(response.Body).ReadToEndAsync(bound.Token);
-                Console.WriteLine($"NATS orders.created: {(body.EndsWith('\n') ? body[..^1] : body + " (no newline)")}");
-            }
-
+            await PublishOverMqttUntilTheNatsSubscriberHasIt(client, natsBaseUrl, mqttBaseUrl);
             break;
         case "late":
-            // The publish comes first and is kept for MQTT. The NATS subscriber arrives after it.
-            await Publish(client, mqtt + "shop/orders/new", "shipped");
-            using (var wait = new CancellationTokenSource(TimeSpan.FromSeconds(2)))
-            {
-                try
-                {
-                    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, nats + "orders.created?count=1"), wait.Token);
-                    string body = await new StreamReader(response.Body).ReadToEndAsync(wait.Token);
-                    Console.WriteLine($"NATS orders.created: {body}");
-                }
-                catch (Exception e) when (wait.IsCancellationRequested && e is OperationCanceledException or CurlException)
-                {
-                    Console.WriteLine("NATS orders.created: (nothing in two seconds)");
-                }
-            }
-
+            await PublishOverMqttThenSubscribeLateOverNats(client, natsBaseUrl, mqttBaseUrl);
             break;
     }
 }
 
 return 0;
 
+static async Task<bool> PublishOverNatsAndReadOverMqtt(CurlClient client, string natsBaseUrl, string mqttBaseUrl)
+{
+    try
+    {
+        await Publish(client, natsBaseUrl + "orders.created", "paid");
+    }
+    catch (CurlException refused)
+    {
+        Console.WriteLine($"NATS publish refused: curl {(int)refused.Code} {refused.Message}");
+        return false;
+    }
+
+    Console.WriteLine($"MQTT shop/orders/new: {await Subscribe(client, mqttBaseUrl + "shop/orders/new")}");
+    return true;
+}
+
+static async Task PublishOverNatsWithNoMap(CurlClient client, string natsBaseUrl, string mqttBaseUrl)
+{
+    await Publish(client, natsBaseUrl + "orders.created", "paid");
+    foreach (string topic in new[] { "orders/created", "shop/orders/new" })
+    {
+        // A topic with nothing kept answers an empty body.
+        string payload = await Subscribe(client, mqttBaseUrl + topic);
+        string whatIsKept = payload == "" ? "(nothing)" : payload;
+        Console.WriteLine($"MQTT {topic}: {whatIsKept}");
+    }
+}
+
+// NATS keeps nothing for a late subscriber: subscribe first, for one message, and publish
+// over MQTT every 200 ms until it has one, for at most ten seconds.
+static async Task PublishOverMqttUntilTheNatsSubscriberHasIt(CurlClient client, string natsBaseUrl, string mqttBaseUrl)
+{
+    using var tenSecondLimit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+    var subscribeRequest = new CurlRequest(HttpMethod.Get, natsBaseUrl + "orders.created?count=1");
+    Task<CurlResponse> subscriber = client.SendAsync(subscribeRequest, tenSecondLimit.Token);
+    while (!subscriber.IsCompleted && !tenSecondLimit.IsCancellationRequested)
+    {
+        await using CurlClient shop = CurlClient.Create();
+        await Publish(shop, mqttBaseUrl + "shop/orders/new", "shipped");
+        await Task.WhenAny(subscriber, Task.Delay(200));
+    }
+
+    CurlResponse response = await subscriber;
+    string body = await new StreamReader(response.Body).ReadToEndAsync(tenSecondLimit.Token);
+    // The subscriber writes each payload and a newline, as curl does.
+    bool endsWithNewline = body.EndsWith('\n');
+    string shownBody = endsWithNewline ? body[..^1] : body + " (no newline)";
+    Console.WriteLine($"NATS orders.created: {shownBody}");
+}
+
+// The publish comes first and is kept for MQTT. The NATS subscriber arrives after it.
+static async Task PublishOverMqttThenSubscribeLateOverNats(CurlClient client, string natsBaseUrl, string mqttBaseUrl)
+{
+    await Publish(client, mqttBaseUrl + "shop/orders/new", "shipped");
+    using var twoSecondWait = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+    try
+    {
+        var subscribeRequest = new CurlRequest(HttpMethod.Get, natsBaseUrl + "orders.created?count=1");
+        CurlResponse response = await client.SendAsync(subscribeRequest, twoSecondWait.Token);
+        string body = await new StreamReader(response.Body).ReadToEndAsync(twoSecondWait.Token);
+        Console.WriteLine($"NATS orders.created: {body}");
+    }
+    catch (Exception ended) when (twoSecondWait.IsCancellationRequested && ended is OperationCanceledException or CurlException)
+    {
+        Console.WriteLine("NATS orders.created: (nothing in two seconds)");
+    }
+}
+
 // One publish: a POST with the payload as its body (NATS PUB, MQTT PUBLISH).
 static async Task Publish(CurlClient client, string url, string payload)
 {
-    CurlResponse sent = await client.SendAsync(new CurlRequest(HttpMethod.Post, url) { Body = CurlContent.FromBytes(Encoding.UTF8.GetBytes(payload)) }, CancellationToken.None);
+    var request = new CurlRequest(HttpMethod.Post, url)
+    {
+        Body = CurlContent.FromBytes(Encoding.UTF8.GetBytes(payload)),
+    };
+    CurlResponse sent = await client.SendAsync(request, CancellationToken.None);
     await sent.Body.DisposeAsync();
 }
 
@@ -126,8 +159,15 @@ static async Task Publish(CurlClient client, string url, string payload)
 static async Task<string> Subscribe(CurlClient client, string url)
 {
     CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, url), CancellationToken.None);
-    var bytes = new MemoryStream();
-    await response.Body.CopyToAsync(bytes);
-    byte[] all = bytes.ToArray();
-    return all.Length == 0 ? "" : Encoding.UTF8.GetString(all, 2 + (all[0] << 8 | all[1]), all.Length - 2 - (all[0] << 8 | all[1]));
+    var received = new MemoryStream();
+    await response.Body.CopyToAsync(received);
+    byte[] bytes = received.ToArray();
+    if (bytes.Length == 0)
+    {
+        return "";
+    }
+
+    int topicLength = (bytes[0] << 8) | bytes[1];
+    int payloadStart = 2 + topicLength;
+    return Encoding.UTF8.GetString(bytes, payloadStart, bytes.Length - payloadStart);
 }

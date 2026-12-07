@@ -8,6 +8,7 @@
 //   silent     the subscriber receives the request and the agent never answers
 #:package ModelContextProtocol.Core@2.4.0
 
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -15,102 +16,151 @@ using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
 string scenario = args.Length > 0 ? args[0] : "solution";
+bool isSilentStandIn = scenario == "silent";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
-    ["listen_urls"] = new[] { "nats://127.0.0.1:0" }, ["arguments"] = new[] { "--allow-anonymous" },
+    ["listen_urls"] = new[] { "nats://127.0.0.1:0" },
+    ["arguments"] = new[] { "--allow-anonymous" },
 });
-string id = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string nats = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string natsUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 
 if (scenario == "none")
 {
-    (int code, string _, string error) = await Curl("-sS", "-m", "10", "-d", "sku=A1", $"{nats}prices.get?request");
-    Console.WriteLine($"app: exit {code}, {error}");
+    CurlRun unanswered = await RunCurl("-sS", "-m", "10", "-d", "sku=A1", $"{natsUrl}prices.get?request");
+    Console.WriteLine($"app: exit {unanswered.ExitCode}, {unanswered.Errors}");
     return 0;
 }
 
 // The listening side: a subscriber to prices.get that ends after one message. The call runs while the agent
 // goes on; the server's record shows its SUB once the server has it.
-Task<(int, string, string)> listener = Curl("-sS", "-m", "20", $"{nats}prices.get?count=1");
-await Find("received", @"SUB prices\.get 1\r\n");
+Task<CurlRun> subscriber = RunCurl("-sS", "-m", "20", $"{natsUrl}prices.get?count=1");
+await FindInServerRecord("received", @"SUB prices\.get 1\r\n");
 
 // The app: a request with a reply subject of curl's own, which waits for one reply.
-Task<(int, string, string)> app = Curl("-sS", "-m", scenario == "silent" ? "3" : "10", "-d", "sku=A1", $"{nats}prices.get?request");
-Match request = await Find("received", @"PUB prices\.get (_INBOX\.[0-9a-f]+) 6\r\n");
-string inbox = request.Groups[1].Value;
-(_, string asked, _) = await listener;
+string appTimeoutSeconds = isSilentStandIn ? "3" : "10";
+Task<CurlRun> app = RunCurl("-sS", "-m", appTimeoutSeconds, "-d", "sku=A1", $"{natsUrl}prices.get?request");
+Match appRequest = await FindInServerRecord("received", @"PUB prices\.get (_INBOX\.[0-9a-f]+) 6\r\n");
+string replySubject = appRequest.Groups[1].Value;
+CurlRun subscriberRun = await subscriber;
+string whatTheAppAsked = subscriberRun.Output.TrimEnd();
 
-if (scenario == "silent")
+if (isSilentStandIn)
 {
-    Console.WriteLine($"the subscriber received: {asked.TrimEnd()}");
-    (int code, string _, string error) = await app;
-    Console.WriteLine($"app: exit {code}, {error}");
+    Console.WriteLine($"the subscriber received: {whatTheAppAsked}");
+    CurlRun unansweredApp = await app;
+    Console.WriteLine($"app: exit {unansweredApp.ExitCode}, {unansweredApp.Errors}");
     return 0;
 }
 
 // The answer: publish_message puts price=9.99 on the bus under the reply subject, written as a topic.
 await surl.CallToolAsync("publish_message", new Dictionary<string, object?>
 {
-    ["server_id"] = id, ["topic"] = inbox.Replace('.', '/'), ["payload"] = "price=9.99",
+    ["server_id"] = serverId,
+    ["topic"] = replySubject.Replace('.', '/'),
+    ["payload"] = "price=9.99",
 });
-(int exit, string got, _) = await app;
-Console.WriteLine($"app got: {got} (exit {exit})");
-Console.WriteLine($"the app asked: {asked.TrimEnd()}");
-Console.WriteLine($"reply subject: {inbox}");
+CurlRun answeredApp = await app;
+Console.WriteLine($"app got: {answeredApp.Output} (exit {answeredApp.ExitCode})");
+Console.WriteLine($"the app asked: {whatTheAppAsked}");
+Console.WriteLine($"reply subject: {replySubject}");
 
 // The server's record of both sides: the app's PUB it received, and the reply it sent the app as a MSG on the inbox.
-Console.WriteLine($"server record, the app's request: {request.Value.TrimEnd()}");
-Match reply = await Find("sent", Regex.Escape($"MSG {inbox} ") + @"\d+ 10\r\nprice=9\.99\r\n");
-Console.WriteLine($"server record, the reply sent to the app: {reply.Value.Split('\r')[0]}");
+Console.WriteLine($"server record, the app's request: {appRequest.Value.TrimEnd()}");
+string replyPattern = Regex.Escape($"MSG {replySubject} ") + @"\d+ 10\r\nprice=9\.99\r\n";
+Match replyToApp = await FindInServerRecord("sent", replyPattern);
+string replyHeader = replyToApp.Value.Split('\r')[0];
+Console.WriteLine($"server record, the reply sent to the app: {replyHeader}");
 return 0;
 
 // curl-mcp's curl tool runs curl with the arguments given; its answer is text, as JSON.
-async Task<(int, string, string)> Curl(params string[] curlArguments)
+async Task<CurlRun> RunCurl(params string[] curlArguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
-    JsonElement answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    return (answer.GetProperty("exitCode").GetInt32(), answer.GetProperty("standardOutput").GetProperty("content").GetString()!,
-        answer.GetProperty("standardError").GetProperty("content").GetString()!.Trim());
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    JsonElement answer = JsonDocument.Parse(answerText).RootElement;
+    int exitCode = answer.GetProperty("exitCode").GetInt32();
+    string output = answer.GetProperty("standardOutput").GetProperty("content").GetString()!;
+    string errors = answer.GetProperty("standardError").GetProperty("content").GetString()!.Trim();
+    return new CurlRun(exitCode, output, errors);
 }
 
 // The server's record: get_exchanges gives what each client sent (received) and what the server sent it (sent),
 // chunk by chunk. It is written as the server works, so look for the pattern every 100 ms, for at most 10 s.
-async Task<Match> Find(string direction, string pattern)
+async Task<Match> FindInServerRecord(string direction, string pattern)
 {
-    for (var waited = System.Diagnostics.Stopwatch.StartNew(); waited.Elapsed.TotalSeconds < 10; await Task.Delay(100))
+    Stopwatch waited = Stopwatch.StartNew();
+    while (waited.Elapsed.TotalSeconds < 10)
     {
-        CallToolResult record = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = id, ["max_exchanges"] = 100 });
-        foreach (JsonElement exchange in record.StructuredContent!.Value.GetProperty("exchanges").EnumerateArray())
+        Match? found = await SearchServerRecordOnce(direction, pattern);
+        if (found is not null)
         {
-            var received = new StringBuilder();
-            foreach (JsonElement chunk in exchange.GetProperty("chunks").EnumerateArray().Where(c => c.GetProperty("direction").GetString() == direction))
-            {
-                string data = chunk.GetProperty("data").GetString()!;
-                received.Append(chunk.TryGetProperty("encoding", out JsonElement e) && e.GetString() == "base64"
-                    ? Encoding.UTF8.GetString(Convert.FromBase64String(data)) : data);
-            }
-
-            Match found = Regex.Match(received.ToString(), pattern);
-            if (found.Success)
-            {
-                return found;
-            }
+            return found;
         }
+
+        await Task.Delay(100);
     }
 
     throw new TimeoutException($"the server's record held no {direction} {pattern} after 10 s");
 }
+
+async Task<Match?> SearchServerRecordOnce(string direction, string pattern)
+{
+    CallToolResult record = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["max_exchanges"] = 100,
+    });
+    JsonElement exchanges = record.StructuredContent!.Value.GetProperty("exchanges");
+    foreach (JsonElement exchange in exchanges.EnumerateArray())
+    {
+        Match found = Regex.Match(JoinChunks(exchange, direction), pattern);
+        if (found.Success)
+        {
+            return found;
+        }
+    }
+
+    return null;
+}
+
+static string JoinChunks(JsonElement exchange, string direction)
+{
+    IEnumerable<string> chunkTexts = exchange.GetProperty("chunks")
+        .EnumerateArray()
+        .Where(chunk => chunk.GetProperty("direction").GetString() == direction)
+        .Select(DecodeChunk);
+    return string.Concat(chunkTexts);
+}
+
+static string DecodeChunk(JsonElement chunk)
+{
+    string data = chunk.GetProperty("data").GetString()!;
+    bool isBase64 = chunk.TryGetProperty("encoding", out JsonElement encoding) && encoding.GetString() == "base64";
+    if (!isBase64)
+    {
+        return data;
+    }
+
+    return Encoding.UTF8.GetString(Convert.FromBase64String(data));
+}
+
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+record CurlRun(int ExitCode, string Output, string Errors);

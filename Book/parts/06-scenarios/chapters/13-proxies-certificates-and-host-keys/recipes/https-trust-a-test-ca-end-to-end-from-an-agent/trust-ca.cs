@@ -17,77 +17,150 @@ using ModelContextProtocol.Protocol;
 string mode = args.Length > 0 ? args[0] : "trusted";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
-// HTTPS with the www certificate, or with the one another authority signed.
-string web = mode is "stray" or "insecure" ? "stray" : "www";
-CallToolResult webStarted = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
-{
-    ["listen_urls"] = new[] { "https://127.0.0.1:0" },
-    ["arguments"] = new[] { "--cert", $"{web}.pem", "--key", $"{web}.key" },
-    ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" },
-});
-string https = webStarted.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+string httpsUrl = await StartWebServer();
+(string mailServerId, string smtpsUrl) = await StartMailServer();
 
-// SMTPS with the mail certificate, for example.com: the app's mailbox and Ann's.
-CallToolResult mailStarted = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
-{
-    ["listen_urls"] = new[] { "smtps://127.0.0.1:0" },
-    ["arguments"] = new[] { "--cert", "mail.pem", "--key", "mail.key", "--mail-domain", "example.com", "--mailbox", "app@example.com:apppass", "--mailbox", "ann@example.com:annpass" },
-});
-string mailId = mailStarted.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string smtps = mailStarted.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+string[] trustArguments = TrustArgumentsFor(mode);
 
-// The trust every call carries: the test CA alone, and, for Windows, no revocation question.
-var trust = new List<string>();
-if (mode != "no-ca" && mode != "insecure") trust.AddRange(["--cacert", "ca.pem"]);
-if (mode != "revocation") trust.Add("--ssl-no-revoke");
-if (mode == "insecure") trust.Add("-k");
+CurlOutcome fetched = await Curl([.. trustArguments, "-s", httpsUrl + "hello.txt"]);
+string fetchedText = fetched.ExitCode == 0 ? ", " + fetched.Output.TrimEnd() : "";
+Console.WriteLine($"HTTPS: curl exit {fetched.ExitCode}{fetchedText}");
 
-(int exit, string output) = await Curl([.. trust, "-s", https + "hello.txt"]);
-Console.WriteLine($"HTTPS: curl exit {exit}{(exit == 0 ? ", " + output.TrimEnd() : "")}");
-if (mode is "stray" or "insecure" or "revocation")
+bool isWebOnlyCase = mode is "stray" or "insecure" or "revocation";
+if (isWebOnlyCase)
 {
     return 0;
 }
 
-(exit, output) = await Curl([.. trust, "-s", "-u", "app@example.com:apppass", "--mail-from", "app@example.com", "--mail-rcpt", "ann@example.com",
-    "-T", "note.eml", "-w", "%{response_code}", smtps + "client.example.com"]);
-Console.WriteLine($"SMTPS: curl exit {exit}{(exit == 0 ? ", reply " + output : "")}");
-if (exit != 0)
+CurlOutcome sent = await Curl(
+[
+    .. trustArguments,
+    "-s",
+    "-u", "app@example.com:apppass",
+    "--mail-from", "app@example.com",
+    "--mail-rcpt", "ann@example.com",
+    "-T", "note.eml",
+    "-w", "%{response_code}",
+    smtpsUrl + "client.example.com",
+]);
+string sentReply = sent.ExitCode == 0 ? ", reply " + sent.Output : "";
+Console.WriteLine($"SMTPS: curl exit {sent.ExitCode}{sentReply}");
+if (sent.ExitCode != 0)
 {
     return 0;
+}
+
+int messagesInAnnInbox = await CountAnnMessagesOnceDelivered();
+Console.WriteLine($"ann@example.com holds {messagesInAnnInbox}");
+return 0;
+
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+// HTTPS with the www certificate, or with the one another authority signed.
+async Task<string> StartWebServer()
+{
+    bool isAgainstStrayServer = mode is "stray" or "insecure";
+    string certificateName = isAgainstStrayServer ? "stray" : "www";
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "https://127.0.0.1:0" },
+        ["arguments"] = new[] { "--cert", $"{certificateName}.pem", "--key", $"{certificateName}.key" },
+        ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" },
+    });
+    return started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+}
+
+// SMTPS with the mail certificate, for example.com: the app's mailbox and Ann's.
+async Task<(string ServerId, string Url)> StartMailServer()
+{
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "smtps://127.0.0.1:0" },
+        ["arguments"] = new[]
+        {
+            "--cert", "mail.pem",
+            "--key", "mail.key",
+            "--mail-domain", "example.com",
+            "--mailbox", "app@example.com:apppass",
+            "--mailbox", "ann@example.com:annpass",
+        },
+    });
+    JsonElement startedServer = started.StructuredContent!.Value;
+    string serverId = startedServer.GetProperty("server_id").GetString()!;
+    string url = startedServer.GetProperty("bound_urls")[0].GetString()!;
+    return (serverId, url);
+}
+
+// The trust every call carries: the test CA alone, and, for Windows, no revocation question.
+string[] TrustArgumentsFor(string trustMode)
+{
+    bool shouldTrustTestCa = trustMode is not ("no-ca" or "insecure");
+    bool shouldSkipRevocationCheck = trustMode != "revocation";
+    bool shouldSkipVerification = trustMode == "insecure";
+
+    var arguments = new List<string>();
+    if (shouldTrustTestCa)
+    {
+        arguments.AddRange(["--cacert", "ca.pem"]);
+    }
+
+    if (shouldSkipRevocationCheck)
+    {
+        arguments.Add("--ssl-no-revoke");
+    }
+
+    if (shouldSkipVerification)
+    {
+        arguments.Add("-k");
+    }
+
+    return arguments.ToArray();
 }
 
 // Delivery is asynchronous: wait, with a bound, for the mail to reach Ann's mailbox, then count it.
-await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
+async Task<int> CountAnnMessagesOnceDelivered()
 {
-    ["server_id"] = mailId, ["kinds"] = new[] { "store_changed" }, ["store"] = "mail", ["name"] = "ann@example.com", ["timeout_ms"] = 10000,
-});
-CallToolResult listed = await surl.CallToolAsync("list_messages", new Dictionary<string, object?>
-{
-    ["server_id"] = mailId, ["owner"] = "ann@example.com", ["mailbox"] = "INBOX",
-});
-Console.WriteLine($"ann@example.com holds {listed.StructuredContent!.Value.GetProperty("messages").GetArrayLength()}");
-return 0;
+    await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
+    {
+        ["server_id"] = mailServerId,
+        ["kinds"] = new[] { "store_changed" },
+        ["store"] = "mail",
+        ["name"] = "ann@example.com",
+        ["timeout_ms"] = 10_000,
+    });
+    CallToolResult listed = await surl.CallToolAsync("list_messages", new Dictionary<string, object?>
+    {
+        ["server_id"] = mailServerId,
+        ["owner"] = "ann@example.com",
+        ["mailbox"] = "INBOX",
+    });
+    return listed.StructuredContent!.Value.GetProperty("messages").GetArrayLength();
+}
 
 // The curl tool runs curl's own arguments and answers exitCode and standardOutput as JSON; a
 // nonzero exit is a tool error with the same answer.
-async Task<(int, string)> Curl(string[] arguments)
+async Task<CurlOutcome> Curl(string[] arguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = arguments });
     using JsonDocument answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);
-    JsonElement stdout = answer.RootElement.GetProperty("standardOutput");
-    string text = stdout.ValueKind == JsonValueKind.Object ? stdout.GetProperty("content").GetString() ?? "" : "";
-    return (answer.RootElement.GetProperty("exitCode").GetInt32(), text);
+    int exitCode = answer.RootElement.GetProperty("exitCode").GetInt32();
+    JsonElement standardOutput = answer.RootElement.GetProperty("standardOutput");
+    bool hasOutput = standardOutput.ValueKind == JsonValueKind.Object;
+    string output = hasOutput ? standardOutput.GetProperty("content").GetString() ?? "" : "";
+    return new CurlOutcome(exitCode, output);
 }
+
+record CurlOutcome(int ExitCode, string Output);

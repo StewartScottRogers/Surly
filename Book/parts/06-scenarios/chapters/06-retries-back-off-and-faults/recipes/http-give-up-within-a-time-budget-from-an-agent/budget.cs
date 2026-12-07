@@ -14,98 +14,153 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "curl";
+string scenario = args.Length > 0 ? args[0] : "curl";
 
 // A second argument, a label, prints only that label's lines, so each case checks one claim.
 if (args.Length > 1)
 {
     Console.SetOut(new LineFilter(Console.Out, args[1]));
 }
-bool hanging = which is "hang" or "transfer";
+
+bool isHanging = scenario is "hang" or "transfer";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "http://127.0.0.1:0" },
     ["files"] = new Dictionary<string, string> { ["report.txt"] = "report ready\n" },
 });
-string server = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()! + "report.txt";
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string reportUrl = startedServer.GetProperty("bound_urls")[0].GetString()! + "report.txt";
 
 // The first transfer in curl-mcp pays a one-time set-up: make it, untimed, before any rule.
-await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = url, ["timeoutSeconds"] = 30 });
+await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = reportUrl, ["timeoutSeconds"] = 30 });
+
+await AddFaults();
+
+Stopwatch clock = Stopwatch.StartNew();
+int tries = scenario == "transfer"
+    ? await TransferWithTheAgentsOwnBudget()
+    : await RunCurlWithItsOwnBudget();
+
+double seconds = clock.Elapsed.TotalSeconds;
+(double minimumSeconds, double maximumSeconds) = ExpectedSecondsFor(scenario);
+bool isWithinRange = seconds >= minimumSeconds && seconds < maximumSeconds;
+string verdict = isWithinRange ? "yes" : $"no, {seconds:0.0} s";
+Console.WriteLine($"took {minimumSeconds} to {maximumSeconds} s: {verdict}");
+
+await ReportWhatTheServerSaw();
+return 0;
+
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
 
 // Now the faults: hold each connection 1.5 s and answer every request 503, or hold every request 5 s.
-string[] faults = hanging ? ["delay;stage=command;ms=5000"] : ["delay;ms=1500", "error;scheme=http;reply=503"];
-foreach (string fault in faults)
+async Task AddFaults()
 {
-    await surl.CallToolAsync("add_fault", new Dictionary<string, object?> { ["server_id"] = server, ["fault"] = fault });
+    string[] faults = isHanging
+        ? ["delay;stage=command;ms=5000"]
+        : ["delay;ms=1500", "error;scheme=http;reply=503"];
+    foreach (string fault in faults)
+    {
+        await surl.CallToolAsync("add_fault", new Dictionary<string, object?> { ["server_id"] = serverId, ["fault"] = fault });
+    }
 }
 
-var clock = Stopwatch.StartNew();
-int tries;
-if (which == "transfer")
+// transfer makes one attempt per call; timeoutSeconds bounds it. The agent keeps the budget:
+// after a failed call it stops once 3 s have passed, else waits 1 s and calls again.
+async Task<int> TransferWithTheAgentsOwnBudget()
 {
-    // transfer makes one attempt per call; timeoutSeconds bounds it. The agent keeps the budget:
-    // after a failed call it stops once 3 s have passed, else waits 1 s and calls again.
-    int exitCode = 0;
-    for (tries = 1; ; tries++)
+    int transferTries = 1;
+    int exitCode = await TransferOnce();
+    while (!HasAgentGivenUp(transferTries))
     {
-        CallToolResult fetched = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = url, ["timeoutSeconds"] = 1 });
-        exitCode = Answer(fetched).GetProperty("failure").GetProperty("exitCode").GetInt32();
-        if (tries == 11 || clock.Elapsed >= TimeSpan.FromSeconds(3))
-        {
-            break;
-        }
-
         await Task.Delay(TimeSpan.FromSeconds(1));
+        transferTries++;
+        exitCode = await TransferOnce();
     }
 
-    Console.WriteLine($"transfer: exit {exitCode} after {tries - 1} retries");
+    Console.WriteLine($"transfer: exit {exitCode} after {transferTries - 1} retries");
+    return transferTries;
 }
-else
+
+async Task<int> TransferOnce()
 {
-    // The curl tool runs a curl command line in-process: curl keeps the budget itself.
-    string[] options = which switch
-    {
-        "no-budget" => ["-f", "--retry", "3", "--retry-delay", "1"],
-        "hang" => ["-m", "1", "--retry", "10", "--retry-delay", "1", "--retry-max-time", "3"],
-        _ => ["-f", "--retry", "10", "--retry-delay", "1", "--retry-max-time", "5"],
-    };
+    CallToolResult fetched = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = reportUrl, ["timeoutSeconds"] = 1 });
+    JsonElement failure = Answer(fetched).GetProperty("failure");
+    return failure.GetProperty("exitCode").GetInt32();
+}
+
+bool HasAgentGivenUp(int transferTries)
+{
+    bool hasUsedTenRetries = transferTries == 11;
+    bool hasBudgetPassed = clock.Elapsed >= TimeSpan.FromSeconds(3);
+    return hasUsedTenRetries || hasBudgetPassed;
+}
+
+// The curl tool runs a curl command line in-process: curl keeps the budget itself.
+async Task<int> RunCurlWithItsOwnBudget()
+{
+    string[] curlArguments = new[] { "-s", "-w", "%{http_code} %{num_retries}" }
+        .Concat(RetryOptionsFor(scenario))
+        .Append(reportUrl)
+        .ToArray();
     CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
-        ["args"] = new[] { "-s", "-w", "%{http_code} %{num_retries}" }.Concat(options).Append(url).ToArray(),
+        ["args"] = curlArguments,
     });
     JsonElement answer = Answer(ran);
     string written = answer.GetProperty("standardOutput").GetProperty("content").GetString()!;
     Console.WriteLine($"curl: exit {answer.GetProperty("exitCode")}, {written}");
-    tries = int.Parse(written.Split(' ')[1]) + 1;
+    int retries = int.Parse(written.Split(' ')[1]);
+    return retries + 1;
 }
 
-double seconds = clock.Elapsed.TotalSeconds;
-(double min, double max) = which switch { "no-budget" => (9.0, 40.0), "curl" => (5.0, 15.0), _ => (3.0, 12.0) };
-Console.WriteLine($"took {min} to {max} s: {(seconds >= min && seconds < max ? "yes" : $"no, {seconds:0.0} s")}");
-
 // What the server saw: each rule acts once per try.
-CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
+async Task ReportWhatTheServerSaw()
 {
-    ["server_id"] = server, ["kinds"] = new[] { "fault_applied" },
-});
-var byRule = events.StructuredContent!.Value.GetProperty("events").EnumerateArray().GroupBy(e => e.GetProperty("rule_id").GetString()).ToList();
-Console.WriteLine($"fault_applied: {string.Join(" ", byRule.Select(g => g.Key))}, once per try: {(byRule.All(g => g.Count() == tries) ? "yes" : "no")}");
-return 0;
+    CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "fault_applied" },
+    });
+    List<IGrouping<string?, JsonElement>> eventsByRule = events.StructuredContent!.Value
+        .GetProperty("events")
+        .EnumerateArray()
+        .GroupBy(applied => applied.GetProperty("rule_id").GetString())
+        .ToList();
+    IEnumerable<string?> ruleIds = eventsByRule.Select(rule => rule.Key);
+    bool isOncePerTry = eventsByRule.All(rule => rule.Count() == tries);
+    string agreement = isOncePerTry ? "yes" : "no";
+    Console.WriteLine($"fault_applied: {string.Join(" ", ruleIds)}, once per try: {agreement}");
+}
+
+static string[] RetryOptionsFor(string scenario) => scenario switch
+{
+    "no-budget" => ["-f", "--retry", "3", "--retry-delay", "1"],
+    "hang" => ["-m", "1", "--retry", "10", "--retry-delay", "1", "--retry-max-time", "3"],
+    _ => ["-f", "--retry", "10", "--retry-delay", "1", "--retry-max-time", "5"],
+};
+
+static (double Minimum, double Maximum) ExpectedSecondsFor(string scenario) => scenario switch
+{
+    "no-budget" => (9.0, 40.0),
+    "curl" => (5.0, 15.0),
+    _ => (3.0, 12.0),
+};
 
 // curl-mcp answers in text, as JSON.
 static JsonElement Answer(CallToolResult result) =>
@@ -115,7 +170,7 @@ static JsonElement Answer(CallToolResult result) =>
 sealed class LineFilter(TextWriter inner, string label) : TextWriter
 {
     private readonly StringBuilder line = new();
-    private bool keeping;
+    private bool isKeeping;
 
     public override Encoding Encoding => inner.Encoding;
 
@@ -134,8 +189,8 @@ sealed class LineFilter(TextWriter inner, string label) : TextWriter
 
         string text = line.ToString();
         line.Clear();
-        keeping = text.StartsWith(label) || (keeping && text.StartsWith(' '));
-        if (keeping)
+        isKeeping = text.StartsWith(label) || (isKeeping && text.StartsWith(' '));
+        if (isKeeping)
         {
             inner.Write(text + "\n");
             inner.Flush();

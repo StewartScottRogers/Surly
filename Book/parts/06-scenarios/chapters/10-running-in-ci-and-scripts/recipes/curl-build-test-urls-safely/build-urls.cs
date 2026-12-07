@@ -11,87 +11,155 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "build";
+string scenario = args.Length > 0 ? args[0] : "build";
 
 // The test data: a user name, a password and a path, each with characters a URL reserves.
-const string User = "ann@example.com", Password = "p@ss:w/rd 100%", FilePath = "/q1 report#final.txt";
+const string User = "ann@example.com";
+const string Password = "p@ss:w/rd 100%";
+const string FilePath = "/q1 report#final.txt";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
-if (which == "raw")
+if (scenario == "raw")
 {
-    // Without UrlEncode, build_url puts the parts in as they are, and parse_url cannot read the result back.
-    JsonElement raw = await Call(curl, "build_url", new() { ["scheme"] = "ftp", ["user"] = User, ["password"] = Password, ["host"] = "127.0.0.1", ["port"] = "21", ["path"] = FilePath });
-    Console.WriteLine($"built: {raw.GetProperty("url")}");
-    JsonElement check = await Call(curl, "parse_url", new() { ["url"] = raw.GetProperty("url").GetString() });
-    Console.WriteLine($"check: {check.GetProperty("failure").GetProperty("kind")}: {check.GetProperty("failure").GetProperty("text")}");
-    Console.WriteLine("not used");
+    await BuildWithoutEncodingAndCheck();
     return 1;
+}
+
+JsonElement server = await StartServer(shouldAllowPasswordsInClear: scenario != "in-clear");
+
+bool haveAllFetchesPassed = true;
+foreach (JsonElement boundUrl in server.GetProperty("bound_urls").EnumerateArray())
+{
+    var listenUrl = new Uri(boundUrl.GetString()!);
+    bool hasFetchPassed = await BuildCheckAndUse(listenUrl);
+    haveAllFetchesPassed &= hasFetchPassed;
+}
+
+await PrintTheLoginsSurlJudged(server.GetProperty("server_id").GetString()!);
+
+return haveAllFetchesPassed ? 0 : 1;
+
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+// Without UrlEncode, build_url puts the parts in as they are, and parse_url cannot read the result back.
+async Task BuildWithoutEncodingAndCheck()
+{
+    JsonElement built = await CallCurl("build_url", new()
+    {
+        ["scheme"] = "ftp",
+        ["user"] = User,
+        ["password"] = Password,
+        ["host"] = "127.0.0.1",
+        ["port"] = "21",
+        ["path"] = FilePath,
+    });
+    Console.WriteLine($"built: {built.GetProperty("url")}");
+
+    JsonElement check = await CallCurl("parse_url", new() { ["url"] = built.GetProperty("url").GetString() });
+    JsonElement failure = check.GetProperty("failure");
+    Console.WriteLine($"check: {failure.GetProperty("kind")}: {failure.GetProperty("text")}");
+    Console.WriteLine("not used");
 }
 
 // The server: the account and the file the test data names, over HTTP and FTP. Both send the password
 // in clear, which surl refuses unchecked unless --allow-plaintext-auth is given.
-string[] arguments = which == "in-clear" ? ["--user", $"{User}:{Password}"] : ["--allow-plaintext-auth", "--user", $"{User}:{Password}"];
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+async Task<JsonElement> StartServer(bool shouldAllowPasswordsInClear)
 {
-    ["listen_urls"] = new[] { "http://127.0.0.1:0", "ftp://127.0.0.1:0" },
-    ["arguments"] = arguments,
-    ["files"] = new Dictionary<string, string> { [FilePath[1..]] = "q1 final\n" },
-});
-JsonElement server = started.StructuredContent!.Value;
-bool allPassed = true;
-foreach (JsonElement bound in server.GetProperty("bound_urls").EnumerateArray())
-{
-    var listen = new Uri(bound.GetString()!);
-
-    // Build: each part as it is in the test data; UrlEncode percent-encodes what the URL reserves.
-    JsonElement built = await Call(curl, "build_url", new()
+    string[] login = ["--user", $"{User}:{Password}"];
+    string[] serverArguments = shouldAllowPasswordsInClear ? ["--allow-plaintext-auth", .. login] : login;
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
     {
-        ["scheme"] = listen.Scheme, ["user"] = User, ["password"] = Password,
-        ["host"] = listen.Host, ["port"] = listen.Port.ToString(), ["path"] = FilePath, ["flags"] = new[] { "UrlEncode" },
+        ["listen_urls"] = new[] { "http://127.0.0.1:0", "ftp://127.0.0.1:0" },
+        ["arguments"] = serverArguments,
+        ["files"] = new Dictionary<string, string> { [FilePath[1..]] = "q1 final\n" },
     });
-    string url = built.GetProperty("url").GetString()!;
-    Console.WriteLine($"{listen.Scheme} built: {url.Replace($":{listen.Port}/", ":<port>/")}");
+    return started.StructuredContent!.Value;
+}
 
-    // Check: parse it back with UrlDecode; every part must be the test data again.
-    JsonElement parts = (await Call(curl, "parse_url", new() { ["url"] = url, ["flags"] = new[] { "UrlDecode" } })).GetProperty("parts");
-    bool same = parts.GetProperty("user").GetString() == User && parts.GetProperty("password").GetString() == Password
-        && parts.GetProperty("path").GetString() == FilePath && parts.GetProperty("host").GetString() == listen.Host;
-    Console.WriteLine($"{listen.Scheme} parts read back: {same}");
+// Build the URL for one listener, check it reads back as the test data, then fetch with it.
+async Task<bool> BuildCheckAndUse(Uri listenUrl)
+{
+    string url = await BuildEncodedUrl(listenUrl);
+    string urlWithoutPort = url.Replace($":{listenUrl.Port}/", ":<port>/");
+    Console.WriteLine($"{listenUrl.Scheme} built: {urlWithoutPort}");
 
-    // Use: fetch the file with the curl tool.
-    JsonElement fetched = await Call(curl, "curl", new() { ["args"] = new[] { "-s", "-w", "%{response_code}", url } });
+    bool arePartsTheTestData = await ReadsBackAsTheTestData(url, listenUrl.Host);
+    Console.WriteLine($"{listenUrl.Scheme} parts read back: {arePartsTheTestData}");
+
+    return await Fetch(url, listenUrl.Scheme);
+}
+
+// Build: each part as it is in the test data; UrlEncode percent-encodes what the URL reserves.
+async Task<string> BuildEncodedUrl(Uri listenUrl)
+{
+    JsonElement built = await CallCurl("build_url", new()
+    {
+        ["scheme"] = listenUrl.Scheme,
+        ["user"] = User,
+        ["password"] = Password,
+        ["host"] = listenUrl.Host,
+        ["port"] = listenUrl.Port.ToString(),
+        ["path"] = FilePath,
+        ["flags"] = new[] { "UrlEncode" },
+    });
+    return built.GetProperty("url").GetString()!;
+}
+
+// Check: parse it back with UrlDecode; every part must be the test data again.
+async Task<bool> ReadsBackAsTheTestData(string url, string expectedHost)
+{
+    JsonElement parsed = await CallCurl("parse_url", new() { ["url"] = url, ["flags"] = new[] { "UrlDecode" } });
+    JsonElement parts = parsed.GetProperty("parts");
+    bool isUserSame = parts.GetProperty("user").GetString() == User;
+    bool isPasswordSame = parts.GetProperty("password").GetString() == Password;
+    bool isPathSame = parts.GetProperty("path").GetString() == FilePath;
+    bool isHostSame = parts.GetProperty("host").GetString() == expectedHost;
+    return isUserSame && isPasswordSame && isPathSame && isHostSame;
+}
+
+// Use: fetch the file with the curl tool.
+async Task<bool> Fetch(string url, string scheme)
+{
+    JsonElement fetched = await CallCurl("curl", new() { ["args"] = new[] { "-s", "-w", "%{response_code}", url } });
     string output = fetched.GetProperty("standardOutput").GetProperty("content").GetString()!.Replace("\r\n", "\n");
-    Console.WriteLine($"{listen.Scheme} exit {fetched.GetProperty("exitCode")}: {output.Replace("\n", " ").Trim()}");
-    allPassed &= fetched.GetProperty("exitCode").GetInt32() == 0;
+    string outputOnOneLine = output.Replace("\n", " ").Trim();
+    int exitCode = fetched.GetProperty("exitCode").GetInt32();
+    Console.WriteLine($"{scheme} exit {exitCode}: {outputOnOneLine}");
+    return exitCode == 0;
 }
 
 // What surl recorded: the logins it judged, by account.
-JsonElement events = (await surl.CallToolAsync("get_events", new Dictionary<string, object?>
+async Task PrintTheLoginsSurlJudged(string serverId)
 {
-    ["server_id"] = server.GetProperty("server_id").GetString(), ["kinds"] = new[] { "login_judged" },
-})).StructuredContent!.Value;
-foreach (JsonElement login in events.GetProperty("events").EnumerateArray())
-{
-    Console.WriteLine($"recorded: {login.GetProperty("scheme")} {login.GetProperty("account")} {(login.GetProperty("is_accepted").GetBoolean() ? "accepted" : "refused")}");
+    CallToolResult recorded = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "login_judged" },
+    });
+    JsonElement events = recorded.StructuredContent!.Value;
+    foreach (JsonElement login in events.GetProperty("events").EnumerateArray())
+    {
+        string judgement = login.GetProperty("is_accepted").GetBoolean() ? "accepted" : "refused";
+        Console.WriteLine($"recorded: {login.GetProperty("scheme")} {login.GetProperty("account")} {judgement}");
+    }
 }
 
-return allPassed ? 0 : 1;
-
 // One curl-mcp call; curl-mcp answers in text, as JSON.
-static async Task<JsonElement> Call(McpClient host, string tool, Dictionary<string, object?> arguments)
+async Task<JsonElement> CallCurl(string tool, Dictionary<string, object?> toolArguments)
 {
-    CallToolResult result = await host.CallToolAsync(tool, arguments);
+    CallToolResult result = await curl.CallToolAsync(tool, toolArguments);
     return JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
 }

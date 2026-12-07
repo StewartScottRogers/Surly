@@ -14,7 +14,7 @@ using System.Net.Mail;
 using Curl.Api;
 using Surl.Api;
 
-string mode = args.Length > 0 ? args[0] : "each";
+string scenario = args.Length > 0 ? args[0] : "each";
 
 // The server: SMTP and POP3 on free ports, example.com, the app's mailbox and the catch-all's.
 var options = new SurlServerOptions
@@ -25,33 +25,29 @@ var options = new SurlServerOptions
 options.MailDomains.Add("example.com");
 options.Mailboxes.Add("app@example.com:apppass");
 options.Mailboxes.Add("catchall@example.com:catchpass");
-if (mode != "no-catch-all")
+if (scenario != "no-catch-all")
 {
     options.MailCatchAlls.Add("example.com=catchall@example.com");
 }
 
-await using var server = await SurlServer.StartAsync(options);
-Uri smtp = server.BoundUrls[0];
-string pop3 = $"{server.BoundUrls[1]}";
+await using SurlServer server = await SurlServer.StartAsync(options);
+Uri smtpUrl = server.BoundUrls[0];
+string pop3Url = $"{server.BoundUrls[1]}";
 
 // The app: addresses it made up, mailed one message each, or one message for all.
-string domain = mode == "other-domain" ? "example.org" : "example.com";
-string[] addresses = [.. Enumerable.Range(1, mode == "other-domain" ? 1 : 3).Select(n => $"user-{n}@{domain}")];
-using (var app = new SmtpClient(smtp.Host, smtp.Port) { Credentials = new NetworkCredential("app@example.com", "apppass") })
+bool isOutsideTheMailDomain = scenario == "other-domain";
+string domain = isOutsideTheMailDomain ? "example.org" : "example.com";
+int addressCount = isOutsideTheMailDomain ? 1 : 3;
+string[] addresses = Enumerable
+    .Range(1, addressCount)
+    .Select(number => $"user-{number}@{domain}")
+    .ToArray();
+
+using (var app = new SmtpClient(smtpUrl.Host, smtpUrl.Port) { Credentials = new NetworkCredential("app@example.com", "apppass") })
 {
     try
     {
-        if (mode == "one-message")
-        {
-            app.Send("app@example.com", string.Join(",", addresses), "You are invited", "Follow the link to join.");
-        }
-        else
-        {
-            foreach (string address in addresses)
-            {
-                app.Send("app@example.com", address, "You are invited", "Follow the link to join.");
-            }
-        }
+        SendInvitations(app);
     }
     catch (SmtpFailedRecipientException refused)
     {
@@ -63,22 +59,39 @@ using (var app = new SmtpClient(smtp.Host, smtp.Port) { Credentials = new Networ
 Console.WriteLine($"mailed {addresses.Length} addresses");
 
 // The test: list the catch-all's maildrop over POP3, one line per message, and count the lines.
-string list;
-await using (CurlClient client = CurlClient.Create())
+string scanListing = await ReadCatchAllListing();
+int caughtCount = scanListing.Split("\r\n", StringSplitOptions.RemoveEmptyEntries).Length;
+Console.WriteLine($"caught over POP3: {caughtCount}");
+
+// The same count from the store itself, with no client.
+SurlMailboxInfo inbox = (await server.Mail.ListMailboxesAsync("catchall@example.com")).Single();
+Console.WriteLine($"caught in the store: {inbox.MessageCount}");
+
+bool wasEachAddressCaughtOnce = caughtCount == addresses.Length;
+return wasEachAddressCaughtOnce ? 0 : 1;
+
+void SendInvitations(SmtpClient sender)
 {
-    CurlRequest request = new(HttpMethod.Get, pop3)
+    if (scenario == "one-message")
+    {
+        sender.Send("app@example.com", string.Join(",", addresses), "You are invited", "Follow the link to join.");
+        return;
+    }
+
+    foreach (string address in addresses)
+    {
+        sender.Send("app@example.com", address, "You are invited", "Follow the link to join.");
+    }
+}
+
+async Task<string> ReadCatchAllListing()
+{
+    await using CurlClient client = CurlClient.Create();
+    var request = new CurlRequest(HttpMethod.Get, pop3Url)
     {
         Authentication = new CurlAuthenticationOptions { UserName = "catchall@example.com", Password = "catchpass" },
     };
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await using Stream body = response.Body;
-    list = await new StreamReader(body).ReadToEndAsync();
+    return await new StreamReader(body).ReadToEndAsync();
 }
-
-int caught = list.Split("\r\n", StringSplitOptions.RemoveEmptyEntries).Length;
-Console.WriteLine($"caught over POP3: {caught}");
-
-// The same count from the store itself, with no client.
-SurlMailboxInfo inbox = (await server.Mail.ListMailboxesAsync("catchall@example.com")).Single();
-Console.WriteLine($"caught in the store: {inbox.MessageCount}");
-return caught == addresses.Length ? 0 : 1;

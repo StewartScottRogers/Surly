@@ -12,82 +12,118 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "fetch";
+string scenario = args.Length > 0 ? args[0] : "fetch";
+bool isExactlyTwoBlocks = scenario == "exact";
+int imageSize = isExactlyTwoBlocks ? 1024 : 1300;
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // surl-mcp: one server, two listeners, one store. Binary content goes in as base64.
-byte[] image = RandomNumberGenerator.GetBytes(which == "exact" ? 1024 : 1300);
+byte[] image = RandomNumberGenerator.GetBytes(imageSize);
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "tftp://127.0.0.1:0", "http://127.0.0.1:0" },
     ["files_base64"] = new Dictionary<string, string> { ["firmware.bin"] = Convert.ToBase64String(image) },
 });
-JsonElement server = started.StructuredContent!.Value;
-string serverId = server.GetProperty("server_id").GetString()!;
-string tftp = server.GetProperty("bound_urls")[0].GetString()!;
-string http = server.GetProperty("bound_urls")[1].GetString()!;
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string tftpRoot = startedServer.GetProperty("bound_urls")[0].GetString()!;
+string httpRoot = startedServer.GetProperty("bound_urls")[1].GetString()!;
 
 // Whether any call was a tool error: the program exits 1 if one was.
-bool toolError = false;
+bool wasAnyToolError = false;
 
-// curl-mcp's transfer answers in text, as JSON; a binary body comes back as base64.
-async Task<JsonElement> Transfer(string url)
-{
-    CallToolResult result = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = url });
-    toolError |= result.IsError == true;
-    return JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-}
-
-switch (which)
+switch (scenario)
 {
     case "missing":
-        JsonElement lost = await Transfer(tftp + "nope.bin");
-        Console.WriteLine($"tftp: {lost.GetProperty("failure").GetProperty("kind")}, {lost.GetProperty("failure").GetProperty("text")}");
-        JsonElement gone = await Transfer(http + "nope.bin");
-        Console.WriteLine($"http: {gone.GetProperty("statusCode")} failure {gone.GetProperty("failure").GetRawText()}");
+        await AskBothForAMissingImage();
         break;
-
     case "write":
-        // The curl tool takes a command line; a file to send has to be inside CURL_MCP_ROOT.
-        foreach (string url in new[] { tftp + "up.txt", http + "up.txt" })
-        {
-            CallToolResult put = await curl.CallToolAsync("curl", new Dictionary<string, object?>
-            {
-                ["args"] = new[] { "-s", "-f", "-T", "up.txt", url },
-            });
-            toolError |= put.IsError == true;
-            JsonElement answer = JsonDocument.Parse(put.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-            Console.WriteLine($"{new Uri(url).Scheme}: exit {answer.GetProperty("exitCode")}");
-        }
-
+        await SendAFileToBoth();
         break;
-
     default:
-        JsonElement viaTftp = await Transfer(tftp + "firmware.bin");
-        JsonElement viaHttp = await Transfer(http + "firmware.bin");
-        string[] bodies = new[] { viaTftp, viaHttp }.Select(a => a.GetProperty("body").GetProperty("content").GetString()!).ToArray();
-        Console.WriteLine($"tftp: status {viaTftp.GetProperty("statusCode")}, {viaTftp.GetProperty("body").GetProperty("totalBytes")} bytes, base64 {viaTftp.GetProperty("body").GetProperty("isBase64")}");
-        Console.WriteLine($"http: status {viaHttp.GetProperty("statusCode")}, {viaHttp.GetProperty("body").GetProperty("totalBytes")} bytes, base64 {viaHttp.GetProperty("body").GetProperty("isBase64")}");
-        Console.WriteLine(bodies[0] == bodies[1] ? "identical" : "different");
-
-        // What the server holds, read back from its store.
-        CallToolResult held = await surl.CallToolAsync("read_file", new Dictionary<string, object?> { ["server_id"] = serverId, ["path"] = "/firmware.bin" });
-        string stored = held.StructuredContent!.Value.GetProperty("base64").GetString()!;
-        Console.WriteLine(stored == bodies[0] ? "same as the store" : "not the store");
+        await FetchOverBothAndCompare();
         break;
 }
 
-Console.WriteLine($"tool error: {(toolError ? "yes" : "no")}");
-return toolError ? 1 : 0;
+Console.WriteLine($"tool error: {(wasAnyToolError ? "yes" : "no")}");
+return wasAnyToolError ? 1 : 0;
+
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+// curl-mcp answers in text, as JSON; a binary body comes back as base64.
+async Task<JsonElement> CallCurlTool(string tool, Dictionary<string, object?> arguments)
+{
+    CallToolResult result = await curl.CallToolAsync(tool, arguments);
+    wasAnyToolError |= result.IsError == true;
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerText).RootElement;
+}
+
+Task<JsonElement> Transfer(string url) =>
+    CallCurlTool("transfer", new Dictionary<string, object?> { ["url"] = url });
+
+async Task AskBothForAMissingImage()
+{
+    JsonElement overTftp = await Transfer(tftpRoot + "nope.bin");
+    JsonElement tftpFailure = overTftp.GetProperty("failure");
+    Console.WriteLine($"tftp: {tftpFailure.GetProperty("kind")}, {tftpFailure.GetProperty("text")}");
+
+    JsonElement overHttp = await Transfer(httpRoot + "nope.bin");
+    Console.WriteLine($"http: {overHttp.GetProperty("statusCode")} failure {overHttp.GetProperty("failure").GetRawText()}");
+}
+
+// The curl tool takes a command line; a file to send has to be inside CURL_MCP_ROOT.
+async Task SendAFileToBoth()
+{
+    foreach (string url in new[] { tftpRoot + "up.txt", httpRoot + "up.txt" })
+    {
+        JsonElement answer = await CallCurlTool("curl", new Dictionary<string, object?>
+        {
+            ["args"] = new[] { "-s", "-f", "-T", "up.txt", url },
+        });
+        Console.WriteLine($"{new Uri(url).Scheme}: exit {answer.GetProperty("exitCode")}");
+    }
+}
+
+async Task FetchOverBothAndCompare()
+{
+    JsonElement overTftp = await Transfer(tftpRoot + "firmware.bin");
+    JsonElement overHttp = await Transfer(httpRoot + "firmware.bin");
+    ReportTransfer("tftp", overTftp);
+    ReportTransfer("http", overHttp);
+
+    string tftpBase64 = BodyBase64(overTftp);
+    string httpBase64 = BodyBase64(overHttp);
+    Console.WriteLine(tftpBase64 == httpBase64 ? "identical" : "different");
+
+    // What the server holds, read back from its store.
+    CallToolResult held = await surl.CallToolAsync("read_file", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["path"] = "/firmware.bin",
+    });
+    string storedBase64 = held.StructuredContent!.Value.GetProperty("base64").GetString()!;
+    Console.WriteLine(storedBase64 == tftpBase64 ? "same as the store" : "not the store");
+}
+
+static void ReportTransfer(string scheme, JsonElement answer)
+{
+    JsonElement body = answer.GetProperty("body");
+    Console.WriteLine($"{scheme}: status {answer.GetProperty("statusCode")}, {body.GetProperty("totalBytes")} bytes, base64 {body.GetProperty("isBase64")}");
+}
+
+static string BodyBase64(JsonElement answer) =>
+    answer.GetProperty("body").GetProperty("content").GetString()!;

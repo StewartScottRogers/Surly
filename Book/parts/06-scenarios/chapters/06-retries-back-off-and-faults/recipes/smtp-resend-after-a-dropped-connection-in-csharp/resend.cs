@@ -19,15 +19,20 @@ using Surl.Api;
 using Surl.Output;
 using Surl.Protocol.Abstractions;
 
-string mode = args.Length > 0 ? args[0] : "greeting";
+string scenario = args.Length > 0 ? args[0] : "greeting";
 
 // SMTP on a free port for example.com, the app's mailbox and ann's, and one drop rule.
-var log = new StringWriter();
-var options = new SurlServerOptions { ListenUrls = { "smtp://127.0.0.1:0" }, Log = log, LogLevel = LogLevel.Verbose };
+var serverLog = new StringWriter();
+var options = new SurlServerOptions
+{
+    ListenUrls = { "smtp://127.0.0.1:0" },
+    Log = serverLog,
+    LogLevel = LogLevel.Verbose,
+};
 options.MailDomains.Add("example.com");
 options.Mailboxes.Add("app@example.com:apppass");
 options.Mailboxes.Add("ann@example.com:annpass");
-options.Faults.Add(mode switch
+options.Faults.Add(scenario switch
 {
     "twice" => SurlFault.DropConnection() with { Scheme = "smtp", Times = 2 },
     "data" => SurlFault.DropConnection() with { Scheme = "smtp", Stage = FaultStage.Command, Command = "DATA", Times = 1 },
@@ -37,34 +42,53 @@ options.Faults.Add(mode switch
 await using SurlServer server = await SurlServer.StartAsync(options);
 
 // Delivery is asynchronous: every delivery is an event, and a wait for the next one has a bound.
-SemaphoreSlim arrived = new(0);
+SemaphoreSlim deliveryArrived = new(0);
 using IDisposable watching = server.OnEvent(
     new SurlEventQuery { Kind = SurlEventKind.StoreChanged, Store = StoreKind.Mail },
-    (e, cancellationToken) =>
+    (storeChanged, cancellationToken) =>
     {
-        arrived.Release();
+        deliveryArrived.Release();
         return ValueTask.CompletedTask;
     });
 
-// The app's sender: up to 1 + retries tries, each on a new connection, the next one after any error, one second later.
 await using CurlClient client = CurlClient.Create();
+
+bool wasDelivered = scenario == "twice"
+    ? await SendOnceWithoutRetryThenWithOne()
+    : await Send("send", 1);
+if (!wasDelivered)
+{
+    Console.WriteLine("no delivery within 10 s");
+    return 1;
+}
+
+// The test: what the store holds, and what the server's log says, read with no client.
+Console.WriteLine($"ann@example.com holds {await CountMessagesAnnHolds()}");
+if (scenario == "log")
+{
+    PrintLoggedConnectionsAndStores();
+}
+
+return 0;
+
+async Task<bool> SendOnceWithoutRetryThenWithOne()
+{
+    await Send("first send", 0);
+    Console.WriteLine($"ann@example.com holds {await CountMessagesAnnHolds()}");
+    return await Send("second send", 1);
+}
+
+// The app's sender: up to 1 + retries tries, each on a new connection, the next one after any error, one second later.
 async Task<bool> Send(string label, int retries)
 {
     for (int attempt = 1; attempt <= 1 + retries; attempt++)
     {
-        var send = new CurlRequest(HttpMethod.Put, $"{server.BoundUrl}example.com")
-        {
-            Authentication = new CurlAuthenticationOptions { UserName = "app@example.com", Password = "apppass" },
-            Mail = new CurlMailOptions { MailFrom = "app@example.com", MailRecipients = ["ann@example.com"] },
-            Body = CurlContent.FromStream(new MemoryStream(Encoding.ASCII.GetBytes(
-                "From: app@example.com\r\nTo: ann@example.com\r\nSubject: Order 1042 has shipped\r\n\r\nYour order is on its way.\r\n"))),
-        };
         try
         {
-            CurlResponse sent = await client.SendAsync(send, CancellationToken.None);
+            CurlResponse sent = await client.SendAsync(BuildShippingNotice(), CancellationToken.None);
             await sent.Body.DisposeAsync();
             Console.WriteLine($"{label}, try {attempt}: SMTP {sent.StatusCode}, {attempt - 1} retries");
-            return await arrived.WaitAsync(TimeSpan.FromSeconds(10));
+            return await deliveryArrived.WaitAsync(TimeSpan.FromSeconds(10));
         }
         catch (CurlException dropped)
         {
@@ -76,33 +100,27 @@ async Task<bool> Send(string label, int retries)
     return true;
 }
 
-bool delivered;
-if (mode == "twice")
+CurlRequest BuildShippingNotice()
 {
-    await Send("first send", 0);
-    Console.WriteLine($"ann@example.com holds {await Held()}");
-    delivered = await Send("second send", 1);
-}
-else
-{
-    delivered = await Send("send", 1);
-}
-
-if (!delivered)
-{
-    Console.WriteLine("no delivery within 10 s");
-    return 1;
+    string message = "From: app@example.com\r\nTo: ann@example.com\r\nSubject: Order 1042 has shipped\r\n\r\nYour order is on its way.\r\n";
+    return new CurlRequest(HttpMethod.Put, $"{server.BoundUrl}example.com")
+    {
+        Authentication = new CurlAuthenticationOptions { UserName = "app@example.com", Password = "apppass" },
+        Mail = new CurlMailOptions { MailFrom = "app@example.com", MailRecipients = ["ann@example.com"] },
+        Body = CurlContent.FromStream(new MemoryStream(Encoding.ASCII.GetBytes(message))),
+    };
 }
 
-// The test: what the store holds, and what the server's log says, read with no client.
-Console.WriteLine($"ann@example.com holds {await Held()}");
-if (mode == "log")
+void PrintLoggedConnectionsAndStores()
 {
-    string text = log.ToString();
-    Console.WriteLine($"connections logged: {Regex.Matches(text, "opened: smtp").Count}");
-    Console.WriteLine($"stored logged: {Regex.Matches(text, "Message stored: ").Count}");
+    string logText = serverLog.ToString();
+    Console.WriteLine($"connections logged: {Regex.Matches(logText, "opened: smtp").Count}");
+    Console.WriteLine($"stored logged: {Regex.Matches(logText, "Message stored: ").Count}");
 }
 
-return 0;
-
-async Task<int> Held() => (await server.Mail.ListMessagesAsync("ann@example.com", "INBOX")).Messages.Count;
+// How many messages ann's INBOX holds, read from the store.
+async Task<int> CountMessagesAnnHolds()
+{
+    SurlMessagePage inbox = await server.Mail.ListMessagesAsync("ann@example.com", "INBOX");
+    return inbox.Messages.Count;
+}

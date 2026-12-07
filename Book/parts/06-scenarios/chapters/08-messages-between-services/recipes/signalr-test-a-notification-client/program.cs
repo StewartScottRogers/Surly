@@ -18,129 +18,159 @@ using Curl.Api;
 using Curl.Api.Errors;
 using Surl.Api;
 
-string which = args.Length > 0 ? args[0] : "notify";
+string chosenCase = args.Length > 0 ? args[0] : "notify";
+TimeSpan notificationWait = TimeSpan.FromSeconds(30);
 
 // The stand-in hub: Surl's SignalR server, open to anonymous clients unless the case says otherwise.
-var options = new SurlServerOptions { ListenUrls = { "signalr://127.0.0.1:0" }, AllowAnonymous = which != "refused" };
+bool shouldAllowAnonymous = chosenCase != "refused";
+var options = new SurlServerOptions { ListenUrls = { "signalr://127.0.0.1:0" }, AllowAnonymous = shouldAllowAnonymous };
 await using SurlServer hub = await SurlServer.StartAsync(options);
 string hubUrl = hub.BoundUrl.ToString();
 
 // The test's own sender: a call to the hub's Broadcast method, which the hub passes to every client connected.
 await using CurlClient sender = CurlClient.Create();
-int pings = 0;   // how many numbered pings the test has sent
+int pingsSent = 0;
 
-switch (which)
+switch (chosenCase)
 {
     case "notify":
-    {
-        await using var client = await NotificationClient.ConnectAsync(hubUrl);
-        await Ready(client);
-        await Send("order 1042 has shipped");
-        Console.WriteLine($"received: {await client.NextAsync(TimeSpan.FromSeconds(30))}");
+        await ReceiveOneNotification();
         break;
-    }
-
     case "order":
-    {
-        await using var client = await NotificationClient.ConnectAsync(hubUrl);
-        await Ready(client);
-        foreach (string text in new[] { "first", "second", "third" })
-        {
-            await Send(text);
-        }
-        for (int i = 0; i < 3; i++)
-        {
-            Console.WriteLine($"received: {await client.NextAsync(TimeSpan.FromSeconds(30))}");
-        }
+        await ReceiveThreeInOrder();
         break;
-    }
-
     case "copy":
-    {
-        Console.WriteLine($"sender got: {await Send("order 1042 has shipped")}");
+        await ShowTheSendersCopy();
         break;
-    }
-
     case "two":
-    {
-        await using var one = await NotificationClient.ConnectAsync(hubUrl);
-        await using var two = await NotificationClient.ConnectAsync(hubUrl);
-        await Ready(one);
-        await Ready(two);
-        await Drain(one, null);
-        await Send("order 1042 has shipped");
-        Console.WriteLine($"one received: {await one.NextAsync(TimeSpan.FromSeconds(30))}");
-        Console.WriteLine($"two received: {await two.NextAsync(TimeSpan.FromSeconds(30))}");
+        await ReceiveOnTwoClients();
         break;
-    }
-
     case "missed":
-    {
-        await Send("sent before anyone listened");
-        await using var client = await NotificationClient.ConnectAsync(hubUrl);
-        await Ready(client);
-        await Send("sent after");
-        Console.WriteLine($"received: {await client.NextAsync(TimeSpan.FromSeconds(30))}");
+        await MissTheNotificationSentBeforeConnecting();
         break;
-    }
-
     case "silent":
-    {
-        await using var client = await NotificationClient.ConnectAsync(hubUrl);
-        Console.WriteLine($"received: {await client.NextAsync(TimeSpan.FromMilliseconds(1500)) ?? "nothing within 1.5 s"}");
+        await ReceiveNothing();
         break;
+    case "refused":
+        await BeRefusedWithoutAnonymousAccess();
+        break;
+}
+
+return 0;
+
+async Task ReceiveOneNotification()
+{
+    await using NotificationClient client = await NotificationClient.ConnectAsync(hubUrl);
+    await WaitUntilListening(client);
+    await SendBroadcast("order 1042 has shipped");
+    Console.WriteLine($"received: {await client.NextAsync(notificationWait)}");
+}
+
+async Task ReceiveThreeInOrder()
+{
+    await using NotificationClient client = await NotificationClient.ConnectAsync(hubUrl);
+    await WaitUntilListening(client);
+    string[] texts = ["first", "second", "third"];
+    foreach (string text in texts)
+    {
+        await SendBroadcast(text);
     }
 
-    case "refused":
+    foreach (string _ in texts)
     {
-        try
-        {
-            await using var client = await NotificationClient.ConnectAsync(hubUrl);
-            await client.NextAsync(TimeSpan.FromSeconds(30));
-            Console.WriteLine("connected");
-        }
-        catch (CurlException failure)
-        {
-            Console.WriteLine($"{failure.Code}: {failure.Message}");
-        }
-        break;
+        Console.WriteLine($"received: {await client.NextAsync(notificationWait)}");
     }
 }
-return 0;
+
+async Task ShowTheSendersCopy()
+{
+    Console.WriteLine($"sender got: {await SendBroadcast("order 1042 has shipped")}");
+}
+
+async Task ReceiveOnTwoClients()
+{
+    await using NotificationClient one = await NotificationClient.ConnectAsync(hubUrl);
+    await using NotificationClient two = await NotificationClient.ConnectAsync(hubUrl);
+    await WaitUntilListening(one);
+    await WaitUntilListening(two);
+
+    // The pings sent to make two ready reached one as well, so one reads past them first.
+    await ReadUpToLastPing(one, lastRead: null);
+    await SendBroadcast("order 1042 has shipped");
+    Console.WriteLine($"one received: {await one.NextAsync(notificationWait)}");
+    Console.WriteLine($"two received: {await two.NextAsync(notificationWait)}");
+}
+
+async Task MissTheNotificationSentBeforeConnecting()
+{
+    await SendBroadcast("sent before anyone listened");
+    await using NotificationClient client = await NotificationClient.ConnectAsync(hubUrl);
+    await WaitUntilListening(client);
+    await SendBroadcast("sent after");
+    Console.WriteLine($"received: {await client.NextAsync(notificationWait)}");
+}
+
+async Task ReceiveNothing()
+{
+    await using NotificationClient client = await NotificationClient.ConnectAsync(hubUrl);
+    string? notification = await client.NextAsync(TimeSpan.FromMilliseconds(1500));
+    string description = notification ?? "nothing within 1.5 s";
+    Console.WriteLine($"received: {description}");
+}
+
+async Task BeRefusedWithoutAnonymousAccess()
+{
+    try
+    {
+        await using NotificationClient client = await NotificationClient.ConnectAsync(hubUrl);
+        await client.NextAsync(notificationWait);
+        Console.WriteLine("connected");
+    }
+    catch (CurlException failure)
+    {
+        Console.WriteLine($"{failure.Code}: {failure.Message}");
+    }
+}
 
 // The hub keeps no history, so a notification sent before the client is registered is lost. The test
 // sends numbered pings until the client has one, then reads up to the last, so what follows starts clean.
-async Task Ready(NotificationClient client)
+async Task WaitUntilListening(NotificationClient client)
 {
     DateTime deadline = DateTime.UtcNow.AddSeconds(30);
-    string? got = null;
-    while (got is null)
+    string? firstPingReceived = null;
+    while (firstPingReceived is null)
     {
         if (DateTime.UtcNow > deadline)
         {
             throw new TimeoutException("the client never received a ping");
         }
-        await Send($"ping {++pings}");
-        got = await client.NextAsync(TimeSpan.FromMilliseconds(500));
+
+        pingsSent++;
+        await SendBroadcast($"ping {pingsSent}");
+        firstPingReceived = await client.NextAsync(TimeSpan.FromMilliseconds(500));
     }
-    await Drain(client, got);
+
+    await ReadUpToLastPing(client, firstPingReceived);
 }
 
-async Task Drain(NotificationClient client, string? got)
+async Task ReadUpToLastPing(NotificationClient client, string? lastRead)
 {
-    while (got != $"Broadcast: ping {pings}")
+    string lastPing = $"Broadcast: ping {pingsSent}";
+    while (lastRead != lastPing)
     {
-        got = await client.NextAsync(TimeSpan.FromSeconds(30)) ?? throw new TimeoutException("a ping did not arrive");
+        lastRead = await client.NextAsync(notificationWait) ?? throw new TimeoutException("a ping did not arrive");
     }
 }
 
-async Task<string> Send(string text)
+async Task<string> SendBroadcast(string text)
 {
     // Invocation message type 1; the texts here need no escaping.
     string call = $$"""{"type":1,"target":"Broadcast","arguments":["{{text}}"]}""";
-    CurlResponse response = await sender.SendAsync(new CurlRequest(HttpMethod.Post, hubUrl) { Body = Encoding.UTF8.GetBytes(call) }, CancellationToken.None);
+    var request = new CurlRequest(HttpMethod.Post, hubUrl) { Body = Encoding.UTF8.GetBytes(call) };
+    CurlResponse response = await sender.SendAsync(request, CancellationToken.None);
     await using Stream body = response.Body;
-    return (await new StreamReader(body).ReadToEndAsync()).Trim();
+    string answer = await new StreamReader(body).ReadToEndAsync();
+    return answer.Trim();
 }
 
 // The client under test: it connects to a hub and hands out the notifications it receives, one at a time.
@@ -156,7 +186,8 @@ class NotificationClient : IAsyncDisposable
     public static Task<NotificationClient> ConnectAsync(string hubUrl)
     {
         var client = new NotificationClient();
-        client.connecting = client.http.SendAsync(new CurlRequest(HttpMethod.Get, hubUrl), client.stop.Token);
+        var listenRequest = new CurlRequest(HttpMethod.Get, hubUrl);
+        client.connecting = client.http.SendAsync(listenRequest, client.stop.Token);
         return Task.FromResult(client);
     }
 
@@ -164,24 +195,32 @@ class NotificationClient : IAsyncDisposable
     // A refused connection is thrown here as a CurlException.
     public async Task<string?> NextAsync(TimeSpan wait)
     {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+        using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
         timeout.CancelAfter(wait);
         try
         {
-            CurlResponse response = await connecting!.WaitAsync(timeout.Token);
-            lines ??= new StreamReader(response.Body);
-            string? line = await lines.ReadLineAsync(timeout.Token);
-            if (line is null)
-            {
-                return null;
-            }
-            JsonElement message = JsonDocument.Parse(line).RootElement;
-            return $"{message[0].GetString()}: {message[1].GetString()}";
+            return await ReadNextNotification(timeout.Token);
         }
         catch (OperationCanceledException)
         {
             return null;
         }
+    }
+
+    private async Task<string?> ReadNextNotification(CancellationToken cancellation)
+    {
+        CurlResponse response = await connecting!.WaitAsync(cancellation);
+        lines ??= new StreamReader(response.Body);
+        string? line = await lines.ReadLineAsync(cancellation);
+        if (line is null)
+        {
+            return null;
+        }
+
+        JsonElement message = JsonDocument.Parse(line).RootElement;
+        string target = message[0].GetString()!;
+        string argument = message[1].GetString()!;
+        return $"{target}: {argument}";
     }
 
     public async ValueTask DisposeAsync()
@@ -195,6 +234,7 @@ class NotificationClient : IAsyncDisposable
         {
             // Cancelled or refused: either way the connection is over.
         }
+
         lines?.Dispose();
         await http.DisposeAsync();
     }

@@ -18,21 +18,11 @@ using System.Text;
 using Curl.Api;
 using Surl.Api;
 
-string which = args.Length > 0 ? args[0] : "put";
-byte[] note = "uploaded over az\n"u8.ToArray();
+string scenario = args.Length > 0 ? args[0] : "put";
+byte[] noteContents = "uploaded over az\n"u8.ToArray();
+const string BlobPath = "/photos/note.txt";
 
-// The stand-in: one Bearer token (an account with an empty name), uploads and listings on.
-var options = new SurlServerOptions
-{
-    ListenUrls = { "az://127.0.0.1:0" },
-    AllowUploads = which is not ("uploads-off" or "uploads-off-reads"),
-    ListDirectories = true,
-    AllowPlaintextAuthentication = which != "plaintext-auth",
-};
-if (which != "no-certificate") options.AdditionalArguments.Add("--az-plaintext");
-options.Accounts.Add(new SurlAccount("", "t0ken-abc"));
-options.Files["photos/seed.txt"] = "already here\n"u8.ToArray();
-
+SurlServerOptions options = DescribeTheStandIn();
 SurlServer server;
 try
 {
@@ -49,83 +39,163 @@ await using (CurlClient client = CurlClient.Create())
 {
     // BoundUrl is az://127.0.0.1:port/; the plain-HTTP endpoint is the same address under http://.
     string endpoint = $"http://127.0.0.1:{server.BoundUrl.Port}";
-    string token = which == "wrong-token" ? "t0ken-xyz" : "t0ken-abc";
+    string token = scenario == "wrong-token" ? "t0ken-xyz" : "t0ken-abc";
+    var blobs = new AzureBlobCaller(client, endpoint, token, scenario);
 
-    // One request as an Azure SDK sends it: the REST version, the blob type for a put, the Bearer token.
-    async Task<CurlResponse> Send(HttpMethod method, string path, bool put = false, bool withToken = true)
-    {
-        var headers = new List<KeyValuePair<string, string>>();
-        if (which != "version-header") headers.Add(new("x-ms-version", "2023-11-03"));
-        if (put && which != "blob-type-header") headers.Add(new("x-ms-blob-type", "BlockBlob"));
-        if (withToken && which != "no-token") headers.Add(new("Authorization", $"Bearer {token}"));
-        return await client.SendAsync(new CurlRequest(method, endpoint + path)
-        {
-            Headers = headers,
-            Body = put ? CurlContent.FromBytes(note) : null,
-        }, CancellationToken.None);
-    }
-
-    string Header(CurlResponse response, string name) =>
-        response.Headers.FirstOrDefault(h => h.Key.Equals(name, StringComparison.OrdinalIgnoreCase)).Value ?? "";
-
-    async Task<string> Text(CurlResponse response)
-    {
-        await using Stream body = response.Body;
-        return await new StreamReader(body).ReadToEndAsync();
-    }
-
-    switch (which)
+    switch (scenario)
     {
         case "get-back":
-            await Send(HttpMethod.Put, "/photos/note.txt", put: true);
-            CurlResponse got = await Send(HttpMethod.Get, "/photos/note.txt");
-            Console.WriteLine($"get: {got.StatusCode} {(await Text(got)).TrimEnd()}");
+            await GetTheBlobBack(blobs);
             break;
-
         case "md5":
-            CurlResponse stored = await Send(HttpMethod.Put, "/photos/note.txt", put: true);
-            string mine = Convert.ToBase64String(MD5.HashData(note));
-            Console.WriteLine($"put: {stored.StatusCode}");
-            Console.WriteLine($"Content-MD5: {Header(stored, "Content-MD5")}");
-            Console.WriteLine($"the file's own hash agrees: {Header(stored, "Content-MD5") == mine}");
+            await CompareTheContentHash(blobs);
             break;
-
         case "listed":
-            await Send(HttpMethod.Put, "/photos/note.txt", put: true);
-            CurlResponse listing = await Send(HttpMethod.Get, "/photos?restype=container&comp=list");
-            string xml = await Text(listing);
-            Console.WriteLine($"list: {listing.StatusCode}");
-            foreach (string name in new[] { "note.txt", "seed.txt" })
-            {
-                Console.WriteLine($"{name} listed: {xml.Contains($"<Name>{name}</Name>")}");
-            }
-
+            await ListTheContainer(blobs);
             break;
-
         case "missing-blob":
-            CurlResponse absent = await Send(HttpMethod.Get, "/photos/other.txt");
-            Console.WriteLine($"get: {absent.StatusCode} {Header(absent, "x-ms-error-code")}");
+            await GetAMissingBlob(blobs);
             break;
-
         case "uploads-off-reads":
-            CurlResponse seed = await Send(HttpMethod.Get, "/photos/seed.txt");
-            Console.WriteLine($"get: {seed.StatusCode} {(await Text(seed)).TrimEnd()}");
+            await GetTheSeededBlob(blobs);
             break;
-
         default:
             // put, and every refusal of a put.
-            CurlResponse put = await Send(HttpMethod.Put, "/photos/note.txt", put: true);
-            string code = Header(put, "x-ms-error-code");
-            Console.WriteLine($"put: {put.StatusCode}{(code.Length > 0 ? " " + code : "")}");
-            if (which == "put")
-            {
-                // The test reads what the stand-in stored, with no HTTP in between.
-                SurlFileContents file = await server.Files.ReadAsync("/photos/note.txt");
-                Console.WriteLine($"stored {file.Bytes.Length} bytes, identical to the upload: {file.Bytes.Span.SequenceEqual(note)}");
-            }
-
+            await PutTheBlob(blobs, server);
             break;
     }
 }
 
 return 0;
+
+// The stand-in: one Bearer token (an account with an empty name), uploads and listings on.
+SurlServerOptions DescribeTheStandIn()
+{
+    bool areUploadsOff = scenario is "uploads-off" or "uploads-off-reads";
+    var standIn = new SurlServerOptions
+    {
+        ListenUrls = { "az://127.0.0.1:0" },
+        AllowUploads = !areUploadsOff,
+        ListDirectories = true,
+        AllowPlaintextAuthentication = scenario != "plaintext-auth",
+    };
+    if (scenario != "no-certificate")
+    {
+        standIn.AdditionalArguments.Add("--az-plaintext");
+    }
+
+    standIn.Accounts.Add(new SurlAccount("", "t0ken-abc"));
+    standIn.Files["photos/seed.txt"] = "already here\n"u8.ToArray();
+    return standIn;
+}
+
+async Task GetTheBlobBack(AzureBlobCaller blobs)
+{
+    await blobs.PutAsync(BlobPath, noteContents);
+    CurlResponse answer = await blobs.GetAsync(BlobPath);
+    string body = await AzureBlobCaller.ReadBodyAsync(answer);
+    Console.WriteLine($"get: {answer.StatusCode} {body.TrimEnd()}");
+}
+
+async Task CompareTheContentHash(AzureBlobCaller blobs)
+{
+    CurlResponse answer = await blobs.PutAsync(BlobPath, noteContents);
+    string contentHash = AzureBlobCaller.HeaderValue(answer, "Content-MD5");
+    string ownHash = Convert.ToBase64String(MD5.HashData(noteContents));
+    Console.WriteLine($"put: {answer.StatusCode}");
+    Console.WriteLine($"Content-MD5: {contentHash}");
+    Console.WriteLine($"the file's own hash agrees: {contentHash == ownHash}");
+}
+
+async Task ListTheContainer(AzureBlobCaller blobs)
+{
+    await blobs.PutAsync(BlobPath, noteContents);
+    CurlResponse listing = await blobs.GetAsync("/photos?restype=container&comp=list");
+    string listingXml = await AzureBlobCaller.ReadBodyAsync(listing);
+    Console.WriteLine($"list: {listing.StatusCode}");
+    foreach (string blobName in new[] { "note.txt", "seed.txt" })
+    {
+        bool isListed = listingXml.Contains($"<Name>{blobName}</Name>");
+        Console.WriteLine($"{blobName} listed: {isListed}");
+    }
+}
+
+async Task GetAMissingBlob(AzureBlobCaller blobs)
+{
+    CurlResponse answer = await blobs.GetAsync("/photos/other.txt");
+    Console.WriteLine($"get: {answer.StatusCode} {AzureBlobCaller.HeaderValue(answer, "x-ms-error-code")}");
+}
+
+async Task GetTheSeededBlob(AzureBlobCaller blobs)
+{
+    CurlResponse answer = await blobs.GetAsync("/photos/seed.txt");
+    string body = await AzureBlobCaller.ReadBodyAsync(answer);
+    Console.WriteLine($"get: {answer.StatusCode} {body.TrimEnd()}");
+}
+
+async Task PutTheBlob(AzureBlobCaller blobs, SurlServer standIn)
+{
+    CurlResponse answer = await blobs.PutAsync(BlobPath, noteContents);
+    string errorCode = AzureBlobCaller.HeaderValue(answer, "x-ms-error-code");
+    string errorSuffix = errorCode.Length > 0 ? $" {errorCode}" : "";
+    Console.WriteLine($"put: {answer.StatusCode}{errorSuffix}");
+    if (scenario != "put")
+    {
+        return;
+    }
+
+    // The test reads what the stand-in stored, with no HTTP in between.
+    SurlFileContents stored = await standIn.Files.ReadAsync(BlobPath);
+    bool isIdenticalToTheUpload = stored.Bytes.Span.SequenceEqual(noteContents);
+    Console.WriteLine($"stored {stored.Bytes.Length} bytes, identical to the upload: {isIdenticalToTheUpload}");
+}
+
+// Sends each request as an Azure SDK does: the REST version, the blob type for a put, the Bearer token.
+// A refusal scenario leaves out the one header it names.
+sealed class AzureBlobCaller(CurlClient client, string endpoint, string token, string scenario)
+{
+    public Task<CurlResponse> GetAsync(string path) => SendAsync(HttpMethod.Get, path, upload: null);
+
+    public Task<CurlResponse> PutAsync(string path, byte[] upload) => SendAsync(HttpMethod.Put, path, upload);
+
+    // The value of a response header, whatever its case, or an empty string.
+    public static string HeaderValue(CurlResponse response, string name)
+    {
+        KeyValuePair<string, string> header = response.Headers
+            .FirstOrDefault(h => h.Key.Equals(name, StringComparison.OrdinalIgnoreCase));
+        return header.Value ?? "";
+    }
+
+    public static async Task<string> ReadBodyAsync(CurlResponse response)
+    {
+        await using Stream body = response.Body;
+        return await new StreamReader(body).ReadToEndAsync();
+    }
+
+    private async Task<CurlResponse> SendAsync(HttpMethod method, string path, byte[]? upload)
+    {
+        bool isPut = upload is not null;
+        var headers = new List<KeyValuePair<string, string>>();
+        if (scenario != "version-header")
+        {
+            headers.Add(new("x-ms-version", "2023-11-03"));
+        }
+
+        if (isPut && scenario != "blob-type-header")
+        {
+            headers.Add(new("x-ms-blob-type", "BlockBlob"));
+        }
+
+        if (scenario != "no-token")
+        {
+            headers.Add(new("Authorization", $"Bearer {token}"));
+        }
+
+        var request = new CurlRequest(method, endpoint + path)
+        {
+            Headers = headers,
+            Body = isPut ? CurlContent.FromBytes(upload!) : null,
+        };
+        return await client.SendAsync(request, CancellationToken.None);
+    }
+}

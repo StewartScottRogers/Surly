@@ -18,17 +18,18 @@ using Curl.Api;
 using Curl.Api.Errors;
 using Surl.Api;
 
-string which = args.Length > 0 ? args[0] : "token";
-bool plain = which is "plain" or "plaintext";
+string scenario = args.Length > 0 ? args[0] : "token";
+bool isPlainMcp = scenario is "plain" or "plaintext";
+bool servesCertificate = !isPlainMcp && scenario != "no-cert";
 
 // The server: one token (an account with an empty user name) and one password account.
 var options = new SurlServerOptions
 {
-    ListenUrls = { plain ? "mcp://127.0.0.1:0" : "mcps://127.0.0.1:0" },
-    AllowPlaintextAuthentication = which == "plaintext",
-    AllowAnonymous = which == "anonymous",
+    ListenUrls = { isPlainMcp ? "mcp://127.0.0.1:0" : "mcps://127.0.0.1:0" },
+    AllowPlaintextAuthentication = scenario == "plaintext",
+    AllowAnonymous = scenario == "anonymous",
 };
-if (!plain && which != "no-cert")
+if (servesCertificate)
 {
     options.CertificateFile = "server.pem";
     options.KeyFile = "server.key";
@@ -43,44 +44,56 @@ try
 {
     server = await SurlServer.StartAsync(options);
 }
-catch (SurlServerStartException e)
+catch (SurlServerStartException refused)
 {
-    Console.WriteLine($"start refused: {e.ExitCode} ({(int)e.ExitCode})");
-    Console.WriteLine(e.Message);
-    return (int)e.ExitCode;
+    Console.WriteLine($"start refused: {refused.ExitCode} ({(int)refused.ExitCode})");
+    Console.WriteLine(refused.Message);
+    return (int)refused.ExitCode;
 }
 
-await using (server)
-{
-    // The client: trusts server.pem as its own authority, and logs in as the case says.
-    ReadOnlyMemory<byte>? authority = File.ReadAllBytes("server.pem");
-    var login = which switch
-    {
-        "none" or "call-none" or "anonymous" => null,
-        "wrong" => new CurlAuthenticationOptions { XOAuth2Bearer = "agent-token-2" },
-        "password" => new CurlAuthenticationOptions { UserName = "alice", Password = "secret" },
-        _ => new CurlAuthenticationOptions { XOAuth2Bearer = "agent-token-1" },
-    };
-    await using CurlClient client = CurlClient.Create(new CurlClientOptions
-    {
-        Authentication = login,
-        Tls = which == "untrusted" ? null : new CurlTlsOptions { Origin = new CurlTlsPeerOptions { CertificateAuthorityBlob = authority } },
-    });
+await using SurlServer runningServer = server;
 
-    try
-    {
-        // A request to /mcp with no Body lists the tools, one line each; a Body is sent as a tools/call.
-        CurlRequest request = which is "call" or "call-none"
-            ? new CurlRequest(HttpMethod.Post, $"{server.BoundUrl}mcp") { Body = "{\"name\":\"read_file\",\"arguments\":{\"path\":\"hello.txt\"}}"u8.ToArray() }
-            : new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}mcp");
-        CurlResponse response = await client.SendAsync(request, CancellationToken.None);
-        await using Stream body = response.Body;
-        Console.Write(await new StreamReader(body).ReadToEndAsync());
-        return 0;
-    }
-    catch (CurlException e)
-    {
-        Console.WriteLine($"refused: {e.Code} ({(int)e.Code}): {e.Message}");
-        return (int)e.Code;
-    }
+// The client: trusts server.pem as its own authority, and logs in as the case says.
+ReadOnlyMemory<byte>? certificateAuthority = File.ReadAllBytes("server.pem");
+CurlAuthenticationOptions? login = LoginFor(scenario);
+CurlTlsOptions? tls = scenario == "untrusted"
+    ? null
+    : new CurlTlsOptions { Origin = new CurlTlsPeerOptions { CertificateAuthorityBlob = certificateAuthority } };
+await using CurlClient client = CurlClient.Create(new CurlClientOptions
+{
+    Authentication = login,
+    Tls = tls,
+});
+
+try
+{
+    // A request to /mcp with no Body lists the tools, one line each; a Body is sent as a tools/call.
+    string toolsUrl = $"{server.BoundUrl}mcp";
+    bool callsReadFile = scenario is "call" or "call-none";
+    CurlRequest request = callsReadFile
+        ? ReadFileCall(toolsUrl)
+        : new CurlRequest(HttpMethod.Get, toolsUrl);
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+    await using Stream body = response.Body;
+    string answer = await new StreamReader(body).ReadToEndAsync();
+    Console.Write(answer);
+    return 0;
 }
+catch (CurlException refused)
+{
+    Console.WriteLine($"refused: {refused.Code} ({(int)refused.Code}): {refused.Message}");
+    return (int)refused.Code;
+}
+
+static CurlAuthenticationOptions? LoginFor(string scenario) => scenario switch
+{
+    "none" or "call-none" or "anonymous" => null,
+    "wrong" => new CurlAuthenticationOptions { XOAuth2Bearer = "agent-token-2" },
+    "password" => new CurlAuthenticationOptions { UserName = "alice", Password = "secret" },
+    _ => new CurlAuthenticationOptions { XOAuth2Bearer = "agent-token-1" },
+};
+
+static CurlRequest ReadFileCall(string toolsUrl) => new CurlRequest(HttpMethod.Post, toolsUrl)
+{
+    Body = "{\"name\":\"read_file\",\"arguments\":{\"path\":\"hello.txt\"}}"u8.ToArray(),
+};

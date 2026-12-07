@@ -11,24 +11,20 @@
 //   queue           the old service sends to /queue/orders/created
 #:package ModelContextProtocol.Core@2.4.0
 
+using System.Diagnostics;
 using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args[0];
+string chosenCase = args[0];
+const string NewServiceTopic = "orders/created";
+const string LastOrder = "order 1002\n";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string receivedFile = Path.Combine(here, "got.txt");
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // surl-mcp: one broker for both services, STOMP and MQTT 5 on one message bus, keeping the latest message under
 // orders/.
@@ -37,111 +33,180 @@ CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary
     ["listen_urls"] = new[] { "stomp://127.0.0.1:0", "mqtt5://127.0.0.1:0" },
     ["arguments"] = new[] { "--allow-anonymous", "--topic", "orders/#;retain" },
 });
-string serverId = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string stomp = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
-string mqtt5 = started.StructuredContent!.Value.GetProperty("bound_urls")[1].GetString()!;
+JsonElement server = started.StructuredContent!.Value;
+string serverId = server.GetProperty("server_id").GetString()!;
+string stomp = server.GetProperty("bound_urls")[0].GetString()!;
+string mqtt5 = server.GetProperty("bound_urls")[1].GetString()!;
 
-string destination = which switch
+string destination = chosenCase switch
 {
     "dotted" => "topic/orders.created",
     "queue" => "queue/orders/created",
     _ => "topic/orders/created",
 };
-string[]? received = await Join(destination, "orders/created");
+string[]? received = await Join(destination, NewServiceTopic);
 if (received is null)
 {
-    Console.WriteLine($"nothing crossed from /{destination} to orders/created");
+    Console.WriteLine($"nothing crossed from /{destination} to {NewServiceTopic}");
     return 1;
 }
 
-switch (which)
+switch (chosenCase)
 {
     case "whole":
-        Console.Write(string.Concat(received.Select(line => line + "\n")));
+        PrintLines(received);
         break;
     case "kept":
-        // The broker's own record: the topic's retained message, read without a client. The store may trail the
-        // subscriber a moment, so look for at most ten seconds.
-        JsonElement kept = default;
-        for (var waited = System.Diagnostics.Stopwatch.StartNew(); waited.Elapsed < TimeSpan.FromSeconds(10); await Task.Delay(200))
-        {
-            CallToolResult read = await surl.CallToolAsync("read_retained_message", new Dictionary<string, object?>
-            {
-                ["server_id"] = serverId, ["topic"] = "orders/created",
-            });
-            kept = read.StructuredContent!.Value.Clone();
-            if (kept.TryGetProperty("text", out JsonElement text) && text.GetString() == "order 1002\n")
-            {
-                break;
-            }
-        }
-
-        Console.Write($"kept on orders/created: {(kept.TryGetProperty("text", out JsonElement found) ? found.GetString() : "nothing\n")}");
+        await PrintRetainedMessage();
         break;
     case "stomp-retained":
-        // A STOMP subscriber to the same topic. Nothing comes, so -m 3 ends the wait.
-        JsonElement subscribed = await Curl("-s", "-m", "3", stomp + "topic/orders/created");
-        Console.WriteLine($"STOMP subscriber: exit code {subscribed.GetProperty("exitCode")}, " +
-                          $"{subscribed.GetProperty("standardOutput").GetProperty("content").GetString()!.Length} characters");
+        await PrintWhatAStompSubscriberIsSent();
         break;
     default:
-        Console.Write(string.Concat(received.Where(line => line.StartsWith("order ")).Select(line => line + "\n")));
+        PrintOrders(received);
         break;
 }
 
 return 0;
+
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = here },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+void PrintLines(IEnumerable<string> lines)
+{
+    Console.Write(string.Concat(lines.Select(line => line + "\n")));
+}
+
+void PrintOrders(IEnumerable<string> lines)
+{
+    IEnumerable<string> orders = lines.Where(line => line.StartsWith("order "));
+    PrintLines(orders);
+}
+
+// The broker's own record: the topic's retained message, read without a client. The store may trail the
+// subscriber a moment, so look for at most ten seconds.
+async Task PrintRetainedMessage()
+{
+    JsonElement kept = default;
+    Stopwatch waited = Stopwatch.StartNew();
+    while (waited.Elapsed < TimeSpan.FromSeconds(10))
+    {
+        kept = await ReadRetainedMessage();
+        bool isLastOrderKept = kept.TryGetProperty("text", out JsonElement text) && text.GetString() == LastOrder;
+        if (isLastOrderKept)
+        {
+            break;
+        }
+
+        await Task.Delay(200);
+    }
+
+    string? keptText = kept.TryGetProperty("text", out JsonElement found) ? found.GetString() : "nothing\n";
+    Console.Write($"kept on {NewServiceTopic}: {keptText}");
+}
+
+async Task<JsonElement> ReadRetainedMessage()
+{
+    CallToolResult read = await surl.CallToolAsync("read_retained_message", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["topic"] = NewServiceTopic,
+    });
+    return read.StructuredContent!.Value.Clone();
+}
+
+// A STOMP subscriber to the same topic. Nothing comes, so -m 3 ends the wait.
+async Task PrintWhatAStompSubscriberIsSent()
+{
+    JsonElement subscribed = await Curl("-s", "-m", "3", stomp + "topic/orders/created");
+    JsonElement exitCode = subscribed.GetProperty("exitCode");
+    string output = subscribed.GetProperty("standardOutput").GetProperty("content").GetString()!;
+    Console.WriteLine($"STOMP subscriber: exit code {exitCode}, {output.Length} characters");
+}
 
 // The test: starts the new service, has the old one send ping until the new one has it (ten tries a second apart at
 // most), then two orders, and waits, ten seconds at most, for the second. Answers every line the new service
 // received, or null if nothing crossed.
 async Task<string[]?> Join(string from, string topic)
 {
-    File.Delete(Path.Combine(here, "got.txt"));
+    File.Delete(receivedFile);
+    StartNewService(topic);
 
-    // The new service: an MQTT 5 subscriber stays subscribed and writes each message to got.txt as it arrives.
-    // The call is left running while the agent goes on; -m 30 ends it if nothing else does.
-    _ = curl.CallToolAsync("curl", new Dictionary<string, object?>
-    {
-        ["args"] = new[] { "-s", "-m", "30", "-o", "got.txt", mqtt5 + topic },
-    }).AsTask();
-
-    // got.txt as far as it is written; curl-mcp still has it open, so share it, and an absent file is nothing yet.
-    string[] Received()
-    {
-        try
-        {
-            using var file = new FileStream(Path.Combine(here, "got.txt"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            return new StreamReader(file).ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        }
-        catch (IOException)
-        {
-            return [];
-        }
-    }
-
-    bool joined = false;
-    for (int attempt = 0; attempt < 10 && !joined; attempt++)
-    {
-        await Send(from, "ping\n");
-        for (var waited = System.Diagnostics.Stopwatch.StartNew(); waited.Elapsed < TimeSpan.FromSeconds(1) && !(joined = Received().Contains("ping"));)
-        {
-            await Task.Delay(50);
-        }
-    }
-
-    if (!joined)
+    bool hasJoined = await SendPingsUntilReceived(from);
+    if (!hasJoined)
     {
         return null;
     }
 
     await Send(from, "order 1001\n");
-    await Send(from, "order 1002\n");
-    for (var waited = System.Diagnostics.Stopwatch.StartNew(); waited.Elapsed < TimeSpan.FromSeconds(10) && !Received().Contains("order 1002");)
+    await Send(from, LastOrder);
+    await WaitFor(() => ReadReceived().Contains("order 1002"), TimeSpan.FromSeconds(10));
+    return ReadReceived();
+}
+
+// The new service: an MQTT 5 subscriber stays subscribed and writes each message to got.txt as it arrives.
+// The call is left running while the agent goes on; -m 30 ends it if nothing else does.
+void StartNewService(string topic)
+{
+    _ = curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
+        ["args"] = new[] { "-s", "-m", "30", "-o", "got.txt", mqtt5 + topic },
+    }).AsTask();
+}
+
+// got.txt as far as it is written; curl-mcp still has it open, so share it, and an absent file is nothing yet.
+string[] ReadReceived()
+{
+    try
+    {
+        using var file = new FileStream(receivedFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        string written = new StreamReader(file).ReadToEnd();
+        return written.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+    }
+    catch (IOException)
+    {
+        return [];
+    }
+}
+
+async Task<bool> SendPingsUntilReceived(string from)
+{
+    for (int attempt = 0; attempt < 10; attempt++)
+    {
+        await Send(from, "ping\n");
+        bool hasPing = await WaitFor(() => ReadReceived().Contains("ping"), TimeSpan.FromSeconds(1));
+        if (hasPing)
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+// Checks every 50 ms until the condition holds or the limit passes; answers whether it held.
+async Task<bool> WaitFor(Func<bool> condition, TimeSpan limit)
+{
+    Stopwatch waited = Stopwatch.StartNew();
+    while (waited.Elapsed < limit)
+    {
+        if (condition())
+        {
+            return true;
+        }
+
         await Task.Delay(50);
     }
 
-    return Received();
+    return false;
 }
 
 // The old service: the curl tool sends the message over STOMP, read from its standard input to keep the line feed.
@@ -157,5 +222,6 @@ async Task Send(string to, string message)
 async Task<JsonElement> Curl(params string[] arguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = arguments });
-    return JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement.Clone();
+    string resultText = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(resultText).RootElement.Clone();
 }

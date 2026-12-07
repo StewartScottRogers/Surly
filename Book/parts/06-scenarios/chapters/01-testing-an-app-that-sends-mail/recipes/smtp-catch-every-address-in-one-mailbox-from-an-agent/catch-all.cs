@@ -12,69 +12,117 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "catch-all";
+string scenario = args.Length > 0 ? args[0] : "catch-all";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // SMTP and POP3 on free ports, example.com, a mailbox for the app and one for the catch-all.
-List<string> options = which == "no-domain" ? [] : ["--mail-domain", "example.com",
-    "--mailbox", "app@example.com:apppass", "--mailbox", "catchall@example.com:catchpass"];
-if (which != "no-catch-all")
-{
-    options.AddRange(["--mail-catch-all", "example.com=catchall@example.com"]);
-}
-
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "smtp://127.0.0.1:0", "pop3://127.0.0.1:0" },
-    ["arguments"] = options,
+    ["arguments"] = ServerArgumentsFor(scenario),
 });
-JsonElement server = started.StructuredContent!.Value;
+JsonElement startedServer = started.StructuredContent!.Value;
 if (started.IsError == true)
 {
-    Console.WriteLine($"start_server: exit_code {server.GetProperty("exit_code")} ({server.GetProperty("exit_code_name")}), {server.GetProperty("lines")[0]}");
+    JsonElement exitCode = startedServer.GetProperty("exit_code");
+    JsonElement exitCodeName = startedServer.GetProperty("exit_code_name");
+    Console.WriteLine($"start_server: exit_code {exitCode} ({exitCodeName}), {startedServer.GetProperty("lines")[0]}");
     return 1;
 }
 
-string id = server.GetProperty("server_id").GetString()!;
-string smtp = server.GetProperty("bound_urls")[0].GetString()!;
-string pop3 = server.GetProperty("bound_urls")[1].GetString()!;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string smtpUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
+string pop3Url = startedServer.GetProperty("bound_urls")[1].GetString()!;
 
 // The app: one mail to each address it made up.
-string[] addresses = which == "other-domain" ? ["user-1@example.org"] : ["user-1@example.com", "user-2@example.com", "user-3@example.com"];
+string[] addresses = scenario == "other-domain"
+    ? ["user-1@example.org"]
+    : ["user-1@example.com", "user-2@example.com", "user-3@example.com"];
 foreach (string address in addresses)
 {
-    JsonElement sent = await Curl("--crlf", "-u", "app@example.com:apppass", "--mail-from", "app@example.com",
-        "--mail-rcpt", address, "-T", "invite.eml", smtp + "example.com");
-    string error = sent.GetProperty("standardError").GetProperty("content").GetString()!.TrimEnd();
-    Console.WriteLine($"sent to {address}: curl exit {sent.GetProperty("exitCode")}{(error == "" ? "" : $", {error}")}");
+    await SendInvitationTo(address);
 }
 
 // The test: the catch-all's POP3 list, one line per message.
-JsonElement listed = await Curl("-u", "catchall@example.com:catchpass", pop3);
-string list = listed.GetProperty("standardOutput").GetProperty("content").GetString()!;
-int caught = list.Split("\r\n", StringSplitOptions.RemoveEmptyEntries).Length;
-Console.WriteLine($"caught over POP3: {caught}");
+JsonElement listed = await Curl("-u", "catchall@example.com:catchpass", pop3Url);
+string scanListing = listed.GetProperty("standardOutput").GetProperty("content").GetString()!;
+int caughtCount = scanListing.Split("\r\n", StringSplitOptions.RemoveEmptyEntries).Length;
+Console.WriteLine($"caught over POP3: {caughtCount}");
+
+await PrintTheCountInTheStore();
+
+bool wasEveryAddressCaught = caughtCount == addresses.Length;
+return wasEveryAddressCaught ? 0 : 1;
+
+// With no-domain the server gets no mailboxes at all; every case but no-catch-all asks for the catch-all.
+List<string> ServerArgumentsFor(string scenarioName)
+{
+    List<string> serverArguments = [];
+    if (scenarioName != "no-domain")
+    {
+        serverArguments.AddRange([
+            "--mail-domain", "example.com",
+            "--mailbox", "app@example.com:apppass",
+            "--mailbox", "catchall@example.com:catchpass",
+        ]);
+    }
+
+    if (scenarioName != "no-catch-all")
+    {
+        serverArguments.AddRange(["--mail-catch-all", "example.com=catchall@example.com"]);
+    }
+
+    return serverArguments;
+}
+
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+async Task SendInvitationTo(string address)
+{
+    JsonElement sent = await Curl(
+        "--crlf",
+        "-u", "app@example.com:apppass",
+        "--mail-from", "app@example.com",
+        "--mail-rcpt", address,
+        "-T", "invite.eml",
+        smtpUrl + "example.com");
+    string curlError = sent.GetProperty("standardError").GetProperty("content").GetString()!.TrimEnd();
+    string errorSuffix = curlError == "" ? "" : $", {curlError}";
+    Console.WriteLine($"sent to {address}: curl exit {sent.GetProperty("exitCode")}{errorSuffix}");
+}
 
 // The same count from the store, with no client.
-CallToolResult boxes = await surl.CallToolAsync("list_mailboxes", new Dictionary<string, object?> { ["server_id"] = id, ["owner"] = "catchall@example.com" });
-Console.WriteLine($"list_mailboxes: {boxes.StructuredContent!.Value.GetProperty("mailboxes")[0].GetProperty("message_count")} messages");
-return caught == addresses.Length ? 0 : 1;
+async Task PrintTheCountInTheStore()
+{
+    CallToolResult listedMailboxes = await surl.CallToolAsync("list_mailboxes", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["owner"] = "catchall@example.com",
+    });
+    JsonElement inbox = listedMailboxes.StructuredContent!.Value.GetProperty("mailboxes")[0];
+    Console.WriteLine($"list_mailboxes: {inbox.GetProperty("message_count")} messages");
+}
 
 // The curl tool runs curl's own arguments and answers in text that is JSON; -s -S keeps only errors.
 async Task<JsonElement> Curl(params string[] arguments)
 {
-    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = arguments.Prepend("-S").Prepend("-s").ToArray() });
-    return JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement.Clone();
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
+    {
+        ["args"] = arguments.Prepend("-S").Prepend("-s").ToArray(),
+    });
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerText).RootElement.Clone();
 }

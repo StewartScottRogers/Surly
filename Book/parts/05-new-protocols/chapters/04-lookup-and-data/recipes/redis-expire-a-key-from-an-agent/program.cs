@@ -11,20 +11,12 @@ using ModelContextProtocol;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "expire";
+string scenario = args.Length > 0 ? args[0] : "expire";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // A Redis listener on a free port and one account, alice, whose password may cross it in clear.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -32,53 +24,76 @@ CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary
     ["listen_urls"] = new[] { "redis://127.0.0.1:0" },
     ["arguments"] = new[] { "--user", "alice:s3cret", "--allow-plaintext-auth" },
 });
-string server = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string redis = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string redisUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 
-switch (which)
+switch (scenario)
 {
     case "no-expiry":
-        await SetKey(null);
-        await ReadKey("before");
-        await Curl("TTL", "session");
-        await Curl("EXPIRE", "session", "1000");
-        await Curl("TTL", "session");
+        await SetSessionKey(null);
+        await ReadSessionKey("before");
+        await RunRedisCommand("TTL", "session");
+        await RunRedisCommand("EXPIRE", "session", "1000");
+        await RunRedisCommand("TTL", "session");
         break;
     case "bounds":
-        await SetKey(0);
-        await SetKey(31536000001);
-        await SetKey(1);
+        await SetSessionKey(0);
+        await SetSessionKey(31_536_000_001);
+        await SetSessionKey(1);
         break;
     default:
         // expire_ms is the key's life in milliseconds: set_key sets it as SET with PX would.
-        await SetKey(6000);
-        await ReadKey("before");
-        await Curl("GET", "session");
-        await Curl("TTL", "session");
+        await SetSessionKey(6000);
+        await ReadSessionKey("before");
+        await RunRedisCommand("GET", "session");
+        await RunRedisCommand("TTL", "session");
         await Task.Delay(7000);
-        await ReadKey("after");
-        await Curl("GET", "session");
-        await Curl("TTL", "session");
+        await ReadSessionKey("after");
+        await RunRedisCommand("GET", "session");
+        await RunRedisCommand("TTL", "session");
         break;
 }
 
 return 0;
 
-async Task SetKey(long? expireMs)
+async Task<McpClient> StartHost(string command, string rootVariable)
 {
-    var arguments = new Dictionary<string, object?> { ["server_id"] = server, ["key"] = "session", ["value"] = "abc" };
-    if (expireMs is not null)
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
-        arguments["expire_ms"] = expireMs;
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+async Task SetSessionKey(long? expireMilliseconds)
+{
+    var arguments = new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["key"] = "session",
+        ["value"] = "abc",
+    };
+    if (expireMilliseconds is not null)
+    {
+        arguments["expire_ms"] = expireMilliseconds;
     }
 
-    string label = $"set_key expire_ms {(expireMs is null ? "none" : expireMs)}";
+    string expiryShown = expireMilliseconds?.ToString() ?? "none";
+    string label = $"set_key expire_ms {expiryShown}";
     try
     {
         CallToolResult result = await surl.CallToolAsync("set_key", arguments);
-        Console.WriteLine(result.IsError == true
-            ? $"{label}: tool error: {result.Content.OfType<TextContentBlock>().Single().Text}"
-            : $"{label}: {result.StructuredContent!.Value.GetProperty("byte_count")} bytes");
+        if (result.IsError == true)
+        {
+            Console.WriteLine($"{label}: tool error: {TextOf(result)}");
+            return;
+        }
+
+        JsonElement byteCount = result.StructuredContent!.Value.GetProperty("byte_count");
+        Console.WriteLine($"{label}: {byteCount} bytes");
     }
     catch (McpProtocolException refused)
     {
@@ -88,32 +103,56 @@ async Task SetKey(long? expireMs)
 }
 
 // read_key answers the value, and expires_at: a time while the key has a limit, null if it has none.
-async Task ReadKey(string when)
+async Task ReadSessionKey(string when)
 {
     CallToolResult result = await surl.CallToolAsync("read_key", new Dictionary<string, object?>
     {
-        ["server_id"] = server, ["key"] = "session",
+        ["server_id"] = serverId,
+        ["key"] = "session",
     });
     if (result.IsError == true)
     {
-        Console.WriteLine($"{when}: read_key: error: {result.Content.OfType<TextContentBlock>().Single().Text}");
+        Console.WriteLine($"{when}: read_key: error: {TextOf(result)}");
         return;
     }
 
     JsonElement key = result.StructuredContent!.Value;
-    string expires = key.TryGetProperty("expires_at", out JsonElement at) && at.ValueKind != JsonValueKind.Null ? "a time" : "none";
-    Console.WriteLine($"{when}: read_key: {key.GetProperty("text")}, expires_at {expires}");
+    bool hasExpiry = key.TryGetProperty("expires_at", out JsonElement expiresAt)
+        && expiresAt.ValueKind is not JsonValueKind.Null;
+    string expiryShown = hasExpiry ? "a time" : "none";
+    Console.WriteLine($"{when}: read_key: {key.GetProperty("text")}, expires_at {expiryShown}");
 }
 
 // The curl tool runs curl's own arguments; the URL path is the Redis command. -s keeps the progress meter out.
-async Task Curl(params string[] command)
+async Task RunRedisCommand(params string[] command)
 {
+    string commandPath = string.Join('/', command);
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
-        ["args"] = new[] { "-s", "-u", "alice:s3cret", redis + string.Join('/', command) },
+        ["args"] = new[] { "-s", "-u", "alice:s3cret", redisUrl + commandPath },
     });
-    JsonElement answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    string output = answer.GetProperty("standardOutput").GetProperty("content").GetString()!;
-    string shown = command[0] == "TTL" ? (int.Parse(output) > 0 ? "positive" : output.TrimEnd()) : output.TrimEnd();
-    Console.WriteLine($"curl {command[0]}: exit {answer.GetProperty("exitCode")}, {(shown == "" ? "null" : shown)}");
+    JsonElement curlRun = JsonDocument.Parse(TextOf(result)).RootElement;
+    string output = curlRun.GetProperty("standardOutput").GetProperty("content").GetString()!;
+    string commandName = command[0];
+    Console.WriteLine($"curl {commandName}: exit {curlRun.GetProperty("exitCode")}, {DescribeReply(commandName, output)}");
 }
+
+// A remaining life counts down, so any positive TTL is shown as positive; null is an empty line.
+static string DescribeReply(string commandName, string output)
+{
+    bool isPositiveTimeToLive = commandName == "TTL" && int.Parse(output) > 0;
+    if (isPositiveTimeToLive)
+    {
+        return "positive";
+    }
+
+    string reply = output.TrimEnd();
+    if (reply == "")
+    {
+        return "null";
+    }
+
+    return reply;
+}
+
+static string TextOf(CallToolResult result) => result.Content.OfType<TextContentBlock>().Single().Text;

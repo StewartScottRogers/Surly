@@ -9,30 +9,25 @@
 //   longer     the copy in the folder is a 300,000-byte file
 #:package ModelContextProtocol.Core@2.4.0
 
+using System.Diagnostics;
 using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "retry";
+const string CopyName = "image.iso";
+
+string chosenCase = args.Length > 0 ? args[0] : "retry";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // The image: 200,000 bytes that repeat from run to run. In the folder, what a download cut off at
 // 65,536 bytes leaves behind.
 byte[] image = new byte[200_000];
 new Random(7).NextBytes(image);
-File.WriteAllBytes("image.iso", which switch { "whole" => image, "longer" => new byte[300_000], _ => image[..65_536] });
+File.WriteAllBytes(CopyName, ChooseStartingCopy(chosenCase, image));
 
 // surl-mcp: an anonymous FTP server in memory, the image put in its store, and one drop at the next RETR.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -40,88 +35,174 @@ CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary
     ["listen_urls"] = new[] { "ftp://127.0.0.1:0" },
     ["arguments"] = new[] { "--allow-anonymous" },
 });
-string id = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()! + "image.iso";
-await surl.CallToolAsync("put_file", new Dictionary<string, object?> { ["server_id"] = id, ["path"] = "/image.iso", ["base64"] = Convert.ToBase64String(image) });
-CallToolResult fault = await surl.CallToolAsync("add_fault", new Dictionary<string, object?>
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string imageUrl = startedServer.GetProperty("bound_urls")[0].GetString()! + "image.iso";
+
+await surl.CallToolAsync("put_file", new Dictionary<string, object?>
 {
-    ["server_id"] = id, ["fault"] = "drop;stage=command;command=RETR;path=/image.iso;times=1",
+    ["server_id"] = serverId,
+    ["path"] = "/image.iso",
+    ["base64"] = Convert.ToBase64String(image),
 });
-Console.WriteLine($"fault: {fault.StructuredContent!.Value.GetProperty("fault_id").GetString()}");
+CallToolResult addedFault = await surl.CallToolAsync("add_fault", new Dictionary<string, object?>
+{
+    ["server_id"] = serverId,
+    ["fault"] = "drop;stage=command;command=RETR;path=/image.iso;times=1",
+});
+Console.WriteLine($"fault: {addedFault.StructuredContent!.Value.GetProperty("fault_id").GetString()}");
 
 // curl-mcp: -C - resumes from the end of image.iso; -w prints the retries and the bytes this call fetched.
-if (which == "by-hand")
+await ResumeTheDownload();
+
+// surl-mcp: the copy against the server's file, and every REST the server was sent.
+await PrintHowTheCopyCompares();
+
+await WaitForExchangesToEnd();
+List<string> restCommands = await ReadRestCommandsTheServerReceived();
+Console.WriteLine($"server was sent: {string.Join(", ", restCommands)}");
+
+// surl-mcp: every time the rule acted.
+await PrintAppliedFaults();
+return 0;
+
+async Task<McpClient> StartHost(string command, string rootVariable)
 {
-    await Fetch([]);
-    await Fetch([]);
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
 }
-else if (which is "whole" or "longer")
+
+static byte[] ChooseStartingCopy(string caseName, byte[] image)
 {
-    await Fetch([]);
+    return caseName switch
+    {
+        "whole" => image,
+        "longer" => new byte[300_000],
+        _ => image[..65_536],
+    };
 }
-else
+
+async Task ResumeTheDownload()
 {
+    if (chosenCase == "by-hand")
+    {
+        await Fetch([]);
+        await Fetch([]);
+        return;
+    }
+
+    if (chosenCase is "whole" or "longer")
+    {
+        await Fetch([]);
+        return;
+    }
+
     await Fetch(["--retry", "1", "--retry-all-errors"]);
 }
 
-// surl-mcp: the copy against the server's file, and every REST the server was sent.
-CallToolResult read = await surl.CallToolAsync("read_file", new Dictionary<string, object?> { ["server_id"] = id, ["path"] = "/image.iso" });
-byte[] served = Convert.FromBase64String(read.StructuredContent!.Value.GetProperty("base64").GetString()!);
-byte[] copy = File.ReadAllBytes("image.iso");
-Console.WriteLine($"image.iso: {copy.Length} bytes, {(copy.AsSpan().SequenceEqual(served) ? "identical to the server's" : "DIFFERENT from the server's")}");
-
-await WaitForExchangesToEnd();
-CallToolResult exchanges = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = id });
-var rests = new List<string>();
-foreach (JsonElement exchange in exchanges.StructuredContent!.Value.GetProperty("exchanges").EnumerateArray())
+async Task Fetch(string[] extraArguments)
 {
-    foreach (JsonElement chunk in exchange.GetProperty("chunks").EnumerateArray())
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
-        string data = chunk.TryGetProperty("data", out JsonElement d) ? d.GetString() ?? "" : "";
-        if (chunk.GetProperty("direction").GetString() == "received" && data.StartsWith("REST "))
-        {
-            rests.Add(data.Trim());
-        }
+        ["args"] = (string[])["-sS", "-C", "-", .. extraArguments, "-o", "image.iso", "-w", "%{num_retries} %{size_download}", imageUrl],
+    });
+    using JsonDocument answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);
+    JsonElement root = answer.RootElement;
+
+    string retriesAndBytes = root.GetProperty("standardOutput").GetProperty("content").GetString()!;
+    string errors = root.GetProperty("standardError").GetProperty("content").GetString()!.Replace("\r", "").Trim();
+    string errorsSuffix = errors.Length > 0 ? $", {errors}" : "";
+    string toolError = result.IsError == true ? "yes" : "no";
+
+    Console.WriteLine($"curl: exitCode {root.GetProperty("exitCode")}, tool error {toolError}, retries and bytes {retriesAndBytes}{errorsSuffix}");
+    Console.WriteLine($"copy: {new FileInfo(CopyName).Length} bytes");
+}
+
+async Task PrintHowTheCopyCompares()
+{
+    CallToolResult read = await surl.CallToolAsync("read_file", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["path"] = "/image.iso",
+    });
+    byte[] servedImage = Convert.FromBase64String(read.StructuredContent!.Value.GetProperty("base64").GetString()!);
+    byte[] copy = File.ReadAllBytes(CopyName);
+
+    bool isIdenticalToTheServers = copy.AsSpan().SequenceEqual(servedImage);
+    string comparison = isIdenticalToTheServers ? "identical to the server's" : "DIFFERENT from the server's";
+    Console.WriteLine($"image.iso: {copy.Length} bytes, {comparison}");
+}
+
+async Task<List<string>> ReadRestCommandsTheServerReceived()
+{
+    CallToolResult exchanges = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = serverId });
+    return exchanges.StructuredContent!.Value.GetProperty("exchanges")
+        .EnumerateArray()
+        .SelectMany(exchange => exchange.GetProperty("chunks").EnumerateArray())
+        .Where(chunk => chunk.GetProperty("direction").GetString() == "received")
+        .Select(ReadChunkData)
+        .Where(data => data.StartsWith("REST "))
+        .Select(data => data.Trim())
+        .ToList();
+}
+
+static string ReadChunkData(JsonElement chunk)
+{
+    if (!chunk.TryGetProperty("data", out JsonElement data))
+    {
+        return "";
+    }
+
+    return data.GetString() ?? "";
+}
+
+async Task PrintAppliedFaults()
+{
+    CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "fault_applied" },
+    });
+    foreach (JsonElement appliedFault in events.StructuredContent!.Value.GetProperty("events").EnumerateArray())
+    {
+        string ruleId = appliedFault.GetProperty("rule_id").GetString()!;
+        string faultKind = appliedFault.GetProperty("fault_kind").GetString()!;
+        string target = appliedFault.GetProperty("target").GetString()!;
+        Console.WriteLine($"fault_applied: {ruleId} {faultKind} {target}");
     }
 }
-
-Console.WriteLine($"server was sent: {string.Join(", ", rests)}");
-
-// surl-mcp: every time the rule acted.
-CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?> { ["server_id"] = id, ["kinds"] = new[] { "fault_applied" } });
-foreach (JsonElement e in events.StructuredContent!.Value.GetProperty("events").EnumerateArray())
-{
-    Console.WriteLine($"fault_applied: {e.GetProperty("rule_id").GetString()} {e.GetProperty("fault_kind").GetString()} {e.GetProperty("target").GetString()}");
-}
-return 0;
 
 // The server records an exchange's end a moment after its client is done: ask again until every
 // exchange it started has ended, for at most 10 s, before reading what it recorded.
 async Task WaitForExchangesToEnd()
 {
-    for (var waited = System.Diagnostics.Stopwatch.StartNew(); waited.Elapsed.TotalSeconds < 10; await Task.Delay(100))
+    Stopwatch waited = Stopwatch.StartNew();
+    while (waited.Elapsed.TotalSeconds < 10)
     {
-        CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
-        {
-            ["server_id"] = id, ["kinds"] = new[] { "exchange_started", "exchange_ended" }, ["max_events"] = 500,
-        });
-        if (events.StructuredContent!.Value.GetProperty("events").EnumerateArray().Sum(e => e.GetProperty("kind").GetString() == "exchange_started" ? 1 : -1) == 0)
+        if (await CountExchangesStillOpen() == 0)
         {
             return;
         }
+
+        await Task.Delay(100);
     }
 }
 
-async Task Fetch(string[] extra)
+async Task<int> CountExchangesStillOpen()
 {
-    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
+    CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
-        ["args"] = (string[])["-sS", "-C", "-", .. extra, "-o", "image.iso", "-w", "%{num_retries} %{size_download}", url],
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "exchange_started", "exchange_ended" },
+        ["max_events"] = 500,
     });
-    using JsonDocument answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);
-    JsonElement root = answer.RootElement;
-    string errors = root.GetProperty("standardError").GetProperty("content").GetString()!.Replace("\r", "").Trim();
-    Console.WriteLine($"curl: exitCode {root.GetProperty("exitCode")}, tool error {(result.IsError == true ? "yes" : "no")}, "
-        + $"retries and bytes {root.GetProperty("standardOutput").GetProperty("content").GetString()}{(errors.Length > 0 ? ", " + errors : "")}");
-    Console.WriteLine($"copy: {new FileInfo("image.iso").Length} bytes");
+    JsonElement[] startsAndEnds = events.StructuredContent!.Value.GetProperty("events").EnumerateArray().ToArray();
+    int startedCount = startsAndEnds.Count(exchangeEvent => exchangeEvent.GetProperty("kind").GetString() == "exchange_started");
+    int endedCount = startsAndEnds.Length - startedCount;
+    return startedCount - endedCount;
 }

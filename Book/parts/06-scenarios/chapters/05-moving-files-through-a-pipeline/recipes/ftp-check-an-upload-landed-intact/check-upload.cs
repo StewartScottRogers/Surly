@@ -9,108 +9,164 @@
 //   no-login   upload to a server that was not told to accept anonymous logins
 #:package ModelContextProtocol.Core@2.4.0
 
+using System.Diagnostics;
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "check";
+string scenario = args.Length > 0 ? args[0] : "check";
 
 // The file to send: every byte value once, then two CR LF pairs, which a text-mode transfer would rewrite.
-byte[] original = Enumerable.Range(0, 256).Select(i => (byte)i).Concat(new byte[] { 13, 10, 13, 10 }).ToArray();
-File.WriteAllBytes("blob.bin", original);
+byte[] originalBytes = [.. Enumerable.Range(0, 256).Select(value => (byte)value), 13, 10, 13, 10];
+File.WriteAllBytes("blob.bin", originalBytes);
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
-
-// surl-mcp: an FTP server with no files. Uploads are --allow-uploads, and --allow-anonymous lets curl log in;
-// both loosen surl, so each run names exactly what it needs, as surl's own words.
-var surlArguments = new List<string>();
-if (which != "no-login")
-{
-    surlArguments.Add("--allow-anonymous");
-}
-
-if (which != "refused")
-{
-    surlArguments.Add("--allow-uploads");
-}
-
-if (which == "too-big")
-{
-    surlArguments.AddRange(["--max-filesize", "100"]);
-}
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "ftp://127.0.0.1:0" },
-    ["arguments"] = surlArguments,
+    ["arguments"] = ChooseServerArguments(),
 });
-string serverId = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()! + "blob.bin";
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string fileUrl = startedServer.GetProperty("bound_urls")[0].GetString()! + "blob.bin";
 
 // Step 1: upload. curl -T sends the local file; the answer carries curl's exit code.
-JsonElement upload = await Curl(["-s", "-T", "blob.bin", url]);
+JsonElement upload = await Curl(["-s", "-T", "blob.bin", fileUrl]);
 Console.WriteLine($"upload exit: {upload.GetProperty("exitCode")}");
 
 // Step 2: what the server holds. read_file answers base64, so every byte is readable; an error answer is "no file".
-if (which == "damaged")
+if (scenario == "damaged")
 {
-    byte[] changed = (byte[])original.Clone();
-    changed[100] ^= 1;
-    await surl.CallToolAsync("put_file", new Dictionary<string, object?>
-    {
-        ["server_id"] = serverId, ["path"] = "/blob.bin", ["base64"] = Convert.ToBase64String(changed),
-    });
+    await ReplaceStoredCopyWithADamagedOne();
 }
 
-CallToolResult stored = await surl.CallToolAsync("read_file", new Dictionary<string, object?> { ["server_id"] = serverId, ["path"] = "/blob.bin" });
-if (stored.IsError == true)
+byte[]? storedBytes = await ReadStoredCopy();
+if (storedBytes is null)
 {
     Console.WriteLine("stored: no file");
     return 0;
 }
 
-byte[] kept = Convert.FromBase64String(stored.StructuredContent!.Value.GetProperty("base64").GetString()!);
-Console.WriteLine($"stored: {kept.Length} bytes, same as the original: {Hash(kept) == Hash(original)}");
+bool isStoredCopyIntact = Hash(storedBytes) == Hash(originalBytes);
+Console.WriteLine($"stored: {storedBytes.Length} bytes, same as the original: {isStoredCopyIntact}");
 
 // Step 3: download it again, the way a consumer would, and compare that too.
-JsonElement download = await Curl(["-s", "-o", "back.bin", url]);
+JsonElement download = await Curl(["-s", "-o", "back.bin", fileUrl]);
 Console.WriteLine($"download exit: {download.GetProperty("exitCode")}");
-Console.WriteLine($"download same as the original: {Hash(File.ReadAllBytes("back.bin")) == Hash(original)}");
+bool isDownloadIntact = Hash(File.ReadAllBytes("back.bin")) == Hash(originalBytes);
+Console.WriteLine($"download same as the original: {isDownloadIntact}");
 
 // Step 4: the server's own record of the upload, the commands only: a binary transfer and the store.
-// The record can trail the clients by a moment, so ask again until the STOR is in it, for up to 10 s.
-List<string> commands = [];
-for (var waited = System.Diagnostics.Stopwatch.StartNew(); !commands.Any(c => c.StartsWith("STOR", StringComparison.Ordinal)) && waited.Elapsed.TotalSeconds < 10; await Task.Delay(100))
+List<string> uploadCommands = await WaitForTheStoreCommand();
+Console.WriteLine("server received: " + string.Join(", ", uploadCommands));
+return 0;
+
+// surl-mcp: an FTP server with no files. Uploads are --allow-uploads, and --allow-anonymous lets curl log in;
+// both loosen surl, so each run names exactly what it needs, as surl's own words.
+List<string> ChooseServerArguments()
 {
-    CallToolResult recorded = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = serverId });
-    commands = recorded.StructuredContent!.Value.GetProperty("exchanges")[0].GetProperty("chunks").EnumerateArray()
+    var serverArguments = new List<string>();
+    if (scenario != "no-login")
+    {
+        serverArguments.Add("--allow-anonymous");
+    }
+
+    if (scenario != "refused")
+    {
+        serverArguments.Add("--allow-uploads");
+    }
+
+    if (scenario == "too-big")
+    {
+        serverArguments.AddRange(["--max-filesize", "100"]);
+    }
+
+    return serverArguments;
+}
+
+async Task ReplaceStoredCopyWithADamagedOne()
+{
+    byte[] damagedBytes = (byte[])originalBytes.Clone();
+    damagedBytes[100] ^= 1;
+    await surl.CallToolAsync("put_file", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["path"] = "/blob.bin",
+        ["base64"] = Convert.ToBase64String(damagedBytes),
+    });
+}
+
+async Task<byte[]?> ReadStoredCopy()
+{
+    CallToolResult stored = await surl.CallToolAsync("read_file", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["path"] = "/blob.bin",
+    });
+    if (stored.IsError == true)
+    {
+        return null;
+    }
+
+    string base64 = stored.StructuredContent!.Value.GetProperty("base64").GetString()!;
+    return Convert.FromBase64String(base64);
+}
+
+// The record can trail the clients by a moment, so ask again until the STOR is in it, for up to 10 s.
+async Task<List<string>> WaitForTheStoreCommand()
+{
+    List<string> commands = [];
+    Stopwatch waited = Stopwatch.StartNew();
+    while (true)
+    {
+        bool hasStoreCommand = commands.Any(command => command.StartsWith("STOR", StringComparison.Ordinal));
+        bool hasWaitedLongEnough = waited.Elapsed.TotalSeconds >= 10;
+        if (hasStoreCommand || hasWaitedLongEnough)
+        {
+            return commands;
+        }
+
+        commands = await ReadTransferCommands();
+        await Task.Delay(100);
+    }
+}
+
+async Task<List<string>> ReadTransferCommands()
+{
+    CallToolResult recorded = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+    });
+    JsonElement chunks = recorded.StructuredContent!.Value.GetProperty("exchanges")[0].GetProperty("chunks");
+    return chunks.EnumerateArray()
         .Where(chunk => chunk.GetProperty("direction").GetString() == "received")
         .Select(chunk => chunk.GetProperty("data").GetString()!.TrimEnd('\r', '\n'))
         .Where(line => line.StartsWith("TYPE", StringComparison.Ordinal) || line.StartsWith("STOR", StringComparison.Ordinal))
         .ToList();
 }
 
-Console.WriteLine("server received: " + string.Join(", ", commands));
-return 0;
-
 // One curl-mcp call: curl with these arguments. The answer is text, JSON, and a failed run is still an answer.
 async Task<JsonElement> Curl(string[] curlArguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
-    return JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerText).RootElement;
+}
+
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
 }
 
 static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));

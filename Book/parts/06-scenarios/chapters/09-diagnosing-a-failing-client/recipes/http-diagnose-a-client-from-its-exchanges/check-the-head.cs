@@ -27,8 +27,9 @@ CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary
     ["listen_urls"] = new[] { "http://127.0.0.1:0" },
     ["files"] = new Dictionary<string, string> { ["report.csv"] = "id,total\n1,42\n" },
 });
-string server = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string baseUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 long lastSequence = 0;
 
 // Each user's client, with the headers its settings add. One curl call is one connection, so one exchange.
@@ -39,62 +40,133 @@ var users = new (string Name, string[] Headers)[]
     ("cy", ["-H", "Content-Length: 5", "-H", "Content-Length: 6"]),
     ("dee", ["-H", "X-Request-Id: 7"]),
 };
-foreach (var (name, headers) in users)
+foreach ((string userName, string[] headerArguments) in users)
 {
-    string[] arguments = ["-s", "-m", "10", .. headers, url + "report.csv"];
-    CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = arguments });
-    JsonElement answer = JsonDocument.Parse(ran.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    string body = answer.GetProperty("standardOutput").GetProperty("content").GetString()!;
-    Console.WriteLine($"{name}'s client: curl exit {answer.GetProperty("exitCode")}, body {Quoted(body)}");
-
-    // The diagnosis: the exchange as surl recorded it, once it has ended (waited for at most 10 s).
-    CallToolResult ended = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
-    {
-        ["server_id"] = server, ["kinds"] = new[] { "exchange_ended" }, ["after_sequence"] = lastSequence, ["timeout_ms"] = 10000,
-    });
-    JsonElement end = ended.StructuredContent!.Value.GetProperty("event");
-    lastSequence = end.GetProperty("sequence").GetInt64();
-    CallToolResult recorded = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
-    {
-        ["server_id"] = server, ["after_exchange_id"] = end.GetProperty("exchange_id").GetInt64() - 1, ["max_exchanges"] = 1,
-    });
-    JsonElement chunks = recorded.StructuredContent!.Value.GetProperty("exchanges")[0].GetProperty("chunks");
-    string received = string.Concat(chunks.EnumerateArray().Where(c => c.GetProperty("direction").GetString() == "received").Select(c => c.GetProperty("data").GetString()));
-    string sent = string.Concat(chunks.EnumerateArray().Where(c => c.GetProperty("direction").GetString() == "sent").Select(c => c.GetProperty("data").GetString()));
-    string status = sent.Split("\r\n")[0];
-    string[] head = received.Split("\r\n\r\n")[0].Split("\r\n");
-    List<string> wrong = Check(head[1..]);
-    Console.WriteLine($"  server answered: {status}; {(wrong.Count == 0 ? "every header is well formed" : "wrong: " + string.Join("; ", wrong))}");
+    await FetchReport(userName, headerArguments);
+    await DiagnoseLastExchange();
 }
 
 return 0;
 
-// HTTP's rules for a header line (RFC 9110 section 5): the name is a token, the colon follows it at once, and a
-// Content-Length is digits, given once or always the same.
-static List<string> Check(string[] lines)
+async Task FetchReport(string userName, string[] headerArguments)
 {
-    var wrong = new List<string>();
-    var lengths = new List<string>();
-    foreach (string line in lines)
+    string[] arguments = ["-s", "-m", "10", .. headerArguments, baseUrl + "report.csv"];
+    CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = arguments });
+    string curlAnswerJson = ran.Content.OfType<TextContentBlock>().Single().Text;
+    JsonElement curlAnswer = JsonDocument.Parse(curlAnswerJson).RootElement;
+    string body = curlAnswer.GetProperty("standardOutput").GetProperty("content").GetString()!;
+    Console.WriteLine($"{userName}'s client: curl exit {curlAnswer.GetProperty("exitCode")}, body {Quoted(body)}");
+}
+
+// The diagnosis: the exchange as surl recorded it, once it has ended (waited for at most 10 s).
+async Task DiagnoseLastExchange()
+{
+    CallToolResult ended = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
     {
-        int colon = line.IndexOf(':');
-        string name = colon < 0 ? line : line[..colon];
-        string value = colon < 0 ? "" : line[(colon + 1)..].Trim(' ', '\t');
-        if (colon < 0) wrong.Add($"\"{line}\" has no colon");
-        else if (name.Length > 0 && name[^1] is ' ' or '\t') wrong.Add($"\"{line}\" has whitespace before its colon");
-        else if (name.Length == 0 || !name.All(c => char.IsAsciiLetterOrDigit(c) || "!#$%&'*+-.^_`|~".Contains(c)))
-        {
-            wrong.Add($"\"{line}\" has a name that is not a token ({string.Join(", ", name.Where(c => !char.IsAsciiLetterOrDigit(c) && !"!#$%&'*+-.^_`|~".Contains(c)).Select(c => $"'{c}'"))})");
-        }
-        else if (name.Equals("Content-Length", StringComparison.OrdinalIgnoreCase))
-        {
-            if (value.Length == 0 || !value.All(char.IsAsciiDigit)) wrong.Add($"\"{line}\" is not a number of bytes");
-            lengths.Add(value);
-        }
+        ["server_id"] = serverId, ["kinds"] = new[] { "exchange_ended" }, ["after_sequence"] = lastSequence, ["timeout_ms"] = 10000,
+    });
+    JsonElement endEvent = ended.StructuredContent!.Value.GetProperty("event");
+    lastSequence = endEvent.GetProperty("sequence").GetInt64();
+    long exchangeId = endEvent.GetProperty("exchange_id").GetInt64();
+
+    CallToolResult recorded = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId, ["after_exchange_id"] = exchangeId - 1, ["max_exchanges"] = 1,
+    });
+    JsonElement chunks = recorded.StructuredContent!.Value.GetProperty("exchanges")[0].GetProperty("chunks");
+    string received = JoinChunks(chunks, "received");
+    string sent = JoinChunks(chunks, "sent");
+    string statusLine = sent.Split("\r\n")[0];
+    string[] requestHead = received.Split("\r\n\r\n")[0].Split("\r\n");
+    List<string> problems = FindHeaderProblems(requestHead[1..]);
+    Console.WriteLine($"  server answered: {statusLine}; {DescribeProblems(problems)}");
+}
+
+static string JoinChunks(JsonElement chunks, string direction)
+{
+    IEnumerable<string?> data = chunks.EnumerateArray()
+        .Where(chunk => chunk.GetProperty("direction").GetString() == direction)
+        .Select(chunk => chunk.GetProperty("data").GetString());
+    return string.Concat(data);
+}
+
+static string DescribeProblems(List<string> problems)
+{
+    if (problems.Count == 0)
+    {
+        return "every header is well formed";
     }
 
-    if (lengths.Distinct().Count() > 1) wrong.Add($"Content-Length is given {lengths.Count} times with different values ({string.Join(", ", lengths)})");
-    return wrong;
+    return "wrong: " + string.Join("; ", problems);
 }
+
+// HTTP's rules for a header line (RFC 9110 section 5): the name is a token, the colon follows it at once, and a
+// Content-Length is digits, given once or always the same.
+static List<string> FindHeaderProblems(string[] headerLines)
+{
+    var problems = new List<string>();
+    var contentLengths = new List<string>();
+    foreach (string line in headerLines)
+    {
+        string? problem = FindLineProblem(line);
+        if (problem is not null)
+        {
+            problems.Add(problem);
+            continue;
+        }
+
+        int colon = line.IndexOf(':');
+        string name = line[..colon];
+        if (!name.Equals("Content-Length", StringComparison.OrdinalIgnoreCase))
+        {
+            continue;
+        }
+
+        string value = line[(colon + 1)..].Trim(' ', '\t');
+        bool isNumberOfBytes = value.Length > 0 && value.All(char.IsAsciiDigit);
+        if (!isNumberOfBytes)
+        {
+            problems.Add($"\"{line}\" is not a number of bytes");
+        }
+        contentLengths.Add(value);
+    }
+
+    bool hasConflictingLengths = contentLengths.Distinct().Count() > 1;
+    if (hasConflictingLengths)
+    {
+        problems.Add($"Content-Length is given {contentLengths.Count} times with different values ({string.Join(", ", contentLengths)})");
+    }
+    return problems;
+}
+
+// The shape of a header line: a colon, no whitespace before it, and a name that is a token.
+static string? FindLineProblem(string line)
+{
+    int colon = line.IndexOf(':');
+    if (colon < 0)
+    {
+        return $"\"{line}\" has no colon";
+    }
+
+    string name = line[..colon];
+    if (name is [.., ' ' or '\t'])
+    {
+        return $"\"{line}\" has whitespace before its colon";
+    }
+
+    bool isToken = name.Length > 0 && name.All(IsTokenCharacter);
+    if (isToken)
+    {
+        return null;
+    }
+
+    IEnumerable<string> offendingCharacters = name
+        .Where(character => !IsTokenCharacter(character))
+        .Select(character => $"'{character}'");
+    return $"\"{line}\" has a name that is not a token ({string.Join(", ", offendingCharacters)})";
+}
+
+static bool IsTokenCharacter(char character) =>
+    char.IsAsciiLetterOrDigit(character) || "!#$%&'*+-.^_`|~".Contains(character);
 
 static string Quoted(string text) => "\"" + text.Replace("\n", "\\n") + "\"";

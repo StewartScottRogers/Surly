@@ -18,98 +18,141 @@ using Surl.Api;
 using Surl.Output;
 using Surl.Protocol.Abstractions;
 
-string which = args.Length > 0 ? args[0] : "move";
+const string AccessKeyId = "AKIAIOSFODNN7EXAMPLE";
+const string RightSecret = "s3cret";
+const string WrongSecret = "wrong";
+
+string scenario = args.Length > 0 ? args[0] : "move";
+bool isSignedOnly = scenario == "cutover";
 byte[] report = "region,total\nnorth,1200\nsouth,950\n"u8.ToArray();
 byte[] summary = "total\n2150\n"u8.ToArray();
-const string Key = "AKIAIOSFODNN7EXAMPLE";
 
 // The server: one store, an s3:// listener for the new client and an https:// one for the old, one key
 // pair for both, uploads on. "cutover" takes signed requests only.
-var log = new StringWriter();
+var serverLog = new StringWriter();
 var options = new SurlServerOptions
 {
     ListenUrls = { "s3://127.0.0.1:0", "https://127.0.0.1:0" },
     CertificateFile = "server.pem",
     KeyFile = "server.key",
-    Accounts = { new SurlAccount(Key, "s3cret") },
+    Accounts = { new SurlAccount(AccessKeyId, RightSecret) },
     AllowUploads = true,
     ListDirectories = true,
     RecordExchanges = true,
-    Log = log,
+    Log = serverLog,
     LogLevel = LogLevel.Verbose,
 };
-if (which == "cutover")
+if (isSignedOnly)
 {
     options.AuthenticationMethods = new List<string> { "aws-sigv4" };
 }
 
 options.Files["uploads/readme.txt"] = "uploads land here\n"u8.ToArray();
 await using SurlServer server = await SurlServer.StartAsync(options);
-string https = server.BoundUrls[1].ToString();
-var trust = new CurlTlsOptions { Origin = new CurlTlsPeerOptions { CertificateAuthorityBlob = File.ReadAllBytes("server.pem") } };
+string httpsRoot = server.BoundUrls[1].ToString();
+var trustTheTestCertificate = new CurlTlsOptions
+{
+    Origin = new CurlTlsPeerOptions { CertificateAuthorityBlob = File.ReadAllBytes("server.pem") },
+};
 await using CurlClient client = CurlClient.Create();
 
-switch (which)
+switch (scenario)
 {
     case "move":
-        await Send("old client, HTTP PUT report.csv", HttpMethod.Put, $"{https}uploads/report.csv", report, "s3cret");
-        await Send("new client, S3 put summary.csv", HttpMethod.Put, "s3://uploads/summary.csv", summary, "s3cret");
-        Console.Write(await Send(null, HttpMethod.Get, "s3://uploads/", null, "s3cret"));
-        Console.WriteLine($"store: report.csv {await Stored("report.csv", report)}, summary.csv {await Stored("summary.csv", summary)}");
-        Console.WriteLine($"uploads logged: {string.Join(", ", log.ToString().Split('\n').Where(l => l.Contains("* PUT /")).Select(l => l[(l.IndexOf("PUT /") + 4)..l.IndexOf(',')]))}");
-        foreach (LoginJudgedEvent login in server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.LoginJudged }).Cast<LoginJudgedEvent>())
-        {
-            Console.WriteLine($"login judged: {login.Scheme} {login.Mechanism} {login.Account}");
-        }
-
+        await UploadOnceEachWay();
         break;
     case "across":
-        await Send(null, HttpMethod.Put, $"{https}uploads/report.csv", report, "s3cret");
-        await Send(null, HttpMethod.Put, "s3://uploads/summary.csv", summary, "s3cret");
-        string overS3 = await Send(null, HttpMethod.Get, "s3://uploads/report.csv", null, "s3cret") ?? "";
-        string overHttps = await Send(null, HttpMethod.Get, $"{https}uploads/summary.csv", null, "s3cret") ?? "";
-        Console.WriteLine($"HTTP upload read over S3: {(overS3 == Encoding.UTF8.GetString(report) ? "identical" : "DIFFERENT")}");
-        Console.WriteLine($"S3 upload read over HTTPS: {(overHttps == Encoding.UTF8.GetString(summary) ? "identical" : "DIFFERENT")}");
+        await ReadEachUploadOverTheOtherProtocol();
         break;
     case "codes":
-        await Send("HTTP PUT, new", HttpMethod.Put, $"{https}uploads/again.csv", report, "s3cret");
-        await Send("HTTP PUT, replacing", HttpMethod.Put, $"{https}uploads/again.csv", report, "s3cret");
-        await Send("S3 put, new", HttpMethod.Put, "s3://uploads/twice.csv", summary, "s3cret");
-        await Send("S3 put, replacing", HttpMethod.Put, "s3://uploads/twice.csv", summary, "s3cret");
+        await Send("HTTP PUT, new", HttpMethod.Put, $"{httpsRoot}uploads/again.csv", report, RightSecret);
+        await Send("HTTP PUT, replacing", HttpMethod.Put, $"{httpsRoot}uploads/again.csv", report, RightSecret);
+        await Send("S3 put, new", HttpMethod.Put, "s3://uploads/twice.csv", summary, RightSecret);
+        await Send("S3 put, replacing", HttpMethod.Put, "s3://uploads/twice.csv", summary, RightSecret);
         break;
     case "refused":
-        await Send("HTTP PUT, no login", HttpMethod.Put, $"{https}uploads/nobody.csv", report, null);
-        await Send("S3 put, unsigned", HttpMethod.Put, "s3://uploads/nobody.csv", summary, null);
-        await Send("S3 put, wrong secret", HttpMethod.Put, "s3://uploads/nobody.csv", summary, "wrong");
-        Console.WriteLine($"store: nobody.csv {await Stored("nobody.csv", report)}");
+        await Send("HTTP PUT, no login", HttpMethod.Put, $"{httpsRoot}uploads/nobody.csv", report, secret: null);
+        await Send("S3 put, unsigned", HttpMethod.Put, "s3://uploads/nobody.csv", summary, secret: null);
+        await Send("S3 put, wrong secret", HttpMethod.Put, "s3://uploads/nobody.csv", summary, WrongSecret);
+        Console.WriteLine($"store: nobody.csv {await CompareStored("nobody.csv", report)}");
         break;
     case "cutover":
-        await Send("old client, HTTP PUT report.csv", HttpMethod.Put, $"{https}uploads/report.csv", report, "s3cret");
-        Console.WriteLine($"store: report.csv {await Stored("report.csv", report)}");
-        await Send("new client, S3 put report.csv", HttpMethod.Put, "s3://uploads/report.csv", report, "s3cret");
-        Console.WriteLine($"store: report.csv {await Stored("report.csv", report)}");
+        await Send("old client, HTTP PUT report.csv", HttpMethod.Put, $"{httpsRoot}uploads/report.csv", report, RightSecret);
+        Console.WriteLine($"store: report.csv {await CompareStored("report.csv", report)}");
+        await Send("new client, S3 put report.csv", HttpMethod.Put, "s3://uploads/report.csv", report, RightSecret);
+        Console.WriteLine($"store: report.csv {await CompareStored("report.csv", report)}");
         break;
 }
 
 return 0;
+
+// One upload each way, the bucket listed, then the store, the server's log and its judged logins.
+async Task UploadOnceEachWay()
+{
+    await Send("old client, HTTP PUT report.csv", HttpMethod.Put, $"{httpsRoot}uploads/report.csv", report, RightSecret);
+    await Send("new client, S3 put summary.csv", HttpMethod.Put, "s3://uploads/summary.csv", summary, RightSecret);
+    string? bucketListing = await Send(label: null, HttpMethod.Get, "s3://uploads/", body: null, RightSecret);
+    Console.Write(bucketListing);
+
+    string reportStored = await CompareStored("report.csv", report);
+    string summaryStored = await CompareStored("summary.csv", summary);
+    Console.WriteLine($"store: report.csv {reportStored}, summary.csv {summaryStored}");
+
+    IEnumerable<string> uploadedPaths = serverLog
+        .ToString()
+        .Split('\n')
+        .Where(line => line.Contains("* PUT /"))
+        .Select(UploadedPathInLogLine);
+    Console.WriteLine($"uploads logged: {string.Join(", ", uploadedPaths)}");
+
+    IEnumerable<LoginJudgedEvent> judgedLogins = server
+        .FindEvents(new SurlEventQuery { Kind = SurlEventKind.LoginJudged })
+        .Cast<LoginJudgedEvent>();
+    foreach (LoginJudgedEvent login in judgedLogins)
+    {
+        Console.WriteLine($"login judged: {login.Scheme} {login.Mechanism} {login.Account}");
+    }
+}
+
+// A log line "... * PUT /uploads/report.csv, ...": the path between the method and the comma.
+static string UploadedPathInLogLine(string line)
+{
+    int pathStart = line.IndexOf("PUT /") + 4;
+    int pathEnd = line.IndexOf(',');
+    return line[pathStart..pathEnd];
+}
+
+async Task ReadEachUploadOverTheOtherProtocol()
+{
+    await Send(label: null, HttpMethod.Put, $"{httpsRoot}uploads/report.csv", report, RightSecret);
+    await Send(label: null, HttpMethod.Put, "s3://uploads/summary.csv", summary, RightSecret);
+    string reportOverS3 = await Send(label: null, HttpMethod.Get, "s3://uploads/report.csv", body: null, RightSecret) ?? "";
+    string summaryOverHttps = await Send(label: null, HttpMethod.Get, $"{httpsRoot}uploads/summary.csv", body: null, RightSecret) ?? "";
+
+    bool isReportIdentical = reportOverS3 == Encoding.UTF8.GetString(report);
+    bool isSummaryIdentical = summaryOverHttps == Encoding.UTF8.GetString(summary);
+    Console.WriteLine($"HTTP upload read over S3: {(isReportIdentical ? "identical" : "DIFFERENT")}");
+    Console.WriteLine($"S3 upload read over HTTPS: {(isSummaryIdentical ? "identical" : "DIFFERENT")}");
+}
 
 // One request: an https:// URL logs in with the key pair as user and password (Basic over TLS), an s3://
 // URL is signed with it and sent to the server's s3 port. A label prints the status or the refusal; the
 // body comes back as text.
 async Task<string?> Send(string? label, HttpMethod method, string url, byte[]? body, string? secret)
 {
+    bool isS3 = url.StartsWith("s3:");
     var request = new CurlRequest(method, url)
     {
-        Tls = trust,
-        Network = url.StartsWith("s3:") ? new CurlNetworkOptions { ConnectTo = [$"::127.0.0.1:{server.BoundUrl.Port}"] } : null,
-        Authentication = secret is null ? null : new CurlAuthenticationOptions { UserName = Key, Password = secret },
+        Tls = trustTheTestCertificate,
+        Network = isS3 ? new CurlNetworkOptions { ConnectTo = [$"::127.0.0.1:{server.BoundUrl.Port}"] } : null,
+        Authentication = secret is null ? null : new CurlAuthenticationOptions { UserName = AccessKeyId, Password = secret },
         Body = body,
     };
     try
     {
         CurlResponse response = await client.SendAsync(request, CancellationToken.None);
-        await using Stream stream = response.Body;
-        string text = await new StreamReader(stream).ReadToEndAsync();
+        await using Stream responseBody = response.Body;
+        string text = await new StreamReader(responseBody).ReadToEndAsync();
         if (label is not null)
         {
             Console.WriteLine($"{label}: {response.StatusCode}");
@@ -125,12 +168,13 @@ async Task<string?> Send(string? label, HttpMethod method, string url, byte[]? b
 }
 
 // What the store holds under /uploads: the same bytes, other bytes, or nothing.
-async Task<string> Stored(string name, byte[] expected)
+async Task<string> CompareStored(string name, byte[] expected)
 {
     try
     {
-        byte[] held = (await server.Files.ReadAsync($"/uploads/{name}")).Bytes.ToArray();
-        return held.AsSpan().SequenceEqual(expected) ? "identical" : "DIFFERENT";
+        SurlFileContents stored = await server.Files.ReadAsync($"/uploads/{name}");
+        bool isIdentical = stored.Bytes.Span.SequenceEqual(expected);
+        return isIdentical ? "identical" : "DIFFERENT";
     }
     catch (SurlNotFoundException)
     {

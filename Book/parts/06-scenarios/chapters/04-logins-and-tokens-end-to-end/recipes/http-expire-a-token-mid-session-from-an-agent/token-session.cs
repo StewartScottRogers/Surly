@@ -18,17 +18,9 @@ using ModelContextProtocol.Protocol;
 string mode = args.Length > 0 ? args[0] : "";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // The server: a registry over TLS with the certificate in this folder, whose token endpoint
 // issues a new token at every login.
@@ -37,8 +29,11 @@ CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary
     ["listen_urls"] = new[] { "oci://127.0.0.1:0" },
     ["arguments"] = new[] { "--cert", "server.pem", "--key", "server.key", "--user", "app:s3cret" },
 });
-string id = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string baseUrl = $"https://127.0.0.1:{new Uri(started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!).Port}/";
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+var registryUrl = new Uri(startedServer.GetProperty("bound_urls")[0].GetString()!);
+string baseUrl = $"https://127.0.0.1:{registryUrl.Port}/";
+
 if (mode == "broken")
 {
     await Tool("add_fault", new() { ["fault"] = "error;scheme=oci;path=/v2/;reply=401 UNAUTHORIZED" });
@@ -46,41 +41,19 @@ if (mode == "broken")
 
 if (mode == "endpoint")
 {
-    using (JsonDocument answer = JsonDocument.Parse((await Curl("-sf", "-u", "app:s3cret", baseUrl + "token?service=surl")).Output))
-    {
-        Console.WriteLine($"token endpoint: expires_in {answer.RootElement.GetProperty("expires_in")}");
-    }
-
-    string headers = (await Curl("-s", "-D", "-", "-o", "api.out", baseUrl + "v2/")).Output;
-    Console.WriteLine($"no token: {headers.Split('\n')[0].Trim()}, {headers.Split('\n').First(l => l.StartsWith("WWW-Authenticate:")).Trim()}");
-    // A fixed Bearer token is an account with an empty user name; add_account adds one, and the
-    // registry, which takes only the tokens it issues, still refuses it.
-    string fixedToken;
-    try
-    {
-        CallToolResult result = await surl.CallToolAsync("add_account", new Dictionary<string, object?>
-        {
-            ["server_id"] = id, ["user"] = "", ["password"] = "tok-2",
-        });
-        fixedToken = result.IsError == true ? "refused" : "added";
-    }
-    catch (McpException failure)
-    {
-        fixedToken = $"refused, {failure.GetType().Name}";
-    }
-
-    Console.WriteLine($"add_account with an empty user: {fixedToken}");
-    Console.WriteLine($"the fixed token at the registry: {(await Curl("-s", "--oauth2-bearer", "tok-2", "-o", "api.out", "-w", "%{http_code}", baseUrl + "v2/")).Output}");
+    await ShowTheTokenEndpoint();
     return 0;
 }
 
 // The client under test keeps its token here: a stale one in guess mode.
-string? token = mode == "guess" ? "tok-from-yesterday" : null;
-string password = mode == "guess" ? "guess" : "s3cret";
-int logins = 0;
+bool isGuessing = mode == "guess";
+string? keptToken = isGuessing ? "tok-from-yesterday" : null;
+string password = isGuessing ? "guess" : "s3cret";
+int loginCount = 0;
 
 int exitCode = await CallApi();
-if (exitCode == 0 && mode is "" or "steady")
+bool shouldCallTwice = mode is "" or "steady";
+if (exitCode == 0 && shouldCallTwice)
 {
     if (mode == "")
     {
@@ -91,90 +64,172 @@ if (exitCode == 0 && mode is "" or "steady")
     exitCode = await CallApi();
 }
 
-// The logins the server judged: wait, at most 10 seconds each, for as many as were made, then list them.
-long after = 0;
-for (int i = 0; i < logins; i++)
-{
-    JsonElement waited = await Tool("wait_for_event", new()
-    {
-        ["kinds"] = new[] { "login_judged" }, ["after_sequence"] = after, ["timeout_ms"] = 10000,
-    });
-    after = waited.GetProperty("event").GetProperty("sequence").GetInt64();
-}
-
-JsonElement events = await Tool("get_events", new() { ["kinds"] = new[] { "login_judged" } });
-foreach (JsonElement login in events.GetProperty("events").EnumerateArray())
-{
-    Console.WriteLine($"recorded: {login.GetProperty("account")} {login.GetProperty("mechanism")} {(login.GetProperty("is_accepted").GetBoolean() ? "accepted" : "refused")}");
-}
-
+await WaitForEveryLogin();
+await PrintRecordedLogins();
 return exitCode;
+
+// What the token endpoint answers, what a call with no token gets, and what becomes of a fixed token.
+async Task ShowTheTokenEndpoint()
+{
+    string tokenAnswer = (await Curl("-sf", "-u", "app:s3cret", baseUrl + "token?service=surl")).Output;
+    using (JsonDocument answer = JsonDocument.Parse(tokenAnswer))
+    {
+        Console.WriteLine($"token endpoint: expires_in {answer.RootElement.GetProperty("expires_in")}");
+    }
+
+    string headers = (await Curl("-s", "-D", "-", "-o", "api.out", baseUrl + "v2/")).Output;
+    string[] headerLines = headers.Split('\n');
+    string statusLine = headerLines[0].Trim();
+    string challenge = headerLines
+        .First(line => line.StartsWith("WWW-Authenticate:"))
+        .Trim();
+    Console.WriteLine($"no token: {statusLine}, {challenge}");
+
+    string fixedTokenOutcome = await AddFixedTokenAccount();
+    Console.WriteLine($"add_account with an empty user: {fixedTokenOutcome}");
+    string fixedTokenStatus = (await Curl("-s", "--oauth2-bearer", "tok-2", "-o", "api.out", "-w", "%{http_code}", baseUrl + "v2/")).Output;
+    Console.WriteLine($"the fixed token at the registry: {fixedTokenStatus}");
+}
+
+// A fixed Bearer token is an account with an empty user name; add_account adds one, and the
+// registry, which takes only the tokens it issues, still refuses it.
+async Task<string> AddFixedTokenAccount()
+{
+    try
+    {
+        CallToolResult result = await surl.CallToolAsync("add_account", new Dictionary<string, object?>
+        {
+            ["server_id"] = serverId,
+            ["user"] = "",
+            ["password"] = "tok-2",
+        });
+        return result.IsError == true ? "refused" : "added";
+    }
+    catch (McpException failure)
+    {
+        return $"refused, {failure.GetType().Name}";
+    }
+}
 
 // The client: with no token it logs in for one; when the call is answered 401 it logs in again
 // for a new token and retries once.
 async Task<int> CallApi()
 {
-    if (token is null && !await LogIn())
+    if (keptToken is null && !await LogIn())
     {
         return 1;
     }
 
-    string status = await Call();
+    string status = await CallWithKeptToken();
     Console.WriteLine($"call: {status}");
-    if (status == "401")
+    if (status != "401")
     {
-        if (!await LogIn())
-        {
-            return 1;
-        }
-
-        status = await Call();
-        Console.WriteLine($"retry: {status}");
+        return status == "200" ? 0 : 1;
     }
 
-    return status == "200" ? 0 : 1;
+    if (!await LogIn())
+    {
+        return 1;
+    }
+
+    string retryStatus = await CallWithKeptToken();
+    Console.WriteLine($"retry: {retryStatus}");
+    return retryStatus == "200" ? 0 : 1;
 }
 
 // GET /token with Basic (curl -u names no method); the token from the JSON answer.
 async Task<bool> LogIn()
 {
-    logins++;
-    (int code, string output) = await Curl("-sf", "-u", $"app:{password}", baseUrl + "token?service=surl");
-    if (code != 0)
+    loginCount++;
+    (int curlExitCode, string output) = await Curl("-sf", "-u", $"app:{password}", baseUrl + "token?service=surl");
+    if (curlExitCode != 0)
     {
-        Console.WriteLine($"login: curl exit {code}");
+        Console.WriteLine($"login: curl exit {curlExitCode}");
         return false;
     }
 
-    string? old = token;
+    string? previousToken = keptToken;
     using JsonDocument answer = JsonDocument.Parse(output);
-    token = answer.RootElement.GetProperty("token").GetString();
-    Console.WriteLine(old is null ? "login: token issued" : old == token ? "login: same token" : "login: new token");
+    keptToken = answer.RootElement.GetProperty("token").GetString();
+    Console.WriteLine(DescribeLogin(previousToken, keptToken));
     return true;
 }
 
+string DescribeLogin(string? previousToken, string? newToken)
+{
+    if (previousToken is null)
+    {
+        return "login: token issued";
+    }
+
+    return previousToken == newToken ? "login: same token" : "login: new token";
+}
+
 // The API call with the kept token as a Bearer token: the status curl wrote.
-async Task<string> Call() =>
-    (await Curl("-s", "--oauth2-bearer", token!, "-o", "api.out", "-w", "%{http_code}", baseUrl + "v2/")).Output;
+async Task<string> CallWithKeptToken()
+{
+    (int _, string statusCode) = await Curl("-s", "--oauth2-bearer", keptToken!, "-o", "api.out", "-w", "%{http_code}", baseUrl + "v2/");
+    return statusCode;
+}
+
+// The logins the server judged: wait, at most 10 seconds each, for as many as were made.
+async Task WaitForEveryLogin()
+{
+    long lastSequence = 0;
+    for (int loginNumber = 0; loginNumber < loginCount; loginNumber++)
+    {
+        JsonElement waited = await Tool("wait_for_event", new()
+        {
+            ["kinds"] = new[] { "login_judged" },
+            ["after_sequence"] = lastSequence,
+            ["timeout_ms"] = 10_000,
+        });
+        lastSequence = waited.GetProperty("event").GetProperty("sequence").GetInt64();
+    }
+}
+
+async Task PrintRecordedLogins()
+{
+    JsonElement recorded = await Tool("get_events", new() { ["kinds"] = new[] { "login_judged" } });
+    foreach (JsonElement login in recorded.GetProperty("events").EnumerateArray())
+    {
+        string verdict = login.GetProperty("is_accepted").GetBoolean() ? "accepted" : "refused";
+        Console.WriteLine($"recorded: {login.GetProperty("account")} {login.GetProperty("mechanism")} {verdict}");
+    }
+}
+
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
 
 // curl-mcp's curl tool, trusting server.pem: exit code and output.
-async Task<(int Code, string Output)> Curl(params string[] more)
+async Task<(int ExitCode, string Output)> Curl(params string[] requestArguments)
 {
+    string[] curlArguments = ["--cacert", "server.pem", .. requestArguments];
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
-        ["args"] = new[] { "--cacert", "server.pem" }.Concat(more).ToArray(),
+        ["args"] = curlArguments,
     });
     using JsonDocument answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);
-    JsonElement output = answer.RootElement.GetProperty("standardOutput");
-    return (answer.RootElement.GetProperty("exitCode").GetInt32(),
-            output.ValueKind == JsonValueKind.Object ? output.GetProperty("content").GetString() ?? "" : "");
+    int curlExitCode = answer.RootElement.GetProperty("exitCode").GetInt32();
+    JsonElement standardOutput = answer.RootElement.GetProperty("standardOutput");
+    bool hasOutput = standardOutput.ValueKind == JsonValueKind.Object;
+    string output = hasOutput ? standardOutput.GetProperty("content").GetString() ?? "" : "";
+    return (curlExitCode, output);
 }
 
 // A surl-mcp tool on this server; its structured answer.
-async Task<JsonElement> Tool(string name, Dictionary<string, object?> more)
+async Task<JsonElement> Tool(string name, Dictionary<string, object?> toolArguments)
 {
-    more["server_id"] = id;
-    CallToolResult result = await surl.CallToolAsync(name, more);
+    toolArguments["server_id"] = serverId;
+    CallToolResult result = await surl.CallToolAsync(name, toolArguments);
     if (result.IsError == true)
     {
         throw new InvalidOperationException($"{name}: {result.Content.OfType<TextContentBlock>().First().Text}");

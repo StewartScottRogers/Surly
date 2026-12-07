@@ -11,118 +11,159 @@
 #:package Surly.Surl.Api@0.1.17
 #:package Surly.Curl.Api@0.4.0-preview.13
 
+using System.Diagnostics;
 using System.Text;
 using Curl.Api;
 using Surl.Api;
 
-string which = args.Length > 0 ? args[0] : "changed";
+string caseName = args.Length > 0 ? args[0] : "changed";
 
 // The server: two files in memory, and a clock of the test's own, so file times do not depend on when it runs.
 var clock = new TestClock(new DateTimeOffset(2024, 1, 2, 15, 4, 5, TimeSpan.Zero));
-var options = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" }, TimeProvider = clock, RecordExchanges = true };
+var options = new SurlServerOptions
+{
+    ListenUrls = { "http://127.0.0.1:0" },
+    TimeProvider = clock,
+    RecordExchanges = true,
+};
 options.Files["a.txt"] = "alpha\n"u8.ToArray();
 options.Files["b.txt"] = "beta\n"u8.ToArray();
-await using var server = await SurlServer.StartAsync(options);
+await using SurlServer server = await SurlServer.StartAsync(options);
 await using CurlClient client = CurlClient.Create();
 
 // The local side: each file's content and the ETag it came with.
 // Each copy is also written to disk, under local-<case>/.
-var local = new Dictionary<string, (string Text, string ETag)>();
-string folder = Directory.CreateDirectory($"local-{which}").FullName;
-bool showTags = which is "tags" or "older" or "same-second" or "same-stamp";
-int requests = 0;
+var localCopies = new Dictionary<string, (string Text, string ETag)>();
+string localFolder = Directory.CreateDirectory($"local-{caseName}").FullName;
+bool shouldShowTags = caseName is "tags" or "older" or "same-second" or "same-stamp";
+int requestCount = 0;
 
 await Sync(1);
 await Sync(2);
-switch (which)
-{
-    case "changed" or "tags":
-        clock.Advance(TimeSpan.FromSeconds(5));
-        await server.Files.PutAsync("/a.txt", "alpha, revised\n"u8.ToArray());
-        Console.WriteLine("a.txt rewritten 5 s later");
-        break;
-    case "same-second":
-        await server.Files.PutAsync("/a.txt", "alpha, revised\n"u8.ToArray());
-        Console.WriteLine("a.txt rewritten in the same second");
-        break;
-    case "same-stamp":
-        await server.Files.PutAsync("/a.txt", "ALPHA\n"u8.ToArray());
-        Console.WriteLine("a.txt rewritten in the same second at the same length");
-        break;
-    case "older":
-        clock.Advance(TimeSpan.FromSeconds(-5));
-        await server.Files.PutAsync("/a.txt", "alpha, restored\n"u8.ToArray());
-        Console.WriteLine("a.txt rewritten 5 s earlier");
-        break;
-    case "deleted":
-        await server.Files.DeleteAsync("/b.txt");
-        Console.WriteLine("b.txt deleted");
-        break;
-}
-
+await ChangeTheServerBetweenRuns();
 await Sync(3);
-Console.WriteLine($"local a.txt: {local["a.txt"].Text.TrimEnd()}");
-Console.WriteLine($"local b.txt: {local["b.txt"].Text.TrimEnd()}");
+Console.WriteLine($"local a.txt: {localCopies["a.txt"].Text.TrimEnd()}");
+Console.WriteLine($"local b.txt: {localCopies["b.txt"].Text.TrimEnd()}");
 
-// What the server sent: every reply head is in the recorded exchanges. The record can trail the
-// client by a moment, so read it again until it holds a reply for every request, for up to 10 s.
-string sent = "", received = "";
-for (var waited = System.Diagnostics.Stopwatch.StartNew(); waited.Elapsed.TotalSeconds < 10; await Task.Delay(100))
+await PrintWhatTheServerAnswered();
+return 0;
+
+async Task ChangeTheServerBetweenRuns()
 {
-    sent = string.Concat(server.Exchanges.Select(e => Encoding.ASCII.GetString(e.Sent)));
-    received = string.Concat(server.Exchanges.Select(e => Encoding.ASCII.GetString(e.Received)));
-    if (Count(sent, "HTTP/1.1 ") >= requests)
+    switch (caseName)
     {
-        break;
+        case "changed" or "tags":
+            clock.Advance(TimeSpan.FromSeconds(5));
+            await server.Files.PutAsync("/a.txt", "alpha, revised\n"u8.ToArray());
+            Console.WriteLine("a.txt rewritten 5 s later");
+            break;
+        case "same-second":
+            await server.Files.PutAsync("/a.txt", "alpha, revised\n"u8.ToArray());
+            Console.WriteLine("a.txt rewritten in the same second");
+            break;
+        case "same-stamp":
+            await server.Files.PutAsync("/a.txt", "ALPHA\n"u8.ToArray());
+            Console.WriteLine("a.txt rewritten in the same second at the same length");
+            break;
+        case "older":
+            clock.Advance(TimeSpan.FromSeconds(-5));
+            await server.Files.PutAsync("/a.txt", "alpha, restored\n"u8.ToArray());
+            Console.WriteLine("a.txt rewritten 5 s earlier");
+            break;
+        case "deleted":
+            await server.Files.DeleteAsync("/b.txt");
+            Console.WriteLine("b.txt deleted");
+            break;
     }
 }
-
-Console.WriteLine($"server answered: {Count(received, "GET /")} GET, {Count(sent, " 200 OK")} with 200, {Count(sent, " 304 Not Modified")} with 304");
-return 0;
 
 // One run of the job: a GET for each file, with If-None-Match when a tag was saved.
 async Task Sync(int run)
 {
     var report = new List<string>();
-    foreach (string name in new[] { "a.txt", "b.txt" })
+    foreach (string fileName in new[] { "a.txt", "b.txt" })
     {
-        bool had = local.TryGetValue(name, out var saved);
-        var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{name}")
-        {
-            Headers = had ? [new("If-None-Match", saved.ETag)] : [],
-        };
-        CurlResponse response = await client.SendAsync(request, CancellationToken.None);
-        requests++;
-        await using Stream body = response.Body;
-        string Header(string key) => response.Headers.FirstOrDefault(h => h.Key == key).Value ?? "none";
-        if (showTags)
-        {
-            Console.WriteLine($"  {name}: {response.StatusCode}, ETag {Header("ETag")}, Last-Modified {Header("Last-Modified")}, saved {(had ? saved.ETag : "none")}");
-        }
-
-        switch (response.StatusCode)
-        {
-            case 304:
-                report.Add($"{name} unchanged");
-                break;
-            case 404:
-                report.Add($"{name} gone, local copy kept");
-                break;
-            case 200:
-                local[name] = (await new StreamReader(body).ReadToEndAsync(), Header("ETag"));
-                await File.WriteAllTextAsync(Path.Combine(folder, name), local[name].Text);
-                report.Add($"{name} fetched");
-                break;
-            default:
-                report.Add($"{name} answered {response.StatusCode}, local copy kept");
-                break;
-        }
+        string outcome = await SyncOneFile(fileName);
+        report.Add(outcome);
     }
 
     Console.WriteLine($"run {run}: {string.Join(", ", report)}");
 }
 
-static int Count(string text, string what) => (text.Length - text.Replace(what, "").Length) / what.Length;
+async Task<string> SyncOneFile(string fileName)
+{
+    bool hasSavedCopy = localCopies.TryGetValue(fileName, out (string Text, string ETag) savedCopy);
+    var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{fileName}")
+    {
+        Headers = hasSavedCopy ? [new("If-None-Match", savedCopy.ETag)] : [],
+    };
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+    requestCount++;
+    await using Stream body = response.Body;
+
+    if (shouldShowTags)
+    {
+        string savedTag = hasSavedCopy ? savedCopy.ETag : "none";
+        Console.WriteLine($"  {fileName}: {response.StatusCode}, ETag {HeaderOrNone(response, "ETag")}, Last-Modified {HeaderOrNone(response, "Last-Modified")}, saved {savedTag}");
+    }
+
+    switch (response.StatusCode)
+    {
+        case 304:
+            return $"{fileName} unchanged";
+        case 404:
+            return $"{fileName} gone, local copy kept";
+        case 200:
+            await SaveTheFetchedCopy(fileName, response, body);
+            return $"{fileName} fetched";
+        default:
+            return $"{fileName} answered {response.StatusCode}, local copy kept";
+    }
+}
+
+async Task SaveTheFetchedCopy(string fileName, CurlResponse response, Stream body)
+{
+    string text = await new StreamReader(body).ReadToEndAsync();
+    localCopies[fileName] = (text, HeaderOrNone(response, "ETag"));
+    await File.WriteAllTextAsync(Path.Combine(localFolder, fileName), text);
+}
+
+// What the server sent: every reply head is in the recorded exchanges. The record can trail the
+// client by a moment, so read it again until it holds a reply for every request, for up to 10 s.
+async Task PrintWhatTheServerAnswered()
+{
+    string sentText = "";
+    string receivedText = "";
+    Stopwatch waited = Stopwatch.StartNew();
+    while (waited.Elapsed.TotalSeconds < 10)
+    {
+        sentText = string.Concat(server.Exchanges.Select(exchange => Encoding.ASCII.GetString(exchange.Sent)));
+        receivedText = string.Concat(server.Exchanges.Select(exchange => Encoding.ASCII.GetString(exchange.Received)));
+        bool hasReplyForEveryRequest = CountOccurrences(sentText, "HTTP/1.1 ") >= requestCount;
+        if (hasReplyForEveryRequest)
+        {
+            break;
+        }
+
+        await Task.Delay(100);
+    }
+
+    int getCount = CountOccurrences(receivedText, "GET /");
+    int okCount = CountOccurrences(sentText, " 200 OK");
+    int notModifiedCount = CountOccurrences(sentText, " 304 Not Modified");
+    Console.WriteLine($"server answered: {getCount} GET, {okCount} with 200, {notModifiedCount} with 304");
+}
+
+static string HeaderOrNone(CurlResponse response, string headerName)
+{
+    return response.Headers.FirstOrDefault(header => header.Key == headerName).Value ?? "none";
+}
+
+static int CountOccurrences(string text, string phrase)
+{
+    int lengthWithoutPhrase = text.Replace(phrase, "").Length;
+    return (text.Length - lengthWithoutPhrase) / phrase.Length;
+}
 
 // A clock that stands still until the test moves it.
 sealed class TestClock(DateTimeOffset start) : TimeProvider

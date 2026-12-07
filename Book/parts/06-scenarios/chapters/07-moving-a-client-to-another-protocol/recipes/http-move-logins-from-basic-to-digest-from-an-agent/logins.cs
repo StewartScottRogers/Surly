@@ -15,25 +15,21 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "move";
+const string BillingLogin = "billing:b1lling";
+const string SearchLogin = "search:s3arch";
+
+string scenario = args.Length > 0 ? args[0] : "move";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // surl-mcp: one account per client, in surl's own words. Basic over plain HTTP is refused unless
 // --allow-plaintext-auth says otherwise, so the move is the loosened server and "cutover" is not.
-var surlArguments = new List<string> { "--user", "billing:b1lling", "--user", "search:s3arch" };
-if (which != "cutover")
+bool shouldAllowPlaintextPasswords = scenario != "cutover";
+var surlArguments = new List<string> { "--user", BillingLogin, "--user", SearchLogin };
+if (shouldAllowPlaintextPasswords)
 {
     surlArguments.Add("--allow-plaintext-auth");
 }
@@ -46,68 +42,105 @@ CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary
 });
 JsonElement server = started.StructuredContent!.Value;
 string serverId = server.GetProperty("server_id").GetString()!;
-string url = server.GetProperty("bound_urls")[0].GetString()! + "report.txt";
+string reportUrl = server.GetProperty("bound_urls")[0].GetString()! + "report.txt";
 
-switch (which)
+switch (scenario)
 {
     case "move":
-        string warning = server.GetProperty("log_lines").EnumerateArray().Select(l => l.GetString()!).First(l => l.Contains("warning"));
-        Console.WriteLine(warning);
-        Console.WriteLine($"billing, Basic: {await Status("--basic", "-u", "billing:b1lling", url)}");
-        Console.WriteLine($"search, Digest: {await Status("--digest", "-u", "search:s3arch", url)}");
-        string events = await Judged();
-        Console.WriteLine($"still sending Basic: {string.Join(", ", Accounts(events, "Basic"))}");
-        Console.WriteLine($"moved to Digest: {string.Join(", ", Accounts(events, "Digest"))}");
-        Console.WriteLine($"events hold a password: {(events.Contains("b1lling") || events.Contains("s3arch") ? "yes" : "no")}");
+        await CompareTheTwoClients();
         break;
     case "challenge":
-        Console.WriteLine($"no login offers: {await Offers(url)}");
+        Console.WriteLine($"no login offers: {await ReadOfferedSchemes(reportUrl)}");
         break;
     case "wrong":
-        Console.WriteLine($"billing, Basic, wrong password: {await Status("--basic", "-u", "billing:wrong", url)}");
-        await Judged();
+        Console.WriteLine($"billing, Basic, wrong password: {await FetchStatus("--basic", "-u", "billing:wrong", reportUrl)}");
+        await ReportJudgedLogins();
         break;
     case "any":
-        Console.WriteLine($"billing, --anyauth: {await Status("--anyauth", "-u", "billing:b1lling", url)}");
-        await Judged();
+        Console.WriteLine($"billing, --anyauth: {await FetchStatus("--anyauth", "-u", BillingLogin, reportUrl)}");
+        await ReportJudgedLogins();
         break;
     case "cutover":
-        Console.WriteLine($"billing, Basic: {await Status("--basic", "-u", "billing:b1lling", url)}");
-        Console.WriteLine($"billing, Basic, offers: {await Offers(url, "--basic", "-u", "billing:b1lling")}");
-        Console.WriteLine($"no login offers: {await Offers(url)}");
-        Console.WriteLine($"search, Digest: {await Status("--digest", "-u", "search:s3arch", url)}");
-        Console.WriteLine($"billing, --anyauth: {await Status("--anyauth", "-u", "billing:b1lling", url)}");
-        Console.WriteLine($"Basic logins judged: {Accounts(await Events(), "Basic").Count()}");
-        Console.WriteLine($"requests that arrived with Basic: {await ArrivedWithBasic()}");
+        await TryEveryClientAfterCutover();
         break;
 }
 
 return 0;
 
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+// During the move: surl's warning on start, one client on each method, and what the server recorded.
+async Task CompareTheTwoClients()
+{
+    string plaintextWarning = server
+        .GetProperty("log_lines")
+        .EnumerateArray()
+        .Select(line => line.GetString()!)
+        .First(line => line.Contains("warning"));
+    Console.WriteLine(plaintextWarning);
+    Console.WriteLine($"billing, Basic: {await FetchStatus("--basic", "-u", BillingLogin, reportUrl)}");
+    Console.WriteLine($"search, Digest: {await FetchStatus("--digest", "-u", SearchLogin, reportUrl)}");
+
+    string loginEvents = await ReportJudgedLogins();
+    Console.WriteLine($"still sending Basic: {string.Join(", ", AccountsAcceptedWith(loginEvents, "Basic"))}");
+    Console.WriteLine($"moved to Digest: {string.Join(", ", AccountsAcceptedWith(loginEvents, "Digest"))}");
+
+    bool doEventsHoldAPassword = loginEvents.Contains("b1lling") || loginEvents.Contains("s3arch");
+    Console.WriteLine($"events hold a password: {(doEventsHoldAPassword ? "yes" : "no")}");
+}
+
+// After the cutover: every kind of client, then how many Basic logins were judged and arrived.
+async Task TryEveryClientAfterCutover()
+{
+    Console.WriteLine($"billing, Basic: {await FetchStatus("--basic", "-u", BillingLogin, reportUrl)}");
+    Console.WriteLine($"billing, Basic, offers: {await ReadOfferedSchemes(reportUrl, "--basic", "-u", BillingLogin)}");
+    Console.WriteLine($"no login offers: {await ReadOfferedSchemes(reportUrl)}");
+    Console.WriteLine($"search, Digest: {await FetchStatus("--digest", "-u", SearchLogin, reportUrl)}");
+    Console.WriteLine($"billing, --anyauth: {await FetchStatus("--anyauth", "-u", BillingLogin, reportUrl)}");
+
+    string loginEvents = await ReadLoginEvents();
+    Console.WriteLine($"Basic logins judged: {AccountsAcceptedWith(loginEvents, "Basic").Count()}");
+    Console.WriteLine($"requests that arrived with Basic: {await CountRequestsThatArrivedWithBasic()}");
+}
+
 // One curl-mcp call: what curl wrote to standard output. curl-mcp answers in text, as JSON.
-async Task<string> Curl(params string[] curlArguments)
+async Task<string> RunCurl(params string[] curlArguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
-    JsonElement answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    JsonElement answer = JsonDocument.Parse(answerText).RootElement;
     return answer.GetProperty("standardOutput").GetProperty("content").GetString()!;
 }
 
 // The status code of one GET; the body goes to a file in the folder.
-async Task<string> Status(params string[] login) =>
-    await Curl(["-s", "-o", "reply.txt", "-w", "%{http_code}", .. login]);
+async Task<string> FetchStatus(params string[] loginAndUrl) =>
+    await RunCurl(["-s", "-o", "reply.txt", "-w", "%{http_code}", .. loginAndUrl]);
 
 // The schemes the WWW-Authenticate headers of one answer offer, in order, read from curl -i.
-async Task<string> Offers(string target, params string[] login)
+async Task<string> ReadOfferedSchemes(string url, params string[] login)
 {
-    string reply = await Curl(["-s", "-i", .. login, target]);
-    var offered = reply.Split('\n').Where(l => l.StartsWith("WWW-Authenticate:", StringComparison.OrdinalIgnoreCase))
-        .Select(l => l.Split(' ')[1]).ToList();
-    string status = reply.Split('\n')[0].Split(' ')[1];
-    return $"{status} {(offered.Count == 0 ? "nothing" : string.Join(", ", offered))}";
+    string reply = await RunCurl(["-s", "-i", .. login, url]);
+    string[] replyLines = reply.Split('\n');
+    List<string> offeredSchemes = replyLines
+        .Where(line => line.StartsWith("WWW-Authenticate:", StringComparison.OrdinalIgnoreCase))
+        .Select(line => line.Split(' ')[1])
+        .ToList();
+    string status = replyLines[0].Split(' ')[1];
+    string offered = offeredSchemes.Count == 0 ? "nothing" : string.Join(", ", offeredSchemes);
+    return $"{status} {offered}";
 }
 
 // surl-mcp's login_judged events, as the JSON text get_events answers.
-async Task<string> Events()
+async Task<string> ReadLoginEvents()
 {
     CallToolResult result = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
@@ -117,32 +150,55 @@ async Task<string> Events()
     return result.StructuredContent!.Value.GetRawText();
 }
 
+static IEnumerable<JsonElement> EventsIn(string loginEvents) =>
+    JsonDocument.Parse(loginEvents).RootElement
+        .GetProperty("events")
+        .EnumerateArray();
+
 // Every login the server judged: method, account, verdict; and the events' text.
-async Task<string> Judged()
+async Task<string> ReportJudgedLogins()
 {
-    string text = await Events();
-    foreach (JsonElement e in JsonDocument.Parse(text).RootElement.GetProperty("events").EnumerateArray())
+    string loginEvents = await ReadLoginEvents();
+    foreach (JsonElement login in EventsIn(loginEvents))
     {
-        Console.WriteLine($"login judged: {e.GetProperty("mechanism").GetString()} {e.GetProperty("account").GetString()} {(e.GetProperty("is_accepted").GetBoolean() ? "accepted" : "refused")}");
+        string mechanism = login.GetProperty("mechanism").GetString()!;
+        string account = login.GetProperty("account").GetString()!;
+        string verdict = login.GetProperty("is_accepted").GetBoolean() ? "accepted" : "refused";
+        Console.WriteLine($"login judged: {mechanism} {account} {verdict}");
     }
 
-    return text;
+    return loginEvents;
 }
 
 // The accounts whose logins with one method were accepted: the clients that use it.
-IEnumerable<string> Accounts(string text, string mechanism) =>
-    JsonDocument.Parse(text).RootElement.GetProperty("events").EnumerateArray()
-        .Where(e => e.GetProperty("mechanism").GetString() == mechanism && e.GetProperty("is_accepted").GetBoolean())
-        .Select(e => e.GetProperty("account").GetString()!).Distinct();
+static IEnumerable<string> AccountsAcceptedWith(string loginEvents, string mechanism) =>
+    EventsIn(loginEvents)
+        .Where(login => login.GetProperty("mechanism").GetString() == mechanism)
+        .Where(login => login.GetProperty("is_accepted").GetBoolean())
+        .Select(login => login.GetProperty("account").GetString()!)
+        .Distinct();
 
 // The exchanges whose received bytes carry a Basic Authorization header.
-async Task<int> ArrivedWithBasic()
+async Task<int> CountRequestsThatArrivedWithBasic()
 {
     CallToolResult result = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = serverId });
-    return result.StructuredContent!.Value.GetProperty("exchanges").EnumerateArray().Count(x => x.GetProperty("chunks").EnumerateArray()
-        .Where(c => c.GetProperty("direction").GetString() == "received")
-        .Select(c => c.GetProperty("encoding").GetString() == "base64"
-            ? Encoding.ASCII.GetString(Convert.FromBase64String(c.GetProperty("data").GetString()!))
-            : c.GetProperty("data").GetString()!)
-        .Any(d => d.Contains("Authorization: Basic ")));
+    return result.StructuredContent!.Value
+        .GetProperty("exchanges")
+        .EnumerateArray()
+        .Count(HasArrivedWithBasic);
+}
+
+static bool HasArrivedWithBasic(JsonElement exchange) =>
+    exchange
+        .GetProperty("chunks")
+        .EnumerateArray()
+        .Where(chunk => chunk.GetProperty("direction").GetString() == "received")
+        .Select(DecodeChunk)
+        .Any(received => received.Contains("Authorization: Basic "));
+
+static string DecodeChunk(JsonElement chunk)
+{
+    string data = chunk.GetProperty("data").GetString()!;
+    bool isBase64 = chunk.GetProperty("encoding").GetString() == "base64";
+    return isBase64 ? Encoding.ASCII.GetString(Convert.FromBase64String(data)) : data;
 }

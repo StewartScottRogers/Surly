@@ -15,6 +15,8 @@ using Surl.Api;
 using Surl.Protocol.Abstractions;
 
 string mode = args.Length > 0 ? args[0] : "teardown";
+bool shouldDisposeClientsFirst = mode == "teardown";
+bool shouldStopServers = mode != "no-teardown";
 
 // Set-up: each server on a free port.
 var servers = new List<SurlServer>();
@@ -23,14 +25,7 @@ try
 {
     servers.Add(await Start("http://127.0.0.1:0"));
     servers.Add(await Start("ftp://127.0.0.1:0"));
-
-    // The test: a fetch over each. The FTP one throws, since no account lets it log in.
-    foreach (SurlServer server in servers)
-    {
-        CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}hello.txt"), CancellationToken.None);
-        await response.Body.DisposeAsync();
-        Console.WriteLine($"{server.BoundUrl.Scheme}: {response.StatusCode}");
-    }
+    await RunTheTest(client, servers);
 }
 catch (CurlException failure)
 {
@@ -38,42 +33,21 @@ catch (CurlException failure)
 }
 finally
 {
-    // Teardown: clients first, so no kept-alive connection holds a server up; then every
-    // server, each stop in its own try so one failure cannot leave the rest running.
-    if (mode == "teardown")
+    // Teardown: clients first, so no kept-alive connection holds a server up; then every server.
+    if (shouldDisposeClientsFirst)
     {
         await client.DisposeAsync();
     }
 
-    if (mode != "no-teardown")
+    if (shouldStopServers)
     {
-        var clock = Stopwatch.StartNew();
-        var codes = new List<SurlExitCode>();
-        foreach (SurlServer server in servers)
-        {
-            try
-            {
-                codes.Add(await server.StopAsync());
-            }
-            catch (Exception stopFailure)
-            {
-                Console.WriteLine($"stop failed: {stopFailure.Message}");
-            }
-        }
-
-        Console.WriteLine($"teardown: {string.Join(", ", codes)}, {(clock.Elapsed < TimeSpan.FromSeconds(3) ? "under" : "over")} 3 s");
+        await StopEveryServer(servers);
     }
 }
 
-// The next run asks for the very same ports.
 try
 {
-    foreach (SurlServer server in servers)
-    {
-        await using SurlServer next = await Start(server.BoundUrl.ToString());
-        Console.WriteLine($"next run bound {next.BoundUrl.Scheme} on the same port");
-    }
-
+    await StartTheNextRunOnTheSamePorts(servers);
     return 0;
 }
 catch (SurlServerStartException refused)
@@ -88,6 +62,50 @@ finally
     foreach (SurlServer server in servers)
     {
         await server.DisposeAsync();
+    }
+}
+
+// The test: a fetch over each. The FTP one throws, since no account lets it log in.
+static async Task RunTheTest(CurlClient client, List<SurlServer> servers)
+{
+    foreach (SurlServer server in servers)
+    {
+        var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}hello.txt");
+        CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+        await response.Body.DisposeAsync();
+        Console.WriteLine($"{server.BoundUrl.Scheme}: {response.StatusCode}");
+    }
+}
+
+// Each stop in its own try, so one failure cannot leave the rest running.
+static async Task StopEveryServer(List<SurlServer> servers)
+{
+    var clock = Stopwatch.StartNew();
+    var exitCodes = new List<SurlExitCode>();
+    foreach (SurlServer server in servers)
+    {
+        try
+        {
+            exitCodes.Add(await server.StopAsync());
+        }
+        catch (Exception stopFailure)
+        {
+            Console.WriteLine($"stop failed: {stopFailure.Message}");
+        }
+    }
+
+    bool isUnderThreeSeconds = clock.Elapsed < TimeSpan.FromSeconds(3);
+    string underOrOver = isUnderThreeSeconds ? "under" : "over";
+    Console.WriteLine($"teardown: {string.Join(", ", exitCodes)}, {underOrOver} 3 s");
+}
+
+// The next run asks for the very same ports.
+static async Task StartTheNextRunOnTheSamePorts(List<SurlServer> servers)
+{
+    foreach (SurlServer server in servers)
+    {
+        await using SurlServer next = await Start(server.BoundUrl.ToString());
+        Console.WriteLine($"next run bound {next.BoundUrl.Scheme} on the same port");
     }
 }
 

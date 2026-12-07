@@ -16,104 +16,140 @@ using Curl.Api.Errors;
 using Curl.Api.Options.Authentication;
 using Surl.Api;
 
-string mode = args.Length > 0 ? args[0] : "right";
+string scenario = args.Length > 0 ? args[0] : "right";
 
 // One server, five listeners on free ports; an account for the app and a mailbox for its customer.
 var options = new SurlServerOptions
 {
     ListenUrls = { "http://127.0.0.1:0", "smtp://127.0.0.1:0", "imap://127.0.0.1:0", "mqtt://127.0.0.1:0", "redis://127.0.0.1:0" },
     AllowUploads = true,
-    AllowPlaintextAuthentication = mode != "strict",
-    AreExtensionsTurnedOn = mode != "no-extensions",
+    AllowPlaintextAuthentication = scenario != "strict",
+    AreExtensionsTurnedOn = scenario != "no-extensions",
 };
 options.Accounts.Add(new SurlAccount("app", "apppass"));
 options.MailDomains.Add("example.com");
 options.Mailboxes.Add("ann@example.com:annpass");
 options.Topics.Add("orders/#;retain");
-SurlServer server;
-try
+
+SurlServer? startedServer = await TryStartServer(options);
+if (startedServer is null)
 {
-    server = await SurlServer.StartAsync(options);
-}
-catch (SurlServerStartException refused)
-{
-    Console.WriteLine($"start refused: {refused.ExitCode}: {refused.Message}");
     return 1;
 }
 
-await using (server)
+await using SurlServer server = startedServer;
+Uri httpUrl = server.BoundUrls[0];
+Uri smtpUrl = server.BoundUrls[1];
+Uri imapUrl = server.BoundUrls[2];
+Uri mqttUrl = server.BoundUrls[3];
+Uri redisUrl = server.BoundUrls[4];
+IEnumerable<string> listeningSchemes = server.BoundUrls.Select(url => url.Scheme);
+Console.WriteLine($"listening: {string.Join(" ", listeningSchemes)}");
+
+// The test seeds the app's feature flag straight into the Redis keyspace.
+string shippingFlag = scenario == "flag-off" ? "off" : "on";
+await server.Keys.SetAsync("feature:shipping", shippingFlag);
+
+bool hasShipped;
+try
 {
-    Uri http = server.BoundUrls[0], smtp = server.BoundUrls[1], imap = server.BoundUrls[2], mqtt = server.BoundUrls[3], redis = server.BoundUrls[4];
-    Console.WriteLine($"listening: {string.Join(" ", server.BoundUrls.Select(u => u.Scheme))}");
+    hasShipped = await RunTheApp();
+}
+catch (CurlException failed)
+{
+    Console.WriteLine($"app failed: CurlException {failed.Code}: {failed.Message}");
+    return 1;
+}
 
-    // The test seeds the app's feature flag straight into the Redis keyspace.
-    await server.Keys.SetAsync("feature:shipping", mode == "flag-off" ? "off" : "on");
+// The test: ann reads her mail over IMAP as a client would; the rest straight from the stores.
+string searchResult = await SearchAnnsInboxForTheOrderMail();
+SurlRetainedMessage? retained = await WaitForTheRetainedMessage(hasShipped);
+string retainedText = retained is null ? "(none)" : Encoding.UTF8.GetString(retained.Payload.Span);
 
-    // The app ships order 7 if the flag says so: a Redis read, an upload, a mail, an event, a Redis write.
+var checks = new (string What, string Actual, string Expected)[]
+{
+    ("IMAP search for ann's order mail", searchResult.Trim(), "* SEARCH 1"),
+    ("file invoice-7.txt", await FileText("/invoice-7.txt"), "Invoice 7: 3 widgets, 42.00"),
+    ("retained on orders/7", retainedText, "shipped"),
+    ("redis order:7", await KeyText("order:7"), "shipped"),
+};
+foreach ((string what, string actual, string expected) in checks)
+{
+    bool isAsExpected = actual == expected;
+    Console.WriteLine(isAsExpected ? $"{what}: {actual}" : $"FAIL {what}: {actual}, want {expected}");
+}
+
+bool didEveryCheckPass = checks.All(check => check.Actual == check.Expected);
+return didEveryCheckPass ? 0 : 1;
+
+static async Task<SurlServer?> TryStartServer(SurlServerOptions serverOptions)
+{
+    try
+    {
+        return await SurlServer.StartAsync(serverOptions);
+    }
+    catch (SurlServerStartException refused)
+    {
+        Console.WriteLine($"start refused: {refused.ExitCode}: {refused.Message}");
+        return null;
+    }
+}
+
+// The app ships order 7 if the flag says so: a Redis read, an upload, a mail, an event, a Redis write.
+async Task<bool> RunTheApp()
+{
     var login = new CurlAuthenticationOptions { UserName = "app", Password = "apppass" };
-    bool shipped = false;
-    await using (CurlClient app = CurlClient.Create())
+    await using CurlClient app = CurlClient.Create();
+
+    string flag = await Text(app, new CurlRequest(HttpMethod.Get, $"{redisUrl}GET/feature:shipping") { Authentication = login });
+    string trimmedFlag = flag.Trim();
+    Console.WriteLine($"app read feature:shipping = {trimmedFlag}");
+    if (trimmedFlag != "on")
     {
-        try
-        {
-            string flag = (await Text(app, new CurlRequest(HttpMethod.Get, $"{redis}GET/feature:shipping") { Authentication = login })).Trim();
-            Console.WriteLine($"app read feature:shipping = {flag}");
-            if (flag == "on")
-            {
-                await Text(app, new CurlRequest(HttpMethod.Put, $"{http}invoice-7.txt")
-                {
-                    Authentication = login with { HttpAuthentication = HttpAuthenticationMethods.Digest },
-                    Body = "Invoice 7: 3 widgets, 42.00\n"u8.ToArray(),
-                });
-                await Text(app, new CurlRequest(HttpMethod.Put, $"{smtp}example.com")
-                {
-                    Authentication = login,
-                    Mail = new CurlMailOptions { MailFrom = "app@example.com", MailRecipients = ["ann@example.com"] },
-                    Body = CurlContent.FromStream(new MemoryStream("From: app@example.com\r\nTo: ann@example.com\r\nSubject: Order 7 shipped\r\n\r\nOrder 7 is on its way.\r\n"u8.ToArray())),
-                });
-                await Text(app, new CurlRequest(HttpMethod.Post, $"{mqtt}orders/7") { Authentication = login, Body = "shipped"u8.ToArray() });
-                await Text(app, new CurlRequest(HttpMethod.Get, $"{redis}SET/order:7/shipped") { Authentication = login });
-                Console.WriteLine("app shipped order 7");
-                shipped = true;
-            }
-        }
-        catch (CurlException failed)
-        {
-            Console.WriteLine($"app failed: CurlException {failed.Code}: {failed.Message}");
-            return 1;
-        }
+        return false;
     }
 
-    // The test: ann reads her mail over IMAP as a client would; the rest straight from the stores.
-    string inbox;
-    await using (CurlClient ann = CurlClient.Create())
+    await Text(app, new CurlRequest(HttpMethod.Put, $"{httpUrl}invoice-7.txt")
     {
-        inbox = await Text(ann, new CurlRequest(HttpMethod.Get, $"{imap}INBOX?SUBJECT%20%22Order%207%22") { Authentication = new CurlAuthenticationOptions { UserName = "ann@example.com", Password = "annpass" } });
-    }
+        Authentication = login with { HttpAuthentication = HttpAuthenticationMethods.Digest },
+        Body = "Invoice 7: 3 widgets, 42.00\n"u8.ToArray(),
+    });
+    byte[] shippedMail = "From: app@example.com\r\nTo: ann@example.com\r\nSubject: Order 7 shipped\r\n\r\nOrder 7 is on its way.\r\n"u8.ToArray();
+    await Text(app, new CurlRequest(HttpMethod.Put, $"{smtpUrl}example.com")
+    {
+        Authentication = login,
+        Mail = new CurlMailOptions { MailFrom = "app@example.com", MailRecipients = ["ann@example.com"] },
+        Body = CurlContent.FromStream(new MemoryStream(shippedMail)),
+    });
+    await Text(app, new CurlRequest(HttpMethod.Post, $"{mqttUrl}orders/7") { Authentication = login, Body = "shipped"u8.ToArray() });
+    await Text(app, new CurlRequest(HttpMethod.Get, $"{redisUrl}SET/order:7/shipped") { Authentication = login });
+    Console.WriteLine("app shipped order 7");
+    return true;
+}
 
-    // The MQTT publish is QoS 0, never acknowledged, so the broker may keep it a moment after the app
-    // is done: the test reads again until it is there, for at most 10 s.
-    SurlRetainedMessage? retained = await server.Messages.ReadRetainedAsync("orders/7");
+async Task<string> SearchAnnsInboxForTheOrderMail()
+{
+    await using CurlClient ann = CurlClient.Create();
+    var search = new CurlRequest(HttpMethod.Get, $"{imapUrl}INBOX?SUBJECT%20%22Order%207%22")
+    {
+        Authentication = new CurlAuthenticationOptions { UserName = "ann@example.com", Password = "annpass" },
+    };
+    return await Text(ann, search);
+}
+
+// The MQTT publish is QoS 0, never acknowledged, so the broker may keep it a moment after the app
+// is done: the test reads again until it is there, for at most 10 s.
+async Task<SurlRetainedMessage?> WaitForTheRetainedMessage(bool isExpected)
+{
+    SurlRetainedMessage? retainedMessage = await server.Messages.ReadRetainedAsync("orders/7");
     DateTime deadline = DateTime.UtcNow.AddSeconds(10);
-    while (shipped && retained is null && DateTime.UtcNow < deadline)
+    while (isExpected && retainedMessage is null && DateTime.UtcNow < deadline)
     {
         await Task.Delay(100);
-        retained = await server.Messages.ReadRetainedAsync("orders/7");
+        retainedMessage = await server.Messages.ReadRetainedAsync("orders/7");
     }
 
-    var checks = new (string What, string Got, string Want)[]
-    {
-        ("IMAP search for ann's order mail", inbox.Trim(), "* SEARCH 1"),
-        ("file invoice-7.txt", await FileText("/invoice-7.txt"), "Invoice 7: 3 widgets, 42.00"),
-        ("retained on orders/7", retained is null ? "(none)" : Encoding.UTF8.GetString(retained.Payload.Span), "shipped"),
-        ("redis order:7", await KeyText("order:7"), "shipped"),
-    };
-    foreach ((string what, string got, string want) in checks)
-    {
-        Console.WriteLine(got == want ? $"{what}: {got}" : $"FAIL {what}: {got}, want {want}");
-    }
-
-    return checks.All(c => c.Got == c.Want) ? 0 : 1;
+    return retainedMessage;
 }
 
 // The body of one request as text.
@@ -128,7 +164,8 @@ async Task<string> FileText(string path)
 {
     try
     {
-        return Encoding.UTF8.GetString((await server.Files.ReadAsync(path)).Bytes.Span).TrimEnd();
+        SurlFileContents contents = await server.Files.ReadAsync(path);
+        return Encoding.UTF8.GetString(contents.Bytes.Span).TrimEnd();
     }
     catch (SurlNotFoundException)
     {
@@ -140,7 +177,8 @@ async Task<string> KeyText(string key)
 {
     try
     {
-        return (await server.Keys.GetAsync(key)).Text ?? "";
+        SurlKeyContents stored = await server.Keys.GetAsync(key);
+        return stored.Text ?? "";
     }
     catch (SurlNotFoundException)
     {

@@ -18,32 +18,21 @@ string path = args.Length > 0 ? args[0] : "report.csv";
 string password = args.Length > 1 ? args[1] : "s3cret";
 
 // The server records every exchange and keeps its verbose log in memory.
-var log = new StringWriter();
+var serverLog = new StringWriter();
 var options = new SurlServerOptions
 {
     ListenUrls = { "http://127.0.0.1:0" },
     Accounts = { new SurlAccount("app", "s3cret") },
     RecordExchanges = true,
-    Log = log,
+    Log = serverLog,
     LogLevel = LogLevel.Verbose,
 };
 options.Files["report.csv"] = "id,total\n1,40\n"u8.ToArray();
-await using var server = await SurlServer.StartAsync(options);
+await using SurlServer server = await SurlServer.StartAsync(options);
 
 // The test: one fetch on a client of its own, so on a connection, and an exchange, of its own.
 int before = server.Exchanges.Count;
-int status;
-await using (CurlClient client = CurlClient.Create())
-{
-    var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{path}")
-    {
-        Authentication = new CurlAuthenticationOptions { UserName = "app", Password = password, HttpAuthentication = HttpAuthenticationMethods.Digest },
-    };
-    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
-    await using Stream body = response.Body;
-    await body.CopyToAsync(Stream.Null);
-    status = response.StatusCode;
-}
+int status = await FetchStatusAsync(server, path, password);
 
 if (status == 200)
 {
@@ -57,21 +46,57 @@ await server.WaitForEventAsync(new SurlEventQuery { Kind = SurlEventKind.Exchang
 SurlExchangeRecord exchange = server.Exchanges[before];
 Console.WriteLine($"FAIL: GET /{path} answered {status}, expected 200");
 Console.WriteLine($"exchange {exchange.ExchangeId} on {exchange.Scheme} from {exchange.Client}");
-foreach (string line in log.ToString().Split('\n').Where(l => l.StartsWith($"#{exchange.ExchangeId} * ", StringComparison.Ordinal)))
+PrintLogLinesOf(exchange, serverLog.ToString());
+PrintBytesOf(exchange);
+return 1;
+
+static async Task<int> FetchStatusAsync(SurlServer server, string path, string password)
 {
-    Console.WriteLine($"  {line.TrimEnd('\r')}");
+    await using CurlClient client = CurlClient.Create();
+    var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{path}")
+    {
+        Authentication = new CurlAuthenticationOptions
+        {
+            UserName = "app",
+            Password = password,
+            HttpAuthentication = HttpAuthenticationMethods.Digest,
+        },
+    };
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+    await using Stream body = response.Body;
+    await body.CopyToAsync(Stream.Null);
+    return response.StatusCode;
+}
+
+static void PrintLogLinesOf(SurlExchangeRecord exchange, string serverLog)
+{
+    string exchangePrefix = $"#{exchange.ExchangeId} * ";
+    IEnumerable<string> exchangeLogLines = serverLog
+        .Split('\n')
+        .Where(line => line.StartsWith(exchangePrefix, StringComparison.Ordinal));
+    foreach (string line in exchangeLogLines)
+    {
+        Console.WriteLine($"  {line.TrimEnd('\r')}");
+    }
 }
 
 // The bytes in the order they crossed, each line marked > for the client's and < for the server's,
 // bodies included: surl's refusals carry a one-line text body.
-foreach (SurlExchangeChunk chunk in exchange.Chunks)
+static void PrintBytesOf(SurlExchangeRecord exchange)
 {
-    string mark = chunk.Direction == SurlExchangeDirection.Received ? ">" : "<";
-    string[] lines = Encoding.UTF8.GetString(chunk.Bytes.Span).Split('\n');
-    foreach (string line in lines[^1].Length == 0 ? lines.SkipLast(1) : lines)
+    foreach (SurlExchangeChunk chunk in exchange.Chunks)
     {
-        Console.WriteLine($"{mark} {line.TrimEnd('\r')}");
+        string mark = chunk.Direction == SurlExchangeDirection.Received ? ">" : "<";
+        foreach (string line in LinesOf(chunk))
+        {
+            Console.WriteLine($"{mark} {line.TrimEnd('\r')}");
+        }
     }
 }
 
-return 1;
+static IEnumerable<string> LinesOf(SurlExchangeChunk chunk)
+{
+    string[] lines = Encoding.UTF8.GetString(chunk.Bytes.Span).Split('\n');
+    bool endsWithNewline = lines[^1].Length == 0;
+    return endsWithNewline ? lines.SkipLast(1) : lines;
+}

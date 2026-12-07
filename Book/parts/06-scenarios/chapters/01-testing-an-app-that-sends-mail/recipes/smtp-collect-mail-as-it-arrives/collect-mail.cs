@@ -13,7 +13,7 @@ using Curl.Api;
 using Surl.Api;
 using Surl.Protocol.Abstractions;
 
-string mode = args.Length > 0 ? args[0] : "orders";
+string scenario = args.Length > 0 ? args[0] : "orders";
 
 // SMTP for example.com: the app's mailbox, two customers, and team@ as an alias for both.
 var options = new SurlServerOptions { ListenUrls = { "smtp://127.0.0.1:0" } };
@@ -22,68 +22,102 @@ options.Mailboxes.Add("app@example.com:apppass");
 options.Mailboxes.Add("ann@example.com:annpass");
 options.Mailboxes.Add("bob@example.com:bobpass");
 options.MailAliases.Add("team@example.com=ann@example.com,bob@example.com");
-await using var server = await SurlServer.StartAsync(options);
+await using SurlServer server = await SurlServer.StartAsync(options);
 
-// What the app will send in this case, and how many deliveries the test expects.
-(string To, string Subject)[] mails = mode switch
-{
-    "alias" => [("team@example.com", "Stock count on Friday")],
-    "unknown" => [("nobody@example.com", "Order 1004 confirmed")],
-    _ => [("ann@example.com", "Order 1001 confirmed"), ("bob@example.com", "Order 1002 confirmed"), ("ann@example.com", "Order 1003 confirmed")],
-};
-int expected = mode == "alias" ? 2 : mails.Length;
+(string Recipient, string Subject)[] mailsToSend = MailsTheAppSends(scenario);
+int expectedDeliveryCount = scenario == "alias" ? 2 : mailsToSend.Length;
 
 // The collector: one entry per delivery, read from the store as it happens.
-var collected = new List<string>();
-var allIn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+var collectedDeliveries = new List<string>();
+var allDelivered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 using IDisposable collecting = server.OnEvent(
     new SurlEventQuery { Kind = SurlEventKind.StoreChanged, Store = StoreKind.Mail },
-    async (e, cancellationToken) =>
-    {
-        var change = (StoreChangedEvent)e;                 // e.g. ann@example.com/INBOX/;UID=1
-        if (change.Change != StoreChange.Delivered)
-        {
-            return;
-        }
+    CollectDelivery);
 
-        string owner = change.Name[..change.Name.IndexOf('/')];
-        string mailbox = change.Name[(owner.Length + 1)..change.Name.IndexOf("/;UID=", StringComparison.Ordinal)];
-        uint uid = uint.Parse(change.Name[(change.Name.LastIndexOf('=') + 1)..]);
-        SurlMailMessage message = await server.Mail.ReadMessageAsync(owner, mailbox, uid, cancellationToken);
-        string subject = Encoding.ASCII.GetString(message.Bytes.Span).Split("\r\n").First(line => line.StartsWith("Subject: "));
-        lock (collected)
-        {
-            collected.Add($"{owner} {mailbox} UID {uid}: {subject}");
-            if (collected.Count == expected)
-            {
-                allIn.TrySetResult();
-            }
-        }
-    });
+await SendMailsAsTheApp();
 
-// The app runs: it sends each mail over SMTP with Curl.Api.
-await using (CurlClient client = CurlClient.Create())
+// The test: wait, at most two seconds, for the collector to hold what it expects, then assert on it.
+Task firstToFinish = await Task.WhenAny(allDelivered.Task, Task.Delay(TimeSpan.FromSeconds(2)));
+bool isComplete = firstToFinish == allDelivered.Task;
+lock (collectedDeliveries)
 {
-    foreach ((string to, string subject) in mails)
+    string lateNote = isComplete ? "" : " within 2 s";
+    Console.WriteLine($"collected {collectedDeliveries.Count} of {expectedDeliveryCount}{lateNote}:");
+    foreach (string delivery in collectedDeliveries)
     {
-        var send = new CurlRequest(HttpMethod.Put, $"{server.BoundUrl}example.com")
-        {
-            Authentication = new CurlAuthenticationOptions { UserName = "app@example.com", Password = "apppass" },
-            Mail = new CurlMailOptions { MailFrom = "app@example.com", MailRecipients = [to] },
-            Body = CurlContent.FromStream(new MemoryStream(Encoding.ASCII.GetBytes($"From: app@example.com\r\nTo: {to}\r\nSubject: {subject}\r\n\r\nThank you.\r\n"))),
-        };
-        CurlResponse sent = await client.SendAsync(send, CancellationToken.None);
-        await sent.Body.DisposeAsync();
-        Console.WriteLine($"app sent to {to}: SMTP {sent.StatusCode}");
+        Console.WriteLine($"  {delivery}");
     }
 }
 
-// The test: wait, at most two seconds, for the collector to hold what it expects, then assert on it.
-bool complete = await Task.WhenAny(allIn.Task, Task.Delay(TimeSpan.FromSeconds(2))) == allIn.Task;
-lock (collected)
+return isComplete ? 0 : 1;
+
+// What the app will send in each scenario.
+(string Recipient, string Subject)[] MailsTheAppSends(string scenarioName)
 {
-    Console.WriteLine($"collected {collected.Count} of {expected}{(complete ? "" : " within 2 s")}:");
-    collected.ForEach(entry => Console.WriteLine($"  {entry}"));
+    return scenarioName switch
+    {
+        "alias" => [("team@example.com", "Stock count on Friday")],
+        "unknown" => [("nobody@example.com", "Order 1004 confirmed")],
+        _ =>
+        [
+            ("ann@example.com", "Order 1001 confirmed"),
+            ("bob@example.com", "Order 1002 confirmed"),
+            ("ann@example.com", "Order 1003 confirmed"),
+        ],
+    };
 }
 
-return complete ? 0 : 1;
+async ValueTask CollectDelivery(SurlEvent surlEvent, CancellationToken cancellationToken)
+{
+    var change = (StoreChangedEvent)surlEvent;
+    if (change.Change is not StoreChange.Delivered)
+    {
+        return;
+    }
+
+    (string owner, string mailbox, uint uid) = ParseMessageName(change.Name);
+    SurlMailMessage message = await server.Mail.ReadMessageAsync(owner, mailbox, uid, cancellationToken);
+    string subjectLine = Encoding.ASCII.GetString(message.Bytes.Span)
+        .Split("\r\n")
+        .First(line => line.StartsWith("Subject: "));
+    lock (collectedDeliveries)
+    {
+        collectedDeliveries.Add($"{owner} {mailbox} UID {uid}: {subjectLine}");
+        if (collectedDeliveries.Count == expectedDeliveryCount)
+        {
+            allDelivered.TrySetResult();
+        }
+    }
+}
+
+// A delivered message's name reads owner/mailbox/;UID=n, e.g. ann@example.com/INBOX/;UID=1.
+(string Owner, string Mailbox, uint Uid) ParseMessageName(string messageName)
+{
+    int ownerEnd = messageName.IndexOf('/');
+    int mailboxEnd = messageName.IndexOf("/;UID=", StringComparison.Ordinal);
+    int uidStart = messageName.LastIndexOf('=') + 1;
+
+    string owner = messageName[..ownerEnd];
+    string mailbox = messageName[(ownerEnd + 1)..mailboxEnd];
+    uint uid = uint.Parse(messageName[uidStart..]);
+    return (owner, mailbox, uid);
+}
+
+// The app runs: it sends each mail over SMTP with Curl.Api.
+async Task SendMailsAsTheApp()
+{
+    await using CurlClient client = CurlClient.Create();
+    foreach ((string recipient, string subject) in mailsToSend)
+    {
+        string messageText = $"From: app@example.com\r\nTo: {recipient}\r\nSubject: {subject}\r\n\r\nThank you.\r\n";
+        var send = new CurlRequest(HttpMethod.Put, $"{server.BoundUrl}example.com")
+        {
+            Authentication = new CurlAuthenticationOptions { UserName = "app@example.com", Password = "apppass" },
+            Mail = new CurlMailOptions { MailFrom = "app@example.com", MailRecipients = [recipient] },
+            Body = CurlContent.FromStream(new MemoryStream(Encoding.ASCII.GetBytes(messageText))),
+        };
+        CurlResponse sent = await client.SendAsync(send, CancellationToken.None);
+        await sent.Body.DisposeAsync();
+        Console.WriteLine($"app sent to {recipient}: SMTP {sent.StatusCode}");
+    }
+}

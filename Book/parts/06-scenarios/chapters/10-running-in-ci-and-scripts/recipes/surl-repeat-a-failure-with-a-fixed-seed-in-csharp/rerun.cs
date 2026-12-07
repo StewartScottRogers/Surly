@@ -18,16 +18,7 @@ if (args is ["nonces"])
 
 if (args is ["bad-seed"])
 {
-    try
-    {
-        await using SurlServer refused = await SurlServer.StartAsync(Options(-1));
-        Console.WriteLine("started");
-    }
-    catch (Exception failure)
-    {
-        Console.WriteLine($"seed -1: {failure.GetType().Name}");
-    }
-
+    await StartWithABadSeed();
     return 2;
 }
 
@@ -35,38 +26,61 @@ if (args is ["bad-seed"])
 long seed = args.Length > 0 ? long.Parse(args[0]) : RandomNumberGenerator.GetInt32(int.MaxValue);
 Console.WriteLine($"seed={seed}");
 
-await using SurlServer server = await SurlServer.StartAsync(Options(seed));
+await using SurlServer server = await SurlServer.StartAsync(S3EndpointOptions(seed));
 string endpoint = $"http://127.0.0.1:{server.BoundUrl.Port}/";
 
 // A readiness check that connects is one more exchange before the app's.
 if (args is [_, "probe"])
 {
-    await using CurlClient probe = CurlClient.Create();
-    await (await probe.SendAsync(new CurlRequest(HttpMethod.Get, endpoint), CancellationToken.None)).Body.DisposeAsync();
+    await ProbeForReadiness(endpoint);
 }
 
-int result = await Upload(endpoint);
+int uploadExitCode = await UploadBigFile(endpoint);
+await PrintWhatTheServerStored(server);
+return uploadExitCode;
+
+static async Task StartWithABadSeed()
+{
+    try
+    {
+        await using SurlServer refused = await SurlServer.StartAsync(S3EndpointOptions(-1));
+        Console.WriteLine("started");
+    }
+    catch (Exception failure)
+    {
+        Console.WriteLine($"seed -1: {failure.GetType().Name}");
+    }
+}
+
+static async Task ProbeForReadiness(string endpointUrl)
+{
+    await using CurlClient probe = CurlClient.Create();
+    CurlResponse response = await probe.SendAsync(new CurlRequest(HttpMethod.Get, endpointUrl), CancellationToken.None);
+    await response.Body.DisposeAsync();
+}
 
 // What the server recorded: the object, if the upload completed.
-try
+static async Task PrintWhatTheServerStored(SurlServer server)
 {
-    SurlFileContents stored = await server.Files.ReadAsync("/photos/big.bin");
-    Console.WriteLine($"server holds big.bin: {Encoding.UTF8.GetString(stored.Bytes.Span).TrimEnd()}");
+    try
+    {
+        SurlFileContents stored = await server.Files.ReadAsync("/photos/big.bin");
+        string storedText = Encoding.UTF8.GetString(stored.Bytes.Span).TrimEnd();
+        Console.WriteLine($"server holds big.bin: {storedText}");
+    }
+    catch (SurlNotFoundException)
+    {
+        Console.WriteLine("server holds no big.bin");
+    }
 }
-catch (SurlNotFoundException)
-{
-    Console.WriteLine("server holds no big.bin");
-}
-
-return result;
 
 // The S3 endpoint the app needs, served as plain HTTP from memory, with the seed.
-static SurlServerOptions Options(long seed)
+static SurlServerOptions S3EndpointOptions(long randomSeed)
 {
     var options = new SurlServerOptions
     {
         ListenUrls = { "s3://127.0.0.1:0" },
-        RandomSeed = seed,
+        RandomSeed = randomSeed,
         AllowUploads = true,
         AdditionalArguments = { "--s3-plaintext" },
     };
@@ -76,37 +90,50 @@ static SurlServerOptions Options(long seed)
 }
 
 // The app under test: a multipart upload of big.bin into the photos bucket.
-static async Task<int> Upload(string endpoint)
+static async Task<int> UploadBigFile(string endpointUrl)
 {
     await using CurlClient client = CurlClient.Create();
-    var login = new CurlAuthenticationOptions { UserName = "AKIAIOSFODNN7EXAMPLE", Password = "s3cret", AwsSigV4 = "aws:amz:us-east-1:s3" };
-    string url = $"{endpoint}photos/big.bin";
+    var login = new CurlAuthenticationOptions
+    {
+        UserName = "AKIAIOSFODNN7EXAMPLE",
+        Password = "s3cret",
+        AwsSigV4 = "aws:amz:us-east-1:s3",
+    };
+    string objectUrl = $"{endpointUrl}photos/big.bin";
 
-    string id = Regex.Match(await Send(HttpMethod.Post, $"{url}?uploads", null), "<UploadId>([0-9a-f]+)</UploadId>").Groups[1].Value;
-    Console.WriteLine($"upload {id}");
+    string initiateAnswer = await SendAndRead(HttpMethod.Post, $"{objectUrl}?uploads", body: null);
+    string uploadId = Regex.Match(initiateAnswer, "<UploadId>([0-9a-f]+)</UploadId>").Groups[1].Value;
+    Console.WriteLine($"upload {uploadId}");
 
     // The bug the test run trips over, standing in for your app's: it uses the upload ID as a
     // name, and a name may not begin with a digit. Only some IDs bring it out.
-    if (char.IsAsciiDigit(id[0]))
+    if (char.IsAsciiDigit(uploadId[0]))
     {
-        Console.WriteLine($"failed: upload {id} cannot be named");
+        Console.WriteLine($"failed: upload {uploadId} cannot be named");
         return 1;
     }
 
-    CurlResponse part = await client.SendAsync(new CurlRequest(HttpMethod.Put, $"{url}?partNumber=1&uploadId={id}")
-    {
-        Authentication = login,
-        Body = CurlContent.FromBytes("part one\n"u8.ToArray()),
-    }, CancellationToken.None);
-    await part.Body.DisposeAsync();
-    string etag = part.Headers.First(header => header.Key.Equals("ETag", StringComparison.OrdinalIgnoreCase)).Value;
-
-    await Send(HttpMethod.Post, $"{url}?uploadId={id}",
+    string etag = await UploadPartOne(uploadId);
+    await SendAndRead(HttpMethod.Post, $"{objectUrl}?uploadId={uploadId}",
         $"<CompleteMultipartUpload><Part><PartNumber>1</PartNumber><ETag>{etag}</ETag></Part></CompleteMultipartUpload>");
     Console.WriteLine("stored big.bin");
     return 0;
 
-    async Task<string> Send(HttpMethod method, string target, string? body)
+    async Task<string> UploadPartOne(string partUploadId)
+    {
+        var partRequest = new CurlRequest(HttpMethod.Put, $"{objectUrl}?partNumber=1&uploadId={partUploadId}")
+        {
+            Authentication = login,
+            Body = CurlContent.FromBytes("part one\n"u8.ToArray()),
+        };
+        CurlResponse part = await client.SendAsync(partRequest, CancellationToken.None);
+        await part.Body.DisposeAsync();
+        return part.Headers
+            .First(header => header.Key.Equals("ETag", StringComparison.OrdinalIgnoreCase))
+            .Value;
+    }
+
+    async Task<string> SendAndRead(HttpMethod method, string target, string? body)
     {
         var request = new CurlRequest(method, target) { Authentication = login };
         if (body is not null)
@@ -115,27 +142,31 @@ static async Task<int> Upload(string endpoint)
         }
 
         CurlResponse response = await client.SendAsync(request, CancellationToken.None);
-        await using Stream stream = response.Body;
-        return await new StreamReader(stream).ReadToEndAsync();
+        await using Stream responseBody = response.Body;
+        return await new StreamReader(responseBody).ReadToEndAsync();
     }
 }
 
 // Two HTTP servers with the same seed and one account: their Digest nonces still differ.
 static async Task<int> CompareNonces()
 {
-    async Task<string> Nonce()
-    {
-        var options = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" }, RandomSeed = 3 };
-        options.Accounts.Add(new SurlAccount("alice", "s3cret"));
-        await using SurlServer server = await SurlServer.StartAsync(options);
-        await using CurlClient client = CurlClient.Create();
-        CurlResponse challenge = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}a.txt"), CancellationToken.None);
-        await challenge.Body.DisposeAsync();
-        string header = challenge.Headers.First(h => h.Key.Equals("WWW-Authenticate", StringComparison.OrdinalIgnoreCase)).Value;
-        return Regex.Match(header, "nonce=\"([0-9a-f]+)\"").Groups[1].Value;
-    }
-
-    string first = await Nonce(), second = await Nonce();
-    Console.WriteLine($"same seed, same nonce: {first == second}");
+    string firstNonce = await FirstDigestNonce();
+    string secondNonce = await FirstDigestNonce();
+    Console.WriteLine($"same seed, same nonce: {firstNonce == secondNonce}");
     return 0;
+}
+
+// The first Digest nonce a fresh server with seed 3 and an account sends.
+static async Task<string> FirstDigestNonce()
+{
+    var options = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" }, RandomSeed = 3 };
+    options.Accounts.Add(new SurlAccount("alice", "s3cret"));
+    await using SurlServer httpServer = await SurlServer.StartAsync(options);
+    await using CurlClient client = CurlClient.Create();
+    CurlResponse challenge = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{httpServer.BoundUrl}a.txt"), CancellationToken.None);
+    await challenge.Body.DisposeAsync();
+    string authenticateHeader = challenge.Headers
+        .First(header => header.Key.Equals("WWW-Authenticate", StringComparison.OrdinalIgnoreCase))
+        .Value;
+    return Regex.Match(authenticateHeader, "nonce=\"([0-9a-f]+)\"").Groups[1].Value;
 }

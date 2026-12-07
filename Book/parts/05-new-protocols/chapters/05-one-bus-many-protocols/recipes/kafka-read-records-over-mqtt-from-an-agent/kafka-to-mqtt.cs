@@ -13,83 +13,123 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string mode = args.Length > 0 ? args[0] : "transfer";
+string scenario = args.Length > 0 ? args[0] : "transfer";
+bool shouldAllowAnonymous = scenario != "no-anonymous";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // Kafka and MQTT 5 on one bus; the last message under shop/ is kept, and an MQTT 5 subscribe ends once it is sent.
-List<string> options = ["--topic", "shop/#;retain", "--mqtt5-disconnect-after-retained"];
-if (mode != "no-anonymous")
+List<string> serverArguments = ["--topic", "shop/#;retain", "--mqtt5-disconnect-after-retained"];
+if (shouldAllowAnonymous)
 {
-    options.Add("--allow-anonymous");
+    serverArguments.Add("--allow-anonymous");
 }
 
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "kafka://127.0.0.1:0", "mqtt5://127.0.0.1:0" },
-    ["arguments"] = options,
+    ["arguments"] = serverArguments,
 });
-string id = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string kafka = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
-string mqtt5 = started.StructuredContent!.Value.GetProperty("bound_urls")[1].GetString()!;
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+JsonElement boundUrls = startedServer.GetProperty("bound_urls");
+string kafkaBaseUrl = boundUrls[0].GetString()!;
+string mqtt5BaseUrl = boundUrls[1].GetString()!;
 
-if (mode == "reverse")
+if (scenario == "reverse")
 {
-    // The test's own publish, under the MQTT name, then a Kafka consumer of the Kafka name.
-    await Surl("publish_message", new() { ["topic"] = "shop/orders", ["payload"] = "order-1001 placed" });
-    Console.WriteLine($"Kafka consumer of shop.orders: [{Output(await Curl("-s", "-S", "-m", "10", kafka + "shop.orders")).Replace("\n", "|")}]");
+    await PublishOverMqttAndConsumeOverKafka();
     return 0;
 }
 
-// The producer, then the subscriber.
-JsonElement produced = await Curl("-s", "-S", "-m", "10", "-d", "order-1001 placed", kafka + "shop.orders");
-Console.WriteLine($"producer exit {produced.GetProperty("exitCode").GetInt32()} {produced.GetProperty("standardError").GetProperty("content").GetString()!.Trim()}".TrimEnd());
-if (mode == "no-anonymous")
+await ProduceOneRecord();
+if (scenario == "no-anonymous")
 {
     return 0;
 }
 
-JsonElement subscribed = await Curl("-s", "-S", "-m", "10", mqtt5 + "shop/orders");
-Console.WriteLine($"MQTT subscriber of shop/orders: [{Output(subscribed)}]");
-if (mode == "ends")
+JsonElement subscribed = await RunCurl("-s", "-S", "-m", "10", mqtt5BaseUrl + "shop/orders");
+Console.WriteLine($"MQTT subscriber of shop/orders: [{StandardOutput(subscribed)}]");
+if (scenario == "ends")
 {
-    Console.WriteLine($"subscriber exit {subscribed.GetProperty("exitCode").GetInt32()}");
+    Console.WriteLine($"subscriber exit {ExitCode(subscribed)}");
 }
 
-if (mode == "store")
+if (scenario == "store")
 {
-    JsonElement retained = await Surl("read_retained_message", new() { ["topic"] = "shop/orders" });
-    Console.WriteLine($"read_retained_message shop/orders: {retained.GetProperty("text").GetString()}");
-    JsonElement log = await Surl("read_log", new() { ["topic"] = "shop/orders" });
-    Console.WriteLine($"read_log shop/orders: {string.Join(", ", log.GetProperty("records").EnumerateArray().Select(r => $"{r.GetProperty("offset")} {r.GetProperty("text")}"))}");
-    CallToolResult dotted = await surl.CallToolAsync("read_log", new Dictionary<string, object?> { ["server_id"] = id, ["topic"] = "shop.orders" });
-    Console.WriteLine($"read_log shop.orders: tool error {dotted.IsError}, {dotted.Content.OfType<TextContentBlock>().First().Text}");
+    await ReadTheStoreUnderEachSpelling();
 }
 
 return 0;
 
-async Task<JsonElement> Surl(string tool, Dictionary<string, object?> arguments)
+async Task<McpClient> StartHost(string command, string rootVariable)
 {
-    arguments["server_id"] = id;
-    return (await surl.CallToolAsync(tool, arguments)).StructuredContent!.Value;
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+// The test's own publish, under the MQTT name, then a Kafka consumer of the Kafka name.
+async Task PublishOverMqttAndConsumeOverKafka()
+{
+    await CallSurlTool("publish_message", new() { ["topic"] = "shop/orders", ["payload"] = "order-1001 placed" });
+    JsonElement consumed = await RunCurl("-s", "-S", "-m", "10", kafkaBaseUrl + "shop.orders");
+    string recordsOnOneLine = StandardOutput(consumed).Replace("\n", "|");
+    Console.WriteLine($"Kafka consumer of shop.orders: [{recordsOnOneLine}]");
+}
+
+async Task ProduceOneRecord()
+{
+    JsonElement produced = await RunCurl("-s", "-S", "-m", "10", "-d", "order-1001 placed", kafkaBaseUrl + "shop.orders");
+    string errorText = produced.GetProperty("standardError").GetProperty("content").GetString()!.Trim();
+    string producerLine = $"producer exit {ExitCode(produced)} {errorText}";
+    Console.WriteLine(producerLine.TrimEnd());
+}
+
+async Task ReadTheStoreUnderEachSpelling()
+{
+    JsonElement retained = await CallSurlTool("read_retained_message", new() { ["topic"] = "shop/orders" });
+    Console.WriteLine($"read_retained_message shop/orders: {retained.GetProperty("text").GetString()}");
+
+    JsonElement log = await CallSurlTool("read_log", new() { ["topic"] = "shop/orders" });
+    IEnumerable<string> records = log.GetProperty("records")
+        .EnumerateArray()
+        .Select(record => $"{record.GetProperty("offset")} {record.GetProperty("text")}");
+    Console.WriteLine($"read_log shop/orders: {string.Join(", ", records)}");
+
+    // The Kafka spelling is a tool error, so it is called directly rather than through CallSurlTool.
+    CallToolResult dotted = await surl.CallToolAsync("read_log", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["topic"] = "shop.orders",
+    });
+    string errorText = dotted.Content.OfType<TextContentBlock>().First().Text;
+    Console.WriteLine($"read_log shop.orders: tool error {dotted.IsError}, {errorText}");
+}
+
+// A surl-mcp tool on this server: its structured answer.
+async Task<JsonElement> CallSurlTool(string tool, Dictionary<string, object?> toolArguments)
+{
+    toolArguments["server_id"] = serverId;
+    CallToolResult result = await surl.CallToolAsync(tool, toolArguments);
+    return result.StructuredContent!.Value;
 }
 
 // curl-mcp answers in text, as JSON, also when curl's exit is not 0.
-async Task<JsonElement> Curl(params string[] arguments)
+async Task<JsonElement> RunCurl(params string[] curlArguments)
 {
-    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = arguments });
-    return JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerText).RootElement;
 }
 
-static string Output(JsonElement answer) => answer.GetProperty("standardOutput").GetProperty("content").GetString()!;
+static int ExitCode(JsonElement answer) => answer.GetProperty("exitCode").GetInt32();
+
+static string StandardOutput(JsonElement answer) => answer.GetProperty("standardOutput").GetProperty("content").GetString()!;

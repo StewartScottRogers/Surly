@@ -27,26 +27,36 @@ public sealed class SignupMailTests
     [ClassInitialize]
     public static async Task StartServer(TestContext context)
     {
-        mode = context.Properties.TryGetValue("mode", out object? value) ? (string)value! : "right";
+        bool wasModeGiven = context.Properties.TryGetValue("mode", out object? givenMode);
+        mode = wasModeGiven ? (string)givenMode! : "right";
         fixture = new MailFixture();
         await fixture.StartAsync();
     }
 
     // Once after the last test: stop it.
     [ClassCleanup]
-    public static async Task StopServer() => await fixture.DisposeAsync();
+    public static async Task StopServer()
+    {
+        await fixture.DisposeAsync();
+    }
 
     // Before each test: every mailbox empty again (unless the case turns the reset off).
     [TestInitialize]
     public async Task ResetStore()
     {
-        if (mode != "no-reset")
+        if (mode == "no-reset")
         {
-            await fixture.ResetAsync();
+            return;
         }
+
+        await fixture.ResetAsync();
     }
 
-    private SignupMailer App => new(fixture.Smtp, copies: mode == "sends-twice" ? 2 : 1, stranger: mode == "stranger", swap: mode == "wrong-person");
+    private SignupMailer App => new(
+        fixture.Smtp,
+        copies: mode == "sends-twice" ? 2 : 1,
+        alsoMailsAStranger: mode == "stranger",
+        mailsTheWrongPerson: mode == "wrong-person");
 
     [TestMethod]
     public async Task Signup_sends_one_welcome_mail()
@@ -87,59 +97,102 @@ public sealed class MailFixture : IAsyncDisposable
     }
 
     // Mail, files and accounts back to how they were at start: every mailbox empty.
-    public Task ResetAsync() => server!.ResetAsync();
-
-    // Every message in every mailbox, as "owner: subject", must be exactly the ones given.
-    public async Task AssertMailAsync(params string[] want)
+    public Task ResetAsync()
     {
-        var got = new List<string>();
-        foreach (string owner in Owners)
-        {
-            long afterUid = 0;
-            bool more = true;
-            while (more)
-            {
-                SurlMessagePage page = await server!.Mail.ListMessagesAsync(owner, "INBOX", afterUid);
-                foreach (SurlMessageSummary summary in page.Messages)
-                {
-                    SurlMailMessage message = await server.Mail.ReadMessageAsync(owner, "INBOX", summary.Uid);
-                    string subject = Encoding.ASCII.GetString(message.Bytes.Span).Split("\r\n").First(line => line.StartsWith("Subject: "))["Subject: ".Length..];
-                    got.Add($"{owner}: {subject}");
-                    afterUid = summary.Uid;
-                }
-
-                more = page.HasMore;
-            }
-        }
-
-        if (!got.SequenceEqual(want))
-        {
-            Assert.Fail($"the server holds [{string.Join("; ", got)}], want [{string.Join("; ", want)}]");
-        }
+        return server!.ResetAsync();
     }
 
-    public ValueTask DisposeAsync() => server?.DisposeAsync() ?? ValueTask.CompletedTask;
+    // Every message in every mailbox, as "owner: subject", must be exactly the ones given.
+    public async Task AssertMailAsync(params string[] expectedMail)
+    {
+        var mailInTheStore = new List<string>();
+        foreach (string owner in Owners)
+        {
+            mailInTheStore.AddRange(await MailOf(owner));
+        }
+
+        if (mailInTheStore.SequenceEqual(expectedMail))
+        {
+            return;
+        }
+
+        Assert.Fail($"the server holds [{string.Join("; ", mailInTheStore)}], want [{string.Join("; ", expectedMail)}]");
+    }
+
+    // One owner's INBOX, page by page: each page starts after the last UID read.
+    private async Task<List<string>> MailOf(string owner)
+    {
+        var mail = new List<string>();
+        long afterUid = 0;
+        bool hasMorePages = true;
+        while (hasMorePages)
+        {
+            SurlMessagePage page = await server!.Mail.ListMessagesAsync(owner, "INBOX", afterUid);
+            foreach (SurlMessageSummary summary in page.Messages)
+            {
+                SurlMailMessage message = await server.Mail.ReadMessageAsync(owner, "INBOX", summary.Uid);
+                mail.Add($"{owner}: {SubjectOf(message)}");
+                afterUid = summary.Uid;
+            }
+
+            hasMorePages = page.HasMore;
+        }
+
+        return mail;
+    }
+
+    private static string SubjectOf(SurlMailMessage message)
+    {
+        const string SubjectPrefix = "Subject: ";
+        string subjectLine = Encoding.ASCII.GetString(message.Bytes.Span)
+            .Split("\r\n")
+            .First(line => line.StartsWith(SubjectPrefix));
+        return subjectLine[SubjectPrefix.Length..];
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        if (server is null)
+        {
+            return ValueTask.CompletedTask;
+        }
+
+        return server.DisposeAsync();
+    }
 }
 
 // The app under test: it sends a welcome mail on sign-up, over SMTP with Curl.Api.
-sealed class SignupMailer(Uri smtp, int copies, bool stranger, bool swap)
+sealed class SignupMailer(Uri smtp, int copies, bool alsoMailsAStranger, bool mailsTheWrongPerson)
 {
     public async Task SignUpAsync(string signedUp)
     {
-        // The wrong-person bug mails the other of the two people; the stranger bug adds a third address.
-        string address = swap ? (signedUp == "ann@example.com" ? "bob@example.com" : "ann@example.com") : signedUp;
-        string[] recipients = stranger ? [address, "eve@example.com"] : [address];
+        string address = AddressToMail(signedUp);
+        // The stranger bug adds a third address.
+        string[] recipients = alsoMailsAStranger ? [address, "eve@example.com"] : [address];
+        string welcomeMail = $"From: app@example.com\r\nTo: {address}\r\nSubject: Welcome to Example\r\n\r\nThanks for signing up.\r\n";
+
         await using CurlClient client = CurlClient.Create();
-        for (int i = 0; i < copies; i++)
+        for (int copy = 0; copy < copies; copy++)
         {
             var send = new CurlRequest(HttpMethod.Put, $"{smtp}example.com")
             {
                 Authentication = new CurlAuthenticationOptions { UserName = "app@example.com", Password = "apppass" },
                 Mail = new CurlMailOptions { MailFrom = "app@example.com", MailRecipients = recipients },
-                Body = CurlContent.FromStream(new MemoryStream(Encoding.ASCII.GetBytes($"From: app@example.com\r\nTo: {address}\r\nSubject: Welcome to Example\r\n\r\nThanks for signing up.\r\n"))),
+                Body = CurlContent.FromStream(new MemoryStream(Encoding.ASCII.GetBytes(welcomeMail))),
             };
             CurlResponse sent = await client.SendAsync(send, CancellationToken.None);
             await sent.Body.DisposeAsync();
         }
+    }
+
+    // The wrong-person bug mails the other of the two people.
+    private string AddressToMail(string signedUp)
+    {
+        if (!mailsTheWrongPerson)
+        {
+            return signedUp;
+        }
+
+        return signedUp == "ann@example.com" ? "bob@example.com" : "ann@example.com";
     }
 }

@@ -10,6 +10,7 @@
 #:package Surly.Surl.Api@0.1.17
 #:package Surly.Curl.Api@0.4.0-preview.13
 
+using System.Diagnostics;
 using System.Text;
 using System.Text.RegularExpressions;
 using Curl.Api;
@@ -19,45 +20,39 @@ using Surl.Protocol.Abstractions;
 
 string scenario = args.Length > 0 ? args[0] : "solution";
 
-DirectoryInfo data = Directory.CreateTempSubdirectory("surl-work-");
+DirectoryInfo dataFolder = Directory.CreateTempSubdirectory("surl-work-");
 await using CurlClient client = CurlClient.Create();
 SurlServer server = null!;
 try
 {
-    server = await Start(scenario != "refused");
+    bool shouldAllowAnonymous = scenario != "refused";
+    server = await StartServer(shouldAllowAnonymous);
 
     switch (scenario)
     {
         case "solution":
-            await Queue(server, "job-1", "job-2", "job-3");
-            Console.WriteLine($"worker received: {await Work(server, acknowledge: 3)}");
-            await Check(server);
+            await QueueJobs(server, "job-1", "job-2", "job-3");
+            Console.WriteLine($"worker received: {await RunWorker(server, acknowledgedCount: 3)}");
+            await CheckQueueAndRecord(server);
             break;
         case "restart":
-            await Queue(server, "job-4", "job-5");
+            await QueueJobs(server, "job-4", "job-5");
             await server.DisposeAsync();
-            server = await Start(true);
-            Console.WriteLine($"after the restart the worker received: {await Work(server, acknowledge: 2)}");
-            await Check(server);
+            server = await StartServer(shouldAllowAnonymous: true);
+            Console.WriteLine($"after the restart the worker received: {await RunWorker(server, acknowledgedCount: 2)}");
+            await CheckQueueAndRecord(server);
             break;
         case "fails":
-            await Queue(server, "job-6", "job-7", "job-8");
-            Console.WriteLine($"worker received: {await Work(server, acknowledge: 2)}");
-            Console.WriteLine($"after the worker: ready {await Browse(server)}");
-            Console.WriteLine($"second receive: [{await Receive(server)}]");
-            await Check(server);
+            await QueueJobs(server, "job-6", "job-7", "job-8");
+            Console.WriteLine($"worker received: {await RunWorker(server, acknowledgedCount: 2)}");
+            Console.WriteLine($"after the worker: ready {await BrowseJobs(server)}");
+            Console.WriteLine($"second receive: [{await ReceiveOneJob(server)}]");
+            await CheckQueueAndRecord(server);
             break;
         case "refused":
-            try
-            {
-                await Receive(server);
-            }
-            catch (CurlException refused)
-            {
-                Console.WriteLine($"receive: CurlException {(int)refused.Code} {refused.Code}: {refused.Message}");
-            }
-
-            Console.WriteLine($"worker: {(await Work(server, acknowledge: 3)).Split('\n')[0]}");
+            await PrintRefusedReceive(server);
+            string workerAnswer = await RunWorker(server, acknowledgedCount: 3);
+            Console.WriteLine($"worker: {workerAnswer.Split('\n')[0]}");
             break;
     }
 
@@ -66,17 +61,17 @@ try
 finally
 {
     await server.DisposeAsync();
-    data.Delete(true);
+    dataFolder.Delete(true);
 }
 
 // AMQP for the app, STOMP for the worker, one durable queue on a folder. AllowAnonymous is --allow-anonymous.
-async Task<SurlServer> Start(bool anonymous)
+async Task<SurlServer> StartServer(bool shouldAllowAnonymous)
 {
     var options = new SurlServerOptions
     {
         ListenUrls = { "amqp://127.0.0.1:0", "stomp://127.0.0.1:0" },
-        AllowAnonymous = anonymous,
-        DataDirectory = data.FullName,
+        AllowAnonymous = shouldAllowAnonymous,
+        DataDirectory = dataFolder.FullName,
         RecordExchanges = true,
     };
     options.Queues.Add("jobs;durable");
@@ -84,7 +79,7 @@ async Task<SurlServer> Start(bool anonymous)
 }
 
 // The app: Curl.Api cannot publish over AMQP, so the jobs are put on the queue from the server's side.
-static async Task Queue(SurlServer server, params string[] jobs)
+static async Task QueueJobs(SurlServer server, params string[] jobs)
 {
     foreach (string job in jobs)
     {
@@ -93,59 +88,114 @@ static async Task Queue(SurlServer server, params string[] jobs)
 }
 
 // The worker: a STOMP session sent as the body of a telnet:// request, which writes back what the server answered.
-// It subscribes with per-message acknowledgement, acknowledges the first n messages and disconnects with a receipt.
-async Task<string> Work(SurlServer server, int acknowledge)
+async Task<string> RunWorker(SurlServer server, int acknowledgedCount)
 {
-    var frames = new StringBuilder("CONNECT\naccept-version:1.2\nhost:/\n\n\0SUBSCRIBE\nid:0\ndestination:/queue/jobs\nack:client-individual\n\n\0");
-    for (int id = 1; id <= acknowledge; id++)
+    string frames = BuildWorkerFrames(acknowledgedCount);
+    Uri stompUrl = server.BoundUrls[1];
+    using var timeLimit = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+    var request = new CurlRequest(HttpMethod.Put, $"telnet://{stompUrl.Host}:{stompUrl.Port}/")
     {
-        frames.Append($"ACK\nid:{id}\n\n\0");
-    }
+        Body = Encoding.UTF8.GetBytes(frames),
+    };
+    CurlResponse response = await client.SendAsync(request, timeLimit.Token);
+    string answer = await ReadBodyAsText(response, timeLimit.Token);
+    return DescribeWorkerAnswer(answer);
+}
 
-    frames.Append("DISCONNECT\nreceipt:bye\n\n\0");
-    Uri stomp = server.BoundUrls[1];
-    using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-    var request = new CurlRequest(HttpMethod.Put, $"telnet://{stomp.Host}:{stomp.Port}/") { Body = Encoding.UTF8.GetBytes(frames.ToString()) };
-    CurlResponse response = await client.SendAsync(request, limit.Token);
-    await using Stream body = response.Body;
-    string answer = await new StreamReader(body).ReadToEndAsync(limit.Token);
+// It subscribes with per-message acknowledgement, acknowledges the first acknowledgedCount messages and disconnects
+// with a receipt.
+static string BuildWorkerFrames(int acknowledgedCount)
+{
+    const string connectAndSubscribe =
+        "CONNECT\naccept-version:1.2\nhost:/\n\n\0SUBSCRIBE\nid:0\ndestination:/queue/jobs\nack:client-individual\n\n\0";
+    const string disconnect = "DISCONNECT\nreceipt:bye\n\n\0";
+    IEnumerable<string> acknowledgements = Enumerable
+        .Range(1, acknowledgedCount)
+        .Select(messageId => $"ACK\nid:{messageId}\n\n\0");
+    return connectAndSubscribe + string.Concat(acknowledgements) + disconnect;
+}
+
+static string DescribeWorkerAnswer(string answer)
+{
     if (answer.StartsWith("ERROR", StringComparison.Ordinal))
     {
         return answer.Replace("\0", "");
     }
 
-    string jobs = string.Join(", ", Regex.Matches(answer, @"job-\d+").Select(m => m.Value));
-    return answer.Contains("RECEIPT", StringComparison.Ordinal) ? $"{jobs}, then the receipt" : jobs;
+    IEnumerable<string> jobsReceived = Regex.Matches(answer, @"job-\d+").Select(match => match.Value);
+    string jobs = string.Join(", ", jobsReceived);
+    bool hasReceipt = answer.Contains("RECEIPT", StringComparison.Ordinal);
+    if (!hasReceipt)
+    {
+        return jobs;
+    }
+
+    return $"{jobs}, then the receipt";
 }
 
 // The test's own receive: Curl.Api takes one message over AMQP; an empty queue gives an empty body.
-async Task<string> Receive(SurlServer server)
+async Task<string> ReceiveOneJob(SurlServer server)
 {
-    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{server.BoundUrls[0]}%2F/jobs"), CancellationToken.None);
+    var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrls[0]}%2F/jobs");
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+    return await ReadBodyAsText(response, CancellationToken.None);
+}
+
+async Task PrintRefusedReceive(SurlServer server)
+{
+    try
+    {
+        await ReceiveOneJob(server);
+    }
+    catch (CurlException refused)
+    {
+        Console.WriteLine($"receive: CurlException {(int)refused.Code} {refused.Code}: {refused.Message}");
+    }
+}
+
+static async Task<string> ReadBodyAsText(CurlResponse response, CancellationToken cancellationToken)
+{
     await using Stream body = response.Body;
-    return await new StreamReader(body).ReadToEndAsync();
+    return await new StreamReader(body).ReadToEndAsync(cancellationToken);
 }
 
 // Browsing counts what is ready, and what a consumer holds, without taking anything. The server puts back
 // what a consumer held only once it notices the consumer has gone, so browse until nothing is in flight,
 // for at most 10 s.
-static async Task<string> Browse(SurlServer server)
+static async Task<string> BrowseJobs(SurlServer server)
 {
-    SurlQueuePage page = await server.Messages.BrowseQueueAsync("jobs", -1, 100, CancellationToken.None);
-    for (var waited = System.Diagnostics.Stopwatch.StartNew(); page.InFlightCount > 0 && waited.Elapsed.TotalSeconds < 10;)
+    SurlQueuePage page = await BrowseQueueOnce(server);
+    Stopwatch waited = Stopwatch.StartNew();
+    while (page.InFlightCount > 0 && waited.Elapsed.TotalSeconds < 10)
     {
         await Task.Delay(100);
-        page = await server.Messages.BrowseQueueAsync("jobs", -1, 100, CancellationToken.None);
+        page = await BrowseQueueOnce(server);
     }
 
-    return $"{page.ReadyCount} [{string.Join(", ", page.Messages.Select(m => Encoding.UTF8.GetString(m.Payload.Span)))}], in flight {page.InFlightCount}";
+    return DescribeQueuePage(page);
+}
+
+static Task<SurlQueuePage> BrowseQueueOnce(SurlServer server) =>
+    server.Messages.BrowseQueueAsync("jobs", -1, 100, CancellationToken.None);
+
+static string DescribeQueuePage(SurlQueuePage page)
+{
+    IEnumerable<string> readyTexts = page.Messages.Select(message => Encoding.UTF8.GetString(message.Payload.Span));
+    string ready = string.Join(", ", readyTexts);
+    return $"{page.ReadyCount} [{ready}], in flight {page.InFlightCount}";
 }
 
 // What the test checks afterwards: the queue, and the server's own record of what happened to the messages.
-async Task Check(SurlServer server)
+static async Task CheckQueueAndRecord(SurlServer server)
 {
-    Console.WriteLine($"queue: ready {await Browse(server)}");
-    var changes = server.FindEvents(new SurlEventQuery { Store = StoreKind.Bus }).OfType<StoreChangedEvent>().ToList();
-    int Count(string change) => changes.Count(c => c.Change.ToString() == change);
-    Console.WriteLine($"events: enqueued {Count("Enqueued")}, delivered {Count("Delivered")}, acknowledged {Count("Acknowledged")}");
+    Console.WriteLine($"queue: ready {await BrowseJobs(server)}");
+    List<StoreChangedEvent> changes = server
+        .FindEvents(new SurlEventQuery { Store = StoreKind.Bus })
+        .OfType<StoreChangedEvent>()
+        .ToList();
+    int CountChanges(string change) => changes.Count(storeChange => storeChange.Change.ToString() == change);
+    int enqueued = CountChanges("Enqueued");
+    int delivered = CountChanges("Delivered");
+    int acknowledged = CountChanges("Acknowledged");
+    Console.WriteLine($"events: enqueued {enqueued}, delivered {delivered}, acknowledged {acknowledged}");
 }

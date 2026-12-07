@@ -12,20 +12,12 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "sweep";
+string scenario = args.Length > 0 ? args[0] : "sweep";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // The service under test: one file on a free port.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -33,30 +25,25 @@ CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary
     ["listen_urls"] = new[] { "http://127.0.0.1:0" },
     ["files"] = new Dictionary<string, string> { ["status.json"] = """{"ok":true}""" },
 });
-string id = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()! + "status.json";
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string statusUrl = startedServer.GetProperty("bound_urls")[0].GetString()! + "status.json";
 
-if (which == "no-fail")
+if (scenario == "no-fail")
 {
-    await Outage(2);
-    Console.WriteLine($"2 failures, --retry 1 without -f: {await Trial(1, 1, fail: false)}");
+    await StartFreshOutage(2);
+    string trialResult = await RunTrial(1, 1, shouldFailOnErrorStatus: false);
+    Console.WriteLine($"2 failures, --retry 1 without -f: {trialResult}");
     return 0;
 }
 
-if (which == "events")
+if (scenario == "events")
 {
-    long before = await LastSequence();
-    await Outage(2);
-    Console.WriteLine($"2 failures, --retry 2 --retry-delay 1: {await Trial(2, 1)}");
-    CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
-    {
-        ["server_id"] = id, ["kinds"] = new[] { "fault_applied" }, ["after_sequence"] = before,
-    });
-    foreach (JsonElement e in events.StructuredContent!.Value.GetProperty("events").EnumerateArray())
-    {
-        Console.WriteLine($"fault_applied: {e.GetProperty("fault_kind").GetString()} on {e.GetProperty("target").GetString()}");
-    }
-
+    long sequenceBeforeTrial = await ReadLastEventSequence();
+    await StartFreshOutage(2);
+    string trialResult = await RunTrial(2, 1);
+    Console.WriteLine($"2 failures, --retry 2 --retry-delay 1: {trialResult}");
+    await PrintFaultsAppliedSince(sequenceBeforeTrial);
     return 0;
 }
 
@@ -65,47 +52,111 @@ if (which == "events")
 (int Retries, int Delay) recommended = (0, 0);
 for (int failures = 1; failures <= 3; failures++)
 {
-    foreach ((int retries, int delay) in policies)
+    (int Retries, int Delay)? cheapestPolicy = await FindCheapestPolicyThatSucceeds(failures);
+    if (cheapestPolicy is not { } winner)
     {
-        await Outage(failures);
-        string result = await Trial(retries, delay);
-        Console.WriteLine($"{failures} failures, --retry {retries} --retry-delay {delay}: {result}");
-        if (result.StartsWith("exit 0"))
-        {
-            recommended = (Math.Max(recommended.Retries, retries), Math.Max(recommended.Delay, delay));
-            break;
-        }
+        continue;
     }
+
+    recommended = (Math.Max(recommended.Retries, winner.Retries), Math.Max(recommended.Delay, winner.Delay));
 }
 
-Console.WriteLine($"recommended: --retry {recommended.Retries} --retry-delay {recommended.Delay}, at most {recommended.Retries * recommended.Delay} s of waiting");
+int mostSecondsOfWaiting = recommended.Retries * recommended.Delay;
+Console.WriteLine($"recommended: --retry {recommended.Retries} --retry-delay {recommended.Delay}, at most {mostSecondsOfWaiting} s of waiting");
 return 0;
 
-// A fresh outage: remove the last trial's rule, then fail the next N requests with 503.
-async Task Outage(int failures)
+async Task<McpClient> StartHost(string command, string rootVariable)
 {
-    CallToolResult listed = await surl.CallToolAsync("list_faults", new Dictionary<string, object?> { ["server_id"] = id });
-    foreach (JsonElement rule in listed.StructuredContent!.Value.GetProperty("faults").EnumerateArray())
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
-        await surl.CallToolAsync("remove_fault", new Dictionary<string, object?> { ["server_id"] = id, ["fault_id"] = rule.GetProperty("fault_id").GetString() });
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+// Tries each policy in order against a fresh outage of this size, printing each trial, until one succeeds.
+async Task<(int Retries, int Delay)?> FindCheapestPolicyThatSucceeds(int failures)
+{
+    foreach ((int retries, int delay) in policies)
+    {
+        await StartFreshOutage(failures);
+        string trialResult = await RunTrial(retries, delay);
+        Console.WriteLine($"{failures} failures, --retry {retries} --retry-delay {delay}: {trialResult}");
+        bool hasSucceeded = trialResult.StartsWith("exit 0");
+        if (hasSucceeded)
+        {
+            return (retries, delay);
+        }
     }
 
-    await surl.CallToolAsync("add_fault", new Dictionary<string, object?> { ["server_id"] = id, ["fault"] = $"error;scheme=http;reply=503;times={failures}" });
+    return null;
+}
+
+// A fresh outage: remove the last trial's rule, then fail the next N requests with 503.
+async Task StartFreshOutage(int failures)
+{
+    CallToolResult listed = await surl.CallToolAsync("list_faults", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+    });
+    foreach (JsonElement rule in listed.StructuredContent!.Value.GetProperty("faults").EnumerateArray())
+    {
+        await surl.CallToolAsync("remove_fault", new Dictionary<string, object?>
+        {
+            ["server_id"] = serverId,
+            ["fault_id"] = rule.GetProperty("fault_id").GetString(),
+        });
+    }
+
+    await surl.CallToolAsync("add_fault", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["fault"] = $"error;scheme=http;reply=503;times={failures}",
+    });
 }
 
 // One trial of a policy with the curl tool: its exit code, the last status and the retries made.
-async Task<string> Trial(int retries, int delay, bool fail = true)
+async Task<string> RunTrial(int retries, int delay, bool shouldFailOnErrorStatus = true)
 {
-    string[] argv = ["-s", "-S", "--max-time", "30", "--retry", $"{retries}", "--retry-delay", $"{delay}", "-o", "status.out", "-w", "%{http_code} %{num_retries}", url];
-    CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = fail ? ["-f", .. argv] : argv });
-    using JsonDocument doc = JsonDocument.Parse(ran.Content.OfType<TextContentBlock>().Single().Text);
-    string[] w = doc.RootElement.GetProperty("standardOutput").GetProperty("content").GetString()!.Trim().Split(' ');
-    return $"exit {doc.RootElement.GetProperty("exitCode").GetInt32()}, status {w[0]} after {w[1]} retries";
+    string[] policyArguments = ["-s", "-S", "--max-time", "30", "--retry", $"{retries}", "--retry-delay", $"{delay}", "-o", "status.out", "-w", "%{http_code} %{num_retries}", statusUrl];
+    string[] curlArguments = shouldFailOnErrorStatus ? ["-f", .. policyArguments] : policyArguments;
+    CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
+    using JsonDocument answer = JsonDocument.Parse(ran.Content.OfType<TextContentBlock>().Single().Text);
+    JsonElement curlRun = answer.RootElement;
+    string written = curlRun.GetProperty("standardOutput").GetProperty("content").GetString()!;
+    string[] statusAndRetries = written.Trim().Split(' ');
+    string lastStatus = statusAndRetries[0];
+    string retriesMade = statusAndRetries[1];
+    return $"exit {curlRun.GetProperty("exitCode").GetInt32()}, status {lastStatus} after {retriesMade} retries";
 }
 
 // The sequence number of the server's last event, so a later get_events reads only what follows.
-async Task<long> LastSequence()
+async Task<long> ReadLastEventSequence()
 {
-    CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?> { ["server_id"] = id });
-    return events.StructuredContent!.Value.GetProperty("events").EnumerateArray().Select(e => e.GetProperty("sequence").GetInt64()).DefaultIfEmpty(0).Max();
+    CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+    });
+    return events.StructuredContent!.Value.GetProperty("events").EnumerateArray()
+        .Select(serverEvent => serverEvent.GetProperty("sequence").GetInt64())
+        .DefaultIfEmpty(0)
+        .Max();
+}
+
+async Task PrintFaultsAppliedSince(long sequence)
+{
+    CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "fault_applied" },
+        ["after_sequence"] = sequence,
+    });
+    foreach (JsonElement faultEvent in events.StructuredContent!.Value.GetProperty("events").EnumerateArray())
+    {
+        string faultKind = faultEvent.GetProperty("fault_kind").GetString()!;
+        string target = faultEvent.GetProperty("target").GetString()!;
+        Console.WriteLine($"fault_applied: {faultKind} on {target}");
+    }
 }

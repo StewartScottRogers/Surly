@@ -12,91 +12,145 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "report";
+string scenario = args.Length > 0 ? args[0] : "report";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // An AMQP 0-9-1 broker with one queue, jobs, and a STOMP listener on the same bus; one account.
-string[] options = ["--queue", "jobs", "--user", "worker:s3cret", "--allow-plaintext-auth"];
+string[] brokerArguments = ["--queue", "jobs", "--user", "worker:s3cret", "--allow-plaintext-auth"];
+bool shouldKeepPlaintextDefault = scenario == "no-plaintext";
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "amqp://127.0.0.1:0", "stomp://127.0.0.1:0" },
-    ["arguments"] = which == "no-plaintext" ? options[..^1] : options,
+    ["arguments"] = shouldKeepPlaintextDefault ? brokerArguments[..^1] : brokerArguments,
 });
-string id = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string amqp = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
-string stomp = started.StructuredContent!.Value.GetProperty("bound_urls")[1].GetString()!;
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string amqpUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
+string stompUrl = startedServer.GetProperty("bound_urls")[1].GetString()!;
+string jobsQueueUrl = amqpUrl + "%2F/jobs";
 
-// The app queues five jobs through the default exchange, as curl -d does over AMQP.
-for (int n = 1; n <= 5; n++)
+bool didTheAppQueueEveryJob = await AppQueuesFiveJobs();
+if (!didTheAppQueueEveryJob)
 {
-    JsonElement queued = await Curl("-S", "-u", "worker:s3cret", "-d", $"job-{n}", amqp + "%2F/jobs");
-    if (queued.GetProperty("exitCode").GetInt32() != 0)
-    {
-        Console.WriteLine($"app could not queue job-{n}: curl exit {queued.GetProperty("exitCode")}, {queued.GetProperty("standardError").GetProperty("content").GetString()!.Trim()}");
-        return 1;
-    }
+    return 1;
 }
 
-switch (which)
+switch (scenario)
 {
     case "in-flight":
-        // A worker that holds jobs: over STOMP it subscribes with per-message acknowledgement,
-        // acknowledges the first two and stays connected for three seconds with the rest.
-        Task<JsonElement> worker = Curl("-m", "3", "-T", "worker.stomp", "telnet://" + stomp["stomp://".Length..]);
-        await WaitForAcknowledgedAsync(2);
-        Report("while the worker runs", await BrowseAsync("jobs"));
-        Console.WriteLine($"worker ended: curl exit {(await worker).GetProperty("exitCode")}");
-        // The server requeues the three only once it notices the connection has gone, so the agent
-        // browses until they are ready again, for at most 10 s.
-        Report("after it ended", await BrowseUntilAsync("jobs", page => page.GetProperty("ready_count").GetInt32() >= 3));
+        await WatchAWorkerThatHoldsJobs();
         break;
     case "no-queue":
-        CallToolResult missing = await surl.CallToolAsync("browse_queue", new Dictionary<string, object?> { ["server_id"] = id, ["queue"] = "job" });
-        Console.WriteLine($"browse_queue job: tool error {(missing.IsError == true ? "yes" : "no")}, {missing.Content.OfType<TextContentBlock>().Single().Text}");
+        await BrowseAQueueTheServerDoesNotHave();
         return 1;
     default:
-        // The worker under test takes two jobs, one get each.
-        for (int n = 0; n < 2; n++)
-        {
-            JsonElement taken = await Curl("-u", "worker:s3cret", amqp + "%2F/jobs");
-            Console.WriteLine($"worker took {taken.GetProperty("standardOutput").GetProperty("content").GetString()}");
-        }
-
+        await WorkerTakesTwoJobs();
         Report("after the worker", await BrowseAsync("jobs"));
         break;
 }
 
-// The bus's own record: one delivered and one acknowledged event per job a worker took.
-CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?> { ["server_id"] = id, ["store"] = "bus", ["kinds"] = new[] { "store_changed" } });
-var changes = events.StructuredContent!.Value.GetProperty("events").EnumerateArray().GroupBy(e => e.GetProperty("change").GetString());
-Console.WriteLine($"get_events: {string.Join(", ", changes.Select(g => $"{g.Key} {g.Count()}"))}");
+await ReportTheBusEvents();
 return 0;
+
+// The app queues five jobs through the default exchange, as curl -d does over AMQP.
+async Task<bool> AppQueuesFiveJobs()
+{
+    for (int jobNumber = 1; jobNumber <= 5; jobNumber++)
+    {
+        JsonElement queued = await Curl("-S", "-u", "worker:s3cret", "-d", $"job-{jobNumber}", jobsQueueUrl);
+        bool wasQueued = queued.GetProperty("exitCode").GetInt32() == 0;
+        if (wasQueued)
+        {
+            continue;
+        }
+
+        string curlError = queued.GetProperty("standardError").GetProperty("content").GetString()!.Trim();
+        Console.WriteLine($"app could not queue job-{jobNumber}: curl exit {queued.GetProperty("exitCode")}, {curlError}");
+        return false;
+    }
+
+    return true;
+}
+
+// A worker that holds jobs: over STOMP it subscribes with per-message acknowledgement,
+// acknowledges the first two and stays connected for three seconds with the rest.
+async Task WatchAWorkerThatHoldsJobs()
+{
+    string stompAddress = stompUrl["stomp://".Length..];
+    Task<JsonElement> worker = Curl("-m", "3", "-T", "worker.stomp", "telnet://" + stompAddress);
+    await WaitForAcknowledgedAsync(2);
+    Report("while the worker runs", await BrowseAsync("jobs"));
+
+    JsonElement workerResult = await worker;
+    Console.WriteLine($"worker ended: curl exit {workerResult.GetProperty("exitCode")}");
+
+    // The server requeues the three only once it notices the connection has gone, so the agent
+    // browses until they are ready again, for at most 10 s.
+    JsonElement pageAfterWorker = await BrowseUntilAsync("jobs", page => page.GetProperty("ready_count").GetInt32() >= 3);
+    Report("after it ended", pageAfterWorker);
+}
+
+async Task BrowseAQueueTheServerDoesNotHave()
+{
+    CallToolResult missing = await surl.CallToolAsync("browse_queue", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["queue"] = "job",
+    });
+    string toolErrorAnswer = missing.IsError == true ? "yes" : "no";
+    string errorText = missing.Content.OfType<TextContentBlock>().Single().Text;
+    Console.WriteLine($"browse_queue job: tool error {toolErrorAnswer}, {errorText}");
+}
+
+// The worker under test takes two jobs, one get each.
+async Task WorkerTakesTwoJobs()
+{
+    for (int jobsTaken = 0; jobsTaken < 2; jobsTaken++)
+    {
+        JsonElement taken = await Curl("-u", "worker:s3cret", jobsQueueUrl);
+        string job = taken.GetProperty("standardOutput").GetProperty("content").GetString()!;
+        Console.WriteLine($"worker took {job}");
+    }
+}
+
+// The bus's own record: one delivered and one acknowledged event per job a worker took.
+async Task ReportTheBusEvents()
+{
+    CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["store"] = "bus",
+        ["kinds"] = new[] { "store_changed" },
+    });
+    IEnumerable<string> changeCounts = events.StructuredContent!.Value
+        .GetProperty("events")
+        .EnumerateArray()
+        .GroupBy(storeEvent => storeEvent.GetProperty("change").GetString())
+        .Select(changeGroup => $"{changeGroup.Key} {changeGroup.Count()}");
+    Console.WriteLine($"get_events: {string.Join(", ", changeCounts)}");
+}
 
 // browse_queue lists a queue's ready messages without taking them, and counts those in flight.
 async Task<JsonElement> BrowseAsync(string queue)
 {
-    CallToolResult result = await surl.CallToolAsync("browse_queue", new Dictionary<string, object?> { ["server_id"] = id, ["queue"] = queue });
+    CallToolResult result = await surl.CallToolAsync("browse_queue", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["queue"] = queue,
+    });
     return result.StructuredContent!.Value.Clone();
 }
 
 // Polls browse_queue until the page is as expected or 10 s pass, then answers the last page.
-async Task<JsonElement> BrowseUntilAsync(string queue, Func<JsonElement, bool> expected)
+async Task<JsonElement> BrowseUntilAsync(string queue, Func<JsonElement, bool> isAsExpected)
 {
     DateTime deadline = DateTime.UtcNow.AddSeconds(10);
     JsonElement page = await BrowseAsync(queue);
-    while (!expected(page) && DateTime.UtcNow < deadline)
+    while (!isAsExpected(page) && DateTime.UtcNow < deadline)
     {
         await Task.Delay(100);
         page = await BrowseAsync(queue);
@@ -107,36 +161,68 @@ async Task<JsonElement> BrowseUntilAsync(string queue, Func<JsonElement, bool> e
 
 void Report(string when, JsonElement page)
 {
-    string ready = string.Join(", ", page.GetProperty("messages").EnumerateArray().Select(m => m.GetProperty("text").GetString()));
-    Console.WriteLine($"{when}: ready {page.GetProperty("ready_count")} [{ready}], in flight {page.GetProperty("in_flight_count")}");
+    IEnumerable<string?> readyJobs = page
+        .GetProperty("messages")
+        .EnumerateArray()
+        .Select(message => message.GetProperty("text").GetString());
+    string readyList = string.Join(", ", readyJobs);
+    Console.WriteLine($"{when}: ready {page.GetProperty("ready_count")} [{readyList}], in flight {page.GetProperty("in_flight_count")}");
 }
 
 // wait_for_event returns the first matching event after a sequence number, so the agent waits
 // on the worker's acknowledgements instead of sleeping.
-async Task WaitForAcknowledgedAsync(int count)
+async Task WaitForAcknowledgedAsync(int acknowledgementsWanted)
 {
-    long after = 0;
-    while (count > 0)
+    long afterSequence = 0;
+    int acknowledgementsLeft = acknowledgementsWanted;
+    while (acknowledgementsLeft > 0)
     {
-        CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
+        JsonElement change = await WaitForNextBusChange(afterSequence);
+        afterSequence = change.GetProperty("sequence").GetInt64();
+        bool isAcknowledgement = change.GetProperty("change").GetString() == "acknowledged";
+        if (isAcknowledgement)
         {
-            ["server_id"] = id, ["after_sequence"] = after, ["store"] = "bus", ["kinds"] = new[] { "store_changed" }, ["timeout_ms"] = 10000,
-        });
-        JsonElement found = waited.StructuredContent!.Value;
-        if (found.TryGetProperty("timed_out", out _))
-        {
-            throw new TimeoutException("the worker acknowledged nothing in 10 s");
+            acknowledgementsLeft--;
         }
-
-        JsonElement change = found.TryGetProperty("event", out JsonElement inner) ? inner : found;
-        after = change.GetProperty("sequence").GetInt64();
-        count -= change.GetProperty("change").GetString() == "acknowledged" ? 1 : 0;
     }
+}
+
+async Task<JsonElement> WaitForNextBusChange(long afterSequence)
+{
+    CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["after_sequence"] = afterSequence,
+        ["store"] = "bus",
+        ["kinds"] = new[] { "store_changed" },
+        ["timeout_ms"] = 10000,
+    });
+    JsonElement answer = waited.StructuredContent!.Value;
+    bool didTheWaitTimeOut = answer.TryGetProperty("timed_out", out _);
+    if (didTheWaitTimeOut)
+    {
+        throw new TimeoutException("the worker acknowledged nothing in 10 s");
+    }
+
+    return answer.TryGetProperty("event", out JsonElement storeEvent) ? storeEvent : answer;
+}
+
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
 }
 
 // The curl tool runs curl's own arguments and answers in text that is JSON; -s keeps the progress meter out.
 async Task<JsonElement> Curl(params string[] arguments)
 {
-    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = arguments.Prepend("-s").ToArray() });
-    return JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement.Clone();
+    string[] quietArguments = arguments.Prepend("-s").ToArray();
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = quietArguments });
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerText).RootElement.Clone();
 }

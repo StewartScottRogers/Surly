@@ -18,81 +18,123 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "token";
-bool plain = which is "plain" or "plaintext";
+string scenario = args.Length > 0 ? args[0] : "token";
+bool isPlainMcp = scenario is "plain" or "plaintext";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // surl-mcp: one token (an account with an empty user name) and one password account.
-var arguments = new List<string> { "--user", ":agent-token-1", "--user", "alice:secret" };
-if (!plain && which != "no-cert")
+bool servesCertificate = !isPlainMcp && scenario != "no-cert";
+
+var serverArguments = new List<string> { "--user", ":agent-token-1", "--user", "alice:secret" };
+if (servesCertificate)
 {
-    arguments.AddRange(["--cert", "server.pem", "--key", "server.key"]);
+    serverArguments.AddRange(["--cert", "server.pem", "--key", "server.key"]);
 }
 
-if (which == "plaintext") arguments.Add("--allow-plaintext-auth");
-if (which == "anonymous") arguments.Add("--allow-anonymous");
+if (scenario == "plaintext")
+{
+    serverArguments.Add("--allow-plaintext-auth");
+}
+
+if (scenario == "anonymous")
+{
+    serverArguments.Add("--allow-anonymous");
+}
+
+string listenUrl = isPlainMcp ? "mcp://127.0.0.1:0" : "mcps://127.0.0.1:0";
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
-    ["listen_urls"] = new[] { plain ? "mcp://127.0.0.1:0" : "mcps://127.0.0.1:0" },
-    ["arguments"] = arguments,
+    ["listen_urls"] = new[] { listenUrl },
+    ["arguments"] = serverArguments,
     ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" },
 });
-JsonElement server = started.StructuredContent!.Value;
+JsonElement startedServer = started.StructuredContent!.Value;
 if (started.IsError == true)
 {
-    Console.WriteLine($"exit_code: {server.GetProperty("exit_code")} ({server.GetProperty("exit_code_name")})");
-    Console.WriteLine(started.Content.OfType<TextContentBlock>().Single().Text);
+    Console.WriteLine($"exit_code: {startedServer.GetProperty("exit_code")} ({startedServer.GetProperty("exit_code_name")})");
+    Console.WriteLine(TextOf(started));
     return 1;
 }
 
-string url = server.GetProperty("bound_urls")[0].GetString()! + "mcp";
-CallToolResult result;
-if (which == "transfer")
+string toolsUrl = startedServer.GetProperty("bound_urls")[0].GetString()! + "mcp";
+CallToolResult result = scenario == "transfer"
+    ? await AskWithTransferTool(toolsUrl)
+    : await AskWithCurlTool(toolsUrl);
+
+bool isToolError = result.IsError == true;
+string toolErrorShown = isToolError ? "yes" : "no";
+Console.WriteLine($"tool error: {toolErrorShown}");
+return isToolError ? 1 : 0;
+
+async Task<McpClient> StartHost(string command, string rootVariable)
 {
-    // transfer: the request as fields; the token goes in an Authorization header.
-    result = await curl.CallToolAsync("transfer", new Dictionary<string, object?>
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
-        ["url"] = url, ["caFile"] = "server.pem",
-        ["headers"] = JsonDocument.Parse("""[{"name":"Authorization","value":"Bearer agent-token-1"}]""").RootElement,
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
     });
-    JsonElement answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    JsonElement failure = answer.GetProperty("failure");
-    Console.Write(failure.ValueKind == JsonValueKind.Null
-        ? answer.GetProperty("body").GetProperty("content").GetString()
-        : $"failure: {failure.GetProperty("kind")}: {failure.GetProperty("text")}\n");
+    return await McpClient.CreateAsync(transport);
 }
-else
+
+// transfer: the request as fields; the token goes in an Authorization header.
+async Task<CallToolResult> AskWithTransferTool(string url)
 {
-    // curl: curl's own command line, as a list of arguments.
-    var words = new List<string> { "-sS" };
-    if (which != "untrusted" && !plain) words.AddRange(["--cacert", "server.pem"]);
-    words.AddRange(which switch
+    JsonElement authorizationHeader = JsonDocument.Parse("""[{"name":"Authorization","value":"Bearer agent-token-1"}]""").RootElement;
+    CallToolResult transferResult = await curl.CallToolAsync("transfer", new Dictionary<string, object?>
     {
-        "none" or "anonymous" => [],
-        "wrong" => ["--oauth2-bearer", "agent-token-2"],
-        "password" => ["-u", "alice:secret"],
-        "call" => ["--oauth2-bearer", "agent-token-1", "-d", """{"name":"read_file","arguments":{"path":"hello.txt"}}"""],
-        _ => (string[])["--oauth2-bearer", "agent-token-1"],
+        ["url"] = url,
+        ["caFile"] = "server.pem",
+        ["headers"] = authorizationHeader,
     });
-    words.Add(url);
-    result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = words });
-    JsonElement answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
+    JsonElement answer = JsonDocument.Parse(TextOf(transferResult)).RootElement;
+    JsonElement failure = answer.GetProperty("failure");
+    bool hasFailed = failure.ValueKind is not JsonValueKind.Null;
+    if (hasFailed)
+    {
+        Console.Write($"failure: {failure.GetProperty("kind")}: {failure.GetProperty("text")}\n");
+        return transferResult;
+    }
+
+    Console.Write(answer.GetProperty("body").GetProperty("content").GetString());
+    return transferResult;
+}
+
+// curl: curl's own command line, as a list of arguments.
+async Task<CallToolResult> AskWithCurlTool(string url)
+{
+    var curlArguments = new List<string> { "-sS" };
+    bool trustsCertificate = scenario != "untrusted" && !isPlainMcp;
+    if (trustsCertificate)
+    {
+        curlArguments.AddRange(["--cacert", "server.pem"]);
+    }
+
+    curlArguments.AddRange(LoginArguments(scenario));
+    if (scenario == "call")
+    {
+        curlArguments.AddRange(["-d", """{"name":"read_file","arguments":{"path":"hello.txt"}}"""]);
+    }
+
+    curlArguments.Add(url);
+    CallToolResult curlResult = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
+    JsonElement answer = JsonDocument.Parse(TextOf(curlResult)).RootElement;
     Console.WriteLine($"exitCode: {answer.GetProperty("exitCode")}");
     Console.Write(answer.GetProperty("standardOutput").GetProperty("content").GetString());
     Console.Write(answer.GetProperty("standardError").GetProperty("content").GetString());
+    return curlResult;
 }
 
-Console.WriteLine($"tool error: {(result.IsError == true ? "yes" : "no")}");
-return result.IsError == true ? 1 : 0;
+static string[] LoginArguments(string scenario) => scenario switch
+{
+    "none" or "anonymous" => [],
+    "wrong" => ["--oauth2-bearer", "agent-token-2"],
+    "password" => ["-u", "alice:secret"],
+    _ => ["--oauth2-bearer", "agent-token-1"],
+};
+
+static string TextOf(CallToolResult result) => result.Content.OfType<TextContentBlock>().Single().Text;

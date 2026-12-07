@@ -19,102 +19,127 @@ using Curl.Api.Errors;
 using Surl.Api;
 
 string step = args.Length > 0 ? args[0] : "moved";
+bool isAfterTheMove = step.StartsWith("after");
 
-if (step == "no-certificate")
+if (step == "no-certificate" && await IsRefusedWithoutCertificate())
 {
-    try
-    {
-        await StartAsync(certificate: false, "https://127.0.0.1:0");
-    }
-    catch (SurlServerStartException refused)
-    {
-        Console.WriteLine($"SurlServerStartException {(int)refused.ExitCode} {refused.ExitCode}");
-        return 0;
-    }
+    return 0;
 }
 
 // During the move: the same file over plain HTTP and HTTPS, every exchange recorded.
-SurlServer server = await StartAsync(certificate: true, "http://127.0.0.1:0", "https://127.0.0.1:0");
-string plain = $"{server.BoundUrls[0]}hello.txt", secure = $"{server.BoundUrls[1]}hello.txt";
+SurlServer server = await StartServer(hasCertificate: true, "http://127.0.0.1:0", "https://127.0.0.1:0");
+string plainUrl = $"{server.BoundUrls[0]}hello.txt";
+string secureUrl = $"{server.BoundUrls[1]}hello.txt";
 
 // The moved client: HTTPS only (curl --proto =https), trusting the test certificate (--cacert).
-await using CurlClient moved = CurlClient.Create(new CurlClientOptions
+await using CurlClient movedClient = CurlClient.Create(new CurlClientOptions
 {
     Network = new CurlNetworkOptions { Protocols = "https" },
     Tls = new CurlTlsOptions { Origin = new CurlTlsPeerOptions { CertificateAuthorityFile = "server.pem" } },
 });
 // A client not yet moved: any scheme, no trust settings.
-await using CurlClient unmoved = CurlClient.Create();
+await using CurlClient unmovedClient = CurlClient.Create();
 
-if (step.StartsWith("after"))
+if (isAfterTheMove)
 {
     // After the move: the same server started again with its HTTPS listen URL alone, port included.
     await server.StopAsync();
-    server = await StartAsync(certificate: true, server.BoundUrls[1].ToString());
-    Console.WriteLine($"listening: {string.Join(" ", server.BoundUrls.Select(u => u.Scheme))}");
+    string httpsListenUrl = server.BoundUrls[1].ToString();
+    server = await StartServer(hasCertificate: true, httpsListenUrl);
+    IEnumerable<string> schemes = server.BoundUrls.Select(url => url.Scheme);
+    Console.WriteLine($"listening: {string.Join(" ", schemes)}");
 }
 
 switch (step)
 {
     case "moved" or "after":
-        await Fetch("moved client, https", moved, secure);
+        await FetchAndReport("moved client, https", movedClient, secureUrl);
         break;
     case "unmoved":
-        await Fetch("unmoved client, http", unmoved, plain);
+        await FetchAndReport("unmoved client, http", unmovedClient, plainUrl);
         break;
     case "guard":
-        await Fetch("moved client, http", moved, plain);
+        await FetchAndReport("moved client, http", movedClient, plainUrl);
         break;
     case "untrusted":
-        await using (CurlClient untrusted = CurlClient.Create(new CurlClientOptions { Network = new CurlNetworkOptions { Protocols = "https" } }))
-        {
-            await Fetch("client without the CA certificate, https", untrusted, secure);
-        }
-
+        await FetchWithoutTrustingTheCertificate();
         break;
     case "after-plain":
-        await Fetch("unmoved client, http", unmoved, plain);
+        await FetchAndReport("unmoved client, http", unmovedClient, plainUrl);
         break;
     case "record":
-        await Fetch("moved client, https", moved, secure);
-        await Fetch("unmoved client, http", unmoved, plain);
-        await Fetch("moved client, http", moved, plain);
-        Console.WriteLine($"exchanges: {string.Join(" ", server.Exchanges.Select(e => e.Scheme))}");
+        await FetchAndReport("moved client, https", movedClient, secureUrl);
+        await FetchAndReport("unmoved client, http", unmovedClient, plainUrl);
+        await FetchAndReport("moved client, http", movedClient, plainUrl);
+        ReportRecordedSchemes();
         break;
     case "after-record":
-        await Fetch("moved client, https", moved, secure);
-        await Fetch("unmoved client, http", unmoved, plain);
-        Console.WriteLine($"exchanges: {string.Join(" ", server.Exchanges.Select(e => e.Scheme))}");
+        await FetchAndReport("moved client, https", movedClient, secureUrl);
+        await FetchAndReport("unmoved client, http", unmovedClient, plainUrl);
+        ReportRecordedSchemes();
         break;
 }
 
 await server.StopAsync();
 return 0;
 
-static async Task<SurlServer> StartAsync(bool certificate, params string[] listenUrls)
+// An https listen URL with no certificate: surl refuses to start.
+static async Task<bool> IsRefusedWithoutCertificate()
+{
+    try
+    {
+        await StartServer(hasCertificate: false, "https://127.0.0.1:0");
+        return false;
+    }
+    catch (SurlServerStartException refused)
+    {
+        Console.WriteLine($"SurlServerStartException {(int)refused.ExitCode} {refused.ExitCode}");
+        return true;
+    }
+}
+
+async Task FetchWithoutTrustingTheCertificate()
+{
+    var httpsOnly = new CurlClientOptions { Network = new CurlNetworkOptions { Protocols = "https" } };
+    await using CurlClient untrustingClient = CurlClient.Create(httpsOnly);
+    await FetchAndReport("client without the CA certificate, https", untrustingClient, secureUrl);
+}
+
+void ReportRecordedSchemes()
+{
+    IEnumerable<string> schemes = server.Exchanges.Select(exchange => exchange.Scheme);
+    Console.WriteLine($"exchanges: {string.Join(" ", schemes)}");
+}
+
+static async Task<SurlServer> StartServer(bool hasCertificate, params string[] listenUrls)
 {
     var options = new SurlServerOptions { RecordExchanges = true };
-    if (certificate)
+    if (hasCertificate)
     {
         options.CertificateFile = "server.pem";
         options.KeyFile = "server.key";
     }
 
-    foreach (string url in listenUrls) options.ListenUrls.Add(url);
+    foreach (string url in listenUrls)
+    {
+        options.ListenUrls.Add(url);
+    }
+
     options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
     return await SurlServer.StartAsync(options);
 }
 
-static async Task Fetch(string who, CurlClient client, string url)
+static async Task FetchAndReport(string clientDescription, CurlClient client, string url)
 {
     try
     {
         CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, url), CancellationToken.None);
         await using Stream body = response.Body;
-        Console.WriteLine($"{who}: {response.StatusCode} {(await new StreamReader(body).ReadToEndAsync()).TrimEnd()}");
+        string text = await new StreamReader(body).ReadToEndAsync();
+        Console.WriteLine($"{clientDescription}: {response.StatusCode} {text.TrimEnd()}");
     }
     catch (CurlException failure)
     {
-        Console.WriteLine($"{who}: CurlException {(int)failure.Code} {failure.Code}");
+        Console.WriteLine($"{clientDescription}: CurlException {(int)failure.Code} {failure.Code}");
     }
 }

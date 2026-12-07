@@ -15,72 +15,90 @@ using Curl.Api;
 using Curl.Api.Errors;
 using Surl.Api;
 
-string which = args.Length > 0 ? args[0] : "same";
+string scenario = args.Length > 0 ? args[0] : "same";
+bool isExactlyTwoBlocks = scenario == "exact";
+int imageSize = isExactlyTwoBlocks ? 1024 : 1300;
 
 // One store, two listeners: the same bytes are served at the same path over both protocols.
-byte[] image = RandomNumberGenerator.GetBytes(which == "exact" ? 1024 : 1300);
+byte[] image = RandomNumberGenerator.GetBytes(imageSize);
 var options = new SurlServerOptions { ListenUrls = { "tftp://127.0.0.1:0", "http://127.0.0.1:0" } };
 options.Files["firmware.bin"] = image;
-await using var server = await SurlServer.StartAsync(options);
-string tftp = server.BoundUrls[0].ToString();
-string http = server.BoundUrls[1].ToString();
+await using SurlServer server = await SurlServer.StartAsync(options);
+string tftpRoot = server.BoundUrls[0].ToString();
+string httpRoot = server.BoundUrls[1].ToString();
 
 await using CurlClient client = CurlClient.Create();
 
+switch (scenario)
+{
+    case "missing":
+        await AskBothForAMissingImage();
+        return 0;
+    case "write":
+        await SendAFileToBoth();
+        return 0;
+}
+
+byte[] overTftp = await FetchBytes(BuildTftpFetch());
+byte[] overHttp = await FetchBytes(new CurlRequest(HttpMethod.Get, httpRoot + "firmware.bin"));
+Console.WriteLine($"tftp: {overTftp.Length} bytes");
+Console.WriteLine($"http: {overHttp.Length} bytes");
+
+bool areCopiesIdentical = overTftp.AsSpan().SequenceEqual(overHttp);
+bool isTftpCopyTheImage = overTftp.AsSpan().SequenceEqual(image);
+Console.WriteLine(areCopiesIdentical && isTftpCopyTheImage ? "identical" : "different");
+return 0;
+
+CurlRequest BuildTftpFetch()
+{
+    string imageUrl = tftpRoot + "firmware.bin";
+    if (scenario != "blksize")
+    {
+        return new CurlRequest(HttpMethod.Get, imageUrl);
+    }
+
+    return new CurlRequest(HttpMethod.Get, imageUrl) { Tftp = new CurlTftpOptions { BlockSize = 1024 } };
+}
+
 // The whole body, as bytes. TFTP has no status line, so StatusCode is 0 there and the bytes are the answer.
-async Task<byte[]> Fetch(CurlRequest request)
+async Task<byte[]> FetchBytes(CurlRequest request)
 {
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await using Stream body = response.Body;
-    using var bytes = new MemoryStream();
-    await body.CopyToAsync(bytes);
-    return bytes.ToArray();
+    using var received = new MemoryStream();
+    await body.CopyToAsync(received);
+    return received.ToArray();
 }
 
-switch (which)
+async Task AskBothForAMissingImage()
 {
-    case "missing":
-        try
-        {
-            await Fetch(new CurlRequest(HttpMethod.Get, tftp + "nope.bin"));
-        }
-        catch (CurlException e)
-        {
-            Console.WriteLine($"tftp: {e.Code} ({(int)e.Code})");
-        }
-
-        CurlResponse missing = await client.SendAsync(new CurlRequest(HttpMethod.Get, http + "nope.bin"), CancellationToken.None);
-        await missing.Body.DisposeAsync();
-        Console.WriteLine($"http: {missing.StatusCode} {missing.ReasonPhrase}");
-        return 0;
-
-    case "write":
-        // Uploads are off unless surl is started with --allow-uploads. A body to a tftp:// URL is a TFTP write,
-        // which the server refuses; an HTTP client with no login is told so.
-        try
-        {
-            await Fetch(new CurlRequest(HttpMethod.Put, tftp + "up.bin") { Body = new byte[] { 1, 2, 3 } });
-        }
-        catch (CurlException e)
-        {
-            Console.WriteLine($"tftp: {e.Code} ({(int)e.Code})");
-        }
-
-        CurlResponse put = await client.SendAsync(new CurlRequest(HttpMethod.Put, http + "up.bin") { Body = new byte[] { 1, 2, 3 } }, CancellationToken.None);
-        await put.Body.DisposeAsync();
-        Console.WriteLine($"http: {put.StatusCode} {put.ReasonPhrase}");
-        return 0;
+    await ReportTftpRefusal(new CurlRequest(HttpMethod.Get, tftpRoot + "nope.bin"));
+    await ReportHttpStatus(new CurlRequest(HttpMethod.Get, httpRoot + "nope.bin"));
 }
 
-CurlRequest overTftp = new(HttpMethod.Get, tftp + "firmware.bin");
-if (which == "blksize")
+// Uploads are off unless surl is started with --allow-uploads. A body to a tftp:// URL is a TFTP write,
+// which the server refuses; an HTTP client with no login is told so.
+async Task SendAFileToBoth()
 {
-    overTftp = new CurlRequest(HttpMethod.Get, tftp + "firmware.bin") { Tftp = new CurlTftpOptions { BlockSize = 1024 } };
+    await ReportTftpRefusal(new CurlRequest(HttpMethod.Put, tftpRoot + "up.bin") { Body = new byte[] { 1, 2, 3 } });
+    await ReportHttpStatus(new CurlRequest(HttpMethod.Put, httpRoot + "up.bin") { Body = new byte[] { 1, 2, 3 } });
 }
 
-byte[] viaTftp = await Fetch(overTftp);
-byte[] viaHttp = await Fetch(new CurlRequest(HttpMethod.Get, http + "firmware.bin"));
-Console.WriteLine($"tftp: {viaTftp.Length} bytes");
-Console.WriteLine($"http: {viaHttp.Length} bytes");
-Console.WriteLine(viaTftp.AsSpan().SequenceEqual(viaHttp) && viaTftp.AsSpan().SequenceEqual(image) ? "identical" : "different");
-return 0;
+async Task ReportTftpRefusal(CurlRequest request)
+{
+    try
+    {
+        await FetchBytes(request);
+    }
+    catch (CurlException refusal)
+    {
+        Console.WriteLine($"tftp: {refusal.Code} ({(int)refusal.Code})");
+    }
+}
+
+async Task ReportHttpStatus(CurlRequest request)
+{
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+    await response.Body.DisposeAsync();
+    Console.WriteLine($"http: {response.StatusCode} {response.ReasonPhrase}");
+}

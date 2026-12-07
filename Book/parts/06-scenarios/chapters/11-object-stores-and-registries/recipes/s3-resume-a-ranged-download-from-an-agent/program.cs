@@ -9,103 +9,193 @@
 //   refused  a range signed with a wrong secret
 #:package ModelContextProtocol.Core@2.4.0
 
+using System.Security.Cryptography;
 using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "range";
+string scenario = args.Length > 0 ? args[0] : "range";
+const int MostTries = 5;
 
 // big.bin, in the bucket media of the folder the server will serve: 4,000,000 random bytes.
-string here = Directory.GetCurrentDirectory();
+string thisFolder = Directory.GetCurrentDirectory();
 Directory.CreateDirectory(Path.Combine("store", "media"));
 Directory.CreateDirectory("dl");
-byte[] big = System.Security.Cryptography.RandomNumberGenerator.GetBytes(4_000_000);
-File.WriteAllBytes(Path.Combine("store", "media", "big.bin"), big);
+byte[] wholeObject = RandomNumberGenerator.GetBytes(4_000_000);
+File.WriteAllBytes(Path.Combine("store", "media", "big.bin"), wholeObject);
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
-// The bucket server: TLS, one account, and every connection closed cleanly once 1,500,000 bytes have gone out on it.
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
-{
-    ["listen_urls"] = new[] { "s3://127.0.0.1:0" },
-    ["arguments"] = new[] { "--directory", "store", "--cert", "server.pem", "--key", "server.key", "--user", "AKIAIOSFODNN7EXAMPLE:s3cret", "--fault", "drop;after-bytes=1500000;close=graceful" },
-});
-string id = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-int port = new Uri(started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!).Port;
-string secret = which == "refused" ? "wrong" : "s3cret";
-int cuts = 0;
+(string serverId, int port) = await StartTheBucketServer();
+string secret = scenario == "refused" ? "wrong" : "s3cret";
+int cutConnections = 0;
 
-switch (which)
+switch (scenario)
 {
     case "whole":
-        bool both = await GetRange(0, 1_999_999, "dl/part0") && await GetRange(2_000_000, 3_999_999, "dl/part1");
-        byte[] joined = [.. File.ReadAllBytes("dl/part0"), .. File.ReadAllBytes("dl/part1")];
-        Console.WriteLine($"object whole: {(both && joined.AsSpan().SequenceEqual(big) ? "yes" : "no")}");
+        await FetchBothHalves();
         break;
     case "short":
         await GetRange(1_000_000, 1_999_999, "dl/mid");
         break;
     default:
-        if (await GetRange(0, 1_999_999, "dl/part0"))
-            Console.WriteLine($"matches the object: {(File.ReadAllBytes("dl/part0").AsSpan().SequenceEqual(big.AsSpan(0, 2_000_000)) ? "yes" : "no")}");
-        // surl-mcp get_events: the server's own account, one fault_applied event for each cut connection.
-        CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
-        {
-            ["server_id"] = id, ["kinds"] = new[] { "fault_applied" },
-        });
-        var kinds = events.StructuredContent!.Value.GetProperty("events").EnumerateArray().Select(e => e.GetProperty("fault_kind").GetString()).ToList();
-        Console.WriteLine($"fault_applied events: {kinds.Count} for {cuts} cut connections, kinds: {string.Join(",", kinds.Distinct())}");
+        await FetchTheFirstHalf();
+        await ShowTheCutsTheServerCounted();
         break;
 }
 
 return 0;
+
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = thisFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+// The bucket server: TLS, one account, and every connection closed cleanly once 1,500,000 bytes have gone out on it.
+async Task<(string ServerId, int Port)> StartTheBucketServer()
+{
+    string[] serverArguments =
+    [
+        "--directory", "store",
+        "--cert", "server.pem",
+        "--key", "server.key",
+        "--user", "AKIAIOSFODNN7EXAMPLE:s3cret",
+        "--fault", "drop;after-bytes=1500000;close=graceful",
+    ];
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "s3://127.0.0.1:0" },
+        ["arguments"] = serverArguments,
+    });
+    JsonElement answer = started.StructuredContent!.Value;
+    string id = answer.GetProperty("server_id").GetString()!;
+    var boundUrl = new Uri(answer.GetProperty("bound_urls")[0].GetString()!);
+    return (id, boundUrl.Port);
+}
+
+async Task FetchBothHalves()
+{
+    // The second half is fetched only when the first arrived whole.
+    bool areBothHalvesWhole = await GetRange(0, 1_999_999, "dl/part0")
+        && await GetRange(2_000_000, 3_999_999, "dl/part1");
+    byte[] joined = [.. File.ReadAllBytes("dl/part0"), .. File.ReadAllBytes("dl/part1")];
+    bool isTheWholeObject = areBothHalvesWhole && joined.AsSpan().SequenceEqual(wholeObject);
+    Console.WriteLine($"object whole: {YesOrNo(isTheWholeObject)}");
+}
+
+async Task FetchTheFirstHalf()
+{
+    bool isWhole = await GetRange(0, 1_999_999, "dl/part0");
+    if (!isWhole)
+    {
+        return;
+    }
+
+    byte[] firstHalf = File.ReadAllBytes("dl/part0");
+    bool isTheObjectsFirstHalf = firstHalf.AsSpan().SequenceEqual(wholeObject.AsSpan(0, 2_000_000));
+    Console.WriteLine($"matches the object: {YesOrNo(isTheObjectsFirstHalf)}");
+}
+
+// surl-mcp get_events: the server's own account, one fault_applied event for each cut connection.
+async Task ShowTheCutsTheServerCounted()
+{
+    CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "fault_applied" },
+    });
+    List<string?> faultKinds = events.StructuredContent!.Value
+        .GetProperty("events")
+        .EnumerateArray()
+        .Select(e => e.GetProperty("fault_kind").GetString())
+        .ToList();
+    string distinctKinds = string.Join(",", faultKinds.Distinct());
+    Console.WriteLine($"fault_applied events: {faultKinds.Count} for {cutConnections} cut connections, kinds: {distinctKinds}");
+}
 
 // The downloader: bytes first..last into the file. Each try is one curl tool call with -r, written to a
 // file of its own and appended; after a try that ends short, the next asks only for the bytes after those
 // the file holds; at most 5 tries. An error status (-f makes it exit 22) is not a cut: it stops there.
 async Task<bool> GetRange(long first, long last, string file)
 {
+    string tryFile = file + ".try";
     File.WriteAllBytes(file, []);
-    long fetched = 0;
-    for (int tries = 0; tries < 5; tries++)
+    long bytesFetched = 0;
+    for (int tryNumber = 0; tryNumber < MostTries; tryNumber++)
     {
         long from = first + new FileInfo(file).Length;
-        if (from > last) break;
-        CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?>
+        if (from > last)
         {
-            ["args"] = new[]
-            {
-                "-s", "-f", "--max-time", "30", "--cacert", "server.pem", "--connect-to", $"::127.0.0.1:{port}",
-                "--aws-sigv4", "aws:amz:us-east-1:s3", "-u", $"AKIAIOSFODNN7EXAMPLE:{secret}",
-                "-r", $"{from}-{last}", "-o", file + ".try", "-w", "%{http_code} %{size_download}",
-                "https://media.s3.us-east-1.amazonaws.com/big.bin",
-            },
-        });
-        JsonElement run = JsonDocument.Parse(ran.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-        int exit = run.GetProperty("exitCode").GetInt32();
-        string got = run.GetProperty("standardOutput").GetProperty("content").GetString()!;
-        Console.WriteLine($"bytes={from}-{last}: {got}, exitCode {exit}");
-        if (got.StartsWith('4') || got.StartsWith('5')) return false;
-        if (exit != 0) cuts++;
-        fetched += long.Parse(got.Split(' ')[1]);
-        if (File.Exists(file + ".try"))
-        {
-            using (FileStream to = new(file, FileMode.Append)) to.Write(File.ReadAllBytes(file + ".try"));
-            File.Delete(file + ".try");
+            break;
         }
+
+        (int exitCode, string report) = await FetchOnce(from, last, tryFile);
+        Console.WriteLine($"bytes={from}-{last}: {report}, exitCode {exitCode}");
+        bool isErrorStatus = report.StartsWith('4') || report.StartsWith('5');
+        if (isErrorStatus)
+        {
+            return false;
+        }
+
+        if (exitCode != 0)
+        {
+            cutConnections++;
+        }
+
+        bytesFetched += long.Parse(report.Split(' ')[1]);
+        AppendAndDelete(tryFile, file);
     }
 
-    bool whole = first + new FileInfo(file).Length > last;
-    Console.WriteLine(whole ? $"fetched {fetched} bytes for a range of {last - first + 1}" : "gave up");
-    return whole;
+    bool isWhole = first + new FileInfo(file).Length > last;
+    string outcome = isWhole ? $"fetched {bytesFetched} bytes for a range of {last - first + 1}" : "gave up";
+    Console.WriteLine(outcome);
+    return isWhole;
 }
+
+// One try: curl's exit code, and what -w reports, the status and the bytes downloaded.
+async Task<(int ExitCode, string Report)> FetchOnce(long from, long last, string tryFile)
+{
+    string[] curlArguments =
+    [
+        "-s", "-f", "--max-time", "30",
+        "--cacert", "server.pem",
+        "--connect-to", $"::127.0.0.1:{port}",
+        "--aws-sigv4", "aws:amz:us-east-1:s3",
+        "-u", $"AKIAIOSFODNN7EXAMPLE:{secret}",
+        "-r", $"{from}-{last}",
+        "-o", tryFile,
+        "-w", "%{http_code} %{size_download}",
+        "https://media.s3.us-east-1.amazonaws.com/big.bin",
+    ];
+    CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
+    JsonElement run = JsonDocument.Parse(ran.Content.OfType<TextContentBlock>().Single().Text).RootElement;
+    int exitCode = run.GetProperty("exitCode").GetInt32();
+    string report = run.GetProperty("standardOutput").GetProperty("content").GetString()!;
+    return (exitCode, report);
+}
+
+// A cut try may leave no file at all.
+void AppendAndDelete(string tryFile, string file)
+{
+    if (!File.Exists(tryFile))
+    {
+        return;
+    }
+
+    using (var destination = new FileStream(file, FileMode.Append))
+    {
+        destination.Write(File.ReadAllBytes(tryFile));
+    }
+
+    File.Delete(tryFile);
+}
+
+string YesOrNo(bool answer) => answer ? "yes" : "no";

@@ -177,8 +177,10 @@ async Task Lookup(string name, string type, params string[] extraArguments)
         .GetString()!;
     JsonElement answer = JsonDocument.Parse(answerJson).RootElement;
     JsonElement records = answer.GetProperty("answer");
+    JsonElement exitCode = curlRun.GetProperty("exitCode");
+    JsonElement status = answer.GetProperty("status");
 
-    Console.WriteLine($"{type}: exit {curlRun.GetProperty("exitCode")}, {answer.GetProperty("status")}, {records.GetArrayLength()} records");
+    Console.WriteLine($"{type}: exit {exitCode}, {status}, {records.GetArrayLength()} records");
     foreach (JsonElement record in records.EnumerateArray())
     {
         Console.WriteLine($"  {record.GetProperty("data")}");

@@ -1,0 +1,13 @@
+<!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
+# Reflow review: reflow-csharp-06-12-directories-names-and-caches
+
+Verdict: accept with fixes
+
+All ten programs were read against the human-readable-csharp skill and against the previous version, line by line, for any change in what they do or print. In all ten, the `#:package` lines, the Surl and Curl API names, and the MCP tool and field names are unchanged. No recipe uses MSTest. No recipe.adoc names a local identifier that the reflow removed or renamed: a scripted check compared each backticked identifier in recipe.adoc with both versions of the program. All ten recipes verify against the p29 pins (`verify.py --no-write`, before and after the fixes below).
+
+1. dns-point-a-client-at-a-test-zone-in-csharp, point-at-zone.cs: fixed. The response body was read into `status`, which sits beside `response.StatusCode` in the same line and reads as the status code. Renamed it `statusPage` (the file is status.txt). Output is unchanged.
+2. ldap-provision-a-user-and-bind-as-it-from-an-agent, provision-and-bind.cs: fixed. In `PrintExportAsync`, the locals `bob` and `password` held the words "present" or "absent", and `password` read as a password. Renamed them `bobsEntry` and `passwordValue`, beside the existing `passwordAttribute`.
+3. ldap-provision-a-user-and-bind-as-it-in-csharp, provision-and-bind.cs: fixed. This is the same rename as finding 2, in the top-level export lines.
+4. redis-inspect-keys-an-app-left, program.cs: accepted, noted. The write loop used to parse every curl answer as JSON. It now parses only the refused answer in `PrintRefusal`. The program prints the same output. The only difference: a malformed answer on a successful write would no longer throw. The MCP host always answers JSON, so this does not matter.
+5. redis-check-what-an-app-cached, program.cs: accepted, noted. In `CheckSecondCallServedFromCacheAsync`, the boolean `isOriginAskedOnce` compares the request counts after the first and second calls, so it really means "the origin was not asked again". A name like `wasOriginAskedOnlyOnce` would fit the comparison better. The code is correct and only the name is loose, so it was left unchanged.
+6. All recipes: accepted. The new names `scenario`, `workingFolder`, `serverId`, `serverUrl`, the `StartHostAsync` helper shared by the agent recipes, and the `TestServer`, `RunningServer` and `TestUser` records all follow the skill. Variables now declare their types where the right-hand side is a call, and LINQ chains have one operation per line. The `for` loop with a `Stopwatch` became a `while` loop with the same order of check, break and delay. Short-circuit evaluation is kept in `wasServedFromCache` and in the `IsError` checks.
