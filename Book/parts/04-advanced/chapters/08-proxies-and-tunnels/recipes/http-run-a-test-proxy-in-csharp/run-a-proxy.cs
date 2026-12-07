@@ -7,7 +7,7 @@
 //   tunnel-outside the same through a CONNECT tunnel
 //   allowed        the same from a proxy started with --proxy-allow-origin 192.0.2.1
 //   every-origin   start a proxy with --proxy-allow-origin * and print its log
-#:package Surly.Surl.Api@0.1.17
+#:package Surly.Surl.Api@0.1.18
 #:package Surly.Curl.Api@0.4.0-preview.13
 
 using System.Text;

@@ -12,7 +12,7 @@
 //   as-is-body     as as-is, then whether part 2's body is the report unchanged
 //   header-names   the same send, then the names of every field in the message's header, in order
 //   no-login       the send with no login, then what the server answered
-#:package Surly.Surl.Api@0.1.17
+#:package Surly.Surl.Api@0.1.18
 #:package Surly.Curl.Api@0.4.0-preview.13
 
 using System.Text;

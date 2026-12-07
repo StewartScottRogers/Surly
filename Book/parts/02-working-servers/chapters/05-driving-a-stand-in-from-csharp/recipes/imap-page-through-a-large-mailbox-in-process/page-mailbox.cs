@@ -9,7 +9,7 @@
 //   limit          a page of 1001
 //   limit-zero     a page of 0
 //   empty          a mailbox with no messages
-#:package Surly.Surl.Api@0.1.17
+#:package Surly.Surl.Api@0.1.18
 #:package Surly.Curl.Api@0.4.0-preview.13
 
 using System.Text;

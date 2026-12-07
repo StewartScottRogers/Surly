@@ -7,7 +7,7 @@
 //   wrong-path     the app uploads under another name; the wait for the report times out
 //   longer-name    the app uploads a name that only starts like the report's; the wait times out
 //   no-advance     the app never uploads and the clock is never moved; only the real-time guard ends the wait
-#:package Surly.Surl.Api@0.1.17
+#:package Surly.Surl.Api@0.1.18
 #:package Surly.Curl.Api@0.4.0-preview.13
 
 using System.Diagnostics;

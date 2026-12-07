@@ -5,7 +5,7 @@
 //   (no argument)  the app mails, uploads and publishes as it should; the test passes
 //   wrong-topic    the app publishes on invoices/7 instead of orders/7
 //   strict         the server keeps its default and refuses passwords sent in clear
-#:package Surly.Surl.Api@0.1.17
+#:package Surly.Surl.Api@0.1.18
 #:package Surly.Curl.Api@0.4.0-preview.13
 
 using System.Text;

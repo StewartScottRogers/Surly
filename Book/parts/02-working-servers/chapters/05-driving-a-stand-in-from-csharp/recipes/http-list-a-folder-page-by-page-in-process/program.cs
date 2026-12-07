@@ -8,7 +8,7 @@
 //   folders   a folder with files and a subfolder
 //   cursor    files added while paging
 //   limits    limits outside 1 to 1000, and a folder that is not there
-#:package Surly.Surl.Api@0.1.17
+#:package Surly.Surl.Api@0.1.18
 
 using Surl.Api;
 

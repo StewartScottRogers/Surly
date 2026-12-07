@@ -5,7 +5,7 @@
 //   all        retry every error status, twice at most
 //   none       never retry
 // A second argument, such as "retries", prints only the lines that start with it.
-#:package Surly.Surl.Api@0.1.17
+#:package Surly.Surl.Api@0.1.18
 #:package Surly.Curl.Api@0.4.0-preview.13
 
 using System.Text;

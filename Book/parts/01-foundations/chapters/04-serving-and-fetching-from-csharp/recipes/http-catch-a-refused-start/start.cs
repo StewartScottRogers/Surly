@@ -5,7 +5,7 @@
 //   port-in-use     a second server on the port the first one bound
 //   unknown-scheme  a listen URL whose scheme Surl has no server for
 //   host-option     --version in AdditionalArguments, which is misuse, not a refusal
-#:package Surly.Surl.Api@0.1.17
+#:package Surly.Surl.Api@0.1.18
 
 using System.Net;
 using System.Net.Sockets;
