@@ -77,12 +77,14 @@ The report is consumed by another AI to generate tasks, so every finding must st
 Header: run timestamp, .NET repo commit SHA reviewed, reference curl versions, counts by severity
 for each part, and the list of protocols classified as original vs extended.
 
-Right after the header, a **Release readiness verdict** section:
-- One-line verdict (not ready / public preview / drop-in replacement).
-- Blockers table (ID + problem): every Critical, and every finding that leaks credentials or weakens security.
-- "Before claiming drop-in" table: data-loss or silent-wrong-operation findings.
+Right after the header, a **Release readiness verdict** section. It judges the .NET release on
+Part B (extended protocols, `EXT-NNN`) only. Part A (`STD-NNN`) is comparison against C curl: report
+it in full, but keep it out of the verdict line, both tables and the bar.
+- One-line verdict (not ready / public preview / ready for release).
+- Blockers table (ID + problem): every Part B Critical, and every Part B finding that leaks credentials or weakens security.
+- "Before claiming ready for release" table: Part B data-loss or silent-wrong-operation findings.
 - Strengths, and limits of the verdict (platforms tested, mocks vs real servers, untested areas).
-- The bar for "drop-in replacement": 0 Critical, 0 High, no data-loss findings, on Windows and at least one Linux build.
+- The bar for "ready for release": 0 Critical, 0 High, no data-loss findings in Part B, on Windows and at least one Linux build.
 - If an earlier report exists (in `reports/`, `reports/Done/`, or only in git history: `git log -- reports`), say which of the latest one's blockers are now fixed.
 
 **Part A, Original C curl protocols** (IDs `STD-NNN`) and **Part B, .NET extended protocols**
