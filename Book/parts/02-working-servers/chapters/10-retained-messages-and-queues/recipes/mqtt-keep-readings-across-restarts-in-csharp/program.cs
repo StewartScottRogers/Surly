@@ -23,196 +23,266 @@ using Curl.Api.Errors;
 using Surl.Api;
 using Surl.Protocol.Abstractions;
 
-string which = args.Length > 0 ? args[0] : "restart";
+const string KitchenTopic = "sensors/kitchen/temp";
+const string HallTopic = "sensors/hall/temp";
+const string OutsideTopic = "lab/kitchen/temp";
+
+string caseName = args.Length > 0 ? args[0] : "restart";
 
 // The folder the retained messages live in: it must exist before the broker starts.
-DirectoryInfo data = Directory.CreateTempSubdirectory("surl-readings-");
-string retainedFile = Path.Combine(data.FullName, ".surl", "bus", "retained");
-string lockFile = Path.Combine(data.FullName, ".surl", "lock");
-long lastSequence = 0;
+DirectoryInfo dataFolder = Directory.CreateTempSubdirectory("surl-readings-");
+string retainedFile = Path.Combine(dataFolder.FullName, ".surl", "bus", "retained");
+string lockFile = Path.Combine(dataFolder.FullName, ".surl", "lock");
+long lastSeenSequence = 0;
+
+bool isKeptOnDisk = !caseName.StartsWith("memory");
+string? brokerFolder = isKeptOnDisk ? dataFolder.FullName : null;
 
 try
 {
-    bool keep = !which.StartsWith("memory");
-    SurlServer server = await Start(keep ? data.FullName : null, which != "closed");
-
-    switch (which)
+    SurlServer broker = await StartBrokerAsync(brokerFolder, allowAnonymous: caseName != "closed");
+    return caseName switch
     {
-        case "missing":
-            try
-            {
-                await using SurlServer lost = await Start(Path.Combine(data.FullName, "nosuch"), true);
-                Console.WriteLine("started");
-            }
-            catch (SurlServerStartException refused)
-            {
-                Console.WriteLine($"exit {(int)refused.ExitCode}, could not open: {refused.Lines[0].Contains("Could not open directory")}");
-            }
-
-            await server.DisposeAsync();
-            return 0;
-        case "closed":
-            int code = 0;
-            try
-            {
-                await Publish(server, "sensors/kitchen/temp", "21.5");
-            }
-            catch (CurlException refused)
-            {
-                Console.WriteLine($"curl error {(int)refused.Code}: {refused.Message}");
-                code = (int)refused.Code;
-            }
-
-            // The folder is released before the program deletes it.
-            await server.DisposeAsync();
-            return code;
-        case "seeded":
-            // A seed is not a client's publish: the call sets the retain flag itself, and the broker writes it to disk.
-            await server.Messages.PublishAsync("sensors/kitchen/temp", Encoding.UTF8.GetBytes("21.5"), true, CancellationToken.None);
-            break;
-        case "outside":
-            await Publish(server, "lab/kitchen/temp", "22.0");
-            await Publish(server, "sensors/kitchen/temp", "21.5");
-            break;
-        default:
-            await Publish(server, "sensors/kitchen/temp", "21.5");
-            await Publish(server, "sensors/hall/temp", "19.0");
-            break;
-    }
-
-    if (which == "memory-holds")
-    {
-        await Subscribe(server, "sensors/kitchen/temp");
-        await server.DisposeAsync();
-        return 0;
-    }
-
-    if (which == "in-use")
-    {
-        try
-        {
-            await using SurlServer second = await Start(data.FullName, true);
-            Console.WriteLine("second broker: started");
-        }
-        catch (SurlServerStartException refused)
-        {
-            Console.WriteLine($"second broker: exit {(int)refused.ExitCode}, in use: {refused.Lines[0].Contains("is in use by another surl process")}");
-        }
-
-        await server.DisposeAsync();
-        return 0;
-    }
-
-    if (which == "on-disk")
-    {
-        Console.WriteLine($"running: lock {File.Exists(lockFile)}, retained {File.Exists(retainedFile)}");
-        await server.DisposeAsync();
-        Console.WriteLine($"stopped: lock {File.Exists(lockFile)}, retained {File.Exists(retainedFile)}");
-        return 0;
-    }
-
-    // The restart: stop the broker, start another on the same folder, with the same options.
-    server = await Restart(server, keep);
-
-    switch (which)
-    {
-        case "every-topic":
-            await SubscribeAll(server);
-            break;
-        case "outside":
-            Console.WriteLine($"lab/kitchen/temp, kept: {await Kept(server, "lab/kitchen/temp")}");
-            await Subscribe(server, "lab/kitchen/temp");
-            Console.WriteLine($"sensors/kitchen/temp, kept: {await Kept(server, "sensors/kitchen/temp")}");
-            break;
-        case "twice":
-            // The restarted broker keeps what is published to it: replace the hall's reading, restart again.
-            await Publish(server, "sensors/hall/temp", "20.0");
-            server = await Restart(server, keep);
-            await SubscribeAll(server);
-            break;
-        case "seeded":
-            Console.WriteLine($"sensors/kitchen/temp, kept: {await Kept(server, "sensors/kitchen/temp")}");
-            await Subscribe(server, "sensors/kitchen/temp");
-            break;
-        default:
-            await Subscribe(server, "sensors/kitchen/temp");
-            Console.WriteLine($"kept: {await Kept(server, "sensors/kitchen/temp")}");
-            break;
-    }
-
-    await server.DisposeAsync();
-    return 0;
+        "missing" => await StartOnMissingFolderAsync(broker),
+        "closed" => await PublishToClosedBrokerAsync(broker),
+        _ => await PublishRestartAndReadAsync(broker),
+    };
 }
 finally
 {
-    data.Delete(true);
+    dataFolder.Delete(true);
+}
+
+async Task<int> StartOnMissingFolderAsync(SurlServer broker)
+{
+    try
+    {
+        await using SurlServer neverStarted = await StartBrokerAsync(Path.Combine(dataFolder.FullName, "nosuch"), allowAnonymous: true);
+        Console.WriteLine("started");
+    }
+    catch (SurlServerStartException refusal)
+    {
+        bool couldNotOpen = refusal.Lines[0].Contains("Could not open directory");
+        Console.WriteLine($"exit {(int)refusal.ExitCode}, could not open: {couldNotOpen}");
+    }
+
+    await broker.DisposeAsync();
+    return 0;
+}
+
+async Task<int> PublishToClosedBrokerAsync(SurlServer broker)
+{
+    int curlErrorCode = 0;
+    try
+    {
+        await PublishAsClientAsync(broker, KitchenTopic, "21.5");
+    }
+    catch (CurlException refusal)
+    {
+        curlErrorCode = (int)refusal.Code;
+        Console.WriteLine($"curl error {curlErrorCode}: {refusal.Message}");
+    }
+
+    // The folder is released before the program deletes it.
+    await broker.DisposeAsync();
+    return curlErrorCode;
+}
+
+async Task<int> PublishRestartAndReadAsync(SurlServer broker)
+{
+    await PublishReadingsAsync(broker);
+
+    switch (caseName)
+    {
+        case "memory-holds":
+            await SubscribeAndShowAsync(broker, KitchenTopic);
+            await broker.DisposeAsync();
+            return 0;
+        case "in-use":
+            await StartSecondBrokerOnFolderAsync();
+            await broker.DisposeAsync();
+            return 0;
+        case "on-disk":
+            await ShowFilesWhileRunningAndStoppedAsync(broker);
+            return 0;
+    }
+
+    // The restart: stop the broker, start another on the same folder, with the same options.
+    SurlServer restarted = await RestartAsync(broker);
+
+    if (caseName == "twice")
+    {
+        // The restarted broker keeps what is published to it: replace the hall's reading, restart again.
+        await PublishAsClientAsync(restarted, HallTopic, "20.0");
+        restarted = await RestartAsync(restarted);
+    }
+
+    await ReadAfterRestartAsync(restarted);
+    await restarted.DisposeAsync();
+    return 0;
+}
+
+async Task PublishReadingsAsync(SurlServer broker)
+{
+    switch (caseName)
+    {
+        case "seeded":
+            // A seed is not a client's publish: the call sets the retain flag itself, and the broker writes it to disk.
+            byte[] payload = Encoding.UTF8.GetBytes("21.5");
+            await broker.Messages.PublishAsync(KitchenTopic, payload, true, CancellationToken.None);
+            break;
+        case "outside":
+            await PublishAsClientAsync(broker, OutsideTopic, "22.0");
+            await PublishAsClientAsync(broker, KitchenTopic, "21.5");
+            break;
+        default:
+            await PublishAsClientAsync(broker, KitchenTopic, "21.5");
+            await PublishAsClientAsync(broker, HallTopic, "19.0");
+            break;
+    }
+}
+
+async Task ReadAfterRestartAsync(SurlServer broker)
+{
+    switch (caseName)
+    {
+        case "every-topic":
+        case "twice":
+            await SubscribeToEveryTopicAsync(broker);
+            break;
+        case "outside":
+            Console.WriteLine($"{OutsideTopic}, kept: {await DescribeRetainedMessageAsync(broker, OutsideTopic)}");
+            await SubscribeAndShowAsync(broker, OutsideTopic);
+            Console.WriteLine($"{KitchenTopic}, kept: {await DescribeRetainedMessageAsync(broker, KitchenTopic)}");
+            break;
+        case "seeded":
+            Console.WriteLine($"{KitchenTopic}, kept: {await DescribeRetainedMessageAsync(broker, KitchenTopic)}");
+            await SubscribeAndShowAsync(broker, KitchenTopic);
+            break;
+        default:
+            await SubscribeAndShowAsync(broker, KitchenTopic);
+            Console.WriteLine($"kept: {await DescribeRetainedMessageAsync(broker, KitchenTopic)}");
+            break;
+    }
+}
+
+async Task StartSecondBrokerOnFolderAsync()
+{
+    try
+    {
+        await using SurlServer secondBroker = await StartBrokerAsync(dataFolder.FullName, allowAnonymous: true);
+        Console.WriteLine("second broker: started");
+    }
+    catch (SurlServerStartException refusal)
+    {
+        bool isFolderInUse = refusal.Lines[0].Contains("is in use by another surl process");
+        Console.WriteLine($"second broker: exit {(int)refusal.ExitCode}, in use: {isFolderInUse}");
+    }
+}
+
+async Task ShowFilesWhileRunningAndStoppedAsync(SurlServer broker)
+{
+    Console.WriteLine($"running: lock {File.Exists(lockFile)}, retained {File.Exists(retainedFile)}");
+    await broker.DisposeAsync();
+    Console.WriteLine($"stopped: lock {File.Exists(lockFile)}, retained {File.Exists(retainedFile)}");
 }
 
 // The same options every time; the folder is what is kept. RecordExchanges lets the test wait for the broker.
-async Task<SurlServer> Start(string? folder, bool anonymous)
+async Task<SurlServer> StartBrokerAsync(string? folder, bool allowAnonymous)
 {
-    var options = new SurlServerOptions
+    var brokerOptions = new SurlServerOptions
     {
         ListenUrls = { "mqtt://127.0.0.1:0" },
-        AllowAnonymous = anonymous,
+        AllowAnonymous = allowAnonymous,
         RecordExchanges = true,
         DataDirectory = folder,
     };
-    options.Topics.Add("sensors/#;retain");
-    return await SurlServer.StartAsync(options);
+    brokerOptions.Topics.Add("sensors/#;retain");
+    return await SurlServer.StartAsync(brokerOptions);
 }
 
 // A restart: the old broker is disposed, which releases the folder, and the new one is a new server with its own port
 // and its own record of events, so the sequence the test waits after starts again at zero.
-async Task<SurlServer> Restart(SurlServer old, bool folderKept)
+async Task<SurlServer> RestartAsync(SurlServer oldBroker)
 {
-    await old.DisposeAsync();
-    lastSequence = 0;
-    return await Start(folderKept ? data.FullName : null, true);
+    await oldBroker.DisposeAsync();
+    lastSeenSequence = 0;
+    return await StartBrokerAsync(brokerFolder, allowAnonymous: true);
 }
 
 // The app's publish, as a client sends it: Curl.Api publishes with the retain flag clear. It gets no answer at QoS 0,
 // so the test waits for the broker to record the end of the exchange, with a bound that only a failure reaches,
 // before it stops the broker.
-async Task Publish(SurlServer broker, string topic, string reading)
+async Task PublishAsClientAsync(SurlServer broker, string topic, string reading)
 {
     await using CurlClient client = CurlClient.Create();
-    var request = new CurlRequest(HttpMethod.Post, $"{broker.BoundUrl}{topic}") { Body = CurlContent.FromBytes(Encoding.UTF8.GetBytes(reading)) };
-    CurlResponse sent = await client.SendAsync(request, CancellationToken.None);
+    var publish = new CurlRequest(HttpMethod.Post, $"{broker.BoundUrl}{topic}")
+    {
+        Body = CurlContent.FromBytes(Encoding.UTF8.GetBytes(reading)),
+    };
+    CurlResponse sent = await client.SendAsync(publish, CancellationToken.None);
     await sent.Body.DisposeAsync();
-    SurlEvent ended = await broker.WaitForEventAsync(
-        new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded, AfterSequence = lastSequence }, TimeSpan.FromSeconds(10));
-    lastSequence = ended.Sequence;
+
+    var exchangeEndedQuery = new SurlEventQuery
+    {
+        Kind = SurlEventKind.ExchangeEnded,
+        AfterSequence = lastSeenSequence,
+    };
+    SurlEvent exchangeEnded = await broker.WaitForEventAsync(exchangeEndedQuery, TimeSpan.FromSeconds(10));
+    lastSeenSequence = exchangeEnded.Sequence;
 }
 
 // A subscriber: a GET of the topic's URL answers every retained message, as the topic's two-byte length, the topic
 // and the text, and returns by itself once they are sent.
-async Task<string> Read(SurlServer broker, string path)
+async Task<string> SubscribeAsync(SurlServer broker, string topicInUrl)
 {
     await using CurlClient client = CurlClient.Create();
-    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{broker.BoundUrl}{path}"), CancellationToken.None);
+    var subscription = new CurlRequest(HttpMethod.Get, $"{broker.BoundUrl}{topicInUrl}");
+    CurlResponse response = await client.SendAsync(subscription, CancellationToken.None);
     await using Stream body = response.Body;
-    using var bytes = new MemoryStream();
-    await body.CopyToAsync(bytes);
-    return Encoding.UTF8.GetString(bytes.ToArray());
+    using var bodyBytes = new MemoryStream();
+    await body.CopyToAsync(bodyBytes);
+    return Encoding.UTF8.GetString(bodyBytes.ToArray());
 }
 
-async Task Subscribe(SurlServer broker, string topic)
+async Task SubscribeAndShowAsync(SurlServer broker, string topic)
 {
-    string text = await Read(broker, topic);
-    Console.WriteLine($"{topic}: subscriber reads {(text.Length == 0 ? "nothing" : text[(2 + topic.Length)..])}");
+    string subscriberOutput = await SubscribeAsync(broker, topic);
+    Console.WriteLine($"{topic}: subscriber reads {ReadingAfterTopic(subscriberOutput, topic)}");
 }
 
 // A subscription to sensors/#, which is sensors/%23 in a URL: every kept topic, one after the other.
-async Task SubscribeAll(SurlServer broker)
+async Task SubscribeToEveryTopicAsync(SurlServer broker)
 {
-    string text = await Read(broker, "sensors/%23");
-    Console.WriteLine($"sensors/#: {text.Length} bytes, hall {text.Contains("\u0011sensors/hall/temp" + (which == "twice" ? "20.0" : "19.0"))}, kitchen {text.Contains("\u0014sensors/kitchen/temp21.5")}");
+    string subscriberOutput = await SubscribeAsync(broker, "sensors/%23");
+    string hallReading = caseName == "twice" ? "20.0" : "19.0";
+    // Each message starts with its topic's length: 17 (\u0011) for the hall's topic, 20 (\u0014) for the kitchen's.
+    bool hasHallReading = subscriberOutput.Contains("\u0011sensors/hall/temp" + hallReading);
+    bool hasKitchenReading = subscriberOutput.Contains("\u0014sensors/kitchen/temp21.5");
+    Console.WriteLine($"sensors/#: {subscriberOutput.Length} bytes, hall {hasHallReading}, kitchen {hasKitchenReading}");
 }
 
 // What the broker holds for a topic, read from its store with no client: null when nothing is kept.
-async Task<string> Kept(SurlServer broker, string topic)
+async Task<string> DescribeRetainedMessageAsync(SurlServer broker, string topic)
 {
-    SurlRetainedMessage? kept = await broker.Messages.ReadRetainedAsync(topic, CancellationToken.None);
-    return kept is null ? "nothing" : $"{Encoding.UTF8.GetString(kept.Payload.Span)} at QoS {kept.QualityOfService}";
+    SurlRetainedMessage? retainedMessage = await broker.Messages.ReadRetainedAsync(topic, CancellationToken.None);
+    if (retainedMessage is null)
+    {
+        return "nothing";
+    }
+
+    string reading = Encoding.UTF8.GetString(retainedMessage.Payload.Span);
+    return $"{reading} at QoS {retainedMessage.QualityOfService}";
+}
+
+// Nothing sent reads as nothing; otherwise the reading follows the two-byte length and the topic.
+static string ReadingAfterTopic(string subscriberOutput, string topic)
+{
+    if (subscriberOutput.Length == 0)
+    {
+        return "nothing";
+    }
+
+    int readingStart = 2 + topic.Length;
+    return subscriberOutput[readingStart..];
 }

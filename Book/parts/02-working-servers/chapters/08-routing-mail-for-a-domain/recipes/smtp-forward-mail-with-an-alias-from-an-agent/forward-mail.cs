@@ -19,123 +19,87 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "forward";
+string scenario = args.Length > 0 ? args[0] : "forward";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
-// SMTP and IMAP over one mail store for example.com: the form's mailbox, Ann's and Bob's, and one alias.
-string alias = which switch
-{
-    "also-mailbox" => "ann@example.com=bob@example.com",
-    "no-mailbox" => "support@example.com=anne@example.com",
-    "outside" => "support@example.com=ann@elsewhere.org",
-    _ => "support@example.com=ann@example.com,bob@example.com",
-};
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
-{
-    ["listen_urls"] = new[] { "smtp://127.0.0.1:0", "imap://127.0.0.1:0" },
-    ["arguments"] = new[]
-    {
-        "--mail-domain", "example.com",
-        "--mailbox", "form@example.com:formpass", "--mailbox", "ann@example.com:annpass", "--mailbox", "bob@example.com:bobpass",
-        "--mail-alias", alias,
-    },
-});
+CallToolResult started = await StartMailServerAsync(surl, AliasFor(scenario));
 if (started.IsError == true)
 {
-    JsonElement refused = started.StructuredContent!.Value;
-    Console.WriteLine($"start_server refused: {refused.GetProperty("exit_code")} {refused.GetProperty("exit_code_name")}: {refused.GetProperty("lines")[0]}");
+    JsonElement refusal = started.StructuredContent!.Value;
+    Console.WriteLine($"start_server refused: {refusal.GetProperty("exit_code")} {refusal.GetProperty("exit_code_name")}: {refusal.GetProperty("lines")[0]}");
     return 2;
 }
 
 JsonElement server = started.StructuredContent!.Value;
-string id = server.GetProperty("server_id").GetString()!;
-string smtp = server.GetProperty("bound_urls")[0].GetString()!;
-string imap = server.GetProperty("bound_urls")[1].GetString()!;
-long seen = 0;
+string serverId = server.GetProperty("server_id").GetString()!;
+string smtpUrl = server.GetProperty("bound_urls")[0].GetString()!;
+string imapUrl = server.GetProperty("bound_urls")[1].GetString()!;
+long lastSequence = 0;
 
-if (which == "login")
+if (scenario == "login")
 {
     // An alias is an address, not an account: the server has no login for it.
-    JsonElement denied = await Curl("-u", "support@example.com:annpass", imap + "INBOX?ALL");
+    JsonElement denied = await RunCurlAsync(curl, "-u", "support@example.com:annpass", imapUrl + "INBOX?ALL");
     Console.WriteLine($"login as support@example.com: curl exit {denied.GetProperty("exitCode")}");
     return 0;
 }
 
 // The form mails support@ (and, in one-copy, ann@ as well), or the test seeds the store through the alias.
-if (which == "seed")
+if (scenario == "seed")
 {
-    await surl.CallToolAsync("seed_mail", new Dictionary<string, object?>
-    {
-        ["server_id"] = id, ["to"] = "support@example.com",
-        ["message"] = "From: form@example.com\r\nTo: support@example.com\r\nSubject: Cannot log in\r\n\r\nPlease reset my password.\r\n",
-    });
+    await SeedHelpRequestAsync(surl, serverId);
 }
 else
 {
-    Console.WriteLine($"support@: curl exit {await Send("support@example.com")}");
+    Console.WriteLine($"support@: curl exit {await SendAsFormAsync("support@example.com")}");
 }
 
 // Delivery is asynchronous: each delivery is a store_changed event, and the program waits for two, with a bound.
-List<string> first = await Delivered(2);
-Console.WriteLine($"delivered: {string.Join(", ", first.Order())}");
+List<string> firstDeliveries = await WaitForDeliveriesAsync(2);
+Console.WriteLine($"delivered: {string.Join(", ", firstDeliveries.Order())}");
 
-if (which == "one-copy")
+if (scenario == "one-copy")
 {
-    Console.WriteLine($"support@ and ann@: curl exit {await Send("support@example.com", "ann@example.com")}");
+    Console.WriteLine($"support@ and ann@: curl exit {await SendAsFormAsync("support@example.com", "ann@example.com")}");
 
     // Deliveries happen in order. A marker for the form, delivered last, shows nothing is still on its way.
-    Console.WriteLine($"marker: curl exit {await Send("form@example.com")}");
-    List<string> more = await Delivered(3);
-    Console.WriteLine($"then delivered: {string.Join(", ", more.Take(2).Order())}, {more[2]}");
+    Console.WriteLine($"marker: curl exit {await SendAsFormAsync("form@example.com")}");
+    List<string> laterDeliveries = await WaitForDeliveriesAsync(3);
+    string copiesToPeople = string.Join(", ", laterDeliveries.Take(2).Order());
+    Console.WriteLine($"then delivered: {copiesToPeople}, {laterDeliveries[2]}");
 }
 
-if (which == "quiet")
+if (scenario == "quiet")
 {
-    // Nothing else is coming, so this wait runs out its bound.
-    CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
-    {
-        ["server_id"] = id, ["kinds"] = new[] { "store_changed" }, ["store"] = "mail", ["after_sequence"] = seen, ["timeout_ms"] = 1000,
-    });
-    bool timedOut = waited.StructuredContent!.Value.TryGetProperty("timed_out", out JsonElement flag) && flag.GetBoolean();
-    Console.WriteLine($"third delivery: timed_out {timedOut}, tool error {waited.IsError == true}");
+    await PrintThirdDeliveryTimeoutAsync(surl, serverId, lastSequence);
     return 0;
 }
 
 // The test: what each mailbox holds, read with surl-mcp's message tools.
-switch (which)
+switch (scenario)
 {
     case "to-field":
-        string copy = await Text("ann@example.com", 1);
-        Console.WriteLine(copy.Split("\r\n").First(l => l.StartsWith("To: ")));
-        Console.WriteLine($"mentions ann or bob: {copy.Contains("ann@example.com") || copy.Contains("bob@example.com")}");
+        await PrintStoredCopyRecipientAsync(surl, serverId);
         break;
     case "sender":
-        Console.WriteLine($"form@example.com holds {await Count("form@example.com")}");
+        Console.WriteLine($"form@example.com holds {await CountInboxMessagesAsync(surl, serverId, "form@example.com")}");
         break;
     case "one-copy":
         foreach (string owner in new[] { "ann@example.com", "bob@example.com", "form@example.com" })
         {
-            Console.WriteLine($"{owner} holds {await Count(owner)}");
+            Console.WriteLine($"{owner} holds {await CountInboxMessagesAsync(surl, serverId, owner)}");
         }
 
         break;
     default:
         foreach (string owner in new[] { "ann@example.com", "bob@example.com" })
         {
-            string text = await Text(owner, 1);
-            Console.WriteLine($"{owner}: {text.Split("\r\n").First(l => l.StartsWith("Subject: "))["Subject: ".Length..]}");
+            string messageText = await ReadInboxMessageAsync(surl, serverId, owner, 1);
+            Console.WriteLine($"{owner}: {SubjectOf(messageText)}");
         }
 
         break;
@@ -143,59 +107,163 @@ switch (which)
 
 return 0;
 
-// One mail as the form, with curl's own arguments; the answer is JSON text, and -s keeps the progress meter out.
-async Task<JsonElement> Curl(params string[] arguments)
+async Task<int> SendAsFormAsync(params string[] recipients)
 {
-    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = arguments.Prepend("-s").ToArray() });
-    return JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement.Clone();
-}
-
-async Task<int> Send(params string[] to)
-{
-    string[] rcpt = to.SelectMany(t => new[] { "--mail-rcpt", t }).ToArray();
-    JsonElement sent = await Curl(["-u", "form@example.com:formpass", "--mail-from", "form@example.com", .. rcpt, "-T", "help.eml", smtp + "example.com"]);
+    string[] recipientArguments = recipients
+        .SelectMany(recipient => new[] { "--mail-rcpt", recipient })
+        .ToArray();
+    JsonElement sent = await RunCurlAsync(curl, ["-u", "form@example.com:formpass", "--mail-from", "form@example.com", .. recipientArguments, "-T", "help.eml", smtpUrl + "example.com"]);
     return sent.GetProperty("exitCode").GetInt32();
 }
 
 // Waits, with a bound, for deliveries until this many have come in all, and returns their names in order.
-async Task<List<string>> Delivered(int count)
+async Task<List<string>> WaitForDeliveriesAsync(int expectedCount)
 {
-    var names = new List<string>();
-    while (names.Count < count)
+    var deliveredNames = new List<string>();
+    while (deliveredNames.Count < expectedCount)
     {
-        CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
+        JsonElement answer = await WaitForStoreChangeAsync(surl, serverId, lastSequence, timeoutMilliseconds: 10000);
+        bool hasTimedOut = answer.TryGetProperty("timed_out", out _);
+        if (hasTimedOut)
         {
-            ["server_id"] = id, ["kinds"] = new[] { "store_changed" }, ["store"] = "mail", ["after_sequence"] = seen, ["timeout_ms"] = 10000,
-        });
-        JsonElement answer = waited.StructuredContent!.Value;
-        if (answer.TryGetProperty("timed_out", out _))
-        {
-            Console.WriteLine($"only {names.Count} of {count} deliveries within 10 s");
+            Console.WriteLine($"only {deliveredNames.Count} of {expectedCount} deliveries within 10 s");
             Environment.Exit(1);
         }
 
-        JsonElement e = answer.GetProperty("event");
-        seen = e.GetProperty("sequence").GetInt64();
-        names.Add(e.GetProperty("name").GetString()!);
+        JsonElement delivery = answer.GetProperty("event");
+        lastSequence = delivery.GetProperty("sequence").GetInt64();
+        deliveredNames.Add(delivery.GetProperty("name").GetString()!);
     }
 
-    return names;
+    return deliveredNames;
 }
 
-async Task<int> Count(string owner)
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
+{
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
+
+static string AliasFor(string scenario)
+{
+    return scenario switch
+    {
+        "also-mailbox" => "ann@example.com=bob@example.com",
+        "no-mailbox" => "support@example.com=anne@example.com",
+        "outside" => "support@example.com=ann@elsewhere.org",
+        _ => "support@example.com=ann@example.com,bob@example.com",
+    };
+}
+
+// SMTP and IMAP over one mail store for example.com: the form's mailbox, Ann's and Bob's, and one alias.
+static async Task<CallToolResult> StartMailServerAsync(McpClient surl, string alias)
+{
+    return await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "smtp://127.0.0.1:0", "imap://127.0.0.1:0" },
+        ["arguments"] = new[]
+        {
+            "--mail-domain", "example.com",
+            "--mailbox", "form@example.com:formpass",
+            "--mailbox", "ann@example.com:annpass",
+            "--mailbox", "bob@example.com:bobpass",
+            "--mail-alias", alias,
+        },
+    });
+}
+
+static async Task SeedHelpRequestAsync(McpClient surl, string serverId)
+{
+    await surl.CallToolAsync("seed_mail", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["to"] = "support@example.com",
+        ["message"] = "From: form@example.com\r\nTo: support@example.com\r\nSubject: Cannot log in\r\n\r\nPlease reset my password.\r\n",
+    });
+}
+
+static async Task<JsonElement> WaitForStoreChangeAsync(McpClient surl, string serverId, long afterSequence, int timeoutMilliseconds)
+{
+    CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "store_changed" },
+        ["store"] = "mail",
+        ["after_sequence"] = afterSequence,
+        ["timeout_ms"] = timeoutMilliseconds,
+    });
+    return waited.StructuredContent!.Value;
+}
+
+// Nothing else is coming, so this wait runs out its bound.
+static async Task PrintThirdDeliveryTimeoutAsync(McpClient surl, string serverId, long afterSequence)
+{
+    CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "store_changed" },
+        ["store"] = "mail",
+        ["after_sequence"] = afterSequence,
+        ["timeout_ms"] = 1000,
+    });
+    bool hasTimedOut = waited.StructuredContent!.Value.TryGetProperty("timed_out", out JsonElement timedOutFlag)
+        && timedOutFlag.GetBoolean();
+    bool isToolError = waited.IsError == true;
+    Console.WriteLine($"third delivery: timed_out {hasTimedOut}, tool error {isToolError}");
+}
+
+static async Task PrintStoredCopyRecipientAsync(McpClient surl, string serverId)
+{
+    string storedCopy = await ReadInboxMessageAsync(surl, serverId, "ann@example.com", 1);
+    string toHeader = storedCopy
+        .Split("\r\n")
+        .First(header => header.StartsWith("To: "));
+    bool doesMentionAnnOrBob = storedCopy.Contains("ann@example.com") || storedCopy.Contains("bob@example.com");
+    Console.WriteLine(toHeader);
+    Console.WriteLine($"mentions ann or bob: {doesMentionAnnOrBob}");
+}
+
+static string SubjectOf(string messageText)
+{
+    string subjectHeader = messageText
+        .Split("\r\n")
+        .First(header => header.StartsWith("Subject: "));
+    return subjectHeader["Subject: ".Length..];
+}
+
+static async Task<int> CountInboxMessagesAsync(McpClient surl, string serverId, string owner)
 {
     CallToolResult listed = await surl.CallToolAsync("list_messages", new Dictionary<string, object?>
     {
-        ["server_id"] = id, ["owner"] = owner, ["mailbox"] = "INBOX",
+        ["server_id"] = serverId,
+        ["owner"] = owner,
+        ["mailbox"] = "INBOX",
     });
     return listed.StructuredContent!.Value.GetProperty("messages").GetArrayLength();
 }
 
-async Task<string> Text(string owner, long uid)
+static async Task<string> ReadInboxMessageAsync(McpClient surl, string serverId, string owner, long uid)
 {
     CallToolResult read = await surl.CallToolAsync("read_message", new Dictionary<string, object?>
     {
-        ["server_id"] = id, ["owner"] = owner, ["mailbox"] = "INBOX", ["uid"] = uid,
+        ["server_id"] = serverId,
+        ["owner"] = owner,
+        ["mailbox"] = "INBOX",
+        ["uid"] = uid,
     });
     return read.StructuredContent!.Value.GetProperty("text").GetString()!;
+}
+
+// One mail as the form, with curl's own arguments; the answer is JSON text, and -s keeps the progress meter out.
+static async Task<JsonElement> RunCurlAsync(McpClient curl, params string[] arguments)
+{
+    string[] silentArguments = ["-s", .. arguments];
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = silentArguments });
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerText).RootElement.Clone();
 }

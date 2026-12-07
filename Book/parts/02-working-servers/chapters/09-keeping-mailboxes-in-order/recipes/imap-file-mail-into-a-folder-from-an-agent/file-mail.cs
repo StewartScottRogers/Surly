@@ -17,147 +17,209 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string mode = args.Length > 0 ? args[0] : "file";
+const string Owner = "ann@example.com";
+const string OwnerCredentials = "ann@example.com:annpass";
+string caseName = args.Length > 0 ? args[0] : "file";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
-// IMAP on a free port, example.com, one mailbox.
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
-{
-    ["listen_urls"] = new[] { "imap://127.0.0.1:0" },
-    ["arguments"] = new[] { "--mail-domain", "example.com", "--mailbox", "ann@example.com:annpass" },
-});
-string id = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string imap = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
-const string Ann = "ann@example.com:annpass";
+JsonElement startedServer = await StartImapServerAsync(surl);
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string imapUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 
-// Three orders into ann's INBOX, each waited for, with a bound, by its delivery event.
-for (int n = 1; n <= 3; n++)
+for (int orderNumber = 1; orderNumber <= 3; orderNumber++)
 {
-    await surl.CallToolAsync("seed_mail", new Dictionary<string, object?>
+    bool hasArrived = await SeedOrderAsync(orderNumber);
+    if (!hasArrived)
     {
-        ["server_id"] = id, ["to"] = "ann@example.com",
-        ["message"] = $"From: shop@example.com\r\nTo: ann@example.com\r\nSubject: Order {n} shipped\r\n\r\nOn its way.\r\n",
-    });
-    CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
-    {
-        ["server_id"] = id, ["kinds"] = new[] { "store_changed" }, ["store"] = "mail",
-        ["name"] = $"ann@example.com/INBOX/;UID={n}", ["timeout_ms"] = 10000,
-    });
-    if (!waited.StructuredContent!.Value.TryGetProperty("event", out _))
-    {
-        Console.WriteLine($"message {n} never arrived");
+        Console.WriteLine($"message {orderNumber} never arrived");
         return 1;
     }
 }
 
-// The server's own view: how many messages each folder holds.
-async Task<string> Counts()
-{
-    CallToolResult boxes = await surl.CallToolAsync("list_mailboxes", new Dictionary<string, object?> { ["server_id"] = id, ["owner"] = "ann@example.com" });
-    return string.Join(", ", boxes.StructuredContent!.Value.GetProperty("mailboxes").EnumerateArray()
-        .Select(m => $"{m.GetProperty("name").GetString()} {m.GetProperty("message_count")}"));
-}
-
-// The curl tool runs curl's own arguments and answers in text that is JSON; -s -S keeps only errors.
-async Task<JsonElement> Curl(params string[] arguments)
-{
-    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = arguments.Prepend("-S").Prepend("-s").ToArray() });
-    return JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement.Clone();
-}
-
-string Out(JsonElement answer) => answer.GetProperty("standardOutput").GetProperty("content").GetString()!.Trim();
-
-// One IMAP command with -X; the folder in the URL is selected first. -v adds the server's replies to stderr.
-Task<JsonElement> Command(string folder, string text) => Curl("-u", Ann, "-X", text, imap + folder);
-
-// A refusal is curl's exit code and the server's tagged reply, read from -v.
-async Task Refused(string folder, string text)
-{
-    JsonElement failed = await Curl("-v", "-u", Ann, "-X", text, imap + folder);
-    string reply = failed.GetProperty("standardError").GetProperty("content").GetString()!
-        .Split('\n').Select(l => l.Trim()).First(l => l.StartsWith("< A00") && (l.Contains(" NO ") || l.Contains(" BAD ")));
-    Console.WriteLine($"{text}: curl exit {failed.GetProperty("exitCode")}, {reply}");
-}
-
-switch (mode)
+switch (caseName)
 {
     case "exists":
-        await Command("", "CREATE Archive");
-        await Refused("", "CREATE Archive");
-        Console.WriteLine($"folders: {await Counts()}");
+        await SendCommandAsync("", "CREATE Archive");
+        await ReportRefusalAsync("", "CREATE Archive");
+        Console.WriteLine($"folders: {await DescribeFolderCountsAsync()}");
         return 0;
 
     case "no-folder":
-        await Refused("INBOX", "COPY 1 Nowhere");
-        Console.WriteLine($"folders: {await Counts()}");
+        await ReportRefusalAsync("INBOX", "COPY 1 Nowhere");
+        Console.WriteLine($"folders: {await DescribeFolderCountsAsync()}");
         return 0;
 
     case "no-message":
-        await Command("", "CREATE Archive");
-        await Refused("INBOX", "COPY 9 Archive");
-        Console.WriteLine($"folders: {await Counts()}");
+        await SendCommandAsync("", "CREATE Archive");
+        await ReportRefusalAsync("INBOX", "COPY 9 Archive");
+        Console.WriteLine($"folders: {await DescribeFolderCountsAsync()}");
         return 0;
 }
 
-await Command("", "CREATE Archive");
+await SendCommandAsync("", "CREATE Archive");
 
-switch (mode)
+switch (caseName)
 {
     case "keeps":
-        await Command("INBOX", "COPY 2 Archive");
-        Console.WriteLine($"after COPY 2: {await Counts()}");
+        await SendCommandAsync("INBOX", "COPY 2 Archive");
+        Console.WriteLine($"after COPY 2: {await DescribeFolderCountsAsync()}");
         return 0;
 
     case "flags":
-        await Command("INBOX", @"STORE 2 +FLAGS (\Flagged)");
-        await Command("INBOX", "COPY 2 Archive");
-        Console.WriteLine($"FLAGGED in Archive: {Out(await Curl("-u", Ann, imap + "Archive?FLAGGED"))}");
-        Console.WriteLine($"FLAGGED in INBOX: {Out(await Curl("-u", Ann, imap + "INBOX?FLAGGED"))}");
+        await SendCommandAsync("INBOX", @"STORE 2 +FLAGS (\Flagged)");
+        await SendCommandAsync("INBOX", "COPY 2 Archive");
+        Console.WriteLine($"FLAGGED in Archive: {await ReadCurlOutputAsync("-u", OwnerCredentials, imapUrl + "Archive?FLAGGED")}");
+        Console.WriteLine($"FLAGGED in INBOX: {await ReadCurlOutputAsync("-u", OwnerCredentials, imapUrl + "INBOX?FLAGGED")}");
         return 0;
 
     case "move":
-        Console.WriteLine($"before: {await Counts()}");
-        JsonElement moved = await Curl("-v", "-u", Ann, "-X", "MOVE 1 Archive", imap + "INBOX");
-        Console.WriteLine($"MOVE 1 Archive: {moved.GetProperty("standardError").GetProperty("content").GetString()!.Split('\n').Select(l => l.Trim()).First(l => l.EndsWith("OK MOVE completed"))}");
-        Console.WriteLine($"after MOVE 1: {await Counts()}");
+        Console.WriteLine($"before: {await DescribeFolderCountsAsync()}");
+        JsonElement moved = await RunCurlAsync("-v", "-u", OwnerCredentials, "-X", "MOVE 1 Archive", imapUrl + "INBOX");
+        string moveReply = FindVerboseLine(moved, line => line.EndsWith("OK MOVE completed"));
+        Console.WriteLine($"MOVE 1 Archive: {moveReply}");
+        Console.WriteLine($"after MOVE 1: {await DescribeFolderCountsAsync()}");
         return 0;
 }
 
 // The filing itself: copy order 1, mark the original deleted, expunge it.
-await Command("INBOX", "COPY 1 Archive");
-Console.WriteLine($"copied: {await Counts()}");
-Console.WriteLine($"STORE: {Out(await Command("INBOX", @"STORE 1 +FLAGS (\Deleted)"))}");
+await SendCommandAsync("INBOX", "COPY 1 Archive");
+Console.WriteLine($"copied: {await DescribeFolderCountsAsync()}");
+JsonElement stored = await SendCommandAsync("INBOX", @"STORE 1 +FLAGS (\Deleted)");
+Console.WriteLine($"STORE: {StandardOutput(stored)}");
 
-if (mode == "deleted")
+if (caseName == "deleted")
 {
-    CallToolResult listed = await surl.CallToolAsync("list_messages", new Dictionary<string, object?>
-    {
-        ["server_id"] = id, ["owner"] = "ann@example.com", ["mailbox"] = "INBOX",
-    });
-    JsonElement first = listed.StructuredContent!.Value.GetProperty("messages")[0];
-    Console.WriteLine($"DELETED in INBOX: {Out(await Curl("-u", Ann, imap + "INBOX?DELETED"))}");
-    Console.WriteLine($"list_messages UID {first.GetProperty("uid")}: {string.Join(" ", first.GetProperty("flags").EnumerateArray().Select(f => f.GetString()))}");
-    Console.WriteLine($"marked: {await Counts()}");
+    await ReportMarkedButNotExpungedAsync();
     return 0;
 }
 
-Console.WriteLine($"EXPUNGE: {Out(await Command("INBOX", "EXPUNGE"))}");
-Console.WriteLine($"filed: {await Counts()}");
-if (mode == "expunge")
+JsonElement expunged = await SendCommandAsync("INBOX", "EXPUNGE");
+Console.WriteLine($"EXPUNGE: {StandardOutput(expunged)}");
+Console.WriteLine($"filed: {await DescribeFolderCountsAsync()}");
+if (caseName == "expunge")
 {
-    Console.WriteLine($"STATUS: {Out(await Command("", "STATUS INBOX (MESSAGES UIDNEXT)"))}");
+    JsonElement status = await SendCommandAsync("", "STATUS INBOX (MESSAGES UIDNEXT)");
+    Console.WriteLine($"STATUS: {StandardOutput(status)}");
 }
 
 return 0;
+
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
+{
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
+
+// IMAP on a free port, example.com, one mailbox.
+static async Task<JsonElement> StartImapServerAsync(McpClient surl)
+{
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "imap://127.0.0.1:0" },
+        ["arguments"] = new[] { "--mail-domain", "example.com", "--mailbox", OwnerCredentials },
+    });
+    return started.StructuredContent!.Value;
+}
+
+// One order into ann's INBOX, waited for, with a bound, by its delivery event.
+async Task<bool> SeedOrderAsync(int orderNumber)
+{
+    await surl.CallToolAsync("seed_mail", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["to"] = Owner,
+        ["message"] = $"From: shop@example.com\r\nTo: {Owner}\r\nSubject: Order {orderNumber} shipped\r\n\r\nOn its way.\r\n",
+    });
+    CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "store_changed" },
+        ["store"] = "mail",
+        ["name"] = $"{Owner}/INBOX/;UID={orderNumber}",
+        ["timeout_ms"] = 10_000,
+    });
+    return waited.StructuredContent!.Value.TryGetProperty("event", out _);
+}
+
+// The server's own view: how many messages each folder holds.
+async Task<string> DescribeFolderCountsAsync()
+{
+    CallToolResult listed = await surl.CallToolAsync("list_mailboxes", new Dictionary<string, object?> { ["server_id"] = serverId, ["owner"] = Owner });
+    IEnumerable<string> folderCounts = listed.StructuredContent!.Value
+        .GetProperty("mailboxes")
+        .EnumerateArray()
+        .Select(mailbox => $"{mailbox.GetProperty("name").GetString()} {mailbox.GetProperty("message_count")}");
+    return string.Join(", ", folderCounts);
+}
+
+async Task ReportMarkedButNotExpungedAsync()
+{
+    CallToolResult listed = await surl.CallToolAsync("list_messages", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["owner"] = Owner,
+        ["mailbox"] = "INBOX",
+    });
+    JsonElement firstMessage = listed.StructuredContent!.Value.GetProperty("messages")[0];
+    string deletedSearch = await ReadCurlOutputAsync("-u", OwnerCredentials, imapUrl + "INBOX?DELETED");
+    Console.WriteLine($"DELETED in INBOX: {deletedSearch}");
+    IEnumerable<string?> flags = firstMessage.GetProperty("flags").EnumerateArray().Select(flag => flag.GetString());
+    Console.WriteLine($"list_messages UID {firstMessage.GetProperty("uid")}: {string.Join(" ", flags)}");
+    Console.WriteLine($"marked: {await DescribeFolderCountsAsync()}");
+}
+
+// One IMAP command with -X; the folder in the URL is selected first.
+async Task<JsonElement> SendCommandAsync(string folder, string command) =>
+    await RunCurlAsync("-u", OwnerCredentials, "-X", command, imapUrl + folder);
+
+// A refusal is curl's exit code and the server's tagged reply, read from -v.
+async Task ReportRefusalAsync(string folder, string command)
+{
+    JsonElement failed = await RunCurlAsync("-v", "-u", OwnerCredentials, "-X", command, imapUrl + folder);
+    string taggedReply = FindVerboseLine(failed, IsTaggedRefusal);
+    Console.WriteLine($"{command}: curl exit {failed.GetProperty("exitCode")}, {taggedReply}");
+}
+
+static bool IsTaggedRefusal(string line)
+{
+    bool isTagged = line.StartsWith("< A00");
+    bool isRefusal = line.Contains(" NO ") || line.Contains(" BAD ");
+    return isTagged && isRefusal;
+}
+
+async Task<string> ReadCurlOutputAsync(params string[] curlArguments)
+{
+    JsonElement answer = await RunCurlAsync(curlArguments);
+    return StandardOutput(answer);
+}
+
+static string StandardOutput(JsonElement curlAnswer) =>
+    curlAnswer.GetProperty("standardOutput").GetProperty("content").GetString()!.Trim();
+
+// The curl tool runs curl's own arguments and answers in text that is JSON; -s -S keeps only errors.
+async Task<JsonElement> RunCurlAsync(params string[] curlArguments)
+{
+    string[] quietArguments = ["-s", "-S", .. curlArguments];
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = quietArguments });
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerText).RootElement.Clone();
+}
+
+// -v writes the server's replies to standard error, one "< " line each.
+static string FindVerboseLine(JsonElement curlAnswer, Func<string, bool> isWanted)
+{
+    string standardError = curlAnswer.GetProperty("standardError").GetProperty("content").GetString()!;
+    return standardError
+        .Split('\n')
+        .Select(line => line.Trim())
+        .First(isWanted);
+}

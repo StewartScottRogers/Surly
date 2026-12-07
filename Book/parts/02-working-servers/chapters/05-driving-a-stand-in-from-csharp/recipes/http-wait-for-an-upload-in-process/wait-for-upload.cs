@@ -26,24 +26,25 @@ var options = new SurlServerOptions
     RecordExchanges = mode != "off",
 };
 options.Accounts.Add(new SurlAccount("alice", "secret"));
-await using var server = await SurlServer.StartAsync(options);
+await using SurlServer server = await SurlServer.StartAsync(options);
 await using CurlClient client = CurlClient.Create();
 
 // The code under test: a client that uploads a report. It is started, not awaited.
-Task<int> upload = Upload();
+Task<int> upload = UploadReportAsync();
 if (mode == "late")
 {
     Console.WriteLine($"PUT finished before the wait: {await upload}");
 }
 
 // The test: wait for the store change that names /report.csv.
-var query = new SurlEventQuery { Store = StoreKind.Content, Name = "/report.csv" };
+var reportChanged = new SurlEventQuery { Store = StoreKind.Content, Name = "/report.csv" };
 // A wait returns as soon as the event comes, so the timeout only bounds a failure: long enough
 // for a loaded machine where one is expected, one second where none can come.
-TimeSpan timeout = TimeSpan.FromSeconds(mode is "anonymous" or "basic" ? 1 : 30);
+bool isUploadRefused = mode is "anonymous" or "basic";
+TimeSpan timeout = isUploadRefused ? TimeSpan.FromSeconds(1) : TimeSpan.FromSeconds(30);
 try
 {
-    var change = (StoreChangedEvent)await server.WaitForEventAsync(query, timeout);
+    var change = (StoreChangedEvent)await server.WaitForEventAsync(reportChanged, timeout);
     Console.WriteLine($"event {change.KindName}: {change.Change} {change.Name}, {change.ByteCount} bytes, exchange {change.ExchangeId}");
 }
 catch (TimeoutException failure)
@@ -62,28 +63,38 @@ catch (InvalidOperationException)
 Console.WriteLine($"PUT answered {await upload}");
 
 // What landed, read from the store without a client.
-SurlFileContents file = await server.Files.ReadAsync("/report.csv");
-Console.Write($"{file.ContentType}, {file.ByteCount} bytes:\n{Encoding.UTF8.GetString(file.Bytes.Span)}");
+SurlFileContents report = await server.Files.ReadAsync("/report.csv");
+string reportText = Encoding.UTF8.GetString(report.Bytes.Span);
+Console.Write($"{report.ContentType}, {report.ByteCount} bytes:\n{reportText}");
 return 0;
 
-async Task<int> Upload()
+async Task<int> UploadReportAsync()
 {
-    CurlRequest put = new(HttpMethod.Put, $"{server.BoundUrl}report.csv") { Body = "region,total\nnorth,42\n"u8.ToArray() };
-    if (mode != "anonymous")
+    var put = new CurlRequest(HttpMethod.Put, $"{server.BoundUrl}report.csv")
     {
-        put = put with
-        {
-            Authentication = new CurlAuthenticationOptions
-            {
-                UserName = "alice",
-                Password = "secret",
-                HttpAuthentication = mode == "basic" ? HttpAuthenticationMethods.Basic : HttpAuthenticationMethods.Digest,
-            },
-        };
+        Body = "region,total\nnorth,42\n"u8.ToArray(),
+    };
+    bool shouldLogIn = mode != "anonymous";
+    if (shouldLogIn)
+    {
+        put = put with { Authentication = CreateLogin(mode) };
     }
 
     CurlResponse response = await client.SendAsync(put, CancellationToken.None);
     await using Stream body = response.Body;
     await body.CopyToAsync(Stream.Null);
     return response.StatusCode;
+}
+
+static CurlAuthenticationOptions CreateLogin(string mode)
+{
+    HttpAuthenticationMethods method = mode == "basic"
+        ? HttpAuthenticationMethods.Basic
+        : HttpAuthenticationMethods.Digest;
+    return new CurlAuthenticationOptions
+    {
+        UserName = "alice",
+        Password = "secret",
+        HttpAuthentication = method,
+    };
 }

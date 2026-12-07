@@ -11,60 +11,101 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "save";
+string scenario = args.Length > 0 ? args[0] : "save";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
+
+string serverUrl = await StartServerAsync(surl);
+
+string[] curlArguments = CurlArgumentsFor(scenario, serverUrl);
+CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
+
+JsonElement answer = ReadJsonAnswer(result);
+ReportAnswer(answer);
+
+if (scenario == "save")
 {
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
+    ShowSavedFiles();
+}
+
+bool isToolError = result.IsError == true;
+Console.WriteLine($"tool error: {(isToolError ? "yes" : "no")}");
+return isToolError ? 1 : 0;
+
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
 {
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
 
 // A server on a free port with two files in memory.
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+static async Task<string> StartServerAsync(McpClient surl)
 {
-    ["listen_urls"] = new[] { "http://127.0.0.1:0" },
-    ["files"] = new Dictionary<string, string>
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
     {
-        ["docs/guide.txt"] = "the guide\n",
-        ["reports/2026/summary.txt"] = "the summary\n",
-    },
-});
-string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+        ["listen_urls"] = new[] { "http://127.0.0.1:0" },
+        ["files"] = new Dictionary<string, string>
+        {
+            ["docs/guide.txt"] = "the guide\n",
+            ["reports/2026/summary.txt"] = "the summary\n",
+        },
+    });
+    return started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+}
 
 // curl's arguments, one item each; -w names each file written.
-string[] curlArgs = which switch
+static string[] CurlArgumentsFor(string scenario, string serverUrl)
 {
-    "outside-dir" => ["-s", "--output-dir", "..", "-O", url + "docs/guide.txt"],
-    "outside-o" => ["-s", "-o", "../guide.txt", url + "docs/guide.txt"],
-    _ => ["-s", "--create-dirs", "--output-dir", "downloads", "-w", "%{filename_effective}\n",
-          "-o", "handbook.txt", url + "docs/guide.txt", "-O", url + "reports/2026/summary.txt"],
-};
-CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArgs });
+    string guideUrl = serverUrl + "docs/guide.txt";
+    string summaryUrl = serverUrl + "reports/2026/summary.txt";
+    return scenario switch
+    {
+        "outside-dir" => ["-s", "--output-dir", "..", "-O", guideUrl],
+        "outside-o" => ["-s", "-o", "../guide.txt", guideUrl],
+        _ => ["-s", "--create-dirs", "--output-dir", "downloads", "-w", "%{filename_effective}\n",
+              "-o", "handbook.txt", guideUrl, "-O", summaryUrl],
+    };
+}
 
-// curl-mcp answers in text, as JSON; the streams are null when curl never ran.
-JsonElement answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-Console.WriteLine($"exitCode: {answer.GetProperty("exitCode").GetRawText()}");
-JsonElement output = answer.GetProperty("standardOutput");
-Console.Write(output.ValueKind == JsonValueKind.Null ? "standardOutput: null\n" : output.GetProperty("content").GetString());
-JsonElement failure = answer.GetProperty("failure");
-if (failure.ValueKind != JsonValueKind.Null)
+// curl-mcp answers in text, as JSON.
+static JsonElement ReadJsonAnswer(CallToolResult result)
 {
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerText).RootElement;
+}
+
+// The streams are null when curl never ran.
+static void ReportAnswer(JsonElement answer)
+{
+    Console.WriteLine($"exitCode: {answer.GetProperty("exitCode").GetRawText()}");
+
+    JsonElement standardOutput = answer.GetProperty("standardOutput");
+    bool didCurlRun = standardOutput.ValueKind != JsonValueKind.Null;
+    Console.Write(didCurlRun ? standardOutput.GetProperty("content").GetString() : "standardOutput: null\n");
+
+    JsonElement failure = answer.GetProperty("failure");
+    if (failure.ValueKind == JsonValueKind.Null)
+    {
+        return;
+    }
+
     Console.WriteLine($"failure: {failure.GetProperty("kind")}");
     Console.WriteLine(failure.GetProperty("text"));
 }
 
 // What the save landed on disk, read back from the root.
-foreach (string file in which == "save" ? new[] { "downloads/handbook.txt", "downloads/summary.txt" } : [])
+static void ShowSavedFiles()
 {
-    Console.Write($"{file} holds: {File.ReadAllText(file)}");
+    foreach (string file in new[] { "downloads/handbook.txt", "downloads/summary.txt" })
+    {
+        Console.Write($"{file} holds: {File.ReadAllText(file)}");
+    }
 }
-
-Console.WriteLine($"tool error: {(result.IsError == true ? "yes" : "no")}");
-return result.IsError == true ? 1 : 0;

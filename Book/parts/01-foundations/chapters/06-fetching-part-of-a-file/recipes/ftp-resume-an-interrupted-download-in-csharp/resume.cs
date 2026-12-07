@@ -11,79 +11,141 @@
 #:package Surly.Surl.Api@0.1.16
 #:package Surly.Curl.Api@0.4.0-preview.13
 
+using System.Diagnostics;
 using System.Text;
 using Curl.Api;
 using Curl.Api.Errors;
 using Surl.Api;
 
-string which = args.Length > 0 ? args[0] : "resume";
+const string LocalFileName = "update.iso";
+const int CutOffLength = 65_536;
+const int ExplicitOffset = 100_000;
+
+string scenario = args.Length > 0 ? args[0] : "resume";
 
 // The image: 200,000 bytes that repeat from run to run.
 byte[] image = new byte[200_000];
 new Random(7).NextBytes(image);
 
-var options = new SurlServerOptions { ListenUrls = { "ftp://127.0.0.1:0" }, AllowAnonymous = true, RecordExchanges = true };
-options.Files["update.iso"] = image;
-await using SurlServer server = await SurlServer.StartAsync(options);
-
-// What a download cut off at 65,536 bytes leaves on disk, or what this run starts from instead.
-const string Local = "update.iso";
-if (File.Exists(Local))
+var serverOptions = new SurlServerOptions
 {
-    File.Delete(Local);
+    ListenUrls = { "ftp://127.0.0.1:0" },
+    AllowAnonymous = true,
+    RecordExchanges = true,
+};
+serverOptions.Files["update.iso"] = image;
+await using SurlServer server = await SurlServer.StartAsync(serverOptions);
+
+PreparePartialCopy(scenario, image);
+
+long lengthOnDisk = File.Exists(LocalFileName) ? new FileInfo(LocalFileName).Length : 0;
+long restartOffset = ChooseRestartOffset(scenario, lengthOnDisk);
+try
+{
+    long bytesReceived = await DownloadAsync(server, scenario, restartOffset, lengthOnDisk);
+    Console.WriteLine($"{scenario}: from {restartOffset}: {bytesReceived} bytes");
+}
+catch (CurlException failure)
+{
+    Console.WriteLine($"{scenario}: from {restartOffset}: {failure.Code}");
 }
 
-if (which != "fresh" && which != "offset")
+// The test's check: the local file against the server's, and the commands the server received.
+await WaitForEveryExchangeToEndAsync(server);
+byte[] localCopy = File.ReadAllBytes(LocalFileName);
+byte[] expectedCopy = scenario == "offset" ? image[ExplicitOffset..] : image;
+bool isIdentical = localCopy.AsSpan().SequenceEqual(expectedCopy);
+Console.WriteLine($"{LocalFileName}: {localCopy.Length} bytes, {DescribeComparison(isIdentical, scenario)}");
+
+string[] linesReceived = Encoding.ASCII.GetString(server.Exchanges[0].Received).Split("\r\n");
+IEnumerable<string> transferCommands = linesReceived
+    .Where(line => line.StartsWith("REST ") || line.StartsWith("RETR "));
+Console.WriteLine($"server received: {string.Join(", ", transferCommands)}");
+
+string[] linesSent = Encoding.ASCII.GetString(server.Exchanges[0].Sent).Split("\r\n");
+string restartReply = linesSent.FirstOrDefault(line => line.StartsWith("350")) ?? "no 350";
+Console.WriteLine($"server answered: {restartReply}");
+return isIdentical ? 0 : 1;
+
+// What a download cut off at 65,536 bytes leaves on disk, or what this run starts from instead.
+static void PreparePartialCopy(string scenario, byte[] image)
 {
-    File.WriteAllBytes(Local, which == "wrong" ? new byte[65_536] : image[..65_536]);
+    File.Delete(LocalFileName);
+
+    bool startsWithoutPartialCopy = scenario is "fresh" or "offset";
+    if (startsWithoutPartialCopy)
+    {
+        return;
+    }
+
+    byte[] partialCopy = scenario == "wrong" ? new byte[CutOffLength] : image[..CutOffLength];
+    File.WriteAllBytes(LocalFileName, partialCopy);
 }
 
 // REST asks the server to start after that many bytes. The offset is the length on disk, or 100000 for
 // "offset", and "restart" sends none and so starts at byte 0.
-long have = File.Exists(Local) ? new FileInfo(Local).Length : 0;
-long from = which == "offset" ? 100_000 : which == "restart" ? 0 : have;
-bool append = from > 0;
-try
+static long ChooseRestartOffset(string scenario, long lengthOnDisk) => scenario switch
 {
-    // IgnoreContentLength stops the client checking the bytes against SIZE, which is the whole file's.
+    "offset" => ExplicitOffset,
+    "restart" => 0,
+    _ => lengthOnDisk,
+};
+
+// Resuming appends; a fetch from the start replaces what was there. Answers the bytes the server sent.
+static async Task<long> DownloadAsync(SurlServer server, string scenario, long restartOffset, long lengthOnDisk)
+{
+    bool shouldSendRestart = restartOffset > 0;
     var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}update.iso")
     {
-        Ftp = append ? new CurlFtpOptions { PreQuote = [$"REST {from}"] } : null,
-        Http = new CurlHttpOptions { IgnoreContentLength = which != "checked" },
+        Ftp = shouldSendRestart ? new CurlFtpOptions { PreQuote = [$"REST {restartOffset}"] } : null,
+        // IgnoreContentLength stops the client checking the bytes against SIZE, which is the whole file's.
+        Http = new CurlHttpOptions { IgnoreContentLength = scenario != "checked" },
     };
     await using CurlClient client = CurlClient.Create();
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await using Stream body = response.Body;
-    // Resuming appends; a fetch from the start replaces what was there.
-    await using var file = new FileStream(Local, which == "restart" || !File.Exists(Local) ? FileMode.Create : FileMode.Append);
-    await body.CopyToAsync(file);
-    file.Close();
-    Console.WriteLine($"{which}: from {from}: {new FileInfo(Local).Length - (which == "restart" || !File.Exists(Local) ? 0 : have)} bytes");
-}
-catch (CurlException failure)
-{
-    Console.WriteLine($"{which}: from {from}: {failure.Code}");
+
+    bool shouldStartOver = scenario == "restart" || !File.Exists(LocalFileName);
+    FileMode writeMode = shouldStartOver ? FileMode.Create : FileMode.Append;
+    await using (var localFile = new FileStream(LocalFileName, writeMode))
+    {
+        await body.CopyToAsync(localFile);
+    }
+
+    long lengthAfterDownload = new FileInfo(LocalFileName).Length;
+    return shouldStartOver ? lengthAfterDownload : lengthAfterDownload - lengthOnDisk;
 }
 
-// The test's check: the local file against the server's, and the commands the server received.
-await WaitForEndsAsync();
-byte[] got = File.ReadAllBytes(Local);
-byte[] expected = which == "offset" ? image[100_000..] : image;
-bool same = got.AsSpan().SequenceEqual(expected);
-Console.WriteLine($"{Local}: {got.Length} bytes, {(same ? (which == "offset" ? "identical to the last 100000 bytes of the server's" : "identical to the server's") : "DIFFERENT from the server's")}");
-string[] received = Encoding.ASCII.GetString(server.Exchanges[0].Received).Split("\r\n");
-Console.WriteLine($"server received: {string.Join(", ", received.Where(l => l.StartsWith("REST ") || l.StartsWith("RETR ")))}");
-Console.WriteLine($"server answered: {Encoding.ASCII.GetString(server.Exchanges[0].Sent).Split("\r\n").FirstOrDefault(l => l.StartsWith("350")) ?? "no 350"}");
-return same ? 0 : 1;
+static string DescribeComparison(bool isIdentical, string scenario)
+{
+    if (!isIdentical)
+    {
+        return "DIFFERENT from the server's";
+    }
+
+    if (scenario == "offset")
+    {
+        return "identical to the last 100000 bytes of the server's";
+    }
+
+    return "identical to the server's";
+}
 
 // The server records an exchange a moment after the client has gone, so wait (at most 10 s) until
 // every exchange it started has ended before reading the record.
-async Task WaitForEndsAsync()
+static async Task WaitForEveryExchangeToEndAsync(SurlServer server)
 {
-    var started = new SurlEventQuery { Kind = SurlEventKind.ExchangeStarted };
-    var ended = new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded };
-    for (var waited = System.Diagnostics.Stopwatch.StartNew(); server.FindEvents(ended).Count < server.FindEvents(started).Count && waited.Elapsed.TotalSeconds < 10;)
+    var startedQuery = new SurlEventQuery { Kind = SurlEventKind.ExchangeStarted };
+    var endedQuery = new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded };
+    Stopwatch waited = Stopwatch.StartNew();
+    while (waited.Elapsed.TotalSeconds < 10)
     {
+        bool hasEveryExchangeEnded = server.FindEvents(endedQuery).Count >= server.FindEvents(startedQuery).Count;
+        if (hasEveryExchangeEnded)
+        {
+            return;
+        }
+
         await Task.Delay(100);
     }
 }

@@ -15,102 +15,160 @@ using System.Text.RegularExpressions;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "typo";
+const string OrderConfirmation = "From: shop@example.com\r\nTo: ann@example.com\r\nSubject: Order 1042 confirmed\r\n\r\nThank you for your order.\r\n";
+
+string scenario = args.Length > 0 ? args[0] : "typo";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
 // A mail server for example.com, with the mailboxes the agent knows about.
-string[] mailboxes = ["ann@example.com", "shop@example.com"];
-var arguments = new List<string> { "--mail-domain", "example.com" };
-foreach (string mailbox in mailboxes)
-{
-    arguments.AddRange(["--mailbox", $"{mailbox}:{mailbox.Split('@')[0]}pass"]);
-}
+string[] knownMailboxes = ["ann@example.com", "shop@example.com"];
+JsonElement mailServer = await StartMailServerAsync(surl, knownMailboxes);
+string serverId = mailServer.GetProperty("server_id").GetString()!;
+string smtpUrl = mailServer.GetProperty("bound_urls")[0].GetString()!;
 
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+string recipient = scenario switch
 {
-    ["listen_urls"] = new[] { "smtp://127.0.0.1:0" },
-    ["arguments"] = arguments,
-});
-string id = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string smtp = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+    "outside" => "ann@example.org",
+    "malformed" => "ann",
+    _ => "anne@example.com",
+};
 
-string to = which switch { "outside" => "ann@example.org", "malformed" => "ann", _ => "anne@example.com" };
-const string message = "From: shop@example.com\r\nTo: ann@example.com\r\nSubject: Order 1042 confirmed\r\n\r\nThank you for your order.\r\n";
-
-if (which == "smtp")
+if (scenario == "smtp")
 {
-    // The same mail as an app would send it, over SMTP: accepted, and then?
-    CallToolResult sent = await curl.CallToolAsync("curl", new Dictionary<string, object?>
-    {
-        ["args"] = new[] { "-s", "-S", "-u", "shop@example.com:shoppass", "--mail-from", "shop@example.com", "--mail-rcpt", to,
-            "-T", "order.eml", "-w", "%{response_code}", smtp + "shop.example.com" },
-    });
-    using JsonDocument answer = JsonDocument.Parse(sent.Content.OfType<TextContentBlock>().Single().Text);
-    Console.WriteLine($"curl exit {answer.RootElement.GetProperty("exitCode").GetInt32()}, reply {answer.RootElement.GetProperty("standardOutput").GetProperty("content").GetString()}");
-    CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
-    {
-        ["server_id"] = id, ["kinds"] = new[] { "store_changed" }, ["store"] = "mail", ["timeout_ms"] = 2000,
-    });
-    Console.WriteLine($"wait_for_event: {waited.StructuredContent!.Value.GetRawText()}");
-    CallToolResult listed = await surl.CallToolAsync("list_mailboxes", new Dictionary<string, object?> { ["server_id"] = id, ["owner"] = to });
-    Console.WriteLine($"list_mailboxes {to}: {Text(listed)}");
+    await SendOverSmtpAsync(curl, smtpUrl, recipient);
+    await ReportWhatTheStoreGotAsync(surl, serverId, recipient);
     return 0;
 }
 
 // The seed. A refusal is a tool error whose text names the refusal.
-CallToolResult seeded = await Seed(to);
-if (seeded.IsError != true)
+CallToolResult seeded = await SeedAsync(surl, serverId, recipient, OrderConfirmation);
+bool isRefused = seeded.IsError == true;
+if (!isRefused)
 {
     return 0;
 }
 
-string refusal = Regex.Match(Text(seeded), @"was refused: (\w+)\.").Groups[1].Value;
-switch (which)
+string refusal = Regex.Match(ReadText(seeded), @"was refused: (\w+)\.").Groups[1].Value;
+switch (scenario)
 {
     case "unchanged":
-        CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
-        {
-            ["server_id"] = id, ["kinds"] = new[] { "store_changed" }, ["store"] = "mail",
-        });
-        Console.WriteLine($"mail store changes: {events.StructuredContent!.Value.GetProperty("events").GetArrayLength()}");
-        return 0;
+        await CountMailStoreChangesAsync(surl, serverId);
+        break;
     case "typo" when refusal == "NoSuchAccount":
-        // The address is in the domain but names no mailbox: the agent picks the one it meant,
-        // a mailbox it started the server with whose name the address begins with.
-        string meant = mailboxes.Single(m => m.EndsWith("@" + to.Split('@')[1]) && to.StartsWith(m.Split('@')[0]));
-        Console.WriteLine($"refusal {refusal}: seeding {meant} instead");
-        await Seed(meant);
-        CallToolResult listed = await surl.CallToolAsync("list_messages", new Dictionary<string, object?>
-        {
-            ["server_id"] = id, ["owner"] = meant, ["mailbox"] = "INBOX",
-        });
-        Console.WriteLine($"{meant} holds {listed.StructuredContent!.Value.GetProperty("messages").GetArrayLength()}");
-        return 0;
+        await SeedTheMeantMailboxAsync(surl, serverId, knownMailboxes, recipient, refusal);
+        break;
     default:
         Console.WriteLine($"refusal {refusal}");
-        return 0;
+        break;
 }
 
-async Task<CallToolResult> Seed(string address)
+return 0;
+
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
+{
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
+
+static async Task<JsonElement> StartMailServerAsync(McpClient surl, string[] knownMailboxes)
+{
+    List<string> serverArguments = ["--mail-domain", "example.com", .. knownMailboxes.SelectMany(MailboxOption)];
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "smtp://127.0.0.1:0" },
+        ["arguments"] = serverArguments,
+    });
+    return started.StructuredContent!.Value;
+}
+
+static string[] MailboxOption(string mailbox)
+{
+    string userName = mailbox.Split('@')[0];
+    return ["--mailbox", $"{mailbox}:{userName}pass"];
+}
+
+// The same mail as an app would send it, over SMTP: accepted, and then?
+static async Task SendOverSmtpAsync(McpClient curl, string smtpUrl, string recipient)
+{
+    string[] curlArguments =
+    [
+        "-s", "-S", "-u", "shop@example.com:shoppass", "--mail-from", "shop@example.com", "--mail-rcpt", recipient,
+        "-T", "order.eml", "-w", "%{response_code}", smtpUrl + "shop.example.com",
+    ];
+    CallToolResult sent = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
+    using JsonDocument answer = JsonDocument.Parse(ReadText(sent));
+    int exitCode = answer.RootElement.GetProperty("exitCode").GetInt32();
+    string? reply = answer.RootElement.GetProperty("standardOutput").GetProperty("content").GetString();
+    Console.WriteLine($"curl exit {exitCode}, reply {reply}");
+}
+
+static async Task ReportWhatTheStoreGotAsync(McpClient surl, string serverId, string recipient)
+{
+    CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "store_changed" },
+        ["store"] = "mail",
+        ["timeout_ms"] = 2000,
+    });
+    Console.WriteLine($"wait_for_event: {waited.StructuredContent!.Value.GetRawText()}");
+
+    var mailboxQuery = new Dictionary<string, object?> { ["server_id"] = serverId, ["owner"] = recipient };
+    CallToolResult listed = await surl.CallToolAsync("list_mailboxes", mailboxQuery);
+    Console.WriteLine($"list_mailboxes {recipient}: {ReadText(listed)}");
+}
+
+static async Task CountMailStoreChangesAsync(McpClient surl, string serverId)
+{
+    CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "store_changed" },
+        ["store"] = "mail",
+    });
+    Console.WriteLine($"mail store changes: {events.StructuredContent!.Value.GetProperty("events").GetArrayLength()}");
+}
+
+// The address is in the domain but names no mailbox: the agent picks the one it meant,
+// a mailbox it started the server with whose name the address begins with.
+static async Task SeedTheMeantMailboxAsync(McpClient surl, string serverId, string[] knownMailboxes, string recipient, string refusal)
+{
+    string recipientDomain = "@" + recipient.Split('@')[1];
+    string meantMailbox = knownMailboxes
+        .Where(mailbox => mailbox.EndsWith(recipientDomain))
+        .Single(mailbox => recipient.StartsWith(mailbox.Split('@')[0]));
+    Console.WriteLine($"refusal {refusal}: seeding {meantMailbox} instead");
+    await SeedAsync(surl, serverId, meantMailbox, OrderConfirmation);
+
+    CallToolResult listed = await surl.CallToolAsync("list_messages", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["owner"] = meantMailbox,
+        ["mailbox"] = "INBOX",
+    });
+    Console.WriteLine($"{meantMailbox} holds {listed.StructuredContent!.Value.GetProperty("messages").GetArrayLength()}");
+}
+
+static async Task<CallToolResult> SeedAsync(McpClient surl, string serverId, string address, string message)
 {
     CallToolResult result = await surl.CallToolAsync("seed_mail", new Dictionary<string, object?>
     {
-        ["server_id"] = id, ["to"] = address, ["message"] = message,
+        ["server_id"] = serverId,
+        ["to"] = address,
+        ["message"] = message,
     });
-    Console.WriteLine($"seed_mail {address}: {(result.IsError == true ? "tool error, " : "")}{Text(result)}");
+    string errorMark = result.IsError == true ? "tool error, " : "";
+    Console.WriteLine($"seed_mail {address}: {errorMark}{ReadText(result)}");
     return result;
 }
 
-static string Text(CallToolResult result) => result.Content.OfType<TextContentBlock>().Single().Text;
+static string ReadText(CallToolResult result) => result.Content.OfType<TextContentBlock>().Single().Text;

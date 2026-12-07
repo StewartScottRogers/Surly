@@ -21,140 +21,180 @@ using Curl.Api;
 using Surl.Api;
 using Surl.Protocol.Abstractions;
 
-string which = args.Length > 0 ? args[0] : "solution";
+string scenario = args.Length > 0 ? args[0] : "solution";
 
-bool loosened = which is "client-delete-loosened" or "client-delete-allow";
-var options = new SurlServerOptions
-{
-    ListenUrls = { "http://127.0.0.1:0" },
-    RecordExchanges = true,
-    ServeDotFiles = which == "dot-files",
-    AllowUploads = loosened,
-    AllowAnonymous = loosened,
-};
-options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
-await using SurlServer server = await SurlServer.StartAsync(options);
+await using SurlServer server = await SurlServer.StartAsync(CreateServerOptions(scenario));
 await using CurlClient client = CurlClient.Create();
 
-switch (which)
+switch (scenario)
 {
     case "solution":
-        await Put("reports/a.txt", "quarterly\n");
-        await Get("reports/a.txt");
-        await Delete("reports/a.txt");
-        await Get("reports/a.txt");
+        await PutFileAsync("reports/a.txt", "quarterly\n");
+        await FetchAsync("reports/a.txt");
+        await DeleteFileAsync("reports/a.txt");
+        await FetchAsync("reports/a.txt");
         break;
     case "overwrite":
-        await Put("reports/a.txt", "quarterly\n");
-        await Put("reports/a.txt", "revised\n");
-        await Get("reports/a.txt");
+        await PutFileAsync("reports/a.txt", "quarterly\n");
+        await PutFileAsync("reports/a.txt", "revised\n");
+        await FetchAsync("reports/a.txt");
         break;
     case "folder":
-        await Put("reports/a.txt", "quarterly\n");
-        await List("/");
-        await List("/reports");
-        await Delete("reports/a.txt");
-        await List("/");
-        await List("/reports");
+        await PutFileAsync("reports/a.txt", "quarterly\n");
+        await ListFolderAsync("/");
+        await ListFolderAsync("/reports");
+        await DeleteFileAsync("reports/a.txt");
+        await ListFolderAsync("/");
+        await ListFolderAsync("/reports");
         break;
     case "events":
-        await Put("reports/a.txt", "quarterly\n");
-        await Delete("reports/a.txt");
-        foreach (SurlEvent e in server.FindEvents(new SurlEventQuery { Store = StoreKind.Content }))
-        {
-            var change = (StoreChangedEvent)e;
-            Console.WriteLine($"event: {change.Change} {change.Name}");
-        }
-
+        await PutFileAsync("reports/a.txt", "quarterly\n");
+        await DeleteFileAsync("reports/a.txt");
+        PrintContentEvents();
         break;
     case "client-delete":
-        await ClientDelete("hello.txt");
-        await Get("hello.txt");
-        await Delete("hello.txt");
-        await Get("hello.txt");
+        await ClientDeleteAsync("hello.txt");
+        await FetchAsync("hello.txt");
+        await DeleteFileAsync("hello.txt");
+        await FetchAsync("hello.txt");
         break;
     case "client-delete-loosened":
-        await ClientDelete("hello.txt");
-        await Get("hello.txt");
+        await ClientDeleteAsync("hello.txt");
+        await FetchAsync("hello.txt");
         break;
     case "client-delete-allow":
-        CurlResponse refused = await client.SendAsync(
-            new CurlRequest(HttpMethod.Delete, $"{server.BoundUrl}hello.txt"), CancellationToken.None);
-        await using (Stream body = refused.Body) { await body.CopyToAsync(Stream.Null); }
-        string allow = string.Join(", ", refused.Headers
-            .Where(h => h.Key.Equals("Allow", StringComparison.OrdinalIgnoreCase)).Select(h => h.Value));
-        Console.WriteLine($"client DELETE hello.txt: {refused.StatusCode}, Allow: {allow}");
+        await ClientDeleteAndPrintAllowAsync("hello.txt");
         break;
     case "nothing":
-        await Put("reports/a.txt", "quarterly\n");
-        await Delete("reports/missing.txt");
-        await Delete("reports");
+        await PutFileAsync("reports/a.txt", "quarterly\n");
+        await DeleteFileAsync("reports/missing.txt");
+        await DeleteFileAsync("reports");
         break;
     case "nothing-unchanged":
-        await Put("reports/a.txt", "quarterly\n");
-        await Delete("reports/missing.txt");
-        await Delete("reports");
-        await List("/");
-        await List("/reports");
+        await PutFileAsync("reports/a.txt", "quarterly\n");
+        await DeleteFileAsync("reports/missing.txt");
+        await DeleteFileAsync("reports");
+        await ListFolderAsync("/");
+        await ListFolderAsync("/reports");
         break;
     case "hidden":
-        await Put(".env", "secret\n");
+        await PutFileAsync(".env", "secret\n");
         break;
     case "dot-files":
-        await Put(".env", "secret\n");
-        await Get(".env");
+        await PutFileAsync(".env", "secret\n");
+        await FetchAsync(".env");
         break;
 }
 
 return 0;
 
+static SurlServerOptions CreateServerOptions(string scenario)
+{
+    bool isLoosened = scenario is "client-delete-loosened" or "client-delete-allow";
+    var options = new SurlServerOptions
+    {
+        ListenUrls = { "http://127.0.0.1:0" },
+        RecordExchanges = true,
+        ServeDotFiles = scenario == "dot-files",
+        AllowUploads = isLoosened,
+        AllowAnonymous = isLoosened,
+    };
+    options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
+    return options;
+}
+
 // The server's side: put and delete need no login, and go straight to the store. The path starts with a slash.
-async Task Put(string path, string text)
+async Task PutFileAsync(string path, string text)
 {
     try
     {
         await server.Files.PutAsync("/" + path, Encoding.UTF8.GetBytes(text));
         Console.WriteLine($"put /{path}: {text.Length} bytes");
     }
-    catch (Exception e) { Console.WriteLine($"put /{path}: {e.GetType().Name}: {e.Message}"); }
+    catch (Exception failure)
+    {
+        Console.WriteLine($"put /{path}: {failure.GetType().Name}: {failure.Message}");
+    }
 }
 
-async Task Delete(string path)
+async Task DeleteFileAsync(string path)
 {
     try
     {
         await server.Files.DeleteAsync("/" + path);
         Console.WriteLine($"delete /{path}: done");
     }
-    catch (Exception e) { Console.WriteLine($"delete /{path}: {e.GetType().Name}: {e.Message}"); }
+    catch (Exception failure)
+    {
+        Console.WriteLine($"delete /{path}: {failure.GetType().Name}: {failure.Message}");
+    }
+}
+
+void PrintContentEvents()
+{
+    var contentEvents = new SurlEventQuery { Store = StoreKind.Content };
+    foreach (SurlEvent serverEvent in server.FindEvents(contentEvents))
+    {
+        var change = (StoreChangedEvent)serverEvent;
+        Console.WriteLine($"event: {change.Change} {change.Name}");
+    }
 }
 
 // A client's own DELETE, sent with no login.
-async Task ClientDelete(string path)
+async Task ClientDeleteAsync(string path)
 {
-    CurlResponse response = await client.SendAsync(
-        new CurlRequest(HttpMethod.Delete, $"{server.BoundUrl}{path}"), CancellationToken.None);
-    await using (Stream body = response.Body) { await body.CopyToAsync(Stream.Null); }
+    CurlResponse response = await SendClientDeleteAsync(path);
     Console.WriteLine($"client DELETE {path}: {response.StatusCode}");
 }
 
-// The client's side: a GET, as any client of the server would make it.
-async Task Get(string path)
+async Task ClientDeleteAndPrintAllowAsync(string path)
 {
-    CurlResponse response = await client.SendAsync(
-        new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{path}"), CancellationToken.None);
-    await using Stream body = response.Body;
-    string text = await new StreamReader(body).ReadToEndAsync();
-    Console.WriteLine($"GET {path}: {response.StatusCode}{(response.StatusCode == 200 ? " " + text.TrimEnd() : "")}");
+    CurlResponse refused = await SendClientDeleteAsync(path);
+    IEnumerable<string> allowedMethods = refused.Headers
+        .Where(header => header.Key.Equals("Allow", StringComparison.OrdinalIgnoreCase))
+        .Select(header => header.Value);
+    Console.WriteLine($"client DELETE {path}: {refused.StatusCode}, Allow: {string.Join(", ", allowedMethods)}");
 }
 
-async Task List(string folder)
+async Task<CurlResponse> SendClientDeleteAsync(string path)
+{
+    var request = new CurlRequest(HttpMethod.Delete, $"{server.BoundUrl}{path}");
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+    await using Stream body = response.Body;
+    await body.CopyToAsync(Stream.Null);
+    return response;
+}
+
+// The client's side: a GET, as any client of the server would make it.
+async Task FetchAsync(string path)
+{
+    var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{path}");
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+    await using Stream body = response.Body;
+    string text = await new StreamReader(body).ReadToEndAsync();
+
+    bool isFound = response.StatusCode == 200;
+    string shownText = isFound ? " " + text.TrimEnd() : "";
+    Console.WriteLine($"GET {path}: {response.StatusCode}{shownText}");
+}
+
+async Task ListFolderAsync(string folder)
 {
     try
     {
         SurlFolderPage page = await server.Files.ListAsync(folder);
-        string names = string.Join(" ", page.Entries.Select(e => e.IsFolder ? e.Name + "/" : e.Name));
-        Console.WriteLine($"{folder}: {(names.Length == 0 ? "(empty)" : names)}");
+        string names = string.Join(" ", page.Entries.Select(DisplayName));
+        string shownNames = names.Length == 0 ? "(empty)" : names;
+        Console.WriteLine($"{folder}: {shownNames}");
     }
-    catch (Exception e) { Console.WriteLine($"{folder}: {e.GetType().Name}: {e.Message}"); }
+    catch (Exception failure)
+    {
+        Console.WriteLine($"{folder}: {failure.GetType().Name}: {failure.Message}");
+    }
+}
+
+// A folder is shown with a trailing slash, a file by its name.
+static string DisplayName(SurlFolderEntry entry)
+{
+    return entry.IsFolder ? entry.Name + "/" : entry.Name;
 }

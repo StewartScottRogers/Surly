@@ -19,7 +19,7 @@ include::.generated/solution.adoc[]
 
 `SurlServerOptions.RecordExchanges` makes the in-process server keep every byte of every exchange; it is off by default, and reading `SurlServer.Exchanges` with it off throws. Each `SurlExchangeRecord` is one connection, so the two requests here, sent by one `CurlClient` over a kept-alive connection, may share one record. The test does not care: it joins the `Received` bytes of every record and splits them at the blank line that ends each request head. These requests have no body, so what lies between two blank lines is exactly one head.
 
-`Build` stands in for the code under test. It makes each `CurlRequest` with `Headers`, a list of name and value pairs that `CurlClient` sends in that order and with that casing, beside the one `Accept` header it adds of its own. `CurlResponse.Body` is drained before the next request, so the connection is free for it.
+`BuildRequest` stands in for the code under test. It makes each `CurlRequest` with `Headers`, a list of name and value pairs that `CurlClient` sends in that order and with that casing, beside the one `Accept` header it adds of its own. `CurlResponse.Body` is drained before the next request, so the connection is free for it.
 
 `Headers` is sent as given, duplicates included; nothing merges two entries of the same name. When the caller adds a trace ID the helper already added, both arrive, in order, and the test exits `1`. That is the failure this test is for: a header added at two layers of a client reaches the server twice, and the server may keep either value.
 

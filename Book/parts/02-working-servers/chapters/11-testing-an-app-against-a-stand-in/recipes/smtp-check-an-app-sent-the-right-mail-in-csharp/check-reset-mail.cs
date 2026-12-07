@@ -19,13 +19,15 @@ var options = new SurlServerOptions
     RecordExchanges = true,
 };
 options.MailDomains.Add("example.com");
-foreach (string name in new[] { "app", "ann", "bob", "carol", "dave" })
+string[] mailboxOwners = ["app", "ann", "bob", "carol", "dave"];
+foreach (string owner in mailboxOwners)
 {
-    options.Mailboxes.Add($"{name}@example.com:{name}pass");
+    options.Mailboxes.Add($"{owner}@example.com:{owner}pass");
 }
 
-await using var server = await SurlServer.StartAsync(options);
-string smtp = $"{server.BoundUrls[0]}", imap = $"{server.BoundUrls[1]}";
+await using SurlServer server = await SurlServer.StartAsync(options);
+string smtpUrl = $"{server.BoundUrls[0]}";
+string imapUrl = $"{server.BoundUrls[1]}";
 
 // The app's three runs: the right mail to ann, a local link to carol, and To: dave sent to bob.
 await Send("ann@example.com", ResetMail("ann@example.com", "https://app.example.com/reset/4f9c2a7e"));
@@ -33,15 +35,15 @@ await Send("carol@example.com", ResetMail("carol@example.com", "http://localhost
 await Send("bob@example.com", ResetMail("dave@example.com", "https://app.example.com/reset/c71e0a52"));
 
 // The test. Recipient and subject: the first copy in ann's INBOX, once it is there.
-string ann = await Delivered("ann@example.com", TimeSpan.FromSeconds(10));
-Console.WriteLine($"ann: {Fields(ann, "Delivered-To", "Subject")}");
-Console.WriteLine($"ann's link: {Link(ann)}");
-Console.WriteLine($"search in ann's INBOX: {await Search("ann@example.com")}");
+string annsMail = await Delivered("ann@example.com", TimeSpan.FromSeconds(10));
+Console.WriteLine($"ann: {HeaderFields(annsMail, "Delivered-To", "Subject")}");
+Console.WriteLine($"ann's link: {ResetLink(annsMail)}");
+Console.WriteLine($"search in ann's INBOX: {await SearchForTheResetMail("ann@example.com")}");
 
 // The local link: delivered, but the search for the right link finds nothing.
-string carol = await Delivered("carol@example.com", TimeSpan.FromSeconds(10));
-Console.WriteLine($"search in carol's INBOX: {await Search("carol@example.com")}");
-Console.WriteLine($"carol's link: {Link(carol)}");
+string carolsMail = await Delivered("carol@example.com", TimeSpan.FromSeconds(10));
+Console.WriteLine($"search in carol's INBOX: {await SearchForTheResetMail("carol@example.com")}");
+Console.WriteLine($"carol's link: {ResetLink(carolsMail)}");
 
 // The wrong envelope: nothing reaches dave, so a two-second wait ends; bob has the copy.
 try
@@ -54,51 +56,68 @@ catch (TimeoutException)
     Console.WriteLine("dave: TimeoutException after 2 s");
 }
 
-string bob = await Delivered("bob@example.com", TimeSpan.FromSeconds(10));
-Console.WriteLine($"bob: {Fields(bob, "Delivered-To", "To")}");
+string bobsMail = await Delivered("bob@example.com", TimeSpan.FromSeconds(10));
+Console.WriteLine($"bob: {HeaderFields(bobsMail, "Delivered-To", "To")}");
 return 0;
 
-static byte[] ResetMail(string to, string link) => Encoding.ASCII.GetBytes(
-    $"From: app@example.com\r\nTo: {to}\r\nSubject: Reset your password\r\n\r\n" +
-    $"Someone asked to reset the password for {to}.\r\nOpen this link to choose a new one:\r\n{link}\r\n");
+static byte[] ResetMail(string to, string link)
+{
+    string message =
+        $"From: app@example.com\r\nTo: {to}\r\nSubject: Reset your password\r\n\r\n" +
+        $"Someone asked to reset the password for {to}.\r\nOpen this link to choose a new one:\r\n{link}\r\n";
+    return Encoding.ASCII.GetBytes(message);
+}
 
 // The app's send through Curl.Api: the envelope recipient is the one that counts.
 async Task Send(string recipient, byte[] message)
 {
-    await using CurlClient client = CurlClient.Create();
-    await client.SendAsync(new CurlRequest(HttpMethod.Put, smtp + "app.example.com")
+    var request = new CurlRequest(HttpMethod.Put, smtpUrl + "app.example.com")
     {
         Mail = new CurlMailOptions { MailFrom = "app@example.com", MailRecipients = [recipient] },
         Authentication = new CurlAuthenticationOptions { UserName = "app@example.com", Password = "apppass" },
         Body = message,
-    }, CancellationToken.None);
+    };
+
+    await using CurlClient client = CurlClient.Create();
+    await client.SendAsync(request, CancellationToken.None);
 }
 
 // Waits, within the bound, for the first delivery to owner's mailbox, then reads that copy from the store.
 async Task<string> Delivered(string owner, TimeSpan bound)
 {
-    await server.WaitForEventAsync(
-        new SurlEventQuery { Kind = SurlEventKind.StoreChanged, Store = StoreKind.Mail, Name = owner }, bound);
+    var deliveryToOwner = new SurlEventQuery { Kind = SurlEventKind.StoreChanged, Store = StoreKind.Mail, Name = owner };
+    await server.WaitForEventAsync(deliveryToOwner, bound);
     SurlMailMessage message = await server.Mail.ReadMessageAsync(owner, "INBOX", 1);
     return Encoding.ASCII.GetString(message.Bytes.Span);
 }
 
 // The named header fields, in the order the message has them.
-static string Fields(string message, params string[] names) => string.Join(" | ",
-    message[..message.IndexOf("\r\n\r\n")].Split("\r\n").Where(l => names.Any(n => l.StartsWith(n + ": "))));
+static string HeaderFields(string message, params string[] fieldNames)
+{
+    string header = message[..message.IndexOf("\r\n\r\n")];
+    IEnumerable<string> wantedLines = header
+        .Split("\r\n")
+        .Where(line => fieldNames.Any(fieldName => line.StartsWith(fieldName + ": ")));
+    return string.Join(" | ", wantedLines);
+}
 
 // The first reset link in the message, whatever its scheme and host.
-static string Link(string message) => Regex.Match(message, @"https?://\S+/reset/[0-9a-f]+").Value;
+static string ResetLink(string message) => Regex.Match(message, @"https?://\S+/reset/[0-9a-f]+").Value;
 
 // Recipient, subject and link in one IMAP SEARCH, as the owner.
-async Task<string> Search(string owner)
+async Task<string> SearchForTheResetMail(string owner)
 {
-    await using CurlClient client = CurlClient.Create();
-    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get,
-        imap + $"INBOX?TO%20{owner}%20SUBJECT%20%22Reset%20your%20password%22%20BODY%20https://app.example.com/reset/")
+    string password = owner[..owner.IndexOf('@')] + "pass";
+    string searchUrl = imapUrl
+        + $"INBOX?TO%20{owner}%20SUBJECT%20%22Reset%20your%20password%22%20BODY%20https://app.example.com/reset/";
+    var search = new CurlRequest(HttpMethod.Get, searchUrl)
     {
-        Authentication = new CurlAuthenticationOptions { UserName = owner, Password = owner[..owner.IndexOf('@')] + "pass" },
-    }, CancellationToken.None);
+        Authentication = new CurlAuthenticationOptions { UserName = owner, Password = password },
+    };
+
+    await using CurlClient client = CurlClient.Create();
+    CurlResponse response = await client.SendAsync(search, CancellationToken.None);
     await using Stream body = response.Body;
-    return (await new StreamReader(body).ReadToEndAsync()).Trim();
+    string matches = await new StreamReader(body).ReadToEndAsync();
+    return matches.Trim();
 }

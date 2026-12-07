@@ -22,7 +22,7 @@ using Curl.Api.Errors;
 using Surl.Api;
 using Surl.Protocol.Abstractions;
 
-string mode = args.Length > 0 ? args[0] : "check";
+string caseName = args.Length > 0 ? args[0] : "check";
 byte[] report = Encoding.ASCII.GetBytes("date,builds,failures\n2026-11-17,44,2\n2026-11-18,41,0\n2026-11-19,42,3\n");
 
 // SMTP on a free port for example.com, recording exchanges so the test can wait on events.
@@ -33,81 +33,178 @@ options.Mailboxes.Add("ann@example.com:annpass");
 await using SurlServer server = await SurlServer.StartAsync(options);
 
 // The app: a text part and the report, base64 encoded, as one multipart message.
-CurlMimePart attachment = mode switch
-{
-    "as-is" or "as-is-body" => CurlMimePart.Bytes(null, report) with { FileName = "report.csv" },
-    "missing" => CurlMimePart.File(null, "nosuch.csv") with { ContentType = "text/csv", Encoder = "base64" },
-    _ => CurlMimePart.Bytes(null, report) with { FileName = "report.csv", ContentType = "text/csv", Encoder = "base64" },
-};
+CurlMimePart attachment = ChooseAttachment(caseName, report);
 await using CurlClient client = CurlClient.Create();
-try
+bool shouldLogIn = caseName != "no-login";
+bool wasSent = await SendReportAsync(client, server, attachment, shouldLogIn);
+if (!wasSent)
 {
-    CurlResponse sent = await client.SendAsync(new CurlRequest(HttpMethod.Post, $"{server.BoundUrl}example.com")
-    {
-        Authentication = mode == "no-login" ? null : new CurlAuthenticationOptions { UserName = "app@example.com", Password = "apppass" },
-        Mail = new CurlMailOptions { MailFrom = "app@example.com", MailRecipients = ["ann@example.com"] },
-        Headers = [new("Subject", "Nightly build report"), new("From", "app@example.com"), new("To", "ann@example.com")],
-        Body = new CurlMultipartContent([CurlMimePart.Text(null, "The nightly build report is attached."), attachment]),
-    }, CancellationToken.None);
-    await sent.Body.DisposeAsync();
-    Console.WriteLine($"SMTP {sent.StatusCode}");
-}
-catch (CurlException failed)
-{
-    if (mode == "no-login")
-    {
-        Console.WriteLine(failed.Message);
-    }
-
-    Console.WriteLine($"not sent: curl error {(int)failed.Code} {failed.Code}");
     return 0;
 }
 
 // Delivery is asynchronous: wait for Ann's, with a bound, then read the bytes the server stored.
-StoreChangedEvent delivered = (StoreChangedEvent)await server.WaitForEventAsync(
-    new SurlEventQuery { Kind = SurlEventKind.StoreChanged, Store = StoreKind.Mail, Name = "ann@example.com" }, TimeSpan.FromSeconds(10), CancellationToken.None);
+var annsDelivery = new SurlEventQuery { Kind = SurlEventKind.StoreChanged, Store = StoreKind.Mail, Name = "ann@example.com" };
+SurlEvent deliveryEvent = await server.WaitForEventAsync(annsDelivery, TimeSpan.FromSeconds(10), CancellationToken.None);
+var delivered = (StoreChangedEvent)deliveryEvent;
 Console.WriteLine($"delivered: {delivered.Name}");
 SurlMailMessage message = await server.Mail.ReadMessageAsync("ann@example.com", "INBOX", 1);
-string text = Encoding.ASCII.GetString(message.Bytes.Span);
+string messageText = Encoding.ASCII.GetString(message.Bytes.Span);
 
-// The MIME parts: the message's header names the boundary; each part is a header, a blank line and a body.
-int end = text.IndexOf("\r\n\r\n");
-string header = text[..end];
-string boundary = Regex.Match(header, "boundary=\"?([^\"\r\n;]+)").Groups[1].Value;
-List<(string Header, string Body)> parts = text[(end + 4)..].Split("--" + boundary)
-    .Skip(1).TakeWhile(p => !p.StartsWith("--"))
-    .Select(p => p[2..^2])
-    .Select(p => p.StartsWith("\r\n") ? ("", p[2..]) : (p[..p.IndexOf("\r\n\r\n")], p[(p.IndexOf("\r\n\r\n") + 4)..]))
-    .ToList();
+string topHeader = ReadTopHeader(messageText);
+List<MimePart> parts = SplitIntoParts(messageText, topHeader);
 
-switch (mode)
+switch (caseName)
 {
     case "top":
-        header.Split("\r\n").Where(l => Regex.IsMatch(l, "^(Content-Type|Mime-Version|Subject|From|To):")).ToList().ForEach(Console.WriteLine);
+        PrintTopHeaderLines(topHeader);
         break;
     case "parts" or "as-is":
-        for (int i = 0; i < parts.Count; i++)
-        {
-            Console.WriteLine($"part {i + 1}: {(parts[i].Header == "" ? "no header" : parts[i].Header.Replace("\r\n", " | "))}");
-        }
-
+        PrintPartHeaders(parts);
         break;
     case "as-is-body":
-        Console.WriteLine(parts[1].Body == Encoding.ASCII.GetString(report) ? $"part 2: the report's {parts[1].Body.Length} bytes, unencoded" : "part 2 differs from the report");
+        PrintWhetherPartTwoIsTheReport(parts, report);
         break;
     case "header-names":
-        Console.WriteLine(string.Join(", ", header.Split("\r\n").Where(l => !char.IsWhiteSpace(l[0])).Select(l => l[..l.IndexOf(':')])));
+        Console.WriteLine(string.Join(", ", ReadFieldNames(topHeader)));
         break;
     case "text":
         Console.WriteLine(parts[0].Body);
         break;
     default:
-        // The test: the part marked as an attachment, decoded from base64, is the report byte for byte.
-        (string Header, string Body) part = parts.Single(p => p.Header.Contains("Content-Disposition: attachment"));
-        byte[] decoded = Convert.FromBase64String(part.Body);
-        string name = Regex.Match(part.Header, "filename=\"([^\"]+)\"").Groups[1].Value;
-        Console.WriteLine(decoded.AsSpan().SequenceEqual(report) ? $"{name}: {decoded.Length} bytes, the same as the report" : $"{name} differs from the report");
+        CheckAttachmentIsTheReport(parts, report);
         break;
 }
 
 return 0;
+
+static CurlMimePart ChooseAttachment(string caseName, byte[] report) => caseName switch
+{
+    "as-is" or "as-is-body" => CurlMimePart.Bytes(null, report) with { FileName = "report.csv" },
+    "missing" => CurlMimePart.File(null, "nosuch.csv") with { ContentType = "text/csv", Encoder = "base64" },
+    _ => CurlMimePart.Bytes(null, report) with { FileName = "report.csv", ContentType = "text/csv", Encoder = "base64" },
+};
+
+// Sends the message and says whether the server took it; a refused or failed send prints why.
+static async Task<bool> SendReportAsync(CurlClient client, SurlServer server, CurlMimePart attachment, bool shouldLogIn)
+{
+    CurlMimePart text = CurlMimePart.Text(null, "The nightly build report is attached.");
+    var mail = new CurlRequest(HttpMethod.Post, $"{server.BoundUrl}example.com")
+    {
+        Authentication = shouldLogIn ? new CurlAuthenticationOptions { UserName = "app@example.com", Password = "apppass" } : null,
+        Mail = new CurlMailOptions { MailFrom = "app@example.com", MailRecipients = ["ann@example.com"] },
+        Headers = [new("Subject", "Nightly build report"), new("From", "app@example.com"), new("To", "ann@example.com")],
+        Body = new CurlMultipartContent([text, attachment]),
+    };
+
+    try
+    {
+        CurlResponse sent = await client.SendAsync(mail, CancellationToken.None);
+        await sent.Body.DisposeAsync();
+        Console.WriteLine($"SMTP {sent.StatusCode}");
+        return true;
+    }
+    catch (CurlException failed)
+    {
+        if (!shouldLogIn)
+        {
+            Console.WriteLine(failed.Message);
+        }
+
+        Console.WriteLine($"not sent: curl error {(int)failed.Code} {failed.Code}");
+        return false;
+    }
+}
+
+// The MIME parts: the message's header names the boundary; each part is a header, a blank line and a body.
+static string ReadTopHeader(string messageText) => messageText[..messageText.IndexOf("\r\n\r\n")];
+
+static List<MimePart> SplitIntoParts(string messageText, string topHeader)
+{
+    string boundary = Regex.Match(topHeader, "boundary=\"?([^\"\r\n;]+)").Groups[1].Value;
+    string body = messageText[(topHeader.Length + 4)..];
+    return body
+        .Split("--" + boundary)
+        .Skip(1)
+        .TakeWhile(section => !section.StartsWith("--"))
+        .Select(section => section[2..^2])
+        .Select(ParsePart)
+        .ToList();
+}
+
+// A part with no header of its own starts with the blank line.
+static MimePart ParsePart(string section)
+{
+    if (section.StartsWith("\r\n"))
+    {
+        return new MimePart(Header: "", Body: section[2..]);
+    }
+
+    int headerEnd = section.IndexOf("\r\n\r\n");
+    return new MimePart(Header: section[..headerEnd], Body: section[(headerEnd + 4)..]);
+}
+
+static void PrintTopHeaderLines(string topHeader)
+{
+    IEnumerable<string> wantedLines = topHeader
+        .Split("\r\n")
+        .Where(line => Regex.IsMatch(line, "^(Content-Type|Mime-Version|Subject|From|To):"));
+    foreach (string line in wantedLines)
+    {
+        Console.WriteLine(line);
+    }
+}
+
+static void PrintPartHeaders(List<MimePart> parts)
+{
+    for (int index = 0; index < parts.Count; index++)
+    {
+        Console.WriteLine($"part {index + 1}: {DescribeHeader(parts[index])}");
+    }
+}
+
+static string DescribeHeader(MimePart part)
+{
+    if (part.Header == "")
+    {
+        return "no header";
+    }
+
+    return part.Header.Replace("\r\n", " | ");
+}
+
+static void PrintWhetherPartTwoIsTheReport(List<MimePart> parts, byte[] report)
+{
+    string partTwoBody = parts[1].Body;
+    bool isReportUnchanged = partTwoBody == Encoding.ASCII.GetString(report);
+    if (!isReportUnchanged)
+    {
+        Console.WriteLine("part 2 differs from the report");
+        return;
+    }
+
+    Console.WriteLine($"part 2: the report's {partTwoBody.Length} bytes, unencoded");
+}
+
+// A line that starts with white space continues the field above it, so it has no name of its own.
+static IEnumerable<string> ReadFieldNames(string topHeader) => topHeader
+    .Split("\r\n")
+    .Where(line => !char.IsWhiteSpace(line[0]))
+    .Select(line => line[..line.IndexOf(':')]);
+
+// The test: the part marked as an attachment, decoded from base64, is the report byte for byte.
+static void CheckAttachmentIsTheReport(List<MimePart> parts, byte[] report)
+{
+    MimePart attached = parts.Single(part => part.Header.Contains("Content-Disposition: attachment"));
+    byte[] decoded = Convert.FromBase64String(attached.Body);
+    string fileName = Regex.Match(attached.Header, "filename=\"([^\"]+)\"").Groups[1].Value;
+    bool isTheReport = decoded.AsSpan().SequenceEqual(report);
+    if (!isTheReport)
+    {
+        Console.WriteLine($"{fileName} differs from the report");
+        return;
+    }
+
+    Console.WriteLine($"{fileName}: {decoded.Length} bytes, the same as the report");
+}
+
+record MimePart(string Header, string Body);

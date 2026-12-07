@@ -15,98 +15,166 @@
 using System.Text;
 using Surl.Api;
 
-string mode = args.Length > 0 ? args[0] : "durable";
-string queue = mode == "scratch" ? "scratch" : "jobs";
-string folder = Path.Combine(Path.GetTempPath(), "keep-queue-" + Guid.NewGuid().ToString("N"));
-Directory.CreateDirectory(folder);
+const string UndeclaredQueue = "job";
+
+string caseName = args.Length > 0 ? args[0] : "durable";
+string queueName = caseName == "scratch" ? "scratch" : "jobs";
+string queueToEnqueueTo = caseName == "unknown" ? UndeclaredQueue : queueName;
+string dataFolder = Path.Combine(Path.GetTempPath(), "keep-queue-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(dataFolder);
 try
 {
-    // An MQTT broker whose bus is kept in folder, with the durable queue jobs and the plain queue scratch.
-    SurlServerOptions Options() => new()
-    {
-        ListenUrls = { "mqtt://127.0.0.1:0" },
-        DataDirectory = mode == "nodir" ? null : folder,
-        Queues = { "jobs;durable", "scratch" },
-    };
-
-    await using (SurlServer first = await SurlServer.StartAsync(Options()))
-    {
-        if (mode == "nocreate")
-        {
-            try
-            {
-                await first.Messages.EnqueueAsync("job", Encoding.UTF8.GetBytes("resize photo 1"), CancellationToken.None);
-            }
-            catch (SurlSeedRefusedException)
-            {
-                try
-                {
-                    await first.Messages.BrowseQueueAsync("job", -1, 100, CancellationToken.None);
-                }
-                catch (SurlNotFoundException)
-                {
-                    Console.WriteLine("after the refusal, there is no queue job");
-                    return 0;
-                }
-            }
-
-            return 1;
-        }
-
-        try
-        {
-            foreach (string job in new[] { "resize photo 1", "resize photo 2", "resize photo 3" })
-            {
-                await first.Messages.EnqueueAsync(mode == "unknown" ? "job" : queue, Encoding.UTF8.GetBytes(job), CancellationToken.None);
-            }
-        }
-        catch (SurlSeedRefusedException e)
-        {
-            Console.WriteLine($"refused: {e.Message}");
-            return 1;
-        }
-
-        Console.WriteLine($"before the restart, {queue} holds {(await first.Messages.BrowseQueueAsync(queue, -1, 100, CancellationToken.None)).ReadyCount}");
-        if (mode == "inuse")
-        {
-            try
-            {
-                await using SurlServer second = await SurlServer.StartAsync(Options());
-            }
-            catch (SurlServerStartException e)
-            {
-                Console.WriteLine($"second server refused, exit {(int)e.ExitCode}: {e.Lines[0].Replace(folder, "<folder>")}");
-                return 1;
-            }
-        }
-    }
-
-    if (mode == "disk")
-    {
-        // Relative paths, sorted, with / between folders on every platform.
-        foreach (string file in Directory.GetFiles(Path.Combine(folder, ".surl", "bus", "queues"), "*", SearchOption.AllDirectories).Order())
-        {
-            Console.WriteLine(Path.GetRelativePath(folder, file).Replace('\\', '/'));
-        }
-
-        return 0;
-    }
-
-    // The restart: a new server on the same folder, with the same queues.
-    await using (SurlServer again = await SurlServer.StartAsync(Options()))
-    {
-        SurlQueuePage page = await again.Messages.BrowseQueueAsync(queue, -1, 100, CancellationToken.None);
-        Console.WriteLine($"after the restart, {queue} holds {page.ReadyCount}");
-        foreach (SurlQueueMessage message in page.Messages)
-        {
-            Console.WriteLine($"{message.Position}: {Encoding.UTF8.GetString(message.Payload.Span)}");
-        }
-    }
-
-    return 0;
+    return await RunCaseAsync();
 }
 finally
 {
     // Only after every server on it is stopped: a server holds the folder's lock file while it runs.
-    Directory.Delete(folder, recursive: true);
+    Directory.Delete(dataFolder, recursive: true);
+}
+
+async Task<int> RunCaseAsync()
+{
+    await using (SurlServer firstServer = await SurlServer.StartAsync(BrokerOptions()))
+    {
+        if (caseName == "nocreate")
+        {
+            return await ShowRefusedEnqueueCreatesNoQueueAsync(firstServer);
+        }
+
+        bool wereJobsEnqueued = await TryEnqueueThreeJobsAsync(firstServer);
+        if (!wereJobsEnqueued)
+        {
+            return 1;
+        }
+
+        SurlQueuePage pageBeforeRestart = await BrowseAsync(firstServer, queueName);
+        Console.WriteLine($"before the restart, {queueName} holds {pageBeforeRestart.ReadyCount}");
+
+        bool wasSecondServerRefused = caseName == "inuse" && await IsSecondServerRefusedAsync();
+        if (wasSecondServerRefused)
+        {
+            return 1;
+        }
+    }
+
+    if (caseName == "disk")
+    {
+        ListQueueFiles();
+        return 0;
+    }
+
+    // The restart: a new server on the same folder, with the same queues.
+    await using SurlServer restartedServer = await SurlServer.StartAsync(BrokerOptions());
+    SurlQueuePage pageAfterRestart = await BrowseAsync(restartedServer, queueName);
+    Console.WriteLine($"after the restart, {queueName} holds {pageAfterRestart.ReadyCount}");
+    foreach (SurlQueueMessage message in pageAfterRestart.Messages)
+    {
+        Console.WriteLine($"{message.Position}: {Encoding.UTF8.GetString(message.Payload.Span)}");
+    }
+
+    return 0;
+}
+
+// An MQTT broker whose bus is kept in the data folder, with the durable queue jobs and the plain queue scratch.
+SurlServerOptions BrokerOptions() => new()
+{
+    ListenUrls = { "mqtt://127.0.0.1:0" },
+    DataDirectory = caseName == "nodir" ? null : dataFolder,
+    Queues = { "jobs;durable", "scratch" },
+};
+
+async Task<bool> TryEnqueueThreeJobsAsync(SurlServer server)
+{
+    string[] jobs = ["resize photo 1", "resize photo 2", "resize photo 3"];
+    try
+    {
+        foreach (string job in jobs)
+        {
+            await server.Messages.EnqueueAsync(queueToEnqueueTo, Encoding.UTF8.GetBytes(job), CancellationToken.None);
+        }
+
+        return true;
+    }
+    catch (SurlSeedRefusedException refusal)
+    {
+        Console.WriteLine($"refused: {refusal.Message}");
+        return false;
+    }
+}
+
+async Task<bool> IsSecondServerRefusedAsync()
+{
+    try
+    {
+        await using SurlServer secondServer = await SurlServer.StartAsync(BrokerOptions());
+        return false;
+    }
+    catch (SurlServerStartException refusal)
+    {
+        string firstLine = refusal.Lines[0].Replace(dataFolder, "<folder>");
+        Console.WriteLine($"second server refused, exit {(int)refusal.ExitCode}: {firstLine}");
+        return true;
+    }
+}
+
+async Task<int> ShowRefusedEnqueueCreatesNoQueueAsync(SurlServer server)
+{
+    bool wasEnqueueRefused = await IsEnqueueRefusedAsync(server, UndeclaredQueue);
+    if (!wasEnqueueRefused)
+    {
+        return 1;
+    }
+
+    bool isQueueMissing = await IsQueueMissingAsync(server, UndeclaredQueue);
+    if (!isQueueMissing)
+    {
+        return 1;
+    }
+
+    Console.WriteLine("after the refusal, there is no queue job");
+    return 0;
+}
+
+// Relative paths, sorted, with / between folders on every platform.
+void ListQueueFiles()
+{
+    string queuesFolder = Path.Combine(dataFolder, ".surl", "bus", "queues");
+    IEnumerable<string> queueFiles = Directory
+        .GetFiles(queuesFolder, "*", SearchOption.AllDirectories)
+        .Order()
+        .Select(file => Path.GetRelativePath(dataFolder, file))
+        .Select(relativePath => relativePath.Replace('\\', '/'));
+    foreach (string queueFile in queueFiles)
+    {
+        Console.WriteLine(queueFile);
+    }
+}
+
+static async Task<SurlQueuePage> BrowseAsync(SurlServer server, string queue) =>
+    await server.Messages.BrowseQueueAsync(queue, -1, 100, CancellationToken.None);
+
+static async Task<bool> IsEnqueueRefusedAsync(SurlServer server, string queue)
+{
+    try
+    {
+        await server.Messages.EnqueueAsync(queue, Encoding.UTF8.GetBytes("resize photo 1"), CancellationToken.None);
+        return false;
+    }
+    catch (SurlSeedRefusedException)
+    {
+        return true;
+    }
+}
+
+static async Task<bool> IsQueueMissingAsync(SurlServer server, string queue)
+{
+    try
+    {
+        await BrowseAsync(server, queue);
+        return false;
+    }
+    catch (SurlNotFoundException)
+    {
+        return true;
+    }
 }

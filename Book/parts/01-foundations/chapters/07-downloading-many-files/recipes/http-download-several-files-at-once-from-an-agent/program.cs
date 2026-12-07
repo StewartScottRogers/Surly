@@ -9,20 +9,12 @@ using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
 // The scenario picks the curl options and how many files to fetch.
-(string[] options, int count) = args[0] switch
+(string[] parallelOptions, int fileCount) = args[0] switch
 {
     "capped" => (new[] { "--parallel", "--parallel-max", "4" }, 12),
     "uncapped" => (new[] { "--parallel" }, 12),
@@ -31,48 +23,107 @@ await using McpClient curl = await McpClient.CreateAsync(new StdioClientTranspor
     _ => throw new ArgumentException(args[0]),
 };
 
-// surl-mcp: twelve small files in memory, every answer held 1 s by a fault rule, so transfers that
-// run together overlap and the server's events can see them.
-var files = new Dictionary<string, string>();
-for (int i = 1; i <= 12; i++) files[$"f{i}.txt"] = $"file {i}\n";
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
-{
-    ["listen_urls"] = new[] { "http://127.0.0.1:0" },
-    ["arguments"] = new[] { "--fault", "delay;stage=command;ms=1000" },
-    ["files"] = files,
-});
-string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
-string serverId = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
+(string serverId, string serverUrl) = await StartSlowServerAsync(surl);
 
 // curl-mcp: the curl tool takes the command line's arguments: a glob URL, -o with #1 and --create-dirs.
-if (Directory.Exists("got")) Directory.Delete("got", true);
-var arguments = new List<string>(options) { "-s", "--create-dirs", "-o", "got/f#1.txt", $"{url}f[1-{count}].txt" };
-CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = arguments });
+if (Directory.Exists("got"))
+{
+    Directory.Delete("got", true);
+}
+
+var curlArguments = new List<string>(parallelOptions) { "-s", "--create-dirs", "-o", "got/f#1.txt", $"{serverUrl}f[1-{fileCount}].txt" };
+CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
 
 // What landed in the root: every file must hold the text the server holds under that name.
-int fetched = Enumerable.Range(1, count).Count(i => File.Exists($"got/f{i}.txt") && File.ReadAllText($"got/f{i}.txt") == $"file {i}\n");
+int fetchedCount = Enumerable.Range(1, fileCount).Count(HoldsTheServersText);
+
+int peakConnections = await MeasurePeakConnectionsAsync(surl, serverId);
+
+using JsonDocument answer = JsonDocument.Parse(ran.Content.OfType<TextContentBlock>().Single().Text);
+Console.WriteLine($"curl exit {answer.RootElement.GetProperty("exitCode").GetInt32()}");
+Console.WriteLine($"{fetchedCount} of {fileCount} fetched");
+Console.WriteLine($"connections {peakConnections}");
+return 0;
+
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
+{
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
+
+// surl-mcp: twelve small files in memory, every answer held 1 s by a fault rule, so transfers that
+// run together overlap and the server's events can see them.
+static async Task<(string ServerId, string ServerUrl)> StartSlowServerAsync(McpClient surl)
+{
+    Dictionary<string, string> textByName = Enumerable.Range(1, 12)
+        .ToDictionary(number => $"f{number}.txt", number => $"file {number}\n");
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "http://127.0.0.1:0" },
+        ["arguments"] = new[] { "--fault", "delay;stage=command;ms=1000" },
+        ["files"] = textByName,
+    });
+
+    JsonElement server = started.StructuredContent!.Value;
+    string serverUrl = server.GetProperty("bound_urls")[0].GetString()!;
+    string serverId = server.GetProperty("server_id").GetString()!;
+    return (serverId, serverUrl);
+}
+
+static bool HoldsTheServersText(int number)
+{
+    string path = $"got/f{number}.txt";
+    return File.Exists(path) && File.ReadAllText(path) == $"file {number}\n";
+}
 
 // surl-mcp: the server's events. An exchange is a connection: count up at a start, down at an end.
 // curl has exited, but the server sees the connections close a moment later, so ask again (at most 10 s).
-int open = 0, peak = 0;
-for (int tries = 0; tries < 100; tries++)
+static async Task<int> MeasurePeakConnectionsAsync(McpClient surl, string serverId)
+{
+    int peakConnections = 0;
+    for (int attempt = 0; attempt < 100; attempt++)
+    {
+        List<JsonElement> exchangeEvents = await GetExchangeEventsAsync(surl, serverId);
+        (int openConnections, peakConnections) = CountConnections(exchangeEvents);
+
+        bool haveAllClosed = openConnections == 0 && exchangeEvents.Count > 0;
+        if (haveAllClosed)
+        {
+            break;
+        }
+
+        await Task.Delay(100);
+    }
+
+    return peakConnections;
+}
+
+static async Task<List<JsonElement>> GetExchangeEventsAsync(McpClient surl, string serverId)
 {
     CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
-        ["server_id"] = serverId, ["kinds"] = new[] { "exchange_started", "exchange_ended" }, ["max_events"] = 500,
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "exchange_started", "exchange_ended" },
+        ["max_events"] = 500,
     });
-    var list = events.StructuredContent!.Value.GetProperty("events").EnumerateArray().ToList();
-    open = 0; peak = 0;
-    foreach (JsonElement e in list)
-    {
-        open += e.GetProperty("kind").GetString() == "exchange_started" ? 1 : -1;
-        peak = Math.Max(peak, open);
-    }
-    if (open == 0 && list.Count > 0) break;
-    await Task.Delay(100);
+    return events.StructuredContent!.Value.GetProperty("events").EnumerateArray().ToList();
 }
-using JsonDocument answer = JsonDocument.Parse(ran.Content.OfType<TextContentBlock>().Single().Text);
-Console.WriteLine($"curl exit {answer.RootElement.GetProperty("exitCode").GetInt32()}");
-Console.WriteLine($"{fetched} of {count} fetched");
-Console.WriteLine($"connections {peak}");
-return 0;
+
+static (int Open, int Peak) CountConnections(List<JsonElement> exchangeEvents)
+{
+    int openConnections = 0;
+    int peakConnections = 0;
+    foreach (JsonElement exchangeEvent in exchangeEvents)
+    {
+        bool isStart = exchangeEvent.GetProperty("kind").GetString() == "exchange_started";
+        openConnections += isStart ? 1 : -1;
+        peakConnections = Math.Max(peakConnections, openConnections);
+    }
+
+    return (openConnections, peakConnections);
+}

@@ -14,30 +14,22 @@ using System.Text.RegularExpressions;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "no-certificate";
+string scenario = args.Length > 0 ? args[0] : "no-certificate";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
 // The first try, with one mistake in it.
-string listen = which switch
+string listenUrl = scenario switch
 {
     "no-certificate" => "https://127.0.0.1:0",
     "path-in-url" => "http://127.0.0.1:0/site/",
     "unknown-scheme" => "htp://127.0.0.1:0",
     _ => "http://127.0.0.1:0",
 };
-List<string> arguments = which switch
+List<string> surlOptions = scenario switch
 {
     "bad-option" => ["--max-time", "soon"],
     "no-directory" => ["--directory", "sites"],
@@ -46,68 +38,111 @@ List<string> arguments = which switch
 
 for (int attempt = 1; ; attempt++)
 {
-    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
-    {
-        ["listen_urls"] = new[] { listen },
-        ["arguments"] = arguments,
-        ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" },
-    });
+    CallToolResult started = await StartServerAsync(surl, listenUrl, surlOptions);
     JsonElement answer = started.StructuredContent!.Value;
-    if (started.IsError != true)
+    if (started.IsError is not true)
     {
-        string url = answer.GetProperty("bound_urls")[0].GetString()!;
+        string serverUrl = answer.GetProperty("bound_urls")[0].GetString()!;
         Console.WriteLine($"start {attempt}: listening");
-        var request = new Dictionary<string, object?> { ["url"] = url + "hello.txt", ["timeoutSeconds"] = 10 };
-        if (url.StartsWith("https:")) request["insecure"] = true;   // a throwaway certificate nobody signed
-        CallToolResult fetched = await curl.CallToolAsync("transfer", request);
-        JsonElement got = JsonDocument.Parse(fetched.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-        Console.Write($"fetched: {got.GetProperty("statusCode")} {got.GetProperty("body").GetProperty("content").GetString()}");
+        await FetchHelloAsync(curl, serverUrl);
         return 0;
     }
 
     // A refusal: surl's exit code, its name, and surl's own lines.
-    int code = answer.GetProperty("exit_code").GetInt32();
-    string name = answer.GetProperty("exit_code_name").GetString()!;
-    string message = answer.GetProperty("lines")[0].GetString()!;
-    Console.WriteLine($"start {attempt}: refused, {code} {name}: {message}");
+    int exitCode = answer.GetProperty("exit_code").GetInt32();
+    string exitCodeName = answer.GetProperty("exit_code_name").GetString()!;
+    string surlMessage = answer.GetProperty("lines")[0].GetString()!;
+    Console.WriteLine($"start {attempt}: refused, {exitCode} {exitCodeName}: {surlMessage}");
     if (attempt == 2)
     {
         Console.WriteLine("giving up after one fix");
-        return code;
+        return exitCode;
     }
 
-    // One fix per code, read from surl --aihelp exit-codes; anything else is passed on.
-    string? fix = name switch
+    string? fix = DescribeFix(exitCodeName, surlMessage);
+    if (fix is null)
+    {
+        Console.WriteLine($"no fix known for {exitCodeName}: passing exit {exitCode} on");
+        return exitCode;
+    }
+
+    Console.WriteLine($"fix: {fix}");
+    listenUrl = ApplyFix(exitCodeName, surlMessage, surlOptions, listenUrl);
+}
+
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
+{
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
+
+static async Task<CallToolResult> StartServerAsync(McpClient surl, string listenUrl, List<string> surlOptions)
+{
+    return await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { listenUrl },
+        ["arguments"] = surlOptions,
+        ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" },
+    });
+}
+
+static async Task FetchHelloAsync(McpClient curl, string serverUrl)
+{
+    var request = new Dictionary<string, object?> { ["url"] = serverUrl + "hello.txt", ["timeoutSeconds"] = 10 };
+    if (serverUrl.StartsWith("https:"))
+    {
+        request["insecure"] = true;   // a throwaway certificate nobody signed
+    }
+
+    CallToolResult fetched = await curl.CallToolAsync("transfer", request);
+    string answerText = fetched.Content.OfType<TextContentBlock>().Single().Text;
+    JsonElement answer = JsonDocument.Parse(answerText).RootElement;
+    Console.Write($"fetched: {answer.GetProperty("statusCode")} {answer.GetProperty("body").GetProperty("content").GetString()}");
+}
+
+// One fix per code, read from surl --aihelp exit-codes; anything else is passed on.
+static string? DescribeFix(string exitCodeName, string surlMessage)
+{
+    bool isNotANumber = surlMessage.EndsWith("expected a proper numerical parameter");
+    return exitCodeName switch
     {
         "CertificateProblem" => "add --self-signed, a throwaway certificate for a test",
-        "FailedInit" when message.EndsWith("expected a proper numerical parameter") => $"give {OptionNamed(message)} a number of seconds, 30",
+        "FailedInit" when isNotANumber => $"give {OptionNamed(surlMessage)} a number of seconds, 30",
         "CouldNotReadFile" => "drop --directory and serve the file from memory",
         "MalformedUrl" => "write the listen URL with no path",
         _ => null,
     };
-    if (fix is null)
-    {
-        Console.WriteLine($"no fix known for {name}: passing exit {code} on");
-        return code;
-    }
+}
 
-    Console.WriteLine($"fix: {fix}");
-    switch (name)
+// Changes the options in place and answers the listen URL for the next try.
+static string ApplyFix(string exitCodeName, string surlMessage, List<string> surlOptions, string listenUrl)
+{
+    switch (exitCodeName)
     {
         case "CertificateProblem":
-            arguments.Add("--self-signed");
+            surlOptions.Add("--self-signed");
             break;
         case "FailedInit":
-            arguments[arguments.IndexOf(OptionNamed(message)) + 1] = "30";
+            int valueIndex = surlOptions.IndexOf(OptionNamed(surlMessage)) + 1;
+            surlOptions[valueIndex] = "30";
             break;
         case "CouldNotReadFile":
-            arguments.RemoveRange(arguments.IndexOf("--directory"), 2);
+            surlOptions.RemoveRange(surlOptions.IndexOf("--directory"), 2);
             break;
         case "MalformedUrl":
-            listen = new Uri(listen).GetLeftPart(UriPartial.Authority);
-            break;
+            return new Uri(listenUrl).GetLeftPart(UriPartial.Authority);
     }
+
+    return listenUrl;
 }
 
 // The option an exit-2 message names: "option --max-time: expected a proper numerical parameter".
-static string OptionNamed(string message) => Regex.Match(message, @"option (\S+):").Groups[1].Value;
+static string OptionNamed(string message)
+{
+    return Regex.Match(message, @"option (\S+):").Groups[1].Value;
+}

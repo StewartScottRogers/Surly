@@ -13,100 +13,134 @@ using Surl.Api;
 using Surl.Output;
 using Surl.Protocol.Abstractions;
 
-// SMTP, IMAP and POP3 on free ports over one mail store; ann logs in over IMAP alone, bob everywhere.
-var log = new StringWriter();
-var options = new SurlServerOptions
-{
-    ListenUrls = { "smtp://127.0.0.1:0", "imap://127.0.0.1:0", "pop3://127.0.0.1:0" },
-    RecordExchanges = true,
-    Log = TextWriter.Synchronized(log),
-    LogLevel = LogLevel.Verbose,
-};
-options.MailDomains.Add("example.com");
-options.Mailboxes.Add("ann@example.com:annpass;protocols=imap");
-options.Mailboxes.Add("bob@example.com:bobpass");
-options.Mailboxes.Add("shop@example.com:shoppass");
-
-await using var server = await SurlServer.StartAsync(options);
-string smtp = $"{server.BoundUrls[0]}", imap = $"{server.BoundUrls[1]}", pop3 = $"{server.BoundUrls[2]}";
+var serverLog = new StringWriter();
+SurlServerOptions options = BuildServerOptions(serverLog);
+await using SurlServer server = await SurlServer.StartAsync(options);
+string smtpUrl = $"{server.BoundUrls[0]}";
+string imapUrl = $"{server.BoundUrls[1]}";
+string pop3Url = $"{server.BoundUrls[2]}";
 long lastSequence = 0;
 
 // The shop's mail to ann over SMTP; the test waits, at most ten seconds, for its delivery.
-await using (CurlClient client = CurlClient.Create())
-{
-    await client.SendAsync(new CurlRequest(HttpMethod.Put, smtp + "shop.example.com")
-    {
-        Mail = new CurlMailOptions { MailFrom = "shop@example.com", MailRecipients = ["ann@example.com"] },
-        Authentication = Login("shop@example.com", "shoppass"),
-        Body = "From: shop@example.com\r\nTo: ann@example.com\r\nSubject: Order 1042 shipped\r\n\r\nYour order is on its way.\r\n"u8.ToArray(),
-    }, CancellationToken.None);
-}
-
-await server.WaitForEventAsync(
-    new SurlEventQuery { Kind = SurlEventKind.StoreChanged, Store = StoreKind.Mail, Name = "ann@example.com" }, TimeSpan.FromSeconds(10));
+await SendOrderMailAsync(smtpUrl);
+var annDelivery = new SurlEventQuery { Kind = SurlEventKind.StoreChanged, Store = StoreKind.Mail, Name = "ann@example.com" };
+await server.WaitForEventAsync(annDelivery, TimeSpan.FromSeconds(10));
 
 // POP3 with ann's right password, then the line the server answered, from the recorded exchange.
-Console.WriteLine($"ann over POP3: {await Pop3("ann@example.com", "annpass")}");
-Console.WriteLine($"nobody over POP3: {await Pop3("nobody@example.com", "annpass")}");
-Console.WriteLine($"bob, wrong password, over POP3: {await Pop3("bob@example.com", "wrong")}");
+Console.WriteLine($"ann over POP3: {await TryPop3ListingAsync("ann@example.com", "annpass")}");
+Console.WriteLine($"nobody over POP3: {await TryPop3ListingAsync("nobody@example.com", "annpass")}");
+Console.WriteLine($"bob, wrong password, over POP3: {await TryPop3ListingAsync("bob@example.com", "wrong")}");
 
 // IMAP reads the mail; a client that falls back from POP3 to IMAP gets it.
-Console.WriteLine($"ann over IMAP: {await Read(imap + "INBOX;UID=1;SECTION=HEADER.FIELDS%20(SUBJECT)", "ann@example.com", "annpass")}");
-string fallback;
-try
-{
-    fallback = await Read(pop3, "ann@example.com", "annpass");
-}
-catch (CurlException refused) when (refused.Code == CurlCode.LoginDenied)
-{
-    fallback = await Read(imap + "INBOX?ALL", "ann@example.com", "annpass");
-}
-
-Console.WriteLine($"fall back to IMAP: {fallback}");
+string annSubject = await ReadAsync(imapUrl + "INBOX;UID=1;SECTION=HEADER.FIELDS%20(SUBJECT)", "ann@example.com", "annpass");
+Console.WriteLine($"ann over IMAP: {annSubject}");
+Console.WriteLine($"fall back to IMAP: {await ReadWithFallbackToImapAsync(pop3Url, imapUrl)}");
 
 // The test's assertion: every POP3 login the server judged, and how many it accepted.
-var pop3Logins = server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.LoginJudged, Scheme = "pop3" }).Cast<LoginJudgedEvent>().ToList();
+var pop3LoginQuery = new SurlEventQuery { Kind = SurlEventKind.LoginJudged, Scheme = "pop3" };
+List<LoginJudgedEvent> pop3Logins = server.FindEvents(pop3LoginQuery)
+    .Cast<LoginJudgedEvent>()
+    .ToList();
 foreach (LoginJudgedEvent judged in pop3Logins)
 {
     Console.WriteLine($"judged: {judged.Scheme} {judged.Mechanism} {judged.Account} IsAccepted={judged.IsAccepted}");
 }
 
-Console.WriteLine($"POP3 logins accepted: {pop3Logins.Count(e => e.IsAccepted)}");
+Console.WriteLine($"POP3 logins accepted: {pop3Logins.Count(login => login.IsAccepted)}");
 
 // The log named the protocols at start.
 await server.StopAsync();
-Console.WriteLine($"log: {log.ToString().Split('\n').Select(l => l.TrimEnd()).Single(l => l.StartsWith("* Mailbox ann@example.com:"))}");
+Console.WriteLine($"log: {FindAnnMailboxLogLine(serverLog.ToString())}");
 return 0;
 
-static CurlAuthenticationOptions Login(string user, string password) => new() { UserName = user, Password = password };
-
 // A POP3 listing on a fresh client; on a refusal, the exception and the server's last line, read once the exchange has ended.
-async Task<string> Pop3(string user, string password)
+async Task<string> TryPop3ListingAsync(string userName, string password)
 {
-    string outcome;
+    string outcome = await DescribePop3ListingAsync(pop3Url, userName, password);
+    var exchangeEnded = new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded, Scheme = "pop3", AfterSequence = lastSequence };
+    SurlEvent ended = await server.WaitForEventAsync(exchangeEnded, TimeSpan.FromSeconds(10));
+    lastSequence = ended.Sequence;
+
+    SurlExchangeRecord exchange = server.Exchanges.Last(record => record.Scheme == "pop3");
+    string lastServerLine = exchange.Chunks
+        .Where(chunk => chunk.Direction == SurlExchangeDirection.Sent)
+        .Select(chunk => Encoding.ASCII.GetString(chunk.Bytes.Span).TrimEnd())
+        .Last();
+    return $"{outcome} | server: {lastServerLine}";
+}
+
+// SMTP, IMAP and POP3 on free ports over one mail store; ann logs in over IMAP alone, bob everywhere.
+static SurlServerOptions BuildServerOptions(StringWriter serverLog)
+{
+    var options = new SurlServerOptions
+    {
+        ListenUrls = { "smtp://127.0.0.1:0", "imap://127.0.0.1:0", "pop3://127.0.0.1:0" },
+        RecordExchanges = true,
+        Log = TextWriter.Synchronized(serverLog),
+        LogLevel = LogLevel.Verbose,
+    };
+    options.MailDomains.Add("example.com");
+    options.Mailboxes.Add("ann@example.com:annpass;protocols=imap");
+    options.Mailboxes.Add("bob@example.com:bobpass");
+    options.Mailboxes.Add("shop@example.com:shoppass");
+    return options;
+}
+
+static async Task SendOrderMailAsync(string smtpUrl)
+{
+    await using CurlClient client = CurlClient.Create();
+    var request = new CurlRequest(HttpMethod.Put, smtpUrl + "shop.example.com")
+    {
+        Mail = new CurlMailOptions { MailFrom = "shop@example.com", MailRecipients = ["ann@example.com"] },
+        Authentication = LoginOf("shop@example.com", "shoppass"),
+        Body = "From: shop@example.com\r\nTo: ann@example.com\r\nSubject: Order 1042 shipped\r\n\r\nYour order is on its way.\r\n"u8.ToArray(),
+    };
+    await client.SendAsync(request, CancellationToken.None);
+}
+
+static async Task<string> DescribePop3ListingAsync(string pop3Url, string userName, string password)
+{
     try
     {
-        outcome = await Read(pop3, user, password);
+        return await ReadAsync(pop3Url, userName, password);
     }
     catch (CurlException refused)
     {
-        outcome = $"CurlException {refused.Code} ({(int)refused.Code}): {refused.Message}";
+        return $"CurlException {refused.Code} ({(int)refused.Code}): {refused.Message}";
     }
-
-    SurlEvent ended = await server.WaitForEventAsync(
-        new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded, Scheme = "pop3", AfterSequence = lastSequence }, TimeSpan.FromSeconds(10));
-    lastSequence = ended.Sequence;
-    SurlExchangeRecord exchange = server.Exchanges.Last(x => x.Scheme == "pop3");
-    string last = exchange.Chunks.Where(c => c.Direction == SurlExchangeDirection.Sent)
-        .Select(c => Encoding.ASCII.GetString(c.Bytes.Span).TrimEnd()).Last();
-    return $"{outcome} | server: {last}";
 }
 
-static async Task<string> Read(string url, string user, string password)
+static async Task<string> ReadWithFallbackToImapAsync(string pop3Url, string imapUrl)
+{
+    try
+    {
+        return await ReadAsync(pop3Url, "ann@example.com", "annpass");
+    }
+    catch (CurlException refused) when (refused.Code == CurlCode.LoginDenied)
+    {
+        return await ReadAsync(imapUrl + "INBOX?ALL", "ann@example.com", "annpass");
+    }
+}
+
+static CurlAuthenticationOptions LoginOf(string userName, string password)
+{
+    return new CurlAuthenticationOptions { UserName = userName, Password = password };
+}
+
+static async Task<string> ReadAsync(string url, string userName, string password)
 {
     await using CurlClient client = CurlClient.Create();
-    CurlResponse response = await client.SendAsync(
-        new CurlRequest(HttpMethod.Get, url) { Authentication = Login(user, password) }, CancellationToken.None);
+    var request = new CurlRequest(HttpMethod.Get, url) { Authentication = LoginOf(userName, password) };
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await using Stream body = response.Body;
-    return (await new StreamReader(body).ReadToEndAsync()).Trim();
+    string answer = await new StreamReader(body).ReadToEndAsync();
+    return answer.Trim();
+}
+
+static string FindAnnMailboxLogLine(string serverLog)
+{
+    return serverLog
+        .Split('\n')
+        .Select(line => line.TrimEnd())
+        .Single(line => line.StartsWith("* Mailbox ann@example.com:"));
 }

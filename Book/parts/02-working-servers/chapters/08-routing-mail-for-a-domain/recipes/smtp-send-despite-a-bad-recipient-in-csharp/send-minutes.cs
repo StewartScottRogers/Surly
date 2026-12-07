@@ -24,17 +24,11 @@ using Surl.Api;
 using Surl.Output;
 using Surl.Protocol.Abstractions;
 
-string mode = args.Length > 0 ? args[0] : "report";
+string scenario = args.Length > 0 ? args[0] : "report";
+bool shouldTrace = scenario.EndsWith("trace");
 
-// SMTP on a free port for example.com only, recording each exchange and logging verbosely.
-var log = new StringWriter();
-var options = new SurlServerOptions { ListenUrls = { "smtp://127.0.0.1:0" }, RecordExchanges = true, Log = log, LogLevel = LogLevel.Verbose };
-options.MailDomains.Add("example.com");
-foreach (string name in new[] { "app", "ann", "bob", "cy", "dee" })
-{
-    options.Mailboxes.Add($"{name}@example.com:{name}pass");
-}
-
+var serverLog = new StringWriter();
+SurlServerOptions options = BuildServerOptions(serverLog);
 await using SurlServer server = await SurlServer.StartAsync(options);
 
 // Every delivery is an event; the program waits for the one it expects last, with a bound.
@@ -42,11 +36,12 @@ var deliveries = new ConcurrentQueue<string>();
 var cyDelivered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 using IDisposable watching = server.OnEvent(
     new SurlEventQuery { Kind = SurlEventKind.StoreChanged, Store = StoreKind.Mail },
-    (e, cancellationToken) =>
+    (surlEvent, cancellationToken) =>
     {
-        string name = ((StoreChangedEvent)e).Name;
-        deliveries.Enqueue(name);
-        if (name.StartsWith("cy@example.com/"))
+        string deliveredName = ((StoreChangedEvent)surlEvent).Name;
+        deliveries.Enqueue(deliveredName);
+        bool isDeliveryToCy = deliveredName.StartsWith("cy@example.com/");
+        if (isDeliveryToCy)
         {
             cyDelivered.TrySetResult();
         }
@@ -54,107 +49,83 @@ using IDisposable watching = server.OnEvent(
         return ValueTask.CompletedTask;
     });
 
-string[] list = ["ann@example.com", "carol@elsewhere.org", "bob@example.com", "cy@example.com"];
+string[] mailingList = ["ann@example.com", "carol@elsewhere.org", "bob@example.com", "cy@example.com"];
 byte[] minutes = Encoding.ASCII.GetBytes(
     "From: app@example.com\r\nTo: ann@example.com, carol@elsewhere.org, bob@example.com, cy@example.com\r\n" +
     "Subject: Minutes of Tuesday's meeting\r\n\r\nThe minutes are on the team site.\r\n");
 await using CurlClient client = CurlClient.Create();
+var trace = new SmtpTrace();
 
-// For the trace cases: the last command the client sent, the server's answers to the login and to
-// each RCPT TO, and whether DATA was ever sent.
-string command = "";
-bool sentData = false;
-var heard = new List<string>();
-
-switch (mode)
+switch (scenario)
 {
     case "report":
         // One request per recipient: each answer is that recipient's own.
-        foreach (string to in list)
+        foreach (string recipient in mailingList)
         {
-            Console.WriteLine($"{to}: {await Send([to], allowFails: false)}");
+            Console.WriteLine($"{recipient}: {await SendMinutesAsync([recipient], shouldAllowFails: false)}");
         }
 
         break;
     case "without":
-        Console.WriteLine(await Send(["dee@example.com", "carol@elsewhere.org"], allowFails: false));
-        Console.WriteLine($"dee@example.com holds {(await server.Mail.ListMessagesAsync("dee@example.com", "INBOX")).Messages.Count}");
+        Console.WriteLine(await SendMinutesAsync(["dee@example.com", "carol@elsewhere.org"], shouldAllowFails: false));
+        SurlMessagePage deeInbox = await server.Mail.ListMessagesAsync("dee@example.com", "INBOX");
+        Console.WriteLine($"dee@example.com holds {deeInbox.Messages.Count}");
         return 0;
     case "without-trace":
-        Console.WriteLine(await Send(["dee@example.com", "carol@elsewhere.org"], allowFails: false));
-        heard.ForEach(Console.WriteLine);
-        Console.WriteLine($"DATA sent: {(sentData ? "yes" : "no")}");
+        Console.WriteLine(await SendMinutesAsync(["dee@example.com", "carol@elsewhere.org"], shouldAllowFails: false));
+        trace.HeardLines.ForEach(Console.WriteLine);
+        Console.WriteLine($"DATA sent: {(trace.WasDataSent ? "yes" : "no")}");
         return 0;
     case "all-refused":
-        Console.WriteLine(await Send(["carol@elsewhere.org", "dan@elsewhere.org"], allowFails: true));
+        Console.WriteLine(await SendMinutesAsync(["carol@elsewhere.org", "dan@elsewhere.org"], shouldAllowFails: true));
         return 0;
     default:
-        Console.WriteLine(await Send(list, allowFails: true));
+        Console.WriteLine(await SendMinutesAsync(mailingList, shouldAllowFails: true));
         break;
 }
 
-if (await Task.WhenAny(cyDelivered.Task, Task.Delay(TimeSpan.FromSeconds(10))) != cyDelivered.Task)
+Task finishedFirst = await Task.WhenAny(cyDelivered.Task, Task.Delay(TimeSpan.FromSeconds(10)));
+bool hasTimedOut = finishedFirst != cyDelivered.Task;
+if (hasTimedOut)
 {
     Console.WriteLine("no delivery to cy@example.com within 10 s");
     return 1;
 }
 
 Console.WriteLine($"delivered: {string.Join(", ", deliveries.Order())}");
-switch (mode)
+switch (scenario)
 {
     case "which":
-        // The server's record of the exchange, read once the client has said QUIT and the server has
-        // ended the exchange: the reply that follows each RCPT TO.
+        // The record is read once the client has said QUIT and the server has ended the exchange.
         await client.DisposeAsync();
-        await server.WaitForEventAsync(new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded, Scheme = "smtp" }, TimeSpan.FromSeconds(10), CancellationToken.None);
-        string[] lines = server.Exchanges.Last(x => x.Scheme == "smtp").Chunks
-            .SelectMany(c => Encoding.ASCII.GetString(c.Bytes.Span).Split("\r\n", StringSplitOptions.RemoveEmptyEntries)).ToArray();
-        for (int i = 0; i < lines.Length - 1; i++)
-        {
-            if (lines[i].StartsWith("RCPT TO:"))
-            {
-                Console.WriteLine($"{lines[i]} -> {lines[i + 1]}");
-            }
-        }
-
+        await PrintRecipientRepliesAsync(server);
         break;
     case "log":
-        // The log line can trail the delivery by a moment: look again until it is there, for up to 10 s.
-        DateTime deadline = DateTime.UtcNow.AddSeconds(10);
-        while (!log.ToString().Contains("for 3 recipients") && DateTime.UtcNow < deadline)
-        {
-            await Task.Delay(100);
-        }
-
-        foreach (Match m in Regex.Matches(log.ToString(), @"\* (RCPT \S+ refused: .*|Message stored: \d+ bytes for 3 recipients)"))
-        {
-            Console.WriteLine(m.Groups[1].Value.TrimEnd('\r'));
-        }
-
+        await PrintRefusalLogLinesAsync(serverLog);
         break;
     case "trace":
-        heard.ForEach(Console.WriteLine);
+        trace.HeardLines.ForEach(Console.WriteLine);
         break;
     case "headers":
-        SurlMailMessage copy = await server.Mail.ReadMessageAsync("ann@example.com", "INBOX", 1);
-        Console.WriteLine(Encoding.ASCII.GetString(copy.Bytes.Span).Split("\r\n").First(l => l.StartsWith("To: ")));
+        Console.WriteLine(await ReadAnnToHeaderAsync(server));
         break;
 }
 
 return 0;
 
 // One send: the server's last reply, or what the CurlException says.
-async Task<string> Send(string[] to, bool allowFails)
+async Task<string> SendMinutesAsync(string[] recipients, bool shouldAllowFails)
 {
+    var request = new CurlRequest(HttpMethod.Put, $"{server.BoundUrl}example.com")
+    {
+        Authentication = new CurlAuthenticationOptions { UserName = "app@example.com", Password = "apppass" },
+        Mail = new CurlMailOptions { MailFrom = "app@example.com", MailRecipients = recipients, MailRecipientAllowFails = shouldAllowFails },
+        Body = minutes,
+        Debug = shouldTrace ? trace.Hear : null,
+    };
     try
     {
-        CurlResponse sent = await client.SendAsync(new CurlRequest(HttpMethod.Put, $"{server.BoundUrl}example.com")
-        {
-            Authentication = new CurlAuthenticationOptions { UserName = "app@example.com", Password = "apppass" },
-            Mail = new CurlMailOptions { MailFrom = "app@example.com", MailRecipients = to, MailRecipientAllowFails = allowFails },
-            Body = minutes,
-            Debug = mode.EndsWith("trace") ? Hear : null,
-        }, CancellationToken.None);
+        CurlResponse sent = await client.SendAsync(request, CancellationToken.None);
         await sent.Body.DisposeAsync();
         return $"{sent.StatusCode}";
     }
@@ -164,23 +135,105 @@ async Task<string> Send(string[] to, bool allowFails)
     }
 }
 
-// curl -v as a callback: one call per piece, commands as HeaderOut and replies as HeaderIn.
-int Hear(CurlInfoType type, ReadOnlySpan<byte> data)
+// SMTP on a free port for example.com only, recording each exchange and logging verbosely.
+static SurlServerOptions BuildServerOptions(StringWriter serverLog)
 {
-    string line = Encoding.ASCII.GetString(data).TrimEnd();
-    if (type == CurlInfoType.HeaderOut)
+    var options = new SurlServerOptions
     {
-        command = line;
-        sentData |= line == "DATA";
-    }
-    else if (type == CurlInfoType.HeaderIn && line.StartsWith("235 "))
+        ListenUrls = { "smtp://127.0.0.1:0" },
+        RecordExchanges = true,
+        Log = serverLog,
+        LogLevel = LogLevel.Verbose,
+    };
+    options.MailDomains.Add("example.com");
+    foreach (string owner in new[] { "app", "ann", "bob", "cy", "dee" })
     {
-        heard.Add(line);
-    }
-    else if (type == CurlInfoType.HeaderIn && command.StartsWith("RCPT TO:"))
-    {
-        heard.Add($"{command} -> {line}");
+        options.Mailboxes.Add($"{owner}@example.com:{owner}pass");
     }
 
-    return 0;
+    return options;
+}
+
+// The server's record of the exchange: the reply that follows each RCPT TO.
+static async Task PrintRecipientRepliesAsync(SurlServer server)
+{
+    var smtpExchangeEnded = new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded, Scheme = "smtp" };
+    await server.WaitForEventAsync(smtpExchangeEnded, TimeSpan.FromSeconds(10), CancellationToken.None);
+    string[] exchangeLines = server.Exchanges
+        .Last(exchange => exchange.Scheme == "smtp")
+        .Chunks
+        .SelectMany(chunk => Encoding.ASCII.GetString(chunk.Bytes.Span).Split("\r\n", StringSplitOptions.RemoveEmptyEntries))
+        .ToArray();
+    for (int lineIndex = 0; lineIndex < exchangeLines.Length - 1; lineIndex++)
+    {
+        bool isRecipientCommand = exchangeLines[lineIndex].StartsWith("RCPT TO:");
+        if (isRecipientCommand)
+        {
+            Console.WriteLine($"{exchangeLines[lineIndex]} -> {exchangeLines[lineIndex + 1]}");
+        }
+    }
+}
+
+static async Task PrintRefusalLogLinesAsync(StringWriter serverLog)
+{
+    // The log line can trail the delivery by a moment: look again until it is there, for up to 10 s.
+    DateTime deadline = DateTime.UtcNow.AddSeconds(10);
+    while (!serverLog.ToString().Contains("for 3 recipients") && DateTime.UtcNow < deadline)
+    {
+        await Task.Delay(100);
+    }
+
+    MatchCollection logMatches = Regex.Matches(serverLog.ToString(), @"\* (RCPT \S+ refused: .*|Message stored: \d+ bytes for 3 recipients)");
+    foreach (Match logMatch in logMatches)
+    {
+        Console.WriteLine(logMatch.Groups[1].Value.TrimEnd('\r'));
+    }
+}
+
+static async Task<string> ReadAnnToHeaderAsync(SurlServer server)
+{
+    SurlMailMessage annCopy = await server.Mail.ReadMessageAsync("ann@example.com", "INBOX", 1);
+    return Encoding.ASCII.GetString(annCopy.Bytes.Span)
+        .Split("\r\n")
+        .First(header => header.StartsWith("To: "));
+}
+
+// curl -v as a callback: one call per piece, commands as HeaderOut and replies as HeaderIn.
+// It keeps the server's answers to the login and to each RCPT TO, and whether DATA was ever sent.
+sealed class SmtpTrace
+{
+    private string lastCommand = "";
+
+    public List<string> HeardLines { get; } = [];
+
+    public bool WasDataSent { get; private set; }
+
+    public int Hear(CurlInfoType infoType, ReadOnlySpan<byte> data)
+    {
+        string line = Encoding.ASCII.GetString(data).TrimEnd();
+        if (infoType == CurlInfoType.HeaderOut)
+        {
+            lastCommand = line;
+            WasDataSent |= line == "DATA";
+            return 0;
+        }
+
+        if (infoType != CurlInfoType.HeaderIn)
+        {
+            return 0;
+        }
+
+        bool isLoginAccepted = line.StartsWith("235 ");
+        bool isRecipientReply = lastCommand.StartsWith("RCPT TO:");
+        if (isLoginAccepted)
+        {
+            HeardLines.Add(line);
+        }
+        else if (isRecipientReply)
+        {
+            HeardLines.Add($"{lastCommand} -> {line}");
+        }
+
+        return 0;
+    }
 }

@@ -10,134 +10,187 @@
 //   transfer   the transfer tool against the refusing and the allowing server
 #:package ModelContextProtocol.Core@2.4.0
 
-using System.Text;
+using System.Diagnostics;
 using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "refused";
+string scenario = args.Length > 0 ? args[0] : "refused";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
-// surl-mcp: an FTP server on a free port with two files in memory. Anonymous logins are refused unless
-// the run asks for them, which passes surl's option of that name as surl's own words.
-(string serverId, string root) = await Start(which != "refused" && which != "transfer");
+bool shouldAllowAnonymous = scenario is not ("refused" or "transfer");
+(string serverId, string serverUrl) = await StartFtpServerAsync(surl, shouldAllowAnonymous);
 
-switch (which)
+switch (scenario)
 {
     case "refused":
-        await Show(["-s", root + "hello.txt"]);
+        await FetchWithCurlAsync(curl, ["-s", serverUrl + "hello.txt"]);
         break;
     case "allowed":
-        await Show(["-s", root + "hello.txt"]);
-
-        // The record of the one control connection: what the client sent. The conversation is text.
-        JsonElement chunks = (await RecordedAsync(EndsWithReply)).GetProperty("exchanges")[0].GetProperty("chunks");
-        foreach (JsonElement chunk in chunks.EnumerateArray().Where(c => c.GetProperty("direction").GetString() == "received"))
-        {
-            Console.Write($"client sent: {chunk.GetProperty("data").GetString()}");
-        }
-
+        await FetchWithCurlAsync(curl, ["-s", serverUrl + "hello.txt"]);
+        await ShowWhatTheClientSentAsync(surl, serverId);
         break;
     case "any-login":
-        await Show(["-s", "-u", "nobody:anything", root + "hello.txt"]);
+        await FetchWithCurlAsync(curl, ["-s", "-u", "nobody:anything", serverUrl + "hello.txt"]);
         break;
     case "missing":
-        await Show(["-s", root + "missing.txt"]);
+        await FetchWithCurlAsync(curl, ["-s", serverUrl + "missing.txt"]);
         break;
     case "dot-file":
-        await Show(["-s", root + ".secret"]);
+        await FetchWithCurlAsync(curl, ["-s", serverUrl + ".secret"]);
         break;
     case "transfer":
         // transfer describes the request by fields. Against the refusing server it is a failure, against
         // an allowing one a status-less success.
-        await Transfer("refusing", root);
-        (_, string open) = await Start(true);
-        await Transfer("allowing", open);
+        await FetchWithTransferAsync(curl, "refusing", serverUrl);
+        (_, string allowingServerUrl) = await StartFtpServerAsync(surl, shouldAllowAnonymous: true);
+        await FetchWithTransferAsync(curl, "allowing", allowingServerUrl);
         break;
 }
 
 return 0;
 
-async Task<(string, string)> Start(bool anonymous)
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
 {
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
+
+// surl-mcp: an FTP server on a free port with two files in memory. Anonymous logins are refused unless
+// the run asks for them, which passes surl's option of that name as surl's own words.
+static async Task<(string ServerId, string ServerUrl)> StartFtpServerAsync(McpClient surl, bool shouldAllowAnonymous)
+{
+    string[] surlArguments = shouldAllowAnonymous ? ["--allow-anonymous"] : [];
+    var filesByName = new Dictionary<string, string>
+    {
+        ["hello.txt"] = "hello from surl\n",
+        [".secret"] = "not for you\n",
+    };
     CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
     {
         ["listen_urls"] = new[] { "ftp://127.0.0.1:0" },
-        ["arguments"] = anonymous ? new[] { "--allow-anonymous" } : Array.Empty<string>(),
-        ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n", [".secret"] = "not for you\n" },
+        ["arguments"] = surlArguments,
+        ["files"] = filesByName,
     });
-    return (started.StructuredContent!.Value.GetProperty("server_id").GetString()!,
-        started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!);
+
+    JsonElement server = started.StructuredContent!.Value;
+    string serverId = server.GetProperty("server_id").GetString()!;
+    string serverUrl = server.GetProperty("bound_urls")[0].GetString()!;
+    return (serverId, serverUrl);
 }
 
 // One curl-mcp call: curl with these arguments. The answer is text, JSON, and a failed run is still an answer.
-async Task Show(string[] curlArguments)
+static async Task FetchWithCurlAsync(McpClient curl, string[] curlArguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
-    JsonElement ran = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    Console.WriteLine($"exit: {ran.GetProperty("exitCode")}");
-    if (ran.GetProperty("exitCode").GetInt32() == 0)
+    JsonElement answer = ReadJsonAnswer(result);
+    Console.WriteLine($"exit: {answer.GetProperty("exitCode")}");
+
+    bool hasFailed = answer.GetProperty("exitCode").GetInt32() != 0;
+    if (hasFailed)
     {
-        Console.Write(ran.GetProperty("standardOutput").GetProperty("content").GetString());
+        string failureText = answer.GetProperty("failure").GetProperty("text").GetString()!;
+        Console.WriteLine(failureText.Replace("\n", " / "));
+        return;
     }
-    else
-    {
-        Console.WriteLine(ran.GetProperty("failure").GetProperty("text").GetString()!.Replace("\n", " / "));
-    }
+
+    Console.Write(answer.GetProperty("standardOutput").GetProperty("content").GetString());
 }
 
-async Task Transfer(string label, string url)
+static async Task FetchWithTransferAsync(McpClient curl, string label, string serverUrl)
 {
-    CallToolResult result = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = url + "hello.txt" });
-    JsonElement answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    Console.WriteLine($"{label}: tool error {(result.IsError == true ? "yes" : "no")}");
-    if (answer.GetProperty("failure").ValueKind == JsonValueKind.Null)
+    CallToolResult result = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = serverUrl + "hello.txt" });
+    JsonElement answer = ReadJsonAnswer(result);
+    bool isToolError = result.IsError == true;
+    Console.WriteLine($"{label}: tool error {YesOrNo(isToolError)}");
+
+    JsonElement failure = answer.GetProperty("failure");
+    if (failure.ValueKind is not JsonValueKind.Null)
     {
-        // The status is the one of the last reply on the control connection, 226 for a finished transfer.
-        Console.WriteLine($"statusCode {answer.GetProperty("statusCode")}");
-        Console.WriteLine(answer.GetProperty("body").GetProperty("content").GetString()!.TrimEnd());
-    }
-    else
-    {
-        JsonElement failure = answer.GetProperty("failure");
         Console.WriteLine($"{failure.GetProperty("kind")}, exit code {failure.GetProperty("exitCode")}");
+        return;
+    }
+
+    // The status is the one of the last reply on the control connection, 226 for a finished transfer.
+    Console.WriteLine($"statusCode {answer.GetProperty("statusCode")}");
+    Console.WriteLine(answer.GetProperty("body").GetProperty("content").GetString()!.TrimEnd());
+}
+
+// The record of the one control connection: what the client sent. The conversation is text.
+static async Task ShowWhatTheClientSentAsync(McpClient surl, string serverId)
+{
+    JsonElement recorded = await ReadSettledRecordAsync(surl, serverId);
+    JsonElement controlConnection = recorded.GetProperty("exchanges")[0];
+    IEnumerable<JsonElement> clientChunks = controlConnection
+        .GetProperty("chunks")
+        .EnumerateArray()
+        .Where(chunk => chunk.GetProperty("direction").GetString() == "received");
+    foreach (JsonElement chunk in clientChunks)
+    {
+        Console.Write($"client sent: {chunk.GetProperty("data").GetString()}");
     }
 }
 
-// get_exchanges, asked again until the record holds what ready looks for and two answers 100 ms apart
+// get_exchanges, asked again until the newest exchange ends with a reply and two answers 100 ms apart
 // agree: the server's record can trail curl by a moment. At most 10 s, then the last answer.
-async Task<JsonElement> RecordedAsync(Func<JsonElement, bool> ready, int after = 0)
+static async Task<JsonElement> ReadSettledRecordAsync(McpClient surl, string serverId)
 {
-    JsonElement last = default;
-    for (var waited = System.Diagnostics.Stopwatch.StartNew(); waited.Elapsed.TotalSeconds < 10; await Task.Delay(100))
+    JsonElement previousAnswer = default;
+    Stopwatch waited = Stopwatch.StartNew();
+    while (waited.Elapsed.TotalSeconds < 10)
     {
-        CallToolResult result = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = serverId, ["after_exchange_id"] = after });
-        JsonElement answer = result.StructuredContent!.Value.Clone();
-        if (ready(answer) && last.ValueKind != JsonValueKind.Undefined && answer.GetRawText() == last.GetRawText())
+        JsonElement answer = await ReadExchangesAsync(surl, serverId);
+        bool hasPreviousAnswer = previousAnswer.ValueKind is not JsonValueKind.Undefined;
+        bool isSettled = hasPreviousAnswer && answer.GetRawText() == previousAnswer.GetRawText();
+        if (EndsWithReply(answer) && isSettled)
         {
             return answer;
         }
 
-        last = answer;
+        previousAnswer = answer;
+        await Task.Delay(100);
     }
 
-    return last;
+    return previousAnswer;
+}
+
+static async Task<JsonElement> ReadExchangesAsync(McpClient surl, string serverId)
+{
+    CallToolResult result = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["after_exchange_id"] = 0,
+    });
+    return result.StructuredContent!.Value.Clone();
 }
 
 // True once the newest exchange ends with something the server sent, as every finished exchange here does.
-static bool EndsWithReply(JsonElement answer) =>
-    answer.GetProperty("exchanges").EnumerateArray().LastOrDefault() is { ValueKind: JsonValueKind.Object } newest
-    && newest.GetProperty("chunks").EnumerateArray().LastOrDefault() is { ValueKind: JsonValueKind.Object } final
-    && final.GetProperty("direction").GetString() == "sent";
+static bool EndsWithReply(JsonElement answer)
+{
+    JsonElement newestExchange = answer.GetProperty("exchanges").EnumerateArray().LastOrDefault();
+    if (newestExchange.ValueKind is not JsonValueKind.Object)
+    {
+        return false;
+    }
+
+    JsonElement finalChunk = newestExchange.GetProperty("chunks").EnumerateArray().LastOrDefault();
+    return finalChunk.ValueKind is JsonValueKind.Object
+        && finalChunk.GetProperty("direction").GetString() == "sent";
+}
+
+static JsonElement ReadJsonAnswer(CallToolResult result)
+{
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerText).RootElement;
+}
+
+static string YesOrNo(bool isTrue) => isTrue ? "yes" : "no";

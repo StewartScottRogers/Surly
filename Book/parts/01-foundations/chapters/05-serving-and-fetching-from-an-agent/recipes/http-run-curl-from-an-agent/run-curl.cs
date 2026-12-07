@@ -14,63 +14,91 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "fetch";
+string scenario = args.Length > 0 ? args[0] : "fetch";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
-// Something for curl to talk to: a server on a free port with one file in memory.
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
-{
-    ["listen_urls"] = new[] { "http://127.0.0.1:0" },
-    ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" },
-});
-string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+string serverUrl = await StartHelloServerAsync(surl);
 
-// curl's arguments, one list item each, without the program name: no shell, no quoting.
-string[] curlArgs = which switch
-{
-    "status" => ["-s", "-w", "%{http_code}", url + "missing.txt"],
-    "fail" => ["-f", "-s", url + "missing.txt"],
-    "show-error" => ["-f", "-sS", url + "missing.txt"],
-    "write" => ["-s", "-o", "hello.txt", "-w", "%{http_code}", url + "hello.txt"],
-    "outside-root" => ["-s", "-o", "../hello.txt", url + "hello.txt"],
-    "unknown" => ["--no-such-option", url + "hello.txt"],
-    _ => ["-s", url + "hello.txt"],
-};
-CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArgs });
+string[] curlArguments = CurlArgumentsFor(scenario, serverUrl);
+CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
 
 // curl-mcp answers in text, as JSON. Each stream is null when curl never ran.
-JsonElement answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
+JsonElement answer = ReadJsonAnswer(result);
 Console.WriteLine($"exitCode: {answer.GetProperty("exitCode").GetRawText()}");
-foreach (string stream in new[] { "standardOutput", "standardError" })
-{
-    JsonElement s = answer.GetProperty(stream);
-    Console.WriteLine($"{stream}: {(s.ValueKind == JsonValueKind.Null ? "null" : s.GetProperty("content").GetRawText())}");
-}
+PrintStream(answer, "standardOutput");
+PrintStream(answer, "standardError");
+PrintFailure(answer.GetProperty("failure"));
 
-JsonElement failure = answer.GetProperty("failure");
-Console.WriteLine($"failure: {(failure.ValueKind == JsonValueKind.Null ? "null" : $"{failure.GetProperty("kind")}, exitCode {failure.GetProperty("exitCode").GetRawText()}")}");
-if (failure.ValueKind != JsonValueKind.Null)
-{
-    Console.WriteLine(failure.GetProperty("text"));
-}
-
-if (which == "write")
+if (scenario == "write")
 {
     Console.Write($"hello.txt holds: {File.ReadAllText("hello.txt")}");
 }
 
 // The exit code says whether the call was a tool error.
-Console.WriteLine($"tool error: {(result.IsError == true ? "yes" : "no")}");
-return result.IsError == true ? 1 : 0;
+bool wasToolError = result.IsError == true;
+Console.WriteLine($"tool error: {(wasToolError ? "yes" : "no")}");
+return wasToolError ? 1 : 0;
+
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
+{
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
+
+// Something for curl to talk to: a server on a free port with one file in memory.
+static async Task<string> StartHelloServerAsync(McpClient surl)
+{
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "http://127.0.0.1:0" },
+        ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" },
+    });
+    return started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+}
+
+// curl's arguments, one list item each, without the program name: no shell, no quoting.
+static string[] CurlArgumentsFor(string scenario, string serverUrl) => scenario switch
+{
+    "status" => ["-s", "-w", "%{http_code}", serverUrl + "missing.txt"],
+    "fail" => ["-f", "-s", serverUrl + "missing.txt"],
+    "show-error" => ["-f", "-sS", serverUrl + "missing.txt"],
+    "write" => ["-s", "-o", "hello.txt", "-w", "%{http_code}", serverUrl + "hello.txt"],
+    "outside-root" => ["-s", "-o", "../hello.txt", serverUrl + "hello.txt"],
+    "unknown" => ["--no-such-option", serverUrl + "hello.txt"],
+    _ => ["-s", serverUrl + "hello.txt"],
+};
+
+static void PrintStream(JsonElement answer, string streamName)
+{
+    JsonElement stream = answer.GetProperty(streamName);
+    bool didCurlRun = stream.ValueKind is not JsonValueKind.Null;
+    string shownContent = didCurlRun ? stream.GetProperty("content").GetRawText() : "null";
+    Console.WriteLine($"{streamName}: {shownContent}");
+}
+
+static void PrintFailure(JsonElement failure)
+{
+    if (failure.ValueKind is JsonValueKind.Null)
+    {
+        Console.WriteLine("failure: null");
+        return;
+    }
+
+    Console.WriteLine($"failure: {failure.GetProperty("kind")}, exitCode {failure.GetProperty("exitCode").GetRawText()}");
+    Console.WriteLine(failure.GetProperty("text"));
+}
+
+static JsonElement ReadJsonAnswer(CallToolResult result)
+{
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerText).RootElement;
+}

@@ -10,122 +10,230 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "fill";
+const string AnnLogin = "ann@example.com:annpass";
+
+string scenario = args.Length > 0 ? args[0] : "fill";
+bool shouldStartWithZeroQuota = scenario == "zero";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
-// SMTP and IMAP on free ports; ann's mailboxes hold at most 1k, bob has no quota.
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
-{
-    ["listen_urls"] = new[] { "smtp://127.0.0.1:0", "imap://127.0.0.1:0" },
-    ["arguments"] = new[]
-    {
-        "--mail-domain", "example.com",
-        "--mailbox", which == "zero" ? "ann@example.com:annpass;quota=0" : "ann@example.com:annpass;quota=1k",
-        "--mailbox", "bob@example.com:bobpass", "--mailbox", "shop@example.com:shoppass",
-    },
-});
+CallToolResult started = await StartMailServerAsync(surl, shouldStartWithZeroQuota);
 if (started.IsError == true)
 {
-    JsonElement refused = started.StructuredContent!.Value;
-    Console.WriteLine($"start_server: tool error, exit_code {refused.GetProperty("exit_code")} ({refused.GetProperty("exit_code_name").GetString()}), {refused.GetProperty("lines")[0].GetString()}");
+    PrintStartRefusal(started.StructuredContent!.Value);
     return 1;
 }
 
-string id = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string smtp = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
-string imap = started.StructuredContent!.Value.GetProperty("bound_urls")[1].GetString()!;
-const string Ann = "ann@example.com:annpass";
+JsonElement server = started.StructuredContent!.Value;
+string serverId = server.GetProperty("server_id").GetString()!;
+string smtpUrl = server.GetProperty("bound_urls")[0].GetString()!;
+string imapUrl = server.GetProperty("bound_urls")[1].GetString()!;
 long lastSequence = 0;
 
-Console.WriteLine($"send 1: {await Send("ann@example.com")}");
-Console.WriteLine($"send 2: {await Send("ann@example.com")}");
-Console.WriteLine($"send 3: {await Send("ann@example.com")}");
+Console.WriteLine($"send 1: {await SendNewsletterAsync("ann@example.com")}");
+Console.WriteLine($"send 2: {await SendNewsletterAsync("ann@example.com")}");
+Console.WriteLine($"send 3: {await SendNewsletterAsync("ann@example.com")}");
 
-// Why: what surl sent from the recipient on, in the last SMTP exchange it recorded.
-CallToolResult recorded = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = id, ["scheme"] = "smtp" });
-JsonElement third = recorded.StructuredContent!.Value.GetProperty("exchanges").EnumerateArray().Last();
-string sent = string.Concat(third.GetProperty("chunks").EnumerateArray()
-    .Where(c => c.GetProperty("direction").GetString() == "sent").Select(c => c.GetProperty("data").GetString()));
-string[] replies = sent.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
-Console.WriteLine($"replies from RCPT on: {string.Join(" | ", replies.SkipWhile(r => !r.StartsWith("250 2.1.5")).TakeWhile(r => !r.StartsWith("221")))}");
+string repliesFromRecipientOn = await ReadRepliesOfLastExchangeAsync(surl, serverId);
+Console.WriteLine($"replies from RCPT on: {repliesFromRecipientOn}");
 
-Console.WriteLine($"INBOX: {await Count("ann@example.com")} messages");
-CallToolResult listed = await surl.CallToolAsync("list_messages", new Dictionary<string, object?> { ["server_id"] = id, ["owner"] = "ann@example.com", ["mailbox"] = "INBOX" });
-string sizes = string.Join(", ", listed.StructuredContent!.Value.GetProperty("messages").EnumerateArray().Select(m => m.GetProperty("size")));
-Console.WriteLine($"stored sizes: {sizes} of {new FileInfo("newsletter.eml").Length} sent");
+Console.WriteLine($"INBOX: {await CountInboxMessagesAsync(surl, serverId, "ann@example.com")} messages");
+string storedSizes = await ListStoredSizesAsync(surl, serverId, "ann@example.com");
+long sentSize = new FileInfo("newsletter.eml").Length;
+Console.WriteLine($"stored sizes: {storedSizes} of {sentSize} sent");
 
 // The store's own delivery obeys the quota too.
-CallToolResult seeded = await surl.CallToolAsync("seed_mail", new Dictionary<string, object?>
-{
-    ["server_id"] = id, ["to"] = "ann@example.com", ["message"] = File.ReadAllText("newsletter.eml"),
-});
-Console.WriteLine($"seed_mail: isError {seeded.IsError}, {seeded.Content.OfType<TextContentBlock>().Single().Text}");
+CallToolResult seeded = await SeedNewsletterAsync(surl, serverId, "ann@example.com");
+string seedText = seeded.Content.OfType<TextContentBlock>().Single().Text;
+Console.WriteLine($"seed_mail: isError {seeded.IsError}, {seedText}");
 
 // IMAP APPEND into the full mailbox: curl exits 25, and -v shows the server's line.
-JsonElement appended = await Curl("-v", "-u", Ann, "-T", "note.eml", imap + "INBOX");
-string no = appended.GetProperty("standardError").GetProperty("content").GetString()!.Split('\n').Select(l => l.Trim()).First(l => l.Contains(" NO "));
-Console.WriteLine($"APPEND: curl exit {appended.GetProperty("exitCode")}, {no}");
+JsonElement appended = await RunCurlAsync(curl, "-v", "-u", AnnLogin, "-T", "note.eml", imapUrl + "INBOX");
+string refusalLine = FindRefusalLine(StandardErrorOf(appended));
+Console.WriteLine($"APPEND: curl exit {appended.GetProperty("exitCode")}, {refusalLine}");
 
 // One full mailbox holds the message back from every recipient; bob alone has room.
-Console.WriteLine($"bob and ann: {await Send("bob@example.com", "ann@example.com")}; bob's INBOX: {await Count("bob@example.com")} messages");
-Console.WriteLine($"bob alone: {await Send("bob@example.com")}");
+string sentToBobAndAnn = await SendNewsletterAsync("bob@example.com", "ann@example.com");
+int bobInboxCount = await CountInboxMessagesAsync(surl, serverId, "bob@example.com");
+Console.WriteLine($"bob and ann: {sentToBobAndAnn}; bob's INBOX: {bobInboxCount} messages");
+Console.WriteLine($"bob alone: {await SendNewsletterAsync("bob@example.com")}");
 
 // \Deleted still counts; EXPUNGE frees the room.
-Console.WriteLine($"STORE 1 +FLAGS (\\Deleted): {Out(await Curl("-u", Ann, "-X", @"STORE 1 +FLAGS (\Deleted)", imap + "INBOX"))}");
-Console.WriteLine($"send with UID 1 deleted: {await Send("ann@example.com")}");
-Console.WriteLine($"EXPUNGE: {Out(await Curl("-u", Ann, "-X", "EXPUNGE", imap + "INBOX"))}");
-Console.WriteLine($"send after EXPUNGE: {await Send("ann@example.com")}");
+JsonElement marked = await RunCurlAsync(curl, "-u", AnnLogin, "-X", @"STORE 1 +FLAGS (\Deleted)", imapUrl + "INBOX");
+Console.WriteLine($"STORE 1 +FLAGS (\\Deleted): {StandardOutputOf(marked)}");
+Console.WriteLine($"send with UID 1 deleted: {await SendNewsletterAsync("ann@example.com")}");
+JsonElement expunged = await RunCurlAsync(curl, "-u", AnnLogin, "-X", "EXPUNGE", imapUrl + "INBOX");
+Console.WriteLine($"EXPUNGE: {StandardOutputOf(expunged)}");
+Console.WriteLine($"send after EXPUNGE: {await SendNewsletterAsync("ann@example.com")}");
 return 0;
 
 // The app's send, as the shop, through the curl tool; then a bounded wait until surl has ended the exchange.
-async Task<string> Send(params string[] recipients)
+async Task<string> SendNewsletterAsync(params string[] recipients)
 {
     var arguments = new List<string> { "-w", "%{response_code}", "-u", "shop@example.com:shoppass", "--mail-from", "shop@example.com" };
-    foreach (string to in recipients)
+    foreach (string recipient in recipients)
     {
-        arguments.AddRange(["--mail-rcpt", to]);
+        arguments.AddRange(["--mail-rcpt", recipient]);
     }
 
-    arguments.AddRange(["-T", "newsletter.eml", smtp + "example.com"]);
-    JsonElement answer = await Curl([.. arguments]);
+    arguments.AddRange(["-T", "newsletter.eml", smtpUrl + "example.com"]);
+    JsonElement answer = await RunCurlAsync(curl, [.. arguments]);
+    lastSequence = await WaitUntilExchangeEndedAsync(surl, serverId, lastSequence);
+    return DescribeSend(answer);
+}
+
+static async Task<long> WaitUntilExchangeEndedAsync(McpClient surl, string serverId, long afterSequence)
+{
     CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
     {
-        ["server_id"] = id, ["kinds"] = new[] { "exchange_ended" }, ["scheme"] = "smtp",
-        ["after_sequence"] = lastSequence, ["timeout_ms"] = 10000,
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "exchange_ended" },
+        ["scheme"] = "smtp",
+        ["after_sequence"] = afterSequence,
+        ["timeout_ms"] = 10000,
     });
-    if (waited.StructuredContent!.Value.TryGetProperty("event", out JsonElement ended))
+    bool hasEnded = waited.StructuredContent!.Value.TryGetProperty("event", out JsonElement endedEvent);
+    if (!hasEnded)
     {
-        lastSequence = ended.GetProperty("sequence").GetInt64();
+        return afterSequence;
     }
 
-    string error = answer.GetProperty("standardError").GetProperty("content").GetString()!.Trim();
-    return $"curl exit {answer.GetProperty("exitCode")}, {Out(answer)}{(error.Length > 0 ? ", " + error : "")}";
+    return endedEvent.GetProperty("sequence").GetInt64();
 }
 
-async Task<int> Count(string owner)
+static string DescribeSend(JsonElement answer)
 {
-    CallToolResult boxes = await surl.CallToolAsync("list_mailboxes", new Dictionary<string, object?> { ["server_id"] = id, ["owner"] = owner });
-    return boxes.StructuredContent!.Value.GetProperty("mailboxes").EnumerateArray()
-        .Single(m => m.GetProperty("name").GetString() == "INBOX").GetProperty("message_count").GetInt32();
+    string description = $"curl exit {answer.GetProperty("exitCode")}, {StandardOutputOf(answer)}";
+    string errorLine = StandardErrorOf(answer).Trim();
+    bool hasErrorLine = errorLine.Length > 0;
+    if (!hasErrorLine)
+    {
+        return description;
+    }
+
+    return $"{description}, {errorLine}";
 }
 
-string Out(JsonElement answer) => answer.GetProperty("standardOutput").GetProperty("content").GetString()!.Trim();
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
+{
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
+
+// SMTP and IMAP on free ports; ann's mailboxes hold at most 1k, bob has no quota.
+static async Task<CallToolResult> StartMailServerAsync(McpClient surl, bool shouldStartWithZeroQuota)
+{
+    string annMailbox = shouldStartWithZeroQuota
+        ? "ann@example.com:annpass;quota=0"
+        : "ann@example.com:annpass;quota=1k";
+    return await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "smtp://127.0.0.1:0", "imap://127.0.0.1:0" },
+        ["arguments"] = new[]
+        {
+            "--mail-domain", "example.com",
+            "--mailbox", annMailbox,
+            "--mailbox", "bob@example.com:bobpass",
+            "--mailbox", "shop@example.com:shoppass",
+        },
+    });
+}
+
+static void PrintStartRefusal(JsonElement refusal)
+{
+    string exitCodeName = refusal.GetProperty("exit_code_name").GetString()!;
+    string reason = refusal.GetProperty("lines")[0].GetString()!;
+    Console.WriteLine($"start_server: tool error, exit_code {refusal.GetProperty("exit_code")} ({exitCodeName}), {reason}");
+}
+
+// Why: what surl sent from the recipient on, in the last SMTP exchange it recorded.
+static async Task<string> ReadRepliesOfLastExchangeAsync(McpClient surl, string serverId)
+{
+    CallToolResult recorded = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["scheme"] = "smtp",
+    });
+    JsonElement lastExchange = recorded.StructuredContent!.Value.GetProperty("exchanges").EnumerateArray().Last();
+    IEnumerable<string?> sentChunks = lastExchange.GetProperty("chunks")
+        .EnumerateArray()
+        .Where(chunk => chunk.GetProperty("direction").GetString() == "sent")
+        .Select(chunk => chunk.GetProperty("data").GetString());
+    string[] replies = string.Concat(sentChunks).Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+    IEnumerable<string> repliesFromRecipientOn = replies
+        .SkipWhile(reply => !reply.StartsWith("250 2.1.5"))
+        .TakeWhile(reply => !reply.StartsWith("221"));
+    return string.Join(" | ", repliesFromRecipientOn);
+}
+
+static async Task<int> CountInboxMessagesAsync(McpClient surl, string serverId, string owner)
+{
+    CallToolResult listed = await surl.CallToolAsync("list_mailboxes", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["owner"] = owner,
+    });
+    JsonElement inbox = listed.StructuredContent!.Value.GetProperty("mailboxes")
+        .EnumerateArray()
+        .Single(mailbox => mailbox.GetProperty("name").GetString() == "INBOX");
+    return inbox.GetProperty("message_count").GetInt32();
+}
+
+static async Task<string> ListStoredSizesAsync(McpClient surl, string serverId, string owner)
+{
+    CallToolResult listed = await surl.CallToolAsync("list_messages", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["owner"] = owner,
+        ["mailbox"] = "INBOX",
+    });
+    IEnumerable<JsonElement> sizes = listed.StructuredContent!.Value.GetProperty("messages")
+        .EnumerateArray()
+        .Select(message => message.GetProperty("size"));
+    return string.Join(", ", sizes);
+}
+
+static async Task<CallToolResult> SeedNewsletterAsync(McpClient surl, string serverId, string recipient)
+{
+    return await surl.CallToolAsync("seed_mail", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["to"] = recipient,
+        ["message"] = File.ReadAllText("newsletter.eml"),
+    });
+}
+
+static string FindRefusalLine(string verboseLog)
+{
+    return verboseLog
+        .Split('\n')
+        .Select(line => line.Trim())
+        .First(line => line.Contains(" NO "));
+}
+
+static string StandardOutputOf(JsonElement answer)
+{
+    return answer.GetProperty("standardOutput").GetProperty("content").GetString()!.Trim();
+}
+
+static string StandardErrorOf(JsonElement answer)
+{
+    return answer.GetProperty("standardError").GetProperty("content").GetString()!;
+}
 
 // The curl tool runs curl's own arguments and answers in text that is JSON; -s -S keeps only errors.
-async Task<JsonElement> Curl(params string[] arguments)
+static async Task<JsonElement> RunCurlAsync(McpClient curl, params string[] arguments)
 {
-    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = arguments.Prepend("-S").Prepend("-s").ToArray() });
-    return JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement.Clone();
+    string[] quietArguments = ["-s", "-S", .. arguments];
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = quietArguments });
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerText).RootElement.Clone();
 }

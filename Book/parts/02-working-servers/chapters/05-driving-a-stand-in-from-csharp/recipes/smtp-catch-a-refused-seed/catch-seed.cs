@@ -18,25 +18,18 @@ using Surl.Protocol.Abstractions;
 
 string mode = args.Length > 0 ? args[0] : "typo";
 
-// SMTP on a free port for example.com, with Ann's mailbox, the shop's, and a postmaster's.
-var options = new SurlServerOptions { ListenUrls = { "smtp://127.0.0.1:0" } };
-options.MailDomains.Add("example.com");
-options.Mailboxes.Add("ann@example.com:annpass");
-options.Mailboxes.Add("shop@example.com:shoppass");
-options.Mailboxes.Add("postmaster@example.com:postpass");
-if (mode == "catch-all")
-{
-    options.MailCatchAlls.Add("example.com=postmaster@example.com");
-}
-
-await using SurlServer server = await SurlServer.StartAsync(options);
+await using SurlServer server = await SurlServer.StartAsync(CreateServerOptions(mode));
 
 // Every change to the mail store, as a witness: a refused seed changes nothing.
-int changes = 0;
-using IDisposable witness = server.OnEvent(new SurlEventQuery { Kind = SurlEventKind.StoreChanged, Store = StoreKind.Mail },
-    (e, ct) => { Interlocked.Increment(ref changes); return ValueTask.CompletedTask; });
+int storeChangeCount = 0;
+var mailStoreChanges = new SurlEventQuery { Kind = SurlEventKind.StoreChanged, Store = StoreKind.Mail };
+using IDisposable witness = server.OnEvent(mailStoreChanges, (serverEvent, cancellation) =>
+{
+    Interlocked.Increment(ref storeChangeCount);
+    return ValueTask.CompletedTask;
+});
 
-string to = mode switch
+string recipient = mode switch
 {
     "outside" => "ann@example.org",
     "malformed" => "ann",
@@ -48,24 +41,47 @@ byte[] message = Encoding.ASCII.GetBytes(
 
 if (mode == "smtp")
 {
-    // The same mail as the app would send it: SMTP answers 250 and the mail goes nowhere.
-    await using CurlClient client = CurlClient.Create();
-    CurlResponse sent = await client.SendAsync(new CurlRequest(HttpMethod.Put, $"{server.BoundUrl}shop.example.com")
-    {
-        Authentication = new CurlAuthenticationOptions { UserName = "shop@example.com", Password = "shoppass" },
-        Mail = new CurlMailOptions { MailFrom = "shop@example.com", MailRecipients = [to] },
-        Body = message,
-    }, CancellationToken.None);
-    await sent.Body.DisposeAsync();
-    Console.WriteLine($"SMTP {sent.StatusCode} for {to}");
+    await SendOverSmtpAsync(recipient, message);
 }
 else
 {
-    // The seed: delivered as SMTP would deliver it after RCPT TO, or refused with a reason.
+    await SeedAsync(recipient, message);
+}
+
+// What the mail store holds now, and how many changes it saw, after a moment for any delivery.
+await Task.Delay(TimeSpan.FromSeconds(1));
+foreach (string owner in new[] { "ann@example.com", "postmaster@example.com" })
+{
+    SurlMessagePage inbox = await server.Mail.ListMessagesAsync(owner, "INBOX", 0, 100, CancellationToken.None);
+    Console.WriteLine($"{owner} holds {inbox.Messages.Count}");
+}
+
+Console.WriteLine($"store changes: {storeChangeCount}");
+return 0;
+
+// SMTP on a free port for example.com, with Ann's mailbox, the shop's, and a postmaster's.
+static SurlServerOptions CreateServerOptions(string mode)
+{
+    var options = new SurlServerOptions { ListenUrls = { "smtp://127.0.0.1:0" } };
+    options.MailDomains.Add("example.com");
+    options.Mailboxes.Add("ann@example.com:annpass");
+    options.Mailboxes.Add("shop@example.com:shoppass");
+    options.Mailboxes.Add("postmaster@example.com:postpass");
+    if (mode == "catch-all")
+    {
+        options.MailCatchAlls.Add("example.com=postmaster@example.com");
+    }
+
+    return options;
+}
+
+// The seed: delivered as SMTP would deliver it after RCPT TO, or refused with a reason.
+async Task SeedAsync(string recipient, byte[] message)
+{
     try
     {
-        await server.Mail.DeliverAsync(to, message, CancellationToken.None);
-        Console.WriteLine($"seeded for {to}");
+        await server.Mail.DeliverAsync(recipient, message, CancellationToken.None);
+        Console.WriteLine($"seeded for {recipient}");
     }
     catch (SurlSeedRefusedException refused)
     {
@@ -74,12 +90,17 @@ else
     }
 }
 
-// What the mail store holds now, and how many changes it saw, after a moment for any delivery.
-await Task.Delay(TimeSpan.FromSeconds(1));
-foreach (string owner in new[] { "ann@example.com", "postmaster@example.com" })
+// The same mail as the app would send it: SMTP answers 250 and the mail goes nowhere.
+async Task SendOverSmtpAsync(string recipient, byte[] message)
 {
-    Console.WriteLine($"{owner} holds {(await server.Mail.ListMessagesAsync(owner, "INBOX", 0, 100, CancellationToken.None)).Messages.Count}");
+    await using CurlClient client = CurlClient.Create();
+    var send = new CurlRequest(HttpMethod.Put, $"{server.BoundUrl}shop.example.com")
+    {
+        Authentication = new CurlAuthenticationOptions { UserName = "shop@example.com", Password = "shoppass" },
+        Mail = new CurlMailOptions { MailFrom = "shop@example.com", MailRecipients = [recipient] },
+        Body = message,
+    };
+    CurlResponse sent = await client.SendAsync(send, CancellationToken.None);
+    await sent.Body.DisposeAsync();
+    Console.WriteLine($"SMTP {sent.StatusCode} for {recipient}");
 }
-
-Console.WriteLine($"store changes: {changes}");
-return 0;

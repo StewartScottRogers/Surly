@@ -18,13 +18,14 @@ await using SurlServer server = await SurlServer.StartAsync(options);
 await using CurlClient client = CurlClient.Create(new CurlClientOptions { Timeout = TimeSpan.FromSeconds(60) });
 
 // The first request in a process sets the engine up, which takes a few seconds: get it out of the way.
-CurlResponse warm = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}hello.txt"), CancellationToken.None);
-await using (warm.Body) { }
+var warmUpRequest = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}hello.txt");
+CurlResponse warmUp = await client.SendAsync(warmUpRequest, CancellationToken.None);
+await using (warmUp.Body) { }
 
 // Progress is told about the transfer as it goes; QuarterLine prints a line per quarter as it is passed.
 var progress = new QuarterLine();
-CurlResponse response = await client.SendAsync(
-    new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{path}") { Progress = progress }, CancellationToken.None);
+var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{path}") { Progress = progress };
+CurlResponse response = await client.SendAsync(request, CancellationToken.None);
 await using (Stream body = response.Body)
 {
     await body.CopyToAsync(Stream.Null);
@@ -32,8 +33,10 @@ await using (Stream body = response.Body)
 
 Console.WriteLine("body read to its end");
 
+string reportCount = progress.Count >= 10 ? "10 or more" : progress.Count.ToString();
+string neverWentBack = progress.NeverWentBack ? "yes" : "no";
 Console.WriteLine($"{path}: {response.StatusCode} {response.ReasonPhrase}");
-Console.WriteLine($"reports: {(progress.Count >= 10 ? "10 or more" : progress.Count.ToString())}, never going back: {(progress.NeverWentBack ? "yes" : "no")}");
+Console.WriteLine($"reports: {reportCount}, never going back: {neverWentBack}");
 Console.WriteLine($"last report: {progress.Last.DownloadNow} of {progress.Last.DownloadTotal} bytes");
 Console.WriteLine($"phases seen: {string.Join(", ", progress.Phases)}");
 return 0;
@@ -55,18 +58,31 @@ sealed class QuarterLine : IProgress<CurlTransferProgress>
     public void Report(CurlTransferProgress value)
     {
         Count++;
-        NeverWentBack &= Count == 1 || value.DownloadNow >= Last.DownloadNow;
+        bool isFirstReport = Count == 1;
+        bool hasGoneBack = !isFirstReport && value.DownloadNow < Last.DownloadNow;
+        if (hasGoneBack)
+        {
+            NeverWentBack = false;
+        }
+
         Last = value;
         if (!Phases.Contains(value.Phase))
         {
             Phases.Add(value.Phase);
         }
 
-        // A total of 0 means the size is not known (yet): no percentage to give.
-        while (value.DownloadTotal > 0 && nextQuarter <= 4 && value.DownloadNow * 4 >= value.DownloadTotal * nextQuarter)
+        while (HasPassedNextQuarter(value))
         {
             Console.WriteLine($"downloaded {nextQuarter * 25}% ({value.DownloadNow} of {value.DownloadTotal} bytes)");
             nextQuarter++;
         }
+    }
+
+    private bool HasPassedNextQuarter(CurlTransferProgress value)
+    {
+        // A total of 0 means the size is not known (yet): no percentage to give.
+        bool isSizeKnown = value.DownloadTotal > 0;
+        bool hasQuarterLeft = nextQuarter <= 4;
+        return isSizeKnown && hasQuarterLeft && value.DownloadNow * 4 >= value.DownloadTotal * nextQuarter;
     }
 }

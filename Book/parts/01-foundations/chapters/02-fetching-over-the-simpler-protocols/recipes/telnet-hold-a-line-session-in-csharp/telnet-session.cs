@@ -14,15 +14,38 @@ using Curl.Api;
 using Surl.Api;
 using Surl.Output;
 
-string which = args.Length > 0 ? args[0] : "session";
+string scenario = args.Length > 0 ? args[0] : "session";
+bool isBannerOnly = scenario == "banner";
 
-var log = new StringWriter();
-var options = new SurlServerOptions { ListenUrls = { "telnet://127.0.0.1:0" }, Log = log, LogLevel = LogLevel.Verbose };
-await using var server = await SurlServer.StartAsync(options);
+var serverLog = new StringWriter();
+var options = new SurlServerOptions
+{
+    ListenUrls = { "telnet://127.0.0.1:0" },
+    Log = serverLog,
+    LogLevel = LogLevel.Verbose,
+};
+await using SurlServer server = await SurlServer.StartAsync(options);
 await using CurlClient client = CurlClient.Create();
 
-// The lines to send, as the body of the request: Curl.Api sends a body to a Telnet server as curl -T does.
-string[] lines = which switch
+string[] linesToSend = ChooseLinesToSend(scenario);
+CurlRequest request = CreateSessionRequest(server.BoundUrl, linesToSend);
+
+// SendAsync returns once the session is open; the response body is what the server sends.
+CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+await using Stream body = response.Body;
+SessionTranscript transcript = await ReadSessionAsync(body, shouldStopAfterFirstLine: isBannerOnly);
+
+if (isBannerOnly)
+{
+    await PrintBannerAndTerminalTypeAsync(transcript.Text, serverLog);
+    return 0;
+}
+
+Console.Write(transcript.Text.Replace("\r\n", "\n"));
+Console.WriteLine($"[{transcript.EndState}]");
+return 0;
+
+static string[] ChooseLinesToSend(string scenario) => scenario switch
 {
     "upper" => ["one", "QUIT", "never read"],
     "no-quit" => ["hello"],
@@ -30,59 +53,64 @@ string[] lines = which switch
     "banner" => [],
     _ => ["hello", "world", "quit"],
 };
-var request = new CurlRequest(HttpMethod.Put, server.BoundUrl.ToString())
-{
-    Body = Encoding.ASCII.GetBytes(string.Concat(lines.Select(line => line + "\r\n"))),
-    Telnet = new CurlTelnetOptions { TelnetOptions = ["TTYPE=vt100"] },
-};
 
-// SendAsync returns once the session is open; the response body is what the server sends.
-CurlResponse response = await client.SendAsync(request, CancellationToken.None);
-await using Stream body = response.Body;
-var text = new StringBuilder();
-var chunk = new byte[1024];
-string state;
-while (true)
+// The lines to send, as the body of the request: Curl.Api sends a body to a Telnet server as curl -T does.
+static CurlRequest CreateSessionRequest(Uri serverUrl, string[] linesToSend)
 {
-    // Read until the server closes, or until it has said nothing for five seconds: long enough
-    // for a close to arrive on a loaded machine, short enough to end a session that stays open.
-    using var quiet = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-    try
+    string sessionText = string.Concat(linesToSend.Select(line => line + "\r\n"));
+    return new CurlRequest(HttpMethod.Put, serverUrl.ToString())
     {
-        int read = await body.ReadAsync(chunk, quiet.Token);
-        if (read == 0)
-        {
-            state = "the server closed the connection";
-            break;
-        }
+        Body = Encoding.ASCII.GetBytes(sessionText),
+        Telnet = new CurlTelnetOptions { TelnetOptions = ["TTYPE=vt100"] },
+    };
+}
 
-        text.Append(Encoding.ASCII.GetString(chunk, 0, read));
-        if (which == "banner" && text.ToString().Contains('\n'))
-        {
-            state = "the banner has arrived";
-            break;
-        }
-    }
-    catch (OperationCanceledException)
+static async Task<SessionTranscript> ReadSessionAsync(Stream body, bool shouldStopAfterFirstLine)
+{
+    var receivedText = new StringBuilder();
+    byte[] buffer = new byte[1024];
+    while (true)
     {
-        state = "the server went quiet and the session is still open";
-        break;
+        // Read until the server closes, or until it has said nothing for five seconds: long enough
+        // for a close to arrive on a loaded machine, short enough to end a session that stays open.
+        using var quietTimer = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        try
+        {
+            int bytesRead = await body.ReadAsync(buffer, quietTimer.Token);
+            if (bytesRead == 0)
+            {
+                return new SessionTranscript(receivedText.ToString(), "the server closed the connection");
+            }
+
+            receivedText.Append(Encoding.ASCII.GetString(buffer, 0, bytesRead));
+            bool hasFirstLineArrived = receivedText.ToString().Contains('\n');
+            if (shouldStopAfterFirstLine && hasFirstLineArrived)
+            {
+                return new SessionTranscript(receivedText.ToString(), "the banner has arrived");
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            return new SessionTranscript(receivedText.ToString(), "the server went quiet and the session is still open");
+        }
     }
 }
 
-if (which == "banner")
+// The first line only; the server's verbose log names the terminal type the client announced.
+static async Task PrintBannerAndTerminalTypeAsync(string receivedText, StringWriter serverLog)
 {
-    // The first line only; the server's verbose log names the terminal type the client announced.
-    Console.WriteLine(text.ToString().Split("\r\n")[0]);
+    Console.WriteLine(receivedText.Split("\r\n")[0]);
     await Task.Delay(500);
-    foreach (string line in log.ToString().Split('\n').Where(l => l.Contains("terminal type")))
-    {
-        Console.WriteLine(line[(line.IndexOf('*') + 2)..].TrimEnd());
-    }
 
-    return 0;
+    IEnumerable<string> terminalTypeLines = serverLog
+        .ToString()
+        .Split('\n')
+        .Where(line => line.Contains("terminal type"));
+    foreach (string logLine in terminalTypeLines)
+    {
+        string message = logLine[(logLine.IndexOf('*') + 2)..];
+        Console.WriteLine(message.TrimEnd());
+    }
 }
 
-Console.Write(text.ToString().Replace("\r\n", "\n"));
-Console.WriteLine($"[{state}]");
-return 0;
+record SessionTranscript(string Text, string EndState);

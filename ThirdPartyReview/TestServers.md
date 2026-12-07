@@ -647,10 +647,37 @@ Fixed on the way: `docker/wolfssh/Dockerfile` copied the libtool wrapper instead
   `SEC_E_ALGORITHM_MISMATCH`/`SEC_E_INTERNAL_ERROR`; EC: `SEC_E_UNKNOWN_CREDENTIALS`), so Windows client-certificate
   success paths have no reference.
 
+## New uses in the 2026-12-07 review
+
+No new images were pulled. Images already listed were used for these new reasons:
+
+- 🟢 `nginx:1.30.8-alpine` with `auth_basic` in front of 🟢 `mccutchen/go-httpbin:2.26.0` (env `MAX_BODY_SIZE=20000000`)
+  on one Docker network: a real origin that answers 401 early and discards the declared body, which exposes the
+  `--anyauth` + `Expect: 100-continue` desync (STD-328) and the stdin retry (STD-333). nginx logs the upload bytes as a
+  request line when the client reuses the connection.
+- 🟢 `ubuntu/squid:6.6-24.04_edge`: a 407 to an upload over 1 MiB with `Expect` (STD-328, `--proxy-anyauth`).
+- 🟢 `caddy:2.11.9-alpine` (`protocols h1 h2 h3`, `file_server`) behind a Python UDP loss/reorder proxy
+  (`udploss.py LPORT HOST PORT loss reorder`): the reproducer for HTTP/3 stalls under loss (STD-329). Compare with
+  byo-curl through the same kind of proxy.
+- 🟢 `python:3.12.16-slim`: runs aioquic, hyper-h2 and raw WebSocket mocks, a QUIC Version Negotiation responder, and
+  mocks on a Docker network so byo-curl can reach them; also generates brotli test bytes.
+- 🟢 `eclipse-mosquitto` with a self-made TLS listener and self-signed certificate: MQTTS certificate checks.
+- 🔵 `curlreview/coap:1` (libcoap) as the target behind mock CONNECT-UDP (RFC 9298) and SOCKS5 UDP ASSOCIATE proxies;
+  🟢 `martenseemann/webtransport-go-interop:v0.14.0` through the same proxies. No reference curl can do CONNECT-UDP,
+  so these are judged against RFC 9297/9298 and the port's ADR-1546.
+- 🟢 `apache/kafka:4.4.0` with SASL PLAIN and SCRAM listeners (SCRAM users could not be created: only refusals tested).
+- 🟢 `i81b4u/byo-curl:8.23.0-2026120101` as the curl 8.23.0 reference for SFTP `--crlf`, `known_hosts` and RTSP `-L`,
+  and as a GSS-API reference client on the KDC network (`--negotiate`, `--service-name`, cross-host redirects).
+- 🔵 `curlreview/krb5-kdc:1` with `SERVICE_PRINCS="HTTP/web.test.local HTTP/evil.test.local"` and Python mocks that
+  log `Authorization`: Negotiate tokens after redirects (STD-327); `kadmin.local -q "modprinc +ok_as_delegate …"` for
+  `--delegation policy` (STD-332). Docker is not reachable from inside WSL: start the KDC from Windows, publish it on
+  `127.0.0.1`, run `kinit` inside the KDC container and copy the ccache out.
+
 ## Open follow-ups
 
 - Smoke-test still-untested pairings: gophers and smbs behind HAProxy, squid NTLM and CONNECT,
-  MQTT over WebSocket on EMQX, STOMP over TLS, Kerberos from the Windows host, Kafka with SASL/TLS.
+  MQTT over WebSocket on EMQX, STOMP over TLS, Kerberos from the Windows host, Kafka with SCRAM users and TLS.
+- A real MASQUE (CONNECT-UDP) proxy to replace the mocks.
 - Decide whether to run IIS in a Windows-containers session (now also covers FTP MS-DOS LIST).
 - Medium rows still not done (heavy or a build nobody started): sigstore stack, Let's Encrypt Boulder,
   `oauth-device` build, a gRPC Connect JSON upstream behind Envoy, Dante with GSSAPI, HTTP/3 0-RTT proof.

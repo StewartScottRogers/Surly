@@ -11,17 +11,39 @@
 #:package Surly.Surl.Api@0.1.16
 #:package Surly.Curl.Api@0.4.0-preview.13
 
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using Curl.Api;
 using Curl.Api.Errors;
 using Surl.Api;
 
-string which = args.Length > 0 ? args[0] : "1024";
+const int DataOpcode = 3;
+const int ErrorOpcode = 5;
 
-if (which == "range")
+string scenario = args.Length > 0 ? args[0] : "1024";
+
+if (scenario == "range")
 {
-    // As curl --tftp-blksize does: too large is clamped, too small falls back to 512, negative throws.
+    ShowOutOfRangeBlockSizes();
+    return 0;
+}
+
+byte[] fileImage = RandomNumberGenerator.GetBytes(3000);
+var options = new SurlServerOptions { ListenUrls = { "tftp://127.0.0.1:0" }, RecordExchanges = true };
+options.Files["big.bin"] = fileImage;
+await using SurlServer server = await SurlServer.StartAsync(options);
+
+string fileName = scenario == "missing" ? "nope.bin" : "big.bin";
+await FetchAndCompareAsync(server.BoundUrl, fileName, ChooseTftpOptions(scenario), fileImage);
+
+await WaitForEveryExchangeToEndAsync(server);
+ReportDatagrams(server.Exchanges.Single());
+return 0;
+
+// As curl --tftp-blksize does: too large is clamped, too small falls back to 512, negative throws.
+static void ShowOutOfRangeBlockSizes()
+{
     Console.WriteLine($"70000 -> {new CurlTftpOptions { BlockSize = 70000 }.BlockSize}");
     Console.WriteLine($"4 -> {new CurlTftpOptions { BlockSize = 4 }.BlockSize}");
     try
@@ -32,16 +54,9 @@ if (which == "range")
     {
         Console.WriteLine("-1 -> ArgumentOutOfRangeException");
     }
-
-    return 0;
 }
 
-byte[] image = RandomNumberGenerator.GetBytes(3000);
-var options = new SurlServerOptions { ListenUrls = { "tftp://127.0.0.1:0" }, RecordExchanges = true };
-options.Files["big.bin"] = image;
-await using SurlServer server = await SurlServer.StartAsync(options);
-
-CurlTftpOptions? tftp = which switch
+static CurlTftpOptions? ChooseTftpOptions(string scenario) => scenario switch
 {
     "1024" => new CurlTftpOptions { BlockSize = 1024 },
     "max" => new CurlTftpOptions { BlockSize = 65464 },
@@ -49,53 +64,85 @@ CurlTftpOptions? tftp = which switch
     _ => null,
 };
 
-await using CurlClient client = CurlClient.Create();
-try
+static async Task FetchAndCompareAsync(Uri serverUrl, string fileName, CurlTftpOptions? tftpOptions, byte[] fileImage)
 {
-    CurlResponse response = await client.SendAsync(
-        new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{(which == "missing" ? "nope.bin" : "big.bin")}") { Tftp = tftp },
-        CancellationToken.None);
-    await using Stream body = response.Body;
-    using var bytes = new MemoryStream();
-    await body.CopyToAsync(bytes);
-    Console.WriteLine(bytes.ToArray().AsSpan().SequenceEqual(image) ? $"{bytes.Length} bytes, identical" : "different");
-}
-catch (CurlException failure)
-{
-    Console.WriteLine($"{failure.Code} ({(int)failure.Code})");
+    var request = new CurlRequest(HttpMethod.Get, $"{serverUrl}{fileName}") { Tftp = tftpOptions };
+    await using CurlClient client = CurlClient.Create();
+    try
+    {
+        CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+        await using Stream body = response.Body;
+        using var receivedBytes = new MemoryStream();
+        await body.CopyToAsync(receivedBytes);
+
+        bool isIdentical = receivedBytes.ToArray().AsSpan().SequenceEqual(fileImage);
+        Console.WriteLine(isIdentical ? $"{receivedBytes.Length} bytes, identical" : "different");
+    }
+    catch (CurlException failure)
+    {
+        Console.WriteLine($"{failure.Code} ({(int)failure.Code})");
+    }
 }
 
 // The datagrams of the one exchange: each chunk is one datagram, and its first two bytes are the opcode.
-await WaitForEndsAsync();
-SurlExchangeRecord exchange = server.Exchanges.Single();
-var datagrams = exchange.Chunks
-    .Select(chunk => (From: chunk.Direction, Bytes: chunk.Bytes.ToArray()))
-    .ToList();
-int opcode(byte[] datagram) => datagram[1];
+static void ReportDatagrams(SurlExchangeRecord exchange)
+{
+    List<byte[]> datagrams = exchange.Chunks
+        .Select(chunk => chunk.Bytes.ToArray())
+        .ToList();
 
-var request = datagrams[0].Bytes;
-Console.WriteLine($"request: opcode {opcode(request)}, {Describe(request)}");
-var reply = datagrams[1].Bytes;
-Console.WriteLine($"reply: opcode {opcode(reply)}, {Describe(reply)}");
-Console.WriteLine($"data blocks: {datagrams.Count(d => d.From == SurlExchangeDirection.Sent && opcode(d.Bytes) == 3)}");
-return 0;
+    byte[] request = datagrams[0];
+    Console.WriteLine($"request: opcode {ReadOpcode(request)}, {Describe(request)}");
+
+    byte[] reply = datagrams[1];
+    Console.WriteLine($"reply: opcode {ReadOpcode(reply)}, {Describe(reply)}");
+
+    int dataBlockCount = exchange.Chunks
+        .Where(chunk => chunk.Direction == SurlExchangeDirection.Sent)
+        .Count(chunk => ReadOpcode(chunk.Bytes.ToArray()) == DataOpcode);
+    Console.WriteLine($"data blocks: {dataBlockCount}");
+}
+
+// Opcodes are two bytes, and every one TFTP defines fits in the second.
+static int ReadOpcode(byte[] datagram) => datagram[1];
+
+static int ReadBlockOrErrorNumber(byte[] datagram) => datagram[2] * 256 + datagram[3];
 
 // A request's file name, mode and options, or an option acknowledgement's options, or a data block's number.
-static string Describe(byte[] datagram) => datagram[1] switch
+static string Describe(byte[] datagram)
 {
-    3 => $"block {datagram[2] * 256 + datagram[3]}",
-    5 => $"error {datagram[2] * 256 + datagram[3]}",
-    _ => string.Join(" ", Encoding.ASCII.GetString(datagram[2..]).Split('\0', StringSplitOptions.RemoveEmptyEntries)),
-};
+    int opcode = ReadOpcode(datagram);
+    if (opcode == DataOpcode)
+    {
+        return $"block {ReadBlockOrErrorNumber(datagram)}";
+    }
+
+    if (opcode == ErrorOpcode)
+    {
+        return $"error {ReadBlockOrErrorNumber(datagram)}";
+    }
+
+    string[] fields = Encoding.ASCII
+        .GetString(datagram[2..])
+        .Split('\0', StringSplitOptions.RemoveEmptyEntries);
+    return string.Join(" ", fields);
+}
 
 // The server records an exchange a moment after the client has gone, so wait (at most 10 s) until
 // every exchange it started has ended before reading the record.
-async Task WaitForEndsAsync()
+static async Task WaitForEveryExchangeToEndAsync(SurlServer server)
 {
-    var started = new SurlEventQuery { Kind = SurlEventKind.ExchangeStarted };
-    var ended = new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded };
-    for (var waited = System.Diagnostics.Stopwatch.StartNew(); server.FindEvents(ended).Count < server.FindEvents(started).Count && waited.Elapsed.TotalSeconds < 10;)
+    var startedQuery = new SurlEventQuery { Kind = SurlEventKind.ExchangeStarted };
+    var endedQuery = new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded };
+    var waited = Stopwatch.StartNew();
+    while (waited.Elapsed.TotalSeconds < 10)
     {
+        bool hasEveryExchangeEnded = server.FindEvents(endedQuery).Count >= server.FindEvents(startedQuery).Count;
+        if (hasEveryExchangeEnded)
+        {
+            return;
+        }
+
         await Task.Delay(100);
     }
 }

@@ -19,17 +19,7 @@ stockOptions.Files["stock.json"] = """{"items":12}"""u8.ToArray();
 SurlServer orders = await SurlServer.StartAsync(ordersOptions);
 if (args is ["same-port"])
 {
-    // A fixed port is how two servers collide: the second cannot bind the first one's.
-    var clash = new SurlServerOptions { ListenUrls = { orders.BoundUrl.ToString() } };
-    try
-    {
-        await using SurlServer second = await SurlServer.StartAsync(clash);
-    }
-    catch (SurlServerStartException e)
-    {
-        Console.WriteLine($"second server refused: {e.ExitCode}");
-    }
-
+    await TryStartOnTheSamePortAsync(orders);
     Console.WriteLine($"orders stopped: {await orders.StopAsync()}");
     return 0;
 }
@@ -37,21 +27,19 @@ if (args is ["same-port"])
 SurlServer stock = await SurlServer.StartAsync(stockOptions);
 Console.WriteLine($"orders on {orders.BoundUrl}");
 Console.WriteLine($"stock on {stock.BoundUrl}");
-Console.WriteLine(orders.BoundUrl.Port != stock.BoundUrl.Port ? "two ports" : "one port");
+bool hasTwoPorts = orders.BoundUrl.Port != stock.BoundUrl.Port;
+Console.WriteLine(hasTwoPorts ? "two ports" : "one port");
 
 // One client for both: each server answers only for its own files.
 await using (CurlClient client = CurlClient.Create())
 {
-    foreach ((string name, SurlServer server) in new[] { ("orders", orders), ("stock", stock) })
+    (string Name, SurlServer Server)[] services = [("orders", orders), ("stock", stock)];
+    string[] paths = ["orders.json", "stock.json"];
+    foreach ((string serviceName, SurlServer service) in services)
     {
-        foreach (string path in new[] { "orders.json", "stock.json" })
+        foreach (string path in paths)
         {
-            CurlResponse response = await client.SendAsync(
-                new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{path}"), CancellationToken.None);
-            await using Stream body = response.Body;
-            // surl's 404 body, "404 Not Found", ends in a newline; trim it to keep one line a request.
-            string text = (await new StreamReader(body).ReadToEndAsync()).TrimEnd('\n');
-            Console.WriteLine($"{name} /{path}: {response.StatusCode} {text}");
+            await FetchAndPrintAsync(client, serviceName, service, path);
         }
     }
 }
@@ -60,3 +48,28 @@ await using (CurlClient client = CurlClient.Create())
 Console.WriteLine($"orders stopped: {await orders.StopAsync()}");
 Console.WriteLine($"stock stopped: {await stock.StopAsync()}");
 return 0;
+
+// A fixed port is how two servers collide: the second cannot bind the first one's.
+static async Task TryStartOnTheSamePortAsync(SurlServer first)
+{
+    var clashingOptions = new SurlServerOptions { ListenUrls = { first.BoundUrl.ToString() } };
+    try
+    {
+        await using SurlServer second = await SurlServer.StartAsync(clashingOptions);
+    }
+    catch (SurlServerStartException refused)
+    {
+        Console.WriteLine($"second server refused: {refused.ExitCode}");
+    }
+}
+
+static async Task FetchAndPrintAsync(CurlClient client, string serviceName, SurlServer service, string path)
+{
+    var request = new CurlRequest(HttpMethod.Get, $"{service.BoundUrl}{path}");
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+    await using Stream body = response.Body;
+    var reader = new StreamReader(body);
+    // surl's 404 body, "404 Not Found", ends in a newline; trim it to keep one line a request.
+    string text = (await reader.ReadToEndAsync()).TrimEnd('\n');
+    Console.WriteLine($"{serviceName} /{path}: {response.StatusCode} {text}");
+}

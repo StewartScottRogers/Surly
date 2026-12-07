@@ -13,82 +13,124 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "who";
+string scenario = args.Length > 0 ? args[0] : "who";
+bool shouldMisspellBob = scenario == "typo";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
-// IMAP for example.com: three mailboxes, and the folder team shared by Ann and Bob.
-string bob = which == "typo" ? "bobb@example.com" : "bob@example.com";
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
-{
-    ["listen_urls"] = new[] { "imap://127.0.0.1:0" },
-    ["arguments"] = new[]
-    {
-        "--mail-domain", "example.com", "--mailbox", "ann@example.com:annpass", "--mailbox", "bob@example.com:bobpass",
-        "--mailbox", "carol@example.com:carolpass", "--shared-folder", $"team=ann@example.com,{bob}",
-    },
-});
+CallToolResult started = await StartSharingServerAsync(surl, shouldMisspellBob);
 if (started.IsError == true)
 {
-    JsonElement refused = started.StructuredContent!.Value;
-    Console.WriteLine($"start_server refused: exit_code {refused.GetProperty("exit_code").GetInt32()}, {refused.GetProperty("lines")[0].GetString()}");
+    JsonElement refusal = started.StructuredContent!.Value;
+    int exitCode = refusal.GetProperty("exit_code").GetInt32();
+    string reason = refusal.GetProperty("lines")[0].GetString()!;
+    Console.WriteLine($"start_server refused: exit_code {exitCode}, {reason}");
     return 2;
 }
 
-string id = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string imap = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
-string[] everyone = ["ann", "bob", "carol"];
+JsonElement server = started.StructuredContent!.Value;
+string serverId = server.GetProperty("server_id").GetString()!;
+string imapUrl = server.GetProperty("bound_urls")[0].GetString()!;
+string[] mailboxOwners = ["ann", "bob", "carol"];
 
-switch (which)
+switch (scenario)
 {
     case "store":
-        foreach (string who in everyone)
-        {
-            CallToolResult boxes = await surl.CallToolAsync("list_mailboxes", new Dictionary<string, object?> { ["server_id"] = id, ["owner"] = $"{who}@example.com" });
-            var names = boxes.StructuredContent!.Value.GetProperty("mailboxes").EnumerateArray().Select(b => b.GetProperty("name").GetString());
-            Console.WriteLine($"{who}: {string.Join(", ", names)}");
-        }
-
+        await PrintStoredMailboxesAsync(surl, serverId, mailboxOwners);
         return 0;
     case "read":
-        (int exit, _, string error) = await Curl("-sS", "-u", "carol@example.com:carolpass", imap + "Shared/team;UID=1");
-        Console.WriteLine($"carol reads team: exit {exit}, {error.Trim()}");
+        CurlAnswer carolRead = await RunCurlAsync(curl, "-sS", "-u", "carol@example.com:carolpass", imapUrl + "Shared/team;UID=1");
+        Console.WriteLine($"carol reads team: exit {carolRead.ExitCode}, {carolRead.StandardError.Trim()}");
         return 1;
 }
 
 // Ann puts the rota in the folder: an IMAP APPEND.
-await Curl("-sS", "-u", "ann@example.com:annpass", "-T", "rota.eml", imap + "Shared/team");
+await RunCurlAsync(curl, "-sS", "-u", "ann@example.com:annpass", "-T", "rota.eml", imapUrl + "Shared/team");
 
 // Each mailbox in turn: is the folder in its LIST, and what does STATUS say of it?
-foreach (string who in everyone)
+foreach (string owner in mailboxOwners)
 {
-    string login = $"{who}@example.com:{who}pass";
-    (_, string list, _) = await Curl("-sS", "-u", login, imap);
-    bool listed = list.Split('\n').Any(line => line.TrimEnd('\r').EndsWith(" Shared/team"));
-    (int exit, string status, _) = await Curl("-sS", "-u", login, "-X", "STATUS Shared/team (MESSAGES)", imap);
-    Console.WriteLine($"{who}: {(listed ? "listed" : "not listed")}, STATUS {(exit == 0 ? status.Trim() : $"refused, curl exit {exit}")}");
+    string folderReport = await DescribeTeamFolderAsSeenByAsync(curl, imapUrl, owner);
+    Console.WriteLine($"{owner}: {folderReport}");
 }
 
 return 0;
 
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
+{
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
+
+// IMAP for example.com: three mailboxes, and the folder team shared by Ann and Bob.
+static async Task<CallToolResult> StartSharingServerAsync(McpClient surl, bool shouldMisspellBob)
+{
+    string bobMember = shouldMisspellBob ? "bobb@example.com" : "bob@example.com";
+    return await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "imap://127.0.0.1:0" },
+        ["arguments"] = new[]
+        {
+            "--mail-domain", "example.com",
+            "--mailbox", "ann@example.com:annpass",
+            "--mailbox", "bob@example.com:bobpass",
+            "--mailbox", "carol@example.com:carolpass",
+            "--shared-folder", $"team=ann@example.com,{bobMember}",
+        },
+    });
+}
+
+static async Task PrintStoredMailboxesAsync(McpClient surl, string serverId, string[] mailboxOwners)
+{
+    foreach (string owner in mailboxOwners)
+    {
+        CallToolResult listed = await surl.CallToolAsync("list_mailboxes", new Dictionary<string, object?>
+        {
+            ["server_id"] = serverId,
+            ["owner"] = $"{owner}@example.com",
+        });
+        IEnumerable<string?> mailboxNames = listed.StructuredContent!.Value.GetProperty("mailboxes")
+            .EnumerateArray()
+            .Select(mailbox => mailbox.GetProperty("name").GetString());
+        Console.WriteLine($"{owner}: {string.Join(", ", mailboxNames)}");
+    }
+}
+
+static async Task<string> DescribeTeamFolderAsSeenByAsync(McpClient curl, string imapUrl, string owner)
+{
+    string login = $"{owner}@example.com:{owner}pass";
+    CurlAnswer listing = await RunCurlAsync(curl, "-sS", "-u", login, imapUrl);
+    bool isTeamListed = listing.StandardOutput
+        .Split('\n')
+        .Any(line => line.TrimEnd('\r').EndsWith(" Shared/team"));
+    CurlAnswer status = await RunCurlAsync(curl, "-sS", "-u", login, "-X", "STATUS Shared/team (MESSAGES)", imapUrl);
+
+    string listedText = isTeamListed ? "listed" : "not listed";
+    string statusText = status.ExitCode == 0
+        ? status.StandardOutput.Trim()
+        : $"refused, curl exit {status.ExitCode}";
+    return $"{listedText}, STATUS {statusText}";
+}
+
 // The curl tool: curl's own arguments; answers exitCode, standardOutput and standardError as JSON.
-async Task<(int Exit, string Out, string Err)> Curl(params string[] arguments)
+static async Task<CurlAnswer> RunCurlAsync(McpClient curl, params string[] arguments)
 {
     CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = arguments });
-    using JsonDocument answer = JsonDocument.Parse(ran.Content.OfType<TextContentBlock>().Single().Text);
+    string answerText = ran.Content.OfType<TextContentBlock>().Single().Text;
+    using JsonDocument answer = JsonDocument.Parse(answerText);
     JsonElement root = answer.RootElement;
-    return (root.GetProperty("exitCode").GetInt32(),
+    return new CurlAnswer(
+        root.GetProperty("exitCode").GetInt32(),
         root.GetProperty("standardOutput").GetProperty("content").GetString() ?? "",
         root.GetProperty("standardError").GetProperty("content").GetString() ?? "");
 }
+
+record CurlAnswer(int ExitCode, string StandardOutput, string StandardError);

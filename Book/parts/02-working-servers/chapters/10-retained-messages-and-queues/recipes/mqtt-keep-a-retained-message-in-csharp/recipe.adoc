@@ -11,7 +11,7 @@ Your C# test needs a Message Queuing Telemetry Transport (MQTT) topic to hold a 
 
 ==== Solution
 
-Start a `SurlServer` as an MQTT broker that keeps what is published under `sensors/`, seed a reading with `server.Messages`, and subscribe to it through a `CurlClient`:
+Start a `SurlServer` as an MQTT broker that keeps what is published under `sensors/`, seed a reading with `broker.Messages`, and subscribe to it through a `CurlClient`:
 
 include::.generated/solution.adoc[]
 
@@ -19,7 +19,7 @@ include::.generated/solution.adoc[]
 
 `SurlServerOptions.ListenUrls` holds `mqtt://127.0.0.1:0`, a broker on a free port. `Topics` is `--topic`, and `"sensors/#;retain"` declares the topics under `sensors/` and keeps every message published on them, whatever its retain flag; `AllowAnonymous` is `--allow-anonymous`, which lets a client connect with no user name and makes the broker a loosening, for a test on one machine (<<surl-readme>>, <<mqtt311>>).
 
-`server.Messages`, a `SurlServerMessages`, is the broker{apos}s message bus. `PublishAsync` takes the topic, the payload bytes and a flag, `retain`, and publishes as a client{apos}s publish would, with no client and no login: with the flag `true` the message becomes the topic{apos}s retained message. `ReadRetainedAsync` reads what the broker holds without dropping it and answers a `SurlRetainedMessage`, with its `Payload` and its `QualityOfService`, which is `0`, or `null` for a topic with nothing kept.
+`broker.Messages`, a `SurlServerMessages`, is the broker{apos}s message bus. `PublishAsync` takes the topic, the payload bytes and a flag, `retain`, and publishes as a client{apos}s publish would, with no client and no login: with the flag `true` the message becomes the topic{apos}s retained message. `ReadRetainedAsync` reads what the broker holds without dropping it and answers a `SurlRetainedMessage`, with its `Payload` and its `QualityOfService`, which is `0`, or `null` for a topic with nothing kept.
 
 The subscriber is a `CurlClient`. A `CurlRequest` for `HttpMethod.Get` of `mqtt://host:port/sensors/kitchen/temp` subscribes to the topic, and the `CurlResponse` it answers has a `Body` that is what the broker sends: the topic{apos}s length in two bytes, the topic and the message, so the program reads past the first `2 + topic.Length` characters and prints the text (<<curl-readme>>). The broker ends a subscription once it has sent the retained messages, so the read returns by itself, and a second subscriber is sent the same reading: reading does not use it up. A topic with nothing kept answers an empty body, printed as `nothing`.
 

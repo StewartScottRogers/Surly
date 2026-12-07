@@ -12,22 +12,50 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "both";
+string scenario = args.Length > 0 ? args[0] : "both";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
-string[] listen = which switch
+// surl-mcp: the server, one listen URL for each address, holding one file in memory.
+CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+{
+    ["listen_urls"] = ListenUrlsFor(scenario),
+    ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" },
+});
+bool wasRefused = started.IsError == true;
+if (wasRefused)
+{
+    PrintRefusal(started);
+    Console.WriteLine("tool error: yes");
+    return 1;
+}
+
+string[] boundUrls = started.StructuredContent!.Value
+    .GetProperty("bound_urls")
+    .EnumerateArray()
+    .Select(boundUrl => boundUrl.GetString()!)
+    .ToArray();
+foreach (string boundUrl in boundUrls)
+{
+    Console.WriteLine($"bound {boundUrl}");
+}
+
+int failedFetches = 0;
+foreach (string fileUrl in FileUrlsFor(scenario, boundUrls))
+{
+    bool wasFetched = await TryFetchAsync(curl, fileUrl);
+    if (!wasFetched)
+    {
+        failedFetches++;
+    }
+}
+
+return failedFetches == 0 ? 0 : 1;
+
+static string[] ListenUrlsFor(string scenario) => scenario switch
 {
     "v6-only" => ["http://[::1]:0"],
     "no-brackets" => ["http://::1:0"],
@@ -35,63 +63,85 @@ string[] listen = which switch
     _ => ["http://127.0.0.1:0", "http://[::1]:0"],
 };
 
-// surl-mcp: the server, one listen URL for each address, holding one file in memory.
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+static string[] FileUrlsFor(string scenario, string[] boundUrls)
 {
-    ["listen_urls"] = listen,
-    ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" },
-});
-if (started.IsError == true)
-{
-    // A refusal: structured content with surl's exit code, or a text that says why.
-    if (started.StructuredContent?.TryGetProperty("exit_code", out JsonElement code) == true)
+    int firstPort = new Uri(boundUrls[0]).Port;
+    return scenario switch
     {
-        Console.WriteLine($"exit_code: {code} ({started.StructuredContent.Value.GetProperty("exit_code_name")})");
-    }
-
-    if (started.StructuredContent?.TryGetProperty("refused", out JsonElement refused) == true)
-    {
-        Console.WriteLine($"refused: {refused}");
-    }
-
-    Console.WriteLine("tool error: yes");
-    return 1;
+        "v6-only" => [$"http://127.0.0.1:{firstPort}/hello.txt"],
+        "bare-client" => [$"http://::1:{firstPort}/hello.txt"],
+        _ => boundUrls.Select(boundUrl => boundUrl + "hello.txt").ToArray(),
+    };
 }
 
-string[] bound = started.StructuredContent!.Value.GetProperty("bound_urls").EnumerateArray().Select(u => u.GetString()!).ToArray();
-foreach (string url in bound)
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
 {
-    Console.WriteLine($"bound {url}");
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
 }
 
-string[] targets = which switch
+// A refusal: structured content with surl's exit code, or a text that says why.
+static void PrintRefusal(CallToolResult started)
 {
-    "v6-only" => [$"http://127.0.0.1:{new Uri(bound[0]).Port}/hello.txt"],
-    "bare-client" => [$"http://::1:{new Uri(bound[0]).Port}/hello.txt"],
-    _ => bound.Select(url => url + "hello.txt").ToArray(),
-};
+    if (started.StructuredContent is not JsonElement refusal)
+    {
+        return;
+    }
 
-// curl-mcp: one request for each. It answers in text, as JSON, with the address in info.primaryIp.
-int problems = 0;
-foreach (string target in targets)
+    if (refusal.TryGetProperty("exit_code", out JsonElement exitCode))
+    {
+        Console.WriteLine($"exit_code: {exitCode} ({refusal.GetProperty("exit_code_name")})");
+    }
+
+    if (refusal.TryGetProperty("refused", out JsonElement reason))
+    {
+        Console.WriteLine($"refused: {reason}");
+    }
+}
+
+// curl-mcp: one request. It answers in text, as JSON, with the address in info.primaryIp.
+static async Task<bool> TryFetchAsync(McpClient curl, string fileUrl)
 {
-    CallToolResult fetched = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = target });
-    JsonElement answer = JsonDocument.Parse(fetched.Content.OfType<TextContentBlock>().Single().Text).RootElement;
+    CallToolResult fetched = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = fileUrl });
+    JsonElement answer = ReadJsonAnswer(fetched);
     JsonElement failure = answer.GetProperty("failure");
-    if (failure.ValueKind == JsonValueKind.Null)
+    if (failure.ValueKind is JsonValueKind.Null)
     {
-        Console.WriteLine($"{answer.GetProperty("statusCode")} {answer.GetProperty("body").GetProperty("content").GetString()!.TrimEnd()} from {answer.GetProperty("info").GetProperty("primaryIp").GetString()}");
+        PrintFetchedFile(answer);
+        return true;
     }
-    else
-    {
-        string kind = failure.GetProperty("kind").GetString()!;
-        JsonElement exitCode = failure.GetProperty("exitCode");
-        Console.WriteLine(exitCode.ValueKind == JsonValueKind.Null
-            ? $"failure: {kind}: {failure.GetProperty("text").GetString()}"
-            : $"failure: {kind} {exitCode}");
-        Console.WriteLine($"tool error: {(fetched.IsError == true ? "yes" : "no")}");
-        problems++;
-    }
+
+    Console.WriteLine(DescribeFailure(failure));
+    Console.WriteLine($"tool error: {(fetched.IsError == true ? "yes" : "no")}");
+    return false;
 }
 
-return problems == 0 ? 0 : 1;
+static void PrintFetchedFile(JsonElement answer)
+{
+    string body = answer.GetProperty("body").GetProperty("content").GetString()!.TrimEnd();
+    string primaryIp = answer.GetProperty("info").GetProperty("primaryIp").GetString()!;
+    Console.WriteLine($"{answer.GetProperty("statusCode")} {body} from {primaryIp}");
+}
+
+static string DescribeFailure(JsonElement failure)
+{
+    string kind = failure.GetProperty("kind").GetString()!;
+    JsonElement exitCode = failure.GetProperty("exitCode");
+    if (exitCode.ValueKind is JsonValueKind.Null)
+    {
+        return $"failure: {kind}: {failure.GetProperty("text").GetString()}";
+    }
+
+    return $"failure: {kind} {exitCode}";
+}
+
+static JsonElement ReadJsonAnswer(CallToolResult result)
+{
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerText).RootElement;
+}

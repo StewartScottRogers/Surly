@@ -11,42 +11,67 @@ using Curl.Api;
 using Curl.Api.Errors;
 using Surl.Api;
 
-string how = args.Length > 0 ? args[0] : "escape";
-string[] names = args.Length > 1 ? [args[1]] : ["my file.txt", "café.txt", "a#b.txt"];
+string howToBuildUrl = args.Length > 0 ? args[0] : "escape";
+string[] fileNames = args.Length > 1 ? [args[1]] : ["my file.txt", "café.txt", "a#b.txt"];
 
-// The server holds the real names, and a file called a, to see where a raw # leads.
-var options = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" } };
-options.Files["my file.txt"] = "spaced\n"u8.ToArray();
-options.Files["café.txt"] = "accented\n"u8.ToArray();
-options.Files["a#b.txt"] = "hashed\n"u8.ToArray();
-options.Files["a"] = "just a\n"u8.ToArray();
-await using var server = await SurlServer.StartAsync(options);
+await using SurlServer server = await SurlServer.StartAsync(CreateServerWithAwkwardNames());
 await using CurlClient client = CurlClient.Create();
 
-int failures = 0;
-foreach (string name in names)
+int unservedFileCount = 0;
+foreach (string fileName in fileNames)
 {
-    string url = how switch
+    string url = BuildUrl(server.BoundUrl, fileName, howToBuildUrl);
+    bool wasServed = await FetchAndReportAsync(client, url, server.BoundUrl);
+    if (!wasServed)
     {
-        "raw" => server.BoundUrl + name,
-        "uri" => new Uri(server.BoundUrl, name).AbsoluteUri,
-        _ => server.BoundUrl + Uri.EscapeDataString(name),
-    };
-    string path = url[server.BoundUrl.ToString().Length..];
-    try
-    {
-        CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, url), CancellationToken.None);
-        await using Stream body = response.Body;
-        string text = (await new StreamReader(body).ReadToEndAsync()).Trim();
-        Console.WriteLine($"{path} -> {(int)response.StatusCode} {text}".TrimEnd());
-        if ((int)response.StatusCode != 200 || text.Length == 0) { failures++; }
-    }
-    catch (CurlException failure)
-    {
-        Console.WriteLine($"{path} -> CurlException {(int)failure.Code} {failure.Code}");
-        failures++;
+        unservedFileCount++;
     }
 }
 
 // Exit 0 when every name was served, 1 otherwise: the program's choice, as for curl -f.
-return failures == 0 ? 0 : 1;
+return unservedFileCount == 0 ? 0 : 1;
+
+// The server holds the real names, and a file called a, to see where a raw # leads.
+static SurlServerOptions CreateServerWithAwkwardNames()
+{
+    var options = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" } };
+    options.Files["my file.txt"] = "spaced\n"u8.ToArray();
+    options.Files["café.txt"] = "accented\n"u8.ToArray();
+    options.Files["a#b.txt"] = "hashed\n"u8.ToArray();
+    options.Files["a"] = "just a\n"u8.ToArray();
+    return options;
+}
+
+static string BuildUrl(Uri serverUrl, string fileName, string howToBuildUrl) => howToBuildUrl switch
+{
+    "raw" => serverUrl + fileName,
+    "uri" => new Uri(serverUrl, fileName).AbsoluteUri,
+    _ => serverUrl + Uri.EscapeDataString(fileName),
+};
+
+static async Task<bool> FetchAndReportAsync(CurlClient client, string url, Uri serverUrl)
+{
+    string requestedPath = url[serverUrl.ToString().Length..];
+    try
+    {
+        CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, url), CancellationToken.None);
+        string bodyText = await ReadBodyTextAsync(response);
+        Console.WriteLine($"{requestedPath} -> {response.StatusCode} {bodyText}".TrimEnd());
+
+        bool wasServed = response.StatusCode == 200 && bodyText.Length > 0;
+        return wasServed;
+    }
+    catch (CurlException failure)
+    {
+        Console.WriteLine($"{requestedPath} -> CurlException {(int)failure.Code} {failure.Code}");
+        return false;
+    }
+}
+
+static async Task<string> ReadBodyTextAsync(CurlResponse response)
+{
+    await using Stream body = response.Body;
+    var reader = new StreamReader(body);
+    string bodyText = await reader.ReadToEndAsync();
+    return bodyText.Trim();
+}

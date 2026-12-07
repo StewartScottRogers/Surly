@@ -19,56 +19,138 @@ using Curl.Api;
 using Curl.Api.Errors;
 using Surl.Api;
 
-string mode = args.Length > 0 ? args[0] : "file";
+const string Owner = "ann@example.com";
+string caseName = args.Length > 0 ? args[0] : "file";
 
-// IMAP on a free port, example.com, one mailbox with three orders in INBOX.
-var options = new SurlServerOptions { ListenUrls = { "imap://127.0.0.1:0" } };
-options.MailDomains.Add("example.com");
-options.Mailboxes.Add("ann@example.com:annpass");
-await using var server = await SurlServer.StartAsync(options);
-string imap = $"{server.BoundUrls[0]}";
+await using SurlServer server = await SurlServer.StartAsync(CreateImapServerOptions());
+string imapUrl = $"{server.BoundUrls[0]}";
 
 // DeliverAsync returns once each order is stored, so no command below waits for mail.
-for (int n = 1; n <= 3; n++)
+for (int orderNumber = 1; orderNumber <= 3; orderNumber++)
 {
-    await server.Mail.DeliverAsync("ann@example.com",
-        Encoding.ASCII.GetBytes($"From: shop@example.com\r\nTo: ann@example.com\r\nSubject: Order {n} shipped\r\n\r\nOn its way.\r\n"));
+    string order = $"From: shop@example.com\r\nTo: {Owner}\r\nSubject: Order {orderNumber} shipped\r\n\r\nOn its way.\r\n";
+    await server.Mail.DeliverAsync(Owner, Encoding.ASCII.GetBytes(order));
 }
 
 await using CurlClient client = CurlClient.Create();
-var login = new CurlAuthenticationOptions { UserName = "ann@example.com", Password = "annpass" };
+var login = new CurlAuthenticationOptions { UserName = Owner, Password = "annpass" };
+
+switch (caseName)
+{
+    case "exists":
+        await SendCommandAsync("", "CREATE Archive");
+        await ReportRefusalAsync("", "CREATE Archive");
+        Console.WriteLine($"folders: {await DescribeFolderCountsAsync()}");
+        return 0;
+
+    case "no-folder":
+        await ReportRefusalAsync("INBOX", "COPY 1 Nowhere");
+        Console.WriteLine($"folders: {await DescribeFolderCountsAsync()}");
+        return 0;
+
+    case "no-message":
+        await SendCommandAsync("", "CREATE Archive");
+        await ReportRefusalAsync("INBOX", "COPY 9 Archive");
+        Console.WriteLine($"folders: {await DescribeFolderCountsAsync()}");
+        return 0;
+}
+
+await SendCommandAsync("", "CREATE Archive");
+
+switch (caseName)
+{
+    case "keeps":
+        await SendCommandAsync("INBOX", "COPY 2 Archive");
+        Console.WriteLine($"after COPY 2: {await DescribeFolderCountsAsync()}");
+        return 0;
+
+    case "flags":
+        await SendCommandAsync("INBOX", @"STORE 2 +FLAGS (\Flagged)");
+        await SendCommandAsync("INBOX", "COPY 2 Archive");
+        Console.WriteLine($"FLAGGED in Archive: {await SearchAsync("Archive", "FLAGGED")}");
+        Console.WriteLine($"FLAGGED in INBOX: {await SearchAsync("INBOX", "FLAGGED")}");
+        return 0;
+
+    case "move":
+        Console.WriteLine($"before: {await DescribeFolderCountsAsync()}");
+        await SendCommandAsync("INBOX", "MOVE 1 Archive");
+        Console.WriteLine($"after MOVE 1: {await DescribeFolderCountsAsync()}");
+        Console.WriteLine($"Archive UIDs: {await DescribeUidsInAsync("Archive")}");
+        return 0;
+}
+
+// The filing itself: copy order 1, mark the original deleted, expunge it.
+await SendCommandAsync("INBOX", "COPY 1 Archive");
+Console.WriteLine($"copied: {await DescribeFolderCountsAsync()}");
+Console.WriteLine($"STORE: {await SendCommandAsync("INBOX", @"STORE 1 +FLAGS (\Deleted)")}");
+
+if (caseName == "deleted")
+{
+    await ReportMarkedButNotExpungedAsync();
+    return 0;
+}
+
+Console.WriteLine($"EXPUNGE: {await SendCommandAsync("INBOX", "EXPUNGE")}");
+Console.WriteLine($"filed: {await DescribeFolderCountsAsync()}");
+if (caseName == "expunge")
+{
+    Console.WriteLine($"STATUS: {await SendCommandAsync("", "STATUS INBOX (MESSAGES UIDNEXT)")}");
+}
+
+return 0;
+
+// IMAP on a free port, example.com, one mailbox.
+static SurlServerOptions CreateImapServerOptions()
+{
+    var options = new SurlServerOptions { ListenUrls = { "imap://127.0.0.1:0" } };
+    options.MailDomains.Add("example.com");
+    options.Mailboxes.Add($"{Owner}:annpass");
+    return options;
+}
 
 // One IMAP command: CustomRequest is sent as written, spaces and all, in place of the method.
 // The folder in the URL is selected first; the body is the server's untagged answer.
-async Task<string> Command(string folder, string text)
+async Task<string> SendCommandAsync(string folder, string command)
 {
-    var request = new CurlRequest(HttpMethod.Get, imap + folder) { Authentication = login, CustomRequest = text };
-    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
-    await using Stream body = response.Body;
-    return (await new StreamReader(body).ReadToEndAsync()).Trim();
+    var request = new CurlRequest(HttpMethod.Get, imapUrl + folder) { Authentication = login, CustomRequest = command };
+    return await ReadAnswerAsync(request);
 }
 
 // A plain GET with a query is a SEARCH.
-async Task<string> Search(string folder, string query)
+async Task<string> SearchAsync(string folder, string criteria)
 {
-    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, imap + folder + "?" + query) { Authentication = login }, CancellationToken.None);
+    var request = new CurlRequest(HttpMethod.Get, imapUrl + folder + "?" + criteria) { Authentication = login };
+    return await ReadAnswerAsync(request);
+}
+
+async Task<string> ReadAnswerAsync(CurlRequest request)
+{
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await using Stream body = response.Body;
-    return (await new StreamReader(body).ReadToEndAsync()).Trim();
+    string answer = await new StreamReader(body).ReadToEndAsync();
+    return answer.Trim();
 }
 
 // The server's own view: how many messages each folder holds, read with no client.
-async Task<string> Counts()
+async Task<string> DescribeFolderCountsAsync()
 {
-    var boxes = await server.Mail.ListMailboxesAsync("ann@example.com");
-    return string.Join(", ", boxes.Select(m => $"{m.Name} {m.MessageCount}"));
+    IReadOnlyList<SurlMailboxInfo> mailboxes = await server.Mail.ListMailboxesAsync(Owner);
+    IEnumerable<string> folderCounts = mailboxes.Select(mailbox => $"{mailbox.Name} {mailbox.MessageCount}");
+    return string.Join(", ", folderCounts);
+}
+
+async Task<string> DescribeUidsInAsync(string folder)
+{
+    SurlMessagePage page = await server.Mail.ListMessagesAsync(Owner, folder);
+    return string.Join(" ", page.Messages.Select(message => message.Uid));
 }
 
 // A refusal is a CurlException; Code is curl's exit code.
-async Task Refused(Task<string> command)
+async Task ReportRefusalAsync(string folder, string command)
 {
     try
     {
-        await command;
+        await SendCommandAsync(folder, command);
         Console.WriteLine("accepted");
     }
     catch (CurlException failed)
@@ -77,69 +159,11 @@ async Task Refused(Task<string> command)
     }
 }
 
-switch (mode)
+async Task ReportMarkedButNotExpungedAsync()
 {
-    case "exists":
-        await Command("", "CREATE Archive");
-        await Refused(Command("", "CREATE Archive"));
-        Console.WriteLine($"folders: {await Counts()}");
-        return 0;
-
-    case "no-folder":
-        await Refused(Command("INBOX", "COPY 1 Nowhere"));
-        Console.WriteLine($"folders: {await Counts()}");
-        return 0;
-
-    case "no-message":
-        await Command("", "CREATE Archive");
-        await Refused(Command("INBOX", "COPY 9 Archive"));
-        Console.WriteLine($"folders: {await Counts()}");
-        return 0;
+    SurlMessagePage inbox = await server.Mail.ListMessagesAsync(Owner, "INBOX");
+    Console.WriteLine($"DELETED in INBOX: {await SearchAsync("INBOX", "DELETED")}");
+    SurlMessageSummary firstOrder = inbox.Messages.First(message => message.Uid == 1);
+    Console.WriteLine($"store flags of UID 1: {string.Join(" ", firstOrder.Flags)}");
+    Console.WriteLine($"marked: {await DescribeFolderCountsAsync()}");
 }
-
-await Command("", "CREATE Archive");
-
-switch (mode)
-{
-    case "keeps":
-        await Command("INBOX", "COPY 2 Archive");
-        Console.WriteLine($"after COPY 2: {await Counts()}");
-        return 0;
-
-    case "flags":
-        await Command("INBOX", @"STORE 2 +FLAGS (\Flagged)");
-        await Command("INBOX", "COPY 2 Archive");
-        Console.WriteLine($"FLAGGED in Archive: {await Search("Archive", "FLAGGED")}");
-        Console.WriteLine($"FLAGGED in INBOX: {await Search("INBOX", "FLAGGED")}");
-        return 0;
-
-    case "move":
-        Console.WriteLine($"before: {await Counts()}");
-        await Command("INBOX", "MOVE 1 Archive");
-        Console.WriteLine($"after MOVE 1: {await Counts()}");
-        Console.WriteLine($"Archive UIDs: {string.Join(" ", (await server.Mail.ListMessagesAsync("ann@example.com", "Archive")).Messages.Select(m => m.Uid))}");
-        return 0;
-}
-
-// The filing itself: copy order 1, mark the original deleted, expunge it.
-await Command("INBOX", "COPY 1 Archive");
-Console.WriteLine($"copied: {await Counts()}");
-Console.WriteLine($"STORE: {await Command("INBOX", @"STORE 1 +FLAGS (\Deleted)")}");
-
-if (mode == "deleted")
-{
-    var inbox = (await server.Mail.ListMessagesAsync("ann@example.com", "INBOX")).Messages;
-    Console.WriteLine($"DELETED in INBOX: {await Search("INBOX", "DELETED")}");
-    Console.WriteLine($"store flags of UID 1: {string.Join(" ", inbox.First(m => m.Uid == 1).Flags)}");
-    Console.WriteLine($"marked: {await Counts()}");
-    return 0;
-}
-
-Console.WriteLine($"EXPUNGE: {await Command("INBOX", "EXPUNGE")}");
-Console.WriteLine($"filed: {await Counts()}");
-if (mode == "expunge")
-{
-    Console.WriteLine($"STATUS: {await Command("", "STATUS INBOX (MESSAGES UIDNEXT)")}");
-}
-
-return 0;

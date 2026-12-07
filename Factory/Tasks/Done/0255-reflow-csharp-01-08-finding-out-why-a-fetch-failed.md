@@ -1,0 +1,23 @@
+# Reflow the C# of part 1, finding out why a fetch failed, for readability (8 recipes)
+key: reflow-csharp-01-08-finding-out-why-a-fetch-failed
+kind: reflow
+recipes: [http-fail-a-script-on-a-missing-file-from-an-agent, http-fail-a-script-on-a-missing-file-in-csharp, http-retry-until-the-server-is-up-from-an-agent, http-retry-until-the-server-is-up-in-csharp, http-tell-a-dead-server-from-a-missing-file-from-an-agent, http-tell-a-dead-server-from-a-missing-file-in-csharp, surl-recover-when-a-port-is-taken-from-an-agent, surl-recover-when-a-port-is-taken-in-csharp]
+depends: []
+status: done
+## Why
+The author approved (2026-12-06) rewriting all of the book's C# under the human-readable-csharp skill: code that reads like clear prose, optimised for a human reader over brevity, with behaviour and output unchanged. ADR-0022. Chapter `parts/01-foundations/chapters/08-finding-out-why-a-fetch-failed`.
+## Acceptance
+- [x] Load the human-readable-csharp skill (`~/.claude/skills/human-readable-csharp/SKILL.md`) and rewrite every C# program (`*.cs`) of the recipes listed in `recipes:` under it: domain names, booleans as questions, `var` only where the type shows on the right, guard clauses first, nesting no deeper than two levels, short single-purpose methods, pattern matching and one-operation-per-line LINQ where they read better, no nested ternaries or dense one-liners, comments only for why
+- [x] Behaviour unchanged: every program does and prints exactly what it did, so every case of every listed recipe still passes; `recipe.yml` is not changed
+- [x] Unchanged: `#:package`, `#:sdk` and `#:project` lines, Surl and Curl API names (types, members, MCP tool names), MSTest (never xUnit), command-line arguments, file names, the copyright line
+- [x] `recipe.adoc` updated wherever it names something the program now calls differently (a variable, method or class of the recipe's own), and nowhere else
+- [ ] `python3 Book/build/lint.py <keys>`, `python3 Book/build/verify.py <keys>` (every recipe verified) and `python3 Book/build/build.py --only <key> ...` pass; a fresh reviewer accepts
+- [x] Stage nothing and commit nothing: the operator commits after the shift
+## Log
+- 2026-12-06 operator: filed from the author's approval of the C# reflow (ADR-0022).
+- 2026-12-06 17:19 lane-2: started as author
+- 2026-12-06 lane-2: rewrote the eight C# programs under human-readable-csharp: domain names (scenario, toolName, requestedPath, outputFile, workingFolder, serverUrl, fileUrl, maximumTransfers, maximumAttempts, serverStartDelay, serverStarting, lastFailure, portHolder, fixedPort, boundPort, curlRun, writeOutLine, retryCounts); booleans as questions (shouldCheckStatus, isErrorStatus, isToolError, hasFailed, shouldStartServerNow, hasTransfersLeft, hasAttemptsLeft, wasRefused, isOnAgreedPort, isARealPort); short single-purpose local functions (StartHostAsync in every MCP program, StartServerWithEmptyFileAsync, FetchWithCurlToolAsync/FetchWithTransferToolAsync, PrintFailureKind, ReadJsonAnswer, FindFreePort, TransferAsync with a TransferOutcome enum, RunCurlToolAsync, StartServerAsync, StopServerAsync, YesOrNo, CreateServerOptions, StartServerAfterDelayAsync (replaces the StartLater closure), TryFetchAsync, PrintRefusal, DescribeBoundPort (replaces the nested ternary in both port-recovery programs), FetchFileAsync, StartServerOnAsync); named constants for the exit codes 7, 22 and 45; the retry loops flattened to two levels. Kept because recipe.adoc names them: DownloadAsync, DownloadFailedException, the `when` filter line `catch (SurlServerStartException refused) when (refused.ExitCode == SurlExitCode.BindFailed)`, the `finally` block in http-tell-a-dead-server-from-a-missing-file-in-csharp; so recipe.adoc needed no change. `#:package` lines, Surl/Curl API and MCP tool names, curl arguments and their order, output text, exit codes, file names, copyright lines and recipe.yml unchanged. Gates: lint.py 0 findings; verify.py (pins .rel/p28, win-x64, 83 GB free at start) all eight `verified`; build.py --only the eight keys clean; verify/build rewrote the four mcp.json files with CRLF line endings only (no content change). Default taken: the reflow reviewer is the runner's separate run (factory.py reflow_review_lane), as in tasks 0248 and 0254, so this lane wrote no Factory/Reviews file and left the fifth box for that review. Nothing staged or committed.
+- 2026-12-06 17:27 lane-2: verify 8 recipes: 8 verified
+- 2026-12-06 17:27 lane-2: reflow review of 8 recipes: a separate reviewer run started
+- 2026-12-06 17:31 lane-2: reflow review written; the reviewer changed 0 recipe(s)
+- 2026-12-06 17:31 lane-2: gates passed; done

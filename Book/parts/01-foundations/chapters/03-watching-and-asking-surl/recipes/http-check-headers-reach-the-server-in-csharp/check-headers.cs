@@ -10,68 +10,129 @@
 #:package Surly.Surl.Api@0.1.16
 #:package Surly.Curl.Api@0.4.0-preview.13
 
+using System.Diagnostics;
 using System.Text;
 using Curl.Api;
 using Surl.Api;
 
-string mode = args.Length > 0 ? args[0] : "once";
+string scenario = args.Length > 0 ? args[0] : "once";
 
 var options = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" }, RecordExchanges = true };
 options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
-await using var server = await SurlServer.StartAsync(options);
-
-// The client under test: every request gets the API key and a trace ID.
-CurlRequest Build(string path, int n)
-{
-    List<KeyValuePair<string, string>> headers = [new("X-Trace-Id", $"7f3a9c-{n}")];
-    if (mode != "empty-on-purpose") headers.Insert(0, new("X-Api-Key", mode == "empty" ? "" : "k123"));
-    if (mode == "twice") headers.Add(new("X-Trace-Id", "from-the-caller"));
-    return new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{path}")
-    {
-        Headers = headers,
-        EmptyHeaders = mode == "empty-on-purpose" ? ["X-Api-Key"] : [],
-        RemovedHeaders = mode == "no-accept" ? ["Accept"] : [],
-    };
-}
+await using SurlServer server = await SurlServer.StartAsync(options);
 
 await using (CurlClient client = CurlClient.Create())
 {
-    for (int n = 1; n <= 2; n++)
+    for (int requestNumber = 1; requestNumber <= 2; requestNumber++)
     {
-        CurlResponse response = await client.SendAsync(Build("hello.txt", n), CancellationToken.None);
-        await using Stream body = response.Body;
-        await body.CopyToAsync(Stream.Null);
+        CurlRequest request = BuildRequest(scenario, $"{server.BoundUrl}hello.txt", requestNumber);
+        await SendAndDrainAsync(client, request);
     }
 }
 
 // The test: split what the server received into request heads and count each header in each.
-await WaitForEndsAsync();
-string received = string.Concat(server.Exchanges.Select(e => Encoding.ASCII.GetString(e.Received)));
-string[] heads = received.Split("\r\n\r\n", StringSplitOptions.RemoveEmptyEntries);
-bool passed = true;
-foreach (string head in heads)
+await WaitForEveryExchangeToEndAsync(server);
+bool didEveryHeaderArriveOnce = true;
+foreach (string requestHead in ReadReceivedRequestHeads(server))
 {
-    string[] lines = head.Split("\r\n");
-    Console.WriteLine(lines[0]);
-    foreach (string name in new[] { "X-Api-Key", "X-Trace-Id", "Accept" })
+    bool didThisHeadPass = CountAndReportHeaders(requestHead);
+    if (!didThisHeadPass)
     {
-        string[] found = lines.Skip(1).Where(l => l.StartsWith(name + ":", StringComparison.OrdinalIgnoreCase)).ToArray();
-        Console.WriteLine($"  {name}: {found.Length} [{string.Join(" | ", found)}]");
-        if (name != "Accept" && found.Length != 1) passed = false;
+        didEveryHeaderArriveOnce = false;
     }
 }
 
-Console.WriteLine(passed ? "each header arrived once" : "a header did not arrive exactly once");
-return passed ? 0 : 1;
+Console.WriteLine(didEveryHeaderArriveOnce ? "each header arrived once" : "a header did not arrive exactly once");
+return didEveryHeaderArriveOnce ? 0 : 1;
+
+// The client under test: every request gets the API key and a trace ID.
+static CurlRequest BuildRequest(string scenario, string url, int requestNumber)
+{
+    bool shouldSendKeyEmpty = scenario == "empty-on-purpose";
+    bool shouldRemoveAccept = scenario == "no-accept";
+
+    List<KeyValuePair<string, string>> headers = [];
+    if (!shouldSendKeyEmpty)
+    {
+        string apiKey = scenario == "empty" ? "" : "k123";
+        headers.Add(new("X-Api-Key", apiKey));
+    }
+
+    headers.Add(new("X-Trace-Id", $"7f3a9c-{requestNumber}"));
+    if (scenario == "twice")
+    {
+        headers.Add(new("X-Trace-Id", "from-the-caller"));
+    }
+
+    return new CurlRequest(HttpMethod.Get, url)
+    {
+        Headers = headers,
+        EmptyHeaders = shouldSendKeyEmpty ? ["X-Api-Key"] : [],
+        RemovedHeaders = shouldRemoveAccept ? ["Accept"] : [],
+    };
+}
+
+// The body is drained so the kept-alive connection is free for the next request.
+static async Task SendAndDrainAsync(CurlClient client, CurlRequest request)
+{
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+    await using Stream body = response.Body;
+    await body.CopyToAsync(Stream.Null);
+}
+
+// These requests have no body, so what lies between two blank lines is exactly one request head.
+static string[] ReadReceivedRequestHeads(SurlServer server)
+{
+    IEnumerable<string> receivedTexts = server.Exchanges
+        .Select(exchange => Encoding.ASCII.GetString(exchange.Received));
+    string allReceived = string.Concat(receivedTexts);
+    return allReceived.Split("\r\n\r\n", StringSplitOptions.RemoveEmptyEntries);
+}
+
+// Prints the request line and each header's count; true when the API key and trace ID arrived once.
+// Accept is counted for the reader but may be absent, since a request can remove it.
+static bool CountAndReportHeaders(string requestHead)
+{
+    string[] headLines = requestHead.Split("\r\n");
+    Console.WriteLine(headLines[0]);
+
+    bool didEachArriveOnce = true;
+    foreach (string headerName in new[] { "X-Api-Key", "X-Trace-Id", "Accept" })
+    {
+        string[] matchingLines = FindHeaderLines(headLines, headerName);
+        Console.WriteLine($"  {headerName}: {matchingLines.Length} [{string.Join(" | ", matchingLines)}]");
+
+        bool mustArriveOnce = headerName != "Accept";
+        if (mustArriveOnce && matchingLines.Length != 1)
+        {
+            didEachArriveOnce = false;
+        }
+    }
+
+    return didEachArriveOnce;
+}
+
+static string[] FindHeaderLines(string[] headLines, string headerName) =>
+    headLines
+        .Skip(1)
+        .Where(headLine => headLine.StartsWith(headerName + ":", StringComparison.OrdinalIgnoreCase))
+        .ToArray();
 
 // The server records an exchange a moment after the client has gone, so wait (at most 10 s) until
 // every exchange it started has ended before reading the record.
-async Task WaitForEndsAsync()
+static async Task WaitForEveryExchangeToEndAsync(SurlServer server)
 {
-    var started = new SurlEventQuery { Kind = SurlEventKind.ExchangeStarted };
-    var ended = new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded };
-    for (var waited = System.Diagnostics.Stopwatch.StartNew(); server.FindEvents(ended).Count < server.FindEvents(started).Count && waited.Elapsed.TotalSeconds < 10;)
+    var startedQuery = new SurlEventQuery { Kind = SurlEventKind.ExchangeStarted };
+    var endedQuery = new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded };
+    Stopwatch waited = Stopwatch.StartNew();
+    while (waited.Elapsed.TotalSeconds < 10)
     {
+        bool hasEveryExchangeEnded = server.FindEvents(endedQuery).Count >= server.FindEvents(startedQuery).Count;
+        if (hasEveryExchangeEnded)
+        {
+            return;
+        }
+
         await Task.Delay(100);
     }
 }

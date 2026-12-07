@@ -12,11 +12,11 @@
 using Curl.Api;
 using Surl.Api;
 
-string which = args.Length > 0 ? args[0] : "fetch";
+string caseName = args.Length > 0 ? args[0] : "fetch";
 
 // The server: the folder site/ on disk, on a free port of the loopback address.
 var options = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" }, DataDirectory = "site" };
-if (which == "both")
+if (caseName == "both")
 {
     options.Files["hello.txt"] = "hello from memory\n"u8.ToArray();
     try
@@ -30,53 +30,60 @@ if (which == "both")
     }
 }
 
-await using var server = await SurlServer.StartAsync(options);
+await using SurlServer server = await SurlServer.StartAsync(options);
 await using CurlClient client = CurlClient.Create();
 
-switch (which)
+switch (caseName)
 {
     case "state":
         // The server's own state, kept in the folder it serves, and never served.
-        Console.WriteLine($"site/.surl/lock exists: {File.Exists(Path.Combine("site", ".surl", "lock"))}");
-        await Fetch(".surl/lock");
-        await Fetch(".surl/");
+        bool hasLockFile = File.Exists(Path.Combine("site", ".surl", "lock"));
+        Console.WriteLine($"site/.surl/lock exists: {hasLockFile}");
+        await FetchAsync(".surl/lock");
+        await FetchAsync(".surl/");
         break;
 
     case "new-file":
         await File.WriteAllTextAsync(Path.Combine("site", "later.txt"), "written while serving\n");
-        await Fetch("later.txt");
+        await FetchAsync("later.txt");
         break;
 
     case "second":
-        try
-        {
-            await using var second = await SurlServer.StartAsync(
-                new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" }, DataDirectory = "site" });
-        }
-        catch (SurlServerStartException refused)
-        {
-            Console.WriteLine($"second server refused: {(int)refused.ExitCode} ({refused.ExitCode})");
-            return (int)refused.ExitCode;
-        }
-
-        break;
+        return await TryStartSecondServerOnTheSameFolderAsync();
 
     default:
-        await Fetch("hello.txt");
+        await FetchAsync("hello.txt");
         break;
 }
 
 return 0;
 
-async Task Fetch(string path)
+async Task FetchAsync(string path)
 {
-    CurlResponse response = await client.SendAsync(
-        new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{path}"), CancellationToken.None);
+    var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{path}");
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await using Stream body = response.Body;
-    string text = await new StreamReader(body).ReadToEndAsync();
+    var reader = new StreamReader(body);
+    string text = await reader.ReadToEndAsync();
     Console.WriteLine($"/{path}: {response.StatusCode} {response.ReasonPhrase}");
     if (response.StatusCode == 200)
     {
         Console.Write(text);
     }
+}
+
+static async Task<int> TryStartSecondServerOnTheSameFolderAsync()
+{
+    var secondOptions = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" }, DataDirectory = "site" };
+    try
+    {
+        await using SurlServer second = await SurlServer.StartAsync(secondOptions);
+    }
+    catch (SurlServerStartException refused)
+    {
+        Console.WriteLine($"second server refused: {(int)refused.ExitCode} ({refused.ExitCode})");
+        return (int)refused.ExitCode;
+    }
+
+    return 0;
 }

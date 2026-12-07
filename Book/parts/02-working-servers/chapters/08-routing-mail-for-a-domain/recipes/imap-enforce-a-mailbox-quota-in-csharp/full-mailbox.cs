@@ -14,27 +14,98 @@ using Surl.Api;
 using Surl.Output;
 using Surl.Protocol.Abstractions;
 
-string mode = args.Length > 0 ? args[0] : "fill";
+string scenario = args.Length > 0 ? args[0] : "fill";
+bool shouldStartWithZeroQuota = scenario == "zero";
+
+var serverLog = new StringWriter();
+SurlServerOptions options = BuildServerOptions(serverLog, shouldStartWithZeroQuota);
+
+if (shouldStartWithZeroQuota)
+{
+    return await TryStartWithZeroQuotaAsync(options);
+}
+
+await using SurlServer server = await SurlServer.StartAsync(options);
+string smtpUrl = $"{server.BoundUrls[0]}";
+string imapUrl = $"{server.BoundUrls[1]}";
+byte[] newsletter = Encoding.ASCII.GetBytes(
+    "From: shop@example.com\r\nTo: ann@example.com\r\nSubject: Our autumn newsletter\r\n\r\n" +
+    "New this autumn: wool coats in five colours, boots with a lighter sole,\r\n" +
+    "and scarves woven from the same yarn as the coats. Every order over\r\n" +
+    "fifty pounds ships free until the end of the month, and returns stay\r\n" +
+    "free for thirty days. See you in store.\r\n");
+long lastSequence = 0;
+
+Console.WriteLine($"send 1: {await SendNewsletterAsync("ann@example.com")}");
+Console.WriteLine($"send 2: {await SendNewsletterAsync("ann@example.com")}");
+Console.WriteLine($"send 3: {await SendNewsletterAsync("ann@example.com")}");
+
+Console.WriteLine($"replies from RCPT on: {DescribeRepliesFromRecipientOn(server.Exchanges[^1])}");
+Console.WriteLine($"INBOX: {await CountInboxMessagesAsync(server, "ann@example.com")} messages");
+SurlMessagePage page = await server.Mail.ListMessagesAsync("ann@example.com", "INBOX", 0, 100);
+string storedSizes = string.Join(", ", page.Messages.Select(message => message.Size));
+Console.WriteLine($"stored sizes: {storedSizes} of {newsletter.Length} sent");
+
+// The store's own delivery obeys the quota too.
+Console.WriteLine($"DeliverAsync: {await TryDeliverDirectlyAsync(server, "ann@example.com", newsletter)}");
+
+// One full mailbox holds the message back from every recipient; bob alone has room.
+string sentToBobAndAnn = await SendNewsletterAsync("bob@example.com", "ann@example.com");
+int bobInboxCount = await CountInboxMessagesAsync(server, "bob@example.com");
+Console.WriteLine($"bob and ann: {sentToBobAndAnn}; bob's INBOX: {bobInboxCount} messages");
+Console.WriteLine($"bob alone: {await SendNewsletterAsync("bob@example.com")}");
+
+// \Deleted still counts; EXPUNGE frees the room.
+Console.WriteLine($"STORE 1 +FLAGS (\\Deleted): {await RunInboxCommandAsync(imapUrl, @"STORE 1 +FLAGS (\Deleted)")}");
+Console.WriteLine($"send with UID 1 deleted: {await SendNewsletterAsync("ann@example.com")}");
+Console.WriteLine($"EXPUNGE: {await RunInboxCommandAsync(imapUrl, "EXPUNGE")}");
+Console.WriteLine($"send after EXPUNGE: {await SendNewsletterAsync("ann@example.com")}");
+
+// The log names the quota at start.
+await server.StopAsync();
+Console.WriteLine($"log: {FindAnnMailboxLogLine(serverLog.ToString())}");
+return 0;
+
+// The app's send, as the shop, then a bounded wait until surl has ended the exchange.
+async Task<string> SendNewsletterAsync(params string[] recipients)
+{
+    string outcome = await SendAsShopAsync(smtpUrl, newsletter, recipients);
+    var exchangeEnded = new SurlEventQuery
+    {
+        Kind = SurlEventKind.ExchangeEnded,
+        Scheme = "smtp",
+        AfterSequence = lastSequence,
+    };
+    SurlEvent ended = await server.WaitForEventAsync(exchangeEnded, TimeSpan.FromSeconds(10));
+    lastSequence = ended.Sequence;
+    return outcome;
+}
 
 // SMTP and IMAP on free ports; ann's mailboxes hold at most 1k, bob has no quota.
-var log = new StringWriter();
-var options = new SurlServerOptions
+static SurlServerOptions BuildServerOptions(StringWriter serverLog, bool shouldStartWithZeroQuota)
 {
-    ListenUrls = { "smtp://127.0.0.1:0", "imap://127.0.0.1:0" },
-    RecordExchanges = true,
-    Log = TextWriter.Synchronized(log),
-    LogLevel = LogLevel.Verbose,
-};
-options.MailDomains.Add("example.com");
-options.Mailboxes.Add(mode == "zero" ? "ann@example.com:annpass;quota=0" : "ann@example.com:annpass;quota=1k");
-options.Mailboxes.Add("bob@example.com:bobpass");
-options.Mailboxes.Add("shop@example.com:shoppass");
+    var options = new SurlServerOptions
+    {
+        ListenUrls = { "smtp://127.0.0.1:0", "imap://127.0.0.1:0" },
+        RecordExchanges = true,
+        Log = TextWriter.Synchronized(serverLog),
+        LogLevel = LogLevel.Verbose,
+    };
+    string annMailbox = shouldStartWithZeroQuota
+        ? "ann@example.com:annpass;quota=0"
+        : "ann@example.com:annpass;quota=1k";
+    options.MailDomains.Add("example.com");
+    options.Mailboxes.Add(annMailbox);
+    options.Mailboxes.Add("bob@example.com:bobpass");
+    options.Mailboxes.Add("shop@example.com:shoppass");
+    return options;
+}
 
-if (mode == "zero")
+static async Task<int> TryStartWithZeroQuotaAsync(SurlServerOptions options)
 {
     try
     {
-        await using SurlServer refused = await SurlServer.StartAsync(options);
+        await using SurlServer unexpectedlyStarted = await SurlServer.StartAsync(options);
         return 0;
     }
     catch (SurlServerStartException failed)
@@ -44,94 +115,77 @@ if (mode == "zero")
     }
 }
 
-await using var server = await SurlServer.StartAsync(options);
-string smtp = $"{server.BoundUrls[0]}", imap = $"{server.BoundUrls[1]}";
-byte[] newsletter = Encoding.ASCII.GetBytes(
-    "From: shop@example.com\r\nTo: ann@example.com\r\nSubject: Our autumn newsletter\r\n\r\n" +
-    "New this autumn: wool coats in five colours, boots with a lighter sole,\r\n" +
-    "and scarves woven from the same yarn as the coats. Every order over\r\n" +
-    "fifty pounds ships free until the end of the month, and returns stay\r\n" +
-    "free for thirty days. See you in store.\r\n");
-long lastSequence = 0;
-
-// The app's send, as the shop: a fresh CurlClient, one SMTP exchange, then a bounded wait until surl has ended it.
-async Task<string> Send(params string[] recipients)
+// One SMTP exchange as the shop, on a fresh CurlClient.
+static async Task<string> SendAsShopAsync(string smtpUrl, byte[] message, string[] recipients)
 {
-    string outcome;
-    await using (CurlClient client = CurlClient.Create())
+    await using CurlClient client = CurlClient.Create();
+    var request = new CurlRequest(HttpMethod.Put, smtpUrl + "example.com")
     {
-        try
-        {
-            CurlResponse sent = await client.SendAsync(new CurlRequest(HttpMethod.Put, smtp + "example.com")
-            {
-                Mail = new CurlMailOptions { MailFrom = "shop@example.com", MailRecipients = recipients },
-                Authentication = new CurlAuthenticationOptions { UserName = "shop@example.com", Password = "shoppass" },
-                Body = newsletter,
-            }, CancellationToken.None);
-            outcome = $"{sent.StatusCode}";
-        }
-        catch (CurlException refused)
-        {
-            outcome = $"CurlException {refused.Code} ({(int)refused.Code}): {refused.Message}";
-        }
+        Mail = new CurlMailOptions { MailFrom = "shop@example.com", MailRecipients = recipients },
+        Authentication = new CurlAuthenticationOptions { UserName = "shop@example.com", Password = "shoppass" },
+        Body = message,
+    };
+    try
+    {
+        CurlResponse sent = await client.SendAsync(request, CancellationToken.None);
+        return $"{sent.StatusCode}";
     }
+    catch (CurlException refused)
+    {
+        return $"CurlException {refused.Code} ({(int)refused.Code}): {refused.Message}";
+    }
+}
 
-    SurlEvent ended = await server.WaitForEventAsync(
-        new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded, Scheme = "smtp", AfterSequence = lastSequence }, TimeSpan.FromSeconds(10));
-    lastSequence = ended.Sequence;
-    return outcome;
+// What surl answered after the RCPT, from the recorded exchange: each line it sent.
+static string DescribeRepliesFromRecipientOn(SurlExchangeRecord exchange)
+{
+    IEnumerable<string> repliesFromRecipientOn = exchange.Chunks
+        .Where(chunk => chunk.Direction == SurlExchangeDirection.Sent)
+        .Select(chunk => Encoding.ASCII.GetString(chunk.Bytes.Span).TrimEnd())
+        .SkipWhile(reply => !reply.StartsWith("250 2.1.5"))
+        .TakeWhile(reply => !reply.StartsWith("221"));
+    return string.Join(" | ", repliesFromRecipientOn);
+}
+
+static async Task<int> CountInboxMessagesAsync(SurlServer server, string owner)
+{
+    IReadOnlyList<SurlMailboxInfo> mailboxes = await server.Mail.ListMailboxesAsync(owner);
+    SurlMailboxInfo inbox = mailboxes.Single(mailbox => mailbox.Name == "INBOX");
+    return inbox.MessageCount;
+}
+
+static async Task<string> TryDeliverDirectlyAsync(SurlServer server, string recipient, byte[] message)
+{
+    try
+    {
+        await server.Mail.DeliverAsync(recipient, message);
+        return "delivered";
+    }
+    catch (SurlSeedRefusedException refused)
+    {
+        return $"{refused.GetType().Name} {refused.Refusal}";
+    }
 }
 
 // One IMAP command on INBOX, as ann, on a fresh connection.
-async Task<string> Imap(string command)
+static async Task<string> RunInboxCommandAsync(string imapUrl, string command)
 {
     await using CurlClient client = CurlClient.Create();
-    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, imap + "INBOX")
+    var request = new CurlRequest(HttpMethod.Get, imapUrl + "INBOX")
     {
         Authentication = new CurlAuthenticationOptions { UserName = "ann@example.com", Password = "annpass" },
         CustomRequest = command,
-    }, CancellationToken.None);
+    };
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await using Stream body = response.Body;
-    return (await new StreamReader(body).ReadToEndAsync()).Trim();
+    string answer = await new StreamReader(body).ReadToEndAsync();
+    return answer.Trim();
 }
 
-async Task<int> Count(string owner) => (await server.Mail.ListMailboxesAsync(owner)).Single(m => m.Name == "INBOX").MessageCount;
-
-Console.WriteLine($"send 1: {await Send("ann@example.com")}");
-Console.WriteLine($"send 2: {await Send("ann@example.com")}");
-Console.WriteLine($"send 3: {await Send("ann@example.com")}");
-
-// What surl answered after the RCPT, from the recorded exchange: each line it sent.
-SurlExchangeRecord third = server.Exchanges[^1];
-string[] replies = third.Chunks.Where(c => c.Direction == SurlExchangeDirection.Sent)
-    .Select(c => Encoding.ASCII.GetString(c.Bytes.Span).TrimEnd()).ToArray();
-Console.WriteLine($"replies from RCPT on: {string.Join(" | ", replies.SkipWhile(r => !r.StartsWith("250 2.1.5")).TakeWhile(r => !r.StartsWith("221")))}");
-Console.WriteLine($"INBOX: {await Count("ann@example.com")} messages");
-SurlMessagePage page = await server.Mail.ListMessagesAsync("ann@example.com", "INBOX", 0, 100);
-Console.WriteLine($"stored sizes: {string.Join(", ", page.Messages.Select(m => m.Size))} of {newsletter.Length} sent");
-
-// The store's own delivery obeys the quota too.
-try
+static string FindAnnMailboxLogLine(string serverLog)
 {
-    await server.Mail.DeliverAsync("ann@example.com", newsletter);
-    Console.WriteLine("DeliverAsync: delivered");
+    return serverLog
+        .Split('\n')
+        .Select(line => line.TrimEnd())
+        .Single(line => line.StartsWith("* Mailbox ann@example.com:"));
 }
-catch (SurlSeedRefusedException refused)
-{
-    Console.WriteLine($"DeliverAsync: {refused.GetType().Name} {refused.Refusal}");
-}
-
-// One full mailbox holds the message back from every recipient; bob alone has room.
-Console.WriteLine($"bob and ann: {await Send("bob@example.com", "ann@example.com")}; bob's INBOX: {await Count("bob@example.com")} messages");
-Console.WriteLine($"bob alone: {await Send("bob@example.com")}");
-
-// \Deleted still counts; EXPUNGE frees the room.
-Console.WriteLine($"STORE 1 +FLAGS (\\Deleted): {await Imap(@"STORE 1 +FLAGS (\Deleted)")}");
-Console.WriteLine($"send with UID 1 deleted: {await Send("ann@example.com")}");
-Console.WriteLine($"EXPUNGE: {await Imap("EXPUNGE")}");
-Console.WriteLine($"send after EXPUNGE: {await Send("ann@example.com")}");
-
-// The log names the quota at start.
-await server.StopAsync();
-Console.WriteLine($"log: {log.ToString().Split('\n').Select(l => l.TrimEnd()).Single(l => l.StartsWith("* Mailbox ann@example.com:"))}");
-return 0;

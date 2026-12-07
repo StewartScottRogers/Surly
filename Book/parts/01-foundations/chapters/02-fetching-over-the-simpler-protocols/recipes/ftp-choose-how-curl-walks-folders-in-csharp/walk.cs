@@ -10,6 +10,7 @@
 #:package Surly.Surl.Api@0.1.16
 #:package Surly.Curl.Api@0.4.0-preview.13
 
+using System.Diagnostics;
 using System.Text;
 using Curl.Api;
 using Curl.Api.Errors;
@@ -17,102 +18,155 @@ using Curl.Api.Options.Protocols;
 using Surl.Api;
 using Surl.Output;
 
-string which = args.Length > 0 ? args[0] : "methods";
+string scenario = args.Length > 0 ? args[0] : "methods";
 
-// The server: anonymous FTP, four files, and a rule that answers 550 to every CWD under /locked.
-var log = new StringWriter();
-var options = new SurlServerOptions
-{
-    ListenUrls = { "ftp://127.0.0.1:0" },
-    AllowAnonymous = true,
-    RecordExchanges = true,
-    Log = log,
-    LogLevel = LogLevel.Verbose,
-    Faults = { SurlFault.ProtocolError("550 CWD is not allowed here") with { Scheme = "ftp", Command = "CWD", Path = "/locked" } },
-};
-options.Files["a/b/c/one.txt"] = "one\n"u8.ToArray();
-options.Files["d/e/f/two.txt"] = "two\n"u8.ToArray();
-options.Files["g/h/i/three.txt"] = "three\n"u8.ToArray();
-options.Files["locked/in/there.txt"] = "there\n"u8.ToArray();
-await using SurlServer server = await SurlServer.StartAsync(options);
+var serverLog = new StringWriter();
+await using SurlServer server = await SurlServer.StartAsync(CreateServerWithLockedFolder(serverLog));
 
-switch (which)
+switch (scenario)
 {
     case "methods":
-        await Fetch("multicwd", FtpFileMethod.MultiCwd, "a/b/c/one.txt");
-        await Fetch("singlecwd", FtpFileMethod.SingleCwd, "d/e/f/two.txt");
-        await Fetch("nocwd", FtpFileMethod.NoCwd, "g/h/i/three.txt");
+        await FetchWithEachMethodAsync(server);
         break;
     case "default":
-        await Fetch("default", null, "a/b/c/one.txt");
+        await FetchAndReportAsync(server, "default", null, "a/b/c/one.txt");
         break;
     case "locked":
-        await Fetch("multicwd", FtpFileMethod.MultiCwd, "locked/in/there.txt");
-        await Fetch("singlecwd", FtpFileMethod.SingleCwd, "locked/in/there.txt");
-        await Fetch("nocwd", FtpFileMethod.NoCwd, "locked/in/there.txt");
-        Console.WriteLine(Reply(server.Exchanges[0], "550"));
+        await FetchAndReportAsync(server, "multicwd", FtpFileMethod.MultiCwd, "locked/in/there.txt");
+        await FetchAndReportAsync(server, "singlecwd", FtpFileMethod.SingleCwd, "locked/in/there.txt");
+        await FetchAndReportAsync(server, "nocwd", FtpFileMethod.NoCwd, "locked/in/there.txt");
+        Console.WriteLine(FindFirstReply(server.Exchanges[0], "550"));
         break;
     case "missing":
-        await Fetch("missing file", FtpFileMethod.MultiCwd, "a/b/c/nope.txt");
-        await Fetch("missing folder, multicwd", FtpFileMethod.MultiCwd, "a/nope/x.txt");
-        await Fetch("missing folder, nocwd", FtpFileMethod.NoCwd, "a/nope/x.txt");
+        await FetchAndReportAsync(server, "missing file", FtpFileMethod.MultiCwd, "a/b/c/nope.txt");
+        await FetchAndReportAsync(server, "missing folder, multicwd", FtpFileMethod.MultiCwd, "a/nope/x.txt");
+        await FetchAndReportAsync(server, "missing folder, nocwd", FtpFileMethod.NoCwd, "a/nope/x.txt");
         break;
     case "log":
-        await Fetch("multicwd", FtpFileMethod.MultiCwd, "a/b/c/one.txt");
-        await Fetch("singlecwd", FtpFileMethod.SingleCwd, "d/e/f/two.txt");
-        await Fetch("nocwd", FtpFileMethod.NoCwd, "g/h/i/three.txt");
-        string[] lines = log.ToString().Split('\n');
-        Console.WriteLine($"CWD d/e/f logged: {lines.Count(l => l.Contains("< CWD d/e/f"))}");
-        Console.WriteLine($"RETR g/h/i/three.txt logged: {lines.Count(l => l.Contains("< RETR g/h/i/three.txt"))}");
-        Console.WriteLine($"CWD into g, h or i logged: {lines.Count(l => l.Contains("< CWD g") || l.Contains("< CWD h") || l.Contains("< CWD i"))}");
+        await FetchWithEachMethodAsync(server);
+        ReportLoggedCommands(serverLog.ToString());
         break;
 }
 
 return 0;
 
-// One fetch on a client of its own, so it has a control connection and an exchange of its own.
-async Task Fetch(string label, FtpFileMethod? method, string path)
+// The server: anonymous FTP, four files, and a rule that answers 550 to every CWD under /locked.
+static SurlServerOptions CreateServerWithLockedFolder(TextWriter serverLog)
 {
-    int before = server.Exchanges.Count;
-    string outcome;
+    SurlFault refuseCwdUnderLocked = SurlFault.ProtocolError("550 CWD is not allowed here") with
+    {
+        Scheme = "ftp",
+        Command = "CWD",
+        Path = "/locked",
+    };
+    var options = new SurlServerOptions
+    {
+        ListenUrls = { "ftp://127.0.0.1:0" },
+        AllowAnonymous = true,
+        RecordExchanges = true,
+        Log = serverLog,
+        LogLevel = LogLevel.Verbose,
+        Faults = { refuseCwdUnderLocked },
+    };
+    options.Files["a/b/c/one.txt"] = "one\n"u8.ToArray();
+    options.Files["d/e/f/two.txt"] = "two\n"u8.ToArray();
+    options.Files["g/h/i/three.txt"] = "three\n"u8.ToArray();
+    options.Files["locked/in/there.txt"] = "there\n"u8.ToArray();
+    return options;
+}
+
+static async Task FetchWithEachMethodAsync(SurlServer server)
+{
+    await FetchAndReportAsync(server, "multicwd", FtpFileMethod.MultiCwd, "a/b/c/one.txt");
+    await FetchAndReportAsync(server, "singlecwd", FtpFileMethod.SingleCwd, "d/e/f/two.txt");
+    await FetchAndReportAsync(server, "nocwd", FtpFileMethod.NoCwd, "g/h/i/three.txt");
+}
+
+// One fetch on a client of its own, so it has a control connection and an exchange of its own.
+static async Task FetchAndReportAsync(SurlServer server, string label, FtpFileMethod? fileMethod, string path)
+{
+    int exchangeCountBefore = server.Exchanges.Count;
+    string outcome = await FetchAsync(server.BoundUrl, fileMethod, path);
+
+    await WaitForEveryExchangeToEndAsync(server);
+    string pathCommands = ListPathCommands(server.Exchanges[exchangeCountBefore]);
+    Console.WriteLine($"{label}: {pathCommands} -> {outcome}");
+}
+
+// The file's text, or the failure's code as a number and a name.
+static async Task<string> FetchAsync(Uri serverUrl, FtpFileMethod? fileMethod, string path)
+{
+    var request = new CurlRequest(HttpMethod.Get, $"{serverUrl}{path}")
+    {
+        Ftp = fileMethod is null ? null : new CurlFtpOptions { FileMethod = fileMethod.Value },
+    };
     try
     {
         await using CurlClient client = CurlClient.Create();
-        CurlResponse response = await client.SendAsync(
-            new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{path}")
-            {
-                Ftp = method is null ? null : new CurlFtpOptions { FileMethod = method.Value },
-            }, CancellationToken.None);
+        CurlResponse response = await client.SendAsync(request, CancellationToken.None);
         await using Stream body = response.Body;
-        string text = await new StreamReader(body).ReadToEndAsync();
-        outcome = text.TrimEnd();
+        var reader = new StreamReader(body);
+        string fileText = await reader.ReadToEndAsync();
+        return fileText.TrimEnd();
     }
     catch (CurlException failure)
     {
-        outcome = $"{(int)failure.Code} {failure.Code}";
+        return $"{(int)failure.Code} {failure.Code}";
     }
-
-    await WaitForEndsAsync();
-    Console.WriteLine($"{label}: {Commands(server.Exchanges[before])} -> {outcome}");
 }
 
 // The path commands of one exchange, in order: CWD with its argument, SIZE and RETR with theirs.
-static string Commands(SurlExchangeRecord exchange) =>
-    string.Join(", ", Encoding.ASCII.GetString(exchange.Received).Split("\r\n")
-        .Where(line => line.StartsWith("CWD ") || line.StartsWith("SIZE ") || line.StartsWith("RETR ")));
+static string ListPathCommands(SurlExchangeRecord exchange)
+{
+    string receivedText = Encoding.ASCII.GetString(exchange.Received);
+    IEnumerable<string> pathCommands = receivedText
+        .Split("\r\n")
+        .Where(IsPathCommand);
+    return string.Join(", ", pathCommands);
+}
+
+static bool IsPathCommand(string line) =>
+    line.StartsWith("CWD ") || line.StartsWith("SIZE ") || line.StartsWith("RETR ");
 
 // The first line the server sent that starts with a reply code.
-static string Reply(SurlExchangeRecord exchange, string code) =>
-    Encoding.ASCII.GetString(exchange.Sent).Split("\r\n").First(line => line.StartsWith(code));
+static string FindFirstReply(SurlExchangeRecord exchange, string replyCode)
+{
+    string sentText = Encoding.ASCII.GetString(exchange.Sent);
+    return sentText
+        .Split("\r\n")
+        .First(line => line.StartsWith(replyCode));
+}
+
+static void ReportLoggedCommands(string serverLogText)
+{
+    string[] logLines = serverLogText.Split('\n');
+    int cwdIntoDefCount = logLines.Count(line => line.Contains("< CWD d/e/f"));
+    int retrOfThreeCount = logLines.Count(line => line.Contains("< RETR g/h/i/three.txt"));
+    int cwdIntoGhiCount = logLines.Count(IsCwdIntoGOrHOrI);
+
+    Console.WriteLine($"CWD d/e/f logged: {cwdIntoDefCount}");
+    Console.WriteLine($"RETR g/h/i/three.txt logged: {retrOfThreeCount}");
+    Console.WriteLine($"CWD into g, h or i logged: {cwdIntoGhiCount}");
+}
+
+static bool IsCwdIntoGOrHOrI(string logLine) =>
+    logLine.Contains("< CWD g") || logLine.Contains("< CWD h") || logLine.Contains("< CWD i");
 
 // The server records an exchange a moment after the client has gone, so wait (at most 10 s) until
 // every exchange it started has ended before reading the record.
-async Task WaitForEndsAsync()
+static async Task WaitForEveryExchangeToEndAsync(SurlServer server)
 {
-    var started = new SurlEventQuery { Kind = SurlEventKind.ExchangeStarted };
-    var ended = new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded };
-    for (var waited = System.Diagnostics.Stopwatch.StartNew(); server.FindEvents(ended).Count < server.FindEvents(started).Count && waited.Elapsed.TotalSeconds < 10;)
+    var startedQuery = new SurlEventQuery { Kind = SurlEventKind.ExchangeStarted };
+    var endedQuery = new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded };
+    var waited = Stopwatch.StartNew();
+    while (waited.Elapsed.TotalSeconds < 10)
     {
+        bool hasEveryExchangeEnded = server.FindEvents(endedQuery).Count >= server.FindEvents(startedQuery).Count;
+        if (hasEveryExchangeEnded)
+        {
+            return;
+        }
+
         await Task.Delay(100);
     }
 }

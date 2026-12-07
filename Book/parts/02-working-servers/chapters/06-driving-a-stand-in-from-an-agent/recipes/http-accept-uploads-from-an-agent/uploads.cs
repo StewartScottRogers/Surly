@@ -18,127 +18,203 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "upload";
+string scenario = args.Length > 0 ? args[0] : "upload";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
+string workingFolder = Directory.GetCurrentDirectory();
 
 // The file to upload is local, and curl -T reads it from the folder curl-mcp is confined to.
 File.WriteAllText("notes.txt", "uploaded by curl\n");
 
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
-// surl-mcp: an HTTP server on a free port. Each option is surl's own, passed in surl's own words; the
-// refusal runs leave the uploads, or the account, out.
-var surlArguments = new List<string>();
-if (which != "uploads-off") surlArguments.Add("--allow-uploads");
-if (which is not ("no-account" or "anonymous")) surlArguments.AddRange(["--user", "alice:s3cret"]);
-if (which == "anonymous") surlArguments.Add("--allow-anonymous");
-if (which == "plaintext") surlArguments.Add("--allow-plaintext-auth");
+UploadServer server = await StartUploadServerAsync(surl, curl, scenario);
 
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
-{
-    ["listen_urls"] = new[] { "http://127.0.0.1:0" },
-    ["arguments"] = surlArguments,
-});
-string serverId = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string baseUrl = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
-
-string[] digest = ["--digest", "-u", "alice:s3cret"];
-switch (which)
+switch (scenario)
 {
     case "replace":
-        await Put("first", digest, "notes.txt");
-        await Put("second", digest, "notes.txt");
+        await UploadTwiceAsync(server);
         break;
     case "refused":
-        await Put("missing folder", digest, "nowhere/notes.txt");
-        await Put("no login", [], "anon.txt");
-        await Put("wrong password", ["--digest", "-u", "alice:wrong"], "w.txt");
-        await Put("basic", ["-u", "alice:s3cret"], "b.txt");
-        await Read("/anon.txt");
+        await TryRefusedUploadsAsync(server);
         break;
     case "uploads-off":
-        await Put("upload", digest, "notes.txt");
+        await PutAsync(server, "upload", AliceByDigest(), "notes.txt");
         break;
     case "no-account" or "anonymous":
-        await Put("upload", [], "notes.txt");
-        await Read("/notes.txt");
+        await UploadAndReadBackAsync(server, []);
         break;
     case "events":
-        await Put("upload", digest, "notes.txt");
-        CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
-        {
-            ["server_id"] = serverId, ["kinds"] = new[] { "store_changed" },
-        });
-        foreach (JsonElement e in events.StructuredContent!.Value.GetProperty("events").EnumerateArray())
-        {
-            Console.WriteLine($"store_changed: {e.GetProperty("change")} {e.GetProperty("name")}");
-        }
-
+        await UploadAndShowStoreChangesAsync(server);
         break;
     case "unstored":
-        await Put("missing folder", digest, "nowhere/notes.txt", showExit: true);
-        await Put("wrong password", ["--digest", "-u", "alice:wrong"], "w.txt", showExit: true);
-        await Put("basic", ["-u", "alice:s3cret"], "b.txt", showExit: true);
-        await Put("basic, wrong password", ["-u", "alice:wrong"], "bw.txt", showExit: true);
-        await Read("/nowhere/notes.txt");
-        await Read("/w.txt");
-        await Read("/b.txt");
+        await ShowUnstoredUploadsAsync(server);
         break;
     case "overwrite":
-        await Put("first", digest, "notes.txt");
-        File.WriteAllText("notes.txt", "uploaded again\n");
-        await Put("second", digest, "notes.txt");
-        await Read("/notes.txt");
+        await UploadChangeAndUploadAgainAsync(server);
         break;
     case "plaintext":
-        await Put("basic", ["-u", "alice:s3cret"], "notes.txt");
-        await Put("basic, wrong password", ["-u", "alice:wrong"], "bw.txt");
-        await Read("/notes.txt");
+        await UploadWithBasicAsync(server);
         break;
     default:
-        await Put("upload", digest, "notes.txt");
-        await Read("/notes.txt");
+        await UploadAndReadBackAsync(server, AliceByDigest());
         break;
 }
 
 return 0;
 
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
+{
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
+
+// surl-mcp: an HTTP server on a free port.
+static async Task<UploadServer> StartUploadServerAsync(McpClient surl, McpClient curl, string scenario)
+{
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "http://127.0.0.1:0" },
+        ["arguments"] = SurlOptionsFor(scenario),
+    });
+    JsonElement answer = started.StructuredContent!.Value;
+    string serverId = answer.GetProperty("server_id").GetString()!;
+    string baseUrl = answer.GetProperty("bound_urls")[0].GetString()!;
+    return new UploadServer(surl, curl, serverId, baseUrl);
+}
+
+// Each option is surl's own, passed in surl's own words; the refusal runs leave the uploads, or the account, out.
+static List<string> SurlOptionsFor(string scenario)
+{
+    var surlOptions = new List<string>();
+    bool shouldAllowUploads = scenario != "uploads-off";
+    bool hasAccount = scenario is not ("no-account" or "anonymous");
+    if (shouldAllowUploads)
+    {
+        surlOptions.Add("--allow-uploads");
+    }
+
+    if (hasAccount)
+    {
+        surlOptions.AddRange(["--user", "alice:s3cret"]);
+    }
+
+    if (scenario == "anonymous")
+    {
+        surlOptions.Add("--allow-anonymous");
+    }
+
+    if (scenario == "plaintext")
+    {
+        surlOptions.Add("--allow-plaintext-auth");
+    }
+
+    return surlOptions;
+}
+
+static string[] AliceByDigest() => ["--digest", "-u", "alice:s3cret"];
+
+static async Task UploadTwiceAsync(UploadServer server)
+{
+    await PutAsync(server, "first", AliceByDigest(), "notes.txt");
+    await PutAsync(server, "second", AliceByDigest(), "notes.txt");
+}
+
+static async Task TryRefusedUploadsAsync(UploadServer server)
+{
+    await PutAsync(server, "missing folder", AliceByDigest(), "nowhere/notes.txt");
+    await PutAsync(server, "no login", [], "anon.txt");
+    await PutAsync(server, "wrong password", ["--digest", "-u", "alice:wrong"], "w.txt");
+    await PutAsync(server, "basic", ["-u", "alice:s3cret"], "b.txt");
+    await ReadFileAsync(server, "/anon.txt");
+}
+
+static async Task UploadAndReadBackAsync(UploadServer server, string[] login)
+{
+    await PutAsync(server, "upload", login, "notes.txt");
+    await ReadFileAsync(server, "/notes.txt");
+}
+
+static async Task UploadAndShowStoreChangesAsync(UploadServer server)
+{
+    await PutAsync(server, "upload", AliceByDigest(), "notes.txt");
+    CallToolResult result = await server.Surl.CallToolAsync("get_events", new Dictionary<string, object?>
+    {
+        ["server_id"] = server.ServerId,
+        ["kinds"] = new[] { "store_changed" },
+    });
+    JsonElement events = result.StructuredContent!.Value.GetProperty("events");
+    foreach (JsonElement storeChange in events.EnumerateArray())
+    {
+        Console.WriteLine($"store_changed: {storeChange.GetProperty("change")} {storeChange.GetProperty("name")}");
+    }
+}
+
+static async Task ShowUnstoredUploadsAsync(UploadServer server)
+{
+    await PutAsync(server, "missing folder", AliceByDigest(), "nowhere/notes.txt", shouldShowExitCode: true);
+    await PutAsync(server, "wrong password", ["--digest", "-u", "alice:wrong"], "w.txt", shouldShowExitCode: true);
+    await PutAsync(server, "basic", ["-u", "alice:s3cret"], "b.txt", shouldShowExitCode: true);
+    await PutAsync(server, "basic, wrong password", ["-u", "alice:wrong"], "bw.txt", shouldShowExitCode: true);
+    await ReadFileAsync(server, "/nowhere/notes.txt");
+    await ReadFileAsync(server, "/w.txt");
+    await ReadFileAsync(server, "/b.txt");
+}
+
+static async Task UploadChangeAndUploadAgainAsync(UploadServer server)
+{
+    await PutAsync(server, "first", AliceByDigest(), "notes.txt");
+    File.WriteAllText("notes.txt", "uploaded again\n");
+    await PutAsync(server, "second", AliceByDigest(), "notes.txt");
+    await ReadFileAsync(server, "/notes.txt");
+}
+
+static async Task UploadWithBasicAsync(UploadServer server)
+{
+    await PutAsync(server, "basic", ["-u", "alice:s3cret"], "notes.txt");
+    await PutAsync(server, "basic, wrong password", ["-u", "alice:wrong"], "bw.txt");
+    await ReadFileAsync(server, "/notes.txt");
+}
+
 // One curl-mcp call: curl -T, with the login options given, answering the status code curl wrote.
-async Task Put(string label, string[] login, string path, bool showExit = false)
+static async Task PutAsync(UploadServer server, string label, string[] login, string path, bool shouldShowExitCode = false)
 {
     var curlArguments = new List<string> { "-s", "-o", "put.out", "-w", "%{http_code}" };
     curlArguments.AddRange(login);
-    curlArguments.AddRange(["-T", "notes.txt", baseUrl + path]);
-    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
-    using JsonDocument answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);
-    string exit = showExit ? $"exit {answer.RootElement.GetProperty("exitCode")}, " : "";
-    Console.WriteLine($"{label}: {exit}{answer.RootElement.GetProperty("standardOutput").GetProperty("content").GetString()}");
+    curlArguments.AddRange(["-T", "notes.txt", server.BaseUrl + path]);
+    CallToolResult result = await server.Curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    using JsonDocument answer = JsonDocument.Parse(answerText);
+    string exitPart = shouldShowExitCode ? $"exit {answer.RootElement.GetProperty("exitCode")}, " : "";
+    string? statusCode = answer.RootElement.GetProperty("standardOutput").GetProperty("content").GetString();
+    Console.WriteLine($"{label}: {exitPart}{statusCode}");
 }
 
 // surl-mcp read_file: what the store holds at a path, or the error when it holds nothing.
-async Task Read(string path)
+static async Task ReadFileAsync(UploadServer server, string path)
 {
-    CallToolResult result = await surl.CallToolAsync("read_file", new Dictionary<string, object?>
+    CallToolResult result = await server.Surl.CallToolAsync("read_file", new Dictionary<string, object?>
     {
-        ["server_id"] = serverId, ["path"] = path,
+        ["server_id"] = server.ServerId,
+        ["path"] = path,
     });
     if (result.IsError == true)
     {
-        Console.WriteLine($"read_file {path}: error: {result.Content.OfType<TextContentBlock>().Single().Text}");
+        string reason = result.Content.OfType<TextContentBlock>().Single().Text;
+        Console.WriteLine($"read_file {path}: error: {reason}");
         return;
     }
 
     JsonElement file = result.StructuredContent!.Value;
-    Console.Write($"read_file {path}: {file.GetProperty("byte_count")} bytes, {file.GetProperty("content_type").GetString()}, {file.GetProperty("text").GetString()}");
+    string? contentType = file.GetProperty("content_type").GetString();
+    string? text = file.GetProperty("text").GetString();
+    Console.Write($"read_file {path}: {file.GetProperty("byte_count")} bytes, {contentType}, {text}");
 }
+
+record UploadServer(McpClient Surl, McpClient Curl, string ServerId, string BaseUrl);

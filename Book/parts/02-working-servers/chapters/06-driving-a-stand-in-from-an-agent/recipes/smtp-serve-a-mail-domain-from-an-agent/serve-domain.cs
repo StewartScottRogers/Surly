@@ -13,83 +13,151 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "deliver";
+string scenario = args.Length > 0 ? args[0] : "deliver";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
-// The mail server: SMTP to send, IMAP to read, for example.com, with Ann's and Bob's mailboxes.
-string[] mailboxes = which == "outside-box"
+bool isBobOutsideTheDomain = scenario == "outside-box";
+string[] mailboxes = isBobOutsideTheDomain
     ? ["ann@example.com:annpass", "bob@example.org:bobpass"]
     : ["ann@example.com:annpass", "bob@example.com:bobpass"];
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
-{
-    ["listen_urls"] = new[] { "smtp://127.0.0.1:0", "imap://127.0.0.1:0" },
-    ["arguments"] = new[] { "--mail-domain", "example.com", "--mailbox", mailboxes[0], "--mailbox", mailboxes[1] },
-});
+CallToolResult started = await StartMailServerAsync(surl, mailboxes);
 if (started.IsError == true)
 {
-    JsonElement refusal = started.StructuredContent!.Value;
-    Console.WriteLine($"start_server refused: exit_code {refusal.GetProperty("exit_code").GetInt32()}, {refusal.GetProperty("lines")[0].GetString()}");
+    PrintRefusal(started.StructuredContent!.Value);
     return 0;
 }
 
-string id = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string smtp = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
-string imap = started.StructuredContent!.Value.GetProperty("bound_urls")[1].GetString()!;
+JsonElement mailServer = started.StructuredContent!.Value;
+string serverId = mailServer.GetProperty("server_id").GetString()!;
+string smtpUrl = mailServer.GetProperty("bound_urls")[0].GetString()!;
+string imapUrl = mailServer.GetProperty("bound_urls")[1].GetString()!;
 
 // The send: Ann logs in with her whole address, unless the case sends with no login.
-string to = which switch { "relay" => "carol@elsewhere.org", "unknown" => "cy@example.com", _ => "bob@example.com" };
-string[] login = which == "no-login" ? [] : ["-u", "ann@example.com:annpass"];
-JsonElement sent = await Curl([.. login, "--mail-from", "ann@example.com", "--mail-rcpt", to, "-T", "memo.eml", "-w", "%{response_code}", smtp + "example.com"]);
-int exit = sent.GetProperty("exitCode").GetInt32();
-Console.WriteLine(exit == 0
-    ? $"curl exit 0, reply {sent.GetProperty("standardOutput").GetProperty("content").GetString()}"
-    : $"curl exit {exit}: {sent.GetProperty("standardError").GetProperty("content").GetString()!.Trim()}");
+string recipient = scenario switch
+{
+    "relay" => "carol@elsewhere.org",
+    "unknown" => "cy@example.com",
+    _ => "bob@example.com",
+};
+string[] login = scenario == "no-login" ? [] : ["-u", "ann@example.com:annpass"];
+string[] sendArguments =
+[
+    .. login, "--mail-from", "ann@example.com", "--mail-rcpt", recipient,
+    "-T", "memo.eml", "-w", "%{response_code}", smtpUrl + "example.com",
+];
+JsonElement sent = await CurlAsync(curl, sendArguments);
+Console.WriteLine(DescribeSend(sent));
 
-switch (which)
+switch (scenario)
 {
     case "relay":
-        // The server's record of the exchange: the line it sent after RCPT TO.
-        await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?> { ["server_id"] = id, ["kinds"] = new[] { "exchange_ended" }, ["scheme"] = "smtp" });
-        CallToolResult got = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = id, ["scheme"] = "smtp" });
-        List<string> lines = got.StructuredContent!.Value.GetProperty("exchanges").EnumerateArray().Last().GetProperty("chunks").EnumerateArray()
-            .SelectMany(c => c.GetProperty("data").GetString()!.Split("\r\n", StringSplitOptions.RemoveEmptyEntries)).ToList();
-        int rcpt = lines.FindIndex(l => l.StartsWith("RCPT TO:"));
-        Console.WriteLine($"{lines[rcpt]} answered {lines[rcpt + 1]}");
+        await ShowRelayRefusalAsync(surl, serverId);
         break;
     case "unknown":
-        CallToolResult listed = await surl.CallToolAsync("list_mailboxes", new Dictionary<string, object?> { ["server_id"] = id, ["owner"] = to });
-        Console.WriteLine($"list_mailboxes {to}: {listed.Content.OfType<TextContentBlock>().Single().Text}");
+        await ShowUnknownMailboxAsync(surl, serverId, recipient);
         break;
     case "deliver":
-        // Wait for the delivery, then Bob reads the Subject over IMAP with his own login.
-        CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
-        {
-            ["server_id"] = id, ["kinds"] = new[] { "store_changed" }, ["store"] = "mail", ["name"] = to,
-        });
-        Console.WriteLine($"event: {waited.StructuredContent!.Value.GetProperty("event").GetProperty("name").GetString()}");
-        JsonElement read = await Curl(["-u", "bob@example.com:bobpass", imap + "INBOX;UID=1;SECTION=HEADER.FIELDS%20(FROM%20SUBJECT)"]);
-        Console.Write(read.GetProperty("standardOutput").GetProperty("content").GetString()!.Replace("\r\n", "\n"));
+        await ReadDeliveryOverImapAsync(surl, curl, serverId, recipient, imapUrl);
         break;
 }
 
 return 0;
 
-// The curl tool: curl's own arguments; -s keeps the progress meter out, -S keeps an error line in.
-async Task<JsonElement> Curl(string[] arguments)
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
 {
-    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = new[] { "-s", "-S" }.Concat(arguments).ToArray() });
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
+
+// The mail server: SMTP to send, IMAP to read, for example.com, with Ann's and Bob's mailboxes.
+static async Task<CallToolResult> StartMailServerAsync(McpClient surl, string[] mailboxes)
+{
+    return await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "smtp://127.0.0.1:0", "imap://127.0.0.1:0" },
+        ["arguments"] = new[] { "--mail-domain", "example.com", "--mailbox", mailboxes[0], "--mailbox", mailboxes[1] },
+    });
+}
+
+static void PrintRefusal(JsonElement refusal)
+{
+    int exitCode = refusal.GetProperty("exit_code").GetInt32();
+    string? firstLine = refusal.GetProperty("lines")[0].GetString();
+    Console.WriteLine($"start_server refused: exit_code {exitCode}, {firstLine}");
+}
+
+static string DescribeSend(JsonElement sent)
+{
+    int exitCode = sent.GetProperty("exitCode").GetInt32();
+    if (exitCode == 0)
+    {
+        return $"curl exit 0, reply {sent.GetProperty("standardOutput").GetProperty("content").GetString()}";
+    }
+
+    string error = sent.GetProperty("standardError").GetProperty("content").GetString()!.Trim();
+    return $"curl exit {exitCode}: {error}";
+}
+
+// The server's record of the exchange: the line it sent after RCPT TO.
+static async Task ShowRelayRefusalAsync(McpClient surl, string serverId)
+{
+    await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "exchange_ended" },
+        ["scheme"] = "smtp",
+    });
+    var exchangeQuery = new Dictionary<string, object?> { ["server_id"] = serverId, ["scheme"] = "smtp" };
+    CallToolResult exchanges = await surl.CallToolAsync("get_exchanges", exchangeQuery);
+    JsonElement lastExchange = exchanges.StructuredContent!.Value.GetProperty("exchanges").EnumerateArray().Last();
+    List<string> lines = lastExchange.GetProperty("chunks")
+        .EnumerateArray()
+        .Select(chunk => chunk.GetProperty("data").GetString()!)
+        .SelectMany(data => data.Split("\r\n", StringSplitOptions.RemoveEmptyEntries))
+        .ToList();
+    int rcptIndex = lines.FindIndex(line => line.StartsWith("RCPT TO:"));
+    Console.WriteLine($"{lines[rcptIndex]} answered {lines[rcptIndex + 1]}");
+}
+
+static async Task ShowUnknownMailboxAsync(McpClient surl, string serverId, string recipient)
+{
+    var mailboxQuery = new Dictionary<string, object?> { ["server_id"] = serverId, ["owner"] = recipient };
+    CallToolResult listed = await surl.CallToolAsync("list_mailboxes", mailboxQuery);
+    Console.WriteLine($"list_mailboxes {recipient}: {listed.Content.OfType<TextContentBlock>().Single().Text}");
+}
+
+// Wait for the delivery, then Bob reads the Subject over IMAP with his own login.
+static async Task ReadDeliveryOverImapAsync(McpClient surl, McpClient curl, string serverId, string recipient, string imapUrl)
+{
+    CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "store_changed" },
+        ["store"] = "mail",
+        ["name"] = recipient,
+    });
+    Console.WriteLine($"event: {waited.StructuredContent!.Value.GetProperty("event").GetProperty("name").GetString()}");
+
+    string headerFieldsUrl = imapUrl + "INBOX;UID=1;SECTION=HEADER.FIELDS%20(FROM%20SUBJECT)";
+    JsonElement read = await CurlAsync(curl, ["-u", "bob@example.com:bobpass", headerFieldsUrl]);
+    string headerFields = read.GetProperty("standardOutput").GetProperty("content").GetString()!;
+    Console.Write(headerFields.Replace("\r\n", "\n"));
+}
+
+// The curl tool: curl's own arguments; -s keeps the progress meter out, -S keeps an error line in.
+static async Task<JsonElement> CurlAsync(McpClient curl, string[] curlArguments)
+{
+    string[] toolArguments = ["-s", "-S", .. curlArguments];
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = toolArguments });
     using JsonDocument answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);
     return answer.RootElement.Clone();
 }

@@ -19,118 +19,173 @@ using Curl.Api.Errors;
 using Surl.Api;
 using Surl.Protocol.Abstractions;
 
-string which = args.Length > 0 ? args[0] : "seed";
+const string KitchenTopic = "sensors/kitchen/temp";
+const string HallTopic = "sensors/hall/temp";
+
+string caseName = args.Length > 0 ? args[0] : "seed";
 
 // The broker: it keeps what is published under sensors/, lets a client in with no login, and records its
 // events so that the test can wait for the broker, not for a clock.
-var options = new SurlServerOptions
+var brokerOptions = new SurlServerOptions
 {
     ListenUrls = { "mqtt://127.0.0.1:0" },
-    AllowAnonymous = which != "closed",
+    AllowAnonymous = caseName != "closed",
     RecordExchanges = true,
 };
-if (which != "no-filter")
+bool hasTopicFilter = caseName != "no-filter";
+if (hasTopicFilter)
 {
-    options.Topics.Add("sensors/#;retain");
+    brokerOptions.Topics.Add("sensors/#;retain");
 }
 
-await using var server = await SurlServer.StartAsync(options);
+await using SurlServer broker = await SurlServer.StartAsync(brokerOptions);
 await using CurlClient client = CurlClient.Create();
-long lastSequence = 0;
+long lastSeenSequence = 0;
 
-switch (which)
+if (caseName == "closed")
 {
-    case "filter":
-        await Publish("sensors/kitchen/temp", "21.5");
-        Console.WriteLine($"kept: {await Kept("sensors/kitchen/temp")}");
-        await Subscribe("sensors/kitchen/temp");
-        break;
-    case "replaced":
-        await Publish("sensors/kitchen/temp", "21.5");
-        await Publish("sensors/kitchen/temp", "22.0");
-        await Subscribe("sensors/kitchen/temp");
-        break;
-    case "topics":
-        await Publish("sensors/kitchen/temp", "22.0");
-        await Publish("sensors/hall/temp", "19.0");
-        await Subscribe("sensors/hall/temp");
-        await Subscribe("sensors/kitchen/temp");
-        break;
-    case "outside":
-    case "no-filter":
-        string topic = which == "outside" ? "lab/kitchen/temp" : "sensors/kitchen/temp";
-        await Publish(topic, "21.5");
-        Console.WriteLine($"client publish, kept: {await Kept(topic)}");
-        await Seed(topic, "21.5");
-        Console.WriteLine($"seeded, kept: {await Kept(topic)}");
-        await Subscribe(topic);
-        break;
-    case "clear":
-        await Publish("sensors/hall/temp", "19.0");
-        await Publish("sensors/hall/temp", "");
-        await Subscribe("sensors/hall/temp");
-        Console.WriteLine($"kept: {await Kept("sensors/hall/temp")}");
-        break;
-    case "closed":
-        return await Closed();
-    default:
-        // The seed: the call sets the retain flag itself, so no filter is needed to keep it.
-        await Seed("sensors/kitchen/temp", "21.5");
-        await Subscribe("sensors/kitchen/temp");
-        // A second subscriber is sent it too: reading does not use it up.
-        await Subscribe("sensors/kitchen/temp");
-        Console.WriteLine($"kept: {await Kept("sensors/kitchen/temp")}");
-        break;
+    return await SeedThenSubscribeWithoutLoginAsync();
 }
 
+Task scenario = caseName switch
+{
+    "filter" => KeepAClientPublishUnderTheFilterAsync(),
+    "replaced" => ReplaceAReadingAsync(),
+    "topics" => KeepOneReadingPerTopicAsync(),
+    "outside" => CompareClientPublishWithSeedAsync("lab/kitchen/temp"),
+    "no-filter" => CompareClientPublishWithSeedAsync(KitchenTopic),
+    "clear" => ClearWithAnEmptyMessageAsync(),
+    _ => SeedThenSubscribeTwiceAsync(),
+};
+await scenario;
 return 0;
 
+async Task KeepAClientPublishUnderTheFilterAsync()
+{
+    await PublishAsClientAsync(KitchenTopic, "21.5");
+    Console.WriteLine($"kept: {await DescribeRetainedMessageAsync(KitchenTopic)}");
+    await SubscribeAndShowAsync(KitchenTopic);
+}
+
+async Task ReplaceAReadingAsync()
+{
+    await PublishAsClientAsync(KitchenTopic, "21.5");
+    await PublishAsClientAsync(KitchenTopic, "22.0");
+    await SubscribeAndShowAsync(KitchenTopic);
+}
+
+async Task KeepOneReadingPerTopicAsync()
+{
+    await PublishAsClientAsync(KitchenTopic, "22.0");
+    await PublishAsClientAsync(HallTopic, "19.0");
+    await SubscribeAndShowAsync(HallTopic);
+    await SubscribeAndShowAsync(KitchenTopic);
+}
+
+async Task CompareClientPublishWithSeedAsync(string topic)
+{
+    await PublishAsClientAsync(topic, "21.5");
+    Console.WriteLine($"client publish, kept: {await DescribeRetainedMessageAsync(topic)}");
+    await SeedAsync(topic, "21.5");
+    Console.WriteLine($"seeded, kept: {await DescribeRetainedMessageAsync(topic)}");
+    await SubscribeAndShowAsync(topic);
+}
+
+async Task ClearWithAnEmptyMessageAsync()
+{
+    await PublishAsClientAsync(HallTopic, "19.0");
+    await PublishAsClientAsync(HallTopic, "");
+    await SubscribeAndShowAsync(HallTopic);
+    Console.WriteLine($"kept: {await DescribeRetainedMessageAsync(HallTopic)}");
+}
+
+async Task SeedThenSubscribeTwiceAsync()
+{
+    // The seed: the call sets the retain flag itself, so no filter is needed to keep it.
+    await SeedAsync(KitchenTopic, "21.5");
+    await SubscribeAndShowAsync(KitchenTopic);
+    // A second subscriber is sent it too: reading does not use it up.
+    await SubscribeAndShowAsync(KitchenTopic);
+    Console.WriteLine($"kept: {await DescribeRetainedMessageAsync(KitchenTopic)}");
+}
+
+// The seed needs no login, but the client does: a broker with no AllowAnonymous refuses its connection.
+async Task<int> SeedThenSubscribeWithoutLoginAsync()
+{
+    await SeedAsync(KitchenTopic, "21.5");
+    try
+    {
+        await SubscribeAndShowAsync(KitchenTopic);
+        return 0;
+    }
+    catch (CurlException refusal)
+    {
+        int curlErrorCode = (int)refusal.Code;
+        Console.WriteLine($"curl error {curlErrorCode}: {refusal.Message}");
+        return curlErrorCode;
+    }
+}
+
 // Seeds a retained message as a client's publish with RETAIN set would, with no client and no login.
-async Task Seed(string topic, string text) =>
-    await server.Messages.PublishAsync(topic, Encoding.UTF8.GetBytes(text), true, CancellationToken.None);
+async Task SeedAsync(string topic, string reading)
+{
+    byte[] payload = Encoding.UTF8.GetBytes(reading);
+    await broker.Messages.PublishAsync(topic, payload, true, CancellationToken.None);
+}
 
 // A publish as a client makes it: Curl.Api sends it with the retain flag clear. It is not acknowledged, so the
 // call can return before the broker has applied it; the end of the client's exchange is recorded after, and
 // that is what the test waits for, with a bound.
-async Task Publish(string topic, string text)
+async Task PublishAsClientAsync(string topic, string reading)
 {
-    var request = new CurlRequest(HttpMethod.Post, $"{server.BoundUrl}{topic}") { Body = CurlContent.FromBytes(Encoding.UTF8.GetBytes(text)) };
-    await client.SendAsync(request, CancellationToken.None);
-    SurlEvent ended = await server.WaitForEventAsync(
-        new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded, AfterSequence = lastSequence }, TimeSpan.FromSeconds(10));
-    lastSequence = ended.Sequence;
+    var publish = new CurlRequest(HttpMethod.Post, $"{broker.BoundUrl}{topic}")
+    {
+        Body = CurlContent.FromBytes(Encoding.UTF8.GetBytes(reading)),
+    };
+    await client.SendAsync(publish, CancellationToken.None);
+
+    var exchangeEndedQuery = new SurlEventQuery
+    {
+        Kind = SurlEventKind.ExchangeEnded,
+        AfterSequence = lastSeenSequence,
+    };
+    SurlEvent exchangeEnded = await broker.WaitForEventAsync(exchangeEndedQuery, TimeSpan.FromSeconds(10));
+    lastSeenSequence = exchangeEnded.Sequence;
 }
 
 // A later subscriber: a GET of the topic's URL answers every retained message, as the topic's two-byte length, the topic and the text.
-async Task Subscribe(string topic)
+async Task SubscribeAndShowAsync(string topic)
 {
-    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{topic}"), CancellationToken.None);
+    var subscription = new CurlRequest(HttpMethod.Get, $"{broker.BoundUrl}{topic}");
+    CurlResponse response = await client.SendAsync(subscription, CancellationToken.None);
     await using Stream body = response.Body;
-    using var bytes = new MemoryStream();
-    await body.CopyToAsync(bytes);
-    string text = Encoding.UTF8.GetString(bytes.ToArray());
-    Console.WriteLine($"{topic}: subscriber reads {(text.Length == 0 ? "nothing" : text[(2 + topic.Length)..])}");
+    using var bodyBytes = new MemoryStream();
+    await body.CopyToAsync(bodyBytes);
+    string subscriberOutput = Encoding.UTF8.GetString(bodyBytes.ToArray());
+    Console.WriteLine($"{topic}: subscriber reads {ReadingAfterTopic(subscriberOutput, topic)}");
 }
 
 // What the broker holds for a topic, read without a client and without dropping it.
-async Task<string> Kept(string topic)
+async Task<string> DescribeRetainedMessageAsync(string topic)
 {
-    SurlRetainedMessage? kept = await server.Messages.ReadRetainedAsync(topic, CancellationToken.None);
-    return kept is null ? "nothing" : $"{Encoding.UTF8.GetString(kept.Payload.Span)} at QoS {kept.QualityOfService}";
+    SurlRetainedMessage? retainedMessage = await broker.Messages.ReadRetainedAsync(topic, CancellationToken.None);
+    if (retainedMessage is null)
+    {
+        return "nothing";
+    }
+
+    string reading = Encoding.UTF8.GetString(retainedMessage.Payload.Span);
+    return $"{reading} at QoS {retainedMessage.QualityOfService}";
 }
 
-// The seed needs no login, but the client does: a broker with no AllowAnonymous refuses its connection.
-async Task<int> Closed()
+// Nothing sent reads as nothing; otherwise the reading follows the two-byte length and the topic.
+static string ReadingAfterTopic(string subscriberOutput, string topic)
 {
-    await Seed("sensors/kitchen/temp", "21.5");
-    try
+    if (subscriberOutput.Length == 0)
     {
-        await Subscribe("sensors/kitchen/temp");
-        return 0;
+        return "nothing";
     }
-    catch (CurlException failure)
-    {
-        Console.WriteLine($"curl error {(int)failure.Code}: {failure.Message}");
-        return (int)failure.Code;
-    }
+
+    int readingStart = 2 + topic.Length;
+    return subscriberOutput[readingStart..];
 }

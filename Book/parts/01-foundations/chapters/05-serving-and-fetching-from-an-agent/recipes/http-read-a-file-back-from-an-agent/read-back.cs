@@ -9,65 +9,110 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string path = args.Length > 0 ? args[0] : "/hello.txt";
+string requestPath = args.Length > 0 ? args[0] : "/hello.txt";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
-// surl-mcp: a text file, a binary file given as base64, a dot file and a file in a folder.
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
-{
-    ["listen_urls"] = new[] { "http://127.0.0.1:0" },
-    ["files"] = new Dictionary<string, string>
-    {
-        ["hello.txt"] = "hello from surl\n",
-        [".env"] = "SECRET=1\n",
-        ["docs/guide.md"] = "# Guide\n",
-    },
-    ["files_base64"] = new Dictionary<string, string> { ["logo.png"] = "iVBORw0KGgoAAP8A/w==" },
-});
-JsonElement server = started.StructuredContent!.Value;
-string id = server.GetProperty("server_id").GetString()!;
-string url = server.GetProperty("bound_urls")[0].GetString()!.TrimEnd('/');
+JsonElement server = await StartFileServerAsync(surl);
+string serverId = server.GetProperty("server_id").GetString()!;
+string serverUrl = server.GetProperty("bound_urls")[0].GetString()!.TrimEnd('/');
 
 // What a client gets: curl-mcp's transfer, answered in text, as JSON.
-CallToolResult fetched = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = url + path });
-JsonElement answer = JsonDocument.Parse(fetched.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-Console.WriteLine($"transfer: {answer.GetProperty("statusCode")}");
+CallToolResult fetched = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = serverUrl + requestPath });
+JsonElement transferAnswer = ReadJsonAnswer(fetched);
+Console.WriteLine($"transfer: {transferAnswer.GetProperty("statusCode")}");
 
 // What the server holds: surl-mcp's read_file, answered in structured content.
-CallToolResult read = await surl.CallToolAsync("read_file", new Dictionary<string, object?> { ["server_id"] = id, ["path"] = path });
-if (read.IsError == true)
+var readRequest = new Dictionary<string, object?> { ["server_id"] = serverId, ["path"] = requestPath };
+CallToolResult readResult = await surl.CallToolAsync("read_file", readRequest);
+if (readResult.IsError == true)
 {
-    Console.WriteLine($"read_file: {read.Content.OfType<TextContentBlock>().Single().Text}");
+    Console.WriteLine($"read_file: {ReadText(readResult)}");
     Console.WriteLine("tool error: yes");
     return 1;
 }
 
-JsonElement file = read.StructuredContent!.Value;
-bool isText = file.TryGetProperty("text", out JsonElement text);
-byte[] held = isText ? Encoding.UTF8.GetBytes(text.GetString()!) : Convert.FromBase64String(file.GetProperty("base64").GetString()!);
-Console.WriteLine($"read_file: {file.GetProperty("byte_count")} bytes as {(isText ? "text" : "base64")}, content_type {file.GetProperty("content_type")}");
+JsonElement heldFile = readResult.StructuredContent!.Value;
+bool isHeldAsText = heldFile.TryGetProperty("text", out _);
+byte[] heldBytes = DecodeHeldFile(heldFile);
+string heldEncoding = isHeldAsText ? "text" : "base64";
+Console.WriteLine($"read_file: {heldFile.GetProperty("byte_count")} bytes as {heldEncoding}, content_type {heldFile.GetProperty("content_type")}");
 
 // Compare: the body's bytes, and the Content-Type header, with what read_file answered.
-JsonElement body = answer.GetProperty("body");
-byte[] got = body.GetProperty("isBase64").GetBoolean()
-    ? Convert.FromBase64String(body.GetProperty("content").GetString()!)
-    : Encoding.UTF8.GetBytes(body.GetProperty("content").GetString()!);
-string type = answer.GetProperty("headers").EnumerateArray()
-    .First(h => h.GetProperty("name").GetString()!.Equals("Content-Type", StringComparison.OrdinalIgnoreCase))
-    .GetProperty("value").GetString()!;
-Console.WriteLine($"same bytes: {(got.AsSpan().SequenceEqual(held) ? "yes" : "no")}");
-Console.WriteLine($"same type: {(type == file.GetProperty("content_type").GetString() ? "yes" : "no")} ({type})");
+byte[] fetchedBytes = DecodeBody(transferAnswer.GetProperty("body"));
+string fetchedContentType = FindHeaderValue(transferAnswer, "Content-Type");
+bool isSameBytes = fetchedBytes.AsSpan().SequenceEqual(heldBytes);
+Console.WriteLine($"same bytes: {YesOrNo(isSameBytes)}");
+bool isSameType = fetchedContentType == heldFile.GetProperty("content_type").GetString();
+Console.WriteLine($"same type: {YesOrNo(isSameType)} ({fetchedContentType})");
 Console.WriteLine("tool error: no");
 return 0;
+
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
+{
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
+
+// surl-mcp: a text file, a binary file given as base64, a dot file and a file in a folder.
+static async Task<JsonElement> StartFileServerAsync(McpClient surl)
+{
+    var textFilesByPath = new Dictionary<string, string>
+    {
+        ["hello.txt"] = "hello from surl\n",
+        [".env"] = "SECRET=1\n",
+        ["docs/guide.md"] = "# Guide\n",
+    };
+    var binaryFilesByPath = new Dictionary<string, string> { ["logo.png"] = "iVBORw0KGgoAAP8A/w==" };
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "http://127.0.0.1:0" },
+        ["files"] = textFilesByPath,
+        ["files_base64"] = binaryFilesByPath,
+    });
+    return started.StructuredContent!.Value;
+}
+
+// read_file answers text when the bytes are valid UTF-8 and base64 when they are not.
+static byte[] DecodeHeldFile(JsonElement heldFile)
+{
+    if (heldFile.TryGetProperty("text", out JsonElement text))
+    {
+        return Encoding.UTF8.GetBytes(text.GetString()!);
+    }
+
+    return Convert.FromBase64String(heldFile.GetProperty("base64").GetString()!);
+}
+
+static byte[] DecodeBody(JsonElement body)
+{
+    bool isBase64 = body.GetProperty("isBase64").GetBoolean();
+    string content = body.GetProperty("content").GetString()!;
+    return isBase64 ? Convert.FromBase64String(content) : Encoding.UTF8.GetBytes(content);
+}
+
+static string FindHeaderValue(JsonElement transferAnswer, string headerName)
+{
+    JsonElement header = transferAnswer.GetProperty("headers")
+        .EnumerateArray()
+        .First(candidate => candidate.GetProperty("name").GetString()!.Equals(headerName, StringComparison.OrdinalIgnoreCase));
+    return header.GetProperty("value").GetString()!;
+}
+
+static string YesOrNo(bool answer) => answer ? "yes" : "no";
+
+static string ReadText(CallToolResult result) => result.Content.OfType<TextContentBlock>().Single().Text;
+
+static JsonElement ReadJsonAnswer(CallToolResult result)
+{
+    string answerText = ReadText(result);
+    return JsonDocument.Parse(answerText).RootElement;
+}

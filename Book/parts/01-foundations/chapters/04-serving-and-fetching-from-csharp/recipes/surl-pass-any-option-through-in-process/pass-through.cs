@@ -23,7 +23,7 @@ options.Accounts.Add(new SurlAccount("alice", "secret"));
 
 // The rest in surl's own words, read after the properties.
 options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
-string[] extra = mode switch
+string[] surlArguments = mode switch
 {
     "without" or "put" => [],
     "override" => ["--no-allow-uploads"],
@@ -31,12 +31,12 @@ string[] extra = mode switch
     "bad-value" => ["--max-request-head", "abc"],
     _ => ["--max-request-head", "1000"],
 };
-foreach (string argument in extra)
+foreach (string surlArgument in surlArguments)
 {
-    options.AdditionalArguments.Add(argument);
+    options.AdditionalArguments.Add(surlArgument);
 }
 
-Console.WriteLine($"AdditionalArguments: {string.Join(" ", extra)}");
+Console.WriteLine($"AdditionalArguments: {string.Join(" ", surlArguments)}");
 SurlServer server;
 try
 {
@@ -56,23 +56,43 @@ catch (SurlServerStartException refused)
 await using (server)
 await using (CurlClient client = CurlClient.Create())
 {
-    var login = new CurlAuthenticationOptions { UserName = "alice", Password = "secret", HttpAuthentication = HttpAuthenticationMethods.Digest };
+    var login = new CurlAuthenticationOptions
+    {
+        UserName = "alice",
+        Password = "secret",
+        HttpAuthentication = HttpAuthenticationMethods.Digest,
+    };
+
     if (mode is "put" or "override")
     {
         // AllowUploads says yes; --no-allow-uploads, read after it, says no.
-        Console.WriteLine($"PUT /new.txt: {await Send(client, new CurlRequest(HttpMethod.Put, $"{server.BoundUrl}new.txt") { Authentication = login, Body = "new\n"u8.ToArray() })}");
+        var upload = new CurlRequest(HttpMethod.Put, $"{server.BoundUrl}new.txt")
+        {
+            Authentication = login,
+            Body = "new\n"u8.ToArray(),
+        };
+        Console.WriteLine($"PUT /new.txt: {await SendAsync(client, upload)}");
         return 0;
     }
 
     // One ordinary request, then one whose head carries a 2000-character header.
-    Console.WriteLine($"short head: {await Send(client, new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}hello.txt") { Authentication = login })}");
-    Console.WriteLine($"long head: {await Send(client, new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}hello.txt") { Authentication = login, Headers = [new("X-Trace", new string('x', 2000))] })}");
+    var shortHeadRequest = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}hello.txt")
+    {
+        Authentication = login,
+    };
+    var longHeadRequest = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}hello.txt")
+    {
+        Authentication = login,
+        Headers = [new("X-Trace", new string('x', 2000))],
+    };
+    Console.WriteLine($"short head: {await SendAsync(client, shortHeadRequest)}");
+    Console.WriteLine($"long head: {await SendAsync(client, longHeadRequest)}");
 }
 
 return 0;
 
 // One request; its status line, with the body read and discarded.
-static async Task<string> Send(CurlClient client, CurlRequest request)
+static async Task<string> SendAsync(CurlClient client, CurlRequest request)
 {
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await using Stream body = response.Body;

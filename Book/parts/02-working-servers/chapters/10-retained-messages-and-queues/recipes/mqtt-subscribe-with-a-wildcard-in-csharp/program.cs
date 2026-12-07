@@ -14,12 +14,12 @@ using Curl.Api.Errors;
 using Surl.Api;
 
 string filter = args.Length > 0 ? args[0] : "sensors/+/temp";
-bool raw = args.Length > 1 && args[1] == "raw";
+bool shouldLeaveHashUnescaped = args.Length > 1 && args[1] == "raw";
 
 // The broker: no login needed, and six readings seeded as retained. PublishAsync sets the retain flag itself.
-var options = new SurlServerOptions { ListenUrls = { "mqtt://127.0.0.1:0" }, AllowAnonymous = true };
-await using var server = await SurlServer.StartAsync(options);
-var seeded = new Dictionary<string, string>
+var brokerOptions = new SurlServerOptions { ListenUrls = { "mqtt://127.0.0.1:0" }, AllowAnonymous = true };
+await using SurlServer broker = await SurlServer.StartAsync(brokerOptions);
+var seededReadings = new Dictionary<string, string>
 {
     ["sensors/kitchen/temp"] = "21",
     ["sensors/hall/temp"] = "19",
@@ -28,53 +28,80 @@ var seeded = new Dictionary<string, string>
     ["sensors/temp"] = "5",
     ["sensors"] = "up",
 };
-foreach ((string topic, string text) in seeded)
+foreach ((string topic, string reading) in seededReadings)
 {
-    await server.Messages.PublishAsync(topic, Encoding.UTF8.GetBytes(text), true, CancellationToken.None);
+    byte[] payload = Encoding.UTF8.GetBytes(reading);
+    await broker.Messages.PublishAsync(topic, payload, true, CancellationToken.None);
 }
 
 // The subscriber: one Curl.Api client. A GET of mqtt://host:port/<filter> subscribes to it; a # is written %23,
 // since a plain one would be taken as the start of a URL fragment.
 await using CurlClient client = CurlClient.Create();
+string filterInUrl = shouldLeaveHashUnescaped ? filter : filter.Replace("#", "%23");
 try
 {
-    Dictionary<string, string> received = await Subscribe(raw ? filter : filter.Replace("#", "%23"));
-    Console.WriteLine($"{filter} receives: {Join(received.Keys, received)}");
-    Console.WriteLine($"{filter} misses: {Join(seeded.Keys.Except(received.Keys), seeded)}");
+    Dictionary<string, string> receivedReadings = await SubscribeAsync(filterInUrl);
+    IEnumerable<string> missedTopics = seededReadings.Keys.Except(receivedReadings.Keys);
+    Console.WriteLine($"{filter} receives: {ListReadings(receivedReadings.Keys, receivedReadings)}");
+    Console.WriteLine($"{filter} misses: {ListReadings(missedTopics, seededReadings)}");
     return 0;
 }
 catch (CurlException failure)
 {
-    Console.WriteLine($"{filter}: curl error {(int)failure.Code}: {failure.Message}");
-    return (int)failure.Code;
+    int curlErrorCode = (int)failure.Code;
+    Console.WriteLine($"{filter}: curl error {curlErrorCode}: {failure.Message}");
+    return curlErrorCode;
 }
 
-static string Join(IEnumerable<string> topics, Dictionary<string, string> readings)
+// Topics in ordinal order, each with its reading, or nothing.
+static string ListReadings(IEnumerable<string> topics, Dictionary<string, string> readingsByTopic)
 {
-    string[] sorted = topics.Order(StringComparer.Ordinal).Select(topic => $"{topic}={readings[topic]}").ToArray();
-    return sorted.Length == 0 ? "nothing" : string.Join(", ", sorted);
+    string[] readings = topics
+        .Order(StringComparer.Ordinal)
+        .Select(topic => $"{topic}={readingsByTopic[topic]}")
+        .ToArray();
+    if (readings.Length == 0)
+    {
+        return "nothing";
+    }
+
+    return string.Join(", ", readings);
+}
+
+async Task<Dictionary<string, string>> SubscribeAsync(string subscriptionPath)
+{
+    var subscription = new CurlRequest(HttpMethod.Get, $"{broker.BoundUrl}{subscriptionPath}");
+    CurlResponse response = await client.SendAsync(subscription, CancellationToken.None);
+    await using Stream body = response.Body;
+    using var bodyBytes = new MemoryStream();
+    await body.CopyToAsync(bodyBytes);
+    return SplitIntoMessages(bodyBytes.ToArray());
 }
 
 // The body is every retained message the broker sends: each as the topic's length in two bytes, the topic, and the
 // payload, which runs to the next message's zero byte, since the topics here are shorter than 256 bytes.
-async Task<Dictionary<string, string>> Subscribe(string filterInUrl)
+static Dictionary<string, string> SplitIntoMessages(byte[] body)
 {
-    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{filterInUrl}"), CancellationToken.None);
-    await using Stream body = response.Body;
-    using var all = new MemoryStream();
-    await body.CopyToAsync(all);
-    byte[] bytes = all.ToArray();
-    var messages = new Dictionary<string, string>();
-    for (int at = 0; at < bytes.Length;)
+    var readingsByTopic = new Dictionary<string, string>();
+    int messageStart = 0;
+    while (messageStart < body.Length)
     {
-        int length = (bytes[at] << 8) | bytes[at + 1];
-        string topic = Encoding.UTF8.GetString(bytes, at + 2, length);
-        int start = at + 2 + length;
-        int end = Array.IndexOf(bytes, (byte)0, start);
-        end = end < 0 ? bytes.Length : end;
-        messages[topic] = Encoding.UTF8.GetString(bytes, start, end - start);
-        at = end;
+        int topicLength = (body[messageStart] << 8) | body[messageStart + 1];
+        int topicStart = messageStart + 2;
+        string topic = Encoding.UTF8.GetString(body, topicStart, topicLength);
+        int payloadStart = topicStart + topicLength;
+        int payloadEnd = FindPayloadEnd(body, payloadStart);
+        readingsByTopic[topic] = Encoding.UTF8.GetString(body, payloadStart, payloadEnd - payloadStart);
+        messageStart = payloadEnd;
     }
 
-    return messages;
+    return readingsByTopic;
+}
+
+// The payload ends at the next message's zero byte, or at the end of the body for the last message.
+static int FindPayloadEnd(byte[] body, int payloadStart)
+{
+    int nextZeroByte = Array.IndexOf(body, (byte)0, payloadStart);
+    bool isLastMessage = nextZeroByte < 0;
+    return isLastMessage ? body.Length : nextZeroByte;
 }

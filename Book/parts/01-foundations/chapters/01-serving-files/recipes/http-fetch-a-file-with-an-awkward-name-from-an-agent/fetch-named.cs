@@ -10,67 +10,118 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string how = args.Length > 0 ? args[0] : "build";
-string[] names = args.Length > 1 ? [args[1]] : ["my file.txt", "café.txt", "a#b.txt"];
+string howToBuildUrl = args.Length > 0 ? args[0] : "build";
+string[] fileNames = args.Length > 1 ? [args[1]] : ["my file.txt", "café.txt", "a#b.txt"];
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
-// surl-mcp: the real names, and a file called a, to see where a raw # leads.
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
-{
-    ["listen_urls"] = new[] { "http://127.0.0.1:0" },
-    ["files"] = new Dictionary<string, string>
-    {
-        ["my file.txt"] = "spaced\n", ["café.txt"] = "accented\n", ["a#b.txt"] = "hashed\n", ["a"] = "just a\n",
-    },
-});
-string bound = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+string serverUrl = await StartServerWithAwkwardNamesAsync(surl);
 
-int problems = 0;
-foreach (string name in names)
+int unservedFileCount = 0;
+foreach (string fileName in fileNames)
 {
-    string url = bound + name;
-    if (how != "raw")
+    bool shouldAppendRawName = howToBuildUrl == "raw";
+    string url = shouldAppendRawName
+        ? serverUrl + fileName
+        : await BuildUrlAsync(curl, serverUrl, fileName, shouldEncodePath: howToBuildUrl == "build");
+
+    bool wasServed = await FetchAndReportAsync(curl, url, serverUrl);
+    if (!wasServed)
     {
-        // curl-mcp's build_url sets URL parts; UrlEncode (libcurl's CURLU_URLENCODE) encodes the path.
-        var build = new Dictionary<string, object?>
-        {
-            ["scheme"] = "http", ["host"] = "127.0.0.1", ["port"] = new Uri(bound).Port.ToString(), ["path"] = "/" + name,
-        };
-        if (how == "build") { build["flags"] = new[] { "UrlEncode" }; }
-        CallToolResult built = await curl.CallToolAsync("build_url", build);
-        url = JsonDocument.Parse(built.Content.OfType<TextContentBlock>().Single().Text).RootElement.GetProperty("url").GetString()!;
+        unservedFileCount++;
     }
-
-    // curl-mcp's transfer: one request, answered in text, as JSON.
-    CallToolResult fetched = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = url });
-    JsonElement answer = JsonDocument.Parse(fetched.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    string path = url[bound.Length..];
-    JsonElement failure = answer.GetProperty("failure");
-    if (failure.ValueKind == JsonValueKind.Null)
-    {
-        int status = answer.GetProperty("statusCode").GetInt32();
-        Console.WriteLine($"{path} -> {status} {answer.GetProperty("body").GetProperty("content").GetString()}".TrimEnd());
-        if (status != 200) { problems++; }
-    }
-    else
-    {
-        Console.WriteLine($"{path} -> failure {failure.GetProperty("kind").GetString()} {failure.GetProperty("exitCode").GetRawText()}");
-        problems++;
-    }
-
-    if (fetched.IsError == true) { Console.WriteLine("tool error: yes"); }
 }
 
-return problems == 0 ? 0 : 1;
+return unservedFileCount == 0 ? 0 : 1;
+
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
+{
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
+
+// surl-mcp: the real names, and a file called a, to see where a raw # leads.
+static async Task<string> StartServerWithAwkwardNamesAsync(McpClient surl)
+{
+    var filesByName = new Dictionary<string, string>
+    {
+        ["my file.txt"] = "spaced\n",
+        ["café.txt"] = "accented\n",
+        ["a#b.txt"] = "hashed\n",
+        ["a"] = "just a\n",
+    };
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "http://127.0.0.1:0" },
+        ["files"] = filesByName,
+    });
+    return started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+}
+
+// curl-mcp's build_url sets URL parts; UrlEncode (libcurl's CURLU_URLENCODE) encodes the path.
+static async Task<string> BuildUrlAsync(McpClient curl, string serverUrl, string fileName, bool shouldEncodePath)
+{
+    var urlParts = new Dictionary<string, object?>
+    {
+        ["scheme"] = "http",
+        ["host"] = "127.0.0.1",
+        ["port"] = new Uri(serverUrl).Port.ToString(),
+        ["path"] = "/" + fileName,
+    };
+    if (shouldEncodePath)
+    {
+        urlParts["flags"] = new[] { "UrlEncode" };
+    }
+
+    CallToolResult built = await curl.CallToolAsync("build_url", urlParts);
+    JsonElement builtUrl = ReadJsonAnswer(built);
+    return builtUrl.GetProperty("url").GetString()!;
+}
+
+// curl-mcp's transfer: one request, answered in text, as JSON.
+static async Task<bool> FetchAndReportAsync(McpClient curl, string url, string serverUrl)
+{
+    CallToolResult fetched = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = url });
+    JsonElement answer = ReadJsonAnswer(fetched);
+    string requestedPath = url[serverUrl.Length..];
+    bool wasServed = ReportAnswer(requestedPath, answer);
+
+    if (fetched.IsError is true)
+    {
+        Console.WriteLine("tool error: yes");
+    }
+
+    return wasServed;
+}
+
+static bool ReportAnswer(string requestedPath, JsonElement answer)
+{
+    JsonElement failure = answer.GetProperty("failure");
+    bool didTransferFail = failure.ValueKind is not JsonValueKind.Null;
+    if (didTransferFail)
+    {
+        string? failureKind = failure.GetProperty("kind").GetString();
+        string exitCode = failure.GetProperty("exitCode").GetRawText();
+        Console.WriteLine($"{requestedPath} -> failure {failureKind} {exitCode}");
+        return false;
+    }
+
+    int statusCode = answer.GetProperty("statusCode").GetInt32();
+    string? bodyText = answer.GetProperty("body").GetProperty("content").GetString();
+    Console.WriteLine($"{requestedPath} -> {statusCode} {bodyText}".TrimEnd());
+    return statusCode == 200;
+}
+
+static JsonElement ReadJsonAnswer(CallToolResult result)
+{
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerText).RootElement;
+}

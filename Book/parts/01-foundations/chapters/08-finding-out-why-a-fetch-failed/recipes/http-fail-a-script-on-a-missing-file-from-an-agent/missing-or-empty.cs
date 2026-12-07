@@ -10,53 +10,93 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string tool = args.Length > 0 ? args[0] : "transfer";
-string path = args.Length > 1 ? args[1] : "empty.txt";
+string toolName = args.Length > 0 ? args[0] : "transfer";
+string requestedPath = args.Length > 1 ? args[1] : "empty.txt";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
-// A server on a free port holding one file with nothing in it.
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
-{
-    ["listen_urls"] = new[] { "http://127.0.0.1:0" },
-    ["files"] = new Dictionary<string, string> { ["empty.txt"] = "" },
-});
-string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+string serverUrl = await StartServerWithEmptyFileAsync(surl);
+string fileUrl = serverUrl + requestedPath;
 
 CallToolResult result;
-JsonElement answer;
-if (tool == "curl")
+if (toolName == "curl")
 {
-    // curl -f -s -w "%{http_code}" URL: the exit code says it, as in a script.
-    result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
-    {
-        ["args"] = new[] { "-f", "-s", "-w", "%{http_code}", url + path },
-    });
-    answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    Console.WriteLine($"exitCode: {answer.GetProperty("exitCode").GetRawText()}");
-    Console.WriteLine($"standardOutput: {answer.GetProperty("standardOutput").GetProperty("content").GetString()}");
+    result = await FetchWithCurlToolAsync(curl, fileUrl);
 }
 else
 {
-    // transfer: the status says it; an empty body looks the same either way.
-    result = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = url + path });
-    answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    Console.WriteLine($"statusCode: {answer.GetProperty("statusCode").GetRawText()}");
-    Console.WriteLine($"body: {answer.GetProperty("body").GetProperty("content").GetRawText()}");
+    result = await FetchWithTransferToolAsync(curl, fileUrl);
 }
 
-JsonElement failure = answer.GetProperty("failure");
-Console.WriteLine($"failure: {(failure.ValueKind == JsonValueKind.Null ? "null" : failure.GetProperty("kind").GetString())}");
-Console.WriteLine($"tool error: {(result.IsError == true ? "yes" : "no")}");
-return result.IsError == true ? 1 : 0;
+bool isToolError = result.IsError == true;
+Console.WriteLine($"tool error: {(isToolError ? "yes" : "no")}");
+return isToolError ? 1 : 0;
+
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
+{
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
+
+// A server on a free port holding one file with nothing in it.
+static async Task<string> StartServerWithEmptyFileAsync(McpClient surl)
+{
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "http://127.0.0.1:0" },
+        ["files"] = new Dictionary<string, string> { ["empty.txt"] = "" },
+    });
+    return started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+}
+
+// curl -f -s -w "%{http_code}" URL: the exit code says it, as in a script.
+static async Task<CallToolResult> FetchWithCurlToolAsync(McpClient curl, string fileUrl)
+{
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
+    {
+        ["args"] = new[] { "-f", "-s", "-w", "%{http_code}", fileUrl },
+    });
+    JsonElement answer = ReadJsonAnswer(result);
+
+    string standardOutput = answer.GetProperty("standardOutput").GetProperty("content").GetString()!;
+    Console.WriteLine($"exitCode: {answer.GetProperty("exitCode").GetRawText()}");
+    Console.WriteLine($"standardOutput: {standardOutput}");
+    PrintFailureKind(answer);
+    return result;
+}
+
+// transfer: the status says it; an empty body looks the same either way.
+static async Task<CallToolResult> FetchWithTransferToolAsync(McpClient curl, string fileUrl)
+{
+    var transferArguments = new Dictionary<string, object?> { ["url"] = fileUrl };
+    CallToolResult result = await curl.CallToolAsync("transfer", transferArguments);
+    JsonElement answer = ReadJsonAnswer(result);
+
+    string bodyAsJson = answer.GetProperty("body").GetProperty("content").GetRawText();
+    Console.WriteLine($"statusCode: {answer.GetProperty("statusCode").GetRawText()}");
+    Console.WriteLine($"body: {bodyAsJson}");
+    PrintFailureKind(answer);
+    return result;
+}
+
+static void PrintFailureKind(JsonElement answer)
+{
+    JsonElement failure = answer.GetProperty("failure");
+    bool hasFailed = failure.ValueKind is not JsonValueKind.Null;
+    string failureKind = hasFailed ? failure.GetProperty("kind").GetString()! : "null";
+    Console.WriteLine($"failure: {failureKind}");
+}
+
+static JsonElement ReadJsonAnswer(CallToolResult result)
+{
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerText).RootElement;
+}

@@ -1,0 +1,24 @@
+<!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
+# Reflow review: reflow-csharp-01-08-finding-out-why-a-fetch-failed
+
+Verdict: accept
+
+Scope: the eight recipes of chapter 01-08, `-from-an-agent` and `-in-csharp`. Only the `.cs` files changed in content; the four `mcp.json` files show as modified only for CRLF line endings (`git diff --ignore-cr-at-eol` is empty for them). Every `#:package` line, every `using`, and every Surl, Curl and MCP API name is untouched; no recipe here has MSTest tests. All eight `verified.yml` files postdate the edited programs and read `status: verified` (Windows, dotnet 11.0.100, curl-mcp 0.4.0.0, surl-mcp 0.1.16). No fixes made.
+
+1. http-fail-a-script-on-a-missing-file-from-an-agent, `missing-or-empty.cs`: the host start, server start, the two tool calls and the failure line become named static local functions (`StartHostAsync`, `StartServerWithEmptyFileAsync`, `FetchWithCurlToolAsync`, `FetchWithTransferToolAsync`, `PrintFailureKind`, `ReadJsonAnswer`). The lines are the same and come out in the same order: `exitCode`/`standardOutput` or `statusCode`/`body`, then `failure`, then `tool error`. The exit code is the same. The added `!` on `GetString()` only changes nullability and does nothing at run time. recipe.adoc names only tool and field names, and those are unchanged.
+
+2. http-fail-a-script-on-a-missing-file-in-csharp, `fetch-or-fail.cs`: renames (`requestedPath`, `shouldCheckStatus`, `outputFile`, `failure`), an explicit `SurlServer` type, and the named booleans `savedBytes` and `isErrorStatus`. Output and exit codes 0 and 22 are unchanged. recipe.adoc's `DownloadAsync`, `DownloadFailedException`, `StatusCode` and `ReasonPhrase` still match.
+
+3. http-retry-until-the-server-is-up-from-an-agent, `wait-for-server.cs`: the loop now branches on a `TransferOutcome` enum (`Fetched`, `Refused`, `FailedOtherwise`). The old `else if` after starting the server became `continue`, which skips the delay exactly as before, and the gives-up path still returns 7 (`CouldntConnectExitCode`). `RunCurlToolAsync`'s chain of `Replace`/`TrimEnd` keeps the original order. All four verify cases pass (solution, gives-up, curl-retries-on-its-own, curl-retry-alone).
+
+4. http-retry-until-the-server-is-up-in-csharp, `wait-for-server.cs`: the attempt moved into `TryFetchAsync`, and the mutable `StartLater` closure is gone. The delayed start now begins only after a refusal, because the catch handles only `CouldntConnect` and anything else still propagates, so the behaviour is the same. Note, not a defect: the delayed start was `Task.Run(async …)` and is now a direct call to `StartServerAfterDelayAsync`, so `int.Parse` of an invalid delay argument would now throw at once instead of when the task is awaited. No recipe.yml case passes such an argument. The `when` filter and the `CurlException`/`CurlCode` names that recipe.adoc cites are still present.
+
+5. http-tell-a-dead-server-from-a-missing-file-from-an-agent, `diagnose.cs`: the work is split into `StopServerAsync`, `FetchWithTransferToolAsync`, `FetchWithCurlToolAsync` and a `YesOrNo` helper. The failure kind is now printed with `GetString()` where it was printed with `JsonElement.ToString()`. For a JSON string both give the same text, so the output is unchanged. The `failure:` line is now behind a guard clause, and the lines come out in the same order.
+
+6. http-tell-a-dead-server-from-a-missing-file-in-csharp, `diagnose.cs`: renames (`scenario`, `fileUrl`, `noAnswer`, `FindFreePort`), an explicit `SurlServer` type, and `HttpReturnedErrorExitCode` (22) in place of the literal. The `finally` block that recipe.adoc describes is unchanged.
+
+7. surl-recover-when-a-port-is-taken-from-an-agent, `recover-port.cs`: `PrintRefusal`, `DescribeBoundPort` and `FetchFileAsync` take out the inline nested ternary the skill forbids. `DescribeBoundPort` returns the same three strings. `BindFailedExitCode` (45) replaces the literal. `.AsTask()` became `await`, with no visible effect.
+
+8. surl-recover-when-a-port-is-taken-in-csharp, `fixture.cs`: the same `DescribeBoundPort` and `PrintRefusal` extractions; `StartOn` became `StartServerOnAsync`. `FetchFileAsync` still disposes the `CurlClient` inside the `await using (server)` block, so the client is still disposed before the server. The `catch (SurlServerStartException refused) when (refused.ExitCode == SurlExitCode.BindFailed)` that recipe.adoc quotes word for word is unchanged.
+
+9. All recipes, skill check: names follow the domain, booleans read as questions (`isToolError`, `hasFailed`, `wasRefused`, `hasTransfersLeft`, `isOnAgreedPort`), `var` appears only where `new` shows the type, and guard clauses keep nesting at two levels or fewer. The remaining ternaries are single and simple. `StartHostAsync` and `ReadJsonAnswer` repeat across the four agent programs; each recipe has to stand alone, so the repetition is acceptable.

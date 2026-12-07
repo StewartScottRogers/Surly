@@ -14,7 +14,9 @@ using Curl.Api;
 using Curl.Api.Errors;
 using Surl.Api;
 
-string path = args.Length > 0 ? args[0] : "report.csv";
+string argument = args.Length > 0 ? args[0] : "report.csv";
+bool shouldStopServerFirst = argument == "stopped";
+string path = shouldStopServerFirst ? "report.csv" : argument;
 
 // The server: one file in memory, and a fault that answers 503 for /busy.csv.
 var options = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" } };
@@ -23,8 +25,8 @@ options.Faults.Add(SurlFault.ProtocolError("503") with { Scheme = "http", Path =
 await using SurlServer server = await SurlServer.StartAsync(options);
 await using CurlClient client = CurlClient.Create();
 
-string url = $"{server.BoundUrl}{(path == "stopped" ? "report.csv" : path)}";
-if (path == "stopped")
+string url = $"{server.BoundUrl}{path}";
+if (shouldStopServerFirst)
 {
     await server.StopAsync();
 }
@@ -57,19 +59,23 @@ static class Fetch
     // CurlException, untouched.
     public static async Task<string> GetStringAsync(CurlClient client, string url, CancellationToken cancellationToken = default)
     {
-        CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, url), cancellationToken);
+        var request = new CurlRequest(HttpMethod.Get, url);
+        CurlResponse response = await client.SendAsync(request, cancellationToken);
         await using Stream body = response.Body;
         if (response.StatusCode == 404)
         {
             throw new NotFoundException(url);
         }
 
-        if (response.StatusCode >= 400)
+        bool isErrorStatus = response.StatusCode >= 400;
+        if (isErrorStatus)
         {
-            throw new HttpRequestException($"GET {url} answered {response.StatusCode} {response.ReasonPhrase}", null, (HttpStatusCode)response.StatusCode);
+            string message = $"GET {url} answered {response.StatusCode} {response.ReasonPhrase}";
+            throw new HttpRequestException(message, null, (HttpStatusCode)response.StatusCode);
         }
 
-        return await new StreamReader(body).ReadToEndAsync(cancellationToken);
+        var reader = new StreamReader(body);
+        return await reader.ReadToEndAsync(cancellationToken);
     }
 }
 

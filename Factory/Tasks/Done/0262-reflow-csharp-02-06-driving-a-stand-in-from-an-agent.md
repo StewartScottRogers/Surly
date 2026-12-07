@@ -3,7 +3,7 @@ key: reflow-csharp-02-06-driving-a-stand-in-from-an-agent
 kind: reflow
 recipes: [ftp-list-and-upload-from-an-agent, ftp-upload-and-fetch-over-http-from-an-agent, http-accept-uploads-from-an-agent, http-follow-events-as-they-come-from-an-agent, http-hand-a-file-between-two-servers-from-an-agent, http-put-and-delete-files-from-an-agent, http-reset-and-snapshot-from-an-agent, http-seed-binary-files-from-an-agent, http-share-a-folder-read-only-from-an-agent, http-wait-for-an-event-from-an-agent, imap-list-mailboxes-and-counts-from-an-agent, imap-page-through-messages-from-an-agent, imap-search-a-mailbox-from-an-agent, imap-seed-a-thread-of-replies-from-an-agent, mqtt-publish-from-an-agent, mqtt-read-a-retained-message-from-an-agent, pop3-retrieve-and-delete-from-an-agent, smtp-catch-a-refused-seed-from-an-agent, smtp-confirm-a-delivery-without-polling-from-an-agent, smtp-seed-mail-from-an-agent, smtp-serve-a-mail-domain-from-an-agent]
 depends: []
-status: ready
+status: done
 ## Why
 The author approved (2026-12-06) rewriting all of the book's C# under the human-readable-csharp skill: code that reads like clear prose, optimised for a human reader over brevity, with behaviour and output unchanged. ADR-0022. Chapter `parts/02-working-servers/chapters/06-driving-a-stand-in-from-an-agent`.
 ## Acceptance
@@ -15,3 +15,9 @@ The author approved (2026-12-06) rewriting all of the book's C# under the human-
 - [ ] Stage nothing and commit nothing: the operator commits after the shift
 ## Log
 - 2026-12-06 operator: filed from the author's approval of the C# reflow (ADR-0022).
+- 2026-12-06 18:58 lane-1: started as author
+- 2026-12-06 19:10 lane-1: verify 21 recipes: 21 verified
+- 2026-12-06 19:10 lane-1: reflow review of 21 recipes: a separate reviewer run started
+- 2026-12-06 19:28 lane-1: reflow review written; the reviewer changed 3 recipe(s)
+- 2026-12-06 19:30 lane-1: verify 21 recipes: 21 verified
+- 2026-12-06 19:30 lane-1: gates passed; done

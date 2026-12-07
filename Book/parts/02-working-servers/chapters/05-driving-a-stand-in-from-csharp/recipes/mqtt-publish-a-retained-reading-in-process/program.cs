@@ -20,90 +20,23 @@ using Curl.Api.Errors;
 using Surl.Api;
 using Surl.Protocol.Abstractions;
 
-string which = args.Length > 0 ? args[0] : "solution";
+string scenario = args.Length > 0 ? args[0] : "solution";
 
 // The broker: no --topic filter at all, a client lets in with no login (unless the case is closed),
 // and its events are recorded, so that the test can wait for the broker, not for a clock.
 var options = new SurlServerOptions
 {
     ListenUrls = { "mqtt://127.0.0.1:0" },
-    AllowAnonymous = which != "closed",
+    AllowAnonymous = scenario != "closed",
     RecordExchanges = true,
 };
-await using var server = await SurlServer.StartAsync(options);
+await using SurlServer server = await SurlServer.StartAsync(options);
 await using CurlClient client = CurlClient.Create();
-const string topic = "home/kitchen/temp";
+const string kitchenTopic = "home/kitchen/temp";
 
 try
 {
-    switch (which)
-    {
-        case "binary":
-            byte[] bytes = [0x00, 0xFF, 0x10, 0x80];
-            await Retain(topic, bytes);
-            Console.WriteLine($"subscriber: {Convert.ToHexString(Payload(topic, await Subscribe(topic)))}");
-            break;
-        case "large":
-            byte[] big = new byte[100_000];
-            new Random(5).NextBytes(big);
-            await Retain(topic, big);
-            byte[] received = Payload(topic, await Subscribe(topic));
-            Console.WriteLine($"subscriber: {received.Length} bytes, identical: {received.SequenceEqual(big)}");
-            break;
-        case "replaced":
-            await Retain(topic, "{\"celsius\":21.5}"u8.ToArray());
-            await Retain(topic, "{\"celsius\":22.0}"u8.ToArray());
-            byte[] reply = await Subscribe(topic);
-            Console.WriteLine($"subscriber: {reply.Length} bytes, {Encoding.UTF8.GetString(Payload(topic, reply))}");
-            break;
-        case "rooms":
-            await Retain("home/kitchen/temp", "21.5"u8.ToArray());
-            await Retain("home/hall/temp", "19.0"u8.ToArray());
-            await Retain("home/cellar/temp", "12.5"u8.ToArray());
-            // A # in the URL is a fragment, so the filter is written %23.
-            string all = Encoding.UTF8.GetString(await Subscribe("home/%23"));
-            Console.WriteLine($"subscriber: {all.Length} bytes");
-            foreach (string t in new[] { "home/cellar/temp", "home/hall/temp", "home/kitchen/temp" })
-            {
-                Console.WriteLine($"{t}: {all.Contains(t)}");
-            }
-
-            break;
-        case "cleared":
-            await Retain(topic, "21.5"u8.ToArray());
-            await Retain(topic, []);
-            Console.WriteLine($"subscriber: {(await Subscribe(topic)).Length} bytes");
-            Console.WriteLine($"store: {await Kept(topic)}");
-            break;
-        case "never":
-            Console.WriteLine($"subscriber: {(await Subscribe(topic)).Length} bytes");
-            Console.WriteLine($"store: {await Kept(topic)}");
-            break;
-        case "curl-publish":
-            await Retain(topic, "21.5"u8.ToArray());
-            // A client's publish has the retain flag clear. It is not acknowledged, so wait for the broker
-            // to finish with the exchange, with a bound, and only then read the store.
-            long last = Last();
-            await client.SendAsync(new CurlRequest(HttpMethod.Post, $"{server.BoundUrl}{topic}")
-            {
-                Body = CurlContent.FromBytes("99.9"u8.ToArray()),
-            }, CancellationToken.None);
-            await server.WaitForEventAsync(new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded, AfterSequence = last }, TimeSpan.FromSeconds(10));
-            Console.WriteLine($"store: {await Kept(topic)}");
-            Console.WriteLine($"subscriber: {Encoding.UTF8.GetString(Payload(topic, await Subscribe(topic)))}");
-            break;
-        case "closed":
-            await Retain(topic, "21.5"u8.ToArray());
-            Console.WriteLine($"store: {await Kept(topic)}");
-            await Subscribe(topic);
-            break;
-        default:
-            await Retain(topic, "{\"room\":\"kitchen\",\"celsius\":21.5}"u8.ToArray());
-            byte[] reading = await Subscribe(topic);
-            Console.WriteLine($"subscriber: {topic} {Encoding.UTF8.GetString(Payload(topic, reading))}");
-            Console.WriteLine($"store: {await Kept(topic)}");
-            break;
-    }
+    await RunScenarioAsync(scenario);
 }
 catch (CurlException failure)
 {
@@ -113,29 +46,167 @@ catch (CurlException failure)
 
 return 0;
 
+async Task RunScenarioAsync(string scenario)
+{
+    switch (scenario)
+    {
+        case "binary":
+            await ShowBinaryReadingAsync();
+            break;
+        case "large":
+            await ShowLargeReadingAsync();
+            break;
+        case "replaced":
+            await ShowReplacedReadingAsync();
+            break;
+        case "rooms":
+            await ShowEveryRoomAsync();
+            break;
+        case "cleared":
+            await RetainAsync(kitchenTopic, "21.5"u8.ToArray());
+            await RetainAsync(kitchenTopic, []);
+            await PrintSubscriberByteCountAsync(kitchenTopic);
+            Console.WriteLine($"store: {await DescribeRetainedAsync(kitchenTopic)}");
+            break;
+        case "never":
+            await PrintSubscriberByteCountAsync(kitchenTopic);
+            Console.WriteLine($"store: {await DescribeRetainedAsync(kitchenTopic)}");
+            break;
+        case "curl-publish":
+            await ShowClientPublishAsync();
+            break;
+        case "closed":
+            await RetainAsync(kitchenTopic, "21.5"u8.ToArray());
+            Console.WriteLine($"store: {await DescribeRetainedAsync(kitchenTopic)}");
+            await SubscribeAsync(kitchenTopic);
+            break;
+        default:
+            await ShowJsonReadingAsync();
+            break;
+    }
+}
+
+async Task ShowJsonReadingAsync()
+{
+    await RetainAsync(kitchenTopic, "{\"room\":\"kitchen\",\"celsius\":21.5}"u8.ToArray());
+    byte[] reply = await SubscribeAsync(kitchenTopic);
+    string reading = Encoding.UTF8.GetString(PayloadOf(kitchenTopic, reply));
+    Console.WriteLine($"subscriber: {kitchenTopic} {reading}");
+    Console.WriteLine($"store: {await DescribeRetainedAsync(kitchenTopic)}");
+}
+
+async Task ShowBinaryReadingAsync()
+{
+    byte[] bytes = [0x00, 0xFF, 0x10, 0x80];
+    await RetainAsync(kitchenTopic, bytes);
+    byte[] reply = await SubscribeAsync(kitchenTopic);
+    Console.WriteLine($"subscriber: {Convert.ToHexString(PayloadOf(kitchenTopic, reply))}");
+}
+
+async Task ShowLargeReadingAsync()
+{
+    byte[] largeReading = new byte[100_000];
+    new Random(5).NextBytes(largeReading);
+    await RetainAsync(kitchenTopic, largeReading);
+    byte[] received = PayloadOf(kitchenTopic, await SubscribeAsync(kitchenTopic));
+    bool isIdentical = received.SequenceEqual(largeReading);
+    Console.WriteLine($"subscriber: {received.Length} bytes, identical: {isIdentical}");
+}
+
+async Task ShowReplacedReadingAsync()
+{
+    await RetainAsync(kitchenTopic, "{\"celsius\":21.5}"u8.ToArray());
+    await RetainAsync(kitchenTopic, "{\"celsius\":22.0}"u8.ToArray());
+    byte[] reply = await SubscribeAsync(kitchenTopic);
+    string reading = Encoding.UTF8.GetString(PayloadOf(kitchenTopic, reply));
+    Console.WriteLine($"subscriber: {reply.Length} bytes, {reading}");
+}
+
+// The messages of a wildcard subscribe come back without a separator, so only which topics are there is checked.
+async Task ShowEveryRoomAsync()
+{
+    await RetainAsync("home/kitchen/temp", "21.5"u8.ToArray());
+    await RetainAsync("home/hall/temp", "19.0"u8.ToArray());
+    await RetainAsync("home/cellar/temp", "12.5"u8.ToArray());
+    // A # in the URL is a fragment, so the filter is written %23.
+    string everyRoom = Encoding.UTF8.GetString(await SubscribeAsync("home/%23"));
+    Console.WriteLine($"subscriber: {everyRoom.Length} bytes");
+    foreach (string roomTopic in new[] { "home/cellar/temp", "home/hall/temp", "home/kitchen/temp" })
+    {
+        Console.WriteLine($"{roomTopic}: {everyRoom.Contains(roomTopic)}");
+    }
+}
+
+// A client's publish has the retain flag clear. It is not acknowledged, so wait for the broker
+// to finish with the exchange, with a bound, and only then read the store.
+async Task ShowClientPublishAsync()
+{
+    await RetainAsync(kitchenTopic, "21.5"u8.ToArray());
+    long lastSequenceBeforePublish = LastExchangeEndedSequence();
+    var publish = new CurlRequest(HttpMethod.Post, $"{server.BoundUrl}{kitchenTopic}")
+    {
+        Body = CurlContent.FromBytes("99.9"u8.ToArray()),
+    };
+    await client.SendAsync(publish, CancellationToken.None);
+
+    var publishEnded = new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded, AfterSequence = lastSequenceBeforePublish };
+    await server.WaitForEventAsync(publishEnded, TimeSpan.FromSeconds(10));
+    Console.WriteLine($"store: {await DescribeRetainedAsync(kitchenTopic)}");
+
+    byte[] reply = await SubscribeAsync(kitchenTopic);
+    Console.WriteLine($"subscriber: {Encoding.UTF8.GetString(PayloadOf(kitchenTopic, reply))}");
+}
+
+async Task PrintSubscriberByteCountAsync(string topic)
+{
+    byte[] reply = await SubscribeAsync(topic);
+    Console.WriteLine($"subscriber: {reply.Length} bytes");
+}
+
 // The test's own publish: the call sets the retain flag itself, so the broker keeps the message
 // with no client, no login and no filter, and it is kept as soon as the call returns.
-async Task Retain(string t, byte[] payload) => await server.Messages.PublishAsync(t, payload, true, CancellationToken.None);
+async Task RetainAsync(string topic, byte[] payload)
+{
+    bool shouldRetain = true;
+    await server.Messages.PublishAsync(topic, payload, shouldRetain, CancellationToken.None);
+}
 
 // A later subscriber: a GET of the topic's URL is answered with every retained message that matches,
 // as the topic's two-byte length, the topic and the payload, and it ends by itself.
-async Task<byte[]> Subscribe(string filter)
+async Task<byte[]> SubscribeAsync(string topicFilter)
 {
-    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{filter}"), CancellationToken.None);
+    var subscribe = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{topicFilter}");
+    CurlResponse response = await client.SendAsync(subscribe, CancellationToken.None);
     await using Stream body = response.Body;
-    using var all = new MemoryStream();
-    await body.CopyToAsync(all);
-    return all.ToArray();
+    using var reply = new MemoryStream();
+    await body.CopyToAsync(reply);
+    return reply.ToArray();
 }
 
-// The payload of a single message: what follows the length and the topic.
-static byte[] Payload(string t, byte[] reply) => reply[(2 + t.Length)..];
+// The payload of a single message: what follows the two-byte length and the topic.
+static byte[] PayloadOf(string topic, byte[] reply)
+{
+    int headerLength = 2 + topic.Length;
+    return reply[headerLength..];
+}
 
 // What the broker holds for a topic, read without a client.
-async Task<string> Kept(string t)
+async Task<string> DescribeRetainedAsync(string topic)
 {
-    SurlRetainedMessage? kept = await server.Messages.ReadRetainedAsync(t, CancellationToken.None);
-    return kept is null ? "nothing" : $"{Encoding.UTF8.GetString(kept.Payload.Span)} at QoS {kept.QualityOfService}";
+    SurlRetainedMessage? retained = await server.Messages.ReadRetainedAsync(topic, CancellationToken.None);
+    if (retained is null)
+    {
+        return "nothing";
+    }
+
+    return $"{Encoding.UTF8.GetString(retained.Payload.Span)} at QoS {retained.QualityOfService}";
 }
 
-long Last() => server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded }).Select(e => (long)e.Sequence).DefaultIfEmpty(0).Max();
+long LastExchangeEndedSequence()
+{
+    var exchangesEnded = new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded };
+    return server.FindEvents(exchangesEnded)
+        .Select(serverEvent => (long)serverEvent.Sequence)
+        .DefaultIfEmpty(0)
+        .Max();
+}

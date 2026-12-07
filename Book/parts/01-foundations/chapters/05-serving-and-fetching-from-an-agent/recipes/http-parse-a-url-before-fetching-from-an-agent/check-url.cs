@@ -10,61 +10,109 @@ using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
-// surl-mcp: the server the user means, on a free port.
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
-{
-    ["listen_urls"] = new[] { "http://127.0.0.1:0" },
-    ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" },
-});
-JsonElement server = started.StructuredContent!.Value;
-var bound = new Uri(server.GetProperty("bound_urls")[0].GetString()!);
-string given = args[0].Replace("PORT", bound.Port.ToString());
+Uri boundUrl = await StartServerAsync(surl);
+string givenUrl = args[0].Replace("PORT", boundUrl.Port.ToString());
 
 // parse_url: DefaultPort fills in the scheme's port when the URL leaves it out.
 CallToolResult parsed = await curl.CallToolAsync("parse_url", new Dictionary<string, object?>
 {
-    ["url"] = given,
+    ["url"] = givenUrl,
     ["flags"] = new[] { "DefaultPort" },
 });
-JsonElement answer = JsonDocument.Parse(parsed.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-string verdict;
-if (parsed.IsError == true)
-{
-    verdict = $"not a URL: {answer.GetProperty("failure").GetProperty("text")}";
-}
-else
-{
-    JsonElement p = answer.GetProperty("parts");
-    string scheme = p.GetProperty("scheme").GetString()!, host = p.GetProperty("host").GetString()!, port = p.GetProperty("port").GetString()!;
-    Console.WriteLine($"scheme {scheme}, host {host}, port {(port == bound.Port.ToString() ? "PORT" : port)}, path {p.GetProperty("path")}");
-    verdict = scheme != bound.Scheme ? $"wrong scheme: {scheme}, the server speaks {bound.Scheme}"
-        : host != bound.Host ? $"wrong host: {host}, the server is on {bound.Host}"
-        : port != bound.Port.ToString() ? $"wrong port: {port}, the server is on PORT"
-        : "ok";
-}
-
+string verdict = JudgeParsedUrl(parsed, boundUrl);
 Console.WriteLine(verdict);
-if (verdict == "ok")
+
+bool isForTheServer = verdict == "ok";
+if (isForTheServer)
 {
     // Only now is a request made.
-    CallToolResult fetched = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = given });
-    JsonElement got = JsonDocument.Parse(fetched.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    Console.WriteLine($"statusCode: {got.GetProperty("statusCode")}");
+    await FetchAndReportStatusAsync(curl, givenUrl);
+}
+
+await PrintExchangeCountAsync(surl);
+return isForTheServer ? 0 : 1;
+
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
+{
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
+
+// surl-mcp: the server the user means, on a free port.
+static async Task<Uri> StartServerAsync(McpClient surl)
+{
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "http://127.0.0.1:0" },
+        ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" },
+    });
+    JsonElement server = started.StructuredContent!.Value;
+    return new Uri(server.GetProperty("bound_urls")[0].GetString()!);
+}
+
+// Prints the parts parse_url found, then says whether they name the server, or why not.
+static string JudgeParsedUrl(CallToolResult parsed, Uri boundUrl)
+{
+    JsonElement answer = ReadJsonAnswer(parsed);
+    if (parsed.IsError == true)
+    {
+        return $"not a URL: {answer.GetProperty("failure").GetProperty("text")}";
+    }
+
+    JsonElement parts = answer.GetProperty("parts");
+    string scheme = parts.GetProperty("scheme").GetString()!;
+    string host = parts.GetProperty("host").GetString()!;
+    string port = parts.GetProperty("port").GetString()!;
+    string boundPort = boundUrl.Port.ToString();
+
+    // The bound port changes between runs, so it is printed as PORT.
+    string shownPort = port == boundPort ? "PORT" : port;
+    Console.WriteLine($"scheme {scheme}, host {host}, port {shownPort}, path {parts.GetProperty("path")}");
+
+    if (scheme != boundUrl.Scheme)
+    {
+        return $"wrong scheme: {scheme}, the server speaks {boundUrl.Scheme}";
+    }
+
+    if (host != boundUrl.Host)
+    {
+        return $"wrong host: {host}, the server is on {boundUrl.Host}";
+    }
+
+    if (port != boundPort)
+    {
+        return $"wrong port: {port}, the server is on PORT";
+    }
+
+    return "ok";
+}
+
+static async Task FetchAndReportStatusAsync(McpClient curl, string url)
+{
+    CallToolResult fetched = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = url });
+    JsonElement answer = ReadJsonAnswer(fetched);
+    Console.WriteLine($"statusCode: {answer.GetProperty("statusCode")}");
 }
 
 // What the server saw: list_servers counts the exchanges each server has had.
-CallToolResult listed = await surl.CallToolAsync("list_servers", new Dictionary<string, object?>());
-Console.WriteLine($"exchanges on the server: {listed.StructuredContent!.Value.GetProperty("servers")[0].GetProperty("exchange_count")}");
-return verdict == "ok" ? 0 : 1;
+static async Task PrintExchangeCountAsync(McpClient surl)
+{
+    CallToolResult listed = await surl.CallToolAsync("list_servers", new Dictionary<string, object?>());
+    JsonElement firstServer = listed.StructuredContent!.Value.GetProperty("servers")[0];
+    Console.WriteLine($"exchanges on the server: {firstServer.GetProperty("exchange_count")}");
+}
+
+static JsonElement ReadJsonAnswer(CallToolResult result)
+{
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerText).RootElement;
+}

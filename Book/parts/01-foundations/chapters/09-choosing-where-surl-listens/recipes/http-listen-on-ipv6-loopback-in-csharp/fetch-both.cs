@@ -12,14 +12,12 @@ using Curl.Api;
 using Curl.Api.Errors;
 using Surl.Api;
 
-string which = args.Length > 0 ? args[0] : "both";
+string scenario = args.Length > 0 ? args[0] : "both";
 
 var options = new SurlServerOptions();
-switch (which)
+foreach (string listenUrl in ListenUrlsFor(scenario))
 {
-    case "v6-only": options.ListenUrls.Add("http://[::1]:0"); break;
-    case "no-brackets": options.ListenUrls.Add("http://::1:0"); break;
-    default: options.ListenUrls.Add("http://127.0.0.1:0"); options.ListenUrls.Add("http://[::1]:0"); break;
+    options.ListenUrls.Add(listenUrl);
 }
 
 options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
@@ -44,31 +42,58 @@ await using (server)
         Console.WriteLine($"bound {bound} {bound.HostNameType} host={bound.Host} idn={bound.IdnHost}");
     }
 
-    await using CurlClient client = CurlClient.Create();
-    var targets = new List<string>();
-    switch (which)
+    bool hasFetchedEveryFile = await TryFetchEachAsync(FileUrlsFor(scenario, server));
+    if (!hasFetchedEveryFile)
     {
-        case "v6-only": targets.Add($"http://127.0.0.1:{server.BoundUrl.Port}/hello.txt"); break;
-        case "bare-client": targets.Add($"http://::1:{server.BoundUrl.Port}/hello.txt"); break;
-        default: targets.AddRange(server.BoundUrls.Select(bound => $"{bound}hello.txt")); break;
-    }
-
-    foreach (string url in targets)
-    {
-        try
-        {
-            CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, url), CancellationToken.None);
-            await using Stream body = response.Body;
-            string text = (await new StreamReader(body).ReadToEndAsync()).TrimEnd();
-            // Info.PrimaryIp is the address the answer came from.
-            Console.WriteLine($"{(int)response.StatusCode} {text} from {response.Info.PrimaryIp}");
-        }
-        catch (CurlException failure)
-        {
-            Console.WriteLine($"CurlException {(int)failure.Code} {failure.Code}");
-            return 1;
-        }
+        return 1;
     }
 }
 
 return 0;
+
+static string[] ListenUrlsFor(string scenario) => scenario switch
+{
+    "v6-only" => ["http://[::1]:0"],
+    "no-brackets" => ["http://::1:0"],
+    _ => ["http://127.0.0.1:0", "http://[::1]:0"],
+};
+
+static string[] FileUrlsFor(string scenario, SurlServer server)
+{
+    int port = server.BoundUrl.Port;
+    return scenario switch
+    {
+        "v6-only" => [$"http://127.0.0.1:{port}/hello.txt"],
+        "bare-client" => [$"http://::1:{port}/hello.txt"],
+        _ => server.BoundUrls.Select(bound => $"{bound}hello.txt").ToArray(),
+    };
+}
+
+// Stops at the first request that fails, and says whether every one succeeded.
+static async Task<bool> TryFetchEachAsync(string[] fileUrls)
+{
+    await using CurlClient client = CurlClient.Create();
+    foreach (string fileUrl in fileUrls)
+    {
+        try
+        {
+            await FetchAsync(client, fileUrl);
+        }
+        catch (CurlException failure)
+        {
+            Console.WriteLine($"CurlException {(int)failure.Code} {failure.Code}");
+            return false;
+        }
+    }
+
+    return true;
+}
+
+static async Task FetchAsync(CurlClient client, string fileUrl)
+{
+    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, fileUrl), CancellationToken.None);
+    await using Stream body = response.Body;
+    string text = (await new StreamReader(body).ReadToEndAsync()).TrimEnd();
+    // Info.PrimaryIp is the address the answer came from.
+    Console.WriteLine($"{(int)response.StatusCode} {text} from {response.Info.PrimaryIp}");
+}

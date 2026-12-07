@@ -7,12 +7,12 @@
 using Curl.Api;
 using Surl.Api;
 
-string[] listen = args.Length > 0 ? args : ["http://127.0.0.1:0", "http://localhost:0"];
+string[] listenUrls = args.Length > 0 ? args : ["http://127.0.0.1:0", "http://localhost:0"];
 
 var options = new SurlServerOptions();
-foreach (string url in listen)
+foreach (string listenUrl in listenUrls)
 {
-    options.ListenUrls.Add(url);
+    options.ListenUrls.Add(listenUrl);
 }
 
 options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
@@ -40,10 +40,16 @@ await using (server)
     await using CurlClient client = CurlClient.Create();
     foreach (Uri bound in server.BoundUrls)
     {
-        CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{bound}hello.txt"), CancellationToken.None);
-        await using Stream body = response.Body;
-        Console.WriteLine($"{bound}hello.txt: {response.StatusCode} {(await new StreamReader(body).ReadToEndAsync()).TrimEnd()}");
+        await FetchFileAsync(client, $"{bound}hello.txt");
     }
 }
 
 return 0;
+
+static async Task FetchFileAsync(CurlClient client, string fileUrl)
+{
+    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, fileUrl), CancellationToken.None);
+    await using Stream body = response.Body;
+    string text = (await new StreamReader(body).ReadToEndAsync()).TrimEnd();
+    Console.WriteLine($"{fileUrl}: {response.StatusCode} {text}");
+}

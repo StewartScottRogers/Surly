@@ -12,15 +12,21 @@
 using Curl.Api;
 using Curl.Api.Errors;
 using Surl.Api;
+using Surl.Protocol.Abstractions;
 
-string which = args.Length > 0 ? args[0] : "fetch";
-string listenUrl = $"http://localhost:{(args.Length > 1 ? args[1] : "8080")}/";
+string scenario = args.Length > 0 ? args[0] : "fetch";
+string port = args.Length > 1 ? args[1] : "8080";
+string listenUrl = $"http://localhost:{port}/";
 // Each case has its own socket file, so one that fails cannot leave a file in the next one's way.
-string socket = which switch { "fetch" => "surl.sock", "file-exists" => "taken.sock", _ => $"{which}.sock" };
+string socketPath = SocketPathFor(scenario);
 
 // The server: surl's --unix-socket, as surl's own words. The listen URL names the server; no port opens.
-var options = new SurlServerOptions { ListenUrls = { listenUrl }, AdditionalArguments = { "--unix-socket", socket } };
-if (which == "two-urls")
+var options = new SurlServerOptions
+{
+    ListenUrls = { listenUrl },
+    AdditionalArguments = { "--unix-socket", socketPath },
+};
+if (scenario == "two-urls")
 {
     options.ListenUrls.Add("http://localhost:8081/");
 }
@@ -31,40 +37,60 @@ try
 {
     server = await SurlServer.StartAsync(options);
 }
-catch (SurlServerStartException e)
+catch (SurlServerStartException refusal)
 {
-    Console.WriteLine($"refused: {e.ExitCode} {e.Message}");
-    if (which == "file-exists")
-    {
-        Console.WriteLine($"{socket} still holds: {File.ReadAllText(socket).TrimEnd()}");
-    }
-
+    PrintRefusal(refusal, scenario, socketPath);
     return 1;
 }
 
-Console.WriteLine($"listening on {server.BoundUrl}, socket file there: {File.Exists(socket)}");
+Console.WriteLine($"listening on {server.BoundUrl}, socket file there: {File.Exists(socketPath)}");
 
 // The client: the request names a URL, and UnixSocketPath says where to connect instead.
-string url = which == "any-host" ? "http://files.example/hello.txt" : $"{listenUrl}hello.txt";
-var network = which == "no-tcp" ? null : new CurlNetworkOptions { UnixSocketPath = socket };
+string fileUrl = scenario == "any-host" ? "http://files.example/hello.txt" : $"{listenUrl}hello.txt";
+CurlNetworkOptions? network = scenario == "no-tcp" ? null : new CurlNetworkOptions { UnixSocketPath = socketPath };
 try
 {
-    await using CurlClient client = CurlClient.Create();
-    try
-    {
-        CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, url) { Network = network }, CancellationToken.None);
-        await using Stream body = response.Body;
-        Console.Write($"{response.StatusCode} {await new StreamReader(body).ReadToEndAsync()}");
-    }
-    catch (CurlException e)
-    {
-        Console.WriteLine($"{e.Code}: {e.Message}");
-    }
+    await FetchAsync(fileUrl, network);
 }
 finally
 {
     // Stopping the server in process removes the socket file it made, whatever the request did.
-    Console.WriteLine($"stopped: {await server.StopAsync()}, socket file there: {File.Exists(socket)}");
+    SurlExitCode stopCode = await server.StopAsync();
+    Console.WriteLine($"stopped: {stopCode}, socket file there: {File.Exists(socketPath)}");
 }
 
 return 0;
+
+static string SocketPathFor(string scenario) => scenario switch
+{
+    "fetch" => "surl.sock",
+    "file-exists" => "taken.sock",
+    _ => $"{scenario}.sock",
+};
+
+static void PrintRefusal(SurlServerStartException refusal, string scenario, string socketPath)
+{
+    Console.WriteLine($"refused: {refusal.ExitCode} {refusal.Message}");
+    if (scenario == "file-exists")
+    {
+        string fileContents = File.ReadAllText(socketPath).TrimEnd();
+        Console.WriteLine($"{socketPath} still holds: {fileContents}");
+    }
+}
+
+static async Task FetchAsync(string fileUrl, CurlNetworkOptions? network)
+{
+    await using CurlClient client = CurlClient.Create();
+    try
+    {
+        var request = new CurlRequest(HttpMethod.Get, fileUrl) { Network = network };
+        CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+        await using Stream body = response.Body;
+        string text = await new StreamReader(body).ReadToEndAsync();
+        Console.Write($"{response.StatusCode} {text}");
+    }
+    catch (CurlException failure)
+    {
+        Console.WriteLine($"{failure.Code}: {failure.Message}");
+    }
+}

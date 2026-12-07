@@ -22,135 +22,146 @@ using Curl.Api;
 using Curl.Api.Errors;
 using Surl.Api;
 
-string mode = args.Length > 0 ? args[0] : "rename";
+const string Owner = "ann@example.com";
+string caseName = args.Length > 0 ? args[0] : "rename";
 
-// IMAP on a free port, example.com, ann with the folders Old, Drafts and Keep.
-var options = new SurlServerOptions { ListenUrls = { "imap://127.0.0.1:0" } };
-options.MailDomains.Add("example.com");
-options.Mailboxes.Add("ann@example.com:annpass;folders=Old,Drafts,Keep");
-await using var server = await SurlServer.StartAsync(options);
-string imap = $"{server.BoundUrls[0]}";
+await using SurlServer server = await SurlServer.StartAsync(CreateImapServerOptions());
+string imapUrl = $"{server.BoundUrls[0]}";
 
 await using CurlClient client = CurlClient.Create();
-var login = new CurlAuthenticationOptions { UserName = "ann@example.com", Password = "annpass" };
-
-byte[] Order(int n) => Encoding.ASCII.GetBytes($"From: shop@example.com\r\nTo: ann@example.com\r\nSubject: Order {n} shipped\r\n\r\nOn its way.\r\n");
+var login = new CurlAuthenticationOptions { UserName = Owner, Password = "annpass" };
 
 // Three orders delivered into INBOX from the store; the first two are then moved into Old below.
-for (int n = 1; n <= 3; n++)
+for (int orderNumber = 1; orderNumber <= 3; orderNumber++)
 {
-    await server.Mail.DeliverAsync("ann@example.com", Order(n));
+    string order = $"From: shop@example.com\r\nTo: {Owner}\r\nSubject: Order {orderNumber} shipped\r\n\r\nOn its way.\r\n";
+    await server.Mail.DeliverAsync(Owner, Encoding.ASCII.GetBytes(order));
+}
+
+// Curl.Api 0.2.0 has no IMAP APPEND, so the setup files orders 1 and 2 into Old with MOVE.
+await SendCommandAsync("MOVE 1:2 Old", "INBOX");
+
+switch (caseName)
+{
+    case "rename":
+        await SendCommandAsync("RENAME Old Archive");
+        Console.WriteLine(await ListFoldersOverImapAsync());
+        break;
+
+    case "keeps":
+        await SendCommandAsync("RENAME Old Archive");
+        Console.WriteLine($"folders: {await DescribeStoreFoldersAsync()}");
+        break;
+
+    case "gone":
+        await SendCommandAsync("RENAME Old Archive");
+        await ReportRefusalAsync("STATUS Old (MESSAGES)");
+        Console.WriteLine($"folders: {await DescribeStoreFoldersAsync()}");
+        break;
+
+    case "delete":
+        await SendCommandAsync("DELETE Drafts");
+        Console.WriteLine($"folders: {await DescribeStoreFoldersAsync()}");
+        break;
+
+    case "no-rename":
+        await ReportRefusalAsync("RENAME Nowhere Elsewhere");
+        Console.WriteLine($"folders: {await DescribeStoreFoldersAsync()}");
+        break;
+
+    case "no-delete":
+        await SendCommandAsync("DELETE Drafts");
+        await ReportRefusalAsync("DELETE Drafts");
+        Console.WriteLine($"folders: {await DescribeStoreFoldersAsync()}");
+        break;
+
+    case "onto":
+        await ReportRefusalAsync("RENAME Keep Old");
+        Console.WriteLine($"folders: {await DescribeStoreFoldersAsync()}");
+        break;
+
+    case "delete-inbox":
+        await ReportRefusalAsync("DELETE INBOX");
+        Console.WriteLine($"folders: {await DescribeStoreFoldersAsync()}");
+        break;
+
+    case "rename-inbox":
+        await ReportRefusalAsync("RENAME INBOX Mail2025");
+        Console.WriteLine($"folders: {await DescribeStoreFoldersAsync()}");
+        Console.WriteLine($"STATUS INBOX: {await SendCommandAsync("STATUS INBOX (MESSAGES)")}");
+        break;
+
+    case "delete-full":
+        Console.WriteLine($"before: {await DescribeStoreFoldersAsync()}");
+        await ReportRefusalAsync("DELETE Old");
+        Console.WriteLine($"after: {await DescribeStoreFoldersAsync()}");
+        break;
+
+    case "path":
+        await SendCommandAsync("RENAME Keep Work/Notes");
+        Console.WriteLine(await ListFoldersOverImapAsync());
+        break;
+
+    case "parent":
+        await SendCommandAsync("RENAME Keep Work/Notes");
+        await ReportRefusalAsync("DELETE Work");
+        Console.WriteLine($"folders: {await DescribeStoreFoldersAsync()}");
+        break;
+}
+
+return 0;
+
+// IMAP on a free port, example.com, ann with the folders Old, Drafts and Keep.
+static SurlServerOptions CreateImapServerOptions()
+{
+    var options = new SurlServerOptions { ListenUrls = { "imap://127.0.0.1:0" } };
+    options.MailDomains.Add("example.com");
+    options.Mailboxes.Add($"{Owner}:annpass;folders=Old,Drafts,Keep");
+    return options;
 }
 
 // One IMAP command, sent as written: CustomRequest takes the place of the method. A URL with no
 // folder sends it straight after the login; with one, that folder is selected first. The body is the
 // server's untagged answer.
-async Task<string> Command(string text, string folder = "")
+async Task<string> SendCommandAsync(string command, string folder = "")
 {
-    var request = new CurlRequest(HttpMethod.Get, imap + folder) { Authentication = login, CustomRequest = text };
-    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
-    await using Stream body = response.Body;
-    return (await new StreamReader(body).ReadToEndAsync()).Trim();
+    var request = new CurlRequest(HttpMethod.Get, imapUrl + folder) { Authentication = login, CustomRequest = command };
+    return await ReadAnswerAsync(request);
 }
 
-// Curl.Api 0.2.0 has no IMAP APPEND, so the setup files orders 1 and 2 into Old with MOVE.
-await Command("MOVE 1:2 Old", "INBOX");
-
 // A plain GET of the root URL is a LIST.
-async Task<string> List()
+async Task<string> ListFoldersOverImapAsync()
 {
-    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, imap) { Authentication = login }, CancellationToken.None);
+    var request = new CurlRequest(HttpMethod.Get, imapUrl) { Authentication = login };
+    return await ReadAnswerAsync(request);
+}
+
+async Task<string> ReadAnswerAsync(CurlRequest request)
+{
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await using Stream body = response.Body;
-    return (await new StreamReader(body).ReadToEndAsync()).Trim();
+    string answer = await new StreamReader(body).ReadToEndAsync();
+    return answer.Trim();
 }
 
 // The server's own view: each folder and how many messages it holds, read with no client.
-async Task<string> Folders()
+async Task<string> DescribeStoreFoldersAsync()
 {
-    var boxes = await server.Mail.ListMailboxesAsync("ann@example.com");
-    return string.Join(", ", boxes.Select(m => $"{m.Name} {m.MessageCount}"));
+    IReadOnlyList<SurlMailboxInfo> mailboxes = await server.Mail.ListMailboxesAsync(Owner);
+    IEnumerable<string> folderCounts = mailboxes.Select(mailbox => $"{mailbox.Name} {mailbox.MessageCount}");
+    return string.Join(", ", folderCounts);
 }
 
 // A refusal is a CurlException; Code is curl's exit code.
-async Task Refused(string text)
+async Task ReportRefusalAsync(string command)
 {
     try
     {
-        await Command(text);
-        Console.WriteLine($"{text}: accepted");
+        await SendCommandAsync(command);
+        Console.WriteLine($"{command}: accepted");
     }
     catch (CurlException failed)
     {
-        Console.WriteLine($"{text}: curl error {(int)failed.Code}, {failed.Message}");
+        Console.WriteLine($"{command}: curl error {(int)failed.Code}, {failed.Message}");
     }
 }
-
-switch (mode)
-{
-    case "rename":
-        await Command("RENAME Old Archive");
-        Console.WriteLine(await List());
-        break;
-
-    case "keeps":
-        await Command("RENAME Old Archive");
-        Console.WriteLine($"folders: {await Folders()}");
-        break;
-
-    case "gone":
-        await Command("RENAME Old Archive");
-        await Refused("STATUS Old (MESSAGES)");
-        Console.WriteLine($"folders: {await Folders()}");
-        break;
-
-    case "delete":
-        await Command("DELETE Drafts");
-        Console.WriteLine($"folders: {await Folders()}");
-        break;
-
-    case "no-rename":
-        await Refused("RENAME Nowhere Elsewhere");
-        Console.WriteLine($"folders: {await Folders()}");
-        break;
-
-    case "no-delete":
-        await Command("DELETE Drafts");
-        await Refused("DELETE Drafts");
-        Console.WriteLine($"folders: {await Folders()}");
-        break;
-
-    case "onto":
-        await Refused("RENAME Keep Old");
-        Console.WriteLine($"folders: {await Folders()}");
-        break;
-
-    case "delete-inbox":
-        await Refused("DELETE INBOX");
-        Console.WriteLine($"folders: {await Folders()}");
-        break;
-
-    case "rename-inbox":
-        await Refused("RENAME INBOX Mail2025");
-        Console.WriteLine($"folders: {await Folders()}");
-        Console.WriteLine($"STATUS INBOX: {await Command("STATUS INBOX (MESSAGES)")}");
-        break;
-
-    case "delete-full":
-        Console.WriteLine($"before: {await Folders()}");
-        await Refused("DELETE Old");
-        Console.WriteLine($"after: {await Folders()}");
-        break;
-
-    case "path":
-        await Command("RENAME Keep Work/Notes");
-        Console.WriteLine(await List());
-        break;
-
-    case "parent":
-        await Command("RENAME Keep Work/Notes");
-        await Refused("DELETE Work");
-        Console.WriteLine($"folders: {await Folders()}");
-        break;
-}
-
-return 0;

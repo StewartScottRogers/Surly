@@ -13,23 +13,46 @@ using System.Text;
 using Curl.Api;
 using Surl.Api;
 
-string which = args.Length > 0 ? args[0] : "directory";
+string scenario = args.Length > 0 ? args[0] : "directory";
+bool isInMemory = scenario == "in-memory";
 
-// The server: anonymous uploads allowed, its files either the data folder on disk or the same file in memory.
-var options = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" }, AllowUploads = true, AllowAnonymous = true };
-if (which == "in-memory")
-{
-    options.Files["report.txt"] = "quarterly figures\n"u8.ToArray();
-}
-else
-{
-    options.DataDirectory = Path.GetFullPath("data");
-}
-
-await using var server = await SurlServer.StartAsync(options);
+await using SurlServer server = await SurlServer.StartAsync(CreateServerOptions(isInMemory));
 await using CurlClient client = CurlClient.Create();
 
-if (which == "snapshot")
+if (scenario == "snapshot")
+{
+    return await TakeSnapshotAsync();
+}
+
+await UploadDraftAsync();
+int exitCode = await ResetBetweenTestsAsync();
+
+// What the next test would find, by HTTP, and on disk for the folder.
+int reportStatus = await FetchStatusAsync("report.txt");
+int draftStatus = await FetchStatusAsync("draft.txt");
+Console.WriteLine($"GET report.txt: {reportStatus}, GET draft.txt: {draftStatus}");
+if (!isInMemory)
+{
+    PrintDataFolder();
+}
+
+return exitCode;
+
+// Anonymous uploads allowed; the files either the data folder on disk or the same file in memory.
+static SurlServerOptions CreateServerOptions(bool isInMemory)
+{
+    var options = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" }, AllowUploads = true, AllowAnonymous = true };
+    if (isInMemory)
+    {
+        options.Files["report.txt"] = "quarterly figures\n"u8.ToArray();
+        return options;
+    }
+
+    options.DataDirectory = Path.GetFullPath("data");
+    return options;
+}
+
+async Task<int> TakeSnapshotAsync()
 {
     try
     {
@@ -45,38 +68,45 @@ if (which == "snapshot")
 }
 
 // A test uploads a draft.
-CurlResponse put = await client.SendAsync(new CurlRequest(HttpMethod.Put, $"{server.BoundUrl}draft.txt")
+async Task UploadDraftAsync()
 {
-    Body = Encoding.ASCII.GetBytes("draft\n"),
-}, CancellationToken.None);
-await put.Body.DisposeAsync();
-Console.WriteLine($"upload: {put.StatusCode}");
-
-// The fixture's reset between tests.
-int exit = 0;
-try
-{
-    await server.ResetAsync();
-    Console.WriteLine("ResetAsync: done");
-}
-catch (InvalidOperationException refused)
-{
-    Console.WriteLine($"ResetAsync refused: {refused.Message}");
-    exit = 1;
+    var put = new CurlRequest(HttpMethod.Put, $"{server.BoundUrl}draft.txt")
+    {
+        Body = Encoding.ASCII.GetBytes("draft\n"),
+    };
+    CurlResponse response = await client.SendAsync(put, CancellationToken.None);
+    await response.Body.DisposeAsync();
+    Console.WriteLine($"upload: {response.StatusCode}");
 }
 
-// What the next test would find, by HTTP, and on disk for the folder.
-Console.WriteLine($"GET report.txt: {await Status("report.txt")}, GET draft.txt: {await Status("draft.txt")}");
-if (which != "in-memory")
+// The fixture's reset between tests; a refusal is this program's exit code 1.
+async Task<int> ResetBetweenTestsAsync()
 {
-    Console.WriteLine($"data folder: {string.Join(" ", Directory.GetFiles("data").Select(Path.GetFileName).Order())}");
+    try
+    {
+        await server.ResetAsync();
+        Console.WriteLine("ResetAsync: done");
+        return 0;
+    }
+    catch (InvalidOperationException refused)
+    {
+        Console.WriteLine($"ResetAsync refused: {refused.Message}");
+        return 1;
+    }
 }
 
-return exit;
-
-async Task<int> Status(string path)
+async Task<int> FetchStatusAsync(string path)
 {
-    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{path}"), CancellationToken.None);
+    var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{path}");
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await response.Body.DisposeAsync();
     return response.StatusCode;
+}
+
+static void PrintDataFolder()
+{
+    IEnumerable<string?> fileNames = Directory.GetFiles("data")
+        .Select(Path.GetFileName)
+        .Order();
+    Console.WriteLine($"data folder: {string.Join(" ", fileNames)}");
 }

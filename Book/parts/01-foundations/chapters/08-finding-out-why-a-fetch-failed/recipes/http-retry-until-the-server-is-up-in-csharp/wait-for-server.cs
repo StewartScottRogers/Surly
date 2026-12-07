@@ -14,71 +14,101 @@ using Curl.Api.Codes;
 using Curl.Api.Errors;
 using Surl.Api;
 
-int tries = args.Length > 0 ? int.Parse(args[0]) : 10;
-string start = args.Length > 1 ? args[1] : "2";
+int maximumAttempts = args.Length > 0 ? int.Parse(args[0]) : 10;
+string serverStartDelay = args.Length > 1 ? args[1] : "2";
 
 // A port both sides agree on in advance, as a test fixture would: ask the system for a free one.
-var probe = new TcpListener(IPAddress.Loopback, 0);
-probe.Start();
-int port = ((IPEndPoint)probe.LocalEndpoint).Port;
-probe.Stop();
-string url = $"http://127.0.0.1:{port}/hello.txt";
+int port = FindFreePort();
+string fileUrl = $"http://127.0.0.1:{port}/hello.txt";
 
 // The server, on its own schedule: before the client, some seconds after the client's first
 // attempt is refused, or never. Counting from the refusal, not from the program's start, keeps a
 // slow first request (the curl engine starting on a busy machine) from finding the server up.
-var options = new SurlServerOptions { ListenUrls = { $"http://127.0.0.1:{port}" } };
-options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
-Task<SurlServer>? starting = start == "0" ? Task.FromResult(await SurlServer.StartAsync(options)) : null;
-void StartLater()
+SurlServerOptions options = CreateServerOptions(port);
+Task<SurlServer>? serverStarting = null;
+if (serverStartDelay == "0")
 {
-    if (starting is null && start != "never")
+    SurlServer startedFirst = await SurlServer.StartAsync(options);
+    serverStarting = Task.FromResult(startedFirst);
+}
+
+// The client: up to maximumAttempts attempts, one second apart, retrying only a refused connection.
+await using CurlClient client = CurlClient.Create();
+CurlCode? lastFailure = null;
+for (int attempt = 1; attempt <= maximumAttempts; attempt++)
+{
+    lastFailure = await TryFetchAsync(client, fileUrl, attempt);
+    if (lastFailure is null)
     {
-        starting = Task.Run(async () =>
-        {
-            await Task.Delay(TimeSpan.FromSeconds(int.Parse(start)));
-            return await SurlServer.StartAsync(options);
-        });
+        break;
+    }
+
+    bool shouldStartServerNow = serverStarting is null && serverStartDelay != "never";
+    if (shouldStartServerNow)
+    {
+        serverStarting = StartServerAfterDelayAsync(options, int.Parse(serverStartDelay));
+    }
+
+    bool hasAttemptsLeft = attempt < maximumAttempts;
+    if (hasAttemptsLeft)
+    {
+        await Task.Delay(TimeSpan.FromSeconds(1));
     }
 }
 
-// The client: up to `tries` attempts, one second apart, retrying only a refused connection.
-await using CurlClient client = CurlClient.Create();
-CurlCode? failed = null;
-for (int attempt = 1; attempt <= tries; attempt++)
+if (lastFailure is not null)
+{
+    Console.WriteLine($"gave up after {maximumAttempts} attempts");
+}
+
+// Stop the server, if it started, and say how it stopped.
+if (serverStarting is not null)
+{
+    await using SurlServer server = await serverStarting;
+    Console.WriteLine($"server stopped: {await server.StopAsync()}");
+}
+
+// 0 once the file arrived; 7, curl's code for a refused connection, otherwise.
+return lastFailure is null ? 0 : (int)lastFailure.Value;
+
+// A port the system has just handed out and nothing holds.
+static int FindFreePort()
+{
+    var probe = new TcpListener(IPAddress.Loopback, 0);
+    probe.Start();
+    int port = ((IPEndPoint)probe.LocalEndpoint).Port;
+    probe.Stop();
+    return port;
+}
+
+static SurlServerOptions CreateServerOptions(int port)
+{
+    var options = new SurlServerOptions { ListenUrls = { $"http://127.0.0.1:{port}" } };
+    options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
+    return options;
+}
+
+static async Task<SurlServer> StartServerAfterDelayAsync(SurlServerOptions options, int delayInSeconds)
+{
+    await Task.Delay(TimeSpan.FromSeconds(delayInSeconds));
+    return await SurlServer.StartAsync(options);
+}
+
+// One attempt: null when the file arrived, CouldntConnect when nothing listened yet.
+static async Task<CurlCode?> TryFetchAsync(CurlClient client, string fileUrl, int attempt)
 {
     try
     {
-        CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, url), CancellationToken.None);
+        CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, fileUrl), CancellationToken.None);
         await using Stream body = response.Body;
-        Console.Write($"attempt {attempt}: {response.StatusCode} {response.ReasonPhrase}, {await new StreamReader(body).ReadToEndAsync()}");
-        failed = null;
-        break;
+        string content = await new StreamReader(body).ReadToEndAsync();
+        Console.Write($"attempt {attempt}: {response.StatusCode} {response.ReasonPhrase}, {content}");
+        return null;
     }
     catch (CurlException refused) when (refused.Code == CurlCode.CouldntConnect)
     {
         // Nothing listening yet: curl's exit code 7. Any other failure is not this program's to retry.
         Console.WriteLine($"attempt {attempt}: CurlException {(int)refused.Code} ({refused.Code})");
-        failed = refused.Code;
-        StartLater();
-        if (attempt < tries)
-        {
-            await Task.Delay(TimeSpan.FromSeconds(1));
-        }
+        return refused.Code;
     }
 }
-
-if (failed is not null)
-{
-    Console.WriteLine($"gave up after {tries} attempts");
-}
-
-// Stop the server, if it started, and say how it stopped.
-if (starting is not null)
-{
-    await using SurlServer server = await starting;
-    Console.WriteLine($"server stopped: {await server.StopAsync()}");
-}
-
-// 0 once the file arrived; 7, curl's code for a refused connection, otherwise.
-return failed is null ? 0 : (int)failed.Value;

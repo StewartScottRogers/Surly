@@ -12,89 +12,128 @@
 using Curl.Api;
 using Surl.Api;
 
-string which = args.Length > 0 ? args[0] : "serve";
+string mode = args.Length > 0 ? args[0] : "serve";
 
 // The folders behind the shares.
-string root = Path.Combine(Path.GetTempPath(), "two-shares-" + Guid.NewGuid().ToString("N"));
-string docs = Path.Combine(root, "docs"), data = Path.Combine(root, "data");
-Directory.CreateDirectory(docs);
-Directory.CreateDirectory(data);
-File.WriteAllText(Path.Combine(docs, "guide.txt"), "Read me first.\n");
-File.WriteAllText(Path.Combine(data, "a.txt"), "first\n");
+string sharesFolder = Path.Combine(Path.GetTempPath(), "two-shares-" + Guid.NewGuid().ToString("N"));
+string docsFolder = Path.Combine(sharesFolder, "docs");
+string dataFolder = Path.Combine(sharesFolder, "data");
+Directory.CreateDirectory(docsFolder);
+Directory.CreateDirectory(dataFolder);
+File.WriteAllText(Path.Combine(docsFolder, "guide.txt"), "Read me first.\n");
+File.WriteAllText(Path.Combine(dataFolder, "a.txt"), "first\n");
 
-try
-{
-    await using SurlServer first = await SurlServer.StartAsync(Options(docs, data));
-    await using CurlClient client = CurlClient.Create();
-    string url = first.BoundUrl.ToString();
-
-    switch (which)
-    {
-        case "serve":
-            Console.WriteLine($"docs: {await Get(url + "docs/guide.txt")}");
-            Console.WriteLine($"data: {await Get(url + "data/a.txt")}");
-            break;
-        case "readonly":
-            Console.WriteLine($"upload: {await Put(url + "docs/up.txt")}");
-            Console.WriteLine($"on disk: {File.Exists(Path.Combine(docs, "up.txt"))}");
-            break;
-        case "writable":
-            Console.WriteLine($"upload: {await Put(url + "data/up.txt")}");
-            Console.WriteLine($"on disk: {File.ReadAllText(Path.Combine(data, "up.txt")).TrimEnd()}");
-            break;
-        case "second-readonly":
-        {
-            // The same readonly folder, on a second server in the same process.
-            await using SurlServer second = await SurlServer.StartAsync(new SurlServerOptions
-            {
-                ListenUrls = { "http://127.0.0.1:0" },
-                Shares = { "docs=" + docs + ";readonly" },
-            });
-            Console.WriteLine($"second docs: {await Get(second.BoundUrl + "docs/guide.txt")}");
-            break;
-        }
-        case "second-writable":
-            await using (await SurlServer.StartAsync(new SurlServerOptions
-            {
-                ListenUrls = { "http://127.0.0.1:0" },
-                Shares = { "data=" + data },
-            })) { }
-            Console.WriteLine("second: started");
-            break;
-        default:
-            throw new ArgumentException($"unknown mode {which}");
-    }
-    return 0;
-
-    // A GET: the body for a 200, the status for anything else.
-    async Task<string> Get(string address)
-    {
-        CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, address), CancellationToken.None);
-        await using Stream body = response.Body;
-        string text = await new StreamReader(body).ReadToEndAsync();
-        return (int)response.StatusCode == 200 ? text.TrimEnd() : ((int)response.StatusCode).ToString();
-    }
-
-    // A PUT of a small file: the status code.
-    async Task<string> Put(string address)
-    {
-        CurlResponse response = await client.SendAsync(
-            new CurlRequest(HttpMethod.Put, address) { Body = "uploaded\n"u8.ToArray() }, CancellationToken.None);
-        await using Stream body = response.Body;
-        return ((int)response.StatusCode).ToString();
-    }
-}
-catch (SurlServerStartException refused)
-{
-    // The first line surl would have written after "surl: ".
-    Console.WriteLine($"second refused: {refused.Lines[0]}");
-    return 0;
-}
-
-static SurlServerOptions Options(string docs, string data) => new()
+var bothShares = new SurlServerOptions
 {
     ListenUrls = { "http://127.0.0.1:0" },
     AllowAnonymous = true,
     AllowUploads = true,
-    Shares = { "docs=" + docs + ";readonly", "data=" + data },
+    Shares = { "docs=" + docsFolder + ";readonly", "data=" + dataFolder },
 };
+await using SurlServer? server = await StartServerOrReportAsync(bothShares);
+if (server is null)
+{
+    return 0;
+}
+
+await using CurlClient client = CurlClient.Create();
+string serverUrl = server.BoundUrl.ToString();
+
+switch (mode)
+{
+    case "serve":
+        Console.WriteLine($"docs: {await GetAsync(serverUrl + "docs/guide.txt")}");
+        Console.WriteLine($"data: {await GetAsync(serverUrl + "data/a.txt")}");
+        break;
+    case "readonly":
+        Console.WriteLine($"upload: {await PutAsync(serverUrl + "docs/up.txt")}");
+        Console.WriteLine($"on disk: {File.Exists(Path.Combine(docsFolder, "up.txt"))}");
+        break;
+    case "writable":
+        Console.WriteLine($"upload: {await PutAsync(serverUrl + "data/up.txt")}");
+        Console.WriteLine($"on disk: {File.ReadAllText(Path.Combine(dataFolder, "up.txt")).TrimEnd()}");
+        break;
+    case "second-readonly":
+        await StartSecondServerOnReadonlyFolderAsync();
+        break;
+    case "second-writable":
+        await StartSecondServerOnWritableFolderAsync();
+        break;
+    default:
+        throw new ArgumentException($"unknown mode {mode}");
+}
+
+return 0;
+
+// The server, or null after printing why surl refused to start it.
+static async Task<SurlServer?> StartServerOrReportAsync(SurlServerOptions options)
+{
+    try
+    {
+        return await SurlServer.StartAsync(options);
+    }
+    catch (SurlServerStartException refused)
+    {
+        // The first line surl would have written after "surl: ".
+        Console.WriteLine($"second refused: {refused.Lines[0]}");
+        return null;
+    }
+}
+
+// The same readonly folder, on a second server in the same process.
+async Task StartSecondServerOnReadonlyFolderAsync()
+{
+    var readonlyDocs = new SurlServerOptions
+    {
+        ListenUrls = { "http://127.0.0.1:0" },
+        Shares = { "docs=" + docsFolder + ";readonly" },
+    };
+    await using SurlServer? secondServer = await StartServerOrReportAsync(readonlyDocs);
+    if (secondServer is null)
+    {
+        return;
+    }
+
+    Console.WriteLine($"second docs: {await GetAsync(secondServer.BoundUrl + "docs/guide.txt")}");
+}
+
+async Task StartSecondServerOnWritableFolderAsync()
+{
+    var writableData = new SurlServerOptions
+    {
+        ListenUrls = { "http://127.0.0.1:0" },
+        Shares = { "data=" + dataFolder },
+    };
+    await using SurlServer? secondServer = await StartServerOrReportAsync(writableData);
+    if (secondServer is null)
+    {
+        return;
+    }
+
+    Console.WriteLine("second: started");
+}
+
+// A GET: the body for a 200, the status for anything else.
+async Task<string> GetAsync(string url)
+{
+    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, url), CancellationToken.None);
+    await using Stream body = response.Body;
+    string bodyText = await new StreamReader(body).ReadToEndAsync();
+
+    int statusCode = response.StatusCode;
+    if (statusCode != 200)
+    {
+        return statusCode.ToString();
+    }
+
+    return bodyText.TrimEnd();
+}
+
+// A PUT of a small file: the status code.
+async Task<string> PutAsync(string url)
+{
+    var upload = new CurlRequest(HttpMethod.Put, url) { Body = "uploaded\n"u8.ToArray() };
+    CurlResponse response = await client.SendAsync(upload, CancellationToken.None);
+    await using Stream body = response.Body;
+    return response.StatusCode.ToString();
+}

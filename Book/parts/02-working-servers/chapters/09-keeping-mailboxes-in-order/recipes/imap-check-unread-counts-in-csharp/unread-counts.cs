@@ -14,54 +14,106 @@ using Curl.Api;
 using Curl.Api.Errors;
 using Surl.Api;
 
-string mode = args.Length > 0 ? args[0] : "counts";
+const string Owner = "ann@example.com";
+string caseName = args.Length > 0 ? args[0] : "counts";
 
-// IMAP on a free port, example.com, one mailbox.
-var options = new SurlServerOptions { ListenUrls = { "imap://127.0.0.1:0" } };
-options.MailDomains.Add("example.com");
-options.Mailboxes.Add("ann@example.com:annpass");
-await using var server = await SurlServer.StartAsync(options);
-string imap = $"{server.BoundUrls[0]}";
+await using SurlServer server = await SurlServer.StartAsync(CreateImapServerOptions());
+string imapUrl = $"{server.BoundUrls[0]}";
 
-// Orders put straight into ann's INBOX; DeliverAsync returns once each is stored.
-async Task Deliver(int n) => await server.Mail.DeliverAsync("ann@example.com",
-    Encoding.ASCII.GetBytes($"From: shop@example.com\r\nTo: ann@example.com\r\nSubject: Order {n} shipped\r\n\r\nOn its way.\r\n"));
-for (int n = 1; n <= 3; n++)
+for (int orderNumber = 1; orderNumber <= 3; orderNumber++)
 {
-    await Deliver(n);
+    await DeliverOrderAsync(orderNumber);
 }
 
 await using CurlClient client = CurlClient.Create();
-var login = new CurlAuthenticationOptions { UserName = "ann@example.com", Password = "annpass" };
+var login = new CurlAuthenticationOptions { UserName = Owner, Password = "annpass" };
 
-// One IMAP request through Curl.Api; the body is the answer.
-async Task<string> Imap(string path)
+switch (caseName)
 {
-    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, imap + path) { Authentication = login }, CancellationToken.None);
-    await using Stream body = response.Body;
-    return (await new StreamReader(body).ReadToEndAsync()).Trim();
+    case "status":
+        TrySpellingStatusAsMethod();
+        return 1;
+    case "no-folder":
+        return await CountUnseenInMissingFolderAsync();
+    case "unknown-owner":
+        return await ListMailboxesOfUnknownOwnerAsync();
 }
 
-if (mode == "status")
+await ReportCountsAsync("before");
+
+// The client reads message 1 in full, which sets its \Seen flag.
+await ReadImapAsync(client, "INBOX;UID=1");
+await ReportCountsAsync("after reading UID 1");
+
+// The client reads only message 2's Subject header: curl asks for BODY[...], so that is a read too.
+string subjectHeader = await ReadImapAsync(client, "INBOX;UID=2;SECTION=HEADER.FIELDS%20(SUBJECT)");
+Console.WriteLine($"UID 2 header: {subjectHeader}");
+await ReportCountsAsync("after reading UID 2's header");
+
+// The test reads message 3 from the store: ReadMessageAsync never sets \Seen.
+SurlMailMessage peekedMessage = await server.Mail.ReadMessageAsync(Owner, "INBOX", 3);
+Console.WriteLine($"ReadMessageAsync UID 3: {peekedMessage.Bytes.Length} bytes");
+await ReportCountsAsync("after ReadMessageAsync UID 3");
+
+// New mail raises both counts.
+await DeliverOrderAsync(4);
+await ReportCountsAsync("after a fourth delivery");
+string allOnSameClient = await ReadImapAsync(client, "INBOX?ALL");
+Console.WriteLine($"same client, ALL: {allOnSameClient}");
+
+// A new client logs in and selects INBOX afresh, so it sees what came in since the first selected it.
+await using (CurlClient freshClient = CurlClient.Create())
 {
-    // curl -X "STATUS INBOX (MESSAGES UNSEEN)" has no Curl.Api spelling: the method is one token.
+    string unseenOnFreshClient = await ReadImapAsync(freshClient, "INBOX?UNSEEN");
+    Console.WriteLine($"new client, UNSEEN: {unseenOnFreshClient}");
+}
+
+return 0;
+
+// IMAP on a free port, example.com, one mailbox.
+static SurlServerOptions CreateImapServerOptions()
+{
+    var options = new SurlServerOptions { ListenUrls = { "imap://127.0.0.1:0" } };
+    options.MailDomains.Add("example.com");
+    options.Mailboxes.Add($"{Owner}:annpass");
+    return options;
+}
+
+// An order put straight into ann's INBOX; DeliverAsync returns once it is stored.
+async Task DeliverOrderAsync(int orderNumber)
+{
+    string order = $"From: shop@example.com\r\nTo: {Owner}\r\nSubject: Order {orderNumber} shipped\r\n\r\nOn its way.\r\n";
+    await server.Mail.DeliverAsync(Owner, Encoding.ASCII.GetBytes(order));
+}
+
+// One IMAP request through Curl.Api; the body is the answer.
+async Task<string> ReadImapAsync(CurlClient imapClient, string path)
+{
+    var request = new CurlRequest(HttpMethod.Get, imapUrl + path) { Authentication = login };
+    CurlResponse response = await imapClient.SendAsync(request, CancellationToken.None);
+    await using Stream body = response.Body;
+    string answer = await new StreamReader(body).ReadToEndAsync();
+    return answer.Trim();
+}
+
+// curl -X "STATUS INBOX (MESSAGES UNSEEN)" has no Curl.Api spelling: the method is one token.
+void TrySpellingStatusAsMethod()
+{
     try
     {
-        _ = new CurlRequest(new HttpMethod("STATUS INBOX (MESSAGES UNSEEN)"), imap) { Authentication = login };
+        _ = new CurlRequest(new HttpMethod("STATUS INBOX (MESSAGES UNSEEN)"), imapUrl) { Authentication = login };
     }
     catch (FormatException refused)
     {
         Console.WriteLine($"{refused.GetType().Name}: {refused.Message}");
     }
-
-    return 1;
 }
 
-if (mode == "no-folder")
+async Task<int> CountUnseenInMissingFolderAsync()
 {
     try
     {
-        await Imap("Archive?UNSEEN");
+        await ReadImapAsync(client, "Archive?UNSEEN");
         return 0;
     }
     catch (CurlException failed)
@@ -71,7 +123,7 @@ if (mode == "no-folder")
     }
 }
 
-if (mode == "unknown-owner")
+async Task<int> ListMailboxesOfUnknownOwnerAsync()
 {
     try
     {
@@ -85,42 +137,18 @@ if (mode == "unknown-owner")
     }
 }
 
-// The client's count: IMAP SEARCH UNSEEN, a query in the URL, answers "* SEARCH" and the numbers.
-async Task<string> UnseenOverImap() => await Imap("INBOX?UNSEEN");
+async Task ReportCountsAsync(string moment)
+{
+    // The client's count: IMAP SEARCH UNSEEN, a query in the URL, answers "* SEARCH" and the numbers.
+    string unseenOverImap = await ReadImapAsync(client, "INBOX?UNSEEN");
+    string storeCount = await DescribeStoreCountAsync();
+    Console.WriteLine($"{moment}: IMAP {unseenOverImap}; store {storeCount}");
+}
 
 // The server's count, read with no client and setting no flag.
-async Task<string> InStore()
+async Task<string> DescribeStoreCountAsync()
 {
-    SurlMailboxInfo inbox = (await server.Mail.ListMailboxesAsync("ann@example.com")).Single(m => m.Name == "INBOX");
+    IReadOnlyList<SurlMailboxInfo> mailboxes = await server.Mail.ListMailboxesAsync(Owner);
+    SurlMailboxInfo inbox = mailboxes.Single(mailbox => mailbox.Name == "INBOX");
     return $"{inbox.MessageCount} messages, {inbox.UnseenCount} unseen";
 }
-
-async Task Report(string when) => Console.WriteLine($"{when}: IMAP {await UnseenOverImap()}; store {await InStore()}");
-
-await Report("before");
-
-// The client reads message 1 in full, which sets its \Seen flag.
-await Imap("INBOX;UID=1");
-await Report("after reading UID 1");
-
-// The client reads only message 2's Subject header: curl asks for BODY[...], so that is a read too.
-Console.WriteLine($"UID 2 header: {await Imap("INBOX;UID=2;SECTION=HEADER.FIELDS%20(SUBJECT)")}");
-await Report("after reading UID 2's header");
-
-// The test reads message 3 from the store: ReadMessageAsync never sets \Seen.
-SurlMailMessage peeked = await server.Mail.ReadMessageAsync("ann@example.com", "INBOX", 3);
-Console.WriteLine($"ReadMessageAsync UID 3: {peeked.Bytes.Length} bytes");
-await Report("after ReadMessageAsync UID 3");
-
-// New mail raises both counts.
-await Deliver(4);
-await Report("after a fourth delivery");
-Console.WriteLine($"same client, ALL: {await Imap("INBOX?ALL")}");
-await using (CurlClient fresh = CurlClient.Create())
-{
-    CurlResponse response = await fresh.SendAsync(new CurlRequest(HttpMethod.Get, imap + "INBOX?UNSEEN") { Authentication = login }, CancellationToken.None);
-    await using Stream body = response.Body;
-    Console.WriteLine($"new client, UNSEEN: {(await new StreamReader(body).ReadToEndAsync()).Trim()}");
-}
-
-return 0;

@@ -17,45 +17,44 @@ using Surl.Api;
 using Surl.Output;
 using Surl.Protocol.Abstractions;
 
-string mode = args.Length > 0 ? args[0] : "load";
+string scenario = args.Length > 0 ? args[0] : "load";
 
 // This run's own folder, so parallel runs never share a file.
-DirectoryInfo run = Directory.CreateTempSubdirectory("mailboxes-");
+DirectoryInfo runFolder = Directory.CreateTempSubdirectory("mailboxes-");
 try
 {
-    // Forty testers; the last ten log in over IMAP only. ops has a comma in its password, so it is quoted.
-    var csv = new StringBuilder("address,password,protocols\n");
-    for (int i = 1; i <= 40; i++)
-    {
-        csv.Append($"tester{i:00}@example.com,pass{i:00},{(i <= 30 ? "" : "imap")}\n");
-    }
+    return await RunTestAsync(runFolder, scenario);
+}
+finally
+{
+    runFolder.Delete(recursive: true);
+}
 
-    csv.Append("ops@example.com,\"s3cret,too\",imap\n");
-    string mailboxes = Path.Combine(run.FullName, "mailboxes.csv");
-    string other = Path.Combine(run.FullName, "other.csv");
-    File.WriteAllText(mailboxes, mode switch
-    {
-        "outside" => "address,password,protocols\nops@example.com,\"s3cret,too\",imap\n\ncarol@elsewhere.org,carolpass,\n",
-        "column" => "address,pass\nann@example.com,annpass\n",
-        _ => csv.ToString(),
-    });
-    File.WriteAllText(other, "address,password\ntester05@example.com,another\n");
+static async Task<int> RunTestAsync(DirectoryInfo runFolder, string scenario)
+{
+    string mailboxFile = Path.Combine(runFolder.FullName, "mailboxes.csv");
+    string otherFile = Path.Combine(runFolder.FullName, "other.csv");
+    File.WriteAllText(mailboxFile, MailboxFileTextFor(scenario));
+    File.WriteAllText(otherFile, "address,password\ntester05@example.com,another\n");
 
     // The server writes its log from its own threads; every read takes the same lock its writes do.
-    var log = new StringWriter();
-    TextWriter shared = TextWriter.Synchronized(log);
+    var serverLog = new StringWriter();
+    TextWriter sharedLog = TextWriter.Synchronized(serverLog);
     var options = new SurlServerOptions
     {
         ListenUrls = { "smtp://127.0.0.1:0", "imap://127.0.0.1:0", "pop3://127.0.0.1:0" },
         RecordExchanges = true,
-        Log = shared,
+        Log = sharedLog,
         LogLevel = LogLevel.Verbose,
     };
+    string firstMailboxFile = scenario == "missing"
+        ? Path.Combine(runFolder.FullName, "missing.csv")
+        : mailboxFile;
     options.MailDomains.Add("example.com");
-    options.MailboxFiles.Add(mode == "missing" ? Path.Combine(run.FullName, "missing.csv") : mailboxes);
-    if (mode == "twice")
+    options.MailboxFiles.Add(firstMailboxFile);
+    if (scenario == "twice")
     {
-        options.MailboxFiles.Add(other);
+        options.MailboxFiles.Add(otherFile);
     }
 
     SurlServer server;
@@ -66,72 +65,126 @@ try
     catch (SurlServerStartException refused)
     {
         // The line names the file by its full path; print it by name so the output reads the same everywhere.
-        Console.WriteLine($"{refused.GetType().Name}: {refused.ExitCode}, {refused.Lines[0].Replace(run.FullName + Path.DirectorySeparatorChar, "")}");
+        string reason = refused.Lines[0].Replace(runFolder.FullName + Path.DirectorySeparatorChar, "");
+        Console.WriteLine($"{refused.GetType().Name}: {refused.ExitCode}, {reason}");
         return 1;
     }
 
     await using (server)
     {
-        string smtp = $"{server.BoundUrls[0]}", imap = $"{server.BoundUrls[1]}", pop3 = $"{server.BoundUrls[2]}";
-
-        // tester01 mails tester02; the test waits for the delivery, then reads the subject over IMAP.
-        await using (CurlClient client = CurlClient.Create())
-        {
-            await client.SendAsync(new CurlRequest(HttpMethod.Put, smtp + "ci.example.com")
-            {
-                Mail = new CurlMailOptions { MailFrom = "tester01@example.com", MailRecipients = ["tester02@example.com"] },
-                Authentication = Login("tester01@example.com", "pass01"),
-                Body = "From: tester01@example.com\r\nTo: tester02@example.com\r\nSubject: Build 812 passed\r\n\r\nAll 40 suites passed.\r\n"u8.ToArray(),
-            }, CancellationToken.None);
-        }
-
-        await server.WaitForEventAsync(
-            new SurlEventQuery { Kind = SurlEventKind.StoreChanged, Store = StoreKind.Mail, Name = "tester02@example.com" }, TimeSpan.FromSeconds(10));
-        Console.WriteLine($"tester02 over IMAP: {await Read(imap + "INBOX;UID=1;SECTION=HEADER.FIELDS%20(SUBJECT)", "tester02@example.com", "pass02")}");
-
-        // What the log named at start: one line per mailbox, tester31's with its protocols.
-        string[] started = [];
-        for (int tries = 0; tries < 100 && !started.Any(l => l.StartsWith("* Mailbox tester31@example.com:")); tries++)
-        {
-            if (tries > 0)
-            {
-                await Task.Delay(100);
-            }
-
-            lock (shared)
-            {
-                started = log.ToString().Split('\n').Select(l => l.TrimEnd()).ToArray();
-            }
-        }
-
-        Console.WriteLine($"testers in the log: {started.Count(l => l.StartsWith("* Mailbox tester"))}");
-        Console.WriteLine($"log: {started.Single(l => l.StartsWith("* Mailbox tester31@example.com:"))}");
-
-        Console.WriteLine($"tester31 over POP3: {await Read(pop3, "tester31@example.com", "pass31")}");
-        Console.WriteLine($"tester31 over IMAP: {await Read(imap, "tester31@example.com", "pass31", "STATUS INBOX (MESSAGES)")}");
-        Console.WriteLine($"tester02 over POP3: {await Read(pop3, "tester02@example.com", "pass02")}");
-        Console.WriteLine($"ops over IMAP: {await Read(imap, "ops@example.com", "s3cret,too", "STATUS INBOX (MESSAGES)")}");
+        await UseMailboxesAsync(server, serverLog, sharedLog);
     }
 
     return 0;
 }
-finally
+
+// Forty testers; the last ten log in over IMAP only. ops has a comma in its password, so it is quoted.
+static string MailboxFileTextFor(string scenario)
 {
-    run.Delete(recursive: true);
+    return scenario switch
+    {
+        "outside" => "address,password,protocols\nops@example.com,\"s3cret,too\",imap\n\ncarol@elsewhere.org,carolpass,\n",
+        "column" => "address,pass\nann@example.com,annpass\n",
+        _ => BuildTesterMailboxFile(),
+    };
 }
 
-static CurlAuthenticationOptions Login(string user, string password) => new() { UserName = user, Password = password };
+static string BuildTesterMailboxFile()
+{
+    var csv = new StringBuilder("address,password,protocols\n");
+    for (int testerNumber = 1; testerNumber <= 40; testerNumber++)
+    {
+        bool isImapOnly = testerNumber > 30;
+        string protocols = isImapOnly ? "imap" : "";
+        csv.Append($"tester{testerNumber:00}@example.com,pass{testerNumber:00},{protocols}\n");
+    }
 
-// One read on a fresh client: the body, or the CurlException's code.
-static async Task<string> Read(string url, string user, string password, string? command = null)
+    csv.Append("ops@example.com,\"s3cret,too\",imap\n");
+    return csv.ToString();
+}
+
+static async Task UseMailboxesAsync(SurlServer server, StringWriter serverLog, TextWriter sharedLog)
+{
+    string smtpUrl = $"{server.BoundUrls[0]}";
+    string imapUrl = $"{server.BoundUrls[1]}";
+    string pop3Url = $"{server.BoundUrls[2]}";
+
+    // tester01 mails tester02; the test waits for the delivery, then reads the subject over IMAP.
+    await SendBuildReportAsync(smtpUrl);
+    var tester02Delivery = new SurlEventQuery { Kind = SurlEventKind.StoreChanged, Store = StoreKind.Mail, Name = "tester02@example.com" };
+    await server.WaitForEventAsync(tester02Delivery, TimeSpan.FromSeconds(10));
+    string subject = await ReadAsync(imapUrl + "INBOX;UID=1;SECTION=HEADER.FIELDS%20(SUBJECT)", "tester02@example.com", "pass02");
+    Console.WriteLine($"tester02 over IMAP: {subject}");
+
+    // What the log named at start: one line per mailbox, tester31's with its protocols.
+    string[] logLines = await WaitForLogLineAsync(serverLog, sharedLog, "* Mailbox tester31@example.com:");
+    Console.WriteLine($"testers in the log: {logLines.Count(line => line.StartsWith("* Mailbox tester"))}");
+    Console.WriteLine($"log: {logLines.Single(line => line.StartsWith("* Mailbox tester31@example.com:"))}");
+
+    Console.WriteLine($"tester31 over POP3: {await ReadAsync(pop3Url, "tester31@example.com", "pass31")}");
+    Console.WriteLine($"tester31 over IMAP: {await ReadAsync(imapUrl, "tester31@example.com", "pass31", "STATUS INBOX (MESSAGES)")}");
+    Console.WriteLine($"tester02 over POP3: {await ReadAsync(pop3Url, "tester02@example.com", "pass02")}");
+    Console.WriteLine($"ops over IMAP: {await ReadAsync(imapUrl, "ops@example.com", "s3cret,too", "STATUS INBOX (MESSAGES)")}");
+}
+
+static async Task SendBuildReportAsync(string smtpUrl)
 {
     await using CurlClient client = CurlClient.Create();
+    var request = new CurlRequest(HttpMethod.Put, smtpUrl + "ci.example.com")
+    {
+        Mail = new CurlMailOptions { MailFrom = "tester01@example.com", MailRecipients = ["tester02@example.com"] },
+        Authentication = LoginOf("tester01@example.com", "pass01"),
+        Body = "From: tester01@example.com\r\nTo: tester02@example.com\r\nSubject: Build 812 passed\r\n\r\nAll 40 suites passed.\r\n"u8.ToArray(),
+    };
+    await client.SendAsync(request, CancellationToken.None);
+}
+
+// Reads the log every 100 ms, at most 100 times, until a line starts with the prefix.
+static async Task<string[]> WaitForLogLineAsync(StringWriter serverLog, TextWriter sharedLog, string linePrefix)
+{
+    string[] logLines = [];
+    for (int attempt = 0; attempt < 100; attempt++)
+    {
+        if (attempt > 0)
+        {
+            await Task.Delay(100);
+        }
+
+        lock (sharedLog)
+        {
+            logLines = serverLog.ToString().Split('\n').Select(line => line.TrimEnd()).ToArray();
+        }
+
+        bool hasPrefixLine = logLines.Any(line => line.StartsWith(linePrefix));
+        if (hasPrefixLine)
+        {
+            break;
+        }
+    }
+
+    return logLines;
+}
+
+static CurlAuthenticationOptions LoginOf(string userName, string password)
+{
+    return new CurlAuthenticationOptions { UserName = userName, Password = password };
+}
+
+// One read on a fresh client: the body, or the CurlException's code.
+static async Task<string> ReadAsync(string url, string userName, string password, string? imapCommand = null)
+{
+    await using CurlClient client = CurlClient.Create();
+    var request = new CurlRequest(HttpMethod.Get, url)
+    {
+        Authentication = LoginOf(userName, password),
+        CustomRequest = imapCommand,
+    };
     try
     {
-        CurlResponse response = await client.SendAsync(
-            new CurlRequest(HttpMethod.Get, url) { Authentication = Login(user, password), CustomRequest = command }, CancellationToken.None);
+        CurlResponse response = await client.SendAsync(request, CancellationToken.None);
         await using Stream body = response.Body;
-        return (await new StreamReader(body).ReadToEndAsync()).Trim();
+        string answer = await new StreamReader(body).ReadToEndAsync();
+        return answer.Trim();
     }
     catch (CurlException refused)
     {

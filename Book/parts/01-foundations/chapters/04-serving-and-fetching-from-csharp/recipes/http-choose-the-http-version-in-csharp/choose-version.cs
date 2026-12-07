@@ -7,18 +7,20 @@
 #:package Surly.Surl.Api@0.1.16
 #:package Surly.Curl.Api@0.4.0-preview.13
 
+using System.Diagnostics;
 using System.Text;
 using Curl.Api;
 using Curl.Api.Options.Http;
 using Surl.Api;
 
-HttpVersion[] versions = args is ["upgrade"]
+bool isUpgradeCase = args is ["upgrade"];
+HttpVersion[] versions = isUpgradeCase
     ? [HttpVersion.Http2]
     : [HttpVersion.Http10, HttpVersion.Http11, HttpVersion.Http2PriorKnowledge];
 
 var options = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" }, RecordExchanges = true };
 options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
-await using var server = await SurlServer.StartAsync(options);
+await using SurlServer server = await SurlServer.StartAsync(options);
 
 foreach (HttpVersion version in versions)
 {
@@ -34,20 +36,37 @@ foreach (HttpVersion version in versions)
         await body.CopyToAsync(Stream.Null);
     }
 
-    // What the server received: the first line of the newest exchange, and an Upgrade header if any.
-    // The record can trail the client by a moment, so read it again until it holds a whole head, for up to 10 s.
+    string[] requestHead = await ReadNewestRequestHeadAsync(server);
+    string requestLine = requestHead[0];
+    string? upgradeHeader = requestHead.FirstOrDefault(
+        line => line.StartsWith("Upgrade:", StringComparison.OrdinalIgnoreCase));
+
+    string connectionNote = AsksToCloseConnection(response) ? ", Connection: close" : "";
+    string upgradeNote = upgradeHeader is null ? "" : $" ({upgradeHeader})";
+    Console.WriteLine($"{version}: answered in {response.Version}, {response.StatusCode}{connectionNote}");
+    Console.WriteLine($"  server received: {requestLine}{upgradeNote}");
+}
+
+return 0;
+
+// What the server received, as lines: the newest exchange holds the request line and any Upgrade header.
+// The record can trail the client by a moment, so read it again until it holds a whole head, for up to 10 s.
+static async Task<string[]> ReadNewestRequestHeadAsync(SurlServer server)
+{
     string received = Encoding.ASCII.GetString(server.Exchanges[^1].Received);
-    for (var waited = System.Diagnostics.Stopwatch.StartNew(); !received.Contains("\r\n\r\n") && waited.Elapsed.TotalSeconds < 10;)
+    Stopwatch waited = Stopwatch.StartNew();
+    while (!received.Contains("\r\n\r\n") && waited.Elapsed.TotalSeconds < 10)
     {
         await Task.Delay(100);
         received = Encoding.ASCII.GetString(server.Exchanges[^1].Received);
     }
 
-    string[] head = received.Split("\r\n");
-    string? upgrade = head.FirstOrDefault(l => l.StartsWith("Upgrade:", StringComparison.OrdinalIgnoreCase));
-    bool close = response.Headers.Any(h => h.Key.Equals("Connection", StringComparison.OrdinalIgnoreCase) && h.Value == "close");
-    Console.WriteLine($"{version}: answered in {response.Version}, {response.StatusCode}{(close ? ", Connection: close" : "")}");
-    Console.WriteLine($"  server received: {head[0]}{(upgrade is null ? "" : $" ({upgrade})")}");
+    return received.Split("\r\n");
 }
 
-return 0;
+static bool AsksToCloseConnection(CurlResponse response)
+{
+    return response.Headers.Any(header =>
+        header.Key.Equals("Connection", StringComparison.OrdinalIgnoreCase)
+        && header.Value == "close");
+}

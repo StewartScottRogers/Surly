@@ -16,39 +16,41 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args[0];
-bool uploadsOff = which is "uploads-off" or "nothing-written";
-bool noListing = which is "client-listing" or "server-listing";
+string scenario = args[0];
+bool shouldRefuseUploads = scenario is "uploads-off" or "nothing-written";
+bool canClientsListFolders = scenario is not ("client-listing" or "server-listing");
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it. scratch.txt is what the app uploads.
-string here = Directory.GetCurrentDirectory();
+string workingFolder = Directory.GetCurrentDirectory();
 File.WriteAllText("scratch.txt", "scratch\n");
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // surl-mcp: the stand-in, with no login, and a folder work/ holding one file the app must not remove. A client can list
 // a folder only with --list-directories; list_files, the agent's own view of the store, needs no option.
 var serverArguments = new List<string> { "--allow-anonymous" };
-if (!uploadsOff) serverArguments.Add("--allow-uploads");
-if (!noListing) serverArguments.Add("--list-directories");
+if (!shouldRefuseUploads)
+{
+    serverArguments.Add("--allow-uploads");
+}
+
+if (canClientsListFolders)
+{
+    serverArguments.Add("--list-directories");
+}
+
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "ftp://127.0.0.1:0" },
     ["arguments"] = serverArguments,
     ["files"] = new Dictionary<string, string> { ["work/keep.txt"] = "kept\n" },
 });
-string server = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string folder = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()! + "work/";
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string boundUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
+string workFolderUrl = boundUrl + "work/";
 
-switch (which)
+switch (scenario)
 {
     case "clean":
         await Upload();
@@ -58,7 +60,7 @@ switch (which)
     case "kept":
         await Upload();
         await Cleanup("a.tmp", "b.tmp");
-        Console.WriteLine($"folder holds: {string.Join(" ", await Names())}");
+        Console.WriteLine($"folder holds: {string.Join(" ", await NamesInWorkFolder())}");
         break;
     case "leaky-app":
         await Upload();
@@ -73,10 +75,10 @@ switch (which)
         await Cleanup("gone.tmp");
         break;
     case "client-listing":
-        await Curl("client listing", ["-l", folder]);
+        await RunCurl("client listing", ["-l", workFolderUrl]);
         break;
     case "server-listing":
-        Console.WriteLine($"list_files /work: {string.Join(" ", await Names())}");
+        Console.WriteLine($"list_files /work: {string.Join(" ", await NamesInWorkFolder())}");
         break;
     case "uploads-off":
         await Upload();
@@ -88,41 +90,97 @@ switch (which)
 
 return 0;
 
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
 // The app: two uploads in one curl command, as it does while it works.
-Task Upload() => Curl("app upload", ["-T", "scratch.txt", folder + "a.tmp", "-T", "scratch.txt", folder + "b.tmp"]);
+Task Upload()
+{
+    string[] uploadArguments =
+    [
+        "-T", "scratch.txt", workFolderUrl + "a.tmp",
+        "-T", "scratch.txt", workFolderUrl + "b.tmp",
+    ];
+    return RunCurl("app upload", uploadArguments);
+}
 
 // The app: -Q with a leading dash sends each command after the transfer, which is a listing of the folder, since a
 // command needs a transfer to ride on.
-Task Cleanup(params string[] names) =>
-    Curl("app cleanup", ["-l", .. names.SelectMany(n => new[] { "-Q", $"-DELE {n}" }), folder]);
+Task Cleanup(params string[] fileNames)
+{
+    IEnumerable<string> deleteArguments = fileNames.SelectMany(fileName => new[] { "-Q", $"-DELE {fileName}" });
+    return RunCurl("app cleanup", ["-l", .. deleteArguments, workFolderUrl]);
+}
 
 // The check: the names in the store, as list_files answers them, with no client and no listing option.
 async Task Check()
 {
-    string[] left = (await Names()).Where(n => n.EndsWith(".tmp")).ToArray();
-    Console.WriteLine(left.Length == 0 ? "clean" : $"leftover: {string.Join(" ", left)}");
+    string[] fileNames = await NamesInWorkFolder();
+    string[] leftoverFileNames = fileNames
+        .Where(fileName => fileName.EndsWith(".tmp"))
+        .ToArray();
+
+    if (leftoverFileNames.Length > 0)
+    {
+        Console.WriteLine($"leftover: {string.Join(" ", leftoverFileNames)}");
+        return;
+    }
+
+    Console.WriteLine("clean");
 }
 
-async Task<string[]> Names()
+async Task<string[]> NamesInWorkFolder()
 {
     CallToolResult listed = await surl.CallToolAsync("list_files", new Dictionary<string, object?>
     {
-        ["server_id"] = server, ["path"] = "/work",
+        ["server_id"] = serverId,
+        ["path"] = "/work",
     });
-    return listed.StructuredContent!.Value.GetProperty("entries").EnumerateArray()
-        .Select(e => e.GetProperty("name").GetString()!).Order(StringComparer.Ordinal).ToArray();
+    return listed.StructuredContent!.Value
+        .GetProperty("entries")
+        .EnumerateArray()
+        .Select(entry => entry.GetProperty("name").GetString()!)
+        .Order(StringComparer.Ordinal)
+        .ToArray();
 }
 
 // The curl tool runs curl's own arguments, one list item each, with no shell; -sS hides the progress meter and keeps
 // the error text. A refusal is an answer with a non-zero exitCode, not a failure of the call.
-async Task Curl(string what, string[] curlArguments)
+async Task RunCurl(string description, string[] curlArguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
         ["args"] = new[] { "-sS" }.Concat(curlArguments).ToArray(),
     });
-    JsonElement answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    JsonElement error = answer.GetProperty("standardError");
-    string said = error.ValueKind == JsonValueKind.Null ? "" : error.GetProperty("content").GetString()!.Trim();
-    Console.WriteLine($"{what}: exit {answer.GetProperty("exitCode")}{(said == "" ? "" : $" {said}")}");
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    JsonElement answer = JsonDocument.Parse(answerText).RootElement;
+    JsonElement exitCode = answer.GetProperty("exitCode");
+    string errorText = ErrorTextOf(answer);
+
+    if (errorText == "")
+    {
+        Console.WriteLine($"{description}: exit {exitCode}");
+        return;
+    }
+
+    Console.WriteLine($"{description}: exit {exitCode} {errorText}");
+}
+
+string ErrorTextOf(JsonElement answer)
+{
+    JsonElement standardError = answer.GetProperty("standardError");
+    if (standardError.ValueKind == JsonValueKind.Null)
+    {
+        return "";
+    }
+
+    return standardError.GetProperty("content").GetString()!.Trim();
 }

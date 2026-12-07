@@ -12,19 +12,25 @@ if (args.Length != 1)
     return 2;
 }
 
+string url = args[0];
+
 await using CurlClient client = CurlClient.Create();
 try
 {
-    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, args[0]), CancellationToken.None);
+    var request = new CurlRequest(HttpMethod.Get, url);
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await using Stream body = response.Body;
-    if (response.StatusCode >= 400)
+
+    bool isErrorStatus = response.StatusCode >= 400;
+    if (isErrorStatus)
     {
         // Like curl -f: an error status is reported, not printed, and the exit code is 22.
         Console.Error.WriteLine($"{response.StatusCode} {response.ReasonPhrase}");
         return 22;
     }
 
-    Console.Write(await new StreamReader(body).ReadToEndAsync());
+    var reader = new StreamReader(body);
+    Console.Write(await reader.ReadToEndAsync());
     return 0;
 }
 catch (CurlException failure)

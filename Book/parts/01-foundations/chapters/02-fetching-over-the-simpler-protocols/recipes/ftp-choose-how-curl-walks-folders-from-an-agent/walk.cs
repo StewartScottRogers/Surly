@@ -9,124 +9,212 @@
 //   missing       a missing file, and a missing folder with multicwd and nocwd
 #:package ModelContextProtocol.Core@2.4.0
 
+using System.Diagnostics;
 using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "methods";
+string scenario = args.Length > 0 ? args[0] : "methods";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
-// surl-mcp: an FTP server with four files, and a fault rule, in surl's own words, that answers 550
-// to every CWD under /locked.
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
-{
-    ["listen_urls"] = new[] { "ftp://127.0.0.1:0" },
-    ["arguments"] = new[] { "--allow-anonymous", "--fault", "error;scheme=ftp;command=CWD;path=/locked;reply=550 CWD is not allowed here" },
-    ["files"] = new Dictionary<string, string>
-    {
-        ["a/b/c/one.txt"] = "one\n",
-        ["d/e/f/two.txt"] = "two\n",
-        ["g/h/i/three.txt"] = "three\n",
-        ["locked/in/there.txt"] = "there\n",
-    },
-});
-string serverId = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+JsonElement startedServer = await StartServerWithLockedFolderAsync(surl);
+var walk = new FolderWalk(
+    surl,
+    curl,
+    serverId: startedServer.GetProperty("server_id").GetString()!,
+    serverUrl: startedServer.GetProperty("bound_urls")[0].GetString()!,
+    shouldShowClientCwd: scenario == "verbose");
 
-int lastExchange = 0;
-string lastRecord = "";
-switch (which)
+switch (scenario)
 {
     case "methods":
-        await Fetch("multicwd", ["--ftp-method", "multicwd"], "a/b/c/one.txt");
-        await Fetch("singlecwd", ["--ftp-method", "singlecwd"], "d/e/f/two.txt");
-        await Fetch("nocwd", ["--ftp-method", "nocwd"], "g/h/i/three.txt");
+        await walk.FetchAndReportAsync("multicwd", ["--ftp-method", "multicwd"], "a/b/c/one.txt");
+        await walk.FetchAndReportAsync("singlecwd", ["--ftp-method", "singlecwd"], "d/e/f/two.txt");
+        await walk.FetchAndReportAsync("nocwd", ["--ftp-method", "nocwd"], "g/h/i/three.txt");
         break;
     case "default":
-        await Fetch("default", [], "a/b/c/one.txt");
+        await walk.FetchAndReportAsync("default", [], "a/b/c/one.txt");
         break;
     case "verbose":
-        await Fetch("verbose", ["-v", "--ftp-method", "singlecwd"], "d/e/f/two.txt");
+        await walk.FetchAndReportAsync("verbose", ["-v", "--ftp-method", "singlecwd"], "d/e/f/two.txt");
         break;
     case "locked":
-        await Fetch("multicwd", ["--ftp-method", "multicwd"], "locked/in/there.txt");
-        Console.WriteLine(lastRecord.Split("\r\n").First(line => line.StartsWith("550")));
-        await Fetch("singlecwd", ["--ftp-method", "singlecwd"], "locked/in/there.txt");
-        await Fetch("nocwd", ["--ftp-method", "nocwd"], "locked/in/there.txt");
+        string serverReplies = await walk.FetchAndReportAsync("multicwd", ["--ftp-method", "multicwd"], "locked/in/there.txt");
+        Console.WriteLine(serverReplies.Split("\r\n").First(line => line.StartsWith("550")));
+        await walk.FetchAndReportAsync("singlecwd", ["--ftp-method", "singlecwd"], "locked/in/there.txt");
+        await walk.FetchAndReportAsync("nocwd", ["--ftp-method", "nocwd"], "locked/in/there.txt");
         break;
     case "missing":
-        await Fetch("missing file", ["--ftp-method", "multicwd"], "a/b/c/nope.txt");
-        await Fetch("missing folder, multicwd", ["--ftp-method", "multicwd"], "a/nope/x.txt");
-        await Fetch("missing folder, nocwd", ["--ftp-method", "nocwd"], "a/nope/x.txt");
+        await walk.FetchAndReportAsync("missing file", ["--ftp-method", "multicwd"], "a/b/c/nope.txt");
+        await walk.FetchAndReportAsync("missing folder, multicwd", ["--ftp-method", "multicwd"], "a/nope/x.txt");
+        await walk.FetchAndReportAsync("missing folder, nocwd", ["--ftp-method", "nocwd"], "a/nope/x.txt");
         break;
 }
 
 return 0;
 
-// One curl-mcp call, then the path commands the newest exchange of the server holds.
-async Task Fetch(string label, string[] options, string path)
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
 {
-    // -s keeps curl's progress meter out of the answer.
-    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
+    var transportOptions = new StdioClientTransportOptions
     {
-        ["args"] = options.Prepend("-s").Append(url + path).ToArray(),
-    });
-    JsonElement answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-
-    JsonElement exchange = (await RecordedAsync(EndsWithReply, lastExchange)).GetProperty("exchanges").EnumerateArray().Last();
-    lastExchange = exchange.GetProperty("exchange_id").GetInt32();
-    var chunks = exchange.GetProperty("chunks").EnumerateArray().ToList();
-    string commands = string.Join(", ", chunks
-        .Where(chunk => chunk.GetProperty("direction").GetString() == "received")
-        .Select(chunk => chunk.GetProperty("data").GetString()!.TrimEnd('\r', '\n'))
-        .Where(line => line.StartsWith("CWD ") || line.StartsWith("SIZE ") || line.StartsWith("RETR ")));
-    lastRecord = string.Concat(chunks
-        .Where(chunk => chunk.GetProperty("direction").GetString() == "sent")
-        .Select(chunk => chunk.GetProperty("data").GetString()));
-
-    if (which == "verbose")
-    {
-        string stderr = answer.GetProperty("standardError").GetProperty("content").GetString()!;
-        Console.WriteLine(stderr.Split('\n').Select(line => line.TrimEnd('\r')).First(line => line.StartsWith("> CWD", StringComparison.Ordinal)));
-    }
-
-    Console.WriteLine($"{label}: {commands} -> exit {answer.GetProperty("exitCode")}, {answer.GetProperty("standardOutput").GetProperty("content").GetString()!.TrimEnd()}");
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
 }
 
-// get_exchanges, asked again until the record holds what ready looks for and two answers 100 ms apart
-// agree: the server's record can trail curl by a moment. At most 10 s, then the last answer.
-async Task<JsonElement> RecordedAsync(Func<JsonElement, bool> ready, int after = 0)
+// surl-mcp: an FTP server with four files, and a fault rule, in surl's own words, that answers 550
+// to every CWD under /locked.
+static async Task<JsonElement> StartServerWithLockedFolderAsync(McpClient surl)
 {
-    JsonElement last = default;
-    for (var waited = System.Diagnostics.Stopwatch.StartNew(); waited.Elapsed.TotalSeconds < 10; await Task.Delay(100))
+    var filesByPath = new Dictionary<string, string>
     {
-        CallToolResult result = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = serverId, ["after_exchange_id"] = after });
-        JsonElement answer = result.StructuredContent!.Value.Clone();
-        if (ready(answer) && last.ValueKind != JsonValueKind.Undefined && answer.GetRawText() == last.GetRawText())
+        ["a/b/c/one.txt"] = "one\n",
+        ["d/e/f/two.txt"] = "two\n",
+        ["g/h/i/three.txt"] = "three\n",
+        ["locked/in/there.txt"] = "there\n",
+    };
+    string[] surlArguments =
+    [
+        "--allow-anonymous",
+        "--fault", "error;scheme=ftp;command=CWD;path=/locked;reply=550 CWD is not allowed here",
+    ];
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "ftp://127.0.0.1:0" },
+        ["arguments"] = surlArguments,
+        ["files"] = filesByPath,
+    });
+    return started.StructuredContent!.Value;
+}
+
+// One FTP server, fetched from by curl-mcp, its exchanges read back from surl-mcp one at a time.
+sealed class FolderWalk(McpClient surl, McpClient curl, string serverId, string serverUrl, bool shouldShowClientCwd)
+{
+    private int lastExchangeId;
+
+    // One curl-mcp call, then the path commands the newest exchange of the server holds.
+    // Returns everything the server sent in that exchange.
+    public async Task<string> FetchAndReportAsync(string label, string[] curlOptions, string path)
+    {
+        // -s keeps curl's progress meter out of the answer.
+        string[] curlArguments = curlOptions
+            .Prepend("-s")
+            .Append(serverUrl + path)
+            .ToArray();
+        CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
+        JsonElement answer = ReadJsonAnswer(result);
+
+        JsonElement exchange = await ReadNewestExchangeAsync();
+        lastExchangeId = exchange.GetProperty("exchange_id").GetInt32();
+        List<JsonElement> chunks = exchange.GetProperty("chunks").EnumerateArray().ToList();
+
+        if (shouldShowClientCwd)
         {
-            return answer;
+            Console.WriteLine(FindClientCwdLine(answer));
         }
 
-        last = answer;
+        string exitCode = answer.GetProperty("exitCode").GetRawText();
+        string fileText = answer.GetProperty("standardOutput").GetProperty("content").GetString()!.TrimEnd();
+        Console.WriteLine($"{label}: {ListPathCommands(chunks)} -> exit {exitCode}, {fileText}");
+        return JoinSentData(chunks);
     }
 
-    return last;
-}
+    private async Task<JsonElement> ReadNewestExchangeAsync()
+    {
+        JsonElement recorded = await ReadSettledRecordAsync();
+        return recorded
+            .GetProperty("exchanges")
+            .EnumerateArray()
+            .Last();
+    }
 
-// True once the newest exchange ends with something the server sent, as every finished exchange here does.
-static bool EndsWithReply(JsonElement answer) =>
-    answer.GetProperty("exchanges").EnumerateArray().LastOrDefault() is { ValueKind: JsonValueKind.Object } newest
-    && newest.GetProperty("chunks").EnumerateArray().LastOrDefault() is { ValueKind: JsonValueKind.Object } final
-    && final.GetProperty("direction").GetString() == "sent";
+    // get_exchanges, asked again until the newest exchange ends with a reply and two answers 100 ms apart
+    // agree: the server's record can trail curl by a moment. At most 10 s, then the last answer.
+    private async Task<JsonElement> ReadSettledRecordAsync()
+    {
+        JsonElement previousAnswer = default;
+        var waited = Stopwatch.StartNew();
+        while (waited.Elapsed.TotalSeconds < 10)
+        {
+            JsonElement answer = await ReadExchangesAfterLastAsync();
+            bool hasPreviousAnswer = previousAnswer.ValueKind is not JsonValueKind.Undefined;
+            bool isSettled = hasPreviousAnswer && answer.GetRawText() == previousAnswer.GetRawText();
+            if (EndsWithReply(answer) && isSettled)
+            {
+                return answer;
+            }
+
+            previousAnswer = answer;
+            await Task.Delay(100);
+        }
+
+        return previousAnswer;
+    }
+
+    private async Task<JsonElement> ReadExchangesAfterLastAsync()
+    {
+        CallToolResult result = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
+        {
+            ["server_id"] = serverId,
+            ["after_exchange_id"] = lastExchangeId,
+        });
+        return result.StructuredContent!.Value.Clone();
+    }
+
+    // True once the newest exchange ends with something the server sent, as every finished exchange here does.
+    private static bool EndsWithReply(JsonElement answer)
+    {
+        JsonElement newestExchange = answer.GetProperty("exchanges").EnumerateArray().LastOrDefault();
+        if (newestExchange.ValueKind is not JsonValueKind.Object)
+        {
+            return false;
+        }
+
+        JsonElement finalChunk = newestExchange.GetProperty("chunks").EnumerateArray().LastOrDefault();
+        return finalChunk.ValueKind is JsonValueKind.Object
+            && finalChunk.GetProperty("direction").GetString() == "sent";
+    }
+
+    // The path commands the server received, in order: CWD with its argument, SIZE and RETR with theirs.
+    private static string ListPathCommands(List<JsonElement> chunks)
+    {
+        IEnumerable<string> pathCommands = chunks
+            .Where(chunk => chunk.GetProperty("direction").GetString() == "received")
+            .Select(chunk => chunk.GetProperty("data").GetString()!.TrimEnd('\r', '\n'))
+            .Where(IsPathCommand);
+        return string.Join(", ", pathCommands);
+    }
+
+    private static bool IsPathCommand(string line) =>
+        line.StartsWith("CWD ") || line.StartsWith("SIZE ") || line.StartsWith("RETR ");
+
+    private static string JoinSentData(List<JsonElement> chunks)
+    {
+        IEnumerable<string?> sentData = chunks
+            .Where(chunk => chunk.GetProperty("direction").GetString() == "sent")
+            .Select(chunk => chunk.GetProperty("data").GetString());
+        return string.Concat(sentData);
+    }
+
+    // curl -v writes the commands it sends to standard error, each after "> ".
+    private static string FindClientCwdLine(JsonElement answer)
+    {
+        string standardError = answer.GetProperty("standardError").GetProperty("content").GetString()!;
+        return standardError
+            .Split('\n')
+            .Select(line => line.TrimEnd('\r'))
+            .First(line => line.StartsWith("> CWD", StringComparison.Ordinal));
+    }
+
+    private static JsonElement ReadJsonAnswer(CallToolResult result)
+    {
+        string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+        return JsonDocument.Parse(answerText).RootElement;
+    }
+}

@@ -17,129 +17,188 @@
 
 using System.Collections.Concurrent;
 using System.Text;
+using System.Text.RegularExpressions;
 using Curl.Api;
 using Curl.Api.Errors;
 using Surl.Api;
 using Surl.Output;
 using Surl.Protocol.Abstractions;
 
-string mode = args.Length > 0 ? args[0] : "three";
+string caseName = args.Length > 0 ? args[0] : "three";
 
 // SMTP on a free port for example.com: the app's mailbox and one for each person who might be named.
-var log = new StringWriter();
-var options = new SurlServerOptions { ListenUrls = { "smtp://127.0.0.1:0" }, Log = log, LogLevel = LogLevel.Verbose };
-options.MailDomains.Add("example.com");
-foreach (string name in new[] { "app", "ann", "bob", "cy", "dee", "fay", "gus", "hal", "ivy" })
-{
-    options.Mailboxes.Add($"{name}@example.com:{name}pass");
-}
+var serverLog = new StringWriter();
+await using SurlServer server = await SurlServer.StartAsync(CreateServerOptions(serverLog));
 
-await using SurlServer server = await SurlServer.StartAsync(options);
-
-// Who the app names, and which mailbox is the last one to be filled.
-(string[] to, string last, bool allowFails) = mode switch
-{
-    "refused" or "refused-none" => (new[] { "dee@example.com", "carol@elsewhere.org" }, "", false),
-    "allowfails" => (new[] { "fay@example.com", "carol@elsewhere.org" }, "fay@example.com", true),
-    "unknown" => (new[] { "gus@example.com", "nobody@example.com" }, "gus@example.com", false),
-    "twice" => (new[] { "hal@example.com", "hal@example.com", "ivy@example.com" }, "ivy@example.com", false),
-    _ => (new[] { "ann@example.com", "bob@example.com", "cy@example.com" }, "cy@example.com", false),
-};
+RecipientPlan plan = ChooseRecipients(caseName);
 
 // Delivery is asynchronous: every delivery is an event, and the program waits for the last one, with a bound.
-var deliveries = new ConcurrentQueue<string>();
-var lastDelivered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-using IDisposable watching = server.OnEvent(
-    new SurlEventQuery { Kind = SurlEventKind.StoreChanged, Store = StoreKind.Mail },
-    (e, cancellationToken) =>
+var deliveredMailboxes = new ConcurrentQueue<string>();
+var lastDelivery = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+var mailDeliveries = new SurlEventQuery { Kind = SurlEventKind.StoreChanged, Store = StoreKind.Mail };
+using IDisposable watching = server.OnEvent(mailDeliveries, (serverEvent, cancellationToken) =>
+{
+    string mailboxName = ((StoreChangedEvent)serverEvent).Name;
+    deliveredMailboxes.Enqueue(mailboxName);
+    if (IsMailboxOf(plan.LastToBeFilled, mailboxName))
     {
-        string name = ((StoreChangedEvent)e).Name;
-        deliveries.Enqueue(name);
-        if (last != "" && name.StartsWith(last + "/"))
-        {
-            lastDelivered.TrySetResult();
-        }
+        lastDelivery.TrySetResult();
+    }
 
-        return ValueTask.CompletedTask;
-    });
+    return ValueTask.CompletedTask;
+});
 
-// The app: one message, one envelope with every recipient, logged in as app@example.com.
 await using CurlClient client = CurlClient.Create();
-var send = new CurlRequest(HttpMethod.Put, $"{server.BoundUrl}example.com")
-{
-    Authentication = new CurlAuthenticationOptions { UserName = "app@example.com", Password = "apppass" },
-    Mail = new CurlMailOptions { MailFrom = "app@example.com", MailRecipients = to, MailRecipientAllowFails = allowFails },
-    Body = CurlContent.FromStream(new MemoryStream(Encoding.ASCII.GetBytes(
-        "From: app@example.com\r\nTo: ann@example.com\r\nSubject: Maintenance on Saturday\r\n\r\nThe system is down from 02:00 to 04:00.\r\n"))),
-};
-try
-{
-    CurlResponse sent = await client.SendAsync(send, CancellationToken.None);
-    await sent.Body.DisposeAsync();
-    Console.WriteLine($"SMTP {sent.StatusCode}");
-}
-catch (CurlException refused)
-{
-    Console.WriteLine($"refused: curl error {(int)refused.Code} {refused.Code}: {refused.Message}");
-}
+await SendNoticeAsync(client, server, plan);
 
-if (last != "")
+bool isDeliveryExpected = plan.LastToBeFilled is not null;
+if (isDeliveryExpected)
 {
-    if (await Task.WhenAny(lastDelivered.Task, Task.Delay(TimeSpan.FromSeconds(10))) != lastDelivered.Task)
+    bool hasLastArrived = await HasCompletedWithinAsync(lastDelivery.Task, TimeSpan.FromSeconds(10));
+    if (!hasLastArrived)
     {
-        Console.WriteLine($"no delivery to {last} within 10 s");
+        Console.WriteLine($"no delivery to {plan.LastToBeFilled} within 10 s");
         return 1;
     }
 
-    Console.WriteLine($"delivered: {string.Join(", ", deliveries.Order())}");
+    Console.WriteLine($"delivered: {string.Join(", ", deliveredMailboxes.Order())}");
 }
 
 // The test: what each mailbox holds, read from the store with no client.
-switch (mode)
+switch (caseName)
 {
     case "header":
-        SurlMailMessage copy = await server.Mail.ReadMessageAsync("bob@example.com", "INBOX", 1);
-        Console.WriteLine(Encoding.ASCII.GetString(copy.Bytes.Span).Split("\r\n").First(l => l.StartsWith("To: ")));
+        Console.WriteLine(await ReadToFieldAsync(server, "bob@example.com"));
         break;
     case "log":
-        // The log line can trail the delivery by a moment: look again until it is there, for up to 10 s.
-        const string storedLine = @"Message stored: \d+ bytes for 3 recipients";
-        DateTime deadline = DateTime.UtcNow.AddSeconds(10);
-        while (!System.Text.RegularExpressions.Regex.IsMatch(log.ToString(), storedLine) && DateTime.UtcNow < deadline)
-        {
-            await Task.Delay(100);
-        }
-
-        int stored = System.Text.RegularExpressions.Regex.Matches(log.ToString(), storedLine).Count;
-        Console.WriteLine($"stored once for 3 recipients: {stored}");
+        int storedLineCount = await CountStoredLinesAsync(serverLog);
+        Console.WriteLine($"stored once for 3 recipients: {storedLineCount}");
         break;
     case "login":
         // The login is logged before the server answers it, so the line is there once the send is over.
-        Console.WriteLine(System.Text.RegularExpressions.Regex.Match(log.ToString(), @"Login accepted: \S+ \S+").Value);
+        Console.WriteLine(Regex.Match(serverLog.ToString(), @"Login accepted: \S+ \S+").Value);
         break;
-    case "refused" or "refused-none":
-        if (mode == "refused-none")
-        {
-            Console.WriteLine($"dee@example.com holds {await Count("dee@example.com")}");
-        }
-
+    case "refused":
+        break;
+    case "refused-none":
+        await ReportWhatEachHoldsAsync(server, ["dee@example.com"]);
         break;
     case "allowfails" or "unknown":
-        Console.WriteLine($"{to[0]} holds {await Count(to[0])}");
+        await ReportWhatEachHoldsAsync(server, [plan.Recipients[0]]);
         break;
     case "twice":
-        Console.WriteLine($"hal@example.com holds {await Count("hal@example.com")}");
-        Console.WriteLine($"ivy@example.com holds {await Count("ivy@example.com")}");
+        await ReportWhatEachHoldsAsync(server, ["hal@example.com", "ivy@example.com"]);
         break;
     default:
-        foreach (string owner in to)
-        {
-            Console.WriteLine($"{owner} holds {await Count(owner)}");
-        }
-
+        await ReportWhatEachHoldsAsync(server, plan.Recipients);
         break;
 }
 
 return 0;
 
-async Task<int> Count(string owner) => (await server.Mail.ListMessagesAsync(owner, "INBOX")).Messages.Count;
+static SurlServerOptions CreateServerOptions(StringWriter serverLog)
+{
+    var options = new SurlServerOptions
+    {
+        ListenUrls = { "smtp://127.0.0.1:0" },
+        Log = serverLog,
+        LogLevel = LogLevel.Verbose,
+    };
+    options.MailDomains.Add("example.com");
+    string[] people = ["app", "ann", "bob", "cy", "dee", "fay", "gus", "hal", "ivy"];
+    foreach (string name in people)
+    {
+        options.Mailboxes.Add($"{name}@example.com:{name}pass");
+    }
+
+    return options;
+}
+
+// Who the app names, and which mailbox is the last one to be filled (none, when the send is refused).
+static RecipientPlan ChooseRecipients(string caseName) => caseName switch
+{
+    "refused" or "refused-none" => new(["dee@example.com", "carol@elsewhere.org"], LastToBeFilled: null, ShouldAllowRefusedRecipients: false),
+    "allowfails" => new(["fay@example.com", "carol@elsewhere.org"], "fay@example.com", ShouldAllowRefusedRecipients: true),
+    "unknown" => new(["gus@example.com", "nobody@example.com"], "gus@example.com", ShouldAllowRefusedRecipients: false),
+    "twice" => new(["hal@example.com", "hal@example.com", "ivy@example.com"], "ivy@example.com", ShouldAllowRefusedRecipients: false),
+    _ => new(["ann@example.com", "bob@example.com", "cy@example.com"], "cy@example.com", ShouldAllowRefusedRecipients: false),
+};
+
+// An event names the mailbox, then the folder and UID: ann@example.com/INBOX/;UID=1.
+static bool IsMailboxOf(string? owner, string mailboxName)
+{
+    if (owner is null)
+    {
+        return false;
+    }
+
+    return mailboxName.StartsWith(owner + "/");
+}
+
+// The app: one message, one envelope with every recipient, logged in as app@example.com.
+static async Task SendNoticeAsync(CurlClient client, SurlServer server, RecipientPlan plan)
+{
+    byte[] notice = Encoding.ASCII.GetBytes(
+        "From: app@example.com\r\nTo: ann@example.com\r\nSubject: Maintenance on Saturday\r\n\r\nThe system is down from 02:00 to 04:00.\r\n");
+    var send = new CurlRequest(HttpMethod.Put, $"{server.BoundUrl}example.com")
+    {
+        Authentication = new CurlAuthenticationOptions { UserName = "app@example.com", Password = "apppass" },
+        Mail = new CurlMailOptions
+        {
+            MailFrom = "app@example.com",
+            MailRecipients = plan.Recipients,
+            MailRecipientAllowFails = plan.ShouldAllowRefusedRecipients,
+        },
+        Body = CurlContent.FromStream(new MemoryStream(notice)),
+    };
+
+    try
+    {
+        CurlResponse sent = await client.SendAsync(send, CancellationToken.None);
+        await sent.Body.DisposeAsync();
+        Console.WriteLine($"SMTP {sent.StatusCode}");
+    }
+    catch (CurlException refused)
+    {
+        Console.WriteLine($"refused: curl error {(int)refused.Code} {refused.Code}: {refused.Message}");
+    }
+}
+
+static async Task<bool> HasCompletedWithinAsync(Task task, TimeSpan bound)
+{
+    Task firstToFinish = await Task.WhenAny(task, Task.Delay(bound));
+    return firstToFinish == task;
+}
+
+static async Task<string> ReadToFieldAsync(SurlServer server, string owner)
+{
+    SurlMailMessage copy = await server.Mail.ReadMessageAsync(owner, "INBOX", 1);
+    string text = Encoding.ASCII.GetString(copy.Bytes.Span);
+    return text
+        .Split("\r\n")
+        .First(line => line.StartsWith("To: "));
+}
+
+// The log line can trail the delivery by a moment: look again until it is there, for up to 10 s.
+static async Task<int> CountStoredLinesAsync(StringWriter serverLog)
+{
+    const string storedLine = @"Message stored: \d+ bytes for 3 recipients";
+    DateTime deadline = DateTime.UtcNow.AddSeconds(10);
+    while (!Regex.IsMatch(serverLog.ToString(), storedLine) && DateTime.UtcNow < deadline)
+    {
+        await Task.Delay(100);
+    }
+
+    return Regex.Matches(serverLog.ToString(), storedLine).Count;
+}
+
+static async Task ReportWhatEachHoldsAsync(SurlServer server, IEnumerable<string> owners)
+{
+    foreach (string owner in owners)
+    {
+        SurlMessagePage inbox = await server.Mail.ListMessagesAsync(owner, "INBOX");
+        Console.WriteLine($"{owner} holds {inbox.Messages.Count}");
+    }
+}
+
+record RecipientPlan(string[] Recipients, string? LastToBeFilled, bool ShouldAllowRefusedRecipients);

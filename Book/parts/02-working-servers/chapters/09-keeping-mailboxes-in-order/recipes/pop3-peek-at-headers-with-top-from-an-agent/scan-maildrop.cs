@@ -15,125 +15,184 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "scan";
+const string Owner = "ann@example.com";
+const string OwnerCredentials = "ann@example.com:annpass";
+string caseName = args.Length > 0 ? args[0] : "scan";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
-// POP3 on a free port, example.com, one mailbox.
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
-{
-    ["listen_urls"] = new[] { "pop3://127.0.0.1:0" },
-    ["arguments"] = new[] { "--mail-domain", "example.com", "--mailbox", "ann@example.com:annpass" },
-});
-string id = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string pop3 = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+JsonElement startedServer = await StartPop3ServerAsync(surl);
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string pop3Url = startedServer.GetProperty("bound_urls")[0].GetString()!;
 
-// Three orders, then a bounded wait for the delivery event of the third.
-foreach (string subject in new[] { "Order 1 shipped", "Order 2 delayed", "Order 3 shipped" })
-{
-    await surl.CallToolAsync("seed_mail", new Dictionary<string, object?>
-    {
-        ["server_id"] = id, ["to"] = "ann@example.com",
-        ["message"] = $"From: shop@example.com\r\nTo: ann@example.com\r\nSubject: {subject}\r\n\r\nFirst line.\r\nSecond line.\r\n",
-    });
-}
-
-CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
-{
-    ["server_id"] = id, ["kinds"] = new[] { "store_changed" }, ["store"] = "mail",
-    ["name"] = "ann@example.com/INBOX/;UID=3", ["timeout_ms"] = 10000,
-});
-if (!waited.StructuredContent!.Value.TryGetProperty("event", out _))
+bool hasThirdArrived = await SeedOrdersAsync();
+if (!hasThirdArrived)
 {
     Console.WriteLine("the third message never arrived");
     return 1;
 }
 
-if (which == "missing")
+switch (caseName)
 {
-    JsonElement failed = await Curl("-u", "ann@example.com:annpass", "-X", "TOP 9 0", pop3);
-    Console.WriteLine($"TOP 9 0: curl exit {failed.GetProperty("exitCode")}: {Err(failed)}");
-    return 1;
+    case "missing":
+        await ReportMissingMessageAsync();
+        return 1;
+    case "lines":
+        await ShowFirstTwoBodyLinesAsync();
+        return 0;
+    case "whole":
+        await CompareTopWithRetrieveAsync();
+        return 0;
+    case "one-id":
+        await ShowSingleUniqueIdAsync();
+        return 0;
+    case "same-session":
+        await ListInSessionThatDeletedAsync();
+        return 0;
+    case "after-delete":
+        // DELE takes effect when the session ends; the next session numbers the messages again.
+        await RunCurlAsync("-u", OwnerCredentials, "-X", "DELE 1", pop3Url);
+        Console.WriteLine("deleted message 1");
+        break;
 }
 
-if (which == "lines")
+string delayedMessageNumber = await FindDelayedOrderByHeadersAsync();
+
+// Only the chosen message is retrieved in full: a POP3 URL ending in its number is RETR.
+string fullMessage = await ReadCurlOutputAsync("-u", OwnerCredentials, pop3Url + delayedMessageNumber);
+string firstBodyLine = fullMessage.Split("\r\n\r\n")[1].Split("\r\n")[0];
+Console.WriteLine($"retrieved {delayedMessageNumber}: {firstBodyLine}");
+return 0;
+
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
 {
-    // TOP 2 2: the header, the blank line, and the first two lines of the body.
-    string top = Out(await Curl("-u", "ann@example.com:annpass", "-X", "TOP 2 2", pop3));
-    Console.Write($"TOP 2 2 body:\n{top.Split("\r\n\r\n")[1].Replace("\r\n", "\n")}");
-    return 0;
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
 }
 
-if (which == "whole")
+// POP3 on a free port, example.com, one mailbox.
+static async Task<JsonElement> StartPop3ServerAsync(McpClient surl)
 {
-    // More lines than the body has: TOP answers the whole message, the same bytes as retrieving it.
-    string top = Out(await Curl("-u", "ann@example.com:annpass", "-X", "TOP 2 99", pop3));
-    string whole = Out(await Curl("-u", "ann@example.com:annpass", pop3 + "2"));
-    Console.WriteLine($"TOP 2 99: {top.Length} characters; retrieved 2: {whole.Length}; same: {top == whole}");
-    return 0;
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "pop3://127.0.0.1:0" },
+        ["arguments"] = new[] { "--mail-domain", "example.com", "--mailbox", OwnerCredentials },
+    });
+    return started.StructuredContent!.Value;
 }
 
-if (which == "one-id")
+// Three orders, then a bounded wait for the delivery event of the third.
+async Task<bool> SeedOrdersAsync()
 {
-    // UIDL with a number answers on its status line, which curl does not print; -v shows it.
-    JsonElement one = await Curl("-v", "-u", "ann@example.com:annpass", "-X", "UIDL 2", pop3);
-    string reply = one.GetProperty("standardError").GetProperty("content").GetString()!
-        .Split('\n').Select(l => l.Trim()).First(l => l.StartsWith("< +OK 2 "));
-    Console.WriteLine($"UIDL 2: standard output {Out(one).Length} characters; -v {reply}");
-    return 0;
-}
+    string[] subjects = ["Order 1 shipped", "Order 2 delayed", "Order 3 shipped"];
+    foreach (string subject in subjects)
+    {
+        await surl.CallToolAsync("seed_mail", new Dictionary<string, object?>
+        {
+            ["server_id"] = serverId,
+            ["to"] = Owner,
+            ["message"] = $"From: shop@example.com\r\nTo: {Owner}\r\nSubject: {subject}\r\n\r\nFirst line.\r\nSecond line.\r\n",
+        });
+    }
 
-if (which == "same-session")
-{
-    // --next keeps one session: after DELE 1, UIDL still lists 2 and 3 under their old numbers.
-    string listed = Out(await Curl("-u", "ann@example.com:annpass", "-X", "DELE 1", pop3, "--next", "-u", "ann@example.com:annpass", "-X", "UIDL", pop3));
-    Console.Write($"same session:\n{listed.Replace("\r\n", "\n")}");
-    return 0;
-}
-
-if (which == "after-delete")
-{
-    // DELE takes effect when the session ends; the next session numbers the messages again.
-    await Curl("-u", "ann@example.com:annpass", "-X", "DELE 1", pop3);
-    Console.WriteLine("deleted message 1");
+    CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "store_changed" },
+        ["store"] = "mail",
+        ["name"] = $"{Owner}/INBOX/;UID=3",
+        ["timeout_ms"] = 10_000,
+    });
+    return waited.StructuredContent!.Value.TryGetProperty("event", out _);
 }
 
 // The scan: UIDL for the numbers and unique IDs, then TOP n 0 for each header.
-string wanted = "";
-foreach (string line in Out(await Curl("-u", "ann@example.com:annpass", "-X", "UIDL", pop3)).Split("\r\n", StringSplitOptions.RemoveEmptyEntries))
+async Task<string> FindDelayedOrderByHeadersAsync()
 {
-    string number = line.Split(' ')[0];
-    string header = Out(await Curl("-u", "ann@example.com:annpass", "-X", $"TOP {number} 0", pop3));
-    string subject = header.Split("\r\n").Single(h => h.StartsWith("Subject: "));
-    Console.WriteLine($"{line}: {subject}");
-    if (subject.EndsWith("delayed"))
+    string uniqueIdListing = await ReadCurlOutputAsync("-u", OwnerCredentials, "-X", "UIDL", pop3Url);
+    string[] uniqueIdLines = uniqueIdListing.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+    string wantedNumber = "";
+    foreach (string uniqueIdLine in uniqueIdLines)
     {
-        wanted = number;
+        string messageNumber = uniqueIdLine.Split(' ')[0];
+        string header = await ReadCurlOutputAsync("-u", OwnerCredentials, "-X", $"TOP {messageNumber} 0", pop3Url);
+        string subjectLine = header.Split("\r\n").Single(line => line.StartsWith("Subject: "));
+        Console.WriteLine($"{uniqueIdLine}: {subjectLine}");
+        if (subjectLine.EndsWith("delayed"))
+        {
+            wantedNumber = messageNumber;
+        }
     }
+
+    return wantedNumber;
 }
 
-// Only the chosen message is retrieved in full: a POP3 URL ending in its number is RETR.
-string full = Out(await Curl("-u", "ann@example.com:annpass", pop3 + wanted));
-Console.WriteLine($"retrieved {wanted}: {full.Split("\r\n\r\n")[1].Split("\r\n")[0]}");
-return 0;
+async Task ReportMissingMessageAsync()
+{
+    JsonElement failed = await RunCurlAsync("-u", OwnerCredentials, "-X", "TOP 9 0", pop3Url);
+    string standardError = failed.GetProperty("standardError").GetProperty("content").GetString()!.Trim();
+    Console.WriteLine($"TOP 9 0: curl exit {failed.GetProperty("exitCode")}: {standardError}");
+}
 
-string Out(JsonElement answer) => answer.GetProperty("standardOutput").GetProperty("content").GetString()!;
-string Err(JsonElement answer) => answer.GetProperty("standardError").GetProperty("content").GetString()!.Trim();
+// TOP 2 2: the header, the blank line, and the first two lines of the body.
+async Task ShowFirstTwoBodyLinesAsync()
+{
+    string topAnswer = await ReadCurlOutputAsync("-u", OwnerCredentials, "-X", "TOP 2 2", pop3Url);
+    string bodyLines = topAnswer.Split("\r\n\r\n")[1];
+    Console.Write($"TOP 2 2 body:\n{bodyLines.Replace("\r\n", "\n")}");
+}
+
+// More lines than the body has: TOP answers the whole message, the same bytes as retrieving it.
+async Task CompareTopWithRetrieveAsync()
+{
+    string topAnswer = await ReadCurlOutputAsync("-u", OwnerCredentials, "-X", "TOP 2 99", pop3Url);
+    string wholeMessage = await ReadCurlOutputAsync("-u", OwnerCredentials, pop3Url + "2");
+    bool isSameMessage = topAnswer == wholeMessage;
+    Console.WriteLine($"TOP 2 99: {topAnswer.Length} characters; retrieved 2: {wholeMessage.Length}; same: {isSameMessage}");
+}
+
+// UIDL with a number answers on its status line, which curl does not print; -v shows it.
+async Task ShowSingleUniqueIdAsync()
+{
+    JsonElement answer = await RunCurlAsync("-v", "-u", OwnerCredentials, "-X", "UIDL 2", pop3Url);
+    string standardError = answer.GetProperty("standardError").GetProperty("content").GetString()!;
+    string statusLine = standardError
+        .Split('\n')
+        .Select(line => line.Trim())
+        .First(line => line.StartsWith("< +OK 2 "));
+    Console.WriteLine($"UIDL 2: standard output {StandardOutput(answer).Length} characters; -v {statusLine}");
+}
+
+// --next keeps one session: after DELE 1, UIDL still lists 2 and 3 under their old numbers.
+async Task ListInSessionThatDeletedAsync()
+{
+    string listing = await ReadCurlOutputAsync("-u", OwnerCredentials, "-X", "DELE 1", pop3Url, "--next", "-u", OwnerCredentials, "-X", "UIDL", pop3Url);
+    Console.Write($"same session:\n{listing.Replace("\r\n", "\n")}");
+}
+
+async Task<string> ReadCurlOutputAsync(params string[] curlArguments)
+{
+    JsonElement answer = await RunCurlAsync(curlArguments);
+    return StandardOutput(answer);
+}
+
+// Untrimmed: the message lengths compared above include the last line's ending.
+static string StandardOutput(JsonElement curlAnswer) =>
+    curlAnswer.GetProperty("standardOutput").GetProperty("content").GetString()!;
 
 // The curl tool runs curl's own arguments and answers in text that is JSON; -s -S keeps only errors.
-async Task<JsonElement> Curl(params string[] arguments)
+async Task<JsonElement> RunCurlAsync(params string[] curlArguments)
 {
-    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = arguments.Prepend("-S").Prepend("-s").ToArray() });
-    return JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement.Clone();
+    string[] quietArguments = ["-s", "-S", .. curlArguments];
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = quietArguments });
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerText).RootElement.Clone();
 }

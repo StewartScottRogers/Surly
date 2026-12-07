@@ -15,10 +15,15 @@ using Curl.Api;
 using Surl.Api;
 using Surl.Protocol.Abstractions;
 
-string which = args.Length > 0 ? args[0] : "status";
+string scenario = args.Length > 0 ? args[0] : "status";
+bool shouldPrintEachResponse = scenario is "status" or "404" or "unread";
 
 // The back end's files: prices, stock, and exchange rates in a folder of their own.
-var options = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" }, RecordExchanges = true };
+var options = new SurlServerOptions
+{
+    ListenUrls = { "http://127.0.0.1:0" },
+    RecordExchanges = true,
+};
 options.Files["prices.json"] = """{"widget":4.5}"""u8.ToArray();
 options.Files["stock.json"] = """{"widget":12}"""u8.ToArray();
 options.Files["rates/eur.json"] = """{"eur":0.92}"""u8.ToArray();
@@ -29,45 +34,80 @@ await using CurlClient client = CurlClient.Create();
 
 // The override: asked only at HTTP requests under /rates, at the command stage, and it always
 // answers the same fault. The scope does the choosing; the decision needs no if.
-string reply = which switch { "404" => "404", "unread" => "abc", _ => "503" };
-var asked = new ConcurrentQueue<string>();
-string id = server.Faults.AddOverride(
-    new SurlFaultScope { Scheme = "http", Path = "/rates", Stage = FaultStage.Command },
+string faultAnswer = scenario switch
+{
+    "404" => "404",
+    "unread" => "abc",
+    _ => "503",
+};
+var questionsAsked = new ConcurrentQueue<string>();
+var ratesScope = new SurlFaultScope { Scheme = "http", Path = "/rates", Stage = FaultStage.Command };
+string overrideId = server.Faults.AddOverride(
+    ratesScope,
     (point, cancel) =>
     {
-        asked.Enqueue($"{point.Command} {point.Path}");
-        return ValueTask.FromResult<SurlFault?>(SurlFault.ProtocolError(reply));
+        questionsAsked.Enqueue($"{point.Command} {point.Path}");
+        return ValueTask.FromResult<SurlFault?>(SurlFault.ProtocolError(faultAnswer));
     });
 
 // The app's start-up: the five documents it reads, one after another.
-string[] paths = ["prices.json", "stock.json", "rates/eur.json", "rates/usd.json", "rates-archive.json"];
-foreach (string path in paths)
+string[] documentPaths = ["prices.json", "stock.json", "rates/eur.json", "rates/usd.json", "rates-archive.json"];
+foreach (string documentPath in documentPaths)
 {
-    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{path}"), CancellationToken.None);
-    await using Stream body = response.Body;
-    string text = await new StreamReader(body).ReadToEndAsync();
-    if (which is "status" or "404" or "unread")
-    {
-        Console.WriteLine($"GET /{path}: {response.StatusCode} {response.ReasonPhrase}: {text.TrimEnd()}");
-    }
+    await FetchDocument(documentPath);
 }
 
-switch (which)
+switch (scenario)
 {
     case "asked":
-        Console.WriteLine($"the decision was asked {asked.Count} times: {string.Join(", ", asked)}");
+        Console.WriteLine($"the decision was asked {questionsAsked.Count} times: {string.Join(", ", questionsAsked)}");
         break;
-
     case "events":
-        var applied = server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.FaultApplied }).Cast<FaultAppliedEvent>().ToList();
-        Console.WriteLine($"fault events: {applied.Count}");
-        applied.ForEach(e => Console.WriteLine($"{e.Kind} at {e.Stage} on {e.Target}, rule {e.RuleId} is the override: {e.RuleId == id}"));
+        PrintFaultEvents();
         break;
-
     case "unread":
-        var failed = server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.HookFailed }).Cast<HookFailedEvent>().ToList();
-        Console.WriteLine($"hook failures: {failed.Count}; {failed[0].Failure}: {failed[0].Message}");
+        PrintHookFailures();
         break;
 }
 
 return 0;
+
+async Task FetchDocument(string documentPath)
+{
+    var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{documentPath}");
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+    await using Stream body = response.Body;
+    string text = await new StreamReader(body).ReadToEndAsync();
+    if (!shouldPrintEachResponse)
+    {
+        return;
+    }
+
+    Console.WriteLine($"GET /{documentPath}: {response.StatusCode} {response.ReasonPhrase}: {text.TrimEnd()}");
+}
+
+void PrintFaultEvents()
+{
+    List<FaultAppliedEvent> appliedFaults = server
+        .FindEvents(new SurlEventQuery { Kind = SurlEventKind.FaultApplied })
+        .Cast<FaultAppliedEvent>()
+        .ToList();
+
+    Console.WriteLine($"fault events: {appliedFaults.Count}");
+    foreach (FaultAppliedEvent appliedFault in appliedFaults)
+    {
+        bool isTheOverride = appliedFault.RuleId == overrideId;
+        Console.WriteLine($"{appliedFault.Kind} at {appliedFault.Stage} on {appliedFault.Target}, rule {appliedFault.RuleId} is the override: {isTheOverride}");
+    }
+}
+
+void PrintHookFailures()
+{
+    List<HookFailedEvent> hookFailures = server
+        .FindEvents(new SurlEventQuery { Kind = SurlEventKind.HookFailed })
+        .Cast<HookFailedEvent>()
+        .ToList();
+
+    HookFailedEvent firstFailure = hookFailures[0];
+    Console.WriteLine($"hook failures: {hookFailures.Count}; {firstFailure.Failure}: {firstFailure.Message}");
+}

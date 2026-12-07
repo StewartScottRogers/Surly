@@ -8,26 +8,27 @@
 using Curl.Api;
 using Surl.Api;
 
-string path = args.Length > 0 ? args[0] : "report.txt";
-bool check = !args.Contains("--no-check");
-string target = Path.GetFileName(path);
+string requestedPath = args.Length > 0 ? args[0] : "report.txt";
+bool shouldCheckStatus = !args.Contains("--no-check");
+string outputFile = Path.GetFileName(requestedPath);
 
 // The server: one file in memory, on a free port.
 var options = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" } };
 options.Files["report.txt"] = "the report\n"u8.ToArray();
-await using var server = await SurlServer.StartAsync(options);
+await using SurlServer server = await SurlServer.StartAsync(options);
 await using CurlClient client = CurlClient.Create();
 
 try
 {
-    await DownloadAsync($"{server.BoundUrl}{path}", target, check);
-    Console.WriteLine($"saved {new FileInfo(target).Length} bytes to {target}");
+    await DownloadAsync($"{server.BoundUrl}{requestedPath}", outputFile, shouldCheckStatus);
+    long savedBytes = new FileInfo(outputFile).Length;
+    Console.WriteLine($"saved {savedBytes} bytes to {outputFile}");
     return 0;
 }
-catch (DownloadFailedException e)
+catch (DownloadFailedException failure)
 {
-    Console.Error.WriteLine(e.Message);
-    Console.WriteLine($"{target} exists: {File.Exists(target)}");
+    Console.Error.WriteLine(failure.Message);
+    Console.WriteLine($"{outputFile} exists: {File.Exists(outputFile)}");
     return 22;
 }
 
@@ -37,7 +38,8 @@ async Task DownloadAsync(string url, string file, bool failOnError)
     await using Stream body = response.Body;
 
     // A 404 is a response, not an exception: the status has to be checked here, before a file is opened.
-    if (failOnError && response.StatusCode >= 400)
+    bool isErrorStatus = response.StatusCode >= 400;
+    if (failOnError && isErrorStatus)
     {
         throw new DownloadFailedException($"download failed: GET {url} answered {response.StatusCode} {response.ReasonPhrase}");
     }

@@ -19,16 +19,29 @@ await using SurlServer server = await SurlServer.StartAsync(options);
 
 // The client. A DICT URL is an ordinary GET: the path says what to ask, and the body is the whole reply.
 await using CurlClient client = CurlClient.Create();
-foreach (string path in args)
+foreach (string dictPath in args)
 {
-    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, server.BoundUrl + path), CancellationToken.None);
-    await using Stream body = response.Body;
-    string reply = await new StreamReader(body).ReadToEndAsync();
+    var request = new CurlRequest(HttpMethod.Get, server.BoundUrl + dictPath);
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+    string reply = await ReadBodyAsync(response);
 
-    // DICT ends its lines with CR LF, printed here as plain new lines, and the greeting
-    // counts up per connection, so its number is blanked.
-    Console.WriteLine($"== {path} (status {response.StatusCode})");
-    Console.Write(Regex.Replace(reply.Replace("\r\n", "\n"), @"<\d+@surl>", "<n@surl>"));
+    Console.WriteLine($"== {dictPath} (status {response.StatusCode})");
+    Console.Write(MakePrintable(reply));
 }
 
 return 0;
+
+static async Task<string> ReadBodyAsync(CurlResponse response)
+{
+    await using Stream body = response.Body;
+    var reader = new StreamReader(body);
+    return await reader.ReadToEndAsync();
+}
+
+// DICT ends its lines with CR LF, printed here as plain new lines, and the greeting
+// counts up per connection, so its number is blanked.
+static string MakePrintable(string reply)
+{
+    string withPlainNewLines = reply.Replace("\r\n", "\n");
+    return Regex.Replace(withPlainNewLines, @"<\d+@surl>", "<n@surl>");
+}

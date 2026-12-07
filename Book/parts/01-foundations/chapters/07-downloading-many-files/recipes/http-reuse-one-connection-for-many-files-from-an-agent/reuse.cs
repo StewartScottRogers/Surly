@@ -12,125 +12,191 @@
 //   transfers   three transfer tool calls, one file each
 #:package ModelContextProtocol.Core@2.4.0
 
+using System.Diagnostics;
 using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "glob";
+string scenario = args.Length > 0 ? args[0] : "glob";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
-// surl-mcp: three small files in memory, on a free port; a 1 s idle timeout when the case asks.
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
-{
-    ["listen_urls"] = new[] { "http://127.0.0.1:0" },
-    ["files"] = new Dictionary<string, string> { ["a.txt"] = "file a\n", ["b.txt"] = "file b\n", ["c.txt"] = "file c\n" },
-    ["arguments"] = which == "idle" ? new[] { "--idle-timeout", "1" } : Array.Empty<string>(),
-});
-JsonElement server = started.StructuredContent!.Value;
-string id = server.GetProperty("server_id").GetString()!;
-string url = server.GetProperty("bound_urls")[0].GetString()!;
+bool shouldTimeOutIdleConnections = scenario == "idle";
+(string serverId, string serverUrl) = await StartServerAsync(surl, shouldTimeOutIdleConnections);
 
-if (which == "transfers")
+switch (scenario)
 {
-    // transfer: one request per call, described by fields.
-    foreach (string name in new[] { "a.txt", "b.txt", "c.txt" })
-    {
-        await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = url + name });
-    }
-}
-else if (which == "two-calls")
-{
-    await Curl(url + "a.txt");
-    await Curl(url + "b.txt");
-}
-else
-{
-    string[] extra = which switch
-    {
-        "close" => ["-H", "Connection: close"],
-        "http1.0" => ["--http1.0"],
-        "rate" or "idle" => ["--rate", "1/2s"],
-        _ => [],
-    };
-    string[] urls = which switch
-    {
-        "urls" => [url + "a.txt", url + "b.txt", url + "c.txt"],
-        "http1.0" or "rate" or "idle" => [url + "{a,b}.txt"],
-        _ => [url + "{a,b,c}.txt"],
-    };
-    await Curl([.. extra, .. urls]);
+    case "transfers":
+        await FetchWithTransferCallsAsync();
+        break;
+    case "two-calls":
+        await RunCurlAsync(serverUrl + "a.txt");
+        await RunCurlAsync(serverUrl + "b.txt");
+        break;
+    default:
+        string[] extraOptions = ExtraCurlOptionsFor(scenario);
+        string[] urls = UrlsFor(scenario, serverUrl);
+        await RunCurlAsync([.. extraOptions, .. urls]);
+        break;
 }
 
 // get_exchanges: one exchange per connection, with the request heads it received.
-JsonElement exchanges = (await RecordedAsync(EndsWithReply)).GetProperty("exchanges");
+JsonElement recorded = await ReadSettledExchangesAsync(EndsWithReply);
+JsonElement exchanges = recorded.GetProperty("exchanges");
 Console.WriteLine($"exchanges: {exchanges.GetArrayLength()}");
 foreach (JsonElement exchange in exchanges.EnumerateArray())
 {
-    IEnumerable<string> requests = exchange.GetProperty("chunks").EnumerateArray()
-        .Where(chunk => chunk.GetProperty("direction").GetString() == "received")
-        .Select(chunk => chunk.GetProperty("data").GetString()!.Split("\r\n")[0]);
-    Console.WriteLine($"exchange {exchange.GetProperty("exchange_id")}: {string.Join(", ", requests)}");
+    IEnumerable<string> requestLines = RequestLinesOf(exchange);
+    Console.WriteLine($"exchange {exchange.GetProperty("exchange_id")}: {string.Join(", ", requestLines)}");
 }
 
 return 0;
 
-// curl: one command line. -w prints, per transfer, its path and whether it opened a connection.
-async Task Curl(params string[] tail)
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
 {
-    string[] line = ["-s", "--create-dirs", "-o", "got/#1.txt", "-w", "%{url.path} %{num_connects}\n", .. tail];
-    if (!tail.Any(t => t.Contains('{')))
+    var transportOptions = new StdioClientTransportOptions
     {
-        // No glob: one -o per URL.
-        line = ["-s", "-w", "%{url.path} %{num_connects}\n", .. tail.SelectMany(t => t.StartsWith("http") ? new[] { "-o", "got/" + t[(t.LastIndexOf('/') + 1)..], t } : new[] { t })];
-        line = [.. line.Prepend("--create-dirs")];
-    }
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
 
-    CallToolResult fetched = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = line });
-    JsonElement answer = JsonDocument.Parse(fetched.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    Console.WriteLine($"exitCode: {answer.GetProperty("exitCode")}");
-    foreach (string written in answer.GetProperty("standardOutput").GetProperty("content").GetString()!.Split('\n'))
+// surl-mcp: three small files in memory, on a free port; a 1 s idle timeout when the case asks.
+static async Task<(string ServerId, string ServerUrl)> StartServerAsync(McpClient surl, bool shouldTimeOutIdleConnections)
+{
+    string[] surlArguments = shouldTimeOutIdleConnections ? ["--idle-timeout", "1"] : [];
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
     {
-        if (written.Trim().Length > 0)
-        {
-            Console.WriteLine(written.Trim());
-        }
+        ["listen_urls"] = new[] { "http://127.0.0.1:0" },
+        ["files"] = new Dictionary<string, string> { ["a.txt"] = "file a\n", ["b.txt"] = "file b\n", ["c.txt"] = "file c\n" },
+        ["arguments"] = surlArguments,
+    });
+
+    JsonElement server = started.StructuredContent!.Value;
+    string serverId = server.GetProperty("server_id").GetString()!;
+    string serverUrl = server.GetProperty("bound_urls")[0].GetString()!;
+    return (serverId, serverUrl);
+}
+
+static string[] ExtraCurlOptionsFor(string scenario) => scenario switch
+{
+    "close" => ["-H", "Connection: close"],
+    "http1.0" => ["--http1.0"],
+    "rate" or "idle" => ["--rate", "1/2s"],
+    _ => [],
+};
+
+static string[] UrlsFor(string scenario, string serverUrl) => scenario switch
+{
+    "urls" => [serverUrl + "a.txt", serverUrl + "b.txt", serverUrl + "c.txt"],
+    "http1.0" or "rate" or "idle" => [serverUrl + "{a,b}.txt"],
+    _ => [serverUrl + "{a,b,c}.txt"],
+};
+
+// transfer: one request per call, described by fields.
+async Task FetchWithTransferCallsAsync()
+{
+    foreach (string name in new[] { "a.txt", "b.txt", "c.txt" })
+    {
+        await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = serverUrl + name });
     }
 }
 
-// get_exchanges, asked again until the record holds what ready looks for and two answers 100 ms apart
-// agree: the server's record can trail curl by a moment. At most 10 s, then the last answer.
-async Task<JsonElement> RecordedAsync(Func<JsonElement, bool> ready, int after = 0)
+// curl: one command line. -w prints, per transfer, its path and whether it opened a connection.
+async Task RunCurlAsync(params string[] optionsAndUrls)
 {
-    JsonElement last = default;
-    for (var waited = System.Diagnostics.Stopwatch.StartNew(); waited.Elapsed.TotalSeconds < 10; await Task.Delay(100))
-    {
-        CallToolResult result = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = id, ["after_exchange_id"] = after });
-        JsonElement answer = result.StructuredContent!.Value.Clone();
-        if (ready(answer) && last.ValueKind != JsonValueKind.Undefined && answer.GetRawText() == last.GetRawText())
-        {
-            return answer;
-        }
+    string[] commandLine = CommandLineFor(optionsAndUrls);
+    CallToolResult fetched = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = commandLine });
+    string answerText = fetched.Content.OfType<TextContentBlock>().Single().Text;
+    JsonElement answer = JsonDocument.Parse(answerText).RootElement;
 
-        last = answer;
+    Console.WriteLine($"exitCode: {answer.GetProperty("exitCode")}");
+    string standardOutput = answer.GetProperty("standardOutput").GetProperty("content").GetString()!;
+    IEnumerable<string> writtenLines = standardOutput
+        .Split('\n')
+        .Select(line => line.Trim())
+        .Where(line => line.Length > 0);
+    foreach (string written in writtenLines)
+    {
+        Console.WriteLine(written);
+    }
+}
+
+// A glob URL takes one -o with #1; separate URLs take one -o each.
+static string[] CommandLineFor(string[] optionsAndUrls)
+{
+    const string ReportEachTransfer = "%{url.path} %{num_connects}\n";
+    bool hasGlob = optionsAndUrls.Any(argument => argument.Contains('{'));
+    if (hasGlob)
+    {
+        return ["-s", "--create-dirs", "-o", "got/#1.txt", "-w", ReportEachTransfer, .. optionsAndUrls];
     }
 
-    return last;
+    IEnumerable<string> withOutputs = optionsAndUrls.SelectMany(WithItsOwnOutput);
+    return ["--create-dirs", "-s", "-w", ReportEachTransfer, .. withOutputs];
+}
+
+static string[] WithItsOwnOutput(string argument)
+{
+    bool isUrl = argument.StartsWith("http");
+    if (!isUrl)
+    {
+        return [argument];
+    }
+
+    string fileName = argument[(argument.LastIndexOf('/') + 1)..];
+    return ["-o", "got/" + fileName, argument];
+}
+
+static IEnumerable<string> RequestLinesOf(JsonElement exchange) =>
+    exchange.GetProperty("chunks").EnumerateArray()
+        .Where(chunk => chunk.GetProperty("direction").GetString() == "received")
+        .Select(chunk => chunk.GetProperty("data").GetString()!.Split("\r\n")[0]);
+
+// get_exchanges, asked again until the record holds what isReady looks for and two answers 100 ms apart
+// agree: the server's record can trail curl by a moment. At most 10 s, then the last answer.
+async Task<JsonElement> ReadSettledExchangesAsync(Func<JsonElement, bool> isReady)
+{
+    JsonElement previous = default;
+    var waited = Stopwatch.StartNew();
+    while (waited.Elapsed.TotalSeconds < 10)
+    {
+        CallToolResult result = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
+        {
+            ["server_id"] = serverId,
+            ["after_exchange_id"] = 0,
+        });
+        JsonElement current = result.StructuredContent!.Value.Clone();
+
+        bool hasPrevious = previous.ValueKind != JsonValueKind.Undefined;
+        bool isSettled = hasPrevious && current.GetRawText() == previous.GetRawText();
+        if (isReady(current) && isSettled)
+        {
+            return current;
+        }
+
+        previous = current;
+        await Task.Delay(100);
+    }
+
+    return previous;
 }
 
 // True once the newest exchange ends with something the server sent, as every finished exchange here does.
-static bool EndsWithReply(JsonElement answer) =>
-    answer.GetProperty("exchanges").EnumerateArray().LastOrDefault() is { ValueKind: JsonValueKind.Object } newest
-    && newest.GetProperty("chunks").EnumerateArray().LastOrDefault() is { ValueKind: JsonValueKind.Object } final
-    && final.GetProperty("direction").GetString() == "sent";
+static bool EndsWithReply(JsonElement recorded)
+{
+    JsonElement newest = recorded.GetProperty("exchanges").EnumerateArray().LastOrDefault();
+    if (newest is not { ValueKind: JsonValueKind.Object })
+    {
+        return false;
+    }
+
+    JsonElement lastChunk = newest.GetProperty("chunks").EnumerateArray().LastOrDefault();
+    return lastChunk is { ValueKind: JsonValueKind.Object }
+        && lastChunk.GetProperty("direction").GetString() == "sent";
+}

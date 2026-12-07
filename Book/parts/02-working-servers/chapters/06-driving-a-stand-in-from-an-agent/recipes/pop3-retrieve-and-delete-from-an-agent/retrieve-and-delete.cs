@@ -16,161 +16,264 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string mode = args.Length > 0 ? args[0] : "delete";
+string scenario = args.Length > 0 ? args[0] : "delete";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
-// POP3 and IMAP over one mail store, for ann.
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
-{
-    ["listen_urls"] = new[] { "pop3://127.0.0.1:0", "imap://127.0.0.1:0" },
-    ["arguments"] = new[] { "--mail-domain", "example.com", "--mailbox", "ann@example.com:annpass" },
-});
-string id = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string pop3 = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
-string imap = started.StructuredContent!.Value.GetProperty("bound_urls")[1].GetString()!;
+JsonElement mailServer = await StartMailServerAsync(surl);
+JsonElement boundUrls = mailServer.GetProperty("bound_urls");
+var session = new MailSession(
+    surl,
+    curl,
+    mailServer.GetProperty("server_id").GetString()!,
+    boundUrls[0].GetString()!,
+    boundUrls[1].GetString()!);
 
 // Two messages are seeded; each is waited for by its delivery event, with a bound.
-long seen = 0;
+long lastSequence = 0;
 string[] subjects = ["Lunch", "Invoice 42"];
 foreach (string subject in subjects)
 {
-    await surl.CallToolAsync("seed_mail", new Dictionary<string, object?>
-    {
-        ["server_id"] = id,
-        ["to"] = "ann@example.com",
-        ["message"] = $"From: bob@example.com\r\nTo: ann@example.com\r\nSubject: {subject}\r\n\r\nAbout {subject}.\r\n",
-    });
-    seen = await NextEvent(seen);
-    if (seen == 0)
+    await SeedMessageAsync(session, subject);
+    lastSequence = await WaitForStoreEventAsync(session, lastSequence);
+    if (lastSequence == 0)
     {
         Console.WriteLine($"{subject} did not arrive within 10 s");
         return 1;
     }
 }
 
-string who = "ann@example.com:annpass";
-switch (mode)
+switch (scenario)
 {
     case "list":
-        string[] octets = (await Curl("-u", who, pop3)).Lines;
-        Console.WriteLine($"POP3 LIST: {string.Join(" | ", octets.Select(Shape))}");
-        await Store();
-        CallToolResult sizes = await surl.CallToolAsync("list_messages", new Dictionary<string, object?>
-        {
-            ["server_id"] = id, ["owner"] = "ann@example.com", ["mailbox"] = "INBOX",
-        });
-        Console.WriteLine($"octets agree with list_messages sizes: {octets.Select(l => int.Parse(l.Split(' ')[1])).SequenceEqual(sizes.StructuredContent!.Value.GetProperty("messages").EnumerateArray().Select(m => m.GetProperty("size").GetInt32()))}");
+        await CompareListingsAsync(session);
         break;
     case "retrieve":
-        string retrieved = (await Curl("-u", who, pop3 + "1")).Out;
-        CallToolResult read = await surl.CallToolAsync("read_message", new Dictionary<string, object?>
-        {
-            ["server_id"] = id, ["owner"] = "ann@example.com", ["mailbox"] = "INBOX", ["uid"] = 1,
-        });
-        Console.WriteLine($"RETR 1: {retrieved.Replace("\r\n", "/")}");
-        Console.WriteLine($"same as read_message: {retrieved == read.StructuredContent!.Value.GetProperty("text").GetString()}");
-        await Store();
+        await CompareRetrievedMessageAsync(session);
         break;
     case "renumber":
-        await Delete1();
-        Console.WriteLine($"POP3 LIST: {string.Join(" | ", (await Curl("-u", who, pop3)).Lines.Select(Shape))}");
-        await Store();
+        await ListAfterDeletionAsync(session, lastSequence);
         break;
     case "rset":
-        Reply session = await Curl("-X", "DELE 1", "-u", who, pop3, "--next", "-u", who, pop3, "--next", "-X", "RSET", "-u", who, pop3);
-        Console.WriteLine($"DELE 1, LIST, RSET in one session: curl exit {session.Exit}");
-        await Store();
+        await DeleteThenResetAsync(session);
         break;
     case "missing":
-        Reply missing = await Curl("-v", "-X", "DELE 5", "-u", who, pop3);
-        Console.WriteLine($"DELE 5: curl exit {missing.Exit}, {missing.Err.Split('\n').First(line => line.Contains("-ERR")).Trim()}");
-        await Store();
+        await DeleteMissingMessageAsync(session);
         break;
     case "events":
-        long before = seen;
-        await Delete1();
-        CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?> { ["server_id"] = id, ["kinds"] = new[] { "store_changed" }, ["after_sequence"] = before });
-        JsonElement deletion = events.StructuredContent!.Value.GetProperty("events")[0];
-        Console.WriteLine($"event: {deletion.GetProperty("change").GetString()} {deletion.GetProperty("name").GetString()}");
-        CallToolResult boxes = await surl.CallToolAsync("list_mailboxes", new Dictionary<string, object?> { ["server_id"] = id, ["owner"] = "ann@example.com" });
-        Console.WriteLine($"list_mailboxes: {boxes.StructuredContent!.Value.GetProperty("mailboxes")[0].GetProperty("message_count")} message(s) left, seen in the same store");
-        Reply status = await Curl("-u", who, "-X", "STATUS INBOX (MESSAGES)", imap);
-        Console.WriteLine($"IMAP: {status.Out.Trim()}");
+        await ShowDeletionEventAsync(session, lastSequence);
         break;
     default:
-        string text = (await Curl("-u", who, pop3 + "1")).Out;
-        Console.WriteLine($"RETR 1: {text.Split("\r\n")[2]}");
-        await Delete1();
-        await Store();
+        await RetrieveAndDeleteAsync(session, lastSequence);
         break;
 }
 
 return 0;
 
-// The store as list_messages shows it: each message's UID and its Subject.
-async Task Store()
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
 {
-    CallToolResult listed = await surl.CallToolAsync("list_messages", new Dictionary<string, object?>
+    var transportOptions = new StdioClientTransportOptions
     {
-        ["server_id"] = id, ["owner"] = "ann@example.com", ["mailbox"] = "INBOX",
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
+
+// POP3 and IMAP over one mail store, for ann.
+static async Task<JsonElement> StartMailServerAsync(McpClient surl)
+{
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "pop3://127.0.0.1:0", "imap://127.0.0.1:0" },
+        ["arguments"] = new[] { "--mail-domain", "example.com", "--mailbox", "ann@example.com:annpass" },
     });
-    JsonElement[] messages = listed.StructuredContent!.Value.GetProperty("messages").EnumerateArray().ToArray();
-    Console.WriteLine($"list_messages: {messages.Length} message(s), UIDs {string.Join(", ", messages.Select(m => m.GetProperty("uid").GetInt32()))}");
+    return started.StructuredContent!.Value;
+}
+
+static async Task SeedMessageAsync(MailSession session, string subject)
+{
+    await session.Surl.CallToolAsync("seed_mail", new Dictionary<string, object?>
+    {
+        ["server_id"] = session.ServerId,
+        ["to"] = "ann@example.com",
+        ["message"] = $"From: bob@example.com\r\nTo: ann@example.com\r\nSubject: {subject}\r\n\r\nAbout {subject}.\r\n",
+    });
+}
+
+static async Task CompareListingsAsync(MailSession session)
+{
+    CurlReply listing = await CurlAsync(session, "-u", MailSession.AnnsLogin, session.Pop3Url);
+    string[] listingLines = listing.Lines;
+    Console.WriteLine($"POP3 LIST: {string.Join(" | ", listingLines.Select(MaskOctets))}");
+    await PrintStoreAsync(session);
+
+    JsonElement[] messages = await ListMessagesAsync(session);
+    IEnumerable<int> octets = listingLines
+        .Select(line => line.Split(' ')[1])
+        .Select(int.Parse);
+    IEnumerable<int> sizes = messages
+        .Select(message => message.GetProperty("size").GetInt32());
+    Console.WriteLine($"octets agree with list_messages sizes: {octets.SequenceEqual(sizes)}");
+}
+
+static async Task CompareRetrievedMessageAsync(MailSession session)
+{
+    CurlReply retrieved = await CurlAsync(session, "-u", MailSession.AnnsLogin, session.Pop3Url + "1");
+    CallToolResult read = await session.Surl.CallToolAsync("read_message", new Dictionary<string, object?>
+    {
+        ["server_id"] = session.ServerId,
+        ["owner"] = "ann@example.com",
+        ["mailbox"] = "INBOX",
+        ["uid"] = 1,
+    });
+    string storedText = read.StructuredContent!.Value.GetProperty("text").GetString()!;
+    Console.WriteLine($"RETR 1: {retrieved.Output.Replace("\r\n", "/")}");
+    Console.WriteLine($"same as read_message: {retrieved.Output == storedText}");
+    await PrintStoreAsync(session);
+}
+
+static async Task ListAfterDeletionAsync(MailSession session, long lastSequence)
+{
+    await DeleteFirstMessageAsync(session, lastSequence);
+    CurlReply listing = await CurlAsync(session, "-u", MailSession.AnnsLogin, session.Pop3Url);
+    Console.WriteLine($"POP3 LIST: {string.Join(" | ", listing.Lines.Select(MaskOctets))}");
+    await PrintStoreAsync(session);
+}
+
+static async Task DeleteThenResetAsync(MailSession session)
+{
+    string login = MailSession.AnnsLogin;
+    string pop3Url = session.Pop3Url;
+    CurlReply oneSession = await CurlAsync(session,
+        "-X", "DELE 1", "-u", login, pop3Url,
+        "--next", "-u", login, pop3Url,
+        "--next", "-X", "RSET", "-u", login, pop3Url);
+    Console.WriteLine($"DELE 1, LIST, RSET in one session: curl exit {oneSession.ExitCode}");
+    await PrintStoreAsync(session);
+}
+
+static async Task DeleteMissingMessageAsync(MailSession session)
+{
+    CurlReply missing = await CurlAsync(session, "-v", "-X", "DELE 5", "-u", MailSession.AnnsLogin, session.Pop3Url);
+    string errorLine = missing.Error
+        .Split('\n')
+        .First(line => line.Contains("-ERR"))
+        .Trim();
+    Console.WriteLine($"DELE 5: curl exit {missing.ExitCode}, {errorLine}");
+    await PrintStoreAsync(session);
+}
+
+static async Task ShowDeletionEventAsync(MailSession session, long lastSequence)
+{
+    await DeleteFirstMessageAsync(session, lastSequence);
+
+    var eventQuery = new Dictionary<string, object?>
+    {
+        ["server_id"] = session.ServerId,
+        ["kinds"] = new[] { "store_changed" },
+        ["after_sequence"] = lastSequence,
+    };
+    CallToolResult events = await session.Surl.CallToolAsync("get_events", eventQuery);
+    JsonElement deletion = events.StructuredContent!.Value.GetProperty("events")[0];
+    Console.WriteLine($"event: {deletion.GetProperty("change").GetString()} {deletion.GetProperty("name").GetString()}");
+
+    var mailboxQuery = new Dictionary<string, object?> { ["server_id"] = session.ServerId, ["owner"] = "ann@example.com" };
+    CallToolResult mailboxes = await session.Surl.CallToolAsync("list_mailboxes", mailboxQuery);
+    JsonElement messageCount = mailboxes.StructuredContent!.Value.GetProperty("mailboxes")[0].GetProperty("message_count");
+    Console.WriteLine($"list_mailboxes: {messageCount} message(s) left, seen in the same store");
+
+    CurlReply status = await CurlAsync(session, "-u", MailSession.AnnsLogin, "-X", "STATUS INBOX (MESSAGES)", session.ImapUrl);
+    Console.WriteLine($"IMAP: {status.Output.Trim()}");
+}
+
+static async Task RetrieveAndDeleteAsync(MailSession session, long lastSequence)
+{
+    CurlReply retrieved = await CurlAsync(session, "-u", MailSession.AnnsLogin, session.Pop3Url + "1");
+    Console.WriteLine($"RETR 1: {retrieved.Output.Split("\r\n")[2]}");
+    await DeleteFirstMessageAsync(session, lastSequence);
+    await PrintStoreAsync(session);
+}
+
+static async Task<JsonElement[]> ListMessagesAsync(MailSession session)
+{
+    CallToolResult listed = await session.Surl.CallToolAsync("list_messages", new Dictionary<string, object?>
+    {
+        ["server_id"] = session.ServerId,
+        ["owner"] = "ann@example.com",
+        ["mailbox"] = "INBOX",
+    });
+    return listed.StructuredContent!.Value.GetProperty("messages").EnumerateArray().ToArray();
+}
+
+// The store as list_messages shows it: each message's UID and its Subject.
+static async Task PrintStoreAsync(MailSession session)
+{
+    JsonElement[] messages = await ListMessagesAsync(session);
+    IEnumerable<int> uids = messages.Select(message => message.GetProperty("uid").GetInt32());
+    Console.WriteLine($"list_messages: {messages.Length} message(s), UIDs {string.Join(", ", uids)}");
 }
 
 // DELE 1 is a POP3 command: the curl tool runs curl, which deletes when its session ends.
-async Task Delete1()
+static async Task DeleteFirstMessageAsync(MailSession session, long lastSequence)
 {
-    Reply deleted = await Curl("-X", "DELE 1", "-u", who, pop3);
-    Console.WriteLine($"DELE 1: curl exit {deleted.Exit}");
+    CurlReply deleted = await CurlAsync(session, "-X", "DELE 1", "-u", MailSession.AnnsLogin, session.Pop3Url);
+    Console.WriteLine($"DELE 1: curl exit {deleted.ExitCode}");
 
     // The deletion is a store change like a delivery: wait for its event, with a bound, before reading the store.
-    long next = await NextEvent(seen);
-    if (next == 0)
+    long deletionSequence = await WaitForStoreEventAsync(session, lastSequence);
+    if (deletionSequence == 0)
     {
         Console.WriteLine("no deletion event within 10 s");
-        return;
     }
-
-    seen = next;
 }
 
 // POP3 answers a listing as "<number> <octets>" lines; the octets vary with the transport, so only the number is shown.
-static string Shape(string line) => line.Split(' ')[0] + " <octets>";
+static string MaskOctets(string listingLine) => listingLine.Split(' ')[0] + " <octets>";
 
 // Waits at most ten seconds for the next mail store event after a sequence number; 0 means none came.
-async Task<long> NextEvent(long after)
+static async Task<long> WaitForStoreEventAsync(MailSession session, long afterSequence)
 {
-    CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
+    CallToolResult waited = await session.Surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
     {
-        ["server_id"] = id, ["kinds"] = new[] { "store_changed" }, ["after_sequence"] = after, ["timeout_ms"] = 10000,
+        ["server_id"] = session.ServerId,
+        ["kinds"] = new[] { "store_changed" },
+        ["after_sequence"] = afterSequence,
+        ["timeout_ms"] = 10000,
     });
     JsonElement answer = waited.StructuredContent!.Value;
-    return answer.TryGetProperty("timed_out", out _) ? 0 : answer.GetProperty("event").GetProperty("sequence").GetInt64();
+    if (answer.TryGetProperty("timed_out", out _))
+    {
+        return 0;
+    }
+
+    return answer.GetProperty("event").GetProperty("sequence").GetInt64();
 }
 
 // The curl tool runs curl's own arguments and answers in text that is JSON; -s keeps the progress meter out.
-async Task<Reply> Curl(params string[] arguments)
+static async Task<CurlReply> CurlAsync(MailSession session, params string[] curlArguments)
 {
-    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = arguments.Prepend("-s").ToArray() });
-    JsonElement answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    return new Reply(answer.GetProperty("exitCode").GetInt32(), answer.GetProperty("standardOutput").GetProperty("content").GetString()!,
+    var toolArguments = new Dictionary<string, object?> { ["args"] = curlArguments.Prepend("-s").ToArray() };
+    CallToolResult result = await session.Curl.CallToolAsync("curl", toolArguments);
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    JsonElement answer = JsonDocument.Parse(answerText).RootElement;
+    return new CurlReply(
+        answer.GetProperty("exitCode").GetInt32(),
+        answer.GetProperty("standardOutput").GetProperty("content").GetString()!,
         answer.GetProperty("standardError").GetProperty("content").GetString()!);
 }
 
-record Reply(int Exit, string Out, string Err)
+// The two hosts, and ann's mail server as start_server answered it.
+record MailSession(McpClient Surl, McpClient Curl, string ServerId, string Pop3Url, string ImapUrl)
 {
-    public string[] Lines => Out.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+    public const string AnnsLogin = "ann@example.com:annpass";
+}
+
+record CurlReply(int ExitCode, string Output, string Error)
+{
+    public string[] Lines => Output.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
 }

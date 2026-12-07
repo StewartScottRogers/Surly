@@ -13,20 +13,12 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "upload";
+string caseName = args.Length > 0 ? args[0] : "upload";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
 // surl-mcp: an account, uploads on, and a report already in /reports, in memory.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -36,11 +28,33 @@ CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary
     ["files"] = new Dictionary<string, string> { ["reports/old.txt"] = "from last week\n" },
 });
 JsonElement server = started.StructuredContent!.Value;
-string id = server.GetProperty("server_id").GetString()!;
-string url = server.GetProperty("bound_urls")[0].GetString()!;
+string serverId = server.GetProperty("server_id").GetString()!;
+string serverUrl = server.GetProperty("bound_urls")[0].GetString()!;
 
 // curl-mcp: one call, one curl command line, an -T and a URL for each file. No shell is involved.
-string[] files = which switch
+List<string> curlArguments = BuildCurlArguments(caseName, serverUrl);
+CallToolResult sent = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
+bool wasToolError = sent.IsError is true;
+
+using JsonDocument answer = JsonDocument.Parse(sent.Content.OfType<TextContentBlock>().Single().Text);
+PrintCurlAnswer(answer.RootElement);
+string toolError = wasToolError ? "yes" : "no";
+Console.WriteLine($"curl tool error: {toolError}");
+
+// surl-mcp: what the server's store holds in /reports now, read without a request.
+CallToolResult listed = await surl.CallToolAsync("list_files", new Dictionary<string, object?>
+{
+    ["server_id"] = serverId,
+    ["path"] = "/reports",
+});
+IEnumerable<string> entryDescriptions = listed.StructuredContent!.Value
+    .GetProperty("entries")
+    .EnumerateArray()
+    .Select(entry => $"{entry.GetProperty("name").GetString()} ({entry.GetProperty("byte_count")} bytes)");
+Console.WriteLine($"/reports: {string.Join(", ", entryDescriptions)}");
+return wasToolError ? 1 : 0;
+
+static string[] LocalFilesFor(string caseName) => caseName switch
 {
     "missing-file" => ["a.txt", "missing.txt", "c.txt"],
     "outside-root" => ["a.txt", "../b.txt", "c.txt"],
@@ -48,36 +62,52 @@ string[] files = which switch
     "glob-outside" => ["{a,../b}.txt"],
     _ => ["a.txt", "b.txt", "c.txt"],
 };
-var argv = new List<string> { "-s", "-w", "%{http_code} %{url.path}\n" };
-if (which != "no-login")
+
+static List<string> BuildCurlArguments(string caseName, string serverUrl)
 {
-    argv.AddRange(["--digest", "-u", "alice:s3cret"]);
+    var curlArguments = new List<string> { "-s", "-w", "%{http_code} %{url.path}\n" };
+    bool shouldLogIn = caseName != "no-login";
+    if (shouldLogIn)
+    {
+        curlArguments.AddRange(["--digest", "-u", "alice:s3cret"]);
+    }
+
+    foreach (string localFile in LocalFilesFor(caseName))
+    {
+        curlArguments.AddRange(["-T", localFile, serverUrl + "reports/"]);
+    }
+
+    return curlArguments;
 }
 
-foreach (string file in files)
+// The curl tool's answer: the exit code, curl's own output if any, and the first line of any failure.
+static void PrintCurlAnswer(JsonElement answer)
 {
-    argv.AddRange(["-T", file, url + "reports/"]);
+    Console.WriteLine($"exitCode: {answer.GetProperty("exitCode").GetRawText()}");
+
+    JsonElement standardOutput = answer.GetProperty("standardOutput");
+    if (standardOutput.ValueKind is JsonValueKind.Object)
+    {
+        string content = standardOutput.GetProperty("content").GetString()!;
+        Console.Write(content.Replace("\r\n", "\n"));
+    }
+
+    JsonElement failure = answer.GetProperty("failure");
+    if (failure.ValueKind is JsonValueKind.Object)
+    {
+        string failureText = failure.GetProperty("text").GetString()!;
+        string firstLine = failureText.Split('\n')[0].TrimEnd('\r');
+        Console.WriteLine($"failure: {firstLine}");
+    }
 }
 
-CallToolResult sent = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = argv });
-using JsonDocument answer = JsonDocument.Parse(sent.Content.OfType<TextContentBlock>().Single().Text);
-JsonElement root = answer.RootElement;
-Console.WriteLine($"exitCode: {root.GetProperty("exitCode").GetRawText()}");
-if (root.GetProperty("standardOutput").ValueKind == JsonValueKind.Object)
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
 {
-    Console.Write(root.GetProperty("standardOutput").GetProperty("content").GetString()!.Replace("\r\n", "\n"));
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
 }
-
-if (root.GetProperty("failure").ValueKind == JsonValueKind.Object)
-{
-    Console.WriteLine($"failure: {root.GetProperty("failure").GetProperty("text").GetString()!.Split('\n')[0].TrimEnd('\r')}");
-}
-
-Console.WriteLine($"curl tool error: {(sent.IsError == true ? "yes" : "no")}");
-
-// surl-mcp: what the server's store holds in /reports now, read without a request.
-CallToolResult listed = await surl.CallToolAsync("list_files", new Dictionary<string, object?> { ["server_id"] = id, ["path"] = "/reports" });
-var names = listed.StructuredContent!.Value.GetProperty("entries").EnumerateArray()
-    .Select(e => $"{e.GetProperty("name").GetString()} ({e.GetProperty("byte_count")} bytes)");
-Console.WriteLine($"/reports: {string.Join(", ", names)}");
-return sent.IsError == true ? 1 : 0;

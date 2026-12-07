@@ -8,111 +8,192 @@
 //   refused       the same fetch from a server that accepts no anonymous login
 #:package ModelContextProtocol.Core@2.4.0
 
+using System.Diagnostics;
 using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "modes";
+string scenario = args.Length > 0 ? args[0] : "modes";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
-// surl-mcp: an FTP server on a free port with one file in memory. --allow-anonymous is surl's option
-// of that name, passed as surl's own words; the "refused" run leaves it out.
-var surlArguments = new List<string>();
-if (which != "refused")
-{
-    surlArguments.Add("--allow-anonymous");
-}
+bool shouldAllowAnonymous = scenario != "refused";
+JsonElement startedServer = await StartServerWithOneFileAsync(surl, shouldAllowAnonymous);
+var fetcher = new ModeFetcher(
+    surl,
+    curl,
+    serverId: startedServer.GetProperty("server_id").GetString()!,
+    fileUrl: startedServer.GetProperty("bound_urls")[0].GetString()! + "hello.txt",
+    shouldShowClientEpsv: scenario == "verbose");
 
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
-{
-    ["listen_urls"] = new[] { "ftp://127.0.0.1:0" },
-    ["arguments"] = surlArguments,
-    ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" },
-});
-string serverId = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()! + "hello.txt";
-
-int lastExchange = 0;
-switch (which)
+switch (scenario)
 {
     case "modes":
-        await Fetch("default", []);
-        await Fetch("no EPSV", ["--disable-epsv"]);
-        await Fetch("active", ["-P", "-"]);
-        await Fetch("active, no EPRT", ["-P", "-", "--disable-eprt"]);
+        await fetcher.FetchAndReportAsync("default", []);
+        await fetcher.FetchAndReportAsync("no EPSV", ["--disable-epsv"]);
+        await fetcher.FetchAndReportAsync("active", ["-P", "-"]);
+        await fetcher.FetchAndReportAsync("active, no EPRT", ["-P", "-", "--disable-eprt"]);
         break;
     case "verbose":
-        await Fetch("verbose", ["-v"]);
+        await fetcher.FetchAndReportAsync("verbose", ["-v"]);
         break;
     case "other":
-        await Fetch("other address", ["-P", "192.0.2.1"]);
+        await fetcher.FetchAndReportAsync("other address", ["-P", "192.0.2.1"]);
         break;
     case "refused":
-        await Fetch("refused", []);
+        await fetcher.FetchAndReportAsync("refused", []);
         break;
 }
 
 return 0;
 
-// One curl-mcp call, then the commands the newest exchange of the server holds.
-async Task Fetch(string label, string[] options)
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
 {
-    // -s keeps curl's progress meter out of the answer.
-    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
+    var transportOptions = new StdioClientTransportOptions
     {
-        ["args"] = options.Prepend("-s").Append(url).ToArray(),
-    });
-    JsonElement answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    string stderr = answer.GetProperty("standardError").GetProperty("content").GetString()!;
-
-    JsonElement exchange = (await RecordedAsync(EndsWithReply, lastExchange)).GetProperty("exchanges").EnumerateArray().Last();
-    lastExchange = exchange.GetProperty("exchange_id").GetInt32();
-    string commands = string.Join(" ", exchange.GetProperty("chunks").EnumerateArray()
-        .Where(chunk => chunk.GetProperty("direction").GetString() == "received")
-        .Select(chunk => chunk.GetProperty("data").GetString()!.Split(' ', '\r')[0])
-        .Where(name => name is "EPSV" or "PASV" or "EPRT" or "PORT"));
-
-    Console.WriteLine($"{label}: {commands} -> exit {answer.GetProperty("exitCode")}, {answer.GetProperty("standardOutput").GetProperty("content").GetString()!.TrimEnd()}");
-    if (which == "verbose")
-    {
-        Console.WriteLine(stderr.Split('\n').Select(line => line.TrimEnd('\r')).First(line => line.StartsWith("> EPSV", StringComparison.Ordinal)));
-    }
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
 }
 
-// get_exchanges, asked again until the record holds what ready looks for and two answers 100 ms apart
-// agree: the server's record can trail curl by a moment. At most 10 s, then the last answer.
-async Task<JsonElement> RecordedAsync(Func<JsonElement, bool> ready, int after = 0)
+// surl-mcp: an FTP server on a free port with one file in memory. --allow-anonymous is surl's option
+// of that name, passed as surl's own words; the "refused" run leaves it out.
+static async Task<JsonElement> StartServerWithOneFileAsync(McpClient surl, bool shouldAllowAnonymous)
 {
-    JsonElement last = default;
-    for (var waited = System.Diagnostics.Stopwatch.StartNew(); waited.Elapsed.TotalSeconds < 10; await Task.Delay(100))
+    var surlArguments = new List<string>();
+    if (shouldAllowAnonymous)
     {
-        CallToolResult result = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = serverId, ["after_exchange_id"] = after });
-        JsonElement answer = result.StructuredContent!.Value.Clone();
-        if (ready(answer) && last.ValueKind != JsonValueKind.Undefined && answer.GetRawText() == last.GetRawText())
+        surlArguments.Add("--allow-anonymous");
+    }
+
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "ftp://127.0.0.1:0" },
+        ["arguments"] = surlArguments,
+        ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" },
+    });
+    return started.StructuredContent!.Value;
+}
+
+// One file on one FTP server, fetched by curl-mcp, each exchange read back from surl-mcp in turn.
+sealed class ModeFetcher(McpClient surl, McpClient curl, string serverId, string fileUrl, bool shouldShowClientEpsv)
+{
+    private int lastExchangeId;
+
+    // One curl-mcp call, then the commands the newest exchange of the server holds.
+    public async Task FetchAndReportAsync(string label, string[] curlOptions)
+    {
+        // -s keeps curl's progress meter out of the answer.
+        string[] curlArguments = curlOptions
+            .Prepend("-s")
+            .Append(fileUrl)
+            .ToArray();
+        CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
+        JsonElement answer = ReadJsonAnswer(result);
+
+        JsonElement exchange = await ReadNewestExchangeAsync();
+        lastExchangeId = exchange.GetProperty("exchange_id").GetInt32();
+
+        string dataCommands = ListDataCommands(exchange);
+        string exitCode = answer.GetProperty("exitCode").GetRawText();
+        string fileText = answer.GetProperty("standardOutput").GetProperty("content").GetString()!.TrimEnd();
+        Console.WriteLine($"{label}: {dataCommands} -> exit {exitCode}, {fileText}");
+
+        if (shouldShowClientEpsv)
         {
-            return answer;
+            Console.WriteLine(FindClientEpsvLine(answer));
+        }
+    }
+
+    private async Task<JsonElement> ReadNewestExchangeAsync()
+    {
+        JsonElement recorded = await ReadSettledRecordAsync();
+        return recorded
+            .GetProperty("exchanges")
+            .EnumerateArray()
+            .Last();
+    }
+
+    // get_exchanges, asked again until the newest exchange ends with a reply and two answers 100 ms apart
+    // agree: the server's record can trail curl by a moment. At most 10 s, then the last answer.
+    private async Task<JsonElement> ReadSettledRecordAsync()
+    {
+        JsonElement previousAnswer = default;
+        var waited = Stopwatch.StartNew();
+        while (waited.Elapsed.TotalSeconds < 10)
+        {
+            JsonElement answer = await ReadExchangesAfterLastAsync();
+            bool hasPreviousAnswer = previousAnswer.ValueKind is not JsonValueKind.Undefined;
+            bool isSettled = hasPreviousAnswer && answer.GetRawText() == previousAnswer.GetRawText();
+            if (EndsWithReply(answer) && isSettled)
+            {
+                return answer;
+            }
+
+            previousAnswer = answer;
+            await Task.Delay(100);
         }
 
-        last = answer;
+        return previousAnswer;
     }
 
-    return last;
-}
+    private async Task<JsonElement> ReadExchangesAfterLastAsync()
+    {
+        CallToolResult result = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
+        {
+            ["server_id"] = serverId,
+            ["after_exchange_id"] = lastExchangeId,
+        });
+        return result.StructuredContent!.Value.Clone();
+    }
 
-// True once the newest exchange ends with something the server sent, as every finished exchange here does.
-static bool EndsWithReply(JsonElement answer) =>
-    answer.GetProperty("exchanges").EnumerateArray().LastOrDefault() is { ValueKind: JsonValueKind.Object } newest
-    && newest.GetProperty("chunks").EnumerateArray().LastOrDefault() is { ValueKind: JsonValueKind.Object } final
-    && final.GetProperty("direction").GetString() == "sent";
+    // True once the newest exchange ends with something the server sent, as every finished exchange here does.
+    private static bool EndsWithReply(JsonElement answer)
+    {
+        JsonElement newestExchange = answer.GetProperty("exchanges").EnumerateArray().LastOrDefault();
+        if (newestExchange.ValueKind is not JsonValueKind.Object)
+        {
+            return false;
+        }
+
+        JsonElement finalChunk = newestExchange.GetProperty("chunks").EnumerateArray().LastOrDefault();
+        return finalChunk.ValueKind is JsonValueKind.Object
+            && finalChunk.GetProperty("direction").GetString() == "sent";
+    }
+
+    // The commands that open the data connection, in order, with EPRT and PORT cut to their name.
+    private static string ListDataCommands(JsonElement exchange)
+    {
+        IEnumerable<string> dataCommands = exchange
+            .GetProperty("chunks")
+            .EnumerateArray()
+            .Where(chunk => chunk.GetProperty("direction").GetString() == "received")
+            .Select(chunk => chunk.GetProperty("data").GetString()!.Split(' ', '\r')[0])
+            .Where(IsDataConnectionCommand);
+        return string.Join(" ", dataCommands);
+    }
+
+    private static bool IsDataConnectionCommand(string commandName) =>
+        commandName is "EPSV" or "PASV" or "EPRT" or "PORT";
+
+    // curl -v writes the commands it sends to standard error, each after "> ".
+    private static string FindClientEpsvLine(JsonElement answer)
+    {
+        string standardError = answer.GetProperty("standardError").GetProperty("content").GetString()!;
+        return standardError
+            .Split('\n')
+            .Select(line => line.TrimEnd('\r'))
+            .First(line => line.StartsWith("> EPSV", StringComparison.Ordinal));
+    }
+
+    private static JsonElement ReadJsonAnswer(CallToolResult result)
+    {
+        string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+        return JsonDocument.Parse(answerText).RootElement;
+    }
+}

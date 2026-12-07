@@ -8,53 +8,91 @@ using Curl.Api;
 using Surl.Api;
 using Surl.Output;
 
-// The server: three files of random bytes, in memory. Its log, at the verbose level, says how each was sent.
-// The server writes to it from its own threads, so the writer is synchronized and read under the same lock.
-var text = new StringWriter();
-TextWriter log = TextWriter.Synchronized(text);
-string Logged() { lock (log) { return text.ToString(); } }
-var options = new SurlServerOptions { ListenUrls = { "ws://127.0.0.1:0" }, Log = log, LogLevel = LogLevel.Verbose };
-var files = new Dictionary<string, byte[]>
+// The server's log, at the verbose level, says how each file was sent. The server writes to it from its
+// own threads, so the writer is synchronized and read under the same lock.
+var logText = new StringWriter();
+TextWriter serverLog = TextWriter.Synchronized(logText);
+string ReadServerLog()
 {
-    ["big.bin"] = new byte[200_000],
-    ["at-limit.bin"] = new byte[65_536],
-    ["over-limit.bin"] = new byte[65_537],
+    lock (serverLog)
+    {
+        return logText.ToString();
+    }
+}
+
+Dictionary<string, byte[]> originalsByName = CreateRandomFiles();
+var options = new SurlServerOptions
+{
+    ListenUrls = { "ws://127.0.0.1:0" },
+    Log = serverLog,
+    LogLevel = LogLevel.Verbose,
 };
-var random = new Random(7);
-foreach ((string name, byte[] bytes) in files)
+foreach ((string fileName, byte[] original) in originalsByName)
 {
-    random.NextBytes(bytes);
-    options.Files[name] = bytes;
+    options.Files[fileName] = original;
 }
 
 await using SurlServer server = await SurlServer.StartAsync(options);
 await using CurlClient client = CurlClient.Create();
-using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+using var timeLimit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-foreach ((string name, byte[] original) in files)
+foreach ((string fileName, byte[] original) in originalsByName)
 {
-    await using CurlWebSocket socket = await client.ConnectWebSocketAsync($"{server.BoundUrl}{name}", bound.Token);
-
-    // One receive call returns the whole message, however many frames it crossed in.
-    CurlWebSocketMessage file = await socket.ReceiveAsync(bound.Token);
-    bool same = file.Data.Span.SequenceEqual(original);
-    Console.WriteLine($"{name}: {file.Type}, {file.Data.Length} bytes, identical: {(same ? "yes" : "no")}");
-
-    // The next message is the server's close.
-    CurlWebSocketMessage next = await socket.ReceiveAsync(bound.Token);
-    Console.WriteLine($"{name}: then {next.Type}");
+    await ReceiveAndCompareAsync(client, server.BoundUrl, fileName, original, timeLimit.Token);
 }
 
 // The server's log has one line for each file it sent, with the frame count. The file is sent before the
 // line is written, so wait for the last one (5 s at most).
-for (int tries = 0; tries < 50 && !Logged().Contains("/over-limit.bin as a binary"); tries++)
+for (int tries = 0; tries < 50; tries++)
 {
+    bool hasLoggedLastFile = ReadServerLog().Contains("/over-limit.bin as a binary");
+    if (hasLoggedLastFile)
+    {
+        break;
+    }
+
     await Task.Delay(100);
 }
 
-foreach (string line in Logged().Split('\n').Where(line => line.Contains("Sent ")))
+IEnumerable<string> sentLines = ReadServerLog()
+    .Split('\n')
+    .Where(line => line.Contains("Sent "));
+foreach (string logLine in sentLines)
 {
-    Console.WriteLine($"log: {line[(line.IndexOf("Sent ", StringComparison.Ordinal))..].Trim()}");
+    string sentAccount = logLine[logLine.IndexOf("Sent ", StringComparison.Ordinal)..];
+    Console.WriteLine($"log: {sentAccount.Trim()}");
 }
 
 return 0;
+
+// Three files of random bytes, in memory: one well past 64 KiB, one at it, and one a byte over.
+static Dictionary<string, byte[]> CreateRandomFiles()
+{
+    var originalsByName = new Dictionary<string, byte[]>
+    {
+        ["big.bin"] = new byte[200_000],
+        ["at-limit.bin"] = new byte[65_536],
+        ["over-limit.bin"] = new byte[65_537],
+    };
+    var random = new Random(7);
+    foreach (byte[] original in originalsByName.Values)
+    {
+        random.NextBytes(original);
+    }
+
+    return originalsByName;
+}
+
+static async Task ReceiveAndCompareAsync(CurlClient client, Uri serverUrl, string fileName, byte[] original, CancellationToken timeLimit)
+{
+    await using CurlWebSocket socket = await client.ConnectWebSocketAsync($"{serverUrl}{fileName}", timeLimit);
+
+    // One receive call returns the whole message, however many frames it crossed in.
+    CurlWebSocketMessage file = await socket.ReceiveAsync(timeLimit);
+    bool isIdentical = file.Data.Span.SequenceEqual(original);
+    Console.WriteLine($"{fileName}: {file.Type}, {file.Data.Length} bytes, identical: {(isIdentical ? "yes" : "no")}");
+
+    // The next message is the server's close.
+    CurlWebSocketMessage closing = await socket.ReceiveAsync(timeLimit);
+    Console.WriteLine($"{fileName}: then {closing.Type}");
+}

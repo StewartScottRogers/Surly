@@ -7,69 +7,129 @@
 using Curl.Api;
 using Surl.Api;
 
+string scenario = args[0];
+
 // Two servers in this process, on free ports: one lists directories, one does not.
-// Files holds the same tree for both: a root file, a notes folder and a folder inside it.
-SurlServerOptions Make(bool list)
+await using SurlServer listingServer = await SurlServer.StartAsync(CreateServerOverTree(shouldListDirectories: true));
+await using SurlServer bareServer = await SurlServer.StartAsync(CreateServerOverTree(shouldListDirectories: false));
+await using CurlClient client = CurlClient.Create();
+var gopher = new GopherBrowser(client, [listingServer.BoundUrl.Port, bareServer.BoundUrl.Port]);
+
+Uri listing = listingServer.BoundUrl;
+Uri bare = bareServer.BoundUrl;
+switch (scenario)
 {
-    var options = new SurlServerOptions { ListenUrls = { "gopher://127.0.0.1:0" }, ListDirectories = list };
+    case "walk":
+        await gopher.WalkToFirstFileAsync(listing);
+        break;
+    case "folder-menu":
+        gopher.PrintMenu(await gopher.FetchAsync(listing, "1/notes"));
+        break;
+    case "deepest-menu":
+        gopher.PrintMenu(await gopher.FetchAsync(listing, "1/notes/archive"));
+        break;
+    case "file-by-selector":
+        Console.Write(await gopher.FetchAsync(listing, "0/notes/archive/2025.txt"));
+        break;
+    case "trailing-slash":
+        string menuWithSlash = await gopher.FetchAsync(listing, "1/notes/");
+        string menuWithoutSlash = await gopher.FetchAsync(listing, "1/notes");
+        Console.WriteLine(menuWithSlash == menuWithoutSlash);
+        break;
+    case "type-is-not-checked":
+        Console.Write(await gopher.FetchAsync(listing, "1/hello.txt"));
+        gopher.PrintMenu(await gopher.FetchAsync(listing, "0/notes/archive"));
+        break;
+    case "missing-folder":
+        gopher.PrintMenu(await gopher.FetchAsync(listing, "1/notes/nope"));
+        break;
+    case "missing-file":
+        gopher.PrintMenu(await gopher.FetchAsync(listing, "0/notes/archive/2026.txt"));
+        break;
+    case "listing-off-no-walk":
+        gopher.PrintMenu(await gopher.FetchAsync(bare, "1"));
+        gopher.PrintMenu(await gopher.FetchAsync(bare, "1/notes"));
+        break;
+    case "listing-off-file-served":
+        Console.Write(await gopher.FetchAsync(bare, "0/hello.txt"));
+        break;
+}
+
+return 0;
+
+// Files holds the same tree for both servers: a root file, a notes folder and a folder inside it.
+static SurlServerOptions CreateServerOverTree(bool shouldListDirectories)
+{
+    var options = new SurlServerOptions
+    {
+        ListenUrls = { "gopher://127.0.0.1:0" },
+        ListDirectories = shouldListDirectories,
+    };
     options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
     options.Files["notes/today.txt"] = "nothing happened\n"u8.ToArray();
     options.Files["notes/archive/2025.txt"] = "old news\n"u8.ToArray();
     return options;
 }
-await using var listing = await SurlServer.StartAsync(Make(true));
-await using var bare = await SurlServer.StartAsync(Make(false));
-await using CurlClient client = CurlClient.Create();
 
-// One selector in, one answer out. In a Gopher URL the first character after the slash is the
-// item type; it is not sent, and the rest is the selector.
-async Task<string> Get(SurlServer server, string path)
+sealed class GopherBrowser(CurlClient client, int[] serverPorts)
 {
-    CurlResponse response = await client.SendAsync(
-        new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{path}"), CancellationToken.None);
-    await using Stream body = response.Body;
-    return await new StreamReader(body).ReadToEndAsync();
-}
+    // One selector in, one answer out. In a Gopher URL the first character after the slash is the
+    // item type; it is not sent, and the rest is the selector.
+    public async Task<string> FetchAsync(Uri serverUrl, string path)
+    {
+        var request = new CurlRequest(HttpMethod.Get, $"{serverUrl}{path}");
+        CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+        await using Stream body = response.Body;
+        var reader = new StreamReader(body);
+        return await reader.ReadToEndAsync();
+    }
 
-// A menu is lines of type+name, selector, host, port, tab-separated, ended by a line holding a dot.
-// Print them without the port, which changes on every run.
-void Show(string menu)
-{
-    foreach (string line in menu.Split("\r\n", StringSplitOptions.RemoveEmptyEntries))
-        Console.WriteLine(line.Replace($"\t{listing.BoundUrl.Port}", "\tPORT").Replace($"\t{bare.BoundUrl.Port}", "\tPORT"));
-}
-
-switch (args[0])
-{
-    case "walk":
-        // From the root menu, follow the first directory entry of each menu, then fetch a file.
-        string selector = "", menu;
-        while (true)
+    // From the root menu, follow the first directory entry of each menu, then fetch a file.
+    public async Task WalkToFirstFileAsync(Uri serverUrl)
+    {
+        string selector = "";
+        string menu = await FetchAsync(serverUrl, $"1{selector}");
+        string? subfolderSelector = FindFirstSelector(menu, itemType: '1');
+        while (subfolderSelector is not null)
         {
-            menu = await Get(listing, $"1{selector}");
-            string? next = menu.Split("\r\n").Where(l => l.StartsWith('1')).Select(l => l.Split('\t')[1]).FirstOrDefault();
-            if (next is null) break;
-            Console.WriteLine($"menu {(selector == "" ? "/" : selector)} -> {next}");
-            selector = next;
+            string shownSelector = selector == "" ? "/" : selector;
+            Console.WriteLine($"menu {shownSelector} -> {subfolderSelector}");
+            selector = subfolderSelector;
+            menu = await FetchAsync(serverUrl, $"1{selector}");
+            subfolderSelector = FindFirstSelector(menu, itemType: '1');
         }
-        string file = menu.Split("\r\n").Where(l => l.StartsWith('0')).Select(l => l.Split('\t')[1]).First();
-        Console.WriteLine($"file {file}");
-        Console.Write(await Get(listing, $"0{file}"));
-        break;
-    case "folder-menu": Show(await Get(listing, "1/notes")); break;
-    case "deepest-menu": Show(await Get(listing, "1/notes/archive")); break;
-    case "file-by-selector": Console.Write(await Get(listing, "0/notes/archive/2025.txt")); break;
-    case "trailing-slash": Console.WriteLine(await Get(listing, "1/notes/") == await Get(listing, "1/notes")); break;
-    case "type-is-not-checked":
-        Console.Write(await Get(listing, "1/hello.txt"));
-        Show(await Get(listing, "0/notes/archive"));
-        break;
-    case "missing-folder": Show(await Get(listing, "1/notes/nope")); break;
-    case "missing-file": Show(await Get(listing, "0/notes/archive/2026.txt")); break;
-    case "listing-off-no-walk":
-        Show(await Get(bare, "1"));
-        Show(await Get(bare, "1/notes"));
-        break;
-    case "listing-off-file-served": Console.Write(await Get(bare, "0/hello.txt")); break;
+
+        string fileSelector = FindFirstSelector(menu, itemType: '0')
+            ?? throw new InvalidOperationException("The deepest menu lists no file.");
+        Console.WriteLine($"file {fileSelector}");
+        Console.Write(await FetchAsync(serverUrl, $"0{fileSelector}"));
+    }
+
+    // A menu is lines of type+name, selector, host, port, tab-separated, ended by a line holding a dot.
+    // Print them without the port, which changes on every run.
+    public void PrintMenu(string menu)
+    {
+        foreach (string line in menu.Split("\r\n", StringSplitOptions.RemoveEmptyEntries))
+        {
+            Console.WriteLine(HidePorts(line));
+        }
+    }
+
+    private string HidePorts(string menuLine)
+    {
+        string shownLine = menuLine;
+        foreach (int port in serverPorts)
+        {
+            shownLine = shownLine.Replace($"\t{port}", "\tPORT");
+        }
+
+        return shownLine;
+    }
+
+    private static string? FindFirstSelector(string menu, char itemType) =>
+        menu
+            .Split("\r\n")
+            .Where(line => line.StartsWith(itemType))
+            .Select(line => line.Split('\t')[1])
+            .FirstOrDefault();
 }
-return 0;

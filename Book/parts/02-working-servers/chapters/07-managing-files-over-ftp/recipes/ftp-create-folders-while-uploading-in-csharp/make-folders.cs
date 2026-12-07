@@ -16,13 +16,13 @@ using Curl.Api.Errors;
 using Curl.Api.Options.Protocols;
 using Surl.Api;
 
-string which = args.Length > 0 ? args[0] : "create";
+string scenario = args.Length > 0 ? args[0] : "create";
 
 var options = new SurlServerOptions
 {
     ListenUrls = { "ftp://127.0.0.1:0" },
-    AllowAnonymous = which != "no-login",
-    AllowUploads = which != "uploads-off",
+    AllowAnonymous = scenario != "no-login",
+    AllowUploads = scenario != "uploads-off",
     RecordExchanges = true,
 };
 options.Files["2026/old.txt"] = "already here\n"u8.ToArray();
@@ -33,41 +33,55 @@ await using CurlClient client = CurlClient.Create();
 
 try
 {
-    switch (which)
+    switch (scenario)
     {
         case "create":
-            await Upload("2026/11/12/report.txt", create: true);
-            foreach (string folder in new[] { "/", "/2026", "/2026/11", "/2026/11/12" })
-            {
-                await List(folder);
-            }
-
+            await UploadAndListEachLevelAsync();
             break;
         case "commands":
-            await Upload("2026/11/13/report.txt", create: true);
-            await Upload("2026/11/13/report.txt", create: true);
-            Console.WriteLine($"commands: {string.Join(", ", await Commands(2))}");
+            await UploadTwiceAndShowCommandsAsync();
             break;
         default:
-            await Upload("2026/11/12/report.txt", create: which != "without");
+            await UploadReportAsync("2026/11/12/report.txt", shouldCreateFolders: scenario != "without");
             break;
     }
 }
 catch (CurlException failure)
 {
-    Console.WriteLine($"{which}: CurlException {(int)failure.Code} {failure.Code}");
-    await List("/");
+    Console.WriteLine($"{scenario}: CurlException {(int)failure.Code} {failure.Code}");
+    await ListFolderAsync("/");
 }
 
 return 0;
 
-// One upload: curl -T, with --ftp-create-dirs when asked, which is CreateMissingDirectories.Create.
-async Task Upload(string path, bool create)
+async Task UploadAndListEachLevelAsync()
 {
+    await UploadReportAsync("2026/11/12/report.txt", shouldCreateFolders: true);
+    string[] eachLevel = ["/", "/2026", "/2026/11", "/2026/11/12"];
+    foreach (string folder in eachLevel)
+    {
+        await ListFolderAsync(folder);
+    }
+}
+
+async Task UploadTwiceAndShowCommandsAsync()
+{
+    await UploadReportAsync("2026/11/13/report.txt", shouldCreateFolders: true);
+    await UploadReportAsync("2026/11/13/report.txt", shouldCreateFolders: true);
+    string[] commands = await WaitForFolderAndStoreCommandsAsync(expectedUploads: 2);
+    Console.WriteLine($"commands: {string.Join(", ", commands)}");
+}
+
+// One upload: curl -T, with --ftp-create-dirs when asked, which is CreateMissingDirectories.Create.
+async Task UploadReportAsync(string path, bool shouldCreateFolders)
+{
+    FtpCreateMissingDirectories folderCreation = shouldCreateFolders
+        ? FtpCreateMissingDirectories.Create
+        : FtpCreateMissingDirectories.None;
     var request = new CurlRequest(HttpMethod.Put, $"{server.BoundUrl}{path}")
     {
         Body = "totals\n"u8.ToArray(),
-        Ftp = new CurlFtpOptions { CreateMissingDirectories = create ? FtpCreateMissingDirectories.Create : FtpCreateMissingDirectories.None },
+        Ftp = new CurlFtpOptions { CreateMissingDirectories = folderCreation },
     };
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await using Stream body = response.Body;
@@ -75,25 +89,39 @@ async Task Upload(string path, bool create)
 }
 
 // One folder of the server's store, names in order, a folder's with a slash after it.
-async Task List(string folder)
+async Task ListFolderAsync(string folder)
 {
     SurlFolderPage page = await server.Files.ListAsync(folder);
-    Console.WriteLine($"{folder}: {string.Join(" ", page.Entries.Select(e => e.IsFolder ? e.Name + "/" : e.Name))}");
+    IEnumerable<string> names = page.Entries.Select(NameWithFolderSlash);
+    Console.WriteLine($"{folder}: {string.Join(" ", names)}");
 }
 
-// The commands that make folders or store files, with the names they carried. The record can trail the
-// client by a moment, so look again until it holds a STOR per upload, for up to 10 s.
-async Task<string[]> Commands(int uploads)
+static string NameWithFolderSlash(SurlFolderEntry entry) =>
+    entry.IsFolder ? entry.Name + "/" : entry.Name;
+
+// The record can trail the client by a moment, so look again until it holds a STOR per upload, for up to 10 s.
+async Task<string[]> WaitForFolderAndStoreCommandsAsync(int expectedUploads)
 {
     DateTime deadline = DateTime.UtcNow.AddSeconds(10);
-    while (Recorded().Count(c => c.StartsWith("STOR ")) < uploads && DateTime.UtcNow < deadline)
+    string[] commands = RecordedFolderAndStoreCommands();
+    while (CountOfStores(commands) < expectedUploads && DateTime.UtcNow < deadline)
     {
         await Task.Delay(100);
+        commands = RecordedFolderAndStoreCommands();
     }
 
-    return Recorded();
+    return commands;
 }
 
-string[] Recorded() =>
-    Encoding.ASCII.GetString(server.Exchanges[0].Received).Split("\r\n")
-        .Where(line => line.StartsWith("MKD ") || line.StartsWith("STOR ")).ToArray();
+// The commands that make folders or store files, with the names they carried.
+string[] RecordedFolderAndStoreCommands()
+{
+    string received = Encoding.ASCII.GetString(server.Exchanges[0].Received);
+    return received
+        .Split("\r\n")
+        .Where(line => line.StartsWith("MKD ") || line.StartsWith("STOR "))
+        .ToArray();
+}
+
+static int CountOfStores(string[] commands) =>
+    commands.Count(command => command.StartsWith("STOR "));

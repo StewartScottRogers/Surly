@@ -16,21 +16,23 @@ using Curl.Api;
 using Curl.Api.Errors;
 using Surl.Api;
 
-string which = args.Length > 0 ? args[0] : "missing";
+const int HttpReturnedErrorExitCode = 22;
+
+string scenario = args.Length > 0 ? args[0] : "missing";
 
 var options = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" } };
 options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
-var server = await SurlServer.StartAsync(options);
-string url = which switch
+SurlServer server = await SurlServer.StartAsync(options);
+string fileUrl = scenario switch
 {
     "up" => $"{server.BoundUrl}hello.txt",
     "missing" => $"{server.BoundUrl}missing.txt",
-    "no-listener" => $"http://127.0.0.1:{FreePort()}/hello.txt",
+    "no-listener" => $"http://127.0.0.1:{FindFreePort()}/hello.txt",
     "unresolved" => "http://no-such-host.invalid/hello.txt",
     _ => $"{server.BoundUrl}hello.txt",
 };
 
-if (which == "stopped")
+if (scenario == "stopped")
 {
     await server.StopAsync();
 }
@@ -38,15 +40,17 @@ if (which == "stopped")
 await using CurlClient client = CurlClient.Create();
 try
 {
-    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, url), CancellationToken.None);
+    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, fileUrl), CancellationToken.None);
     await response.Body.DisposeAsync();
-    Console.WriteLine($"{which}: {response.StatusCode} {response.ReasonPhrase}");
-    return response.StatusCode >= 400 ? 22 : 0;
+    Console.WriteLine($"{scenario}: {response.StatusCode} {response.ReasonPhrase}");
+
+    bool isErrorStatus = response.StatusCode >= 400;
+    return isErrorStatus ? HttpReturnedErrorExitCode : 0;
 }
-catch (CurlException e)
+catch (CurlException noAnswer)
 {
-    Console.WriteLine($"{which}: {e.GetType().Name} {e.Code} ({(int)e.Code})");
-    return (int)e.Code;
+    Console.WriteLine($"{scenario}: {noAnswer.GetType().Name} {noAnswer.Code} ({(int)noAnswer.Code})");
+    return (int)noAnswer.Code;
 }
 finally
 {
@@ -54,7 +58,7 @@ finally
 }
 
 // A port the system has just handed out and nothing holds: nothing listens there.
-static int FreePort()
+static int FindFreePort()
 {
     var probe = new TcpListener(IPAddress.Loopback, 0);
     probe.Start();

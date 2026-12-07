@@ -17,144 +17,241 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string mode = args.Length > 0 ? args[0] : "report";
+string scenario = args.Length > 0 ? args[0] : "report";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
+
+(string serverId, string imapUrl) = await StartMailServerAsync(surl);
+
+bool haveOrdersArrived = await SeedOrdersAsync(surl, serverId);
+if (!haveOrdersArrived)
 {
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
+    return 1;
+}
+
+bool areSentMailsFiled = await FileSentMailsAsync(curl, imapUrl);
+if (!areSentMailsFiled)
 {
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+    return 1;
+}
+
+switch (scenario)
+{
+    case "messages":
+        await ReadThenShowFlagsAsync(surl, curl, serverId, imapUrl);
+        break;
+    case "validity":
+        await CheckUidValidityAsync(surl, serverId);
+        return 0;
+    case "curl-read":
+        await ReadFirstOrderWithCurlAsync(curl, imapUrl);
+        break;
+    case "read-message":
+        await ReadSecondOrderAsync(surl, serverId);
+        break;
+    case "owners":
+        await ReportAsync(surl, serverId, "bob@example.com");
+        break;
+    case "unknown":
+        await ListUnknownOwnersAsync(surl, serverId);
+        return 0;
+    case "reset":
+        await surl.CallToolAsync("reset_server", new Dictionary<string, object?> { ["server_id"] = serverId });
+        break;
+}
+
+await ReportAsync(surl, serverId, "ann@example.com");
+return 0;
+
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
+{
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
 
 // IMAP on a free port: ann has three extra folders, bob only an INBOX.
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+static async Task<(string ServerId, string ImapUrl)> StartMailServerAsync(McpClient surl)
 {
-    ["listen_urls"] = new[] { "imap://127.0.0.1:0" },
-    ["arguments"] = new[]
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
     {
-        "--mail-domain", "example.com",
-        "--mailbox", "ann@example.com:annpass;folders=Sent,Drafts,Archive",
-        "--mailbox", "bob@example.com:bobpass",
-    },
-});
-string id = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string imap = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+        ["listen_urls"] = new[] { "imap://127.0.0.1:0" },
+        ["arguments"] = new[]
+        {
+            "--mail-domain", "example.com",
+            "--mailbox", "ann@example.com:annpass;folders=Sent,Drafts,Archive",
+            "--mailbox", "bob@example.com:bobpass",
+        },
+    });
+    JsonElement answer = started.StructuredContent!.Value;
+    string serverId = answer.GetProperty("server_id").GetString()!;
+    string imapUrl = answer.GetProperty("bound_urls")[0].GetString()!;
+    return (serverId, imapUrl);
+}
 
 // Three orders arrive in ann's INBOX; each seed is waited for by its delivery event, with a bound.
-long seen = 0;
-for (int order = 1; order <= 3; order++)
+static async Task<bool> SeedOrdersAsync(McpClient surl, string serverId)
 {
-    await surl.CallToolAsync("seed_mail", new Dictionary<string, object?>
+    long lastSequence = 0;
+    for (int order = 1; order <= 3; order++)
     {
-        ["server_id"] = id,
-        ["to"] = "ann@example.com",
-        ["message"] = $"From: shop@example.com\r\nTo: ann@example.com\r\nSubject: Order {order} shipped\r\n\r\nOrder {order} is on its way.\r\n",
-    });
-    CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
-    {
-        ["server_id"] = id, ["kinds"] = new[] { "store_changed" }, ["after_sequence"] = seen, ["timeout_ms"] = 10000,
-    });
-    JsonElement answer = waited.StructuredContent!.Value;
-    if (answer.TryGetProperty("timed_out", out _))
-    {
-        Console.WriteLine($"order {order} did not arrive within 10 s");
-        return 1;
+        string orderMessage = $"From: shop@example.com\r\nTo: ann@example.com\r\nSubject: Order {order} shipped\r\n\r\nOrder {order} is on its way.\r\n";
+        await surl.CallToolAsync("seed_mail", new Dictionary<string, object?>
+        {
+            ["server_id"] = serverId,
+            ["to"] = "ann@example.com",
+            ["message"] = orderMessage,
+        });
+        CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
+        {
+            ["server_id"] = serverId,
+            ["kinds"] = new[] { "store_changed" },
+            ["after_sequence"] = lastSequence,
+            ["timeout_ms"] = 10000,
+        });
+        JsonElement answer = waited.StructuredContent!.Value;
+        if (answer.TryGetProperty("timed_out", out _))
+        {
+            Console.WriteLine($"order {order} did not arrive within 10 s");
+            return false;
+        }
+
+        lastSequence = answer.GetProperty("event").GetProperty("sequence").GetInt64();
     }
 
-    seen = answer.GetProperty("event").GetProperty("sequence").GetInt64();
+    return true;
 }
 
 // Ann's mail client files two sent mails over IMAP APPEND; the curl tool is that client.
-foreach (string sent in new[] { "sent1.eml", "sent2.eml" })
+static async Task<bool> FileSentMailsAsync(McpClient curl, string imapUrl)
 {
-    JsonElement filed = await Curl("-u", "ann@example.com:annpass", "-T", sent, imap + "Sent");
-    if (filed.GetProperty("exitCode").GetInt32() != 0)
+    foreach (string sentMail in new[] { "sent1.eml", "sent2.eml" })
     {
-        Console.WriteLine($"{sent} was not filed");
-        return 1;
+        JsonElement filed = await RunCurlAsync(curl, "-u", "ann@example.com:annpass", "-T", sentMail, imapUrl + "Sent");
+        if (filed.GetProperty("exitCode").GetInt32() != 0)
+        {
+            Console.WriteLine($"{sentMail} was not filed");
+            return false;
+        }
+    }
+
+    return true;
+}
+
+static async Task ReadFirstOrderWithCurlAsync(McpClient curl, string imapUrl)
+{
+    await RunCurlAsync(curl, "-u", "ann@example.com:annpass", imapUrl + "INBOX;UID=1");
+}
+
+static async Task ReadThenShowFlagsAsync(McpClient surl, McpClient curl, string serverId, string imapUrl)
+{
+    await ReadFirstOrderWithCurlAsync(curl, imapUrl);
+    foreach (string mailbox in new[] { "INBOX", "Sent" })
+    {
+        CallToolResult listed = await surl.CallToolAsync("list_messages", new Dictionary<string, object?>
+        {
+            ["server_id"] = serverId,
+            ["owner"] = "ann@example.com",
+            ["mailbox"] = mailbox,
+        });
+        foreach (JsonElement message in listed.StructuredContent!.Value.GetProperty("messages").EnumerateArray())
+        {
+            IEnumerable<string?> flagNames = message
+                .GetProperty("flags")
+                .EnumerateArray()
+                .Select(flag => flag.GetString());
+            string flags = string.Join(" ", flagNames);
+            Console.WriteLine($"list_messages {mailbox} UID {message.GetProperty("uid")}: flags [{flags}]");
+        }
     }
 }
 
-switch (mode)
+static async Task CheckUidValidityAsync(McpClient surl, string serverId)
 {
-    case "messages":
-        await Curl("-u", "ann@example.com:annpass", imap + "INBOX;UID=1");
-        foreach (string mailbox in new[] { "INBOX", "Sent" })
-        {
-            CallToolResult listed = await surl.CallToolAsync("list_messages", new Dictionary<string, object?>
-            {
-                ["server_id"] = id, ["owner"] = "ann@example.com", ["mailbox"] = mailbox,
-            });
-            foreach (JsonElement message in listed.StructuredContent!.Value.GetProperty("messages").EnumerateArray())
-            {
-                string flags = string.Join(" ", message.GetProperty("flags").EnumerateArray().Select(flag => flag.GetString()));
-                Console.WriteLine($"list_messages {mailbox} UID {message.GetProperty("uid")}: flags [{flags}]");
-            }
-        }
-
-        break;
-    case "validity":
-        JsonElement first = await List("ann@example.com");
-        JsonElement second = await List("ann@example.com");
-        bool positive = first.GetProperty("mailboxes").EnumerateArray().All(box => box.GetProperty("uid_validity").GetInt64() > 0);
-        bool same = first.GetProperty("mailboxes").EnumerateArray().Zip(second.GetProperty("mailboxes").EnumerateArray())
-            .All(pair => pair.First.GetProperty("uid_validity").GetInt64() == pair.Second.GetProperty("uid_validity").GetInt64());
-        Console.WriteLine($"uid_validity positive on every mailbox: {positive}");
-        Console.WriteLine($"uid_validity the same on a second call: {same}");
-        return 0;
-    case "curl-read":
-        await Curl("-u", "ann@example.com:annpass", imap + "INBOX;UID=1");
-        break;
-    case "read-message":
-        CallToolResult read = await surl.CallToolAsync("read_message", new Dictionary<string, object?>
-        {
-            ["server_id"] = id, ["owner"] = "ann@example.com", ["mailbox"] = "INBOX", ["uid"] = 2,
-        });
-        Console.WriteLine($"read_message UID 2: {read.StructuredContent!.Value.GetProperty("text").GetString()!.Split("\r\n")[2]}");
-        break;
-    case "owners":
-        await Report("bob@example.com");
-        break;
-    case "unknown":
-        foreach (string owner in new[] { "ann", "nobody@example.com" })
-        {
-            CallToolResult none = await surl.CallToolAsync("list_mailboxes", new Dictionary<string, object?> { ["server_id"] = id, ["owner"] = owner });
-            Console.WriteLine($"{owner}: {(none.IsError == true ? "tool error" : "listed")}, {none.Content.OfType<TextContentBlock>().Single().Text}");
-        }
-
-        return 0;
-    case "reset":
-        await surl.CallToolAsync("reset_server", new Dictionary<string, object?> { ["server_id"] = id });
-        break;
+    JsonElement firstListing = await ListMailboxesAsync(surl, serverId, "ann@example.com");
+    JsonElement secondListing = await ListMailboxesAsync(surl, serverId, "ann@example.com");
+    IEnumerable<long> firstValidities = firstListing
+        .GetProperty("mailboxes")
+        .EnumerateArray()
+        .Select(mailbox => mailbox.GetProperty("uid_validity").GetInt64());
+    IEnumerable<long> secondValidities = secondListing
+        .GetProperty("mailboxes")
+        .EnumerateArray()
+        .Select(mailbox => mailbox.GetProperty("uid_validity").GetInt64());
+    bool isEveryValidityPositive = firstValidities.All(validity => validity > 0);
+    bool isEveryValidityUnchanged = firstValidities
+        .Zip(secondValidities)
+        .All(pair => pair.First == pair.Second);
+    Console.WriteLine($"uid_validity positive on every mailbox: {isEveryValidityPositive}");
+    Console.WriteLine($"uid_validity the same on a second call: {isEveryValidityUnchanged}");
 }
 
-await Report("ann@example.com");
-return 0;
+static async Task ReadSecondOrderAsync(McpClient surl, string serverId)
+{
+    CallToolResult read = await surl.CallToolAsync("read_message", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["owner"] = "ann@example.com",
+        ["mailbox"] = "INBOX",
+        ["uid"] = 2,
+    });
+    string messageText = read.StructuredContent!.Value.GetProperty("text").GetString()!;
+    string subjectLine = messageText.Split("\r\n")[2];
+    Console.WriteLine($"read_message UID 2: {subjectLine}");
+}
+
+static async Task ListUnknownOwnersAsync(McpClient surl, string serverId)
+{
+    foreach (string owner in new[] { "ann", "nobody@example.com" })
+    {
+        CallToolResult listed = await surl.CallToolAsync("list_mailboxes", new Dictionary<string, object?>
+        {
+            ["server_id"] = serverId,
+            ["owner"] = owner,
+        });
+        string outcome = listed.IsError == true ? "tool error" : "listed";
+        string answerText = listed.Content.OfType<TextContentBlock>().Single().Text;
+        Console.WriteLine($"{owner}: {outcome}, {answerText}");
+    }
+}
 
 // list_mailboxes answers the structured content {"mailboxes": [{name, message_count, unseen_count, uid_validity}]}.
-async Task<JsonElement> List(string owner)
+static async Task<JsonElement> ListMailboxesAsync(McpClient surl, string serverId, string owner)
 {
-    CallToolResult boxes = await surl.CallToolAsync("list_mailboxes", new Dictionary<string, object?> { ["server_id"] = id, ["owner"] = owner });
-    return boxes.StructuredContent!.Value.Clone();
+    CallToolResult listed = await surl.CallToolAsync("list_mailboxes", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["owner"] = owner,
+    });
+    return listed.StructuredContent!.Value.Clone();
 }
 
-async Task Report(string owner)
+static async Task ReportAsync(McpClient surl, string serverId, string owner)
 {
-    foreach (JsonElement box in (await List(owner)).GetProperty("mailboxes").EnumerateArray())
+    JsonElement listing = await ListMailboxesAsync(surl, serverId, owner);
+    foreach (JsonElement mailbox in listing.GetProperty("mailboxes").EnumerateArray())
     {
-        Console.WriteLine($"{owner} {box.GetProperty("name").GetString()}: {box.GetProperty("message_count")} messages, {box.GetProperty("unseen_count")} unseen");
+        string name = mailbox.GetProperty("name").GetString()!;
+        JsonElement messageCount = mailbox.GetProperty("message_count");
+        JsonElement unseenCount = mailbox.GetProperty("unseen_count");
+        Console.WriteLine($"{owner} {name}: {messageCount} messages, {unseenCount} unseen");
     }
 }
 
 // The curl tool runs curl's own arguments and answers in text that is JSON; -s keeps the progress meter out.
-async Task<JsonElement> Curl(params string[] arguments)
+static async Task<JsonElement> RunCurlAsync(McpClient curl, params string[] curlArguments)
 {
-    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = arguments.Prepend("-s").ToArray() });
-    return JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement.Clone();
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
+    {
+        ["args"] = curlArguments.Prepend("-s").ToArray(),
+    });
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerText).RootElement.Clone();
 }

@@ -19,180 +19,277 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "solution";
+string scenario = args.Length > 0 ? args[0] : "solution";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
-// surl-mcp: an MQTT broker on a free port. --allow-anonymous lets a client connect with no user name;
-// it is a loosening, and the broker warns of it in log_lines. No --topic filter: nothing needs one.
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
-{
-    ["listen_urls"] = new[] { "mqtt://127.0.0.1:0" },
-    ["arguments"] = which == "closed" ? Array.Empty<string>() : new[] { "--allow-anonymous" },
-});
-string server = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
-const string topic = "devices/lamp/state";
-long lastSequence = 0;
+bool isBrokerClosed = scenario == "closed";
+JsonElement broker = await StartBrokerAsync(surl, isBrokerClosed);
+string serverId = broker.GetProperty("server_id").GetString()!;
+string brokerUrl = broker.GetProperty("bound_urls")[0].GetString()!;
+var session = new BrokerSession(surl, curl, serverId, brokerUrl, "devices/lamp/state");
 
-switch (which)
+switch (scenario)
 {
     case "solution":
-        await Publish("{\"on\":true}", retain: true);
-        Console.WriteLine("store: " + await Read());
-        Console.WriteLine("subscriber: " + await Subscribe());
+        await PublishThenCompareAsync(session, "{\"on\":true}", shouldRetain: true);
         break;
     case "binary":
-        await Publish(Convert.ToBase64String([0x00, 0xFF, 0x10, 0x80]), retain: true, base64: true);
-        Console.WriteLine("store: " + await Read());
-        Console.WriteLine("subscriber: " + await Subscribe());
+        await PublishBinaryThenCompareAsync(session);
         break;
     case "large":
-        byte[] big = new byte[100_000];
-        new Random(5).NextBytes(big);
-        await Publish(Convert.ToBase64String(big), retain: true, base64: true);
-        CallToolResult stored = await surl.CallToolAsync("read_retained_message", new Dictionary<string, object?> { ["server_id"] = server, ["topic"] = topic });
-        Console.WriteLine($"store identical: {Convert.FromBase64String(stored.StructuredContent!.Value.GetProperty("base64").GetString()!).SequenceEqual(big)}");
-        var (bigExit, bigOutput, _, bigIsBase64) = await CurlCall("-s", "-S", $"{url}{topic}");
-        byte[] received = Convert.FromBase64String(bigOutput)[(2 + topic.Length)..];
-        Console.WriteLine($"subscriber: exit {bigExit}, {received.Length} bytes, identical: {received.SequenceEqual(big)}");
+        await PublishLargeThenCompareAsync(session);
         break;
     case "rooms":
-        await Publish("21.5", retain: true, to: "home/kitchen/temp");
-        await Publish("19.0", retain: true, to: "home/hall/temp");
-        await Publish("12.5", retain: true, to: "home/cellar/temp");
-        // A # in the URL is a fragment, so the filter is written %23.
-        var (_, rooms, _, _) = await CurlCall("-s", "-S", $"{url}home/%23");
-        Console.WriteLine($"subscriber: {rooms.Length} bytes");
-        foreach (string t in new[] { "home/cellar/temp", "home/hall/temp", "home/kitchen/temp" })
-        {
-            Console.WriteLine($"{t}: {rooms.Contains(t)}");
-        }
-
+        await PublishRoomsThenSubscribeToAllAsync(session);
         break;
     case "replaced":
-        await Publish("on", retain: true);
-        await Publish("off", retain: true);
-        Console.WriteLine("store: " + await Read());
-        Console.WriteLine("subscriber: " + await Subscribe());
+        await PublishTwiceThenCompareAsync(session, "on", "off");
         break;
     case "nothing":
-        Console.WriteLine("store: " + await Read());
-        Console.WriteLine("subscriber: " + await Subscribe());
+        await CompareStoreAndSubscriberAsync(session);
         break;
     case "cleared":
-        await Publish("on", retain: true);
-        await Publish("", retain: true);
-        Console.WriteLine("store: " + await Read());
-        Console.WriteLine("subscriber: " + await Subscribe());
+        await PublishTwiceThenCompareAsync(session, "on", "");
         break;
     case "not-retained":
-        await Publish("on", retain: false);
-        Console.WriteLine("store: " + await Read());
-        Console.WriteLine("subscriber: " + await Subscribe());
+        await PublishThenCompareAsync(session, "on", shouldRetain: false);
         break;
     case "curl-publish":
-        await Publish("on", retain: true);
-        // A client's publish has the retain flag clear, and QoS 0 is not acknowledged: curl returns before
-        // the broker has dealt with it. Wait for the broker's record of the exchange, then read the store.
-        Console.WriteLine("curl publish: exit " + await CurlRun("-d", "off", $"{url}{topic}"));
-        Console.WriteLine("store: " + await Read());
+        await PublishWithCurlThenReadStoreAsync(session);
         break;
     case "closed":
-        await Publish("on", retain: true);
-        Console.WriteLine("store: " + await Read());
-        Console.WriteLine("subscriber: " + await Subscribe());
+        await PublishThenCompareAsync(session, "on", shouldRetain: true);
         break;
 }
 
 return 0;
 
-// surl-mcp's publish_message: the call sets RETAIN itself when retain is true, so the message is kept
-// with no client, no login and no filter, and is kept by the time the tool answers.
-async Task Publish(string payload, bool retain, bool base64 = false, string? to = null)
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
 {
-    var arguments = new Dictionary<string, object?> { ["server_id"] = server, ["topic"] = to ?? topic, ["retain"] = retain };
-    arguments[base64 ? "payload_base64" : "payload"] = payload;
-    CallToolResult result = await surl.CallToolAsync("publish_message", arguments);
-    if (result.IsError == true)
+    var transportOptions = new StdioClientTransportOptions
     {
-        throw new InvalidOperationException(string.Join(" ", result.Content.OfType<TextContentBlock>().Select(t => t.Text)));
-    }
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
 }
 
-// read_retained_message: the store, with no client and no grants. text for a UTF-8 payload, base64
-// for any other, and {"retained": false} (not a tool error) when nothing is kept.
-async Task<string> Read()
+// surl-mcp: an MQTT broker on a free port. --allow-anonymous lets a client connect with no user name;
+// it is a loosening, and the broker warns of it in log_lines. No --topic filter: nothing needs one.
+static async Task<JsonElement> StartBrokerAsync(McpClient surl, bool isBrokerClosed)
 {
-    CallToolResult result = await surl.CallToolAsync("read_retained_message", new Dictionary<string, object?> { ["server_id"] = server, ["topic"] = topic });
-    JsonElement kept = result.StructuredContent!.Value;
-    if (kept.TryGetProperty("retained", out JsonElement retained) && !retained.GetBoolean())
+    string[] brokerOptions = isBrokerClosed ? [] : ["--allow-anonymous"];
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
     {
-        return "nothing kept";
-    }
-
-    string what = kept.TryGetProperty("text", out JsonElement text) ? $"text {text.GetString()}" : $"base64 {kept.GetProperty("base64").GetString()}";
-    return $"{what}, QoS {kept.GetProperty("qos").GetInt32()}";
-}
-
-// curl-mcp as a subscriber: curl with no -d subscribes, and the broker ends the subscribe itself once it
-// has sent what is kept. The answer is the topic's two-byte length, the topic and the payload.
-async Task<string> Subscribe()
-{
-    var (exit, output, error, isBase64) = await CurlCall("-s", "-S", $"{url}{topic}");
-    if (exit != 0)
-    {
-        return $"curl exit {exit}, {error.Trim()}";
-    }
-
-    byte[] bytes = isBase64 ? Convert.FromBase64String(output) : Encoding.UTF8.GetBytes(output);
-    if (bytes.Length == 0)
-    {
-        return "nothing sent";
-    }
-
-    int prefix = 2 + topic.Length;
-    return bytes[0] == 0 && bytes[1] == topic.Length
-        ? $"topic {Encoding.ASCII.GetString(bytes, 2, topic.Length)}, payload {(isBase64 ? "hex " + Convert.ToHexString(bytes[prefix..]) : Encoding.UTF8.GetString(bytes[prefix..]))}"
-        : "unexpected answer";
-}
-
-async Task<int> CurlRun(params string[] arguments)
-{
-    var (exit, _, _, _) = await CurlCall(["-s", "-S", .. arguments]);
-    return exit;
-}
-
-// One curl call, then wait for the broker to end the client's connection: the exchange ends after it has
-// applied what the client sent. after_sequence moves on with each one.
-async Task<(int Exit, string Output, string Error, bool IsBase64)> CurlCall(params string[] arguments)
-{
-    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = arguments });
-    JsonElement answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    JsonElement output = answer.GetProperty("standardOutput");
-    CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
-    {
-        ["server_id"] = server, ["after_sequence"] = lastSequence, ["kinds"] = new[] { "exchange_ended" }, ["timeout_ms"] = 10000,
+        ["listen_urls"] = new[] { "mqtt://127.0.0.1:0" },
+        ["arguments"] = brokerOptions,
     });
-    JsonElement found = waited.StructuredContent!.Value;
-    JsonElement ended = found.TryGetProperty("event", out JsonElement inner) ? inner : found;
-    if (!ended.TryGetProperty("sequence", out JsonElement sequence))
+    return started.StructuredContent!.Value;
+}
+
+static async Task CompareStoreAndSubscriberAsync(BrokerSession session)
+{
+    Console.WriteLine("store: " + await session.ReadStoreAsync());
+    Console.WriteLine("subscriber: " + await session.SubscribeAsync());
+}
+
+static async Task PublishThenCompareAsync(BrokerSession session, string payload, bool shouldRetain)
+{
+    await session.PublishAsync(payload, shouldRetain);
+    await CompareStoreAndSubscriberAsync(session);
+}
+
+static async Task PublishTwiceThenCompareAsync(BrokerSession session, string firstPayload, string secondPayload)
+{
+    await session.PublishAsync(firstPayload, shouldRetain: true);
+    await session.PublishAsync(secondPayload, shouldRetain: true);
+    await CompareStoreAndSubscriberAsync(session);
+}
+
+static async Task PublishBinaryThenCompareAsync(BrokerSession session)
+{
+    string payloadBase64 = Convert.ToBase64String([0x00, 0xFF, 0x10, 0x80]);
+    await session.PublishAsync(payloadBase64, shouldRetain: true, isBase64: true);
+    await CompareStoreAndSubscriberAsync(session);
+}
+
+static async Task PublishLargeThenCompareAsync(BrokerSession session)
+{
+    byte[] largePayload = new byte[100_000];
+    new Random(5).NextBytes(largePayload);
+    await session.PublishAsync(Convert.ToBase64String(largePayload), shouldRetain: true, isBase64: true);
+
+    JsonElement kept = await session.ReadRetainedAsync();
+    byte[] storedPayload = Convert.FromBase64String(kept.GetProperty("base64").GetString()!);
+    Console.WriteLine($"store identical: {storedPayload.SequenceEqual(largePayload)}");
+
+    CurlAnswer answer = await session.CurlAsync("-s", "-S", session.TopicUrl);
+    int topicPrefixLength = 2 + session.Topic.Length;
+    byte[] receivedPayload = Convert.FromBase64String(answer.Output)[topicPrefixLength..];
+    bool isIdentical = receivedPayload.SequenceEqual(largePayload);
+    Console.WriteLine($"subscriber: exit {answer.ExitCode}, {receivedPayload.Length} bytes, identical: {isIdentical}");
+}
+
+static async Task PublishRoomsThenSubscribeToAllAsync(BrokerSession session)
+{
+    await session.PublishAsync("21.5", shouldRetain: true, otherTopic: "home/kitchen/temp");
+    await session.PublishAsync("19.0", shouldRetain: true, otherTopic: "home/hall/temp");
+    await session.PublishAsync("12.5", shouldRetain: true, otherTopic: "home/cellar/temp");
+
+    // A # in the URL is a fragment, so the filter is written %23.
+    CurlAnswer answer = await session.CurlAsync("-s", "-S", $"{session.BrokerUrl}home/%23");
+    string roomMessages = answer.Output;
+    Console.WriteLine($"subscriber: {roomMessages.Length} bytes");
+    foreach (string roomTopic in new[] { "home/cellar/temp", "home/hall/temp", "home/kitchen/temp" })
     {
-        throw new TimeoutException("the broker did not end curl's connection in 10 s");
+        Console.WriteLine($"{roomTopic}: {roomMessages.Contains(roomTopic)}");
+    }
+}
+
+static async Task PublishWithCurlThenReadStoreAsync(BrokerSession session)
+{
+    await session.PublishAsync("on", shouldRetain: true);
+
+    // A client's publish has the retain flag clear, and QoS 0 is not acknowledged: curl returns before
+    // the broker has dealt with it. Wait for the broker's record of the exchange, then read the store.
+    CurlAnswer published = await session.CurlAsync("-s", "-S", "-d", "off", session.TopicUrl);
+    Console.WriteLine("curl publish: exit " + published.ExitCode);
+    Console.WriteLine("store: " + await session.ReadStoreAsync());
+}
+
+record CurlAnswer(int ExitCode, string Output, string Error, bool IsBase64);
+
+// The broker as the agent drives it, on one topic, with the sequence number of the last event it has seen.
+sealed class BrokerSession(McpClient surl, McpClient curl, string serverId, string brokerUrl, string topic)
+{
+    private long lastSequence = 0;
+
+    public string BrokerUrl => brokerUrl;
+
+    public string Topic => topic;
+
+    public string TopicUrl => $"{brokerUrl}{topic}";
+
+    // surl-mcp's publish_message: the call sets RETAIN itself when retain is true, so the message is kept
+    // with no client, no login and no filter, and is kept by the time the tool answers.
+    public async Task PublishAsync(string payload, bool shouldRetain, bool isBase64 = false, string? otherTopic = null)
+    {
+        var publishArguments = new Dictionary<string, object?>
+        {
+            ["server_id"] = serverId,
+            ["topic"] = otherTopic ?? Topic,
+            ["retain"] = shouldRetain,
+        };
+        string payloadKey = isBase64 ? "payload_base64" : "payload";
+        publishArguments[payloadKey] = payload;
+        CallToolResult result = await surl.CallToolAsync("publish_message", publishArguments);
+        if (result.IsError == true)
+        {
+            IEnumerable<string> errorTexts = result.Content
+                .OfType<TextContentBlock>()
+                .Select(block => block.Text);
+            throw new InvalidOperationException(string.Join(" ", errorTexts));
+        }
     }
 
-    lastSequence = sequence.GetInt64();
-    return (answer.GetProperty("exitCode").GetInt32(), output.GetProperty("content").GetString() ?? "",
-        answer.GetProperty("standardError").GetProperty("content").GetString() ?? "", output.GetProperty("isBase64").GetBoolean());
+    public async Task<JsonElement> ReadRetainedAsync()
+    {
+        var readArguments = new Dictionary<string, object?> { ["server_id"] = serverId, ["topic"] = Topic };
+        CallToolResult result = await surl.CallToolAsync("read_retained_message", readArguments);
+        return result.StructuredContent!.Value;
+    }
+
+    // read_retained_message: the store, with no client and no grants. text for a UTF-8 payload, base64
+    // for any other, and {"retained": false} (not a tool error) when nothing is kept.
+    public async Task<string> ReadStoreAsync()
+    {
+        JsonElement kept = await ReadRetainedAsync();
+        bool isNothingKept = kept.TryGetProperty("retained", out JsonElement retained) && !retained.GetBoolean();
+        if (isNothingKept)
+        {
+            return "nothing kept";
+        }
+
+        string payloadDescription = DescribeKeptPayload(kept);
+        return $"{payloadDescription}, QoS {kept.GetProperty("qos").GetInt32()}";
+    }
+
+    // curl-mcp as a subscriber: curl with no -d subscribes, and the broker ends the subscribe itself once it
+    // has sent what is kept. The answer is the topic's two-byte length, the topic and the payload.
+    public async Task<string> SubscribeAsync()
+    {
+        CurlAnswer answer = await CurlAsync("-s", "-S", TopicUrl);
+        if (answer.ExitCode != 0)
+        {
+            return $"curl exit {answer.ExitCode}, {answer.Error.Trim()}";
+        }
+
+        byte[] received = answer.IsBase64 ? Convert.FromBase64String(answer.Output) : Encoding.UTF8.GetBytes(answer.Output);
+        if (received.Length == 0)
+        {
+            return "nothing sent";
+        }
+
+        bool startsWithTopicLength = received[0] == 0 && received[1] == Topic.Length;
+        if (!startsWithTopicLength)
+        {
+            return "unexpected answer";
+        }
+
+        string receivedTopic = Encoding.ASCII.GetString(received, 2, Topic.Length);
+        byte[] payload = received[(2 + Topic.Length)..];
+        string payloadDescription = answer.IsBase64 ? "hex " + Convert.ToHexString(payload) : Encoding.UTF8.GetString(payload);
+        return $"topic {receivedTopic}, payload {payloadDescription}";
+    }
+
+    // One curl call, then wait for the broker to end the client's connection: the exchange ends after it has
+    // applied what the client sent. after_sequence moves on with each one.
+    public async Task<CurlAnswer> CurlAsync(params string[] curlArguments)
+    {
+        CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
+        string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+        JsonElement answer = JsonDocument.Parse(answerText).RootElement;
+        JsonElement standardOutput = answer.GetProperty("standardOutput");
+        lastSequence = await WaitForExchangeEndAsync();
+
+        return new CurlAnswer(
+            answer.GetProperty("exitCode").GetInt32(),
+            standardOutput.GetProperty("content").GetString() ?? "",
+            answer.GetProperty("standardError").GetProperty("content").GetString() ?? "",
+            standardOutput.GetProperty("isBase64").GetBoolean());
+    }
+
+    private async Task<long> WaitForExchangeEndAsync()
+    {
+        CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
+        {
+            ["server_id"] = serverId,
+            ["after_sequence"] = lastSequence,
+            ["kinds"] = new[] { "exchange_ended" },
+            ["timeout_ms"] = 10000,
+        });
+        JsonElement waitAnswer = waited.StructuredContent!.Value;
+        JsonElement endedEvent = waitAnswer.TryGetProperty("event", out JsonElement innerEvent) ? innerEvent : waitAnswer;
+        if (!endedEvent.TryGetProperty("sequence", out JsonElement sequence))
+        {
+            throw new TimeoutException("the broker did not end curl's connection in 10 s");
+        }
+
+        return sequence.GetInt64();
+    }
+
+    private static string DescribeKeptPayload(JsonElement kept)
+    {
+        if (kept.TryGetProperty("text", out JsonElement text))
+        {
+            return $"text {text.GetString()}";
+        }
+
+        return $"base64 {kept.GetProperty("base64").GetString()}";
+    }
 }

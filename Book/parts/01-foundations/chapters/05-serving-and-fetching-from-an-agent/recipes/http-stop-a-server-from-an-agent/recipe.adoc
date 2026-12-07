@@ -17,7 +17,7 @@ include::.generated/solution.adoc[]
 
 ==== Discussion
 
-The program starts `surl-mcp` and `curl-mcp`, the two programs' MCP servers, by name from `PATH` with `StdioClientTransport`, and confines each to the folder it runs in with `SURL_MCP_ROOT` and `CURL_MCP_ROOT`. `start_server` starts a Hypertext Transfer Protocol (HTTP) server on a free port and answers, in structured content, its `server_id` and `bound_urls`, which the program keeps in `id` and `url`. The argument after `--` picks what the program does after the stop; with none, it lists and stops.
+The program starts `surl-mcp` and `curl-mcp`, the two programs' MCP servers, by name from `PATH` with `StdioClientTransport`, and confines each to the folder it runs in with `SURL_MCP_ROOT` and `CURL_MCP_ROOT`. `start_server` starts a Hypertext Transfer Protocol (HTTP) server on a free port and answers, in structured content, its `server_id` and `bound_urls`, which the program keeps in `serverId` and `serverUrl`. The argument after `--` picks what the program does after the stop; with none, it lists and stops.
 
 `list_servers` takes no arguments and lists the servers this host started that are still running, each with its `server_id`, the `bound_urls` it got, and `exchange_count`, how many exchanges it has recorded: 0 before any client has called. An agent that lost track of an ID finds it here by its URL.
 

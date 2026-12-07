@@ -16,14 +16,14 @@ string mode = args.Length > 0 ? args[0] : "read";
 // The server: IMAP on a free port of the loopback address, and one account.
 var options = new SurlServerOptions { ListenUrls = { "imap://127.0.0.1:0" } };
 options.Accounts.Add(new SurlAccount("alice", "secret"));
-await using var server = await SurlServer.StartAsync(options);
+await using SurlServer server = await SurlServer.StartAsync(options);
 
 // The seed: one message, delivered the way mail that arrived over SMTP is delivered.
-string to = mode == "bob" ? "bob@example.com" : "alice@example.com";
+string recipient = mode == "bob" ? "bob@example.com" : "alice@example.com";
 byte[] message = "From: shop@example.com\r\nTo: alice@example.com\r\nSubject: Your order\r\n\r\nIt has shipped.\r\n"u8.ToArray();
 try
 {
-    await server.Mail.DeliverAsync(to, message);
+    await server.Mail.DeliverAsync(recipient, message);
 }
 catch (SurlSeedRefusedException refused)
 {
@@ -31,15 +31,16 @@ catch (SurlSeedRefusedException refused)
     return 1;
 }
 
-await PrintMessages("seeded");
+await PrintInboxAsync("seeded");
 
 // The client: fetch UID 1 from alice's INBOX, logged in as alice.
-CurlRequest fetch = new(HttpMethod.Get, $"{server.BoundUrl}INBOX;UID=1")
+string password = mode == "wrong-password" ? "wrong" : "secret";
+var fetch = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}INBOX;UID=1")
 {
     Authentication = new CurlAuthenticationOptions
     {
         UserName = "alice",
-        Password = mode == "wrong-password" ? "wrong" : "secret",
+        Password = password,
     },
 };
 await using (CurlClient client = CurlClient.Create())
@@ -57,15 +58,16 @@ await using (CurlClient client = CurlClient.Create())
     }
 }
 
-await PrintMessages("fetched");
+await PrintInboxAsync("fetched");
 return 0;
 
 // The store as the test sees it, read without a client: UID, size and flags of each message.
-async Task PrintMessages(string when)
+async Task PrintInboxAsync(string when)
 {
     SurlMessagePage page = await server.Mail.ListMessagesAsync("alice", "INBOX");
-    foreach (SurlMessageSummary each in page.Messages)
+    foreach (SurlMessageSummary summary in page.Messages)
     {
-        Console.WriteLine($"{when}: UID {each.Uid}, {each.Size} bytes, flags [{string.Join(" ", each.Flags)}]");
+        string flags = string.Join(" ", summary.Flags);
+        Console.WriteLine($"{when}: UID {summary.Uid}, {summary.Size} bytes, flags [{flags}]");
     }
 }

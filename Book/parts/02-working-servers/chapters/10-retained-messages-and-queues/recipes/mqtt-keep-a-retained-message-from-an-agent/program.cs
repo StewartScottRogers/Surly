@@ -16,148 +16,211 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "seed";
+const string KitchenTopic = "sensors/kitchen/temp";
+const string HallTopic = "sensors/hall/temp";
+
+string caseName = args.Length > 0 ? args[0] : "seed";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
 // The broker: it keeps what is published under sensors/ and lets a client in with no login.
-var arguments = new List<string>();
-if (which != "closed")
+bool isOpenToAnonymousClients = caseName != "closed";
+bool hasTopicFilter = caseName != "no-filter";
+var brokerArguments = new List<string>();
+if (isOpenToAnonymousClients)
 {
-    arguments.Add("--allow-anonymous");
+    brokerArguments.Add("--allow-anonymous");
 }
 
-if (which != "no-filter")
+if (hasTopicFilter)
 {
-    arguments.AddRange(["--topic", "sensors/#;retain"]);
+    brokerArguments.AddRange(["--topic", "sensors/#;retain"]);
 }
 
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "mqtt://127.0.0.1:0" },
-    ["arguments"] = arguments,
+    ["arguments"] = brokerArguments,
 });
-string server = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string broker = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
-long lastSequence = 0;
+JsonElement startedBroker = started.StructuredContent!.Value;
+string serverId = startedBroker.GetProperty("server_id").GetString()!;
+string brokerUrl = startedBroker.GetProperty("bound_urls")[0].GetString()!;
+long lastSeenSequence = 0;
 
-switch (which)
+Task scenario = caseName switch
 {
-    case "filter":
-        await Publish("sensors/kitchen/temp", "21.5");
-        Console.WriteLine($"kept: {await Kept("sensors/kitchen/temp")}");
-        await Subscribe("sensors/kitchen/temp");
-        break;
-    case "replaced":
-        await Publish("sensors/kitchen/temp", "21.5");
-        await Publish("sensors/kitchen/temp", "22.0");
-        await Subscribe("sensors/kitchen/temp");
-        break;
-    case "topics":
-        await Publish("sensors/kitchen/temp", "22.0");
-        await Publish("sensors/hall/temp", "19.0");
-        await Subscribe("sensors/hall/temp");
-        await Subscribe("sensors/kitchen/temp");
-        break;
-    case "outside":
-    case "no-filter":
-        string topic = which == "outside" ? "lab/kitchen/temp" : "sensors/kitchen/temp";
-        await Publish(topic, "21.5");
-        Console.WriteLine($"client publish, kept: {await Kept(topic)}");
-        await Seed(topic, "21.5");
-        Console.WriteLine($"seeded, kept: {await Kept(topic)}");
-        await Subscribe(topic);
-        break;
-    case "clear":
-        await Publish("sensors/hall/temp", "19.0");
-        await Publish("sensors/hall/temp", "");
-        await Subscribe("sensors/hall/temp");
-        Console.WriteLine($"kept: {await Kept("sensors/hall/temp")}");
-        break;
-    case "closed":
-        await Seed("sensors/kitchen/temp", "21.5");
-        await Subscribe("sensors/kitchen/temp");
-        break;
-    default:
-        // The seed: retain true sets the flag itself, so no filter is needed to keep it.
-        await Seed("sensors/kitchen/temp", "21.5");
-        await Subscribe("sensors/kitchen/temp");
-        // A second subscriber is sent it too: reading does not use it up.
-        await Subscribe("sensors/kitchen/temp");
-        Console.WriteLine($"kept: {await Kept("sensors/kitchen/temp")}");
-        break;
-}
-
+    "filter" => KeepAClientPublishUnderTheFilterAsync(),
+    "replaced" => ReplaceAReadingAsync(),
+    "topics" => KeepOneReadingPerTopicAsync(),
+    "outside" => CompareClientPublishWithSeedAsync("lab/kitchen/temp"),
+    "no-filter" => CompareClientPublishWithSeedAsync(KitchenTopic),
+    "clear" => ClearWithAnEmptyMessageAsync(),
+    "closed" => SeedThenSubscribeAsync(),
+    _ => SeedThenSubscribeTwiceAsync(),
+};
+await scenario;
 return 0;
 
+async Task KeepAClientPublishUnderTheFilterAsync()
+{
+    await PublishAsClientAsync(KitchenTopic, "21.5");
+    Console.WriteLine($"kept: {await DescribeRetainedMessageAsync(KitchenTopic)}");
+    await SubscribeAndShowAsync(KitchenTopic);
+}
+
+async Task ReplaceAReadingAsync()
+{
+    await PublishAsClientAsync(KitchenTopic, "21.5");
+    await PublishAsClientAsync(KitchenTopic, "22.0");
+    await SubscribeAndShowAsync(KitchenTopic);
+}
+
+async Task KeepOneReadingPerTopicAsync()
+{
+    await PublishAsClientAsync(KitchenTopic, "22.0");
+    await PublishAsClientAsync(HallTopic, "19.0");
+    await SubscribeAndShowAsync(HallTopic);
+    await SubscribeAndShowAsync(KitchenTopic);
+}
+
+async Task CompareClientPublishWithSeedAsync(string topic)
+{
+    await PublishAsClientAsync(topic, "21.5");
+    Console.WriteLine($"client publish, kept: {await DescribeRetainedMessageAsync(topic)}");
+    await SeedAsync(topic, "21.5");
+    Console.WriteLine($"seeded, kept: {await DescribeRetainedMessageAsync(topic)}");
+    await SubscribeAndShowAsync(topic);
+}
+
+async Task ClearWithAnEmptyMessageAsync()
+{
+    await PublishAsClientAsync(HallTopic, "19.0");
+    await PublishAsClientAsync(HallTopic, "");
+    await SubscribeAndShowAsync(HallTopic);
+    Console.WriteLine($"kept: {await DescribeRetainedMessageAsync(HallTopic)}");
+}
+
+async Task SeedThenSubscribeAsync()
+{
+    await SeedAsync(KitchenTopic, "21.5");
+    await SubscribeAndShowAsync(KitchenTopic);
+}
+
+async Task SeedThenSubscribeTwiceAsync()
+{
+    // The seed: retain true sets the flag itself, so no filter is needed to keep it.
+    await SeedAsync(KitchenTopic, "21.5");
+    await SubscribeAndShowAsync(KitchenTopic);
+    // A second subscriber is sent it too: reading does not use it up.
+    await SubscribeAndShowAsync(KitchenTopic);
+    Console.WriteLine($"kept: {await DescribeRetainedMessageAsync(KitchenTopic)}");
+}
+
 // publish_message publishes as a client would, with no client and no login; retain keeps it as the topic's message.
-async Task Seed(string topic, string text) =>
+async Task SeedAsync(string topic, string reading)
+{
     await surl.CallToolAsync("publish_message", new Dictionary<string, object?>
     {
-        ["server_id"] = server, ["topic"] = topic, ["payload"] = text, ["retain"] = true,
+        ["server_id"] = serverId,
+        ["topic"] = topic,
+        ["payload"] = reading,
+        ["retain"] = true,
     });
-
-// The curl tool runs curl's own arguments; -s keeps the progress meter out and -S puts an error message back.
-async Task<JsonElement> Curl(params string[] curlArguments)
-{
-    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
-    {
-        ["args"] = new[] { "-s", "-S" }.Concat(curlArguments).ToArray(),
-    });
-    return JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
 }
 
 // A publish as a client makes it: curl sends it with the retain flag clear. It is not acknowledged, so curl can
 // return before the broker has applied it; the broker records the end of the client's connection after, and
 // that is what the agent waits for, with a bound, not a sleep.
-async Task Publish(string topic, string text)
+async Task PublishAsClientAsync(string topic, string reading)
 {
-    await Curl("-d", text, broker + topic);
+    await RunCurlAsync("-d", reading, brokerUrl + topic);
     CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
     {
-        ["server_id"] = server, ["after_sequence"] = lastSequence, ["kinds"] = new[] { "exchange_ended" }, ["timeout_ms"] = 10000,
+        ["server_id"] = serverId,
+        ["after_sequence"] = lastSeenSequence,
+        ["kinds"] = new[] { "exchange_ended" },
+        ["timeout_ms"] = 10000,
     });
-    JsonElement found = waited.StructuredContent!.Value;
-    JsonElement ended = found.TryGetProperty("event", out JsonElement inner) ? inner : found;
-    if (!ended.TryGetProperty("sequence", out JsonElement sequence))
+    JsonElement waitAnswer = waited.StructuredContent!.Value;
+    JsonElement endedEvent = waitAnswer.TryGetProperty("event", out JsonElement wrappedEvent) ? wrappedEvent : waitAnswer;
+    bool hasConnectionEnded = endedEvent.TryGetProperty("sequence", out JsonElement endedSequence);
+    if (!hasConnectionEnded)
     {
         throw new TimeoutException("the broker did not end curl's connection in 10 s");
     }
 
-    lastSequence = sequence.GetInt64();
+    lastSeenSequence = endedSequence.GetInt64();
 }
 
 // A later subscriber: curl subscribes, and what comes back is the topic's two-byte length, the topic and the message.
-async Task Subscribe(string topic)
+async Task SubscribeAndShowAsync(string topic)
 {
-    JsonElement answer = await Curl(broker + topic);
-    string text = answer.GetProperty("standardOutput").GetProperty("content").GetString()!;
-    string error = answer.GetProperty("standardError").GetProperty("content").GetString()!.TrimEnd();
-    Console.WriteLine(answer.GetProperty("exitCode").GetInt32() != 0
-        ? $"{topic}: subscriber refused: exit {answer.GetProperty("exitCode")}, {error}"
-        : $"{topic}: subscriber reads {(text.Length == 0 ? "nothing" : text[(2 + topic.Length)..])}");
+    JsonElement curlAnswer = await RunCurlAsync(brokerUrl + topic);
+    int exitCode = curlAnswer.GetProperty("exitCode").GetInt32();
+    if (exitCode != 0)
+    {
+        string errorMessage = curlAnswer.GetProperty("standardError").GetProperty("content").GetString()!.TrimEnd();
+        Console.WriteLine($"{topic}: subscriber refused: exit {exitCode}, {errorMessage}");
+        return;
+    }
+
+    string subscriberOutput = curlAnswer.GetProperty("standardOutput").GetProperty("content").GetString()!;
+    Console.WriteLine($"{topic}: subscriber reads {ReadingAfterTopic(subscriberOutput, topic)}");
 }
 
 // What the broker holds for a topic: read_retained_message answers topic, qos and text, or retained false, which is not an error.
-async Task<string> Kept(string topic)
+async Task<string> DescribeRetainedMessageAsync(string topic)
 {
     CallToolResult result = await surl.CallToolAsync("read_retained_message", new Dictionary<string, object?>
     {
-        ["server_id"] = server, ["topic"] = topic,
+        ["server_id"] = serverId,
+        ["topic"] = topic,
     });
-    JsonElement kept = result.StructuredContent!.Value;
-    return kept.TryGetProperty("retained", out JsonElement retained) && !retained.GetBoolean()
-        ? "nothing"
-        : $"{kept.GetProperty("text")} at QoS {kept.GetProperty("qos")}";
+    JsonElement retainedMessage = result.StructuredContent!.Value;
+    bool isNothingRetained = retainedMessage.TryGetProperty("retained", out JsonElement retained) && !retained.GetBoolean();
+    if (isNothingRetained)
+    {
+        return "nothing";
+    }
+
+    string reading = retainedMessage.GetProperty("text").GetString()!;
+    return $"{reading} at QoS {retainedMessage.GetProperty("qos")}";
+}
+
+// The curl tool runs curl's own arguments; -s keeps the progress meter out and -S puts an error message back.
+async Task<JsonElement> RunCurlAsync(params string[] curlArguments)
+{
+    string[] silentButShowErrors = ["-s", "-S", .. curlArguments];
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
+    {
+        ["args"] = silentButShowErrors,
+    });
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerText).RootElement;
+}
+
+// Nothing sent reads as nothing; otherwise the reading follows the two-byte length and the topic.
+static string ReadingAfterTopic(string subscriberOutput, string topic)
+{
+    if (subscriberOutput.Length == 0)
+    {
+        return "nothing";
+    }
+
+    int readingStart = 2 + topic.Length;
+    return subscriberOutput[readingStart..];
+}
+
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
+{
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
 }

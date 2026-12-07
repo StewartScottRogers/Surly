@@ -22,69 +22,100 @@ using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
 string scenario = args.Length > 0 ? args[0] : "make";
-bool seedFile = scenario is "not-empty" or "clear" or "uploads-off-rmd";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
+string workingFolder = Directory.GetCurrentDirectory();
 
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
+
+(string serverId, string baseUrl) = await StartFtpServerAsync();
+
+// The folders that are there at the start are made with MKD, as any client would, before the one that is tried.
+string[] foldersMadeFirst = FoldersMadeFirstFor(scenario);
+if (foldersMadeFirst.Length > 0)
 {
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
+    await SendQuotesAsync(foldersMadeFirst);
+}
+
+if (scenario == "clear")
 {
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+    await EmptyAndRemoveReportsAsync();
+    return 0;
+}
 
-// surl-mcp: an FTP server on a free port. Each option is surl's own, in surl's own words, and each refusal run
-// leaves one out. --list-directories lets the FTP server list folders, which curl's quote rides on.
-var surlArguments = new List<string> { "--list-directories" };
-if (scenario != "no-login") surlArguments.Add("--allow-anonymous");
-if (!scenario.StartsWith("uploads-off")) surlArguments.Add("--allow-uploads");
-var files = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" };
-if (seedFile) files["reports/note.txt"] = "a note\n";
+string[] commandsTried = CommandsTriedFor(scenario);
+(int exitCode, string replies) = await TryQuotesAsync(commandsTried);
+string store = await DescribeStoreAsync("/");
+Console.WriteLine($"{scenario}: exit {exitCode}; {replies}; store: {store}");
+return 0;
 
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
 {
-    ["listen_urls"] = new[] { "ftp://127.0.0.1:0" },
-    ["arguments"] = surlArguments,
-    ["files"] = files,
-});
-string serverId = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string baseUrl = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
 
-// The folders that are there at the start, made with MKD as any client would, before the one that is tried.
-string[] before = scenario switch
+// surl-mcp: an FTP server on a free port, answering its server_id and its URL.
+async Task<(string ServerId, string BaseUrl)> StartFtpServerAsync()
+{
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "ftp://127.0.0.1:0" },
+        ["arguments"] = SurlOptionsFor(scenario),
+        ["files"] = StoredFilesFor(scenario),
+    });
+    JsonElement server = started.StructuredContent!.Value;
+    string startedServerId = server.GetProperty("server_id").GetString()!;
+    string startedBaseUrl = server.GetProperty("bound_urls")[0].GetString()!;
+    return (startedServerId, startedBaseUrl);
+}
+
+// Each option is surl's own, in surl's own words, and each refusal run leaves one out.
+// --list-directories lets the FTP server list folders, which curl's quote rides on.
+static List<string> SurlOptionsFor(string scenario)
+{
+    var surlOptions = new List<string> { "--list-directories" };
+    bool shouldAllowAnonymous = scenario != "no-login";
+    bool shouldAllowUploads = !scenario.StartsWith("uploads-off");
+    if (shouldAllowAnonymous)
+    {
+        surlOptions.Add("--allow-anonymous");
+    }
+
+    if (shouldAllowUploads)
+    {
+        surlOptions.Add("--allow-uploads");
+    }
+
+    return surlOptions;
+}
+
+static Dictionary<string, string> StoredFilesFor(string scenario)
+{
+    var storedFiles = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" };
+    bool shouldSeedANote = scenario is "not-empty" or "clear" or "uploads-off-rmd";
+    if (shouldSeedANote)
+    {
+        storedFiles["reports/note.txt"] = "a note\n";
+    }
+
+    return storedFiles;
+}
+
+static string[] FoldersMadeFirstFor(string scenario) => scenario switch
 {
     "inside" or "exists" => ["MKD reports"],
     "remove" => ["MKD archive"],
     _ => [],
 };
-if (before.Length > 0)
-{
-    await Send(before);
-}
 
-if (scenario == "clear")
-{
-    // What an agent does with the refusal: read why, list the folder, delete what is in it, try again.
-    (int first, string firstReplies) = await Try(["RMD reports"]);
-    Console.WriteLine($"first RMD: exit {first}; {firstReplies}");
-    foreach (string file in await Names("/reports"))
-    {
-        await Send([$"DELE reports/{file}"]);
-        Console.WriteLine($"deleted: {file}");
-    }
-
-    (int second, string secondReplies) = await Try(["RMD reports"]);
-    Console.WriteLine($"second RMD: exit {second}; {secondReplies}");
-    Console.WriteLine($"store: {await Tree("/")}");
-    return 0;
-}
-
-string[] quotes = scenario switch
+static string[] CommandsTriedFor(string scenario) => scenario switch
 {
     "make" or "uploads-off" or "no-login" or "exists" => ["MKD reports"],
     "inside" => ["MKD reports/2026"],
@@ -94,13 +125,26 @@ string[] quotes = scenario switch
     "missing" => ["RMD hello.txt"],
     _ => throw new ArgumentException($"unknown scenario {scenario}"),
 };
-(int exit, string replies) = await Try(quotes);
-Console.WriteLine($"{scenario}: exit {exit}; {replies}; store: {await Tree("/")}");
-return 0;
+
+// What an agent does with the refusal: read why, list the folder, delete what is in it, try again.
+async Task EmptyAndRemoveReportsAsync()
+{
+    (int firstExitCode, string firstReplies) = await TryQuotesAsync(["RMD reports"]);
+    Console.WriteLine($"first RMD: exit {firstExitCode}; {firstReplies}");
+    foreach (string fileName in await FileNamesInAsync("/reports"))
+    {
+        await SendQuotesAsync([$"DELE reports/{fileName}"]);
+        Console.WriteLine($"deleted: {fileName}");
+    }
+
+    (int secondExitCode, string secondReplies) = await TryQuotesAsync(["RMD reports"]);
+    Console.WriteLine($"second RMD: exit {secondExitCode}; {secondReplies}");
+    Console.WriteLine($"store: {await DescribeStoreAsync("/")}");
+}
 
 // One curl-mcp call: curl -Q for each command, on the root listing, thrown away. -s keeps the progress meter out
 // of the answer. The answer is JSON text with the exit code; a refused quote is exit 21, a refused login 67.
-async Task<int> Send(string[] commands)
+async Task<int> SendQuotesAsync(string[] commands)
 {
     var curlArguments = new List<string> { "-s", "-o", "listing.txt" };
     foreach (string command in commands)
@@ -110,79 +154,132 @@ async Task<int> Send(string[] commands)
 
     curlArguments.Add(baseUrl);
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
-    using JsonDocument answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    using JsonDocument answer = JsonDocument.Parse(answerText);
     return answer.RootElement.GetProperty("exitCode").GetInt32();
 }
 
-// A command and the server's answer to it, read from the last exchange.
-async Task<(int Exit, string Replies)> Try(string[] commands)
+// The commands, and the server's answer to them, read from the exchange they made.
+async Task<(int ExitCode, string Replies)> TryQuotesAsync(string[] commands)
 {
-    int seen = await ExchangeCount();
-    int exit = await Send(commands);
-    return (exit, await Replies(seen));
+    int exchangeOfTheTry = await CountExchangesAsync();
+    int exitCode = await SendQuotesAsync(commands);
+    string replies = await WaitForFolderRepliesAsync(exchangeOfTheTry);
+    return (exitCode, replies);
 }
 
-async Task<int> ExchangeCount() =>
-    (await Exchanges()).GetArrayLength();
+async Task<int> CountExchangesAsync()
+{
+    JsonElement exchanges = await ReadExchangesAsync();
+    return exchanges.GetArrayLength();
+}
 
-async Task<JsonElement> Exchanges()
+// surl-mcp get_exchanges: every exchange the server has recorded.
+async Task<JsonElement> ReadExchangesAsync()
 {
     CallToolResult result = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = serverId });
     return result.StructuredContent!.Value.GetProperty("exchanges").Clone();
 }
 
-// surl-mcp get_exchanges: the server's answers that matter, a 257 created, 250 Directory, 530 or 550 line, from the
-// exchange that came after the count. The record can trail curl by a moment, so ask again for up to 10 s.
-async Task<string> Replies(int seen)
+// The record can trail curl by a moment, so ask again until the exchange holds a reply, for up to 10 s.
+async Task<string> WaitForFolderRepliesAsync(int exchangeIndex)
 {
     DateTime deadline = DateTime.UtcNow.AddSeconds(10);
-    string found = await Read(seen);
-    while (found.Length == 0 && DateTime.UtcNow < deadline)
+    string replies = await FolderRepliesInAsync(exchangeIndex);
+    while (replies.Length == 0 && DateTime.UtcNow < deadline)
     {
         await Task.Delay(100);
-        found = await Read(seen);
+        replies = await FolderRepliesInAsync(exchangeIndex);
     }
 
-    return found;
+    return replies;
 }
 
-async Task<string> Read(int seen)
+// The server's replies that answer MKD, RMD or the login, from what it sent in one exchange.
+async Task<string> FolderRepliesInAsync(int exchangeIndex)
 {
-    JsonElement exchanges = await Exchanges();
-    if (exchanges.GetArrayLength() <= seen) return "";
-    return string.Join(" | ", exchanges[seen].GetProperty("chunks").EnumerateArray()
+    JsonElement exchanges = await ReadExchangesAsync();
+    bool isExchangeRecordedYet = exchanges.GetArrayLength() > exchangeIndex;
+    if (!isExchangeRecordedYet)
+    {
+        return "";
+    }
+
+    IEnumerable<string> folderReplies = exchanges[exchangeIndex]
+        .GetProperty("chunks")
+        .EnumerateArray()
         .Where(chunk => chunk.GetProperty("direction").GetString() == "sent")
         .SelectMany(chunk => chunk.GetProperty("data").GetString()!.Split("\r\n"))
-        .Where(line => Regex.IsMatch(line, "^(257 \".+\" created|250 Directory|530|550)")));
+        .Where(IsFolderReply);
+    return string.Join(" | ", folderReplies);
 }
 
-// surl-mcp list_files: one folder of the server's store, one level, as names with a slash after a folder's.
-async Task<List<string>> Names(string folder, bool filesOnly = true)
+// A 257 created, 250 Directory, 530 or 550 line.
+static bool IsFolderReply(string line) =>
+    Regex.IsMatch(line, "^(257 \".+\" created|250 Directory|530|550)");
+
+// surl-mcp list_files: one folder of the server's store, one level.
+async Task<List<JsonElement>> ListEntriesAsync(string folder)
 {
     CallToolResult result = await surl.CallToolAsync("list_files", new Dictionary<string, object?>
     {
-        ["server_id"] = serverId, ["path"] = folder,
+        ["server_id"] = serverId,
+        ["path"] = folder,
     });
-    return result.StructuredContent!.Value.GetProperty("entries").EnumerateArray()
-        .Where(e => !filesOnly || e.GetProperty("kind").GetString() == "file")
-        .Select(e => e.GetProperty("name").GetString()! + (e.GetProperty("kind").GetString() == "folder" ? "/" : ""))
+    return result.StructuredContent!.Value
+        .GetProperty("entries")
+        .EnumerateArray()
         .ToList();
 }
 
-// Every folder and file of the store below a path.
-async Task<string> Tree(string folder)
+async Task<List<string>> FileNamesInAsync(string folder)
 {
-    var names = new List<string>();
-    foreach (string entry in (await Names(folder, filesOnly: false)).Order(StringComparer.Ordinal))
+    List<JsonElement> entries = await ListEntriesAsync(folder);
+    return entries
+        .Where(entry => entry.GetProperty("kind").GetString() == "file")
+        .Select(NameWithFolderSlash)
+        .ToList();
+}
+
+// Every folder and file of the store below a path, folders with a slash after them.
+async Task<string> DescribeStoreAsync(string folder)
+{
+    List<JsonElement> entries = await ListEntriesAsync(folder);
+    IEnumerable<string> namesInOrder = entries
+        .Select(NameWithFolderSlash)
+        .Order(StringComparer.Ordinal);
+    var descriptions = new List<string>();
+    foreach (string name in namesInOrder)
     {
-        string path = folder.TrimEnd('/') + "/" + entry.TrimEnd('/');
-        names.Add(path[1..] + (entry.EndsWith('/') ? "/" : ""));
-        if (entry.EndsWith('/'))
+        bool isFolder = name.EndsWith('/');
+        string path = folder.TrimEnd('/') + "/" + name.TrimEnd('/');
+        string relativePath = path[1..];
+        descriptions.Add(isFolder ? relativePath + "/" : relativePath);
+        if (isFolder)
         {
-            string inner = await Tree(path);
-            if (inner.Length > 0) names.Add(inner);
+            string folderContents = await DescribeStoreAsync(path);
+            AddUnlessEmpty(descriptions, folderContents);
         }
     }
 
-    return string.Join(" ", names);
+    return string.Join(" ", descriptions);
+}
+
+static bool IsFolder(JsonElement entry) =>
+    entry.GetProperty("kind").GetString() == "folder";
+
+static string NameWithFolderSlash(JsonElement entry)
+{
+    string name = entry.GetProperty("name").GetString()!;
+    return IsFolder(entry) ? name + "/" : name;
+}
+
+static void AddUnlessEmpty(List<string> descriptions, string description)
+{
+    if (description.Length == 0)
+    {
+        return;
+    }
+
+    descriptions.Add(description);
 }

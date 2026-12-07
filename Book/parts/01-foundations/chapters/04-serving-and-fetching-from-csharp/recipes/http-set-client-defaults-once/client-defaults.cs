@@ -22,7 +22,7 @@ var options = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" }, Rec
 options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
 options.Files["slow.txt"] = "late\n"u8.ToArray();
 options.Faults.Add(SurlFault.Delay(TimeSpan.FromSeconds(5)) with { Stage = FaultStage.Command, Path = "/slow.txt" });
-await using var server = await SurlServer.StartAsync(options);
+await using SurlServer server = await SurlServer.StartAsync(options);
 
 // The defaults, set once: every request this client makes carries them.
 var defaults = new CurlClientOptions
@@ -35,27 +35,15 @@ await using CurlClient client = mode == "bare" ? CurlClient.Create() : CurlClien
 
 if (mode == "timeout")
 {
-    var clock = Stopwatch.StartNew();
-    try
-    {
-        CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}slow.txt"), CancellationToken.None);
-        await using Stream body = response.Body;
-        await body.CopyToAsync(Stream.Null);
-        Console.WriteLine($"answered: {response.StatusCode}");
-    }
-    catch (CurlException e)
-    {
-        Console.WriteLine($"failed: {e.Code}");
-    }
-
-    Console.WriteLine($"gave up before the server answered: {(clock.Elapsed < TimeSpan.FromSeconds(5) ? "yes" : "no")}");
+    await ShowTimeoutAsync(client, server.BoundUrl);
     return 0;
 }
 
-for (int n = 1; n <= 3; n++)
+for (int requestNumber = 1; requestNumber <= 3; requestNumber++)
 {
     var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}hello.txt");
-    if (mode == "override" && n == 2)
+    bool shouldOverrideUserAgent = mode == "override" && requestNumber == 2;
+    if (shouldOverrideUserAgent)
     {
         // One request may set its own; the client's default is untouched for the next.
         request = request with { Http = new CurlHttpOptions { UserAgent = "one-off/2.0" } };
@@ -66,23 +54,67 @@ for (int n = 1; n <= 3; n++)
     await body.CopyToAsync(Stream.Null);
 }
 
-// The test: the User-Agent line of each request head the server received, in order. The record can
-// trail the client by a moment, so read it again until it holds all three heads, for up to 10 s.
-string received = string.Concat(server.Exchanges.Select(e => Encoding.ASCII.GetString(e.Received)));
-for (var waited = Stopwatch.StartNew(); received.Split("\r\n\r\n").Length - 1 < 3 && waited.Elapsed.TotalSeconds < 10;)
+// The test: the User-Agent line of each request head the server received, in order.
+string received = await ReadThreeRequestHeadsAsync(server);
+bool hasEveryRequestCarriedDefault = true;
+int requestCount = 0;
+foreach (string requestHead in received.Split("\r\n\r\n", StringSplitOptions.RemoveEmptyEntries))
 {
-    await Task.Delay(100);
-    received = string.Concat(server.Exchanges.Select(e => Encoding.ASCII.GetString(e.Received)));
+    requestCount++;
+    string? userAgentLine = requestHead
+        .Split("\r\n")
+        .FirstOrDefault(line => line.StartsWith("User-Agent:", StringComparison.OrdinalIgnoreCase));
+    Console.WriteLine($"request {requestCount}: {userAgentLine ?? "(no User-Agent)"}");
+
+    if (userAgentLine != "User-Agent: report-tests/1.0")
+    {
+        hasEveryRequestCarriedDefault = false;
+    }
 }
 
-int count = 0;
-bool passed = true;
-foreach (string head in received.Split("\r\n\r\n", StringSplitOptions.RemoveEmptyEntries))
+Console.WriteLine(hasEveryRequestCarriedDefault ? "every request carried the default" : "not every request carried the default");
+return hasEveryRequestCarriedDefault ? 0 : 1;
+
+static async Task ShowTimeoutAsync(CurlClient client, Uri serverUrl)
 {
-    string? agent = head.Split("\r\n").FirstOrDefault(l => l.StartsWith("User-Agent:", StringComparison.OrdinalIgnoreCase));
-    Console.WriteLine($"request {++count}: {agent ?? "(no User-Agent)"}");
-    passed &= agent == "User-Agent: report-tests/1.0";
+    Stopwatch clock = Stopwatch.StartNew();
+    try
+    {
+        var request = new CurlRequest(HttpMethod.Get, $"{serverUrl}slow.txt");
+        CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+        await using Stream body = response.Body;
+        await body.CopyToAsync(Stream.Null);
+        Console.WriteLine($"answered: {response.StatusCode}");
+    }
+    catch (CurlException failure)
+    {
+        Console.WriteLine($"failed: {failure.Code}");
+    }
+
+    bool hasGivenUpEarly = clock.Elapsed < TimeSpan.FromSeconds(5);
+    Console.WriteLine($"gave up before the server answered: {(hasGivenUpEarly ? "yes" : "no")}");
 }
 
-Console.WriteLine(passed ? "every request carried the default" : "not every request carried the default");
-return passed ? 0 : 1;
+// Every exchange's received bytes, as one string. The record can trail the client by a moment,
+// so read it again until it holds all three heads, for up to 10 s.
+static async Task<string> ReadThreeRequestHeadsAsync(SurlServer server)
+{
+    string received = ReadEverythingReceived(server);
+    Stopwatch waited = Stopwatch.StartNew();
+    while (CountRequestHeads(received) < 3 && waited.Elapsed.TotalSeconds < 10)
+    {
+        await Task.Delay(100);
+        received = ReadEverythingReceived(server);
+    }
+
+    return received;
+}
+
+static string ReadEverythingReceived(SurlServer server)
+{
+    IEnumerable<string> receivedPerExchange = server.Exchanges
+        .Select(exchange => Encoding.ASCII.GetString(exchange.Received));
+    return string.Concat(receivedPerExchange);
+}
+
+static int CountRequestHeads(string received) => received.Split("\r\n\r\n").Length - 1;

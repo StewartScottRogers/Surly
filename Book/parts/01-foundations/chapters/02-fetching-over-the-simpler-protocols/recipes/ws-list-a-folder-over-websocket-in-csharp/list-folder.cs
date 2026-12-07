@@ -14,32 +14,51 @@ using Curl.Api.Errors;
 using Surl.Api;
 using Surl.Output;
 
-string which = args.Length > 0 ? args[0] : "";
+string scenario = args.Length > 0 ? args[0] : "";
+bool isRootOnly = scenario is "off" or "log" or "";
 
-var log = new StringWriter();
-var options = new SurlServerOptions
-{
-    ListenUrls = { "ws://127.0.0.1:0" },
-    ListDirectories = which != "off",
-    Log = log,
-    LogLevel = LogLevel.Verbose,
-};
-options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
-options.Files["notes/today.txt"] = "nothing happened\n"u8.ToArray();
-options.Files[".secret"] = "not for you\n"u8.ToArray();
-await using SurlServer server = await SurlServer.StartAsync(options);
-
-string[] paths = which is "off" or "log" or "" ? [""] : args;
+var serverLog = new StringWriter();
+await using SurlServer server = await SurlServer.StartAsync(CreateServerWithFolder(shouldListDirectories: scenario != "off", serverLog));
 await using CurlClient client = CurlClient.Create();
+
+string[] paths = isRootOnly ? [""] : args;
 foreach (string path in paths)
+{
+    await ListOverWebSocketAsync(client, server.BoundUrl, path);
+}
+
+if (scenario == "log")
+{
+    PrintLoggedTextMessages(serverLog.ToString());
+}
+
+return 0;
+
+static SurlServerOptions CreateServerWithFolder(bool shouldListDirectories, TextWriter serverLog)
+{
+    var options = new SurlServerOptions
+    {
+        ListenUrls = { "ws://127.0.0.1:0" },
+        ListDirectories = shouldListDirectories,
+        Log = serverLog,
+        LogLevel = LogLevel.Verbose,
+    };
+    options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
+    options.Files["notes/today.txt"] = "nothing happened\n"u8.ToArray();
+    options.Files[".secret"] = "not for you\n"u8.ToArray();
+    return options;
+}
+
+// One connection per path: the first message, shown on one line, then the kind of message after it.
+static async Task ListOverWebSocketAsync(CurlClient client, Uri serverUrl, string path)
 {
     try
     {
-        await using CurlWebSocket socket = await client.ConnectWebSocketAsync($"{server.BoundUrl}{path}", CancellationToken.None);
-        CurlWebSocketMessage message = await socket.ReceiveAsync(CancellationToken.None);
-        Console.WriteLine($"/{path}: {message.Type}, {message.Text!.Replace("\n", "|")}");
-        CurlWebSocketMessage next = await socket.ReceiveAsync(CancellationToken.None);
-        Console.WriteLine($"then: {next.Type}");
+        await using CurlWebSocket socket = await client.ConnectWebSocketAsync($"{serverUrl}{path}", CancellationToken.None);
+        CurlWebSocketMessage firstMessage = await socket.ReceiveAsync(CancellationToken.None);
+        Console.WriteLine($"/{path}: {firstMessage.Type}, {firstMessage.Text!.Replace("\n", "|")}");
+        CurlWebSocketMessage followingMessage = await socket.ReceiveAsync(CancellationToken.None);
+        Console.WriteLine($"then: {followingMessage.Type}");
     }
     catch (CurlException refused)
     {
@@ -47,12 +66,14 @@ foreach (string path in paths)
     }
 }
 
-if (which == "log")
+static void PrintLoggedTextMessages(string serverLogText)
 {
-    foreach (string line in log.ToString().Split('\n').Where(l => l.Contains("as a text message")))
+    IEnumerable<string> textMessageLines = serverLogText
+        .Split('\n')
+        .Where(line => line.Contains("as a text message"));
+    foreach (string logLine in textMessageLines)
     {
-        Console.WriteLine(line[(line.IndexOf('*') + 2)..].TrimEnd());
+        string message = logLine[(logLine.IndexOf('*') + 2)..];
+        Console.WriteLine(message.TrimEnd());
     }
 }
-
-return 0;

@@ -5,59 +5,83 @@
 #:package Surly.Surl.Api@0.1.16
 #:package Surly.Curl.Api@0.4.0-preview.13
 
+using System.Diagnostics;
 using System.Text;
 using Curl.Api;
 using Surl.Api;
 
-int last = args.Length > 0 ? int.Parse(args[0]) : 12;
+int lastNumber = args.Length > 0 ? int.Parse(args[0]) : 12;
 
 // The server: the series with two gaps, 4 and 9. It records exchanges so the program can count connections.
 var options = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" }, RecordExchanges = true };
-foreach (int n in Enumerable.Range(1, 12).Except([4, 9]))
+foreach (int number in Enumerable.Range(1, 12).Except([4, 9]))
 {
-    options.Files[$"report-{n}.csv"] = Encoding.ASCII.GetBytes($"month,total\n{n},{n * 100}\n");
+    options.Files[$"report-{number}.csv"] = Encoding.ASCII.GetBytes($"month,total\n{number},{number * 100}\n");
 }
 
-await using var server = await SurlServer.StartAsync(options);
+await using SurlServer server = await SurlServer.StartAsync(options);
 
 // The job: one client for the whole series, one request at a time.
 var missing = new List<int>();
-int saved = 0;
+int savedCount = 0;
 Directory.CreateDirectory("reports");
 await using (CurlClient client = CurlClient.Create())
 {
-    for (int n = 1; n <= last; n++)
+    for (int number = 1; number <= lastNumber; number++)
     {
-        CurlResponse response = await client.SendAsync(
-            new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}report-{n}.csv"), CancellationToken.None);
-        await using Stream body = response.Body;
-        if (response.StatusCode == 404)
+        bool wasSaved = await DownloadReportAsync(client, number);
+        if (wasSaved)
         {
-            missing.Add(n);
-            await body.CopyToAsync(Stream.Null);
-            continue;
+            savedCount++;
         }
-
-        await using FileStream file = File.Create(Path.Combine("reports", $"report-{n}.csv"));
-        await body.CopyToAsync(file);
-        saved++;
+        else
+        {
+            missing.Add(number);
+        }
     }
 }
 
-Console.WriteLine($"saved: {saved}");
-Console.WriteLine($"missing: {(missing.Count == 0 ? "none" : string.Join(", ", missing))}");
-await WaitForEndsAsync();
+Console.WriteLine($"saved: {savedCount}");
+string missingList = missing.Count == 0 ? "none" : string.Join(", ", missing);
+Console.WriteLine($"missing: {missingList}");
+
+await WaitForExchangesToEndAsync();
 Console.WriteLine($"connections: {server.Exchanges.Count}");
 return missing.Count == 0 ? 0 : 1;
 
+// Saves report-N.csv into reports/ and answers true, or answers false for a 404 and saves nothing.
+async Task<bool> DownloadReportAsync(CurlClient client, int number)
+{
+    var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}report-{number}.csv");
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+    await using Stream body = response.Body;
+
+    if (response.StatusCode == 404)
+    {
+        await body.CopyToAsync(Stream.Null);
+        return false;
+    }
+
+    await using FileStream file = File.Create(Path.Combine("reports", $"report-{number}.csv"));
+    await body.CopyToAsync(file);
+    return true;
+}
+
 // The server records an exchange a moment after the client has gone, so wait (at most 10 s) until
 // every exchange it started has ended before reading the record.
-async Task WaitForEndsAsync()
+async Task WaitForExchangesToEndAsync()
 {
-    var started = new SurlEventQuery { Kind = SurlEventKind.ExchangeStarted };
-    var ended = new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded };
-    for (var waited = System.Diagnostics.Stopwatch.StartNew(); server.FindEvents(ended).Count < server.FindEvents(started).Count && waited.Elapsed.TotalSeconds < 10;)
+    var startedQuery = new SurlEventQuery { Kind = SurlEventKind.ExchangeStarted };
+    var endedQuery = new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded };
+    var waited = Stopwatch.StartNew();
+    while (waited.Elapsed.TotalSeconds < 10)
     {
+        bool haveAllEnded = server.FindEvents(endedQuery).Count >= server.FindEvents(startedQuery).Count;
+        if (haveAllEnded)
+        {
+            return;
+        }
+
         await Task.Delay(100);
     }
 }

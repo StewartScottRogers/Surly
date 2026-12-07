@@ -10,57 +10,84 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "fetch";
+string scenario = args.Length > 0 ? args[0] : "fetch";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
 // surl-mcp: a server on two free ports, one file in memory. It answers in structured content.
-string[] listen = which == "path" ? ["http://127.0.0.1:0/hello.txt"] : ["http://127.0.0.1:0", "http://localhost:0"];
+string[] listenUrls = scenario == "path"
+    ? ["http://127.0.0.1:0/hello.txt"]
+    : ["http://127.0.0.1:0", "http://localhost:0"];
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
-    ["listen_urls"] = listen,
+    ["listen_urls"] = listenUrls,
     ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" },
 });
 JsonElement server = started.StructuredContent!.Value;
-if (started.IsError == true)
+
+bool wasRefused = started.IsError == true;
+if (wasRefused)
 {
-    // Refused as surl refuses it: surl's exit code and message, and no server to read URLs from.
-    Console.WriteLine($"exit_code: {server.GetProperty("exit_code")} ({server.GetProperty("exit_code_name")})");
-    Console.WriteLine(started.Content.OfType<TextContentBlock>().Single().Text);
-    Console.WriteLine("tool error: yes");
+    PrintRefusal(started, server);
     return 1;
 }
 
 Console.WriteLine($"listen_urls: {string.Join(" ", server.GetProperty("listen_urls").EnumerateArray())}");
 Console.WriteLine($"bound_urls:  {string.Join(" ", server.GetProperty("bound_urls").EnumerateArray())}");
 
-if (which == "list-servers")
+if (scenario == "list-servers")
 {
-    // The same server, found again by its ID.
-    CallToolResult listed = await surl.CallToolAsync("list_servers", new Dictionary<string, object?>());
-    JsonElement entry = listed.StructuredContent!.Value.GetProperty("servers").EnumerateArray()
-        .Single(s => s.GetProperty("server_id").GetString() == server.GetProperty("server_id").GetString());
-    Console.WriteLine($"list_servers: {string.Join(" ", entry.GetProperty("bound_urls").EnumerateArray())}");
+    await PrintServerFoundAgainAsync(surl, server);
     return 0;
 }
 
 // curl-mcp: one request to each bound URL. It answers in text, as JSON.
-foreach (JsonElement bound in server.GetProperty("bound_urls").EnumerateArray())
+foreach (JsonElement boundUrl in server.GetProperty("bound_urls").EnumerateArray())
 {
-    CallToolResult fetched = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = $"{bound}hello.txt" });
-    JsonElement answer = JsonDocument.Parse(fetched.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    Console.WriteLine($"{bound}hello.txt: {answer.GetProperty("statusCode")} {answer.GetProperty("body").GetProperty("content").GetString()!.TrimEnd()}");
+    await FetchFileAsync(curl, $"{boundUrl}hello.txt");
 }
 
 return 0;
+
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
+{
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
+
+// Refused as surl refuses it: surl's exit code and message, and no server to read URLs from.
+static void PrintRefusal(CallToolResult started, JsonElement refusal)
+{
+    Console.WriteLine($"exit_code: {refusal.GetProperty("exit_code")} ({refusal.GetProperty("exit_code_name")})");
+    Console.WriteLine(started.Content.OfType<TextContentBlock>().Single().Text);
+    Console.WriteLine("tool error: yes");
+}
+
+// The same server, found again by its ID.
+static async Task PrintServerFoundAgainAsync(McpClient surl, JsonElement server)
+{
+    string serverId = server.GetProperty("server_id").GetString()!;
+    CallToolResult listed = await surl.CallToolAsync("list_servers", new Dictionary<string, object?>());
+    JsonElement entry = listed.StructuredContent!.Value
+        .GetProperty("servers")
+        .EnumerateArray()
+        .Single(listedServer => listedServer.GetProperty("server_id").GetString() == serverId);
+    Console.WriteLine($"list_servers: {string.Join(" ", entry.GetProperty("bound_urls").EnumerateArray())}");
+}
+
+static async Task FetchFileAsync(McpClient curl, string fileUrl)
+{
+    CallToolResult fetched = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = fileUrl });
+    string answerText = fetched.Content.OfType<TextContentBlock>().Single().Text;
+    JsonElement answer = JsonDocument.Parse(answerText).RootElement;
+    string body = answer.GetProperty("body").GetProperty("content").GetString()!.TrimEnd();
+    Console.WriteLine($"{fileUrl}: {answer.GetProperty("statusCode")} {body}");
+}

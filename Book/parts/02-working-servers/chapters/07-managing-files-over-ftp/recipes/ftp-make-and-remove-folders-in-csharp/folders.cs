@@ -24,7 +24,7 @@ using Curl.Api.Options.Protocols;
 using Surl.Api;
 
 string scenario = args.Length > 0 ? args[0] : "make";
-bool seedFile = scenario is "not-empty" or "delete-first" or "uploads-off-rmd";
+bool shouldSeedANote = scenario is "not-empty" or "delete-first" or "uploads-off-rmd";
 
 var options = new SurlServerOptions
 {
@@ -35,27 +35,37 @@ var options = new SurlServerOptions
     RecordExchanges = true,
 };
 options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
-if (seedFile)
+if (shouldSeedANote)
 {
     options.Files["reports/note.txt"] = "a note\n"u8.ToArray();
 }
 
 await using SurlServer server = await SurlServer.StartAsync(options);
 
-// What the folders that are there at the start, made with MKD as any client would, before the one that is tried.
-string[] before = scenario switch
+// The folders that are there at the start are made with MKD, as any client would, before the one that is tried.
+string[] foldersMadeFirst = FoldersMadeFirstFor(scenario);
+if (foldersMadeFirst.Length > 0)
+{
+    await SendQuotesAsync(foldersMadeFirst);
+}
+
+string[] commandsTried = CommandsTriedFor(scenario);
+int exchangeOfTheTry = server.Exchanges.Count;
+string outcome = await TryQuotesAsync(commandsTried);
+string replies = await WaitForFolderRepliesAsync(exchangeOfTheTry);
+string store = await DescribeStoreAsync("/");
+Console.WriteLine($"{scenario}: {outcome}; {replies}; store: {store}");
+return 0;
+
+static string[] FoldersMadeFirstFor(string scenario) => scenario switch
 {
     "inside" or "exists" => ["MKD reports"],
     "remove" => ["MKD archive"],
     "delete-first" => ["MKD reports/2026"],
     _ => [],
 };
-if (before.Length > 0)
-{
-    await Send(before);
-}
 
-string[] quotes = scenario switch
+static string[] CommandsTriedFor(string scenario) => scenario switch
 {
     "make" or "uploads-off" or "no-login" or "exists" => ["MKD reports"],
     "inside" => ["MKD reports/2026"],
@@ -67,69 +77,95 @@ string[] quotes = scenario switch
     _ => throw new ArgumentException($"unknown scenario {scenario}"),
 };
 
-int exchangesBefore = server.Exchanges.Count;
-string result;
-try
+async Task<string> TryQuotesAsync(string[] commands)
 {
-    await Send(quotes);
-    result = "ok";
+    try
+    {
+        await SendQuotesAsync(commands);
+        return "ok";
+    }
+    catch (CurlException failure)
+    {
+        return $"CurlException {(int)failure.Code} {failure.Code}";
+    }
 }
-catch (CurlException failure)
-{
-    result = $"CurlException {(int)failure.Code} {failure.Code}";
-}
-
-// The answers to the folder commands, from what the server sent on the connection of the last request.
-string replies = await Replies(exchangesBefore);
-Console.WriteLine($"{scenario}: {result}; {replies}; store: {await Tree("/")}");
-return 0;
 
 // A request for the root listing with the commands as quotes: curl -Q, which runs them before the transfer.
 // A quote that the server refuses throws at once, a CurlException with code QuoteError, 21, as curl exits 21.
-async Task Send(string[] commands)
+// A client of its own per request, so each request is an exchange of its own on the server.
+async Task SendQuotesAsync(string[] commands)
 {
     await using CurlClient client = CurlClient.Create();
-    var request = new CurlRequest(HttpMethod.Get, server.BoundUrl.ToString()) { Ftp = new CurlFtpOptions { Quote = commands } };
+    var request = new CurlRequest(HttpMethod.Get, server.BoundUrl.ToString())
+    {
+        Ftp = new CurlFtpOptions { Quote = commands },
+    };
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await using Stream body = response.Body;
     await body.CopyToAsync(Stream.Null);
 }
 
-// The server's replies that answer MKD, RMD or the login: a 257 created, 250 Directory, 530 or 550 line. The record can
-// trail the client by a moment, so look again until the request's exchange holds one, for up to 10 s.
-async Task<string> Replies(int exchange)
+// The record can trail the client by a moment, so look again until the request's exchange holds a reply, for up to 10 s.
+async Task<string> WaitForFolderRepliesAsync(int exchangeIndex)
 {
     DateTime deadline = DateTime.UtcNow.AddSeconds(10);
-    string found = Read(exchange);
-    while (found.Length == 0 && DateTime.UtcNow < deadline)
+    string replies = FolderRepliesIn(exchangeIndex);
+    while (replies.Length == 0 && DateTime.UtcNow < deadline)
     {
         await Task.Delay(100);
-        found = Read(exchange);
+        replies = FolderRepliesIn(exchangeIndex);
     }
 
-    return found;
+    return replies;
 }
 
-string Read(int exchange) =>
-    server.Exchanges.Count <= exchange ? "" : string.Join(" | ",
-        Encoding.ASCII.GetString(server.Exchanges[exchange].Sent).Split("\r\n")
-            .Where(line => Regex.IsMatch(line, "^(257 \".+\" created|250 Directory|530|550)")));
+// The server's replies that answer MKD, RMD or the login, from what it sent on the connection of one request.
+string FolderRepliesIn(int exchangeIndex)
+{
+    bool isExchangeRecordedYet = server.Exchanges.Count > exchangeIndex;
+    if (!isExchangeRecordedYet)
+    {
+        return "";
+    }
+
+    string sent = Encoding.ASCII.GetString(server.Exchanges[exchangeIndex].Sent);
+    IEnumerable<string> folderReplies = sent
+        .Split("\r\n")
+        .Where(IsFolderReply);
+    return string.Join(" | ", folderReplies);
+}
+
+// A 257 created, 250 Directory, 530 or 550 line.
+static bool IsFolderReply(string line) =>
+    Regex.IsMatch(line, "^(257 \".+\" created|250 Directory|530|550)");
 
 // Every folder and file of the store below a path, folders with a slash after them.
-async Task<string> Tree(string folder)
+async Task<string> DescribeStoreAsync(string folder)
 {
     SurlFolderPage page = await server.Files.ListAsync(folder);
-    var names = new List<string>();
-    foreach (SurlFolderEntry entry in page.Entries.OrderBy(e => e.Name, StringComparer.Ordinal))
+    IEnumerable<SurlFolderEntry> entriesInOrder = page.Entries.OrderBy(entry => entry.Name, StringComparer.Ordinal);
+    var descriptions = new List<string>();
+    foreach (SurlFolderEntry entry in entriesInOrder)
     {
         string path = folder.TrimEnd('/') + "/" + entry.Name;
-        names.Add(path[1..] + (entry.IsFolder ? "/" : ""));
+        string relativePath = path[1..];
+        descriptions.Add(entry.IsFolder ? relativePath + "/" : relativePath);
         if (entry.IsFolder)
         {
-            string inner = await Tree(path);
-            if (inner.Length > 0) names.Add(inner);
+            string folderContents = await DescribeStoreAsync(path);
+            AddUnlessEmpty(descriptions, folderContents);
         }
     }
 
-    return string.Join(" ", names);
+    return string.Join(" ", descriptions);
+}
+
+static void AddUnlessEmpty(List<string> descriptions, string description)
+{
+    if (description.Length == 0)
+    {
+        return;
+    }
+
+    descriptions.Add(description);
 }

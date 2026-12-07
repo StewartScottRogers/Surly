@@ -28,39 +28,9 @@ using Curl.Api.Errors;
 using Surl.Api;
 using Surl.Protocol.Abstractions;
 
-string mode = args.Length > 0 ? args[0] : "solution";
+string scenario = args.Length > 0 ? args[0] : "solution";
 
-// SMTP for the app and IMAP for the login tests, serving example.com: the form's mailbox, Ann's and Bob's.
-var options = new SurlServerOptions { ListenUrls = { "smtp://127.0.0.1:0", "imap://127.0.0.1:0" } };
-options.MailDomains.Add("example.com");
-foreach (string name in new[] { "form", "ann", "bob" })
-{
-    options.Mailboxes.Add($"{name}@example.com:{name}pass");
-}
-
-string alias = mode switch
-{
-    "also-mailbox" => "ann@example.com=bob@example.com",
-    "no-mailbox" => "support@example.com=anne@example.com",
-    "outside" => "support@example.com=ann@elsewhere.org",
-    "catch-all" => "support@example.com=ann@example.com,anne@example.com",
-    _ => "support@example.com=ann@example.com,bob@example.com",
-};
-if (mode == "catch-all")
-{
-    options.MailCatchAlls.Add("example.com=bob@example.com");
-}
-
-if (mode == "arguments")
-{
-    options.AdditionalArguments.Add("--mail-alias");
-    options.AdditionalArguments.Add(alias);
-}
-else
-{
-    options.MailAliases.Add(alias);
-}
-
+SurlServerOptions options = BuildServerOptions(scenario);
 SurlServer server;
 try
 {
@@ -74,157 +44,157 @@ catch (SurlServerStartException refused)
 
 await using (server)
 {
-    string imap = $"{server.BoundUrls[1]}";
-    var deliveries = new ConcurrentQueue<string>();
-    var waiters = new ConcurrentQueue<(int Count, TaskCompletionSource Done)>();
-    using IDisposable watching = server.OnEvent(
-        new SurlEventQuery { Kind = SurlEventKind.StoreChanged, Store = StoreKind.Mail },
-        (e, cancellationToken) =>
-        {
-            deliveries.Enqueue(((StoreChangedEvent)e).Name);
-            foreach ((int count, TaskCompletionSource done) in waiters)
-            {
-                if (deliveries.Count >= count)
-                {
-                    done.TrySetResult();
-                }
-            }
-
-            return ValueTask.CompletedTask;
-        });
-
+    string smtpUrl = $"{server.BoundUrls[0]}";
+    string imapUrl = $"{server.BoundUrls[1]}";
+    using var deliveryWatcher = new DeliveryWatcher(server);
     await using CurlClient client = CurlClient.Create();
 
-    if (mode == "login")
+    if (scenario == "login")
     {
-        // An alias is an address, not an account: the server has no login for it.
-        try
-        {
-            var read = new CurlRequest(HttpMethod.Get, $"{imap}INBOX?ALL")
-            {
-                Authentication = new CurlAuthenticationOptions { UserName = "support@example.com", Password = "annpass" },
-            };
-            await client.SendAsync(read, CancellationToken.None);
-            Console.WriteLine("login as support@example.com: accepted");
-            return 1;
-        }
-        catch (CurlException denied)
-        {
-            Console.WriteLine($"login as support@example.com: curl error {(int)denied.Code} {denied.Code}");
-            return 0;
-        }
+        return await TryLoginAsAliasAsync(client, imapUrl);
     }
 
     // The app: one mail to support@, as the form, then (in one-copy) a second to support@ and ann@ together.
-    Console.WriteLine($"support@: SMTP {await Send(["support@example.com"])}");
-    if (mode is "stored" or "catch-all")
+    Console.WriteLine($"support@: SMTP {await SendAsFormAsync(smtpUrl, ["support@example.com"])}");
+    if (scenario is "stored" or "catch-all")
     {
         // No wait: the server stores a message before it answers 250.
-        await PrintCounts("ann@example.com", "bob@example.com");
+        await PrintInboxCountsAsync(server, "ann@example.com", "bob@example.com");
         return 0;
     }
 
-    if (!await Delivered(2))
+    bool haveBothArrived = await deliveryWatcher.WaitForDeliveriesAsync(2);
+    if (!haveBothArrived)
     {
         return 1;
     }
 
-    if (mode == "one-copy")
+    if (scenario == "one-copy")
     {
-        Console.WriteLine($"support@ and ann@: SMTP {await Send(["support@example.com", "ann@example.com"])}");
+        Console.WriteLine($"support@ and ann@: SMTP {await SendAsFormAsync(smtpUrl, ["support@example.com", "ann@example.com"])}");
     }
 
-    Console.WriteLine($"delivered: {string.Join(", ", deliveries.Take(2).OrderBy(n => n))}");
+    IEnumerable<string> firstTwoDeliveries = deliveryWatcher.DeliveredNames
+        .Take(2)
+        .OrderBy(name => name);
+    Console.WriteLine($"delivered: {string.Join(", ", firstTwoDeliveries)}");
 
     // The test: what each mailbox holds, read from the store with no client.
-    switch (mode)
+    switch (scenario)
     {
         case "to-field":
-            SurlMailMessage copy = await server.Mail.ReadMessageAsync("ann@example.com", "INBOX", 1);
-            Console.WriteLine(Header(copy, "To: "));
-            Console.WriteLine($"mentions ann or bob: {Encoding.ASCII.GetString(copy.Bytes.Span).Contains("ann@example.com") || Encoding.ASCII.GetString(copy.Bytes.Span).Contains("bob@example.com")}");
+            await PrintStoredCopyRecipientAsync(server);
             break;
         case "trace":
-            string stored = Encoding.ASCII.GetString((await server.Mail.ReadMessageAsync("bob@example.com", "INBOX", 1)).Bytes.Span);
-            string[] added = stored.Split("\r\n").Take(2).ToArray();
-            Console.WriteLine(added[0]);
-            Console.WriteLine($"then a Received line: {added[1].StartsWith("Received: ")}");
-            Console.WriteLine($"the rest is as sent: {stored[(string.Join("\r\n", added).Length + 2)..] == Text("support@example.com")}");
+            await PrintTraceLinesAsync(server);
             break;
         case "seen":
-            await server.Mail.ReadMessageAsync("ann@example.com", "INBOX", 1);
-            Console.WriteLine($"after ReadMessageAsync, seen: {await Seen()}");
-            var fetch = new CurlRequest(HttpMethod.Get, $"{imap}INBOX;UID=1")
-            {
-                Authentication = new CurlAuthenticationOptions { UserName = "ann@example.com", Password = "annpass" },
-            };
-            CurlResponse fetched = await client.SendAsync(fetch, CancellationToken.None);
-            await fetched.Body.DisposeAsync();
-            Console.WriteLine($"after Ann's IMAP fetch, seen: {await Seen()}");
+            await PrintSeenFlagAsync(server, client, imapUrl);
             break;
         case "sender":
-            Console.WriteLine($"form@example.com holds {await Count("form@example.com")}");
+            Console.WriteLine($"form@example.com holds {await CountInboxMessagesAsync(server, "form@example.com")}");
             break;
         case "one-copy":
-            await PrintCounts("ann@example.com", "bob@example.com");
+            await PrintInboxCountsAsync(server, "ann@example.com", "bob@example.com");
             break;
         case "unknown":
-            Console.WriteLine($"anne@: SMTP {await Send(["anne@example.com"])}");
-            await PrintCounts("ann@example.com", "bob@example.com", "form@example.com");
+            Console.WriteLine($"anne@: SMTP {await SendAsFormAsync(smtpUrl, ["anne@example.com"])}");
+            await PrintInboxCountsAsync(server, "ann@example.com", "bob@example.com", "form@example.com");
             break;
         case "elsewhere":
-            try
-            {
-                Console.WriteLine($"ann@elsewhere.org: SMTP {await Send(["ann@elsewhere.org"])}");
-                return 1;
-            }
-            catch (CurlException refused)
-            {
-                Console.WriteLine($"ann@elsewhere.org: curl error {(int)refused.Code} {refused.Code}");
-                Console.WriteLine($"names reply 550: {refused.Message.Contains("550")}");
-            }
-
-            break;
+            return await TrySendOutsideDomainAsync(smtpUrl);
         default:
-            foreach (string owner in new[] { "ann@example.com", "bob@example.com" })
-            {
-                Console.WriteLine($"{owner}: {Header(await server.Mail.ReadMessageAsync(owner, "INBOX", 1), "Subject: ")["Subject: ".Length..]}");
-            }
-
+            await PrintSubjectsAsync(server, "ann@example.com", "bob@example.com");
             break;
     }
 
     return 0;
+}
 
-    // Waits, with a bound, until the store has had this many deliveries in all.
-    async Task<bool> Delivered(int count)
+// SMTP for the app and IMAP for the login tests, serving example.com: the form's mailbox, Ann's and Bob's.
+static SurlServerOptions BuildServerOptions(string scenario)
+{
+    var options = new SurlServerOptions { ListenUrls = { "smtp://127.0.0.1:0", "imap://127.0.0.1:0" } };
+    options.MailDomains.Add("example.com");
+    foreach (string owner in new[] { "form", "ann", "bob" })
     {
-        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        waiters.Enqueue((count, done));
-        if (deliveries.Count >= count)
-        {
-            done.TrySetResult();
-        }
+        options.Mailboxes.Add($"{owner}@example.com:{owner}pass");
+    }
 
-        if (await Task.WhenAny(done.Task, Task.Delay(TimeSpan.FromSeconds(10))) == done.Task)
-        {
-            return true;
-        }
+    string alias = AliasFor(scenario);
+    if (scenario == "catch-all")
+    {
+        options.MailCatchAlls.Add("example.com=bob@example.com");
+    }
 
-        Console.WriteLine($"only {deliveries.Count} of {count} deliveries within 10 s");
-        return false;
+    if (scenario == "arguments")
+    {
+        options.AdditionalArguments.Add("--mail-alias");
+        options.AdditionalArguments.Add(alias);
+        return options;
+    }
+
+    options.MailAliases.Add(alias);
+    return options;
+}
+
+static string AliasFor(string scenario)
+{
+    return scenario switch
+    {
+        "also-mailbox" => "ann@example.com=bob@example.com",
+        "no-mailbox" => "support@example.com=anne@example.com",
+        "outside" => "support@example.com=ann@elsewhere.org",
+        "catch-all" => "support@example.com=ann@example.com,anne@example.com",
+        _ => "support@example.com=ann@example.com,bob@example.com",
+    };
+}
+
+// An alias is an address, not an account: the server has no login for it.
+static async Task<int> TryLoginAsAliasAsync(CurlClient client, string imapUrl)
+{
+    var read = new CurlRequest(HttpMethod.Get, $"{imapUrl}INBOX?ALL")
+    {
+        Authentication = new CurlAuthenticationOptions { UserName = "support@example.com", Password = "annpass" },
+    };
+    try
+    {
+        await client.SendAsync(read, CancellationToken.None);
+        Console.WriteLine("login as support@example.com: accepted");
+        return 1;
+    }
+    catch (CurlException denied)
+    {
+        Console.WriteLine($"login as support@example.com: curl error {(int)denied.Code} {denied.Code}");
+        return 0;
+    }
+}
+
+static async Task<int> TrySendOutsideDomainAsync(string smtpUrl)
+{
+    try
+    {
+        Console.WriteLine($"ann@elsewhere.org: SMTP {await SendAsFormAsync(smtpUrl, ["ann@elsewhere.org"])}");
+        return 1;
+    }
+    catch (CurlException refused)
+    {
+        Console.WriteLine($"ann@elsewhere.org: curl error {(int)refused.Code} {refused.Code}");
+        Console.WriteLine($"names reply 550: {refused.Message.Contains("550")}");
+        return 0;
     }
 }
 
 // One mail from the form: Curl.Api sends SMTP with a stream body, logging in with CRAM-MD5.
-async Task<int> Send(string[] to)
+static async Task<int> SendAsFormAsync(string smtpUrl, string[] recipients)
 {
     await using CurlClient app = CurlClient.Create();
-    var mail = new CurlRequest(HttpMethod.Put, $"{server.BoundUrls[0]}example.com")
+    byte[] message = Encoding.ASCII.GetBytes(HelpRequestTo(recipients[0]));
+    var mail = new CurlRequest(HttpMethod.Put, $"{smtpUrl}example.com")
     {
         Authentication = new CurlAuthenticationOptions { UserName = "form@example.com", Password = "formpass" },
-        Mail = new CurlMailOptions { MailFrom = "form@example.com", MailRecipients = to },
-        Body = CurlContent.FromStream(new MemoryStream(Encoding.ASCII.GetBytes(Text(to[0])))),
+        Mail = new CurlMailOptions { MailFrom = "form@example.com", MailRecipients = recipients },
+        Body = CurlContent.FromStream(new MemoryStream(message)),
     };
     CurlResponse sent = await app.SendAsync(mail, CancellationToken.None);
     await sent.Body.DisposeAsync();
@@ -232,22 +202,136 @@ async Task<int> Send(string[] to)
 }
 
 // The message the form sends.
-string Text(string to) => $"From: form@example.com\r\nTo: {to}\r\nSubject: Cannot log in\r\n\r\nPlease reset my password.\r\n";
+static string HelpRequestTo(string recipient)
+{
+    return $"From: form@example.com\r\nTo: {recipient}\r\nSubject: Cannot log in\r\n\r\nPlease reset my password.\r\n";
+}
+
+static async Task PrintStoredCopyRecipientAsync(SurlServer server)
+{
+    SurlMailMessage storedCopy = await server.Mail.ReadMessageAsync("ann@example.com", "INBOX", 1);
+    string storedText = Encoding.ASCII.GetString(storedCopy.Bytes.Span);
+    bool doesMentionAnnOrBob = storedText.Contains("ann@example.com") || storedText.Contains("bob@example.com");
+    Console.WriteLine(HeaderLine(storedCopy, "To: "));
+    Console.WriteLine($"mentions ann or bob: {doesMentionAnnOrBob}");
+}
+
+static async Task PrintTraceLinesAsync(SurlServer server)
+{
+    SurlMailMessage bobCopy = await server.Mail.ReadMessageAsync("bob@example.com", "INBOX", 1);
+    string storedText = Encoding.ASCII.GetString(bobCopy.Bytes.Span);
+    string[] addedLines = storedText.Split("\r\n").Take(2).ToArray();
+    int addedLength = string.Join("\r\n", addedLines).Length + 2;
+    bool isRestAsSent = storedText[addedLength..] == HelpRequestTo("support@example.com");
+    Console.WriteLine(addedLines[0]);
+    Console.WriteLine($"then a Received line: {addedLines[1].StartsWith("Received: ")}");
+    Console.WriteLine($"the rest is as sent: {isRestAsSent}");
+}
+
+static async Task PrintSeenFlagAsync(SurlServer server, CurlClient client, string imapUrl)
+{
+    await server.Mail.ReadMessageAsync("ann@example.com", "INBOX", 1);
+    Console.WriteLine($"after ReadMessageAsync, seen: {await IsAnnMessageSeenAsync(server)}");
+
+    var fetch = new CurlRequest(HttpMethod.Get, $"{imapUrl}INBOX;UID=1")
+    {
+        Authentication = new CurlAuthenticationOptions { UserName = "ann@example.com", Password = "annpass" },
+    };
+    CurlResponse fetched = await client.SendAsync(fetch, CancellationToken.None);
+    await fetched.Body.DisposeAsync();
+    Console.WriteLine($"after Ann's IMAP fetch, seen: {await IsAnnMessageSeenAsync(server)}");
+}
 
 // Whether Ann's message has the \Seen flag.
-async Task<bool> Seen() => (await server.Mail.ListMessagesAsync("ann@example.com", "INBOX")).Messages[0].Flags.Contains("\\Seen");
+static async Task<bool> IsAnnMessageSeenAsync(SurlServer server)
+{
+    SurlMessagePage inbox = await server.Mail.ListMessagesAsync("ann@example.com", "INBOX");
+    return inbox.Messages[0].Flags.Contains("\\Seen");
+}
 
-// How many messages each mailbox's INBOX holds, one line each.
-async Task PrintCounts(params string[] owners)
+static async Task PrintSubjectsAsync(SurlServer server, params string[] owners)
 {
     foreach (string owner in owners)
     {
-        Console.WriteLine($"{owner} holds {await Count(owner)}");
+        SurlMailMessage message = await server.Mail.ReadMessageAsync(owner, "INBOX", 1);
+        string subject = HeaderLine(message, "Subject: ")["Subject: ".Length..];
+        Console.WriteLine($"{owner}: {subject}");
     }
 }
 
-async Task<int> Count(string owner) => (await server.Mail.ListMessagesAsync(owner, "INBOX")).Messages.Count;
+// How many messages each mailbox's INBOX holds, one line each.
+static async Task PrintInboxCountsAsync(SurlServer server, params string[] owners)
+{
+    foreach (string owner in owners)
+    {
+        Console.WriteLine($"{owner} holds {await CountInboxMessagesAsync(server, owner)}");
+    }
+}
 
-// The value of one header field of a stored message.
-string Header(SurlMailMessage message, string name) =>
-    Encoding.ASCII.GetString(message.Bytes.Span).Split("\r\n").First(line => line.StartsWith(name));
+static async Task<int> CountInboxMessagesAsync(SurlServer server, string owner)
+{
+    SurlMessagePage inbox = await server.Mail.ListMessagesAsync(owner, "INBOX");
+    return inbox.Messages.Count;
+}
+
+// The line of one header field of a stored message.
+static string HeaderLine(SurlMailMessage message, string fieldPrefix)
+{
+    return Encoding.ASCII.GetString(message.Bytes.Span)
+        .Split("\r\n")
+        .First(line => line.StartsWith(fieldPrefix));
+}
+
+// Every delivery is a StoreChanged event; a waiter is released once the store has had its count in all.
+sealed class DeliveryWatcher : IDisposable
+{
+    private readonly ConcurrentQueue<string> deliveredNames = new();
+    private readonly ConcurrentQueue<(int Count, TaskCompletionSource Done)> waiters = new();
+    private readonly IDisposable subscription;
+
+    public DeliveryWatcher(SurlServer server)
+    {
+        var mailStoreChanges = new SurlEventQuery { Kind = SurlEventKind.StoreChanged, Store = StoreKind.Mail };
+        subscription = server.OnEvent(mailStoreChanges, (surlEvent, cancellationToken) =>
+        {
+            deliveredNames.Enqueue(((StoreChangedEvent)surlEvent).Name);
+            ReleaseSatisfiedWaiters();
+            return ValueTask.CompletedTask;
+        });
+    }
+
+    public IEnumerable<string> DeliveredNames => deliveredNames;
+
+    // Waits, with a bound, until the store has had this many deliveries in all.
+    public async Task<bool> WaitForDeliveriesAsync(int expectedCount)
+    {
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        waiters.Enqueue((expectedCount, done));
+        if (deliveredNames.Count >= expectedCount)
+        {
+            done.TrySetResult();
+        }
+
+        Task finishedFirst = await Task.WhenAny(done.Task, Task.Delay(TimeSpan.FromSeconds(10)));
+        if (finishedFirst == done.Task)
+        {
+            return true;
+        }
+
+        Console.WriteLine($"only {deliveredNames.Count} of {expectedCount} deliveries within 10 s");
+        return false;
+    }
+
+    public void Dispose() => subscription.Dispose();
+
+    private void ReleaseSatisfiedWaiters()
+    {
+        foreach ((int count, TaskCompletionSource done) in waiters)
+        {
+            if (deliveredNames.Count >= count)
+            {
+                done.TrySetResult();
+            }
+        }
+    }
+}

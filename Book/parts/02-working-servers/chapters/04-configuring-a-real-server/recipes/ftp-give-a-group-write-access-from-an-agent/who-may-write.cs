@@ -16,98 +16,135 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "table";
+const string NoAccount = "(none)";
+
+string scenario = args.Length > 0 ? args[0] : "table";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
-
-// The share: the folder team under the root, editors may write it, readers may read it. The
-// anonymous case shares it read-only on a server that takes every caller unchecked.
-var arguments = new List<string>
-{
-    "--user", "ed:edpass", "--user", "erin:erinpass", "--user", "rita:ritapass", "--user", "gus:guspass",
-    "--group", "editors=ed,erin", "--group", "readers=rita",
-    "--share", which == "anonymous" ? "team=team;readonly" : "team=team",
-    "--share-access", which == "bare" ? "team=editors:rw" : "team=@editors:rw,@readers:r",
-    "--allow-uploads", "--allow-plaintext-auth",
-};
-if (which == "nouploads")
-{
-    arguments.Remove("--allow-uploads");
-}
-
-if (which == "noplain")
-{
-    arguments.Remove("--allow-plaintext-auth");
-}
-
-if (which == "anonymous")
-{
-    arguments.Add("--allow-anonymous");
-}
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "ftp://127.0.0.1:0", "http://127.0.0.1:0" },
-    ["arguments"] = arguments,
+    ["arguments"] = BuildServerArguments(scenario),
 });
 if (started.IsError == true)
 {
-    Console.WriteLine($"start_server: tool error: {started.Content.OfType<TextContentBlock>().First().Text.Split('\n')[0]}");
+    string firstLine = started.Content.OfType<TextContentBlock>().First().Text.Split('\n')[0];
+    Console.WriteLine($"start_server: tool error: {firstLine}");
     return 1;
 }
 
-JsonElement bound = started.StructuredContent!.Value.GetProperty("bound_urls");
-string ftp = bound[0].GetString()!;
-string http = bound[1].GetString()!;
+JsonElement boundUrls = started.StructuredContent!.Value.GetProperty("bound_urls");
+string ftpUrl = boundUrls[0].GetString()!;
+string httpUrl = boundUrls[1].GetString()!;
 
-string[] callers = which == "anonymous" ? ["(none)", "ed"] : ["ed", "erin", "rita", "gus", "(none)"];
-string root = which == "http" ? http : ftp;
-int width = which == "codes" ? 18 : 12;
-Console.WriteLine($"{"account",-8} {"read".PadRight(width)} write");
+string[] callers = scenario == "anonymous"
+    ? [NoAccount, "ed"]
+    : ["ed", "erin", "rita", "gus", NoAccount];
+string serverUrl = scenario == "http" ? httpUrl : ftpUrl;
+bool shouldShowReplyCodes = scenario == "codes";
+int readColumnWidth = shouldShowReplyCodes ? 18 : 12;
+
+Console.WriteLine($"{"account",-8} {"read".PadRight(readColumnWidth)} write");
 foreach (string caller in callers)
 {
-    string read = await Try(caller, root + "team/plan.txt", upload: false);
-    string write = await Try(caller, root + $"team/from-{caller.Trim('(', ')')}.txt", upload: true);
-    Console.WriteLine($"{caller,-8} {read.PadRight(width)} {write}");
+    string uploadName = $"from-{caller.Trim('(', ')')}.txt";
+    string readResult = await TryAsync(caller, serverUrl + "team/plan.txt", isUpload: false);
+    string writeResult = await TryAsync(caller, serverUrl + "team/" + uploadName, isUpload: true);
+    Console.WriteLine($"{caller,-8} {readResult.PadRight(readColumnWidth)} {writeResult}");
 }
 
 return 0;
 
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
+{
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
+
+// The share: the folder team under the root, editors may write it, readers may read it. The
+// anonymous case shares it read-only on a server that takes every caller unchecked.
+static List<string> BuildServerArguments(string scenario)
+{
+    string share = scenario == "anonymous" ? "team=team;readonly" : "team=team";
+    string grant = scenario == "bare" ? "team=editors:rw" : "team=@editors:rw,@readers:r";
+
+    var serverArguments = new List<string>
+    {
+        "--user", "ed:edpass",
+        "--user", "erin:erinpass",
+        "--user", "rita:ritapass",
+        "--user", "gus:guspass",
+        "--group", "editors=ed,erin",
+        "--group", "readers=rita",
+        "--share", share,
+        "--share-access", grant,
+    };
+    if (scenario != "nouploads")
+    {
+        serverArguments.Add("--allow-uploads");
+    }
+
+    if (scenario != "noplain")
+    {
+        serverArguments.Add("--allow-plaintext-auth");
+    }
+
+    if (scenario == "anonymous")
+    {
+        serverArguments.Add("--allow-anonymous");
+    }
+
+    return serverArguments;
+}
+
 // One try through the curl tool: yes when curl exits 0 (and, over HTTP, the status is 2xx), else
 // no with what refused it.
-async Task<string> Try(string caller, string url, bool upload)
+async Task<string> TryAsync(string caller, string url, bool isUpload)
 {
-    var curlArgs = new List<string> { "-s", "-S", "-o", "out.txt", "-w", "%{response_code}" };
-    if (caller != "(none)")
+    var curlArguments = new List<string> { "-s", "-S", "-o", "out.txt", "-w", "%{response_code}" };
+    bool hasAccount = caller != NoAccount;
+    if (hasAccount)
     {
-        curlArgs.AddRange(["-u", $"{caller}:{caller}pass"]);
+        curlArguments.AddRange(["-u", $"{caller}:{caller}pass"]);
     }
 
-    if (upload)
+    if (isUpload)
     {
-        curlArgs.AddRange(["-T", "probe.txt"]);
+        curlArguments.AddRange(["-T", "probe.txt"]);
     }
 
-    curlArgs.Add(url);
-    CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArgs });
-    using JsonDocument answer = JsonDocument.Parse(ran.Content.OfType<TextContentBlock>().Single().Text);
-    int exit = answer.RootElement.GetProperty("exitCode").GetInt32();
-    string code = answer.RootElement.GetProperty("standardOutput").GetProperty("content").GetString()!;
-    if (exit != 0)
+    curlArguments.Add(url);
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
+    using JsonDocument answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);
+    int exitCode = answer.RootElement.GetProperty("exitCode").GetInt32();
+    string responseCode = answer.RootElement.GetProperty("standardOutput").GetProperty("content").GetString()!;
+
+    bool wasRefusedByCurl = exitCode != 0;
+    if (wasRefusedByCurl && shouldShowReplyCodes)
     {
-        return which == "codes" ? $"no (exit {exit}, {code})" : $"no (exit {exit})";
+        return $"no (exit {exitCode}, {responseCode})";
     }
 
-    return url.StartsWith("http") && !code.StartsWith('2') ? $"no ({code})" : "yes";
+    if (wasRefusedByCurl)
+    {
+        return $"no (exit {exitCode})";
+    }
+
+    bool isHttp = url.StartsWith("http");
+    bool isSuccessStatus = responseCode.StartsWith('2');
+    if (isHttp && !isSuccessStatus)
+    {
+        return $"no ({responseCode})";
+    }
+
+    return "yes";
 }

@@ -7,63 +7,47 @@
 //   host-option     --version in AdditionalArguments, which is misuse, not a refusal
 #:package Surly.Surl.Api@0.1.16
 
+using System.Net;
+using System.Net.Sockets;
 using Surl.Api;
 using Surl.Protocol.Abstractions;
 
-string which = args.Length > 0 ? args[0] : "https-no-cert";
-await using var first = which == "port-in-use"
+string caseName = args.Length > 0 ? args[0] : "https-no-cert";
+
+if (caseName == "left-bound")
+{
+    return await ShowRefusedStartLeavesNothingBoundAsync();
+}
+
+bool shouldTakePortFirst = caseName == "port-in-use";
+await using SurlServer? portHolder = shouldTakePortFirst
     ? await SurlServer.StartAsync(new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" } })
     : null;
 
 var options = new SurlServerOptions();
-switch (which)
+switch (caseName)
 {
     case "https-no-cert":
         options.ListenUrls.Add("https://127.0.0.1:0");
         break;
     case "port-in-use":
-        options.ListenUrls.Add(first!.BoundUrl.ToString());
+        options.ListenUrls.Add(portHolder!.BoundUrl.ToString());
         break;
     case "unknown-scheme":
         options.ListenUrls.Add("nosuch://127.0.0.1:0");
         break;
-    case "left-bound":
-        // A plain http listener on a fixed port beside the refused https one.
-        var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-        probe.Start();
-        int port = ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
-        probe.Stop();
-        options.ListenUrls.Add($"http://127.0.0.1:{port}");
-        options.ListenUrls.Add("https://127.0.0.1:0");
-        try
-        {
-            await SurlServer.StartAsync(options);
-        }
-        catch (SurlServerStartException refused)
-        {
-            Console.WriteLine($"refused: {refused.ExitCode} ({(int)refused.ExitCode})");
-        }
-
-        // The refused start left nothing bound, so the same port starts at once.
-        var again = new SurlServerOptions { ListenUrls = { $"http://127.0.0.1:{port}" } };
-        await using (await SurlServer.StartAsync(again))
-        {
-            Console.WriteLine("the http port was free again");
-        }
-
-        return 0;
     case "host-option":
         options.ListenUrls.Add("http://127.0.0.1:0");
         options.AdditionalArguments.Add("--version");
         break;
     default:
-        Console.Error.WriteLine($"unknown case {which}");
+        Console.Error.WriteLine($"unknown case {caseName}");
         return 2;
 }
 
 try
 {
-    await using var server = await SurlServer.StartAsync(options);
+    await using SurlServer server = await SurlServer.StartAsync(options);
     Console.WriteLine($"started on {server.BoundUrl}");
     return 0;
 }
@@ -83,4 +67,39 @@ catch (ArgumentException misuse)
     // Not a start surl would refuse, but a call the library refuses: a bug in the caller.
     Console.WriteLine($"misuse: {misuse.Message}");
     return 100;
+}
+
+// A plain http listener on a fixed port beside a refused https one; after the refusal the same port
+// starts at once, because the refused start left nothing bound.
+static async Task<int> ShowRefusedStartLeavesNothingBoundAsync()
+{
+    int port = FindFreePort();
+    var options = new SurlServerOptions();
+    options.ListenUrls.Add($"http://127.0.0.1:{port}");
+    options.ListenUrls.Add("https://127.0.0.1:0");
+    try
+    {
+        await SurlServer.StartAsync(options);
+    }
+    catch (SurlServerStartException refused)
+    {
+        Console.WriteLine($"refused: {refused.ExitCode} ({(int)refused.ExitCode})");
+    }
+
+    var samePortAgain = new SurlServerOptions { ListenUrls = { $"http://127.0.0.1:{port}" } };
+    await using (await SurlServer.StartAsync(samePortAgain))
+    {
+        Console.WriteLine("the http port was free again");
+    }
+
+    return 0;
+}
+
+static int FindFreePort()
+{
+    var probe = new TcpListener(IPAddress.Loopback, 0);
+    probe.Start();
+    var endpoint = (IPEndPoint)probe.LocalEndpoint;
+    probe.Stop();
+    return endpoint.Port;
 }

@@ -12,20 +12,12 @@ using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
 string filter = args.Length > 0 ? args[0] : "sensors/+/temp";
-bool raw = args.Length > 1 && args[1] == "raw";
+bool shouldLeaveHashUnescaped = args.Length > 1 && args[1] == "raw";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
 // The broker: no login needed.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -33,11 +25,12 @@ CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary
     ["listen_urls"] = new[] { "mqtt://127.0.0.1:0" },
     ["arguments"] = new[] { "--allow-anonymous" },
 });
-string server = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string broker = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+JsonElement startedBroker = started.StructuredContent!.Value;
+string serverId = startedBroker.GetProperty("server_id").GetString()!;
+string brokerUrl = startedBroker.GetProperty("bound_urls")[0].GetString()!;
 
 // Six readings, seeded as retained: publish_message with retain true sets the flag itself, so no --topic is needed.
-var seeded = new Dictionary<string, string>
+var seededReadings = new Dictionary<string, string>
 {
     ["sensors/kitchen/temp"] = "21",
     ["sensors/hall/temp"] = "19",
@@ -46,48 +39,92 @@ var seeded = new Dictionary<string, string>
     ["sensors/temp"] = "5",
     ["sensors"] = "up",
 };
-foreach ((string topic, string text) in seeded)
+foreach ((string topic, string reading) in seededReadings)
 {
     await surl.CallToolAsync("publish_message", new Dictionary<string, object?>
     {
-        ["server_id"] = server, ["topic"] = topic, ["payload"] = text, ["retain"] = true,
+        ["server_id"] = serverId,
+        ["topic"] = topic,
+        ["payload"] = reading,
+        ["retain"] = true,
     });
 }
 
 // The subscriber is the curl tool. A # is written %23, since a plain one would be taken as the start of a URL fragment.
+string filterInUrl = shouldLeaveHashUnescaped ? filter : filter.Replace("#", "%23");
 CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
 {
-    ["args"] = new[] { "-s", "-S", broker + (raw ? filter : filter.Replace("#", "%23")) },
+    ["args"] = new[] { "-s", "-S", brokerUrl + filterInUrl },
 });
-JsonElement answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-int exitCode = answer.GetProperty("exitCode").GetInt32();
+string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+JsonElement curlAnswer = JsonDocument.Parse(answerText).RootElement;
+
+int exitCode = curlAnswer.GetProperty("exitCode").GetInt32();
 if (exitCode != 0)
 {
-    Console.WriteLine($"{filter}: curl exit {exitCode}: {answer.GetProperty("standardError").GetProperty("content").GetString()!.TrimEnd()}");
+    string errorMessage = curlAnswer.GetProperty("standardError").GetProperty("content").GetString()!.TrimEnd();
+    Console.WriteLine($"{filter}: curl exit {exitCode}: {errorMessage}");
     return exitCode;
+}
+
+string subscriberOutput = curlAnswer.GetProperty("standardOutput").GetProperty("content").GetString()!;
+Dictionary<string, string> receivedReadings = SplitIntoMessages(subscriberOutput);
+IEnumerable<string> missedTopics = seededReadings.Keys.Except(receivedReadings.Keys);
+
+Console.WriteLine($"{filter} receives: {ListSeededReadings(receivedReadings.Keys)}");
+Console.WriteLine($"{filter} misses: {ListSeededReadings(missedTopics)}");
+return 0;
+
+// Topics in ordinal order, each with the reading seeded on it, or nothing.
+string ListSeededReadings(IEnumerable<string> topics)
+{
+    string[] readings = topics
+        .Order(StringComparer.Ordinal)
+        .Select(topic => $"{topic}={seededReadings[topic]}")
+        .ToArray();
+    if (readings.Length == 0)
+    {
+        return "nothing";
+    }
+
+    return string.Join(", ", readings);
 }
 
 // What came back: each message as the topic's length in two bytes, the topic and the payload, which runs to the
 // next message's zero byte, since the topics here are shorter than 256 bytes.
-string output = answer.GetProperty("standardOutput").GetProperty("content").GetString()!;
-var received = new Dictionary<string, string>();
-for (int at = 0; at < output.Length;)
+static Dictionary<string, string> SplitIntoMessages(string subscriberOutput)
 {
-    int length = (output[at] << 8) | output[at + 1];
-    string topic = output.Substring(at + 2, length);
-    int start = at + 2 + length;
-    int end = output.IndexOf('\0', start);
-    end = end < 0 ? output.Length : end;
-    received[topic] = output[start..end];
-    at = end;
+    var readingsByTopic = new Dictionary<string, string>();
+    int messageStart = 0;
+    while (messageStart < subscriberOutput.Length)
+    {
+        int topicLength = (subscriberOutput[messageStart] << 8) | subscriberOutput[messageStart + 1];
+        int topicStart = messageStart + 2;
+        string topic = subscriberOutput.Substring(topicStart, topicLength);
+        int payloadStart = topicStart + topicLength;
+        int payloadEnd = FindPayloadEnd(subscriberOutput, payloadStart);
+        readingsByTopic[topic] = subscriberOutput[payloadStart..payloadEnd];
+        messageStart = payloadEnd;
+    }
+
+    return readingsByTopic;
 }
 
-Console.WriteLine($"{filter} receives: {Join(received.Keys)}");
-Console.WriteLine($"{filter} misses: {Join(seeded.Keys.Except(received.Keys))}");
-return 0;
-
-string Join(IEnumerable<string> topics)
+// The payload ends at the next message's zero byte, or at the end of the output for the last message.
+static int FindPayloadEnd(string subscriberOutput, int payloadStart)
 {
-    string[] sorted = topics.Order(StringComparer.Ordinal).Select(topic => $"{topic}={seeded[topic]}").ToArray();
-    return sorted.Length == 0 ? "nothing" : string.Join(", ", sorted);
+    int nextZeroByte = subscriberOutput.IndexOf('\0', payloadStart);
+    bool isLastMessage = nextZeroByte < 0;
+    return isLastMessage ? subscriberOutput.Length : nextZeroByte;
+}
+
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
+{
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
 }

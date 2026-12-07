@@ -16,28 +16,24 @@ string mode = args.Length > 0 ? args[0] : "tests";
 
 if (mode == "on-disk")
 {
-    return await OnDisk();
+    return await ShowOnDiskRefusalsAsync();
 }
 
 // The server: uploads on, one account to upload as, one file given at start.
 var options = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" }, AllowUploads = true };
 options.Accounts.Add(new SurlAccount("alice", "secret"));
 options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
-await using var server = await SurlServer.StartAsync(options);
+await using SurlServer server = await SurlServer.StartAsync(options);
 
 // The class fixture: seed what every test needs, then snapshot it.
 await server.Files.PutAsync("/user.json", "{\"name\":\"alice\"}\n"u8.ToArray());
 SurlSnapshot clean = await server.SnapshotAsync();
-await PrintFiles("seeded");
+await PrintServedFilesAsync("seeded");
 
 if (mode == "other-server")
 {
-    await using var other = await SurlServer.StartAsync(new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" } });
-    try
-    {
-        await other.RestoreAsync(clean);
-    }
-    catch (ArgumentException)
+    bool isRefused = await IsRestoreIntoAnotherServerRefusedAsync(clean);
+    if (isRefused)
     {
         Console.WriteLine("another server's snapshot: ArgumentException");
         return 1;
@@ -47,32 +43,35 @@ if (mode == "other-server")
 // One test: its client uploads a new file and overwrites the seeded one.
 await using (CurlClient client = CurlClient.Create())
 {
-    Console.WriteLine($"PUT /report.csv: {await Put(client, "report.csv", "a,b\n"u8.ToArray())}");
-    Console.WriteLine($"PUT /user.json: {await Put(client, "user.json", "{}\n"u8.ToArray())}");
+    int reportStatus = await UploadAsync(client, "report.csv", "a,b\n"u8.ToArray());
+    Console.WriteLine($"PUT /report.csv: {reportStatus}");
+    int userStatus = await UploadAsync(client, "user.json", "{}\n"u8.ToArray());
+    Console.WriteLine($"PUT /user.json: {userStatus}");
 }
 
-await PrintFiles("after the test");
+await PrintServedFilesAsync("after the test");
 
 // Before the next test: back to the snapshot.
 await server.RestoreAsync(clean);
-await PrintFiles("restored");
+await PrintServedFilesAsync("restored");
 
 // After the last test: back to how the server started.
 await server.ResetAsync();
-await PrintFiles("reset");
+await PrintServedFilesAsync("reset");
 return 0;
 
 // The served root as the test sees it, read without a client: each file and its size.
-async Task PrintFiles(string when)
+async Task PrintServedFilesAsync(string when)
 {
     SurlFolderPage page = await server.Files.ListAsync("/");
-    Console.WriteLine($"{when}: {string.Join(", ", page.Entries.Select(e => $"{e.Name} {e.ByteCount}"))}");
+    IEnumerable<string> filesWithSizes = page.Entries.Select(entry => $"{entry.Name} {entry.ByteCount}");
+    Console.WriteLine($"{when}: {string.Join(", ", filesWithSizes)}");
 }
 
 // An upload as the code under test would make it: PUT, logged in with Digest.
-async Task<int> Put(CurlClient client, string path, byte[] contents)
+async Task<int> UploadAsync(CurlClient client, string path, byte[] contents)
 {
-    CurlRequest put = new(HttpMethod.Put, $"{server.BoundUrl}{path}")
+    var put = new CurlRequest(HttpMethod.Put, $"{server.BoundUrl}{path}")
     {
         Body = contents,
         Authentication = new CurlAuthenticationOptions
@@ -88,30 +87,46 @@ async Task<int> Put(CurlClient client, string path, byte[] contents)
     return response.StatusCode;
 }
 
-// A server whose files are in a real directory refuses to reset or snapshot them.
-static async Task<int> OnDisk()
+// A snapshot belongs to the server that took it.
+static async Task<bool> IsRestoreIntoAnotherServerRefusedAsync(SurlSnapshot snapshot)
 {
-    DirectoryInfo data = Directory.CreateTempSubdirectory();
-    await using (var server = await SurlServer.StartAsync(
-        new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" }, DataDirectory = data.FullName }))
+    var otherOptions = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" } };
+    await using SurlServer otherServer = await SurlServer.StartAsync(otherOptions);
+    try
     {
-        await TryIt("ResetAsync", () => server.ResetAsync());
-        await TryIt("SnapshotAsync", () => server.SnapshotAsync());
+        await otherServer.RestoreAsync(snapshot);
+        return false;
+    }
+    catch (ArgumentException)
+    {
+        return true;
+    }
+}
+
+// A server whose files are in a real directory refuses to reset or snapshot them.
+static async Task<int> ShowOnDiskRefusalsAsync()
+{
+    DirectoryInfo dataDirectory = Directory.CreateTempSubdirectory();
+    var onDiskOptions = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" }, DataDirectory = dataDirectory.FullName };
+    await using (SurlServer onDiskServer = await SurlServer.StartAsync(onDiskOptions))
+    {
+        await TryStoreOperationAsync("ResetAsync", () => onDiskServer.ResetAsync());
+        await TryStoreOperationAsync("SnapshotAsync", () => onDiskServer.SnapshotAsync());
     }
 
-    data.Delete(recursive: true);
+    dataDirectory.Delete(recursive: true);
     return 0;
 }
 
-static async Task TryIt(string name, Func<Task> call)
+static async Task TryStoreOperationAsync(string operationName, Func<Task> operation)
 {
     try
     {
-        await call();
-        Console.WriteLine($"{name}: done");
+        await operation();
+        Console.WriteLine($"{operationName}: done");
     }
     catch (InvalidOperationException)
     {
-        Console.WriteLine($"{name}: InvalidOperationException");
+        Console.WriteLine($"{operationName}: InvalidOperationException");
     }
 }

@@ -14,6 +14,7 @@
 #:package Surly.Curl.Api@0.4.0-preview.13
 
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -21,26 +22,39 @@ using Curl.Api;
 using Curl.Api.Errors;
 using Surl.Api;
 
-string which = args[0];
+// Each TFTP datagram starts with a two-byte opcode (RFC 1350, RFC 2347).
+const int ReadRequestOpcode = 1;
+const int DataOpcode = 3;
+const int AcknowledgementOpcode = 4;
+const int ErrorOpcode = 5;
+const int OptionAcknowledgementOpcode = 6;
+
+string scenario = args[0];
 
 // The stand-in TFTP server, in memory, with four configs of 27 bytes. RecordExchanges keeps every packet.
-var options = new SurlServerOptions { ListenUrls = { "tftp://127.0.0.1:0" }, RecordExchanges = true };
-foreach (string device in new[] { "r1", "r2", "r3", "r5" })
+var options = new SurlServerOptions
+{
+    ListenUrls = { "tftp://127.0.0.1:0" },
+    RecordExchanges = true,
+};
+string[] devices = ["r1", "r2", "r3", "r5"];
+foreach (string device in devices)
 {
     options.Files[$"{device}.cfg"] = Encoding.ASCII.GetBytes($"hostname {device}\ninterface eth0\n");
 }
 
 await using SurlServer server = await SurlServer.StartAsync(options);
-string tftp = server.BoundUrl.ToString();
+string tftpUrl = server.BoundUrl.ToString();
 
-switch (which)
+switch (scenario)
 {
     case "solution":
         await Fetch("r1.cfg", new CurlTftpOptions { BlockSize = 1024 });
         return await Check("r1.cfg");
     case "got-the-file":
-        byte[] got = await Fetch("r1.cfg", new CurlTftpOptions { BlockSize = 1024 });
-        Console.WriteLine(got.AsSpan().SequenceEqual(options.Files["r1.cfg"]) ? "identical" : "different");
+        byte[] fetched = await Fetch("r1.cfg", new CurlTftpOptions { BlockSize = 1024 });
+        bool isIdentical = fetched.AsSpan().SequenceEqual(options.Files["r1.cfg"]);
+        Console.WriteLine(isIdentical ? "identical" : "different");
         return 0;
     case "default":
         await Fetch("r2.cfg", null);
@@ -49,108 +63,189 @@ switch (which)
         await Fetch("r3.cfg", new CurlTftpOptions { NoOptions = true });
         return await Check("r3.cfg");
     case "missing":
-        try
-        {
-            await Fetch("r9.cfg", null);
-        }
-        catch (CurlException)
-        {
-        }
-
+        await FetchIgnoringRefusal("r9.cfg");
         return await Check("r9.cfg");
     case "device-missing":
-        try
-        {
-            await Fetch("r9.cfg", null);
-            return 0;
-        }
-        catch (CurlException failure)
-        {
-            Console.WriteLine($"device: curl code {(int)failure.Code} {failure.Code}");
-            return (int)failure.Code;
-        }
-
+        return await FetchAsTheDeviceSeesIt("r9.cfg");
     case "late-ack":
-    {
-        // A hand-made device on a bare socket: a read request, silence until the data comes again, then the
-        // acknowledgement of block 1.
-        using var udp = new UdpClient(0, AddressFamily.InterNetwork);
-        byte[] request = [0, 1, .. "r1.cfg"u8, 0, .. "octet"u8, 0];
-        await udp.SendAsync(request, new IPEndPoint(IPAddress.Loopback, server.BoundUrl.Port));
-        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await udp.ReceiveAsync(limit.Token);
-        UdpReceiveResult again = await udp.ReceiveAsync(limit.Token);
-        await udp.SendAsync(new byte[] { 0, 4, 0, 1 }, again.RemoteEndPoint);
+        await FetchAcknowledgingLate("r1.cfg");
         return await Check("r1.cfg");
-    }
-
     default:
         return await Check("r5.cfg");
 }
 
 // The device: reads one file over TFTP, as its boot loader would, at the block size it asks for.
-async Task<byte[]> Fetch(string name, CurlTftpOptions? tftpOptions)
+async Task<byte[]> Fetch(string fileName, CurlTftpOptions? tftpOptions)
 {
-    await using CurlClient client = CurlClient.Create();
+    var request = new CurlRequest(HttpMethod.Get, tftpUrl + fileName) { Tftp = tftpOptions };
     using var ceiling = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, tftp + name) { Tftp = tftpOptions }, ceiling.Token);
+
+    await using CurlClient client = CurlClient.Create();
+    CurlResponse response = await client.SendAsync(request, ceiling.Token);
     await using Stream body = response.Body;
     using var copy = new MemoryStream();
     await body.CopyToAsync(copy, ceiling.Token);
     return copy.ToArray();
 }
 
-// The check: waits, at most ten seconds, for a finished TFTP exchange whose read request names the file, then reads
-// the packets the server recorded for it.
-async Task<int> Check(string name)
+// The check judges what the server recorded, so the device's own failure is not the test's concern here.
+async Task FetchIgnoringRefusal(string fileName)
 {
-    for (var waited = System.Diagnostics.Stopwatch.StartNew(); waited.Elapsed < TimeSpan.FromSeconds(10); await Task.Delay(200))
+    try
     {
-        var ended = server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded, Scheme = "tftp" })
-            .Select(e => e.ExchangeId).ToHashSet();
-        SurlExchangeRecord? read = server.FindExchanges(new SurlEventQuery { Scheme = "tftp" })
-            .LastOrDefault(x => ended.Contains(x.ExchangeId) && RequestedName(x) == name);
-        if (read is null)
-        {
-            continue;
-        }
+        await Fetch(fileName, null);
+    }
+    catch (CurlException)
+    {
+    }
+}
 
-        // Each chunk is one datagram: a two-byte opcode, then its fields (RFC 1350, RFC 2347).
-        var sent = read.Chunks.Where(c => c.Direction == SurlExchangeDirection.Sent).Select(c => c.Bytes.ToArray()).ToList();
-        var acked = read.Chunks.Where(c => c.Direction == SurlExchangeDirection.Received).Select(c => c.Bytes.ToArray())
-            .Where(p => Opcode(p) == 4).Select(p => BinaryPrimitives.ReadUInt16BigEndian(p.AsSpan(2))).ToList();
-        if (sent.Any(p => Opcode(p) == 5))
-        {
-            Console.WriteLine($"{name}: asked for, not on the server (error {BinaryPrimitives.ReadUInt16BigEndian(sent.First(p => Opcode(p) == 5).AsSpan(2))})");
-            return 1;
-        }
-
-        // A block the server had to send again is recorded again; count each block number once.
-        var data = sent.Where(p => Opcode(p) == 3).DistinctBy(p => BinaryPrimitives.ReadUInt16BigEndian(p.AsSpan(2))).ToList();
-        int lastBlock = data.Count == 0 ? -1 : BinaryPrimitives.ReadUInt16BigEndian(data[^1].AsSpan(2));
-        if (!acked.Contains((ushort)lastBlock))
-        {
-            continue;
-        }
-
-        Console.WriteLine($"{name}: read, {data.Sum(p => p.Length - 4)} bytes in {data.Count} data block{(data.Count == 1 ? "" : "s")}, all acknowledged");
-        byte[]? oack = sent.FirstOrDefault(p => Opcode(p) == 6);
-        string[] fields = oack is null ? [] : Encoding.ASCII.GetString(oack, 2, oack.Length - 2).Split('\0');
-        int at = Array.IndexOf(fields, "blksize");
-        Console.WriteLine(at >= 0 ? $"agreed: blksize {fields[at + 1]}" : "agreed: no options, 512 by default");
+async Task<int> FetchAsTheDeviceSeesIt(string fileName)
+{
+    try
+    {
+        await Fetch(fileName, null);
         return 0;
     }
+    catch (CurlException failure)
+    {
+        Console.WriteLine($"device: curl code {(int)failure.Code} {failure.Code}");
+        return (int)failure.Code;
+    }
+}
 
-    Console.WriteLine($"{name}: never read");
+// A hand-made device on a bare socket: a read request, silence until the data comes again, then the
+// acknowledgement of block 1.
+async Task FetchAcknowledgingLate(string fileName)
+{
+    using var device = new UdpClient(0, AddressFamily.InterNetwork);
+    byte[] readRequest = [0, ReadRequestOpcode, .. Encoding.ASCII.GetBytes(fileName), 0, .. "octet"u8, 0];
+    await device.SendAsync(readRequest, new IPEndPoint(IPAddress.Loopback, server.BoundUrl.Port));
+
+    using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+    await device.ReceiveAsync(limit.Token);
+    UdpReceiveResult sentAgain = await device.ReceiveAsync(limit.Token);
+    byte[] acknowledgeBlockOne = [0, AcknowledgementOpcode, 0, 1];
+    await device.SendAsync(acknowledgeBlockOne, sentAgain.RemoteEndPoint);
+}
+
+// The check: waits, at most ten seconds, for a finished TFTP exchange whose read request names the file, then reads
+// the packets the server recorded for it.
+async Task<int> Check(string fileName)
+{
+    Stopwatch waited = Stopwatch.StartNew();
+    while (waited.Elapsed < TimeSpan.FromSeconds(10))
+    {
+        int? verdict = JudgeRecordedRead(fileName);
+        if (verdict is int exitCode)
+        {
+            return exitCode;
+        }
+
+        await Task.Delay(200);
+    }
+
+    Console.WriteLine($"{fileName}: never read");
     return 1;
+}
+
+// 0 or 1 once the server has recorded a finished read of the file, or null while there is none yet.
+int? JudgeRecordedRead(string fileName)
+{
+    SurlExchangeRecord? read = LastFinishedReadOf(fileName);
+    if (read is null)
+    {
+        return null;
+    }
+
+    List<byte[]> sentPackets = PacketsOf(read, SurlExchangeDirection.Sent);
+    List<byte[]> receivedPackets = PacketsOf(read, SurlExchangeDirection.Received);
+
+    byte[]? errorPacket = sentPackets.FirstOrDefault(packet => Opcode(packet) == ErrorOpcode);
+    if (errorPacket is not null)
+    {
+        Console.WriteLine($"{fileName}: asked for, not on the server (error {NumberField(errorPacket)})");
+        return 1;
+    }
+
+    // A block the server had to send again is recorded again; count each block number once.
+    List<byte[]> dataPackets = sentPackets
+        .Where(packet => Opcode(packet) == DataOpcode)
+        .DistinctBy(NumberField)
+        .ToList();
+    List<ushort> acknowledgedBlocks = receivedPackets
+        .Where(packet => Opcode(packet) == AcknowledgementOpcode)
+        .Select(NumberField)
+        .ToList();
+    bool isLastBlockAcknowledged = dataPackets.Count > 0 && acknowledgedBlocks.Contains(NumberField(dataPackets[^1]));
+    if (!isLastBlockAcknowledged)
+    {
+        return null;
+    }
+
+    int byteCount = dataPackets.Sum(packet => packet.Length - 4);
+    string blockWord = dataPackets.Count == 1 ? "block" : "blocks";
+    Console.WriteLine($"{fileName}: read, {byteCount} bytes in {dataPackets.Count} data {blockWord}, all acknowledged");
+    Console.WriteLine(AgreedOptions(sentPackets));
+    return 0;
+}
+
+SurlExchangeRecord? LastFinishedReadOf(string fileName)
+{
+    HashSet<long?> endedExchangeIds = server
+        .FindEvents(new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded, Scheme = "tftp" })
+        .Select(ended => ended.ExchangeId)
+        .ToHashSet();
+    return server
+        .FindExchanges(new SurlEventQuery { Scheme = "tftp" })
+        .LastOrDefault(exchange => endedExchangeIds.Contains(exchange.ExchangeId) && RequestedFileName(exchange) == fileName);
+}
+
+// Each chunk is one datagram.
+static List<byte[]> PacketsOf(SurlExchangeRecord exchange, SurlExchangeDirection direction)
+{
+    return exchange.Chunks
+        .Where(chunk => chunk.Direction == direction)
+        .Select(chunk => chunk.Bytes.ToArray())
+        .ToList();
+}
+
+// The option acknowledgement holds the options the server agreed, as name and value pairs ending in a zero byte.
+static string AgreedOptions(List<byte[]> sentPackets)
+{
+    byte[]? optionAcknowledgement = sentPackets.FirstOrDefault(packet => Opcode(packet) == OptionAcknowledgementOpcode);
+    if (optionAcknowledgement is null)
+    {
+        return "agreed: no options, 512 by default";
+    }
+
+    string[] fields = Encoding.ASCII
+        .GetString(optionAcknowledgement, 2, optionAcknowledgement.Length - 2)
+        .Split('\0');
+    int blockSizeAt = Array.IndexOf(fields, "blksize");
+    if (blockSizeAt < 0)
+    {
+        return "agreed: no options, 512 by default";
+    }
+
+    return $"agreed: blksize {fields[blockSizeAt + 1]}";
 }
 
 static int Opcode(byte[] packet) => packet.Length >= 2 ? BinaryPrimitives.ReadUInt16BigEndian(packet) : -1;
 
+// The two bytes after the opcode: a block number in data and acknowledgements, the error code in an error.
+static ushort NumberField(byte[] packet) => BinaryPrimitives.ReadUInt16BigEndian(packet.AsSpan(2));
+
 // A read request is opcode 1, then the file name and the mode, each ending in a zero byte.
-static string? RequestedName(SurlExchangeRecord exchange)
+static string? RequestedFileName(SurlExchangeRecord exchange)
 {
-    byte[]? request = exchange.Chunks.Where(c => c.Direction == SurlExchangeDirection.Received)
-        .Select(c => c.Bytes.ToArray()).FirstOrDefault(p => Opcode(p) == 1);
-    return request is null ? null : Encoding.ASCII.GetString(request, 2, Array.IndexOf(request, (byte)0, 2) - 2);
+    byte[]? readRequest = PacketsOf(exchange, SurlExchangeDirection.Received)
+        .FirstOrDefault(packet => Opcode(packet) == ReadRequestOpcode);
+    if (readRequest is null)
+    {
+        return null;
+    }
+
+    int nameEnd = Array.IndexOf(readRequest, (byte)0, 2);
+    return Encoding.ASCII.GetString(readRequest, 2, nameEnd - 2);
 }

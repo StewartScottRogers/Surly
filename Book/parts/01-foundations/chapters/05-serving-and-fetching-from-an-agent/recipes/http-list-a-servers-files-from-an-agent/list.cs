@@ -12,109 +12,158 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "list";
+string scenario = args.Length > 0 ? args[0] : "list";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
+
+JsonElement server = await StartFileServerAsync(surl);
+string serverId = server.GetProperty("server_id").GetString()!;
+string serverUrl = server.GetProperty("bound_urls")[0].GetString()!;
+
+CallToolResult lastResult = scenario switch
 {
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
+    "page" => await ListPageByPageAsync(surl, serverId),
+    "missing" => await ListExpectingRefusalAsync(surl, serverId, "/nope"),
+    "not-rooted" => await ListExpectingRefusalAsync(surl, serverId, "docs"),
+    "folder" => await ListFolderAsync(surl, serverId, "/docs"),
+    _ => await ListRootAndFetchTextFilesAsync(surl, curl, serverId, serverUrl),
+};
+
+bool wasToolError = lastResult.IsError == true;
+Console.WriteLine($"tool error: {(wasToolError ? "yes" : "no")}");
+return wasToolError ? 1 : 0;
+
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
 {
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
 
 // surl-mcp: a server holding a few files, one of them binary, one a dot file, two in folders.
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+static async Task<JsonElement> StartFileServerAsync(McpClient surl)
 {
-    ["listen_urls"] = new[] { "http://127.0.0.1:0" },
-    ["files"] = new Dictionary<string, string>
+    var textFilesByPath = new Dictionary<string, string>
     {
         ["hello.txt"] = "hello from surl\n",
         ["notes.txt"] = "two\nlines\n",
         [".env"] = "SECRET=1\n",
         ["docs/guide.md"] = "# Guide\n",
         ["docs/archive/old.md"] = "# Old\n",
-    },
-    ["files_base64"] = new Dictionary<string, string> { ["logo.png"] = "iVBORw0KGgo=" },
-});
-JsonElement server = started.StructuredContent!.Value;
-string id = server.GetProperty("server_id").GetString()!;
-string url = server.GetProperty("bound_urls")[0].GetString()!;
-
-CallToolResult result;
-switch (which)
-{
-    case "page":
-        // Two at a time: after_name is the last name seen, has_more says whether to ask again.
-        string? after = null;
-        do
-        {
-            var page = new Dictionary<string, object?> { ["server_id"] = id, ["path"] = "/", ["limit"] = 2 };
-            if (after is not null)
-            {
-                page["after_name"] = after;
-            }
-
-            result = await surl.CallToolAsync("list_files", page);
-            JsonElement listing = result.StructuredContent!.Value;
-            after = Print(listing).LastOrDefault();
-            Console.WriteLine($"has_more: {listing.GetProperty("has_more").GetRawText()}");
-            if (!listing.GetProperty("has_more").GetBoolean())
-            {
-                after = null;
-            }
-        }
-        while (after is not null);
-        break;
-
-    case "missing" or "not-rooted":
-        result = await surl.CallToolAsync("list_files", new Dictionary<string, object?> { ["server_id"] = id, ["path"] = which == "missing" ? "/nope" : "docs" });
-        Console.WriteLine(result.Content.OfType<TextContentBlock>().Single().Text);
-        break;
-
-    case "folder":
-        result = await surl.CallToolAsync("list_files", new Dictionary<string, object?> { ["server_id"] = id, ["path"] = "/docs" });
-        Print(result.StructuredContent!.Value);
-        break;
-
-    default:
-        result = await surl.CallToolAsync("list_files", new Dictionary<string, object?> { ["server_id"] = id, ["path"] = "/" });
-        JsonElement entries = result.StructuredContent!.Value;
-        Print(entries);
-
-        // Decide from the listing: fetch each text file, skip folders and anything else.
-        foreach (JsonElement entry in entries.GetProperty("entries").EnumerateArray())
-        {
-            string name = entry.GetProperty("name").GetString()!;
-            if (entry.GetProperty("kind").GetString() == "file" && name.EndsWith(".txt"))
-            {
-                CallToolResult fetched = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = url + name });
-                JsonElement answer = JsonDocument.Parse(fetched.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-                Console.WriteLine($"fetched {name}: {answer.GetProperty("statusCode")}, {answer.GetProperty("body").GetProperty("totalBytes")} bytes");
-            }
-        }
-
-        break;
+    };
+    var binaryFilesByPath = new Dictionary<string, string> { ["logo.png"] = "iVBORw0KGgo=" };
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "http://127.0.0.1:0" },
+        ["files"] = textFilesByPath,
+        ["files_base64"] = binaryFilesByPath,
+    });
+    return started.StructuredContent!.Value;
 }
 
-Console.WriteLine($"tool error: {(result.IsError == true ? "yes" : "no")}");
-return result.IsError == true ? 1 : 0;
+static async Task<CallToolResult> ListFilesAsync(McpClient surl, string serverId, string folderPath)
+{
+    var listRequest = new Dictionary<string, object?> { ["server_id"] = serverId, ["path"] = folderPath };
+    return await surl.CallToolAsync("list_files", listRequest);
+}
+
+// Two at a time: after_name is the last name seen, has_more says whether to ask again.
+static async Task<CallToolResult> ListPageByPageAsync(McpClient surl, string serverId)
+{
+    string? afterName = null;
+    while (true)
+    {
+        var pageRequest = new Dictionary<string, object?> { ["server_id"] = serverId, ["path"] = "/", ["limit"] = 2 };
+        if (afterName is not null)
+        {
+            pageRequest["after_name"] = afterName;
+        }
+
+        CallToolResult result = await surl.CallToolAsync("list_files", pageRequest);
+        JsonElement listing = result.StructuredContent!.Value;
+        afterName = PrintEntries(listing).LastOrDefault();
+
+        JsonElement hasMore = listing.GetProperty("has_more");
+        Console.WriteLine($"has_more: {hasMore.GetRawText()}");
+        bool isLastPage = !hasMore.GetBoolean() || afterName is null;
+        if (isLastPage)
+        {
+            return result;
+        }
+    }
+}
+
+static async Task<CallToolResult> ListExpectingRefusalAsync(McpClient surl, string serverId, string folderPath)
+{
+    CallToolResult result = await ListFilesAsync(surl, serverId, folderPath);
+    Console.WriteLine(result.Content.OfType<TextContentBlock>().Single().Text);
+    return result;
+}
+
+static async Task<CallToolResult> ListFolderAsync(McpClient surl, string serverId, string folderPath)
+{
+    CallToolResult result = await ListFilesAsync(surl, serverId, folderPath);
+    PrintEntries(result.StructuredContent!.Value);
+    return result;
+}
+
+static async Task<CallToolResult> ListRootAndFetchTextFilesAsync(McpClient surl, McpClient curl, string serverId, string serverUrl)
+{
+    CallToolResult result = await ListFilesAsync(surl, serverId, "/");
+    JsonElement listing = result.StructuredContent!.Value;
+    PrintEntries(listing);
+
+    // Decide from the listing: fetch each text file, skip folders and anything else.
+    foreach (JsonElement entry in listing.GetProperty("entries").EnumerateArray())
+    {
+        string name = entry.GetProperty("name").GetString()!;
+        bool isTextFile = entry.GetProperty("kind").GetString() == "file" && name.EndsWith(".txt");
+        if (!isTextFile)
+        {
+            continue;
+        }
+
+        await FetchAndReportAsync(curl, serverUrl, name);
+    }
+
+    return result;
+}
+
+// curl-mcp: transfer answers in text, as JSON.
+static async Task FetchAndReportAsync(McpClient curl, string serverUrl, string fileName)
+{
+    CallToolResult fetched = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = serverUrl + fileName });
+    JsonElement answer = ReadJsonAnswer(fetched);
+    JsonElement statusCode = answer.GetProperty("statusCode");
+    JsonElement totalBytes = answer.GetProperty("body").GetProperty("totalBytes");
+    Console.WriteLine($"fetched {fileName}: {statusCode}, {totalBytes} bytes");
+}
 
 // One line per entry: its name, its kind, and a file's size. Returns the names.
-static List<string> Print(JsonElement listing)
+static List<string> PrintEntries(JsonElement listing)
 {
     var names = new List<string>();
     foreach (JsonElement entry in listing.GetProperty("entries").EnumerateArray())
     {
         string name = entry.GetProperty("name").GetString()!;
-        string size = entry.TryGetProperty("byte_count", out JsonElement count) ? $" {count} bytes" : "";
-        Console.WriteLine($"{name} {entry.GetProperty("kind")}{size}");
+        bool hasByteCount = entry.TryGetProperty("byte_count", out JsonElement byteCount);
+        string sizeText = hasByteCount ? $" {byteCount} bytes" : "";
+        Console.WriteLine($"{name} {entry.GetProperty("kind")}{sizeText}");
         names.Add(name);
     }
 
     return names;
+}
+
+static JsonElement ReadJsonAnswer(CallToolResult result)
+{
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerText).RootElement;
 }

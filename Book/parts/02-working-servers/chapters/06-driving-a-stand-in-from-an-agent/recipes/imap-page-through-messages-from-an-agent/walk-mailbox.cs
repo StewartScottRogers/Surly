@@ -15,131 +15,186 @@ using ModelContextProtocol;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "walk";
+string scenario = args.Length > 0 ? args[0] : "walk";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
-// An IMAP server for example.com with Ann's mailbox.
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
-{
-    ["listen_urls"] = new[] { "imap://127.0.0.1:0" },
-    ["arguments"] = new[] { "--mail-domain", "example.com", "--mailbox", "ann@example.com:annpass" },
-});
-string id = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string imap = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+(string serverId, string imapUrl) = await StartMailServerAsync(surl);
 
 // The mailbox under test: one order notice per message.
-int count = which switch { "exact" => 50, "bounds" => 101, _ => 60 };
-for (int order = 1; order <= count; order++)
+int messageCount = scenario switch
 {
-    await Seed(order);
+    "exact" => 50,
+    "bounds" => 101,
+    _ => 60,
+};
+for (int order = 1; order <= messageCount; order++)
+{
+    await SeedOrderAsync(surl, serverId, order);
 }
 
-if (which == "limit")
+if (scenario == "limit")
 {
-    try
-    {
-        await Page(0, 0);
-    }
-    catch (McpProtocolException refused)
-    {
-        Console.WriteLine(refused.Message);
-    }
-
+    await TryPageAsync(surl, serverId, 0);
     return 0;
 }
 
-if (which == "bounds")
+if (scenario == "bounds")
 {
-    // No limit given: how many come back, and what each one carries.
-    JsonElement unlimited = await Page(0, null);
-    JsonElement messages = unlimited.GetProperty("messages");
-    Console.WriteLine($"no limit: {messages.GetArrayLength()} messages, has_more {unlimited.GetProperty("has_more").GetBoolean().ToString().ToLowerInvariant()}");
-    Console.WriteLine($"each has: {string.Join(", ", messages[0].EnumerateObject().Select(p => p.Name))}");
-    try
-    {
-        await Page(0, 1001);
-    }
-    catch (McpProtocolException refused)
-    {
-        Console.WriteLine(refused.Message);
-    }
-
+    await ShowPageBoundsAsync(surl, serverId);
     return 0;
 }
 
 // The walk: each page asks for the messages after the last UID seen, at most 25 of them.
-var seen = new List<long>();
+var seenUids = new List<long>();
 long afterUid = 0;
 for (int page = 1; ; page++)
 {
-    JsonElement answer = await Page(afterUid, 25);
-    long[] uids = answer.GetProperty("messages").EnumerateArray().Select(m => m.GetProperty("uid").GetInt64()).ToArray();
+    JsonElement answer = await ListPageAsync(surl, serverId, afterUid, 25);
+    long[] uids = answer
+        .GetProperty("messages")
+        .EnumerateArray()
+        .Select(message => message.GetProperty("uid").GetInt64())
+        .ToArray();
     bool hasMore = answer.GetProperty("has_more").GetBoolean();
-    Console.WriteLine($"page {page}: {uids.Length} messages, UIDs {uids[0]} to {uids[^1]}, has_more {hasMore.ToString().ToLowerInvariant()}");
-    seen.AddRange(uids);
+    Console.WriteLine($"page {page}: {uids.Length} messages, UIDs {uids[0]} to {uids[^1]}, has_more {InLowerCase(hasMore)}");
+    seenUids.AddRange(uids);
     if (!hasMore)
     {
         break;
     }
 
     afterUid = uids[^1];
-    if (page == 1 && which == "arrives")
+    if (page == 1)
     {
-        await Seed(count + 1);
-    }
-    else if (page == 1 && which == "deleted")
-    {
-        // Ann's mail client deletes UID 10 over IMAP: flag it \Deleted, then expunge.
-        foreach (string command in new[] { "UID STORE 10 +FLAGS (\\Deleted)", "EXPUNGE" })
-        {
-            await curl.CallToolAsync("curl", new Dictionary<string, object?>
-            {
-                ["args"] = new[] { "-s", "-S", "-u", "ann@example.com:annpass", "-X", command, imap + "INBOX" },
-            });
-        }
+        await ChangeMailboxDuringWalkAsync(surl, curl, serverId, imapUrl, scenario, messageCount);
     }
 }
 
-bool once = seen.Distinct().Count() == seen.Count && seen.SequenceEqual(seen.Order());
-Console.WriteLine($"{seen.Count} messages, {(once ? "each once, in UID order" : "with repeats or out of order")}");
-if (which == "deleted")
+bool hasNoRepeats = seenUids.Distinct().Count() == seenUids.Count;
+bool isEachSeenOnceInOrder = hasNoRepeats && seenUids.SequenceEqual(seenUids.Order());
+string verdict = isEachSeenOnceInOrder ? "each once, in UID order" : "with repeats or out of order";
+Console.WriteLine($"{seenUids.Count} messages, {verdict}");
+if (scenario == "deleted")
 {
-    // Counting by position instead: the 26th message is no longer UID 26.
-    JsonElement all = await Page(0, 1000);
-    Console.WriteLine($"by position, the 26th message is now UID {all.GetProperty("messages")[25].GetProperty("uid").GetInt64()}");
+    await ShowTwentySixthByPositionAsync(surl, serverId);
 }
 
 return 0;
 
-async Task<JsonElement> Page(long after, int? limit)
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
 {
-    var arguments = new Dictionary<string, object?>
+    var transportOptions = new StdioClientTransportOptions
     {
-        ["server_id"] = id, ["owner"] = "ann@example.com", ["mailbox"] = "INBOX", ["after_uid"] = after,
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
+
+// An IMAP server for example.com with Ann's mailbox.
+static async Task<(string ServerId, string ImapUrl)> StartMailServerAsync(McpClient surl)
+{
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "imap://127.0.0.1:0" },
+        ["arguments"] = new[] { "--mail-domain", "example.com", "--mailbox", "ann@example.com:annpass" },
+    });
+    JsonElement answer = started.StructuredContent!.Value;
+    string serverId = answer.GetProperty("server_id").GetString()!;
+    string imapUrl = answer.GetProperty("bound_urls")[0].GetString()!;
+    return (serverId, imapUrl);
+}
+
+static async Task TryPageAsync(McpClient surl, string serverId, int? limit)
+{
+    try
+    {
+        await ListPageAsync(surl, serverId, 0, limit);
+    }
+    catch (McpProtocolException refused)
+    {
+        Console.WriteLine(refused.Message);
+    }
+}
+
+static async Task ShowPageBoundsAsync(McpClient surl, string serverId)
+{
+    // No limit given: how many come back, and what each one carries.
+    JsonElement unlimited = await ListPageAsync(surl, serverId, 0, null);
+    JsonElement messages = unlimited.GetProperty("messages");
+    bool hasMore = unlimited.GetProperty("has_more").GetBoolean();
+    Console.WriteLine($"no limit: {messages.GetArrayLength()} messages, has_more {InLowerCase(hasMore)}");
+    IEnumerable<string> fieldNames = messages[0]
+        .EnumerateObject()
+        .Select(field => field.Name);
+    Console.WriteLine($"each has: {string.Join(", ", fieldNames)}");
+    await TryPageAsync(surl, serverId, 1001);
+}
+
+static async Task ChangeMailboxDuringWalkAsync(McpClient surl, McpClient curl, string serverId, string imapUrl, string scenario, int messageCount)
+{
+    switch (scenario)
+    {
+        case "arrives":
+            await SeedOrderAsync(surl, serverId, messageCount + 1);
+            break;
+        case "deleted":
+            await DeleteUidTenAsync(curl, imapUrl);
+            break;
+    }
+}
+
+// Ann's mail client deletes UID 10 over IMAP: flag it \Deleted, then expunge.
+static async Task DeleteUidTenAsync(McpClient curl, string imapUrl)
+{
+    foreach (string command in new[] { "UID STORE 10 +FLAGS (\\Deleted)", "EXPUNGE" })
+    {
+        await curl.CallToolAsync("curl", new Dictionary<string, object?>
+        {
+            ["args"] = new[] { "-s", "-S", "-u", "ann@example.com:annpass", "-X", command, imapUrl + "INBOX" },
+        });
+    }
+}
+
+// Counting by position instead: the 26th message is no longer UID 26.
+static async Task ShowTwentySixthByPositionAsync(McpClient surl, string serverId)
+{
+    JsonElement everyMessage = await ListPageAsync(surl, serverId, 0, 1000);
+    long twentySixthUid = everyMessage.GetProperty("messages")[25].GetProperty("uid").GetInt64();
+    Console.WriteLine($"by position, the 26th message is now UID {twentySixthUid}");
+}
+
+static async Task<JsonElement> ListPageAsync(McpClient surl, string serverId, long afterUid, int? limit)
+{
+    var listArguments = new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["owner"] = "ann@example.com",
+        ["mailbox"] = "INBOX",
+        ["after_uid"] = afterUid,
     };
     if (limit is not null)
     {
-        arguments["limit"] = limit;
+        listArguments["limit"] = limit;
     }
 
-    CallToolResult listed = await surl.CallToolAsync("list_messages", arguments);
+    CallToolResult listed = await surl.CallToolAsync("list_messages", listArguments);
     return listed.StructuredContent!.Value.Clone();
 }
 
-async Task Seed(int order) => await surl.CallToolAsync("seed_mail", new Dictionary<string, object?>
+static async Task SeedOrderAsync(McpClient surl, string serverId, int order)
 {
-    ["server_id"] = id, ["to"] = "ann@example.com",
-    ["message"] = $"From: shop@example.com\r\nTo: ann@example.com\r\nSubject: Order {order} shipped\r\n\r\nOrder {order} left the warehouse.\r\n",
-});
+    await surl.CallToolAsync("seed_mail", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["to"] = "ann@example.com",
+        ["message"] = $"From: shop@example.com\r\nTo: ann@example.com\r\nSubject: Order {order} shipped\r\n\r\nOrder {order} left the warehouse.\r\n",
+    });
+}
+
+static string InLowerCase(bool value) => value.ToString().ToLowerInvariant();

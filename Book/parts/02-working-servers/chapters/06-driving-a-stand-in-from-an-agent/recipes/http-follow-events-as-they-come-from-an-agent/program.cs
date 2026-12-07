@@ -13,132 +13,237 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "solution";
+string scenario = args.Length > 0 ? args[0] : "solution";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
-{
-    ["listen_urls"] = new[] { "http://127.0.0.1:0" },
-    ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" },
-});
-string server = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+WatchedServer server = await StartWatchedServerAsync(surl, curl);
 
 // Three clients, one after the other. Each one's exchange has ended in the record before the next starts.
-for (int i = 1; i <= 3; i++)
+for (int requestNumber = 1; requestNumber <= 3; requestNumber++)
 {
-    await Fetch(i);
+    await RequestAsync(server, requestNumber);
 }
 
-// The agent's cursor: the sequence number of the last event it has seen, 0 before the first.
-long last = 0;
-List<long> seen = [];
-if (which == "solution")
+if (scenario == "solution")
 {
-    for (int page = 1; ; page++)
-    {
-        JsonElement answer = await Events(new() { ["after_sequence"] = last, ["max_events"] = 4 });
-        JsonElement[] events = answer.GetProperty("events").EnumerateArray().ToArray();
-        Console.WriteLine($"page {page}: {Letters(events)}, has_more {answer.GetProperty("has_more").GetRawText()}");
-        seen.AddRange(events.Select(e => e.GetProperty("sequence").GetInt64()));
-        last = seen[^1];
-        if (!answer.GetProperty("has_more").GetBoolean()) break;
-    }
-
-    // The pages together are the whole record, once each and in order.
-    List<long> whole = (await Events(new() { ["after_sequence"] = 0 })).GetProperty("events").EnumerateArray().Select(e => e.GetProperty("sequence").GetInt64()).ToList();
-    Console.WriteLine($"pages together are the whole record, in order, no repeats: {seen.SequenceEqual(whole) && seen.Distinct().Count() == seen.Count && seen.SequenceEqual(seen.Order())}");
+    await ReadInPagesOfFourAsync(server);
     return 0;
 }
 
 // The other cases start from a cursor at the end of the three requests.
-last = (await Events(new())).GetProperty("events").EnumerateArray().Max(e => e.GetProperty("sequence").GetInt64());
+long lastSeen = await LastSequenceAsync(server);
 
-if (which == "after")
+switch (scenario)
 {
-    await Fetch(4);
-    JsonElement answer = await Events(new() { ["after_sequence"] = last });
-    JsonElement[] events = answer.GetProperty("events").EnumerateArray().ToArray();
-    Console.WriteLine($"after the last event seen: {Letters(events)}, has_more {answer.GetProperty("has_more").GetRawText()}");
-    Console.WriteLine($"all after it: {events.All(e => e.GetProperty("sequence").GetInt64() > last)}");
-}
-else if (which == "quiet")
-{
-    JsonElement answer = await Events(new() { ["after_sequence"] = last });
-    Console.WriteLine($"after the last event seen: {answer.GetProperty("events").GetArrayLength()} events, has_more {answer.GetProperty("has_more").GetRawText()}");
-    JsonElement waited = (await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
-    {
-        ["server_id"] = server, ["after_sequence"] = last, ["timeout_ms"] = 300,
-    })).StructuredContent!.Value;
-    Console.WriteLine($"wait_for_event after it: timed_out {waited.GetProperty("timed_out").GetRawText()}");
-}
-else if (which == "kinds")
-{
-    // The cursor and the filter work together: only the kinds asked for, only after the cursor.
-    JsonElement[] all = (await Events(new() { ["after_sequence"] = 0, ["kinds"] = new[] { "exchange_ended" } })).GetProperty("events").EnumerateArray().ToArray();
-    Console.WriteLine($"exchange_ended from the start: {Letters(all)}");
-    JsonElement[] rest = (await Events(new() { ["after_sequence"] = all[0].GetProperty("sequence").GetInt64(), ["kinds"] = new[] { "exchange_ended" } })).GetProperty("events").EnumerateArray().ToArray();
-    Console.WriteLine($"exchange_ended after the first of them: {Letters(rest)}");
-}
-else if (which == "one-at-a-time")
-{
-    // A page of one event: six calls, each with a more to come but the last.
-    long cursor = 0;
-    List<bool> more = [];
-    while (true)
-    {
-        JsonElement answer = await Events(new() { ["after_sequence"] = cursor, ["max_events"] = 1 });
-        JsonElement[] events = answer.GetProperty("events").EnumerateArray().ToArray();
-        if (events.Length == 0) break;
-        cursor = events[0].GetProperty("sequence").GetInt64();
-        more.Add(answer.GetProperty("has_more").GetBoolean());
-    }
-
-    Console.WriteLine($"pages of one event: {more.Count}, has_more true on {more.Count(m => m)} of them, false on the last: {!more[^1]}");
-}
-else if (which == "wait")
-{
-    // The wait is sent first; the fourth request makes the event it answers.
-    Task<CallToolResult> waiting = surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
-    {
-        ["server_id"] = server, ["after_sequence"] = last, ["timeout_ms"] = 10000,
-    }).AsTask();
-    await Fetch(4);
-    JsonElement e = (await waiting).StructuredContent!.Value.GetProperty("event");
-    Console.WriteLine($"wait_for_event: {e.GetProperty("kind").GetString()}, after the last event seen: {e.GetProperty("sequence").GetInt64() > last}");
+    case "after":
+        await ShowEventsAfterAFourthRequestAsync(server, lastSeen);
+        break;
+    case "quiet":
+        await ShowNothingNewAsync(server, lastSeen);
+        break;
+    case "kinds":
+        await ShowKindFilterWithCursorAsync(server);
+        break;
+    case "one-at-a-time":
+        await ReadInPagesOfOneAsync(server);
+        break;
+    case "wait":
+        await WaitBeforeTheRequestAsync(server, lastSeen);
+        break;
 }
 
 return 0;
 
-// One request through curl-mcp, then wait, with a bound, until the record holds i ended exchanges.
-async Task Fetch(int i)
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
 {
-    await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = url + "hello.txt" });
-    for (DateTime deadline = DateTime.UtcNow.AddSeconds(10); DateTime.UtcNow < deadline; await Task.Delay(100))
+    var transportOptions = new StdioClientTransportOptions
     {
-        var kinds = (await Events(new() { ["kinds"] = new[] { "exchange_ended" } })).GetProperty("events").GetArrayLength();
-        if (kinds >= i) break;
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
+
+static async Task<WatchedServer> StartWatchedServerAsync(McpClient surl, McpClient curl)
+{
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "http://127.0.0.1:0" },
+        ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" },
+    });
+    JsonElement answer = started.StructuredContent!.Value;
+    string serverId = answer.GetProperty("server_id").GetString()!;
+    string serverUrl = answer.GetProperty("bound_urls")[0].GetString()!;
+    return new WatchedServer(surl, curl, serverId, serverUrl);
+}
+
+static async Task ReadInPagesOfFourAsync(WatchedServer server)
+{
+    // The agent's cursor: the sequence number of the last event it has seen, 0 before the first.
+    long lastSeen = 0;
+    List<long> seen = [];
+    bool hasMore = true;
+    for (int page = 1; hasMore; page++)
+    {
+        JsonElement answer = await GetEventsAsync(server, new() { ["after_sequence"] = lastSeen, ["max_events"] = 4 });
+        JsonElement[] events = answer.GetProperty("events").EnumerateArray().ToArray();
+        JsonElement hasMoreAnswer = answer.GetProperty("has_more");
+        Console.WriteLine($"page {page}: {Letters(events)}, has_more {hasMoreAnswer.GetRawText()}");
+        seen.AddRange(events.Select(Sequence));
+        lastSeen = seen[^1];
+        hasMore = hasMoreAnswer.GetBoolean();
+    }
+
+    // The pages together are the whole record, once each and in order.
+    JsonElement wholeRecord = await GetEventsAsync(server, new() { ["after_sequence"] = 0 });
+    List<long> whole = wholeRecord
+        .GetProperty("events")
+        .EnumerateArray()
+        .Select(Sequence)
+        .ToList();
+    bool isWholeRecord = seen.SequenceEqual(whole);
+    bool hasNoRepeats = seen.Distinct().Count() == seen.Count;
+    bool isInOrder = seen.SequenceEqual(seen.Order());
+    bool isWholeRecordInOrder = isWholeRecord && hasNoRepeats && isInOrder;
+    Console.WriteLine($"pages together are the whole record, in order, no repeats: {isWholeRecordInOrder}");
+}
+
+static async Task<long> LastSequenceAsync(WatchedServer server)
+{
+    JsonElement answer = await GetEventsAsync(server, new());
+    return answer
+        .GetProperty("events")
+        .EnumerateArray()
+        .Max(Sequence);
+}
+
+static async Task ShowEventsAfterAFourthRequestAsync(WatchedServer server, long lastSeen)
+{
+    await RequestAsync(server, 4);
+    JsonElement answer = await GetEventsAsync(server, new() { ["after_sequence"] = lastSeen });
+    JsonElement[] events = answer.GetProperty("events").EnumerateArray().ToArray();
+    Console.WriteLine($"after the last event seen: {Letters(events)}, has_more {answer.GetProperty("has_more").GetRawText()}");
+    bool areAllAfterIt = events.All(e => Sequence(e) > lastSeen);
+    Console.WriteLine($"all after it: {areAllAfterIt}");
+}
+
+static async Task ShowNothingNewAsync(WatchedServer server, long lastSeen)
+{
+    JsonElement answer = await GetEventsAsync(server, new() { ["after_sequence"] = lastSeen });
+    int eventCount = answer.GetProperty("events").GetArrayLength();
+    Console.WriteLine($"after the last event seen: {eventCount} events, has_more {answer.GetProperty("has_more").GetRawText()}");
+    CallToolResult result = await server.Surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
+    {
+        ["server_id"] = server.ServerId,
+        ["after_sequence"] = lastSeen,
+        ["timeout_ms"] = 300,
+    });
+    JsonElement waited = result.StructuredContent!.Value;
+    Console.WriteLine($"wait_for_event after it: timed_out {waited.GetProperty("timed_out").GetRawText()}");
+}
+
+// The cursor and the filter work together: only the kinds asked for, only after the cursor.
+static async Task ShowKindFilterWithCursorAsync(WatchedServer server)
+{
+    JsonElement[] allEnded = await EndedExchangesAfterAsync(server, 0);
+    Console.WriteLine($"exchange_ended from the start: {Letters(allEnded)}");
+    JsonElement[] restEnded = await EndedExchangesAfterAsync(server, Sequence(allEnded[0]));
+    Console.WriteLine($"exchange_ended after the first of them: {Letters(restEnded)}");
+}
+
+static async Task<JsonElement[]> EndedExchangesAfterAsync(WatchedServer server, long afterSequence)
+{
+    JsonElement answer = await GetEventsAsync(server, new()
+    {
+        ["after_sequence"] = afterSequence,
+        ["kinds"] = new[] { "exchange_ended" },
+    });
+    return answer.GetProperty("events").EnumerateArray().ToArray();
+}
+
+// A page of one event: six calls, each with a more to come but the last.
+static async Task ReadInPagesOfOneAsync(WatchedServer server)
+{
+    long cursor = 0;
+    List<bool> hasMoreByPage = [];
+    while (true)
+    {
+        JsonElement answer = await GetEventsAsync(server, new() { ["after_sequence"] = cursor, ["max_events"] = 1 });
+        JsonElement[] events = answer.GetProperty("events").EnumerateArray().ToArray();
+        if (events.Length == 0)
+        {
+            break;
+        }
+
+        cursor = Sequence(events[0]);
+        hasMoreByPage.Add(answer.GetProperty("has_more").GetBoolean());
+    }
+
+    int pagesWithMore = hasMoreByPage.Count(hasMore => hasMore);
+    bool isLastPageFinal = !hasMoreByPage[^1];
+    Console.WriteLine($"pages of one event: {hasMoreByPage.Count}, has_more true on {pagesWithMore} of them, false on the last: {isLastPageFinal}");
+}
+
+// The wait is sent first; the fourth request makes the event it answers.
+static async Task WaitBeforeTheRequestAsync(WatchedServer server, long lastSeen)
+{
+    Task<CallToolResult> waiting = server.Surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
+    {
+        ["server_id"] = server.ServerId,
+        ["after_sequence"] = lastSeen,
+        ["timeout_ms"] = 10000,
+    }).AsTask();
+    await RequestAsync(server, 4);
+    CallToolResult result = await waiting;
+    JsonElement arrived = result.StructuredContent!.Value.GetProperty("event");
+    bool isAfterLastSeen = Sequence(arrived) > lastSeen;
+    Console.WriteLine($"wait_for_event: {arrived.GetProperty("kind").GetString()}, after the last event seen: {isAfterLastSeen}");
+}
+
+// One request through curl-mcp, then wait, with a bound, until the record holds that many ended exchanges.
+static async Task RequestAsync(WatchedServer server, int requestNumber)
+{
+    await server.Curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = server.Url + "hello.txt" });
+    DateTime deadline = DateTime.UtcNow.AddSeconds(10);
+    while (DateTime.UtcNow < deadline)
+    {
+        JsonElement answer = await GetEventsAsync(server, new() { ["kinds"] = new[] { "exchange_ended" } });
+        int endedCount = answer.GetProperty("events").GetArrayLength();
+        if (endedCount >= requestNumber)
+        {
+            return;
+        }
+
+        await Task.Delay(100);
     }
 }
 
 // get_events answers the events kept, oldest first, from after_sequence, at most max_events of them.
-async Task<JsonElement> Events(Dictionary<string, object?> filters)
+static async Task<JsonElement> GetEventsAsync(WatchedServer server, Dictionary<string, object?> filters)
 {
-    filters["server_id"] = server;
-    return (await surl.CallToolAsync("get_events", filters)).StructuredContent!.Value;
+    filters["server_id"] = server.ServerId;
+    CallToolResult result = await server.Surl.CallToolAsync("get_events", filters);
+    return result.StructuredContent!.Value;
 }
 
+static long Sequence(JsonElement serverEvent) => serverEvent.GetProperty("sequence").GetInt64();
+
 // Each event's kind as one letter: S for an exchange started, E for one ended.
-static string Letters(IEnumerable<JsonElement> events) => string.Join(" ", events.Select(e => e.GetProperty("kind").GetString() == "exchange_started" ? "S" : "E"));
+static string Letters(IEnumerable<JsonElement> events)
+{
+    IEnumerable<string> letters = events.Select(KindLetter);
+    return string.Join(" ", letters);
+}
+
+static string KindLetter(JsonElement serverEvent)
+{
+    bool isStarted = serverEvent.GetProperty("kind").GetString() == "exchange_started";
+    return isStarted ? "S" : "E";
+}
+
+record WatchedServer(McpClient Surl, McpClient Curl, string ServerId, string Url);

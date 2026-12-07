@@ -21,115 +21,138 @@ using Curl.Api;
 using Curl.Api.Errors;
 using Surl.Api;
 
-string mode = args.Length > 0 ? args[0] : "solution";
+const string Owner = "ann@example.com";
+string caseName = args.Length > 0 ? args[0] : "solution";
 
-// IMAP on a free port, example.com, one mailbox.
-var options = new SurlServerOptions { ListenUrls = { "imap://127.0.0.1:0" } };
-options.MailDomains.Add("example.com");
-options.Mailboxes.Add("ann@example.com:annpass");
-await using var server = await SurlServer.StartAsync(options);
-string imap = $"{server.BoundUrls[0]}";
+await using SurlServer server = await SurlServer.StartAsync(CreateImapServerOptions());
+string imapUrl = $"{server.BoundUrls[0]}";
 
 // Four messages with a From and a Date header, put in with DeliverAsync, which returns once each is stored.
-string[] mails =
+string[] messagesWithoutRecipient =
 [
     "From: shop@example.com\r\nDate: Mon, 02 Mar 2026 10:00:00 +0000\r\nSubject: Order 1\r\n\r\nFirst.\r\n",
     "From: bank@example.org\r\nDate: Wed, 15 Apr 2026 10:00:00 +0000\r\nSubject: Statement\r\n\r\nYour statement.\r\n",
     "From: shop@example.com\r\nDate: Fri, 10 Jul 2026 10:00:00 +0000\r\nSubject: Order 2\r\n\r\nSecond.\r\n",
     "From: Shop Team <shop@example.com>\r\nDate: Tue, 03 Nov 2026 10:00:00 +0000\r\nSubject: Order 3\r\n\r\nThird.\r\n",
 ];
-foreach (string mail in mails)
+foreach (string message in messagesWithoutRecipient)
 {
-    await server.Mail.DeliverAsync("ann@example.com", Encoding.ASCII.GetBytes("To: ann@example.com\r\n" + mail));
+    string addressedMessage = $"To: {Owner}\r\n" + message;
+    await server.Mail.DeliverAsync(Owner, Encoding.ASCII.GetBytes(addressedMessage));
 }
 
 await using CurlClient client = CurlClient.Create();
-var login = new CurlAuthenticationOptions { UserName = "ann@example.com", Password = "annpass" };
+var login = new CurlAuthenticationOptions { UserName = Owner, Password = "annpass" };
 
-// One IMAP request through Curl.Api; the body is the answer. A path with ? is a SEARCH, with ;UID= a FETCH.
-async Task<string> Imap(string path, string? command = null)
-{
-    var request = new CurlRequest(HttpMethod.Get, imap + path) { Authentication = login, CustomRequest = command };
-    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
-    await using Stream body = response.Body;
-    return (await new StreamReader(body).ReadToEndAsync()).Trim();
-}
-
-// A search is the query of the folder's URL; %20 is a space.
-Task<string> Search(string criteria) => Imap("INBOX?" + criteria.Replace(" ", "%20"));
-
-// The headers of one message by UID, on one line.
-async Task<string> Header(int uid) =>
-    (await Imap($"INBOX;UID={uid};SECTION=HEADER.FIELDS%20(FROM%20SUBJECT)")).Replace("\r\n", " | ");
-
-switch (mode)
+switch (caseName)
 {
     case "solution":
-        Console.WriteLine($"search: {await Search("FROM shop SENTSINCE 01-Jun-2026")}");
-        Console.WriteLine($"UID 3: {await Header(3)}");
-        Console.WriteLine($"UID 4: {await Header(4)}");
+        Console.WriteLine($"search: {await SearchAsync("FROM shop SENTSINCE 01-Jun-2026")}");
+        Console.WriteLine($"UID 3: {await ReadSenderAndSubjectAsync(3)}");
+        Console.WriteLine($"UID 4: {await ReadSenderAndSubjectAsync(4)}");
         break;
 
     case "substring":
-        Console.WriteLine($"shop: {await Search("FROM shop")}");
-        Console.WriteLine($"SHOP: {await Search("FROM SHOP")}");
+        Console.WriteLine($"shop: {await SearchAsync("FROM shop")}");
+        Console.WriteLine($"SHOP: {await SearchAsync("FROM SHOP")}");
         break;
 
     case "name":
-        Console.WriteLine(await Search("FROM \"Shop Team\""));
+        Console.WriteLine(await SearchAsync("FROM \"Shop Team\""));
         break;
 
     case "since":
-        Console.WriteLine(await Search("SINCE 01-Jan-2020"));
+        Console.WriteLine(await SearchAsync("SINCE 01-Jan-2020"));
         break;
 
     case "future":
-        Console.WriteLine(await Search("SINCE 01-Jan-2099"));
+        Console.WriteLine(await SearchAsync("SINCE 01-Jan-2099"));
         break;
 
     case "sent":
-        Console.WriteLine($"SENTSINCE: {await Search("SENTSINCE 01-Jul-2026")}");
-        Console.WriteLine($"SENTBEFORE: {await Search("SENTBEFORE 01-Jul-2026")}");
+        Console.WriteLine($"SENTSINCE: {await SearchAsync("SENTSINCE 01-Jul-2026")}");
+        Console.WriteLine($"SENTBEFORE: {await SearchAsync("SENTBEFORE 01-Jul-2026")}");
         break;
 
     case "combine":
-        Console.WriteLine(await Search("FROM shop SENTSINCE 01-Jun-2026 SENTBEFORE 01-Oct-2026"));
+        Console.WriteLine(await SearchAsync("FROM shop SENTSINCE 01-Jun-2026 SENTBEFORE 01-Oct-2026"));
         break;
 
     case "or":
-        Console.WriteLine(await Search("OR FROM bank FROM Team"));
+        Console.WriteLine(await SearchAsync("OR FROM bank FROM Team"));
         break;
 
     case "nothing":
-        Console.WriteLine(await Search("SINCE 01-Jan-2020 FROM nobody"));
+        Console.WriteLine(await SearchAsync("SINCE 01-Jan-2020 FROM nobody"));
         break;
 
     case "bad-date":
-        try
-        {
-            await Search("SENTSINCE 2026-11-03");
-        }
-        catch (CurlException failed)
-        {
-            // Code is curl's exit code; the exception does not carry the server's BAD line.
-            Console.WriteLine($"curl error {(int)failed.Code}, {failed.Message}");
-        }
-
+        await ReportBadDateRefusalAsync();
         break;
 
     case "renumber":
-        Console.WriteLine($"before: {await Search("FROM shop")}");
-        await Imap("INBOX", @"STORE 1 +FLAGS (\Deleted)");
-        await Imap("INBOX", "EXPUNGE");
-        Console.WriteLine($"after expunging 1: {await Search("FROM shop")}");
+        Console.WriteLine($"before: {await SearchAsync("FROM shop")}");
+        await ExpungeMessageOneAsync();
+        Console.WriteLine($"after expunging 1: {await SearchAsync("FROM shop")}");
         break;
 
     case "uid":
-        await Imap("INBOX", @"STORE 1 +FLAGS (\Deleted)");
-        await Imap("INBOX", "EXPUNGE");
-        Console.WriteLine($"UID SEARCH: {await Imap("INBOX", "UID SEARCH FROM shop")}");
-        Console.WriteLine($"UID 3: {await Imap("INBOX;UID=3;SECTION=HEADER.FIELDS%20(SUBJECT)")}");
+        await ExpungeMessageOneAsync();
+        Console.WriteLine($"UID SEARCH: {await SendImapAsync("INBOX", "UID SEARCH FROM shop")}");
+        Console.WriteLine($"UID 3: {await SendImapAsync("INBOX;UID=3;SECTION=HEADER.FIELDS%20(SUBJECT)")}");
         break;
 }
 
 return 0;
+
+// IMAP on a free port, example.com, one mailbox.
+static SurlServerOptions CreateImapServerOptions()
+{
+    var options = new SurlServerOptions { ListenUrls = { "imap://127.0.0.1:0" } };
+    options.MailDomains.Add("example.com");
+    options.Mailboxes.Add($"{Owner}:annpass");
+    return options;
+}
+
+// One IMAP request through Curl.Api; the body is the answer. A path with ? is a SEARCH, with ;UID= a FETCH.
+async Task<string> SendImapAsync(string path, string? customCommand = null)
+{
+    var request = new CurlRequest(HttpMethod.Get, imapUrl + path) { Authentication = login, CustomRequest = customCommand };
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+    await using Stream body = response.Body;
+    string answer = await new StreamReader(body).ReadToEndAsync();
+    return answer.Trim();
+}
+
+// A search is the query of the folder's URL; %20 is a space.
+async Task<string> SearchAsync(string criteria)
+{
+    string query = criteria.Replace(" ", "%20");
+    return await SendImapAsync("INBOX?" + query);
+}
+
+// The From and Subject headers of one message by UID, on one line.
+async Task<string> ReadSenderAndSubjectAsync(int uid)
+{
+    string headers = await SendImapAsync($"INBOX;UID={uid};SECTION=HEADER.FIELDS%20(FROM%20SUBJECT)");
+    return headers.Replace("\r\n", " | ");
+}
+
+async Task ExpungeMessageOneAsync()
+{
+    await SendImapAsync("INBOX", @"STORE 1 +FLAGS (\Deleted)");
+    await SendImapAsync("INBOX", "EXPUNGE");
+}
+
+async Task ReportBadDateRefusalAsync()
+{
+    try
+    {
+        await SearchAsync("SENTSINCE 2026-11-03");
+    }
+    catch (CurlException failed)
+    {
+        // Code is curl's exit code; the exception does not carry the server's BAD line.
+        Console.WriteLine($"curl error {(int)failed.Code}, {failed.Message}");
+    }
+}

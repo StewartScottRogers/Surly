@@ -24,8 +24,8 @@ using Surl.Api;
 string mode = args.Length > 0 ? args[0] : "resume";
 
 // The local file: 200,000 bytes, the same on every run.
-byte[] local = new byte[200_000];
-new Random(2026).NextBytes(local);
+byte[] localFile = new byte[200_000];
+new Random(2026).NextBytes(localFile);
 
 var options = new SurlServerOptions
 {
@@ -36,54 +36,82 @@ var options = new SurlServerOptions
 };
 await using SurlServer server = await SurlServer.StartAsync(options);
 
-// What the interrupted upload left on the server, the first 65,536 bytes unless the mode says otherwise.
-byte[] partial = mode switch
+byte[] partialFile = PartialFileFor(mode, localFile);
+if (partialFile.Length > 0)
 {
-    "fresh" => [],
-    "complete" => local,
-    "zeros" => new byte[65_536],
-    "longer" => new byte[300_000],
-    _ => local[..65_536],
-};
-if (partial.Length > 0)
-{
-    await server.Files.PutAsync("/update.iso", partial);
+    await server.Files.PutAsync("/update.iso", partialFile);
 }
 
 try
 {
-    // An offset given outright, as curl -C 100000 does; otherwise the offset is the size the server reports.
-    long sent = await Resume("update.iso", mode == "offset" ? 100_000 : null);
-    byte[] held = (await server.Files.ReadAsync("/update.iso")).Bytes.ToArray();
-    Console.WriteLine(mode switch
-    {
-        "commands" or "offset" => $"{mode}: sent {sent}; {string.Join(", ", await Commands())}",
-        "zeros" => $"zeros: sent {sent}, same as local: {held.AsSpan().SequenceEqual(local)}",
-        "longer" => $"longer: sent {sent}, server holds {held.Length}",
-        "complete" => $"complete: sent {sent}",
-        _ => $"{mode}: sent {sent}, same as local: {held.AsSpan().SequenceEqual(local)}",
-    });
+    long bytesSent = await ResumeUploadAsync("update.iso");
+    byte[] heldFile = await ReadHeldFileAsync();
+    string report = await DescribeResultAsync(bytesSent, heldFile);
+    Console.WriteLine(report);
 }
 catch (CurlException failure)
 {
-    byte[] held = (await server.Files.ReadAsync("/update.iso")).Bytes.ToArray();
-    Console.WriteLine($"{mode}: CurlException {(int)failure.Code} {failure.Code}, server holds {held.Length}");
+    byte[] heldFile = await ReadHeldFileAsync();
+    Console.WriteLine($"{mode}: CurlException {(int)failure.Code} {failure.Code}, server holds {heldFile.Length}");
 }
 
 return 0;
 
+// What the interrupted upload left on the server, the first 65,536 bytes unless the mode says otherwise.
+static byte[] PartialFileFor(string mode, byte[] localFile) => mode switch
+{
+    "fresh" => [],
+    "complete" => localFile,
+    "zeros" => new byte[65_536],
+    "longer" => new byte[300_000],
+    _ => localFile[..65_536],
+};
+
+async Task<byte[]> ReadHeldFileAsync()
+{
+    SurlFileContents heldFile = await server.Files.ReadAsync("/update.iso");
+    return heldFile.Bytes.ToArray();
+}
+
+async Task<string> DescribeResultAsync(long bytesSent, byte[] heldFile)
+{
+    bool isSameAsLocal = heldFile.AsSpan().SequenceEqual(localFile);
+    switch (mode)
+    {
+        case "commands" or "offset":
+            string[] commands = await WaitForSizeAndStoreCommandsAsync();
+            return $"{mode}: sent {bytesSent}; {string.Join(", ", commands)}";
+        case "longer":
+            return $"longer: sent {bytesSent}, server holds {heldFile.Length}";
+        case "complete":
+            return $"complete: sent {bytesSent}";
+        default:
+            return $"{mode}: sent {bytesSent}, same as local: {isSameAsLocal}";
+    }
+}
+
+// Where the upload picks up: an offset given outright, as curl -C 100000 does; the start, for a restart;
+// otherwise the size the server reports, as curl -C - asks for it.
+async Task<long> ChooseOffsetAsync(string fileName) => mode switch
+{
+    "offset" => 100_000,
+    "restart" => 0,
+    _ => await RemoteSizeAsync(fileName),
+};
+
 // The size of a remote file, as curl -C - asks for it: a HEAD request, which sends SIZE and no more, whose answer
 // arrives as Content-Length. A file that is not there is 0.
-async Task<long> RemoteSize(string name)
+async Task<long> RemoteSizeAsync(string fileName)
 {
     await using CurlClient client = CurlClient.Create();
     try
     {
-        CurlResponse response = await client.SendAsync(
-            new CurlRequest(HttpMethod.Head, $"{server.BoundUrl}{name}"), CancellationToken.None);
+        var request = new CurlRequest(HttpMethod.Head, $"{server.BoundUrl}{fileName}");
+        CurlResponse response = await client.SendAsync(request, CancellationToken.None);
         await using Stream body = response.Body;
         await body.CopyToAsync(Stream.Null);
-        return long.Parse(response.Headers.Single(h => h.Key == "Content-Length").Value);
+        string contentLength = response.Headers.Single(header => header.Key == "Content-Length").Value;
+        return long.Parse(contentLength);
     }
     catch (CurlException missing) when (missing.Code == CurlCode.RemoteFileNotFound)
     {
@@ -93,43 +121,49 @@ async Task<long> RemoteSize(string name)
 
 // The rest of the local file after the offset, sent as an append, or all of it as an ordinary upload when
 // the offset is 0. Returns how many bytes went. Nothing is sent when nothing is left.
-async Task<long> Resume(string name, long? given)
+async Task<long> ResumeUploadAsync(string fileName)
 {
-    long offset = given ?? (mode == "restart" ? 0 : await RemoteSize(name));
-    byte[] rest = offset >= local.Length ? [] : local[(int)offset..];
-    if (rest.Length == 0)
+    long offset = await ChooseOffsetAsync(fileName);
+    bool isNothingLeft = offset >= localFile.Length;
+    if (isNothingLeft)
     {
         return 0;
     }
 
-    var request = new CurlRequest(HttpMethod.Put, $"{server.BoundUrl}{name}")
+    byte[] remainingBytes = localFile[(int)offset..];
+    var request = new CurlRequest(HttpMethod.Put, $"{server.BoundUrl}{fileName}")
     {
-        Body = rest,
+        Body = remainingBytes,
         // Append is curl -T --append: APPE, where a plain upload is STOR.
-        Ftp = new CurlFtpOptions { Append = mode != "restart" && offset > 0 },
+        Ftp = new CurlFtpOptions { Append = offset > 0 },
     };
     await using CurlClient client = CurlClient.Create();
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await using Stream body = response.Body;
     await body.CopyToAsync(Stream.Null);
-    return rest.Length;
+    return remainingBytes.Length;
 }
 
-// The commands that ask for a size or store bytes, in order, with the names they carried. The record can trail
-// the client by a moment, so look again until it holds the upload's APPE or STOR, for up to 10 s.
-async Task<string[]> Commands()
+// The record can trail the client by a moment, so look again until it holds the upload's APPE or STOR, for up to 10 s.
+async Task<string[]> WaitForSizeAndStoreCommandsAsync()
 {
     DateTime deadline = DateTime.UtcNow.AddSeconds(10);
-    string[] lines = Recorded();
-    while (!lines.Any(l => l.StartsWith("APPE ") || l.StartsWith("STOR ")) && DateTime.UtcNow < deadline)
+    string[] commands = RecordedSizeAndStoreCommands();
+    while (!commands.Any(IsUploadCommand) && DateTime.UtcNow < deadline)
     {
         await Task.Delay(100);
-        lines = Recorded();
+        commands = RecordedSizeAndStoreCommands();
     }
 
-    return lines;
+    return commands;
 }
 
-string[] Recorded() =>
-    server.Exchanges.SelectMany(e => Encoding.ASCII.GetString(e.Received).Split("\r\n"))
-        .Where(line => line.StartsWith("SIZE ") || line.StartsWith("APPE ") || line.StartsWith("STOR ") || line.StartsWith("REST ")).ToArray();
+// The commands that ask for a size or store bytes, in order, with the names they carried.
+string[] RecordedSizeAndStoreCommands() =>
+    server.Exchanges
+        .SelectMany(exchange => Encoding.ASCII.GetString(exchange.Received).Split("\r\n"))
+        .Where(line => line.StartsWith("SIZE ") || line.StartsWith("REST ") || IsUploadCommand(line))
+        .ToArray();
+
+static bool IsUploadCommand(string line) =>
+    line.StartsWith("APPE ") || line.StartsWith("STOR ");

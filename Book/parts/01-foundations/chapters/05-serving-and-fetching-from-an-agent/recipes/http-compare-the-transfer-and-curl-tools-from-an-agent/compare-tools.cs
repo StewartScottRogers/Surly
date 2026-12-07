@@ -11,63 +11,102 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "hello";
+string scenario = args.Length > 0 ? args[0] : "hello";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
-{
-    ["listen_urls"] = new[] { "http://127.0.0.1:0" },
-    ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" },
-});
-string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()! + (which == "missing" ? "missing.txt" : "hello.txt");
+string serverUrl = await StartServerAsync(surl);
+string fileName = scenario == "missing" ? "missing.txt" : "hello.txt";
+string fileUrl = serverUrl + fileName;
 
-if (which == "save")
+if (scenario == "save")
 {
-    // Only the curl tool writes to disk, and only inside CURL_MCP_ROOT.
-    if (File.Exists(Path.Combine("downloads", "hello.txt"))) File.Delete(Path.Combine("downloads", "hello.txt"));
-    JsonElement saved = await Curl("-s", "--create-dirs", "-o", "downloads/hello.txt", "-w", "%{http_code}", url);
-    Console.WriteLine($"curl: exitCode {saved.GetProperty("exitCode")}, standardOutput {Quote(saved.GetProperty("standardOutput"))}");
-    Console.WriteLine($"downloads/hello.txt: {Shown(File.ReadAllText(Path.Combine("downloads", "hello.txt")))}");
+    await SaveWithCurlAsync(curl, fileUrl);
     return 0;
 }
 
-// transfer: one request as fields; the answer is the response, taken apart.
-CallToolResult fetched = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = url });
-JsonElement t = JsonDocument.Parse(fetched.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-string? type = t.GetProperty("headers").EnumerateArray()
-    .Where(h => h.GetProperty("name").GetString() == "Content-Type").Select(h => h.GetProperty("value").GetString()).FirstOrDefault();
-Console.WriteLine($"transfer: statusCode {t.GetProperty("statusCode")}, Content-Type {type ?? "none"}, body {Quote(t.GetProperty("body"))}, tool error {(fetched.IsError == true ? "yes" : "no")}");
+await FetchWithTransferAsync(curl, fileUrl);
 
 // curl: a command line; the answer is what the command printed and its exit code.
-JsonElement c = await Curl("-s", url);
-Console.WriteLine($"curl: exitCode {c.GetProperty("exitCode")}, standardOutput {Quote(c.GetProperty("standardOutput"))}");
-if (which == "missing")
+JsonElement printed = await RunCurlAsync(curl, "-s", fileUrl);
+Console.WriteLine($"curl: exitCode {printed.GetProperty("exitCode")}, standardOutput {QuoteContent(printed.GetProperty("standardOutput"))}");
+if (scenario == "missing")
 {
-    JsonElement f = await Curl("-s", "-f", "-w", "%{http_code}", url);
-    Console.WriteLine($"curl -f: exitCode {f.GetProperty("exitCode")}, standardOutput {Quote(f.GetProperty("standardOutput"))}, failure {f.GetProperty("failure").GetProperty("text")}");
+    JsonElement failed = await RunCurlAsync(curl, "-s", "-f", "-w", "%{http_code}", fileUrl);
+    Console.WriteLine($"curl -f: exitCode {failed.GetProperty("exitCode")}, standardOutput {QuoteContent(failed.GetProperty("standardOutput"))}, failure {failed.GetProperty("failure").GetProperty("text")}");
 }
 
 return 0;
 
-async Task<JsonElement> Curl(params string[] arguments)
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
 {
-    CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = arguments });
-    return JsonDocument.Parse(ran.Content.OfType<TextContentBlock>().Single().Text).RootElement;
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
 }
 
-static string Quote(JsonElement output) => Shown(output.GetProperty("content").GetString()!);
+static async Task<string> StartServerAsync(McpClient surl)
+{
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "http://127.0.0.1:0" },
+        ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" },
+    });
+    return started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+}
+
+// Only the curl tool writes to disk, and only inside CURL_MCP_ROOT.
+static async Task SaveWithCurlAsync(McpClient curl, string fileUrl)
+{
+    string savedPath = Path.Combine("downloads", "hello.txt");
+    if (File.Exists(savedPath))
+    {
+        File.Delete(savedPath);
+    }
+
+    JsonElement saved = await RunCurlAsync(curl, "-s", "--create-dirs", "-o", "downloads/hello.txt", "-w", "%{http_code}", fileUrl);
+    Console.WriteLine($"curl: exitCode {saved.GetProperty("exitCode")}, standardOutput {QuoteContent(saved.GetProperty("standardOutput"))}");
+    Console.WriteLine($"downloads/hello.txt: {QuoteOnOneLine(File.ReadAllText(savedPath))}");
+}
+
+// transfer: one request as fields; the answer is the response, taken apart.
+static async Task FetchWithTransferAsync(McpClient curl, string fileUrl)
+{
+    CallToolResult fetched = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = fileUrl });
+    JsonElement response = ReadJsonAnswer(fetched);
+    string? contentType = FindHeaderValue(response, "Content-Type");
+    string toolError = fetched.IsError == true ? "yes" : "no";
+    Console.WriteLine($"transfer: statusCode {response.GetProperty("statusCode")}, Content-Type {contentType ?? "none"}, body {QuoteContent(response.GetProperty("body"))}, tool error {toolError}");
+}
+
+static string? FindHeaderValue(JsonElement response, string headerName) =>
+    response
+        .GetProperty("headers")
+        .EnumerateArray()
+        .Where(header => header.GetProperty("name").GetString() == headerName)
+        .Select(header => header.GetProperty("value").GetString())
+        .FirstOrDefault();
+
+static async Task<JsonElement> RunCurlAsync(McpClient curl, params string[] curlArguments)
+{
+    CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
+    return ReadJsonAnswer(ran);
+}
+
+static JsonElement ReadJsonAnswer(CallToolResult result)
+{
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerText).RootElement;
+}
+
+static string QuoteContent(JsonElement output) => QuoteOnOneLine(output.GetProperty("content").GetString()!);
 
 // Text in quotes, a line end written as \n, so each answer stays on one line.
-static string Shown(string text) => $"\"{text.Replace("\n", "\\n")}\"";
+static string QuoteOnOneLine(string text) => $"\"{text.Replace("\n", "\\n")}\"";

@@ -13,152 +13,239 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "solution";
+string scenario = args.Length > 0 ? args[0] : "solution";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
 // A plain HTTP server on a free port, holding one file in memory, and a test's set-up: fixture.txt.
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
-{
-    ["listen_urls"] = new[] { "http://127.0.0.1:0" },
-    ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" },
-});
-string server = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+StandIn server = await StartStandInAsync(surl, curl);
 await surl.CallToolAsync("put_file", new Dictionary<string, object?>
 {
-    ["server_id"] = server, ["path"] = "/fixture.txt", ["text"] = "set up once\n",
+    ["server_id"] = server.ServerId,
+    ["path"] = "/fixture.txt",
+    ["text"] = "set up once\n",
 });
 
-// snapshot_server copies the server's stores and answers the snapshot's ID.
-CallToolResult snapshotted = await surl.CallToolAsync("snapshot_server", new Dictionary<string, object?> { ["server_id"] = server });
-string snapshot = snapshotted.StructuredContent!.Value.GetProperty("snapshot_id").GetString()!;
+string snapshotId = await SnapshotAsync(server);
 
-switch (which)
+switch (scenario)
 {
     case "solution":
-        await LeaveSomethingBehind();
-        await Restore();
-        await Fetch("scratch.txt");
-        await Fetch("hello.txt");
+        await RestoreAfterATestAsync(server, snapshotId);
         break;
     case "reset-to-start":
-        await Reset();
-        await Fetch("fixture.txt");
-        await Fetch("hello.txt");
+        await ResetToStartAsync(server, snapshotId);
         break;
     case "snapshot-outlives-reset":
-        await Reset();
-        await Restore();
-        CallToolResult read = await surl.CallToolAsync("read_file", new Dictionary<string, object?>
-        {
-            ["server_id"] = server, ["path"] = "/fixture.txt",
-        });
-        Console.WriteLine($"read_file /fixture.txt: {read.StructuredContent!.Value.GetProperty("text").GetRawText()}");
+        await RestoreAfterAResetAsync(server, snapshotId);
         break;
     case "exchanges-stay":
-        await LeaveSomethingBehind();
-        await Restore();
-        await Fetch("scratch.txt");
-        await Fetch("hello.txt");
-        await Reset();
-        await Fetch("fixture.txt");
-        await Fetch("hello.txt");
-        await Restore();
-        // The server's count can trail the last transfer by a moment: ask again until it holds all four, for up to 10 s.
-        DateTime deadline = DateTime.UtcNow.AddSeconds(10);
-        JsonElement mine = await Listed();
-        while (mine.GetProperty("exchange_count").GetInt32() < 4 && DateTime.UtcNow < deadline)
-        {
-            await Task.Delay(100);
-            mine = await Listed();
-        }
-
-        Console.WriteLine($"list_servers: exchange_count {mine.GetProperty("exchange_count")}");
+        await ShowExchangesStayAsync(server, snapshotId);
         break;
     case "newest-four":
-        for (int i = 0; i < 4; i++)
-        {
-            await surl.CallToolAsync("snapshot_server", new Dictionary<string, object?> { ["server_id"] = server });
-        }
-
-        await Restore();
+        await RestoreAfterFourMoreSnapshotsAsync(server, snapshotId);
         break;
     case "not-on-disk":
-        // A second server: --directory serves the folder site, on disk, instead of files in memory.
-        CallToolResult onDisk = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
-        {
-            ["listen_urls"] = new[] { "http://127.0.0.1:0" },
-            ["arguments"] = new[] { "--directory", "site" },
-        });
-        string disk = onDisk.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-        Report("reset_server", await surl.CallToolAsync("reset_server", new Dictionary<string, object?> { ["server_id"] = disk }));
-        Report("snapshot_server", await surl.CallToolAsync("snapshot_server", new Dictionary<string, object?> { ["server_id"] = disk }));
+        await ResetAndSnapshotADiskServerAsync(server, snapshotId);
         break;
     default:
-        Console.Error.WriteLine($"unknown case {which}");
+        Console.Error.WriteLine($"unknown case {scenario}");
         return 2;
 }
 
 return 0;
 
-// list_servers: this server's entry.
-async Task<JsonElement> Listed()
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
 {
-    CallToolResult servers = await surl.CallToolAsync("list_servers", new Dictionary<string, object?>());
-    return servers.StructuredContent!.Value.GetProperty("servers").EnumerateArray()
-        .Single(s => s.GetProperty("server_id").GetString() == server).Clone();
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
+
+static async Task<StandIn> StartStandInAsync(McpClient surl, McpClient curl)
+{
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "http://127.0.0.1:0" },
+        ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" },
+    });
+    JsonElement answer = started.StructuredContent!.Value;
+    string serverId = answer.GetProperty("server_id").GetString()!;
+    string serverUrl = answer.GetProperty("bound_urls")[0].GetString()!;
+    return new StandIn(surl, curl, serverId, serverUrl);
+}
+
+// snapshot_server copies the server's stores and answers the snapshot's ID.
+static async Task<string> SnapshotAsync(StandIn server)
+{
+    CallToolResult snapshotted = await server.Surl.CallToolAsync("snapshot_server", new Dictionary<string, object?>
+    {
+        ["server_id"] = server.ServerId,
+    });
+    return snapshotted.StructuredContent!.Value.GetProperty("snapshot_id").GetString()!;
+}
+
+static async Task RestoreAfterATestAsync(StandIn server, string snapshotId)
+{
+    await LeaveSomethingBehindAsync(server);
+    await RestoreAsync(server, snapshotId);
+    await FetchAsync(server, "scratch.txt");
+    await FetchAsync(server, "hello.txt");
+}
+
+static async Task ResetToStartAsync(StandIn server, string snapshotId)
+{
+    await ResetAsync(server, snapshotId);
+    await FetchAsync(server, "fixture.txt");
+    await FetchAsync(server, "hello.txt");
+}
+
+static async Task RestoreAfterAResetAsync(StandIn server, string snapshotId)
+{
+    await ResetAsync(server, snapshotId);
+    await RestoreAsync(server, snapshotId);
+    CallToolResult read = await server.Surl.CallToolAsync("read_file", new Dictionary<string, object?>
+    {
+        ["server_id"] = server.ServerId,
+        ["path"] = "/fixture.txt",
+    });
+    string fixtureText = read.StructuredContent!.Value.GetProperty("text").GetRawText();
+    Console.WriteLine($"read_file /fixture.txt: {fixtureText}");
+}
+
+static async Task ShowExchangesStayAsync(StandIn server, string snapshotId)
+{
+    await RestoreAfterATestAsync(server, snapshotId);
+    await ResetToStartAsync(server, snapshotId);
+    await RestoreAsync(server, snapshotId);
+    JsonElement listed = await WaitForExchangeCountAsync(server, 4);
+    Console.WriteLine($"list_servers: exchange_count {listed.GetProperty("exchange_count")}");
+}
+
+// The server's count can trail the last transfer by a moment: ask again until it holds all four, for up to 10 s.
+static async Task<JsonElement> WaitForExchangeCountAsync(StandIn server, int expectedCount)
+{
+    DateTime deadline = DateTime.UtcNow.AddSeconds(10);
+    JsonElement listed = await ListedAsync(server);
+    while (listed.GetProperty("exchange_count").GetInt32() < expectedCount && DateTime.UtcNow < deadline)
+    {
+        await Task.Delay(100);
+        listed = await ListedAsync(server);
+    }
+
+    return listed;
+}
+
+static async Task RestoreAfterFourMoreSnapshotsAsync(StandIn server, string snapshotId)
+{
+    for (int snapshotNumber = 0; snapshotNumber < 4; snapshotNumber++)
+    {
+        await server.Surl.CallToolAsync("snapshot_server", new Dictionary<string, object?> { ["server_id"] = server.ServerId });
+    }
+
+    await RestoreAsync(server, snapshotId);
+}
+
+// A second server: --directory serves the folder site, on disk, instead of files in memory.
+static async Task ResetAndSnapshotADiskServerAsync(StandIn server, string snapshotId)
+{
+    CallToolResult onDisk = await server.Surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "http://127.0.0.1:0" },
+        ["arguments"] = new[] { "--directory", "site" },
+    });
+    string diskServerId = onDisk.StructuredContent!.Value.GetProperty("server_id").GetString()!;
+    var diskServerArguments = new Dictionary<string, object?> { ["server_id"] = diskServerId };
+    CallToolResult reset = await server.Surl.CallToolAsync("reset_server", diskServerArguments);
+    Report("reset_server", reset, server.ServerId, snapshotId);
+    CallToolResult snapshotted = await server.Surl.CallToolAsync("snapshot_server", diskServerArguments);
+    Report("snapshot_server", snapshotted, server.ServerId, snapshotId);
+}
+
+// list_servers: this server's entry.
+static async Task<JsonElement> ListedAsync(StandIn server)
+{
+    CallToolResult servers = await server.Surl.CallToolAsync("list_servers", new Dictionary<string, object?>());
+    return servers.StructuredContent!.Value
+        .GetProperty("servers")
+        .EnumerateArray()
+        .Single(listed => listed.GetProperty("server_id").GetString() == server.ServerId)
+        .Clone();
 }
 
 // What a test might leave behind: a file added and a file deleted.
-async Task LeaveSomethingBehind()
+static async Task LeaveSomethingBehindAsync(StandIn server)
 {
-    await surl.CallToolAsync("put_file", new Dictionary<string, object?>
+    await server.Surl.CallToolAsync("put_file", new Dictionary<string, object?>
     {
-        ["server_id"] = server, ["path"] = "/scratch.txt", ["text"] = "left by a test\n",
+        ["server_id"] = server.ServerId,
+        ["path"] = "/scratch.txt",
+        ["text"] = "left by a test\n",
     });
-    await surl.CallToolAsync("delete_file", new Dictionary<string, object?> { ["server_id"] = server, ["path"] = "/hello.txt" });
+    await server.Surl.CallToolAsync("delete_file", new Dictionary<string, object?>
+    {
+        ["server_id"] = server.ServerId,
+        ["path"] = "/hello.txt",
+    });
 }
 
 // restore_server and reset_server answer the IDs they were given, or are a tool error that says why not.
-async Task Restore() => Report("restore_server", await surl.CallToolAsync("restore_server", new Dictionary<string, object?>
+static async Task RestoreAsync(StandIn server, string snapshotId)
 {
-    ["server_id"] = server, ["snapshot_id"] = snapshot,
-}));
+    CallToolResult restored = await server.Surl.CallToolAsync("restore_server", new Dictionary<string, object?>
+    {
+        ["server_id"] = server.ServerId,
+        ["snapshot_id"] = snapshotId,
+    });
+    Report("restore_server", restored, server.ServerId, snapshotId);
+}
 
-async Task Reset() => Report("reset_server", await surl.CallToolAsync("reset_server", new Dictionary<string, object?> { ["server_id"] = server }));
+static async Task ResetAsync(StandIn server, string snapshotId)
+{
+    CallToolResult reset = await server.Surl.CallToolAsync("reset_server", new Dictionary<string, object?> { ["server_id"] = server.ServerId });
+    Report("reset_server", reset, server.ServerId, snapshotId);
+}
 
-void Report(string call, CallToolResult result)
+static void Report(string call, CallToolResult result, string serverId, string snapshotId)
 {
     if (result.IsError == true)
     {
-        Console.WriteLine($"{call}: error: {result.Content.OfType<TextContentBlock>().Single().Text}");
+        string reason = result.Content.OfType<TextContentBlock>().Single().Text;
+        Console.WriteLine($"{call}: error: {reason}");
         return;
     }
 
     JsonElement answer = result.StructuredContent!.Value;
-    bool sameServer = answer.GetProperty("server_id").GetString() == server;
-    bool sameSnapshot = !answer.TryGetProperty("snapshot_id", out JsonElement id) || id.GetString() == snapshot;
-    Console.WriteLine(sameServer && sameSnapshot ? $"{call}: answered the IDs it was given" : $"{call}: {answer.GetRawText()}");
+    bool isSameServer = answer.GetProperty("server_id").GetString() == serverId;
+    bool hasSnapshotId = answer.TryGetProperty("snapshot_id", out JsonElement answeredSnapshotId);
+    bool isSameSnapshot = !hasSnapshotId || answeredSnapshotId.GetString() == snapshotId;
+    if (isSameServer && isSameSnapshot)
+    {
+        Console.WriteLine($"{call}: answered the IDs it was given");
+        return;
+    }
+
+    Console.WriteLine($"{call}: {answer.GetRawText()}");
 }
 
 // transfer is curl-mcp's plain fetch; it answers the status and the body, in text, as JSON.
-async Task Fetch(string path)
+static async Task FetchAsync(StandIn server, string path)
 {
-    CallToolResult result = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = url + path });
-    using JsonDocument answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);
+    CallToolResult result = await server.Curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = server.Url + path });
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    using JsonDocument answer = JsonDocument.Parse(answerText);
     int status = answer.RootElement.GetProperty("statusCode").GetInt32();
-    string body = status == 200 ? " " + answer.RootElement.GetProperty("body").GetProperty("content").GetString()!.TrimEnd('\n') : "";
+    string body = status == 200 ? " " + BodyText(answer.RootElement) : "";
     Console.WriteLine($"transfer {path}: {status}{body}");
 }
+
+static string BodyText(JsonElement answer) => answer.GetProperty("body").GetProperty("content").GetString()!.TrimEnd('\n');
+
+record StandIn(McpClient Surl, McpClient Curl, string ServerId, string Url);

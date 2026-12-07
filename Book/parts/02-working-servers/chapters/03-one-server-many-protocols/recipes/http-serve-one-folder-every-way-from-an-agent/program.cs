@@ -11,76 +11,142 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "six";
+string scenario = args.Length > 0 ? args[0] : "six";
+bool shouldOnlyPrintTheLog = scenario == "warning";
+bool shouldAllowAnonymous = scenario != "no-anonymous";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
+
+string[] schemes = ["http", "ftp", "tftp", "gopher", "dict", "ws"];
+JsonElement server = await StartSixWayServerAsync(surl, schemes, shouldAllowAnonymous);
+
+if (shouldOnlyPrintTheLog)
 {
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
+    PrintLogLines(server);
+    return 0;
+}
+
+string storedText = await ReadStoredFileAsync(surl, server);
+
+// Gopher puts item type 0 before the path; DICT looks up the headword.
+string[] pathsInListenOrder = ["hello.txt", "hello.txt", "hello.txt", "0/hello.txt", "d:hello.txt", "hello.txt"];
+string[] boundUrls = server.GetProperty("bound_urls")
+    .EnumerateArray()
+    .Select(url => url.GetString()!)
+    .ToArray();
+
+bool wasAnyToolError = false;
+for (int listener = 0; listener < schemes.Length; listener++)
 {
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+    string scheme = schemes[listener];
+    bool isSkippedWithoutAnonymous = !shouldAllowAnonymous && scheme != "ftp";
+    if (isSkippedWithoutAnonymous)
+    {
+        continue;
+    }
+
+    string fileUrl = boundUrls[listener] + pathsInListenOrder[listener];
+    bool wasToolError = await FetchAndReportAsync(curl, scheme, fileUrl, storedText);
+    wasAnyToolError |= wasToolError;
+}
+
+return wasAnyToolError ? 1 : 0;
+
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
+{
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
 
 // surl-mcp: one server, six listen URLs on free ports, one file in memory.
-string[] schemes = ["http", "ftp", "tftp", "gopher", "dict", "ws"];
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+static async Task<JsonElement> StartSixWayServerAsync(McpClient surl, string[] schemes, bool shouldAllowAnonymous)
 {
-    ["listen_urls"] = schemes.Select(s => $"{s}://127.0.0.1:0").ToArray(),
-    ["arguments"] = which == "no-anonymous" ? Array.Empty<string>() : new[] { "--allow-anonymous" },
-    ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" },
-});
-JsonElement server = started.StructuredContent!.Value;
-string[] bound = server.GetProperty("bound_urls").EnumerateArray().Select(u => u.GetString()!).ToArray();
+    string[] listenUrls = schemes
+        .Select(scheme => $"{scheme}://127.0.0.1:0")
+        .ToArray();
+    string[] serverArguments = shouldAllowAnonymous ? ["--allow-anonymous"] : [];
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = listenUrls,
+        ["arguments"] = serverArguments,
+        ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" },
+    });
+    return started.StructuredContent!.Value;
+}
 
-if (which == "warning")
+static void PrintLogLines(JsonElement server)
 {
     foreach (JsonElement line in server.GetProperty("log_lines").EnumerateArray())
     {
         Console.WriteLine(line.GetString());
     }
-
-    return 0;
 }
 
 // What the store holds, read directly rather than over a protocol.
-CallToolResult read = await surl.CallToolAsync("read_file", new Dictionary<string, object?>
+static async Task<string> ReadStoredFileAsync(McpClient surl, JsonElement server)
 {
-    ["server_id"] = server.GetProperty("server_id").GetString(),
-    ["path"] = "/hello.txt",
-});
-string stored = read.StructuredContent!.Value.GetProperty("text").GetString()!;
-Console.WriteLine($"read_file: {read.StructuredContent!.Value.GetProperty("byte_count")} bytes");
-
-// Gopher puts item type 0 before the path; DICT looks up the headword.
-string[] paths = ["hello.txt", "hello.txt", "hello.txt", "0/hello.txt", "d:hello.txt", "hello.txt"];
-bool anyError = false;
-for (int i = 0; i < schemes.Length; i++)
-{
-    if (which == "no-anonymous" && schemes[i] != "ftp")
+    CallToolResult read = await surl.CallToolAsync("read_file", new Dictionary<string, object?>
     {
-        continue;
-    }
-
-    // curl-mcp answers in text, as JSON.
-    CallToolResult fetched = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = bound[i] + paths[i] });
-    JsonElement answer = JsonDocument.Parse(fetched.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    anyError |= fetched.IsError == true;
-    if (answer.GetProperty("failure").ValueKind != JsonValueKind.Null)
-    {
-        Console.WriteLine($"{schemes[i]}: failure {answer.GetProperty("failure").GetProperty("text")}, tool error {(fetched.IsError == true ? "yes" : "no")}");
-        continue;
-    }
-
-    string content = answer.GetProperty("body").GetProperty("content").GetString()!;
-    string verdict = content == stored ? "same as read_file"
-        : content.Contains("\r\n" + stored.Replace("\n", "\r\n") + ".\r\n") ? "a DICT reply holding it"
-        : "different";
-    Console.WriteLine($"{schemes[i]}: statusCode {answer.GetProperty("statusCode")}, {answer.GetProperty("body").GetProperty("totalBytes")} bytes, {verdict}");
+        ["server_id"] = server.GetProperty("server_id").GetString(),
+        ["path"] = "/hello.txt",
+    });
+    JsonElement storedFile = read.StructuredContent!.Value;
+    Console.WriteLine($"read_file: {storedFile.GetProperty("byte_count")} bytes");
+    return storedFile.GetProperty("text").GetString()!;
 }
 
-return anyError ? 1 : 0;
+// Prints one line for the fetch and answers whether the call was a tool error.
+static async Task<bool> FetchAndReportAsync(McpClient curl, string scheme, string fileUrl, string storedText)
+{
+    CallToolResult fetched = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = fileUrl });
+    JsonElement answer = ReadJsonAnswer(fetched);
+    bool isToolError = fetched.IsError == true;
+
+    JsonElement failure = answer.GetProperty("failure");
+    bool hasFailed = failure.ValueKind is not JsonValueKind.Null;
+    if (hasFailed)
+    {
+        string toolErrorWord = isToolError ? "yes" : "no";
+        Console.WriteLine($"{scheme}: failure {failure.GetProperty("text")}, tool error {toolErrorWord}");
+        return isToolError;
+    }
+
+    JsonElement body = answer.GetProperty("body");
+    string receivedText = body.GetProperty("content").GetString()!;
+    string verdict = CompareWithStore(receivedText, storedText);
+    Console.WriteLine($"{scheme}: statusCode {answer.GetProperty("statusCode")}, {body.GetProperty("totalBytes")} bytes, {verdict}");
+    return isToolError;
+}
+
+static string CompareWithStore(string receivedText, string storedText)
+{
+    if (receivedText == storedText)
+    {
+        return "same as read_file";
+    }
+
+    // DICT sends the definition with its lines ended in CR LF, then a line holding a dot.
+    string dictDefinition = "\r\n" + storedText.Replace("\n", "\r\n") + ".\r\n";
+    bool isADictReplyHoldingIt = receivedText.Contains(dictDefinition);
+    if (isADictReplyHoldingIt)
+    {
+        return "a DICT reply holding it";
+    }
+
+    return "different";
+}
+
+// curl-mcp answers in text, as JSON.
+static JsonElement ReadJsonAnswer(CallToolResult result)
+{
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerText).RootElement;
+}

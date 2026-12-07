@@ -25,87 +25,134 @@ options.Mailboxes.Add("ann@example.com:annpass");
 await using SurlServer server = await SurlServer.StartAsync(options);
 
 // The mailbox under test: one order notice per message, seeded straight into the store.
-int count = mode == "exact" ? 200 : mode == "empty" ? 0 : 250;
-for (int order = 1; order <= count; order++)
+int messageCount = mode switch
 {
-    await server.Mail.DeliverAsync("ann@example.com", Notice(order), CancellationToken.None);
+    "exact" => 200,
+    "empty" => 0,
+    _ => 250,
+};
+for (int orderNumber = 1; orderNumber <= messageCount; orderNumber++)
+{
+    await DeliverOrderNoticeAsync(orderNumber);
 }
 
 if (mode is "limit" or "limit-zero")
 {
+    int limit = mode == "limit" ? 1001 : 0;
+    await TryPageLimitAsync(limit);
+    return 0;
+}
+
+// The walk: each page asks for the messages after the last UID seen, at most 100 of them.
+var seenUids = new List<uint>();
+long afterUid = 0;
+int pageCount = 0;
+bool hasMore = true;
+while (hasMore)
+{
+    SurlMessagePage page = await ListInboxPageAsync(afterUid, 100);
+    bool hasNoMessages = page.Messages.Count == 0;
+    if (hasNoMessages)
+    {
+        break; // An empty page has no first or last UID to read.
+    }
+
+    pageCount++;
+    Console.WriteLine($"page {pageCount}: {page.Messages.Count} messages, UIDs {page.Messages[0].Uid} to {page.Messages[^1].Uid}, HasMore {page.HasMore}");
+    seenUids.AddRange(page.Messages.Select(message => message.Uid));
+
+    hasMore = page.HasMore;
+    afterUid = page.Messages[^1].Uid;
+    bool isAfterFirstPageWithMoreToCome = hasMore && pageCount == 1;
+    if (isAfterFirstPageWithMoreToCome)
+    {
+        await ChangeMailboxBetweenPagesAsync();
+    }
+}
+
+bool isEachSeenOnce = seenUids.Distinct().Count() == seenUids.Count;
+bool isInUidOrder = seenUids.SequenceEqual(seenUids.Order());
+string verdict = isEachSeenOnce && isInUidOrder ? "each once, in UID order" : "with repeats or out of order";
+Console.WriteLine($"{seenUids.Count} messages, {verdict}");
+
+if (mode == "deleted")
+{
+    await PrintUidAtPosition101Async();
+}
+else if (seenUids.Count > 0)
+{
+    await PrintSubjectOfAsync(seenUids[^1]);
+}
+
+return 0;
+
+async Task<SurlMessagePage> ListInboxPageAsync(long afterUid, int limit)
+{
+    return await server.Mail.ListMessagesAsync("ann@example.com", "INBOX", afterUid, limit, CancellationToken.None);
+}
+
+async Task TryPageLimitAsync(int limit)
+{
     try
     {
-        await server.Mail.ListMessagesAsync("ann@example.com", "INBOX", 0, mode == "limit" ? 1001 : 0, CancellationToken.None);
+        await ListInboxPageAsync(0, limit);
     }
     catch (SurlReadRefusedException refused)
     {
         Console.WriteLine($"{refused.GetType().Name}: {refused.Message}");
     }
-
-    return 0;
 }
 
-// The walk: each page asks for the messages after the last UID seen, at most 100 of them.
-var seen = new List<uint>();
-long afterUid = 0;
-int pages = 0;
-while (true)
+// Mail arrives, or Ann's mail client deletes a message already seen, while the walk is under way.
+async Task ChangeMailboxBetweenPagesAsync()
 {
-    SurlMessagePage page = await server.Mail.ListMessagesAsync("ann@example.com", "INBOX", afterUid, 100, CancellationToken.None);
-    if (page.Messages.Count == 0)
+    if (mode == "arrives")
     {
-        break; // An empty page has no first or last UID to read.
+        await DeliverOrderNoticeAsync(messageCount + 1);
     }
-
-    pages++;
-    Console.WriteLine($"page {pages}: {page.Messages.Count} messages, UIDs {page.Messages[0].Uid} to {page.Messages[^1].Uid}, HasMore {page.HasMore}");
-    seen.AddRange(page.Messages.Select(m => m.Uid));
-    if (!page.HasMore)
+    else if (mode == "deleted")
     {
-        break;
-    }
-
-    afterUid = page.Messages[^1].Uid;
-    if (pages == 1 && mode == "arrives")
-    {
-        await server.Mail.DeliverAsync("ann@example.com", Notice(count + 1), CancellationToken.None);
-    }
-    else if (pages == 1 && mode == "deleted")
-    {
-        await DeleteOverImap(10);
+        await DeleteOverImapAsync(10);
     }
 }
 
-bool once = seen.Distinct().Count() == seen.Count && seen.SequenceEqual(seen.Order());
-Console.WriteLine($"{seen.Count} messages, {(once ? "each once, in UID order" : "with repeats or out of order")}");
-
-if (mode == "deleted")
+// Counting by position instead: the 101st message is no longer UID 101.
+async Task PrintUidAtPosition101Async()
 {
-    // Counting by position instead: the 101st message is no longer UID 101.
-    SurlMessagePage all = await server.Mail.ListMessagesAsync("ann@example.com", "INBOX", 0, 1000, CancellationToken.None);
-    Console.WriteLine($"by position, the 101st message is now UID {all.Messages[100].Uid}");
+    SurlMessagePage everyMessage = await ListInboxPageAsync(0, 1000);
+    Console.WriteLine($"by position, the 101st message is now UID {everyMessage.Messages[100].Uid}");
 }
-else if (seen.Count > 0)
+
+// The last message seen, read back from the store.
+async Task PrintSubjectOfAsync(uint uid)
 {
-    // The last message seen, read back from the store.
-    SurlMailMessage last = await server.Mail.ReadMessageAsync("ann@example.com", "INBOX", seen[^1], CancellationToken.None);
-    Console.WriteLine(Encoding.ASCII.GetString(last.Bytes.Span).Split("\r\n").First(l => l.StartsWith("Subject: ")));
+    SurlMailMessage message = await server.Mail.ReadMessageAsync("ann@example.com", "INBOX", uid, CancellationToken.None);
+    string subjectLine = Encoding.ASCII.GetString(message.Bytes.Span)
+        .Split("\r\n")
+        .First(line => line.StartsWith("Subject: "));
+    Console.WriteLine(subjectLine);
 }
 
-return 0;
-
-static byte[] Notice(int order) => Encoding.ASCII.GetBytes(
-    $"From: shop@example.com\r\nTo: ann@example.com\r\nSubject: Order {order} shipped\r\n\r\nOrder {order} left the warehouse.\r\n");
+async Task DeliverOrderNoticeAsync(int orderNumber)
+{
+    byte[] notice = Encoding.ASCII.GetBytes(
+        $"From: shop@example.com\r\nTo: ann@example.com\r\nSubject: Order {orderNumber} shipped\r\n\r\nOrder {orderNumber} left the warehouse.\r\n");
+    await server.Mail.DeliverAsync("ann@example.com", notice, CancellationToken.None);
+}
 
 // Ann's mail client deletes a message by UID over IMAP: flag it \Deleted, then expunge.
-async Task DeleteOverImap(uint uid)
+async Task DeleteOverImapAsync(uint uid)
 {
     await using CurlClient client = CurlClient.Create();
-    var login = new CurlAuthenticationOptions { UserName = "ann@example.com", Password = "annpass" };
+    var annLogin = new CurlAuthenticationOptions { UserName = "ann@example.com", Password = "annpass" };
     foreach (string command in new[] { $"UID STORE {uid} +FLAGS (\\Deleted)", "EXPUNGE" })
     {
-        CurlResponse response = await client.SendAsync(
-            new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}INBOX") { Authentication = login, CustomRequest = command }, CancellationToken.None);
+        var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}INBOX")
+        {
+            Authentication = annLogin,
+            CustomRequest = command,
+        };
+        CurlResponse response = await client.SendAsync(request, CancellationToken.None);
         await response.Body.DisposeAsync();
     }
 }

@@ -14,99 +14,156 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "solution";
+string scenario = args.Length > 0 ? args[0] : "solution";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
-// An MQTT broker on a free port. With no accounts it lets no client in, unless --allow-anonymous.
-bool open = which is "subscriber" or "client-publish";
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+bool isBrokerOpen = scenario is "subscriber" or "client-publish";
+JsonElement broker = await StartBrokerAsync(surl, isBrokerOpen);
+string serverId = broker.GetProperty("server_id").GetString()!;
+string brokerUrl = broker.GetProperty("bound_urls")[0].GetString()!;
+if (isBrokerOpen)
 {
-    ["listen_urls"] = new[] { "mqtt://127.0.0.1:0" },
-    ["arguments"] = open ? new[] { "--allow-anonymous" } : Array.Empty<string>(),
-});
-string server = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
-if (open)
-{
-    Console.WriteLine(started.StructuredContent!.Value.GetProperty("log_lines")[0].GetString());
+    Console.WriteLine(broker.GetProperty("log_lines")[0].GetString());
 }
 
-switch (which)
+switch (scenario)
 {
     case "solution":
-        await Publish("sensors/1", "21.5", retain: true);
-        await ReadRetained("sensors/1");
+        await PublishRetainedThenReadAsync(surl, serverId);
         break;
     case "not-retained":
-        await Publish("sensors/2", "19.0", retain: false);
-        await ReadRetained("sensors/2");
+        await PublishUnretainedThenReadAsync(surl, serverId);
         break;
     case "empty-clears":
-        await Publish("sensors/1", "21.5", retain: true);
-        await Publish("sensors/1", "", retain: true);
-        await ReadRetained("sensors/1");
+        await ClearRetainedThenReadAsync(surl, serverId);
         break;
     case "no-wildcards":
-        await Publish("sensors/+", "0", retain: false);
+        await PublishToWildcardAsync(surl, serverId);
         break;
     case "client-refused":
-        await Publish("sensors/1", "21.5", retain: true);
-        await Curl(url + "sensors/1");
-        break;
     case "subscriber":
-        await Publish("sensors/1", "21.5", retain: true);
-        await Curl(url + "sensors/1");
+        await PublishRetainedThenSubscribeAsync(surl, curl, serverId, brokerUrl);
         break;
     case "client-publish":
-        await Curl("-d", "22.0", url + "sensors/3");
-        await ReadRetained("sensors/3");
+        await PublishWithCurlThenReadAsync(surl, curl, serverId, brokerUrl);
         break;
     default:
-        Console.Error.WriteLine($"unknown case {which}");
+        Console.Error.WriteLine($"unknown case {scenario}");
         return 2;
 }
 
 return 0;
 
-// publish_message answers {"published":true}, or is a tool error that says why not.
-async Task Publish(string topic, string payload, bool retain) => Report("publish_message " + topic,
-    await surl.CallToolAsync("publish_message", new Dictionary<string, object?>
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
+{
+    var transportOptions = new StdioClientTransportOptions
     {
-        ["server_id"] = server, ["topic"] = topic, ["payload"] = payload, ["retain"] = retain,
-    }));
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
+
+// An MQTT broker on a free port. With no accounts it lets no client in, unless --allow-anonymous.
+static async Task<JsonElement> StartBrokerAsync(McpClient surl, bool isBrokerOpen)
+{
+    string[] brokerOptions = isBrokerOpen ? ["--allow-anonymous"] : [];
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "mqtt://127.0.0.1:0" },
+        ["arguments"] = brokerOptions,
+    });
+    return started.StructuredContent!.Value;
+}
+
+static async Task PublishRetainedThenReadAsync(McpClient surl, string serverId)
+{
+    await PublishAsync(surl, serverId, "sensors/1", "21.5", shouldRetain: true);
+    await ReadRetainedAsync(surl, serverId, "sensors/1");
+}
+
+static async Task PublishUnretainedThenReadAsync(McpClient surl, string serverId)
+{
+    await PublishAsync(surl, serverId, "sensors/2", "19.0", shouldRetain: false);
+    await ReadRetainedAsync(surl, serverId, "sensors/2");
+}
+
+static async Task ClearRetainedThenReadAsync(McpClient surl, string serverId)
+{
+    await PublishAsync(surl, serverId, "sensors/1", "21.5", shouldRetain: true);
+    await PublishAsync(surl, serverId, "sensors/1", "", shouldRetain: true);
+    await ReadRetainedAsync(surl, serverId, "sensors/1");
+}
+
+static async Task PublishToWildcardAsync(McpClient surl, string serverId)
+{
+    await PublishAsync(surl, serverId, "sensors/+", "0", shouldRetain: false);
+}
+
+static async Task PublishRetainedThenSubscribeAsync(McpClient surl, McpClient curl, string serverId, string brokerUrl)
+{
+    await PublishAsync(surl, serverId, "sensors/1", "21.5", shouldRetain: true);
+    await CurlAsync(curl, brokerUrl + "sensors/1");
+}
+
+static async Task PublishWithCurlThenReadAsync(McpClient surl, McpClient curl, string serverId, string brokerUrl)
+{
+    await CurlAsync(curl, "-d", "22.0", brokerUrl + "sensors/3");
+    await ReadRetainedAsync(surl, serverId, "sensors/3");
+}
+
+// publish_message answers {"published":true}, or is a tool error that says why not.
+static async Task PublishAsync(McpClient surl, string serverId, string topic, string payload, bool shouldRetain)
+{
+    var publishArguments = new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["topic"] = topic,
+        ["payload"] = payload,
+        ["retain"] = shouldRetain,
+    };
+    CallToolResult result = await surl.CallToolAsync("publish_message", publishArguments);
+    Report("publish_message " + topic, result);
+}
 
 // read_retained_message answers the message the broker kept for a topic, or {"retained":false}.
-async Task ReadRetained(string topic) => Report("read_retained_message " + topic,
-    await surl.CallToolAsync("read_retained_message", new Dictionary<string, object?>
+static async Task ReadRetainedAsync(McpClient surl, string serverId, string topic)
+{
+    var readArguments = new Dictionary<string, object?>
     {
-        ["server_id"] = server, ["topic"] = topic,
-    }));
+        ["server_id"] = serverId,
+        ["topic"] = topic,
+    };
+    CallToolResult result = await surl.CallToolAsync("read_retained_message", readArguments);
+    Report("read_retained_message " + topic, result);
+}
 
-void Report(string call, CallToolResult result) => Console.WriteLine(result.IsError == true
-    ? $"{call}: error: {result.Content.OfType<TextContentBlock>().Single().Text}"
-    : $"{call}: {result.StructuredContent!.Value.GetRawText()}");
+static void Report(string toolCall, CallToolResult result)
+{
+    if (result.IsError == true)
+    {
+        Console.WriteLine($"{toolCall}: error: {ReadText(result)}");
+        return;
+    }
+
+    Console.WriteLine($"{toolCall}: {result.StructuredContent!.Value.GetRawText()}");
+}
 
 // The curl tool runs curl's own arguments. With an mqtt: URL and no -d, it subscribes to the
 // topic in the path; with -d, it publishes. -s keeps the progress meter out of the answer.
-async Task Curl(params string[] arguments)
+static async Task CurlAsync(McpClient curl, params string[] curlArguments)
 {
-    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
-    {
-        ["args"] = arguments.Prepend("-s").ToArray(),
-    });
-    using JsonDocument answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);
+    var toolArguments = new Dictionary<string, object?> { ["args"] = curlArguments.Prepend("-s").ToArray() };
+    CallToolResult result = await curl.CallToolAsync("curl", toolArguments);
+    using JsonDocument answer = JsonDocument.Parse(ReadText(result));
     JsonElement output = answer.RootElement.GetProperty("standardOutput").GetProperty("content");
-    Console.WriteLine($"curl exit {answer.RootElement.GetProperty("exitCode").GetInt32()}, output {output.GetRawText()}");
+    int exitCode = answer.RootElement.GetProperty("exitCode").GetInt32();
+    Console.WriteLine($"curl exit {exitCode}, output {output.GetRawText()}");
 }
+
+static string ReadText(CallToolResult result) => result.Content.OfType<TextContentBlock>().Single().Text;

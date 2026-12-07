@@ -15,71 +15,94 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args[0];
-const string Expected = "id,region,total\n1,north,42\n2,south,17\n";
+const string ExpectedExport = "id,region,total\n1,north,42\n2,south,17\n";
+const string ExportWithoutLastRow = "id,region,total\n1,north,42\n";
+
+string scenario = args[0];
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it. The app writes nightly.csv here.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // surl-mcp: the stand-in, one in-memory store written over FTP and served over HTTP, each on a free port of its own.
 var serverArguments = new List<string>();
-if (which != "login-needed") serverArguments.Add("--allow-anonymous");
-if (which != "uploads-off") serverArguments.Add("--allow-uploads");
+if (scenario != "login-needed")
+{
+    serverArguments.Add("--allow-anonymous");
+}
+
+if (scenario != "uploads-off")
+{
+    serverArguments.Add("--allow-uploads");
+}
+
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "ftp://127.0.0.1:0", "http://127.0.0.1:0" },
     ["arguments"] = serverArguments,
 });
-JsonElement bound = started.StructuredContent!.Value.GetProperty("bound_urls");
-string server = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string ftp = bound[0].GetString()!;
-string http = bound[1].GetString()!;
+JsonElement startedServer = started.StructuredContent!.Value;
+JsonElement boundUrls = startedServer.GetProperty("bound_urls");
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string ftpUrl = boundUrls[0].GetString()!;
+string httpUrl = boundUrls[1].GetString()!;
 
-switch (which)
+switch (scenario)
 {
     case "matches":
-        await Export(broken: false);
+        await Export(shouldLeaveOutLastRow: false);
         await Check("/exports/nightly.csv");
         break;
     case "over-http":
-        await Export(broken: false);
-        Console.Write((await Curl(["-s", http + "exports/nightly.csv"])).Output);
+        await Export(shouldLeaveOutLastRow: false);
+        CurlAnswer fetched = await RunCurl(["-s", httpUrl + "exports/nightly.csv"]);
+        Console.Write(fetched.StandardOutput);
         break;
     case "broken-app":
-        await Export(broken: true);
+        await Export(shouldLeaveOutLastRow: true);
         break;
     case "mismatch":
-        await Export(broken: true);
+        await Export(shouldLeaveOutLastRow: true);
         await Check("/exports/nightly.csv");
         break;
     case "missing":
-        await Export(broken: false);
+        await Export(shouldLeaveOutLastRow: false);
         await Check("/exports/nightly-2.csv");
         break;
     default:
-        await Export(broken: false);
+        await Export(shouldLeaveOutLastRow: false);
         break;
 }
 
 return 0;
 
-// The app: writes tonight's export and uploads it with -T, making the exports folder if need be with
-// --ftp-create-dirs. Given broken, it leaves out the last row, as a bug would.
-async Task Export(bool broken)
+async Task<McpClient> StartHost(string command, string rootVariable)
 {
-    File.WriteAllText("nightly.csv", broken ? "id,region,total\n1,north,42\n" : Expected);
-    (string exit, _, string said) = await Curl(["-sS", "--ftp-create-dirs", "-T", "nightly.csv", ftp + "exports/nightly.csv"]);
-    Console.WriteLine($"app: exit {exit}{(said == "" ? "" : $" {said}")}");
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+// The app: writes tonight's export and uploads it with -T, making the exports folder if need be with
+// --ftp-create-dirs. Told to leave out the last row, it does, as a bug would.
+async Task Export(bool shouldLeaveOutLastRow)
+{
+    string export = shouldLeaveOutLastRow ? ExportWithoutLastRow : ExpectedExport;
+    File.WriteAllText("nightly.csv", export);
+
+    CurlAnswer upload = await RunCurl(["-sS", "--ftp-create-dirs", "-T", "nightly.csv", ftpUrl + "exports/nightly.csv"]);
+    if (upload.StandardError == "")
+    {
+        Console.WriteLine($"app: exit {upload.ExitCode}");
+        return;
+    }
+
+    Console.WriteLine($"app: exit {upload.ExitCode} {upload.StandardError}");
 }
 
 // The check: read_file reads the file from the server's store, with no client and no login.
@@ -87,28 +110,51 @@ async Task Check(string path)
 {
     CallToolResult read = await surl.CallToolAsync("read_file", new Dictionary<string, object?>
     {
-        ["server_id"] = server, ["path"] = path,
+        ["server_id"] = serverId,
+        ["path"] = path,
     });
     if (read.IsError == true)
     {
-        Console.WriteLine($"read_file: {read.Content.OfType<TextContentBlock>().Single().Text}");
+        string toolError = read.Content.OfType<TextContentBlock>().Single().Text;
+        Console.WriteLine($"read_file: {toolError}");
         return;
     }
 
     JsonElement file = read.StructuredContent!.Value;
-    string arrived = file.GetProperty("text").GetString()!;
-    Console.WriteLine(arrived == Expected
-        ? "matches expected"
-        : $"differs from expected: expected {Expected.Length} bytes, arrived {file.GetProperty("byte_count")}");
+    string arrivedText = file.GetProperty("text").GetString()!;
+    if (arrivedText == ExpectedExport)
+    {
+        Console.WriteLine("matches expected");
+        return;
+    }
+
+    JsonElement arrivedByteCount = file.GetProperty("byte_count");
+    Console.WriteLine($"differs from expected: expected {ExpectedExport.Length} bytes, arrived {arrivedByteCount}");
 }
 
 // The curl tool runs curl's own arguments, one list item each, with no shell. A refusal is an answer with a
 // non-zero exitCode, not a failure of the call.
-async Task<(string Exit, string Output, string Said)> Curl(string[] curlArguments)
+async Task<CurlAnswer> RunCurl(string[] curlArguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
-    JsonElement answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    string Text(string name) => answer.GetProperty(name).ValueKind == JsonValueKind.Null
-        ? "" : answer.GetProperty(name).GetProperty("content").GetString()!;
-    return (answer.GetProperty("exitCode").ToString(), Text("standardOutput"), Text("standardError").Trim());
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    JsonElement answer = JsonDocument.Parse(answerText).RootElement;
+    return new CurlAnswer(
+        ExitCode: answer.GetProperty("exitCode").ToString(),
+        StandardOutput: StreamText(answer, "standardOutput"),
+        StandardError: StreamText(answer, "standardError").Trim());
 }
+
+// A stream curl wrote nothing to is null in the answer.
+string StreamText(JsonElement answer, string streamName)
+{
+    JsonElement stream = answer.GetProperty(streamName);
+    if (stream.ValueKind == JsonValueKind.Null)
+    {
+        return "";
+    }
+
+    return stream.GetProperty("content").GetString()!;
+}
+
+record CurlAnswer(string ExitCode, string StandardOutput, string StandardError);

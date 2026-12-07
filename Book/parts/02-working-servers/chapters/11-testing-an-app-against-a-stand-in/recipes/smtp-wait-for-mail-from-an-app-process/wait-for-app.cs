@@ -15,10 +15,14 @@ using System.Text;
 using Surl.Api;
 using Surl.Protocol.Abstractions;
 
-string mode = args.Length > 0 ? args[0] : "test";
+string scenario = args.Length > 0 ? args[0] : "test";
 
 // SMTP on a free port for example.com, keeping events so the test can wait on them.
-var options = new SurlServerOptions { ListenUrls = { "smtp://127.0.0.1:0" }, RecordExchanges = mode != "no-record" };
+var options = new SurlServerOptions
+{
+    ListenUrls = { "smtp://127.0.0.1:0" },
+    RecordExchanges = scenario != "no-record",
+};
 options.MailDomains.Add("example.com");
 options.Mailboxes.Add("app@example.com:apppass");
 options.Mailboxes.Add("ann@example.com:annpass");
@@ -26,30 +30,39 @@ options.Mailboxes.Add("test@example.com:testpass");
 await using SurlServer server = await SurlServer.StartAsync(options);
 
 // The app, a process of its own, told where the server is as its settings would tell it.
-string recipient = mode == "astray" ? "test@example.com" : "ann@example.com";
-string password = mode == "bad-login" ? "wrong" : "apppass";
-using Process app = Process.Start(new ProcessStartInfo("curl")
+string recipient = scenario == "astray" ? "test@example.com" : "ann@example.com";
+string password = scenario == "bad-login" ? "wrong" : "apppass";
+var appStart = new ProcessStartInfo("curl")
 {
-    ArgumentList = { "-sS", "--crlf", "-u", $"app@example.com:{password}", "--mail-from", "app@example.com", "--mail-rcpt", recipient, "-T", "order.eml", $"{server.BoundUrl}shop.example.com" },
+    ArgumentList =
+    {
+        "-sS", "--crlf",
+        "-u", $"app@example.com:{password}",
+        "--mail-from", "app@example.com",
+        "--mail-rcpt", recipient,
+        "-T", "order.eml",
+        $"{server.BoundUrl}shop.example.com",
+    },
     RedirectStandardError = true,
-})!;
+};
+using Process app = Process.Start(appStart)!;
 Task<string> appErrors = app.StandardError.ReadToEndAsync();
-var delivered = new SurlEventQuery { Kind = SurlEventKind.StoreChanged, Store = StoreKind.Mail, Name = "ann@example.com" };
+var deliveryToAnn = new SurlEventQuery { Kind = SurlEventKind.StoreChanged, Store = StoreKind.Mail, Name = "ann@example.com" };
 
-if (mode == "late")
+if (scenario == "late")
 {
     await app.WaitForExitAsync();
-    SurlEvent kept = await server.WaitForEventAsync(delivered, TimeSpan.FromSeconds(10), CancellationToken.None);
-    Console.WriteLine($"app exited {app.ExitCode}; then the wait answered {((StoreChangedEvent)kept).Name}");
+    var kept = (StoreChangedEvent)await server.WaitForEventAsync(deliveryToAnn, TimeSpan.FromSeconds(10), CancellationToken.None);
+    Console.WriteLine($"app exited {app.ExitCode}; then the wait answered {kept.Name}");
     return 0;
 }
 
 // The test: the mail, or the app's exit, whichever comes first; at most 10 seconds for the mail.
 // Without RecordExchanges the server keeps no events, and the call throws at once.
-Task<SurlEvent> mail;
+Task<SurlEvent> mailArrival;
 try
 {
-    mail = server.WaitForEventAsync(delivered, TimeSpan.FromSeconds(10), CancellationToken.None);
+    mailArrival = server.WaitForEventAsync(deliveryToAnn, TimeSpan.FromSeconds(10), CancellationToken.None);
 }
 catch (InvalidOperationException refused)
 {
@@ -58,28 +71,39 @@ catch (InvalidOperationException refused)
     return 1;
 }
 
-Task exited = app.WaitForExitAsync();
-if (await Task.WhenAny(mail, exited) == exited && app.ExitCode != 0)
+Task appExit = app.WaitForExitAsync();
+Task firstToFinish = await Task.WhenAny(mailArrival, appExit);
+bool didAppFailBeforeAnyMail = firstToFinish == appExit && app.ExitCode != 0;
+if (didAppFailBeforeAnyMail)
 {
-    Console.WriteLine($"FAIL: the app exited {app.ExitCode} before any mail: {(await appErrors).Trim()}");
+    string appError = (await appErrors).Trim();
+    Console.WriteLine($"FAIL: the app exited {app.ExitCode} before any mail: {appError}");
     return 1;
 }
 
 try
 {
-    var arrived = (StoreChangedEvent)await mail;
+    var arrived = (StoreChangedEvent)await mailArrival;
     Console.WriteLine($"{arrived.Change} {arrived.Name}");
-    SurlMailMessage copy = await server.Mail.ReadMessageAsync("ann@example.com", "INBOX", 1);
-    Console.WriteLine(Encoding.ASCII.GetString(copy.Bytes.Span).Split("\r\n").First(line => line.StartsWith("Subject: ")));
+    Console.WriteLine(await SubjectOfAnnsFirstMail());
 }
 catch (TimeoutException)
 {
     Console.WriteLine("FAIL: no mail for ann@example.com within 10 s");
-    await exited;
+    await appExit;
     Console.WriteLine($"the app exited {app.ExitCode}");
     return 1;
 }
 
-await exited;
+await appExit;
 Console.WriteLine($"PASS; the app exited {app.ExitCode}");
 return 0;
+
+async Task<string> SubjectOfAnnsFirstMail()
+{
+    SurlMailMessage copy = await server.Mail.ReadMessageAsync("ann@example.com", "INBOX", 1);
+    string message = Encoding.ASCII.GetString(copy.Bytes.Span);
+    return message
+        .Split("\r\n")
+        .First(line => line.StartsWith("Subject: "));
+}

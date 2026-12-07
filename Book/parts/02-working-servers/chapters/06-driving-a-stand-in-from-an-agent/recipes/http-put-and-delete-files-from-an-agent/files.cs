@@ -15,118 +15,192 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "solution";
+string scenario = args.Length > 0 ? args[0] : "solution";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
-// A plain HTTP server on a free port, holding one file in memory.
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
-{
-    ["listen_urls"] = new[] { "http://127.0.0.1:0" },
-    ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" },
-});
-string server = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+StandIn server = await StartStandInAsync(surl, curl);
 
-switch (which)
+switch (scenario)
 {
     case "solution":
-        await Put("/reports/a.txt", "text", "quarterly\n");
-        await Fetch("reports/a.txt");
-        await Delete("/reports/a.txt");
-        await Fetch("reports/a.txt");
+        await PutFetchDeleteFetchAsync(server);
         break;
     case "read-back":
-        await Put("/reports/a.txt", "text", "quarterly\n");
-        await Read("/reports/a.txt");
-        Report("list_files /", await surl.CallToolAsync("list_files", new Dictionary<string, object?>
-        {
-            ["server_id"] = server, ["path"] = "/",
-        }));
+        await PutAndReadBackAsync(server);
         break;
     case "overwrite":
-        await Put("/reports/a.txt", "text", "quarterly\n");
-        await Put("/reports/a.txt", "text", "revised\n");
-        await Fetch("reports/a.txt");
+        await PutTwiceAsync(server);
         break;
     case "bytes-as-base64":
-        await Put("/data.bin", "base64", "AAEC/w==");
-        await Read("/data.bin");
+        await PutAndReadBase64Async(server);
         break;
     case "text-or-base64":
-        await Put("/empty.txt", null, null);
+        await PutFileAsync(server, "/empty.txt", null, null);
         break;
     case "client-needs-a-login":
-        // -X DELETE sends a DELETE; -w "%{http_code}" prints the status.
-        CallToolResult deleted = await curl.CallToolAsync("curl", new Dictionary<string, object?>
-        {
-            ["args"] = new[] { "-s", "-X", "DELETE", "-w", "%{http_code}", url + "hello.txt" },
-        });
-        using (JsonDocument answer = JsonDocument.Parse(deleted.Content.OfType<TextContentBlock>().Single().Text))
-        {
-            Console.WriteLine($"curl -X DELETE hello.txt: exit {answer.RootElement.GetProperty("exitCode").GetInt32()}, "
-                + answer.RootElement.GetProperty("standardOutput").GetProperty("content").GetString());
-        }
-
-        await Fetch("hello.txt");
-        await Delete("/hello.txt");
-        await Fetch("hello.txt");
+        await DeleteAsClientThenAsAgentAsync(server);
         break;
     case "nothing-to-delete":
-        await Put("/reports/a.txt", "text", "quarterly\n");
-        await Delete("/reports/missing.txt");
-        await Delete("/reports");
+        await DeleteWhatIsNotAFileAsync(server);
         break;
     case "hidden-refused":
-        await Put("/.env", "text", "SECRET=1\n");
+        await PutFileAsync(server, "/.env", "text", "SECRET=1\n");
         break;
     default:
-        Console.Error.WriteLine($"unknown case {which}");
+        Console.Error.WriteLine($"unknown case {scenario}");
         return 2;
 }
 
 return 0;
 
-// put_file takes the content as text or as base64; it answers the path and its byte count.
-async Task Put(string path, string? kind, string? content)
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
 {
-    var arguments = new Dictionary<string, object?> { ["server_id"] = server, ["path"] = path };
-    if (kind is not null)
+    var transportOptions = new StdioClientTransportOptions
     {
-        arguments[kind] = content;
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
+
+// A plain HTTP server on a free port, holding one file in memory.
+static async Task<StandIn> StartStandInAsync(McpClient surl, McpClient curl)
+{
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "http://127.0.0.1:0" },
+        ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" },
+    });
+    JsonElement answer = started.StructuredContent!.Value;
+    string serverId = answer.GetProperty("server_id").GetString()!;
+    string serverUrl = answer.GetProperty("bound_urls")[0].GetString()!;
+    return new StandIn(surl, curl, serverId, serverUrl);
+}
+
+static async Task PutFetchDeleteFetchAsync(StandIn server)
+{
+    await PutFileAsync(server, "/reports/a.txt", "text", "quarterly\n");
+    await FetchAsync(server, "reports/a.txt");
+    await DeleteFileAsync(server, "/reports/a.txt");
+    await FetchAsync(server, "reports/a.txt");
+}
+
+static async Task PutAndReadBackAsync(StandIn server)
+{
+    await PutFileAsync(server, "/reports/a.txt", "text", "quarterly\n");
+    await ReadFileAsync(server, "/reports/a.txt");
+    CallToolResult listed = await server.Surl.CallToolAsync("list_files", new Dictionary<string, object?>
+    {
+        ["server_id"] = server.ServerId,
+        ["path"] = "/",
+    });
+    Report("list_files /", listed);
+}
+
+static async Task PutTwiceAsync(StandIn server)
+{
+    await PutFileAsync(server, "/reports/a.txt", "text", "quarterly\n");
+    await PutFileAsync(server, "/reports/a.txt", "text", "revised\n");
+    await FetchAsync(server, "reports/a.txt");
+}
+
+static async Task PutAndReadBase64Async(StandIn server)
+{
+    await PutFileAsync(server, "/data.bin", "base64", "AAEC/w==");
+    await ReadFileAsync(server, "/data.bin");
+}
+
+static async Task DeleteAsClientThenAsAgentAsync(StandIn server)
+{
+    await DeleteAsClientAsync(server, "hello.txt");
+    await FetchAsync(server, "hello.txt");
+    await DeleteFileAsync(server, "/hello.txt");
+    await FetchAsync(server, "hello.txt");
+}
+
+static async Task DeleteWhatIsNotAFileAsync(StandIn server)
+{
+    await PutFileAsync(server, "/reports/a.txt", "text", "quarterly\n");
+    await DeleteFileAsync(server, "/reports/missing.txt");
+    await DeleteFileAsync(server, "/reports");
+}
+
+// -X DELETE sends a DELETE; -w "%{http_code}" prints the status.
+static async Task DeleteAsClientAsync(StandIn server, string path)
+{
+    CallToolResult deleted = await server.Curl.CallToolAsync("curl", new Dictionary<string, object?>
+    {
+        ["args"] = new[] { "-s", "-X", "DELETE", "-w", "%{http_code}", server.Url + path },
+    });
+    string answerText = deleted.Content.OfType<TextContentBlock>().Single().Text;
+    using JsonDocument answer = JsonDocument.Parse(answerText);
+    int exitCode = answer.RootElement.GetProperty("exitCode").GetInt32();
+    string? output = answer.RootElement.GetProperty("standardOutput").GetProperty("content").GetString();
+    Console.WriteLine($"curl -X DELETE {path}: exit {exitCode}, " + output);
+}
+
+// put_file takes the content as text or as base64; it answers the path and its byte count.
+static async Task PutFileAsync(StandIn server, string path, string? contentKind, string? content)
+{
+    var arguments = new Dictionary<string, object?> { ["server_id"] = server.ServerId, ["path"] = path };
+    if (contentKind is not null)
+    {
+        arguments[contentKind] = content;
     }
 
-    Report("put_file " + path, await surl.CallToolAsync("put_file", arguments));
+    CallToolResult result = await server.Surl.CallToolAsync("put_file", arguments);
+    Report("put_file " + path, result);
 }
 
-async Task Delete(string path) => Report("delete_file " + path,
-    await surl.CallToolAsync("delete_file", new Dictionary<string, object?> { ["server_id"] = server, ["path"] = path }));
+static async Task DeleteFileAsync(StandIn server, string path)
+{
+    CallToolResult result = await server.Surl.CallToolAsync("delete_file", new Dictionary<string, object?>
+    {
+        ["server_id"] = server.ServerId,
+        ["path"] = path,
+    });
+    Report("delete_file " + path, result);
+}
 
-async Task Read(string path) => Report("read_file " + path,
-    await surl.CallToolAsync("read_file", new Dictionary<string, object?> { ["server_id"] = server, ["path"] = path }));
+static async Task ReadFileAsync(StandIn server, string path)
+{
+    CallToolResult result = await server.Surl.CallToolAsync("read_file", new Dictionary<string, object?>
+    {
+        ["server_id"] = server.ServerId,
+        ["path"] = path,
+    });
+    Report("read_file " + path, result);
+}
 
 // surl-mcp answers in structured content, printed here as JSON; a tool error is text that says why.
-void Report(string call, CallToolResult result) => Console.WriteLine(result.IsError == true
-    ? $"{call}: error: {result.Content.OfType<TextContentBlock>().Single().Text}"
-    : $"{call}: {result.StructuredContent!.Value.GetRawText()}");
+static void Report(string call, CallToolResult result)
+{
+    if (result.IsError == true)
+    {
+        string reason = result.Content.OfType<TextContentBlock>().Single().Text;
+        Console.WriteLine($"{call}: error: {reason}");
+        return;
+    }
+
+    Console.WriteLine($"{call}: {result.StructuredContent!.Value.GetRawText()}");
+}
 
 // transfer is curl-mcp's plain fetch; it answers the status and the body, in text, as JSON.
-async Task Fetch(string path)
+static async Task FetchAsync(StandIn server, string path)
 {
-    CallToolResult result = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = url + path });
-    using JsonDocument answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);
+    CallToolResult result = await server.Curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = server.Url + path });
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    using JsonDocument answer = JsonDocument.Parse(answerText);
     int status = answer.RootElement.GetProperty("statusCode").GetInt32();
-    string body = status == 200 ? " " + answer.RootElement.GetProperty("body").GetProperty("content").GetString()!.TrimEnd('\n') : "";
+    string body = status == 200 ? " " + BodyText(answer.RootElement) : "";
     Console.WriteLine($"transfer {path}: {status}{body}");
 }
+
+static string BodyText(JsonElement answer) => answer.GetProperty("body").GetProperty("content").GetString()!.TrimEnd('\n');
+
+record StandIn(McpClient Surl, McpClient Curl, string ServerId, string Url);

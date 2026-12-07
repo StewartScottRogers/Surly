@@ -18,52 +18,26 @@ using Curl.Api.Errors;
 using Curl.Api.Options.Protocols;
 using Surl.Api;
 
-string which = args[0];
-byte[] expected = "id,region,total\n1,north,42\n2,south,17\n"u8.ToArray();
+const string CompleteExport = "id,region,total\n1,north,42\n2,south,17\n";
+const string ExportWithoutLastRow = "id,region,total\n1,north,42\n";
+
+string scenario = args[0];
+byte[] expectedExport = Encoding.UTF8.GetBytes(CompleteExport);
 
 // The stand-in: one store, written over FTP and served over HTTP, in memory. Each listen URL needs a port of its own.
 var options = new SurlServerOptions
 {
     ListenUrls = { "ftp://127.0.0.1:0", "http://127.0.0.1:0" },
-    AllowAnonymous = which != "login-needed",
-    AllowUploads = which != "uploads-off",
+    AllowAnonymous = scenario != "login-needed",
+    AllowUploads = scenario != "uploads-off",
 };
 await using SurlServer server = await SurlServer.StartAsync(options);
-string ftp = server.BoundUrls[0].ToString();
-string http = server.BoundUrls[1].ToString();
+string ftpUrl = server.BoundUrls[0].ToString();
+string httpUrl = server.BoundUrls[1].ToString();
 
 try
 {
-    switch (which)
-    {
-        case "matches":
-            await Export(broken: false);
-            return await Check("/exports/nightly.csv");
-        case "over-http":
-            await Export(broken: false);
-            await using (CurlClient client = CurlClient.Create())
-            {
-                CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, http + "exports/nightly.csv"), CancellationToken.None);
-                await using Stream body = response.Body;
-                Console.Write($"{response.StatusCode}\n{await new StreamReader(body).ReadToEndAsync()}");
-            }
-
-            return 0;
-        case "broken-app":
-            await Export(broken: true);
-            Console.WriteLine("app finished");
-            return 0;
-        case "mismatch":
-            await Export(broken: true);
-            return await Check("/exports/nightly.csv");
-        case "missing":
-            await Export(broken: false);
-            return await Check("/exports/nightly-2.csv");
-        default:
-            await Export(broken: false);
-            Console.WriteLine("app finished");
-            return 0;
-    }
+    return await RunScenario();
 }
 catch (CurlException failure)
 {
@@ -71,18 +45,59 @@ catch (CurlException failure)
     return (int)failure.Code;
 }
 
-// The app: writes tonight's export and uploads it to exports/nightly.csv, making the folder if need be, as
-// curl --ftp-create-dirs does. Given broken, it leaves out the last row, as a bug would.
-async Task Export(bool broken)
+async Task<int> RunScenario()
 {
-    string export = broken ? "id,region,total\n1,north,42\n" : "id,region,total\n1,north,42\n2,south,17\n";
-    await using CurlClient client = CurlClient.Create();
-    var put = new CurlRequest(HttpMethod.Put, ftp + "exports/nightly.csv")
+    switch (scenario)
+    {
+        case "matches":
+            await Export(shouldLeaveOutLastRow: false);
+            return await Check("/exports/nightly.csv");
+        case "over-http":
+            await Export(shouldLeaveOutLastRow: false);
+            await FetchOverHttp();
+            return 0;
+        case "broken-app":
+            await Export(shouldLeaveOutLastRow: true);
+            Console.WriteLine("app finished");
+            return 0;
+        case "mismatch":
+            await Export(shouldLeaveOutLastRow: true);
+            return await Check("/exports/nightly.csv");
+        case "missing":
+            await Export(shouldLeaveOutLastRow: false);
+            return await Check("/exports/nightly-2.csv");
+        default:
+            await Export(shouldLeaveOutLastRow: false);
+            Console.WriteLine("app finished");
+            return 0;
+    }
+}
+
+// The app: writes tonight's export and uploads it to exports/nightly.csv, making the folder if need be, as
+// curl --ftp-create-dirs does. Told to leave out the last row, it does, as a bug would.
+async Task Export(bool shouldLeaveOutLastRow)
+{
+    string export = shouldLeaveOutLastRow ? ExportWithoutLastRow : CompleteExport;
+    var upload = new CurlRequest(HttpMethod.Put, ftpUrl + "exports/nightly.csv")
     {
         Body = CurlContent.FromBytes(Encoding.UTF8.GetBytes(export)),
         Ftp = new CurlFtpOptions { CreateMissingDirectories = FtpCreateMissingDirectories.Create },
     };
-    await client.SendAsync(put, CancellationToken.None);
+
+    await using CurlClient client = CurlClient.Create();
+    await client.SendAsync(upload, CancellationToken.None);
+}
+
+// The same file as another client of the server sees it, over HTTP.
+async Task FetchOverHttp()
+{
+    var fetch = new CurlRequest(HttpMethod.Get, httpUrl + "exports/nightly.csv");
+
+    await using CurlClient client = CurlClient.Create();
+    CurlResponse response = await client.SendAsync(fetch, CancellationToken.None);
+    await using Stream body = response.Body;
+    string text = await new StreamReader(body).ReadToEndAsync();
+    Console.Write($"{response.StatusCode}\n{text}");
 }
 
 // The check: reads the file from the server's store, with no client and no login, and compares it byte for byte.
@@ -99,12 +114,13 @@ async Task<int> Check(string path)
         return 1;
     }
 
-    if (arrived.Bytes.Span.SequenceEqual(expected))
+    bool isExpectedExport = arrived.Bytes.Span.SequenceEqual(expectedExport);
+    if (isExpectedExport)
     {
         Console.WriteLine("matches expected");
         return 0;
     }
 
-    Console.WriteLine($"differs from expected: expected {expected.Length} bytes, arrived {arrived.ByteCount}");
+    Console.WriteLine($"differs from expected: expected {expectedExport.Length} bytes, arrived {arrived.ByteCount}");
     return 1;
 }

@@ -12,96 +12,154 @@ using Curl.Api.Errors;
 using Surl.Api;
 using Surl.Protocol.Abstractions;
 
+const string Owner = "ann@example.com";
+
+await using SurlServer server = await SurlServer.StartAsync(CreateRecordingImapServerOptions());
+string imapUrl = $"{server.BoundUrls[0]}";
+var login = new CurlAuthenticationOptions { UserName = Owner, Password = "annpass" };
+long lastEndedSequence = 0;
+
+await DeliverOrderAsync(1);
+await DeliverOrderAsync(2);
+long lastFetchedUid = await SyncAsync("sync 1", 0);
+
+// Two more orders between syncs. The store lists what is above the last UID, as the test expects it.
+await DeliverOrderAsync(3);
+await DeliverOrderAsync(4);
+SurlMessagePage newerMessages = await server.Mail.ListMessagesAsync(Owner, "INBOX", lastFetchedUid, 100);
+string newerUids = string.Join(" ", newerMessages.Messages.Select(message => message.Uid));
+Console.WriteLine($"store above UID {lastFetchedUid}: {newerUids}");
+lastFetchedUid = await SyncAsync("sync 2", lastFetchedUid);
+lastFetchedUid = await SyncAsync("sync 3", lastFetchedUid);
+
+await CompareUidValidityWithStoreAsync();
+
+// Another client deletes message 1; a fifth order arrives. UIDs are not reused; message numbers shift.
+await ExpungeMessageOneFromAnotherClientAsync();
+await DeliverOrderAsync(5);
+lastFetchedUid = await SyncAsync("sync 4", lastFetchedUid);
+await ShowExpungedUidIsGoneAsync();
+return 0;
+
 // IMAP on a free port, example.com, one mailbox; every exchange recorded.
-var options = new SurlServerOptions { ListenUrls = { "imap://127.0.0.1:0" }, RecordExchanges = true };
-options.MailDomains.Add("example.com");
-options.Mailboxes.Add("ann@example.com:annpass");
-await using var server = await SurlServer.StartAsync(options);
-string imap = $"{server.BoundUrls[0]}";
-var login = new CurlAuthenticationOptions { UserName = "ann@example.com", Password = "annpass" };
-long lastSequence = 0;
-
-async Task Deliver(int n) => await server.Mail.DeliverAsync("ann@example.com",
-    Encoding.ASCII.GetBytes($"From: shop@example.com\r\nTo: ann@example.com\r\nSubject: Order {n} shipped\r\n\r\nOn its way.\r\n"));
-
-async Task<string> Read(CurlClient client, string path, string? command = null)
+static SurlServerOptions CreateRecordingImapServerOptions()
 {
-    CurlResponse response = await client.SendAsync(
-        new CurlRequest(HttpMethod.Get, imap + path) { Authentication = login, CustomRequest = command }, CancellationToken.None);
+    var options = new SurlServerOptions { ListenUrls = { "imap://127.0.0.1:0" }, RecordExchanges = true };
+    options.MailDomains.Add("example.com");
+    options.Mailboxes.Add($"{Owner}:annpass");
+    return options;
+}
+
+async Task DeliverOrderAsync(int orderNumber)
+{
+    string order = $"From: shop@example.com\r\nTo: {Owner}\r\nSubject: Order {orderNumber} shipped\r\n\r\nOn its way.\r\n";
+    await server.Mail.DeliverAsync(Owner, Encoding.ASCII.GetBytes(order));
+}
+
+// One IMAP request; a custom command, when given, is sent as written in place of the method.
+async Task<string> SendImapAsync(CurlClient client, string path, string? customCommand = null)
+{
+    var request = new CurlRequest(HttpMethod.Get, imapUrl + path) { Authentication = login, CustomRequest = customCommand };
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await using Stream body = response.Body;
-    return (await new StreamReader(body).ReadToEndAsync()).Trim();
+    string answer = await new StreamReader(body).ReadToEndAsync();
+    return answer.Trim();
 }
 
 // The sync client: one connection per sync, so it selects INBOX afresh and sees what came since.
-async Task<long> Sync(string name, long lastUid)
+async Task<long> SyncAsync(string syncName, long lastUid)
 {
-    int before = server.Exchanges.Count;
-    string answer;
-    var fetched = new List<long>();
+    int exchangeCountBefore = server.Exchanges.Count;
+    string searchAnswer;
+    List<long> fetchedUids;
     await using (CurlClient client = CurlClient.Create())
     {
-        answer = await Read(client, "INBOX", $"UID SEARCH UID {lastUid + 1}:*");
-        // * is the largest UID in use, so the answer can hold one already fetched: keep only those above lastUid.
-        foreach (long uid in answer.Split(' ').Skip(2).Select(long.Parse).Where(u => u > lastUid))
-        {
-            await Read(client, $"INBOX;UID={uid}");
-            fetched.Add(uid);
-        }
+        searchAnswer = await SendImapAsync(client, "INBOX", $"UID SEARCH UID {lastUid + 1}:*");
+        fetchedUids = await FetchUidsAboveAsync(client, searchAnswer, lastUid);
     }
 
-    // The test: once surl has ended every exchange it started (each wait at most 10 s), what did the sync ask it to fetch?
-    while (server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded }).Count
-        < server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.ExchangeStarted }).Count)
-    {
-        SurlEvent ended = await server.WaitForEventAsync(
-            new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded, AfterSequence = lastSequence }, TimeSpan.FromSeconds(10));
-        lastSequence = ended.Sequence;
-    }
+    await WaitUntilEveryExchangeHasEndedAsync();
+    string uidFetchesReceived = DescribeUidFetchesSince(exchangeCountBefore);
 
-    string asked = string.Join(" | ", server.Exchanges.Skip(before)
-        .SelectMany(x => Encoding.ASCII.GetString(x.Received).Split("\r\n"))
-        .Where(l => l.Contains(" UID FETCH ")).Select(l => l[(l.IndexOf(' ') + 1)..]));
-    long last = fetched.Count > 0 ? fetched.Max() : lastUid;
-    Console.WriteLine($"{name} (after UID {lastUid}): {answer}; fetched {(fetched.Count > 0 ? string.Join(" ", fetched) : "none")}; last UID {last}");
-    Console.WriteLine($"{name}, surl received: {(asked.Length > 0 ? asked : "no UID FETCH")}");
-    return last;
+    long newLastUid = fetchedUids.Count > 0 ? fetchedUids.Max() : lastUid;
+    string fetchedList = fetchedUids.Count > 0 ? string.Join(" ", fetchedUids) : "none";
+    string receivedList = uidFetchesReceived.Length > 0 ? uidFetchesReceived : "no UID FETCH";
+    Console.WriteLine($"{syncName} (after UID {lastUid}): {searchAnswer}; fetched {fetchedList}; last UID {newLastUid}");
+    Console.WriteLine($"{syncName}, surl received: {receivedList}");
+    return newLastUid;
 }
 
-await Deliver(1);
-await Deliver(2);
-long seen = await Sync("sync 1", 0);
+// * is the largest UID in use, so the answer can hold one already fetched: keep only those above lastUid.
+async Task<List<long>> FetchUidsAboveAsync(CurlClient client, string searchAnswer, long lastUid)
+{
+    IEnumerable<long> newUids = searchAnswer
+        .Split(' ')
+        .Skip(2)
+        .Select(long.Parse)
+        .Where(uid => uid > lastUid);
+    var fetchedUids = new List<long>();
+    foreach (long uid in newUids)
+    {
+        await SendImapAsync(client, $"INBOX;UID={uid}");
+        fetchedUids.Add(uid);
+    }
 
-// Two more orders between syncs. The store lists what is above the last UID, as the test expects it.
-await Deliver(3);
-await Deliver(4);
-SurlMessagePage newer = await server.Mail.ListMessagesAsync("ann@example.com", "INBOX", seen, 100);
-Console.WriteLine($"store above UID {seen}: {string.Join(" ", newer.Messages.Select(m => m.Uid))}");
-seen = await Sync("sync 2", seen);
-seen = await Sync("sync 3", seen);
+    return fetchedUids;
+}
+
+// The test reads the record only once surl has ended every exchange it started; each wait is at most 10 s.
+async Task WaitUntilEveryExchangeHasEndedAsync()
+{
+    while (CountEvents(SurlEventKind.ExchangeEnded) < CountEvents(SurlEventKind.ExchangeStarted))
+    {
+        var nextEndedQuery = new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded, AfterSequence = lastEndedSequence };
+        SurlEvent ended = await server.WaitForEventAsync(nextEndedQuery, TimeSpan.FromSeconds(10));
+        lastEndedSequence = ended.Sequence;
+    }
+}
+
+int CountEvents(SurlEventKind kind) => server.FindEvents(new SurlEventQuery { Kind = kind }).Count;
+
+// What the sync asked surl to fetch: every UID FETCH command it received since the sync began.
+string DescribeUidFetchesSince(int exchangeIndex)
+{
+    IEnumerable<string> uidFetchCommands = server.Exchanges
+        .Skip(exchangeIndex)
+        .SelectMany(exchange => Encoding.ASCII.GetString(exchange.Received).Split("\r\n"))
+        .Where(line => line.Contains(" UID FETCH "))
+        .Select(WithoutTag);
+    return string.Join(" | ", uidFetchCommands);
+}
 
 // UIDNEXT and UIDVALIDITY: STATUS through CustomRequest, and the store's own UidValidity.
-await using (CurlClient client = CurlClient.Create())
+async Task CompareUidValidityWithStoreAsync()
 {
-    string status = await Read(client, "", "STATUS INBOX (UIDNEXT UIDVALIDITY)");
-    uint validity = (await server.Mail.ListMailboxesAsync("ann@example.com")).Single(m => m.Name == "INBOX").UidValidity;
-    Console.WriteLine($"STATUS: UIDNEXT {status.Split(' ')[4]}; UIDVALIDITY equals the store's: {status.Contains($"UIDVALIDITY {validity})")}");
+    await using CurlClient client = CurlClient.Create();
+    string statusAnswer = await SendImapAsync(client, "", "STATUS INBOX (UIDNEXT UIDVALIDITY)");
+    IReadOnlyList<SurlMailboxInfo> mailboxes = await server.Mail.ListMailboxesAsync(Owner);
+    uint storeUidValidity = mailboxes.Single(mailbox => mailbox.Name == "INBOX").UidValidity;
+
+    string uidNext = statusAnswer.Split(' ')[4];
+    bool isSameUidValidity = statusAnswer.Contains($"UIDVALIDITY {storeUidValidity})");
+    Console.WriteLine($"STATUS: UIDNEXT {uidNext}; UIDVALIDITY equals the store's: {isSameUidValidity}");
 }
 
-// Another client deletes message 1; a fifth order arrives. UIDs are not reused; message numbers shift.
-await using (CurlClient client = CurlClient.Create())
+async Task ExpungeMessageOneFromAnotherClientAsync()
 {
-    await Read(client, "INBOX", @"STORE 1 +FLAGS (\Deleted)");
-    Console.WriteLine($"EXPUNGE: {await Read(client, "INBOX", "EXPUNGE")}");
+    await using CurlClient otherClient = CurlClient.Create();
+    await SendImapAsync(otherClient, "INBOX", @"STORE 1 +FLAGS (\Deleted)");
+    string expungeAnswer = await SendImapAsync(otherClient, "INBOX", "EXPUNGE");
+    Console.WriteLine($"EXPUNGE: {expungeAnswer}");
 }
 
-await Deliver(5);
-seen = await Sync("sync 4", seen);
-await using (CurlClient client = CurlClient.Create())
+async Task ShowExpungedUidIsGoneAsync()
 {
-    Console.WriteLine($"URL query INBOX?UID%205:*: {await Read(client, "INBOX?UID%205:*")}");
+    await using CurlClient client = CurlClient.Create();
+    string searchAnswer = await SendImapAsync(client, "INBOX?UID%205:*");
+    Console.WriteLine($"URL query INBOX?UID%205:*: {searchAnswer}");
     try
     {
-        await Read(client, "INBOX;UID=1");
+        await SendImapAsync(client, "INBOX;UID=1");
     }
     catch (CurlException gone)
     {
@@ -109,4 +167,5 @@ await using (CurlClient client = CurlClient.Create())
     }
 }
 
-return 0;
+// An IMAP command line starts with its tag; the command is what follows the first space.
+static string WithoutTag(string commandLine) => commandLine[(commandLine.IndexOf(' ') + 1)..];

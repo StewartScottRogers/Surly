@@ -13,85 +13,144 @@ using Surl.Api;
 
 string scenario = args.Length > 0 ? args[0] : "both";
 
-// Surl.Api reads ConfigFiles in order as -K, then AdditionalArguments as the rest of the command line: so
-// the last word on an option wins. The listen URLs are in code, on port 0; the options are in the files.
-var options = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0", "ftp://127.0.0.1:0" } };
-switch (scenario)
+SurlServer? startedServer = await StartServerOrReportAsync(BuildServerOptions(scenario));
+if (startedServer is null)
 {
-    case "order-matters": Add(options.ConfigFiles, ["test.conf", "base.conf"]); break;
-    case "typo": Add(options.ConfigFiles, ["base.conf", "bad.conf"]); break;
-    default: Add(options.ConfigFiles, ["base.conf", "test.conf"]); break;
-}
-if (scenario == "order-matters") Add(options.AdditionalArguments, ["--directory", "site-b"]);
-if (scenario == "command-line-after-wins") Add(options.AdditionalArguments, ["--directory", "site-c", "--max-filesize", "5"]);
-if (scenario == "property-before-loses") { options.MaxFileSize = 5; Add(options.AdditionalArguments, ["--directory", "site-d"]); }
-if (scenario == "command-line-directory") Add(options.AdditionalArguments, ["--directory", "site-b"]);
-if (scenario == "no-allow-after-the-files") Add(options.AdditionalArguments, ["--directory", "site-e", "--no-allow-uploads"]);
-
-void Add(IList<string> list, string[] words) { foreach (string word in words) list.Add(word); }
-
-SurlServer server;
-try
-{
-    server = await SurlServer.StartAsync(options);
-}
-catch (SurlServerStartException refused)
-{
-    Console.WriteLine($"refused: {refused.ExitCode}, {refused.Lines[0]}");
     return 0;
 }
 
-await using (server)
-await using (CurlClient client = CurlClient.Create())
+await using SurlServer server = startedServer;
+
+await using CurlClient client = CurlClient.Create();
+string httpUrl = server.BoundUrls[0].ToString();
+string ftpUrl = server.BoundUrls[1].ToString();
+string uploadName = scenario + ".txt";
+var tester = new CurlAuthenticationOptions { UserName = "tester", Password = "secret" };
+var second = new CurlAuthenticationOptions { UserName = "second", Password = "pw" };
+byte[] twentyOneBytes = Encoding.ASCII.GetBytes("0123456789abcdefghij\n");
+byte[] eightBytes = Encoding.ASCII.GetBytes("1234567\n");
+
+switch (scenario)
 {
-    string http = server.BoundUrls[0].ToString(), ftp = server.BoundUrls[1].ToString();
-    var tester = new CurlAuthenticationOptions { UserName = "tester", Password = "secret" };
-    byte[] twentyOne = Encoding.ASCII.GetBytes("0123456789abcdefghij\n"), eight = Encoding.ASCII.GetBytes("1234567\n");
+    case "both":
+        Console.WriteLine($"tester: {await GetHelloAsync(tester)}");
+        break;
+    case "second-account":
+        Console.WriteLine($"second: {await GetHelloAsync(second)}");
+        break;
+    case "login-needed":
+        Console.WriteLine($"no login: {await GetHelloAsync(null)}");
+        break;
+    case "later-file-wins" or "order-matters":
+        Console.WriteLine($"21 bytes: {await PutOverHttpAsync(twentyOneBytes)}");
+        break;
+    case "under-the-limit" or "command-line-after-wins" or "property-before-loses" or "no-allow-after-the-files":
+        Console.WriteLine($"8 bytes: {await PutOverHttpAsync(eightBytes)}");
+        break;
+    case "command-line-directory":
+        Console.WriteLine($"hello.txt: {await GetHelloAsync(tester)}");
+        break;
+    case "ftp-limit":
+        Console.WriteLine($"ftp: {await PutOverFtpAsync(twentyOneBytes)}");
+        break;
+    case "ftp-same-directory":
+        Console.WriteLine($"ftp: {await PutOverFtpAsync(eightBytes)}");
+        break;
+}
 
-    // A GET: the body, or the status when it is not 2xx.
-    async Task<string> Get(CurlAuthenticationOptions? login)
+return 0;
+
+// Surl.Api reads ConfigFiles in order as -K, then AdditionalArguments as the rest of the command line: so
+// the last word on an option wins. The listen URLs are in code, on port 0; the options are in the files.
+static SurlServerOptions BuildServerOptions(string scenario)
+{
+    string[] configFiles = scenario switch
     {
-        var request = new CurlRequest(HttpMethod.Get, http + "hello.txt") { Authentication = login };
-        CurlResponse response = await client.SendAsync(request, CancellationToken.None);
-        await using Stream body = response.Body;
-        string text = await new StreamReader(body).ReadToEndAsync();
-        return response.StatusCode == 200 ? text.TrimEnd() : $"status {response.StatusCode}";
+        "order-matters" => ["test.conf", "base.conf"],
+        "typo" => ["base.conf", "bad.conf"],
+        _ => ["base.conf", "test.conf"],
+    };
+    string[] commandLine = scenario switch
+    {
+        "order-matters" or "command-line-directory" => ["--directory", "site-b"],
+        "command-line-after-wins" => ["--directory", "site-c", "--max-filesize", "5"],
+        "property-before-loses" => ["--directory", "site-d"],
+        "no-allow-after-the-files" => ["--directory", "site-e", "--no-allow-uploads"],
+        _ => [],
+    };
+
+    var options = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0", "ftp://127.0.0.1:0" } };
+    foreach (string configFile in configFiles)
+    {
+        options.ConfigFiles.Add(configFile);
     }
 
-    // A PUT over HTTP: the status the server answered.
-    async Task<int> Put(byte[] bytes)
+    foreach (string word in commandLine)
     {
-        var request = new CurlRequest(HttpMethod.Put, http + scenario + ".txt") { Authentication = tester, Body = bytes };
-        CurlResponse response = await client.SendAsync(request, CancellationToken.None);
-        await response.Body.DisposeAsync();
-        return response.StatusCode;
+        options.AdditionalArguments.Add(word);
     }
 
-    switch (scenario)
+    if (scenario == "property-before-loses")
     {
-        case "both": Console.WriteLine($"tester: {await Get(tester)}"); break;
-        case "second-account": Console.WriteLine($"second: {await Get(new CurlAuthenticationOptions { UserName = "second", Password = "pw" })}"); break;
-        case "login-needed": Console.WriteLine($"no login: {await Get(null)}"); break;
-        case "later-file-wins": Console.WriteLine($"21 bytes: {await Put(twentyOne)}"); break;
-        case "under-the-limit": Console.WriteLine($"8 bytes: {await Put(eight)}"); break;
-        case "order-matters": Console.WriteLine($"21 bytes: {await Put(twentyOne)}"); break;
-        case "command-line-after-wins" or "property-before-loses": Console.WriteLine($"8 bytes: {await Put(eight)}"); break;
-        case "command-line-directory": Console.WriteLine($"hello.txt: {await Get(tester)}"); break;
-        case "no-allow-after-the-files": Console.WriteLine($"8 bytes: {await Put(eight)}"); break;
-        case "ftp-limit" or "ftp-same-directory":
-            byte[] bytes = scenario == "ftp-limit" ? twentyOne : eight;
-            try
-            {
-                var upload = new CurlRequest(HttpMethod.Put, ftp + scenario + ".txt") { Authentication = tester, Body = bytes };
-                CurlResponse sent = await client.SendAsync(upload, CancellationToken.None);
-                await sent.Body.DisposeAsync();
-                Console.WriteLine($"ftp: ok, the directory holds {Encoding.ASCII.GetString((await server.Files.ReadAsync("/" + scenario + ".txt")).Bytes.Span).TrimEnd()}");
-            }
-            catch (CurlException e)
-            {
-                Console.WriteLine($"ftp: {e.Code} ({(int)e.Code})");
-            }
-            break;
+        options.MaxFileSize = 5;
+    }
+
+    return options;
+}
+
+// The server, or null after printing why surl refused to start it.
+static async Task<SurlServer?> StartServerOrReportAsync(SurlServerOptions options)
+{
+    try
+    {
+        return await SurlServer.StartAsync(options);
+    }
+    catch (SurlServerStartException refused)
+    {
+        Console.WriteLine($"refused: {refused.ExitCode}, {refused.Lines[0]}");
+        return null;
     }
 }
-return 0;
+
+// A GET of hello.txt: the body, or the status when it is not 200.
+async Task<string> GetHelloAsync(CurlAuthenticationOptions? login)
+{
+    var request = new CurlRequest(HttpMethod.Get, httpUrl + "hello.txt") { Authentication = login };
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+    await using Stream body = response.Body;
+    string bodyText = await new StreamReader(body).ReadToEndAsync();
+    if (response.StatusCode != 200)
+    {
+        return $"status {response.StatusCode}";
+    }
+
+    return bodyText.TrimEnd();
+}
+
+// A PUT over HTTP as tester: the status the server answered.
+async Task<int> PutOverHttpAsync(byte[] bytes)
+{
+    var request = new CurlRequest(HttpMethod.Put, httpUrl + uploadName) { Authentication = tester, Body = bytes };
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+    await response.Body.DisposeAsync();
+    return response.StatusCode;
+}
+
+// A PUT over FTP as tester: what the served directory then holds, or the CurlException's code.
+async Task<string> PutOverFtpAsync(byte[] bytes)
+{
+    try
+    {
+        var upload = new CurlRequest(HttpMethod.Put, ftpUrl + uploadName) { Authentication = tester, Body = bytes };
+        CurlResponse sent = await client.SendAsync(upload, CancellationToken.None);
+        await sent.Body.DisposeAsync();
+    }
+    catch (CurlException failure)
+    {
+        return $"{failure.Code} ({(int)failure.Code})";
+    }
+
+    SurlFileContents storedFile = await server.Files.ReadAsync("/" + uploadName);
+    string storedText = Encoding.ASCII.GetString(storedFile.Bytes.Span).TrimEnd();
+    return $"ok, the directory holds {storedText}";
+}

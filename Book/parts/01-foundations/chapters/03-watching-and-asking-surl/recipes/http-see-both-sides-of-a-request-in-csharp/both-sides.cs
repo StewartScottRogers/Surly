@@ -8,86 +8,133 @@
 #:package Surly.Surl.Api@0.1.16
 #:package Surly.Curl.Api@0.4.0-preview.13
 
+using System.Diagnostics;
 using System.Text;
 using Curl.Api;
 using Curl.Api.Options.Authentication;
 using Surl.Api;
 using Surl.Output;
 
-string mode = args.Length > 0 ? args[0] : "refused";
+string scenario = args.Length > 0 ? args[0] : "refused";
 
 // The server: one account, every exchange recorded, and the verbose log kept in memory.
-var log = new StringWriter();
+var serverLog = new StringWriter();
 var options = new SurlServerOptions
 {
     ListenUrls = { "http://127.0.0.1:0" },
     RecordExchanges = true,
-    AllowUploads = mode == "allowed",
-    Log = TextWriter.Synchronized(log),
+    AllowUploads = scenario == "allowed",
+    Log = TextWriter.Synchronized(serverLog),
     LogLevel = LogLevel.Verbose,
 };
 options.Accounts.Add(new SurlAccount("alice", "s3cret"));
 options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
-var server = await SurlServer.StartAsync(options);
+SurlServer server = await SurlServer.StartAsync(options);
 
-// The client: a PUT of a small file, with a Digest login unless the case says otherwise.
-var request = new CurlRequest(HttpMethod.Put, $"{server.BoundUrl}notes.txt") { Body = "my notes\n"u8.ToArray() };
-if (mode != "no-login")
-{
-    request = request with
-    {
-        Authentication = new CurlAuthenticationOptions { UserName = "alice", Password = "s3cret", HttpAuthentication = HttpAuthenticationMethods.Digest },
-    };
-}
-
+bool shouldLogIn = scenario != "no-login";
+CurlRequest upload = BuildUpload($"{server.BoundUrl}notes.txt", shouldLogIn);
 await using (CurlClient client = CurlClient.Create())
 {
-    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+    CurlResponse response = await client.SendAsync(upload, CancellationToken.None);
     await response.Body.DisposeAsync();
     Console.WriteLine($"PUT /notes.txt: {response.StatusCode} {response.ReasonPhrase}");
 }
 
 // Both sides, from the server's record: each request head received and each status line sent.
-await WaitForEndsAsync();
+await WaitForEveryExchangeToEndAsync(server);
 foreach (SurlExchangeRecord exchange in server.Exchanges)
+{
+    PrintExchangeHeads(exchange);
+}
+
+// Why, from the server's verbose log. Read it once the server has stopped, when the last lines are in.
+await server.StopAsync();
+PrintTellingLogLines(serverLog.ToString());
+
+return 0;
+
+// The client: a PUT of a small file, with a Digest login unless the case says otherwise.
+static CurlRequest BuildUpload(string uploadUrl, bool shouldLogIn)
+{
+    var upload = new CurlRequest(HttpMethod.Put, uploadUrl) { Body = "my notes\n"u8.ToArray() };
+    if (!shouldLogIn)
+    {
+        return upload;
+    }
+
+    var digestLogin = new CurlAuthenticationOptions
+    {
+        UserName = "alice",
+        Password = "s3cret",
+        HttpAuthentication = HttpAuthenticationMethods.Digest,
+    };
+    return upload with { Authentication = digestLogin };
+}
+
+static void PrintExchangeHeads(SurlExchangeRecord exchange)
 {
     Console.WriteLine($"exchange {exchange.ExchangeId}:");
     foreach (SurlExchangeChunk chunk in exchange.Chunks)
     {
-        string[] lines = Encoding.UTF8.GetString(chunk.Bytes.Span).Split("\r\n");
-        bool received = chunk.Direction == SurlExchangeDirection.Received;
-        if (!lines[0].StartsWith(received ? "PUT " : "HTTP/"))
-        {
-            continue;   // a body, not a head
-        }
-
-        // The headers that explain the outcome: the login the client sent, the methods the server allows.
-        IEnumerable<string> telling = lines.Where(l => l.StartsWith("Authorization: ") || l.StartsWith("Allow: "))
-            .Select(l => l.StartsWith("Authorization: ") ? l.Split(',')[0] : l);
-        Console.WriteLine($"  {(received ? "client sent" : "server sent")}: {string.Join(" | ", telling.Prepend(lines[0]))}");
+        PrintChunkIfHead(chunk);
     }
 }
 
-// Why, from the server's verbose log. Read it once the server has stopped.
-await server.StopAsync();
-foreach (string line in log.ToString().Split('\n').Select(l => l.TrimEnd('\r')))
+static void PrintChunkIfHead(SurlExchangeChunk chunk)
 {
-    if (line.Contains("* PUT /notes.txt:") || line.Contains("* Login ") || line.Contains("< Authorization:"))
+    string[] chunkLines = Encoding.UTF8.GetString(chunk.Bytes.Span).Split("\r\n");
+    bool wasReceived = chunk.Direction == SurlExchangeDirection.Received;
+    string headStart = wasReceived ? "PUT " : "HTTP/";
+    bool isHead = chunkLines[0].StartsWith(headStart);
+    if (!isHead)
     {
-        Console.WriteLine($"log: {line}");
+        return;
+    }
+
+    IEnumerable<string> summary = TellingHeaders(chunkLines).Prepend(chunkLines[0]);
+    string side = wasReceived ? "client sent" : "server sent";
+    Console.WriteLine($"  {side}: {string.Join(" | ", summary)}");
+}
+
+// The headers that explain the outcome: the login the client sent, cut at its first comma,
+// and the methods the server allows.
+static IEnumerable<string> TellingHeaders(string[] chunkLines) =>
+    chunkLines
+        .Where(headLine => headLine.StartsWith("Authorization: ") || headLine.StartsWith("Allow: "))
+        .Select(headLine => headLine.StartsWith("Authorization: ") ? headLine.Split(',')[0] : headLine);
+
+static void PrintTellingLogLines(string logText)
+{
+    IEnumerable<string> tellingLines = logText
+        .Split('\n')
+        .Select(logLine => logLine.TrimEnd('\r'))
+        .Where(IsTellingLogLine);
+    foreach (string logLine in tellingLines)
+    {
+        Console.WriteLine($"log: {logLine}");
     }
 }
 
-return 0;
+static bool IsTellingLogLine(string logLine) =>
+    logLine.Contains("* PUT /notes.txt:")
+    || logLine.Contains("* Login ")
+    || logLine.Contains("< Authorization:");
 
 // The server records an exchange a moment after the client has gone, so wait (at most 10 s) until
 // every exchange it started has ended before reading the record.
-async Task WaitForEndsAsync()
+static async Task WaitForEveryExchangeToEndAsync(SurlServer server)
 {
-    var started = new SurlEventQuery { Kind = SurlEventKind.ExchangeStarted };
-    var ended = new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded };
-    for (var waited = System.Diagnostics.Stopwatch.StartNew(); server.FindEvents(ended).Count < server.FindEvents(started).Count && waited.Elapsed.TotalSeconds < 10;)
+    var startedQuery = new SurlEventQuery { Kind = SurlEventKind.ExchangeStarted };
+    var endedQuery = new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded };
+    Stopwatch waited = Stopwatch.StartNew();
+    while (waited.Elapsed.TotalSeconds < 10)
     {
+        bool hasEveryExchangeEnded = server.FindEvents(endedQuery).Count >= server.FindEvents(startedQuery).Count;
+        if (hasEveryExchangeEnded)
+        {
+            return;
+        }
+
         await Task.Delay(100);
     }
 }

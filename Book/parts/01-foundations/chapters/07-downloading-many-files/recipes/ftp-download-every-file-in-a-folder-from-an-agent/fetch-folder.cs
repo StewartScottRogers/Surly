@@ -14,102 +14,160 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "pub";
+string scenario = args.Length > 0 ? args[0] : "pub";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
+
+bool shouldListDirectories = scenario != "refused";
+(string serverId, string serverUrl) = await StartFtpServerAsync(surl, shouldListDirectories);
+
+switch (scenario)
 {
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
+    case "pub":
+        return await DownloadFolderAsync("pub");
+    case "sub":
+        return await DownloadFolderAsync("pub/archive");
+    case "refused":
+        (int listingExitCode, _) = await RunCurlAsync("-s", "-l", $"{serverUrl}pub/");
+        Console.WriteLine($"listing: exit {listingExitCode}");
+        return 0;
+    default:
+        string path = PathAskedForAsAFile(scenario);
+        (int fetchExitCode, _) = await RunCurlAsync("-s", $"{serverUrl}{path}");
+        Console.WriteLine($"{Path.GetFileName(path)}: exit {fetchExitCode}");
+        return 0;
+}
+
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
 {
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
 
 // surl-mcp: an anonymous FTP server that lists folders (unless this run leaves that out), holding a
 // folder of three files, a subfolder and a dot file.
-var surlArguments = new List<string> { "--allow-anonymous" };
-if (which != "refused")
+static async Task<(string ServerId, string ServerUrl)> StartFtpServerAsync(McpClient surl, bool shouldListDirectories)
 {
-    surlArguments.Add("--list-directories");
-}
+    var surlArguments = new List<string> { "--allow-anonymous" };
+    if (shouldListDirectories)
+    {
+        surlArguments.Add("--list-directories");
+    }
 
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
-{
-    ["listen_urls"] = new[] { "ftp://127.0.0.1:0" },
-    ["arguments"] = surlArguments,
-    ["files"] = new Dictionary<string, string>
+    var textByPath = new Dictionary<string, string>
     {
         ["pub/a.txt"] = "alpha\n",
         ["pub/b.txt"] = "bravo\n",
         ["pub/c.txt"] = "charlie\n",
         ["pub/.hidden"] = "not served\n",
         ["pub/archive/old.txt"] = "from last year\n",
-    },
-});
-string serverId = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+    };
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "ftp://127.0.0.1:0" },
+        ["arguments"] = surlArguments,
+        ["files"] = textByPath,
+    });
 
-switch (which)
-{
-    case "pub":
-        return await Download("pub");
-    case "sub":
-        return await Download("pub/archive");
-    case "refused":
-        (int code, string _) = await Curl("-s", "-l", $"{url}pub/");
-        Console.WriteLine($"listing: exit {code}");
-        return 0;
-    default:
-        string path = which switch { "folder" => "pub/archive", "hidden" => "pub/.hidden", _ => "pub/gone.txt" };
-        (int failed, string _) = await Curl("-s", $"{url}{path}");
-        Console.WriteLine($"{Path.GetFileName(path)}: exit {failed}");
-        return 0;
+    JsonElement server = started.StructuredContent!.Value;
+    string serverId = server.GetProperty("server_id").GetString()!;
+    string serverUrl = server.GetProperty("bound_urls")[0].GetString()!;
+    return (serverId, serverUrl);
 }
 
+static string PathAskedForAsAFile(string scenario) => scenario switch
+{
+    "folder" => "pub/archive",
+    "hidden" => "pub/.hidden",
+    _ => "pub/gone.txt",
+};
+
 // One curl-mcp call: the exit code and what curl wrote to standard output. curl-mcp answers in text, as JSON.
-async Task<(int Code, string Out)> Curl(params string[] curlArguments)
+async Task<(int ExitCode, string StandardOutput)> RunCurlAsync(params string[] curlArguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
-    JsonElement answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    return (answer.GetProperty("exitCode").GetInt32(), answer.GetProperty("standardOutput").GetProperty("content").GetString()!.Replace("\r", ""));
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    JsonElement answer = JsonDocument.Parse(answerText).RootElement;
+
+    int exitCode = answer.GetProperty("exitCode").GetInt32();
+    string standardOutput = answer.GetProperty("standardOutput").GetProperty("content").GetString()!;
+    return (exitCode, standardOutput.Replace("\r", ""));
 }
 
 // List the folder twice, for the names and for the types, skip the subfolders, fetch each file into
 // the root, and compare it with what surl-mcp holds.
-async Task<int> Download(string folder)
+async Task<int> DownloadFolderAsync(string folder)
 {
-    // -l: names only, in order. Without it: the long listing, where a folder's line starts with d.
-    string[] names = (await Curl("-s", "-l", $"{url}{folder}/")).Out.Split('\n', StringSplitOptions.RemoveEmptyEntries);
-    string[] folders = (await Curl("-s", $"{url}{folder}/")).Out.Split('\n', StringSplitOptions.RemoveEmptyEntries)
-        .Where(line => line.StartsWith('d')).Select(line => line[(line.LastIndexOf(' ') + 1)..]).ToArray();
+    string[] names = await ListNamesAsync(folder);
+    string[] subfolders = await ListSubfoldersAsync(folder);
     Console.WriteLine($"listing: {string.Join(" ", names)}");
-    Console.WriteLine($"folders: {string.Join(" ", folders)}");
+    Console.WriteLine($"folders: {string.Join(" ", subfolders)}");
 
-    bool allSame = true;
+    bool areAllIdentical = true;
     foreach (string name in names)
     {
-        if (folders.Contains(name))
+        if (subfolders.Contains(name))
         {
             Console.WriteLine($"skip {name}/");
             continue;
         }
 
-        (int code, string _) = await Curl("-s", "--create-dirs", "-o", $"out/{folder}/{name}", $"{url}{folder}/{name}");
-        CallToolResult held = await surl.CallToolAsync("read_file", new Dictionary<string, object?>
-        {
-            ["server_id"] = serverId,
-            ["path"] = $"/{folder}/{name}",
-        });
-        string served = held.StructuredContent!.Value.GetProperty("text").GetString()!;
-        string local = File.ReadAllText($"out/{folder}/{name}");
-        allSame &= local == served;
-        Console.WriteLine($"get {name}: exit {code}, {(local == served ? "identical to the server's" : "DIFFERENT from the server's")}");
+        areAllIdentical &= await DownloadAndCompareAsync(folder, name);
     }
 
-    Console.WriteLine($"in out/{folder}: {string.Join(" ", Directory.GetFiles($"out/{folder}").Select(Path.GetFileName).Order())}");
-    return allSame ? 0 : 1;
+    IEnumerable<string?> savedNames = Directory.GetFiles($"out/{folder}")
+        .Select(Path.GetFileName)
+        .Order();
+    Console.WriteLine($"in out/{folder}: {string.Join(" ", savedNames)}");
+    return areAllIdentical ? 0 : 1;
+}
+
+// -l: names only, in order.
+async Task<string[]> ListNamesAsync(string folder)
+{
+    (_, string listing) = await RunCurlAsync("-s", "-l", $"{serverUrl}{folder}/");
+    return listing.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+}
+
+// Without -l: the long listing, where a folder's line starts with d and ends with its name.
+async Task<string[]> ListSubfoldersAsync(string folder)
+{
+    (_, string listing) = await RunCurlAsync("-s", $"{serverUrl}{folder}/");
+    return listing
+        .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+        .Where(line => line.StartsWith('d'))
+        .Select(line => line[(line.LastIndexOf(' ') + 1)..])
+        .ToArray();
+}
+
+async Task<bool> DownloadAndCompareAsync(string folder, string name)
+{
+    string localPath = $"out/{folder}/{name}";
+    (int exitCode, _) = await RunCurlAsync("-s", "--create-dirs", "-o", localPath, $"{serverUrl}{folder}/{name}");
+
+    string servedText = await ReadServedFileAsync($"/{folder}/{name}");
+    string localText = File.ReadAllText(localPath);
+    bool isIdentical = localText == servedText;
+
+    string verdict = isIdentical ? "identical to the server's" : "DIFFERENT from the server's";
+    Console.WriteLine($"get {name}: exit {exitCode}, {verdict}");
+    return isIdentical;
+}
+
+async Task<string> ReadServedFileAsync(string path)
+{
+    CallToolResult held = await surl.CallToolAsync("read_file", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["path"] = path,
+    });
+    return held.StructuredContent!.Value.GetProperty("text").GetString()!;
 }

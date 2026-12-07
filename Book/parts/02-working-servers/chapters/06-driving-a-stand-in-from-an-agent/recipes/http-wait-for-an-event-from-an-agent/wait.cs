@@ -16,93 +16,151 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "solution";
+string scenario = args.Length > 0 ? args[0] : "solution";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
-// An HTTP server that takes uploads from alice, with an uploads folder to write into.
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
-{
-    ["listen_urls"] = new[] { "http://127.0.0.1:0" },
-    ["arguments"] = new[] { "--allow-uploads", "--user", "alice:secret" },
-    ["files"] = new Dictionary<string, string> { ["uploads/README.txt"] = "Reports go here.\n" },
-});
-string server = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+(string serverId, string serverUrl) = await StartUploadServerAsync(surl);
 
-switch (which)
+switch (scenario)
 {
     case "solution":
-        await Upload("--digest");
-        Console.WriteLine(await Wait(new() { ["store"] = "content", ["name"] = "/uploads", ["timeout_ms"] = 5000 }));
+        await UploadThenWaitForChangeAsync(surl, curl, serverId, serverUrl, "/uploads", 5000);
         break;
     case "wait-first":
-        // The wait is sent first and answers when the upload's write happens.
-        Task<string> waiting = Wait(new() { ["store"] = "content", ["name"] = "/uploads", ["timeout_ms"] = 5000 });
-        await Upload("--digest");
-        Console.WriteLine(await waiting);
+        await WaitWhileUploadingAsync(surl, curl, serverId, serverUrl);
         break;
     case "nothing-yet":
-        Console.WriteLine(await Wait(new() { ["store"] = "content", ["name"] = "/reports", ["timeout_ms"] = 200 }));
+        await WaitForChangeAsync(surl, serverId, serverUrl, "/reports", 200);
         break;
     case "whole-segments":
-        await Upload("--digest");
-        Console.WriteLine(await Wait(new() { ["store"] = "content", ["name"] = "/upload", ["timeout_ms"] = 200 }));
+        await UploadThenWaitForChangeAsync(surl, curl, serverId, serverUrl, "/upload", 200);
         break;
     case "by-kind":
-        await Upload("--digest");
-        Console.WriteLine(await Wait(new() { ["kinds"] = new[] { "login_judged" }, ["timeout_ms"] = 5000 }));
+        await UploadThenWaitForLoginAsync(surl, curl, serverId, serverUrl);
         break;
     case "the-whole-story":
-        await Upload("--digest");
-        // The server records the exchange's end a moment after curl has its answer: wait for it, with a bound.
-        await Wait(new() { ["kinds"] = new[] { "exchange_ended" }, ["timeout_ms"] = 10000 });
-        await GetEvents(new());
+        await UploadThenGetAllEventsAsync(surl, curl, serverId, serverUrl);
         break;
     case "a-page-at-a-time":
-        await Upload("--digest");
-        await GetEvents(new() { ["max_events"] = 1 });
+        await UploadThenGetOneEventAsync(surl, curl, serverId, serverUrl);
         break;
     case "timeout-bounds":
-        Console.WriteLine(await Wait(new() { ["timeout_ms"] = 70000 }));
+        await WaitBeyondTheBoundAsync(surl, serverId, serverUrl);
         break;
     case "no-password-in-clear":
-        await Upload();
+        await UploadAsync(curl, serverUrl);
         break;
     default:
-        Console.Error.WriteLine($"unknown case {which}");
+        Console.Error.WriteLine($"unknown case {scenario}");
         return 2;
 }
 
 return 0;
 
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
+{
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
+
+// An HTTP server that takes uploads from alice, with an uploads folder to write into.
+static async Task<(string ServerId, string ServerUrl)> StartUploadServerAsync(McpClient surl)
+{
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "http://127.0.0.1:0" },
+        ["arguments"] = new[] { "--allow-uploads", "--user", "alice:secret" },
+        ["files"] = new Dictionary<string, string> { ["uploads/README.txt"] = "Reports go here.\n" },
+    });
+    JsonElement answer = started.StructuredContent!.Value;
+    string serverId = answer.GetProperty("server_id").GetString()!;
+    string serverUrl = answer.GetProperty("bound_urls")[0].GetString()!;
+    return (serverId, serverUrl);
+}
+
+static async Task UploadThenWaitForChangeAsync(McpClient surl, McpClient curl, string serverId, string serverUrl, string path, int timeoutMs)
+{
+    await UploadAsync(curl, serverUrl, "--digest");
+    await WaitForChangeAsync(surl, serverId, serverUrl, path, timeoutMs);
+}
+
+static async Task WaitForChangeAsync(McpClient surl, string serverId, string serverUrl, string path, int timeoutMs)
+{
+    var filters = new Dictionary<string, object?> { ["store"] = "content", ["name"] = path, ["timeout_ms"] = timeoutMs };
+    Console.WriteLine(await WaitForEventAsync(surl, serverId, serverUrl, filters));
+}
+
+// The wait is sent first and answers when the upload's write happens.
+static async Task WaitWhileUploadingAsync(McpClient surl, McpClient curl, string serverId, string serverUrl)
+{
+    var filters = new Dictionary<string, object?> { ["store"] = "content", ["name"] = "/uploads", ["timeout_ms"] = 5000 };
+    Task<string> waiting = WaitForEventAsync(surl, serverId, serverUrl, filters);
+    await UploadAsync(curl, serverUrl, "--digest");
+    Console.WriteLine(await waiting);
+}
+
+static async Task UploadThenWaitForLoginAsync(McpClient surl, McpClient curl, string serverId, string serverUrl)
+{
+    await UploadAsync(curl, serverUrl, "--digest");
+    var filters = new Dictionary<string, object?> { ["kinds"] = new[] { "login_judged" }, ["timeout_ms"] = 5000 };
+    Console.WriteLine(await WaitForEventAsync(surl, serverId, serverUrl, filters));
+}
+
+static async Task UploadThenGetAllEventsAsync(McpClient surl, McpClient curl, string serverId, string serverUrl)
+{
+    await UploadAsync(curl, serverUrl, "--digest");
+    // The server records the exchange's end a moment after curl has its answer: wait for it, with a bound.
+    var endFilters = new Dictionary<string, object?> { ["kinds"] = new[] { "exchange_ended" }, ["timeout_ms"] = 10000 };
+    await WaitForEventAsync(surl, serverId, serverUrl, endFilters);
+    await GetEventsAsync(surl, serverId, serverUrl, new Dictionary<string, object?>());
+}
+
+static async Task UploadThenGetOneEventAsync(McpClient surl, McpClient curl, string serverId, string serverUrl)
+{
+    await UploadAsync(curl, serverUrl, "--digest");
+    await GetEventsAsync(surl, serverId, serverUrl, new Dictionary<string, object?> { ["max_events"] = 1 });
+}
+
+static async Task WaitBeyondTheBoundAsync(McpClient surl, string serverId, string serverUrl)
+{
+    var filters = new Dictionary<string, object?> { ["timeout_ms"] = 70000 };
+    Console.WriteLine(await WaitForEventAsync(surl, serverId, serverUrl, filters));
+}
+
 // The curl tool runs curl's own arguments: -T uploads report.txt, a file in this folder, with a PUT.
 // -o writes the reply's body to reply.txt, so standard output holds only the -w status.
-async Task Upload(params string[] how)
+static async Task UploadAsync(McpClient curl, string serverUrl, params string[] authenticationOptions)
 {
-    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
-    {
-        ["args"] = new[] { "-s" }.Concat(how).Concat(new[] { "-u", "alice:secret", "-T", "report.txt", "-o", "reply.txt", "-w", "%{http_code}", url + "uploads/report.txt" }).ToArray(),
-    });
+    string[] curlArguments =
+    [
+        "-s",
+        .. authenticationOptions,
+        "-u", "alice:secret",
+        "-T", "report.txt",
+        "-o", "reply.txt",
+        "-w", "%{http_code}",
+        serverUrl + "uploads/report.txt",
+    ];
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
     using JsonDocument answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);
-    Console.WriteLine($"curl exit {answer.RootElement.GetProperty("exitCode")}, status {answer.RootElement.GetProperty("standardOutput").GetProperty("content").GetString()}");
+    JsonElement exitCode = answer.RootElement.GetProperty("exitCode");
+    string? status = answer.RootElement.GetProperty("standardOutput").GetProperty("content").GetString();
+    Console.WriteLine($"curl exit {exitCode}, status {status}");
 }
 
 // wait_for_event answers the first event that matches, or timed_out true when none comes in time.
-async Task<string> Wait(Dictionary<string, object?> filters)
+static async Task<string> WaitForEventAsync(McpClient surl, string serverId, string serverUrl, Dictionary<string, object?> filters)
 {
-    filters["server_id"] = server;
+    filters["server_id"] = serverId;
     CallToolResult result = await surl.CallToolAsync("wait_for_event", filters);
     if (result.IsError == true)
     {
@@ -110,26 +168,55 @@ async Task<string> Wait(Dictionary<string, object?> filters)
     }
 
     JsonElement answer = result.StructuredContent!.Value;
-    return answer.TryGetProperty("event", out JsonElement e) ? "wait_for_event: " + Describe(e) : $"wait_for_event: {answer.GetRawText()}";
+    if (answer.TryGetProperty("event", out JsonElement serverEvent))
+    {
+        return "wait_for_event: " + DescribeEvent(serverEvent, serverUrl);
+    }
+
+    return $"wait_for_event: {answer.GetRawText()}";
 }
 
 // get_events answers the events kept, oldest first, a page at a time.
-async Task GetEvents(Dictionary<string, object?> filters)
+static async Task GetEventsAsync(McpClient surl, string serverId, string serverUrl, Dictionary<string, object?> filters)
 {
-    filters["server_id"] = server;
+    filters["server_id"] = serverId;
     CallToolResult result = await surl.CallToolAsync("get_events", filters);
-    foreach (JsonElement e in result.StructuredContent!.Value.GetProperty("events").EnumerateArray())
+    JsonElement answer = result.StructuredContent!.Value;
+    foreach (JsonElement serverEvent in answer.GetProperty("events").EnumerateArray())
     {
-        Console.WriteLine("get_events: " + Describe(e));
+        Console.WriteLine("get_events: " + DescribeEvent(serverEvent, serverUrl));
     }
 
-    Console.WriteLine($"get_events: has_more {result.StructuredContent!.Value.GetProperty("has_more").GetRawText()}");
+    Console.WriteLine($"get_events: has_more {answer.GetProperty("has_more").GetRawText()}");
 }
 
 // An event's fields, leaving out those that differ from run to run: its sequence number, its time,
 // the client's port and the byte counts. listen_url is shown as "url" when it is the server's own.
-string Describe(JsonElement e) => string.Join(" ", e.EnumerateObject()
-    .Where(p => p.Name is not ("sequence" or "at" or "client" or "received_byte_count" or "sent_byte_count"))
-    .Select(p => p.Name == "listen_url" && p.Value.GetString() == url ? "listen_url=url" : $"{p.Name}={Text(p.Value)}"));
+static string DescribeEvent(JsonElement serverEvent, string serverUrl)
+{
+    IEnumerable<string> fields = serverEvent.EnumerateObject()
+        .Where(field => !DiffersFromRunToRun(field.Name))
+        .Select(field => DescribeField(field, serverUrl));
+    return string.Join(" ", fields);
+}
 
-string Text(JsonElement value) => value.ValueKind == JsonValueKind.String ? value.GetString()! : value.GetRawText();
+static bool DiffersFromRunToRun(string fieldName)
+{
+    return fieldName is "sequence" or "at" or "client" or "received_byte_count" or "sent_byte_count";
+}
+
+static string DescribeField(JsonProperty field, string serverUrl)
+{
+    bool isServersOwnUrl = field.Name == "listen_url" && field.Value.GetString() == serverUrl;
+    if (isServersOwnUrl)
+    {
+        return "listen_url=url";
+    }
+
+    return $"{field.Name}={FormatValue(field.Value)}";
+}
+
+static string FormatValue(JsonElement value)
+{
+    return value.ValueKind == JsonValueKind.String ? value.GetString()! : value.GetRawText();
+}

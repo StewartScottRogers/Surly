@@ -23,56 +23,31 @@ using Curl.Api.Errors;
 using Surl.Api;
 using Surl.Protocol.Abstractions;
 
-string which = args.Length > 0 ? args[0] : "solution";
+const string KitchenTopic = "sensors/kitchen/temp";
+const string HallTopic = "sensors/hall/temp";
+const string MisspeltHallTopic = "sensors/hall/temprature";
+
+string scenario = args.Length > 0 ? args[0] : "solution";
 
 // The broker: it keeps what is published under sensors/ and lets a client in with no login. RecordExchanges
 // makes it record each client's exchange, which is what the test waits for.
 var options = new SurlServerOptions
 {
     ListenUrls = { "mqtt://127.0.0.1:0" },
-    AllowAnonymous = which != "closed",
+    AllowAnonymous = scenario != "closed",
     RecordExchanges = true,
 };
-if (which != "no-filter")
+if (scenario != "no-filter")
 {
     options.Topics.Add("sensors/#;retain");
 }
 
-await using var server = await SurlServer.StartAsync(options);
+await using SurlServer server = await SurlServer.StartAsync(options);
 long lastSequence = 0;
 
 try
 {
-    switch (which)
-    {
-        case "nothing":
-            return Check("sensors/hall/temp", "19.0", await Kept("sensors/hall/temp"));
-        case "misspelt":
-        case "misspelt-kept":
-            await App("sensors/hall/temprature", "19.0");
-            return which == "misspelt"
-                ? Check("sensors/hall/temp", "19.0", await Kept("sensors/hall/temp"))
-                : Check("sensors/hall/temprature", "19.0", await Kept("sensors/hall/temprature"));
-        case "outside":
-            await App("lab/kitchen/temp", "21.5");
-            return Check("lab/kitchen/temp", "21.5", await Kept("lab/kitchen/temp"));
-        case "replaced":
-        case "earlier":
-            await App("sensors/kitchen/temp", "21.5");
-            await App("sensors/kitchen/temp", "22.0");
-            return Check("sensors/kitchen/temp", which == "replaced" ? "22.0" : "21.5", await Kept("sensors/kitchen/temp"));
-        default:
-            // The app under test: one publish, as the app's own client would send it.
-            await App("sensors/kitchen/temp", "21.5");
-            string expected = which == "wrong" ? "22.0" : "21.5";
-            int result = Check("sensors/kitchen/temp", expected, await Kept("sensors/kitchen/temp"));
-            if (which == "twice")
-            {
-                result |= Check("sensors/kitchen/temp", expected, await Kept("sensors/kitchen/temp"));
-            }
-
-            return result;
-    }
+    return await RunScenario();
 }
 catch (CurlException refused)
 {
@@ -81,39 +56,89 @@ catch (CurlException refused)
     return (int)refused.Code;
 }
 
+async Task<int> RunScenario()
+{
+    switch (scenario)
+    {
+        case "nothing":
+            return await Check(HallTopic, "19.0");
+        case "misspelt":
+            await AppPublishes(MisspeltHallTopic, "19.0");
+            return await Check(HallTopic, "19.0");
+        case "misspelt-kept":
+            await AppPublishes(MisspeltHallTopic, "19.0");
+            return await Check(MisspeltHallTopic, "19.0");
+        case "outside":
+            await AppPublishes("lab/kitchen/temp", "21.5");
+            return await Check("lab/kitchen/temp", "21.5");
+        case "replaced":
+            await AppPublishes(KitchenTopic, "21.5");
+            await AppPublishes(KitchenTopic, "22.0");
+            return await Check(KitchenTopic, "22.0");
+        case "earlier":
+            await AppPublishes(KitchenTopic, "21.5");
+            await AppPublishes(KitchenTopic, "22.0");
+            return await Check(KitchenTopic, "21.5");
+        case "wrong":
+            await AppPublishes(KitchenTopic, "21.5");
+            return await Check(KitchenTopic, "22.0");
+        case "twice":
+            await AppPublishes(KitchenTopic, "21.5");
+            int firstCheck = await Check(KitchenTopic, "21.5");
+            int secondCheck = await Check(KitchenTopic, "21.5");
+            return firstCheck | secondCheck;
+        default:
+            // The app under test: one publish, as the app's own client would send it.
+            await AppPublishes(KitchenTopic, "21.5");
+            return await Check(KitchenTopic, "21.5");
+    }
+}
+
 // The app: Curl.Api publishes with the retain flag clear, as `curl -d` does. A publish at QoS 0 gets no answer, so
 // SendAsync can return before the broker has applied it; the test waits for the broker to record the end of that
 // exchange, with a bound that only a failure reaches, and never sleeps.
-async Task App(string topic, string reading)
+async Task AppPublishes(string topic, string reading)
 {
+    var publish = new CurlRequest(HttpMethod.Post, $"{server.BoundUrl}{topic}")
+    {
+        Body = CurlContent.FromBytes(Encoding.UTF8.GetBytes(reading)),
+    };
+
     await using CurlClient client = CurlClient.Create();
-    var publish = new CurlRequest(HttpMethod.Post, $"{server.BoundUrl}{topic}") { Body = CurlContent.FromBytes(Encoding.UTF8.GetBytes(reading)) };
     CurlResponse sent = await client.SendAsync(publish, CancellationToken.None);
     await sent.Body.DisposeAsync();
-    SurlEvent ended = await server.WaitForEventAsync(
-        new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded, AfterSequence = lastSequence }, TimeSpan.FromSeconds(10));
+
+    var nextExchangeEnded = new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded, AfterSequence = lastSequence };
+    SurlEvent ended = await server.WaitForEventAsync(nextExchangeEnded, TimeSpan.FromSeconds(10));
     lastSequence = ended.Sequence;
 }
 
 // What the broker holds for a topic, read from its store with no client and no login: null when nothing is kept.
-async Task<string?> Kept(string topic)
+async Task<string?> KeptReading(string topic)
 {
     SurlRetainedMessage? kept = await server.Messages.ReadRetainedAsync(topic, CancellationToken.None);
-    return kept is null ? null : $"{Encoding.UTF8.GetString(kept.Payload.Span)} at QoS {kept.QualityOfService}";
+    if (kept is null)
+    {
+        return null;
+    }
+
+    string reading = Encoding.UTF8.GetString(kept.Payload.Span);
+    return $"{reading} at QoS {kept.QualityOfService}";
 }
 
 // The test's assertion: 0 when the broker holds the expected reading, 1 with a message that names what it holds.
-static int Check(string topic, string expected, string? kept)
+async Task<int> Check(string topic, string expectedReading)
 {
+    string? kept = await KeptReading(topic);
     if (kept is null)
     {
         Console.WriteLine($"FAIL: nothing kept on {topic}");
         return 1;
     }
 
-    if (kept != $"{expected} at QoS 0")
+    if (kept != $"{expectedReading} at QoS 0")
     {
-        Console.WriteLine($"FAIL: {topic} is {kept}, expected {expected}");
+        Console.WriteLine($"FAIL: {topic} is {kept}, expected {expectedReading}");
         return 1;
     }
 

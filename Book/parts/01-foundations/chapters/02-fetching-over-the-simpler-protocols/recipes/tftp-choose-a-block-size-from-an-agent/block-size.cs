@@ -10,120 +10,194 @@
 //   transfer   the transfer tool, which has no TFTP option
 #:package ModelContextProtocol.Core@2.4.0
 
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "fetch";
+const int DataOpcode = 3;
+const int ErrorOpcode = 5;
+
+string scenario = args.Length > 0 ? args[0] : "fetch";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
-// surl-mcp: a TFTP server on a free UDP port. The file is binary, so it goes in files_base64.
-byte[] image = RandomNumberGenerator.GetBytes(3000);
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
-{
-    ["listen_urls"] = new[] { "tftp://127.0.0.1:0" },
-    ["files_base64"] = new Dictionary<string, string> { ["big.bin"] = Convert.ToBase64String(image) },
-});
-string serverId = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string root = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+byte[] fileImage = RandomNumberGenerator.GetBytes(3000);
+JsonElement startedServer = await StartServerWithFileAsync(surl, fileImage);
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string serverUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 
-if (which == "transfer")
+if (scenario == "transfer")
 {
-    // transfer takes no TFTP options: the block size is whatever curl asks for by default.
-    CallToolResult transferred = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = root + "big.bin" });
-    JsonElement answer = JsonDocument.Parse(transferred.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    Console.WriteLine($"statusCode: {answer.GetProperty("statusCode")}");
-    Console.WriteLine($"bytes: {Convert.FromBase64String(answer.GetProperty("body").GetProperty("content").GetString()!).Length}");
-    Console.WriteLine($"request: {Describe(await Datagram(0))}");
+    await FetchWithTransferToolAsync(curl, serverUrl);
+    List<JsonElement> transferChunks = await ReadChunksAsync(surl, serverId);
+    Console.WriteLine($"request: {Describe(DecodeDatagram(transferChunks[0]))}");
     return 0;
 }
 
-// curl-mcp: the curl tool with the block-size option the case calls for. -v puts curl's trace in standardError.
-string[] options = which switch
+string fileName = scenario == "missing" ? "nope.bin" : "big.bin";
+await FetchWithCurlToolAsync(curl, serverUrl + fileName, ChooseBlockSizeOptions(scenario), fileImage);
+
+// surl-mcp: what the server received and sent, datagram by datagram.
+List<JsonElement> chunks = await ReadChunksAsync(surl, serverId);
+Console.WriteLine($"request: {Describe(DecodeDatagram(chunks[0]))}");
+Console.WriteLine($"reply: {Describe(DecodeDatagram(chunks[1]))}");
+int dataBlockCount = chunks
+    .Where(chunk => chunk.GetProperty("direction").GetString() == "sent")
+    .Count(chunk => DecodeDatagram(chunk)[1] == DataOpcode);
+Console.WriteLine($"data blocks: {dataBlockCount}");
+return 0;
+
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
+{
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
+
+// surl-mcp: a TFTP server on a free UDP port. The file is binary, so it goes in files_base64.
+static async Task<JsonElement> StartServerWithFileAsync(McpClient surl, byte[] fileImage)
+{
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "tftp://127.0.0.1:0" },
+        ["files_base64"] = new Dictionary<string, string> { ["big.bin"] = Convert.ToBase64String(fileImage) },
+    });
+    return started.StructuredContent!.Value;
+}
+
+// transfer takes no TFTP options: the block size is whatever curl asks for by default.
+static async Task FetchWithTransferToolAsync(McpClient curl, string serverUrl)
+{
+    CallToolResult transferred = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = serverUrl + "big.bin" });
+    JsonElement answer = ReadJsonAnswer(transferred);
+    string bodyBase64 = answer.GetProperty("body").GetProperty("content").GetString()!;
+    Console.WriteLine($"statusCode: {answer.GetProperty("statusCode")}");
+    Console.WriteLine($"bytes: {Convert.FromBase64String(bodyBase64).Length}");
+}
+
+static string[] ChooseBlockSizeOptions(string scenario) => scenario switch
 {
     "default" => [],
     "none" => ["--tftp-no-options"],
     "large" => ["--tftp-blksize", "70000"],
     _ => ["--tftp-blksize", "1024"],
 };
-CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
+
+// curl-mcp: the curl tool with the block-size option the case calls for. -v puts curl's trace in standardError.
+static async Task FetchWithCurlToolAsync(McpClient curl, string fileUrl, string[] blockSizeOptions, byte[] fileImage)
 {
-    ["args"] = new[] { "-v", "-o", "copy.bin" }.Concat(options).Append(root + (which == "missing" ? "nope.bin" : "big.bin")).ToArray(),
-});
-JsonElement ran = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-Console.WriteLine($"exit: {ran.GetProperty("exitCode")}");
-if (ran.GetProperty("exitCode").GetInt32() != 0)
-{
-    Console.WriteLine(ran.GetProperty("failure").GetProperty("text").GetString()!.Split('\n').Last());
+    string[] curlArguments = new[] { "-v", "-o", "copy.bin" }
+        .Concat(blockSizeOptions)
+        .Append(fileUrl)
+        .ToArray();
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
+    JsonElement answer = ReadJsonAnswer(result);
+
+    int exitCode = answer.GetProperty("exitCode").GetInt32();
+    Console.WriteLine($"exit: {exitCode}");
+    if (exitCode != 0)
+    {
+        string failureText = answer.GetProperty("failure").GetProperty("text").GetString()!;
+        Console.WriteLine(failureText.Split('\n').Last());
+        return;
+    }
+
+    PrintAcknowledgedOptions(answer);
+    bool isCopyIdentical = File.ReadAllBytes("copy.bin").AsSpan().SequenceEqual(fileImage);
+    Console.WriteLine(isCopyIdentical ? "copy: identical" : "copy: different");
 }
-else
+
+// What curl itself says it was answered with.
+static void PrintAcknowledgedOptions(JsonElement answer)
 {
-    // What curl itself says it was answered with.
-    string trace = ran.GetProperty("standardError").GetProperty("content").GetString()!;
-    foreach (string line in trace.Split('\n').Where(l => l.Contains("parsed from OACK")))
+    string trace = answer.GetProperty("standardError").GetProperty("content").GetString()!;
+    IEnumerable<string> acknowledgementLines = trace
+        .Split('\n')
+        .Where(line => line.Contains("parsed from OACK"));
+    foreach (string line in acknowledgementLines)
     {
         Console.WriteLine($"curl: {line.TrimStart('*', ' ').TrimEnd('\r')}");
     }
-
-    Console.WriteLine(File.ReadAllBytes("copy.bin").AsSpan().SequenceEqual(image) ? "copy: identical" : "copy: different");
 }
 
-// surl-mcp: what the server received and sent, datagram by datagram.
-JsonElement chunks = await Chunks();
-Console.WriteLine($"request: {Describe(Bytes(chunks[0]))}");
-Console.WriteLine($"reply: {Describe(Bytes(chunks[1]))}");
-Console.WriteLine($"data blocks: {chunks.EnumerateArray().Count(c => c.GetProperty("direction").GetString() == "sent" && Bytes(c)[1] == 3)}");
-return 0;
-
-async Task<JsonElement> Chunks()
+static async Task<List<JsonElement>> ReadChunksAsync(McpClient surl, string serverId)
 {
-    return (await RecordedAsync(answer => answer.GetProperty("exchanges").GetArrayLength() > 0)).GetProperty("exchanges")[0].GetProperty("chunks");
+    JsonElement recorded = await ReadSettledRecordAsync(surl, serverId);
+    return recorded
+        .GetProperty("exchanges")[0]
+        .GetProperty("chunks")
+        .EnumerateArray()
+        .ToList();
 }
-
-async Task<byte[]> Datagram(int index) => Bytes((await Chunks())[index]);
 
 // Every TFTP exchange is binary, so each chunk is base64.
-static byte[] Bytes(JsonElement chunk) => Convert.FromBase64String(chunk.GetProperty("data").GetString()!);
+static byte[] DecodeDatagram(JsonElement chunk) =>
+    Convert.FromBase64String(chunk.GetProperty("data").GetString()!);
+
+static int ReadBlockOrErrorNumber(byte[] datagram) => datagram[2] * 256 + datagram[3];
 
 // The opcode, then the file name, mode and options of a request, the options of an option acknowledgement,
-// the number of a data block or the number of an error.
-static string Describe(byte[] datagram) => datagram[1] switch
+// the number of a data block or the number of an error. Every opcode TFTP defines fits in the second byte.
+static string Describe(byte[] datagram)
 {
-    3 => $"opcode 3, block {datagram[2] * 256 + datagram[3]}",
-    5 => $"opcode 5, error {datagram[2] * 256 + datagram[3]}",
-    _ => $"opcode {datagram[1]}, {string.Join(" ", Encoding.ASCII.GetString(datagram[2..]).Split('\0', StringSplitOptions.RemoveEmptyEntries))}",
-};
-
-// get_exchanges, asked again until the record holds what ready looks for and two answers 100 ms apart
-// agree: the server's record can trail curl by a moment. At most 10 s, then the last answer.
-async Task<JsonElement> RecordedAsync(Func<JsonElement, bool> ready, int after = 0)
-{
-    JsonElement last = default;
-    for (var waited = System.Diagnostics.Stopwatch.StartNew(); waited.Elapsed.TotalSeconds < 10; await Task.Delay(100))
+    int opcode = datagram[1];
+    if (opcode == DataOpcode)
     {
-        CallToolResult result = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = serverId, ["after_exchange_id"] = after });
+        return $"opcode 3, block {ReadBlockOrErrorNumber(datagram)}";
+    }
+
+    if (opcode == ErrorOpcode)
+    {
+        return $"opcode 5, error {ReadBlockOrErrorNumber(datagram)}";
+    }
+
+    string[] fields = Encoding.ASCII
+        .GetString(datagram[2..])
+        .Split('\0', StringSplitOptions.RemoveEmptyEntries);
+    return $"opcode {opcode}, {string.Join(" ", fields)}";
+}
+
+// get_exchanges, asked again until the record holds an exchange and two answers 100 ms apart
+// agree: the server's record can trail curl by a moment. At most 10 s, then the last answer.
+static async Task<JsonElement> ReadSettledRecordAsync(McpClient surl, string serverId)
+{
+    JsonElement previousAnswer = default;
+    var waited = Stopwatch.StartNew();
+    while (waited.Elapsed.TotalSeconds < 10)
+    {
+        CallToolResult result = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
+        {
+            ["server_id"] = serverId,
+            ["after_exchange_id"] = 0,
+        });
         JsonElement answer = result.StructuredContent!.Value.Clone();
-        if (ready(answer) && last.ValueKind != JsonValueKind.Undefined && answer.GetRawText() == last.GetRawText())
+        bool hasAnyExchange = answer.GetProperty("exchanges").GetArrayLength() > 0;
+        bool hasPreviousAnswer = previousAnswer.ValueKind is not JsonValueKind.Undefined;
+        bool isSettled = hasPreviousAnswer && answer.GetRawText() == previousAnswer.GetRawText();
+        if (hasAnyExchange && isSettled)
         {
             return answer;
         }
 
-        last = answer;
+        previousAnswer = answer;
+        await Task.Delay(100);
     }
 
-    return last;
+    return previousAnswer;
+}
+
+static JsonElement ReadJsonAnswer(CallToolResult result)
+{
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerText).RootElement;
 }

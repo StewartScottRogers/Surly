@@ -8,108 +8,195 @@
 //   allowed          log in with Digest; the server was started with --allow-uploads
 #:package ModelContextProtocol.Core@2.4.0
 
+using System.Diagnostics;
 using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "refused";
+string scenario = args.Length > 0 ? args[0] : "refused";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
-// surl-mcp: one account; uploads only when the case asks for them.
-var arguments = new List<string> { "--user", "alice:s3cret" };
-if (which == "allowed")
+bool shouldAllowUploads = scenario == "allowed";
+(string serverId, string serverUrl) = await StartServerWithOneAccountAsync(surl, shouldAllowUploads);
+
+string[] curlArguments = BuildUploadArguments(scenario, serverUrl + "notes.txt");
+CallToolResult uploaded = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
+JsonElement answer = JsonDocument.Parse(ReadAnswerText(uploaded)).RootElement;
+string? httpCode = answer.GetProperty("standardOutput").GetProperty("content").GetString();
+Console.WriteLine($"http_code: {httpCode}");
+
+string verboseOutput = answer.GetProperty("standardError").GetProperty("content").GetString()!;
+PrintCurlSide(verboseOutput);
+
+await WaitForEveryExchangeToEndAsync(surl, serverId);
+await PrintServerSideAsync(surl, serverId);
+await PrintLoginVerdictsAsync(surl, serverId);
+
+// The exit code says whether the curl call was a tool error.
+bool wasToolError = uploaded.IsError is true;
+Console.WriteLine($"tool error: {(wasToolError ? "yes" : "no")}");
+return wasToolError ? 1 : 0;
+
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
 {
-    arguments.Add("--allow-uploads");
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
 }
 
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+// surl-mcp: one account; uploads only when the case asks for them.
+static async Task<(string ServerId, string ServerUrl)> StartServerWithOneAccountAsync(McpClient surl, bool shouldAllowUploads)
 {
-    ["listen_urls"] = new[] { "http://127.0.0.1:0" },
-    ["arguments"] = arguments.ToArray(),
-});
-string id = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+    var serverArguments = new List<string> { "--user", "alice:s3cret" };
+    if (shouldAllowUploads)
+    {
+        serverArguments.Add("--allow-uploads");
+    }
+
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "http://127.0.0.1:0" },
+        ["arguments"] = serverArguments.ToArray(),
+    });
+    JsonElement server = started.StructuredContent!.Value;
+    string serverId = server.GetProperty("server_id").GetString()!;
+    string serverUrl = server.GetProperty("bound_urls")[0].GetString()!;
+    return (serverId, serverUrl);
+}
 
 // curl-mcp: the upload, with -v writing curl's side of the conversation to standard error.
 // -o keeps the server's short text body (such as "405 Method Not Allowed") out of standard output.
-var line = new List<string> { "-s", "-v", "-T", "notes.txt", "-o", "reply.txt", "-w", "%{http_code}" };
-if (which != "no-login")
+static string[] BuildUploadArguments(string scenario, string uploadUrl)
 {
-    line.AddRange(["--digest", "-u", which == "wrong-password" ? "alice:wrong" : "alice:s3cret"]);
-}
+    var curlArguments = new List<string> { "-s", "-v", "-T", "notes.txt", "-o", "reply.txt", "-w", "%{http_code}" };
+    bool shouldLogIn = scenario != "no-login";
+    if (shouldLogIn)
+    {
+        string credentials = scenario == "wrong-password" ? "alice:wrong" : "alice:s3cret";
+        curlArguments.AddRange(["--digest", "-u", credentials]);
+    }
 
-line.Add(url + "notes.txt");
-CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = line.ToArray() });
-JsonElement answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-Console.WriteLine($"http_code: {answer.GetProperty("standardOutput").GetProperty("content").GetString()}");
+    curlArguments.Add(uploadUrl);
+    return curlArguments.ToArray();
+}
 
 // curl's side: request lines it sent (>), status lines and Allow it received (<). Lines may end in CR.
-foreach (string verbose in answer.GetProperty("standardError").GetProperty("content").GetString()!.Split('\n').Select(l => l.TrimEnd('\r')))
+static void PrintCurlSide(string verboseOutput)
 {
-    if (verbose.StartsWith("> PUT ") || verbose.StartsWith("< HTTP/") || verbose.StartsWith("< Allow: "))
+    IEnumerable<string> tellingLines = verboseOutput
+        .Split('\n')
+        .Select(verboseLine => verboseLine.TrimEnd('\r'))
+        .Where(IsTellingVerboseLine);
+    foreach (string verboseLine in tellingLines)
     {
-        Console.WriteLine($"curl {(verbose[0] == '>' ? "sent" : "got")}: {verbose}");
+        string direction = verboseLine.StartsWith('>') ? "sent" : "got";
+        Console.WriteLine($"curl {direction}: {verboseLine}");
     }
 }
+
+static bool IsTellingVerboseLine(string verboseLine) =>
+    verboseLine.StartsWith("> PUT ")
+    || verboseLine.StartsWith("< HTTP/")
+    || verboseLine.StartsWith("< Allow: ");
 
 // The server's side: get_exchanges holds the bytes as they crossed; print each head's first line
 // and the headers that explain the outcome.
-await WaitForEndsAsync();
-CallToolResult seen = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = id });
-foreach (JsonElement chunk in seen.StructuredContent!.Value.GetProperty("exchanges").EnumerateArray().SelectMany(e => e.GetProperty("chunks").EnumerateArray()))
+static async Task PrintServerSideAsync(McpClient surl, string serverId)
 {
-    bool received = chunk.GetProperty("direction").GetString() == "received";
-    string[] lines = chunk.GetProperty("data").GetString()!.Split("\r\n");
-    if (lines[0].StartsWith(received ? "PUT " : "HTTP/"))
+    CallToolResult recorded = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = serverId });
+    IEnumerable<JsonElement> chunks = recorded.StructuredContent!.Value
+        .GetProperty("exchanges")
+        .EnumerateArray()
+        .SelectMany(exchange => exchange.GetProperty("chunks").EnumerateArray());
+    foreach (JsonElement chunk in chunks)
     {
-        IEnumerable<string> telling = lines.Where(l => l.StartsWith("Authorization: ") || l.StartsWith("Allow: "))
-            .Select(l => l.StartsWith("Authorization: ") ? l.Split(',')[0] : l);
-        Console.WriteLine($"server {(received ? "received" : "sent")}: {string.Join(" | ", telling.Prepend(lines[0]))}");
+        PrintChunkIfHead(chunk);
     }
 }
 
-// Why: get_events says whether a login was judged, for whom, and the verdict.
-CallToolResult judged = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
+static void PrintChunkIfHead(JsonElement chunk)
 {
-    ["server_id"] = id, ["kinds"] = new[] { "login_judged" },
-});
-JsonElement events = judged.StructuredContent!.Value.GetProperty("events");
-Console.WriteLine($"login_judged events: {events.GetArrayLength()}");
-foreach (JsonElement e in events.EnumerateArray())
-{
-    Console.WriteLine($"  {e.GetProperty("account")} {e.GetProperty("mechanism")}: {(e.GetProperty("is_accepted").GetBoolean() ? "accepted" : "refused")}");
+    bool wasReceived = chunk.GetProperty("direction").GetString() == "received";
+    string[] chunkLines = chunk.GetProperty("data").GetString()!.Split("\r\n");
+    string headStart = wasReceived ? "PUT " : "HTTP/";
+    bool isHead = chunkLines[0].StartsWith(headStart);
+    if (!isHead)
+    {
+        return;
+    }
+
+    IEnumerable<string> summary = TellingHeaders(chunkLines).Prepend(chunkLines[0]);
+    string side = wasReceived ? "received" : "sent";
+    Console.WriteLine($"server {side}: {string.Join(" | ", summary)}");
 }
 
-// The exit code says whether the curl call was a tool error.
-Console.WriteLine($"tool error: {(result.IsError == true ? "yes" : "no")}");
-return result.IsError == true ? 1 : 0;
+// The login the client sent, cut at its first comma, and the methods the server allows.
+static IEnumerable<string> TellingHeaders(string[] chunkLines) =>
+    chunkLines
+        .Where(headLine => headLine.StartsWith("Authorization: ") || headLine.StartsWith("Allow: "))
+        .Select(headLine => headLine.StartsWith("Authorization: ") ? headLine.Split(',')[0] : headLine);
+
+// Why: get_events says whether a login was judged, for whom, and the verdict.
+static async Task PrintLoginVerdictsAsync(McpClient surl, string serverId)
+{
+    CallToolResult judged = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "login_judged" },
+    });
+    JsonElement loginEvents = judged.StructuredContent!.Value.GetProperty("events");
+    Console.WriteLine($"login_judged events: {loginEvents.GetArrayLength()}");
+    foreach (JsonElement loginEvent in loginEvents.EnumerateArray())
+    {
+        JsonElement account = loginEvent.GetProperty("account");
+        JsonElement mechanism = loginEvent.GetProperty("mechanism");
+        bool isAccepted = loginEvent.GetProperty("is_accepted").GetBoolean();
+        string verdict = isAccepted ? "accepted" : "refused";
+        Console.WriteLine($"  {account} {mechanism}: {verdict}");
+    }
+}
 
 // The server records an exchange a moment after curl has its answer, so wait (at most 10 s) until
 // every exchange it started has ended before reading the record.
-async Task WaitForEndsAsync()
+static async Task WaitForEveryExchangeToEndAsync(McpClient surl, string serverId)
 {
-    for (var waited = System.Diagnostics.Stopwatch.StartNew(); waited.Elapsed.TotalSeconds < 10; await Task.Delay(100))
+    Stopwatch waited = Stopwatch.StartNew();
+    while (waited.Elapsed.TotalSeconds < 10)
     {
-        CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
-        {
-            ["server_id"] = id, ["kinds"] = new[] { "exchange_started", "exchange_ended" }, ["max_events"] = 500,
-        });
-        var kinds = events.StructuredContent!.Value.GetProperty("events").EnumerateArray().Select(e => e.GetProperty("kind").GetString()).ToList();
-        if (kinds.Count(k => k == "exchange_ended") >= kinds.Count(k => k == "exchange_started"))
+        List<string?> eventKinds = await ReadExchangeEventKindsAsync(surl, serverId);
+        int endedCount = eventKinds.Count(kind => kind == "exchange_ended");
+        int startedCount = eventKinds.Count(kind => kind == "exchange_started");
+        if (endedCount >= startedCount)
         {
             return;
         }
+
+        await Task.Delay(100);
     }
 }
+
+static async Task<List<string?>> ReadExchangeEventKindsAsync(McpClient surl, string serverId)
+{
+    CallToolResult exchangeEvents = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "exchange_started", "exchange_ended" },
+        ["max_events"] = 500,
+    });
+    return exchangeEvents.StructuredContent!.Value
+        .GetProperty("events")
+        .EnumerateArray()
+        .Select(exchangeEvent => exchangeEvent.GetProperty("kind").GetString())
+        .ToList();
+}
+
+static string ReadAnswerText(CallToolResult result) =>
+    result.Content.OfType<TextContentBlock>().Single().Text;

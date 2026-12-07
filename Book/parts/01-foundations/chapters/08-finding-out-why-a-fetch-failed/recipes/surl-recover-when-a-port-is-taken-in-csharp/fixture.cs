@@ -13,56 +13,76 @@ using Curl.Api;
 using Surl.Api;
 using Surl.Protocol.Abstractions;
 
-string which = args.Length > 0 ? args[0] : "taken";
+string scenario = args.Length > 0 ? args[0] : "taken";
 
 // The fixed port the fixture wants. In "taken", something else, a plain TcpListener, holds it first.
-var holder = new TcpListener(IPAddress.Loopback, 0);
-holder.Start();
-int port = which == "bad" ? 70000 : ((IPEndPoint)holder.LocalEndpoint).Port;
-if (which != "taken")
+var portHolder = new TcpListener(IPAddress.Loopback, 0);
+portHolder.Start();
+int fixedPort = scenario == "bad" ? 70000 : ((IPEndPoint)portHolder.LocalEndpoint).Port;
+if (scenario != "taken")
 {
-    holder.Stop();
+    portHolder.Stop();
 }
 
 SurlServer server;
 try
 {
-    server = await StartOn(port);
+    server = await StartServerOnAsync(fixedPort);
 }
 catch (SurlServerStartException refused) when (refused.ExitCode == SurlExitCode.BindFailed)
 {
     // 45: the port is taken. Port 0 asks the system for a free one; BoundUrl says which.
-    Console.WriteLine($"refused: {refused.ExitCode} ({(int)refused.ExitCode})");
-    Console.WriteLine($"surl: {refused.Message}");
-    server = await StartOn(0);
+    PrintRefusal(refused);
+    server = await StartServerOnAsync(0);
 }
 catch (SurlServerStartException refused)
 {
     // Any other refusal is a mistake port 0 would not fix: pass on the exit code surl would exit with.
-    Console.WriteLine($"refused: {refused.ExitCode} ({(int)refused.ExitCode})");
-    Console.WriteLine($"surl: {refused.Message}");
+    PrintRefusal(refused);
     return (int)refused.ExitCode;
 }
 
 await using (server)
 {
-    Console.WriteLine($"started on {(server.BoundUrl.Port == port ? "the port asked for" : "another port, " + (server.BoundUrl.Port > 0 ? "not 0" : "0"))}");
+    Console.WriteLine($"started on {DescribeBoundPort(server.BoundUrl.Port, fixedPort)}");
 
     // The server is up wherever it landed: fetch the file from the URL it bound.
-    await using CurlClient client = CurlClient.Create();
-    CurlResponse response = await client.SendAsync(
-        new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}hello.txt"), CancellationToken.None);
-    await using Stream body = response.Body;
-    Console.Write($"{response.StatusCode} {response.ReasonPhrase}, {await new StreamReader(body).ReadToEndAsync()}");
+    await FetchFileAsync($"{server.BoundUrl}hello.txt");
 }
 
-holder.Stop();
+portHolder.Stop();
 return 0;
 
 // One server with one file in memory, on the loopback address and the given port.
-static Task<SurlServer> StartOn(int port)
+static Task<SurlServer> StartServerOnAsync(int port)
 {
     var options = new SurlServerOptions { ListenUrls = { $"http://127.0.0.1:{port}" } };
     options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
     return SurlServer.StartAsync(options);
+}
+
+static void PrintRefusal(SurlServerStartException refused)
+{
+    Console.WriteLine($"refused: {refused.ExitCode} ({(int)refused.ExitCode})");
+    Console.WriteLine($"surl: {refused.Message}");
+}
+
+static string DescribeBoundPort(int boundPort, int portAskedFor)
+{
+    if (boundPort == portAskedFor)
+    {
+        return "the port asked for";
+    }
+
+    bool isARealPort = boundPort > 0;
+    return isARealPort ? "another port, not 0" : "another port, 0";
+}
+
+static async Task FetchFileAsync(string fileUrl)
+{
+    await using CurlClient client = CurlClient.Create();
+    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, fileUrl), CancellationToken.None);
+    await using Stream body = response.Body;
+    string content = await new StreamReader(body).ReadToEndAsync();
+    Console.Write($"{response.StatusCode} {response.ReasonPhrase}, {content}");
 }

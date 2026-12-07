@@ -15,14 +15,14 @@ using Curl.Api;
 using Curl.Api.Errors;
 using Surl.Api;
 
-string which = args.Length > 0 ? args[0] : "pub";
+string scenario = args.Length > 0 ? args[0] : "pub";
 
 // The server: anonymous FTP that lists folders, holding a folder of three files, a subfolder and a dot file.
 var options = new SurlServerOptions
 {
     ListenUrls = { "ftp://127.0.0.1:0" },
     AllowAnonymous = true,
-    ListDirectories = which != "refused",
+    ListDirectories = scenario != "refused",
 };
 options.Files["pub/a.txt"] = "alpha\n"u8.ToArray();
 options.Files["pub/b.txt"] = "bravo\n"u8.ToArray();
@@ -32,64 +32,56 @@ options.Files["pub/archive/old.txt"] = "from last year\n"u8.ToArray();
 await using SurlServer server = await SurlServer.StartAsync(options);
 await using CurlClient client = CurlClient.Create();
 
-switch (which)
+switch (scenario)
 {
     case "pub":
-        return await Download("pub");
+        return await DownloadFolderAsync("pub");
     case "sub":
-        return await Download("pub/archive");
+        return await DownloadFolderAsync("pub/archive");
     case "refused":
-        try
-        {
-            await List("pub");
-        }
-        catch (CurlException failure)
-        {
-            Console.WriteLine($"listing: {(int)failure.Code} {failure.Code}");
-        }
-
+        await ReportRefusalAsync("listing", () => ListFolderAsync("pub"));
         return 0;
     case "folder":
-        try
-        {
-            await Fetch("pub/archive");
-        }
-        catch (CurlException failure)
-        {
-            Console.WriteLine($"archive as a file: {(int)failure.Code} {failure.Code}");
-        }
-
+        await ReportRefusalAsync("archive as a file", () => FetchAsync("pub/archive"));
         return 0;
     default:
-        string name = which == "hidden" ? ".hidden" : "gone.txt";
-        try
-        {
-            await Fetch($"pub/{name}");
-        }
-        catch (CurlException failure)
-        {
-            Console.WriteLine($"{name}: {(int)failure.Code} {failure.Code}");
-        }
-
+        string name = scenario == "hidden" ? ".hidden" : "gone.txt";
+        await ReportRefusalAsync(name, () => FetchAsync($"pub/{name}"));
         return 0;
+}
+
+// Curl.Api throws a CurlException for a refusal; the program prints its code as a number and a name.
+static async Task ReportRefusalAsync(string label, Func<Task> attempt)
+{
+    try
+    {
+        await attempt();
+    }
+    catch (CurlException failure)
+    {
+        Console.WriteLine($"{label}: {(int)failure.Code} {failure.Code}");
+    }
 }
 
 // The long listing of a folder: GET on its URL, ending in a slash. Curl.Api has no names-only switch,
 // so each line is read as the first character for the type and the last word for the name.
-async Task<List<(bool IsFolder, string Name)>> List(string folder)
+async Task<List<(bool IsFolder, string Name)>> ListFolderAsync(string folder)
 {
-    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{folder}/"), CancellationToken.None);
+    var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{folder}/");
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await using Stream body = response.Body;
-    string text = await new StreamReader(body).ReadToEndAsync();
-    return text.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+    string listing = await new StreamReader(body).ReadToEndAsync();
+    return listing
+        .Split('\n', StringSplitOptions.RemoveEmptyEntries)
         .Select(line => line.TrimEnd('\r'))
-        .Select(line => (line[0] == 'd', line[(line.LastIndexOf(' ') + 1)..]))
+        .Select(line => (IsFolder: line[0] == 'd', Name: line[(line.LastIndexOf(' ') + 1)..]))
         .ToList();
 }
 
-async Task<byte[]> Fetch(string path)
+async Task<byte[]> FetchAsync(string path)
 {
-    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{path}"), CancellationToken.None);
+    var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{path}");
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await using Stream body = response.Body;
     using var copy = new MemoryStream();
     await body.CopyToAsync(copy);
@@ -97,13 +89,16 @@ async Task<byte[]> Fetch(string path)
 }
 
 // List the folder, skip the subfolders, fetch each file into out/, and compare it with the server's bytes.
-async Task<int> Download(string folder)
+async Task<int> DownloadFolderAsync(string folder)
 {
-    List<(bool IsFolder, string Name)> entries = await List(folder);
-    Console.WriteLine($"listing: {string.Join(" ", entries.Select(e => e.Name + (e.IsFolder ? "/" : "")))}");
-    string target = Path.Combine("out", folder);
-    Directory.CreateDirectory(target);
-    bool allSame = true;
+    List<(bool IsFolder, string Name)> entries = await ListFolderAsync(folder);
+    IEnumerable<string> shownNames = entries.Select(entry => entry.IsFolder ? $"{entry.Name}/" : entry.Name);
+    Console.WriteLine($"listing: {string.Join(" ", shownNames)}");
+
+    string localFolder = Path.Combine("out", folder);
+    Directory.CreateDirectory(localFolder);
+
+    bool areAllIdentical = true;
     foreach ((bool isFolder, string name) in entries)
     {
         if (isFolder)
@@ -112,14 +107,25 @@ async Task<int> Download(string folder)
             continue;
         }
 
-        byte[] got = await Fetch($"{folder}/{name}");
-        File.WriteAllBytes(Path.Combine(target, name), got);
-        var served = await server.Files.ReadAsync($"/{folder}/{name}");
-        bool same = got.AsSpan().SequenceEqual(served.Bytes.Span);
-        allSame &= same;
-        Console.WriteLine($"get {name}: {got.Length} bytes, {(same ? "identical to the server's" : "DIFFERENT from the server's")}");
+        areAllIdentical &= await DownloadAndCompareAsync(folder, name, localFolder);
     }
 
-    Console.WriteLine($"in out/{folder}: {string.Join(" ", Directory.GetFiles(target).Select(Path.GetFileName).Order())}");
-    return allSame ? 0 : 1;
+    IEnumerable<string?> savedNames = Directory.GetFiles(localFolder)
+        .Select(Path.GetFileName)
+        .Order();
+    Console.WriteLine($"in out/{folder}: {string.Join(" ", savedNames)}");
+    return areAllIdentical ? 0 : 1;
+}
+
+async Task<bool> DownloadAndCompareAsync(string folder, string name, string localFolder)
+{
+    byte[] downloaded = await FetchAsync($"{folder}/{name}");
+    File.WriteAllBytes(Path.Combine(localFolder, name), downloaded);
+
+    SurlFileContents served = await server.Files.ReadAsync($"/{folder}/{name}");
+    bool isIdentical = downloaded.AsSpan().SequenceEqual(served.Bytes.Span);
+
+    string verdict = isIdentical ? "identical to the server's" : "DIFFERENT from the server's";
+    Console.WriteLine($"get {name}: {downloaded.Length} bytes, {verdict}");
+    return isIdentical;
 }

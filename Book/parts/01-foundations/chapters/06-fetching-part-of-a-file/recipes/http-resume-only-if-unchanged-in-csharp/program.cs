@@ -14,77 +14,134 @@ using System.Text;
 using Curl.Api;
 using Surl.Api;
 
-string which = args.Length > 0 ? args[0] : "changed";
-byte[] v1 = Encoding.ASCII.GetBytes(string.Concat(Enumerable.Range(0, 10).Select(i => $"version 1 line {i:00}\n")));
-byte[] v2 = Encoding.ASCII.GetBytes(string.Concat(Enumerable.Range(0, 10).Select(i => $"version 2 line {i:00}\n")));
+string scenario = args.Length > 0 ? args[0] : "changed";
+byte[] version1 = MakeVersion(1);
+byte[] version2 = MakeVersion(2);
 
 // The server, in process, with version 1 of the file. RecordExchanges keeps what each request carried.
-var options = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" }, RecordExchanges = true };
-if (which == "date")
+var serverOptions = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" }, RecordExchanges = true };
+if (scenario == "date")
 {
-    options.TimeProvider = new StoppedClock(DateTimeOffset.UtcNow);
+    serverOptions.TimeProvider = new StoppedClock(DateTimeOffset.UtcNow);
 }
-options.Files["records.txt"] = v1;
-await using SurlServer server = await SurlServer.StartAsync(options);
-string url = $"{server.BoundUrl}records.txt";
+
+serverOptions.Files["records.txt"] = version1;
+await using SurlServer server = await SurlServer.StartAsync(serverOptions);
+string fileUrl = $"{server.BoundUrl}records.txt";
 await using CurlClient client = CurlClient.Create();
 
 // The first half: bytes 0 to 99, standing in for a download that was interrupted. Keep its validators.
-(int status, byte[] got, string? etag, string? lastModified) = await Get(url, ("Range", "bytes=0-99"));
-Console.WriteLine($"first half: {status}, {got.Length} bytes, ETag {(etag is null ? "missing" : "kept")}");
-byte[] local = got;
+HttpAnswer firstHalf = await GetAsync(client, fileUrl, ("Range", "bytes=0-99"));
+Console.WriteLine($"first half: {firstHalf.Status}, {firstHalf.Body.Length} bytes, ETag {(firstHalf.ETag is null ? "missing" : "kept")}");
+byte[] localCopy = firstHalf.Body;
 
 // The publisher replaces the file between the halves.
-if (which != "unchanged")
+if (scenario != "unchanged")
 {
-    await server.Files.PutAsync("/records.txt", which == "date" ? [.. v2, .. "version 2 line 10\n"u8] : v2);
+    byte[] longerVersion2 = [.. version2, .. "version 2 line 10\n"u8];
+    byte[] replacement = scenario == "date" ? longerVersion2 : version2;
+    await server.Files.PutAsync("/records.txt", replacement);
 }
 
-if (which == "date")
+if (scenario == "date")
 {
-    (int byDate, _, _, string? newDate) = await Get(url, ("Range", $"bytes={local.Length}-"), ("If-Range", lastModified!));
-    (int byTag, _, string? newTag, _) = await Get(url, ("Range", $"bytes={local.Length}-"), ("If-Range", etag!));
-    Console.WriteLine($"Last-Modified unchanged: {newDate == lastModified}, ETag unchanged: {newTag == etag}");
-    Console.WriteLine($"If-Range with the date: {byDate}");
-    Console.WriteLine($"If-Range with the ETag: {byTag}");
+    await CompareDateWithETagAsync(client, fileUrl, firstHalf);
     return 0;
 }
 
 // The second half: the rest, but only if the file is still the version the first half came from.
-(string, string)[] resume = which == "no-if-range"
-    ? [("Range", $"bytes={local.Length}-")]
-    : [("Range", $"bytes={local.Length}-"), ("If-Range", etag!)];
-(int second, byte[] rest, _, _) = await Get(url, resume);
-local = second switch
+(string Name, string Value) range = ("Range", $"bytes={localCopy.Length}-");
+(string Name, string Value) ifRange = ("If-Range", firstHalf.ETag!);
+(string Name, string Value)[] resumeHeaders = scenario == "no-if-range" ? [range] : [range, ifRange];
+HttpAnswer secondHalf = await GetAsync(client, fileUrl, resumeHeaders);
+localCopy = secondHalf.Status switch
 {
-    206 => [.. local, .. rest],   // the same version: append
-    200 => rest,                  // a different version: the whole of it replaces the first half
-    _ => throw new InvalidOperationException($"unexpected {second}"),
+    206 => [.. localCopy, .. secondHalf.Body],   // the same version: append
+    200 => secondHalf.Body,                      // a different version: the whole of it replaces the first half
+    _ => throw new InvalidOperationException($"unexpected {secondHalf.Status}"),
 };
-Console.WriteLine($"second half: {second}, {rest.Length} bytes");
-Console.WriteLine($"result: {(local.SequenceEqual(v1) ? "version 1" : local.SequenceEqual(v2) ? "version 2" : "neither version")}, {local.Length} bytes");
+Console.WriteLine($"second half: {secondHalf.Status}, {secondHalf.Body.Length} bytes");
+Console.WriteLine($"result: {NameVersion(localCopy, version1, version2)}, {localCopy.Length} bytes");
 
 // What the server received for the second half.
-string head = Encoding.ASCII.GetString(server.Exchanges[^1].Received.ToArray());
-string lastRequest = head[head.LastIndexOf("GET ", StringComparison.Ordinal)..];
-foreach (string line in lastRequest.Split("\r\n").Where(l => l.StartsWith("Range:") || l.StartsWith("If-Range:")))
+string everythingReceived = Encoding.ASCII.GetString(server.Exchanges[^1].Received.ToArray());
+string lastRequest = everythingReceived[everythingReceived.LastIndexOf("GET ", StringComparison.Ordinal)..];
+IEnumerable<string> conditionLines = lastRequest
+    .Split("\r\n")
+    .Where(line => line.StartsWith("Range:") || line.StartsWith("If-Range:"));
+foreach (string line in conditionLines)
 {
-    Console.WriteLine($"server saw: {(line.StartsWith("If-Range:") ? "If-Range: <the ETag of the first half>" : line)}");
+    string shownLine = line.StartsWith("If-Range:") ? "If-Range: <the ETag of the first half>" : line;
+    Console.WriteLine($"server saw: {shownLine}");
 }
+
 return 0;
 
-async Task<(int Status, byte[] Body, string? ETag, string? LastModified)> Get(string target, params (string Name, string Value)[] headers)
+static byte[] MakeVersion(int version)
 {
-    var request = new CurlRequest(HttpMethod.Get, target) { Headers = [.. headers.Select(h => new KeyValuePair<string, string>(h.Name, h.Value))] };
+    IEnumerable<string> lines = Enumerable
+        .Range(0, 10)
+        .Select(i => $"version {version} line {i:00}\n");
+    return Encoding.ASCII.GetBytes(string.Concat(lines));
+}
+
+// The same resume twice, once with the kept date and once with the kept ETag.
+static async Task CompareDateWithETagAsync(CurlClient client, string fileUrl, HttpAnswer firstHalf)
+{
+    (string Name, string Value) range = ("Range", $"bytes={firstHalf.Body.Length}-");
+    HttpAnswer byDate = await GetAsync(client, fileUrl, range, ("If-Range", firstHalf.LastModified!));
+    HttpAnswer byETag = await GetAsync(client, fileUrl, range, ("If-Range", firstHalf.ETag!));
+    bool isLastModifiedUnchanged = byDate.LastModified == firstHalf.LastModified;
+    bool isETagUnchanged = byETag.ETag == firstHalf.ETag;
+    Console.WriteLine($"Last-Modified unchanged: {isLastModifiedUnchanged}, ETag unchanged: {isETagUnchanged}");
+    Console.WriteLine($"If-Range with the date: {byDate.Status}");
+    Console.WriteLine($"If-Range with the ETag: {byETag.Status}");
+}
+
+static string NameVersion(byte[] localCopy, byte[] version1, byte[] version2)
+{
+    if (localCopy.SequenceEqual(version1))
+    {
+        return "version 1";
+    }
+
+    if (localCopy.SequenceEqual(version2))
+    {
+        return "version 2";
+    }
+
+    return "neither version";
+}
+
+static async Task<HttpAnswer> GetAsync(CurlClient client, string fileUrl, params (string Name, string Value)[] headers)
+{
+    var request = new CurlRequest(HttpMethod.Get, fileUrl)
+    {
+        Headers = [.. headers.Select(header => new KeyValuePair<string, string>(header.Name, header.Value))],
+    };
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     using var body = new MemoryStream();
     await using (Stream stream = response.Body)
     {
         await stream.CopyToAsync(body);
     }
-    string? Header(string name) => response.Headers.Where(h => h.Key.Equals(name, StringComparison.OrdinalIgnoreCase)).Select(h => h.Value).FirstOrDefault();
-    return (response.StatusCode, body.ToArray(), Header("ETag"), Header("Last-Modified"));
+
+    return new HttpAnswer(
+        response.StatusCode,
+        body.ToArray(),
+        FindHeader(response, "ETag"),
+        FindHeader(response, "Last-Modified"));
 }
+
+static string? FindHeader(CurlResponse response, string name)
+{
+    return response.Headers
+        .Where(header => header.Key.Equals(name, StringComparison.OrdinalIgnoreCase))
+        .Select(header => header.Value)
+        .FirstOrDefault();
+}
+
+record HttpAnswer(int Status, byte[] Body, string? ETag, string? LastModified);
 
 // A clock that does not move, so a rewrite gets the same Last-Modified as the file it replaces.
 sealed class StoppedClock(DateTimeOffset now) : TimeProvider

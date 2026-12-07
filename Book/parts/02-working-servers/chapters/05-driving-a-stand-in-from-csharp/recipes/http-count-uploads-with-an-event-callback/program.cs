@@ -17,102 +17,128 @@ using Curl.Api;
 using Surl.Api;
 using Surl.Protocol.Abstractions;
 
-string which = args.Length > 0 ? args[0] : "count";
+string scenario = args.Length > 0 ? args[0] : "count";
 
-var options = new SurlServerOptions
-{
-    ListenUrls = { "http://127.0.0.1:0" },
-    AllowAnonymous = true,
-    AllowUploads = true,
-    MaxFileSize = which == "refused" ? 10 : null,
-    RecordExchanges = true,
-};
-options.Files["reports/keep.txt"] = "already here\n"u8.ToArray();   // a client's upload needs its folder to exist
-await using SurlServer server = await SurlServer.StartAsync(options);
+await using SurlServer server = await SurlServer.StartAsync(CreateServerOptions(scenario));
 await using CurlClient client = CurlClient.Create();
 
 // The callback: for each content change it records what happened and releases the test's wait.
 // It runs on its own thread, one event at a time, so it only appends and signals.
-var seen = new ConcurrentQueue<string>();
-var arrived = new SemaphoreSlim(0);
-SurlEventQuery query = new() { Kind = SurlEventKind.StoreChanged, Store = StoreKind.Content, Name = which == "folder" ? "/reports" : null };
-IDisposable registration = server.OnEvent(query, (e, cancel) =>
+var seenChanges = new ConcurrentQueue<string>();
+var callbackCalls = new SemaphoreSlim(0);
+string? narrowedToFolder = scenario == "folder" ? "/reports" : null;
+var contentChanges = new SurlEventQuery
 {
-    var change = (StoreChangedEvent)e;
-    seen.Enqueue($"{change.Change} {change.Name} {change.ByteCount}");
-    arrived.Release();
+    Kind = SurlEventKind.StoreChanged,
+    Store = StoreKind.Content,
+    Name = narrowedToFolder,
+};
+IDisposable registration = server.OnEvent(contentChanges, (serverEvent, cancellation) =>
+{
+    var change = (StoreChangedEvent)serverEvent;
+    seenChanges.Enqueue($"{change.Change} {change.Name} {change.ByteCount}");
+    callbackCalls.Release();
     return ValueTask.CompletedTask;
 });
 
-switch (which)
+switch (scenario)
 {
     case "count":
-        await Upload("reports/a.txt", "alpha\n");
-        await Upload("reports/b.txt", "beta\n");
-        await Upload("notes.txt", "gamma\n");
-        await Wait(3);
+        await UploadAsync("reports/a.txt", "alpha\n");
+        await UploadAsync("reports/b.txt", "beta\n");
+        await UploadAsync("notes.txt", "gamma\n");
+        await WaitForCallbackCallsAsync(3);
         break;
 
     case "folder":
-        await Upload("reports/a.txt", "alpha\n");
-        await Upload("notes.txt", "gamma\n");
-        await Upload("reports/b.txt", "beta\n");
-        await Wait(2);
-        // Nothing more is due: look for one more, for a second, and expect none.
-        Console.WriteLine($"a third within 1 s: {await arrived.WaitAsync(TimeSpan.FromSeconds(1))}");
+        await UploadAsync("reports/a.txt", "alpha\n");
+        await UploadAsync("notes.txt", "gamma\n");
+        await UploadAsync("reports/b.txt", "beta\n");
+        await WaitForCallbackCallsAsync(2);
+        await PrintWhetherAnotherCallCameAsync("a third within 1 s");
         break;
 
     case "refused":
-        Console.WriteLine($"too big: {await Upload("big.txt", "this is more than ten bytes\n")}");
-        Console.WriteLine($"small: {await Upload("small.txt", "ok\n")}");
-        await Wait(1);
-        Console.WriteLine($"a second within 1 s: {await arrived.WaitAsync(TimeSpan.FromSeconds(1))}");
+        int tooBigStatus = await UploadAsync("big.txt", "this is more than ten bytes\n");
+        Console.WriteLine($"too big: {tooBigStatus}");
+        int smallStatus = await UploadAsync("small.txt", "ok\n");
+        Console.WriteLine($"small: {smallStatus}");
+        await WaitForCallbackCallsAsync(1);
+        await PrintWhetherAnotherCallCameAsync("a second within 1 s");
         break;
 
     case "overwrite":
-        await Upload("a.txt", "first\n");
-        await Upload("a.txt", "second, longer\n");
-        await Wait(2);
+        await UploadAsync("a.txt", "first\n");
+        await UploadAsync("a.txt", "second, longer\n");
+        await WaitForCallbackCallsAsync(2);
         break;
 
     case "test-put":
         await server.Files.PutAsync("/seed.txt", "seeded\n"u8.ToArray());
-        await Upload("a.txt", "alpha\n");
-        await Wait(2);
+        await UploadAsync("a.txt", "alpha\n");
+        await WaitForCallbackCallsAsync(2);
         break;
 
     case "dispose":
-        await Upload("a.txt", "alpha\n");
-        await Wait(1);
+        await UploadAsync("a.txt", "alpha\n");
+        await WaitForCallbackCallsAsync(1);
         registration.Dispose();
-        await Upload("b.txt", "beta\n");
+        await UploadAsync("b.txt", "beta\n");
         // The server has the second file; the callback was not told. A witness query on the log finds it.
-        await server.WaitForEventAsync(new SurlEventQuery { Store = StoreKind.Content, Name = "/b.txt" }, TimeSpan.FromSeconds(30));
+        var secondFileStored = new SurlEventQuery { Store = StoreKind.Content, Name = "/b.txt" };
+        await server.WaitForEventAsync(secondFileStored, TimeSpan.FromSeconds(30));
         break;
 }
 
-Console.WriteLine($"callback calls: {seen.Count}");
-foreach (string line in seen)
+Console.WriteLine($"callback calls: {seenChanges.Count}");
+foreach (string change in seenChanges)
 {
-    Console.WriteLine($"  {line}");
+    Console.WriteLine($"  {change}");
 }
+
 return 0;
 
-// Wait for n calls of the callback, each for at most 30 seconds, so a missing one fails the test and does not hang it.
-async Task Wait(int n)
+static SurlServerOptions CreateServerOptions(string scenario)
 {
-    for (int i = 0; i < n; i++)
+    var options = new SurlServerOptions
     {
-        if (!await arrived.WaitAsync(TimeSpan.FromSeconds(30)))
+        ListenUrls = { "http://127.0.0.1:0" },
+        AllowAnonymous = true,
+        AllowUploads = true,
+        MaxFileSize = scenario == "refused" ? 10 : null,
+        RecordExchanges = true,
+    };
+    // A client's upload needs its folder to exist.
+    options.Files["reports/keep.txt"] = "already here\n"u8.ToArray();
+    return options;
+}
+
+// Each call is waited for at most 30 seconds, so a missing one fails the test and does not hang it.
+async Task WaitForCallbackCallsAsync(int expectedCallCount)
+{
+    for (int callNumber = 1; callNumber <= expectedCallCount; callNumber++)
+    {
+        bool hasCallCome = await callbackCalls.WaitAsync(TimeSpan.FromSeconds(30));
+        if (!hasCallCome)
         {
-            throw new TimeoutException($"call {i + 1} of {n} never came");
+            throw new TimeoutException($"call {callNumber} of {expectedCallCount} never came");
         }
     }
 }
 
-async Task<int> Upload(string path, string text)
+// Nothing more is due: look for one more call, for a second, and expect none.
+async Task PrintWhetherAnotherCallCameAsync(string label)
 {
-    var put = new CurlRequest(HttpMethod.Put, $"{server.BoundUrl}{path}") { Body = Encoding.UTF8.GetBytes(text) };
+    bool hasAnotherCallCome = await callbackCalls.WaitAsync(TimeSpan.FromSeconds(1));
+    Console.WriteLine($"{label}: {hasAnotherCallCome}");
+}
+
+async Task<int> UploadAsync(string path, string text)
+{
+    var put = new CurlRequest(HttpMethod.Put, $"{server.BoundUrl}{path}")
+    {
+        Body = Encoding.UTF8.GetBytes(text),
+    };
     CurlResponse response = await client.SendAsync(put, CancellationToken.None);
     await using Stream body = response.Body;
     await body.CopyToAsync(Stream.Null);

@@ -11,76 +11,113 @@ using System.Security.Cryptography;
 using Curl.Api;
 using Surl.Api;
 
-const long Size = 64L * 1024 * 1024;
 const long Mebibyte = 1024 * 1024;
-bool buffered = args is ["buffer"];
+const long FileSize = 64 * Mebibyte;
+bool shouldBufferWholeBody = args is ["buffer"];
 
-// The large file, written to disk a block at a time so it is never whole in memory either.
-Directory.CreateDirectory("served");
-byte[] block = new byte[Mebibyte];
-using (var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
-await using (FileStream source = File.Create("served/large.bin"))
-{
-    var random = new Random(1);
-    for (long done = 0; done < Size; done += block.Length)
-    {
-        random.NextBytes(block);
-        hash.AppendData(block);
-        await source.WriteAsync(block);
-    }
-
-    Console.WriteLine($"served: {Size} bytes, sha256 {Convert.ToHexStringLower(hash.GetHashAndReset())[..16]}");
-}
+await WriteServedFileAsync();
 
 // The server serves the folder from disk.
 var options = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" }, DataDirectory = "served" };
-await using var server = await SurlServer.StartAsync(options);
+await using SurlServer server = await SurlServer.StartAsync(options);
 
-long most = 0;
-void Measure() => most = Math.Max(most, GC.GetTotalMemory(forceFullCollection: true));
-Measure();
-long before = most;
+var memory = new PeakMemory();
+memory.Measure();
+long heapBefore = memory.Highest;
 
 await using (CurlClient client = CurlClient.Create())
 {
-    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}large.bin"), CancellationToken.None);
-    Console.WriteLine($"{response.StatusCode}, Content-Length {response.Headers.First(h => h.Key == "Content-Length").Value}");
+    var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}large.bin");
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+    string contentLength = response.Headers.First(header => header.Key == "Content-Length").Value;
+    Console.WriteLine($"{response.StatusCode}, Content-Length {contentLength}");
+
     await using Stream body = response.Body;
     await using FileStream file = File.Create("large.bin");
-    if (buffered)
+    if (shouldBufferWholeBody)
     {
-        // The way to avoid: the whole body in memory before a byte reaches the disk.
-        var whole = new MemoryStream();
-        await body.CopyToAsync(whole);
-        Measure();
-        whole.Position = 0;
-        await whole.CopyToAsync(file);
+        await CopyThroughMemoryAsync(body, file, memory);
     }
     else
     {
-        // Straight to disk: one buffer, refilled from the body as the transfer delivers it.
-        byte[] buffer = new byte[81920];
-        long copied = 0, next = 0;
-        int read;
-        while ((read = await body.ReadAsync(buffer)) > 0)
-        {
-            await file.WriteAsync(buffer.AsMemory(0, read));
-            copied += read;
-            if (copied >= next)
-            {
-                Measure();
-                next += 8 * Mebibyte;
-            }
-        }
+        await StreamToDiskAsync(body, file, memory);
     }
 }
 
 using (FileStream copy = File.OpenRead("large.bin"))
 {
-    Console.WriteLine($"written: {copy.Length} bytes, sha256 {Convert.ToHexStringLower(await SHA256.HashDataAsync(copy))[..16]}");
+    string digest = Convert.ToHexStringLower(await SHA256.HashDataAsync(copy));
+    Console.WriteLine($"written: {copy.Length} bytes, sha256 {digest[..16]}");
 }
 
-long held = (most - before) / Mebibyte;
-Console.WriteLine($"most memory held while copying: {(held < 16 ? "under 16 MiB" : "16 MiB or more")}");
-Console.Error.WriteLine($"held {held} MiB");
+long mebibytesHeld = (memory.Highest - heapBefore) / Mebibyte;
+string heldDescription = mebibytesHeld < 16 ? "under 16 MiB" : "16 MiB or more";
+Console.WriteLine($"most memory held while copying: {heldDescription}");
+Console.Error.WriteLine($"held {mebibytesHeld} MiB");
 return 0;
+
+// The large file, written to disk a block at a time so it is never whole in memory either.
+static async Task WriteServedFileAsync()
+{
+    Directory.CreateDirectory("served");
+    byte[] block = new byte[Mebibyte];
+    using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+    await using FileStream served = File.Create("served/large.bin");
+
+    var seededRandom = new Random(1);
+    for (long bytesWritten = 0; bytesWritten < FileSize; bytesWritten += block.Length)
+    {
+        seededRandom.NextBytes(block);
+        hash.AppendData(block);
+        await served.WriteAsync(block);
+    }
+
+    string digest = Convert.ToHexStringLower(hash.GetHashAndReset());
+    Console.WriteLine($"served: {FileSize} bytes, sha256 {digest[..16]}");
+}
+
+// The way to avoid: the whole body in memory before a byte reaches the disk.
+static async Task CopyThroughMemoryAsync(Stream body, FileStream file, PeakMemory memory)
+{
+    var wholeBody = new MemoryStream();
+    await body.CopyToAsync(wholeBody);
+    memory.Measure();
+    wholeBody.Position = 0;
+    await wholeBody.CopyToAsync(file);
+}
+
+// Straight to disk: one buffer, refilled from the body as the transfer delivers it.
+static async Task StreamToDiskAsync(Stream body, FileStream file, PeakMemory memory)
+{
+    byte[] buffer = new byte[81920];
+    long bytesCopied = 0;
+    long nextMeasurementAt = 0;
+    while (true)
+    {
+        int bytesRead = await body.ReadAsync(buffer);
+        if (bytesRead == 0)
+        {
+            break;
+        }
+
+        await file.WriteAsync(buffer.AsMemory(0, bytesRead));
+        bytesCopied += bytesRead;
+        if (bytesCopied >= nextMeasurementAt)
+        {
+            memory.Measure();
+            nextMeasurementAt += 8 * Mebibyte;
+        }
+    }
+}
+
+// The highest managed heap seen, each reading taken after a full garbage collection.
+sealed class PeakMemory
+{
+    public long Highest { get; private set; }
+
+    public void Measure()
+    {
+        long heapNow = GC.GetTotalMemory(forceFullCollection: true);
+        Highest = Math.Max(Highest, heapNow);
+    }
+}

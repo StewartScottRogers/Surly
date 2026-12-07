@@ -12,44 +12,49 @@
 //   never           no device fetches r5.cfg; the check
 #:package ModelContextProtocol.Core@2.4.0
 
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args[0];
+// Each TFTP datagram starts with a two-byte opcode whose first byte is always zero (RFC 1350, RFC 2347).
+const int ReadRequestOpcode = 1;
+const int DataOpcode = 3;
+const int AcknowledgementOpcode = 4;
+const int ErrorOpcode = 5;
+const int OptionAcknowledgementOpcode = 6;
+
+string scenario = args[0];
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // surl-mcp: the stand-in TFTP server on a free port, holding four configs of 27 bytes in memory.
-var configs = new[] { "r1", "r2", "r3", "r5" }.ToDictionary(d => $"{d}.cfg", d => $"hostname {d}\ninterface eth0\n");
+string[] devices = ["r1", "r2", "r3", "r5"];
+Dictionary<string, string> configs = devices.ToDictionary(
+    device => $"{device}.cfg",
+    device => $"hostname {device}\ninterface eth0\n");
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "tftp://127.0.0.1:0" },
     ["files"] = configs,
 });
-string serverId = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string tftp = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string tftpUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 
-switch (which)
+switch (scenario)
 {
     case "solution":
         await Fetch("r1.cfg", "--tftp-blksize", "1024");
         return await Check("r1.cfg");
     case "got-the-file":
         await Fetch("r1.cfg", "--tftp-blksize", "1024");
-        Console.WriteLine(File.ReadAllText("got.cfg") == configs["r1.cfg"] ? "identical" : "different");
+        bool isIdentical = File.ReadAllText("got.cfg") == configs["r1.cfg"];
+        Console.WriteLine(isIdentical ? "identical" : "different");
         return 0;
     case "after-another":
         await Fetch("r2.cfg");
@@ -65,87 +70,184 @@ switch (which)
         await Fetch("r9.cfg");
         return await Check("r9.cfg");
     case "device-missing":
-        JsonElement ran = await Fetch("r9.cfg");
-        Console.WriteLine($"device: exit code {ran.GetProperty("exitCode")}, {ran.GetProperty("standardError").GetProperty("content").GetString()!.Trim()}");
+        JsonElement deviceRun = await Fetch("r9.cfg");
+        JsonElement exitCode = deviceRun.GetProperty("exitCode");
+        string errorText = deviceRun.GetProperty("standardError").GetProperty("content").GetString()!.Trim();
+        Console.WriteLine($"device: exit code {exitCode}, {errorText}");
         return 0;
     default:
         return await Check("r5.cfg");
 }
 
-// The device: curl-mcp's curl tool reads one file over TFTP into got.cfg, as the device's boot loader would.
-async Task<JsonElement> Fetch(string name, params string[] options)
+async Task<McpClient> StartHost(string command, string rootVariable)
 {
-    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
-        ["args"] = new[] { "-s", "-S", "-m", "10", "-o", "got.cfg" }.Concat(options).Append(tftp + name).ToArray(),
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
     });
-    return JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement.Clone();
+    return await McpClient.CreateAsync(transport);
+}
+
+// The device: curl-mcp's curl tool reads one file over TFTP into got.cfg, as the device's boot loader would.
+async Task<JsonElement> Fetch(string fileName, params string[] tftpOptions)
+{
+    string[] curlArguments = ["-s", "-S", "-m", "10", "-o", "got.cfg", .. tftpOptions, tftpUrl + fileName];
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerText).RootElement.Clone();
 }
 
 // The check: waits, ten seconds at most in all, for each exchange to end, and reads the packets of each with
 // get_exchanges until one is a read request for the file.
-async Task<int> Check(string name)
+async Task<int> Check(string fileName)
 {
-    long after = 0;
-    for (var waited = System.Diagnostics.Stopwatch.StartNew(); waited.Elapsed < TimeSpan.FromSeconds(10);)
+    long afterSequence = 0;
+    Stopwatch waited = Stopwatch.StartNew();
+    while (waited.Elapsed < TimeSpan.FromSeconds(10))
     {
-        CallToolResult result = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
-        {
-            ["server_id"] = serverId,
-            ["kinds"] = new[] { "exchange_ended" },
-            ["scheme"] = "tftp",
-            ["after_sequence"] = after,
-            ["timeout_ms"] = Math.Max(1, 10000 - (int)waited.ElapsedMilliseconds),
-        });
-        JsonElement answer = result.StructuredContent!.Value;
-        if (answer.TryGetProperty("timed_out", out JsonElement timedOut) && timedOut.GetBoolean())
+        JsonElement? nextEnded = await WaitForNextExchangeToEnd(afterSequence, waited);
+        if (nextEnded is not JsonElement ended)
         {
             break;
         }
 
-        JsonElement ended = answer.GetProperty("event");
-        after = ended.GetProperty("sequence").GetInt64();
-        long id = ended.GetProperty("exchange_id").GetInt64();
-
-        // Every TFTP exchange is binary, so each chunk is a base64 datagram: a two-byte opcode, then its fields.
-        CallToolResult recorded = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
-        {
-            ["server_id"] = serverId, ["after_exchange_id"] = id - 1, ["max_exchanges"] = 1,
-        });
-        var packets = recorded.StructuredContent!.Value.GetProperty("exchanges")[0].GetProperty("chunks").EnumerateArray()
-            .Select(c => (Sent: c.GetProperty("direction").GetString() == "sent", Bytes: Convert.FromBase64String(c.GetProperty("data").GetString()!)))
-            .ToList();
-        byte[]? request = packets.Where(p => !p.Sent).Select(p => p.Bytes).FirstOrDefault(b => b[1] == 1);
-        if (request is null || Encoding.ASCII.GetString(request, 2, Array.IndexOf(request, (byte)0, 2) - 2) != name)
+        afterSequence = ended.GetProperty("sequence").GetInt64();
+        long exchangeId = ended.GetProperty("exchange_id").GetInt64();
+        List<Packet> packets = await RecordedPackets(exchangeId);
+        if (RequestedFileName(packets) != fileName)
         {
             continue;
         }
 
-        var sent = packets.Where(p => p.Sent).Select(p => p.Bytes).ToList();
-        if (sent.FirstOrDefault(b => b[1] == 5) is byte[] error)
-        {
-            Console.WriteLine($"{name}: asked for, not on the server (error {error[2] * 256 + error[3]})");
-            return 1;
-        }
-
-        // A block sent again after a lost datagram counts once.
-        var data = sent.Where(b => b[1] == 3).DistinctBy(b => b[2] * 256 + b[3]).ToList();
-        if (data.Count == 0)
-        {
-            Console.WriteLine($"{name}: asked for, no data sent");
-            return 1;
-        }
-
-        int lastBlock = data[^1][2] * 256 + data[^1][3];
-        bool acknowledged = packets.Any(p => !p.Sent && p.Bytes[1] == 4 && p.Bytes[2] * 256 + p.Bytes[3] == lastBlock);
-        Console.WriteLine($"{name}: read, {data.Sum(b => b.Length - 4)} bytes in {data.Count} data block{(data.Count == 1 ? "" : "s")}{(acknowledged ? ", all acknowledged" : ", not all acknowledged")}");
-        byte[]? oack = sent.FirstOrDefault(b => b[1] == 6);
-        string[] fields = oack is null ? [] : Encoding.ASCII.GetString(oack, 2, oack.Length - 2).Split('\0');
-        int at = Array.IndexOf(fields, "blksize");
-        Console.WriteLine(at >= 0 ? $"agreed: blksize {fields[at + 1]}" : "agreed: no options, 512 by default");
-        return acknowledged ? 0 : 1;
+        return JudgeRead(fileName, packets);
     }
 
-    Console.WriteLine($"{name}: never read");
+    Console.WriteLine($"{fileName}: never read");
     return 1;
 }
+
+// The event of the next TFTP exchange to end, or null when none ends within what is left of the ten seconds.
+async Task<JsonElement?> WaitForNextExchangeToEnd(long afterSequence, Stopwatch waited)
+{
+    int millisecondsLeft = Math.Max(1, 10000 - (int)waited.ElapsedMilliseconds);
+    CallToolResult result = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "exchange_ended" },
+        ["scheme"] = "tftp",
+        ["after_sequence"] = afterSequence,
+        ["timeout_ms"] = millisecondsLeft,
+    });
+    JsonElement answer = result.StructuredContent!.Value;
+    bool hasTimedOut = answer.TryGetProperty("timed_out", out JsonElement timedOut) && timedOut.GetBoolean();
+    if (hasTimedOut)
+    {
+        return null;
+    }
+
+    return answer.GetProperty("event");
+}
+
+// Every TFTP exchange is binary, so each chunk is a base64 datagram: a two-byte opcode, then its fields.
+async Task<List<Packet>> RecordedPackets(long exchangeId)
+{
+    CallToolResult recorded = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["after_exchange_id"] = exchangeId - 1,
+        ["max_exchanges"] = 1,
+    });
+    return recorded.StructuredContent!.Value
+        .GetProperty("exchanges")[0]
+        .GetProperty("chunks")
+        .EnumerateArray()
+        .Select(chunk => new Packet(
+            IsSent: chunk.GetProperty("direction").GetString() == "sent",
+            Bytes: Convert.FromBase64String(chunk.GetProperty("data").GetString()!)))
+        .ToList();
+}
+
+// A read request is opcode 1, then the file name and the mode, each ending in a zero byte.
+static string? RequestedFileName(List<Packet> packets)
+{
+    byte[]? readRequest = packets
+        .Where(packet => !packet.IsSent)
+        .Select(packet => packet.Bytes)
+        .FirstOrDefault(bytes => Opcode(bytes) == ReadRequestOpcode);
+    if (readRequest is null)
+    {
+        return null;
+    }
+
+    int nameEnd = Array.IndexOf(readRequest, (byte)0, 2);
+    return Encoding.ASCII.GetString(readRequest, 2, nameEnd - 2);
+}
+
+static int JudgeRead(string fileName, List<Packet> packets)
+{
+    List<byte[]> sentPackets = packets
+        .Where(packet => packet.IsSent)
+        .Select(packet => packet.Bytes)
+        .ToList();
+
+    byte[]? errorPacket = sentPackets.FirstOrDefault(bytes => Opcode(bytes) == ErrorOpcode);
+    if (errorPacket is not null)
+    {
+        Console.WriteLine($"{fileName}: asked for, not on the server (error {NumberField(errorPacket)})");
+        return 1;
+    }
+
+    // A block sent again after a lost datagram counts once.
+    List<byte[]> dataPackets = sentPackets
+        .Where(bytes => Opcode(bytes) == DataOpcode)
+        .DistinctBy(NumberField)
+        .ToList();
+    if (dataPackets.Count == 0)
+    {
+        Console.WriteLine($"{fileName}: asked for, no data sent");
+        return 1;
+    }
+
+    int lastBlock = NumberField(dataPackets[^1]);
+    bool isLastBlockAcknowledged = packets.Any(packet =>
+        !packet.IsSent
+        && Opcode(packet.Bytes) == AcknowledgementOpcode
+        && NumberField(packet.Bytes) == lastBlock);
+
+    int byteCount = dataPackets.Sum(bytes => bytes.Length - 4);
+    string blockWord = dataPackets.Count == 1 ? "block" : "blocks";
+    string acknowledgement = isLastBlockAcknowledged ? "all acknowledged" : "not all acknowledged";
+    Console.WriteLine($"{fileName}: read, {byteCount} bytes in {dataPackets.Count} data {blockWord}, {acknowledgement}");
+    Console.WriteLine(AgreedOptions(sentPackets));
+    return isLastBlockAcknowledged ? 0 : 1;
+}
+
+// The option acknowledgement holds the options the server agreed, as name and value pairs ending in a zero byte.
+static string AgreedOptions(List<byte[]> sentPackets)
+{
+    byte[]? optionAcknowledgement = sentPackets.FirstOrDefault(bytes => Opcode(bytes) == OptionAcknowledgementOpcode);
+    if (optionAcknowledgement is null)
+    {
+        return "agreed: no options, 512 by default";
+    }
+
+    string[] fields = Encoding.ASCII
+        .GetString(optionAcknowledgement, 2, optionAcknowledgement.Length - 2)
+        .Split('\0');
+    int blockSizeAt = Array.IndexOf(fields, "blksize");
+    if (blockSizeAt < 0)
+    {
+        return "agreed: no options, 512 by default";
+    }
+
+    return $"agreed: blksize {fields[blockSizeAt + 1]}";
+}
+
+static int Opcode(byte[] packet) => packet[1];
+
+// The two bytes after the opcode: a block number in data and acknowledgements, the error code in an error.
+static int NumberField(byte[] packet) => packet[2] * 256 + packet[3];
+
+record Packet(bool IsSent, byte[] Bytes);

@@ -13,70 +13,118 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "series";
+string scenario = args.Length > 0 ? args[0] : "series";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
-// The series on a free port, with two gaps: 4 and 9.
-var files = Enumerable.Range(1, 12).Except([4, 9]).ToDictionary(n => $"report-{n}.csv", n => $"month,total\n{n},{n * 100}\n");
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
-{
-    ["listen_urls"] = new[] { "http://127.0.0.1:0" },
-    ["files"] = files,
-});
-string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
-string series = url + "report-[1-12].csv";
+string serverUrl = await StartSeriesServerAsync(surl);
+string seriesUrl = serverUrl + "report-[1-12].csv";
 
 // Start from an empty reports/, so that what is in it afterwards is this run's.
-if (Directory.Exists("reports")) Directory.Delete("reports", recursive: true);
+if (Directory.Exists("reports"))
+{
+    Directory.Delete("reports", recursive: true);
+}
 
 CallToolResult result;
 JsonElement answer;
-if (which == "transfer")
+if (scenario == "transfer")
 {
-    result = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = series });
-    answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
+    result = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = seriesUrl });
+    answer = ReadJsonAnswer(result);
     Console.WriteLine($"statusCode: {answer.GetProperty("statusCode").GetRawText()}");
 }
 else
 {
-    // curl -sf --create-dirs --output-dir reports -O -w "%{onerror}missing %{url.path}\n" URL
-    var curlArgs = which switch
-    {
-        "hash" => new List<string> { "-sf", "--create-dirs", "-o", "reports/report-#1.csv", "-w", "%{onerror}missing %{url.path}\n", series },
-        "outside" => new List<string> { "-sf", "-o", "../report-#1.csv", series },
-        _ => new List<string> { "-sf", "--create-dirs", "--output-dir", "reports", "-O", "-w", "%{onerror}missing %{url.path}\n", series },
-    };
-    if (which == "fail-early") curlArgs.Insert(0, "--fail-early");
-    result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArgs });
-    answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
+    List<string> curlArguments = CurlArgumentsFor(scenario, seriesUrl);
+    result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
+    answer = ReadJsonAnswer(result);
     Console.WriteLine($"exitCode: {answer.GetProperty("exitCode").GetRawText()}");
-    if (answer.GetProperty("standardOutput").ValueKind == JsonValueKind.Null)
+
+    bool didCurlRun = answer.GetProperty("standardOutput").ValueKind != JsonValueKind.Null;
+    if (!didCurlRun)
     {
         Console.WriteLine(answer.GetProperty("failure").GetProperty("text").GetString());
-        Console.WriteLine($"tool error: {(result.IsError == true ? "yes" : "no")}");
+        Console.WriteLine($"tool error: {YesOrNo(result.IsError == true)}");
         return 1;
     }
 
-    // The agent's report: one "missing" line per number that was not there.
-    string output = answer.GetProperty("standardOutput").GetProperty("content").GetString() ?? "";
-    var missing = output.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => line.Trim()["missing ".Length..]);
-    Console.WriteLine($"missing: {string.Join(", ", missing)}");
-    Console.WriteLine($"saved: {(Directory.Exists("reports") ? Directory.GetFiles("reports").Length : 0)}");
+    ReportMissingAndSaved(answer);
 }
 
 JsonElement failure = answer.GetProperty("failure");
-Console.WriteLine($"failure: {(failure.ValueKind == JsonValueKind.Null ? "null" : failure.GetProperty("kind").GetString())}");
-Console.WriteLine($"tool error: {(result.IsError == true ? "yes" : "no")}");
-return result.IsError == true ? 1 : 0;
+string failureKind = failure.ValueKind == JsonValueKind.Null ? "null" : failure.GetProperty("kind").GetString()!;
+Console.WriteLine($"failure: {failureKind}");
+
+bool isToolError = result.IsError == true;
+Console.WriteLine($"tool error: {YesOrNo(isToolError)}");
+return isToolError ? 1 : 0;
+
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
+{
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
+
+// The series on a free port, with two gaps: 4 and 9.
+static async Task<string> StartSeriesServerAsync(McpClient surl)
+{
+    Dictionary<string, string> reportsByName = Enumerable.Range(1, 12)
+        .Except([4, 9])
+        .ToDictionary(number => $"report-{number}.csv", number => $"month,total\n{number},{number * 100}\n");
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "http://127.0.0.1:0" },
+        ["files"] = reportsByName,
+    });
+    return started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+}
+
+// The default is curl -sf --create-dirs --output-dir reports -O -w "%{onerror}missing %{url.path}\n" URL.
+static List<string> CurlArgumentsFor(string scenario, string seriesUrl)
+{
+    const string ReportEachMissing = "%{onerror}missing %{url.path}\n";
+    List<string> curlArguments = scenario switch
+    {
+        "hash" => ["-sf", "--create-dirs", "-o", "reports/report-#1.csv", "-w", ReportEachMissing, seriesUrl],
+        "outside" => ["-sf", "-o", "../report-#1.csv", seriesUrl],
+        _ => ["-sf", "--create-dirs", "--output-dir", "reports", "-O", "-w", ReportEachMissing, seriesUrl],
+    };
+
+    if (scenario == "fail-early")
+    {
+        curlArguments.Insert(0, "--fail-early");
+    }
+
+    return curlArguments;
+}
+
+// The agent's report: one "missing" line per number that was not there.
+static void ReportMissingAndSaved(JsonElement answer)
+{
+    string standardOutput = answer.GetProperty("standardOutput").GetProperty("content").GetString() ?? "";
+    IEnumerable<string> missing = standardOutput
+        .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+        .Select(line => line.Trim()["missing ".Length..]);
+    Console.WriteLine($"missing: {string.Join(", ", missing)}");
+
+    int savedCount = Directory.Exists("reports") ? Directory.GetFiles("reports").Length : 0;
+    Console.WriteLine($"saved: {savedCount}");
+}
+
+// curl-mcp answers in text, as JSON.
+static JsonElement ReadJsonAnswer(CallToolResult result)
+{
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerText).RootElement;
+}
+
+static string YesOrNo(bool isTrue) => isTrue ? "yes" : "no";

@@ -1,0 +1,12 @@
+<!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
+# Reflow review: reflow-csharp-02-02-running-a-mail-server
+
+Verdict: accept with fixes
+
+Checked: every changed program read against the human-readable-csharp skill and against its original, case by case; `#:package` lines, `using` lines for Surl and Curl, and every Surl.Api, Curl.Api and MCP tool name are unchanged; no recipe here has MSTest tests; recipe.adoc names only API types, tool names and options, all still called by the programs, and none of the local names the reflow changed. `python build/verify.py --no-write` against the p28 pins (Surl v0.1.16, Curl v0.4.0-preview.13) on Windows: all six recipes verified, every case's stdout and exit code as recipe.yml expects, and the fixed recipe verified again after the fix.
+
+1. smtp-keep-mail-across-restarts-from-an-agent, keep-mail.cs, `TrySecondServerOnTheFolderAsync`: fixed. The result's structured content was read into a variable named `refused` before the guard that checks whether the start was refused. That read now follows the guard, so the name holds only when it is true. Output unchanged; verified again.
+2. smtp-keep-mail-across-restarts-in-csharp and -from-an-agent, keep-mail.cs, `RestartAndReportAsync`: the guard `if (!shouldRestartTwice)` disposes or stops the server, and so does the line after it. The duplication is small and the left-aligned happy path follows the skill. Left as it is.
+3. smtp-send-mail-with-an-attachment-in-csharp, send-report.cs: building the `CurlRequest` now happens outside the `try`. The `missing` case shows that a missing file still fails inside `SendAsync` as `CurlException` 26 `ReadError`, so the catch still covers it. No change.
+4. smtp-send-to-several-recipients-in-csharp and -from-an-agent, send-notice.cs: `RecipientPlan` with a nullable `LastToBeFilled` replaces the tuple with an empty-string sentinel, and `ShouldAllowRefusedRecipients` replaces the `which == "allowfails"` test in the agent program. Both give the same recipients and flags in every case. In the agent program, `string.Concat` over the chunk data matches the `StringBuilder` it replaces, including for null data. Good.
+5. All six: names now describe the domain (`caseName`, `workingFolder`, `stateFolder`, `serverId`, `smtpUrl`, `MailServer`, `MimePart`). Locals whose type is not visible have explicit types. Dense one-liners and the ternaries inside interpolations were split into named booleans and short methods, and the comments that remain explain why. This meets the skill.

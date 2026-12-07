@@ -11,9 +11,11 @@ using Curl.Api;
 using Surl.Api;
 using Surl.Protocol.Abstractions;
 
-string which = args.Length > 0 ? args[0] : "cancel";
-const int FileSize = 64 * 1024 * 1024;
-const int Wanted = 1024 * 1024;
+const int OneMebibyte = 1024 * 1024;
+const int FileSize = 64 * OneMebibyte;
+const int BytesWanted = OneMebibyte;
+
+string caseName = args.Length > 0 ? args[0] : "cancel";
 
 var options = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" }, RecordExchanges = true };
 options.Files["big.bin"] = new byte[FileSize];
@@ -23,38 +25,29 @@ await using SurlServer server = await SurlServer.StartAsync(options);
 await using CurlClient client = CurlClient.Create(new CurlClientOptions { Timeout = TimeSpan.FromSeconds(30) });
 
 // The first request in a process sets the engine up, which takes a few seconds: get it out of the way.
-CurlResponse warm = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}hello.txt"), CancellationToken.None);
-await using (warm.Body) { }
+var warmUpRequest = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}hello.txt");
+CurlResponse warmUp = await client.SendAsync(warmUpRequest, CancellationToken.None);
+await using (warmUp.Body) { }
 
 // The download: the token given to SendAsync also aborts the body while it streams.
-using var enough = new CancellationTokenSource();
-CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}big.bin"), enough.Token);
-Console.WriteLine($"big.bin: {response.StatusCode} {response.ReasonPhrase}, Content-Length {response.Headers.First(h => h.Key == "Content-Length").Value}");
+using var stopDownload = new CancellationTokenSource();
+var downloadRequest = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}big.bin");
+CurlResponse response = await client.SendAsync(downloadRequest, stopDownload.Token);
+string contentLength = response.Headers.First(header => header.Key == "Content-Length").Value;
+Console.WriteLine($"big.bin: {response.StatusCode} {response.ReasonPhrase}, Content-Length {contentLength}");
+
 Stream body = response.Body;
 byte[] buffer = new byte[64 * 1024];
-long read = 0;
-while (read < Wanted)
-{
-    int n = await body.ReadAsync(buffer);
-    if (n == 0) break;
-    read += n;
-}
+long bytesRead = await ReadUntilEnoughAsync(body, buffer);
+bool hasReadAboutOneMebibyte = bytesRead >= BytesWanted && bytesRead < 2 * BytesWanted;
+string amountRead = hasReadAboutOneMebibyte ? "1 MiB" : $"{bytesRead} bytes";
+Console.WriteLine($"read before stopping: {amountRead}");
 
-Console.WriteLine($"read before stopping: {(read >= Wanted && read < 2 * Wanted ? "1 MiB" : $"{read} bytes")}");
-var clock = Stopwatch.StartNew();
-if (which == "cancel")
+Stopwatch stopClock = Stopwatch.StartNew();
+if (caseName == "cancel")
 {
-    enough.Cancel();
-    try
-    {
-        while (await body.ReadAsync(buffer) > 0) { }
-        Console.WriteLine("the body ran to its end");
-    }
-    catch (OperationCanceledException e)
-    {
-        Console.WriteLine($"next read: {e.GetType().Name}");
-    }
-
+    stopDownload.Cancel();
+    await ReadOnAfterCancelAsync(body, buffer);
     await body.DisposeAsync();
 }
 else
@@ -64,25 +57,88 @@ else
 }
 
 // 20 s is well inside the client's 30 s Timeout, so a "yes" is the stop, not the timeout.
-Console.WriteLine($"stopped within 20 s: {(clock.Elapsed.TotalSeconds < 20 ? "yes" : "no")}");
+bool hasStoppedWithinTwentySeconds = stopClock.Elapsed.TotalSeconds < 20;
+Console.WriteLine($"stopped within 20 s: {(hasStoppedWithinTwentySeconds ? "yes" : "no")}");
 
-// The server's side: the connection that carried big.bin ends, having sent a small part of the file.
-// The event comes once the server has seen the connection close: wait for it, 5 s at most.
-ExchangeEndedEvent? ended = null;
-for (int tries = 0; tries < 50 && ended is null; tries++)
-{
-    ended = server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded }).OfType<ExchangeEndedEvent>().FirstOrDefault();
-    if (ended is null) await Task.Delay(100);
-}
-
-string share = ended is null ? "not ended" : ended.SentByteCount < 16 * 1024 * 1024 ? "under 16 MiB of 64 MiB" : $"{ended.SentByteCount} bytes";
-Console.WriteLine($"server's exchange ended, sent: {share}");
+ExchangeEndedEvent? endedExchange = await WaitForExchangeToEndAsync(server);
+Console.WriteLine($"server's exchange ended, sent: {DescribeAmountSent(endedExchange)}");
 
 // The same client goes on: the next request is answered at once.
-CurlResponse next = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}hello.txt"), CancellationToken.None);
+var nextRequest = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}hello.txt");
+CurlResponse next = await client.SendAsync(nextRequest, CancellationToken.None);
 await using (Stream nextBody = next.Body)
 {
-    Console.WriteLine($"next: {next.StatusCode} {(await new StreamReader(nextBody).ReadToEndAsync()).TrimEnd()}, new connection: {(next.Info.NumConnects == 1 ? "yes" : "no")}");
+    var reader = new StreamReader(nextBody);
+    string text = (await reader.ReadToEndAsync()).TrimEnd();
+    bool hasOpenedNewConnection = next.Info.NumConnects == 1;
+    Console.WriteLine($"next: {next.StatusCode} {text}, new connection: {(hasOpenedNewConnection ? "yes" : "no")}");
 }
 
 return 0;
+
+static async Task<long> ReadUntilEnoughAsync(Stream body, byte[] buffer)
+{
+    long bytesRead = 0;
+    while (bytesRead < BytesWanted)
+    {
+        int bytesThisRead = await body.ReadAsync(buffer);
+        if (bytesThisRead == 0)
+        {
+            break;
+        }
+
+        bytesRead += bytesThisRead;
+    }
+
+    return bytesRead;
+}
+
+static async Task ReadOnAfterCancelAsync(Stream body, byte[] buffer)
+{
+    try
+    {
+        while (await body.ReadAsync(buffer) > 0) { }
+        Console.WriteLine("the body ran to its end");
+    }
+    catch (OperationCanceledException cancelled)
+    {
+        Console.WriteLine($"next read: {cancelled.GetType().Name}");
+    }
+}
+
+// The server's side: the connection that carried big.bin ends, having sent a small part of the file.
+// The event comes once the server has seen the connection close: wait for it, 5 s at most.
+static async Task<ExchangeEndedEvent?> WaitForExchangeToEndAsync(SurlServer server)
+{
+    var endedQuery = new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded };
+    for (int attempt = 0; attempt < 50; attempt++)
+    {
+        ExchangeEndedEvent? ended = server.FindEvents(endedQuery)
+            .OfType<ExchangeEndedEvent>()
+            .FirstOrDefault();
+        if (ended is not null)
+        {
+            return ended;
+        }
+
+        await Task.Delay(100);
+    }
+
+    return null;
+}
+
+static string DescribeAmountSent(ExchangeEndedEvent? ended)
+{
+    if (ended is null)
+    {
+        return "not ended";
+    }
+
+    bool sentUnderSixteenMebibytes = ended.SentByteCount < 16 * OneMebibyte;
+    if (sentUnderSixteenMebibytes)
+    {
+        return "under 16 MiB of 64 MiB";
+    }
+
+    return $"{ended.SentByteCount} bytes";
+}

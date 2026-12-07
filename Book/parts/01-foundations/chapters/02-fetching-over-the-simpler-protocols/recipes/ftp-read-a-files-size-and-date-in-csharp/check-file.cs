@@ -9,110 +9,159 @@
 #:package Surly.Surl.Api@0.1.16
 #:package Surly.Curl.Api@0.4.0-preview.13
 
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using Curl.Api;
 using Curl.Api.Errors;
 using Surl.Api;
 
-string which = args.Length > 0 ? args[0] : "ask";
+string scenario = args.Length > 0 ? args[0] : "ask";
 
-// The served folder: one file, dated 2 January 2024, 15:04:05 Coordinated Universal Time (UTC).
-DirectoryInfo served = Directory.CreateTempSubdirectory("ftp-dates-");
-string file = Path.Combine(served.FullName, "report.csv");
-File.WriteAllText(file, "id,total\n1,10\n");
-File.SetLastWriteTimeUtc(file, new DateTime(2024, 1, 2, 15, 4, 5, DateTimeKind.Utc));
-string copy = Path.Combine(Path.GetTempPath(), $"{served.Name}.csv");
+DirectoryInfo servedFolder = CreateServedFolderWithReport();
+string localCopyPath = Path.Combine(Path.GetTempPath(), $"{servedFolder.Name}.csv");
 
 try
+{
+    await RunScenarioAsync(scenario, servedFolder.FullName, localCopyPath);
+    return 0;
+}
+finally
+{
+    servedFolder.Delete(true);
+    File.Delete(localCopyPath);
+}
+
+// The served folder: one file, dated 2 January 2024, 15:04:05 Coordinated Universal Time (UTC).
+static DirectoryInfo CreateServedFolderWithReport()
+{
+    DirectoryInfo servedFolder = Directory.CreateTempSubdirectory("ftp-dates-");
+    string reportPath = Path.Combine(servedFolder.FullName, "report.csv");
+    File.WriteAllText(reportPath, "id,total\n1,10\n");
+    File.SetLastWriteTimeUtc(reportPath, new DateTime(2024, 1, 2, 15, 4, 5, DateTimeKind.Utc));
+    return servedFolder;
+}
+
+static async Task RunScenarioAsync(string scenario, string servedFolderPath, string localCopyPath)
 {
     var options = new SurlServerOptions
     {
         ListenUrls = { "ftp://127.0.0.1:0" },
-        DataDirectory = served.FullName,
-        AllowAnonymous = which != "refused",
+        DataDirectory = servedFolderPath,
+        AllowAnonymous = scenario != "refused",
         RecordExchanges = true,
     };
     await using SurlServer server = await SurlServer.StartAsync(options);
     // FetchFileTime is curl -R: every request asks for the remote file's time.
     await using CurlClient client = CurlClient.Create(new CurlClientOptions { FetchFileTime = true });
-
-    // The size and time of one remote file: a HEAD request, which sends MDTM and SIZE.
-    async Task<(long Size, DateTimeOffset Modified)> Ask(string name)
-    {
-        var request = new CurlRequest(HttpMethod.Head, $"{server.BoundUrl}{name}");
-        CurlResponse response = await client.SendAsync(request, CancellationToken.None);
-        await using Stream body = response.Body;
-        await body.CopyToAsync(Stream.Null);
-
-        // SIZE arrives as Content-Length and MDTM as Last-Modified, as curl -I prints them.
-        string Header(string key) => response.Headers.Single(h => h.Key == key).Value;
-        long size = long.Parse(Header("Content-Length"), CultureInfo.InvariantCulture);
-        DateTimeOffset modified = DateTimeOffset.ParseExact(Header("Last-Modified"), "r", CultureInfo.InvariantCulture);
-        return (size, modified);
-    }
+    var remoteFolder = new RemoteFolder(server, client);
 
     try
     {
-        switch (which)
+        switch (scenario)
         {
             case "ask":
-                (long size, DateTimeOffset modified) = await Ask("report.csv");
-                Console.WriteLine($"size: {size}");
-                Console.WriteLine($"modified: {modified:yyyy-MM-ddTHH:mm:ssZ}");
-
-                // What the server received, as the commands that matter here. The record can trail the
-                // client by a moment, so read it again until it holds the SIZE that was answered, for up to 10 s.
-                string received = Encoding.ASCII.GetString(server.Exchanges[0].Received);
-                for (var waited = System.Diagnostics.Stopwatch.StartNew(); !received.Contains("SIZE ") && waited.Elapsed.TotalSeconds < 10;)
-                {
-                    await Task.Delay(100);
-                    received = Encoding.ASCII.GetString(server.Exchanges[0].Received);
-                }
-
-                Console.WriteLine("commands: " + string.Join(" ", received.Split("\r\n")
-                    .Select(line => line.Split(' ')[0]).Where(name => name is "MDTM" or "SIZE" or "RETR" or "EPSV" or "PASV")));
+                await ReportSizeTimeAndCommandsAsync(remoteFolder, server);
                 break;
             case "sync":
-                for (int run = 1; run <= 2; run++)
-                {
-                    (long remoteSize, DateTimeOffset remoteTime) = await Ask("report.csv");
-                    var local = new FileInfo(copy);
-                    bool current = local.Exists && local.Length == remoteSize && local.LastWriteTimeUtc == remoteTime.UtcDateTime;
-                    Console.WriteLine($"run {run}: {(current ? "up to date" : "download")}");
-                    if (!current)
-                    {
-                        CurlResponse download = await client.SendAsync(
-                            new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}report.csv"), CancellationToken.None);
-                        await using (Stream body = download.Body)
-                        await using (FileStream output = File.Create(copy))
-                        {
-                            await body.CopyToAsync(output);
-                        }
-
-                        // The copy takes the server's time, as curl -R gives it.
-                        File.SetLastWriteTimeUtc(copy, remoteTime.UtcDateTime);
-                    }
-                }
-
+                await SyncTwiceAsync(remoteFolder, localCopyPath);
                 break;
             case "missing":
-                await Ask("missing.csv");
+                await remoteFolder.AskSizeAndTimeAsync("missing.csv");
                 break;
             case "refused":
-                await Ask("report.csv");
+                await remoteFolder.AskSizeAndTimeAsync("report.csv");
                 break;
         }
     }
     catch (CurlException failure)
     {
-        Console.WriteLine($"{which}: CurlException {(int)failure.Code} {failure.Code}");
+        Console.WriteLine($"{scenario}: CurlException {(int)failure.Code} {failure.Code}");
+    }
+}
+
+static async Task ReportSizeTimeAndCommandsAsync(RemoteFolder remoteFolder, SurlServer server)
+{
+    RemoteFileFacts report = await remoteFolder.AskSizeAndTimeAsync("report.csv");
+    Console.WriteLine($"size: {report.Size}");
+    Console.WriteLine($"modified: {report.LastModified:yyyy-MM-ddTHH:mm:ssZ}");
+
+    string receivedText = await ReadReceivedOnceSizeArrivesAsync(server);
+    IEnumerable<string> commandNames = receivedText
+        .Split("\r\n")
+        .Select(line => line.Split(' ')[0])
+        .Where(name => name is "MDTM" or "SIZE" or "RETR" or "EPSV" or "PASV");
+    Console.WriteLine("commands: " + string.Join(" ", commandNames));
+}
+
+// What the server received. The record can trail the client by a moment, so read it again until it
+// holds the SIZE that was answered, for up to 10 s.
+static async Task<string> ReadReceivedOnceSizeArrivesAsync(SurlServer server)
+{
+    string receivedText = Encoding.ASCII.GetString(server.Exchanges[0].Received);
+    var waited = Stopwatch.StartNew();
+    while (!receivedText.Contains("SIZE ") && waited.Elapsed.TotalSeconds < 10)
+    {
+        await Task.Delay(100);
+        receivedText = Encoding.ASCII.GetString(server.Exchanges[0].Received);
     }
 
-    return 0;
+    return receivedText;
 }
-finally
+
+static async Task SyncTwiceAsync(RemoteFolder remoteFolder, string localCopyPath)
 {
-    served.Delete(true);
-    File.Delete(copy);
+    for (int run = 1; run <= 2; run++)
+    {
+        RemoteFileFacts report = await remoteFolder.AskSizeAndTimeAsync("report.csv");
+        bool isCopyCurrent = IsLocalCopyCurrent(localCopyPath, report);
+        Console.WriteLine($"run {run}: {(isCopyCurrent ? "up to date" : "download")}");
+        if (isCopyCurrent)
+        {
+            continue;
+        }
+
+        await remoteFolder.DownloadAsync("report.csv", localCopyPath);
+        // The copy takes the server's time, as curl -R gives it.
+        File.SetLastWriteTimeUtc(localCopyPath, report.LastModified.UtcDateTime);
+    }
+}
+
+static bool IsLocalCopyCurrent(string localCopyPath, RemoteFileFacts remote)
+{
+    var localCopy = new FileInfo(localCopyPath);
+    return localCopy.Exists
+        && localCopy.Length == remote.Size
+        && localCopy.LastWriteTimeUtc == remote.LastModified.UtcDateTime;
+}
+
+record RemoteFileFacts(long Size, DateTimeOffset LastModified);
+
+sealed class RemoteFolder(SurlServer server, CurlClient client)
+{
+    // The size and time of one remote file: a HEAD request, which sends MDTM and SIZE.
+    public async Task<RemoteFileFacts> AskSizeAndTimeAsync(string fileName)
+    {
+        var request = new CurlRequest(HttpMethod.Head, $"{server.BoundUrl}{fileName}");
+        CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+        await using Stream body = response.Body;
+        await body.CopyToAsync(Stream.Null);
+
+        // SIZE arrives as Content-Length and MDTM as Last-Modified, as curl -I prints them.
+        long size = long.Parse(ReadHeader(response, "Content-Length"), CultureInfo.InvariantCulture);
+        DateTimeOffset lastModified = DateTimeOffset.ParseExact(ReadHeader(response, "Last-Modified"), "r", CultureInfo.InvariantCulture);
+        return new RemoteFileFacts(size, lastModified);
+    }
+
+    public async Task DownloadAsync(string fileName, string localPath)
+    {
+        var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{fileName}");
+        CurlResponse download = await client.SendAsync(request, CancellationToken.None);
+        await using Stream body = download.Body;
+        await using FileStream localFile = File.Create(localPath);
+        await body.CopyToAsync(localFile);
+    }
+
+    private static string ReadHeader(CurlResponse response, string headerName) =>
+        response.Headers.Single(header => header.Key == headerName).Value;
 }

@@ -15,113 +15,180 @@ using System.Text.RegularExpressions;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "group";
+string scenario = args.Length > 0 ? args[0] : "group";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
-// An IMAP server for example.com with Ann's mailbox.
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
-{
-    ["listen_urls"] = new[] { "imap://127.0.0.1:0" },
-    ["arguments"] = new[] { "--mail-domain", "example.com", "--mailbox", "ann@example.com:annpass" },
-});
-string id = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string imap = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+(string serverId, string imapUrl) = await StartMailServerAsync(surl);
 
 // The conversation, in the order it reached Ann. Each reply names the message it answers in
 // In-Reply-To and the whole chain in References.
 string[] messages =
 [
-    Message("bob", "Lunch on Friday?", "<lunch-1@example.com>", null, "Shall we try the new place?"),
-    Message("billing", "Invoice 1002", "<inv-1002@example.com>", null, "Your invoice is attached."),
-    Message("cy", "Re: Lunch on Friday?", "<lunch-2@example.com>", "<lunch-1@example.com>", "Count me in."),
-    Message("bob", "Re: Lunch on Friday?", "<lunch-3@example.com>", "<lunch-1@example.com> <lunch-2@example.com>", "Noon, then."),
+    ComposeMessage("bob", "Lunch on Friday?", "<lunch-1@example.com>", null, "Shall we try the new place?"),
+    ComposeMessage("billing", "Invoice 1002", "<inv-1002@example.com>", null, "Your invoice is attached."),
+    ComposeMessage("cy", "Re: Lunch on Friday?", "<lunch-2@example.com>", "<lunch-1@example.com>", "Count me in."),
+    ComposeMessage("bob", "Re: Lunch on Friday?", "<lunch-3@example.com>", "<lunch-1@example.com> <lunch-2@example.com>", "Noon, then."),
 ];
 foreach (string message in messages)
 {
-    await surl.CallToolAsync("seed_mail", new Dictionary<string, object?> { ["server_id"] = id, ["to"] = "ann@example.com", ["message"] = message });
+    await surl.CallToolAsync("seed_mail", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["to"] = "ann@example.com",
+        ["message"] = message,
+    });
 }
 
-switch (which)
+switch (scenario)
 {
     case "headers":
-        CallToolResult read = await surl.CallToolAsync("read_message", new Dictionary<string, object?>
-        {
-            ["server_id"] = id, ["owner"] = "ann@example.com", ["mailbox"] = "INBOX", ["uid"] = 4,
-        });
-        foreach (string line in read.StructuredContent!.Value.GetProperty("text").GetString()!.Split("\r\n")
-            .Where(l => l.StartsWith("Message-ID:") || l.StartsWith("In-Reply-To:") || l.StartsWith("References:")))
-        {
-            Console.WriteLine(line);
-        }
-
+        await ShowLinkingHeadersAsync(surl, serverId);
         return 0;
     case "references":
-        Console.Write(await Imap("UID SEARCH HEADER References \"<lunch-1@example.com>\"", "INBOX"));
+        await ShowImapAnswerAsync(curl, imapUrl, "UID SEARCH HEADER References \"<lunch-1@example.com>\"", "INBOX");
         return 0;
     case "envelope":
-        Console.Write(await Imap("UID FETCH 3 ENVELOPE", "INBOX"));
+        await ShowImapAnswerAsync(curl, imapUrl, "UID FETCH 3 ENVELOPE", "INBOX");
         return 0;
     case "no-thread":
-        Console.Write(await Imap("CAPABILITY", ""));
-        Console.Write(await Imap("THREAD REFERENCES UTF-8 ALL", "INBOX"));
+        await ShowNoThreadSupportAsync(curl, imapUrl);
         return 0;
 }
 
-// What a mail client reads to thread: each message's ENVELOPE, whose last two fields are
-// In-Reply-To and Message-ID.
-var envelope = new Regex("""^\* \d+ FETCH \(UID (\d+) ENVELOPE \(NIL "([^"]*)" .* (NIL|"<[^>]*>") "(<[^>]*>)"\)\)$""");
-var found = new List<(string Uid, string Subject, string? InReplyTo, string MessageId)>();
-foreach (string line in (await Imap("UID FETCH 1:* ENVELOPE", "INBOX")).Split('\n', StringSplitOptions.RemoveEmptyEntries))
-{
-    Match m = envelope.Match(line);
-    found.Add((m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value == "NIL" ? null : m.Groups[3].Value.Trim('"'), m.Groups[4].Value));
-}
+List<MailEnvelope> envelopes = await ReadEnvelopesAsync(curl, imapUrl);
 
 // The threads: a message that answers none starts one; each reply goes under the message it answers.
-foreach (var root in found.Where(f => f.InReplyTo is null))
+foreach (MailEnvelope threadStart in envelopes.Where(envelope => envelope.InReplyTo is null))
 {
-    Print(root, 0);
+    PrintThread(threadStart, envelopes, 0);
 }
 
 return 0;
 
-void Print((string Uid, string Subject, string? InReplyTo, string MessageId) message, int depth)
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
 {
-    Console.WriteLine($"{new string(' ', depth * 2)}UID {message.Uid}: {message.Subject}");
-    foreach (var reply in found.Where(f => f.InReplyTo == message.MessageId))
+    var transportOptions = new StdioClientTransportOptions
     {
-        Print(reply, depth + 1);
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
+
+// An IMAP server for example.com with Ann's mailbox.
+static async Task<(string ServerId, string ImapUrl)> StartMailServerAsync(McpClient surl)
+{
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "imap://127.0.0.1:0" },
+        ["arguments"] = new[] { "--mail-domain", "example.com", "--mailbox", "ann@example.com:annpass" },
+    });
+    JsonElement answer = started.StructuredContent!.Value;
+    string serverId = answer.GetProperty("server_id").GetString()!;
+    string imapUrl = answer.GetProperty("bound_urls")[0].GetString()!;
+    return (serverId, imapUrl);
+}
+
+static async Task ShowLinkingHeadersAsync(McpClient surl, string serverId)
+{
+    CallToolResult read = await surl.CallToolAsync("read_message", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["owner"] = "ann@example.com",
+        ["mailbox"] = "INBOX",
+        ["uid"] = 4,
+    });
+    string messageText = read.StructuredContent!.Value.GetProperty("text").GetString()!;
+    IEnumerable<string> linkingHeaders = messageText
+        .Split("\r\n")
+        .Where(IsLinkingHeader);
+    foreach (string header in linkingHeaders)
+    {
+        Console.WriteLine(header);
+    }
+}
+
+static bool IsLinkingHeader(string line)
+{
+    return line.StartsWith("Message-ID:") || line.StartsWith("In-Reply-To:") || line.StartsWith("References:");
+}
+
+static async Task ShowNoThreadSupportAsync(McpClient curl, string imapUrl)
+{
+    await ShowImapAnswerAsync(curl, imapUrl, "CAPABILITY", "");
+    await ShowImapAnswerAsync(curl, imapUrl, "THREAD REFERENCES UTF-8 ALL", "INBOX");
+}
+
+static async Task ShowImapAnswerAsync(McpClient curl, string imapUrl, string command, string folder)
+{
+    Console.Write(await SendImapCommandAsync(curl, imapUrl, command, folder));
+}
+
+// What a mail client reads to thread: each message's ENVELOPE, whose last two fields are
+// In-Reply-To and Message-ID.
+static async Task<List<MailEnvelope>> ReadEnvelopesAsync(McpClient curl, string imapUrl)
+{
+    var envelopePattern = new Regex("""^\* \d+ FETCH \(UID (\d+) ENVELOPE \(NIL "([^"]*)" .* (NIL|"<[^>]*>") "(<[^>]*>)"\)\)$""");
+    string fetchAnswer = await SendImapCommandAsync(curl, imapUrl, "UID FETCH 1:* ENVELOPE", "INBOX");
+    var envelopes = new List<MailEnvelope>();
+    foreach (string line in fetchAnswer.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+    {
+        Match match = envelopePattern.Match(line);
+        string inReplyToField = match.Groups[3].Value;
+        string? inReplyTo = inReplyToField == "NIL" ? null : inReplyToField.Trim('"');
+        envelopes.Add(new MailEnvelope(match.Groups[1].Value, match.Groups[2].Value, inReplyTo, match.Groups[4].Value));
+    }
+
+    return envelopes;
+}
+
+static void PrintThread(MailEnvelope message, List<MailEnvelope> envelopes, int depth)
+{
+    string indent = new string(' ', depth * 2);
+    Console.WriteLine($"{indent}UID {message.Uid}: {message.Subject}");
+    foreach (MailEnvelope reply in envelopes.Where(envelope => envelope.InReplyTo == message.MessageId))
+    {
+        PrintThread(reply, envelopes, depth + 1);
     }
 }
 
 // In-Reply-To names the message answered: the last ID in References.
-static string Message(string from, string subject, string id, string? references, string body) =>
-    $"From: {from}@example.com\r\nTo: ann@example.com\r\nSubject: {subject}\r\nMessage-ID: {id}\r\n"
-    + (references is null ? "" : $"In-Reply-To: {references.Split(' ')[^1]}\r\nReferences: {references}\r\n")
-    + $"\r\n{body}\r\n";
+static string ComposeMessage(string sender, string subject, string messageId, string? references, string body)
+{
+    string headers = $"From: {sender}@example.com\r\nTo: ann@example.com\r\nSubject: {subject}\r\nMessage-ID: {messageId}\r\n";
+    string bodyPart = $"\r\n{body}\r\n";
+    if (references is null)
+    {
+        return headers + bodyPart;
+    }
+
+    string inReplyTo = references.Split(' ')[^1];
+    return headers + $"In-Reply-To: {inReplyTo}\r\nReferences: {references}\r\n" + bodyPart;
+}
 
 // The curl tool sends one IMAP command, logged in as Ann, on a folder; -s and -S as usual.
-async Task<string> Imap(string command, string folder)
+static async Task<string> SendImapCommandAsync(McpClient curl, string imapUrl, string command, string folder)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
-        ["args"] = new[] { "-s", "-S", "-u", "ann@example.com:annpass", "-X", command, imap + folder },
+        ["args"] = new[] { "-s", "-S", "-u", "ann@example.com:annpass", "-X", command, imapUrl + folder },
     });
     using JsonDocument answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);
-    int exit = answer.RootElement.GetProperty("exitCode").GetInt32();
-    return exit == 0
-        ? answer.RootElement.GetProperty("standardOutput").GetProperty("content").GetString()!.Replace("\r\n", "\n")
-        : $"{command}: curl exit {exit}, {answer.RootElement.GetProperty("standardError").GetProperty("content").GetString()!.Trim()}\n";
+    int exitCode = answer.RootElement.GetProperty("exitCode").GetInt32();
+    if (exitCode != 0)
+    {
+        string curlError = answer.RootElement.GetProperty("standardError").GetProperty("content").GetString()!.Trim();
+        return $"{command}: curl exit {exitCode}, {curlError}\n";
+    }
+
+    string standardOutput = answer.RootElement.GetProperty("standardOutput").GetProperty("content").GetString()!;
+    return standardOutput.Replace("\r\n", "\n");
 }
+
+// One message as its ENVELOPE names it: the fields a mail client threads by.
+record MailEnvelope(string Uid, string Subject, string? InReplyTo, string MessageId);
