@@ -12,72 +12,140 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "solution";
+string scenario = args.Length > 0 ? args[0] : "solution";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // surl --throwaway-hostkey --user alice:s3cret --allow-uploads --fault "refuse-login;times=N" sftp://127.0.0.1:0
-string times = which == "one-attempt" ? "1" : "2";
+string refusalCount = scenario == "one-attempt" ? "1" : "2";
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "sftp://127.0.0.1:0" },
-    ["arguments"] = new[] { "--throwaway-hostkey", "--user", "alice:s3cret", "--allow-uploads", "--fault", "refuse-login;times=" + times },
+    ["arguments"] = new[]
+    {
+        "--throwaway-hostkey", "--user", "alice:s3cret", "--allow-uploads",
+        "--fault", "refuse-login;times=" + refusalCount,
+    },
 });
-string server = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string serverUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
+
+await UploadTheRelease();
+await PrintWhatTheServerStored();
+await PrintEveryLoginJudged();
+await PrintWhatIsLeftOfTheRule();
+return 0;
+
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
 
 // The deploy step: curl's own arguments; release.txt is a file in this folder.
-string[] retry = which switch
+async Task UploadTheRelease()
 {
-    "solution" or "wrong-password" => ["--retry", "1", "--retry-all-errors", "--retry-delay", "1"],
-    "retry-alone" => ["--retry", "1", "--retry-delay", "1"],
-    _ => [],
-};
-string password = which == "wrong-password" ? "wrong" : "s3cret";
-CallToolResult uploaded = await curl.CallToolAsync("curl", new Dictionary<string, object?>
-{
-    ["args"] = new[] { "-sS", "-k", "-u", "alice:" + password }.Concat(retry)
-        .Concat(new[] { "-w", "%{num_retries}", "-T", "release.txt", url + "release.txt" }).ToArray(),
-});
-using (JsonDocument answer = JsonDocument.Parse(uploaded.Content.OfType<TextContentBlock>().Single().Text))
-{
+    string[] retryArguments = scenario switch
+    {
+        "solution" or "wrong-password" => ["--retry", "1", "--retry-all-errors", "--retry-delay", "1"],
+        "retry-alone" => ["--retry", "1", "--retry-delay", "1"],
+        _ => [],
+    };
+    string password = scenario == "wrong-password" ? "wrong" : "s3cret";
+    string[] curlArguments =
+    [
+        "-sS", "-k", "-u", "alice:" + password, .. retryArguments,
+        "-w", "%{num_retries}", "-T", "release.txt", serverUrl + "release.txt",
+    ];
+    CallToolResult uploaded = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
+
+    string answerText = uploaded.Content.OfType<TextContentBlock>().Single().Text;
+    using JsonDocument answer = JsonDocument.Parse(answerText);
     JsonElement root = answer.RootElement;
-    string Content(string stream) => root.GetProperty(stream).ValueKind == JsonValueKind.Null ? "" : root.GetProperty(stream).GetProperty("content").GetString()!.Trim();
-    Console.WriteLine($"curl: exitCode {root.GetProperty("exitCode")}, retries {Content("standardOutput")}, tool error {(uploaded.IsError == true ? "yes" : "no")}");
-    Console.WriteLine($"curl stderr: {Content("standardError").Split('\n')[0].Trim()}");
+    string retriesMade = StreamContent(root, "standardOutput");
+    string toolErrorWord = uploaded.IsError == true ? "yes" : "no";
+    Console.WriteLine($"curl: exitCode {root.GetProperty("exitCode")}, retries {retriesMade}, tool error {toolErrorWord}");
+
+    string firstErrorLine = StreamContent(root, "standardError").Split('\n')[0].Trim();
+    Console.WriteLine($"curl stderr: {firstErrorLine}");
 }
 
 // read_file: what the server stored.
-CallToolResult read = await surl.CallToolAsync("read_file", new Dictionary<string, object?> { ["server_id"] = server, ["path"] = "/release.txt" });
-Console.WriteLine(read.IsError == true
-    ? $"read_file: {read.Content.OfType<TextContentBlock>().Single().Text}"
-    : $"read_file: {read.StructuredContent!.Value.GetProperty("text").GetString()!.TrimEnd('\n')}");
+async Task PrintWhatTheServerStored()
+{
+    CallToolResult read = await surl.CallToolAsync("read_file", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["path"] = "/release.txt",
+    });
+    if (read.IsError == true)
+    {
+        Console.WriteLine($"read_file: {read.Content.OfType<TextContentBlock>().Single().Text}");
+        return;
+    }
+
+    string storedText = read.StructuredContent!.Value.GetProperty("text").GetString()!;
+    Console.WriteLine($"read_file: {storedText.TrimEnd('\n')}");
+}
 
 // get_events: every login the server judged, in order.
-CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
+async Task PrintEveryLoginJudged()
 {
-    ["server_id"] = server,
-    ["kinds"] = new[] { "login_judged" },
-});
-foreach (JsonElement e in events.StructuredContent!.Value.GetProperty("events").EnumerateArray())
-{
-    string verdict = e.GetProperty("is_accepted").GetBoolean() ? "accepted" : e.GetProperty("is_refused_by_fault").GetBoolean() ? "refused by the rule" : "refused";
-    Console.WriteLine($"login_judged: exchange {e.GetProperty("exchange_id")}, {e.GetProperty("mechanism").GetString()} {e.GetProperty("account").GetString()}, {verdict}");
+    CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "login_judged" },
+    });
+    foreach (JsonElement login in events.StructuredContent!.Value.GetProperty("events").EnumerateArray())
+    {
+        string mechanism = login.GetProperty("mechanism").GetString()!;
+        string account = login.GetProperty("account").GetString()!;
+        Console.WriteLine($"login_judged: exchange {login.GetProperty("exchange_id")}, {mechanism} {account}, {VerdictOf(login)}");
+    }
 }
 
 // list_faults: what is left of the rule.
-CallToolResult faults = await surl.CallToolAsync("list_faults", new Dictionary<string, object?> { ["server_id"] = server });
-JsonElement rule = faults.StructuredContent!.Value.GetProperty("faults")[0];
-Console.WriteLine($"list_faults: {rule.GetProperty("item").GetString()} remaining {rule.GetProperty("remaining").GetRawText()}");
-return 0;
+async Task PrintWhatIsLeftOfTheRule()
+{
+    CallToolResult faults = await surl.CallToolAsync("list_faults", new Dictionary<string, object?> { ["server_id"] = serverId });
+    JsonElement rule = faults.StructuredContent!.Value.GetProperty("faults")[0];
+    string ruleItem = rule.GetProperty("item").GetString()!;
+    string remaining = rule.GetProperty("remaining").GetRawText();
+    Console.WriteLine($"list_faults: {ruleItem} remaining {remaining}");
+}
+
+// One stream of the curl tool's answer, trimmed; a stream the answer leaves null is empty.
+static string StreamContent(JsonElement root, string streamName)
+{
+    JsonElement stream = root.GetProperty(streamName);
+    if (stream.ValueKind == JsonValueKind.Null)
+    {
+        return "";
+    }
+
+    return stream.GetProperty("content").GetString()!.Trim();
+}
+
+static string VerdictOf(JsonElement login)
+{
+    if (login.GetProperty("is_accepted").GetBoolean())
+    {
+        return "accepted";
+    }
+
+    if (login.GetProperty("is_refused_by_fault").GetBoolean())
+    {
+        return "refused by the rule";
+    }
+
+    return "refused";
+}

@@ -14,28 +14,21 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "datagram";
+string scenario = args.Length > 0 ? args[0] : "datagram";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // surl-mcp: WebTransport on a free UDP port, with the certificate and one account.
-string[] arguments = which == "no-cert"
+string[] serverArguments = scenario == "no-cert"
     ? ["--user", "player1:secret"]
     : ["--cert", "server.pem", "--key", "server.key", "--user", "player1:secret"];
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
-    ["listen_urls"] = new[] { "webtransport://127.0.0.1:0" }, ["arguments"] = arguments,
+    ["listen_urls"] = new[] { "webtransport://127.0.0.1:0" },
+    ["arguments"] = serverArguments,
 });
 JsonElement server = started.StructuredContent!.Value;
 if (started.IsError == true)
@@ -45,54 +38,85 @@ if (started.IsError == true)
     return 1;
 }
 
-string url = server.GetProperty("bound_urls")[0].GetString()! + "game";
+string sessionUrl = server.GetProperty("bound_urls")[0].GetString()! + "game";
 
 // curl-mcp: one curl command line per case, bounded at 10 seconds with -m.
-string? stdin = null;
-var words = new List<string> { "-sS", "-m", "10", "--cacert", "server.pem" };
-words.AddRange(which switch
+string? standardInput = PayloadFromStandardInput();
+List<string> curlArguments = ["-sS", "-m", "10", "--cacert", "server.pem", .. LoginArguments(), .. SendArguments()];
+CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?>
 {
-    "none" => [],
-    "wrong" => ["-u", "player1:guess"],
-    _ => (string[])["-u", "player1:secret"],
+    ["args"] = curlArguments,
+    ["stdin"] = standardInput,
 });
-switch (which)
-{
-    case "uni": words.AddRange(["-d", "level 2 loaded", url + "?wt=uni"]); break;
-    case "bidi": words.AddRange(["-d", "ping", url]); break;
-    case "big-stream" or "fits" or "too-big":
-        // The payload comes in as curl's standard input; --data-binary @- sends it as it is.
-        stdin = new string('x', which switch { "big-stream" => 100_000, "fits" => 1099, _ => 1100 });
-        words.AddRange(["--data-binary", "@-", url + (which == "big-stream" ? "?wt=uni" : "?wt=datagram")]);
-        break;
-    default: words.AddRange(["-d", """{"player":1,"x":3,"y":4}""", url + "?wt=datagram"]); break;
-}
-
-CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = words, ["stdin"] = stdin });
-JsonElement answer = JsonDocument.Parse(ran.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-JsonElement output = answer.GetProperty("standardOutput");
-Console.WriteLine($"exitCode: {answer.GetProperty("exitCode")}");
-if (stdin is null)
+string answerText = ran.Content.OfType<TextContentBlock>().Single().Text;
+JsonElement curlAnswer = JsonDocument.Parse(answerText).RootElement;
+JsonElement output = curlAnswer.GetProperty("standardOutput");
+Console.WriteLine($"exitCode: {curlAnswer.GetProperty("exitCode")}");
+if (standardInput is null)
 {
     Console.WriteLine($"standardOutput: {output.GetProperty("content").GetString()}");
 }
 else
 {
-    Console.WriteLine($"sent {stdin.Length} bytes, echoed {output.GetProperty("totalBytes")}");
+    Console.WriteLine($"sent {standardInput.Length} bytes, echoed {output.GetProperty("totalBytes")}");
 }
 
-Console.Write(answer.GetProperty("standardError").GetProperty("content").GetString());
+Console.Write(curlAnswer.GetProperty("standardError").GetProperty("content").GetString());
 
-if (which == "wrong")
+if (scenario == "wrong")
 {
-    // surl-mcp: the login surl judged for the session, by account.
+    await PrintTheJudgedLogin();
+}
+
+bool didTheToolFail = ran.IsError == true;
+Console.WriteLine($"tool error: {(didTheToolFail ? "yes" : "no")}");
+return didTheToolFail ? 1 : 0;
+
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+string[] LoginArguments() => scenario switch
+{
+    "none" => [],
+    "wrong" => ["-u", "player1:guess"],
+    _ => ["-u", "player1:secret"],
+};
+
+// The large payloads come in as curl's standard input; the others are written on the command line.
+string? PayloadFromStandardInput() => scenario switch
+{
+    "big-stream" => new string('x', 100_000),
+    "fits" => new string('x', 1099),
+    "too-big" => new string('x', 1100),
+    _ => null,
+};
+
+// --data-binary @- sends standard input as it is.
+string[] SendArguments() => scenario switch
+{
+    "uni" => ["-d", "level 2 loaded", sessionUrl + "?wt=uni"],
+    "bidi" => ["-d", "ping", sessionUrl],
+    "big-stream" => ["--data-binary", "@-", sessionUrl + "?wt=uni"],
+    "fits" or "too-big" => ["--data-binary", "@-", sessionUrl + "?wt=datagram"],
+    _ => ["-d", """{"player":1,"x":3,"y":4}""", sessionUrl + "?wt=datagram"],
+};
+
+// surl-mcp: the login surl judged for the session, by account.
+async Task PrintTheJudgedLogin()
+{
     CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
     {
-        ["server_id"] = server.GetProperty("server_id").GetString(), ["kinds"] = new[] { "login_judged" },
+        ["server_id"] = server.GetProperty("server_id").GetString(),
+        ["kinds"] = new[] { "login_judged" },
     });
     JsonElement login = waited.StructuredContent!.Value.GetProperty("event");
     Console.WriteLine($"login_judged: {login.GetProperty("account")}, accepted {login.GetProperty("is_accepted")}");
 }
-
-Console.WriteLine($"tool error: {(ran.IsError == true ? "yes" : "no")}");
-return ran.IsError == true ? 1 : 0;

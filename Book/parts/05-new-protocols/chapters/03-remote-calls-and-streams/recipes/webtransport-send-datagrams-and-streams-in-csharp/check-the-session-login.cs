@@ -19,11 +19,13 @@ using Curl.Api.Errors;
 using Surl.Api;
 using Surl.Protocol.Abstractions;
 
-string which = args.Length > 0 ? args[0] : "datagram";
+string scenario = args.Length > 0 ? args[0] : "datagram";
+bool shouldShowWhatSurlRecorded = scenario is "datagram" or "none" or "wrong" or "untrusted";
+bool shouldWaitForTheLogin = scenario is "datagram" or "wrong";
 
 // The server: WebTransport over QUIC on a free UDP port, one account, every exchange recorded.
 var options = new SurlServerOptions { ListenUrls = { "webtransport://127.0.0.1:0" }, RecordExchanges = true };
-if (which != "no-cert")
+if (scenario != "no-cert")
 {
     options.CertificateFile = "server.pem";
     options.KeyFile = "server.key";
@@ -35,30 +37,35 @@ try
 {
     server = await SurlServer.StartAsync(options);
 }
-catch (SurlServerStartException e)
+catch (SurlServerStartException failure)
 {
-    Console.WriteLine($"start refused: {e.ExitCode} ({(int)e.ExitCode})");
-    Console.WriteLine(e.Message);
-    return (int)e.ExitCode;
+    Console.WriteLine($"start refused: {failure.ExitCode} ({(int)failure.ExitCode})");
+    Console.WriteLine(failure.Message);
+    return (int)failure.ExitCode;
 }
 
-int exit = 0;
 await using (server)
 {
-    ReadOnlyMemory<byte>? authority = File.ReadAllBytes("server.pem");
+    int exitCode = await SendTheGameData();
+    if (!shouldShowWhatSurlRecorded)
+    {
+        return exitCode;
+    }
+
+    await PrintWhatSurlRecorded();
+    return exitCode;
+}
+
+async Task<int> SendTheGameData()
+{
     await using CurlClient client = CurlClient.Create(new CurlClientOptions
     {
-        Tls = which == "untrusted" ? null : new CurlTlsOptions { Origin = new CurlTlsPeerOptions { CertificateAuthorityBlob = authority } },
-        Authentication = which switch
-        {
-            "none" => null,
-            "wrong" => new CurlAuthenticationOptions { UserName = "player1", Password = "guess" },
-            _ => new CurlAuthenticationOptions { UserName = "player1", Password = "secret" },
-        },
+        Tls = TlsOptions(),
+        Authentication = LoginOptions(),
     });
 
     // The ?wt= mode says how the Body goes: one datagram, a unidirectional stream, or (none) a bidirectional one.
-    (string query, byte[] data) = which switch
+    (string modeQuery, byte[] payload) = scenario switch
     {
         "uni" => ("?wt=uni", "level 2 loaded"u8.ToArray()),
         "bidi" => ("", "ping"u8.ToArray()),
@@ -70,51 +77,100 @@ await using (server)
     };
 
     // Each session is bounded at 10 seconds, so one that never answers fails instead of hanging.
-    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+    using var timeLimit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
     try
     {
-        CurlResponse response = await client.SendAsync(
-            new CurlRequest(HttpMethod.Post, $"{server.BoundUrl}game{query}") { Body = data }, timeout.Token);
+        var request = new CurlRequest(HttpMethod.Post, $"{server.BoundUrl}game{modeQuery}") { Body = payload };
+        CurlResponse response = await client.SendAsync(request, timeLimit.Token);
         await using Stream body = response.Body;
         var echoed = new MemoryStream();
-        await body.CopyToAsync(echoed, timeout.Token);
-        Console.WriteLine(which is "big" or "fits"
-            ? $"sent {data.Length} bytes, echoed {echoed.Length}, the same: {echoed.ToArray().AsSpan().SequenceEqual(data)}"
-            : $"echoed: {Encoding.UTF8.GetString(echoed.ToArray())}");
+        await body.CopyToAsync(echoed, timeLimit.Token);
+        PrintTheEcho(payload, echoed.ToArray());
+        return 0;
     }
-    catch (CurlException e)
+    catch (CurlException failure)
     {
-        Console.WriteLine($"refused: {e.Code} ({(int)e.Code}): {e.Message}");
-        exit = (int)e.Code;
+        Console.WriteLine($"refused: {failure.Code} ({(int)failure.Code}): {failure.Message}");
+        return (int)failure.Code;
+    }
+}
+
+// The untrusted case gives no certificate authority, so server.pem is not trusted.
+CurlTlsOptions? TlsOptions()
+{
+    if (scenario == "untrusted")
+    {
+        return null;
     }
 
-    if (which is not ("datagram" or "none" or "wrong" or "untrusted"))
+    ReadOnlyMemory<byte>? certificateAuthority = File.ReadAllBytes("server.pem");
+    return new CurlTlsOptions { Origin = new CurlTlsPeerOptions { CertificateAuthorityBlob = certificateAuthority } };
+}
+
+CurlAuthenticationOptions? LoginOptions() => scenario switch
+{
+    "none" => null,
+    "wrong" => new CurlAuthenticationOptions { UserName = "player1", Password = "guess" },
+    _ => new CurlAuthenticationOptions { UserName = "player1", Password = "secret" },
+};
+
+// Large payloads are compared, not printed.
+void PrintTheEcho(byte[] payload, byte[] echoed)
+{
+    bool isALargePayload = scenario is "big" or "fits";
+    if (isALargePayload)
     {
-        return exit;
+        bool isTheSame = echoed.AsSpan().SequenceEqual(payload);
+        Console.WriteLine($"sent {payload.Length} bytes, echoed {echoed.Length}, the same: {isTheSame}");
+        return;
     }
 
-    // What surl recorded: the CONNECT it received, its answer, and the login it judged.
-    var logins = new SurlEventQuery { Kind = SurlEventKind.LoginJudged };
-    if (which is "datagram" or "wrong")
+    Console.WriteLine($"echoed: {Encoding.UTF8.GetString(echoed)}");
+}
+
+// What surl recorded: the CONNECT it received, its answer, and the login it judged.
+async Task PrintWhatSurlRecorded()
+{
+    var loginQuery = new SurlEventQuery { Kind = SurlEventKind.LoginJudged };
+    if (shouldWaitForTheLogin)
     {
-        await server.WaitForEventAsync(logins, TimeSpan.FromSeconds(10), CancellationToken.None);
+        await server.WaitForEventAsync(loginQuery, TimeSpan.FromSeconds(10), CancellationToken.None);
     }
 
     SurlExchangeRecord? exchange = server.Exchanges.FirstOrDefault();
-    foreach (SurlExchangeChunk chunk in exchange?.Chunks.Where(c => c.Layer == ExchangeBytesLayer.Decoded) ?? [])
+    if (exchange is not null)
     {
-        string head = Encoding.ASCII.GetString(chunk.Bytes.Span);
-        string[] wanted = [":method:", ":protocol:", ":path:", ":status:"];
-        foreach (string line in head.Split("\r\n").Where(l => wanted.Any(l.StartsWith)))
-        {
-            Console.WriteLine($"{(chunk.Direction == SurlExchangeDirection.Received ? "received" : "sent")} {line}");
-        }
+        PrintTheConnectHeaders(exchange);
     }
 
-    foreach (LoginJudgedEvent login in server.FindEvents(logins).Cast<LoginJudgedEvent>())
+    IEnumerable<LoginJudgedEvent> logins = server
+        .FindEvents(loginQuery)
+        .Cast<LoginJudgedEvent>();
+    foreach (LoginJudgedEvent login in logins)
     {
         Console.WriteLine($"login: {login.Account}, {login.Mechanism}, accepted {login.IsAccepted}");
     }
 }
 
-return exit;
+static void PrintTheConnectHeaders(SurlExchangeRecord exchange)
+{
+    IEnumerable<SurlExchangeChunk> decodedChunks = exchange.Chunks
+        .Where(chunk => chunk.Layer == ExchangeBytesLayer.Decoded);
+    foreach (SurlExchangeChunk chunk in decodedChunks)
+    {
+        string direction = chunk.Direction == SurlExchangeDirection.Received ? "received" : "sent";
+        foreach (string line in PseudoHeaderLinesOf(chunk))
+        {
+            Console.WriteLine($"{direction} {line}");
+        }
+    }
+}
+
+static IEnumerable<string> PseudoHeaderLinesOf(SurlExchangeChunk chunk)
+{
+    string[] wantedPseudoHeaders = [":method:", ":protocol:", ":path:", ":status:"];
+    string headerText = Encoding.ASCII.GetString(chunk.Bytes.Span);
+    return headerText
+        .Split("\r\n")
+        .Where(line => wantedPseudoHeaders.Any(line.StartsWith));
+}

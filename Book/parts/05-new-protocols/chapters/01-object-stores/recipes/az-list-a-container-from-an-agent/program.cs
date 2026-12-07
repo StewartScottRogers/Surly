@@ -10,26 +10,53 @@ using ModelContextProtocol.Protocol;
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it. server.pem and
 // server.key, a certificate and key for 127.0.0.1, are in it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
+string thisFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+
+string[] bothAccounts = { "--user", "devstoreaccount1:c2VjcmV0", "--user", ":t0ken-abc" };
+string[] listingServerArguments = bothAccounts.Append("--list-directories").ToArray();
+(string listingServerId, int listingPort) = await StartBlobServer(listingServerArguments);
+(_, int portWithoutListings) = await StartBlobServer(bothAccounts);
+(_, int anonymousPort) = await StartBlobServer("--user", "devstoreaccount1:c2VjcmV0", "--list-directories", "--allow-anonymous");
+
+string[] bearerToken = { "--oauth2-bearer", "t0ken-abc" };
+await Fetch("prefix", listingPort, "devstoreaccount1/photos/2026/", bearerToken);
+await Fetch("top", listingPort, "devstoreaccount1/photos/", bearerToken);
+await Fetch("empty", listingPort, "devstoreaccount1/photos/2030/", bearerToken);
+await Fetch("no container", listingPort, "devstoreaccount1/videos/", bearerToken);
+await Fetch("shared key", listingPort, "devstoreaccount1/photos/2026/", "-u", "devstoreaccount1:c2VjcmV0");
+await Fetch("no token", listingPort, "devstoreaccount1/photos/2026/");
+await Fetch("listing off", portWithoutListings, "devstoreaccount1/photos/", bearerToken);
+await Fetch("listing off, get", portWithoutListings, "devstoreaccount1/photos/readme.txt", bearerToken);
+await Fetch("anonymous", anonymousPort, "devstoreaccount1/photos/2026/");
+
+// surl-mcp can also list the store itself, which asks no one's permission: the same two names.
+await ShowTheStoredFiles(listingServerId, "/photos/2026");
+return 0;
+
+async Task<McpClient> StartHost(string command, string rootVariable)
 {
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = thisFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
 
 // surl-mcp: three servers on the same four blobs, in memory. The container photos is the first folder
 // of each path in files.
-async Task<(string Id, int Port)> Start(params string[] more)
+async Task<(string Id, int Port)> StartBlobServer(params string[] moreArguments)
 {
+    string[] serverArguments = new[] { "--cert", "server.pem", "--key", "server.key" }
+        .Concat(moreArguments)
+        .ToArray();
     CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
     {
         ["listen_urls"] = new[] { "az://127.0.0.1:0" },
-        ["arguments"] = new[] { "--cert", "server.pem", "--key", "server.key" }.Concat(more).ToArray(),
+        ["arguments"] = serverArguments,
         ["files"] = new Dictionary<string, string>
         {
             ["photos/readme.txt"] = "read me\n",
@@ -39,44 +66,41 @@ async Task<(string Id, int Port)> Start(params string[] more)
         },
     });
     JsonElement answer = started.StructuredContent!.Value;
-    return (answer.GetProperty("server_id").GetString()!, new Uri(answer.GetProperty("bound_urls")[0].GetString()!).Port);
+    string serverId = answer.GetProperty("server_id").GetString()!;
+    var boundUrl = new Uri(answer.GetProperty("bound_urls")[0].GetString()!);
+    return (serverId, boundUrl.Port);
 }
 
-string[] accounts = { "--user", "devstoreaccount1:c2VjcmV0", "--user", ":t0ken-abc" };
-(string mainId, int mainPort) = await Start(accounts.Append("--list-directories").ToArray());
-(_, int noListingPort) = await Start(accounts);
-(_, int openPort) = await Start("--user", "devstoreaccount1:c2VjcmV0", "--list-directories", "--allow-anonymous");
-
-string[] token = { "--oauth2-bearer", "t0ken-abc" };
-await Fetch("prefix", mainPort, "devstoreaccount1/photos/2026/", token);
-await Fetch("top", mainPort, "devstoreaccount1/photos/", token);
-await Fetch("empty", mainPort, "devstoreaccount1/photos/2030/", token);
-await Fetch("no container", mainPort, "devstoreaccount1/videos/", token);
-await Fetch("shared key", mainPort, "devstoreaccount1/photos/2026/", "-u", "devstoreaccount1:c2VjcmV0");
-await Fetch("no token", mainPort, "devstoreaccount1/photos/2026/");
-await Fetch("listing off", noListingPort, "devstoreaccount1/photos/", token);
-await Fetch("listing off, get", noListingPort, "devstoreaccount1/photos/readme.txt", token);
-await Fetch("anonymous", openPort, "devstoreaccount1/photos/2026/");
-
-// surl-mcp can also list the store itself, which asks no one's permission: the same two names.
-CallToolResult files = await surl.CallToolAsync("list_files", new Dictionary<string, object?> { ["server_id"] = mainId, ["path"] = "/photos/2026" });
-string names = string.Join(", ", files.StructuredContent!.Value.GetProperty("entries").EnumerateArray().Select(e => e.GetProperty("name").GetString()));
-Console.WriteLine($"list_files: [{names}]");
-return 0;
+async Task ShowTheStoredFiles(string serverId, string folder)
+{
+    CallToolResult files = await surl.CallToolAsync("list_files", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["path"] = folder,
+    });
+    IEnumerable<string?> fileNames = files.StructuredContent!.Value
+        .GetProperty("entries")
+        .EnumerateArray()
+        .Select(entry => entry.GetProperty("name").GetString());
+    Console.WriteLine($"list_files: [{string.Join(", ", fileNames)}]");
+}
 
 // curl-mcp's curl tool runs curl's own arguments and answers in text, as JSON. --cacert trusts the server's
 // certificate. The program prints the exit code and the lines of standard output, or the Azure error in
 // standard error.
-async Task Fetch(string label, int port, string path, params string[] more)
+async Task Fetch(string label, int port, string path, params string[] moreArguments)
 {
-    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
-    {
-        ["args"] = new[] { "-sS", "--cacert", "server.pem" }.Concat(more).Append($"az://127.0.0.1:{port}/{path}").ToArray(),
-    });
+    string[] curlArguments = new[] { "-sS", "--cacert", "server.pem" }
+        .Concat(moreArguments)
+        .Append($"az://127.0.0.1:{port}/{path}")
+        .ToArray();
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
     using JsonDocument answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);
-    string output = answer.RootElement.GetProperty("standardOutput").GetProperty("content").GetString()!.Replace("\r", "");
-    string error = answer.RootElement.GetProperty("standardError").GetProperty("content").GetString()!;
-    string lines = string.Join(", ", output.Split('\n', StringSplitOptions.RemoveEmptyEntries));
-    string firstLine = error.Split('\n')[0].Replace("\r", "");
-    Console.WriteLine($"{label}: exit {answer.RootElement.GetProperty("exitCode")} [{lines}] {firstLine.Replace("curl: (22) ", "")}".TrimEnd());
+    JsonElement outcome = answer.RootElement;
+    string standardOutput = outcome.GetProperty("standardOutput").GetProperty("content").GetString()!.Replace("\r", "");
+    string standardError = outcome.GetProperty("standardError").GetProperty("content").GetString()!;
+    string outputLines = string.Join(", ", standardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries));
+    string firstErrorLine = standardError.Split('\n')[0].Replace("\r", "");
+    string azureError = firstErrorLine.Replace("curl: (22) ", "");
+    Console.WriteLine($"{label}: exit {outcome.GetProperty("exitCode")} [{outputLines}] {azureError}".TrimEnd());
 }

@@ -19,15 +19,16 @@ using System.Text.RegularExpressions;
 using Curl.Api;
 using Surl.Api;
 
-string which = args.Length > 0 ? args[0] : "answers";
+string scenario = args.Length > 0 ? args[0] : "answers";
 
 // The server: DNS on a free port of the loopback address (UDP and TCP), or HTTP in the one case that has no DNS.
-string listen = which == "no-dns-server" ? "http://127.0.0.1:0" : "dns://127.0.0.1:0";
-var options = new SurlServerOptions { ListenUrls = { listen } };
-await using var server = await SurlServer.StartAsync(options);
+bool hasDnsServer = scenario != "no-dns-server";
+string listenUrl = hasDnsServer ? "dns://127.0.0.1:0" : "http://127.0.0.1:0";
+var options = new SurlServerOptions { ListenUrls = { listenUrl } };
+await using SurlServer server = await SurlServer.StartAsync(options);
 
 // The zone, as the master-file text a zone file holds.
-const string zone = """
+const string Zone = """
     $ORIGIN example.test.
     $TTL 300
     @    IN SOA  ns1.example.test. hostmaster.example.test. 1 3600 600 86400 300
@@ -38,64 +39,103 @@ const string zone = """
     @    IN AAAA 2001:db8::25
     mail IN A    192.0.2.25
     """;
-if (which != "no-zone")
+
+bool shouldSeedZone = scenario != "no-zone";
+if (shouldSeedZone)
 {
-    try
+    bool wasSeeded = await TrySeedZone();
+    if (!wasSeeded)
     {
-        await server.Zones.AddZoneAsync("example.test", zone);
-        if (which == "second-zone")
-        {
-            await server.Zones.AddZoneAsync("example.test", zone);
-        }
-    }
-    catch (SurlSeedRefusedException refused)
-    {
-        Console.WriteLine($"seed refused: {refused.Store} {refused.Refusal}");
         return 1;
     }
 }
 
-if (which == "read-back")
+if (scenario == "read-back")
 {
     Console.Write(await server.Zones.ReadAsync("example.test"));
     return 0;
 }
 
 // Relaxed escaping keeps the quotes of a TXT string readable.
-var plain = new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+var readableJson = new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
 // The client: one dns:// request per lookup; the answer arrives as dig-like text.
 await using CurlClient client = CurlClient.Create();
-(string, string)[] lookups = which switch
+(string Name, string Type)[] lookups = scenario switch
 {
     "outside-the-zone" => [("nope.invalid", "A")],
     "no-such-type" => [("example.test", "SRV")],
     "no-zone" => [("example.test", "MX")],
     _ => [("example.test", "MX"), ("example.test", "TXT"), ("example.test", "AAAA")],
 };
+
 foreach ((string name, string type) in lookups)
 {
-    CurlResponse response = await client.SendAsync(
-        new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{name}?type={type}"), CancellationToken.None);
-    await using Stream body = response.Body;
-    string text = await new StreamReader(body).ReadToEndAsync();
+    string answerText = await Lookup(name, type);
+    string status = Regex.Match(answerText, @"status: (\w+)").Groups[1].Value;
+    JsonArray answers = AnswersOf(answerText);
 
-    // Curl.Api has no --dns-json, so the program reads the text: the status from the header line,
-    // and one entry per line of the answer section, whose fields are separated by tabs.
-    string status = Regex.Match(text, @"status: (\w+)").Groups[1].Value;
-    var answers = new JsonArray();
-    bool inAnswer = false;
-    foreach (string line in text.Split('\n'))
+    var answerAsJson = new JsonObject
     {
-        if (line.StartsWith(";; ")) { inAnswer = line == ";; ANSWER SECTION:"; continue; }
-        string[] field = line.Split('\t');
-        if (inAnswer && field.Length == 5)
-        {
-            answers.Add((JsonNode)new JsonObject { ["ttl"] = int.Parse(field[1]), ["data"] = field[4] });
-        }
-    }
-
-    Console.WriteLine(new JsonObject { ["name"] = name, ["type"] = type, ["status"] = status, ["answers"] = answers }.ToJsonString(plain));
+        ["name"] = name,
+        ["type"] = type,
+        ["status"] = status,
+        ["answers"] = answers,
+    };
+    Console.WriteLine(answerAsJson.ToJsonString(readableJson));
 }
 
 return 0;
+
+async Task<bool> TrySeedZone()
+{
+    try
+    {
+        await server.Zones.AddZoneAsync("example.test", Zone);
+        if (scenario == "second-zone")
+        {
+            await server.Zones.AddZoneAsync("example.test", Zone);
+        }
+
+        return true;
+    }
+    catch (SurlSeedRefusedException refused)
+    {
+        Console.WriteLine($"seed refused: {refused.Store} {refused.Refusal}");
+        return false;
+    }
+}
+
+async Task<string> Lookup(string name, string type)
+{
+    var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{name}?type={type}");
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+    await using Stream body = response.Body;
+    return await new StreamReader(body).ReadToEndAsync();
+}
+
+// Curl.Api has no --dns-json, so the program reads the text: one entry per line of the answer
+// section, whose fields are separated by tabs.
+static JsonArray AnswersOf(string answerText)
+{
+    var answers = new JsonArray();
+    bool isInAnswerSection = false;
+    foreach (string line in answerText.Split('\n'))
+    {
+        bool isSectionHeader = line.StartsWith(";; ");
+        if (isSectionHeader)
+        {
+            isInAnswerSection = line == ";; ANSWER SECTION:";
+            continue;
+        }
+
+        string[] fields = line.Split('\t');
+        bool isAnswerRecord = isInAnswerSection && fields.Length == 5;
+        if (isAnswerRecord)
+        {
+            answers.Add((JsonNode)new JsonObject { ["ttl"] = int.Parse(fields[1]), ["data"] = fields[4] });
+        }
+    }
+
+    return answers;
+}

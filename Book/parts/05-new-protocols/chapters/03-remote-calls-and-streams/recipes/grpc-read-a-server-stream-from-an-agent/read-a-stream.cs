@@ -13,20 +13,12 @@ using System.Text.RegularExpressions;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "stream";
+string mode = args.Length > 0 ? args[0] : "stream";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // A gRPC server on a free port. It serves surl.test.Echo, and takes anonymous callers.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -34,51 +26,91 @@ CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary
     ["listen_urls"] = new[] { "grpc://127.0.0.1:0" },
     ["arguments"] = new[] { "--allow-anonymous" },
 });
-string expand = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()! + "surl.test.Echo/Expand";
+string serverUrl = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+string expandMethodUrl = serverUrl + "surl.test.Echo/Expand";
 
-switch (which)
+switch (mode)
 {
     case "stream":
-        Console.WriteLine((await Call("""{"message":"s","count":3}""")).Line);
+        await PrintTheCall("""{"message":"s","count":3}""");
         break;
     case "empty":
-        Console.WriteLine((await Call("""{"message":"s","count":0}""")).Line);
-        Console.WriteLine((await Call("""{"message":"s"}""")).Line);
+        await PrintTheCall("""{"message":"s","count":0}""");
+        await PrintTheCall("""{"message":"s"}""");
         break;
     case "limit":
-        Console.WriteLine((await Call("""{"message":"s","count":1001}""")).Line);
+        await PrintTheCall("""{"message":"s","count":1001}""");
         break;
     case "part-way":
-        Console.WriteLine((await Call("""{"message":"s","count":3,"statusCode":13,"statusMessage":"boom"}""")).Line);
+        await PrintTheCall("""{"message":"s","count":3,"statusCode":13,"statusMessage":"boom"}""");
         break;
     case "arrival":
-    {
-        // -m also goes to the server as grpc-timeout; an empty -H grpc-timeout: keeps it off, so only curl stops.
-        var (line, replies, exit) = await Call("""{"message":"s","count":10,"delayMilliseconds":300}""", "-m", "1", "-H", "grpc-timeout:");
-        Console.WriteLine($"curl exit {exit}, {(replies is > 0 and < 10 ? "some" : replies.ToString())} of 10 replies");
+        await ReadForOneSecond();
         break;
-    }
     default:
-        Console.Error.WriteLine($"unknown mode {which}");
+        Console.Error.WriteLine($"unknown mode {mode}");
         return 2;
 }
 
 return 0;
 
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+async Task PrintTheCall(string request)
+{
+    StreamCallOutcome outcome = await CallExpand(request);
+    Console.WriteLine(outcome.Summary);
+}
+
+async Task ReadForOneSecond()
+{
+    // -m also goes to the server as grpc-timeout; an empty -H grpc-timeout: keeps it off, so only curl stops.
+    StreamCallOutcome outcome = await CallExpand("""{"message":"s","count":10,"delayMilliseconds":300}""", "-m", "1", "-H", "grpc-timeout:");
+    bool wasCutPartWay = outcome.ReplyCount is > 0 and < 10;
+    string replyCountShown = wasCutPartWay ? "some" : outcome.ReplyCount.ToString();
+    Console.WriteLine($"curl exit {outcome.ExitCode}, {replyCountShown} of 10 replies");
+}
+
 // The curl tool runs curl's own arguments, as the console would; the request is JSON given with -d, and the
 // types come from the server's reflection. The answer carries the replies, the exit code and curl's error.
-async Task<(string Line, int Replies, int Exit)> Call(string request, params string[] more)
+async Task<StreamCallOutcome> CallExpand(string request, params string[] extraArguments)
 {
+    string[] curlArguments = ["-sS", .. extraArguments, "-d", request, expandMethodUrl];
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
-        ["args"] = new[] { "-sS" }.Concat(more).Concat(new[] { "-d", request, expand }).ToArray(),
+        ["args"] = curlArguments,
     });
-    using JsonDocument answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);
-    JsonElement root = answer.RootElement;
-    int exit = root.GetProperty("exitCode").GetInt32();
-    string output = Regex.Replace(root.GetProperty("standardOutput").GetProperty("content").GetString()!.Trim(), @"\s+", " ");
-    string error = root.GetProperty("standardError").GetProperty("content").GetString()!.Trim();
-    Match status = Regex.Match(error, @"grpc-status.*");
-    int replies = Regex.Matches(output, "\"message\"").Count;
-    return ($"exit {exit}, output [{output}]{(status.Success ? ", " + status.Value.Trim() : "")}", replies, exit);
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    using JsonDocument answer = JsonDocument.Parse(answerText);
+    JsonElement curlAnswer = answer.RootElement;
+    int exitCode = curlAnswer.GetProperty("exitCode").GetInt32();
+    string output = curlAnswer.GetProperty("standardOutput").GetProperty("content").GetString()!.Trim();
+    string outputOnOneLine = Regex.Replace(output, @"\s+", " ");
+    string errorText = curlAnswer.GetProperty("standardError").GetProperty("content").GetString()!.Trim();
+    int replyCount = Regex.Matches(outputOnOneLine, "\"message\"").Count;
+    string summary = $"exit {exitCode}, output [{outputOnOneLine}]{GrpcStatusIn(errorText)}";
+    return new StreamCallOutcome(summary, replyCount, exitCode);
 }
+
+// curl names the status the stream ended with on standard error, from "grpc-status" to the end of the line.
+static string GrpcStatusIn(string errorText)
+{
+    Match status = Regex.Match(errorText, @"grpc-status.*");
+    if (!status.Success)
+    {
+        return "";
+    }
+
+    return ", " + status.Value.Trim();
+}
+
+record StreamCallOutcome(string Summary, int ReplyCount, int ExitCode);

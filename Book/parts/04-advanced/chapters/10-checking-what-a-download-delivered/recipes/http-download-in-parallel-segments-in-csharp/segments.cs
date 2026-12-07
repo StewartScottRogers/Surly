@@ -14,7 +14,7 @@ using Curl.Api;
 using Surl.Api;
 using Surl.Protocol.Abstractions;
 
-int count = args.Length > 0 ? int.Parse(args[0]) : 4;
+int segmentCount = args.Length > 0 ? int.Parse(args[0]) : 4;
 string mode = args.Length > 1 ? args[1] : "";
 
 // The server: 1,000,000 bytes that are the same on every run, every exchange recorded.
@@ -27,64 +27,97 @@ if (mode == "slow")
     options.Faults.Add(SurlFault.Delay(TimeSpan.FromSeconds(1)) with { Stage = FaultStage.Command });
 }
 
-await using var server = await SurlServer.StartAsync(options);
-string url = $"{server.BoundUrl}big.bin";
+await using SurlServer server = await SurlServer.StartAsync(options);
+string fileUrl = $"{server.BoundUrl}big.bin";
 await using CurlClient client = CurlClient.Create();
 
 if (mode == "past-the-end")
 {
-    CurlResponse refused = await client.SendAsync(
-        new CurlRequest(HttpMethod.Get, url) { Headers = [new("Range", "bytes=2000000-2999999")] }, CancellationToken.None);
-    await refused.Body.DisposeAsync();
-    Console.WriteLine($"{refused.StatusCode} {refused.ReasonPhrase}, Content-Range {Header(refused, "Content-Range")}");
+    await ShowTheRefusalOfARangePastTheEnd();
     return 0;
 }
 
 // The size, from a HEAD request; this also pays the first request's one-time set-up.
-CurlResponse head = await client.SendAsync(new CurlRequest(HttpMethod.Head, url), CancellationToken.None);
+CurlResponse head = await client.SendAsync(new CurlRequest(HttpMethod.Head, fileUrl), CancellationToken.None);
 await head.Body.DisposeAsync();
-long size = long.Parse(Header(head, "Content-Length"));
-long length = (size + count - 1) / count;
+long fileSize = long.Parse(Header(head, "Content-Length"));
+long segmentLength = (fileSize + segmentCount - 1) / segmentCount;
 
 // One request per range, all started together; each copies its bytes to its place in the result.
-byte[] joined = new byte[size];
-string[] lines = await Task.WhenAll(Enumerable.Range(0, count).Select(async i =>
+byte[] joined = new byte[fileSize];
+string[] segmentReports = await Task.WhenAll(Enumerable.Range(0, segmentCount).Select(FetchSegment));
+foreach (string report in segmentReports)
 {
-    long first = i * length, last = Math.Min(first + length, size) - 1;
-    var request = new CurlRequest(HttpMethod.Get, url) { Headers = [new("Range", $"bytes={first}-{last}")] };
-    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
-    await using Stream body = response.Body;
-    var bytes = new MemoryStream();
-    await body.CopyToAsync(bytes);
-    bytes.ToArray().CopyTo(joined, first);
-    return $"{response.StatusCode} {Header(response, "Content-Range")}, {bytes.Length} bytes";
-}));
-foreach (string line in lines)
-{
-    Console.WriteLine(line);
+    Console.WriteLine(report);
 }
 
-bool same = SHA256.HashData(joined).SequenceEqual(SHA256.HashData(original));
-Console.WriteLine($"joined: {joined.Length} bytes, {(same ? "identical" : "differs")}");
+bool isIdentical = SHA256.HashData(joined).SequenceEqual(SHA256.HashData(original));
+string verdict = isIdentical ? "identical" : "differs";
+Console.WriteLine($"joined: {joined.Length} bytes, {verdict}");
+
+List<List<string>> rangeLinesPerConnection = await WaitForTheRangesTheServerReceived();
+IEnumerable<string> receivedRangeLines = rangeLinesPerConnection
+    .SelectMany(rangeLines => rangeLines)
+    .OrderBy(FirstByteOf);
+foreach (string rangeLine in receivedRangeLines)
+{
+    Console.WriteLine($"server received {rangeLine}");
+}
+
+Console.WriteLine($"connections that carried a range: {rangeLinesPerConnection.Count}");
+return isIdentical ? 0 : 1;
+
+async Task ShowTheRefusalOfARangePastTheEnd()
+{
+    var request = new CurlRequest(HttpMethod.Get, fileUrl) { Headers = [new("Range", "bytes=2000000-2999999")] };
+    CurlResponse refused = await client.SendAsync(request, CancellationToken.None);
+    await refused.Body.DisposeAsync();
+    Console.WriteLine($"{refused.StatusCode} {refused.ReasonPhrase}, Content-Range {Header(refused, "Content-Range")}");
+}
+
+async Task<string> FetchSegment(int index)
+{
+    long firstByte = index * segmentLength;
+    long lastByte = Math.Min(firstByte + segmentLength, fileSize) - 1;
+    var request = new CurlRequest(HttpMethod.Get, fileUrl) { Headers = [new("Range", $"bytes={firstByte}-{lastByte}")] };
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+
+    await using Stream body = response.Body;
+    var segmentBytes = new MemoryStream();
+    await body.CopyToAsync(segmentBytes);
+    segmentBytes.ToArray().CopyTo(joined, firstByte);
+    return $"{response.StatusCode} {Header(response, "Content-Range")}, {segmentBytes.Length} bytes";
+}
 
 // The server's side: the Range header of every request it received, and how many connections carried them.
 // The record can trail the answers by a moment: look again until every range is there, for up to 10 s.
-List<List<string>> Ranged() => server.Exchanges
-    .Select(exchange => Encoding.ASCII.GetString(exchange.Received).Split("\r\n").Where(l => l.StartsWith("Range: ")).ToList())
-    .Where(ranges => ranges.Count > 0)
+async Task<List<List<string>>> WaitForTheRangesTheServerReceived()
+{
+    DateTime deadline = DateTime.UtcNow.AddSeconds(10);
+    List<List<string>> rangeLinesPerConnection = RangeLinesPerConnection();
+    while (rangeLinesPerConnection.Sum(rangeLines => rangeLines.Count) < segmentCount && DateTime.UtcNow < deadline)
+    {
+        await Task.Delay(100);
+        rangeLinesPerConnection = RangeLinesPerConnection();
+    }
+
+    return rangeLinesPerConnection;
+}
+
+// For HTTP an exchange is one connection; only those that carried a Range header count.
+List<List<string>> RangeLinesPerConnection() => server.Exchanges
+    .Select(exchange => RangeLinesIn(exchange.Received))
+    .Where(rangeLines => rangeLines.Count > 0)
     .ToList();
-var ranged = Ranged();
-for (DateTime deadline = DateTime.UtcNow.AddSeconds(10); ranged.Sum(r => r.Count) < count && DateTime.UtcNow < deadline; ranged = Ranged())
-{
-    await Task.Delay(100);
-}
-foreach (string range in ranged.SelectMany(r => r).OrderBy(r => long.Parse(r[13..r.IndexOf('-')])))
-{
-    Console.WriteLine($"server received {range}");
-}
 
-Console.WriteLine($"connections that carried a range: {ranged.Count}");
-return same ? 0 : 1;
+static List<string> RangeLinesIn(byte[] received) => Encoding.ASCII.GetString(received)
+    .Split("\r\n")
+    .Where(line => line.StartsWith("Range: "))
+    .ToList();
 
-static string Header(CurlResponse response, string name) =>
-    response.Headers.First(h => h.Key.Equals(name, StringComparison.OrdinalIgnoreCase)).Value;
+// "Range: bytes=" is 13 characters; the first byte runs from there to the hyphen.
+static long FirstByteOf(string rangeLine) => long.Parse(rangeLine[13..rangeLine.IndexOf('-')]);
+
+static string Header(CurlResponse response, string name) => response.Headers
+    .First(header => header.Key.Equals(name, StringComparison.OrdinalIgnoreCase))
+    .Value;

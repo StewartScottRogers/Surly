@@ -13,70 +13,85 @@ using System.Security.Cryptography;
 using Curl.Api;
 using Surl.Api;
 
-string which = args.Length > 0 ? args[0] : "match";
-const string Published = "0e2fb8e221331b806feda5547ebd3fa59614053f86f9f0d92b8e840976e0e80c";
+const string PublishedDigest = "0e2fb8e221331b806feda5547ebd3fa59614053f86f9f0d92b8e840976e0e80c";
+const string OtherDigest = "3a781f0b1f6c0a682e41bd887f6307082508282ab9c96d8a6bf1dc62f0a237c2";
+const int RefusedByDigest = 1;
+const int RefusedByStatus = 22;
+
+string scenario = args.Length > 0 ? args[0] : "match";
 
 var options = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" } };
 options.Files["tool-1.0.bin"] = "installer for tool 1.0\n"u8.ToArray();
 await using SurlServer server = await SurlServer.StartAsync(options);
 await using CurlClient client = CurlClient.Create();
 
-int exit;
-switch (which)
+return scenario switch
 {
-    case "wrong-digest":
-        exit = await FetchVerified("tool-1.0.bin", "3a781f0b1f6c0a682e41bd887f6307082508282ab9c96d8a6bf1dc62f0a237c2", "other.bin");
-        break;
-    case "changed":
-        await FetchVerified("tool-1.0.bin", Published, "tool-1.0.bin");
-        await server.Files.PutAsync("/tool-1.0.bin", "installer for tool 1.0, with something added\n"u8.ToArray());
-        exit = await FetchVerified("tool-1.0.bin", Published, "tool-1.0.bin");
-        Console.WriteLine($"on disk: tool-1.0.bin {(File.Exists("tool-1.0.bin") ? File.ReadAllText("tool-1.0.bin").TrimEnd() : "missing")}; .part {(File.Exists("tool-1.0.bin.part") ? "left" : "gone")}");
-        break;
-    case "missing":
-        exit = await FetchVerified("tool-2.0.bin", Published, "tool-2.0.bin");
-        Console.WriteLine($"on disk: tool-2.0.bin {(File.Exists("tool-2.0.bin") ? "written" : "missing")}");
-        break;
-    default:
-        exit = await FetchVerified("tool-1.0.bin", Published, "tool-1.0.bin");
-        break;
+    "wrong-digest" => await FetchVerified("tool-1.0.bin", OtherDigest, "other.bin"),
+    "changed" => await FetchAgainAfterTheServedFileChanges(),
+    "missing" => await FetchAFileTheServerDoesNotHave(),
+    _ => await FetchVerified("tool-1.0.bin", PublishedDigest, "tool-1.0.bin"),
+};
+
+async Task<int> FetchAgainAfterTheServedFileChanges()
+{
+    await FetchVerified("tool-1.0.bin", PublishedDigest, "tool-1.0.bin");
+    await server.Files.PutAsync("/tool-1.0.bin", "installer for tool 1.0, with something added\n"u8.ToArray());
+    int exitCode = await FetchVerified("tool-1.0.bin", PublishedDigest, "tool-1.0.bin");
+
+    string keptContent = File.Exists("tool-1.0.bin") ? File.ReadAllText("tool-1.0.bin").TrimEnd() : "missing";
+    string partFileState = File.Exists("tool-1.0.bin.part") ? "left" : "gone";
+    Console.WriteLine($"on disk: tool-1.0.bin {keptContent}; .part {partFileState}");
+    return exitCode;
 }
 
-return exit;
+async Task<int> FetchAFileTheServerDoesNotHave()
+{
+    int exitCode = await FetchVerified("tool-2.0.bin", PublishedDigest, "tool-2.0.bin");
+    string fileState = File.Exists("tool-2.0.bin") ? "written" : "missing";
+    Console.WriteLine($"on disk: tool-2.0.bin {fileState}");
+    return exitCode;
+}
 
 // Downloads path to file.part, hashing as it writes; renames it to file only if the digest matches.
-async Task<int> FetchVerified(string path, string want, string file)
+async Task<int> FetchVerified(string path, string expectedDigest, string file)
 {
-    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{path}"), CancellationToken.None);
+    var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{path}");
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await using Stream body = response.Body;
     if (response.StatusCode >= 400)
     {
         Console.WriteLine($"refused {file}: {response.StatusCode} {response.ReasonPhrase}");
-        return 22;
+        return RefusedByStatus;
     }
 
-    string got;
-    await using (FileStream part = File.Create(file + ".part"))
-    using (var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
+    string partFile = file + ".part";
+    string actualDigest = await SaveWhileHashing(body, partFile);
+    if (actualDigest != expectedDigest)
     {
-        byte[] buffer = new byte[81920];
-        for (int n; (n = await body.ReadAsync(buffer)) > 0;)
-        {
-            hash.AppendData(buffer, 0, n);
-            await part.WriteAsync(buffer.AsMemory(0, n));
-        }
-
-        got = Convert.ToHexStringLower(hash.GetHashAndReset());
+        File.Delete(partFile);
+        Console.WriteLine($"refused {file}: SHA-256 is {actualDigest}, not {expectedDigest}");
+        return RefusedByDigest;
     }
 
-    if (got != want)
-    {
-        File.Delete(file + ".part");
-        Console.WriteLine($"refused {file}: SHA-256 is {got}, not {want}");
-        return 1;
-    }
-
-    File.Move(file + ".part", file, overwrite: true);
-    Console.WriteLine($"kept {file}: SHA-256 {got}");
+    File.Move(partFile, file, overwrite: true);
+    Console.WriteLine($"kept {file}: SHA-256 {actualDigest}");
     return 0;
+}
+
+// Hashing each piece as it is written means the file is read once, however large it is.
+static async Task<string> SaveWhileHashing(Stream body, string partFile)
+{
+    await using FileStream part = File.Create(partFile);
+    using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+    byte[] buffer = new byte[81_920];
+    int bytesRead = await body.ReadAsync(buffer);
+    while (bytesRead > 0)
+    {
+        hash.AppendData(buffer, 0, bytesRead);
+        await part.WriteAsync(buffer.AsMemory(0, bytesRead));
+        bytesRead = await body.ReadAsync(buffer);
+    }
+
+    return Convert.ToHexStringLower(hash.GetHashAndReset());
 }

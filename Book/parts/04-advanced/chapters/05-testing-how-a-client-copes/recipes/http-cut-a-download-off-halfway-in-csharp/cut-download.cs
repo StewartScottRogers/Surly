@@ -8,15 +8,18 @@
 #:package Surly.Surl.Api@0.1.17
 #:package Surly.Curl.Api@0.4.0-preview.13
 
+using System.Security.Cryptography;
+using System.Text;
 using Curl.Api;
 using Curl.Api.Errors;
 using Surl.Api;
 using Surl.Protocol.Abstractions;
 
-string which = args.Length > 0 ? args[0] : "resume";
+string scenario = args.Length > 0 ? args[0] : "resume";
 
 // big.txt: 5,000,000 random hexadecimal digits and a line end, too long for one connection.
-byte[] big = System.Text.Encoding.ASCII.GetBytes(Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(2_500_000)) + "\n");
+string randomDigits = Convert.ToHexString(RandomNumberGenerator.GetBytes(2_500_000));
+byte[] bigFile = Encoding.ASCII.GetBytes(randomDigits + "\n");
 
 // The server drops every connection once it has sent 4,000,000 bytes on it, the head included.
 var options = new SurlServerOptions
@@ -25,76 +28,132 @@ var options = new SurlServerOptions
     Faults = { SurlFault.DropConnection() with { AfterBytes = 4_000_000 } },
     RecordExchanges = true,
 };
-options.Files["big.txt"] = big;
+options.Files["big.txt"] = bigFile;
 options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
 await using SurlServer server = await SurlServer.StartAsync(options);
 
-await using CurlClient client = CurlClient.Create(new CurlClientOptions { Timeout = TimeSpan.FromSeconds(30) });
-string path = Path.Combine("dl", "big.txt");
+var clientOptions = new CurlClientOptions { Timeout = TimeSpan.FromSeconds(30) };
+await using CurlClient client = CurlClient.Create(clientOptions);
+string downloadPath = Path.Combine("dl", "big.txt");
 Directory.CreateDirectory("dl");
-File.Delete(path);
+File.Delete(downloadPath);
 
-if (which == "short")
+if (scenario == "short")
 {
-    CurlResponse small = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}hello.txt"), CancellationToken.None);
-    await using Stream body = small.Body;
-    Console.WriteLine($"{small.StatusCode}, {(await new StreamReader(body).ReadToEndAsync()).TrimEnd()}");
+    await FetchTheShortFile();
     return 0;
 }
 
-// One try: ask for the bytes after what the file already holds, append what comes, and say how it ended.
-async Task<bool> Fetch(bool resume)
+if (scenario == "restart")
 {
-    long have = resume && File.Exists(path) ? new FileInfo(path).Length : 0;
-    var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}big.txt")
-    {
-        Headers = have > 0 ? [new("Range", $"bytes={have}-")] : [],
-    };
-    long got = 0;
-    int status = 0;
-    try
-    {
-        CurlResponse response = await client.SendAsync(request, CancellationToken.None);
-        status = response.StatusCode;
-        await using Stream body = response.Body;
-        await using FileStream file = new(path, have > 0 ? FileMode.Append : FileMode.Create);
-        byte[] buffer = new byte[65536];
-        for (int n; (n = await body.ReadAsync(buffer)) > 0; got += n)
-            await file.WriteAsync(buffer.AsMemory(0, n));
-        Console.WriteLine($"{(have > 0 ? "resumed" : "from the start")}: {status}, {got} bytes, complete");
-        return true;
-    }
-    catch (CurlException failure)
-    {
-        Console.WriteLine($"{(have > 0 ? "resumed" : "from the start")}: {status}, {got} bytes, then CurlException {(int)failure.Code} {failure.Code}");
-        return false;
-    }
+    await DownloadThreeTimesFromTheStart();
+    return 0;
 }
 
-if (which == "restart")
+int cutConnectionCount = await DownloadResumingUntilWhole();
+
+bool isWholeFile = File.ReadAllBytes(downloadPath).AsSpan().SequenceEqual(bigFile);
+Console.WriteLine($"whole file: {(isWholeFile ? "yes" : "no")}");
+
+// The server's own account: one fault_applied event, a drop, for each cut connection.
+List<FaultAppliedEvent> drops = server
+    .FindEvents(new SurlEventQuery { Kind = SurlEventKind.FaultApplied })
+    .OfType<FaultAppliedEvent>()
+    .ToList();
+bool areAllDrops = drops.All(drop => drop.Kind == FaultKind.Drop);
+Console.WriteLine($"fault events: {drops.Count} for {cutConnectionCount} cut connections, all Drop: {areAllDrops}");
+return 0;
+
+async Task FetchTheShortFile()
 {
-    int cut = 0;
-    for (int i = 0; i < 3; i++)
-        if (!await Fetch(resume: false)) cut++;
-    Console.WriteLine($"restarted 3 times: {cut} cut off");
-    return 0;
+    var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}hello.txt");
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+    await using Stream body = response.Body;
+    string text = await new StreamReader(body).ReadToEndAsync();
+    Console.WriteLine($"{response.StatusCode}, {text.TrimEnd()}");
+}
+
+async Task DownloadThreeTimesFromTheStart()
+{
+    int cutCount = 0;
+    for (int attempt = 0; attempt < 3; attempt++)
+    {
+        bool isComplete = await Fetch(shouldResume: false);
+        if (!isComplete)
+        {
+            cutCount++;
+        }
+    }
+
+    Console.WriteLine($"restarted 3 times: {cutCount} cut off");
 }
 
 // A downloader that resumes until the file is whole: each cut connection is followed by a Range request
 // for the bytes after what is on disk. Five resumes are far more than a 5 MB file cut at 4 MB needs.
-int cuts = 0;
-if (!await Fetch(resume: false))
+async Task<int> DownloadResumingUntilWhole()
 {
-    cuts++;
-    Console.WriteLine($"partial file: {new FileInfo(path).Length} bytes");
-    for (int resumes = 0; resumes < 5; resumes++)
+    bool isComplete = await Fetch(shouldResume: false);
+    if (isComplete)
     {
-        if (await Fetch(resume: true)) break;
-        cuts++;
+        return 0;
+    }
+
+    int cutCount = 1;
+    Console.WriteLine($"partial file: {new FileInfo(downloadPath).Length} bytes");
+    for (int resume = 0; resume < 5; resume++)
+    {
+        isComplete = await Fetch(shouldResume: true);
+        if (isComplete)
+        {
+            break;
+        }
+
+        cutCount++;
+    }
+
+    return cutCount;
+}
+
+// One try: ask for the bytes after what the file already holds, append what comes, and say how it ended.
+async Task<bool> Fetch(bool shouldResume)
+{
+    long bytesOnDisk = 0;
+    if (shouldResume && File.Exists(downloadPath))
+    {
+        bytesOnDisk = new FileInfo(downloadPath).Length;
+    }
+
+    bool isResuming = bytesOnDisk > 0;
+    string attemptLabel = isResuming ? "resumed" : "from the start";
+    var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}big.txt")
+    {
+        Headers = isResuming ? [new("Range", $"bytes={bytesOnDisk}-")] : [],
+    };
+
+    long bytesReceived = 0;
+    int statusCode = 0;
+    try
+    {
+        CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+        statusCode = response.StatusCode;
+        await using Stream body = response.Body;
+        FileMode fileMode = isResuming ? FileMode.Append : FileMode.Create;
+        await using FileStream file = new(downloadPath, fileMode);
+
+        byte[] buffer = new byte[65536];
+        int bytesRead;
+        while ((bytesRead = await body.ReadAsync(buffer)) > 0)
+        {
+            await file.WriteAsync(buffer.AsMemory(0, bytesRead));
+            bytesReceived += bytesRead;
+        }
+
+        Console.WriteLine($"{attemptLabel}: {statusCode}, {bytesReceived} bytes, complete");
+        return true;
+    }
+    catch (CurlException failure)
+    {
+        Console.WriteLine($"{attemptLabel}: {statusCode}, {bytesReceived} bytes, then CurlException {(int)failure.Code} {failure.Code}");
+        return false;
     }
 }
-Console.WriteLine($"whole file: {(File.ReadAllBytes(path).AsSpan().SequenceEqual(big) ? "yes" : "no")}");
-// The server's own account: one fault_applied event, a drop, for each cut connection.
-var drops = server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.FaultApplied }).OfType<FaultAppliedEvent>().ToList();
-Console.WriteLine($"fault events: {drops.Count} for {cuts} cut connections, all Drop: {drops.All(d => d.Kind == FaultKind.Drop)}");
-return 0;

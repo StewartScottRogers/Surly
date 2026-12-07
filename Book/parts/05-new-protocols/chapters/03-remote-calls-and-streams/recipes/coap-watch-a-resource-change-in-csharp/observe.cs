@@ -16,85 +16,164 @@ using System.Text;
 using Curl.Api;
 using Surl.Api;
 
-string how = args.Length > 0 ? args[0] : "coap";
+const int ObserveOption = 6;
+const int MaxAgeOption = 14;
+const byte PayloadMarker = 0xFF;
+
+string changeMethod = args.Length > 0 ? args[0] : "coap";
 
 // CoAP and HTTP on free ports over one in-memory store; AllowUploads and AllowAnonymous let a client with no
 // login write.
 var options = new SurlServerOptions
 {
     ListenUrls = { "coap://127.0.0.1:0", "http://127.0.0.1:0" },
-    AllowAnonymous = how != "no-anonymous",
-    AllowUploads = how != "no-uploads",
+    AllowAnonymous = changeMethod != "no-anonymous",
+    AllowUploads = changeMethod != "no-uploads",
 };
 options.Files["thermostat.txt"] = "setpoint=68"u8.ToArray();
 await using SurlServer server = await SurlServer.StartAsync(options);
-Uri coap = server.BoundUrls[0];
+Uri coapUrl = server.BoundUrls[0];
+Uri httpUrl = server.BoundUrls[1];
 
 // The gateway registers: a confirmable GET with token 7A, Observe 0 (option 6) and Uri-Path thermostat.txt (option 11).
-using var gateway = new UdpClient(coap.Host, coap.Port);
-byte[] register = [0x41, 0x01, 0x00, 0x01, 0x7A, 0x60, 0x5D, 0x01, .. "thermostat.txt"u8];
-await gateway.SendAsync(register);
-Console.WriteLine($"registered: {await Receive()}");
+using var gateway = new UdpClient(coapUrl.Host, coapUrl.Port);
+byte[] registration = [0x41, 0x01, 0x00, 0x01, 0x7A, 0x60, 0x5D, 0x01, .. "thermostat.txt"u8];
+await gateway.SendAsync(registration);
+Console.WriteLine($"registered: {await ReceiveTheNextMessage()}");
 
 // The file is replaced, or deleted, by another client.
 await using CurlClient client = CurlClient.Create();
-CurlRequest change = how switch
-{
-    "http" => new CurlRequest(HttpMethod.Put, $"{server.BoundUrls[1]}thermostat.txt") { Body = CurlContent.FromBytes("setpoint=70"u8.ToArray()) },
-    "delete" => new CurlRequest(HttpMethod.Delete, $"{coap}thermostat.txt"),
-    _ => new CurlRequest(HttpMethod.Put, $"{coap}thermostat.txt") { Body = CurlContent.FromBytes("setpoint=70"u8.ToArray()) },
-};
+CurlRequest change = BuildTheChange();
 CurlResponse changed = await client.SendAsync(change, CancellationToken.None);
 await changed.Body.DisposeAsync();
-Console.WriteLine($"{change.Method} answered {(how == "http" ? changed.StatusCode.ToString() : changed.Headers.First().Key)}");
+Console.WriteLine($"{change.Method} answered {DescribeTheAnswer(changed)}");
 
 // The test's assertion: the gateway is sent the change within 5 seconds.
-Console.WriteLine($"then: {await Receive()}");
+Console.WriteLine($"then: {await ReceiveTheNextMessage()}");
 return 0;
+
+CurlRequest BuildTheChange()
+{
+    byte[] newSetting = "setpoint=70"u8.ToArray();
+    return changeMethod switch
+    {
+        "http" => new CurlRequest(HttpMethod.Put, $"{httpUrl}thermostat.txt") { Body = CurlContent.FromBytes(newSetting) },
+        "delete" => new CurlRequest(HttpMethod.Delete, $"{coapUrl}thermostat.txt"),
+        _ => new CurlRequest(HttpMethod.Put, $"{coapUrl}thermostat.txt") { Body = CurlContent.FromBytes(newSetting) },
+    };
+}
+
+// An HTTP answer is shown by its status; a CoAP answer by its first header, the response code.
+string DescribeTheAnswer(CurlResponse response)
+{
+    if (changeMethod == "http")
+    {
+        return response.StatusCode.ToString();
+    }
+
+    return response.Headers.First().Key;
+}
 
 // The next message for the gateway, within 5 seconds: its code, its Observe number if it has one, its Max-Age
 // (option 14) and its payload.
-// A confirmable notification is acknowledged, as RFC 7641 asks.
-async Task<string> Receive()
+async Task<string> ReceiveTheNextMessage()
 {
-    using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-    byte[] m;
-    try
-    {
-        m = (await gateway.ReceiveAsync(bound.Token)).Buffer;
-    }
-    catch (OperationCanceledException)
+    byte[]? message = await ReceiveWithinFiveSeconds();
+    if (message is null)
     {
         return "nothing within 5 s";
     }
 
-    if ((m[0] >> 4 & 3) == 0)
+    await AcknowledgeIfConfirmable(message);
+    return Describe(message);
+}
+
+async Task<byte[]?> ReceiveWithinFiveSeconds()
+{
+    using var timeLimit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+    try
     {
-        await gateway.SendAsync(new byte[] { 0x60, 0x00, m[2], m[3] });
+        UdpReceiveResult received = await gateway.ReceiveAsync(timeLimit.Token);
+        return received.Buffer;
+    }
+    catch (OperationCanceledException)
+    {
+        return null;
+    }
+}
+
+// A confirmable notification is acknowledged, as RFC 7641 asks.
+async Task AcknowledgeIfConfirmable(byte[] message)
+{
+    int messageType = (message[0] >> 4) & 0b11;
+    bool isConfirmable = messageType == 0;
+    if (!isConfirmable)
+    {
+        return;
     }
 
-    // Options follow the header and token as (delta, length) nibbles; 0xFF starts the payload.
-    string observe = "no Observe", maxAge = "";
-    int at = 4 + (m[0] & 0x0F), number = 0;
-    while (at < m.Length && m[at] != 0xFF)
+    byte[] acknowledgement = [0x60, 0x00, message[2], message[3]];
+    await gateway.SendAsync(acknowledgement);
+}
+
+// Options follow the header and token as (delta, length) nibbles; 0xFF starts the payload.
+string Describe(byte[] message)
+{
+    string observe = "no Observe";
+    string maxAge = "";
+    int tokenLength = message[0] & 0x0F;
+    int position = 4 + tokenLength;
+    int optionNumber = 0;
+    while (position < message.Length && message[position] != PayloadMarker)
     {
-        int delta = m[at] >> 4, length = m[at] & 0x0F;
-        at++;
-        if (delta == 13) { delta = m[at++] + 13; }
-        if (length == 13) { length = m[at++] + 13; }
-        number += delta;
-        if (number == 6)
+        int delta = message[position] >> 4;
+        int length = message[position] & 0x0F;
+        position++;
+        if (delta == 13)
         {
-            observe = "Observe " + m.Skip(at).Take(length).Aggregate(0, (v, b) => v << 8 | b);
-        }
-        else if (number == 14)
-        {
-            maxAge = ", Max-Age " + m.Skip(at).Take(length).Aggregate(0, (v, b) => v << 8 | b);
+            delta = message[position++] + 13;
         }
 
-        at += length;
+        if (length == 13)
+        {
+            length = message[position++] + 13;
+        }
+
+        optionNumber += delta;
+        int optionValue = UnsignedValueAt(message, position, length);
+        if (optionNumber == ObserveOption)
+        {
+            observe = $"Observe {optionValue}";
+        }
+
+        if (optionNumber == MaxAgeOption)
+        {
+            maxAge = $", Max-Age {optionValue}";
+        }
+
+        position += length;
     }
 
-    string payload = at < m.Length ? Encoding.UTF8.GetString(m, at + 1, m.Length - at - 1) : "";
-    return $"{m[1] >> 5}.{m[1] & 0x1F:00}, {observe}{maxAge}, \"{payload}\"";
+    string payload = PayloadAfter(message, position);
+    int codeClass = message[1] >> 5;
+    int codeDetail = message[1] & 0x1F;
+    return $"{codeClass}.{codeDetail:00}, {observe}{maxAge}, \"{payload}\"";
+}
+
+static int UnsignedValueAt(byte[] message, int start, int length) =>
+    message
+        .Skip(start)
+        .Take(length)
+        .Aggregate(0, (value, nextByte) => value << 8 | nextByte);
+
+static string PayloadAfter(byte[] message, int markerPosition)
+{
+    bool hasPayload = markerPosition < message.Length;
+    if (!hasPayload)
+    {
+        return "";
+    }
+
+    int payloadStart = markerPosition + 1;
+    return Encoding.UTF8.GetString(message, payloadStart, message.Length - payloadStart);
 }

@@ -20,104 +20,124 @@ using Curl.Api.Options.Authentication;
 using Surl.Api;
 using Surl.Protocol.Abstractions;
 
-string which = args.Length > 0 ? args[0] : "solution";
+string scenario = args.Length > 0 ? args[0] : "solution";
 const string Topic = "plant/line1/temp";
 
-// The broker: MQTT 5 for the readers, and MQTT 3.1.1 beside it on the same message bus for the publishers, because
-// Curl.Api reads over mqtt5:// but does not publish over it. One grant line gives each account its right.
-var options = new SurlServerOptions
-{
-    ListenUrls = { "mqtt5://127.0.0.1:0", "mqtt://127.0.0.1:0" },
-    AllowPlaintextAuthentication = which != "clear",
-    RecordExchanges = true,
-    Accounts =
-    {
-        new SurlAccount("ann", "annpw"), new SurlAccount("bob", "bobpw"),
-        new SurlAccount("cy", "cypw"), new SurlAccount("dan", "danpw"),
-    },
-    Topics = { "plant/#;retain" },
-    TopicAccess = { "plant/#=ann:pubsub,bob:sub,dan:pub" },
-    AdditionalArguments = { "--mqtt5-disconnect-after-retained" },
-};
-await using var server = await SurlServer.StartAsync(options);
-string readers = server.BoundUrls[0].ToString();
-string writers = server.BoundUrls[1].ToString();
+await using SurlServer server = await SurlServer.StartAsync(CreateBrokerOptions());
+string subscriberUrl = server.BoundUrls[0].ToString();
+string publisherUrl = server.BoundUrls[1].ToString();
 await using CurlClient client = CurlClient.Create();
-long lastSequence = 0;
+long lastEventSequence = 0;
 
-switch (which)
+switch (scenario)
 {
     case "outside":
-        await Read("ann", "annpw", "office/desk");
+        await Subscribe("ann", "annpw", "office/desk");
         break;
     case "pub-only":
-        await Read("dan", "danpw", Topic);
+        await Subscribe("dan", "danpw", Topic);
         break;
     case "no-grant":
-        await Read("cy", "cypw", Topic);
+        await Subscribe("cy", "cypw", Topic);
         break;
     case "sub-only":
-        await Publish("ann", "annpw", "21");
-        await Publish("bob", "bobpw", "99");
-        await Read("ann", "annpw", Topic);
+        await ShowUngrantedPublishDropped("bob", "bobpw", "99");
         break;
     case "no-grant-pub":
-        await Publish("ann", "annpw", "21");
-        await Publish("cy", "cypw", "77");
-        await Read("ann", "annpw", Topic);
+        await ShowUngrantedPublishDropped("cy", "cypw", "77");
         break;
     case "wrong-password":
-        await Read("ann", "wrong", Topic);
+        await Subscribe("ann", "wrong", Topic);
         break;
     case "no-login":
-        await Read(null, null, Topic);
+        await Subscribe(null, null, Topic);
         break;
     case "clear":
-        await Read("ann", "annpw", Topic);
+        await Subscribe("ann", "annpw", Topic);
         break;
     default:
         await Publish("ann", "annpw", "21");
-        await Read("bob", "bobpw", Topic);
+        await Subscribe("bob", "bobpw", Topic);
         break;
 }
 
 return 0;
 
-CurlRequest Request(HttpMethod method, string url, string? user, string? password) =>
-    new(method, url)
+// The broker: MQTT 5 for the readers, and MQTT 3.1.1 beside it on the same message bus for the publishers, because
+// Curl.Api reads over mqtt5:// but does not publish over it. One grant line gives each account its right.
+SurlServerOptions CreateBrokerOptions()
+{
+    return new SurlServerOptions
     {
-        Authentication = user is null ? null : new CurlAuthenticationOptions { UserName = user, Password = password },
+        ListenUrls = { "mqtt5://127.0.0.1:0", "mqtt://127.0.0.1:0" },
+        AllowPlaintextAuthentication = scenario != "clear",
+        RecordExchanges = true,
+        Accounts =
+        {
+            new SurlAccount("ann", "annpw"),
+            new SurlAccount("bob", "bobpw"),
+            new SurlAccount("cy", "cypw"),
+            new SurlAccount("dan", "danpw"),
+        },
+        Topics = { "plant/#;retain" },
+        TopicAccess = { "plant/#=ann:pubsub,bob:sub,dan:pub" },
+        AdditionalArguments = { "--mqtt5-disconnect-after-retained" },
     };
+}
+
+// ann publishes 21 first, then an account without the pub right publishes over it; a read afterwards shows 21 survived.
+async Task ShowUngrantedPublishDropped(string ungrantedUser, string ungrantedPassword, string payload)
+{
+    await Publish("ann", "annpw", "21");
+    await Publish(ungrantedUser, ungrantedPassword, payload);
+    await Subscribe("ann", "annpw", Topic);
+}
+
+CurlRequest CreateRequest(HttpMethod method, string url, string? user, string? password)
+{
+    CurlAuthenticationOptions? login = user is null
+        ? null
+        : new CurlAuthenticationOptions { UserName = user, Password = password };
+    return new CurlRequest(method, url) { Authentication = login };
+}
 
 // A publish at quality of service 0 is not answered, so the call can return before the broker has applied it or dropped
 // it. The end of the client's exchange is recorded after, and that is what the program waits for, with a bound.
-async Task Publish(string user, string password, string text)
+async Task Publish(string user, string password, string payload)
 {
-    CurlRequest request = Request(HttpMethod.Post, writers + Topic, user, password) with
+    CurlRequest request = CreateRequest(HttpMethod.Post, publisherUrl + Topic, user, password) with
     {
-        Body = CurlContent.FromBytes(Encoding.UTF8.GetBytes(text)),
+        Body = CurlContent.FromBytes(Encoding.UTF8.GetBytes(payload)),
     };
     await client.SendAsync(request, CancellationToken.None);
-    SurlEvent ended = await server.WaitForEventAsync(
-        new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded, AfterSequence = lastSequence }, TimeSpan.FromSeconds(10));
-    lastSequence = ended.Sequence;
+
+    var nextExchangeEnd = new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded, AfterSequence = lastEventSequence };
+    SurlEvent endedEvent = await server.WaitForEventAsync(nextExchangeEnd, TimeSpan.FromSeconds(10));
+    lastEventSequence = endedEvent.Sequence;
 }
 
 // A subscription over mqtt5://: what comes back is the retained message, the payload alone. A refusal is a CurlException.
-async Task Read(string? user, string? password, string topic)
+async Task Subscribe(string? user, string? password, string topic)
 {
-    string who = user ?? "anonymous";
+    string accountName = user ?? "anonymous";
     try
     {
-        CurlResponse response = await client.SendAsync(Request(HttpMethod.Get, readers + topic, user, password), CancellationToken.None);
-        await using Stream body = response.Body;
-        using var bytes = new MemoryStream();
-        await body.CopyToAsync(bytes);
-        string text = Encoding.UTF8.GetString(bytes.ToArray());
-        Console.WriteLine($"{who} reads {(text.Length == 0 ? "nothing" : text)}");
+        string payload = await ReadRetainedPayload(user, password, topic);
+        string shownPayload = payload.Length == 0 ? "nothing" : payload;
+        Console.WriteLine($"{accountName} reads {shownPayload}");
     }
     catch (CurlException failure)
     {
-        Console.WriteLine($"{who} refused: curl error {(int)failure.Code}: {failure.Message}");
+        Console.WriteLine($"{accountName} refused: curl error {(int)failure.Code}: {failure.Message}");
     }
+}
+
+async Task<string> ReadRetainedPayload(string? user, string? password, string topic)
+{
+    CurlRequest request = CreateRequest(HttpMethod.Get, subscriberUrl + topic, user, password);
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+    await using Stream body = response.Body;
+    using var bytes = new MemoryStream();
+    await body.CopyToAsync(bytes);
+    return Encoding.UTF8.GetString(bytes.ToArray());
 }

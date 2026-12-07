@@ -15,20 +15,15 @@ using System.Text.RegularExpressions;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "gives-up";
+const int CurlTimedOut = 28;
+const int CurlHttpReturnedError = 22;
+
+string mode = args.Length > 0 ? args[0] : "gives-up";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // A gRPC server on a free port. It serves surl.test.Echo, and takes anonymous callers.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -41,73 +36,145 @@ if (started.IsError == true)
     Console.WriteLine(started.Content.OfType<TextContentBlock>().Single().Text);
     return 3;
 }
-string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()! + "surl.test.Echo/";
+
+string serverUrl = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+string echoServiceUrl = serverUrl + "surl.test.Echo/";
 
 // -m also goes to the server as grpc-timeout; an empty -H grpc-timeout: keeps it off the wire, so only curl stops.
-string[] noHeader = ["-H", "grpc-timeout:"];
+string[] keepTheLimitOnTheClient = ["-H", "grpc-timeout:"];
+string slowEchoRequest = """{"message":"x","delayMilliseconds":3000}""";
 
-switch (which)
+switch (mode)
 {
     case "gives-up":
-        Console.WriteLine((await Call("Echo", """{"message":"x","delayMilliseconds":3000}""", ["-m", "1", .. noHeader])).Line);
+        await PrintTheCall("Echo", slowEchoRequest, ["-m", "1", .. keepTheLimitOnTheClient]);
         break;
     case "within-limit":
-        Console.WriteLine((await Call("Echo", """{"message":"x","delayMilliseconds":200}""", ["-m", "10"])).Line);
+        await PrintTheCall("Echo", """{"message":"x","delayMilliseconds":200}""", ["-m", "10"]);
         break;
     case "how-long":
-    {
-        // The first call in a process is not a fair measure of anything; make one before timing.
-        await Call("Echo", """{"message":"warm-up"}""", []);
-        var clock = Stopwatch.StartNew();
-        await Call("Echo", """{"message":"x","delayMilliseconds":3000}""", ["-m", "1", .. noHeader]);
-        Console.WriteLine(clock.Elapsed.TotalSeconds is >= 1 and < 3 ? "the tool call took between 1 and 3 s" : $"the tool call took {clock.Elapsed.TotalSeconds:F1} s");
+        await TimeTheToolCall();
         break;
-    }
     case "server-deadline":
-        Console.WriteLine((await Call("Echo", """{"message":"x","delayMilliseconds":3000}""", ["-m", "10", "-H", "grpc-timeout: 300m"])).Line);
+        await PrintTheCall("Echo", slowEchoRequest, ["-m", "10", "-H", "grpc-timeout: 300m"]);
         break;
     case "stream-deadline":
-    {
-        var (line, replies, exit) = await Call("Expand", """{"message":"s","count":10,"delayMilliseconds":300}""", ["-m", "10", "-H", "grpc-timeout: 1S"]);
-        Console.WriteLine($"{(replies is > 0 and < 10 ? "some" : replies.ToString())} of 10 replies, curl exit {exit}, {Regex.Match(line, "grpc-status.*").Value}");
+        await CutAStreamWithTheServerDeadline();
         break;
-    }
     case "either":
-    {
-        // curl also sends -m to the server as grpc-timeout, so the two timers race: curl gives up, exit 28, or the
-        // server ends the call DEADLINE_EXCEEDED, exit 22. Which comes first is not for a test to depend on.
-        var (line, _, exit) = await Call("Echo", """{"message":"x","delayMilliseconds":3000}""", ["-m", "1"]);
-        Console.WriteLine(exit switch
-        {
-            28 => "ended at the limit: curl timed out",
-            22 when line.Contains("DEADLINE_EXCEEDED") => "ended at the limit: the server's deadline",
-            _ => $"did not end at the limit: {line}",
-        });
+        await LetTheTwoTimersRace();
         break;
-    }
     default:
-        Console.Error.WriteLine($"unknown mode {which}");
+        Console.Error.WriteLine($"unknown mode {mode}");
         return 2;
 }
 
 return 0;
 
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+async Task PrintTheCall(string method, string request, string[] extraArguments)
+{
+    GrpcCallOutcome outcome = await CallWithCurl(method, request, extraArguments);
+    Console.WriteLine(outcome.Summary);
+}
+
+async Task TimeTheToolCall()
+{
+    // The first call in a process is not a fair measure of anything; make one before timing.
+    await CallWithCurl("Echo", """{"message":"warm-up"}""", []);
+    Stopwatch clock = Stopwatch.StartNew();
+    await CallWithCurl("Echo", slowEchoRequest, ["-m", "1", .. keepTheLimitOnTheClient]);
+    double secondsTaken = clock.Elapsed.TotalSeconds;
+    bool endedAtTheLimit = secondsTaken is >= 1 and < 3;
+    if (endedAtTheLimit)
+    {
+        Console.WriteLine("the tool call took between 1 and 3 s");
+        return;
+    }
+
+    Console.WriteLine($"the tool call took {secondsTaken:F1} s");
+}
+
+async Task CutAStreamWithTheServerDeadline()
+{
+    GrpcCallOutcome outcome = await CallWithCurl("Expand", """{"message":"s","count":10,"delayMilliseconds":300}""", ["-m", "10", "-H", "grpc-timeout: 1S"]);
+    bool wasCutPartWay = outcome.ReplyCount is > 0 and < 10;
+    string replyCountShown = wasCutPartWay ? "some" : outcome.ReplyCount.ToString();
+    string grpcStatus = Regex.Match(outcome.Summary, "grpc-status.*").Value;
+    Console.WriteLine($"{replyCountShown} of 10 replies, curl exit {outcome.ExitCode}, {grpcStatus}");
+}
+
+// curl also sends -m to the server as grpc-timeout, so the two timers race: curl gives up, exit 28, or the
+// server ends the call DEADLINE_EXCEEDED, exit 22. Which comes first is not for a test to depend on.
+async Task LetTheTwoTimersRace()
+{
+    GrpcCallOutcome outcome = await CallWithCurl("Echo", slowEchoRequest, ["-m", "1"]);
+    bool didTheServerDeadlinePass = outcome.ExitCode == CurlHttpReturnedError
+        && outcome.Summary.Contains("DEADLINE_EXCEEDED");
+    if (outcome.ExitCode == CurlTimedOut)
+    {
+        Console.WriteLine("ended at the limit: curl timed out");
+        return;
+    }
+
+    if (didTheServerDeadlinePass)
+    {
+        Console.WriteLine("ended at the limit: the server's deadline");
+        return;
+    }
+
+    Console.WriteLine($"did not end at the limit: {outcome.Summary}");
+}
+
 // The curl tool runs curl's own arguments, as the console would; the request is JSON given with -d, and the
 // types come from the server's reflection. A call curl gives up on, or that ends in a status other than OK, is a
 // tool error with curl's exit code; the answer carries the output and the error text.
-async Task<(string Line, int Replies, int Exit)> Call(string method, string request, string[] more)
+async Task<GrpcCallOutcome> CallWithCurl(string method, string request, string[] extraArguments)
 {
+    string[] curlArguments = ["-sS", .. extraArguments, "-d", request, echoServiceUrl + method];
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
-        ["args"] = new[] { "-sS" }.Concat(more).Concat(new[] { "-d", request, url + method }).ToArray(),
+        ["args"] = curlArguments,
     });
-    using JsonDocument answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);
-    JsonElement root = answer.RootElement;
-    int exit = root.GetProperty("exitCode").GetInt32();
-    string output = Regex.Replace(root.GetProperty("standardOutput").GetProperty("content").GetString()!.Trim(), @"\s+", " ");
-    string error = root.GetProperty("standardError").GetProperty("content").GetString()!.Trim();
-    Match status = Regex.Match(error, @"grpc-status.*");
-    string said = status.Success ? status.Value.Trim() : exit == 28 ? "timed out" : "";
-    string line = $"curl exit {exit}, tool error {(result.IsError == true ? "yes" : "no")}, output [{output}]{(said == "" ? "" : $", {said}")}";
-    return (line, Regex.Matches(output, "\"message\"").Count, exit);
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    using JsonDocument answer = JsonDocument.Parse(answerText);
+    JsonElement curlAnswer = answer.RootElement;
+    int exitCode = curlAnswer.GetProperty("exitCode").GetInt32();
+    string output = curlAnswer.GetProperty("standardOutput").GetProperty("content").GetString()!.Trim();
+    string outputOnOneLine = Regex.Replace(output, @"\s+", " ");
+    string errorText = curlAnswer.GetProperty("standardError").GetProperty("content").GetString()!.Trim();
+    string toolError = result.IsError == true ? "yes" : "no";
+    string outcome = DescribeTheOutcome(errorText, exitCode);
+    string outcomeShown = outcome == "" ? "" : $", {outcome}";
+    string summary = $"curl exit {exitCode}, tool error {toolError}, output [{outputOnOneLine}]{outcomeShown}";
+    int replyCount = Regex.Matches(outputOnOneLine, "\"message\"").Count;
+    return new GrpcCallOutcome(summary, replyCount, exitCode);
 }
+
+static string DescribeTheOutcome(string errorText, int exitCode)
+{
+    Match status = Regex.Match(errorText, @"grpc-status.*");
+    if (status.Success)
+    {
+        return status.Value.Trim();
+    }
+
+    if (exitCode == CurlTimedOut)
+    {
+        return "timed out";
+    }
+
+    return "";
+}
+
+record GrpcCallOutcome(string Summary, int ReplyCount, int ExitCode);

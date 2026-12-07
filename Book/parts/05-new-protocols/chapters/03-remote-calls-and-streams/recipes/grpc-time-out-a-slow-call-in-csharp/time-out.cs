@@ -17,95 +17,129 @@ using Curl.Api.Errors;
 using Surl.Api;
 using Surl.Output;
 
-string which = args.Length > 0 ? args[0] : "gives-up";
+string mode = args.Length > 0 ? args[0] : "gives-up";
 
 // The server, in-process: port 0 takes a free one. Its verbose log names the metadata of each call.
-var log = new StringWriter();
+var serverLog = new StringWriter();
 await using SurlServer server = await SurlServer.StartAsync(new SurlServerOptions
 {
     ListenUrls = { "grpc://127.0.0.1:0" },
     AllowAnonymous = true,
-    Log = log,
+    Log = serverLog,
     LogLevel = LogLevel.Verbose,
 });
-string service = $"{server.BoundUrl}surl.test.Echo/";
+string echoServiceUrl = $"{server.BoundUrl}surl.test.Echo/";
 
 // Headers a request carries beside what Curl.Api adds, and the ones it must not send: RemovedHeaders is curl's
 // -H "name:", and with it the client's limit stays on the client.
-KeyValuePair<string, string>[] noHeaders = [];
+KeyValuePair<string, string>[] noExtraHeaders = [];
+string slowEchoRequest = """{"message":"x","delayMilliseconds":3000}""";
 
 // The first Curl.Api request in a process pays a one-time set-up of about four seconds; make it before any timing.
-await using (CurlClient warm = CurlClient.Create())
-    await Call(warm, "Echo", """{"message":"warm-up"}""", noHeaders);
+await using (CurlClient warmUpClient = CurlClient.Create())
+{
+    await Call(warmUpClient, "Echo", """{"message":"warm-up"}""", noExtraHeaders);
+}
 
-
-switch (which)
+switch (mode)
 {
     case "gives-up":
-        await using (CurlClient client = Limited(1))
-            Console.WriteLine(await Attempt(client, "Echo", """{"message":"x","delayMilliseconds":3000}""", noHeaders, dropTimeout: true));
+        await PrintTheAttempt(1, "Echo", slowEchoRequest, noExtraHeaders, shouldRemoveTheTimeoutHeader: true);
         break;
     case "within-limit":
-        await using (CurlClient client = Limited(10))
-            Console.WriteLine(await Attempt(client, "Echo", """{"message":"x","delayMilliseconds":200}""", noHeaders));
+        await PrintTheAttempt(10, "Echo", """{"message":"x","delayMilliseconds":200}""", noExtraHeaders);
         break;
     case "how-long":
-    {
-        await using CurlClient client = Limited(1);
-        var clock = Stopwatch.StartNew();
-        await Attempt(client, "Echo", """{"message":"x","delayMilliseconds":3000}""", noHeaders, dropTimeout: true);
-        Console.WriteLine(clock.Elapsed.TotalSeconds is >= 1 and < 3 ? "waited between 1 and 3 s" : $"waited {clock.Elapsed.TotalSeconds:F1} s");
+        await TimeTheWait();
         break;
-    }
     case "server-deadline":
-        await using (CurlClient client = Limited(10))
-            Console.WriteLine(await Attempt(client, "Echo", """{"message":"x","delayMilliseconds":3000}""", [new("grpc-timeout", "300m")]));
+        await PrintTheAttempt(10, "Echo", slowEchoRequest, [new("grpc-timeout", "300m")]);
         break;
     case "stream-deadline":
-        await using (CurlClient client = Limited(10))
-            Console.WriteLine(await Attempt(client, "Expand", """{"message":"s","count":10,"delayMilliseconds":300}""", [new("grpc-timeout", "1S")]));
+        await PrintTheAttempt(10, "Expand", """{"message":"s","count":10,"delayMilliseconds":300}""", [new("grpc-timeout", "1S")]);
         break;
     case "header":
-    {
-        await using CurlClient client = Limited(5);
-        await Call(client, "Echo", """{"message":"x"}""", noHeaders);
-        Console.WriteLine($"after a call with the limit: {Named()} lines name grpc-timeout");
-        await Call(client, "Echo", """{"message":"x"}""", noHeaders, dropTimeout: true);
-        Console.WriteLine($"after a call with the header removed: {Named()} lines name grpc-timeout");
+        await CheckWhetherTheLimitReachesTheServer();
         break;
-    }
     default:
-        Console.Error.WriteLine($"unknown mode {which}");
+        Console.Error.WriteLine($"unknown mode {mode}");
         return 2;
 }
 
 return 0;
 
 // A client whose whole-call limit is the given seconds, as curl's -m.
-static CurlClient Limited(int seconds) => CurlClient.Create(new CurlClientOptions { Timeout = TimeSpan.FromSeconds(seconds) });
+static CurlClient ClientWithALimitOf(int seconds)
+{
+    var options = new CurlClientOptions { Timeout = TimeSpan.FromSeconds(seconds) };
+    return CurlClient.Create(options);
+}
+
+async Task PrintTheAttempt(int limitInSeconds, string method, string json, KeyValuePair<string, string>[] headers, bool shouldRemoveTheTimeoutHeader = false)
+{
+    await using CurlClient client = ClientWithALimitOf(limitInSeconds);
+    Console.WriteLine(await Attempt(client, method, json, headers, shouldRemoveTheTimeoutHeader));
+}
+
+async Task TimeTheWait()
+{
+    await using CurlClient client = ClientWithALimitOf(1);
+    Stopwatch clock = Stopwatch.StartNew();
+    await Attempt(client, "Echo", slowEchoRequest, noExtraHeaders, shouldRemoveTheTimeoutHeader: true);
+    double secondsWaited = clock.Elapsed.TotalSeconds;
+    bool endedAtTheLimit = secondsWaited is >= 1 and < 3;
+    if (endedAtTheLimit)
+    {
+        Console.WriteLine("waited between 1 and 3 s");
+        return;
+    }
+
+    Console.WriteLine($"waited {secondsWaited:F1} s");
+}
+
+async Task CheckWhetherTheLimitReachesTheServer()
+{
+    await using CurlClient client = ClientWithALimitOf(5);
+    await Call(client, "Echo", """{"message":"x"}""", noExtraHeaders);
+    Console.WriteLine($"after a call with the limit: {CountLogLinesNamingGrpcTimeout()} lines name grpc-timeout");
+    await Call(client, "Echo", """{"message":"x"}""", noExtraHeaders, shouldRemoveTheTimeoutHeader: true);
+    Console.WriteLine($"after a call with the header removed: {CountLogLinesNamingGrpcTimeout()} lines name grpc-timeout");
+}
 
 // The log lines that list grpc-timeout among a call's metadata.
-int Named() => log.ToString().Split('\n').Count(line => line.Contains("metadata: grpc-timeout"));
+int CountLogLinesNamingGrpcTimeout() =>
+    serverLog
+        .ToString()
+        .Split('\n')
+        .Count(line => line.Contains("metadata: grpc-timeout"));
 
 // One call: a POST of the request as JSON, the reply read to the end.
-async Task<string> Call(CurlClient client, string method, string json, KeyValuePair<string, string>[] headers, bool dropTimeout = false)
+async Task<string> Call(CurlClient client, string method, string json, KeyValuePair<string, string>[] headers, bool shouldRemoveTheTimeoutHeader = false)
 {
-    CurlResponse response = await client.SendAsync(
-        new CurlRequest(HttpMethod.Post, service + method) { Body = Encoding.UTF8.GetBytes(json), Headers = headers, RemovedHeaders = dropTimeout ? ["grpc-timeout"] : [] },
-        CancellationToken.None);
+    string[] removedHeaders = shouldRemoveTheTimeoutHeader ? ["grpc-timeout"] : [];
+    var request = new CurlRequest(HttpMethod.Post, echoServiceUrl + method)
+    {
+        Body = Encoding.UTF8.GetBytes(json),
+        Headers = headers,
+        RemovedHeaders = removedHeaders,
+    };
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await using Stream body = response.Body;
-    return (await new StreamReader(body).ReadToEndAsync()).Trim();
+    using var reader = new StreamReader(body);
+    string reply = await reader.ReadToEndAsync();
+    return reply.Trim();
 }
 
 // The same call, with what a failure looks like: the code and name curl would exit with, and its message.
-async Task<string> Attempt(CurlClient client, string method, string json, KeyValuePair<string, string>[] headers, bool dropTimeout = false)
+async Task<string> Attempt(CurlClient client, string method, string json, KeyValuePair<string, string>[] headers, bool shouldRemoveTheTimeoutHeader = false)
 {
     try
     {
-        return await Call(client, method, json, headers, dropTimeout);
+        return await Call(client, method, json, headers, shouldRemoveTheTimeoutHeader);
     }
-    catch (CurlException failed)
+    catch (CurlException failure)
     {
-        return $"{failed.Code} ({(int)failed.Code}): {failed.Message.Split('\n')[0]}";
+        string firstLineOfTheMessage = failure.Message.Split('\n')[0];
+        return $"{failure.Code} ({(int)failure.Code}): {firstLineOfTheMessage}";
     }
 }

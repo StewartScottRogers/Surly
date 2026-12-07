@@ -21,7 +21,7 @@ using Curl.Api;
 using Surl.Api;
 using Surl.Protocol.Abstractions;
 
-string mode = args.Length > 0 ? args[0] : "one";
+string scenario = args.Length > 0 ? args[0] : "one";
 
 // SMTP for example.com: the app's mailbox, ann's, bob's and the support desk's.
 var options = new SurlServerOptions { ListenUrls = { "smtp://127.0.0.1:0" } };
@@ -34,70 +34,161 @@ foreach (string name in new[] { "app", "ann", "bob", "support" })
 await using SurlServer server = await SurlServer.StartAsync(options);
 
 // The callback: it runs for every event the query matches, off the serving path, one at a time, in order.
-var seen = new ConcurrentQueue<string>();
-var calls = new SemaphoreSlim(0);
-var query = new SurlEventQuery
+var callbackLines = new ConcurrentQueue<string>();
+var callbackRuns = new SemaphoreSlim(0);
+var mailStoreChanges = new SurlEventQuery
 {
     Kind = SurlEventKind.StoreChanged,
     Store = StoreKind.Mail,
-    Name = mode == "filter" ? "ann@example.com" : mode == "react" ? "support@example.com" : null,
+    Name = MailboxToWatch(scenario),
 };
-Func<string, Func<SurlEvent, CancellationToken, ValueTask>> callback = label => async (e, cancellationToken) =>
+IDisposable firstCallback = server.OnEvent(mailStoreChanges, RecordingCallback(""));
+IDisposable? secondCallback = scenario == "two"
+    ? server.OnEvent(mailStoreChanges, RecordingCallback("again: "))
+    : null;
+
+// A witness for the dispose case, and a callback that fails for the throws case; neither is the test's own.
+var witnessRuns = new SemaphoreSlim(0);
+using IDisposable witness = server.OnEvent(mailStoreChanges, (surlEvent, cancellationToken) =>
 {
-    var change = (StoreChangedEvent)e;
+    witnessRuns.Release();
+    return ValueTask.CompletedTask;
+});
+using IDisposable? failingCallback = scenario == "throws"
+    ? server.OnEvent(mailStoreChanges, (surlEvent, cancellationToken) => throw new InvalidOperationException("the callback failed"))
+    : null;
+
+// The app.
+await using CurlClient client = CurlClient.Create();
+
+Task<bool> scenarioRun = scenario switch
+{
+    "filter" => SendToBobThenToAnn(),
+    "dispose" => DisposeTheCallbackBetweenTwoDeliveries(),
+    "two" => SendOneMailToTwoCallbacks(),
+    "order" => SendThreeMailsInOrder(),
+    "kinds" => SeedAMessageThenReset(),
+    "react" => WriteToTheSupportDesk(),
+    "throws" => SendTwoMailsBesideAFailingCallback(),
+    "unknown" => SendToAnAddressWithNoMailbox(),
+    _ => SendOneMailToAnn(),
+};
+bool didEveryCallbackRun = await scenarioRun;
+
+secondCallback?.Dispose();
+firstCallback.Dispose();
+foreach (string line in callbackLines)
+{
+    Console.WriteLine($"callback: {line}".TrimEnd());
+}
+
+if (scenario == "react")
+{
+    SurlMessagePage appInbox = await server.Mail.ListMessagesAsync("app@example.com", "INBOX");
+    Console.WriteLine($"app holds {appInbox.Messages.Count}");
+}
+
+if (scenario == "dispose")
+{
+    Console.WriteLine($"callback ran {callbackLines.Count} time(s)");
+}
+
+if (!didEveryCallbackRun)
+{
+    Console.WriteLine("no callback within 10 s");
+    return 1;
+}
+
+return 0;
+
+// Name narrows the query to one mailbox: Ann's for the filter case, and the support desk's for the react
+// case, so the callback does not react to its own reply.
+static string? MailboxToWatch(string scenario) => scenario switch
+{
+    "filter" => "ann@example.com",
+    "react" => "support@example.com",
+    _ => null,
+};
+
+// The label tells two callbacks on the same query apart.
+Func<SurlEvent, CancellationToken, ValueTask> RecordingCallback(string label)
+{
+    return (surlEvent, cancellationToken) => RecordTheChange(label, surlEvent, cancellationToken);
+}
+
+async ValueTask RecordTheChange(string label, SurlEvent surlEvent, CancellationToken cancellationToken)
+{
+    var change = (StoreChangedEvent)surlEvent;
     string line = $"{label}{change.Change} {change.Name}";
     if (change.Change == StoreChange.Delivered)
     {
-        string name = change.Name;
-        string owner = name[..name.IndexOf('/')];
-        uint uid = uint.Parse(name[(name.LastIndexOf('=') + 1)..]);
-        SurlMailMessage message = await server.Mail.ReadMessageAsync(owner, "INBOX", uid, cancellationToken);
-        string subject = Encoding.ASCII.GetString(message.Bytes.Span).Split("\r\n").First(l => l.StartsWith("Subject: "));
-        line += $", {(change.ByteCount == message.Bytes.Length ? "bytes match the stored message" : "bytes differ")}, exchange {(change.ExchangeId is null ? "none" : "recorded")}, {subject}";
-        if (mode == "react")
-        {
-            // A reaction: the callback delivers an acknowledgement into the sender's own mailbox.
-            await server.Mail.DeliverAsync("app@example.com", Encoding.ASCII.GetBytes("From: support@example.com\r\nTo: app@example.com\r\nSubject: Re: " + subject[9..] + "\r\n\r\nWe have it.\r\n"), cancellationToken);
-        }
+        line += await DescribeTheDelivery(change, cancellationToken);
     }
 
-    seen.Enqueue(line);
-    calls.Release();
-};
-IDisposable first = server.OnEvent(query, callback(""));
-IDisposable second = mode == "two" ? server.OnEvent(query, callback("again: ")) : first;
+    callbackLines.Enqueue(line);
+    callbackRuns.Release();
+}
 
-// A witness for the dispose case, and a callback that fails for the throws case; neither is the test's own.
-var witnessed = new SemaphoreSlim(0);
-using IDisposable witness = server.OnEvent(query, (e, cancellationToken) =>
+async Task<string> DescribeTheDelivery(StoreChangedEvent delivery, CancellationToken cancellationToken)
 {
-    witnessed.Release();
-    return ValueTask.CompletedTask;
-});
-using IDisposable failing = mode == "throws"
-    ? server.OnEvent(query, (e, cancellationToken) => throw new InvalidOperationException("the callback failed"))
-    : first;
+    SurlMailMessage message = await ReadTheDeliveredMessage(delivery.Name, cancellationToken);
+    string subjectLine = SubjectLineOf(message);
+    bool doBytesMatch = delivery.ByteCount == message.Bytes.Length;
+    string byteComparison = doBytesMatch ? "bytes match the stored message" : "bytes differ";
+    string exchange = delivery.ExchangeId is null ? "none" : "recorded";
+    if (scenario == "react")
+    {
+        await AcknowledgeToTheApp(subjectLine, cancellationToken);
+    }
 
-// The app, and how many callback runs the test waits for: each wait has a bound.
-await using CurlClient client = CurlClient.Create();
-async Task Send(string to, string subject)
+    return $", {byteComparison}, exchange {exchange}, {subjectLine}";
+}
+
+// The event's name is the owner, the mailbox and the UID: ann@example.com/INBOX/;UID=1.
+async Task<SurlMailMessage> ReadTheDeliveredMessage(string eventName, CancellationToken cancellationToken)
 {
-    var send = new CurlRequest(HttpMethod.Put, $"{server.BoundUrl}example.com")
+    string owner = eventName[..eventName.IndexOf('/')];
+    uint uid = uint.Parse(eventName[(eventName.LastIndexOf('=') + 1)..]);
+    return await server.Mail.ReadMessageAsync(owner, "INBOX", uid, cancellationToken);
+}
+
+static string SubjectLineOf(SurlMailMessage message)
+{
+    string text = Encoding.ASCII.GetString(message.Bytes.Span);
+    return text
+        .Split("\r\n")
+        .First(line => line.StartsWith("Subject: "));
+}
+
+// A reaction: the callback delivers an acknowledgement into the sender's own mailbox.
+async Task AcknowledgeToTheApp(string subjectLine, CancellationToken cancellationToken)
+{
+    string subject = subjectLine["Subject: ".Length..];
+    string reply = $"From: support@example.com\r\nTo: app@example.com\r\nSubject: Re: {subject}\r\n\r\nWe have it.\r\n";
+    await server.Mail.DeliverAsync("app@example.com", Encoding.ASCII.GetBytes(reply), cancellationToken);
+}
+
+async Task SendFromTheApp(string to, string subject)
+{
+    string message = $"From: app@example.com\r\nTo: {to}\r\nSubject: {subject}\r\n\r\nHello.\r\n";
+    var request = new CurlRequest(HttpMethod.Put, $"{server.BoundUrl}example.com")
     {
         Authentication = new CurlAuthenticationOptions { UserName = "app@example.com", Password = "apppass" },
         Mail = new CurlMailOptions { MailFrom = "app@example.com", MailRecipients = [to] },
-        Body = CurlContent.FromStream(new MemoryStream(Encoding.ASCII.GetBytes($"From: app@example.com\r\nTo: {to}\r\nSubject: {subject}\r\n\r\nHello.\r\n"))),
+        Body = CurlContent.FromStream(new MemoryStream(Encoding.ASCII.GetBytes(message))),
     };
-    CurlResponse sent = await client.SendAsync(send, CancellationToken.None);
-    await sent.Body.DisposeAsync();
-    Console.WriteLine($"app sent to {to}: SMTP {sent.StatusCode}");
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+    await response.Body.DisposeAsync();
+    Console.WriteLine($"app sent to {to}: SMTP {response.StatusCode}");
 }
 
-async Task<bool> Await(int runs)
+// Each wait has a bound, so a missing mail fails the test instead of hanging it.
+static async Task<bool> WaitForRuns(SemaphoreSlim runs, int expectedRuns)
 {
-    for (int i = 0; i < runs; i++)
+    for (int run = 0; run < expectedRuns; run++)
     {
-        if (!await calls.WaitAsync(TimeSpan.FromSeconds(10)))
+        bool hasRun = await runs.WaitAsync(TimeSpan.FromSeconds(10));
+        if (!hasRun)
         {
             return false;
         }
@@ -106,81 +197,71 @@ async Task<bool> Await(int runs)
     return true;
 }
 
-bool ok = true;
-switch (mode)
+async Task<bool> SendOneMailToAnn()
 {
-    case "filter":
-        await Send("bob@example.com", "For Bob");
-        await Send("ann@example.com", "For Ann");
-        ok = await Await(1);
-        break;
-    case "dispose":
-        await Send("ann@example.com", "Before");
-        ok = await Await(1);
-        first.Dispose();
-        await Send("ann@example.com", "After");
-        // The delivery happened all the same: the witness, a callback that was not disposed, hears both.
-        for (int i = 0; i < 2; i++)
-        {
-            ok = ok && await witnessed.WaitAsync(TimeSpan.FromSeconds(10));
-        }
-
-        Console.WriteLine($"witness heard 2 deliveries: {ok}");
-        break;
-    case "two":
-        await Send("ann@example.com", "Hello");
-        ok = await Await(2);
-        break;
-    case "order":
-        await Send("ann@example.com", "First");
-        await Send("ann@example.com", "Second");
-        await Send("ann@example.com", "Third");
-        ok = await Await(3);
-        break;
-    case "kinds":
-        await server.Mail.DeliverAsync("ann@example.com", Encoding.ASCII.GetBytes("Subject: Seeded\r\n\r\nHello.\r\n"));
-        await server.ResetAsync();
-        ok = await Await(2);
-        break;
-    case "react":
-        await Send("support@example.com", "Help with my order");
-        ok = await Await(1);
-        break;
-    case "throws":
-        await Send("ann@example.com", "First");
-        await Send("ann@example.com", "Second");
-        ok = await Await(2);
-        break;
-    case "unknown":
-        await Send("nobody@example.com", "To nobody");
-        Console.WriteLine($"a callback within 2 s: {await calls.WaitAsync(TimeSpan.FromSeconds(2))}");
-        break;
-    default:
-        await Send("ann@example.com", "Order 1042 has shipped");
-        ok = await Await(1);
-        break;
+    await SendFromTheApp("ann@example.com", "Order 1042 has shipped");
+    return await WaitForRuns(callbackRuns, 1);
 }
 
-second.Dispose();
-first.Dispose();
-foreach (string line in seen)
+async Task<bool> SendToBobThenToAnn()
 {
-    Console.WriteLine($"callback: {line}".TrimEnd());
+    await SendFromTheApp("bob@example.com", "For Bob");
+    await SendFromTheApp("ann@example.com", "For Ann");
+    return await WaitForRuns(callbackRuns, 1);
 }
 
-if (mode == "react")
+async Task<bool> DisposeTheCallbackBetweenTwoDeliveries()
 {
-    Console.WriteLine($"app holds {(await server.Mail.ListMessagesAsync("app@example.com", "INBOX")).Messages.Count}");
+    await SendFromTheApp("ann@example.com", "Before");
+    bool didCallbackRun = await WaitForRuns(callbackRuns, 1);
+    firstCallback.Dispose();
+    await SendFromTheApp("ann@example.com", "After");
+
+    // The delivery happened all the same: the witness, a callback that was not disposed, hears both.
+    bool didWitnessHearBoth = didCallbackRun && await WaitForRuns(witnessRuns, 2);
+    Console.WriteLine($"witness heard 2 deliveries: {didWitnessHearBoth}");
+    return didWitnessHearBoth;
 }
 
-if (mode == "dispose")
+async Task<bool> SendOneMailToTwoCallbacks()
 {
-    Console.WriteLine($"callback ran {seen.Count} time(s)");
+    await SendFromTheApp("ann@example.com", "Hello");
+    return await WaitForRuns(callbackRuns, 2);
 }
 
-if (!ok)
+async Task<bool> SendThreeMailsInOrder()
 {
-    Console.WriteLine("no callback within 10 s");
+    await SendFromTheApp("ann@example.com", "First");
+    await SendFromTheApp("ann@example.com", "Second");
+    await SendFromTheApp("ann@example.com", "Third");
+    return await WaitForRuns(callbackRuns, 3);
 }
 
-return ok ? 0 : 1;
+async Task<bool> SeedAMessageThenReset()
+{
+    await server.Mail.DeliverAsync("ann@example.com", Encoding.ASCII.GetBytes("Subject: Seeded\r\n\r\nHello.\r\n"));
+    await server.ResetAsync();
+    return await WaitForRuns(callbackRuns, 2);
+}
+
+async Task<bool> WriteToTheSupportDesk()
+{
+    await SendFromTheApp("support@example.com", "Help with my order");
+    return await WaitForRuns(callbackRuns, 1);
+}
+
+async Task<bool> SendTwoMailsBesideAFailingCallback()
+{
+    await SendFromTheApp("ann@example.com", "First");
+    await SendFromTheApp("ann@example.com", "Second");
+    return await WaitForRuns(callbackRuns, 2);
+}
+
+// No callback is expected here, so the case passes either way and the line shows what happened.
+async Task<bool> SendToAnAddressWithNoMailbox()
+{
+    await SendFromTheApp("nobody@example.com", "To nobody");
+    bool didCallbackRun = await callbackRuns.WaitAsync(TimeSpan.FromSeconds(2));
+    Console.WriteLine($"a callback within 2 s: {didCallbackRun}");
+    return true;
+}

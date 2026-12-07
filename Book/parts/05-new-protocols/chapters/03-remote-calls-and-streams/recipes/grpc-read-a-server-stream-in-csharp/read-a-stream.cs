@@ -14,7 +14,7 @@ using Curl.Api;
 using Curl.Api.Errors;
 using Surl.Api;
 
-string which = args.Length > 0 ? args[0] : "stream";
+string mode = args.Length > 0 ? args[0] : "stream";
 
 // The server, in-process: port 0 takes a free one. surl.test.Echo is built in, with Expand, a server stream.
 await using SurlServer server = await SurlServer.StartAsync(new SurlServerOptions
@@ -23,71 +23,103 @@ await using SurlServer server = await SurlServer.StartAsync(new SurlServerOption
     AllowAnonymous = true,
 });
 await using CurlClient client = CurlClient.Create();
-string expand = $"{server.BoundUrl}surl.test.Echo/Expand";
+string expandMethodUrl = $"{server.BoundUrl}surl.test.Echo/Expand";
 
 // The first Curl.Api request in a process pays a one-time set-up of about four seconds; make it before any timing.
-await Send("""{"message":"warm-up"}""", CancellationToken.None);
+await CallExpand("""{"message":"warm-up"}""", CancellationToken.None);
 
-switch (which)
+switch (mode)
 {
     case "stream":
-        Console.WriteLine(Compact(await Send("""{"message":"s","count":3}""", CancellationToken.None)));
+        string replies = await CallExpand("""{"message":"s","count":3}""", CancellationToken.None);
+        Console.WriteLine(OnOneLine(replies));
         break;
     case "empty":
-        Console.WriteLine($"count 0: [{await Send("""{"message":"s","count":0}""", CancellationToken.None)}]");
-        Console.WriteLine($"no count: [{await Send("""{"message":"s"}""", CancellationToken.None)}]");
+        Console.WriteLine($"count 0: [{await CallExpand("""{"message":"s","count":0}""", CancellationToken.None)}]");
+        Console.WriteLine($"no count: [{await CallExpand("""{"message":"s"}""", CancellationToken.None)}]");
         break;
     case "limit":
+        await PrintTheCallOrItsFailure("""{"message":"s","count":1001}""");
+        break;
     case "part-way":
-        try
-        {
-            string request = which == "limit"
-                ? """{"message":"s","count":1001}"""
-                : """{"message":"s","count":3,"statusCode":13,"statusMessage":"boom"}""";
-            Console.WriteLine(await Send(request, CancellationToken.None));
-        }
-        catch (CurlException failed)
-        {
-            Console.WriteLine($"{failed.Code} ({(int)failed.Code}): {failed.Message}");
-        }
+        await PrintTheCallOrItsFailure("""{"message":"s","count":3,"statusCode":13,"statusMessage":"boom"}""");
         break;
     case "arrival":
-    {
-        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(1));
-        var seen = new StringBuilder();
-        try
-        {
-            CurlResponse response = await client.SendAsync(Request("""{"message":"s","count":10,"delayMilliseconds":300}"""), stop.Token);
-            await using Stream body = response.Body;
-            var buffer = new byte[4096];
-            int read;
-            while ((read = await body.ReadAsync(buffer, stop.Token)) > 0)
-                seen.Append(Encoding.UTF8.GetString(buffer, 0, read));
-            Console.WriteLine("stream ended");
-        }
-        catch (OperationCanceledException)
-        {
-            int replies = seen.ToString().Split("\"message\"").Length - 1;
-            Console.WriteLine($"cancelled with {(replies is > 0 and < 10 ? "some" : replies.ToString())} of 10 replies");
-        }
+        await ReadForOneSecond();
         break;
-    }
     default:
-        Console.Error.WriteLine($"unknown mode {which}");
+        Console.Error.WriteLine($"unknown mode {mode}");
         return 2;
 }
 
 return 0;
 
-CurlRequest Request(string json) =>
-    new(HttpMethod.Post, expand) { Body = Encoding.UTF8.GetBytes(json) };
+CurlRequest ExpandRequest(string json) =>
+    new(HttpMethod.Post, expandMethodUrl) { Body = Encoding.UTF8.GetBytes(json) };
 
 // One call: the replies are the response body, a JSON object each.
-async Task<string> Send(string json, CancellationToken cancel)
+async Task<string> CallExpand(string json, CancellationToken cancellation)
 {
-    CurlResponse response = await client.SendAsync(Request(json), cancel);
+    CurlResponse response = await client.SendAsync(ExpandRequest(json), cancellation);
     await using Stream body = response.Body;
-    return (await new StreamReader(body).ReadToEndAsync(cancel)).TrimEnd();
+    using var reader = new StreamReader(body);
+    string replies = await reader.ReadToEndAsync(cancellation);
+    return replies.TrimEnd();
 }
 
-static string Compact(string text) => string.Join(" ", text.Split('\n').Select(line => line.Trim()));
+async Task PrintTheCallOrItsFailure(string json)
+{
+    try
+    {
+        Console.WriteLine(await CallExpand(json, CancellationToken.None));
+    }
+    catch (CurlException failure)
+    {
+        Console.WriteLine($"{failure.Code} ({(int)failure.Code}): {failure.Message}");
+    }
+}
+
+async Task ReadForOneSecond()
+{
+    using var oneSecond = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+    var received = new StringBuilder();
+    try
+    {
+        CurlRequest request = ExpandRequest("""{"message":"s","count":10,"delayMilliseconds":300}""");
+        CurlResponse response = await client.SendAsync(request, oneSecond.Token);
+        await using Stream body = response.Body;
+        await ReadUntilTheEnd(body, received, oneSecond.Token);
+        Console.WriteLine("stream ended");
+    }
+    catch (OperationCanceledException)
+    {
+        int replyCount = received.ToString().Split("\"message\"").Length - 1;
+        bool wasCutPartWay = replyCount is > 0 and < 10;
+        string replyCountShown = wasCutPartWay ? "some" : replyCount.ToString();
+        Console.WriteLine($"cancelled with {replyCountShown} of 10 replies");
+    }
+}
+
+// The text is gathered as it arrives, so what came before a cancellation is still there to count.
+static async Task ReadUntilTheEnd(Stream body, StringBuilder received, CancellationToken cancellation)
+{
+    var buffer = new byte[4096];
+    while (true)
+    {
+        int bytesRead = await body.ReadAsync(buffer, cancellation);
+        if (bytesRead == 0)
+        {
+            return;
+        }
+
+        received.Append(Encoding.UTF8.GetString(buffer, 0, bytesRead));
+    }
+}
+
+static string OnOneLine(string text)
+{
+    IEnumerable<string> trimmedLines = text
+        .Split('\n')
+        .Select(line => line.Trim());
+    return string.Join(" ", trimmedLines);
+}

@@ -13,90 +13,147 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string mode = args.Length > 0 ? args[0] : "share";
+string scenario = args.Length > 0 ? args[0] : "share";
+bool isAnonymousRefused = scenario == "no-anonymous";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // An MQTT 5 broker that keeps the last message on jobs.
-string[] options = mode == "no-anonymous" ? ["--topic", "jobs;retain"] : ["--allow-anonymous", "--topic", "jobs;retain"];
+string[] brokerArguments = isAnonymousRefused
+    ? ["--topic", "jobs;retain"]
+    : ["--allow-anonymous", "--topic", "jobs;retain"];
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "mqtt5://127.0.0.1:0" },
-    ["arguments"] = options,
+    ["arguments"] = brokerArguments,
 });
-string id = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string brokerUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
+string sharedJobsUrl = brokerUrl + "%24share/workers/jobs";
+string jobsUrl = brokerUrl + "jobs";
 
-if (mode == "no-anonymous")
+if (isAnonymousRefused)
 {
-    JsonElement refused = await Curl("-s", "-S", "-m", "5", url + "%24share/workers/jobs");
-    Console.WriteLine($"worker exit {refused.GetProperty("exitCode").GetInt32()}: {refused.GetProperty("standardError").GetProperty("content").GetString()!.Trim()}");
+    await ShowAnonymousWorkerRefused();
     return 0;
 }
 
 // Three subscriptions, each a curl call that listens for at most 8 seconds. They run while the agent goes on.
-Task<JsonElement> worker1 = Curl("-s", "-m", "8", url + "%24share/workers/jobs");
-Task<JsonElement> worker2 = Curl("-s", "-m", "8", url + "%24share/workers/jobs");
-Task<JsonElement> monitor = Curl("-s", "-m", "8", url + "jobs");
+Task<JsonElement> firstWorker = RunCurl("-s", "-m", "8", sharedJobsUrl);
+Task<JsonElement> secondWorker = RunCurl("-s", "-m", "8", sharedJobsUrl);
+Task<JsonElement> monitor = RunCurl("-s", "-m", "8", jobsUrl);
 
-// All three are subscribed once the broker has sent three SUBACKs; ask a tenth of a second apart, at most 5 s.
-for (int tries = 0; await Subscribed() < 3 && tries < 50; tries++)
-{
-    await Task.Delay(100);
-}
-
-// The app publishes six jobs, a line each.
-for (int n = 1; n <= 6; n++)
-{
-    await Curl("-s", "-S", "-d", $"job-{n}\n", url + "jobs");
-}
+await WaitUntilSubscribed(3);
+await PublishJobs(6);
 
 // When the subscriptions end, each one's output is what it was sent.
-string[] jobs1 = Jobs(await worker1), jobs2 = Jobs(await worker2);
-Console.WriteLine($"worker 1: {jobs1.Length} jobs");
-Console.WriteLine($"worker 2: {jobs2.Length} jobs");
-Console.WriteLine($"monitor: {Jobs(await monitor).Length} jobs");
-Console.WriteLine($"between them: {string.Join(" ", jobs1.Concat(jobs2).Order())}");
+string[] firstWorkerJobs = JobsIn(await firstWorker);
+string[] secondWorkerJobs = JobsIn(await secondWorker);
+string[] monitorJobs = JobsIn(await monitor);
+IEnumerable<string> jobsBetweenWorkers = firstWorkerJobs
+    .Concat(secondWorkerJobs)
+    .Order();
+Console.WriteLine($"worker 1: {firstWorkerJobs.Length} jobs");
+Console.WriteLine($"worker 2: {secondWorkerJobs.Length} jobs");
+Console.WriteLine($"monitor: {monitorJobs.Length} jobs");
+Console.WriteLine($"between them: {string.Join(" ", jobsBetweenWorkers)}");
 
-if (mode == "late")
+if (scenario == "late")
 {
-    JsonElement lateWorker = await Curl("-s", "-m", "3", url + "%24share/workers/jobs");
-    JsonElement latePlain = await Curl("-s", "-m", "3", url + "jobs");
-    Console.WriteLine($"late worker: exit {lateWorker.GetProperty("exitCode").GetInt32()}, [{string.Join(" ", Jobs(lateWorker))}]");
-    Console.WriteLine($"late plain subscriber: exit {latePlain.GetProperty("exitCode").GetInt32()}, [{string.Join(" ", Jobs(latePlain))}]");
+    await ShowLateSubscribers();
 }
 
 return 0;
 
-// curl-mcp answers in text, as JSON, also when curl's exit is not 0.
-async Task<JsonElement> Curl(params string[] arguments)
+async Task<McpClient> StartHost(string command, string rootVariable)
 {
-    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = arguments });
-    return JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
 }
 
-static string[] Jobs(JsonElement answer) =>
-    answer.GetProperty("standardOutput").GetProperty("content").GetString()!.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+async Task ShowAnonymousWorkerRefused()
+{
+    JsonElement refused = await RunCurl("-s", "-S", "-m", "5", sharedJobsUrl);
+    int exitCode = refused.GetProperty("exitCode").GetInt32();
+    string errorMessage = refused.GetProperty("standardError").GetProperty("content").GetString()!.Trim();
+    Console.WriteLine($"worker exit {exitCode}: {errorMessage}");
+}
+
+// All three are subscribed once the broker has sent three SUBACKs; ask a tenth of a second apart, at most 5 s.
+async Task WaitUntilSubscribed(int expectedSubscriptionCount)
+{
+    for (int attempt = 0; await SubscribedCount() < expectedSubscriptionCount && attempt < 50; attempt++)
+    {
+        await Task.Delay(100);
+    }
+}
+
+// The app publishes the jobs, a line each.
+async Task PublishJobs(int jobCount)
+{
+    for (int jobNumber = 1; jobNumber <= jobCount; jobNumber++)
+    {
+        await RunCurl("-s", "-S", "-d", $"job-{jobNumber}\n", jobsUrl);
+    }
+}
+
+async Task ShowLateSubscribers()
+{
+    JsonElement lateWorker = await RunCurl("-s", "-m", "3", sharedJobsUrl);
+    JsonElement latePlainSubscriber = await RunCurl("-s", "-m", "3", jobsUrl);
+    Console.WriteLine($"late worker: {DescribeLateAnswer(lateWorker)}");
+    Console.WriteLine($"late plain subscriber: {DescribeLateAnswer(latePlainSubscriber)}");
+}
+
+string DescribeLateAnswer(JsonElement answer)
+{
+    int exitCode = answer.GetProperty("exitCode").GetInt32();
+    string jobs = string.Join(" ", JobsIn(answer));
+    return $"exit {exitCode}, [{jobs}]";
+}
+
+// curl-mcp answers in text, as JSON, also when curl's exit is not 0.
+async Task<JsonElement> RunCurl(params string[] curlArguments)
+{
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
+    string answerJson = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerJson).RootElement;
+}
+
+static string[] JobsIn(JsonElement answer)
+{
+    string output = answer.GetProperty("standardOutput").GetProperty("content").GetString()!;
+    return output.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+}
+
+async Task<int> SubscribedCount()
+{
+    CallToolResult recorded = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["scheme"] = "mqtt5",
+    });
+    return recorded.StructuredContent!.Value
+        .GetProperty("exchanges")
+        .EnumerateArray()
+        .Count(exchange => exchange.GetProperty("chunks").EnumerateArray().Any(IsSubscribeAcknowledgement));
+}
 
 // get_exchanges records the bytes each way; a SUBACK is a sent packet whose first byte is 0x90.
-async Task<int> Subscribed()
+static bool IsSubscribeAcknowledgement(JsonElement chunk)
 {
-    CallToolResult got = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = id, ["scheme"] = "mqtt5" });
-    return got.StructuredContent!.Value.GetProperty("exchanges").EnumerateArray().Count(e => e.GetProperty("chunks").EnumerateArray().Any(c =>
-    {
-        string data = c.GetProperty("data").GetString()!;
-        byte[] bytes = c.GetProperty("encoding").GetString() == "base64" ? Convert.FromBase64String(data) : Encoding.UTF8.GetBytes(data);
-        return c.GetProperty("direction").GetString() == "sent" && bytes.Length > 0 && bytes[0] == 0x90;
-    }));
+    string data = chunk.GetProperty("data").GetString()!;
+    bool isBase64 = chunk.GetProperty("encoding").GetString() == "base64";
+    byte[] bytes = isBase64 ? Convert.FromBase64String(data) : Encoding.UTF8.GetBytes(data);
+    bool wasSent = chunk.GetProperty("direction").GetString() == "sent";
+    return wasSent && bytes is [0x90, ..];
 }

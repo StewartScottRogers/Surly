@@ -26,55 +26,50 @@ if (args.Length < 2)
 }
 
 string mode = args.Length > 2 ? args[2] : "both";
+bool isSharing = mode != "none";
+bool isSharingCookies = mode is not ("none" or "connect");
+bool shouldCleanUpEarly = mode == "cleanup-early";
+
 await using CurlLibrary library = CurlGlobal.Init(CurlGlobalFlags.Default);  // curl_global_init(CURL_GLOBAL_DEFAULT)
 CurlShare share = library.ShareInit();                                       // share = curl_share_init()
-if (mode != "none")
+if (isSharing)
 {
     share.SetOption(CurlShareOption.Share, CurlLockData.Connect);           // curl_share_setopt(share, CURLSHOPT_SHARE, CURL_LOCK_DATA_CONNECT)
-    if (mode != "connect")
-    {
-        share.SetOption(CurlShareOption.Share, CurlLockData.Cookie);        // curl_share_setopt(share, CURLSHOPT_SHARE, CURL_LOCK_DATA_COOKIE)
-    }
+}
+
+if (isSharingCookies)
+{
+    share.SetOption(CurlShareOption.Share, CurlLockData.Cookie);            // curl_share_setopt(share, CURLSHOPT_SHARE, CURL_LOCK_DATA_COOKIE)
 }
 
 var handles = new List<CurlEasy>();
-for (int i = 0; i < 2; i++)                                                  // for(i = 0; i < 2; i++)
+foreach (string url in args[..2])                                            // for(i = 0; i < 2; i++)
 {
-    CurlEasy easy = library.EasyInit();                                      // easy[i] = curl_easy_init()
-    WriteCallback discard = data => data.Length;                             // static size_t discard(...): return size * nmemb
-    easy.SetOption(CurlOption.Url, args[i]);                                // curl_easy_setopt(easy[i], CURLOPT_URL, argv[i + 1])
-    easy.SetOption(CurlOption.Writefunction, discard);                       // CURLOPT_WRITEFUNCTION, discard
-    easy.SetOption(CurlOption.Cookiefile, "");                               // CURLOPT_COOKIEFILE, "": turn the cookie engine on
-    if (mode != "none")
-    {
-        easy.SetOption(CurlOption.Share, share);                             // curl_easy_setopt(easy[i], CURLOPT_SHARE, share)
-    }
-
-    handles.Add(easy);
+    handles.Add(OpenHandle(library, url, isSharing ? share : null));
 }
 
 // The session cookie, given to the first handle only, as its login would have set it.
 handles[0].SetOption(CurlOption.Cookielist, "Set-Cookie: session=abc123; Domain=127.0.0.1; Path=/"); // CURLOPT_COOKIELIST
 
-if (mode == "cleanup-early")
+if (shouldCleanUpEarly)
 {
-    CurlShareCode early = share.Cleanup();                                   // curl_share_cleanup(share), handles attached
-    Console.WriteLine($"curl_share_cleanup: {(int)early} {early}: {CurlErrorText.Share(early)}");
+    CurlShareCode earlyCleanupCode = share.Cleanup();                       // curl_share_cleanup(share), handles attached
+    Console.WriteLine($"curl_share_cleanup: {(int)earlyCleanupCode} {earlyCleanupCode}: {CurlErrorText.Share(earlyCleanupCode)}");
 }
 
-int failed = 0;
-for (int i = 0; i < 2; i++)
+int failedCount = 0;
+for (int i = 0; i < handles.Count; i++)
 {
-    CurlCode result = handles[i].Perform();                                  // res = curl_easy_perform(easy[i])
-    handles[i].GetInfo(CurlInfo.ResponseCode, out long status);              // CURLINFO_RESPONSE_CODE
-    handles[i].GetInfo(CurlInfo.NumConnects, out long connects);             // CURLINFO_NUM_CONNECTS
-    Console.WriteLine($"handle {i + 1}: {(result == CurlCode.Ok ? status.ToString() : result.ToString())}, new connections {connects}");
-    failed += result == CurlCode.Ok ? 0 : 1;
+    bool hasSucceeded = FetchAndReport(handles[i], handleNumber: i + 1);
+    if (!hasSucceeded)
+    {
+        failedCount++;
+    }
 }
 
 foreach (CurlEasy easy in handles)
 {
-    if (mode != "none")
+    if (isSharing)
     {
         easy.SetOption(CurlOption.Share, null!);                             // curl_easy_setopt(easy[i], CURLOPT_SHARE, NULL)
     }
@@ -82,10 +77,38 @@ foreach (CurlEasy easy in handles)
     easy.Dispose();                                                          // curl_easy_cleanup(easy[i])
 }
 
-CurlShareCode code = share.Cleanup();                                        // curl_share_cleanup(share)
-if (mode == "cleanup-early")
+CurlShareCode finalCleanupCode = share.Cleanup();                            // curl_share_cleanup(share)
+if (shouldCleanUpEarly)
 {
-    Console.WriteLine($"curl_share_cleanup after detaching: {(int)code} {code}");
+    Console.WriteLine($"curl_share_cleanup after detaching: {(int)finalCleanupCode} {finalCleanupCode}");
 }
 
-return failed == 0 ? 0 : 1;
+bool hasAnyFailed = failedCount > 0;
+return hasAnyFailed ? 1 : 0;
+
+static CurlEasy OpenHandle(CurlLibrary library, string url, CurlShare? share)
+{
+    CurlEasy easy = library.EasyInit();                                      // easy[i] = curl_easy_init()
+    WriteCallback discard = data => data.Length;                             // static size_t discard(...): return size * nmemb
+    easy.SetOption(CurlOption.Url, url);                                    // curl_easy_setopt(easy[i], CURLOPT_URL, argv[i + 1])
+    easy.SetOption(CurlOption.Writefunction, discard);                       // CURLOPT_WRITEFUNCTION, discard
+    easy.SetOption(CurlOption.Cookiefile, "");                               // CURLOPT_COOKIEFILE, "": turn the cookie engine on
+    if (share is not null)
+    {
+        easy.SetOption(CurlOption.Share, share);                             // curl_easy_setopt(easy[i], CURLOPT_SHARE, share)
+    }
+
+    return easy;
+}
+
+static bool FetchAndReport(CurlEasy easy, int handleNumber)
+{
+    CurlCode result = easy.Perform();                                        // res = curl_easy_perform(easy[i])
+    easy.GetInfo(CurlInfo.ResponseCode, out long responseCode);              // CURLINFO_RESPONSE_CODE
+    easy.GetInfo(CurlInfo.NumConnects, out long newConnections);             // CURLINFO_NUM_CONNECTS
+
+    bool hasSucceeded = result == CurlCode.Ok;
+    string outcome = hasSucceeded ? responseCode.ToString() : result.ToString();
+    Console.WriteLine($"handle {handleNumber}: {outcome}, new connections {newConnections}");
+    return hasSucceeded;
+}

@@ -16,102 +16,166 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "tags";
+const string TagListPath = "/v2/demo/app/tags/list";
+const string ManifestDigest = "sha256:267a1a95fbd5b9ea80c16d403cfb6c46dfa46b3abc615dafa13acb32e452c275";
+
+string scenario = args.Length > 0 ? args[0] : "tags";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
+string thisFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+
+string registryUrl = await StartRegistry();
+
+return scenario switch
 {
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
+    "no-token" => await ShowTheChallengeWithNoToken(),
+    "anonymous" => await ListTheTagsAnonymously(),
+    "password" => await ListTheTagsWithThePasswordAsBasic(),
+    _ => await ListTheTagsWithAToken(),
+};
+
+async Task<McpClient> StartHost(string command, string rootVariable)
 {
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = thisFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
 
 // The registry: TLS with the certificate from setup, one account, and demo/app as an OCI image
-// layout in memory, one manifest under three tags.
-const string Digest = "sha256:267a1a95fbd5b9ea80c16d403cfb6c46dfa46b3abc615dafa13acb32e452c275";
-string index = "{\"schemaVersion\":2,\"mediaType\":\"application/vnd.oci.image.index.v1+json\",\"manifests\":["
-    + string.Join(",", new[] { "latest", "1.0", "1.1" }.Select(tag =>
-        $"{{\"mediaType\":\"application/vnd.oci.image.manifest.v1+json\",\"digest\":\"{Digest}\",\"size\":359,\"annotations\":{{\"org.opencontainers.image.ref.name\":\"{tag}\"}}}}"))
-    + "]}";
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+// layout in memory, one manifest under three tags. Answers the registry's https:// address.
+async Task<string> StartRegistry()
 {
-    ["listen_urls"] = new[] { "oci://127.0.0.1:0" },
-    ["arguments"] = new[] { "--cert", "server.pem", "--key", "server.key" }
-        .Concat(which == "anonymous" ? new[] { "--allow-anonymous" } : new[] { "--user", "alice:s3cret" }).ToArray(),
-    ["files"] = new Dictionary<string, string>
+    string[] login = scenario == "anonymous"
+        ? ["--allow-anonymous"]
+        : ["--user", "alice:s3cret"];
+    string[] serverArguments = new[] { "--cert", "server.pem", "--key", "server.key" }
+        .Concat(login)
+        .ToArray();
+    string manifestBlobName = ManifestDigest["sha256:".Length..];
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
     {
-        ["demo/app/oci-layout"] = "{\"imageLayoutVersion\":\"1.0.0\"}",
-        [$"demo/app/blobs/sha256/{Digest[7..]}"] = File.ReadAllText(Path.Combine(here, "manifest.json")),
-        ["demo/app/index.json"] = index,
-    },
-});
-string registry = "https" + started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!["oci".Length..].TrimEnd('/');
-
-switch (which)
-{
-    case "no-token":
-        Report(await Get("/v2/demo/app/tags/list"), "WWW-Authenticate");
-        return 0;
-    case "anonymous":
-        Report(await Get("/v2/demo/app/tags/list"), "Link");
-        return 0;
-    case "password":
-        Report(await Get("/v2/demo/app/tags/list", "-u", "alice:s3cret"));
-        return 0;
-}
-
-// The token: a Basic login at the token endpoint, for a token scoped to pull the repository.
-string scope = which == "scope" ? "repository:other/app:pull" : "repository:demo/app:pull";
-(int issued, _, string answer) = await Get($"/token?service=surl&scope={scope}", "-u", which == "wrong" ? "alice:wrong" : "alice:s3cret");
-if (issued != 200)
-{
-    Console.WriteLine($"token endpoint: {issued}, no token");
-    return 1;
-}
-
-using JsonDocument json = JsonDocument.Parse(answer);
-string token = json.RootElement.GetProperty("token").GetString()!;
-Console.WriteLine($"token endpoint: {issued}, a token good for {json.RootElement.GetProperty("expires_in")} s");
-
-// The tag list with the token; with pages, two at a time, following each Link header.
-string? next = which == "pages" ? "/v2/demo/app/tags/list?n=2" : "/v2/demo/app/tags/list";
-int status = 0;
-while (next is not null)
-{
-    (int code, Dictionary<string, string> headers, string body) = await Get(next, "--oauth2-bearer", token);
-    Report((code, headers, body), "Link");
-    status = code;
-    next = headers.TryGetValue("link", out string? link) ? link.Split('<', '>')[1] : null;
-}
-
-return status == 200 ? 0 : 1;
-
-// One GET through the curl tool, with -D - so the status line and headers come before the body
-// in standardOutput; answers the status, the headers (names in lower case) and the body.
-async Task<(int Code, Dictionary<string, string> Headers, string Body)> Get(string path, params string[] login)
-{
-    CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?>
-    {
-        ["args"] = new[] { "-s", "-S", "--cacert", "server.pem", "-D", "-" }.Concat(login).Append(registry + path).ToArray(),
+        ["listen_urls"] = new[] { "oci://127.0.0.1:0" },
+        ["arguments"] = serverArguments,
+        ["files"] = new Dictionary<string, string>
+        {
+            ["demo/app/oci-layout"] = "{\"imageLayoutVersion\":\"1.0.0\"}",
+            [$"demo/app/blobs/sha256/{manifestBlobName}"] = File.ReadAllText(Path.Combine(thisFolder, "manifest.json")),
+            ["demo/app/index.json"] = ImageIndexWithTags("latest", "1.0", "1.1"),
+        },
     });
-    using JsonDocument result = JsonDocument.Parse(ran.Content.OfType<TextContentBlock>().Single().Text);
-    string output = result.RootElement.GetProperty("standardOutput").GetProperty("content").GetString()!;
-    int split = output.IndexOf("\r\n\r\n", StringComparison.Ordinal);
-    string[] head = output[..split].Split("\r\n");
-    var headers = head.Skip(1).Select(h => h.Split(':', 2)).ToDictionary(h => h[0].ToLowerInvariant(), h => h[1].Trim());
-    return (int.Parse(head[0].Split(' ')[1]), headers, output[(split + 4)..]);
+    string boundUrl = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+    string addressAfterScheme = boundUrl["oci".Length..].TrimEnd('/');
+    return "https" + addressAfterScheme;
 }
 
-void Report((int Code, Dictionary<string, string> Headers, string Body) got, string? header = null)
+// The index points each tag at the one manifest.
+string ImageIndexWithTags(params string[] tags)
 {
-    Console.WriteLine(header is "WWW-Authenticate" ? $"{got.Code} {got.Headers["www-authenticate"]}" : header is null ? $"{got.Code}" : $"{got.Code} {got.Body}");
-    if (header == "Link" && got.Headers.TryGetValue("link", out string? link))
+    IEnumerable<string> manifestEntries = tags.Select(tag =>
+        $"{{\"mediaType\":\"application/vnd.oci.image.manifest.v1+json\",\"digest\":\"{ManifestDigest}\",\"size\":359,\"annotations\":{{\"org.opencontainers.image.ref.name\":\"{tag}\"}}}}");
+    return "{\"schemaVersion\":2,\"mediaType\":\"application/vnd.oci.image.index.v1+json\",\"manifests\":["
+        + string.Join(",", manifestEntries)
+        + "]}";
+}
+
+async Task<int> ShowTheChallengeWithNoToken()
+{
+    RegistryAnswer refused = await Get(TagListPath);
+    Console.WriteLine($"{refused.Status} {refused.Headers["www-authenticate"]}");
+    return 0;
+}
+
+async Task<int> ListTheTagsAnonymously()
+{
+    RegistryAnswer listed = await Get(TagListPath);
+    ShowStatusBodyAndLink(listed);
+    return 0;
+}
+
+async Task<int> ListTheTagsWithThePasswordAsBasic()
+{
+    RegistryAnswer answer = await Get(TagListPath, "-u", "alice:s3cret");
+    Console.WriteLine($"{answer.Status}");
+    return 0;
+}
+
+// The token: a Basic login at the token endpoint, for a token scoped to pull the repository. Then the tag
+// list with the token; with pages, two at a time, following each Link header.
+async Task<int> ListTheTagsWithAToken()
+{
+    string? token = await RequestAToken();
+    if (token is null)
+    {
+        return 1;
+    }
+
+    string? nextPage = scenario == "pages" ? $"{TagListPath}?n=2" : TagListPath;
+    int lastStatus = 0;
+    while (nextPage is not null)
+    {
+        RegistryAnswer listed = await Get(nextPage, "--oauth2-bearer", token);
+        ShowStatusBodyAndLink(listed);
+        lastStatus = listed.Status;
+        nextPage = listed.Headers.TryGetValue("link", out string? link) ? link.Split('<', '>')[1] : null;
+    }
+
+    bool isListed = lastStatus == 200;
+    return isListed ? 0 : 1;
+}
+
+async Task<string?> RequestAToken()
+{
+    string scope = scenario == "scope" ? "repository:other/app:pull" : "repository:demo/app:pull";
+    string credentials = scenario == "wrong" ? "alice:wrong" : "alice:s3cret";
+    RegistryAnswer issued = await Get($"/token?service=surl&scope={scope}", "-u", credentials);
+    if (issued.Status != 200)
+    {
+        Console.WriteLine($"token endpoint: {issued.Status}, no token");
+        return null;
+    }
+
+    using JsonDocument json = JsonDocument.Parse(issued.Body);
+    string token = json.RootElement.GetProperty("token").GetString()!;
+    JsonElement secondsValid = json.RootElement.GetProperty("expires_in");
+    Console.WriteLine($"token endpoint: {issued.Status}, a token good for {secondsValid} s");
+    return token;
+}
+
+void ShowStatusBodyAndLink(RegistryAnswer answer)
+{
+    Console.WriteLine($"{answer.Status} {answer.Body}");
+    if (answer.Headers.TryGetValue("link", out string? link))
     {
         Console.WriteLine($"Link: {link}");
     }
 }
+
+// One GET through the curl tool, with -D - so the status line and headers come before the body
+// in standardOutput; answers the status, the headers (names in lower case) and the body.
+async Task<RegistryAnswer> Get(string path, params string[] login)
+{
+    string[] curlArguments = new[] { "-s", "-S", "--cacert", "server.pem", "-D", "-" }
+        .Concat(login)
+        .Append(registryUrl + path)
+        .ToArray();
+    CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
+    using JsonDocument result = JsonDocument.Parse(ran.Content.OfType<TextContentBlock>().Single().Text);
+    string output = result.RootElement.GetProperty("standardOutput").GetProperty("content").GetString()!;
+    int endOfHead = output.IndexOf("\r\n\r\n", StringComparison.Ordinal);
+    string[] headLines = output[..endOfHead].Split("\r\n");
+    int status = int.Parse(headLines[0].Split(' ')[1]);
+    Dictionary<string, string> headers = headLines
+        .Skip(1)
+        .Select(line => line.Split(':', 2))
+        .ToDictionary(nameAndValue => nameAndValue[0].ToLowerInvariant(), nameAndValue => nameAndValue[1].Trim());
+    string body = output[(endOfHead + "\r\n\r\n".Length)..];
+    return new RegistryAnswer(status, headers, body);
+}
+
+record RegistryAnswer(int Status, Dictionary<string, string> Headers, string Body);

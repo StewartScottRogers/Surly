@@ -14,97 +14,175 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "full";
+string scenario = args.Length > 0 ? args[0] : "full";
+bool isServerClosedToUploads = scenario == "closed";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // surl-mcp: anonymous FTP in memory, last night's dump in /backups; uploads on and /backups full,
 // or, for "closed", no uploads at all.
-string[] arguments = which == "closed"
-    ? ["--allow-anonymous"]
-    : ["--allow-anonymous", "--allow-uploads", "--fault", "out-of-space;path=/backups"];
+var serverArguments = new List<string> { "--allow-anonymous" };
+if (!isServerClosedToUploads)
+{
+    serverArguments.AddRange(["--allow-uploads", "--fault", "out-of-space;path=/backups"]);
+}
+
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "ftp://127.0.0.1:0" },
-    ["arguments"] = arguments,
+    ["arguments"] = serverArguments.ToArray(),
     ["files"] = new Dictionary<string, string> { ["backups/2026-11-19.dump"] = "pg_dump of 2026-11-19\n" },
 });
-string id = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string root = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string rootUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 
-switch (which)
+switch (scenario)
 {
     case "append":
         await Upload("backups/2026-11-19.dump", "--append");
-        CallToolResult read = await surl.CallToolAsync("read_file", new Dictionary<string, object?> { ["server_id"] = id, ["path"] = "/backups/2026-11-19.dump" });
-        Console.WriteLine($"2026-11-19.dump: {read.StructuredContent!.Value.GetProperty("text").GetString()!.Trim()}");
+        await PrintLastNightsDump();
         return 0;
     case "subfolder":
         await Upload("backups/2026/2026-11-20.dump");
-        await List("/backups");
-        await List("/backups/2026");
+        await ListFolder("/backups");
+        await ListFolder("/backups/2026");
         return 0;
     case "old":
         await Upload("backups-old/2026-11-20.dump");
-        await List("/backups-old");
+        await ListFolder("/backups-old");
         return 0;
 }
 
 await Upload("backups/2026-11-20.dump");
-await List("/backups");
-if (which == "closed")
+await ListFolder("/backups");
+if (isServerClosedToUploads)
 {
     return 0;
 }
 
 await Upload("staging/a.dump");
-
-// The disk under /staging fills while the server runs, then is freed.
-CallToolResult added = await surl.CallToolAsync("add_fault", new Dictionary<string, object?> { ["server_id"] = id, ["fault"] = "out-of-space;path=/staging" });
-string fault = added.StructuredContent!.Value.GetProperty("fault_id").GetString()!;
-Console.WriteLine($"add_fault: {fault}");
-await Upload("staging/b.dump");
-await surl.CallToolAsync("remove_fault", new Dictionary<string, object?> { ["server_id"] = id, ["fault_id"] = fault });
-Console.WriteLine($"remove_fault: {fault}");
-await Upload("staging/b.dump");
-await List("/staging");
-
-// surl-mcp: every time a rule acted, and on what.
-CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?> { ["server_id"] = id, ["kinds"] = new[] { "fault_applied" } });
-foreach (JsonElement e in events.StructuredContent!.Value.GetProperty("events").EnumerateArray())
-{
-    Console.WriteLine($"fault_applied: {e.GetProperty("rule_id").GetString()} {e.GetProperty("fault_kind").GetString()} {e.GetProperty("target").GetString()}");
-}
-
+await UploadWhileStagingFillsAndEmpties();
+await ListFolder("/staging");
+await PrintAppliedFaults();
 return 0;
 
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+// The disk under /staging fills while the server runs, then is freed.
+async Task UploadWhileStagingFillsAndEmpties()
+{
+    CallToolResult added = await surl.CallToolAsync("add_fault", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["fault"] = "out-of-space;path=/staging",
+    });
+    string faultId = added.StructuredContent!.Value.GetProperty("fault_id").GetString()!;
+    Console.WriteLine($"add_fault: {faultId}");
+
+    await Upload("staging/b.dump");
+
+    await surl.CallToolAsync("remove_fault", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["fault_id"] = faultId,
+    });
+    Console.WriteLine($"remove_fault: {faultId}");
+
+    await Upload("staging/b.dump");
+}
+
+async Task PrintLastNightsDump()
+{
+    CallToolResult read = await surl.CallToolAsync("read_file", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["path"] = "/backups/2026-11-19.dump",
+    });
+    string dumpText = read.StructuredContent!.Value.GetProperty("text").GetString()!.Trim();
+    Console.WriteLine($"2026-11-19.dump: {dumpText}");
+}
+
+// surl-mcp: every time a rule acted, and on what.
+async Task PrintAppliedFaults()
+{
+    CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "fault_applied" },
+    });
+    foreach (JsonElement appliedFault in events.StructuredContent!.Value.GetProperty("events").EnumerateArray())
+    {
+        string ruleId = appliedFault.GetProperty("rule_id").GetString()!;
+        string faultKind = appliedFault.GetProperty("fault_kind").GetString()!;
+        string target = appliedFault.GetProperty("target").GetString()!;
+        Console.WriteLine($"fault_applied: {ruleId} {faultKind} {target}");
+    }
+}
+
 // curl-mcp: the backup tool's upload of db.dump, with any folder made on the way.
-async Task Upload(string target, params string[] extra)
+async Task Upload(string target, params string[] extraArguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
-        ["args"] = (string[])["-sS", "--ftp-create-dirs", .. extra, "-T", "db.dump", root + target],
+        ["args"] = (string[])["-sS", "--ftp-create-dirs", .. extraArguments, "-T", "db.dump", rootUrl + target],
     });
-    using JsonDocument answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);
-    string errors = answer.RootElement.GetProperty("standardError").GetProperty("content").GetString()!.Replace("\r", "").Trim();
-    Console.WriteLine($"upload {target}: exitCode {answer.RootElement.GetProperty("exitCode")}, tool error {(result.IsError == true ? "yes" : "no")}{(errors.Length > 0 ? ", " + errors : "")}");
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    using JsonDocument answer = JsonDocument.Parse(answerText);
+    JsonElement exitCode = answer.RootElement.GetProperty("exitCode");
+    string errorText = answer.RootElement
+        .GetProperty("standardError")
+        .GetProperty("content")
+        .GetString()!
+        .Replace("\r", "")
+        .Trim();
+    bool isToolError = result.IsError == true;
+    string toolErrorWord = isToolError ? "yes" : "no";
+
+    string summary = $"upload {target}: exitCode {exitCode}, tool error {toolErrorWord}";
+    if (errorText.Length > 0)
+    {
+        summary += $", {errorText}";
+    }
+
+    Console.WriteLine(summary);
 }
 
 // surl-mcp: a folder of the server's store, without a request.
-async Task List(string folder)
+async Task ListFolder(string folder)
 {
-    CallToolResult listed = await surl.CallToolAsync("list_files", new Dictionary<string, object?> { ["server_id"] = id, ["path"] = folder });
-    var names = listed.StructuredContent!.Value.GetProperty("entries").EnumerateArray().Select(e => e.GetProperty("name").GetString() + (e.GetProperty("kind").GetString() == "folder" ? "/" : ""));
-    Console.WriteLine($"{folder}: {string.Join(", ", names)}");
+    CallToolResult listed = await surl.CallToolAsync("list_files", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["path"] = folder,
+    });
+    IEnumerable<string> entryNames = listed.StructuredContent!.Value
+        .GetProperty("entries")
+        .EnumerateArray()
+        .Select(NameWithFolderMark);
+    Console.WriteLine($"{folder}: {string.Join(", ", entryNames)}");
+}
+
+static string NameWithFolderMark(JsonElement entry)
+{
+    string name = entry.GetProperty("name").GetString()!;
+    bool isFolder = entry.GetProperty("kind").GetString() == "folder";
+    if (isFolder)
+    {
+        return name + "/";
+    }
+
+    return name;
 }

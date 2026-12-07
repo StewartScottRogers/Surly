@@ -26,31 +26,47 @@ await using CurlLibrary library = CurlGlobal.Init(CurlGlobalFlags.Default); // c
 using CurlEasy curl = library.EasyInit();                               // curl = curl_easy_init()
 curl.SetOption(CurlOption.Writefunction, discard);                       // curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, discard)
 
-CurlCode res = CurlCode.Ok;
 foreach (string url in args)                                             // for(i = 1; i < argc; i++)
 {
     curl.SetOption(CurlOption.Url, url);                                 // curl_easy_setopt(curl, CURLOPT_URL, argv[i])
-    res = curl.Perform();                                                // res = curl_easy_perform(curl)
-    if (res != CurlCode.Ok)
+    CurlCode result = curl.Perform();                                    // res = curl_easy_perform(curl)
+    if (result != CurlCode.Ok)
     {
-        Console.Error.WriteLine($"curl_easy_perform() failed: {CurlErrorText.Easy(res)}"); // curl_easy_strerror(res)
-        break;
+        Console.Error.WriteLine($"curl_easy_perform() failed: {CurlErrorText.Easy(result)}"); // curl_easy_strerror(res)
+        return (int)result;                                              // curl_easy_cleanup and curl_global_cleanup run as the usings end
     }
 
-    curl.GetInfo(CurlInfo.ResponseCode, out long code);                  // curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &code)
-    curl.GetInfo(CurlInfo.NumConnects, out long connects);               // curl_easy_getinfo(curl, CURLINFO_NUM_CONNECTS, &connects)
+    Console.WriteLine(DescribeTimings(curl, url));
+}
+
+return 0;                                                                // curl_easy_cleanup and curl_global_cleanup run as the usings end
+
+// printf("%s %ld connects %ld connect %s pretransfer %s starttransfer %s total %s (%.6f)\n", ...)
+static string DescribeTimings(CurlEasy curl, string url)
+{
+    curl.GetInfo(CurlInfo.ResponseCode, out long responseCode);          // curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &code)
+    curl.GetInfo(CurlInfo.NumConnects, out long newConnections);         // curl_easy_getinfo(curl, CURLINFO_NUM_CONNECTS, &connects)
     curl.GetInfo(CurlInfo.ConnectTimeT, out long connect);               // curl_off_t, microseconds: CURLINFO_CONNECT_TIME_T
     curl.GetInfo(CurlInfo.PretransferTimeT, out long pretransfer);       // CURLINFO_PRETRANSFER_TIME_T
     curl.GetInfo(CurlInfo.StarttransferTimeT, out long starttransfer);   // CURLINFO_STARTTRANSFER_TIME_T
     curl.GetInfo(CurlInfo.TotalTimeT, out long total);                   // CURLINFO_TOTAL_TIME_T
     curl.GetInfo(CurlInfo.StarttransferTime, out double starttransferSeconds); // the older double: CURLINFO_STARTTRANSFER_TIME
 
-    // printf("%s %ld connects %ld connect %s pretransfer %s starttransfer %s total %s (%.6f)\n", ...)
-    Console.WriteLine($"{new Uri(url).AbsolutePath} {code} connects {connects} connect {Seconds(connect)} pretransfer {Seconds(pretransfer)} " +
-                      $"starttransfer {Seconds(starttransfer)} total {Seconds(total)} ({starttransferSeconds.ToString("F6", CultureInfo.InvariantCulture)})");
+    string path = new Uri(url).AbsolutePath;
+    string olderStarttransfer = starttransferSeconds.ToString("F6", CultureInfo.InvariantCulture);
+    return $"{path} {responseCode} connects {newConnections}" +
+           $" connect {Seconds(connect)}" +
+           $" pretransfer {Seconds(pretransfer)}" +
+           $" starttransfer {Seconds(starttransfer)}" +
+           $" total {Seconds(total)}" +
+           $" ({olderStarttransfer})";
 }
 
-return (int)res;                                                         // curl_easy_cleanup and curl_global_cleanup run as the usings end
-
 // CURL_FORMAT_CURL_OFF_T ".%06ld": whole seconds, then the microseconds.
-static string Seconds(long microseconds) => $"{microseconds / 1000000}.{microseconds % 1000000:D6}";
+static string Seconds(long microseconds)
+{
+    const long MicrosecondsPerSecond = 1_000_000;
+    long wholeSeconds = microseconds / MicrosecondsPerSecond;
+    long remainingMicroseconds = microseconds % MicrosecondsPerSecond;
+    return $"{wholeSeconds}.{remainingMicroseconds:D6}";
+}

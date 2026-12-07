@@ -27,95 +27,107 @@ using Curl.Api.Errors;
 using Curl.Api.Options.Authentication;
 using Surl.Api;
 
-string which = args.Length > 0 ? args[0] : "solution";
-const string Header = "<?xml version='1.0'?><stream:stream to='127.0.0.1' xmlns='jabber:client' xmlns:stream='http://etherx.jabber.org/streams' version='1.0'>";
-// SASL PLAIN is the account name and the password after a NUL byte each, in base64: here alice and s3cret.
-string plainLogin = "<auth xmlns='urn:ietf:params:xml:ns:xmpp-sasl' mechanism='PLAIN'>" + Convert.ToBase64String("\0alice\0s3cret"u8.ToArray()) + "</auth>";
+string caseName = args.Length > 0 ? args[0] : "solution";
+const string StreamHeader = "<?xml version='1.0'?><stream:stream to='127.0.0.1' xmlns='jabber:client' xmlns:stream='http://etherx.jabber.org/streams' version='1.0'>";
+bool isPlaintextServer = caseName.StartsWith("plain-");
+bool hasNoCertificate = caseName == "no-cert";
 
-bool plain = which.StartsWith("plain-");
-var options = new SurlServerOptions
+SurlServerOptions options = ServerOptions();
+if (hasNoCertificate)
 {
-    ListenUrls = { "xmpp://127.0.0.1:0" },
-    Accounts = { new SurlAccount("alice", "s3cret") },
-};
-if (plain)
-{
-    options.AllowPlaintextAuthentication = true;
-}
-else if (which != "no-cert")
-{
-    options.ListenUrls.Add("xmpps://127.0.0.1:0");
-    options.CertificateFile = "server.pem";
-    options.KeyFile = "server.key";
+    await TryToStartWithoutACertificate(options);
+    return 0;
 }
 
-if (which == "no-cert")
+await using SurlServer server = await SurlServer.StartAsync(options);
+Uri xmpp = server.BoundUrls[0];
+var trustedCertificate = new CurlTlsPeerOptions { CertificateAuthorityFile = "server.pem" };
+await using CurlClient trustingClient = CurlClient.Create(new CurlClientOptions { Tls = new CurlTlsOptions { Origin = trustedCertificate } });
+await using CurlClient bareClient = CurlClient.Create();
+
+switch (caseName)
+{
+    case "offered":
+    case "plain-offered":
+        await PrintOfferedFeatures(xmpp);
+        break;
+    case "early":
+        await PrintAnswerToAnEarlyLogin(xmpp, "</failure>");
+        break;
+    case "plain-login":
+        await PrintAnswerToAnEarlyLogin(xmpp, "<success");
+        break;
+    case "manual":
+        await UpgradeByHandThenLogIn(xmpp);
+        break;
+    case "xmpps":
+        await AskDiscoveryInfo(trustingClient, server.BoundUrls[1], "alice", "s3cret");
+        break;
+    case "untrusted":
+        await AskDiscoveryInfo(bareClient, xmpp, "alice", "s3cret");
+        break;
+    case "wrong":
+        await AskDiscoveryInfo(trustingClient, xmpp, "alice", "wrong");
+        break;
+    case "no-login":
+        await AskDiscoveryInfo(trustingClient, xmpp, null, null);
+        break;
+    case "plain-curl":
+        await AskDiscoveryInfo(bareClient, xmpp, "alice", "s3cret");
+        break;
+    case "plain-wrong":
+        await AskDiscoveryInfo(bareClient, xmpp, "alice", "wrong");
+        break;
+    default:
+        await AskDiscoveryInfo(trustingClient, xmpp, "alice", "s3cret");
+        break;
+}
+
+return 0;
+
+SurlServerOptions ServerOptions()
+{
+    var serverOptions = new SurlServerOptions
+    {
+        ListenUrls = { "xmpp://127.0.0.1:0" },
+        Accounts = { new SurlAccount("alice", "s3cret") },
+    };
+    if (isPlaintextServer)
+    {
+        serverOptions.AllowPlaintextAuthentication = true;
+        return serverOptions;
+    }
+
+    if (hasNoCertificate)
+    {
+        return serverOptions;
+    }
+
+    serverOptions.ListenUrls.Add("xmpps://127.0.0.1:0");
+    serverOptions.CertificateFile = "server.pem";
+    serverOptions.KeyFile = "server.key";
+    return serverOptions;
+}
+
+static async Task TryToStartWithoutACertificate(SurlServerOptions serverOptions)
 {
     try
     {
-        await using var refused = await SurlServer.StartAsync(options);
+        await using SurlServer refused = await SurlServer.StartAsync(serverOptions);
         Console.WriteLine("started");
     }
     catch (SurlServerStartException failure)
     {
         Console.WriteLine($"SurlServerStartException: exit {(int)failure.ExitCode}, {failure.Message}");
     }
-
-    return 0;
 }
 
-await using var server = await SurlServer.StartAsync(options);
-Uri xmpp = server.BoundUrls[0];
-var tls = new CurlTlsPeerOptions { CertificateAuthorityFile = "server.pem" };
-await using CurlClient trusting = CurlClient.Create(new CurlClientOptions { Tls = new CurlTlsOptions { Origin = tls } });
-await using CurlClient bare = CurlClient.Create();
-
-switch (which)
+// SASL PLAIN is the account name and the password after a NUL byte each, in base64: here alice and s3cret.
+static string PlainLoginStanza()
 {
-    case "offered":
-    case "plain-offered":
-    {
-        using var raw = new RawClient(xmpp);
-        await raw.SendAsync(Header);
-        Console.WriteLine(Between(await raw.ReadUntilAsync("</stream:features>"), "<stream:features>", "</stream:features>"));
-        break;
-    }
-    case "early":
-    case "plain-login":
-    {
-        using var raw = new RawClient(xmpp);
-        await raw.SendAsync(Header + plainLogin);
-        string answer = await raw.ReadUntilAsync(which == "early" ? "</failure>" : "<success");
-        Console.WriteLine(Regex.Match(answer, "<failure.*</failure>|<success[^>]*>").Value);
-        break;
-    }
-    case "manual":
-        await Manual(xmpp);
-        break;
-    case "xmpps":
-        await Disco(trusting, server.BoundUrls[1], "alice", "s3cret");
-        break;
-    case "untrusted":
-        await Disco(bare, xmpp, "alice", "s3cret");
-        break;
-    case "wrong":
-        await Disco(trusting, xmpp, "alice", "wrong");
-        break;
-    case "no-login":
-        await Disco(trusting, xmpp, null, null);
-        break;
-    case "plain-curl":
-        await Disco(bare, xmpp, "alice", "s3cret");
-        break;
-    case "plain-wrong":
-        await Disco(bare, xmpp, "alice", "wrong");
-        break;
-    default:
-        await Disco(trusting, xmpp, "alice", "s3cret");
-        break;
+    string credentials = Convert.ToBase64String("\0alice\0s3cret"u8.ToArray());
+    return "<auth xmlns='urn:ietf:params:xml:ns:xmpp-sasl' mechanism='PLAIN'>" + credentials + "</auth>";
 }
-
-return 0;
 
 static string Between(string text, string from, string to)
 {
@@ -124,9 +136,24 @@ static string Between(string text, string from, string to)
     return text[start..end];
 }
 
+static async Task PrintOfferedFeatures(Uri xmpp)
+{
+    using var rawClient = new RawClient(xmpp);
+    await rawClient.SendAsync(StreamHeader);
+    string received = await rawClient.ReadUntilAsync("</stream:features>");
+    Console.WriteLine(Between(received, "<stream:features>", "</stream:features>"));
+}
+
+static async Task PrintAnswerToAnEarlyLogin(Uri xmpp, string expectedMarker)
+{
+    using var rawClient = new RawClient(xmpp);
+    await rawClient.SendAsync(StreamHeader + PlainLoginStanza());
+    string answer = await rawClient.ReadUntilAsync(expectedMarker);
+    Console.WriteLine(Regex.Match(answer, "<failure.*</failure>|<success[^>]*>").Value);
+}
+
 // Curl.Api upgrades with STARTTLS itself when the server asks, logs in, and asks the server's domain what it is.
-// A refusal is a CurlException; a TLS error's wording is the TLS library's, so only its code is shown.
-static async Task Disco(CurlClient client, Uri server, string? user, string? password)
+static async Task AskDiscoveryInfo(CurlClient client, Uri server, string? user, string? password)
 {
     var request = new CurlRequest(HttpMethod.Get, server + "127.0.0.1")
     {
@@ -140,36 +167,56 @@ static async Task Disco(CurlClient client, Uri server, string? user, string? pas
     }
     catch (CurlException failure)
     {
-        Console.WriteLine((int)failure.Code == 60
-            ? $"refused: curl error {(int)failure.Code}"
-            : $"refused: curl error {(int)failure.Code}: {failure.Message}");
+        Console.WriteLine(RefusalMessage(failure));
     }
+}
+
+// A refusal is a CurlException; a TLS error's wording is the TLS library's, so only its code is shown.
+static string RefusalMessage(CurlException failure)
+{
+    int errorCode = (int)failure.Code;
+    bool isCertificateFailure = errorCode == 60;
+    if (isCertificateFailure)
+    {
+        return $"refused: curl error {errorCode}";
+    }
+
+    return $"refused: curl error {errorCode}: {failure.Message}";
 }
 
 // What curl does for a client, by hand: ask for STARTTLS, run the handshake on the same connection, start the stream
 // again, and only then log in.
-static async Task Manual(Uri xmpp)
+static async Task UpgradeByHandThenLogIn(Uri xmpp)
 {
-    using var raw = new RawClient(xmpp);
-    await raw.SendAsync(Header);
-    await raw.ReadUntilAsync("</stream:features>");
-    await raw.SendAsync("<starttls xmlns='urn:ietf:params:xml:ns:xmpp-tls'/>");
-    Console.WriteLine(Regex.Match(await raw.ReadUntilAsync("<proceed"), "<proceed[^>]*>").Value);
+    using var rawClient = new RawClient(xmpp);
+    await rawClient.SendAsync(StreamHeader);
+    await rawClient.ReadUntilAsync("</stream:features>");
+    await rawClient.SendAsync("<starttls xmlns='urn:ietf:params:xml:ns:xmpp-tls'/>");
+    string proceedAnswer = await rawClient.ReadUntilAsync("<proceed");
+    Console.WriteLine(Regex.Match(proceedAnswer, "<proceed[^>]*>").Value);
 
-    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-    var certificate = X509Certificate2.CreateFromPemFile("server.pem", "server.key");
-    var secure = new SslStream(raw.Stream, false, (_, presented, _, _) => presented?.GetCertHashString() == certificate.GetCertHashString());
-    await secure.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = "127.0.0.1" }, cts.Token);
-    raw.Stream = secure;
+    rawClient.Stream = await UpgradeToTls(rawClient.Stream);
 
-    await raw.SendAsync(Header);
-    string features = await raw.ReadUntilAsync("</stream:features>");
-    Console.WriteLine(features.Contains("<mechanism>PLAIN</mechanism>") ? "mechanisms offered, PLAIN among them" : "no PLAIN");
-    await raw.SendAsync(plainLoginFor());
-    Console.WriteLine(Regex.Match(await raw.ReadUntilAsync("<success"), "<success[^>]*>").Value);
+    await rawClient.SendAsync(StreamHeader);
+    string features = await rawClient.ReadUntilAsync("</stream:features>");
+    bool isPlainOffered = features.Contains("<mechanism>PLAIN</mechanism>");
+    Console.WriteLine(isPlainOffered ? "mechanisms offered, PLAIN among them" : "no PLAIN");
+    await rawClient.SendAsync(PlainLoginStanza());
+    string loginAnswer = await rawClient.ReadUntilAsync("<success");
+    Console.WriteLine(Regex.Match(loginAnswer, "<success[^>]*>").Value);
+}
 
-    static string plainLoginFor() =>
-        "<auth xmlns='urn:ietf:params:xml:ns:xmpp-sasl' mechanism='PLAIN'>" + Convert.ToBase64String("\0alice\0s3cret"u8.ToArray()) + "</auth>";
+// The client trusts exactly the server's own certificate, by its hash.
+static async Task<Stream> UpgradeToTls(Stream plainStream)
+{
+    using var handshakeTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+    X509Certificate2 serverCertificate = X509Certificate2.CreateFromPemFile("server.pem", "server.key");
+    var tlsStream = new SslStream(
+        plainStream,
+        false,
+        (_, presented, _, _) => presented?.GetCertHashString() == serverCertificate.GetCertHashString());
+    await tlsStream.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = "127.0.0.1" }, handshakeTimeout.Token);
+    return tlsStream;
 }
 
 // A client that sends and reads XML as it is, with no library between: the bytes of a chat client's first minute.
@@ -190,21 +237,21 @@ sealed class RawClient : IDisposable
     // Reads until the text holds the marker, with a bound: a server that never sends it fails the read, not the run.
     public async Task<string> ReadUntilAsync(string marker)
     {
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var all = new StringBuilder();
+        using var readTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var received = new StringBuilder();
         var buffer = new byte[4096];
-        while (!all.ToString().Contains(marker))
+        while (!received.ToString().Contains(marker))
         {
-            int count = await Stream.ReadAsync(buffer, cts.Token);
-            if (count == 0)
+            int bytesRead = await Stream.ReadAsync(buffer, readTimeout.Token);
+            if (bytesRead == 0)
             {
                 throw new EndOfStreamException($"the server closed the connection before {marker}");
             }
 
-            all.Append(Encoding.UTF8.GetString(buffer, 0, count));
+            received.Append(Encoding.UTF8.GetString(buffer, 0, bytesRead));
         }
 
-        return all.ToString();
+        return received.ToString();
     }
 
     public void Dispose() => tcp.Dispose();

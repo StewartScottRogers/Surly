@@ -21,157 +21,191 @@ using System.Text.RegularExpressions;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "solution";
+string caseName = args.Length > 0 ? args[0] : "solution";
 const string Token = "tok123";
-bool tls = which is "tls-wrong" or "tls-none" or "untrusted" or "wrong-scheme" or "sent-as-token" or "record" or "right";
+const string WrongToken = "wrong";
+bool isOverTls = caseName is "tls-wrong" or "tls-none" or "untrusted" or "wrong-scheme" or "sent-as-token" or "record" or "right";
+bool isLoosened = caseName is "loose" or "loose-events" or "loose-right";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-string cert = Path.Combine(here, "server.pem");
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
-
-// The server: the token is an account with no name, --user :tok123.
-var arguments = new List<string>();
-if (which == "solution")
-{
-    arguments.Add("--allow-anonymous");
-}
-else
-{
-    arguments.AddRange(["--user", ":" + Token]);
-}
-
-if (which is "loose" or "loose-events" or "loose-right")
-{
-    arguments.Add("--allow-plaintext-auth");
-}
-
-if (tls)
-{
-    arguments.AddRange(["--cert", cert, "--key", Path.Combine(here, "server.key")]);
-}
+string workingFolder = Directory.GetCurrentDirectory();
+string certificateFile = Path.Combine(workingFolder, "server.pem");
+string[] trustTheCertificate = ["--cacert", certificateFile, "--ssl-no-revoke"];
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
-    ["listen_urls"] = new[] { tls ? "natss://127.0.0.1:0" : "nats://127.0.0.1:0" },
-    ["arguments"] = arguments,
+    ["listen_urls"] = new[] { isOverTls ? "natss://127.0.0.1:0" : "nats://127.0.0.1:0" },
+    ["arguments"] = ServerArguments(),
 });
-string server = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string serverUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 
-switch (which)
+await RunCase();
+return 0;
+
+async Task<McpClient> StartHost(string command, string rootVariable)
 {
-    case "clear":
-        await Publish(url, Token);
-        break;
-    case "clear-events":
-        await Publish(url, Token);
-        Console.WriteLine($"logins judged: {await Judged()}");
-        break;
-    case "loose":
-        await Publish(url, "wrong");
-        break;
-    case "loose-events":
-        await Publish(url, "wrong");
-        Console.WriteLine($"logins judged: {await Judged()}");
-        break;
-    case "loose-right":
-        await Publish(url, Token);
-        break;
-    case "tls-wrong":
-        await Publish(url, "wrong", "--cacert", cert, "--ssl-no-revoke");
-        break;
-    case "tls-none":
-        await Publish(url, null, "--cacert", cert, "--ssl-no-revoke");
-        break;
-    case "untrusted":
-        await Publish(url, Token);
-        break;
-    case "wrong-scheme":
-        await Publish(url.Replace("natss://", "nats://"), Token, "--cacert", cert, "--ssl-no-revoke");
-        break;
-    case "sent-as-token":
-        await Publish(url, "wrong", "--cacert", cert, "--ssl-no-revoke");
-        string connect = Regex.Match(await Recorded(), "CONNECT [^\r\n]*").Value;
-        Console.WriteLine($"auth_token: {Regex.Match(connect, "\"auth_token\":\"[^\"]*\"").Value}, user: {connect.Contains("\"user\"")}, pass: {connect.Contains("\"pass\"")}");
-        break;
-    case "record":
-        await Publish(url, Token, "--cacert", cert, "--ssl-no-revoke");
-        Console.WriteLine($"record holds the token: {(await Recorded()).Contains(Token)}");
-        break;
-    case "right":
-        await Publish(url, Token, "--cacert", cert, "--ssl-no-revoke");
-        break;
-    default:
-        await Publish(url, Token);
-        break;
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
 }
 
-return 0;
+// The server: the token is an account with no name, --user :tok123.
+List<string> ServerArguments()
+{
+    var serverArguments = new List<string>();
+    if (caseName == "solution")
+    {
+        serverArguments.Add("--allow-anonymous");
+    }
+    else
+    {
+        serverArguments.AddRange(["--user", ":" + Token]);
+    }
+
+    if (isLoosened)
+    {
+        serverArguments.Add("--allow-plaintext-auth");
+    }
+
+    if (isOverTls)
+    {
+        serverArguments.AddRange(["--cert", certificateFile, "--key", Path.Combine(workingFolder, "server.key")]);
+    }
+
+    return serverArguments;
+}
+
+async Task RunCase()
+{
+    switch (caseName)
+    {
+        case "clear":
+            await Publish(serverUrl, Token);
+            break;
+        case "clear-events":
+            await Publish(serverUrl, Token);
+            Console.WriteLine($"logins judged: {await CountJudgedLogins()}");
+            break;
+        case "loose":
+            await Publish(serverUrl, WrongToken);
+            break;
+        case "loose-events":
+            await Publish(serverUrl, WrongToken);
+            Console.WriteLine($"logins judged: {await CountJudgedLogins()}");
+            break;
+        case "loose-right":
+            await Publish(serverUrl, Token);
+            break;
+        case "tls-wrong":
+            await Publish(serverUrl, WrongToken, trustTheCertificate);
+            break;
+        case "tls-none":
+            await Publish(serverUrl, null, trustTheCertificate);
+            break;
+        case "untrusted":
+            await Publish(serverUrl, Token);
+            break;
+        case "wrong-scheme":
+            await Publish(serverUrl.Replace("natss://", "nats://"), Token, trustTheCertificate);
+            break;
+        case "sent-as-token":
+            await Publish(serverUrl, WrongToken, trustTheCertificate);
+            await PrintHowTheTokenWasSent();
+            break;
+        case "record":
+            await Publish(serverUrl, Token, trustTheCertificate);
+            bool doesRecordHoldTheToken = (await RecordedText()).Contains(Token);
+            Console.WriteLine($"record holds the token: {doesRecordHoldTheToken}");
+            break;
+        case "right":
+            await Publish(serverUrl, Token, trustTheCertificate);
+            break;
+        default:
+            await Publish(serverUrl, Token);
+            break;
+    }
+}
 
 // The curl tool runs curl's own arguments: -s keeps the progress meter out, -S puts an error message back, and a token is
 // -u with the token as the user name and nothing after the colon. A refusal is an exit code and a message, not a tool error;
 // a TLS error's wording is the TLS library's, so only its code is shown.
-async Task Publish(string target, string? token, params string[] more)
+async Task Publish(string targetUrl, string? token, params string[] extraCurlArguments)
 {
-    var all = new List<string> { "-s", "-S" };
-    all.AddRange(more);
+    var curlArguments = new List<string> { "-s", "-S" };
+    curlArguments.AddRange(extraCurlArguments);
     if (token is not null)
     {
-        all.AddRange(["-u", token + ":"]);
+        curlArguments.AddRange(["-u", token + ":"]);
     }
 
-    all.AddRange(["-d", "paid", target + "orders.new"]);
-    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = all.ToArray() });
+    curlArguments.AddRange(["-d", "paid", targetUrl + "orders.new"]);
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments.ToArray() });
     JsonElement answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    int exit = answer.GetProperty("exitCode").GetInt32();
-    string error = answer.GetProperty("standardError").GetProperty("content").GetString()?.TrimEnd() ?? "";
-    Console.WriteLine(exit == 0 ? "published" : exit == 60 ? $"refused: exit {exit}" : $"refused: exit {exit}, {error}");
+    int exitCode = answer.GetProperty("exitCode").GetInt32();
+    string errorText = answer.GetProperty("standardError").GetProperty("content").GetString()?.TrimEnd() ?? "";
+    Console.WriteLine(PublishOutcome(exitCode, errorText));
+}
+
+string PublishOutcome(int exitCode, string errorText)
+{
+    return exitCode switch
+    {
+        0 => "published",
+        60 => $"refused: exit {exitCode}",
+        _ => $"refused: exit {exitCode}, {errorText}",
+    };
+}
+
+async Task PrintHowTheTokenWasSent()
+{
+    string connectLine = Regex.Match(await RecordedText(), "CONNECT [^\r\n]*").Value;
+    string authTokenField = Regex.Match(connectLine, "\"auth_token\":\"[^\"]*\"").Value;
+    bool hasUser = connectLine.Contains("\"user\"");
+    bool hasPassword = connectLine.Contains("\"pass\"");
+    Console.WriteLine($"auth_token: {authTokenField}, user: {hasUser}, pass: {hasPassword}");
 }
 
 // The server ends the client's exchange a moment after the client has gone, so the agent waits for that event, with a
 // bound and not a sleep, before it reads the server's record.
-async Task WaitForEnd()
+async Task WaitForExchangeToEnd()
 {
     await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
     {
-        ["server_id"] = server, ["kinds"] = new[] { "exchange_ended" }, ["timeout_ms"] = 10000,
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "exchange_ended" },
+        ["timeout_ms"] = 10000,
     });
 }
 
 // The logins the server judged: login_judged events. A login refused unchecked, because of where it travelled, is not one.
-async Task<int> Judged()
+async Task<int> CountJudgedLogins()
 {
-    await WaitForEnd();
+    await WaitForExchangeToEnd();
     CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
-        ["server_id"] = server, ["kinds"] = new[] { "login_judged" },
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "login_judged" },
     });
     return events.StructuredContent!.Value.GetProperty("events").GetArrayLength();
 }
 
 // The server's record of every exchange, as text: what the client sent and what the server sent back.
-async Task<string> Recorded()
+async Task<string> RecordedText()
 {
-    await WaitForEnd();
-    CallToolResult result = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = server });
-    var text = new System.Text.StringBuilder();
-    foreach (JsonElement exchange in result.StructuredContent!.Value.GetProperty("exchanges").EnumerateArray())
-    {
-        foreach (JsonElement chunk in exchange.GetProperty("chunks").EnumerateArray())
-        {
-            text.Append(chunk.GetProperty("data").GetString());
-        }
-    }
-
-    return text.ToString();
+    await WaitForExchangeToEnd();
+    CallToolResult result = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = serverId });
+    IEnumerable<string?> chunkTexts = result.StructuredContent!.Value
+        .GetProperty("exchanges")
+        .EnumerateArray()
+        .SelectMany(exchange => exchange.GetProperty("chunks").EnumerateArray())
+        .Select(chunk => chunk.GetProperty("data").GetString());
+    return string.Concat(chunkTexts);
 }

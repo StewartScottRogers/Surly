@@ -16,137 +16,168 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "solution";
+string scenario = args.Length > 0 ? args[0] : "solution";
 const string Topic = "plant/line1/temp";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
-
-// The broker: four accounts and one grant line that gives each its right. --mqtt5-disconnect-after-retained ends a
-// subscription once the retained messages are sent, so the curl tool returns instead of waiting.
-var arguments = new List<string>
-{
-    "--user", "ann:annpw", "--user", "bob:bobpw", "--user", "cy:cypw", "--user", "dan:danpw",
-    "--topic-access", "plant/#=ann:pubsub,bob:sub,dan:pub",
-    "--topic", "plant/#;retain",
-    "--mqtt5-disconnect-after-retained",
-};
-if (which != "clear")
-{
-    arguments.Add("--allow-plaintext-auth");
-}
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "mqtt5://127.0.0.1:0" },
-    ["arguments"] = arguments,
+    ["arguments"] = BrokerArguments(),
 });
-string server = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string broker = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
-long lastSequence = 0;
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string brokerUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
+long lastEventSequence = 0;
 
-switch (which)
+switch (scenario)
 {
     case "outside":
-        await Read("ann:annpw", "office/desk");
+        await Subscribe("ann:annpw", "office/desk");
         break;
     case "pub-only":
-        await Read("dan:danpw", Topic);
+        await Subscribe("dan:danpw", Topic);
         break;
     case "no-grant":
-        await Read("cy:cypw", Topic);
+        await Subscribe("cy:cypw", Topic);
         break;
     case "sub-only":
-        await Publish("ann:annpw", "21");
-        await Publish("bob:bobpw", "99");
-        await Read("ann:annpw", Topic);
-        Console.WriteLine($"kept: {await Kept()}");
+        await ShowUngrantedPublishDropped("bob:bobpw", "99");
         break;
     case "no-grant-pub":
-        await Publish("ann:annpw", "21");
-        await Publish("cy:cypw", "77");
-        await Read("ann:annpw", Topic);
-        Console.WriteLine($"kept: {await Kept()}");
+        await ShowUngrantedPublishDropped("cy:cypw", "77");
         break;
     case "wrong-password":
-        await Read("ann:wrong", Topic);
+        await Subscribe("ann:wrong", Topic);
         break;
     case "no-login":
-        await Read(null, Topic);
+        await Subscribe(null, Topic);
         break;
     case "clear":
-        await Read("ann:annpw", Topic);
+        await Subscribe("ann:annpw", Topic);
         break;
     default:
         await Publish("ann:annpw", "21");
-        await Read("bob:bobpw", Topic);
+        await Subscribe("bob:bobpw", Topic);
         break;
 }
 
 return 0;
 
-// The curl tool runs curl's own arguments: -s keeps the progress meter out, -S puts an error message back, and -u is the login.
-async Task<JsonElement> Curl(string? login, params string[] curlArguments)
+async Task<McpClient> StartHost(string command, string rootVariable)
 {
-    var all = new List<string> { "-s", "-S" };
-    if (login is not null)
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
-        all.AddRange(["-u", login]);
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+// The broker: four accounts and one grant line that gives each its right. --mqtt5-disconnect-after-retained ends a
+// subscription once the retained messages are sent, so the curl tool returns instead of waiting.
+List<string> BrokerArguments()
+{
+    var brokerArguments = new List<string>
+    {
+        "--user", "ann:annpw", "--user", "bob:bobpw", "--user", "cy:cypw", "--user", "dan:danpw",
+        "--topic-access", "plant/#=ann:pubsub,bob:sub,dan:pub",
+        "--topic", "plant/#;retain",
+        "--mqtt5-disconnect-after-retained",
+    };
+    bool shouldAllowPlaintextLogin = scenario != "clear";
+    if (shouldAllowPlaintextLogin)
+    {
+        brokerArguments.Add("--allow-plaintext-auth");
     }
 
-    all.AddRange(curlArguments);
-    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = all.ToArray() });
-    return JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
+    return brokerArguments;
+}
+
+// ann publishes 21 first, then an account without the pub right publishes over it; both a subscriber and the store
+// show 21 survived.
+async Task ShowUngrantedPublishDropped(string ungrantedLogin, string payload)
+{
+    await Publish("ann:annpw", "21");
+    await Publish(ungrantedLogin, payload);
+    await Subscribe("ann:annpw", Topic);
+    Console.WriteLine($"kept: {await RetainedText()}");
+}
+
+// The curl tool runs curl's own arguments: -s keeps the progress meter out, -S puts an error message back, and -u is the login.
+async Task<JsonElement> RunCurl(string? login, params string[] curlArguments)
+{
+    var allArguments = new List<string> { "-s", "-S" };
+    if (login is not null)
+    {
+        allArguments.AddRange(["-u", login]);
+    }
+
+    allArguments.AddRange(curlArguments);
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = allArguments.ToArray() });
+    string answerJson = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerJson).RootElement;
 }
 
 // A publish at quality of service 0 is not answered, so curl can return before the broker has applied it or dropped it.
 // The broker records the end of the client's connection after, and that is what the agent waits for, with a bound.
-async Task Publish(string login, string text)
+async Task Publish(string login, string payload)
 {
-    await Curl(login, "-d", text, broker + Topic);
+    await RunCurl(login, "-d", payload, brokerUrl + Topic);
     CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
     {
-        ["server_id"] = server, ["after_sequence"] = lastSequence, ["kinds"] = new[] { "exchange_ended" }, ["timeout_ms"] = 10000,
+        ["server_id"] = serverId,
+        ["after_sequence"] = lastEventSequence,
+        ["kinds"] = new[] { "exchange_ended" },
+        ["timeout_ms"] = 10000,
     });
     JsonElement found = waited.StructuredContent!.Value;
-    JsonElement ended = found.TryGetProperty("event", out JsonElement inner) ? inner : found;
-    if (!ended.TryGetProperty("sequence", out JsonElement sequence))
+    JsonElement endedEvent = found.TryGetProperty("event", out JsonElement innerEvent) ? innerEvent : found;
+    if (!endedEvent.TryGetProperty("sequence", out JsonElement sequence))
     {
         throw new TimeoutException("the broker did not end curl's connection in 10 s");
     }
 
-    lastSequence = sequence.GetInt64();
+    lastEventSequence = sequence.GetInt64();
 }
 
 // A subscription: the retained message, the payload alone. A refusal is an exit code and a message, not a tool error.
-async Task Read(string? login, string topic)
+async Task Subscribe(string? login, string topic)
 {
-    string who = login?.Split(':')[0] ?? "anonymous";
-    JsonElement answer = await Curl(login, broker + topic);
-    string text = answer.GetProperty("standardOutput").GetProperty("content").GetString()!;
-    string error = answer.GetProperty("standardError").GetProperty("content").GetString()?.TrimEnd() ?? "";
-    Console.WriteLine(answer.GetProperty("exitCode").GetInt32() != 0
-        ? $"{who} refused: exit {answer.GetProperty("exitCode")}, {error}"
-        : $"{who} reads {(text.Length == 0 ? "nothing" : text)}");
+    string accountName = login?.Split(':')[0] ?? "anonymous";
+    JsonElement answer = await RunCurl(login, brokerUrl + topic);
+    int exitCode = answer.GetProperty("exitCode").GetInt32();
+    if (exitCode != 0)
+    {
+        string errorMessage = answer.GetProperty("standardError").GetProperty("content").GetString()?.TrimEnd() ?? "";
+        Console.WriteLine($"{accountName} refused: exit {exitCode}, {errorMessage}");
+        return;
+    }
+
+    string payload = answer.GetProperty("standardOutput").GetProperty("content").GetString()!;
+    string shownPayload = payload.Length == 0 ? "nothing" : payload;
+    Console.WriteLine($"{accountName} reads {shownPayload}");
 }
 
 // What the broker holds for the topic: read_retained_message reads the store without a client, so without a grant.
-async Task<string> Kept()
+async Task<string> RetainedText()
 {
     CallToolResult result = await surl.CallToolAsync("read_retained_message", new Dictionary<string, object?>
     {
-        ["server_id"] = server, ["topic"] = Topic,
+        ["server_id"] = serverId,
+        ["topic"] = Topic,
     });
-    JsonElement kept = result.StructuredContent!.Value;
-    return kept.TryGetProperty("retained", out JsonElement retained) && !retained.GetBoolean() ? "nothing" : kept.GetProperty("text").GetString()!;
+    JsonElement retainedMessage = result.StructuredContent!.Value;
+    bool isNothingRetained = retainedMessage.TryGetProperty("retained", out JsonElement retained) && !retained.GetBoolean();
+    if (isNothingRetained)
+    {
+        return "nothing";
+    }
+
+    return retainedMessage.GetProperty("text").GetString()!;
 }

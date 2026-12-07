@@ -22,152 +22,221 @@ using System.Text.RegularExpressions;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "solution";
-bool plain = which.StartsWith("plain-");
+string caseName = args.Length > 0 ? args[0] : "solution";
+bool isPlaintextServer = caseName.StartsWith("plain-");
+bool hasNoCertificate = caseName == "no-cert";
+bool hasCertificate = !isPlaintextServer && !hasNoCertificate;
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-string cert = Path.Combine(here, "server.pem");
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
-
-// The server: an account and, unless it is the plaintext one, a certificate and an xmpps listen URL beside xmpp.
-var arguments = new List<string> { "--user", "alice:s3cret" };
-var listen = new List<string> { "xmpp://127.0.0.1:0" };
-if (plain)
-{
-    arguments.Add("--allow-plaintext-auth");
-}
-else if (which != "no-cert")
-{
-    arguments.AddRange(["--cert", cert, "--key", Path.Combine(here, "server.key")]);
-    listen.Add("xmpps://127.0.0.1:0");
-}
+string workingFolder = Directory.GetCurrentDirectory();
+string certificateFile = Path.Combine(workingFolder, "server.pem");
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
-    ["listen_urls"] = listen,
-    ["arguments"] = arguments,
+    ["listen_urls"] = ListenUrls(),
+    ["arguments"] = ServerArguments(),
 });
-if (which == "no-cert")
+if (hasNoCertificate)
 {
-    JsonElement detail = started.StructuredContent!.Value;
-    Console.WriteLine($"tool error: {(started.IsError == true ? "yes" : "no")}, exit_code {detail.GetProperty("exit_code")} ({detail.GetProperty("exit_code_name")})");
-    Console.WriteLine(started.Content.OfType<TextContentBlock>().Single().Text);
+    PrintStartRefusal(started);
     return 0;
 }
 
-string server = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string xmpp = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
-string xmpps = listen.Count > 1 ? started.StructuredContent!.Value.GetProperty("bound_urls")[1].GetString()! : "";
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string xmppUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
+string xmppsUrl = hasCertificate ? startedServer.GetProperty("bound_urls")[1].GetString()! : "";
 
-switch (which)
+await RunCase();
+return 0;
+
+async Task<McpClient> StartHost(string command, string rootVariable)
 {
-    case "offered":
-    case "plain-offered":
-        Console.WriteLine(Between((await Raw("open.xml")).Out, "<stream:features>", "</stream:features>"));
-        break;
-    case "early":
-    case "plain-login":
-        Console.WriteLine(Regex.Match((await Raw("login.xml")).Out, "<failure.*</failure>|<success[^>]*>").Value);
-        break;
-    case "xmpps":
-        await Disco(xmpps, "alice:s3cret", "--cacert", cert);
-        break;
-    case "untrusted":
-        await Disco(xmpp, "alice:s3cret");
-        break;
-    case "wrong":
-        await Disco(xmpp, "alice:wrong", "--cacert", cert);
-        break;
-    case "no-login":
-        await Disco(xmpp, null, "--cacert", cert);
-        break;
-    case "plain-curl":
-        await Disco(xmpp, "alice:s3cret");
-        break;
-    case "plain-wrong":
-        await Disco(xmpp, "alice:wrong");
-        break;
-    case "recorded":
-        await Curl("--cacert", cert, "-u", "alice:s3cret", xmpp + "127.0.0.1");
-        await Recorded();
-        break;
-    case "recorded-early":
-        await Raw("login.xml");
-        await Recorded();
-        break;
-    default:
-        await Disco(xmpp, "alice:s3cret", "--cacert", cert);
-        break;
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
 }
 
-return 0;
+// The server: an account and, unless it is the plaintext one, a certificate and an xmpps listen URL beside xmpp.
+List<string> ListenUrls()
+{
+    var listenUrls = new List<string> { "xmpp://127.0.0.1:0" };
+    if (hasCertificate)
+    {
+        listenUrls.Add("xmpps://127.0.0.1:0");
+    }
+
+    return listenUrls;
+}
+
+List<string> ServerArguments()
+{
+    var serverArguments = new List<string> { "--user", "alice:s3cret" };
+    if (isPlaintextServer)
+    {
+        serverArguments.Add("--allow-plaintext-auth");
+    }
+
+    if (hasCertificate)
+    {
+        serverArguments.AddRange(["--cert", certificateFile, "--key", Path.Combine(workingFolder, "server.key")]);
+    }
+
+    return serverArguments;
+}
+
+void PrintStartRefusal(CallToolResult refusal)
+{
+    JsonElement detail = refusal.StructuredContent!.Value;
+    string toolErrorWord = refusal.IsError == true ? "yes" : "no";
+    Console.WriteLine($"tool error: {toolErrorWord}, exit_code {detail.GetProperty("exit_code")} ({detail.GetProperty("exit_code_name")})");
+    Console.WriteLine(refusal.Content.OfType<TextContentBlock>().Single().Text);
+}
+
+async Task RunCase()
+{
+    switch (caseName)
+    {
+        case "offered":
+        case "plain-offered":
+            CurlAnswer featuresAnswer = await SendByHand("open.xml");
+            Console.WriteLine(Between(featuresAnswer.StandardOutput, "<stream:features>", "</stream:features>"));
+            break;
+        case "early":
+        case "plain-login":
+            CurlAnswer loginAnswer = await SendByHand("login.xml");
+            Console.WriteLine(Regex.Match(loginAnswer.StandardOutput, "<failure.*</failure>|<success[^>]*>").Value);
+            break;
+        case "xmpps":
+            await AskDiscoveryInfo(xmppsUrl, "alice:s3cret", "--cacert", certificateFile);
+            break;
+        case "untrusted":
+            await AskDiscoveryInfo(xmppUrl, "alice:s3cret");
+            break;
+        case "wrong":
+            await AskDiscoveryInfo(xmppUrl, "alice:wrong", "--cacert", certificateFile);
+            break;
+        case "no-login":
+            await AskDiscoveryInfo(xmppUrl, null, "--cacert", certificateFile);
+            break;
+        case "plain-curl":
+            await AskDiscoveryInfo(xmppUrl, "alice:s3cret");
+            break;
+        case "plain-wrong":
+            await AskDiscoveryInfo(xmppUrl, "alice:wrong");
+            break;
+        case "recorded":
+            await RunCurl("--cacert", certificateFile, "-u", "alice:s3cret", xmppUrl + "127.0.0.1");
+            await PrintWhatTheServerRecorded();
+            break;
+        case "recorded-early":
+            await SendByHand("login.xml");
+            await PrintWhatTheServerRecorded();
+            break;
+        default:
+            await AskDiscoveryInfo(xmppUrl, "alice:s3cret", "--cacert", certificateFile);
+            break;
+    }
+}
 
 static string Between(string text, string from, string to)
 {
     int start = text.IndexOf(from, StringComparison.Ordinal);
-    return text[start..(text.IndexOf(to, StringComparison.Ordinal) + to.Length)];
+    int end = text.IndexOf(to, StringComparison.Ordinal) + to.Length;
+    return text[start..end];
 }
 
 // The curl tool runs curl's own arguments: -s keeps the progress meter out, -S puts an error message back, and -u is the login.
-async Task<(int Exit, string Out, string Error)> Curl(params string[] curlArguments)
+async Task<CurlAnswer> RunCurl(params string[] curlArguments)
 {
-    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = new[] { "-s", "-S" }.Concat(curlArguments).ToArray() });
+    string[] allArguments = ["-s", "-S", .. curlArguments];
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = allArguments });
     JsonElement answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    return (answer.GetProperty("exitCode").GetInt32(),
-        answer.GetProperty("standardOutput").GetProperty("content").GetString() ?? "",
-        answer.GetProperty("standardError").GetProperty("content").GetString()?.TrimEnd() ?? "");
+    int exitCode = answer.GetProperty("exitCode").GetInt32();
+    string standardOutput = answer.GetProperty("standardOutput").GetProperty("content").GetString() ?? "";
+    string standardError = answer.GetProperty("standardError").GetProperty("content").GetString()?.TrimEnd() ?? "";
+    return new CurlAnswer(exitCode, standardOutput, standardError);
 }
 
 // curl upgrades with STARTTLS itself when the server asks, logs in, and asks the server's domain what it is.
-// A refusal is an exit code and a message, not a tool error; a TLS error's wording is the TLS library's, so only its code is shown.
-async Task Disco(string url, string? login, params string[] more)
+async Task AskDiscoveryInfo(string serverUrl, string? login, params string[] extraCurlArguments)
 {
-    var all = new List<string>(more);
+    var curlArguments = new List<string>(extraCurlArguments);
     if (login is not null)
     {
-        all.AddRange(["-u", login]);
+        curlArguments.AddRange(["-u", login]);
     }
 
-    all.Add(url + "127.0.0.1");
-    var (exit, output, error) = await Curl(all.ToArray());
-    Console.Write(exit == 0 ? output : exit == 60 ? $"refused: exit {exit}\n" : $"refused: exit {exit}, {error}\n");
+    curlArguments.Add(serverUrl + "127.0.0.1");
+    CurlAnswer answer = await RunCurl(curlArguments.ToArray());
+    Console.Write(DiscoveryOutcome(answer));
+}
+
+// A refusal is an exit code and a message, not a tool error; a TLS error's wording is the TLS library's, so only its code is shown.
+string DiscoveryOutcome(CurlAnswer answer)
+{
+    return answer.ExitCode switch
+    {
+        0 => answer.StandardOutput,
+        60 => $"refused: exit {answer.ExitCode}\n",
+        _ => $"refused: exit {answer.ExitCode}, {answer.StandardError}\n",
+    };
 }
 
 // A raw client, by hand: telnet:// does nothing to the bytes, and -T uploads a file as they are. A telnet connection
 // stays open, so -m 3 ends the wait for more, with exit 28, and what the server had sent by then is the answer.
-async Task<(int Exit, string Out, string Error)> Raw(string file) =>
-    await Curl("-m", "3", "-T", Path.Combine(here, file), "telnet://" + new Uri(xmpp).Authority);
+async Task<CurlAnswer> SendByHand(string stanzaFile)
+{
+    string telnetUrl = "telnet://" + new Uri(xmppUrl).Authority;
+    return await RunCurl("-m", "3", "-T", Path.Combine(workingFolder, stanzaFile), telnetUrl);
+}
 
 // What the server recorded of its first exchange, as get_exchanges answers it: every chunk of it in order, decrypted,
 // so what came before the upgrade and what came after are both in the record. The exchange ends a moment after the
 // client has gone, so the agent waits for that event, with a bound, before it reads.
-async Task Recorded()
+async Task PrintWhatTheServerRecorded()
 {
     await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
     {
-        ["server_id"] = server, ["kinds"] = new[] { "exchange_ended" }, ["timeout_ms"] = 10000,
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "exchange_ended" },
+        ["timeout_ms"] = 10000,
     });
-    CallToolResult result = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = server });
-    foreach (JsonElement chunk in result.StructuredContent!.Value.GetProperty("exchanges")[0].GetProperty("chunks").EnumerateArray())
+    CallToolResult result = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = serverId });
+    JsonElement firstExchange = result.StructuredContent!.Value.GetProperty("exchanges")[0];
+    foreach (JsonElement chunk in firstExchange.GetProperty("chunks").EnumerateArray())
     {
-        string data = chunk.GetProperty("data").GetString()!;
-        bool sent = chunk.GetProperty("direction").GetString() == "sent";
-        if (data.Contains("<required/>")) { Console.WriteLine("server offers STARTTLS, required"); }
-        else if (!sent && data.Contains("<starttls")) { Console.WriteLine("client asks for STARTTLS"); }
-        else if (data.Contains("<proceed")) { Console.WriteLine("server proceeds"); }
-        else if (data.Contains("<mechanisms")) { Console.WriteLine("server offers mechanisms"); }
-        else if (!sent && data.Contains("<auth")) { Console.WriteLine("client sends its login"); }
-        else if (data.Contains("<encryption-required/>")) { Console.WriteLine("server refuses it: encryption-required"); }
-        else if (data.Contains("<success")) { Console.WriteLine("server accepts it"); }
+        string? step = DescribeStep(chunk);
+        if (step is not null)
+        {
+            Console.WriteLine(step);
+        }
     }
 }
+
+// One chunk of the record, as a step of the login; null for a chunk that is no step of it.
+string? DescribeStep(JsonElement chunk)
+{
+    string data = chunk.GetProperty("data").GetString()!;
+    bool isFromClient = chunk.GetProperty("direction").GetString() != "sent";
+    return data switch
+    {
+        _ when data.Contains("<required/>") => "server offers STARTTLS, required",
+        _ when isFromClient && data.Contains("<starttls") => "client asks for STARTTLS",
+        _ when data.Contains("<proceed") => "server proceeds",
+        _ when data.Contains("<mechanisms") => "server offers mechanisms",
+        _ when isFromClient && data.Contains("<auth") => "client sends its login",
+        _ when data.Contains("<encryption-required/>") => "server refuses it: encryption-required",
+        _ when data.Contains("<success") => "server accepts it",
+        _ => null,
+    };
+}
+
+// What the curl tool answers: curl's exit code and what it wrote to each stream.
+record CurlAnswer(int ExitCode, string StandardOutput, string StandardError);

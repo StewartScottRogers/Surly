@@ -17,46 +17,44 @@ using Curl.Api.Errors;
 using Surl.Api;
 
 string scenario = args.Length > 0 ? args[0] : "solution";
+bool shouldAllowPlaintextLogin = scenario != "locked";
 
 // One server, two listeners: AMQP 0-9-1 and AMQP 1.0 share its message bus. AllowPlaintextAuthentication is
 // --allow-plaintext-auth, which lets alice log in with no TLS; the "locked" scenario leaves it off.
-var options = new SurlServerOptions
+var serverOptions = new SurlServerOptions
 {
     ListenUrls = { "amqp://127.0.0.1:0", "amqp1://127.0.0.1:0" },
-    AllowPlaintextAuthentication = scenario != "locked",
+    AllowPlaintextAuthentication = shouldAllowPlaintextLogin,
 };
-options.Accounts.Add(new SurlAccount("alice", "s3cret"));
-options.Queues.Add("orders");
-await using SurlServer server = await SurlServer.StartAsync(options);
+serverOptions.Accounts.Add(new SurlAccount("alice", "s3cret"));
+serverOptions.Queues.Add("orders");
+await using SurlServer server = await SurlServer.StartAsync(serverOptions);
 await using CurlClient client = CurlClient.Create();
 
-Uri amqp091 = server.BoundUrls[0];
-Uri amqp1 = server.BoundUrls[1];
+Uri amqp091Url = server.BoundUrls[0];
+Uri amqp1Url = server.BoundUrls[1];
 
 switch (scenario)
 {
     case "solution":
-        await Put("hello");
+        await PutOnOrders("hello");
         Console.WriteLine($"over 1.0: {await Receive("1.0", "orders")}");
         Console.WriteLine($"over 0-9-1 after: [{await Receive("0-9-1", "orders")}]");
         break;
     case "reverse":
-        await Put("back");
+        await PutOnOrders("back");
         Console.WriteLine($"over 0-9-1: {await Receive("0-9-1", "orders")}");
         break;
     case "order":
-        await Put("one");
-        await Put("two");
-        Console.WriteLine($"over 1.0: {await Receive("1.0", "orders")}, then over 0-9-1: {await Receive("0-9-1", "orders")}");
+        await PutOnOrders("one");
+        await PutOnOrders("two");
+        string firstOver1 = await Receive("1.0", "orders");
+        string secondOver091 = await Receive("0-9-1", "orders");
+        Console.WriteLine($"over 1.0: {firstOver1}, then over 0-9-1: {secondOver091}");
         break;
     case "address":
-        await Put("only-orders");
-        // An AMQP 1.0 receive from an address with nothing on it waits, so give it two seconds.
-        using (var wait = new CancellationTokenSource(TimeSpan.FromSeconds(2)))
-        {
-            Console.WriteLine($"refunds over 1.0: {await Receive("1.0", "refunds", wait.Token)}");
-        }
-
+        await PutOnOrders("only-orders");
+        await ReceiveFromRefundsForTwoSeconds();
         Console.WriteLine($"orders over 1.0: {await Receive("1.0", "orders")}");
         break;
     case "wrong":
@@ -71,32 +69,47 @@ switch (scenario)
 
 return 0;
 
-// AMQP 0-9-1 names a virtual host and then the queue; %2F is the virtual host /. AMQP 1.0 has only the address.
-string Target(string version, string name) =>
-    version == "0-9-1" ? $"{amqp091}%2F/{name}" : $"{amqp1}{name}";
+// An AMQP 1.0 receive from an address with nothing on it waits, so give it two seconds.
+async Task ReceiveFromRefundsForTwoSeconds()
+{
+    using var twoSecondLimit = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+    string received = await Receive("1.0", "refunds", twoSecondLimit.Token);
+    Console.WriteLine($"refunds over 1.0: {received}");
+}
 
-CurlRequest Request(HttpMethod method, string version, string name, string password) =>
-    new(method, Target(version, name))
+// AMQP 0-9-1 names a virtual host and then the queue; %2F is the virtual host /. AMQP 1.0 has only the address.
+string QueueUrl(string version, string queue)
+{
+    if (version == "0-9-1")
+    {
+        return $"{amqp091Url}%2F/{queue}";
+    }
+
+    return $"{amqp1Url}{queue}";
+}
+
+CurlRequest ReceiveRequest(string version, string queue, string password) =>
+    new(HttpMethod.Get, QueueUrl(version, queue))
     {
         Authentication = new CurlAuthenticationOptions { UserName = "alice", Password = password },
     };
 
 // The publisher, from the server's side: Curl.Api does not publish over AMQP, so the message is put on the
 // queue directly, as a producer of either version would leave it.
-Task Put(string text) => server.Messages.EnqueueAsync("orders", Encoding.UTF8.GetBytes(text));
+Task PutOnOrders(string text) => server.Messages.EnqueueAsync("orders", Encoding.UTF8.GetBytes(text));
 
 // A GET takes one message and answers its body; an empty 0-9-1 queue answers nothing.
-async Task<string> Receive(string version, string name, CancellationToken cancellationToken = default, string password = "s3cret")
+async Task<string> Receive(string version, string queue, CancellationToken cancellationToken = default, string password = "s3cret")
 {
     try
     {
-        CurlResponse response = await client.SendAsync(Request(HttpMethod.Get, version, name, password), cancellationToken);
+        CurlResponse response = await client.SendAsync(ReceiveRequest(version, queue, password), cancellationToken);
         await using Stream body = response.Body;
         return await new StreamReader(body).ReadToEndAsync(cancellationToken);
     }
-    catch (CurlException failed)
+    catch (CurlException failure)
     {
-        return $"CurlException {(int)failed.Code} {failed.Code}: {failed.Message}";
+        return $"CurlException {(int)failure.Code} {failure.Code}: {failure.Message}";
     }
     catch (OperationCanceledException)
     {

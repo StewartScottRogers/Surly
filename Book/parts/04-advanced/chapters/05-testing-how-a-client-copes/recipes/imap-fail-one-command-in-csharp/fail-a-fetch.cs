@@ -24,23 +24,21 @@ using Surl.Api;
 using Surl.Output;
 using Surl.Protocol.Abstractions;
 
-string mode = args.Length > 0 ? args[0] : "first-fails";
+const string FirstMessageText = "INBOX;UID=1;SECTION=TEXT";
+string scenario = args.Length > 0 ? args[0] : "first-fails";
 
 // The server: IMAP on a free port for example.com, one mailbox, and (unless the case says otherwise) one rule.
-var log = new StringWriter();
-var options = new SurlServerOptions { ListenUrls = { "imap://127.0.0.1:0" }, RecordExchanges = true, Log = log, LogLevel = LogLevel.Verbose };
+var serverLog = new StringWriter();
+var options = new SurlServerOptions
+{
+    ListenUrls = { "imap://127.0.0.1:0" },
+    RecordExchanges = true,
+    Log = serverLog,
+    LogLevel = LogLevel.Verbose,
+};
 options.MailDomains.Add("example.com");
 options.Mailboxes.Add("ann@example.com:annpass");
-if (mode == "bad-shape")
-{
-    options.Faults.Add(SurlFault.ProtocolError("250 OK") with { Scheme = "imap", Command = "FETCH" });
-}
-else if (mode != "late-rule")
-{
-    string command = mode == "select" ? "SELECT" : "FETCH";
-    string reply = mode == "select" ? "NO [UNAVAILABLE] store busy" : "NO [SERVERBUG] fetch failed";
-    options.Faults.Add(SurlFault.ProtocolError(reply) with { Scheme = "imap", Command = command, Times = 1 });
-}
+AddTheStartingRule(options);
 
 SurlServer server;
 try
@@ -55,90 +53,167 @@ catch (SurlServerStartException refused)
 
 await using (server)
 {
-    // The mail the app will fetch, put in the store with no client.
-    await server.Mail.DeliverAsync("ann@example.com",
-        "From: shop@example.com\r\nTo: ann@example.com\r\nSubject: Order 1042 has shipped\r\n\r\nYour order is on its way.\r\n"u8.ToArray(),
-        CancellationToken.None);
+    await DeliverTheShippingNotice();
 
-    switch (mode)
+    switch (scenario)
     {
         case "search":
             Console.WriteLine($"search: {await Read("INBOX?ALL")}");
-            Console.WriteLine($"fetch: {await Try("INBOX;UID=1;SECTION=TEXT")}");
+            Console.WriteLine($"fetch: {await TryRead(FirstMessageText)}");
             break;
         case "retry":
-            // The app's own loop: up to three tries, straight away.
-            for (int attempt = 1; attempt <= 3; attempt++)
-            {
-                string outcome = await Try("INBOX;UID=1;SECTION=TEXT");
-                Console.WriteLine($"try {attempt}: {outcome}");
-                if (!outcome.StartsWith("failed"))
-                {
-                    break;
-                }
-            }
-
+            await FetchWithUpToThreeTries();
             break;
         case "no-retry":
-            string only = await Try("INBOX;UID=1;SECTION=TEXT");
-            Console.WriteLine($"try 1: {only}");
-            Console.WriteLine($"messages: {(await server.Mail.ListMailboxesAsync("ann@example.com")).Single().MessageCount}");
-            return only.StartsWith("failed") ? 1 : 0;
+            return await FetchOnceAndGiveUp();
         case "select":
-            Console.WriteLine($"search: {await Try("INBOX?ALL")}");
-            Console.WriteLine($"search again: {await Try("INBOX?ALL")}");
+            Console.WriteLine($"search: {await TryRead("INBOX?ALL")}");
+            Console.WriteLine($"search again: {await TryRead("INBOX?ALL")}");
             break;
         case "reply":
-            await Try("INBOX;UID=1;SECTION=TEXT");
-            // The server records an exchange a moment after the client has its answer: look again until
-            // every exchange that started has ended, for up to 10 s.
-            for (DateTime deadline = DateTime.UtcNow.AddSeconds(10); DateTime.UtcNow < deadline; await Task.Delay(100))
-            {
-                if (server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.ExchangeStarted }).Count == server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded }).Count) break;
-            }
-
-            string sent = string.Concat(server.Exchanges.Select(e => Encoding.ASCII.GetString(e.Sent)));
-            foreach (string line in sent.Split("\r\n").Where(l => Regex.IsMatch(l, "^A00[34] ")))
-            {
-                Console.WriteLine(line);
-            }
-
+            await PrintTheServersReplies();
             break;
         case "log":
-            await Try("INBOX;UID=1;SECTION=TEXT");
-            foreach (string line in log.ToString().Split('\n').Where(l => l.Contains("fault")))
-            {
-                Console.WriteLine(Regex.Replace(line.Trim(), @"^#\d+ ", ""));
-            }
-
+            await PrintTheServersLogOfTheFault();
             break;
         case "count":
-            await Try("INBOX;UID=1;SECTION=TEXT");
-            await Try("INBOX;UID=1;SECTION=TEXT");
-            SurlFaultRule rule = server.Faults.List().Single();
-            Console.WriteLine($"rule {rule.Id} remaining: {rule.Remaining}");
-            Console.WriteLine($"fault applied: {server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.FaultApplied }).Count}");
+            await CountTheRulesUses();
             break;
         case "missing":
-            Console.WriteLine($"refused fetch: {await Try("INBOX;UID=1;SECTION=TEXT")}");
-            Console.WriteLine($"missing message: {await Try("INBOX;UID=99;SECTION=TEXT")}");
+            Console.WriteLine($"refused fetch: {await TryRead(FirstMessageText)}");
+            Console.WriteLine($"missing message: {await TryRead("INBOX;UID=99;SECTION=TEXT")}");
             break;
         case "late-rule":
-            Console.WriteLine($"before: {await Try("INBOX;UID=1;SECTION=TEXT")}");
-            string id = server.Faults.Add(SurlFault.ProtocolError("NO [SERVERBUG] fetch failed") with { Scheme = "imap", Command = "FETCH" });
-            Console.WriteLine($"with the rule: {await Try("INBOX;UID=1;SECTION=TEXT")}");
-            Console.WriteLine($"with the rule again: {await Try("INBOX;UID=1;SECTION=TEXT")}");
-            Console.WriteLine($"removed {id}: {server.Faults.Remove(id)}");
-            Console.WriteLine($"after: {await Try("INBOX;UID=1;SECTION=TEXT")}");
+            await AddAndRemoveARuleDuringTheTest();
             break;
         default:
-            Console.WriteLine($"fetch 1: {await Try("INBOX;UID=1;SECTION=TEXT")}");
-            Console.WriteLine($"fetch 2: {await Try("INBOX;UID=1;SECTION=TEXT")}");
+            Console.WriteLine($"fetch 1: {await TryRead(FirstMessageText)}");
+            Console.WriteLine($"fetch 2: {await TryRead(FirstMessageText)}");
             break;
     }
 
     return 0;
 }
+
+void AddTheStartingRule(SurlServerOptions serverOptions)
+{
+    if (scenario == "late-rule")
+    {
+        return;
+    }
+
+    if (scenario == "bad-shape")
+    {
+        serverOptions.Faults.Add(SurlFault.ProtocolError("250 OK") with { Scheme = "imap", Command = "FETCH" });
+        return;
+    }
+
+    bool isForSelect = scenario == "select";
+    string command = isForSelect ? "SELECT" : "FETCH";
+    string reply = isForSelect ? "NO [UNAVAILABLE] store busy" : "NO [SERVERBUG] fetch failed";
+    serverOptions.Faults.Add(SurlFault.ProtocolError(reply) with { Scheme = "imap", Command = command, Times = 1 });
+}
+
+// The mail the app will fetch, put in the store with no client.
+async Task DeliverTheShippingNotice()
+{
+    byte[] shippingNotice =
+        "From: shop@example.com\r\nTo: ann@example.com\r\nSubject: Order 1042 has shipped\r\n\r\nYour order is on its way.\r\n"u8.ToArray();
+    await server.Mail.DeliverAsync("ann@example.com", shippingNotice, CancellationToken.None);
+}
+
+// The app's own loop: up to three tries, straight away.
+async Task FetchWithUpToThreeTries()
+{
+    for (int attempt = 1; attempt <= 3; attempt++)
+    {
+        string outcome = await TryRead(FirstMessageText);
+        Console.WriteLine($"try {attempt}: {outcome}");
+        if (!IsFailure(outcome))
+        {
+            return;
+        }
+    }
+}
+
+async Task<int> FetchOnceAndGiveUp()
+{
+    string outcome = await TryRead(FirstMessageText);
+    Console.WriteLine($"try 1: {outcome}");
+    IReadOnlyList<SurlMailboxInfo> mailboxes = await server.Mail.ListMailboxesAsync("ann@example.com");
+    Console.WriteLine($"messages: {mailboxes.Single().MessageCount}");
+    return IsFailure(outcome) ? 1 : 0;
+}
+
+async Task PrintTheServersReplies()
+{
+    await TryRead(FirstMessageText);
+    await WaitUntilEveryExchangeHasEnded();
+
+    string sentText = string.Concat(server.Exchanges.Select(exchange => Encoding.ASCII.GetString(exchange.Sent)));
+    IEnumerable<string> fetchReplies = sentText
+        .Split("\r\n")
+        .Where(line => Regex.IsMatch(line, "^A00[34] "));
+    foreach (string line in fetchReplies)
+    {
+        Console.WriteLine(line);
+    }
+}
+
+// The server records an exchange a moment after the client has its answer: look again until
+// every exchange that started has ended, for up to 10 s.
+async Task WaitUntilEveryExchangeHasEnded()
+{
+    DateTime deadline = DateTime.UtcNow.AddSeconds(10);
+    while (DateTime.UtcNow < deadline)
+    {
+        int startedCount = server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.ExchangeStarted }).Count;
+        int endedCount = server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded }).Count;
+        if (startedCount == endedCount)
+        {
+            return;
+        }
+
+        await Task.Delay(100);
+    }
+}
+
+async Task PrintTheServersLogOfTheFault()
+{
+    await TryRead(FirstMessageText);
+    IEnumerable<string> faultLines = serverLog
+        .ToString()
+        .Split('\n')
+        .Where(line => line.Contains("fault"));
+    foreach (string line in faultLines)
+    {
+        string withoutConnectionNumber = Regex.Replace(line.Trim(), @"^#\d+ ", "");
+        Console.WriteLine(withoutConnectionNumber);
+    }
+}
+
+async Task CountTheRulesUses()
+{
+    await TryRead(FirstMessageText);
+    await TryRead(FirstMessageText);
+    SurlFaultRule rule = server.Faults.List().Single();
+    Console.WriteLine($"rule {rule.Id} remaining: {rule.Remaining}");
+    int faultsApplied = server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.FaultApplied }).Count;
+    Console.WriteLine($"fault applied: {faultsApplied}");
+}
+
+async Task AddAndRemoveARuleDuringTheTest()
+{
+    Console.WriteLine($"before: {await TryRead(FirstMessageText)}");
+    SurlFault fetchFailure = SurlFault.ProtocolError("NO [SERVERBUG] fetch failed") with { Scheme = "imap", Command = "FETCH" };
+    string ruleId = server.Faults.Add(fetchFailure);
+    Console.WriteLine($"with the rule: {await TryRead(FirstMessageText)}");
+    Console.WriteLine($"with the rule again: {await TryRead(FirstMessageText)}");
+    Console.WriteLine($"removed {ruleId}: {server.Faults.Remove(ruleId)}");
+    Console.WriteLine($"after: {await TryRead(FirstMessageText)}");
+}
+
+static bool IsFailure(string outcome) => outcome.StartsWith("failed");
 
 // One IMAP read as ann, on a client of its own: a CurlClient keeps its session and its selected folder.
 async Task<string> Read(string path)
@@ -150,18 +225,19 @@ async Task<string> Read(string path)
     };
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await using Stream body = response.Body;
-    return (await new StreamReader(body).ReadToEndAsync()).Trim();
+    string text = await new StreamReader(body).ReadToEndAsync();
+    return text.Trim();
 }
 
 // The same, with a refusal turned into text: the exception type, curl's code and the message.
-async Task<string> Try(string path)
+async Task<string> TryRead(string path)
 {
     try
     {
         return await Read(path);
     }
-    catch (CurlException e)
+    catch (CurlException failure)
     {
-        return $"failed {(int)e.Code} {e.Code}: {e.Message}";
+        return $"failed {(int)failure.Code} {failure.Code}: {failure.Message}";
     }
 }

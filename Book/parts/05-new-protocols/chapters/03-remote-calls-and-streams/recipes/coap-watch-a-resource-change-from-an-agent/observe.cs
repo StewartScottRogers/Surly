@@ -14,78 +14,135 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string how = args.Length > 0 ? args[0] : "coap";
+string changeMethod = args.Length > 0 ? args[0] : "coap";
+bool shouldAllowUploads = changeMethod != "no-uploads";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // CoAP and HTTP over one store holding thermostat.txt; clients with no login may write.
-string[] options = how == "no-uploads" ? ["--allow-anonymous"] : ["--allow-anonymous", "--allow-uploads"];
+string[] serverArguments = shouldAllowUploads
+    ? ["--allow-anonymous", "--allow-uploads"]
+    : ["--allow-anonymous"];
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "coap://127.0.0.1:0", "http://127.0.0.1:0" },
-    ["arguments"] = options,
+    ["arguments"] = serverArguments,
     ["files"] = new Dictionary<string, string> { ["thermostat.txt"] = "setpoint=68" },
 });
-string id = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string coap = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()! + "thermostat.txt";
-string http = started.StructuredContent!.Value.GetProperty("bound_urls")[1].GetString()! + "thermostat.txt";
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+JsonElement boundUrls = startedServer.GetProperty("bound_urls");
+string coapUrl = boundUrls[0].GetString()! + "thermostat.txt";
+string httpUrl = boundUrls[1].GetString()! + "thermostat.txt";
 
 // The gateway: a curl call that observes for at most 6 seconds. It runs while the agent goes on.
-Task<CallToolResult> gateway = curl.CallToolAsync("curl", new Dictionary<string, object?>
+Task<CallToolResult> gatewayCall = curl.CallToolAsync("curl", new Dictionary<string, object?>
 {
-    ["args"] = new[] { "-s", "-m", "6", "--coap-observe", coap },
+    ["args"] = new[] { "-s", "-m", "6", "--coap-observe", coapUrl },
 }).AsTask();
 
-// The observer is registered once the server has answered its exchange; wait for that, a tenth of a second at a time.
-for (int tries = 0; !await Answered() && tries < 100; tries++)
-{
-    await Task.Delay(100);
-}
+await WaitUntilTheObserverIsRegistered();
 
 // The file is replaced, or deleted, by another client.
-if (how == "put_file")
+if (changeMethod == "put_file")
 {
-    CallToolResult put = await surl.CallToolAsync("put_file", new Dictionary<string, object?> { ["server_id"] = id, ["path"] = "/thermostat.txt", ["text"] = "setpoint=70" });
-    if (put.IsError == true) throw new InvalidOperationException("put_file failed");
-    Console.WriteLine("put_file done");
+    await ReplaceWithPutFile();
 }
 else
 {
-    string[] change = how switch
-    {
-        "http" => ["-s", "-S", "-T", "new.txt", "-w", "%{http_code}", http],
-        "delete" => ["-s", "-S", "-i", "-X", "DELETE", coap],
-        _ => ["-s", "-S", "-i", "-X", "PUT", "-d", "@new.txt", coap],
-    };
-    JsonElement changed = Answer(await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = change }));
-    Console.WriteLine($"change answered {changed.GetProperty("standardOutput").GetProperty("content").GetString()!.Split('\r', '\n')[0]}");
+    await ChangeWithCurl();
 }
 
 // What the gateway was sent, a line per representation, and how its curl ended.
-JsonElement seen = Answer(await gateway);
-Console.Write(seen.GetProperty("standardOutput").GetProperty("content").GetString());
-Console.WriteLine($"gateway exit {seen.GetProperty("exitCode").GetInt32()}");
+JsonElement gatewayAnswer = CurlAnswerOf(await gatewayCall);
+Console.Write(gatewayAnswer.GetProperty("standardOutput").GetProperty("content").GetString());
+Console.WriteLine($"gateway exit {gatewayAnswer.GetProperty("exitCode").GetInt32()}");
 return 0;
 
-// get_exchanges records what crossed the wire; the CoAP exchange has a sent chunk once the registration is answered.
-async Task<bool> Answered()
+async Task<McpClient> StartHost(string command, string rootVariable)
 {
-    CallToolResult got = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = id, ["scheme"] = "coap" });
-    return got.StructuredContent!.Value.GetProperty("exchanges").EnumerateArray()
-        .Any(e => e.GetProperty("chunks").EnumerateArray().Any(c => c.GetProperty("direction").GetString() == "sent"));
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+// The observer is registered once the server has answered its exchange; wait for that, a tenth of a second at a time.
+async Task WaitUntilTheObserverIsRegistered()
+{
+    for (int attempt = 0; attempt < 100; attempt++)
+    {
+        if (await HasTheServerAnsweredTheObserver())
+        {
+            return;
+        }
+
+        await Task.Delay(100);
+    }
+}
+
+// get_exchanges records what crossed the wire; the CoAP exchange has a sent chunk once the registration is answered.
+async Task<bool> HasTheServerAnsweredTheObserver()
+{
+    CallToolResult result = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["scheme"] = "coap",
+    });
+    return result.StructuredContent!.Value
+        .GetProperty("exchanges")
+        .EnumerateArray()
+        .Any(HasASentChunk);
+}
+
+static bool HasASentChunk(JsonElement exchange) =>
+    exchange
+        .GetProperty("chunks")
+        .EnumerateArray()
+        .Any(chunk => chunk.GetProperty("direction").GetString() == "sent");
+
+async Task ReplaceWithPutFile()
+{
+    CallToolResult result = await surl.CallToolAsync("put_file", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["path"] = "/thermostat.txt",
+        ["text"] = "setpoint=70",
+    });
+    if (result.IsError == true)
+    {
+        throw new InvalidOperationException("put_file failed");
+    }
+
+    Console.WriteLine("put_file done");
+}
+
+async Task ChangeWithCurl()
+{
+    string[] changeArguments = changeMethod switch
+    {
+        "http" => ["-s", "-S", "-T", "new.txt", "-w", "%{http_code}", httpUrl],
+        "delete" => ["-s", "-S", "-i", "-X", "DELETE", coapUrl],
+        _ => ["-s", "-S", "-i", "-X", "PUT", "-d", "@new.txt", coapUrl],
+    };
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
+    {
+        ["args"] = changeArguments,
+    });
+    string output = CurlAnswerOf(result).GetProperty("standardOutput").GetProperty("content").GetString()!;
+    string firstLine = output.Split('\r', '\n')[0];
+    Console.WriteLine($"change answered {firstLine}");
 }
 
 // curl-mcp answers in text, as JSON, also when curl's exit is not 0.
-static JsonElement Answer(CallToolResult result) =>
-    JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
+static JsonElement CurlAnswerOf(CallToolResult result)
+{
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerText).RootElement;
+}

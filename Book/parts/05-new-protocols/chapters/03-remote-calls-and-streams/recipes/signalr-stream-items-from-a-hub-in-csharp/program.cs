@@ -16,95 +16,117 @@ using System.Text;
 using System.Text.Json.Nodes;
 using Surl.Api;
 
-string which = args.Length > 0 ? args[0] : "count";
+// The hub protocol's message types, and the record separator that ends each message.
+const int InvocationMessage = 1;
+const int StreamItemMessage = 2;
+const int CompletionMessage = 3;
+const int StreamInvocationMessage = 4;
+const char RecordSeparator = '\u001e';
+const int CurlHttpReturnedError = 22;
+
+string scenario = args.Length > 0 ? args[0] : "count";
 
 // The hub, in-process, on a free port. AllowAnonymous is --allow-anonymous: without it negotiating is refused.
-var options = new SurlServerOptions { ListenUrls = { "signalr://127.0.0.1:0" }, AllowAnonymous = which != "refused" };
-await using var server = await SurlServer.StartAsync(options);
-string root = $"http://{server.BoundUrl.Host}:{server.BoundUrl.Port}/";
+var options = new SurlServerOptions
+{
+    ListenUrls = { "signalr://127.0.0.1:0" },
+    AllowAnonymous = scenario != "refused",
+};
+await using SurlServer server = await SurlServer.StartAsync(options);
+string hostAndPort = $"{server.BoundUrl.Host}:{server.BoundUrl.Port}";
 
 // Negotiate over HTTP: the hub answers a connection token, and the WebSocket opens with it.
 using var http = new HttpClient();
-HttpResponseMessage negotiated = await http.PostAsync($"{root}negotiate?negotiateVersion=1", null);
+HttpResponseMessage negotiated = await http.PostAsync($"http://{hostAndPort}/negotiate?negotiateVersion=1", null);
 if (negotiated.StatusCode != HttpStatusCode.OK)
 {
     Console.WriteLine($"negotiate: {(int)negotiated.StatusCode} {negotiated.ReasonPhrase}");
-    return 22;
+    return CurlHttpReturnedError;
 }
 
-string token = JsonNode.Parse(await negotiated.Content.ReadAsStringAsync())!["connectionToken"]!.GetValue<string>();
+string negotiateAnswer = await negotiated.Content.ReadAsStringAsync();
+string connectionToken = JsonNode.Parse(negotiateAnswer)!["connectionToken"]!.GetValue<string>();
 using var socket = new ClientWebSocket();
-await socket.ConnectAsync(new Uri($"ws://{server.BoundUrl.Host}:{server.BoundUrl.Port}/?id={token}"), CancellationToken.None);
+await socket.ConnectAsync(new Uri($"ws://{hostAndPort}/?id={connectionToken}"), CancellationToken.None);
 
 // Hub messages are JSON texts, each ended by the record separator, U+001E. The first, both ways, is the handshake.
-await Send("""{"protocol":"json","version":1}""");
-Console.WriteLine($"handshake: {await Receive()}");
+await SendHubMessage("""{"protocol":"json","version":1}""");
+Console.WriteLine($"handshake: {await ReceiveHubMessage()}");
 
-int exit = 0;
-switch (which)
+int exitCode = scenario switch
 {
-    case "empty":
-        exit = await Stream("Count", "[0]");
-        break;
-    case "unknown-method":
-        exit = await Stream("Shout");
-        break;
-    case "wrong-type":
-        exit = await Invoke("Count", "[3]");
-        exit = Math.Max(exit, await Stream("Echo", "[\"hi\"]"));
-        break;
-    case "invalid-argument":
-        exit = await Stream("Count", "[-1]");
-        break;
-    default:
-        exit = await Stream("Count", "[5]");
-        break;
-}
+    "empty" => await StreamFromTheHub("Count", "[0]"),
+    "unknown-method" => await StreamFromTheHub("Shout"),
+    "wrong-type" => await InvokeThenStream(),
+    "invalid-argument" => await StreamFromTheHub("Count", "[-1]"),
+    _ => await StreamFromTheHub("Count", "[5]"),
+};
 
 await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken.None);
-return exit;
+return exitCode;
+
+async Task<int> InvokeThenStream()
+{
+    int invokeExitCode = await InvokeOnTheHub("Count", "[3]");
+    int streamExitCode = await StreamFromTheHub("Echo", "[\"hi\"]");
+    return Math.Max(invokeExitCode, streamExitCode);
+}
 
 // A stream invocation, type 4: the hub answers one message of type 2 per item, then a completion, type 3.
-async Task<int> Stream(string target, string arguments = "[]") => await Call(4, target, arguments);
+async Task<int> StreamFromTheHub(string target, string hubArguments = "[]") =>
+    await CallTheHub(StreamInvocationMessage, target, hubArguments);
 
 // An ordinary invocation, type 1.
-async Task<int> Invoke(string target, string arguments = "[]") => await Call(1, target, arguments);
+async Task<int> InvokeOnTheHub(string target, string hubArguments = "[]") =>
+    await CallTheHub(InvocationMessage, target, hubArguments);
 
-async Task<int> Call(int type, string target, string arguments)
+async Task<int> CallTheHub(int messageType, string target, string hubArguments)
 {
-    await Send($$"""{"type":{{type}},"invocationId":"1","target":"{{target}}","arguments":{{arguments}}}""");
-    int items = 0;
+    await SendHubMessage($$"""{"type":{{messageType}},"invocationId":"1","target":"{{target}}","arguments":{{hubArguments}}}""");
+    int itemCount = 0;
     while (true)
     {
-        JsonNode message = JsonNode.Parse(await Receive())!;
-        switch (message["type"]!.GetValue<int>())
+        JsonNode message = JsonNode.Parse(await ReceiveHubMessage())!;
+        int answerType = message["type"]!.GetValue<int>();
+        if (answerType == StreamItemMessage)
         {
-            case 2:
-                items++;
-                Console.WriteLine($"{target}: item {message["item"]}");
-                break;
-            case 3 when message["error"] is JsonNode error:
-                Console.WriteLine($"{target}: error after {items} items: {error}");
-                return 22;
-            case 3:
-                Console.WriteLine($"{target}: completed after {items} items");
-                return 0;
+            itemCount++;
+            Console.WriteLine($"{target}: item {message["item"]}");
+            continue;
         }
+
+        if (answerType != CompletionMessage)
+        {
+            continue;
+        }
+
+        if (message["error"] is JsonNode error)
+        {
+            Console.WriteLine($"{target}: error after {itemCount} items: {error}");
+            return CurlHttpReturnedError;
+        }
+
+        Console.WriteLine($"{target}: completed after {itemCount} items");
+        return 0;
     }
 }
 
-async Task Send(string json) =>
-    await socket.SendAsync(Encoding.UTF8.GetBytes(json + "\u001e"), WebSocketMessageType.Text, true, CancellationToken.None);
+async Task SendHubMessage(string json)
+{
+    byte[] framed = Encoding.UTF8.GetBytes(json + RecordSeparator);
+    await socket.SendAsync(framed, WebSocketMessageType.Text, true, CancellationToken.None);
+}
 
 // One hub message: the text of one WebSocket message, without its record separator. Pings, type 6, are skipped.
-async Task<string> Receive()
+async Task<string> ReceiveHubMessage()
 {
     var buffer = new byte[4096];
     while (true)
     {
-        WebSocketReceiveResult result = await socket.ReceiveAsync(buffer, CancellationToken.None);
-        string text = Encoding.UTF8.GetString(buffer, 0, result.Count).TrimEnd('\u001e');
-        if (!text.Contains("\"type\":6"))
+        WebSocketReceiveResult received = await socket.ReceiveAsync(buffer, CancellationToken.None);
+        string text = Encoding.UTF8.GetString(buffer, 0, received.Count).TrimEnd(RecordSeparator);
+        bool isAPing = text.Contains("\"type\":6");
+        if (!isAPing)
         {
             return text;
         }

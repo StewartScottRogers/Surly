@@ -5,6 +5,7 @@
 // Run: dotnet run fetch.cs -- <url> <seconds> [quiet]
 #:package Surly.Libcurl@0.4.0-preview.13
 
+using System.Diagnostics;
 using Curl.Api.Callbacks;
 using Curl.Api.Codes;
 using Libcurl.Easy;
@@ -18,55 +19,62 @@ if (args.Length < 2)
     return 2;
 }
 
-long limit = long.Parse(args[1]);                                        // long limit = atol(argv[2]): seconds; 0 is no limit
-bool quiet = args.Length > 2 && args[2] == "quiet";                      // "quiet" leaves CURLOPT_NOPROGRESS at its default, 1
-long received = 0;
-long calls = 0;
-System.Diagnostics.Stopwatch start = new();                              // time_t start
+string url = args[0];
+long timeLimitSeconds = long.Parse(args[1]);                            // long limit = atol(argv[2]): 0 is no limit
+bool isQuiet = args.Length > 2 && args[2] == "quiet";                    // "quiet" leaves CURLOPT_NOPROGRESS at its default, 1
+long bytesReceived = 0;
+long progressCallCount = 0;
+var downloadClock = new Stopwatch();                                     // time_t start
 
 await using CurlLibrary library = CurlGlobal.Init(CurlGlobalFlags.Default); // curl_global_init(CURL_GLOBAL_DEFAULT)
 using CurlEasy curl = library.EasyInit();                               // curl = curl_easy_init()
 
 // static size_t write_cb(char *data, size_t size, size_t nmemb, void *userdata): count and drop
-WriteCallback write = data =>
+WriteCallback countAndDrop = data =>
 {
-    received += data.Length;
+    bytesReceived += data.Length;
     return data.Length;
 };
 
 // static int xferinfo(void *p, curl_off_t dltotal, curl_off_t dlnow, curl_off_t ultotal, curl_off_t ulnow)
-TransferInfoCallback xferinfo = (dltotal, dlnow, ultotal, ulnow) =>
+TransferInfoCallback giveUpWhenTooSlow = (downloadTotal, downloadedNow, uploadTotal, uploadedNow) =>
 {
-    calls++;
-    long elapsed = (long)start.Elapsed.TotalSeconds;                     // time_t elapsed = time(NULL) - start
-    if (limit > 0 && elapsed > limit && (dltotal == 0 || dlnow < dltotal))
+    progressCallCount++;
+    long elapsedSeconds = (long)downloadClock.Elapsed.TotalSeconds;     // time_t elapsed = time(NULL) - start
+
+    bool hasTimeLimit = timeLimitSeconds > 0;
+    bool isOverTimeLimit = elapsedSeconds > timeLimitSeconds;
+    bool isDownloadUnfinished = downloadTotal == 0 || downloadedNow < downloadTotal;
+    if (hasTimeLimit && isOverTimeLimit && isDownloadUnfinished)
     {
-        Console.WriteLine($"giving up after {elapsed} s with {dlnow} of {dltotal} bytes"); // printf(...)
+        Console.WriteLine($"giving up after {elapsedSeconds} s with {downloadedNow} of {downloadTotal} bytes"); // printf(...)
         return 1;                                                        // non-zero: abort the transfer
     }
 
     return 0;
 };
 
-curl.SetOption(CurlOption.Url, args[0]);                                 // curl_easy_setopt(curl, CURLOPT_URL, argv[1])
-curl.SetOption(CurlOption.Writefunction, write);                         // CURLOPT_WRITEFUNCTION, write_cb
-curl.SetOption(CurlOption.Xferinfofunction, xferinfo);                   // CURLOPT_XFERINFOFUNCTION, xferinfo
-if (!quiet)
+curl.SetOption(CurlOption.Url, url);                                     // curl_easy_setopt(curl, CURLOPT_URL, argv[1])
+curl.SetOption(CurlOption.Writefunction, countAndDrop);                  // CURLOPT_WRITEFUNCTION, write_cb
+curl.SetOption(CurlOption.Xferinfofunction, giveUpWhenTooSlow);          // CURLOPT_XFERINFOFUNCTION, xferinfo
+if (!isQuiet)
 {
     curl.SetOption(CurlOption.Noprogress, 0L);                           // CURLOPT_NOPROGRESS, 0L: call xferinfo
 }
 
-start.Start();                                                           // start = time(NULL)
-CurlCode res = curl.Perform();                                           // res = curl_easy_perform(curl)
-if (res != CurlCode.Ok)
+downloadClock.Start();                                                   // start = time(NULL)
+CurlCode result = curl.Perform();                                        // res = curl_easy_perform(curl)
+if (result == CurlCode.Ok)
 {
-    // fprintf(stderr, "curl_easy_perform() failed: %s\n", curl_easy_strerror(res))
-    Console.Error.WriteLine($"curl_easy_perform() failed: {CurlErrorText.Easy(res)}");
+    Console.WriteLine($"received {bytesReceived} bytes");
 }
 else
 {
-    Console.WriteLine($"received {received} bytes");
+    // fprintf(stderr, "curl_easy_perform() failed: %s\n", curl_easy_strerror(res))
+    Console.Error.WriteLine($"curl_easy_perform() failed: {CurlErrorText.Easy(result)}");
 }
 
-Console.WriteLine(calls > 0 ? "progress callback called" : "progress callback never called");
-return (int)res;                                                         // curl_easy_cleanup and curl_global_cleanup run as the usings end
+bool wasProgressCallbackCalled = progressCallCount > 0;
+string progressReport = wasProgressCallbackCalled ? "progress callback called" : "progress callback never called";
+Console.WriteLine(progressReport);
+return (int)result;                                                      // curl_easy_cleanup and curl_global_cleanup run as the usings end

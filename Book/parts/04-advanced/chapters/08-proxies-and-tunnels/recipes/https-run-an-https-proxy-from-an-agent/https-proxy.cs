@@ -17,30 +17,17 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "fetch";
+string scenario = args.Length > 0 ? args[0] : "fetch";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
-var hello = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" };
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+var helloFile = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" };
 
-if (which == "no-certificate")
+if (scenario == "no-certificate")
 {
-    CallToolResult refused = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
-    {
-        ["listen_urls"] = new[] { "http://127.0.0.1:0" }, ["arguments"] = new[] { "--proxy", "https://127.0.0.1:0" },
-    });
-    JsonElement why = refused.StructuredContent!.Value;
-    Console.WriteLine($"tool error: {(refused.IsError == true ? "yes" : "no")}, exit_code {why.GetProperty("exit_code")} {why.GetProperty("exit_code_name")}: {why.GetProperty("lines")[0]}");
+    await StartProxyWithoutCertificate();
     return 0;
 }
 
@@ -49,61 +36,150 @@ CallToolResult proxyStarted = await surl.CallToolAsync("start_server", new Dicti
 {
     ["listen_urls"] = new[] { "http://127.0.0.1:0" },
     ["arguments"] = new[] { "--proxy", "https://127.0.0.1:0", "--cert", "proxy.pem", "--key", "proxy.key" },
-    ["files"] = hello,
+    ["files"] = helloFile,
 });
 JsonElement proxyServer = proxyStarted.StructuredContent!.Value;
-string plainOrigin = proxyServer.GetProperty("bound_urls")[0].GetString()!;
-string proxy = proxyServer.GetProperty("bound_urls")[1].GetString()!;
+string plainOriginUrl = proxyServer.GetProperty("bound_urls")[0].GetString()!;
+string proxyUrl = proxyServer.GetProperty("bound_urls")[1].GetString()!;
 
 // The https origin, with a certificate of its own.
 CallToolResult originStarted = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "https://127.0.0.1:0" },
     ["arguments"] = new[] { "--cert", "origin.pem", "--key", "origin.key" },
-    ["files"] = hello,
+    ["files"] = helloFile,
 });
-string secureOrigin = originStarted.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+string secureOriginUrl = originStarted.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
 
-if (which == "proxy-unchecked")
+if (scenario == "proxy-unchecked")
 {
-    // transfer has no field for --proxy-insecure: the curl tool takes curl's own words.
+    await FetchWithProxyCheckSkipped();
+    return 0;
+}
+
+CallToolResult fetched = await curl.CallToolAsync("transfer", TransferFields());
+Console.WriteLine(DescribeTransfer(fetched));
+
+if (scenario == "seen")
+{
+    await ShowWhatTheProxyReceived();
+}
+
+return 0;
+
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+async Task StartProxyWithoutCertificate()
+{
+    CallToolResult refused = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "http://127.0.0.1:0" },
+        ["arguments"] = new[] { "--proxy", "https://127.0.0.1:0" },
+    });
+    JsonElement refusal = refused.StructuredContent!.Value;
+    string toolError = refused.IsError == true ? "yes" : "no";
+    Console.WriteLine($"tool error: {toolError}, exit_code {refusal.GetProperty("exit_code")} {refusal.GetProperty("exit_code_name")}: {refusal.GetProperty("lines")[0]}");
+}
+
+// transfer has no field for --proxy-insecure: the curl tool takes curl's own words.
+async Task FetchWithProxyCheckSkipped()
+{
     CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
-        ["args"] = new[] { "-sS", "--max-time", "20", "--proxy-insecure", "--cacert", "origin.pem", "-x", proxy, secureOrigin + "hello.txt" },
+        ["args"] = new[] { "-sS", "--max-time", "20", "--proxy-insecure", "--cacert", "origin.pem", "-x", proxyUrl, secureOriginUrl + "hello.txt" },
     });
-    JsonElement run = JsonDocument.Parse(ran.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    Console.WriteLine($"curl tool: exitCode {run.GetProperty("exitCode")}, {run.GetProperty("standardOutput").GetProperty("content").GetString()!.TrimEnd()}");
-    return 0;
+    JsonElement run = ParseTextAnswer(ran);
+    string standardOutput = run.GetProperty("standardOutput").GetProperty("content").GetString()!;
+    Console.WriteLine($"curl tool: exitCode {run.GetProperty("exitCode")}, {standardOutput.TrimEnd()}");
 }
 
 // curl-mcp transfer: proxyCaFile checks the proxy (--proxy-cacert), caFile the origin (--cacert),
 // insecure skips the origin's check only (-k).
-var fields = new Dictionary<string, object?> { ["proxy"] = proxy, ["timeoutSeconds"] = 20, ["url"] = plainOrigin + "hello.txt" };
-switch (which)
+Dictionary<string, object?> TransferFields()
 {
-    case "fetch" or "seen": fields["proxyCaFile"] = "proxy.pem"; break;
-    case "origin-trust": fields["caFile"] = "proxy.pem"; break;
-    case "both": fields["proxyCaFile"] = "proxy.pem"; fields["caFile"] = "origin.pem"; fields["url"] = secureOrigin + "hello.txt"; break;
-    case "swapped": fields["proxyCaFile"] = "origin.pem"; fields["caFile"] = "proxy.pem"; fields["url"] = secureOrigin + "hello.txt"; break;
-    case "origin-unchecked": fields["insecure"] = true; fields["url"] = secureOrigin + "hello.txt"; break;
-}
-CallToolResult fetched = await curl.CallToolAsync("transfer", fields);
-JsonElement answer = JsonDocument.Parse(fetched.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-JsonElement failure = answer.GetProperty("failure");
-Console.WriteLine(failure.ValueKind == JsonValueKind.Null
-    ? $"transfer: statusCode {answer.GetProperty("statusCode")}, {answer.GetProperty("body").GetProperty("content").GetString()!.TrimEnd()}"
-    : $"transfer: exitCode {failure.GetProperty("exitCode")}, tool error: {(fetched.IsError == true ? "yes" : "no")}");
+    bool isSecureOrigin = scenario is "both" or "swapped" or "origin-unchecked";
+    string originUrl = isSecureOrigin ? secureOriginUrl : plainOriginUrl;
+    var fields = new Dictionary<string, object?>
+    {
+        ["proxy"] = proxyUrl,
+        ["timeoutSeconds"] = 20,
+        ["url"] = originUrl + "hello.txt",
+    };
+    switch (scenario)
+    {
+        case "fetch" or "seen":
+            fields["proxyCaFile"] = "proxy.pem";
+            break;
+        case "origin-trust":
+            fields["caFile"] = "proxy.pem";
+            break;
+        case "both":
+            fields["proxyCaFile"] = "proxy.pem";
+            fields["caFile"] = "origin.pem";
+            break;
+        case "swapped":
+            fields["proxyCaFile"] = "origin.pem";
+            fields["caFile"] = "proxy.pem";
+            break;
+        case "origin-unchecked":
+            fields["insecure"] = true;
+            break;
+    }
 
-if (which == "seen")
+    return fields;
+}
+
+string DescribeTransfer(CallToolResult transferResult)
 {
-    // surl-mcp get_exchanges on the proxy's listen URL: the request it decrypted, as text.
+    JsonElement answer = ParseTextAnswer(transferResult);
+    JsonElement failure = answer.GetProperty("failure");
+    bool hasFailed = failure.ValueKind != JsonValueKind.Null;
+    if (hasFailed)
+    {
+        string toolError = transferResult.IsError == true ? "yes" : "no";
+        return $"transfer: exitCode {failure.GetProperty("exitCode")}, tool error: {toolError}";
+    }
+
+    string body = answer.GetProperty("body").GetProperty("content").GetString()!.TrimEnd();
+    return $"transfer: statusCode {answer.GetProperty("statusCode")}, {body}";
+}
+
+// surl-mcp get_exchanges on the proxy's listen URL: the request it decrypted, as text.
+async Task ShowWhatTheProxyReceived()
+{
     CallToolResult exchanges = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
     {
-        ["server_id"] = proxyServer.GetProperty("server_id").GetString(), ["listen_url"] = proxy,
+        ["server_id"] = proxyServer.GetProperty("server_id").GetString(),
+        ["listen_url"] = proxyUrl,
     });
-    JsonElement head = exchanges.StructuredContent!.Value.GetProperty("exchanges").EnumerateArray()
-        .SelectMany(x => x.GetProperty("chunks").EnumerateArray())
-        .First(c => c.GetProperty("direction").GetString() == "received" && c.GetProperty("encoding").GetString() == "text");
-    Console.WriteLine($"the proxy received: {head.GetProperty("data").GetString()!.Split("\r\n")[0]}");
+    JsonElement firstReceivedText = exchanges.StructuredContent!.Value
+        .GetProperty("exchanges")
+        .EnumerateArray()
+        .SelectMany(exchange => exchange.GetProperty("chunks").EnumerateArray())
+        .First(IsReceivedText);
+    string requestLine = firstReceivedText.GetProperty("data").GetString()!.Split("\r\n")[0];
+    Console.WriteLine($"the proxy received: {requestLine}");
 }
-return 0;
+
+static bool IsReceivedText(JsonElement chunk)
+{
+    bool isReceived = chunk.GetProperty("direction").GetString() == "received";
+    bool isText = chunk.GetProperty("encoding").GetString() == "text";
+    return isReceived && isText;
+}
+
+// curl-mcp answers in text, as JSON.
+static JsonElement ParseTextAnswer(CallToolResult result)
+{
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerText).RootElement;
+}

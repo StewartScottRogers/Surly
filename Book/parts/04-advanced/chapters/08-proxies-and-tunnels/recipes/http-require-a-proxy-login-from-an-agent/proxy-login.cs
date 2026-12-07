@@ -17,104 +17,183 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "fetch";
+string scenario = args.Length > 0 ? args[0] : "fetch";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // One server: the origin with account web, an http and an https proxy sharing proxy account app.
-List<string> arguments = ["--user", "web:site-pw", "--proxy", "http://127.0.0.1:0", "--proxy", "https://127.0.0.1:0",
-    "--cert", "server.pem", "--key", "server.key", "-U", "app:proxy-pw"];
-if (which == "plaintext") arguments.Add("--allow-plaintext-auth");
+List<string> surlArguments =
+[
+    "--user", "web:site-pw",
+    "--proxy", "http://127.0.0.1:0",
+    "--proxy", "https://127.0.0.1:0",
+    "--cert", "server.pem", "--key", "server.key",
+    "-U", "app:proxy-pw",
+];
+if (scenario == "plaintext")
+{
+    surlArguments.Add("--allow-plaintext-auth");
+}
+
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "http://127.0.0.1:0" },
-    ["arguments"] = arguments,
+    ["arguments"] = surlArguments,
     ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" },
 });
-JsonElement server = started.StructuredContent!.Value;
-string serverId = server.GetProperty("server_id").GetString()!;
-string origin = server.GetProperty("bound_urls")[0].GetString()!;
-string httpProxy = server.GetProperty("bound_urls")[1].GetString()!;
-string httpsProxy = server.GetProperty("bound_urls")[2].GetString()!;
-string file = origin + "hello.txt";
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+JsonElement boundUrls = startedServer.GetProperty("bound_urls");
+string originUrl = boundUrls[0].GetString()!;
+string httpProxyUrl = boundUrls[1].GetString()!;
+string httpsProxyUrl = boundUrls[2].GetString()!;
+string fileUrl = originUrl + "hello.txt";
+
+switch (scenario)
+{
+    case "fetch":
+        Console.WriteLine(await RunCurl("-s", "-x", httpProxyUrl, "--proxy-digest", "-U", "app:proxy-pw", "--digest", "-u", "web:site-pw", fileUrl));
+        break;
+    case "no-login":
+        await TransferThroughProxy(httpProxyUrl);
+        break;
+    case "basic-http":
+        // transfer has a proxy field but no proxy login: a user and password in the proxy URL go as Basic.
+        await TransferThroughProxy(httpProxyUrl.Replace("http://", "http://app:proxy-pw@"));
+        break;
+    case "wrong":
+        Console.WriteLine(await RunCurl("-s", "-o", "out.txt", "-w", "%{http_code}", "-x", httpProxyUrl, "--proxy-digest", "-U", "app:guess", "--digest", "-u", "web:site-pw", fileUrl));
+        break;
+    case "https-offers":
+        await ShowWhatTheHttpsProxyOffers();
+        break;
+    case "basic-https":
+        Console.WriteLine(await RunCurl("-s", "--proxy-cacert", "server.pem", "-x", httpsProxyUrl, "-U", "app:proxy-pw", "--digest", "-u", "web:site-pw", fileUrl));
+        break;
+    case "plaintext":
+        Console.WriteLine(startedServer.GetProperty("log_lines")[0].GetString());
+        Console.WriteLine(await RunCurl("-s", "-x", httpProxyUrl, "-U", "app:proxy-pw", "--digest", "-u", "web:site-pw", fileUrl));
+        break;
+    case "swapped":
+        await ShowSwappedAccounts();
+        break;
+    case "events":
+        await RunCurl("-s", "-o", "out.txt", "-x", httpProxyUrl, "--proxy-digest", "-U", "app:proxy-pw", "--digest", "-u", "web:site-pw", fileUrl);
+        await ShowJudgedLogins("proxy", httpProxyUrl);
+        await ShowJudgedLogins("origin", originUrl);
+        break;
+}
+
+return 0;
+
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
 
 // The curl tool takes curl's own words and answers in text, as JSON: the exit code and standard output.
-async Task<string> Curl(params string[] words)
+async Task<string> RunCurl(params string[] curlWords)
 {
-    CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = words });
-    JsonElement run = JsonDocument.Parse(ran.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    return $"exitCode {run.GetProperty("exitCode")}: {run.GetProperty("standardOutput").GetProperty("content").GetString()!.TrimEnd()}";
+    CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlWords });
+    JsonElement run = ParseTextAnswer(ran);
+    string standardOutput = run.GetProperty("standardOutput").GetProperty("content").GetString()!;
+    return $"exitCode {run.GetProperty("exitCode")}: {standardOutput.TrimEnd()}";
+}
+
+async Task TransferThroughProxy(string proxyUrl)
+{
+    CallToolResult fetched = await curl.CallToolAsync("transfer", new Dictionary<string, object?>
+    {
+        ["url"] = fileUrl,
+        ["proxy"] = proxyUrl,
+    });
+    JsonElement answer = ParseTextAnswer(fetched);
+    string toolError = fetched.IsError == true ? "yes" : "no";
+    Console.WriteLine($"statusCode: {answer.GetProperty("statusCode")}, failure: {answer.GetProperty("failure").GetRawText()}, tool error: {toolError}");
+
+    IEnumerable<string> offers = answer
+        .GetProperty("headers")
+        .EnumerateArray()
+        .Where(header => header.GetProperty("name").GetString() == "Proxy-Authenticate")
+        .Select(header => DescribeOffer(header.GetProperty("value").GetString()!));
+    foreach (string offer in offers)
+    {
+        Console.WriteLine($"offers: {offer}");
+    }
+}
+
+// -D - puts the answer's headers in standard output; --proxy-cacert trusts the proxy's certificate.
+async Task ShowWhatTheHttpsProxyOffers()
+{
+    const string challengePrefix = "Proxy-Authenticate: ";
+    string curlAnswer = await RunCurl("-s", "-o", "out.txt", "-D", "-", "--proxy-cacert", "server.pem", "-x", httpsProxyUrl, fileUrl);
+    string[] headerLines = curlAnswer.Split("\r\n");
+    Console.WriteLine(headerLines[0]);
+
+    IEnumerable<string> challenges = headerLines
+        .Where(line => line.StartsWith(challengePrefix))
+        .Select(line => line[challengePrefix.Length..]);
+    foreach (string challenge in challenges)
+    {
+        Console.WriteLine($"offers: {DescribeOffer(challenge)}");
+    }
+}
+
+async Task ShowSwappedAccounts()
+{
+    string originAccountAtProxy = await RunCurl("-s", "-o", "out.txt", "-w", "%{http_code}", "-x", httpProxyUrl, "--proxy-digest", "-U", "web:site-pw", "--digest", "-u", "web:site-pw", fileUrl);
+    Console.WriteLine("origin account at the proxy: " + originAccountAtProxy);
+
+    string proxyAccountAtOrigin = await RunCurl("-s", "-o", "out.txt", "-w", "%{http_code}", "-x", httpProxyUrl, "--proxy-digest", "-U", "app:proxy-pw", "--digest", "-u", "app:proxy-pw", fileUrl);
+    Console.WriteLine("proxy account at the origin: " + proxyAccountAtOrigin);
+}
+
+// surl-mcp get_events: the login_judged events one listener kept.
+async Task ShowJudgedLogins(string listenerName, string listenUrl)
+{
+    CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "login_judged" },
+        ["listen_url"] = listenUrl,
+    });
+    JsonElement judgedLogins = events.StructuredContent!.Value.GetProperty("events");
+    foreach (JsonElement judgedLogin in judgedLogins.EnumerateArray())
+    {
+        string mechanism = judgedLogin.GetProperty("mechanism").GetString()!;
+        string account = judgedLogin.GetProperty("account").GetString()!;
+        string verdict = judgedLogin.GetProperty("is_accepted").GetBoolean() ? "accepted" : "refused";
+        Console.WriteLine($"{listenerName}: {mechanism} {account} {verdict}");
+    }
 }
 
 // "Digest realm=..., algorithm=SHA-256, ..." becomes "Digest SHA-256"; "Basic realm=..." becomes "Basic".
-static string Offer(string value)
+static string DescribeOffer(string challenge)
 {
-    int at = value.IndexOf("algorithm=");
-    return value.Split(' ')[0] + (at < 0 ? "" : " " + value[(at + 10)..].Split(',')[0]);
+    const string algorithmMarker = "algorithm=";
+    string authenticationScheme = challenge.Split(' ')[0];
+    int algorithmPosition = challenge.IndexOf(algorithmMarker);
+    if (algorithmPosition < 0)
+    {
+        return authenticationScheme;
+    }
+
+    string algorithm = challenge[(algorithmPosition + algorithmMarker.Length)..].Split(',')[0];
+    return $"{authenticationScheme} {algorithm}";
 }
 
-switch (which)
+// curl-mcp answers in text, as JSON.
+static JsonElement ParseTextAnswer(CallToolResult result)
 {
-    case "fetch":
-        Console.WriteLine(await Curl("-s", "-x", httpProxy, "--proxy-digest", "-U", "app:proxy-pw", "--digest", "-u", "web:site-pw", file));
-        break;
-    case "no-login":
-    case "basic-http":
-    {
-        // transfer has a proxy field but no proxy login: a user and password in the proxy URL go as Basic.
-        string proxy = which == "no-login" ? httpProxy : httpProxy.Replace("http://", "http://app:proxy-pw@");
-        CallToolResult fetched = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = file, ["proxy"] = proxy });
-        JsonElement answer = JsonDocument.Parse(fetched.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-        Console.WriteLine($"statusCode: {answer.GetProperty("statusCode")}, failure: {answer.GetProperty("failure").GetRawText()}, tool error: {(fetched.IsError == true ? "yes" : "no")}");
-        foreach (JsonElement h in answer.GetProperty("headers").EnumerateArray().Where(h => h.GetProperty("name").GetString() == "Proxy-Authenticate"))
-            Console.WriteLine($"offers: {Offer(h.GetProperty("value").GetString()!)}");
-        break;
-    }
-    case "wrong":
-        Console.WriteLine(await Curl("-s", "-o", "out.txt", "-w", "%{http_code}", "-x", httpProxy, "--proxy-digest", "-U", "app:guess", "--digest", "-u", "web:site-pw", file));
-        break;
-    case "https-offers":
-    {
-        // -D - puts the answer's headers in standard output; --proxy-cacert trusts the proxy's certificate.
-        string head = await Curl("-s", "-o", "out.txt", "-D", "-", "--proxy-cacert", "server.pem", "-x", httpsProxy, file);
-        Console.WriteLine(head.Split("\r\n")[0]);
-        foreach (string line in head.Split("\r\n").Where(l => l.StartsWith("Proxy-Authenticate: ")))
-            Console.WriteLine($"offers: {Offer(line["Proxy-Authenticate: ".Length..])}");
-        break;
-    }
-    case "basic-https":
-        Console.WriteLine(await Curl("-s", "--proxy-cacert", "server.pem", "-x", httpsProxy, "-U", "app:proxy-pw", "--digest", "-u", "web:site-pw", file));
-        break;
-    case "plaintext":
-        Console.WriteLine(server.GetProperty("log_lines")[0].GetString());
-        Console.WriteLine(await Curl("-s", "-x", httpProxy, "-U", "app:proxy-pw", "--digest", "-u", "web:site-pw", file));
-        break;
-    case "swapped":
-        Console.WriteLine("origin account at the proxy: " + await Curl("-s", "-o", "out.txt", "-w", "%{http_code}", "-x", httpProxy, "--proxy-digest", "-U", "web:site-pw", "--digest", "-u", "web:site-pw", file));
-        Console.WriteLine("proxy account at the origin: " + await Curl("-s", "-o", "out.txt", "-w", "%{http_code}", "-x", httpProxy, "--proxy-digest", "-U", "app:proxy-pw", "--digest", "-u", "app:proxy-pw", file));
-        break;
-    case "events":
-        await Curl("-s", "-o", "out.txt", "-x", httpProxy, "--proxy-digest", "-U", "app:proxy-pw", "--digest", "-u", "web:site-pw", file);
-        foreach (var (name, listener) in new[] { ("proxy", httpProxy), ("origin", origin) })
-        {
-            CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
-            {
-                ["server_id"] = serverId, ["kinds"] = new[] { "login_judged" }, ["listen_url"] = listener,
-            });
-            foreach (JsonElement e in events.StructuredContent!.Value.GetProperty("events").EnumerateArray())
-                Console.WriteLine($"{name}: {e.GetProperty("mechanism").GetString()} {e.GetProperty("account").GetString()} {(e.GetProperty("is_accepted").GetBoolean() ? "accepted" : "refused")}");
-        }
-        break;
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerText).RootElement;
 }
-return 0;

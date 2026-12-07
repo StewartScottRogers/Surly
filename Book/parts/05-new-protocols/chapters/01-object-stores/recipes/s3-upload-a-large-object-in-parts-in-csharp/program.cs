@@ -10,12 +10,17 @@
 #:package Surly.Surl.Api@0.1.17
 #:package Surly.Curl.Api@0.4.0-preview.13
 
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using Curl.Api;
 using Surl.Api;
 
-string which = args.Length > 0 ? args[0] : "upload";
+const string BucketUrl = "https://backups.s3.us-east-1.amazonaws.com/";
+const int FiveMebibytes = 5 * 1024 * 1024;
+
+string scenario = args.Length > 0 ? args[0] : "upload";
+bool isOverTheLimit = scenario is "huge" or "single";
 
 // The bucket backups, empty, taking signed uploads of at most 12 MiB (12,582,912 bytes).
 var options = new SurlServerOptions
@@ -32,63 +37,99 @@ await using SurlServer server = await SurlServer.StartAsync(options);
 
 // Each request goes to the bucket's own host name at the local port, signed with SigV4.
 await using CurlClient client = CurlClient.Create(new CurlClientOptions { Timeout = TimeSpan.FromSeconds(60) });
-var network = new CurlNetworkOptions { ConnectTo = [$"::127.0.0.1:{server.BoundUrl.Port}"] };
-var trust = new CurlTlsOptions { Origin = new CurlTlsPeerOptions { CertificateAuthorityBlob = File.ReadAllBytes("server.pem") } };
-var signing = new CurlAuthenticationOptions { UserName = "AKIAIOSFODNN7EXAMPLE", Password = "s3cret", AwsSigV4 = "aws:amz:us-east-1:s3" };
-const string Url = "https://backups.s3.us-east-1.amazonaws.com/";
+var toTheLocalServer = new CurlNetworkOptions { ConnectTo = [$"::127.0.0.1:{server.BoundUrl.Port}"] };
+var trustTheServerCertificate = new CurlTlsOptions
+{
+    Origin = new CurlTlsPeerOptions { CertificateAuthorityBlob = File.ReadAllBytes("server.pem") },
+};
+var sigV4Signing = new CurlAuthenticationOptions
+{
+    UserName = "AKIAIOSFODNN7EXAMPLE",
+    Password = "s3cret",
+    AwsSigV4 = "aws:amz:us-east-1:s3",
+};
 
-byte[] file = System.Security.Cryptography.RandomNumberGenerator.GetBytes(which is "huge" or "single" ? 13_000_000 : 11_000_000);
+byte[] file = RandomNumberGenerator.GetBytes(isOverTheLimit ? 13_000_000 : 11_000_000);
 
-if (which == "single")
+if (scenario == "single")
 {
     (int status, string body, _) = await Send(HttpMethod.Put, "huge.tar", file);
-    Console.WriteLine($"put: {status} {Code(body)}");
+    Console.WriteLine($"put: {status} {ErrorCode(body)}");
     return 0;
 }
 
-string key = which == "huge" ? "huge.tar" : "backup.tar";
-bool stored = await UploadInParts(key, file, which == "small" ? 1_000_000 : 5 * 1024 * 1024);
-if (stored)
+string objectKey = scenario == "huge" ? "huge.tar" : "backup.tar";
+int partSize = scenario == "small" ? 1_000_000 : FiveMebibytes;
+bool isStored = await UploadInParts(objectKey, file, partSize);
+if (isStored)
 {
-    // Read back from the server's store, not over S3.
-    SurlFileContents kept = await server.Files.ReadAsync($"/backups/{key}");
-    Console.WriteLine($"stored: {kept.Bytes.Length} bytes, same as the file: {kept.Bytes.Span.SequenceEqual(file)}");
+    await ShowTheStoredObject(objectKey);
 }
 else
 {
-    SurlFolderPage page = await server.Files.ListAsync("/backups");
-    Console.WriteLine($"bucket holds: {string.Join(", ", page.Entries.Select(e => e.Name).Where(n => n != ".keep").DefaultIfEmpty("nothing"))}");
+    await ShowWhatTheBucketHolds();
 }
 
 return 0;
 
-// The app's uploader: start, one put per part, complete with each part's number and ETag. When a part
-// or the completion is refused it aborts the upload; it does not check the answer to the start.
-async Task<bool> UploadInParts(string key, byte[] data, int partSize)
+// Read back from the server's store, not over S3.
+async Task ShowTheStoredObject(string key)
 {
-    (int status, string body, _) = await Send(HttpMethod.Post, $"{key}?uploads", null);
-    string id = Regex.Match(body, "<UploadId>([^<]+)</UploadId>").Groups[1].Value;
-    Console.WriteLine($"initiate: {status}");
-    var complete = new StringBuilder("<CompleteMultipartUpload>");
-    for (int n = 1, offset = 0; offset < data.Length; n++, offset += partSize)
-    {
-        byte[] part = data[offset..Math.Min(offset + partSize, data.Length)];
-        (status, body, string? etag) = await Send(HttpMethod.Put, $"{key}?partNumber={n}&uploadId={id}", part);
-        Console.WriteLine($"part {n}: {status}");
-        if (status != 200) return await Abort(key, id, body);
-        complete.Append($"<Part><PartNumber>{n}</PartNumber><ETag>{etag}</ETag></Part>");
-    }
-
-    complete.Append("</CompleteMultipartUpload>");
-    (status, body, _) = await Send(HttpMethod.Post, $"{key}?uploadId={id}", Encoding.UTF8.GetBytes(complete.ToString()));
-    Console.WriteLine($"complete: {status}");
-    return status == 200 || await Abort(key, id, body);
+    SurlFileContents kept = await server.Files.ReadAsync($"/backups/{key}");
+    bool isSameAsTheFile = kept.Bytes.Span.SequenceEqual(file);
+    Console.WriteLine($"stored: {kept.Bytes.Length} bytes, same as the file: {isSameAsTheFile}");
 }
 
-async Task<bool> Abort(string key, string id, string refusal)
+async Task ShowWhatTheBucketHolds()
 {
-    Console.WriteLine($"refused: {Code(refusal)}");
-    (int status, _, _) = await Send(HttpMethod.Delete, $"{key}?uploadId={id}", null);
+    SurlFolderPage page = await server.Files.ListAsync("/backups");
+    IEnumerable<string> objectNames = page.Entries
+        .Select(entry => entry.Name)
+        .Where(name => name != ".keep")
+        .DefaultIfEmpty("nothing");
+    Console.WriteLine($"bucket holds: {string.Join(", ", objectNames)}");
+}
+
+// The app's uploader: start, one put per part, complete with each part's number and ETag. When a part
+// or the completion is refused it aborts the upload; it does not check the answer to the start.
+async Task<bool> UploadInParts(string key, byte[] data, int sizeOfEachPart)
+{
+    (int status, string body, _) = await Send(HttpMethod.Post, $"{key}?uploads", null);
+    string uploadId = Regex.Match(body, "<UploadId>([^<]+)</UploadId>").Groups[1].Value;
+    Console.WriteLine($"initiate: {status}");
+
+    var completion = new StringBuilder("<CompleteMultipartUpload>");
+    int partNumber = 0;
+    for (int offset = 0; offset < data.Length; offset += sizeOfEachPart)
+    {
+        partNumber++;
+        byte[] part = data[offset..Math.Min(offset + sizeOfEachPart, data.Length)];
+        (status, body, string? etag) = await Send(HttpMethod.Put, $"{key}?partNumber={partNumber}&uploadId={uploadId}", part);
+        Console.WriteLine($"part {partNumber}: {status}");
+        if (status != 200)
+        {
+            return await Abort(key, uploadId, body);
+        }
+
+        completion.Append($"<Part><PartNumber>{partNumber}</PartNumber><ETag>{etag}</ETag></Part>");
+    }
+
+    completion.Append("</CompleteMultipartUpload>");
+    byte[] completionBody = Encoding.UTF8.GetBytes(completion.ToString());
+    (status, body, _) = await Send(HttpMethod.Post, $"{key}?uploadId={uploadId}", completionBody);
+    Console.WriteLine($"complete: {status}");
+    if (status != 200)
+    {
+        return await Abort(key, uploadId, body);
+    }
+
+    return true;
+}
+
+async Task<bool> Abort(string key, string uploadId, string refusal)
+{
+    Console.WriteLine($"refused: {ErrorCode(refusal)}");
+    (int status, _, _) = await Send(HttpMethod.Delete, $"{key}?uploadId={uploadId}", null);
     Console.WriteLine($"abort: {status}");
     return false;
 }
@@ -96,13 +137,27 @@ async Task<bool> Abort(string key, string id, string refusal)
 // One signed request. Over HTTPS an S3 refusal is an ordinary response with an XML Error body.
 async Task<(int Status, string Body, string? ETag)> Send(HttpMethod method, string path, byte[]? body)
 {
-    var request = new CurlRequest(method, Url + path) { Network = network, Tls = trust, Authentication = signing };
-    if (body is not null) request = request with { Body = body };
+    var request = new CurlRequest(method, BucketUrl + path)
+    {
+        Network = toTheLocalServer,
+        Tls = trustTheServerCertificate,
+        Authentication = sigV4Signing,
+    };
+    if (body is not null)
+    {
+        request = request with { Body = body };
+    }
+
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);
-    await using Stream stream = response.Body;
-    string text = await new StreamReader(stream).ReadToEndAsync();
-    string? etag = response.Headers.FirstOrDefault(h => h.Key.Equals("ETag", StringComparison.OrdinalIgnoreCase)).Value;
-    return (response.StatusCode, text, etag);
+    await using Stream responseStream = response.Body;
+    string responseText = await new StreamReader(responseStream).ReadToEndAsync();
+    string? etag = response.Headers
+        .FirstOrDefault(header => header.Key.Equals("ETag", StringComparison.OrdinalIgnoreCase))
+        .Value;
+    return (response.StatusCode, responseText, etag);
 }
 
-static string Code(string body) => Regex.Match(body, "<Code>([^<]+)</Code>").Groups[1].Value;
+static string ErrorCode(string body)
+{
+    return Regex.Match(body, "<Code>([^<]+)</Code>").Groups[1].Value;
+}

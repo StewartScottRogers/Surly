@@ -11,26 +11,19 @@
 //   bytes           what the server sent for the call with the file and for the call by reflection
 #:package ModelContextProtocol.Core@2.4.0
 
+using System.Diagnostics;
 using System.Text.RegularExpressions;
 using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "solution";
+string scenario = args.Length > 0 ? args[0] : "solution";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it. The .proto files
 // the recipe lists as fixtures are in it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // A gRPC server on a free port. It serves surl.test.Echo and reflection, and takes anonymous callers.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -38,81 +31,120 @@ CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary
     ["listen_urls"] = new[] { "grpc://127.0.0.1:0" },
     ["arguments"] = new[] { "--allow-anonymous" },
 });
-string server = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
-string echo = url + "surl.test.Echo/Echo";
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string serverUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
+string echoMethodUrl = serverUrl + "surl.test.Echo/Echo";
+string helloRequest = """{"message":"hello"}""";
 
-switch (which)
+switch (scenario)
 {
     case "solution":
-        await Call("--grpc-proto", "echo.proto", "-d", """{"message":"hello"}""", echo);
+        await CallWithCurl("--grpc-proto", "echo.proto", "-d", helloRequest, echoMethodUrl);
         break;
     case "reflection":
-        await Call("-d", """{"message":"hello"}""", echo);
+        await CallWithCurl("-d", helloRequest, echoMethodUrl);
         break;
     case "streaming":
-        await Call("--grpc-proto", "echo.proto", "-d", """{"message":"hi","count":2}""", url + "surl.test.Echo/Expand");
+        await CallWithCurl("--grpc-proto", "echo.proto", "-d", """{"message":"hi","count":2}""", serverUrl + "surl.test.Echo/Expand");
         break;
     case "names":
-        await Call("--grpc-proto", "renamed.proto", "-d", """{"text":"hello"}""", echo);
-        await Call("--grpc-proto", "renamed.proto", "-d", """{"message":"hello"}""", echo);
-        await Call("-d", """{"text":"hello"}""", echo);
+        await CallWithCurl("--grpc-proto", "renamed.proto", "-d", """{"text":"hello"}""", echoMethodUrl);
+        await CallWithCurl("--grpc-proto", "renamed.proto", "-d", helloRequest, echoMethodUrl);
+        await CallWithCurl("-d", """{"text":"hello"}""", echoMethodUrl);
         break;
     case "method":
-        await Call("--grpc-proto", "renamed.proto", "-d", "{}", url + "surl.test.Echo/Chat");
+        await CallWithCurl("--grpc-proto", "renamed.proto", "-d", "{}", serverUrl + "surl.test.Echo/Chat");
         break;
     case "file-problems":
-        await Call("--grpc-proto", "missing.proto", "-d", "{}", echo);
-        await Call("--grpc-proto", "bad.proto", "-d", "{}", echo);
+        await CallWithCurl("--grpc-proto", "missing.proto", "-d", "{}", echoMethodUrl);
+        await CallWithCurl("--grpc-proto", "bad.proto", "-d", "{}", echoMethodUrl);
         break;
     case "wrong-service":
-        await Call("--grpc-proto", "other.proto", "-d", """{"text":"x"}""", url + "shop.Echo/Echo");
+        await CallWithCurl("--grpc-proto", "other.proto", "-d", """{"text":"x"}""", serverUrl + "shop.Echo/Echo");
         break;
     case "bytes":
-        await Call("--grpc-proto", "echo.proto", "-d", """{"message":"hello"}""", echo);
-        await Call("-d", """{"message":"hello"}""", echo);
-        await Bytes();
+        await CallWithCurl("--grpc-proto", "echo.proto", "-d", helloRequest, echoMethodUrl);
+        await CallWithCurl("-d", helloRequest, echoMethodUrl);
+        await CompareTheBytesSent();
         break;
     default:
-        Console.Error.WriteLine($"unknown case {which}");
+        Console.Error.WriteLine($"unknown case {scenario}");
         return 2;
 }
 
 return 0;
 
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
 // The curl tool runs curl's own arguments, as the console would. -sS keeps the progress meter out and the
 // error message in. The reply is JSON, printed on one line; an error is curl's first line on standard error.
-async Task Call(params string[] arguments)
+async Task CallWithCurl(params string[] curlArguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
-        ["args"] = arguments.Prepend("-sS").ToArray(),
+        ["args"] = curlArguments.Prepend("-sS").ToArray(),
     });
-    using JsonDocument answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);
-    JsonElement root = answer.RootElement;
-    int exit = root.GetProperty("exitCode").GetInt32();
-    string output = Regex.Replace(root.GetProperty("standardOutput").GetProperty("content").GetString()!.Trim(), @"\s+", " ");
-    string error = root.GetProperty("standardError").GetProperty("content").GetString()!.Trim();
-    Console.WriteLine($"curl exit {exit}, tool error {(result.IsError == true ? "yes" : "no")}: {(exit == 0 ? output : error)}");
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    using JsonDocument answer = JsonDocument.Parse(answerText);
+    JsonElement curlAnswer = answer.RootElement;
+    int exitCode = curlAnswer.GetProperty("exitCode").GetInt32();
+    string output = curlAnswer.GetProperty("standardOutput").GetProperty("content").GetString()!.Trim();
+    string outputOnOneLine = Regex.Replace(output, @"\s+", " ");
+    string errorText = curlAnswer.GetProperty("standardError").GetProperty("content").GetString()!.Trim();
+    string toolError = result.IsError == true ? "yes" : "no";
+    string shown = exitCode == 0 ? outputOnOneLine : errorText;
+    Console.WriteLine($"curl exit {exitCode}, tool error {toolError}: {shown}");
 }
 
 // get_events lists what the server saw as events; each exchange ends with the bytes it sent. A call
-// by reflection makes the server send the service's descriptor too, so it sends more. The second
-// exchange can end a moment after curl returns, so ask again until both have, for up to 10 s.
-async Task Bytes()
+// by reflection makes the server send the service's descriptor too, so it sends more.
+async Task CompareTheBytesSent()
 {
-    long[] sent = [];
-    for (var waited = System.Diagnostics.Stopwatch.StartNew(); sent.Length < 2 && waited.Elapsed.TotalSeconds < 10; await Task.Delay(100))
+    long[] bytesSentPerExchange = await WaitForTwoEndedExchanges();
+    if (bytesSentPerExchange.Length < 2)
     {
-        CallToolResult result = await surl.CallToolAsync("get_events", new Dictionary<string, object?> { ["server_id"] = server });
-        sent = result.StructuredContent!.Value.GetProperty("events").EnumerateArray()
-            .Where(e => e.GetProperty("kind").GetString() == "exchange_ended")
-            .Select(e => e.GetProperty("sent_byte_count").GetInt64()).ToArray();
-    }
-    if (sent.Length < 2)
-    {
-        Console.WriteLine($"exchanges: {sent.Length} after 10 s, expected 2");
+        Console.WriteLine($"exchanges: {bytesSentPerExchange.Length} after 10 s, expected 2");
         return;
     }
-    Console.WriteLine($"exchanges: {sent.Length}; the call by reflection made the server send more than the call with the file: {sent[1] > sent[0]}");
+
+    bool didReflectionSendMore = bytesSentPerExchange[1] > bytesSentPerExchange[0];
+    Console.WriteLine($"exchanges: {bytesSentPerExchange.Length}; the call by reflection made the server send more than the call with the file: {didReflectionSendMore}");
+}
+
+// The second exchange can end a moment after curl returns, so ask again until both have, for up to 10 s.
+async Task<long[]> WaitForTwoEndedExchanges()
+{
+    long[] bytesSentPerExchange = [];
+    Stopwatch waited = Stopwatch.StartNew();
+    while (bytesSentPerExchange.Length < 2 && waited.Elapsed.TotalSeconds < 10)
+    {
+        bytesSentPerExchange = await BytesSentByEachEndedExchange();
+        await Task.Delay(100);
+    }
+
+    return bytesSentPerExchange;
+}
+
+async Task<long[]> BytesSentByEachEndedExchange()
+{
+    CallToolResult result = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+    });
+    return result.StructuredContent!.Value
+        .GetProperty("events")
+        .EnumerateArray()
+        .Where(serverEvent => serverEvent.GetProperty("kind").GetString() == "exchange_ended")
+        .Select(serverEvent => serverEvent.GetProperty("sent_byte_count").GetInt64())
+        .ToArray();
 }

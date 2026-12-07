@@ -12,16 +12,19 @@ using Curl.Api;
 using Surl.Api;
 using Surl.Output;
 
-int allowed = args.Length > 0 ? int.Parse(args[0]) : 2;
-string path = args.Length > 1 ? args[1] : "report.txt";
-bool again = args.Length > 2 && args[2] == "again";
+int allowedRetries = args.Length > 0 ? int.Parse(args[0]) : 2;
+string wantedFile = args.Length > 1 ? args[1] : "report.txt";
+bool shouldFetchAgain = args.Length > 2 && args[2] == "again";
 
 // The server: two files in memory, a rule that answers the first two requests for /report.txt 503,
 // a verbose log it keeps in a StringWriter, and a record of every event.
-var log = new StringWriter();
+var serverLog = new StringWriter();
 var options = new SurlServerOptions
 {
-    ListenUrls = { "http://127.0.0.1:0" }, RecordExchanges = true, Log = log, LogLevel = LogLevel.Verbose,
+    ListenUrls = { "http://127.0.0.1:0" },
+    RecordExchanges = true,
+    Log = serverLog,
+    LogLevel = LogLevel.Verbose,
 };
 options.Files["report.txt"] = "report ready\n"u8.ToArray();
 options.Files["health.txt"] = "up\n"u8.ToArray();
@@ -34,50 +37,67 @@ await using CurlClient client = CurlClient.Create();
 await Fetch("health.txt");
 
 // A busy answer is a response, not an exception; these are the statuses curl --retry counts as transient.
-int[] transient = [408, 429, 500, 502, 503, 504, 522, 524];
+int[] transientStatuses = [408, 429, 500, 502, 503, 504, 522, 524];
 var clock = Stopwatch.StartNew();
-int retries = 0, status;
+int retriesMade = 0;
+int lastStatus;
 for (int attempt = 1; ; attempt++)
 {
-    (status, string text) = await Fetch(path);
-    Console.Write($"attempt {attempt}: {status}");
-    if (!transient.Contains(status) || retries == allowed)
+    (lastStatus, string text) = await Fetch(wantedFile);
+    Console.Write($"attempt {attempt}: {lastStatus}");
+
+    bool isTransient = transientStatuses.Contains(lastStatus);
+    bool hasRetriesLeft = retriesMade < allowedRetries;
+    if (!isTransient || !hasRetriesLeft)
     {
-        Console.WriteLine(status == 200 ? $", {text.TrimEnd()}" : "");
+        string ending = lastStatus == 200 ? $", {text.TrimEnd()}" : "";
+        Console.WriteLine(ending);
         break;
     }
 
     Console.WriteLine(", waiting 1 s");
     await Task.Delay(TimeSpan.FromSeconds(1));
-    retries++;
+    retriesMade++;
 }
 
 // Timing as a range that holds on a loaded machine: two waits of one second, nowhere near twenty.
-Console.WriteLine($"retries: {retries}");
-Console.WriteLine(retries == 2 ? $"waited between 2 and 20 s: {clock.Elapsed.TotalSeconds is >= 2 and < 20}" : "waited: n/a");
-
-if (again)
+Console.WriteLine($"retries: {retriesMade}");
+if (retriesMade == 2)
 {
-    (int later, _) = await Fetch(path);
-    Console.WriteLine($"again: {later}");
+    bool hasWaitedAboutTwoSeconds = clock.Elapsed.TotalSeconds is >= 2 and < 20;
+    Console.WriteLine($"waited between 2 and 20 s: {hasWaitedAboutTwoSeconds}");
+}
+else
+{
+    Console.WriteLine("waited: n/a");
+}
+
+if (shouldFetchAgain)
+{
+    (int laterStatus, _) = await Fetch(wantedFile);
+    Console.WriteLine($"again: {laterStatus}");
 }
 
 // What the server counted: the requests it logged for the path, the times the rule answered, what is left of it.
-string wire = log.ToString();
-Console.WriteLine($"server logged GET /{path}: {Count(wire, $" < GET /{path} HTTP/1.1")}");
-Console.WriteLine($"fault applied: {server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.FaultApplied }).Count}");
+string loggedText = serverLog.ToString();
+int loggedRequests = CountOccurrences(loggedText, $" < GET /{wantedFile} HTTP/1.1");
+Console.WriteLine($"server logged GET /{wantedFile}: {loggedRequests}");
+int faultsApplied = server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.FaultApplied }).Count;
+Console.WriteLine($"fault applied: {faultsApplied}");
 SurlFaultRule rule = server.Faults.List().Single();
 Console.WriteLine($"{rule.Id} remaining: {rule.Remaining}");
 
 // Like curl -f: 22 for an error status, 0 otherwise.
-return status >= 400 ? 22 : 0;
+bool isErrorStatus = lastStatus >= 400;
+return isErrorStatus ? 22 : 0;
 
-async Task<(int Status, string Text)> Fetch(string name)
+async Task<(int Status, string Text)> Fetch(string fileName)
 {
-    CurlResponse response = await client.SendAsync(
-        new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{name}"), CancellationToken.None);
+    var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{fileName}");
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await using Stream body = response.Body;
-    return (response.StatusCode, await new StreamReader(body).ReadToEndAsync());
+    string text = await new StreamReader(body).ReadToEndAsync();
+    return (response.StatusCode, text);
 }
 
-static int Count(string text, string part) => text.Split(part).Length - 1;
+static int CountOccurrences(string text, string part) => text.Split(part).Length - 1;

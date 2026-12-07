@@ -15,28 +15,21 @@ using System.Text.RegularExpressions;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "solution";
+string scenario = args.Length > 0 ? args[0] : "solution";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // A DNS server on a free port, holding no zone yet.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "dns://127.0.0.1:0" },
 });
-string server = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string dns = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string dnsUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 
 // A master file; names without a final dot are relative to the apex.
 const string Zone =
@@ -46,7 +39,7 @@ const string Zone =
     "ns1  IN A   127.0.0.1\n" +
     "www  IN A   192.0.2.10\n";
 
-switch (which)
+switch (scenario)
 {
     case "solution":
         await AddZone("example.com", Zone);
@@ -67,8 +60,9 @@ switch (which)
         await Lookup("nope.example.com");
         break;
     case "second-zone":
+        string zoneWithNewAddress = Zone.Replace("192.0.2.10", "192.0.2.99");
         await AddZone("example.com", Zone);
-        await AddZone("example.com", Zone.Replace("192.0.2.10", "192.0.2.99"));
+        await AddZone("example.com", zoneWithNewAddress);
         await Lookup("www.example.com");
         break;
     case "no-soa":
@@ -80,28 +74,47 @@ switch (which)
         await ReadZone("example.net");
         break;
     default:
-        Console.Error.WriteLine($"unknown case {which}");
+        Console.Error.WriteLine($"unknown case {scenario}");
         return 2;
 }
 
 return 0;
 
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
 // add_dns_zone parses the zone and serves it at once, as if it had been a file at start.
-async Task AddZone(string apex, string text)
+async Task AddZone(string apex, string zoneText)
 {
     CallToolResult result = await surl.CallToolAsync("add_dns_zone", new Dictionary<string, object?>
     {
-        ["server_id"] = server, ["apex"] = apex, ["zone_text"] = text,
+        ["server_id"] = serverId,
+        ["apex"] = apex,
+        ["zone_text"] = zoneText,
     });
-    Console.WriteLine(result.IsError == true
-        ? $"add_dns_zone {apex}: error: {result.Content.OfType<TextContentBlock>().Single().Text}"
-        : $"add_dns_zone {apex}: {result.StructuredContent!.Value.GetProperty("byte_count")} bytes");
+
+    if (result.IsError == true)
+    {
+        Console.WriteLine($"add_dns_zone {apex}: error: {TextOf(result)}");
+        return;
+    }
+
+    JsonElement byteCount = result.StructuredContent!.Value.GetProperty("byte_count");
+    Console.WriteLine($"add_dns_zone {apex}: {byteCount} bytes");
 }
 
 // read_zone with no apex lists the apexes served; with one, it answers that zone's records.
 async Task ReadZone(string? apex)
 {
-    var arguments = new Dictionary<string, object?> { ["server_id"] = server };
+    var arguments = new Dictionary<string, object?> { ["server_id"] = serverId };
     if (apex is not null)
     {
         arguments["apex"] = apex;
@@ -110,16 +123,18 @@ async Task ReadZone(string? apex)
     CallToolResult result = await surl.CallToolAsync("read_zone", arguments);
     if (result.IsError == true)
     {
-        Console.WriteLine($"read_zone {apex}: error: {result.Content.OfType<TextContentBlock>().Single().Text}");
+        Console.WriteLine($"read_zone {apex}: error: {TextOf(result)}");
+        return;
     }
-    else if (apex is null)
+
+    JsonElement answer = result.StructuredContent!.Value;
+    if (apex is null)
     {
-        Console.WriteLine($"read_zone: {result.StructuredContent!.Value.GetProperty("zones").GetRawText()}");
+        Console.WriteLine($"read_zone: {answer.GetProperty("zones").GetRawText()}");
+        return;
     }
-    else
-    {
-        Console.Write($"read_zone {apex}:\n{result.StructuredContent!.Value.GetProperty("zone").GetString()}");
-    }
+
+    Console.Write($"read_zone {apex}:\n{answer.GetProperty("zone").GetString()}");
 }
 
 // The curl tool asks over the dns: URL; the program prints the status and the answer's records.
@@ -127,15 +142,29 @@ async Task Lookup(string name)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
-        ["args"] = new[] { "-s", dns + name },
+        ["args"] = new[] { "-s", dnsUrl + name },
     });
-    using JsonDocument answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);
-    string output = answer.RootElement.GetProperty("standardOutput").GetProperty("content").GetString()!;
+    using JsonDocument answer = JsonDocument.Parse(TextOf(result));
+    JsonElement exitCode = answer.RootElement.GetProperty("exitCode");
+    string output = answer.RootElement
+        .GetProperty("standardOutput")
+        .GetProperty("content")
+        .GetString()!;
+
     string status = Regex.Match(output, @"status: (\w+)").Groups[1].Value;
-    Console.WriteLine($"curl exit {answer.RootElement.GetProperty("exitCode")}, {name}: {status}");
-    Match records = Regex.Match(output, @";; ANSWER SECTION:\n(.*?)\n(?:\n|\z)", RegexOptions.Singleline);
-    foreach (string line in records.Groups[1].Value.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+    Console.WriteLine($"curl exit {exitCode}, {name}: {status}");
+
+    foreach (string record in AnswerRecordsOf(output))
     {
-        Console.WriteLine("  " + line);
+        Console.WriteLine("  " + record);
     }
 }
+
+// The answer section runs from its header to the first blank line or the end of the output.
+static string[] AnswerRecordsOf(string output)
+{
+    Match answerSection = Regex.Match(output, @";; ANSWER SECTION:\n(.*?)\n(?:\n|\z)", RegexOptions.Singleline);
+    return answerSection.Groups[1].Value.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+}
+
+static string TextOf(CallToolResult result) => result.Content.OfType<TextContentBlock>().Single().Text;

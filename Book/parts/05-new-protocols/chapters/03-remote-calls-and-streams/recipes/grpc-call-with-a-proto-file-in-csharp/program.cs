@@ -4,12 +4,20 @@
 #:package Surly.Surl.Api@0.1.17
 #:package Surly.Curl.Api@0.4.0-preview.13
 
+using System.Buffers.Binary;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using Curl.Api;
 using Curl.Api.Errors;
 using Surl.Api;
+
+// What echo.proto says, as numbers: EchoRequest { string message = 1; uint32 count = 2; }
+// and EchoReply { string message = 1; uint32 index = 2; }. A .proto file is these names and numbers;
+// on the wire only the numbers are sent.
+const int MessageField = 1;
+const int CountField = 2;
+const int IndexField = 2;
 
 // The server, in-process: port 0 takes a free one. surl.test.Echo and reflection are built in.
 await using SurlServer server = await SurlServer.StartAsync(new SurlServerOptions
@@ -18,50 +26,57 @@ await using SurlServer server = await SurlServer.StartAsync(new SurlServerOption
     AllowAnonymous = true,
 });
 using var http = new HttpClient();
-string root = $"http://127.0.0.1:{server.BoundUrl.Port}/";
-
-// What echo.proto says, as numbers: EchoRequest { string message = 1; uint32 count = 2; }
-// and EchoReply { string message = 1; uint32 index = 2; }. A .proto file is these names and numbers;
-// on the wire only the numbers are sent.
-const int Message = 1, Count = 2, Index = 2;
+string serverRoot = $"http://127.0.0.1:{server.BoundUrl.Port}/";
 
 // With the file: the program encodes the request itself and decodes the reply itself.
-byte[] request = Text(Message, "hello");
-Reply echo = await Call("surl.test.Echo/Echo", request);
-Console.WriteLine($"echo: request {Convert.ToHexString(request)}, reply {Convert.ToHexString(echo.Messages[0])}, message {Read(echo.Messages[0], Message)}, status {echo.Status}");
+byte[] echoRequest = EncodeTextField(MessageField, "hello");
+GrpcReply echoReply = await CallByHand("surl.test.Echo/Echo", echoRequest);
+byte[] echoed = echoReply.Messages[0];
+Console.WriteLine($"echo: request {Convert.ToHexString(echoRequest)}, reply {Convert.ToHexString(echoed)}, message {ReadField(echoed, MessageField)}, status {echoReply.Status}");
 
-Reply expand = await Call("surl.test.Echo/Expand", [.. Text(Message, "hi"), .. Number(Count, 2)]);
-Console.WriteLine($"expand: {expand.Messages.Count} replies: {string.Join(", ", expand.Messages.Select(m => $"{Read(m, Message)}/{Read(m, Index)}"))}");
+byte[] expandRequest = [.. EncodeTextField(MessageField, "hi"), .. EncodeNumberField(CountField, 2)];
+GrpcReply expandReply = await CallByHand("surl.test.Echo/Expand", expandRequest);
+IEnumerable<string> expandedMessages = expandReply.Messages
+    .Select(message => $"{ReadField(message, MessageField)}/{ReadField(message, IndexField)}");
+Console.WriteLine($"expand: {expandReply.Messages.Count} replies: {string.Join(", ", expandedMessages)}");
 
 // A field number the type does not have is not an error for the server; it reads nothing from it.
-Reply wrong = await Call("surl.test.Echo/Echo", Text(9, "hello"));
-Console.WriteLine($"field 9: reply message [{Read(wrong.Messages[0], Message)}], status {wrong.Status}");
+GrpcReply unknownFieldReply = await CallByHand("surl.test.Echo/Echo", EncodeTextField(9, "hello"));
+Console.WriteLine($"field 9: reply message [{ReadField(unknownFieldReply.Messages[0], MessageField)}], status {unknownFieldReply.Status}");
 
 // Without the file: server reflection answers with the services it serves. The question is a
 // ServerReflectionRequest whose field 7, list_services, is set to an empty string.
-Reply listed = await Call("grpc.reflection.v1.ServerReflection/ServerReflectionInfo", Text(7, ""));
-Console.WriteLine($"reflection lists: {string.Join(", ", Names(listed.Messages[0]))}");
+GrpcReply reflectionReply = await CallByHand("grpc.reflection.v1.ServerReflection/ServerReflectionInfo", EncodeTextField(7, ""));
+Console.WriteLine($"reflection lists: {string.Join(", ", ServiceNamesIn(reflectionReply.Messages[0]))}");
 
 // Curl.Api calls by reflection alone: it finds the types itself and sends an empty request, so the
 // reply is the empty reply, printed as JSON; the same empty request by hand is a reply of no bytes.
 await using CurlClient client = CurlClient.Create();
-await using (Stream body = (await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}surl.test.Echo/Echo"), CancellationToken.None)).Body)
-{
-    Console.WriteLine($"Curl.Api, no body: {(await new StreamReader(body).ReadToEndAsync()).Trim()}");
-}
-Reply empty = await Call("surl.test.Echo/Echo", []);
-Console.WriteLine($"by hand, empty request: reply of {empty.Messages[0].Length} bytes");
+string curlReplyText = await CallWithCurlApi("surl.test.Echo/Echo");
+Console.WriteLine($"Curl.Api, no body: {curlReplyText.Trim()}");
+GrpcReply emptyReply = await CallByHand("surl.test.Echo/Echo", []);
+Console.WriteLine($"by hand, empty request: reply of {emptyReply.Messages[0].Length} bytes");
 
 // Curl.Api refuses what reflection cannot find, as a CurlException with curl's own exit code.
-await Missing("unknown service", "surl.test.Other/Echo");
-await Missing("unknown method", "surl.test.Echo/Shout");
+await ShowTheRefusal("unknown service", "surl.test.Other/Echo");
+await ShowTheRefusal("unknown method", "surl.test.Echo/Shout");
 return 0;
 
-async Task Missing(string label, string method)
+async Task<string> CallWithCurlApi(string method)
+{
+    var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{method}");
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+    await using Stream body = response.Body;
+    using var reader = new StreamReader(body);
+    return await reader.ReadToEndAsync();
+}
+
+async Task ShowTheRefusal(string label, string method)
 {
     try
     {
-        await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{method}"), CancellationToken.None);
+        var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{method}");
+        await client.SendAsync(request, CancellationToken.None);
     }
     catch (CurlException failure)
     {
@@ -70,49 +85,113 @@ async Task Missing(string label, string method)
 }
 
 // One call: HTTP/2 with prior knowledge, a POST of one length-prefixed message, and the status in the trailers.
-async Task<Reply> Call(string method, byte[] message)
+async Task<GrpcReply> CallByHand(string method, byte[] message)
 {
-    byte[] framed = [0, .. BitConverter.GetBytes(message.Length).Reverse(), .. message];
-    using var content = new ByteArrayContent(framed) { Headers = { ContentType = new MediaTypeHeaderValue("application/grpc") } };
-    using var send = new HttpRequestMessage(HttpMethod.Post, root + method)
+    using var content = new ByteArrayContent(Frame(message))
     {
-        Content = content, Version = HttpVersion.Version20, VersionPolicy = HttpVersionPolicy.RequestVersionExact,
+        Headers = { ContentType = new MediaTypeHeaderValue("application/grpc") },
     };
-    send.Headers.TryAddWithoutValidation("TE", "trailers");
-    using HttpResponseMessage response = await http.SendAsync(send);
-    byte[] data = await response.Content.ReadAsByteArrayAsync();
-    var messages = new List<byte[]>();
-    for (int at = 0; at < data.Length;)
+    using var request = new HttpRequestMessage(HttpMethod.Post, serverRoot + method)
     {
-        int length = BitConverter.ToInt32(data.AsSpan(at + 1, 4).ToArray().Reverse().ToArray());
-        messages.Add(data[(at + 5)..(at + 5 + length)]);
-        at += 5 + length;
+        Content = content,
+        Version = HttpVersion.Version20,
+        VersionPolicy = HttpVersionPolicy.RequestVersionExact,
+    };
+    request.Headers.TryAddWithoutValidation("TE", "trailers");
+    using HttpResponseMessage response = await http.SendAsync(request);
+    byte[] responseBody = await response.Content.ReadAsByteArrayAsync();
+    List<byte[]> messages = Unframe(responseBody);
+    string status = response.TrailingHeaders.TryGetValues("grpc-status", out IEnumerable<string>? statusValues)
+        ? statusValues.First()
+        : "none";
+    return new GrpcReply(messages, status);
+}
+
+// Each gRPC message is a flag byte, a four-byte big-endian length, then the message.
+static byte[] Frame(byte[] message)
+{
+    byte[] length = new byte[4];
+    BinaryPrimitives.WriteInt32BigEndian(length, message.Length);
+    return [0, .. length, .. message];
+}
+
+static List<byte[]> Unframe(byte[] responseBody)
+{
+    var messages = new List<byte[]>();
+    int position = 0;
+    while (position < responseBody.Length)
+    {
+        int length = BinaryPrimitives.ReadInt32BigEndian(responseBody.AsSpan(position + 1, 4));
+        int messageStart = position + 5;
+        messages.Add(responseBody[messageStart..(messageStart + length)]);
+        position = messageStart + length;
     }
-    string status = response.TrailingHeaders.TryGetValues("grpc-status", out var trailer) ? trailer.First() : "none";
-    return new Reply(messages, status);
+
+    return messages;
 }
 
 // Protocol Buffers by hand: a field is its number and wire type, then a length and bytes, or a varint.
-static byte[] Text(int field, string value) => [(byte)(field << 3 | 2), (byte)value.Length, .. Encoding.UTF8.GetBytes(value)];
-static byte[] Number(int field, int value) => [(byte)(field << 3), (byte)value];
-
-static IEnumerable<(int Field, byte[] Bytes, int Number)> Fields(byte[] data)
+static byte[] EncodeTextField(int fieldNumber, string value)
 {
-    for (int at = 0; at < data.Length;)
+    byte tag = (byte)(fieldNumber << 3 | 2);
+    return [tag, (byte)value.Length, .. Encoding.UTF8.GetBytes(value)];
+}
+
+static byte[] EncodeNumberField(int fieldNumber, int value)
+{
+    byte tag = (byte)(fieldNumber << 3);
+    return [tag, (byte)value];
+}
+
+static IEnumerable<ProtobufField> DecodeFields(byte[] message)
+{
+    int position = 0;
+    while (position < message.Length)
     {
-        int field = data[at] >> 3, wire = data[at] & 7;
-        at++;
-        if (wire == 0) { yield return (field, [], data[at++]); }
-        else { int length = data[at++]; yield return (field, data[at..(at + length)], 0); at += length; }
+        int fieldNumber = message[position] >> 3;
+        int wireType = message[position] & 7;
+        position++;
+        bool isVarint = wireType == 0;
+        if (isVarint)
+        {
+            yield return new ProtobufField(fieldNumber, [], message[position]);
+            position++;
+            continue;
+        }
+
+        int length = message[position];
+        position++;
+        yield return new ProtobufField(fieldNumber, message[position..(position + length)], 0);
+        position += length;
     }
 }
 
-static string Read(byte[] message, int field) =>
-    Fields(message).Where(f => f.Field == field).Select(f => f.Bytes.Length > 0 ? Encoding.UTF8.GetString(f.Bytes) : f.Number.ToString()).FirstOrDefault() ?? (field == 2 ? "0" : "");
+// A field that is absent reads as its default: 0 for the number field 2, empty for text.
+static string ReadField(byte[] message, int fieldNumber)
+{
+    ProtobufField? field = DecodeFields(message)
+        .FirstOrDefault(candidate => candidate.Number == fieldNumber);
+    if (field is null)
+    {
+        return fieldNumber == 2 ? "0" : "";
+    }
+
+    if (field.Bytes.Length > 0)
+    {
+        return Encoding.UTF8.GetString(field.Bytes);
+    }
+
+    return field.Value.ToString();
+}
 
 // ServerReflectionResponse.list_services_response is field 6, holding repeated service, each with a name.
-static IEnumerable<string> Names(byte[] response) =>
-    Fields(response).Where(f => f.Field == 6).SelectMany(f => Fields(f.Bytes))
-        .Select(service => Encoding.UTF8.GetString(Fields(service.Bytes).First().Bytes));
+static IEnumerable<string> ServiceNamesIn(byte[] reflectionResponse) =>
+    DecodeFields(reflectionResponse)
+        .Where(field => field.Number == 6)
+        .SelectMany(listServicesResponse => DecodeFields(listServicesResponse.Bytes))
+        .Select(service => DecodeFields(service.Bytes).First())
+        .Select(serviceName => Encoding.UTF8.GetString(serviceName.Bytes));
 
-record Reply(List<byte[]> Messages, string Status);
+record GrpcReply(List<byte[]> Messages, string Status);
+
+record ProtobufField(int Number, byte[] Bytes, int Value);

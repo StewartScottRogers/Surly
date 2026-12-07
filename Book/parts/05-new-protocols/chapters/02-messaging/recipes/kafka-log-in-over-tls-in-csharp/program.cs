@@ -19,58 +19,95 @@ using Curl.Api.Errors;
 using Curl.Api.Options.Tls;
 using Surl.Api;
 
-string which = args[0];
-bool tls = which.StartsWith("tls");
+string caseName = args[0];
+bool isTls = caseName.StartsWith("tls");
+bool shouldLogIn = caseName != "tls-no-login";
+bool isWrongPassword = caseName is "tls-wrong" or "plain-wrong" or "scram-256" or "loosened";
+bool shouldTrustCertificate = caseName != "tls-untrusted";
 
-// The broker: one account and no loosening option unless the case names it. Its certificate and key are the
-// files openssl wrote. AuthenticationMethods is --auth: it replaces what the listener offers.
-var options = new SurlServerOptions
-{
-    ListenUrls = { tls ? "kafkas://127.0.0.1:0" : "kafka://127.0.0.1:0" },
-    Accounts = { new SurlAccount("alice", "s3cret") },
-};
-if (tls)
-{
-    options.CertificateFile = "server.pem";
-    options.KeyFile = "server.key";
-}
-
-if (which == "scram-256") options.AuthenticationMethods = ["SCRAM-SHA-256"];
-if (which == "only-plain") options.AuthenticationMethods = ["PLAIN"];
-if (which == "loosened") options.AllowPlaintextAuthentication = true;
-
-await using SurlServer server = await SurlServer.StartAsync(options);
+await using SurlServer server = await SurlServer.StartAsync(BrokerOptions());
 
 // The record the account is to read: the server's own produce, since a Curl.Api POST does not produce.
 await server.Messages.PublishAsync("orders", Encoding.UTF8.GetBytes("first"));
 
-// The client: -u is Authentication, --cacert is CertificateAuthorityFile.
-var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}orders");
-if (which != "tls-no-login")
+CurlRequest consumeRequest = ConsumeRequest();
+await using CurlClient client = CurlClient.Create(new CurlClientOptions { Tls = ClientTlsOptions() });
+try
 {
-    request = request with
+    CurlResponse response = await client.SendAsync(consumeRequest, CancellationToken.None);
+    await using Stream body = response.Body;
+    string consumedText = await new StreamReader(body).ReadToEndAsync();
+    Console.WriteLine($"logged in, consumed: {consumedText.TrimEnd()}");
+    return 0;
+}
+catch (CurlException failure)
+{
+    int curlCode = (int)failure.Code;
+    Console.WriteLine($"refused: curl code {curlCode} {failure.Code}{RefusalDetail(failure)}");
+    return curlCode;
+}
+
+// The broker: one account and no loosening option unless the case names it. Its certificate and key are the
+// files openssl wrote. AuthenticationMethods is --auth: it replaces what the listener offers.
+SurlServerOptions BrokerOptions()
+{
+    var serverOptions = new SurlServerOptions
     {
-        Authentication = new CurlAuthenticationOptions
-        {
-            UserName = "alice",
-            Password = which is "tls-wrong" or "plain-wrong" or "scram-256" or "loosened" ? "wrong" : "s3cret",
-        },
+        ListenUrls = { isTls ? "kafkas://127.0.0.1:0" : "kafka://127.0.0.1:0" },
+        Accounts = { new SurlAccount("alice", "s3cret") },
+    };
+    if (isTls)
+    {
+        serverOptions.CertificateFile = "server.pem";
+        serverOptions.KeyFile = "server.key";
+    }
+
+    switch (caseName)
+    {
+        case "scram-256":
+            serverOptions.AuthenticationMethods = ["SCRAM-SHA-256"];
+            break;
+        case "only-plain":
+            serverOptions.AuthenticationMethods = ["PLAIN"];
+            break;
+        case "loosened":
+            serverOptions.AllowPlaintextAuthentication = true;
+            break;
+    }
+
+    return serverOptions;
+}
+
+// The client: -u is Authentication, --cacert is CertificateAuthorityFile.
+CurlRequest ConsumeRequest()
+{
+    var anonymousRequest = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}orders");
+    if (!shouldLogIn)
+    {
+        return anonymousRequest;
+    }
+
+    string password = isWrongPassword ? "wrong" : "s3cret";
+    return anonymousRequest with
+    {
+        Authentication = new CurlAuthenticationOptions { UserName = "alice", Password = password },
     };
 }
 
-var tlsOptions = new CurlTlsOptions { Origin = new CurlTlsPeerOptions { CertificateAuthorityFile = which == "tls-untrusted" ? null : "server.pem" } };
-await using CurlClient client = CurlClient.Create(new CurlClientOptions { Tls = tlsOptions });
-try
+CurlTlsOptions ClientTlsOptions()
 {
-    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
-    await using Stream body = response.Body;
-    string text = await new StreamReader(body).ReadToEndAsync();
-    Console.WriteLine($"logged in, consumed: {text.TrimEnd()}");
-    return 0;
+    string? trustedCertificateFile = shouldTrustCertificate ? "server.pem" : null;
+    return new CurlTlsOptions { Origin = new CurlTlsPeerOptions { CertificateAuthorityFile = trustedCertificateFile } };
 }
-catch (CurlException e)
+
+// The message of a login refusal is the broker's; a failed handshake's is the TLS library's, which differs by platform.
+static string RefusalDetail(CurlException failure)
 {
-    // The message of a login refusal is the broker's; a failed handshake's is the TLS library's, which differs by platform.
-    Console.WriteLine($"refused: curl code {(int)e.Code} {e.Code}{((int)e.Code == 67 ? $": {e.Message}" : "")}");
-    return (int)e.Code;
+    bool isLoginRefused = (int)failure.Code == 67;
+    if (!isLoginRefused)
+    {
+        return "";
+    }
+
+    return $": {failure.Message}";
 }

@@ -14,30 +14,16 @@ using ModelContextProtocol;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "call";
-string here = Directory.GetCurrentDirectory();
+string scenario = args.Length > 0 ? args[0] : "call";
+string workingFolder = Directory.GetCurrentDirectory();
 
-if (which == "curl-mcp")
+if (scenario == "curl-mcp")
 {
-    // curl-mcp runs curl in-process; the mcp+stdio URL makes curl start surl and call the tool.
-    await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-    {
-        Name = "curl-mcp", Command = "curl-mcp",
-        EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-    }));
-    CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?>
-    {
-        ["args"] = new[] { "-s", "-d", """{"name":"echo","arguments":{"text":"hello from curl-mcp"}}""",
-                           "mcp+stdio://localhost/surl?--directory&site&mcp+stdio:" },
-    });
-    JsonElement answer = JsonDocument.Parse(ran.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    Console.WriteLine($"exitCode: {answer.GetProperty("exitCode")}");
-    Console.Write(answer.GetProperty("standardOutput").GetProperty("content").GetString());
-    return ran.IsError == true ? 1 : 0;
+    return await LetCurlMcpStartSurl();
 }
 
 // The agent's own MCP client starts surl as its server: no port, no surl-mcp.
-string[] arguments = which switch
+string[] surlArguments = scenario switch
 {
     "no-login" => ["--directory", "site", "--user", "alice:secret", "mcp+stdio:"],
     "upload" => ["--directory", "site", "--allow-uploads", "mcp+stdio:"],
@@ -45,47 +31,110 @@ string[] arguments = which switch
 };
 await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
 {
-    Name = "surl", Command = "surl", Arguments = arguments, WorkingDirectory = here,
+    Name = "surl",
+    Command = "surl",
+    Arguments = surlArguments,
+    WorkingDirectory = workingFolder,
 }));
 Console.WriteLine($"server: {surl.ServerInfo.Name}");
 
-string Text(CallToolResult result) => string.Concat(result.Content.OfType<TextContentBlock>().Select(t => t.Text));
-
 try
 {
-    switch (which)
+    return scenario switch
     {
-        case "no-login":
-            IList<McpClientTool> tools = await surl.ListToolsAsync();
-            Console.WriteLine("tools: " + string.Join(", ", tools.Select(t => t.Name)));
-            return 0;
-
-        case "missing":
-            CallToolResult missing = await surl.CallToolAsync("read_file", new Dictionary<string, object?> { ["path"] = "missing.txt" });
-            Console.WriteLine($"isError: {missing.IsError}, text: {Text(missing)}");
-            return 1;
-
-        case "write" or "upload":
-            CallToolResult wrote = await surl.CallToolAsync("write_file", new Dictionary<string, object?>
-            {
-                ["path"] = "notes.txt", ["text"] = "written over stdio\n",
-            });
-            Console.WriteLine(Text(wrote));
-            return 0;
-
-        default:
-            IList<McpClientTool> listed = await surl.ListToolsAsync();
-            Console.WriteLine("tools: " + string.Join(", ", listed.Select(t => t.Name)));
-            CallToolResult read = await surl.CallToolAsync("read_file", new Dictionary<string, object?> { ["path"] = "hello.txt" });
-            Console.Write($"read_file: {Text(read)}");
-            CallToolResult echoed = await surl.CallToolAsync("echo", new Dictionary<string, object?> { ["text"] = "hello from the agent" });
-            Console.WriteLine($"echo: {Text(echoed)}");
-            return 0;
-    }
+        "no-login" => await ListTheTools(),
+        "missing" => await ReadAMissingFile(),
+        "write" or "upload" => await WriteAFile(),
+        _ => await ListReadAndEcho(),
+    };
 }
-catch (McpProtocolException e)
+catch (McpProtocolException failure)
 {
     // A call the server cannot run at all is a JSON-RPC error, not a tool result.
-    Console.WriteLine($"protocol error {(int)e.ErrorCode}: {e.Message}");
+    Console.WriteLine($"protocol error {(int)failure.ErrorCode}: {failure.Message}");
     return 1;
+}
+
+// curl-mcp runs curl in-process; the mcp+stdio URL makes curl start surl and call the tool.
+async Task<int> LetCurlMcpStartSurl()
+{
+    await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = "curl-mcp",
+        Command = "curl-mcp",
+        EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = workingFolder },
+    }));
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
+    {
+        ["args"] = new[]
+        {
+            "-s",
+            "-d", """{"name":"echo","arguments":{"text":"hello from curl-mcp"}}""",
+            "mcp+stdio://localhost/surl?--directory&site&mcp+stdio:",
+        },
+    });
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    JsonElement curlAnswer = JsonDocument.Parse(answerText).RootElement;
+    Console.WriteLine($"exitCode: {curlAnswer.GetProperty("exitCode")}");
+    Console.Write(curlAnswer.GetProperty("standardOutput").GetProperty("content").GetString());
+    bool didTheToolFail = result.IsError == true;
+    return didTheToolFail ? 1 : 0;
+}
+
+async Task<int> ListTheTools()
+{
+    await PrintTheToolNames();
+    return 0;
+}
+
+async Task<int> ReadAMissingFile()
+{
+    CallToolResult result = await surl.CallToolAsync("read_file", new Dictionary<string, object?>
+    {
+        ["path"] = "missing.txt",
+    });
+    Console.WriteLine($"isError: {result.IsError}, text: {TextOf(result)}");
+    return 1;
+}
+
+async Task<int> WriteAFile()
+{
+    CallToolResult result = await surl.CallToolAsync("write_file", new Dictionary<string, object?>
+    {
+        ["path"] = "notes.txt",
+        ["text"] = "written over stdio\n",
+    });
+    Console.WriteLine(TextOf(result));
+    return 0;
+}
+
+async Task<int> ListReadAndEcho()
+{
+    await PrintTheToolNames();
+    CallToolResult readResult = await surl.CallToolAsync("read_file", new Dictionary<string, object?>
+    {
+        ["path"] = "hello.txt",
+    });
+    Console.Write($"read_file: {TextOf(readResult)}");
+    CallToolResult echoResult = await surl.CallToolAsync("echo", new Dictionary<string, object?>
+    {
+        ["text"] = "hello from the agent",
+    });
+    Console.WriteLine($"echo: {TextOf(echoResult)}");
+    return 0;
+}
+
+async Task PrintTheToolNames()
+{
+    IList<McpClientTool> tools = await surl.ListToolsAsync();
+    IEnumerable<string> toolNames = tools.Select(tool => tool.Name);
+    Console.WriteLine("tools: " + string.Join(", ", toolNames));
+}
+
+static string TextOf(CallToolResult result)
+{
+    IEnumerable<string> texts = result.Content
+        .OfType<TextContentBlock>()
+        .Select(block => block.Text);
+    return string.Concat(texts);
 }

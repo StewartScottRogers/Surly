@@ -20,83 +20,105 @@ using Curl.Api.Errors;
 using Surl.Api;
 using Surl.Output;
 
-string which = args.Length > 0 ? args[0] : "fetch";
+string scenario = args.Length > 0 ? args[0] : "fetch";
 
-if (which == "no-certificate")
+if (scenario == "no-certificate")
 {
-    try
-    {
-        await using SurlServer refused = await SurlServer.StartAsync(new SurlServerOptions
-        {
-            ListenUrls = { "http://127.0.0.1:0" },
-            AdditionalArguments = { "--proxy", "https://127.0.0.1:0" },
-        });
-        Console.WriteLine("started");
-    }
-    catch (SurlServerStartException e)
-    {
-        Console.WriteLine($"SurlServerStartException {e.ExitCode}: {e.Message}");
-    }
+    await StartProxyWithoutCertificate();
     return 0;
 }
 
 // The proxy's server: an https proxy listener with the proxy's certificate, logging at verbose, and a
 // plain http origin beside it (Surl.Api needs one listen URL that is not a proxy).
-var log = new StringWriter();
+var proxyLog = new StringWriter();
 var proxyOptions = new SurlServerOptions
 {
     ListenUrls = { "http://127.0.0.1:0" },
     AdditionalArguments = { "--proxy", "https://127.0.0.1:0" },
     CertificateFile = "proxy.pem",
     KeyFile = "proxy.key",
-    Log = TextWriter.Synchronized(log),
+    Log = TextWriter.Synchronized(proxyLog),
     LogLevel = LogLevel.Verbose,
 };
 proxyOptions.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
 await using SurlServer proxyServer = await SurlServer.StartAsync(proxyOptions);
-Uri plainOrigin = proxyServer.BoundUrls[0], proxy = proxyServer.BoundUrls[1];
+Uri plainOriginUrl = proxyServer.BoundUrls[0];
+Uri proxyUrl = proxyServer.BoundUrls[1];
 
 // The https origin, with a certificate of its own.
-var originOptions = new SurlServerOptions { ListenUrls = { "https://127.0.0.1:0" }, CertificateFile = "origin.pem", KeyFile = "origin.key" };
+var originOptions = new SurlServerOptions
+{
+    ListenUrls = { "https://127.0.0.1:0" },
+    CertificateFile = "origin.pem",
+    KeyFile = "origin.key",
+};
 originOptions.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
 await using SurlServer originServer = await SurlServer.StartAsync(originOptions);
-Uri secureOrigin = originServer.BoundUrl;
+Uri secureOriginUrl = originServer.BoundUrl;
 
 // The client: CurlTlsOptions.Proxy checks the proxy, CurlTlsOptions.Origin the origin.
-var trusts = new CurlTlsPeerOptions { CertificateAuthorityFile = "proxy.pem" };
-var trustsOrigin = new CurlTlsPeerOptions { CertificateAuthorityFile = "origin.pem" };
-var skipCheck = new CurlTlsPeerOptions { VerifyPeer = false, VerifyHost = false };
-var none = new CurlTlsPeerOptions();
-(CurlTlsPeerOptions toProxy, CurlTlsPeerOptions toOrigin, Uri origin) = which switch
+var trustsProxyCertificate = new CurlTlsPeerOptions { CertificateAuthorityFile = "proxy.pem" };
+var trustsOriginCertificate = new CurlTlsPeerOptions { CertificateAuthorityFile = "origin.pem" };
+var skipsCheck = new CurlTlsPeerOptions { VerifyPeer = false, VerifyHost = false };
+var trustsNothing = new CurlTlsPeerOptions();
+(CurlTlsPeerOptions proxyTrust, CurlTlsPeerOptions originTrust, Uri originUrl) = scenario switch
 {
-    "untrusted" => (none, none, plainOrigin),
-    "origin-trust" => (none, trusts, plainOrigin),
-    "both" => (trusts, trustsOrigin, secureOrigin),
-    "swapped" => (trustsOrigin, trusts, secureOrigin),
-    "origin-unchecked" => (none, skipCheck, secureOrigin),
-    "proxy-unchecked" => (skipCheck, trustsOrigin, secureOrigin),
-    _ => (trusts, none, plainOrigin),
+    "untrusted" => (trustsNothing, trustsNothing, plainOriginUrl),
+    "origin-trust" => (trustsNothing, trustsProxyCertificate, plainOriginUrl),
+    "both" => (trustsProxyCertificate, trustsOriginCertificate, secureOriginUrl),
+    "swapped" => (trustsOriginCertificate, trustsProxyCertificate, secureOriginUrl),
+    "origin-unchecked" => (trustsNothing, skipsCheck, secureOriginUrl),
+    "proxy-unchecked" => (skipsCheck, trustsOriginCertificate, secureOriginUrl),
+    _ => (trustsProxyCertificate, trustsNothing, plainOriginUrl),
 };
 await using CurlClient client = CurlClient.Create(new CurlClientOptions
 {
-    Proxy = new CurlProxyOptions { Proxy = proxy.ToString() },
-    Tls = new CurlTlsOptions { Proxy = toProxy, Origin = toOrigin },
+    Proxy = new CurlProxyOptions { Proxy = proxyUrl.ToString() },
+    Tls = new CurlTlsOptions { Proxy = proxyTrust, Origin = originTrust },
     Timeout = TimeSpan.FromSeconds(20),
 });
-try
-{
-    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{origin}hello.txt"), CancellationToken.None);
-    await using Stream body = response.Body;
-    Console.WriteLine($"{response.StatusCode}, {(await new StreamReader(body).ReadToEndAsync()).TrimEnd()}");
-}
-catch (CurlException failure)
-{
-    Console.WriteLine($"CurlException {(int)failure.Code} {failure.Code}");
-}
+Console.WriteLine(await Fetch($"{originUrl}hello.txt"));
 
-if (which == "seen")
+if (scenario == "seen")
 {
     await proxyServer.StopAsync();
-    Console.WriteLine(log.ToString().Split('\n').First(l => l.Contains("Forwarded GET")).TrimEnd());
+    string forwardedLine = proxyLog
+        .ToString()
+        .Split('\n')
+        .First(line => line.Contains("Forwarded GET"));
+    Console.WriteLine(forwardedLine.TrimEnd());
 }
+
 return 0;
+
+static async Task StartProxyWithoutCertificate()
+{
+    try
+    {
+        await using SurlServer unexpectedlyStarted = await SurlServer.StartAsync(new SurlServerOptions
+        {
+            ListenUrls = { "http://127.0.0.1:0" },
+            AdditionalArguments = { "--proxy", "https://127.0.0.1:0" },
+        });
+        Console.WriteLine("started");
+    }
+    catch (SurlServerStartException refusal)
+    {
+        Console.WriteLine($"SurlServerStartException {refusal.ExitCode}: {refusal.Message}");
+    }
+}
+
+async Task<string> Fetch(string url)
+{
+    try
+    {
+        CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, url), CancellationToken.None);
+        await using Stream body = response.Body;
+        string text = await new StreamReader(body).ReadToEndAsync();
+        return $"{response.StatusCode}, {text.TrimEnd()}";
+    }
+    catch (CurlException failure)
+    {
+        return $"CurlException {(int)failure.Code} {failure.Code}";
+    }
+}

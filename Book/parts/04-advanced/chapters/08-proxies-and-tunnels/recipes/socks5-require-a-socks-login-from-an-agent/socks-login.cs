@@ -12,79 +12,162 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string mode = args.Length > 0 ? args[0] : "open";
-string login = args.Length > 1 ? args[1] : "right";
+string serverMode = args.Length > 0 ? args[0] : "open";
+string loginKind = args.Length > 1 ? args[1] : "right";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // One server: the origin on localhost and a SOCKS5 server; -U gives every proxy listener an account.
-List<string> arguments = ["-U", "app:socks-pw"];
-if (mode == "open") arguments.Add("--allow-plaintext-auth");
+List<string> surlArguments = ["-U", "app:socks-pw"];
+if (serverMode == "open")
+{
+    surlArguments.Add("--allow-plaintext-auth");
+}
+
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "http://localhost:0", "socks5h://127.0.0.1:0" },
-    ["arguments"] = arguments,
+    ["arguments"] = surlArguments,
     ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" },
 });
-JsonElement server = started.StructuredContent!.Value;
-string id = server.GetProperty("server_id").GetString()!;
-string origin = server.GetProperty("bound_urls")[0].GetString()!;
-string socks = server.GetProperty("bound_urls")[1].GetString()!;
-foreach (JsonElement line in server.GetProperty("log_lines").EnumerateArray().Where(l => l.GetString()!.Contains("warning")))
-    Console.WriteLine($"log_lines: {line.GetString()}");
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string originUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
+string socksUrl = startedServer.GetProperty("bound_urls")[1].GetString()!;
+ShowStartWarnings();
+
+await FetchThroughSocks();
+await ShowJudgedLogins();
+await ShowRecordedReplies();
+return 0;
+
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+void ShowStartWarnings()
+{
+    IEnumerable<JsonElement> warnings = startedServer
+        .GetProperty("log_lines")
+        .EnumerateArray()
+        .Where(logLine => logLine.GetString()!.Contains("warning"));
+    foreach (JsonElement warning in warnings)
+    {
+        Console.WriteLine($"log_lines: {warning.GetString()}");
+    }
+}
 
 // curl-mcp transfer: a login in the proxy URL as user:password@, or in the proxyUser field.
-string proxy = login switch
+async Task FetchThroughSocks()
 {
-    "right" => socks.Replace("socks5h://", "socks5h://app:socks-pw@"),
-    "wrong" => socks.Replace("socks5h://", "socks5h://app:wrong-pw@"),
-    "unknown" => socks.Replace("socks5h://", "socks5h://bob:socks-pw@"),
-    _ => socks,
-};
-var fields = new Dictionary<string, object?> { ["url"] = origin + "hello.txt", ["proxy"] = proxy, ["timeoutSeconds"] = 20 };
-if (login == "field") fields["proxyUser"] = "app:socks-pw";
-CallToolResult fetched = await curl.CallToolAsync("transfer", fields);
-JsonElement answer = JsonDocument.Parse(fetched.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-JsonElement failure = answer.GetProperty("failure");
-Console.WriteLine(failure.ValueKind == JsonValueKind.Null
-    ? $"transfer: statusCode {answer.GetProperty("statusCode")}, {answer.GetProperty("body").GetProperty("content").GetString()!.TrimEnd()}"
-    : $"transfer: exitCode {failure.GetProperty("exitCode")}, {failure.GetProperty("text").GetString()!.Split('\n')[0]}, tool error: {(fetched.IsError == true ? "yes" : "no")}");
+    string proxyUrl = loginKind switch
+    {
+        "right" => socksUrl.Replace("socks5h://", "socks5h://app:socks-pw@"),
+        "wrong" => socksUrl.Replace("socks5h://", "socks5h://app:wrong-pw@"),
+        "unknown" => socksUrl.Replace("socks5h://", "socks5h://bob:socks-pw@"),
+        _ => socksUrl,
+    };
+    var transferFields = new Dictionary<string, object?>
+    {
+        ["url"] = originUrl + "hello.txt",
+        ["proxy"] = proxyUrl,
+        ["timeoutSeconds"] = 20,
+    };
+    if (loginKind == "field")
+    {
+        transferFields["proxyUser"] = "app:socks-pw";
+    }
+
+    CallToolResult fetched = await curl.CallToolAsync("transfer", transferFields);
+    JsonElement answer = ParseTextAnswer(fetched);
+    JsonElement failure = answer.GetProperty("failure");
+    bool hasFailed = failure.ValueKind != JsonValueKind.Null;
+    if (hasFailed)
+    {
+        string firstFailureLine = failure.GetProperty("text").GetString()!.Split('\n')[0];
+        string toolError = fetched.IsError == true ? "yes" : "no";
+        Console.WriteLine($"transfer: exitCode {failure.GetProperty("exitCode")}, {firstFailureLine}, tool error: {toolError}");
+        return;
+    }
+
+    string body = answer.GetProperty("body").GetProperty("content").GetString()!.TrimEnd();
+    Console.WriteLine($"transfer: statusCode {answer.GetProperty("statusCode")}, {body}");
+}
 
 // surl-mcp get_events: the login the server judged, if it judged one.
-CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
+async Task ShowJudgedLogins()
 {
-    ["server_id"] = id, ["kinds"] = new[] { "login_judged" }, ["listen_url"] = socks,
-});
-JsonElement judged = events.StructuredContent!.Value.GetProperty("events");
-if (judged.GetArrayLength() == 0) Console.WriteLine("login_judged: none");
-foreach (JsonElement e in judged.EnumerateArray())
-    Console.WriteLine($"login_judged: account {e.GetProperty("account")}, mechanism {e.GetProperty("mechanism")}, is_accepted {e.GetProperty("is_accepted").GetBoolean().ToString().ToLowerInvariant()}");
+    CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "login_judged" },
+        ["listen_url"] = socksUrl,
+    });
+    JsonElement judgedLogins = events.StructuredContent!.Value.GetProperty("events");
+    if (judgedLogins.GetArrayLength() == 0)
+    {
+        Console.WriteLine("login_judged: none");
+    }
+
+    foreach (JsonElement judgedLogin in judgedLogins.EnumerateArray())
+    {
+        string isAccepted = judgedLogin.GetProperty("is_accepted").GetBoolean().ToString().ToLowerInvariant();
+        Console.WriteLine($"login_judged: account {judgedLogin.GetProperty("account")}, mechanism {judgedLogin.GetProperty("mechanism")}, is_accepted {isAccepted}");
+    }
+}
 
 // surl-mcp get_exchanges: the SOCKS5 server's replies, in hexadecimal, and whether the password is in
 // what the client sent, as the server recorded it.
-CallToolResult exchanges = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
+async Task ShowRecordedReplies()
 {
-    ["server_id"] = id, ["listen_url"] = socks,
-});
-foreach (JsonElement exchange in exchanges.StructuredContent!.Value.GetProperty("exchanges").EnumerateArray())
-{
-    var chunks = exchange.GetProperty("chunks").EnumerateArray()
-        .Where(c => c.GetProperty("encoding").GetString() == "base64")
-        .Select(c => (Sent: c.GetProperty("direction").GetString() == "sent", Bytes: Convert.FromBase64String(c.GetProperty("data").GetString()!)))
-        .ToList();
-    Console.WriteLine($"replies: {string.Join(' ', chunks.Where(c => c.Sent).Select(c => Convert.ToHexString(c.Bytes)))}");
-    bool password = chunks.Any(c => !c.Sent && Encoding.ASCII.GetString(c.Bytes).Contains("socks-pw"));
-    Console.WriteLine($"socks-pw in the record: {(password ? "yes" : "no")}");
+    CallToolResult exchanges = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["listen_url"] = socksUrl,
+    });
+    JsonElement recordedExchanges = exchanges.StructuredContent!.Value.GetProperty("exchanges");
+    foreach (JsonElement exchange in recordedExchanges.EnumerateArray())
+    {
+        List<SocksChunk> socksChunks = exchange
+            .GetProperty("chunks")
+            .EnumerateArray()
+            .Where(chunk => chunk.GetProperty("encoding").GetString() == "base64")
+            .Select(ToSocksChunk)
+            .ToList();
+
+        IEnumerable<string> replies = socksChunks
+            .Where(chunk => chunk.IsSent)
+            .Select(chunk => Convert.ToHexString(chunk.Bytes));
+        Console.WriteLine($"replies: {string.Join(' ', replies)}");
+
+        bool isPasswordInRecord = socksChunks.Any(chunk => !chunk.IsSent && Encoding.ASCII.GetString(chunk.Bytes).Contains("socks-pw"));
+        Console.WriteLine($"socks-pw in the record: {(isPasswordInRecord ? "yes" : "no")}");
+    }
 }
-return 0;
+
+static SocksChunk ToSocksChunk(JsonElement chunk)
+{
+    bool isSent = chunk.GetProperty("direction").GetString() == "sent";
+    byte[] bytes = Convert.FromBase64String(chunk.GetProperty("data").GetString()!);
+    return new SocksChunk(isSent, bytes);
+}
+
+// curl-mcp answers in text, as JSON.
+static JsonElement ParseTextAnswer(CallToolResult result)
+{
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerText).RootElement;
+}
+
+// One binary chunk of the SOCKS exchange: which way it went, and its bytes.
+record SocksChunk(bool IsSent, byte[] Bytes);

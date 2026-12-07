@@ -13,25 +13,26 @@ using Curl.Api.Errors;
 using Surl.Api;
 using Surl.Output;
 
-string mode = args.Length > 0 ? args[0] : "open";
-string login = args.Length > 1 ? args[1] : "right";
+string serverMode = args.Length > 0 ? args[0] : "open";
+string loginKind = args.Length > 1 ? args[1] : "right";
 
 // One server: the origin on localhost and a SOCKS5 server; -U gives every proxy listener an account.
-var log = new StringWriter();
+var serverLog = new StringWriter();
 var options = new SurlServerOptions
 {
     ListenUrls = { "http://localhost:0", "socks5h://127.0.0.1:0" },
     AdditionalArguments = { "-U", "app:socks-pw" },
-    AllowPlaintextAuthentication = mode == "open",
-    Log = TextWriter.Synchronized(log),
+    AllowPlaintextAuthentication = serverMode == "open",
+    Log = TextWriter.Synchronized(serverLog),
     LogLevel = LogLevel.Verbose,
 };
 options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
 await using SurlServer server = await SurlServer.StartAsync(options);
-Uri origin = server.BoundUrls[0], socks = server.BoundUrls[1];
+Uri originUrl = server.BoundUrls[0];
+Uri socksUrl = server.BoundUrls[1];
 
 // The client under test: the login as one user:password string, or as its two parts.
-CurlAuthenticationOptions? authentication = login switch
+CurlAuthenticationOptions? proxyLogin = loginKind switch
 {
     "right" => new CurlAuthenticationOptions { ProxyUserPassword = "app:socks-pw" },
     "wrong" => new CurlAuthenticationOptions { ProxyUserPassword = "app:wrong-pw" },
@@ -41,26 +42,48 @@ CurlAuthenticationOptions? authentication = login switch
 };
 await using CurlClient client = CurlClient.Create(new CurlClientOptions
 {
-    Proxy = new CurlProxyOptions { Proxy = $"socks5h://127.0.0.1:{socks.Port}" },
-    Authentication = authentication,
+    Proxy = new CurlProxyOptions { Proxy = $"socks5h://127.0.0.1:{socksUrl.Port}" },
+    Authentication = proxyLogin,
     Timeout = TimeSpan.FromSeconds(20),
 });
-try
-{
-    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{origin}hello.txt"), CancellationToken.None);
-    await using Stream body = response.Body;
-    Console.WriteLine($"{response.StatusCode}, {(await new StreamReader(body).ReadToEndAsync()).TrimEnd()}");
-}
-catch (CurlException failure)
-{
-    Console.WriteLine($"CurlException {(int)failure.Code} {failure.Code}: {failure.Message}");
-}
+Console.WriteLine(await Fetch($"{originUrl}hello.txt"));
 
 // How the server judged it: the warning at start, and its SOCKS5 and login event lines.
 await server.StopAsync();
-string[] lines = log.ToString().Split('\n').Select(l => l.TrimEnd()).ToArray();
-foreach (string line in lines.Where(l => l.StartsWith("surl: warning:") || l.Contains(" * SOCKS5 password") || l.Contains(" * No SOCKS5 method")
-             || l.Contains(" * Answered 01") || l.Contains(" * Login ")))
+string[] logLines = serverLog
+    .ToString()
+    .Split('\n')
+    .Select(line => line.TrimEnd())
+    .ToArray();
+foreach (string line in logLines.Where(IsAboutTheLogin))
+{
     Console.WriteLine(line);
-Console.WriteLine($"socks-pw in the log: {(lines.Any(l => l.Contains("socks-pw")) ? "yes" : "no")}");
+}
+
+bool isPasswordInLog = logLines.Any(line => line.Contains("socks-pw"));
+Console.WriteLine($"socks-pw in the log: {(isPasswordInLog ? "yes" : "no")}");
 return 0;
+
+async Task<string> Fetch(string url)
+{
+    try
+    {
+        CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, url), CancellationToken.None);
+        await using Stream body = response.Body;
+        string text = await new StreamReader(body).ReadToEndAsync();
+        return $"{response.StatusCode}, {text.TrimEnd()}";
+    }
+    catch (CurlException failure)
+    {
+        return $"CurlException {(int)failure.Code} {failure.Code}: {failure.Message}";
+    }
+}
+
+static bool IsAboutTheLogin(string line)
+{
+    return line.StartsWith("surl: warning:")
+        || line.Contains(" * SOCKS5 password")
+        || line.Contains(" * No SOCKS5 method")
+        || line.Contains(" * Answered 01")
+        || line.Contains(" * Login ");
+}

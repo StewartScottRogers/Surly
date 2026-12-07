@@ -13,30 +13,26 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "solution";
+string scenario = args.Length > 0 ? args[0] : "solution";
+bool isFaultKept = scenario == "kept";
+bool doesClientAvoidTheFault = scenario is "scoped" or "not-met";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "http://127.0.0.1:0" },
     ["files"] = new Dictionary<string, string> { ["report.txt"] = "report ready\n", ["health.txt"] = "up\n" },
 });
-string server = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string baseUrl = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string baseUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 
-File.Delete(Path.Combine(here, "got.txt"));
+string downloadPath = Path.Combine(workingFolder, "got.txt");
+File.Delete(downloadPath);
 
 // The first request curl-mcp makes has one-time set-up costs: make one before the test starts.
 await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = baseUrl + "health.txt" });
@@ -44,77 +40,166 @@ await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] =
 // The rule has no times, so it acts on every request for /report.txt until it is removed.
 CallToolResult added = await surl.CallToolAsync("add_fault", new Dictionary<string, object?>
 {
-    ["server_id"] = server, ["fault"] = "error;scheme=http;reply=503;path=/report.txt",
+    ["server_id"] = serverId,
+    ["fault"] = "error;scheme=http;reply=503;path=/report.txt",
 });
-string fault = added.StructuredContent!.Value.GetProperty("fault_id").GetString()!;
-Console.WriteLine($"add_fault: {fault}");
+string faultId = added.StructuredContent!.Value.GetProperty("fault_id").GetString()!;
+Console.WriteLine($"add_fault: {faultId}");
 
-if (which == "removed")
+if (scenario == "removed")
 {
-    // One attempt at a time: the rule answers 503, and once it is removed the same request is served.
-    Console.WriteLine($"transfer before remove_fault: {await Status()}");
-    await surl.CallToolAsync("remove_fault", new Dictionary<string, object?> { ["server_id"] = server, ["fault_id"] = fault });
-    Console.WriteLine($"transfer after remove_fault: {await Status()}");
+    await TransferBeforeAndAfterRemoval();
     return 0;
 }
 
-if (which == "unknown-id")
+if (scenario == "unknown-id")
 {
-    CallToolResult refused = await surl.CallToolAsync("remove_fault", new Dictionary<string, object?> { ["server_id"] = server, ["fault_id"] = "f9" });
-    Console.WriteLine($"remove_fault f9: tool error {(refused.IsError == true ? "yes" : "no")}, {refused.Content.OfType<TextContentBlock>().Single().Text}");
+    await RemoveAFaultNeverGiven();
     return 0;
 }
 
 // The client: curl with up to five retries, a second apart, started and not awaited. -f makes a 503 a failure.
-string path = which is "scoped" or "not-met" ? "health.txt" : "report.txt";
-string[] clientArgs = ["-s", "-f", "--retry", which == "kept" ? "2" : "5", "--retry-delay", "1", "-o", "got.txt", "-w", "%{http_code} %{num_retries}", baseUrl + path];
-Task<CallToolResult> client = curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = clientArgs }).AsTask();
+string requestedFile = doesClientAvoidTheFault ? "health.txt" : "report.txt";
+string retryCount = isFaultKept ? "2" : "5";
+string[] clientArguments =
+[
+    "-s", "-f", "--retry", retryCount, "--retry-delay", "1", "-o", "got.txt",
+    "-w", "%{http_code} %{num_retries}", baseUrl + requestedFile,
+];
+Task<CallToolResult> runningClient = curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = clientArguments }).AsTask();
 
-if (which == "not-met")
+if (scenario == "not-met")
 {
-    // The client asks for a file the rule is not for: the agent waits, and nothing is there to see.
-    JsonElement waited = (await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
+    await WaitInVainForTheClientToMeetTheFault();
+}
+
+if (scenario == "solution")
+{
+    await WaitForTheClientToMeetTheFaultThenRemoveIt();
+}
+
+CallToolResult clientResult = await runningClient;
+PrintWhatTheClientGot(clientResult);
+await PrintWhatTheServerRecorded();
+return 0;
+
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
-        ["server_id"] = server, ["kinds"] = new[] { "fault_applied" }, ["timeout_ms"] = 1500,
-    })).StructuredContent!.Value;
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+// One attempt at a time: the rule answers 503, and once it is removed the same request is served.
+async Task TransferBeforeAndAfterRemoval()
+{
+    Console.WriteLine($"transfer before remove_fault: {await StatusOfOneRequest()}");
+    await RemoveTheFault();
+    Console.WriteLine($"transfer after remove_fault: {await StatusOfOneRequest()}");
+}
+
+async Task RemoveAFaultNeverGiven()
+{
+    CallToolResult refused = await surl.CallToolAsync("remove_fault", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["fault_id"] = "f9",
+    });
+    string toolErrorWord = refused.IsError == true ? "yes" : "no";
+    string refusalText = refused.Content.OfType<TextContentBlock>().Single().Text;
+    Console.WriteLine($"remove_fault f9: tool error {toolErrorWord}, {refusalText}");
+}
+
+// The client asks for a file the rule is not for: the agent waits, and nothing is there to see.
+async Task WaitInVainForTheClientToMeetTheFault()
+{
+    JsonElement waited = await WaitForFaultApplied(timeoutMilliseconds: 1500);
     Console.WriteLine($"wait_for_event: timed_out {waited.GetProperty("timed_out").GetRawText()}");
 }
 
-if (which == "solution")
+// Wait, with a bound, for the event that says the client met the fault, then take the rule away.
+async Task WaitForTheClientToMeetTheFaultThenRemoveIt()
 {
-    // Wait, with a bound, for the event that says the client met the fault, then take the rule away.
-    JsonElement waited = (await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
-    {
-        ["server_id"] = server, ["kinds"] = new[] { "fault_applied" }, ["timeout_ms"] = 10000,
-    })).StructuredContent!.Value;
-    JsonElement met = waited.GetProperty("event");
-    Console.WriteLine($"wait_for_event: {met.GetProperty("kind").GetString()} {met.GetProperty("rule_id").GetString()} {met.GetProperty("target").GetString()}");
-    await surl.CallToolAsync("remove_fault", new Dictionary<string, object?> { ["server_id"] = server, ["fault_id"] = fault });
-    Console.WriteLine($"remove_fault: {fault}");
+    JsonElement waited = await WaitForFaultApplied(timeoutMilliseconds: 10000);
+    JsonElement metFault = waited.GetProperty("event");
+    string kind = metFault.GetProperty("kind").GetString()!;
+    string ruleId = metFault.GetProperty("rule_id").GetString()!;
+    string target = metFault.GetProperty("target").GetString()!;
+    Console.WriteLine($"wait_for_event: {kind} {ruleId} {target}");
+
+    await RemoveTheFault();
+    Console.WriteLine($"remove_fault: {faultId}");
 }
 
-JsonElement answer = JsonDocument.Parse((await client).Content.OfType<TextContentBlock>().Single().Text).RootElement;
-string[] printed = answer.GetProperty("standardOutput").GetProperty("content").GetString()!.Split(' ');
-Console.WriteLine($"curl: exit {answer.GetProperty("exitCode")}, status {printed[0]}, retried at least once: {int.Parse(printed[1]) >= 1}");
-if (File.Exists(Path.Combine(here, "got.txt")) && which != "kept")
+async Task<JsonElement> WaitForFaultApplied(int timeoutMilliseconds)
 {
-    Console.Write($"got.txt: {File.ReadAllText(Path.Combine(here, "got.txt"))}");
+    CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "fault_applied" },
+        ["timeout_ms"] = timeoutMilliseconds,
+    });
+    return waited.StructuredContent!.Value;
+}
+
+async Task RemoveTheFault()
+{
+    await surl.CallToolAsync("remove_fault", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["fault_id"] = faultId,
+    });
+}
+
+void PrintWhatTheClientGot(CallToolResult clientResult)
+{
+    string answerText = clientResult.Content.OfType<TextContentBlock>().Single().Text;
+    JsonElement answer = JsonDocument.Parse(answerText).RootElement;
+    string writtenOut = answer.GetProperty("standardOutput").GetProperty("content").GetString()!;
+    string[] statusAndRetries = writtenOut.Split(' ');
+    string statusCode = statusAndRetries[0];
+    bool hasRetriedAtLeastOnce = int.Parse(statusAndRetries[1]) >= 1;
+    Console.WriteLine($"curl: exit {answer.GetProperty("exitCode")}, status {statusCode}, retried at least once: {hasRetriedAtLeastOnce}");
+
+    bool shouldShowDownload = File.Exists(downloadPath) && !isFaultKept;
+    if (shouldShowDownload)
+    {
+        Console.Write($"got.txt: {File.ReadAllText(downloadPath)}");
+    }
 }
 
 // The server's record: how many times the rule acted, and which rules are left.
-JsonElement applied = (await surl.CallToolAsync("get_events", new Dictionary<string, object?>
+async Task PrintWhatTheServerRecorded()
 {
-    ["server_id"] = server, ["kinds"] = new[] { "fault_applied" },
-})).StructuredContent!.Value;
-int acted = applied.GetProperty("events").GetArrayLength();
-Console.WriteLine(which == "solution" ? $"fault_applied: at least once, at most five: {acted is >= 1 and <= 5}" : $"fault_applied: {acted}");
-JsonElement listed = (await surl.CallToolAsync("list_faults", new Dictionary<string, object?> { ["server_id"] = server })).StructuredContent!.Value;
-Console.WriteLine($"list_faults: {listed.GetProperty("faults").GetArrayLength()} rules");
-return 0;
+    CallToolResult appliedResult = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "fault_applied" },
+    });
+    int timesActed = appliedResult.StructuredContent!.Value.GetProperty("events").GetArrayLength();
+    if (scenario == "solution")
+    {
+        bool isWithinFiveRetries = timesActed is >= 1 and <= 5;
+        Console.WriteLine($"fault_applied: at least once, at most five: {isWithinFiveRetries}");
+    }
+    else
+    {
+        Console.WriteLine($"fault_applied: {timesActed}");
+    }
+
+    CallToolResult listed = await surl.CallToolAsync("list_faults", new Dictionary<string, object?> { ["server_id"] = serverId });
+    int ruleCount = listed.StructuredContent!.Value.GetProperty("faults").GetArrayLength();
+    Console.WriteLine($"list_faults: {ruleCount} rules");
+}
 
 // The status of one request for the faulted file, through transfer: one attempt, no retry.
-async Task<int> Status()
+async Task<int> StatusOfOneRequest()
 {
     CallToolResult result = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = baseUrl + "report.txt" });
-    return JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement.GetProperty("statusCode").GetInt32();
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerText).RootElement.GetProperty("statusCode").GetInt32();
 }

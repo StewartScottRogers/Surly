@@ -14,20 +14,12 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "refused";
+string scenario = args.Length > 0 ? args[0] : "refused";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // One server: the origin over http and https with the certificate openssl wrote, a proxy listener,
 // and two fault rules: CONNECT on the proxy is answered 503, and so is the origin's /busy.txt.
@@ -42,52 +34,126 @@ CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary
     },
     ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" },
 });
-JsonElement server = started.StructuredContent!.Value;
-string id = server.GetProperty("server_id").GetString()!;
-string plain = server.GetProperty("bound_urls")[0].GetString()!;
-string secure = server.GetProperty("bound_urls")[1].GetString()!;
-string proxy = server.GetProperty("bound_urls")[2].GetString()!;
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+JsonElement boundUrls = startedServer.GetProperty("bound_urls");
+string plainOriginUrl = boundUrls[0].GetString()!;
+string secureOriginUrl = boundUrls[1].GetString()!;
+string proxyUrl = boundUrls[2].GetString()!;
 
-if (which is "codes" or "forced")
+if (scenario is "codes" or "forced")
 {
-    // The curl tool takes curl's own words: -w for the two codes, -p to force a tunnel.
-    string[] words = which == "codes"
-        ? ["-s", "--max-time", "20", "--cacert", "server.pem", "-o", "out.txt", "-w", "%{http_connect} %{http_code}", "-x", proxy, secure + "hello.txt"]
-        : ["-sS", "--max-time", "20", "-p", "-x", proxy, plain + "hello.txt"];
-    CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = words });
-    JsonElement run = JsonDocument.Parse(ran.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    string? stdout = run.GetProperty("standardOutput").GetProperty("content").GetString();
-    string? stderr = run.GetProperty("standardError").GetProperty("content").GetString();
-    Console.WriteLine($"curl tool: exitCode {run.GetProperty("exitCode")}, {(which == "codes" ? stdout : stderr!.TrimEnd())}");
+    await RunCurlTool();
     return 0;
 }
 
 // curl-mcp transfer: proxy is curl -x, caFile is --cacert for the origin.
-string url = which switch { "forward" => plain + "hello.txt", "busy" => plain + "busy.txt", _ => secure + "hello.txt" };
+string requestedUrl = scenario switch
+{
+    "forward" => plainOriginUrl + "hello.txt",
+    "busy" => plainOriginUrl + "busy.txt",
+    _ => secureOriginUrl + "hello.txt",
+};
 CallToolResult fetched = await curl.CallToolAsync("transfer", new Dictionary<string, object?>
 {
-    ["url"] = url, ["proxy"] = proxy, ["caFile"] = "server.pem", ["timeoutSeconds"] = 20,
+    ["url"] = requestedUrl,
+    ["proxy"] = proxyUrl,
+    ["caFile"] = "server.pem",
+    ["timeoutSeconds"] = 20,
 });
-JsonElement answer = JsonDocument.Parse(fetched.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-JsonElement failure = answer.GetProperty("failure");
-Console.WriteLine(failure.ValueKind == JsonValueKind.Null
-    ? $"transfer: statusCode {answer.GetProperty("statusCode")}, {answer.GetProperty("body").GetProperty("content").GetString()!.TrimEnd()}, tool error: {(fetched.IsError == true ? "yes" : "no")}"
-    : $"transfer: exitCode {failure.GetProperty("exitCode")}, {failure.GetProperty("text").GetString()!.Split('\n')[0]}, tool error: {(fetched.IsError == true ? "yes" : "no")}");
+Console.WriteLine(DescribeTransfer(fetched));
 
-if (which == "seen")
+if (scenario == "seen")
 {
-    // surl-mcp get_events: the fault_applied event the proxy listener kept for the refused CONNECT.
+    await ShowFaultEventsAtTheProxy();
+    await ShowExchangeCountAtTheSecureOrigin();
+}
+
+return 0;
+
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+// The curl tool takes curl's own words: -w for the two codes, -p to force a tunnel.
+async Task RunCurlTool()
+{
+    bool isAskingForCodes = scenario == "codes";
+    string[] curlWords = isAskingForCodes
+        ? ["-s", "--max-time", "20", "--cacert", "server.pem", "-o", "out.txt", "-w", "%{http_connect} %{http_code}", "-x", proxyUrl, secureOriginUrl + "hello.txt"]
+        : ["-sS", "--max-time", "20", "-p", "-x", proxyUrl, plainOriginUrl + "hello.txt"];
+    CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlWords });
+    JsonElement run = ParseTextAnswer(ran);
+
+    string? shownOutput;
+    if (isAskingForCodes)
+    {
+        shownOutput = run.GetProperty("standardOutput").GetProperty("content").GetString();
+    }
+    else
+    {
+        string standardError = run.GetProperty("standardError").GetProperty("content").GetString()!;
+        shownOutput = standardError.TrimEnd();
+    }
+
+    Console.WriteLine($"curl tool: exitCode {run.GetProperty("exitCode")}, {shownOutput}");
+}
+
+string DescribeTransfer(CallToolResult transferResult)
+{
+    JsonElement answer = ParseTextAnswer(transferResult);
+    JsonElement failure = answer.GetProperty("failure");
+    string toolError = transferResult.IsError == true ? "yes" : "no";
+
+    bool hasFailed = failure.ValueKind != JsonValueKind.Null;
+    if (hasFailed)
+    {
+        string firstFailureLine = failure.GetProperty("text").GetString()!.Split('\n')[0];
+        return $"transfer: exitCode {failure.GetProperty("exitCode")}, {firstFailureLine}, tool error: {toolError}";
+    }
+
+    string body = answer.GetProperty("body").GetProperty("content").GetString()!.TrimEnd();
+    return $"transfer: statusCode {answer.GetProperty("statusCode")}, {body}, tool error: {toolError}";
+}
+
+// surl-mcp get_events: the fault_applied event the proxy listener kept for the refused CONNECT.
+async Task ShowFaultEventsAtTheProxy()
+{
     CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
-        ["server_id"] = id, ["kinds"] = new[] { "fault_applied" }, ["listen_url"] = proxy,
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "fault_applied" },
+        ["listen_url"] = proxyUrl,
     });
-    foreach (JsonElement e in events.StructuredContent!.Value.GetProperty("events").EnumerateArray())
-        Console.WriteLine($"fault_applied: rule {e.GetProperty("rule_id")}, kind {e.GetProperty("fault_kind")}, stage {e.GetProperty("stage")}");
-    // surl-mcp get_exchanges for the https origin: nothing ever reached it.
+    JsonElement faultEvents = events.StructuredContent!.Value.GetProperty("events");
+    foreach (JsonElement faultEvent in faultEvents.EnumerateArray())
+    {
+        Console.WriteLine($"fault_applied: rule {faultEvent.GetProperty("rule_id")}, kind {faultEvent.GetProperty("fault_kind")}, stage {faultEvent.GetProperty("stage")}");
+    }
+}
+
+// surl-mcp get_exchanges for the https origin: nothing ever reached it.
+async Task ShowExchangeCountAtTheSecureOrigin()
+{
     CallToolResult exchanges = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
     {
-        ["server_id"] = id, ["listen_url"] = secure,
+        ["server_id"] = serverId,
+        ["listen_url"] = secureOriginUrl,
     });
-    Console.WriteLine($"exchanges at the https origin: {exchanges.StructuredContent!.Value.GetProperty("exchanges").GetArrayLength()}");
+    int exchangeCount = exchanges.StructuredContent!.Value.GetProperty("exchanges").GetArrayLength();
+    Console.WriteLine($"exchanges at the https origin: {exchangeCount}");
 }
-return 0;
+
+// curl-mcp answers in text, as JSON.
+static JsonElement ParseTextAnswer(CallToolResult result)
+{
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerText).RootElement;
+}

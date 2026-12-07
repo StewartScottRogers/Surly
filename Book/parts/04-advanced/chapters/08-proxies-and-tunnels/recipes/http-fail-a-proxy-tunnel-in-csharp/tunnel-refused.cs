@@ -15,12 +15,12 @@ using Curl.Api.Errors;
 using Surl.Api;
 using Surl.Output;
 
-string which = args.Length > 0 ? args[0] : "refused";
+string scenario = args.Length > 0 ? args[0] : "refused";
 
 // One server: the origin over http and https with the certificate openssl wrote, and a proxy
 // listener beside it. Two fault rules: CONNECT on the proxy is answered 503, and so is the origin's
 // /busy.txt. The server records every exchange and logs at verbose.
-var log = new StringWriter();
+var serverLog = new StringWriter();
 var options = new SurlServerOptions
 {
     ListenUrls = { "http://127.0.0.1:0", "https://127.0.0.1:0" },
@@ -33,42 +33,64 @@ var options = new SurlServerOptions
         SurlFault.ProtocolError("503") with { Scheme = "http", Path = "/busy.txt" },
     },
     RecordExchanges = true,
-    Log = TextWriter.Synchronized(log),
+    Log = TextWriter.Synchronized(serverLog),
     LogLevel = LogLevel.Verbose,
 };
 options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
 await using SurlServer server = await SurlServer.StartAsync(options);
-Uri plain = server.BoundUrls[0], secure = server.BoundUrls[1], proxy = server.BoundUrls[2];
+Uri plainOriginUrl = server.BoundUrls[0];
+Uri secureOriginUrl = server.BoundUrls[1];
+Uri proxyUrl = server.BoundUrls[2];
 
 // The client under test: every request through the proxy, the origin's certificate trusted.
+bool shouldForceTunnel = scenario == "forced";
 await using CurlClient client = CurlClient.Create(new CurlClientOptions
 {
-    Proxy = new CurlProxyOptions { Proxy = proxy.ToString(), HttpProxyTunnel = which == "forced" },
+    Proxy = new CurlProxyOptions { Proxy = proxyUrl.ToString(), HttpProxyTunnel = shouldForceTunnel },
     Tls = new CurlTlsOptions { Origin = new CurlTlsPeerOptions { CertificateAuthorityFile = "server.pem" } },
     Timeout = TimeSpan.FromSeconds(20),
 });
-string url = which switch
-{
-    "refused" or "seen" => $"{secure}hello.txt",
-    "busy" => $"{plain}busy.txt",
-    _ => $"{plain}hello.txt",
-};
-try
-{
-    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, url), CancellationToken.None);
-    await using Stream body = response.Body;
-    Console.WriteLine($"{response.StatusCode}, {(await new StreamReader(body).ReadToEndAsync()).TrimEnd()}");
-}
-catch (CurlException failure)
-{
-    Console.WriteLine($"CurlException {(int)failure.Code} {failure.Code}: {failure.Message}");
-}
 
-if (which == "seen")
+string requestedUrl = scenario switch
+{
+    "refused" or "seen" => $"{secureOriginUrl}hello.txt",
+    "busy" => $"{plainOriginUrl}busy.txt",
+    _ => $"{plainOriginUrl}hello.txt",
+};
+Console.WriteLine(await Fetch(requestedUrl));
+
+if (scenario == "seen")
 {
     await server.StopAsync();
-    // The proxy's line naming the rule, and how many exchanges reached the https origin.
-    Console.WriteLine(log.ToString().Split('\n').First(l => l.Contains("by fault rule")).TrimEnd());
-    Console.WriteLine($"exchanges at the https origin: {server.Exchanges.Count(e => e.ListenUrl == secure)}");
+    ShowWhatTheServerSaw();
 }
+
 return 0;
+
+async Task<string> Fetch(string url)
+{
+    try
+    {
+        CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, url), CancellationToken.None);
+        await using Stream body = response.Body;
+        string text = await new StreamReader(body).ReadToEndAsync();
+        return $"{response.StatusCode}, {text.TrimEnd()}";
+    }
+    catch (CurlException failure)
+    {
+        return $"CurlException {(int)failure.Code} {failure.Code}: {failure.Message}";
+    }
+}
+
+// The proxy's line naming the rule, and how many exchanges reached the https origin.
+void ShowWhatTheServerSaw()
+{
+    string faultRuleLine = serverLog
+        .ToString()
+        .Split('\n')
+        .First(line => line.Contains("by fault rule"));
+    Console.WriteLine(faultRuleLine.TrimEnd());
+
+    int exchangesAtSecureOrigin = server.Exchanges.Count(exchange => exchange.ListenUrl == secureOriginUrl);
+    Console.WriteLine($"exchanges at the https origin: {exchangesAtSecureOrigin}");
+}

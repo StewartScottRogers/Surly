@@ -16,32 +16,27 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string mode = args.Length > 0 ? args[0] : "retry";
-bool twice = mode is "abandon" or "allowfails" or "spent";
+string scenario = args.Length > 0 ? args[0] : "retry";
+bool isRefusedTwice = scenario is "abandon" or "allowfails" or "spent";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // SMTP on a free port for example.com, a mailbox for the app, Ann and Bob, and one fault rule on RCPT.
-string reply = mode == "bad-reply" ? "451" : "451 4.3.0 try later";
+string tryLaterReply = scenario == "bad-reply" ? "451" : "451 4.3.0 try later";
+int refusalCount = isRefusedTwice ? 2 : 1;
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "smtp://127.0.0.1:0" },
     ["arguments"] = new[]
     {
         "--mail-domain", "example.com",
-        "--mailbox", "app@example.com:apppass", "--mailbox", "ann@example.com:annpass", "--mailbox", "bob@example.com:bobpass",
-        "--fault", $"error;scheme=smtp;command=RCPT;reply={reply};times={(twice ? 2 : 1)}",
+        "--mailbox", "app@example.com:apppass",
+        "--mailbox", "ann@example.com:annpass",
+        "--mailbox", "bob@example.com:bobpass",
+        "--fault", $"error;scheme=smtp;command=RCPT;reply={tryLaterReply};times={refusalCount}",
     },
 });
 if (started.IsError == true)
@@ -51,118 +46,198 @@ if (started.IsError == true)
     return 0;
 }
 
-string id = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string smtp = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string smtpUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 
-// The app: one message, logged in as app@example.com; the EHLO name is the URL's path.
-long seen = 0;
-async Task<bool> Send(string ehlo, string[] to, bool allowFails = false)
-{
-    var arguments = new List<string> { "--crlf", "-u", "app@example.com:apppass", "--mail-from", "app@example.com" };
-    arguments.AddRange(to.SelectMany(address => new[] { "--mail-rcpt", address }));
-    if (allowFails)
-    {
-        arguments.Add("--mail-rcpt-allowfails");
-    }
+// The sequence number of the last delivery seen, so each wait is for a new one.
+long lastSequenceSeen = 0;
 
-    arguments.AddRange(["-T", "order.eml", "-w", "%{response_code}", smtp + ehlo]);
-    JsonElement sent = await Curl(arguments.ToArray());
-    int exit = sent.GetProperty("exitCode").GetInt32();
-    Console.WriteLine($"{ehlo}: curl exit {exit}, reply {sent.GetProperty("standardOutput").GetProperty("content").GetString()}");
-
-    // Delivery is asynchronous: an accepted send is a delivery event, and the wait for it has a bound.
-    if (exit != 0)
-    {
-        return true;
-    }
-
-    CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
-    {
-        ["server_id"] = id, ["kinds"] = new[] { "store_changed" }, ["after_sequence"] = seen, ["timeout_ms"] = 10000,
-    });
-    JsonElement answer = waited.StructuredContent!.Value;
-    if (answer.TryGetProperty("timed_out", out _))
-    {
-        return false;
-    }
-
-    seen = answer.GetProperty("event").GetProperty("sequence").GetInt64();
-    return true;
-}
-
-string[] ann = ["ann@example.com"];
-string[] both = ["ann@example.com", "bob@example.com"];
-bool delivered = true;
-switch (mode)
+string[] annOnly = ["ann@example.com"];
+string[] annAndBob = ["ann@example.com", "bob@example.com"];
+bool wasDelivered = true;
+switch (scenario)
 {
     case "abandon":
-        await Send("first", both);
+        await Send("first", annAndBob);
         break;
     case "allowfails":
-        await Send("first", both);
-        delivered = await Send("second", both, allowFails: true);
+        await Send("first", annAndBob);
+        wasDelivered = await Send("second", annAndBob, shouldAllowFailedRecipients: true);
         break;
     case "spent":
-        await Send("first", both);
-        await Send("second", both, allowFails: true);
-        delivered = await Send("third", ann);
+        await Send("first", annAndBob);
+        await Send("second", annAndBob, shouldAllowFailedRecipients: true);
+        wasDelivered = await Send("third", annOnly);
         break;
     default:
-        await Send("first", ann);
-        delivered = await Send("second", ann);
+        await Send("first", annOnly);
+        wasDelivered = await Send("second", annOnly);
         break;
 }
 
-if (!delivered)
+if (!wasDelivered)
 {
     Console.WriteLine("no delivery within 10 s");
     return 1;
 }
 
-// The test: the rule and the store, read without a client.
-CallToolResult faults = await surl.CallToolAsync("list_faults", new Dictionary<string, object?> { ["server_id"] = id });
-JsonElement rule = faults.StructuredContent!.Value.GetProperty("faults")[0];
-Console.WriteLine($"list_faults: {rule.GetProperty("fault_id")} remaining {rule.GetProperty("remaining")}");
-foreach (string owner in both)
+await PrintTheRuleAndTheStore();
+
+if (scenario == "received")
 {
-    if (twice || owner == "ann@example.com")
-    {
-        CallToolResult boxes = await surl.CallToolAsync("list_mailboxes", new Dictionary<string, object?> { ["server_id"] = id, ["owner"] = owner });
-        Console.WriteLine($"list_mailboxes: {owner} holds {boxes.StructuredContent!.Value.GetProperty("mailboxes")[0].GetProperty("message_count")}");
-    }
+    await PrintTheReceivedLine();
 }
 
-if (mode == "received")
+if (scenario == "events")
 {
-    CallToolResult message = await surl.CallToolAsync("read_message", new Dictionary<string, object?>
-    {
-        ["server_id"] = id, ["owner"] = "ann@example.com", ["mailbox"] = "INBOX", ["uid"] = 1,
-    });
-    string text = message.StructuredContent!.Value.GetProperty("text").GetString()!;
-    string received = text.Split("\r\n").First(line => line.StartsWith("Received: "));
-    Console.WriteLine(received[..received.IndexOf(" (")]);
-}
-
-if (mode == "events")
-{
-    CallToolResult applied = await surl.CallToolAsync("get_events", new Dictionary<string, object?> { ["server_id"] = id, ["kinds"] = new[] { "fault_applied" } });
-    JsonElement[] appliedEvents = applied.StructuredContent!.Value.GetProperty("events").EnumerateArray().ToArray();
-    Console.WriteLine($"get_events: {appliedEvents.Length} fault_applied, rule {appliedEvents[0].GetProperty("rule_id")}");
-    CallToolResult stored = await surl.CallToolAsync("get_events", new Dictionary<string, object?> { ["server_id"] = id, ["kinds"] = new[] { "store_changed" } });
-    Console.WriteLine($"get_events: {stored.StructuredContent!.Value.GetProperty("events").GetArrayLength()} store_changed");
-    CallToolResult exchanges = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = id, ["scheme"] = "smtp" });
-    string wire = string.Concat(exchanges.StructuredContent!.Value.GetProperty("exchanges").EnumerateArray()
-        .SelectMany(exchange => exchange.GetProperty("chunks").EnumerateArray())
-        .Where(chunk => chunk.GetProperty("direction").GetString() == "sent")
-        .Select(chunk => chunk.GetProperty("data").GetString()));
-    Console.WriteLine($"get_exchanges: {wire.Split("451 4.3.0 try later").Length - 1} 451 sent");
+    await PrintTheEventsAndTheWire();
 }
 
 return 0;
 
-// The curl tool runs curl's own arguments and answers in text that is JSON; -s keeps the progress meter out.
-async Task<JsonElement> Curl(params string[] arguments)
+async Task<McpClient> StartHost(string command, string rootVariable)
 {
-    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = arguments.Prepend("-s").ToArray() });
-    return JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement.Clone();
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+// The app: one message, logged in as app@example.com; the EHLO name is the URL's path.
+async Task<bool> Send(string ehloName, string[] recipients, bool shouldAllowFailedRecipients = false)
+{
+    var curlArguments = new List<string> { "--crlf", "-u", "app@example.com:apppass", "--mail-from", "app@example.com" };
+    foreach (string recipient in recipients)
+    {
+        curlArguments.AddRange(["--mail-rcpt", recipient]);
+    }
+
+    if (shouldAllowFailedRecipients)
+    {
+        curlArguments.Add("--mail-rcpt-allowfails");
+    }
+
+    curlArguments.AddRange(["-T", "order.eml", "-w", "%{response_code}", smtpUrl + ehloName]);
+    JsonElement sent = await RunCurl(curlArguments.ToArray());
+    int exitCode = sent.GetProperty("exitCode").GetInt32();
+    string replyCode = sent.GetProperty("standardOutput").GetProperty("content").GetString()!;
+    Console.WriteLine($"{ehloName}: curl exit {exitCode}, reply {replyCode}");
+
+    bool wasRefused = exitCode != 0;
+    if (wasRefused)
+    {
+        return true;
+    }
+
+    return await WaitForTheNextDelivery();
+}
+
+// Delivery is asynchronous: an accepted send is a delivery event, and the wait for it has a bound.
+async Task<bool> WaitForTheNextDelivery()
+{
+    CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "store_changed" },
+        ["after_sequence"] = lastSequenceSeen,
+        ["timeout_ms"] = 10000,
+    });
+    JsonElement answer = waited.StructuredContent!.Value;
+    bool hasTimedOut = answer.TryGetProperty("timed_out", out _);
+    if (hasTimedOut)
+    {
+        return false;
+    }
+
+    lastSequenceSeen = answer.GetProperty("event").GetProperty("sequence").GetInt64();
+    return true;
+}
+
+// The test: the rule and the store, read without a client.
+async Task PrintTheRuleAndTheStore()
+{
+    CallToolResult faults = await surl.CallToolAsync("list_faults", new Dictionary<string, object?> { ["server_id"] = serverId });
+    JsonElement rule = faults.StructuredContent!.Value.GetProperty("faults")[0];
+    Console.WriteLine($"list_faults: {rule.GetProperty("fault_id")} remaining {rule.GetProperty("remaining")}");
+
+    await PrintMessageCount("ann@example.com");
+    if (isRefusedTwice)
+    {
+        await PrintMessageCount("bob@example.com");
+    }
+}
+
+async Task PrintMessageCount(string owner)
+{
+    CallToolResult boxes = await surl.CallToolAsync("list_mailboxes", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["owner"] = owner,
+    });
+    JsonElement messageCount = boxes.StructuredContent!.Value.GetProperty("mailboxes")[0].GetProperty("message_count");
+    Console.WriteLine($"list_mailboxes: {owner} holds {messageCount}");
+}
+
+async Task PrintTheReceivedLine()
+{
+    CallToolResult message = await surl.CallToolAsync("read_message", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["owner"] = "ann@example.com",
+        ["mailbox"] = "INBOX",
+        ["uid"] = 1,
+    });
+    string messageText = message.StructuredContent!.Value.GetProperty("text").GetString()!;
+    string receivedLine = messageText
+        .Split("\r\n")
+        .First(line => line.StartsWith("Received: "));
+    int commentStart = receivedLine.IndexOf(" (");
+    Console.WriteLine(receivedLine[..commentStart]);
+}
+
+async Task PrintTheEventsAndTheWire()
+{
+    CallToolResult applied = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "fault_applied" },
+    });
+    JsonElement[] appliedEvents = applied.StructuredContent!.Value.GetProperty("events").EnumerateArray().ToArray();
+    Console.WriteLine($"get_events: {appliedEvents.Length} fault_applied, rule {appliedEvents[0].GetProperty("rule_id")}");
+
+    CallToolResult stored = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "store_changed" },
+    });
+    int storeChanges = stored.StructuredContent!.Value.GetProperty("events").GetArrayLength();
+    Console.WriteLine($"get_events: {storeChanges} store_changed");
+
+    CallToolResult exchanges = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["scheme"] = "smtp",
+    });
+    IEnumerable<string?> sentData = exchanges.StructuredContent!.Value
+        .GetProperty("exchanges")
+        .EnumerateArray()
+        .SelectMany(exchange => exchange.GetProperty("chunks").EnumerateArray())
+        .Where(chunk => chunk.GetProperty("direction").GetString() == "sent")
+        .Select(chunk => chunk.GetProperty("data").GetString());
+    string sentText = string.Concat(sentData);
+    int tryLaterRepliesSent = sentText.Split("451 4.3.0 try later").Length - 1;
+    Console.WriteLine($"get_exchanges: {tryLaterRepliesSent} 451 sent");
+}
+
+// The curl tool runs curl's own arguments and answers in text that is JSON; -s keeps the progress meter out.
+async Task<JsonElement> RunCurl(string[] curlArguments)
+{
+    string[] quietArguments = ["-s", .. curlArguments];
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = quietArguments });
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerText).RootElement.Clone();
 }

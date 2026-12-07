@@ -22,138 +22,162 @@ using Curl.Api.Options.Authentication;
 using Surl.Api;
 using Surl.Protocol.Abstractions;
 
-string which = args.Length > 0 ? args[0] : "solution";
-bool accounts = which is "no-login" or "clear-text" or "allowed" or "wrong";
+string scenario = args.Length > 0 ? args[0] : "solution";
+bool hasAccounts = scenario is "no-login" or "clear-text" or "allowed" or "wrong";
 
-// One broker on two listen URLs: MQTT 3.1.1 over TCP for the devices, which Curl.Api can publish through, and MQTT 5
-// over WebSocket for the dashboard. They share one message bus.
-var options = new SurlServerOptions
-{
-    ListenUrls = { "mqtt://127.0.0.1:0", "mqtt5+ws://127.0.0.1:0" },
-    AllowAnonymous = !accounts,
-    AllowPlaintextAuthentication = which is "allowed" or "wrong",
-    RecordExchanges = true,
-    Topics = { "dash/#;retain" },
-    AdditionalArguments = { "--mqtt5-disconnect-after-retained" },
-};
-if (accounts)
-{
-    options.Accounts.Add(new SurlAccount("ann", "s3cret"));
-}
-
-await using var server = await SurlServer.StartAsync(options);
-string tcp = server.BoundUrls[0].ToString();
-string ws = server.BoundUrls[1].ToString();
+await using SurlServer server = await SurlServer.StartAsync(CreateBrokerOptions());
+string tcpUrl = server.BoundUrls[0].ToString();
+string webSocketUrl = server.BoundUrls[1].ToString();
+string plainWebSocketUrl = webSocketUrl.Replace("mqtt5+ws://", "ws://");
 await using CurlClient client = CurlClient.Create();
-long lastSequence = 0;
+long lastEventSequence = 0;
 
-switch (which)
+switch (scenario)
 {
     case "later":
         await Publish("dash/temp", "21");
-        await Read("first", "dash/temp");
-        await Read("second", "dash/temp");
+        await Subscribe("first", "dash/temp");
+        await Subscribe("second", "dash/temp");
         break;
     case "wildcard":
         await Publish("dash/temp", "21");
         await Publish("dash/humidity", "22");
-        await Read("dashboard", "dash/%23", sorted: true);
+        await Subscribe("dashboard", "dash/%23", shouldSortPayloads: true);
         break;
     case "outside":
         await Publish("lab/temp", "5");
-        await Read("dashboard", "lab/temp");
+        await Subscribe("dashboard", "lab/temp");
         break;
     case "clear":
         await Publish("dash/temp", "21");
         await Publish("dash/temp", "");
-        await Read("dashboard", "dash/temp");
+        await Subscribe("dashboard", "dash/temp");
         break;
     case "plain":
-        await Upgrade("mqtt-less client", ws.Replace("mqtt5+ws://", "ws://") + "mqtt");
+        await TryUpgrade("mqtt-less client", plainWebSocketUrl + "mqtt");
         break;
     case "other-path":
-        await Upgrade("other path", ws.Replace("mqtt5+ws://", "ws://") + "other");
+        await TryUpgrade("other path", plainWebSocketUrl + "other");
         break;
     case "no-login":
-        await Read("anonymous", "dash/temp");
+        await Subscribe("anonymous", "dash/temp");
         break;
     case "clear-text":
-        await Read("ann", "dash/temp", "ann", "s3cret");
+        await Subscribe("ann", "dash/temp", "ann", "s3cret");
         break;
     case "allowed":
         await Publish("dash/temp", "21", "ann", "s3cret");
-        await Read("ann", "dash/temp", "ann", "s3cret");
+        await Subscribe("ann", "dash/temp", "ann", "s3cret");
         break;
     case "wrong":
-        await Read("ann", "dash/temp", "ann", "wrong");
+        await Subscribe("ann", "dash/temp", "ann", "wrong");
         break;
     default:
         await Publish("dash/temp", "21");
-        await Read("dashboard", "dash/temp");
+        await Subscribe("dashboard", "dash/temp");
         break;
 }
 
 return 0;
 
-CurlRequest Request(HttpMethod method, string url, string? user, string? password) =>
-    new(method, url)
+// One broker on two listen URLs: MQTT 3.1.1 over TCP for the devices, which Curl.Api can publish through, and MQTT 5
+// over WebSocket for the dashboard. They share one message bus.
+SurlServerOptions CreateBrokerOptions()
+{
+    var options = new SurlServerOptions
     {
-        Authentication = user is null ? null : new CurlAuthenticationOptions { UserName = user, Password = password },
+        ListenUrls = { "mqtt://127.0.0.1:0", "mqtt5+ws://127.0.0.1:0" },
+        AllowAnonymous = !hasAccounts,
+        AllowPlaintextAuthentication = scenario is "allowed" or "wrong",
+        RecordExchanges = true,
+        Topics = { "dash/#;retain" },
+        AdditionalArguments = { "--mqtt5-disconnect-after-retained" },
     };
+    if (hasAccounts)
+    {
+        options.Accounts.Add(new SurlAccount("ann", "s3cret"));
+    }
+
+    return options;
+}
+
+CurlRequest CreateRequest(HttpMethod method, string url, string? user, string? password)
+{
+    CurlAuthenticationOptions? login = user is null
+        ? null
+        : new CurlAuthenticationOptions { UserName = user, Password = password };
+    return new CurlRequest(method, url) { Authentication = login };
+}
 
 // A publish over mqtt:// at quality of service 0 is not answered, so the call can return before the broker has applied
 // it. The end of the client's exchange is recorded after, and that is what the program waits for, with a bound.
-async Task Publish(string topic, string text, string? user = null, string? password = null)
+async Task Publish(string topic, string payload, string? user = null, string? password = null)
 {
-    CurlRequest request = Request(HttpMethod.Post, tcp + topic, user, password) with
+    CurlRequest request = CreateRequest(HttpMethod.Post, tcpUrl + topic, user, password) with
     {
-        Body = CurlContent.FromBytes(Encoding.UTF8.GetBytes(text)),
+        Body = CurlContent.FromBytes(Encoding.UTF8.GetBytes(payload)),
     };
     await client.SendAsync(request, CancellationToken.None);
-    await WaitForEnd();
+    await WaitForExchangeToEnd();
 }
 
-async Task WaitForEnd()
+async Task WaitForExchangeToEnd()
 {
-    SurlEvent ended = await server.WaitForEventAsync(
-        new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded, AfterSequence = lastSequence }, TimeSpan.FromSeconds(10));
-    lastSequence = ended.Sequence;
+    var nextExchangeEnd = new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded, AfterSequence = lastEventSequence };
+    SurlEvent endedEvent = await server.WaitForEventAsync(nextExchangeEnd, TimeSpan.FromSeconds(10));
+    lastEventSequence = endedEvent.Sequence;
 }
 
 // A subscription over mqtt5+ws://: what comes back is the retained messages, the payloads alone. A refusal is a CurlException.
-async Task Read(string who, string topic, string? user = null, string? password = null, bool sorted = false)
+async Task Subscribe(string clientName, string topic, string? user = null, string? password = null, bool shouldSortPayloads = false)
 {
     try
     {
-        CurlResponse response = await client.SendAsync(Request(HttpMethod.Get, ws + topic, user, password), CancellationToken.None);
-        await using Stream body = response.Body;
-        using var bytes = new MemoryStream();
-        await body.CopyToAsync(bytes);
-        string text = Encoding.UTF8.GetString(bytes.ToArray());
-        if (sorted)
+        string payloads = await ReadRetainedPayloads(topic, user, password);
+        if (shouldSortPayloads)
         {
-            // Two payloads arrive one after the other, in no promised order: show them in a fixed one.
-            text = string.Concat(Enumerable.Range(0, text.Length / 2).Select(i => text.Substring(i * 2, 2)).Order());
+            payloads = SortTwoCharacterPayloads(payloads);
         }
 
-        Console.WriteLine($"{who} reads {(text.Length == 0 ? "nothing" : text)}");
+        string shownPayloads = payloads.Length == 0 ? "nothing" : payloads;
+        Console.WriteLine($"{clientName} reads {shownPayloads}");
     }
     catch (CurlException failure)
     {
-        Console.WriteLine($"{who} refused: curl error {(int)failure.Code}: {failure.Message}");
+        Console.WriteLine($"{clientName} refused: curl error {(int)failure.Code}: {failure.Message}");
     }
 }
 
+async Task<string> ReadRetainedPayloads(string topic, string? user, string? password)
+{
+    CurlRequest request = CreateRequest(HttpMethod.Get, webSocketUrl + topic, user, password);
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+    await using Stream body = response.Body;
+    using var bytes = new MemoryStream();
+    await body.CopyToAsync(bytes);
+    return Encoding.UTF8.GetString(bytes.ToArray());
+}
+
+// Two payloads arrive one after the other, in no promised order: show them in a fixed one.
+static string SortTwoCharacterPayloads(string payloads)
+{
+    IEnumerable<string> sortedPayloads = Enumerable
+        .Range(0, payloads.Length / 2)
+        .Select(index => payloads.Substring(index * 2, 2))
+        .Order();
+    return string.Concat(sortedPayloads);
+}
+
 // A WebSocket client that is not an MQTT client: the upgrade is refused, and the refusal is a CurlException.
-async Task Upgrade(string who, string url)
+async Task TryUpgrade(string clientName, string url)
 {
     try
     {
         await client.SendAsync(new CurlRequest(HttpMethod.Get, url), CancellationToken.None);
-        Console.WriteLine($"{who} upgraded");
+        Console.WriteLine($"{clientName} upgraded");
     }
     catch (CurlException failure)
     {
-        Console.WriteLine($"{who} refused: curl error {(int)failure.Code}: {failure.Message}");
+        Console.WriteLine($"{clientName} refused: curl error {(int)failure.Code}: {failure.Message}");
     }
 }

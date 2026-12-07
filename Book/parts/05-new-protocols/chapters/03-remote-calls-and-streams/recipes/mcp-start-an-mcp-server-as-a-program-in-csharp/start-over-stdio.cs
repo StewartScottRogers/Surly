@@ -13,96 +13,112 @@
 #:package Surly.Curl.Api@0.4.0-preview.13
 
 using System.Diagnostics;
+using System.Text;
 using System.Text.Json.Nodes;
 using Curl.Api;
 using Curl.Api.Errors;
 using Surl.Api;
 
-string which = args.Length > 0 ? args[0] : "call";
-const string Read = """{"name":"read_file","arguments":{"path":"hello.txt"}}""";
-const string Write = """{"name":"write_file","arguments":{"path":"notes.txt","text":"written over stdio\n"}}""";
+const string ReadFileCall = """{"name":"read_file","arguments":{"path":"hello.txt"}}""";
+const string WriteFileCall = """{"name":"write_file","arguments":{"path":"notes.txt","text":"written over stdio\n"}}""";
 
-if (which == "in-process")
+string scenario = args.Length > 0 ? args[0] : "call";
+
+if (scenario == "in-process")
 {
-    try
-    {
-        await using SurlServer server = await SurlServer.StartAsync(new SurlServerOptions { ListenUrls = { "mcp+stdio:" } });
-        return 0;
-    }
-    catch (SurlServerStartException e)
-    {
-        Console.WriteLine($"start refused: {e.ExitCode} ({(int)e.ExitCode})");
-        Console.WriteLine(e.Message);
-        return (int)e.ExitCode;
-    }
+    return await TryToHostItInProcess();
 }
 
-if (which == "by-hand")
+if (scenario == "by-hand")
 {
-    return await ByHand();
+    return await SpeakJsonRpcByHand();
 }
 
 // The URL names the program and, after ?, its arguments split at &. The Body, if any, is the tools/call.
-string url = which switch
+string serverUrl = scenario switch
 {
     "no-login" => "mcp+stdio://localhost/surl?--directory&site&--user&alice:secret&mcp+stdio:",
     "upload" => "mcp+stdio://localhost/surl?--directory&site&--allow-uploads&mcp+stdio:",
     "missing" => "mcp+stdio://localhost/no-such-server?mcp+stdio:",
     _ => "mcp+stdio://localhost/surl?--directory&site&mcp+stdio:",
 };
-CurlRequest request = which switch
+CurlRequest request = scenario switch
 {
-    "call" => new CurlRequest(HttpMethod.Post, url) { Body = System.Text.Encoding.UTF8.GetBytes(Read) },
-    "write" or "upload" => new CurlRequest(HttpMethod.Post, url) { Body = System.Text.Encoding.UTF8.GetBytes(Write) },
-    _ => new CurlRequest(HttpMethod.Get, url),
+    "call" => new CurlRequest(HttpMethod.Post, serverUrl) { Body = Encoding.UTF8.GetBytes(ReadFileCall) },
+    "write" or "upload" => new CurlRequest(HttpMethod.Post, serverUrl) { Body = Encoding.UTF8.GetBytes(WriteFileCall) },
+    _ => new CurlRequest(HttpMethod.Get, serverUrl),
 };
 
 await using CurlClient client = CurlClient.Create();
-using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+using var timeLimit = new CancellationTokenSource(TimeSpan.FromSeconds(20));
 try
 {
-    CurlResponse response = await client.SendAsync(request, timeout.Token);
+    CurlResponse response = await client.SendAsync(request, timeLimit.Token);
     await using Stream body = response.Body;
-    Console.Write(await new StreamReader(body).ReadToEndAsync());
+    using var reader = new StreamReader(body);
+    Console.Write(await reader.ReadToEndAsync());
     return 0;
 }
-catch (CurlException e)
+catch (CurlException failure)
 {
-    Console.WriteLine($"refused: {e.Code} ({(int)e.Code}): {e.Message}");
-    return (int)e.Code;
+    Console.WriteLine($"refused: {failure.Code} ({(int)failure.Code}): {failure.Message}");
+    return (int)failure.Code;
+}
+
+static async Task<int> TryToHostItInProcess()
+{
+    try
+    {
+        await using SurlServer server = await SurlServer.StartAsync(new SurlServerOptions { ListenUrls = { "mcp+stdio:" } });
+        return 0;
+    }
+    catch (SurlServerStartException failure)
+    {
+        Console.WriteLine($"start refused: {failure.ExitCode} ({(int)failure.ExitCode})");
+        Console.WriteLine(failure.Message);
+        return (int)failure.ExitCode;
+    }
 }
 
 // The program as the MCP client: it starts surl with mcp+stdio: and writes one JSON-RPC message a line.
-static async Task<int> ByHand()
+static async Task<int> SpeakJsonRpcByHand()
 {
-    var start = new ProcessStartInfo("surl")
+    var startInfo = new ProcessStartInfo("surl")
     {
         ArgumentList = { "--directory", "site", "mcp+stdio:" },
-        RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+        RedirectStandardInput = true,
+        RedirectStandardOutput = true,
+        RedirectStandardError = true,
     };
-    using Process surl = Process.Start(start)!;
-    Task<string> log = surl.StandardError.ReadToEndAsync();
+    using Process surl = Process.Start(startInfo)!;
+    Task<string> surlLog = surl.StandardError.ReadToEndAsync();
     surl.StandardInput.AutoFlush = true;
 
-    int id = 0;
+    int requestId = 0;
     async Task<JsonNode> Ask(string method, string parameters)
     {
-        id++;
-        await surl.StandardInput.WriteLineAsync($$"""{"jsonrpc":"2.0","id":{{id}},"method":"{{method}}","params":{{parameters}}}""");
-        string line = await surl.StandardOutput.ReadLineAsync() ?? throw new InvalidOperationException("surl closed its output");
-        return JsonNode.Parse(line)!;
+        requestId++;
+        await surl.StandardInput.WriteLineAsync($$"""{"jsonrpc":"2.0","id":{{requestId}},"method":"{{method}}","params":{{parameters}}}""");
+        string? answerLine = await surl.StandardOutput.ReadLineAsync();
+        if (answerLine is null)
+        {
+            throw new InvalidOperationException("surl closed its output");
+        }
+
+        return JsonNode.Parse(answerLine)!;
     }
 
-    JsonNode hello = await Ask("initialize", """{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}""");
-    Console.WriteLine($"server: {hello["result"]!["serverInfo"]!["name"]}");
+    JsonNode initializeAnswer = await Ask("initialize", """{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}""");
+    Console.WriteLine($"server: {initializeAnswer["result"]!["serverInfo"]!["name"]}");
     await surl.StandardInput.WriteLineAsync("""{"jsonrpc":"2.0","method":"notifications/initialized"}""");
-    JsonNode pong = await Ask("ping", "{}");
-    Console.WriteLine($"ping: {pong["result"]!.ToJsonString()}");
+    JsonNode pingAnswer = await Ask("ping", "{}");
+    Console.WriteLine($"ping: {pingAnswer["result"]!.ToJsonString()}");
 
     // Closing surl's input ends the session; surl exits on its own.
     surl.StandardInput.Close();
     await surl.WaitForExitAsync();
     Console.WriteLine($"surl exited {surl.ExitCode}");
-    Console.WriteLine($"surl's log: {(await log).Trim()}");
+    string logText = await surlLog;
+    Console.WriteLine($"surl's log: {logText.Trim()}");
     return 0;
 }

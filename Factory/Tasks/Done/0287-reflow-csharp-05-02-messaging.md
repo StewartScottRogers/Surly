@@ -1,0 +1,24 @@
+# Reflow the C# of part 5, messaging, for readability (20 recipes)
+key: reflow-csharp-05-02-messaging
+kind: reflow
+recipes: [amqp-bridge-to-amqp-1-0-from-an-agent, amqp-bridge-to-amqp-1-0-in-csharp, amqp-keep-a-queue-across-restarts-from-an-agent, amqp-keep-a-queue-across-restarts-in-csharp, kafka-log-in-over-tls-from-an-agent, kafka-log-in-over-tls-in-csharp, kafka-replay-a-topic-from-an-offset-from-an-agent, kafka-replay-a-topic-from-an-offset-in-csharp, mqtt5-refuse-a-publish-by-reason-code-from-an-agent, mqtt5-refuse-a-publish-by-reason-code-in-csharp, mqtt5-share-a-subscription-from-an-agent, mqtt5-share-a-subscription-in-csharp, mqtt5-subscribe-over-websocket-from-an-agent, mqtt5-subscribe-over-websocket-in-csharp, nats-log-in-with-a-token-from-an-agent, nats-log-in-with-a-token-in-csharp, xmpp-ask-what-a-server-offers-from-an-agent, xmpp-ask-what-a-server-offers-in-csharp, xmpp-require-tls-before-login-from-an-agent, xmpp-require-tls-before-login-in-csharp]
+depends: []
+status: done
+## Why
+The author approved (2026-12-06) rewriting all of the book's C# under the human-readable-csharp skill: code that reads like clear prose, optimised for a human reader over brevity, with behaviour and output unchanged. ADR-0022. Chapter `parts/05-new-protocols/chapters/02-messaging`.
+## Acceptance
+- [x] Load the human-readable-csharp skill (`~/.claude/skills/human-readable-csharp/SKILL.md`) and rewrite every C# program (`*.cs`) of the recipes listed in `recipes:` under it: domain names, booleans as questions, `var` only where the type shows on the right, guard clauses first, nesting no deeper than two levels, short single-purpose methods, pattern matching and one-operation-per-line LINQ where they read better, no nested ternaries or dense one-liners, comments only for why
+- [x] Behaviour unchanged: every program does and prints exactly what it did, so every case of every listed recipe still passes; `recipe.yml` is not changed
+- [x] Unchanged: `#:package`, `#:sdk` and `#:project` lines, Surl and Curl API names (types, members, MCP tool names), MSTest (never xUnit), command-line arguments, file names, the copyright line
+- [x] `recipe.adoc` updated wherever it names something the program now calls differently (a variable, method or class of the recipe's own), and nowhere else
+- [ ] `python3 Book/build/lint.py <keys>`, `python3 Book/build/verify.py <keys>` (every recipe verified) and `python3 Book/build/build.py --only <key> ...` pass; a fresh reviewer accepts
+- [x] Stage nothing and commit nothing: the operator commits after the shift
+## Log
+- 2026-12-06 operator: filed from the author's approval of the C# reflow (ADR-0022).
+- 2026-12-07 07:01 lane-1: started as author
+- 2026-12-07 lane-1: done as author. Rewrote all 20 programs under human-readable-csharp (three subagents, one per protocol group, builds one at a time): domain names (scenario/caseName, workingFolder, serverId, brokerUrl, subscriberUrl/publisherUrl, tcpUrl/webSocketUrl, amqp091Url/amqp1Url, stateFolder, trustingClient/bareClient, trustedCertificate), booleans as questions (isTls/isOverTls, isWrongPassword, isLoginAccepted, shouldTrustCertificate, shouldLogIn, shouldAllowPlaintextLogin, shouldKeepQueues, hasAccounts, isPlaintextServer, hasNoCertificate, hasEveryJobOnce, hasEachWorkerSomeJobs, isToolError, isPlainOffered), helpers (StartHost in every MCP program, ServerArguments/BrokerArguments, BrokerOptions/ServerOptions/CreateBrokerOptions, one method per scenario in the amqp keep-a-queue pair, ShowUngrantedPublishDropped, WaitUntilEnqueued, PublishJobs, ShowLateSubscribers, UpgradeToTls, PlainLoginStanza, RefusalMessage/RefusalDetail), nested ternaries turned into switch expressions (WhatCurlSaid, PublishOutcome, DiscoveryOutcome) or guard clauses, result tuples as CurlAnswer records, explicit SurlServer/X509Certificate2/SurlQueuePage types, one-operation-per-line LINQ, braced one-line ifs and foreaches. Output, exit codes, case arguments, #:package lines, copyright lines and Surl/Curl/MCP names unchanged; `server` kept where recipe.adoc names server.BoundUrl(s)/server.Messages, so no recipe.adoc changed. Gates: lint.py 0 findings on all 20; verify.py all 20 `verified` (.rel/verify-0287-mqtt5.log, .rel/verify-0287.log, pins .rel/p29, -j 2); build.py --only each key rendered (.rel/build-0287.log). Free memory 64.5 GB at start, 75 GB before the second verify. Fresh reviewer not run by this lane: the runner starts it (as for 0286), so that part of the gates box is left unticked. No defaults taken. Nothing staged or committed.
+- 2026-12-07 07:16 lane-1: verify 20 recipes: 20 verified
+- 2026-12-07 07:16 lane-1: reflow review of 20 recipes: a separate reviewer run started
+- 2026-12-07 07:19 lane-1: reflow review written; the reviewer changed 2 recipe(s)
+- 2026-12-07 07:23 lane-1: verify 20 recipes: 20 verified
+- 2026-12-07 07:23 lane-1: gates passed; done

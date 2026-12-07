@@ -17,25 +17,26 @@ using Curl.Api.Errors;
 using Curl.Api.Options.Protocols;
 using Surl.Api;
 
-string which = args.Length > 0 ? args[0] : "backups";
-byte[] tonight = "pg_dump of 2026-11-20\n"u8.ToArray();
+string scenario = args.Length > 0 ? args[0] : "backups";
+bool shouldTakeUploads = scenario != "closed";
+byte[] tonightsDump = "pg_dump of 2026-11-20\n"u8.ToArray();
 
 // The server: anonymous FTP, uploads on, last night's dump in /backups, and a full disk under /backups.
 var options = new SurlServerOptions
 {
     ListenUrls = { "ftp://127.0.0.1:0" },
     AllowAnonymous = true,
-    AllowUploads = which != "closed",
+    AllowUploads = shouldTakeUploads,
     Faults = { SurlFault.OutOfSpace() with { Path = "/backups" } },
 };
 options.Files["backups/2026-11-19.dump"] = "pg_dump of 2026-11-19\n"u8.ToArray();
 await using SurlServer server = await SurlServer.StartAsync(options);
 await using CurlClient client = CurlClient.Create();
 
-switch (which)
+switch (scenario)
 {
     case "append":
-        await Upload("backups/2026-11-19.dump", append: true);
+        await Upload("backups/2026-11-19.dump", shouldAppend: true);
         break;
     case "staging":
         await Upload("staging/2026-11-20.dump");
@@ -47,12 +48,7 @@ switch (which)
         await Upload("backups-old/2026-11-20.dump");
         break;
     case "fills":
-        // The disk under /staging fills while the server runs, and is freed again.
-        await Upload("staging/a.dump");
-        string full = server.Faults.Add(SurlFault.OutOfSpace() with { Path = "/staging" });
-        await Upload("staging/b.dump");
-        server.Faults.Remove(full);
-        await Upload("staging/b.dump");
+        await UploadWhileStagingFillsAndEmpties();
         break;
     default:
         await Upload("backups/2026-11-20.dump");
@@ -60,12 +56,31 @@ switch (which)
 }
 
 // The test's check: what the server holds, read from its store without a request.
-foreach (string folder in new[] { "/backups", "/backups/2026", "/backups-old", "/staging" })
+string[] foldersToCheck = ["/backups", "/backups/2026", "/backups-old", "/staging"];
+foreach (string folder in foldersToCheck)
+{
+    await PrintFolder(folder);
+}
+
+return 0;
+
+// The disk under /staging fills while the server runs, and is freed again.
+async Task UploadWhileStagingFillsAndEmpties()
+{
+    await Upload("staging/a.dump");
+    string fullDiskFaultId = server.Faults.Add(SurlFault.OutOfSpace() with { Path = "/staging" });
+    await Upload("staging/b.dump");
+    server.Faults.Remove(fullDiskFaultId);
+    await Upload("staging/b.dump");
+}
+
+async Task PrintFolder(string folder)
 {
     try
     {
         SurlFolderPage page = await server.Files.ListAsync(folder);
-        Console.WriteLine($"{folder}: {string.Join(", ", page.Entries.Select(e => e.IsFolder ? e.Name + "/" : $"{e.Name} {e.ByteCount} bytes"))}");
+        IEnumerable<string> entryDescriptions = page.Entries.Select(DescribeEntry);
+        Console.WriteLine($"{folder}: {string.Join(", ", entryDescriptions)}");
     }
     catch (SurlNotFoundException)
     {
@@ -73,18 +88,32 @@ foreach (string folder in new[] { "/backups", "/backups/2026", "/backups-old", "
     }
 }
 
-return 0;
+static string DescribeEntry(SurlFolderEntry entry)
+{
+    if (entry.IsFolder)
+    {
+        return entry.Name + "/";
+    }
+
+    return $"{entry.Name} {entry.ByteCount} bytes";
+}
 
 // The backup tool's upload: a PUT with a body on an ftp:// URL is STOR (with Append, APPE).
-async Task Upload(string target, bool append = false)
+async Task Upload(string target, bool shouldAppend = false)
 {
+    var request = new CurlRequest(HttpMethod.Put, $"{server.BoundUrl}{target}")
+    {
+        Body = tonightsDump,
+        Ftp = new CurlFtpOptions
+        {
+            Append = shouldAppend,
+            CreateMissingDirectories = FtpCreateMissingDirectories.Create,
+        },
+    };
+
     try
     {
-        CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Put, $"{server.BoundUrl}{target}")
-        {
-            Body = tonight,
-            Ftp = new CurlFtpOptions { Append = append, CreateMissingDirectories = FtpCreateMissingDirectories.Create },
-        }, CancellationToken.None);
+        CurlResponse response = await client.SendAsync(request, CancellationToken.None);
         await response.Body.DisposeAsync();
         Console.WriteLine($"upload {target}: stored");
     }

@@ -14,20 +14,14 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "solution";
+const int CurlTimedOut = 28;
+
+string scenario = args.Length > 0 ? args[0] : "solution";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // A gRPC server on a free port. It serves surl.test.Echo, and takes anonymous callers.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -35,56 +29,88 @@ CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary
     ["listen_urls"] = new[] { "grpc://127.0.0.1:0" },
     ["arguments"] = new[] { "--allow-anonymous" },
 });
-string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()! + "surl.test.Echo/";
+string serverUrl = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+string echoServiceUrl = serverUrl + "surl.test.Echo/";
 
-switch (which)
+switch (scenario)
 {
     case "solution":
-        await Call("Echo", """{"message":"order 7","statusCode":5,"statusMessage":"no such order"}""");
+        await CallAndReport("Echo", """{"message":"order 7","statusCode":5,"statusMessage":"no such order"}""");
         break;
     case "statuses":
-        await Call("Echo", """{"statusCode":3,"statusMessage":"quantity must be positive"}""");
-        await Call("Echo", """{"statusCode":14}""");
+        await CallAndReport("Echo", """{"statusCode":3,"statusMessage":"quantity must be positive"}""");
+        await CallAndReport("Echo", """{"statusCode":14}""");
         break;
     case "zero":
-        await Call("Echo", """{"message":"order 7","statusCode":0}""");
+        await CallAndReport("Echo", """{"message":"order 7","statusCode":0}""");
         break;
     case "message":
-        await Call("Echo", """{"statusCode":9,"statusMessage":"disk 100% full"}""");
-        await Call("Echo", """{"statusCode":99,"statusMessage":"odd"}""");
+        await CallAndReport("Echo", """{"statusCode":9,"statusMessage":"disk 100% full"}""");
+        await CallAndReport("Echo", """{"statusCode":99,"statusMessage":"odd"}""");
         break;
     case "part-way":
-        await Call("Expand", """{"message":"s","count":3,"statusCode":13,"statusMessage":"boom"}""");
+        await CallAndReport("Expand", """{"message":"s","count":3,"statusCode":13,"statusMessage":"boom"}""");
         break;
     case "deadlines":
-        await Call("Echo", """{"statusCode":4}""");
+        await CallAndReport("Echo", """{"statusCode":4}""");
         // -m also goes to the server as grpc-timeout, and surl ends the call DEADLINE_EXCEEDED when it passes,
         // in a race with curl's own timer. An empty -H grpc-timeout: keeps it off the wire, so only curl stops.
-        await Call("Echo", """{"message":"x","delayMilliseconds":3000}""", "-m", "1", "-H", "grpc-timeout:");
+        await CallAndReport("Echo", """{"message":"x","delayMilliseconds":3000}""", "-m", "1", "-H", "grpc-timeout:");
         break;
     default:
-        Console.Error.WriteLine($"unknown case {which}");
+        Console.Error.WriteLine($"unknown case {scenario}");
         return 2;
 }
 
 return 0;
 
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
 // The curl tool runs curl's own arguments, as the console would; the request is JSON given with -d, and the
 // types come from the server's reflection. -sS keeps the progress meter out and the error message in. A
 // call that ends in a status other than OK, or that curl gives up on, is a tool error with curl's exit code.
-async Task Call(string method, string request, params string[] more)
+async Task CallAndReport(string method, string request, params string[] extraArguments)
 {
+    string[] curlArguments = ["-sS", .. extraArguments, "-d", request, echoServiceUrl + method];
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
-        ["args"] = new[] { "-sS" }.Concat(more).Concat(new[] { "-d", request, url + method }).ToArray(),
+        ["args"] = curlArguments,
     });
-    using JsonDocument answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);
-    JsonElement root = answer.RootElement;
-    int exit = root.GetProperty("exitCode").GetInt32();
-    string output = Regex.Replace(root.GetProperty("standardOutput").GetProperty("content").GetString()!.Trim(), @"\s+", " ");
-    string error = root.GetProperty("standardError").GetProperty("content").GetString()!.Trim();
-    // The status is on the error's first line: "curl: (22) grpc-status 5 (NOT_FOUND): no such order".
-    Match status = Regex.Match(error, @"grpc-status.*");
-    string said = status.Success ? status.Value.Trim() : exit == 28 ? "timed out" : error;
-    Console.WriteLine($"curl exit {exit}, tool error {(result.IsError == true ? "yes" : "no")}, output [{output}]{(said == "" ? "" : $", {said}")}");
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    using JsonDocument answer = JsonDocument.Parse(answerText);
+    JsonElement curlAnswer = answer.RootElement;
+    int exitCode = curlAnswer.GetProperty("exitCode").GetInt32();
+    string output = curlAnswer.GetProperty("standardOutput").GetProperty("content").GetString()!.Trim();
+    string outputOnOneLine = Regex.Replace(output, @"\s+", " ");
+    string errorText = curlAnswer.GetProperty("standardError").GetProperty("content").GetString()!.Trim();
+    string toolError = result.IsError == true ? "yes" : "no";
+    string outcome = DescribeTheOutcome(errorText, exitCode);
+    string outcomeShown = outcome == "" ? "" : $", {outcome}";
+    Console.WriteLine($"curl exit {exitCode}, tool error {toolError}, output [{outputOnOneLine}]{outcomeShown}");
+}
+
+// The status is on the error's first line: "curl: (22) grpc-status 5 (NOT_FOUND): no such order".
+static string DescribeTheOutcome(string errorText, int exitCode)
+{
+    Match status = Regex.Match(errorText, @"grpc-status.*");
+    if (status.Success)
+    {
+        return status.Value.Trim();
+    }
+
+    if (exitCode == CurlTimedOut)
+    {
+        return "timed out";
+    }
+
+    return errorText;
 }

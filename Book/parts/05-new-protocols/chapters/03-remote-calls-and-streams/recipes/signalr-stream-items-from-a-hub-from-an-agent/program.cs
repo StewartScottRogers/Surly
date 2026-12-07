@@ -13,84 +13,106 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "stream";
+const int OrdinaryInvocation = 1;
+const int StreamInvocation = 4;
+
+string scenario = args.Length > 0 ? args[0] : "stream";
+bool isTheSolution = scenario == "stream";
+bool shouldAllowAnonymous = scenario != "refused";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // A hub on a free port. --allow-anonymous is surl's own option, passed in arguments; refused leaves it out.
 var startArguments = new Dictionary<string, object?> { ["listen_urls"] = new[] { "signalr://127.0.0.1:0" } };
-if (which != "refused")
+if (shouldAllowAnonymous)
 {
     startArguments["arguments"] = new[] { "--allow-anonymous" };
 }
 
 CallToolResult started = await surl.CallToolAsync("start_server", startArguments);
 JsonElement hub = started.StructuredContent!.Value;
-string server = hub.GetProperty("server_id").GetString()!;
-string url = hub.GetProperty("bound_urls")[0].GetString()!;
-if (which == "stream")
+string serverId = hub.GetProperty("server_id").GetString()!;
+string hubUrl = hub.GetProperty("bound_urls")[0].GetString()!;
+if (isTheSolution)
 {
     // The warning surl prints for the loosening comes back with the start.
     Console.WriteLine(hub.GetProperty("log_lines")[0].GetString());
 }
 
-bool failed = false;
-switch (which)
+bool didAnyCallFail = false;
+switch (scenario)
 {
     case "empty":
-        await Call(4, "Count", "[0]");
+        await CallTheHub(StreamInvocation, "Count", "[0]");
         break;
     case "unknown-method":
-        await Call(4, "Shout", "[]");
+        await CallTheHub(StreamInvocation, "Shout", "[]");
         break;
     case "wrong-type":
-        await Call(1, "Count", "[3]");
-        await Call(4, "Echo", "[\"hi\"]");
+        await CallTheHub(OrdinaryInvocation, "Count", "[3]");
+        await CallTheHub(StreamInvocation, "Echo", "[\"hi\"]");
         break;
     case "invalid-arg":
-        await Call(4, "Count", "[-1]");
+        await CallTheHub(StreamInvocation, "Count", "[-1]");
         break;
     default:
-        await Call(4, "Count", "[5]");
+        await CallTheHub(StreamInvocation, "Count", "[5]");
         break;
 }
 
-if (which == "stream")
+if (isTheSolution)
 {
-    // What the hub saw: one exchange for the negotiate request and one for the WebSocket that carried the stream.
-    CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
-    {
-        ["server_id"] = server, ["kinds"] = new[] { "exchange_started" },
-    });
-    JsonElement.ArrayEnumerator started2 = events.StructuredContent!.Value.GetProperty("events").EnumerateArray();
-    Console.WriteLine($"hub saw {started2.Count()} exchanges, scheme {started2.First().GetProperty("scheme")}");
+    await PrintWhatTheHubSaw();
 }
 
-return failed ? 1 : 0;
+return didAnyCallFail ? 1 : 0;
+
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+// What the hub saw: one exchange for the negotiate request and one for the WebSocket that carried the stream.
+async Task PrintWhatTheHubSaw()
+{
+    CallToolResult result = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "exchange_started" },
+    });
+    List<JsonElement> startedExchanges = result.StructuredContent!.Value
+        .GetProperty("events")
+        .EnumerateArray()
+        .ToList();
+    Console.WriteLine($"hub saw {startedExchanges.Count} exchanges, scheme {startedExchanges.First().GetProperty("scheme")}");
+}
 
 // The curl tool runs curl's own arguments: -d is the one message sent after the handshake, a stream
 // invocation (type 4) or an ordinary one (type 1); -s keeps the progress meter out of the answer.
-async Task Call(int type, string target, string arguments)
+async Task CallTheHub(int messageType, string target, string hubArguments)
 {
+    string invocation = $$"""{"type":{{messageType}},"target":"{{target}}","arguments":{{hubArguments}}}""";
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
-        ["args"] = new[] { "-s", "-S", "-d", $$"""{"type":{{type}},"target":"{{target}}","arguments":{{arguments}}}""", url },
+        ["args"] = new[] { "-s", "-S", "-d", invocation, hubUrl },
     });
-    JsonElement answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    string error = answer.GetProperty("standardError").GetProperty("content").GetString()!.TrimEnd();
-    Console.WriteLine($"{target}: exit {answer.GetProperty("exitCode")}, output "
-        + answer.GetProperty("standardOutput").GetProperty("content").GetRawText()
-        + (error == "" ? "" : $", error {error}") + $", tool error {(result.IsError == true ? "yes" : "no")}");
-    failed |= result.IsError == true;
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    JsonElement curlAnswer = JsonDocument.Parse(answerText).RootElement;
+    JsonElement exitCode = curlAnswer.GetProperty("exitCode");
+    string outputAsJson = curlAnswer.GetProperty("standardOutput").GetProperty("content").GetRawText();
+    string errorText = curlAnswer.GetProperty("standardError").GetProperty("content").GetString()!.TrimEnd();
+    string errorShown = errorText == "" ? "" : $", error {errorText}";
+    bool didTheToolFail = result.IsError == true;
+    string toolError = didTheToolFail ? "yes" : "no";
+    Console.WriteLine($"{target}: exit {exitCode}, output {outputAsJson}{errorShown}, tool error {toolError}");
+    didAnyCallFail |= didTheToolFail;
 }

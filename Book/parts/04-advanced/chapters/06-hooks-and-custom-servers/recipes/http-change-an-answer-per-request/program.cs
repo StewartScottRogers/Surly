@@ -14,7 +14,7 @@ using Curl.Api;
 using Surl.Api;
 using Surl.Protocol.Abstractions;
 
-string which = args.Length > 0 ? args[0] : "flag";
+string scenario = args.Length > 0 ? args[0] : "flag";
 
 var options = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" }, RecordExchanges = true };
 options.Files["report.txt"] = "totals\n"u8.ToArray();
@@ -22,66 +22,101 @@ options.Files["other.txt"] = "other\n"u8.ToArray();
 await using SurlServer server = await SurlServer.StartAsync(options);
 await using CurlClient client = CurlClient.Create();
 
-// The test's condition: the paths it currently wants to fail. The decision reads it for each request.
-var broken = new ConcurrentDictionary<string, bool>();
-var seen = new ConcurrentQueue<string>();
+// The test's condition: the paths it currently wants to fail. The decision reads it for each request,
+// on the server's own thread, so the dictionary is a concurrent one.
+var brokenPaths = new ConcurrentDictionary<string, bool>();
+var requestsAskedAbout = new ConcurrentQueue<string>();
 
-// The override: asked at every http request, at the command stage. A fault answers; null leaves the request alone.
-string id = server.Faults.AddOverride(
+// The override: asked at every http request, at the command stage.
+string overrideId = server.Faults.AddOverride(
     new SurlFaultScope { Scheme = "http", Stage = FaultStage.Command },
-    (point, cancel) =>
-    {
-        seen.Enqueue($"{point.Command} {point.Path}");
-        SurlFault? answer = broken.ContainsKey(point.Path ?? "") ? SurlFault.ProtocolError("503") : null;
-        return ValueTask.FromResult(answer!);
-    });
+    (point, cancel) => DecideTheAnswer(point));
 
 // One untimed request first: the first one in a process takes seconds to set up.
-await Get("other.txt");
-seen.Clear();
+await Fetch("other.txt");
+requestsAskedAbout.Clear();
 
-switch (which)
+switch (scenario)
 {
     case "flag":
-        Console.WriteLine(await Get("report.txt"));
-        broken["/report.txt"] = true;
-        Console.WriteLine(await Get("report.txt"));
-        Console.WriteLine(await Get("other.txt"));
-        broken.TryRemove("/report.txt", out _);
-        Console.WriteLine(await Get("report.txt"));
-        Console.WriteLine($"overrides in the fault plan's list: {server.Faults.List().Count}");
+        await BreakTheReportAndMendItAgain();
         break;
-
     case "event":
-        broken["/report.txt"] = true;
-        Console.WriteLine(await Get("report.txt"));
-        Console.WriteLine(await Get("other.txt"));
-        var applied = (FaultAppliedEvent)await server.WaitForEventAsync(
-            new SurlEventQuery { Kind = SurlEventKind.FaultApplied }, TimeSpan.FromSeconds(30));
-        int count = server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.FaultApplied }).Count;
-        Console.WriteLine($"fault events: {count}; {applied.Kind} at {applied.Stage} on {applied.Target}, rule {applied.RuleId} is override {id}: {applied.RuleId == id}");
+        await ShowTheFaultEventForTheFailedRequest();
         break;
-
     case "point":
-        await Get("report.txt");
-        await Get("other.txt");
-        Console.WriteLine($"the decision was asked about: {string.Join(", ", seen)}");
+        await ShowWhatTheDecisionIsAskedAbout();
         break;
-
     case "remove":
-        broken["/report.txt"] = true;
-        Console.WriteLine(await Get("report.txt"));
-        Console.WriteLine($"removed: {server.Faults.Remove(id)}; again: {server.Faults.Remove(id)}");
-        Console.WriteLine(await Get("report.txt"));
+        await RemoveTheOverrideWhileTheReportIsBroken();
         break;
 }
+
 return 0;
 
-// One request; the status line the test asserts on.
-async Task<string> Get(string path)
+// A fault answers the request; null leaves it alone.
+ValueTask<SurlFault> DecideTheAnswer(FaultPoint point)
 {
-    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{path}"), CancellationToken.None);
+    requestsAskedAbout.Enqueue($"{point.Command} {point.Path}");
+    bool isPathBroken = brokenPaths.ContainsKey(point.Path ?? "");
+    if (!isPathBroken)
+    {
+        return ValueTask.FromResult<SurlFault>(null!);
+    }
+
+    return ValueTask.FromResult(SurlFault.ProtocolError("503"));
+}
+
+async Task BreakTheReportAndMendItAgain()
+{
+    Console.WriteLine(await Fetch("report.txt"));
+    brokenPaths["/report.txt"] = true;
+    Console.WriteLine(await Fetch("report.txt"));
+    Console.WriteLine(await Fetch("other.txt"));
+    brokenPaths.TryRemove("/report.txt", out _);
+    Console.WriteLine(await Fetch("report.txt"));
+
+    int planEntryCount = server.Faults.List().Count;
+    Console.WriteLine($"overrides in the fault plan's list: {planEntryCount}");
+}
+
+async Task ShowTheFaultEventForTheFailedRequest()
+{
+    brokenPaths["/report.txt"] = true;
+    Console.WriteLine(await Fetch("report.txt"));
+    Console.WriteLine(await Fetch("other.txt"));
+
+    var faultsApplied = new SurlEventQuery { Kind = SurlEventKind.FaultApplied };
+    FaultAppliedEvent applied = (FaultAppliedEvent)await server.WaitForEventAsync(faultsApplied, TimeSpan.FromSeconds(30));
+    int faultEventCount = server.FindEvents(faultsApplied).Count;
+    bool isThisOverride = applied.RuleId == overrideId;
+    Console.WriteLine($"fault events: {faultEventCount}; {applied.Kind} at {applied.Stage} on {applied.Target}, rule {applied.RuleId} is override {overrideId}: {isThisOverride}");
+}
+
+async Task ShowWhatTheDecisionIsAskedAbout()
+{
+    await Fetch("report.txt");
+    await Fetch("other.txt");
+    Console.WriteLine($"the decision was asked about: {string.Join(", ", requestsAskedAbout)}");
+}
+
+async Task RemoveTheOverrideWhileTheReportIsBroken()
+{
+    brokenPaths["/report.txt"] = true;
+    Console.WriteLine(await Fetch("report.txt"));
+
+    bool wasRemoved = server.Faults.Remove(overrideId);
+    bool wasRemovedAgain = server.Faults.Remove(overrideId);
+    Console.WriteLine($"removed: {wasRemoved}; again: {wasRemovedAgain}");
+    Console.WriteLine(await Fetch("report.txt"));
+}
+
+// One request; the status line the test asserts on.
+async Task<string> Fetch(string path)
+{
+    var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{path}");
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await using Stream body = response.Body;
-    string text = (await new StreamReader(body).ReadToEndAsync()).Trim();
-    return $"GET /{path}: {response.StatusCode} {text}";
+    string text = await new StreamReader(body).ReadToEndAsync();
+    return $"GET /{path}: {response.StatusCode} {text.Trim()}";
 }

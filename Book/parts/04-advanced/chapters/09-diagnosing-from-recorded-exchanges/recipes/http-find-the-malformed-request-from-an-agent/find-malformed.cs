@@ -5,91 +5,220 @@
 // Run: dotnet run find-malformed.cs
 #:package ModelContextProtocol.Core@2.4.0
 
+using System.Diagnostics;
 using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "http://127.0.0.1:0" },
     ["files"] = new Dictionary<string, string> { ["stock.csv"] = "sku,count\nA1,4\n", ["prices.csv"] = "sku,price\nA1,9.50\n" },
 });
-string serverId = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string baseUrl = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string httpUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 
 // The clients: each a curl tool call that names itself with -A. Inventory adds an API key header
 // with a space before the colon; reports asks for a file the server does not have.
-(string Agent, string[] Extra, string Path)[] clients =
+ClientRequest[] clientRequests =
 [
-    ("billing/1.4", [], "prices.csv"),
-    ("inventory/2.0", ["-H", "X-Api-Key : k-7731"], "stock.csv"),
-    ("reports/3.1", [], "summary.csv"),
-    ("billing/1.4", [], "stock.csv"),
+    new("billing/1.4", [], "prices.csv"),
+    new("inventory/2.0", ["-H", "X-Api-Key : k-7731"], "stock.csv"),
+    new("reports/3.1", [], "summary.csv"),
+    new("billing/1.4", [], "stock.csv"),
 ];
-foreach ((string agent, string[] extra, string path) in clients)
+foreach (ClientRequest clientRequest in clientRequests)
 {
-    string[] words = ["-s", "--max-time", "30", "-A", agent, .. extra, "-o", "out.txt", "-w", "%{http_code}", baseUrl + path];
-    CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = words });
-    JsonElement run = JsonDocument.Parse(ran.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    Console.WriteLine($"{agent} /{path}: {run.GetProperty("standardOutput").GetProperty("content").GetString()!.Trim()}, exitCode {run.GetProperty("exitCode").GetInt32()}");
+    await RunClient(clientRequest);
+}
+
+bool hasRecordEnded = await WaitForEveryExchangeToEnd();
+if (!hasRecordEnded)
+{
+    Console.WriteLine("the exchanges did not end within 10 s");
+    return 1;
+}
+
+int malformedCount = await PrintRefusedRequestsAndCountMalformed();
+Console.WriteLine($"malformed requests: {malformedCount}");
+return 0;
+
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+async Task RunClient(ClientRequest clientRequest)
+{
+    string[] curlArguments =
+    [
+        "-s", "--max-time", "30", "-A", clientRequest.UserAgent, .. clientRequest.ExtraArguments,
+        "-o", "out.txt", "-w", "%{http_code}", httpUrl + clientRequest.Path,
+    ];
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    JsonElement answer = JsonDocument.Parse(answerText).RootElement;
+    string statusCode = answer.GetProperty("standardOutput").GetProperty("content").GetString()!.Trim();
+    int exitCode = answer.GetProperty("exitCode").GetInt32();
+    Console.WriteLine($"{clientRequest.UserAgent} /{clientRequest.Path}: {statusCode}, exitCode {exitCode}");
 }
 
 // Wait, at most 10 s, until every exchange that started has ended, so the record is whole.
-async Task<int> Count(string kind)
+async Task<bool> WaitForEveryExchangeToEnd()
+{
+    Stopwatch clock = Stopwatch.StartNew();
+    while (await CountEvents("exchange_ended") < await CountEvents("exchange_started"))
+    {
+        if (clock.Elapsed > TimeSpan.FromSeconds(10))
+        {
+            return false;
+        }
+
+        await Task.Delay(100);
+    }
+
+    return true;
+}
+
+async Task<int> CountEvents(string kind)
 {
     CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?> { ["server_id"] = serverId, ["kinds"] = new[] { kind } });
     return events.StructuredContent!.Value.GetProperty("events").GetArrayLength();
 }
-for (var clock = System.Diagnostics.Stopwatch.StartNew(); await Count("exchange_ended") < await Count("exchange_started");)
-{
-    if (clock.Elapsed > TimeSpan.FromSeconds(10)) { Console.WriteLine("the exchanges did not end within 10 s"); return 1; }
-    await Task.Delay(100);
-}
-
-// A field name is a token: letters, digits and !#$%&'*+-.^_`|~ only, nothing else, no spaces.
-bool IsToken(string name) => name.Length > 0 && name.All(c => char.IsAsciiLetterOrDigit(c) || "!#$%&'*+-.^_`|~".Contains(c));
 
 // Walk every exchange's chunks: a received chunk is a request head, the sent chunk after it is its answer.
-CallToolResult recorded = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = serverId });
-int malformed = 0;
-foreach (JsonElement exchange in recorded.StructuredContent!.Value.GetProperty("exchanges").EnumerateArray())
+async Task<int> PrintRefusedRequestsAndCountMalformed()
 {
-    string[] request = [];
+    CallToolResult recorded = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = serverId });
+    JsonElement exchanges = recorded.StructuredContent!.Value.GetProperty("exchanges");
+
+    int malformedCount = 0;
+    foreach (JsonElement exchange in exchanges.EnumerateArray())
+    {
+        foreach (AnsweredRequest answered in AnsweredRequestsIn(exchange))
+        {
+            List<HeaderLine> malformedLines = MalformedHeaderLinesOf(answered.RequestLines);
+            if (answered.IsRefused)
+            {
+                PrintRefusedRequest(exchange, answered, malformedLines);
+            }
+
+            if (malformedLines.Count > 0)
+            {
+                malformedCount++;
+            }
+        }
+    }
+
+    return malformedCount;
+}
+
+static IEnumerable<AnsweredRequest> AnsweredRequestsIn(JsonElement exchange)
+{
+    string[] requestLines = [];
     foreach (JsonElement chunk in exchange.GetProperty("chunks").EnumerateArray())
     {
         string data = chunk.GetProperty("data").GetString()!;
-        if (chunk.GetProperty("direction").GetString() == "received")
+        bool isFromClient = chunk.GetProperty("direction").GetString() == "received";
+        if (isFromClient)
         {
-            request = data.Split("\r\n").TakeWhile(l => l.Length > 0).ToArray();
+            requestLines = data
+                .Split("\r\n")
+                .TakeWhile(line => line.Length > 0)
+                .ToArray();
             continue;
         }
-        if (!data.StartsWith("HTTP/1.1 ", StringComparison.Ordinal) || request.Length == 0) continue;
-        int status = int.Parse(data.Split(' ')[1]);
-        string agent = request.FirstOrDefault(l => l.StartsWith("User-Agent:", StringComparison.OrdinalIgnoreCase))?.Split(':', 2)[1].Trim() ?? "(no User-Agent)";
-        var bad = request.Skip(1).Select((line, i) => (Line: line, Number: i + 2)).Where(l => !l.Line.Contains(':') || !IsToken(l.Line[..l.Line.IndexOf(':')])).ToList();
-        if (status >= 400)
+
+        bool isAnswerHead = data.StartsWith("HTTP/1.1 ", StringComparison.Ordinal);
+        bool hasRequest = requestLines.Length > 0;
+        if (!isAnswerHead || !hasRequest)
         {
-            Console.WriteLine($"exchange {exchange.GetProperty("exchange_id")}: {request[0]} from {agent}, answered {status}");
-            Console.WriteLine(bad.Count == 0
-                ? "  every header line is well formed"
-                : string.Join("\n", bad.Select(b => $"  line {b.Number} is malformed: \"{b.Line}\", its field name \"{b.Line[..b.Line.IndexOf(':')]}\" is not a token")));
+            continue;
         }
-        malformed += bad.Count > 0 ? 1 : 0;
-        request = [];
+
+        int status = int.Parse(data.Split(' ')[1]);
+        yield return new AnsweredRequest(requestLines, status);
+        requestLines = [];
     }
 }
-Console.WriteLine($"malformed requests: {malformed}");
-return 0;
+
+static void PrintRefusedRequest(JsonElement exchange, AnsweredRequest answered, List<HeaderLine> malformedLines)
+{
+    string requestLine = answered.RequestLines[0];
+    Console.WriteLine($"exchange {exchange.GetProperty("exchange_id")}: {requestLine} from {UserAgentOf(answered.RequestLines)}, answered {answered.Status}");
+
+    if (malformedLines.Count == 0)
+    {
+        Console.WriteLine("  every header line is well formed");
+        return;
+    }
+
+    IEnumerable<string> findings = malformedLines
+        .Select(header => $"  line {header.Number} is malformed: \"{header.Text}\", its field name \"{header.FieldName}\" is not a token");
+    Console.WriteLine(string.Join("\n", findings));
+}
+
+static string UserAgentOf(string[] requestLines)
+{
+    string? userAgentLine = requestLines.FirstOrDefault(line => line.StartsWith("User-Agent:", StringComparison.OrdinalIgnoreCase));
+    if (userAgentLine is null)
+    {
+        return "(no User-Agent)";
+    }
+
+    return userAgentLine.Split(':', 2)[1].Trim();
+}
+
+// Every line after the request line is a header line; line numbers count the request line as 1.
+static List<HeaderLine> MalformedHeaderLinesOf(string[] requestLines)
+{
+    return requestLines
+        .Skip(1)
+        .Select((text, index) => new HeaderLine(text, index + 2))
+        .Where(header => !header.IsWellFormed)
+        .ToList();
+}
+
+// One client: the name it gives in User-Agent, any extra curl words, and the path it asks for.
+record ClientRequest(string UserAgent, string[] ExtraArguments, string Path);
+
+// A request head, by its lines, and the status of the answer the server sent to it.
+record AnsweredRequest(string[] RequestLines, int Status)
+{
+    public bool IsRefused => Status >= 400;
+}
+
+record HeaderLine(string Text, int Number)
+{
+    // A field name is a token: letters, digits and !#$%&'*+-.^_`|~ only, nothing else, no spaces.
+    private const string TokenPunctuation = "!#$%&'*+-.^_`|~";
+
+    public bool HasColon => Text.Contains(':');
+
+    public string FieldName => Text[..Text.IndexOf(':')];
+
+    public bool IsWellFormed => HasColon && IsToken(FieldName);
+
+    private static bool IsToken(string name)
+    {
+        bool isEmpty = name.Length == 0;
+        if (isEmpty)
+        {
+            return false;
+        }
+
+        return name.All(c => char.IsAsciiLetterOrDigit(c) || TokenPunctuation.Contains(c));
+    }
+}

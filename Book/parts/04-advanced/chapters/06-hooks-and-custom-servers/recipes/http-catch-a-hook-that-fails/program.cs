@@ -14,79 +14,113 @@ using Curl.Api;
 using Surl.Api;
 using Surl.Protocol.Abstractions;
 
-string which = args.Length > 0 ? args[0] : "throws";
+string scenario = args.Length > 0 ? args[0] : "throws";
 
 var options = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" }, RecordExchanges = true };
 options.Files["report.txt"] = "totals\n"u8.ToArray();
 await using SurlServer server = await SurlServer.StartAsync(options);
 await using CurlClient client = CurlClient.Create();
-var scope = new SurlFaultScope { Scheme = "http", Stage = FaultStage.Command };
-var failed = new SurlEventQuery { Kind = SurlEventKind.HookFailed };
-long last = 0;   // the sequence number of the last failure event the test has read
+var everyHttpCommand = new SurlFaultScope { Scheme = "http", Stage = FaultStage.Command };
+var hookFailures = new SurlEventQuery { Kind = SurlEventKind.HookFailed };
+long lastFailureSequence = 0;   // the sequence number of the last failure event the test has read
 
 // One untimed request first: the first one in a process takes seconds to set up.
-await Get();
+await FetchReport();
 
-switch (which)
+switch (scenario)
 {
     case "throws":
-        string id = server.Faults.AddOverride(scope, (point, cancel) => throw new InvalidOperationException("the price list is not loaded"));
-        Console.WriteLine(await Get());
-        HookFailedEvent hook = await Next();
-        Console.WriteLine($"hook {hook.HookId} is override {id}: {hook.HookId == id}; {hook.Failure}, {hook.Message}");
+        await ShowADecisionThatThrows();
         break;
-
     case "twice":
-        server.Faults.AddOverride(scope, (point, cancel) => throw new InvalidOperationException("boom"));
-        Console.WriteLine(await Get());
-        await Failure();
-        Console.WriteLine(await Get());
-        await Failure();
-        Console.WriteLine($"failure events: {server.FindEvents(failed).Count}");
+        await ShowOneOverrideFailingOnTwoRequests();
         break;
-
     case "refused":
-        foreach (SurlFault answer in new[] { SurlFault.RefuseLogin(), SurlFault.ProtocolError("abc") })
-        {
-            string one = server.Faults.AddOverride(scope, (point, cancel) => ValueTask.FromResult(answer));
-            Console.WriteLine(await Get());
-            Console.WriteLine($"{answer.Kind}: {await Failure()}");
-            server.Faults.Remove(one);
-        }
+        await ShowFaultsTheServerCannotApply();
         break;
-
     case "next":
-        server.Faults.AddOverride(scope, (point, cancel) => throw new InvalidOperationException("boom"));
-        server.Faults.AddOverride(scope, (point, cancel) => ValueTask.FromResult(SurlFault.ProtocolError("503")));
-        Console.WriteLine(await Get());
-        Console.WriteLine(await Failure());
+        await ShowAFailingOverrideBeforeOneThatAnswers();
         break;
-
     case "quiet":
-        server.Faults.AddOverride(scope, (point, cancel) => ValueTask.FromResult<SurlFault>(null!));
-        Console.WriteLine(await Get());
-        Console.WriteLine($"failure events: {server.FindEvents(failed).Count}");
+        await ShowADecisionThatAnswersNull();
         break;
 }
+
 return 0;
 
-async Task<string> Get()
+async Task ShowADecisionThatThrows()
 {
-    CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}report.txt"), CancellationToken.None);
+    string overrideId = server.Faults.AddOverride(
+        everyHttpCommand,
+        (point, cancel) => throw new InvalidOperationException("the price list is not loaded"));
+    Console.WriteLine(await FetchReport());
+
+    HookFailedEvent failure = await WaitForNextFailure();
+    bool isThisOverride = failure.HookId == overrideId;
+    Console.WriteLine($"hook {failure.HookId} is override {overrideId}: {isThisOverride}; {failure.Failure}, {failure.Message}");
+}
+
+async Task ShowOneOverrideFailingOnTwoRequests()
+{
+    server.Faults.AddOverride(everyHttpCommand, (point, cancel) => throw new InvalidOperationException("boom"));
+    Console.WriteLine(await FetchReport());
+    await DescribeNextFailure();
+    Console.WriteLine(await FetchReport());
+    await DescribeNextFailure();
+
+    int failureEventCount = server.FindEvents(hookFailures).Count;
+    Console.WriteLine($"failure events: {failureEventCount}");
+}
+
+async Task ShowFaultsTheServerCannotApply()
+{
+    SurlFault[] faultsTheCommandStageCannotApply = [SurlFault.RefuseLogin(), SurlFault.ProtocolError("abc")];
+    foreach (SurlFault answer in faultsTheCommandStageCannotApply)
+    {
+        string overrideId = server.Faults.AddOverride(everyHttpCommand, (point, cancel) => ValueTask.FromResult(answer));
+        Console.WriteLine(await FetchReport());
+        Console.WriteLine($"{answer.Kind}: {await DescribeNextFailure()}");
+        server.Faults.Remove(overrideId);
+    }
+}
+
+async Task ShowAFailingOverrideBeforeOneThatAnswers()
+{
+    server.Faults.AddOverride(everyHttpCommand, (point, cancel) => throw new InvalidOperationException("boom"));
+    server.Faults.AddOverride(everyHttpCommand, (point, cancel) => ValueTask.FromResult(SurlFault.ProtocolError("503")));
+    Console.WriteLine(await FetchReport());
+    Console.WriteLine(await DescribeNextFailure());
+}
+
+async Task ShowADecisionThatAnswersNull()
+{
+    server.Faults.AddOverride(everyHttpCommand, (point, cancel) => ValueTask.FromResult<SurlFault>(null!));
+    Console.WriteLine(await FetchReport());
+
+    int failureEventCount = server.FindEvents(hookFailures).Count;
+    Console.WriteLine($"failure events: {failureEventCount}");
+}
+
+async Task<string> FetchReport()
+{
+    var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}report.txt");
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await using Stream body = response.Body;
-    return $"GET /report.txt: {response.StatusCode} {(await new StreamReader(body).ReadToEndAsync()).Trim()}";
+    string text = await new StreamReader(body).ReadToEndAsync();
+    return $"GET /report.txt: {response.StatusCode} {text.Trim()}";
 }
 
 // Wait, bounded, for the next failure event after the last one seen.
-async Task<HookFailedEvent> Next()
+async Task<HookFailedEvent> WaitForNextFailure()
 {
-    var hook = (HookFailedEvent)await server.WaitForEventAsync(failed with { AfterSequence = last }, TimeSpan.FromSeconds(30));
-    last = hook.Sequence;
-    return hook;
+    SurlEventQuery nextFailure = hookFailures with { AfterSequence = lastFailureSequence };
+    HookFailedEvent failure = (HookFailedEvent)await server.WaitForEventAsync(nextFailure, TimeSpan.FromSeconds(30));
+    lastFailureSequence = failure.Sequence;
+    return failure;
 }
 
-async Task<string> Failure()
+async Task<string> DescribeNextFailure()
 {
-    HookFailedEvent hook = await Next();
-    return $"{hook.Failure}, {hook.Message}";
+    HookFailedEvent failure = await WaitForNextFailure();
+    return $"{failure.Failure}, {failure.Message}";
 }

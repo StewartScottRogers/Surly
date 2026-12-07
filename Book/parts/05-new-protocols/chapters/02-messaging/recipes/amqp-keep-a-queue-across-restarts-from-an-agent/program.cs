@@ -15,28 +15,23 @@ using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
 string scenario = args.Length > 0 ? args[0] : "restart";
+bool shouldKeepQueuesFirstTime = scenario != "memory";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it. The queues go in a
 // folder of their own under it, made for this scenario and removed at the end.
-string here = Directory.GetCurrentDirectory();
-string state = Path.Combine(here, "state-" + scenario);
-Directory.CreateDirectory(state);
+string workingFolder = Directory.GetCurrentDirectory();
+string stateFolder = Path.Combine(workingFolder, "state-" + scenario);
+Directory.CreateDirectory(stateFolder);
 
 try
 {
-    await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-    {
-        Name = "surl-mcp", Command = "surl-mcp",
-        EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-    }));
-    await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-    {
-        Name = "curl-mcp", Command = "curl-mcp",
-        EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-    }));
+    await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+    await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
-    (string id, string url) = await Start(scenario != "memory");
+    string serverId = "";
+    string baseUrl = "";
     long lastSequence = 0;
+    await StartServer(shouldKeepQueuesFirstTime);
 
     // Three jobs and one scratch message are queued, then the worker takes job-1.
     foreach (string job in new[] { "job-1", "job-2", "job-3" })
@@ -50,97 +45,123 @@ try
     switch (scenario)
     {
         case "disk":
-            Console.WriteLine($"running: lock {Exists("lock")}, index {Exists("bus", "queues", "index")}");
-            await Stop();
-            Console.WriteLine($"stopped: lock {Exists("lock")}, index {Exists("bus", "queues", "index")}");
+            await PrintStateFilesWhileRunningAndStopped();
             break;
         case "memory":
-            Console.WriteLine($"while it runs, jobs holds {await Ready("jobs")}");
-            await Stop();
-            (id, url) = await Start(false);
-            Console.WriteLine($"after a restart, jobs holds {await Ready("jobs")}");
-            await Stop();
+            await CountJobsAcrossARestartWithoutADirectory();
             break;
         default:
-            // The restart: stop the server, start another on the same folder.
-            await Stop();
-            (id, url) = await Start(true);
-            Console.WriteLine($"after the restart: {await Take("jobs")}");
-            if (scenario == "scratch")
-            {
-                Console.WriteLine($"scratch after the restart: [{await Take("scratch")}]");
-            }
-
-            if (scenario == "twice")
-            {
-                lastSequence = 0;
-                await Send("jobs", "job-4");
-                await Stop();
-                (id, url) = await Start(true);
-                Console.WriteLine($"after the second restart: {await Take("jobs")} then {await Take("jobs")}");
-                await Stop();
-                (id, url) = await Start(true);
-                Console.WriteLine($"after the third restart: [{await Take("jobs")}]");
-            }
-
-            await Stop();
+            await TakeJobsAcrossRestarts();
             break;
     }
 
     return 0;
 
-    bool Exists(params string[] parts) => File.Exists(Path.Combine([state, ".surl", .. parts]));
+    async Task PrintStateFilesWhileRunningAndStopped()
+    {
+        Console.WriteLine($"running: lock {IsStateFileThere("lock")}, index {IsStateFileThere("bus", "queues", "index")}");
+        await StopServer();
+        Console.WriteLine($"stopped: lock {IsStateFileThere("lock")}, index {IsStateFileThere("bus", "queues", "index")}");
+    }
+
+    async Task CountJobsAcrossARestartWithoutADirectory()
+    {
+        Console.WriteLine($"while it runs, jobs holds {await CountReady("jobs")}");
+        await Restart(shouldKeepQueues: false);
+        Console.WriteLine($"after a restart, jobs holds {await CountReady("jobs")}");
+        await StopServer();
+    }
+
+    // The restart: stop the server, start another on the same folder.
+    async Task TakeJobsAcrossRestarts()
+    {
+        await Restart(shouldKeepQueues: true);
+        Console.WriteLine($"after the restart: {await Take("jobs")}");
+        if (scenario == "scratch")
+        {
+            Console.WriteLine($"scratch after the restart: [{await Take("scratch")}]");
+        }
+
+        if (scenario == "twice")
+        {
+            await QueueAJobAndRestartTwice();
+        }
+
+        await StopServer();
+    }
+
+    async Task QueueAJobAndRestartTwice()
+    {
+        await Send("jobs", "job-4");
+        await Restart(shouldKeepQueues: true);
+        string firstJob = await Take("jobs");
+        string secondJob = await Take("jobs");
+        Console.WriteLine($"after the second restart: {firstJob} then {secondJob}");
+        await Restart(shouldKeepQueues: true);
+        Console.WriteLine($"after the third restart: [{await Take("jobs")}]");
+    }
+
+    bool IsStateFileThere(params string[] pathParts) => File.Exists(Path.Combine([stateFolder, ".surl", .. pathParts]));
+
+    async Task Restart(bool shouldKeepQueues)
+    {
+        await StopServer();
+        await StartServer(shouldKeepQueues);
+    }
 
     // The same options every time; --directory is what is kept. jobs is durable, scratch is not.
-    async Task<(string, string)> Start(bool keep)
+    async Task StartServer(bool shouldKeepQueues)
     {
-        var arguments = new List<string> { "--allow-anonymous", "--queue", "jobs;durable", "--queue", "scratch" };
-        if (keep)
+        var serverArguments = new List<string> { "--allow-anonymous", "--queue", "jobs;durable", "--queue", "scratch" };
+        if (shouldKeepQueues)
         {
-            arguments.AddRange(["--directory", state]);
+            serverArguments.AddRange(["--directory", stateFolder]);
         }
 
         CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
         {
-            ["listen_urls"] = new[] { "amqp://127.0.0.1:0" }, ["arguments"] = arguments,
+            ["listen_urls"] = new[] { "amqp://127.0.0.1:0" },
+            ["arguments"] = serverArguments,
         });
-        JsonElement server = started.StructuredContent!.Value;
+        JsonElement startedServer = started.StructuredContent!.Value;
         lastSequence = 0;
-        return (server.GetProperty("server_id").GetString()!, server.GetProperty("bound_urls")[0].GetString()!);
+        serverId = startedServer.GetProperty("server_id").GetString()!;
+        baseUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
     }
 
-    Task Stop() => surl.CallToolAsync("stop_server", new Dictionary<string, object?> { ["server_id"] = id }).AsTask();
+    Task StopServer() =>
+        surl.CallToolAsync("stop_server", new Dictionary<string, object?> { ["server_id"] = serverId }).AsTask();
 
-    // curl-mcp's curl tool: -d sends to the queue, no -d takes one message. AMQP 0-9-1 names the virtual host
-    // first; %2F is the virtual host /.
-    async Task<string> Curl(params string[] curlArguments)
+    // AMQP 0-9-1 names the virtual host first; %2F is the virtual host /.
+    string QueueUrl(string queue) => $"{baseUrl}%2F/{queue}";
+
+    // curl-mcp's curl tool: -d sends to the queue, no -d takes one message.
+    async Task<string> RunCurl(params string[] curlArguments)
     {
-        CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments.Prepend("-sS").ToArray() });
-        using JsonDocument answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);
+        string[] quietArguments = ["-sS", .. curlArguments];
+        CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = quietArguments });
+        string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+        using JsonDocument answer = JsonDocument.Parse(answerText);
         return answer.RootElement.GetProperty("standardOutput").GetProperty("content").GetString()!;
     }
 
-    Task<string> Take(string queue) => Curl($"{url}%2F/{queue}");
+    Task<string> Take(string queue) => RunCurl(QueueUrl(queue));
 
-    // A send is asynchronous: wait, with a bound, for the bus to report the message on the queue.
     async Task Send(string queue, string text)
     {
-        await Curl("-d", text, $"{url}%2F/{queue}");
+        await RunCurl("-d", text, QueueUrl(queue));
+        await WaitUntilEnqueued();
+    }
+
+    // A send is asynchronous: wait, with a bound, for the bus to report the message on the queue.
+    async Task WaitUntilEnqueued()
+    {
         for (int attempt = 0; attempt < 10; attempt++)
         {
-            CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
-            {
-                ["server_id"] = id, ["kinds"] = new[] { "store_changed" }, ["store"] = "bus",
-                ["after_sequence"] = lastSequence, ["timeout_ms"] = 10000,
-            });
-            JsonElement found = waited.StructuredContent!.Value;
-            if (!found.TryGetProperty("event", out JsonElement change))
-            {
-                throw new TimeoutException("the bus did not report the message in 10 s");
-            }
-
-            lastSequence = change.GetProperty("sequence").GetInt64();
-            if (change.GetProperty("change").GetString() == "enqueued")
+            JsonElement busChange = await WaitForNextBusChange();
+            lastSequence = busChange.GetProperty("sequence").GetInt64();
+            bool isEnqueued = busChange.GetProperty("change").GetString() == "enqueued";
+            if (isEnqueued)
             {
                 return;
             }
@@ -149,14 +170,48 @@ try
         throw new TimeoutException("no enqueued event");
     }
 
-    // browse_queue counts what is ready without taking anything.
-    async Task<int> Ready(string queue)
+    async Task<JsonElement> WaitForNextBusChange()
     {
-        CallToolResult browsed = await surl.CallToolAsync("browse_queue", new Dictionary<string, object?> { ["server_id"] = id, ["queue"] = queue });
+        CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
+        {
+            ["server_id"] = serverId,
+            ["kinds"] = new[] { "store_changed" },
+            ["store"] = "bus",
+            ["after_sequence"] = lastSequence,
+            ["timeout_ms"] = 10000,
+        });
+        JsonElement waitResult = waited.StructuredContent!.Value;
+        if (!waitResult.TryGetProperty("event", out JsonElement busChange))
+        {
+            throw new TimeoutException("the bus did not report the message in 10 s");
+        }
+
+        return busChange;
+    }
+
+    // browse_queue counts what is ready without taking anything.
+    async Task<int> CountReady(string queue)
+    {
+        CallToolResult browsed = await surl.CallToolAsync("browse_queue", new Dictionary<string, object?>
+        {
+            ["server_id"] = serverId,
+            ["queue"] = queue,
+        });
         return browsed.StructuredContent!.Value.GetProperty("ready_count").GetInt32();
     }
 }
 finally
 {
-    Directory.Delete(state, true);
+    Directory.Delete(stateFolder, true);
+}
+
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
 }

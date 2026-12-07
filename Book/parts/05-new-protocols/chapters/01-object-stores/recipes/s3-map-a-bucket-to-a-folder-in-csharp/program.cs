@@ -25,66 +25,85 @@ options.Files["gallery/sunset.txt"] = "sunset\n"u8.ToArray();
 options.Files["gallery/2026/jan.txt"] = "january\n"u8.ToArray();
 options.Files["other/o.txt"] = "other\n"u8.ToArray();
 await using SurlServer server = await SurlServer.StartAsync(options);
-string s3Url = server.BoundUrls[0].ToString(), httpsUrl = server.BoundUrls[1].ToString();
+int s3Port = server.BoundUrls[0].Port;
+string httpsUrl = server.BoundUrls[1].ToString();
 
 await using CurlClient client = CurlClient.Create();
-var trust = new CurlTlsOptions { Origin = new CurlTlsPeerOptions { CertificateAuthorityBlob = File.ReadAllBytes("server.pem") } };
-var signed = new CurlAuthenticationOptions { UserName = "AKIAIOSFODNN7EXAMPLE", Password = "s3cret" };
+var trustTheServerCertificate = new CurlTlsOptions
+{
+    Origin = new CurlTlsPeerOptions { CertificateAuthorityBlob = File.ReadAllBytes("server.pem") },
+};
+var signingKey = new CurlAuthenticationOptions { UserName = "AKIAIOSFODNN7EXAMPLE", Password = "s3cret" };
 
 // An s3:// URL names the bucket as its host, and ConnectTo sends the connection to the server.
-await Show("pics get", HttpMethod.Get, "s3://pics/sunset.txt");
-await Show("pics list", HttpMethod.Get, "s3://pics/");
-await Show("gallery get", HttpMethod.Get, "s3://gallery/sunset.txt");
-await Show("other get", HttpMethod.Get, "s3://other/o.txt");
-await Show("no bucket", HttpMethod.Get, "s3://videos/sunset.txt");
-await Show("https gallery", HttpMethod.Get, $"{httpsUrl}gallery/sunset.txt");
-await Show("https pics", HttpMethod.Get, $"{httpsUrl}pics/sunset.txt");
+await Send("pics get", HttpMethod.Get, "s3://pics/sunset.txt");
+await Send("pics list", HttpMethod.Get, "s3://pics/");
+await Send("gallery get", HttpMethod.Get, "s3://gallery/sunset.txt");
+await Send("other get", HttpMethod.Get, "s3://other/o.txt");
+await Send("no bucket", HttpMethod.Get, "s3://videos/sunset.txt");
+await Send("https gallery", HttpMethod.Get, $"{httpsUrl}gallery/sunset.txt");
+await Send("https pics", HttpMethod.Get, $"{httpsUrl}pics/sunset.txt");
 
 // A put into the bucket pics writes the file into the folder gallery, read back from the store.
-await Show("pics put", HttpMethod.Put, "s3://pics/up.txt", CurlContent.FromStream(new MemoryStream("uploaded\n"u8.ToArray()), 9));
+CurlContent upload = CurlContent.FromStream(new MemoryStream("uploaded\n"u8.ToArray()), 9);
+await Send("pics put", HttpMethod.Put, "s3://pics/up.txt", upload);
 SurlFileContents landed = await server.Files.ReadAsync("/gallery/up.txt");
-Console.WriteLine($"folder holds: [{Encoding.UTF8.GetString(landed.Bytes.Span).TrimEnd()}]");
-await Show("gallery get", HttpMethod.Get, "s3://gallery/up.txt");
+string landedText = Encoding.UTF8.GetString(landed.Bytes.Span).TrimEnd();
+Console.WriteLine($"folder holds: [{landedText}]");
+await Send("gallery get", HttpMethod.Get, "s3://gallery/up.txt");
 
-// A bucket mapped onto a folder that is not on disk stops the start. DataDirectory is --directory.
-var broken = new SurlServerOptions { ListenUrls = { "s3://127.0.0.1:0" }, DataDirectory = "spare", CertificateFile = "server.pem", KeyFile = "server.key" };
-broken.Buckets.Add("pics=/nowhere");
-broken.Accounts.Add(new SurlAccount("AKIAIOSFODNN7EXAMPLE", "s3cret"));
-try
-{
-    await using SurlServer never = await SurlServer.StartAsync(broken);
-}
-catch (SurlServerStartException failure)
-{
-    Console.WriteLine($"missing folder: SurlServerStartException {(int)failure.ExitCode}: {failure.Lines[0]}");
-}
-
+await ShowThatAMissingFolderStopsTheStart();
 return 0;
 
 // One request, signed. A listing's body is the keys, one to a line. A refusal throws CurlException.
-async Task Show(string label, HttpMethod method, string url, CurlContent? content = null)
+// An https:// URL goes to the server as it stands; an s3:// one names a bucket host, so ConnectTo
+// sends it to the s3 listener.
+async Task Send(string label, HttpMethod method, string url, CurlContent? content = null)
 {
+    bool isHttps = url.StartsWith("https");
+    CurlNetworkOptions? network = isHttps
+        ? null
+        : new CurlNetworkOptions { ConnectTo = [$"::127.0.0.1:{s3Port}"] };
     var request = new CurlRequest(method, url)
     {
-        Network = new CurlNetworkOptions { ConnectTo = [$"::127.0.0.1:{server.BoundUrls[0].Port}"] },
-        Tls = trust,
-        Authentication = signed,
+        Network = network,
+        Tls = trustTheServerCertificate,
+        Authentication = signingKey,
         Body = content,
     };
-    if (url.StartsWith("https"))
-    {
-        request = request with { Network = null };
-    }
-
     try
     {
         CurlResponse response = await client.SendAsync(request, CancellationToken.None);
         await using Stream body = response.Body;
-        string text = await new StreamReader(body).ReadToEndAsync();
-        Console.WriteLine($"{label}: {response.StatusCode} [{string.Join(", ", text.Split('\n', StringSplitOptions.RemoveEmptyEntries))}]");
+        string bodyText = await new StreamReader(body).ReadToEndAsync();
+        string[] bodyLines = bodyText.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Console.WriteLine($"{label}: {response.StatusCode} [{string.Join(", ", bodyLines)}]");
     }
     catch (CurlException failure)
     {
-        Console.WriteLine($"{label}: CurlException {(int)failure.Code} {failure.Code}: {failure.Message.Split('\n')[0]}");
+        string firstLineOfMessage = failure.Message.Split('\n')[0];
+        Console.WriteLine($"{label}: CurlException {(int)failure.Code} {failure.Code}: {firstLineOfMessage}");
+    }
+}
+
+// A bucket mapped onto a folder that is not on disk stops the start. DataDirectory is --directory.
+async Task ShowThatAMissingFolderStopsTheStart()
+{
+    var optionsWithAMissingFolder = new SurlServerOptions
+    {
+        ListenUrls = { "s3://127.0.0.1:0" },
+        DataDirectory = "spare",
+        CertificateFile = "server.pem",
+        KeyFile = "server.key",
+    };
+    optionsWithAMissingFolder.Buckets.Add("pics=/nowhere");
+    optionsWithAMissingFolder.Accounts.Add(new SurlAccount("AKIAIOSFODNN7EXAMPLE", "s3cret"));
+    try
+    {
+        await using SurlServer serverThatShouldNotStart = await SurlServer.StartAsync(optionsWithAMissingFolder);
+    }
+    catch (SurlServerStartException failure)
+    {
+        Console.WriteLine($"missing folder: SurlServerStartException {(int)failure.ExitCode}: {failure.Lines[0]}");
     }
 }

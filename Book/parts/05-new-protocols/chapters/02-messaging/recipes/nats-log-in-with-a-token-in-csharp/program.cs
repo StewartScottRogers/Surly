@@ -25,106 +25,125 @@ using Curl.Api.Options.Tls;
 using Surl.Api;
 using Surl.Output;
 
-string which = args.Length > 0 ? args[0] : "solution";
+string caseName = args.Length > 0 ? args[0] : "solution";
 const string Token = "tok123";
-bool tls = which is "tls-wrong" or "tls-none" or "untrusted" or "wrong-scheme" or "masked" or "not-in-log" or "right";
+const string WrongToken = "wrong";
+bool isOverTls = caseName is "tls-wrong" or "tls-none" or "untrusted" or "wrong-scheme" or "masked" or "not-in-log" or "right";
+bool shouldReadTheLog = caseName is "clear-log" or "loose-log" or "masked" or "not-in-log";
 
 // The server: the token is an account with no name. Its verbose log is kept, for the claims about what it did.
-var log = new StringWriter();
-var options = new SurlServerOptions
-{
-    ListenUrls = { tls ? "natss://127.0.0.1:0" : "nats://127.0.0.1:0" },
-    Log = TextWriter.Synchronized(log),
-    LogLevel = LogLevel.Verbose,
-};
-if (which == "solution")
-{
-    options.AllowAnonymous = true;
-}
-else
-{
-    options.Accounts.Add(new SurlAccount("", Token));
-}
-
-options.AllowPlaintextAuthentication = which is "loose" or "loose-log" or "loose-right";
-if (tls)
-{
-    options.CertificateFile = "server.pem";
-    options.KeyFile = "server.key";
-}
-
-await using var server = await SurlServer.StartAsync(options);
-string url = server.BoundUrls[0].ToString();
+var serverLog = new StringWriter();
+await using SurlServer server = await SurlServer.StartAsync(ServerOptions());
+string serverUrl = server.BoundUrls[0].ToString();
 
 // The client. --ssl-no-revoke is SslOptions.NoRevoke: the Windows build needs it with this certificate.
-var trusted = new CurlTlsPeerOptions { CertificateAuthorityFile = "server.pem", SslOptions = SslOptions.NoRevoke };
-await using CurlClient client = CurlClient.Create(new CurlClientOptions { Tls = new CurlTlsOptions { Origin = trusted } });
-await using CurlClient bare = CurlClient.Create();
+var trustedCertificate = new CurlTlsPeerOptions { CertificateAuthorityFile = "server.pem", SslOptions = SslOptions.NoRevoke };
+await using CurlClient trustingClient = CurlClient.Create(new CurlClientOptions { Tls = new CurlTlsOptions { Origin = trustedCertificate } });
+await using CurlClient bareClient = CurlClient.Create();
 
-switch (which)
+await PublishForCase();
+
+if (!shouldReadTheLog)
 {
-    case "clear":
-    case "clear-log":
-        await Publish(bare, url, Token);
-        break;
-    case "loose":
-    case "loose-log":
-        await Publish(bare, url, "wrong");
-        break;
-    case "loose-right":
-        await Publish(bare, url, Token);
-        break;
-    case "tls-wrong":
-        await Publish(client, url, "wrong");
-        break;
-    case "tls-none":
-        await Publish(client, url, null);
-        break;
-    case "untrusted":
-        await Publish(bare, url, Token);
-        break;
-    case "wrong-scheme":
-        await Publish(client, url.Replace("natss://", "nats://"), Token);
-        break;
-    case "masked":
-    case "not-in-log":
-    case "right":
-        await Publish(client, url, which is "right" or "not-in-log" ? Token : "wrong");
-        break;
-    default:
-        await Publish(bare, url, Token);
-        break;
+    return 0;
 }
 
 // The log is read once the server has stopped, when every line of every exchange is in it.
-if (which is "clear-log" or "loose-log" or "masked" or "not-in-log")
+await server.DisposeAsync();
+string[] logLines = serverLog.ToString().Split('\n');
+PrintFromTheLog(logLines);
+return 0;
+
+SurlServerOptions ServerOptions()
 {
-    await server.DisposeAsync();
-    string[] lines = log.ToString().Split('\n');
-    switch (which)
+    var serverOptions = new SurlServerOptions
     {
+        ListenUrls = { isOverTls ? "natss://127.0.0.1:0" : "nats://127.0.0.1:0" },
+        Log = TextWriter.Synchronized(serverLog),
+        LogLevel = LogLevel.Verbose,
+    };
+    if (caseName == "solution")
+    {
+        serverOptions.AllowAnonymous = true;
+    }
+    else
+    {
+        serverOptions.Accounts.Add(new SurlAccount("", Token));
+    }
+
+    serverOptions.AllowPlaintextAuthentication = caseName is "loose" or "loose-log" or "loose-right";
+    if (isOverTls)
+    {
+        serverOptions.CertificateFile = "server.pem";
+        serverOptions.KeyFile = "server.key";
+    }
+
+    return serverOptions;
+}
+
+async Task PublishForCase()
+{
+    switch (caseName)
+    {
+        case "clear":
         case "clear-log":
-            Console.WriteLine(Reason(lines));
+            await Publish(bareClient, serverUrl, Token);
             break;
+        case "loose":
         case "loose-log":
-            Console.WriteLine(Reason(lines));
+            await Publish(bareClient, serverUrl, WrongToken);
+            break;
+        case "loose-right":
+            await Publish(bareClient, serverUrl, Token);
+            break;
+        case "tls-wrong":
+            await Publish(trustingClient, serverUrl, WrongToken);
+            break;
+        case "tls-none":
+            await Publish(trustingClient, serverUrl, null);
+            break;
+        case "untrusted":
+            await Publish(bareClient, serverUrl, Token);
+            break;
+        case "wrong-scheme":
+            await Publish(trustingClient, serverUrl.Replace("natss://", "nats://"), Token);
             break;
         case "masked":
-            Console.WriteLine(Regex.Match(lines.First(line => line.Contains("auth_token")), "\"auth_token\":\"[^\"]*\"").Value);
+            await Publish(trustingClient, serverUrl, WrongToken);
+            break;
+        case "not-in-log":
+        case "right":
+            await Publish(trustingClient, serverUrl, Token);
             break;
         default:
-            Console.WriteLine($"lines with the token: {lines.Count(line => line.Contains(Token))}");
+            await Publish(bareClient, serverUrl, Token);
             break;
     }
 }
 
-return 0;
+void PrintFromTheLog(string[] lines)
+{
+    switch (caseName)
+    {
+        case "clear-log":
+        case "loose-log":
+            Console.WriteLine(RefusalReason(lines));
+            break;
+        case "masked":
+            string connectLine = lines.First(line => line.Contains("auth_token"));
+            Console.WriteLine(Regex.Match(connectLine, "\"auth_token\":\"[^\"]*\"").Value);
+            break;
+        default:
+            int linesWithTheToken = lines.Count(line => line.Contains(Token));
+            Console.WriteLine($"lines with the token: {linesWithTheToken}");
+            break;
+    }
+}
 
 // A login is a POST of a message to a subject; the token is the user name, with no password. A refusal is a CurlException.
-// A TLS error's wording is the TLS library's, so only its code is shown.
-static async Task Publish(CurlClient client, string url, string? token)
+static async Task Publish(CurlClient client, string targetUrl, string? token)
 {
-    var request = new CurlRequest(HttpMethod.Post, url + "orders.new")
+    var request = new CurlRequest(HttpMethod.Post, targetUrl + "orders.new")
     {
         Authentication = token is null ? null : new CurlAuthenticationOptions { UserName = token },
         Body = CurlContent.FromBytes("paid"u8.ToArray()),
@@ -136,16 +155,28 @@ static async Task Publish(CurlClient client, string url, string? token)
     }
     catch (CurlException failure)
     {
-        Console.WriteLine((int)failure.Code == 60
-            ? $"refused: curl error {(int)failure.Code}"
-            : $"refused: curl error {(int)failure.Code}: {failure.Message}");
+        Console.WriteLine(RefusalMessage(failure));
     }
 }
 
-// The reason the server gives for a refused login, from its log: the word in brackets after "was refused".
-static string Reason(string[] lines)
+// A TLS error's wording is the TLS library's, so only its code is shown.
+static string RefusalMessage(CurlException failure)
 {
-    string line = lines.First(l => l.Contains("login was refused"));
-    int open = line.IndexOf('(');
-    return line[(open + 1)..line.IndexOf(')', open)];
+    int errorCode = (int)failure.Code;
+    bool isCertificateFailure = errorCode == 60;
+    if (isCertificateFailure)
+    {
+        return $"refused: curl error {errorCode}";
+    }
+
+    return $"refused: curl error {errorCode}: {failure.Message}";
+}
+
+// The reason the server gives for a refused login, from its log: the word in brackets after "was refused".
+static string RefusalReason(string[] lines)
+{
+    string refusalLine = lines.First(line => line.Contains("login was refused"));
+    int openBracket = refusalLine.IndexOf('(');
+    int closeBracket = refusalLine.IndexOf(')', openBracket);
+    return refusalLine[(openBracket + 1)..closeBracket];
 }
