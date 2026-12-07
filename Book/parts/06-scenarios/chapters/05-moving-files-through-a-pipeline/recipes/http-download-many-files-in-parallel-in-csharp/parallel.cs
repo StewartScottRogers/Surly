@@ -3,7 +3,7 @@
 // at once with one CurlClient, saves them under out-<case>/ and checks every saved file is whole.
 // Run: dotnet run parallel.cs -- <case>
 //   capped    MaxConnectionsPerHost 4, under the server's limit (the default)
-//   equal     MaxConnectionsPerHost 8, the server's limit: counts the connections that takes
+//   equal     MaxConnectionsPerHost 8, the server's limit, each response held 250 ms: counts the connections open at once
 //   uncapped  no cap on the client
 //   retry     no cap, and each 503 sent again a second later, up to ten times
 #:package Surly.Surl.Api@0.1.17
@@ -12,6 +12,7 @@
 using System.Security.Cryptography;
 using Curl.Api;
 using Surl.Api;
+using Surl.Protocol.Abstractions;
 
 string which = args.Length > 0 ? args[0] : "capped";
 int cap = which switch { "capped" => 4, "equal" => 8, _ => 0 };
@@ -26,6 +27,13 @@ for (int i = 1; i <= 50; i++)
     byte[] bytes = new byte[100_000];
     new Random(i).NextBytes(bytes);
     options.Files[$"f{i}.bin"] = bytes;
+}
+
+// In the equal case the server holds each response a quarter of a second before it answers,
+// so the requests overlap however fast the machine is, and the client has to open all it may.
+if (which == "equal")
+{
+    options.Faults.Add(SurlFault.Delay(TimeSpan.FromMilliseconds(250)) with { Stage = FaultStage.Command });
 }
 
 await using var server = await SurlServer.StartAsync(options);
@@ -84,7 +92,33 @@ Console.WriteLine($"saved under {folder} and whole: {whole} of 50");
 if (which == "retry") Console.WriteLine($"sent again after a 503: {retried}");
 // One exchange is one connection the server admitted; a refused connection is not counted.
 if (cap > 0) Console.WriteLine($"connections the server served: {server.Exchanges.Count}");
+if (which == "equal") Console.WriteLine($"most connections open at once: {MostOpenAtOnce(server.Exchanges)}");
 
 // Like curl -f: 22 unless every file arrived whole. The equal case only counts connections,
 // because whether one of them is refused depends on timing.
 return whole == 50 || which == "equal" ? 0 : 22;
+
+// A connection is open from its first byte to its last, as the server saw them. At a tie a
+// connection that ends is counted before one that starts: the client opens the new one only
+// after it has read the last byte of the old.
+static int MostOpenAtOnce(IReadOnlyList<SurlExchangeRecord> connections)
+{
+    var opensAndCloses = connections
+        .SelectMany(connection => new[]
+        {
+            (At: connection.StartedAt, Change: +1),
+            (At: connection.Chunks.Count > 0 ? connection.Chunks[^1].At : connection.StartedAt, Change: -1),
+        })
+        .OrderBy(step => step.At)
+        .ThenBy(step => step.Change);
+
+    int openNow = 0;
+    int mostOpen = 0;
+    foreach (var step in opensAndCloses)
+    {
+        openNow += step.Change;
+        mostOpen = Math.Max(mostOpen, openNow);
+    }
+
+    return mostOpen;
+}

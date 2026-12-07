@@ -36,13 +36,13 @@ cases:
         out-capped/f25.bin: null
         out-capped/f50.bin: null
 
-  - id: equal-cap-opens-more
-    claim: With MaxConnectionsPerHost 8, equal to the server's limit, the client does not keep to eight connections for the run; it closes some and opens others, and the server serves more than eight.
+  - id: equal-cap-fills-the-limit
+    claim: With MaxConnectionsPerHost 8, equal to the server's limit, and each response held a quarter of a second so the requests overlap, the client has eight connections open at once and never more, which leaves the server no room to spare.
     program: parallel.cs
     args: [equal]
     expect:
       exit: 0
-      stdout-matches: '^server limit per address: 8, client cap: 8\nlast status 200: \d+, 503 Service Unavailable: \d+, exceptions: 0\nsaved under out-equal and whole: \d+ of 50\nconnections the server served: (9|[1-9]\d+)\n'
+      stdout-matches: '^server limit per address: 8, client cap: 8\nlast status 200: \d+, 503 Service Unavailable: \d+, exceptions: 0\nsaved under out-equal and whole: \d+ of 50\nconnections the server served: ([89]|[1-9]\d+)\nmost connections open at once: 8\n$'
 
   - id: no-cap
     claim: With no cap the client opens a connection for each concurrent request, the server answers the ones past its eight with 503 Service Unavailable, and fewer than fifty files are saved.

@@ -2,7 +2,7 @@
 key: reflow-csharp-06-05-moving-files-through-a-pipeline
 kind: reflow
 recipes: [ftp-check-an-upload-landed-intact, ftp-copy-a-report-from-ftp-to-s3-from-an-agent, ftp-copy-a-report-from-ftp-to-s3-in-csharp, ftp-handle-a-full-disk-during-upload-from-an-agent, ftp-handle-a-full-disk-during-upload-in-csharp, ftp-resume-a-dropped-download-from-an-agent, ftp-resume-a-dropped-download-in-csharp, http-cancel-a-stuck-transfer, http-download-many-files-in-parallel-from-an-agent, http-download-many-files-in-parallel-in-csharp, http-report-progress-of-a-large-upload, http-skip-unchanged-files-with-etags-from-an-agent, http-skip-unchanged-files-with-etags-in-csharp, http-stream-a-download-and-hash-it, s3-audit-a-bucket-after-a-sync, sftp-upload-a-batch-and-verify-it-from-an-agent, sftp-upload-a-batch-and-verify-it-in-csharp, surl-recover-a-pipeline-from-a-midway-fault-from-an-agent, surl-recover-a-pipeline-from-a-midway-fault-in-csharp]
-depends: []
+depends: [revise-http-download-many-files-in-parallel-in-csharp-flaky-cap]
 status: ready
 ## Why
 The author approved (2026-12-06) rewriting all of the book's C# under the human-readable-csharp skill: code that reads like clear prose, optimised for a human reader over brevity, with behaviour and output unchanged. ADR-0022. Chapter `parts/06-scenarios/chapters/05-moving-files-through-a-pipeline`.
