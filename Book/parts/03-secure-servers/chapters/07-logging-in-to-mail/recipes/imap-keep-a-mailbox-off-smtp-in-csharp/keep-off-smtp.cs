@@ -4,7 +4,7 @@
 // Run: dotnet run keep-off-smtp.cs [-- <case>]
 //   (no argument)  the viewer on IMAP, SMTP and POP3; app, which has no restriction, on all three
 //   wrong          the viewer's IMAP login with a wrong password
-#:package Surly.Surl.Api@0.1.16
+#:package Surly.Surl.Api@0.1.17
 #:package Surly.Curl.Api@0.4.0-preview.13
 
 using System.Text;

@@ -7,7 +7,7 @@
 //   range            database 16
 //   no-login         a client with no login
 //   no-plaintext     log in without AllowPlaintextAuthentication
-#:package Surly.Surl.Api@0.1.16
+#:package Surly.Surl.Api@0.1.17
 #:package Surly.Curl.Api@0.4.0-preview.13
 
 using Curl.Api;

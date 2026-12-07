@@ -6,7 +6,7 @@
 //   equal     MaxConnectionsPerHost 8, the server's limit: counts the connections that takes
 //   uncapped  no cap on the client
 //   retry     no cap, and each 503 sent again a second later, up to ten times
-#:package Surly.Surl.Api@0.1.16
+#:package Surly.Surl.Api@0.1.17
 #:package Surly.Curl.Api@0.4.0-preview.13
 
 using System.Security.Cryptography;

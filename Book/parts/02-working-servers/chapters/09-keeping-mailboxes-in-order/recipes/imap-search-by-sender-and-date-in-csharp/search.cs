@@ -13,7 +13,7 @@
 //   bad-date       a date in the wrong format
 //   renumber       the same search after an expunge
 //   uid            UID SEARCH, then a fetch of its first UID
-#:package Surly.Surl.Api@0.1.16
+#:package Surly.Surl.Api@0.1.17
 #:package Surly.Curl.Api@0.4.0-preview.13
 
 using System.Text;

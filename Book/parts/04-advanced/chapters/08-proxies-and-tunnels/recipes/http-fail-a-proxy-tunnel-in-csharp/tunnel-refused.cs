@@ -7,7 +7,7 @@
 //   busy      an http:// URL the origin itself answers with 503
 //   forced    the http:// URL again, with HttpProxyTunnel asking for a tunnel
 //   seen      what the server logged and recorded of a refused tunnel
-#:package Surly.Surl.Api@0.1.16
+#:package Surly.Surl.Api@0.1.17
 #:package Surly.Curl.Api@0.4.0-preview.13
 
 using Curl.Api;

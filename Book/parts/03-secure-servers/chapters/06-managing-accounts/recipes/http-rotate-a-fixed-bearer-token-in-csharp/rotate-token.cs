@@ -7,7 +7,7 @@
 //   recorded  look for the token in the recorded exchanges
 //   reopen    remove the token, then ResetAsync
 //   anonymous the same server started with AllowAnonymous
-#:package Surly.Surl.Api@0.1.16
+#:package Surly.Surl.Api@0.1.17
 #:package Surly.Curl.Api@0.4.0-preview.13
 
 using System.Text;

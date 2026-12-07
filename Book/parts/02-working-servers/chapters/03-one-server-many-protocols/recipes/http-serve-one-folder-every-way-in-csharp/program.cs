@@ -5,7 +5,7 @@
 //   (none)        fetch hello.txt six ways
 //   no-anonymous  the same server without AllowAnonymous
 //   replaced      replace hello.txt in the store after the start, then fetch it six ways
-#:package Surly.Surl.Api@0.1.16
+#:package Surly.Surl.Api@0.1.17
 #:package Surly.Curl.Api@0.4.0-preview.13
 
 using System.Text;

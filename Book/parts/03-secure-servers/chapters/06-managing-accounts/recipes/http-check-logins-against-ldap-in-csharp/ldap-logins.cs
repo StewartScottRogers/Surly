@@ -11,7 +11,7 @@
 //   no-login  a request with no login
 //   entry-password  carol with her password in her directory entry and no directory account
 //   own       bob with his directory password, then ops, and how many logins the directory judged
-#:package Surly.Surl.Api@0.1.16
+#:package Surly.Surl.Api@0.1.17
 #:package Surly.Curl.Api@0.4.0-preview.13
 
 using Curl.Api;

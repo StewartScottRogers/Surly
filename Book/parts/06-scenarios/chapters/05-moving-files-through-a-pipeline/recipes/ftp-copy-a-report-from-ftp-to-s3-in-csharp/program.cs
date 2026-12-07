@@ -5,7 +5,7 @@
 //   (none)      the hop for out/report.csv (the default)
 //   missing     the hop for a report the FTP server does not have
 //   plain       the hop with the FTP login sent to the plain ftp:// listener
-#:package Surly.Surl.Api@0.1.16
+#:package Surly.Surl.Api@0.1.17
 #:package Surly.Curl.Api@0.4.0-preview.13
 
 using Curl.Api;

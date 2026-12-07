@@ -8,7 +8,7 @@
 //   offset        REST 100000, whatever is on disk
 //   wrong         a partial copy of 65,536 zeros
 //   checked       the resume without IgnoreContentLength
-#:package Surly.Surl.Api@0.1.16
+#:package Surly.Surl.Api@0.1.17
 #:package Surly.Curl.Api@0.4.0-preview.13
 
 using System.Diagnostics;
