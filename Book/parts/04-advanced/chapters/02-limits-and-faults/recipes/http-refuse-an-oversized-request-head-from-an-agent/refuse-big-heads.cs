@@ -12,73 +12,136 @@ using System.Text.Json.Nodes;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "big";
+string scenario = args.Length > 0 ? args[0] : "big";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
+
+bool shouldKeepDefaultLimit = scenario == "default";
+(string serverId, string serverUrl) = await StartServerAsync(surl, shouldKeepDefaultLimit);
+
+int cookieLength = scenario == "small" ? 600 : 1200;
+CallToolResult result = await FetchWithCookieAsync(curl, serverUrl + "hello.txt", cookieLength);
+PrintAnswer(ReadJsonAnswer(result));
+
+if (scenario == "recorded")
 {
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
+    string sentByServer = await ReadWhatTheServerSentAsync(surl, serverId);
+    Console.WriteLine($"get_exchanges: sent {sentByServer.Split("\r\n")[0]}");
+}
+
+bool isToolError = result.IsError == true;
+Console.WriteLine($"tool error: {(isToolError ? "yes" : "no")}");
+return isToolError ? 1 : 0;
+
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
 {
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
 
 // start_server takes surl's options in arguments, as surl's own words.
-string[] arguments = which == "default" ? [] : ["--max-request-head", "1k"];
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+static async Task<(string ServerId, string ServerUrl)> StartServerAsync(McpClient surl, bool shouldKeepDefaultLimit)
 {
-    ["listen_urls"] = new[] { "http://127.0.0.1:0" },
-    ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" },
-    ["arguments"] = arguments,
-});
-string server = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+    string[] surlArguments = shouldKeepDefaultLimit ? [] : ["--max-request-head", "1k"];
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "http://127.0.0.1:0" },
+        ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" },
+        ["arguments"] = surlArguments,
+    });
+    JsonElement server = started.StructuredContent!.Value;
+    string serverId = server.GetProperty("server_id").GetString()!;
+    string serverUrl = server.GetProperty("bound_urls")[0].GetString()!;
+    return (serverId, serverUrl);
+}
 
 // transfer takes extra headers as name and value pairs; it answers in text, as JSON.
-int length = which == "small" ? 600 : 1200;
-CallToolResult result = await curl.CallToolAsync("transfer", new Dictionary<string, object?>
+static async Task<CallToolResult> FetchWithCookieAsync(McpClient curl, string fileUrl, int cookieLength)
 {
-    ["url"] = url + "hello.txt",
-    ["headers"] = new JsonArray { new JsonObject { ["name"] = "Cookie", ["value"] = "session=" + new string('x', length) } },
-});
-using JsonDocument answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);
-JsonElement root = answer.RootElement;
-JsonElement body = root.GetProperty("body");
-Console.WriteLine($"statusCode: {root.GetProperty("statusCode")}");
-Console.WriteLine($"failure: {root.GetProperty("failure").GetRawText()}");
-if (root.GetProperty("statusCode").GetInt32() == 200)
-{
-    Console.Write(body.GetProperty("content").GetString());
+    var cookieHeader = new JsonObject
+    {
+        ["name"] = "Cookie",
+        ["value"] = "session=" + new string('x', cookieLength),
+    };
+    return await curl.CallToolAsync("transfer", new Dictionary<string, object?>
+    {
+        ["url"] = fileUrl,
+        ["headers"] = new JsonArray { cookieHeader },
+    });
 }
-else
+
+static void PrintAnswer(JsonElement answer)
 {
-    string connection = root.GetProperty("headers").EnumerateArray()
-        .Where(h => h.GetProperty("name").GetString() == "Connection")
-        .Select(h => h.GetProperty("value").GetString()).FirstOrDefault() ?? "(none)";
+    JsonElement status = answer.GetProperty("statusCode");
+    JsonElement body = answer.GetProperty("body");
+    Console.WriteLine($"statusCode: {status}");
+    Console.WriteLine($"failure: {answer.GetProperty("failure").GetRawText()}");
+    if (status.GetInt32() == 200)
+    {
+        Console.Write(body.GetProperty("content").GetString());
+        return;
+    }
+
+    string connection = FindHeader(answer, "Connection") ?? "(none)";
     Console.WriteLine($"body: {body.GetProperty("totalBytes")} bytes, Connection: {connection}");
 }
 
-if (which == "recorded")
+static string? FindHeader(JsonElement answer, string headerName)
 {
-    // get_exchanges shows what the server received and sent, byte for byte; the last exchange is the fetch.
-    // The record can trail curl's answer by a moment: ask again until the answer is in it, for at most 10 s.
-    string sent = "";
-    for (DateTime deadline = DateTime.UtcNow.AddSeconds(10); ; await Task.Delay(100))
-    {
-        CallToolResult exchanges = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = server });
-        JsonElement[] all = [.. exchanges.StructuredContent!.Value.GetProperty("exchanges").EnumerateArray()];
-        if (all.Length > 0)
-            sent = string.Concat(all[^1].GetProperty("chunks").EnumerateArray()
-                .Where(c => c.GetProperty("direction").GetString() == "sent")
-                .Select(c => c.GetProperty("data").GetString()));
-        if (sent.Contains("\r\n") || DateTime.UtcNow >= deadline) break;
-    }
-    Console.WriteLine($"get_exchanges: sent {sent.Split("\r\n")[0]}");
+    return answer.GetProperty("headers")
+        .EnumerateArray()
+        .Where(header => header.GetProperty("name").GetString() == headerName)
+        .Select(header => header.GetProperty("value").GetString())
+        .FirstOrDefault();
 }
 
-Console.WriteLine($"tool error: {(result.IsError == true ? "yes" : "no")}");
-return result.IsError == true ? 1 : 0;
+// get_exchanges shows what the server received and sent, byte for byte; the last exchange is the fetch.
+// The record can trail curl's answer by a moment: ask again until the answer is in it, for at most 10 s.
+static async Task<string> ReadWhatTheServerSentAsync(McpClient surl, string serverId)
+{
+    DateTime deadline = DateTime.UtcNow.AddSeconds(10);
+    while (true)
+    {
+        string sentByServer = await ReadSentBytesOfLastExchangeAsync(surl, serverId);
+        bool hasWholeStatusLine = sentByServer.Contains("\r\n");
+        bool isPastDeadline = DateTime.UtcNow >= deadline;
+        if (hasWholeStatusLine || isPastDeadline)
+        {
+            return sentByServer;
+        }
+
+        await Task.Delay(100);
+    }
+}
+
+static async Task<string> ReadSentBytesOfLastExchangeAsync(McpClient surl, string serverId)
+{
+    var exchangeArguments = new Dictionary<string, object?> { ["server_id"] = serverId };
+    CallToolResult result = await surl.CallToolAsync("get_exchanges", exchangeArguments);
+    JsonElement[] exchanges = [.. result.StructuredContent!.Value.GetProperty("exchanges").EnumerateArray()];
+    if (exchanges.Length == 0)
+    {
+        return "";
+    }
+
+    IEnumerable<string?> sentChunks = exchanges[^1].GetProperty("chunks")
+        .EnumerateArray()
+        .Where(chunk => chunk.GetProperty("direction").GetString() == "sent")
+        .Select(chunk => chunk.GetProperty("data").GetString());
+    return string.Concat(sentChunks);
+}
+
+static JsonElement ReadJsonAnswer(CallToolResult result)
+{
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    using JsonDocument answerDocument = JsonDocument.Parse(answerText);
+    return answerDocument.RootElement.Clone();
+}

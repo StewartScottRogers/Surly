@@ -12,56 +12,96 @@ using ModelContextProtocol.Protocol;
 string mode = args[0];
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
+
+List<string> serverOptions = ChooseServerOptions(mode);
+JsonElement boundUrls = await StartServerAsync(surl, serverOptions);
+string smbReportUrl = boundUrls[0].GetString()! + "docs/report.txt";
+string httpReportUrl = boundUrls[1].GetString()! + "docs/report.txt";
+
+// curl-mcp's curl tool takes curl's own arguments: -T uploads a file from the confined folder.
+await RunCurlAsync(curl, "upload", "-s", "-S", "-u", "alice:s3cret", "-T", "report.txt", smbReportUrl);
+if (mode != "allow")
 {
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
+    await RunCurlAsync(curl, "read over SMB", "-s", "-S", "-u", "alice:s3cret", smbReportUrl);
+    return 0;
+}
+
+await RunCurlAsync(curl, "read over HTTP", "-s", "--digest", "-u", "alice:s3cret", httpReportUrl);
+await RunCurlAsync(curl, "read over SMB", "-s", "-S", "-u", "alice:s3cret", smbReportUrl);
+await RunCurlAsync(curl, "upload again", "-s", "-S", "-u", "alice:s3cret", "-T", "report2.txt", smbReportUrl);
+await RunCurlAsync(curl, "read over SMB", "-s", "-S", "-u", "alice:s3cret", smbReportUrl);
+return 0;
+
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
 {
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
 
 // surl-mcp: one server, two listeners on the folder site-<mode>. Its options go in as surl's own words:
 // the directory, the account, NTLMv1 for SMB and Digest for HTTP, and the loosenings under test.
-var serverOptions = new List<string> { "--directory", "site-" + mode, "-u", "alice:s3cret", "--auth", "ntlmv1,digest" };
-if (mode != "closed") serverOptions.Add("--allow-uploads");
-if (mode == "small") serverOptions.AddRange(["--max-filesize", "10"]);
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+static List<string> ChooseServerOptions(string mode)
 {
-    ["listen_urls"] = new[] { "smb://127.0.0.1:0", "http://127.0.0.1:0" },
-    ["arguments"] = serverOptions,
-});
-JsonElement bound = started.StructuredContent!.Value.GetProperty("bound_urls");
-string smb = bound[0].GetString()! + "docs/report.txt";
-string http = bound[1].GetString()! + "docs/report.txt";
+    var serverOptions = new List<string> { "--directory", "site-" + mode, "-u", "alice:s3cret", "--auth", "ntlmv1,digest" };
+    bool shouldAllowUploads = mode != "closed";
+    bool isFileSizeCapped = mode == "small";
+    if (shouldAllowUploads)
+    {
+        serverOptions.Add("--allow-uploads");
+    }
 
-// curl-mcp's curl tool takes curl's own arguments: -T uploads a file from the confined folder.
-await Curl("upload", "-s", "-S", "-u", "alice:s3cret", "-T", "report.txt", smb);
-if (mode == "allow")
-{
-    await Curl("read over HTTP", "-s", "--digest", "-u", "alice:s3cret", http);
-    await Curl("read over SMB", "-s", "-S", "-u", "alice:s3cret", smb);
-    await Curl("upload again", "-s", "-S", "-u", "alice:s3cret", "-T", "report2.txt", smb);
-    await Curl("read over SMB", "-s", "-S", "-u", "alice:s3cret", smb);
-}
-else
-{
-    await Curl("read over SMB", "-s", "-S", "-u", "alice:s3cret", smb);
-}
-return 0;
+    if (isFileSizeCapped)
+    {
+        serverOptions.AddRange(["--max-filesize", "10"]);
+    }
 
-// One curl run: prints the exit code, then the first line of standard output or standard error.
-async Task Curl(string label, params string[] curlArgs)
-{
-    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArgs });
-    using JsonDocument answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);
-    JsonElement root = answer.RootElement;
-    string text = Content(root, "standardOutput") ?? Content(root, "standardError") ?? "";
-    Console.WriteLine($"{label}: exit {root.GetProperty("exitCode").GetInt32()} {text.Trim()}".TrimEnd());
+    return serverOptions;
 }
 
-static string? Content(JsonElement root, string stream) =>
-    root.GetProperty(stream).ValueKind == JsonValueKind.Object && root.GetProperty(stream).GetProperty("content").GetString() is { Length: > 0 } s ? s : null;
+static async Task<JsonElement> StartServerAsync(McpClient surl, List<string> serverOptions)
+{
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "smb://127.0.0.1:0", "http://127.0.0.1:0" },
+        ["arguments"] = serverOptions,
+    });
+    return started.StructuredContent!.Value.GetProperty("bound_urls");
+}
+
+// One curl run: prints the exit code, then the text of standard output, or of standard error when
+// standard output has none.
+static async Task RunCurlAsync(McpClient curl, string label, params string[] curlArguments)
+{
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
+    JsonElement answer = ReadJsonAnswer(result);
+    string text = ReadStreamText(answer, "standardOutput") ?? ReadStreamText(answer, "standardError") ?? "";
+    int exitCode = answer.GetProperty("exitCode").GetInt32();
+    Console.WriteLine($"{label}: exit {exitCode} {text.Trim()}".TrimEnd());
+}
+
+// A stream's text, or null when curl wrote nothing to it.
+static string? ReadStreamText(JsonElement answer, string streamName)
+{
+    JsonElement stream = answer.GetProperty(streamName);
+    if (stream.ValueKind is not JsonValueKind.Object)
+    {
+        return null;
+    }
+
+    string? text = stream.GetProperty("content").GetString();
+    return string.IsNullOrEmpty(text) ? null : text;
+}
+
+static JsonElement ReadJsonAnswer(CallToolResult result)
+{
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerText).RootElement;
+}

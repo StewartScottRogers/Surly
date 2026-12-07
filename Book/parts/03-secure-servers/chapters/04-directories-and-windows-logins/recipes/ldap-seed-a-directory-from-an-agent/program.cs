@@ -8,17 +8,9 @@ using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
 // The first batch is the tree's top and alice; the second adds bob, whose entry holds a password.
 const string First = """
@@ -59,75 +51,136 @@ const string Mixed = """
 const string People = "dc=example,dc=com?cn?sub?(objectClass=person)";
 
 // surl-mcp: an LDAP server that answers searches without a bind. Its directory starts empty.
-var urls = new Dictionary<string, string>();
-string server = await Start("ldap://127.0.0.1:0", "--allow-anonymous");
-string url = urls[server];
-Console.WriteLine($"empty: {await Search(url, People)}");
+RunningServer server = await StartServerAsync(surl, "ldap://127.0.0.1:0", "--allow-anonymous");
+Console.WriteLine($"empty: {await SearchAsync(curl, server, People)}");
 
-Console.WriteLine($"first batch: {await Seed(server, First)}");
-Console.WriteLine($"after the first batch: {await Search(url, People)}");
-Console.WriteLine($"second batch: {await Seed(server, Second)}");
-Console.WriteLine($"after the second batch: {await Search(url, People)}");
+Console.WriteLine($"first batch: {await SeedAsync(surl, server, First)}");
+Console.WriteLine($"after the first batch: {await SearchAsync(curl, server, People)}");
+Console.WriteLine($"second batch: {await SeedAsync(surl, server, Second)}");
+Console.WriteLine($"after the second batch: {await SearchAsync(curl, server, People)}");
 
-Console.WriteLine($"mixed batch: {await Seed(server, Mixed)}");
-Console.WriteLine($"carol after it: {await Search(url, "dc=example,dc=com?cn?sub?(cn=carol)")}");
-Console.WriteLine($"alice again: {await Seed(server, First[First.IndexOf("dn: cn=alice")..])}");
-Console.WriteLine($"not LDIF: {await Seed(server, "this is not LDIF")}");
+Console.WriteLine($"mixed batch: {await SeedAsync(surl, server, Mixed)}");
+Console.WriteLine($"carol after it: {await SearchAsync(curl, server, "dc=example,dc=com?cn?sub?(cn=carol)")}");
+string aliceAlone = First[First.IndexOf("dn: cn=alice")..];
+Console.WriteLine($"alice again: {await SeedAsync(surl, server, aliceAlone)}");
+Console.WriteLine($"not LDIF: {await SeedAsync(surl, server, "this is not LDIF")}");
 
 // read_directory answers the directory as LDIF, without going over LDAP.
-CallToolResult read = await surl.CallToolAsync("read_directory", new Dictionary<string, object?> { ["server_id"] = server });
-string exported = read.Content.OfType<TextContentBlock>().Single().Text;
-Console.WriteLine($"read_directory: alice {Has(exported, "cn=alice,ou=people")}, bob {Has(exported, "cn=bob,ou=people")}, userPassword {Has(exported, "userPassword")}, b0bpass {Has(exported, "b0bpass")}");
+string exported = await ReadDirectoryAsync(surl, server);
+string alice = PresentOrAbsent(exported, "cn=alice,ou=people");
+string bob = PresentOrAbsent(exported, "cn=bob,ou=people");
+string passwordAttribute = PresentOrAbsent(exported, "userPassword");
+string bobsPassword = PresentOrAbsent(exported, "b0bpass");
+Console.WriteLine($"read_directory: alice {alice}, bob {bob}, userPassword {passwordAttribute}, b0bpass {bobsPassword}");
 
 // A server with no LDAP listener has no directory to seed.
-string web = await Start("http://127.0.0.1:0");
-Console.WriteLine($"http server: {await Seed(web, First)}");
+RunningServer webServer = await StartServerAsync(surl, "http://127.0.0.1:0");
+Console.WriteLine($"http server: {await SeedAsync(surl, webServer, First)}");
 
 // A second LDAP server has a directory of its own, empty again.
-string other = await Start("ldap://127.0.0.1:0", "--allow-anonymous");
-Console.WriteLine($"another server: {await Search(urls[other], People)}");
+RunningServer otherServer = await StartServerAsync(surl, "ldap://127.0.0.1:0", "--allow-anonymous");
+Console.WriteLine($"another server: {await SearchAsync(curl, otherServer, People)}");
 return 0;
 
-static string Has(string text, string what) => text.Contains(what) ? "present" : "absent";
+static string PresentOrAbsent(string text, string wanted) => text.Contains(wanted) ? "present" : "absent";
+
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
+{
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
 
 // start_server: the answer has the server's id and the URL it bound.
-async Task<string> Start(string listen, params string[] options)
+static async Task<RunningServer> StartServerAsync(McpClient surl, string listenUrl, params string[] serverOptions)
 {
     CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
     {
-        ["listen_urls"] = new[] { listen },
-        ["arguments"] = options,
+        ["listen_urls"] = new[] { listenUrl },
+        ["arguments"] = serverOptions,
     });
     JsonElement answer = started.StructuredContent!.Value;
-    string id = answer.GetProperty("server_id").GetString()!;
-    urls[id] = answer.GetProperty("bound_urls")[0].GetString()!;
-    return id;
+    string serverId = answer.GetProperty("server_id").GetString()!;
+    string serverUrl = answer.GetProperty("bound_urls")[0].GetString()!;
+    return new RunningServer(serverId, serverUrl);
 }
 
-// add_ldap_entries: the entry count it added, or what the tool error says.
-async Task<string> Seed(string id, string ldif)
+// add_ldap_entries: the entry count it added, or "refused" when the tool answers an error.
+static async Task<string> SeedAsync(McpClient surl, RunningServer server, string ldif)
 {
     CallToolResult result = await surl.CallToolAsync("add_ldap_entries", new Dictionary<string, object?>
     {
-        ["server_id"] = id, ["ldif"] = ldif,
+        ["server_id"] = server.Id,
+        ["ldif"] = ldif,
     });
-    return result.IsError == true ? "refused" : $"entry_count {result.StructuredContent!.Value.GetProperty("entry_count")}";
+    bool isRefused = result.IsError == true;
+    if (isRefused)
+    {
+        return "refused";
+    }
+
+    JsonElement entryCount = result.StructuredContent!.Value.GetProperty("entry_count");
+    return $"entry_count {entryCount}";
+}
+
+static async Task<string> ReadDirectoryAsync(McpClient surl, RunningServer server)
+{
+    CallToolResult read = await surl.CallToolAsync("read_directory", new Dictionary<string, object?> { ["server_id"] = server.Id });
+    return read.Content.OfType<TextContentBlock>().Single().Text;
 }
 
 // curl-mcp's curl tool runs curl's own arguments and answers in text, as JSON. -u : is the anonymous
 // bind. Each entry prints on one line, its DN and attributes, sorted, and the exit code stands for the
 // error message, so neither the layout nor the wording of the LDAP library underneath matters.
-async Task<string> Search(string baseUrl, string search)
+static async Task<string> SearchAsync(McpClient curl, RunningServer server, string search)
 {
-    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
-    {
-        ["args"] = new[] { "-s", "-S", "-u", ":", baseUrl + search },
-    });
-    using JsonDocument answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);
-    JsonElement output = answer.RootElement.GetProperty("standardOutput");
-    string text = output.ValueKind == JsonValueKind.Object ? output.GetProperty("content").GetString()!.Replace("\r", "") : "";
-    string[] entries = text.Split("DN: ", StringSplitOptions.RemoveEmptyEntries)
-        .Select(e => string.Join(", ", e.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim())))
-        .Order().ToArray();
-    return $"{entries.Length} [{string.Join(" | ", entries)}] exit {answer.RootElement.GetProperty("exitCode")}";
+    string[] curlArguments = ["-s", "-S", "-u", ":", server.Url + search];
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
+    JsonElement answer = ReadJsonAnswer(result);
+    string[] entries = DescribeEntriesSorted(ReadStandardOutput(answer));
+    string entryList = string.Join(" | ", entries);
+    return $"{entries.Length} [{entryList}] exit {answer.GetProperty("exitCode")}";
 }
+
+// standardOutput is null when curl wrote nothing to it.
+static string ReadStandardOutput(JsonElement answer)
+{
+    JsonElement standardOutput = answer.GetProperty("standardOutput");
+    if (standardOutput.ValueKind is not JsonValueKind.Object)
+    {
+        return "";
+    }
+
+    return standardOutput.GetProperty("content").GetString()!;
+}
+
+static string[] DescribeEntriesSorted(string searchOutput)
+{
+    return searchOutput
+        .Replace("\r", "")
+        .Split("DN: ", StringSplitOptions.RemoveEmptyEntries)
+        .Select(DescribeEntryOnOneLine)
+        .Order()
+        .ToArray();
+}
+
+static string DescribeEntryOnOneLine(string entry)
+{
+    IEnumerable<string> lines = entry
+        .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+        .Select(line => line.Trim());
+    return string.Join(", ", lines);
+}
+
+static JsonElement ReadJsonAnswer(CallToolResult result)
+{
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerText).RootElement;
+}
+
+// A running surl-mcp server: the id that later calls name, and the first URL it bound.
+record RunningServer(string Id, string Url);

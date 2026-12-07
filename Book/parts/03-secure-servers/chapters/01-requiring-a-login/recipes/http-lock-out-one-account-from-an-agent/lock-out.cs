@@ -14,20 +14,14 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "lift";
+string scenario = args.Length > 0 ? args[0] : "lift";
+bool shouldLockOutBob = scenario != "calm";
+bool shouldApplyRuleOnce = scenario == "once";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // Two accounts and one file, in memory.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -36,26 +30,21 @@ CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary
     ["arguments"] = new[] { "--user", "alice:a1-secret", "--user", "bob:b2-secret" },
     ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" },
 });
-string server = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()! + "hello.txt";
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string fileUrl = startedServer.GetProperty("bound_urls")[0].GetString()! + "hello.txt";
 
 // The rule goes on after the server is up, so the agent decides when the lock-out starts.
-string rule = "refuse-login;account=bob" + (which == "once" ? ";times=1" : "");
 string? faultId = null;
-if (which != "calm")
+if (shouldLockOutBob)
 {
-    CallToolResult added = await surl.CallToolAsync("add_fault", new Dictionary<string, object?> { ["server_id"] = server, ["fault"] = rule });
-    faultId = added.StructuredContent!.Value.GetProperty("fault_id").GetString();
+    faultId = await AddLockOutRule();
 }
 
-switch (which)
+switch (scenario)
 {
     case "lift":
-        Console.WriteLine($"alice: {await Status("alice:a1-secret")}");
-        Console.WriteLine($"bob: {await Status("bob:b2-secret")}");
-        CallToolResult removed = await surl.CallToolAsync("remove_fault", new Dictionary<string, object?> { ["server_id"] = server, ["fault_id"] = faultId });
-        Console.WriteLine($"removed {faultId}, tool error: {(removed.IsError == true ? "yes" : "no")}");
-        Console.WriteLine($"bob: {await Status("bob:b2-secret")}");
+        await LockOutAndLift();
         break;
     case "wrong":
         Console.WriteLine($"bob, right password: {await Status("bob:b2-secret")}");
@@ -67,46 +56,121 @@ switch (which)
     case "once":
         Console.WriteLine($"bob: {await Status("bob:b2-secret")}");
         Console.WriteLine($"bob: {await Status("bob:b2-secret")}");
-        Console.WriteLine($"uses left: {await Faults()}");
+        Console.WriteLine($"uses left: {await DescribeRule()}");
         break;
     case "rule":
-        Console.WriteLine(await Faults());
+        Console.WriteLine(await DescribeRule());
         break;
     case "events":
-        await Status("alice:a1-secret");
-        await Status("bob:b2-secret");
-        foreach (JsonElement e in (await Events("login_judged")).EnumerateArray())
-            Console.WriteLine($"{e.GetProperty("mechanism").GetString()} {e.GetProperty("account").GetString()}: {(e.GetProperty("is_accepted").GetBoolean() ? "accepted" : "refused")}");
-        foreach (JsonElement e in (await Events("fault_applied")).EnumerateArray())
-            Console.WriteLine($"rule {e.GetProperty("rule_id").GetString()} applied: {e.GetProperty("fault_kind").GetString()}");
+        await ShowEvents();
         break;
 }
+
 return 0;
+
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+// surl-mcp's add_fault: bob's login is refused whatever his password; "once" limits it to one use.
+async Task<string?> AddLockOutRule()
+{
+    string rule = shouldApplyRuleOnce ? "refuse-login;account=bob;times=1" : "refuse-login;account=bob";
+    CallToolResult added = await surl.CallToolAsync("add_fault", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["fault"] = rule,
+    });
+    return added.StructuredContent!.Value.GetProperty("fault_id").GetString();
+}
+
+async Task LockOutAndLift()
+{
+    Console.WriteLine($"alice: {await Status("alice:a1-secret")}");
+    Console.WriteLine($"bob: {await Status("bob:b2-secret")}");
+
+    CallToolResult removed = await surl.CallToolAsync("remove_fault", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["fault_id"] = faultId,
+    });
+    bool wasToolError = removed.IsError == true;
+    Console.WriteLine($"removed {faultId}, tool error: {(wasToolError ? "yes" : "no")}");
+
+    Console.WriteLine($"bob: {await Status("bob:b2-secret")}");
+}
+
+async Task ShowEvents()
+{
+    await Status("alice:a1-secret");
+    await Status("bob:b2-secret");
+
+    foreach (JsonElement loginEvent in (await Events("login_judged")).EnumerateArray())
+    {
+        string mechanism = loginEvent.GetProperty("mechanism").GetString()!;
+        string account = loginEvent.GetProperty("account").GetString()!;
+        bool isAccepted = loginEvent.GetProperty("is_accepted").GetBoolean();
+        string verdict = isAccepted ? "accepted" : "refused";
+        Console.WriteLine($"{mechanism} {account}: {verdict}");
+    }
+
+    foreach (JsonElement faultEvent in (await Events("fault_applied")).EnumerateArray())
+    {
+        string ruleId = faultEvent.GetProperty("rule_id").GetString()!;
+        string faultKind = faultEvent.GetProperty("fault_kind").GetString()!;
+        Console.WriteLine($"rule {ruleId} applied: {faultKind}");
+    }
+}
 
 // curl-mcp's curl tool: a Digest login as user:password; -w prints the status code after the body.
 async Task<string> Status(string login)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
-        ["args"] = new[] { "-s", "--digest", "-u", login, "-o", "hello.out", "-w", "%{http_code}", url },
+        ["args"] = new[] { "-s", "--digest", "-u", login, "-o", "hello.out", "-w", "%{http_code}", fileUrl },
     });
-    using JsonDocument answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    using JsonDocument answer = JsonDocument.Parse(answerText);
     return answer.RootElement.GetProperty("standardOutput").GetProperty("content").GetString()!;
 }
 
 // surl-mcp's list_faults: the rule's ID, its text, and how many uses it has left.
-async Task<string> Faults()
+// The "once" scenario prints the uses left alone.
+async Task<string> DescribeRule()
 {
-    CallToolResult listed = await surl.CallToolAsync("list_faults", new Dictionary<string, object?> { ["server_id"] = server });
-    JsonElement only = listed.StructuredContent!.Value.GetProperty("faults").EnumerateArray().Single();
-    JsonElement left = only.GetProperty("remaining");
-    string remaining = left.ValueKind == JsonValueKind.Null ? "no limit" : left.ToString();
-    return which == "once" ? remaining : $"{only.GetProperty("fault_id").GetString()}: {only.GetProperty("item").GetString()}, remaining {remaining}";
+    CallToolResult listed = await surl.CallToolAsync("list_faults", new Dictionary<string, object?> { ["server_id"] = serverId });
+    JsonElement onlyRule = listed.StructuredContent!.Value
+        .GetProperty("faults")
+        .EnumerateArray()
+        .Single();
+
+    JsonElement remainingUses = onlyRule.GetProperty("remaining");
+    bool hasNoLimit = remainingUses.ValueKind == JsonValueKind.Null;
+    string remaining = hasNoLimit ? "no limit" : remainingUses.ToString();
+    if (shouldApplyRuleOnce)
+    {
+        return remaining;
+    }
+
+    string ruleId = onlyRule.GetProperty("fault_id").GetString()!;
+    string ruleText = onlyRule.GetProperty("item").GetString()!;
+    return $"{ruleId}: {ruleText}, remaining {remaining}";
 }
 
 // surl-mcp's get_events of one kind, oldest first.
 async Task<JsonElement> Events(string kind)
 {
-    CallToolResult result = await surl.CallToolAsync("get_events", new Dictionary<string, object?> { ["server_id"] = server, ["kinds"] = new[] { kind } });
+    CallToolResult result = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { kind },
+    });
     return result.StructuredContent!.Value.GetProperty("events").Clone();
 }

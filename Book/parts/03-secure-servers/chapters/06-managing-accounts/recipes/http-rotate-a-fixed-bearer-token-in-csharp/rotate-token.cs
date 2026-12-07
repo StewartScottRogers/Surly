@@ -32,50 +32,28 @@ var options = new SurlServerOptions
     LogLevel = LogLevel.Info,
 };
 options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
-await using var server = await SurlServer.StartAsync(options);
-string url = server.BoundUrls[0] + "hello.txt";
-var trust = new CurlTlsOptions
+await using SurlServer server = await SurlServer.StartAsync(options);
+string helloUrl = server.BoundUrls[0] + "hello.txt";
+byte[] serverCertificate = Encoding.ASCII.GetBytes(server.SelfSignedCertificatePem!);
+var trustTheServerCertificate = new CurlTlsOptions
 {
-    Origin = new CurlTlsPeerOptions { CertificateAuthorityBlob = Encoding.ASCII.GetBytes(server.SelfSignedCertificatePem!) },
+    Origin = new CurlTlsPeerOptions { CertificateAuthorityBlob = serverCertificate },
 };
 
-if (mode == "refusals")
+switch (mode)
 {
-    server.Accounts.Add("", "token-one");
-    Console.WriteLine($"Add again: {Refusal(() => server.Accounts.Add("", "token-two"))}");
-    Console.WriteLine($"token-one: {await Get("token-one")}");
-    server.Accounts.Remove("");
-    Console.WriteLine($"Remove, none set: {server.Accounts.Remove("")}");
-    Console.WriteLine($"SetPassword, none set: {Refusal(() => server.Accounts.SetPassword("", "token-two"))}");
-    return 0;
-}
-
-if (mode == "recorded")
-{
-    server.Accounts.Add("", "token-one");
-    Console.WriteLine($"token-one: {await Get("token-one")}");
-    bool isRecorded = server.Exchanges.Any(x => Encoding.Latin1.GetString(x.Received).Contains("Authorization: Bearer token-one"));
-    Console.WriteLine($"token in the recorded exchanges: {isRecorded}");
-    Console.WriteLine($"token in the log: {log.ToString().Contains("token-one")}");
-    return 0;
-}
-
-if (mode == "reopen")
-{
-    server.Accounts.Add("", "token-one");
-    server.Accounts.Remove("");
-    Console.WriteLine($"no token, removed: {await Get(null)}");
-    await server.ResetAsync(CancellationToken.None);
-    Console.WriteLine($"no token, reset: {await Get(null)}");
-    return 0;
-}
-
-if (mode == "anonymous")
-{
-    server.Accounts.Add("", "token-one");
-    Console.WriteLine($"no token: {await Get(null)}");
-    Console.WriteLine($"wrong token: {await Get("wrong")}");
-    return 0;
+    case "refusals":
+        await PrintRefusals();
+        return 0;
+    case "recorded":
+        await PrintWhereTheTokenWasRecorded();
+        return 0;
+    case "reopen":
+        await PrintReopeningByReset();
+        return 0;
+    case "anonymous":
+        await PrintAnonymousLogins();
+        return 0;
 }
 
 // 1. With no account the server needs no login. Adding the token closes it.
@@ -90,24 +68,87 @@ Console.WriteLine($"token-one: {await Get("token-one")}");
 Console.WriteLine($"token-two: {await Get("token-two")}");
 
 // 3. What the server judged: every token login is the account "bearer token", never the token.
-foreach (LoginJudgedEvent login in server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.LoginJudged }).Cast<LoginJudgedEvent>())
-{
-    Console.WriteLine($"judged: {login.Mechanism} {login.Account} {(login.IsAccepted ? "accepted" : "refused")}");
-}
+PrintJudgedLogins();
 
 // 4. Remove it: the old token is refused, and the server, with no account left, still asks for a login.
 Console.WriteLine($"Remove: {server.Accounts.Remove("")}");
 Console.WriteLine($"HasAccounts: {server.Accounts.HasAccounts}");
 Console.WriteLine($"token-two: {await Get("token-two")}");
 Console.WriteLine($"no token: {await Get(null)}");
-Console.WriteLine(log.ToString().Split('\n').Single(l => l.Contains("account left")).TrimEnd());
-Console.WriteLine($"tokens in the log: {log.ToString().Contains("token-one") || log.ToString().Contains("token-two")}");
+PrintNoAccountLeftWarning();
+bool isEitherTokenInTheLog = LogContains("token-one") || LogContains("token-two");
+Console.WriteLine($"tokens in the log: {isEitherTokenInTheLog}");
 return 0;
+
+async Task PrintRefusals()
+{
+    server.Accounts.Add("", "token-one");
+    Console.WriteLine($"Add again: {Refusal(() => server.Accounts.Add("", "token-two"))}");
+    Console.WriteLine($"token-one: {await Get("token-one")}");
+    server.Accounts.Remove("");
+    Console.WriteLine($"Remove, none set: {server.Accounts.Remove("")}");
+    Console.WriteLine($"SetPassword, none set: {Refusal(() => server.Accounts.SetPassword("", "token-two"))}");
+}
+
+async Task PrintWhereTheTokenWasRecorded()
+{
+    server.Accounts.Add("", "token-one");
+    Console.WriteLine($"token-one: {await Get("token-one")}");
+    bool isRecorded = server.Exchanges.Any(SentTokenOne);
+    Console.WriteLine($"token in the recorded exchanges: {isRecorded}");
+    Console.WriteLine($"token in the log: {LogContains("token-one")}");
+}
+
+static bool SentTokenOne(SurlExchangeRecord exchange)
+{
+    string received = Encoding.Latin1.GetString(exchange.Received);
+    return received.Contains("Authorization: Bearer token-one");
+}
+
+async Task PrintReopeningByReset()
+{
+    server.Accounts.Add("", "token-one");
+    server.Accounts.Remove("");
+    Console.WriteLine($"no token, removed: {await Get(null)}");
+    await server.ResetAsync(CancellationToken.None);
+    Console.WriteLine($"no token, reset: {await Get(null)}");
+}
+
+async Task PrintAnonymousLogins()
+{
+    server.Accounts.Add("", "token-one");
+    Console.WriteLine($"no token: {await Get(null)}");
+    Console.WriteLine($"wrong token: {await Get("wrong")}");
+}
+
+void PrintJudgedLogins()
+{
+    var everyLogin = new SurlEventQuery { Kind = SurlEventKind.LoginJudged };
+    IEnumerable<LoginJudgedEvent> judgedLogins = server
+        .FindEvents(everyLogin)
+        .Cast<LoginJudgedEvent>();
+    foreach (LoginJudgedEvent login in judgedLogins)
+    {
+        string verdict = login.IsAccepted ? "accepted" : "refused";
+        Console.WriteLine($"judged: {login.Mechanism} {login.Account} {verdict}");
+    }
+}
+
+void PrintNoAccountLeftWarning()
+{
+    string warning = log
+        .ToString()
+        .Split('\n')
+        .Single(line => line.Contains("account left"));
+    Console.WriteLine(warning.TrimEnd());
+}
+
+bool LogContains(string text) => log.ToString().Contains(text);
 
 // A GET over HTTPS, with the token as a Bearer header or with none; the status code.
 async Task<int> Get(string? token)
 {
-    var request = new CurlRequest(HttpMethod.Get, url) { Tls = trust };
+    var request = new CurlRequest(HttpMethod.Get, helloUrl) { Tls = trustTheServerCertificate };
     if (mode == "recorded")
     {
         // HTTP/1.1, so the recorded headers are readable text; HTTP/2 compresses them.
@@ -118,7 +159,11 @@ async Task<int> Get(string? token)
     {
         request = request with
         {
-            Authentication = new CurlAuthenticationOptions { XOAuth2Bearer = token, HttpAuthentication = HttpAuthenticationMethods.Bearer },
+            Authentication = new CurlAuthenticationOptions
+            {
+                XOAuth2Bearer = token,
+                HttpAuthentication = HttpAuthenticationMethods.Bearer,
+            },
         };
     }
 

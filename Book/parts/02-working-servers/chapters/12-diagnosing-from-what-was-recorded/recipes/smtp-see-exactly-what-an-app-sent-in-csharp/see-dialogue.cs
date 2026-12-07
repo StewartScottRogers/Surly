@@ -18,112 +18,190 @@ using Surl.Api;
 using Surl.Output;
 using Surl.Protocol.Abstractions;
 
-string mode = args.Length > 0 ? args[0] : "astray";
-string recipient = mode == "fixed" ? "ann@example.com" : "test@example.com";
+string scenario = args.Length > 0 ? args[0] : "astray";
+string recipient = scenario == "fixed" ? "ann@example.com" : "test@example.com";
 
 // SMTP on a free port for example.com, recording every exchange byte for byte.
 var log = new StringWriter();
-var options = new SurlServerOptions { ListenUrls = { "smtp://127.0.0.1:0" }, RecordExchanges = true, Log = log, LogLevel = LogLevel.Verbose };
+var options = new SurlServerOptions
+{
+    ListenUrls = { "smtp://127.0.0.1:0" },
+    RecordExchanges = true,
+    Log = log,
+    LogLevel = LogLevel.Verbose,
+};
 options.MailDomains.Add("example.com");
 options.Mailboxes.Add("app@example.com:apppass");
 options.Mailboxes.Add("ann@example.com:annpass");
 options.Mailboxes.Add("test@example.com:testpass");
 await using SurlServer server = await SurlServer.StartAsync(options);
 
-// The app: one notice to Ann, whose envelope names the address in the app's settings.
-await using (CurlClient client = CurlClient.Create())
+await SendTheNotice();
+
+// The client is disposed, so it has sent QUIT; wait for the server to end the exchange, with a bound.
+var smtpExchangeEnded = new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded, Scheme = "smtp" };
+await server.WaitForEventAsync(smtpExchangeEnded, TimeSpan.FromSeconds(10), CancellationToken.None);
+
+// The test's assertion: the notice reaches Ann's mailbox within 2 seconds.
+bool hasAnnsMailArrived = await WaitForAnnsMail();
+if (hasAnnsMailArrived)
 {
-    CurlResponse sent = await client.SendAsync(new CurlRequest(HttpMethod.Put, $"{server.BoundUrl}shop.example.com")
+    Console.WriteLine("PASS: ann@example.com has the notice");
+    Dialogue(startingAt: "")
+        .Where(line => line.StartsWith("C: RCPT TO"))
+        .ToList()
+        .ForEach(Console.WriteLine);
+    return 0;
+}
+
+Console.WriteLine("FAIL: no mail for ann@example.com within 2 s");
+switch (scenario)
+{
+    case "astray":
+        Console.WriteLine("the dialogue from MAIL FROM:");
+        Dialogue(startingAt: "MAIL FROM").ForEach(Console.WriteLine);
+        break;
+    case "landed":
+        await PrintMessageCountOf("test@example.com");
+        await PrintMessageCountOf("ann@example.com");
+        break;
+    case "login":
+        PrintClientLinesBeforeMailFrom();
+        break;
+    case "log":
+        PrintLoginLinesOfTheLog();
+        break;
+    case "stored":
+        await PrintTopOfStoredCopy();
+        break;
+}
+
+return 1;
+
+// The app: one notice to Ann, whose envelope names the address in the app's settings.
+async Task SendTheNotice()
+{
+    await using CurlClient client = CurlClient.Create();
+    var notice = new CurlRequest(HttpMethod.Put, $"{server.BoundUrl}shop.example.com")
     {
         Authentication = new CurlAuthenticationOptions { UserName = "app@example.com", Password = "apppass" },
         Mail = new CurlMailOptions { MailFrom = "app@example.com", MailRecipients = [recipient] },
         Body = Encoding.ASCII.GetBytes(
             "From: app@example.com\r\nTo: ann@example.com\r\nSubject: Your order has shipped\r\n\r\nOrder 1042 left the warehouse today.\r\n"),
-    }, CancellationToken.None);
+    };
+    CurlResponse sent = await client.SendAsync(notice, CancellationToken.None);
     await sent.Body.DisposeAsync();
     Console.WriteLine($"SMTP {sent.StatusCode}");
 }
 
-// The client is disposed, so it has sent QUIT; wait for the server to end the exchange, with a bound.
-await server.WaitForEventAsync(new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded, Scheme = "smtp" }, TimeSpan.FromSeconds(10), CancellationToken.None);
-
-// The test's assertion: the notice reaches Ann's mailbox within 2 seconds.
-try
+async Task<bool> WaitForAnnsMail()
 {
-    await server.WaitForEventAsync(
-        new SurlEventQuery { Kind = SurlEventKind.StoreChanged, Store = StoreKind.Mail, Name = "ann@example.com" }, TimeSpan.FromSeconds(2), CancellationToken.None);
-}
-catch (TimeoutException)
-{
-    Console.WriteLine("FAIL: no mail for ann@example.com within 2 s");
-    switch (mode)
+    var annsMailStored = new SurlEventQuery { Kind = SurlEventKind.StoreChanged, Store = StoreKind.Mail, Name = "ann@example.com" };
+    try
     {
-        case "astray":
-            Console.WriteLine("the dialogue from MAIL FROM:");
-            Dialogue(from: "MAIL FROM").ForEach(Console.WriteLine);
-            break;
-        case "landed":
-            foreach (string owner in new[] { "test@example.com", "ann@example.com" })
-            {
-                Console.WriteLine($"{owner} holds {(await server.Mail.ListMessagesAsync(owner, "INBOX")).Messages.Count}");
-            }
-
-            break;
-        case "login":
-            Console.WriteLine("before MAIL FROM:");
-            Dialogue(from: "").TakeWhile(l => !l.StartsWith("C: MAIL FROM")).Where(l => l.StartsWith("C: ")).ToList().ForEach(Console.WriteLine);
-            break;
-        case "log":
-            Console.WriteLine("the log:");
-            log.ToString().Split('\n').Where(l => l.Contains("< AUTH CRAM-MD5") || l.Contains("< ****") || l.Contains("Login accepted"))
-                .Select(l => l.Substring(l.IndexOf(' ') + 1).TrimEnd('\r')).ToList().ForEach(Console.WriteLine);
-            break;
-        case "stored":
-            SurlMailMessage copy = await server.Mail.ReadMessageAsync("test@example.com", "INBOX", 1);
-            Console.WriteLine("stored:");
-            Encoding.ASCII.GetString(copy.Bytes.Span).Split("\r\n").Take(3).ToList().ForEach(Console.WriteLine);
-            break;
+        await server.WaitForEventAsync(annsMailStored, TimeSpan.FromSeconds(2), CancellationToken.None);
+        return true;
     }
-
-    return 1;
+    catch (TimeoutException)
+    {
+        return false;
+    }
 }
 
-Console.WriteLine("PASS: ann@example.com has the notice");
-Dialogue(from: "").Where(l => l.StartsWith("C: RCPT TO")).ToList().ForEach(Console.WriteLine);
-return 0;
+async Task PrintMessageCountOf(string owner)
+{
+    SurlMessagePage inbox = await server.Mail.ListMessagesAsync(owner, "INBOX");
+    Console.WriteLine($"{owner} holds {inbox.Messages.Count}");
+}
+
+void PrintClientLinesBeforeMailFrom()
+{
+    Console.WriteLine("before MAIL FROM:");
+    Dialogue(startingAt: "")
+        .TakeWhile(line => !line.StartsWith("C: MAIL FROM"))
+        .Where(line => line.StartsWith("C: "))
+        .ToList()
+        .ForEach(Console.WriteLine);
+}
+
+void PrintLoginLinesOfTheLog()
+{
+    Console.WriteLine("the log:");
+    log.ToString()
+        .Split('\n')
+        .Where(IsLoginLine)
+        .Select(WithoutLeadingField)
+        .ToList()
+        .ForEach(Console.WriteLine);
+}
+
+bool IsLoginLine(string logLine)
+{
+    return logLine.Contains("< AUTH CRAM-MD5")
+        || logLine.Contains("< ****")
+        || logLine.Contains("Login accepted");
+}
+
+string WithoutLeadingField(string logLine)
+{
+    int firstSpace = logLine.IndexOf(' ');
+    return logLine.Substring(firstSpace + 1).TrimEnd('\r');
+}
+
+async Task PrintTopOfStoredCopy()
+{
+    SurlMailMessage storedCopy = await server.Mail.ReadMessageAsync("test@example.com", "INBOX", 1);
+    Console.WriteLine("stored:");
+    Encoding.ASCII.GetString(storedCopy.Bytes.Span)
+        .Split("\r\n")
+        .Take(3)
+        .ToList()
+        .ForEach(Console.WriteLine);
+}
 
 // The recorded SMTP exchange, a line per protocol line: C: what the client sent, S: what the server
-// answered. With from, it starts at the first client line that begins with it.
-List<string> Dialogue(string from)
+// answered. With startingAt, it starts at the first client line that begins with it.
+List<string> Dialogue(string startingAt)
 {
-    SurlExchangeRecord exchange = server.Exchanges.Last(e => e.Scheme == "smtp");
+    SurlExchangeRecord exchange = server.Exchanges.Last(recordedExchange => recordedExchange.Scheme == "smtp");
+    bool hasReachedStart = startingAt == "";
     var lines = new List<string>();
-    bool on = from == "";
-    // A chunk is one read or write and can end part way through a line, so join each side's run of them.
-    var runs = new List<(string Who, StringBuilder Text)>();
-    foreach (SurlExchangeChunk chunk in exchange.Chunks)
+    foreach (SpeakerRun run in RunsBySpeaker(exchange))
     {
-        string side = chunk.Direction == SurlExchangeDirection.Received ? "C" : "S";
-        if (runs.Count == 0 || runs[^1].Who != side)
+        string text = run.Text.ToString();
+        string withoutFinalLineEnd = text.EndsWith("\r\n") ? text[..^2] : text;
+        foreach (string line in withoutFinalLineEnd.Split("\r\n"))
         {
-            runs.Add((side, new StringBuilder()));
-        }
-
-        runs[^1].Text.Append(Encoding.ASCII.GetString(chunk.Bytes.Span));
-    }
-
-    foreach ((string who, StringBuilder run) in runs)
-    {
-        string text = run.ToString();
-        foreach (string line in text.EndsWith("\r\n") ? text[..^2].Split("\r\n") : text.Split("\r\n"))
-        {
-            on = on || (who == "C" && line.StartsWith(from));
-            if (on)
+            bool isStartLine = run.Speaker == "C" && line.StartsWith(startingAt);
+            hasReachedStart = hasReachedStart || isStartLine;
+            if (hasReachedStart)
             {
-                lines.Add($"{who}: {line}");
+                lines.Add($"{run.Speaker}: {line}");
             }
         }
     }
 
     return lines;
 }
+
+// A chunk is one read or write and can end part way through a line, so join each side's run of them.
+List<SpeakerRun> RunsBySpeaker(SurlExchangeRecord exchange)
+{
+    var runs = new List<SpeakerRun>();
+    foreach (SurlExchangeChunk chunk in exchange.Chunks)
+    {
+        string speaker = chunk.Direction == SurlExchangeDirection.Received ? "C" : "S";
+        bool isNewSpeaker = runs.Count == 0 || runs[^1].Speaker != speaker;
+        if (isNewSpeaker)
+        {
+            runs.Add(new SpeakerRun(speaker, new StringBuilder()));
+        }
+
+        runs[^1].Text.Append(Encoding.ASCII.GetString(chunk.Bytes.Span));
+    }
+
+    return runs;
+}
+
+// One side's consecutive chunks: C for the client, S for the server.
+record SpeakerRun(string Speaker, StringBuilder Text);

@@ -16,118 +16,178 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "explain";
-string recipient = which switch { "outside" => "ann@example.cm", "delivered" => "ann@example.com", _ => "anne@example.com" };
+string scenario = args.Length > 0 ? args[0] : "explain";
+string recipient = scenario switch
+{
+    "outside" => "ann@example.cm",
+    "delivered" => "ann@example.com",
+    _ => "anne@example.com",
+};
+bool shouldCatchAllMail = scenario == "catch-all";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // SMTP for example.com: the app's mailbox and Ann's.
-var options = new List<string> { "--mail-domain", "example.com", "--mailbox", "app@example.com:apppass", "--mailbox", "ann@example.com:annpass" };
-if (which == "catch-all")
+var serverArguments = new List<string> { "--mail-domain", "example.com", "--mailbox", "app@example.com:apppass", "--mailbox", "ann@example.com:annpass" };
+if (shouldCatchAllMail)
 {
-    options.AddRange(["--mailbox", "postmaster@example.com:pmpass", "--mail-catch-all", "example.com=postmaster@example.com"]);
+    serverArguments.AddRange(["--mailbox", "postmaster@example.com:pmpass", "--mail-catch-all", "example.com=postmaster@example.com"]);
 }
 
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
-    ["listen_urls"] = new[] { "smtp://127.0.0.1:0" }, ["arguments"] = options,
+    ["listen_urls"] = new[] { "smtp://127.0.0.1:0" },
+    ["arguments"] = serverArguments,
 });
-string id = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string smtp = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string smtpUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 
-// The app's send, as the app makes it.
-CallToolResult sent = await curl.CallToolAsync("curl", new Dictionary<string, object?>
-{
-    ["args"] = new[] { "-s", "-S", "--crlf", "-u", "app@example.com:apppass", "--mail-from", "app@example.com", "--mail-rcpt", recipient, "-T", "welcome.eml", smtp + "shop.example.com" },
-});
-using JsonDocument answer = JsonDocument.Parse(sent.Content.OfType<TextContentBlock>().Single().Text);
-Console.WriteLine($"the app: curl exit {answer.RootElement.GetProperty("exitCode").GetInt32()}");
+await SendAsTheApp();
 
 // The record is complete once the exchange has ended; then a bounded wait for the delivery.
-await Surl("wait_for_event", new() { ["kinds"] = new[] { "exchange_ended" }, ["scheme"] = "smtp", ["timeout_ms"] = 10000 });
-JsonElement waited = (await Surl("wait_for_event", new() { ["kinds"] = new[] { "store_changed" }, ["store"] = "mail", ["timeout_ms"] = 2000 })).StructuredContent!.Value;
-List<(string Who, string Line)> dialogue = await Dialogue();
-string Reply(string command) => dialogue[dialogue.FindIndex(l => l.Who == "C" && l.Line.StartsWith(command)) + 1].Line;
+await CallSurl("wait_for_event", new() { ["kinds"] = new[] { "exchange_ended" }, ["scheme"] = "smtp", ["timeout_ms"] = 10000 });
+CallToolResult deliveryWait = await CallSurl("wait_for_event", new() { ["kinds"] = new[] { "store_changed" }, ["store"] = "mail", ["timeout_ms"] = 2000 });
+JsonElement deliveryWaited = deliveryWait.StructuredContent!.Value;
+List<DialogueLine> dialogue = await Dialogue();
 
-switch (which)
+switch (scenario)
 {
     case "dialogue":
-        Console.WriteLine($"RCPT TO:<{recipient}> -> {Reply("RCPT TO")}");
-        Console.WriteLine($". -> {Reply(".")}");
+        PrintReplyTo("RCPT TO", $"RCPT TO:<{recipient}>");
+        PrintReplyTo(".", ".");
         return 0;
     case "mailboxes":
-        foreach (string owner in new[] { recipient, "ann@example.com" })
-        {
-            CallToolResult boxes = await Surl("list_mailboxes", new() { ["owner"] = owner });
-            Console.WriteLine(boxes.IsError == true
-                ? $"{owner}: tool error: {boxes.Content.OfType<TextContentBlock>().Single().Text}"
-                : $"{owner}: {string.Join(", ", boxes.StructuredContent!.Value.GetProperty("mailboxes").EnumerateArray().Select(b => b.GetProperty("name").GetString()))}");
-        }
-
+        await PrintMailboxesOf(recipient);
+        await PrintMailboxesOf("ann@example.com");
         return 0;
     case "events":
-        JsonElement kept = (await Surl("get_events", new() { ["kinds"] = new[] { "store_changed" }, ["store"] = "mail" })).StructuredContent!.Value;
-        Console.WriteLine($"store_changed events: {kept.GetProperty("events").GetArrayLength()}");
+        CallToolResult storeChanges = await CallSurl("get_events", new() { ["kinds"] = new[] { "store_changed" }, ["store"] = "mail" });
+        int storeChangeCount = storeChanges.StructuredContent!.Value.GetProperty("events").GetArrayLength();
+        Console.WriteLine($"store_changed events: {storeChangeCount}");
         return 0;
     case "outside":
-        Console.WriteLine($"RCPT TO:<{recipient}> -> {Reply("RCPT TO")}");
+        PrintReplyTo("RCPT TO", $"RCPT TO:<{recipient}>");
         return 0;
     case "catch-all":
-        JsonElement caught = waited.GetProperty("event");
-        Console.WriteLine($"{caught.GetProperty("change").GetString()} {caught.GetProperty("name").GetString()}");
+        PrintDelivery();
         return 0;
     case "delivered":
-        Console.WriteLine($"RCPT TO:<{recipient}> -> {Reply("RCPT TO")}");
-        Console.WriteLine($". -> {Reply(".")}");
-        JsonElement arrived = waited.GetProperty("event");
-        Console.WriteLine($"{arrived.GetProperty("change").GetString()} {arrived.GetProperty("name").GetString()}");
+        PrintReplyTo("RCPT TO", $"RCPT TO:<{recipient}>");
+        PrintReplyTo(".", ".");
+        PrintDelivery();
         return 0;
+}
+
+await ExplainWhatHappened();
+return 0;
+
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+// The app's send, as the app makes it.
+async Task SendAsTheApp()
+{
+    CallToolResult sent = await curl.CallToolAsync("curl", new Dictionary<string, object?>
+    {
+        ["args"] = new[] { "-s", "-S", "--crlf", "-u", "app@example.com:apppass", "--mail-from", "app@example.com", "--mail-rcpt", recipient, "-T", "welcome.eml", smtpUrl + "shop.example.com" },
+    });
+    string answerText = sent.Content.OfType<TextContentBlock>().Single().Text;
+    using JsonDocument answer = JsonDocument.Parse(answerText);
+    Console.WriteLine($"the app: curl exit {answer.RootElement.GetProperty("exitCode").GetInt32()}");
 }
 
 // The agent's explanation, from what the server recorded.
-bool delivered = !waited.TryGetProperty("timed_out", out _);
-bool recipientTaken = Reply("RCPT TO").StartsWith("250");
-bool messageTaken = Reply(".").StartsWith("250");
-bool hasMailbox = (await Surl("list_mailboxes", new() { ["owner"] = recipient })).IsError != true;
-Console.WriteLine($"recipient accepted: {recipientTaken}; message accepted: {messageTaken}; delivered: {delivered}; {recipient} has a mailbox: {hasMailbox}");
-if (recipientTaken && messageTaken && !delivered && !hasMailbox)
+async Task ExplainWhatHappened()
 {
-    Console.WriteLine($"explanation: the server took the mail for {recipient}, an address in its domain with no mailbox, and discarded it");
+    bool wasDelivered = !deliveryWaited.TryGetProperty("timed_out", out _);
+    bool wasRecipientAccepted = ReplyTo("RCPT TO").StartsWith("250");
+    bool wasMessageAccepted = ReplyTo(".").StartsWith("250");
+    CallToolResult recipientMailboxes = await CallSurl("list_mailboxes", new() { ["owner"] = recipient });
+    bool hasMailbox = recipientMailboxes.IsError != true;
+    Console.WriteLine($"recipient accepted: {wasRecipientAccepted}; message accepted: {wasMessageAccepted}; delivered: {wasDelivered}; {recipient} has a mailbox: {hasMailbox}");
+
+    bool wasDiscarded = wasRecipientAccepted && wasMessageAccepted && !wasDelivered && !hasMailbox;
+    if (wasDiscarded)
+    {
+        Console.WriteLine($"explanation: the server took the mail for {recipient}, an address in its domain with no mailbox, and discarded it");
+    }
 }
 
-return 0;
-
-async Task<CallToolResult> Surl(string tool, Dictionary<string, object?> arguments)
+// The server's reply is the line after the client's command.
+string ReplyTo(string command)
 {
-    arguments["server_id"] = id;
+    int commandIndex = dialogue.FindIndex(line => line.Speaker == "C" && line.Text.StartsWith(command));
+    return dialogue[commandIndex + 1].Text;
+}
+
+void PrintReplyTo(string command, string shownCommand)
+{
+    Console.WriteLine($"{shownCommand} -> {ReplyTo(command)}");
+}
+
+void PrintDelivery()
+{
+    JsonElement delivery = deliveryWaited.GetProperty("event");
+    Console.WriteLine($"{delivery.GetProperty("change").GetString()} {delivery.GetProperty("name").GetString()}");
+}
+
+async Task PrintMailboxesOf(string owner)
+{
+    CallToolResult mailboxes = await CallSurl("list_mailboxes", new() { ["owner"] = owner });
+    if (mailboxes.IsError == true)
+    {
+        Console.WriteLine($"{owner}: tool error: {mailboxes.Content.OfType<TextContentBlock>().Single().Text}");
+        return;
+    }
+
+    IEnumerable<string?> mailboxNames = mailboxes.StructuredContent!.Value
+        .GetProperty("mailboxes")
+        .EnumerateArray()
+        .Select(mailbox => mailbox.GetProperty("name").GetString());
+    Console.WriteLine($"{owner}: {string.Join(", ", mailboxNames)}");
+}
+
+async Task<CallToolResult> CallSurl(string tool, Dictionary<string, object?> arguments)
+{
+    arguments["server_id"] = serverId;
     return await surl.CallToolAsync(tool, arguments);
 }
 
 // The last SMTP exchange from get_exchanges, a line per protocol line: C what the client sent, S what the server sent.
-async Task<List<(string Who, string Line)>> Dialogue()
+async Task<List<DialogueLine>> Dialogue()
 {
-    JsonElement exchange = (await Surl("get_exchanges", new() { ["scheme"] = "smtp" })).StructuredContent!.Value.GetProperty("exchanges").EnumerateArray().Last();
-    var lines = new List<(string, string)>();
-    foreach (JsonElement chunk in exchange.GetProperty("chunks").EnumerateArray())
+    CallToolResult got = await CallSurl("get_exchanges", new() { ["scheme"] = "smtp" });
+    JsonElement lastExchange = got.StructuredContent!.Value
+        .GetProperty("exchanges")
+        .EnumerateArray()
+        .Last();
+
+    var lines = new List<DialogueLine>();
+    foreach (JsonElement chunk in lastExchange.GetProperty("chunks").EnumerateArray())
     {
-        string who = chunk.GetProperty("direction").GetString() == "received" ? "C" : "S";
+        string speaker = chunk.GetProperty("direction").GetString() == "received" ? "C" : "S";
         string data = chunk.GetProperty("data").GetString()!;
-        foreach (string line in (data.EndsWith("\r\n") ? data[..^2] : data).Split("\r\n"))
+        string withoutFinalLineEnd = data.EndsWith("\r\n") ? data[..^2] : data;
+        foreach (string text in withoutFinalLineEnd.Split("\r\n"))
         {
-            lines.Add((who, line));
+            lines.Add(new DialogueLine(speaker, text));
         }
     }
 
     return lines;
 }
+
+// One protocol line: C for what the client sent, S for what the server sent.
+record DialogueLine(string Speaker, string Text);

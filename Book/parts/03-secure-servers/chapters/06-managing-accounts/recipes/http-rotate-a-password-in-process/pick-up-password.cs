@@ -13,6 +13,7 @@ using Surl.Api;
 using Surl.Protocol.Abstractions;
 
 string mode = args.Length > 0 ? args[0] : "rereads";
+bool doesTheAppCacheItsPassword = mode == "caches";
 
 // The server: one account, app, with the password the app's secret file holds.
 var options = new SurlServerOptions
@@ -22,7 +23,7 @@ var options = new SurlServerOptions
     RecordExchanges = true,
 };
 options.Files["report.txt"] = "report from surl\n"u8.ToArray();
-await using var server = await SurlServer.StartAsync(options);
+await using SurlServer server = await SurlServer.StartAsync(options);
 string secretFile = Path.GetFullPath("app-secret.txt");
 File.WriteAllText(secretFile, "old-secret");
 
@@ -47,8 +48,13 @@ File.WriteAllText(secretFile, "new-secret");
 Console.WriteLine($"after: {await FetchReport()}");
 
 // What the server judged for app since the change, in order.
-var logins = server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.LoginJudged, Account = "app" }).Cast<LoginJudgedEvent>().Skip(1);
-Console.WriteLine($"server, after the change: {string.Join(", ", logins.Select(l => l.IsAccepted ? "accepted" : "refused"))}");
+var appLogins = new SurlEventQuery { Kind = SurlEventKind.LoginJudged, Account = "app" };
+IEnumerable<string> verdictsSinceTheChange = server
+    .FindEvents(appLogins)
+    .Cast<LoginJudgedEvent>()
+    .Skip(1)
+    .Select(login => login.IsAccepted ? "accepted" : "refused");
+Console.WriteLine($"server, after the change: {string.Join(", ", verdictsSinceTheChange)}");
 Console.WriteLine($"exchanges: {server.Exchanges.Count}");
 return 0;
 
@@ -56,20 +62,31 @@ return 0;
 // its secret file again and tries once more.
 async Task<string> FetchReport()
 {
-    for (int attempt = 1; ; attempt++)
+    int firstStatusCode = await SendReportRequest();
+    bool isFirstAnswerFinal = firstStatusCode is not 401 || doesTheAppCacheItsPassword;
+    if (isFirstAnswerFinal)
     {
-        var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}report.txt")
-        {
-            Authentication = new CurlAuthenticationOptions { UserName = "app", Password = password, HttpAuthentication = HttpAuthenticationMethods.Digest },
-        };
-        CurlResponse response = await client.SendAsync(request, CancellationToken.None);
-        await using Stream body = response.Body;
-        await body.CopyToAsync(Stream.Null);
-        if (response.StatusCode != 401 || mode == "caches" || attempt == 2)
-        {
-            return $"{response.StatusCode} after {attempt} attempt(s)";
-        }
-
-        password = File.ReadAllText(secretFile);
+        return $"{firstStatusCode} after 1 attempt(s)";
     }
+
+    password = File.ReadAllText(secretFile);
+    int secondStatusCode = await SendReportRequest();
+    return $"{secondStatusCode} after 2 attempt(s)";
+}
+
+async Task<int> SendReportRequest()
+{
+    var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}report.txt")
+    {
+        Authentication = new CurlAuthenticationOptions
+        {
+            UserName = "app",
+            Password = password,
+            HttpAuthentication = HttpAuthenticationMethods.Digest,
+        },
+    };
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+    await using Stream body = response.Body;
+    await body.CopyToAsync(Stream.Null);
+    return response.StatusCode;
 }

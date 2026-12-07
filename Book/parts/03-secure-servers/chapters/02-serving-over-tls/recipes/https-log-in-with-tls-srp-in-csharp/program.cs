@@ -14,94 +14,149 @@ using Curl.Api.Errors;
 using Curl.Api.Options.Tls;
 using Surl.Api;
 
+const string HandshakeFailed = "TLS handshake failed";
+
 string scenario = args[0];
 
-// The server: no property for TLS-SRP, so surl's own options go in AdditionalArguments.
-// --tlsuser with --tlspassword is one account and implies --tlsauthtype SRP; no certificate.
 var log = new StringWriter();
-var options = new SurlServerOptions { ListenUrls = { "https://127.0.0.1:0" }, Log = TextWriter.Synchronized(log) };
-options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
-if (scenario == "not-srp")
-{
-    options.SelfSigned = true;
-}
-else
-{
-    foreach (string word in new[] { "--tlsuser", "device", "--tlspassword", "s3cret" })
-    {
-        options.AdditionalArguments.Add(word);
-    }
-}
-
-if (scenario == "tls13")
-{
-    options.AdditionalArguments.Add("--tlsv1.3");
-}
+SurlServerOptions options = CreateServerOptions(scenario, TextWriter.Synchronized(log));
 
 SurlServer server;
 try
 {
     server = await SurlServer.StartAsync(options);
 }
-catch (SurlServerStartException e)
+catch (SurlServerStartException refusal)
 {
-    Console.WriteLine($"server refused to start: {(int)e.ExitCode} {e.ExitCode}");
-    Console.WriteLine(e.Lines[0]);
-    return (int)e.ExitCode;
+    Console.WriteLine($"server refused to start: {(int)refusal.ExitCode} {refusal.ExitCode}");
+    Console.WriteLine(refusal.Lines[0]);
+    return (int)refusal.ExitCode;
 }
 
-await using var _ = server;
+await using SurlServer _ = server;
 Console.WriteLine($"serving {server.BoundUrl}");
 
 if (scenario == "fetch")
 {
+    bool wasFetched = await TryFetchWithTlsSrpAsync(server);
+    if (wasFetched)
+    {
+        return 0;
+    }
+
+    await ReportHandshakeFailureAsync(log);
+    return 1;
+}
+
+// TlsSrpAccounts: the accounts a TLS-SRP handshake runs against, changed while the server runs.
+SurlServerTlsSrpAccounts accounts = server.TlsSrpAccounts;
+ReportAccountChange("add device-2", () => accounts.Add("device-2", "an0ther"));
+ReportAccountChange("add device-2 again", () => accounts.Add("device-2", "other"));
+ReportAccountChange("set device's password", () => accounts.SetPassword("device", "n3w-secret"));
+ReportAccountChange("set nobody's password", () => accounts.SetPassword("nobody", "n3w-secret"));
+ReportAccountRemoval("remove device", () => accounts.Remove("device"));
+ReportAccountRemoval("remove device again", () => accounts.Remove("device"));
+return 0;
+
+static SurlServerOptions CreateServerOptions(string scenario, TextWriter log)
+{
+    var options = new SurlServerOptions { ListenUrls = { "https://127.0.0.1:0" }, Log = log };
+    options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
+    if (scenario == "not-srp")
+    {
+        options.SelfSigned = true;
+        return options;
+    }
+
+    // No property for TLS-SRP, so surl's own options go in AdditionalArguments.
+    // --tlsuser with --tlspassword is one account and implies --tlsauthtype SRP; no certificate.
+    options.AdditionalArguments.Add("--tlsuser");
+    options.AdditionalArguments.Add("device");
+    options.AdditionalArguments.Add("--tlspassword");
+    options.AdditionalArguments.Add("s3cret");
+    if (scenario == "tls13")
+    {
+        options.AdditionalArguments.Add("--tlsv1.3");
+    }
+
+    return options;
+}
+
+static async Task<bool> TryFetchWithTlsSrpAsync(SurlServer server)
+{
     // Curl.Api's TLS-SRP options, as curl's --tlsauthtype, --tlsuser and --tlspassword.
     var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}hello.txt")
     {
-        Authentication = new CurlAuthenticationOptions { TlsAuthType = "SRP", TlsAuthUserName = "device", TlsAuthPassword = "s3cret" },
+        Authentication = new CurlAuthenticationOptions
+        {
+            TlsAuthType = "SRP",
+            TlsAuthUserName = "device",
+            TlsAuthPassword = "s3cret",
+        },
     };
+    // VerifyPeer off, as curl -k: there is no certificate to verify.
     var tls = new CurlTlsOptions { Origin = new CurlTlsPeerOptions { VerifyPeer = false } };
     await using CurlClient client = CurlClient.Create(new CurlClientOptions { Tls = tls, Timeout = TimeSpan.FromSeconds(10) });
     try
     {
         CurlResponse response = await client.SendAsync(request, CancellationToken.None);
         Console.WriteLine((int)response.StatusCode);
-        return 0;
+        return true;
     }
-    catch (CurlException e)
+    catch (CurlException failure)
     {
-        Console.WriteLine($"client failed: {e.Code}");
+        Console.WriteLine($"client failed: {failure.Code}");
+        return false;
     }
-
-    // The server's log says why, once it has written it.
-    for (int i = 0; i < 50 && !log.ToString().Contains("TLS handshake failed"); i++)
-    {
-        await Task.Delay(100);
-    }
-
-    string line = log.ToString().Split('\n').First(l => l.Contains("TLS handshake failed"));
-    Console.WriteLine("server: " + line[(line.IndexOf("* ") + 2)..].TrimEnd('\r'));
-    return 1;
 }
 
-// TlsSrpAccounts: the accounts a TLS-SRP handshake runs against, changed while the server runs.
-void Try(string what, Func<object> action)
+static async Task ReportHandshakeFailureAsync(StringWriter log)
+{
+    await WaitForLogLineAsync(log, HandshakeFailed);
+    string line = log.ToString()
+        .Split('\n')
+        .First(logLine => logLine.Contains(HandshakeFailed));
+    Console.WriteLine("server: " + WithoutLogPrefix(line));
+}
+
+// The server writes its log on its own thread, so the line may come a little after the failure.
+static async Task WaitForLogLineAsync(StringWriter log, string text)
+{
+    for (int attempt = 0; attempt < 50; attempt++)
+    {
+        if (log.ToString().Contains(text))
+        {
+            return;
+        }
+
+        await Task.Delay(100);
+    }
+}
+
+static string WithoutLogPrefix(string logLine)
+{
+    int messageStart = logLine.IndexOf("* ") + 2;
+    return logLine[messageStart..].TrimEnd('\r');
+}
+
+static void ReportAccountChange(string description, Action change) =>
+    ReportOutcome(description, () =>
+    {
+        change();
+        return "done";
+    });
+
+static void ReportAccountRemoval(string description, Func<bool> removal) =>
+    ReportOutcome(description, () => removal().ToString());
+
+static void ReportOutcome(string description, Func<string> attempt)
 {
     try
     {
-        Console.WriteLine($"{what}: {action()}");
+        Console.WriteLine($"{description}: {attempt()}");
     }
-    catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+    catch (Exception refusal) when (refusal is ArgumentException or InvalidOperationException)
     {
-        Console.WriteLine($"{what}: {e.GetType().Name}");
+        Console.WriteLine($"{description}: {refusal.GetType().Name}");
     }
 }
-
-SurlServerTlsSrpAccounts accounts = server.TlsSrpAccounts;
-Try("add device-2", () => { accounts.Add("device-2", "an0ther"); return "done"; });
-Try("add device-2 again", () => { accounts.Add("device-2", "other"); return "done"; });
-Try("set device's password", () => { accounts.SetPassword("device", "n3w-secret"); return "done"; });
-Try("set nobody's password", () => { accounts.SetPassword("nobody", "n3w-secret"); return "done"; });
-Try("remove device", () => accounts.Remove("device"));
-Try("remove device again", () => accounts.Remove("device"));
-return 0;

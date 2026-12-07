@@ -16,103 +16,144 @@ using Curl.Api.Options.Http;
 using Curl.Api.Options.Tls;
 using Surl.Api;
 
-string mode = args.Length > 0 ? args[0] : "";
+string scenario = args.Length > 0 ? args[0] : "";
+bool shouldServeHttp3 = scenario == "h3";
+bool shouldSwallowQuic = scenario.StartsWith("swallowed");
+bool shouldInsistOnHttp3 = scenario.EndsWith("only");
 
 // The HTTPS server: the certificate and key from setup; --http3 only for h3.
-var options = new SurlServerOptions { ListenUrls = { "https://127.0.0.1:0" }, CertificateFile = "server.pem", KeyFile = "server.key" };
-if (mode == "h3")
+var httpsOptions = new SurlServerOptions
 {
-    options.AdditionalArguments.Add("--http3");
+    ListenUrls = { "https://127.0.0.1:0" },
+    CertificateFile = "server.pem",
+    KeyFile = "server.key",
+};
+if (shouldServeHttp3)
+{
+    httpsOptions.AdditionalArguments.Add("--http3");
 }
 
-options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
+httpsOptions.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
+
+SurlServer? tftpServer = null;
+SurlServer httpsServer;
+if (shouldSwallowQuic)
+{
+    (httpsServer, tftpServer) = await StartHttpsAndTftpOnOnePortNumber();
+}
+else
+{
+    httpsServer = await SurlServer.StartAsync(httpsOptions);
+}
+
+// The client trusts server.pem.
+ReadOnlyMemory<byte>? certificateAuthority = File.ReadAllBytes("server.pem");
+var tlsOptions = new CurlTlsOptions { Origin = new CurlTlsPeerOptions { CertificateAuthorityBlob = certificateAuthority } };
+await WarmUpCurlApi();
+await using CurlClient client = CurlClient.Create(new CurlClientOptions { Tls = tlsOptions });
+
+int exitCode = await AskForHttp3();
+
+if (tftpServer is not null)
+{
+    await ReportWhatTheTftpListenerTook(tftpServer);
+    await tftpServer.DisposeAsync();
+}
+
+await httpsServer.DisposeAsync();
+
+return exitCode;
 
 // With swallowed, a TFTP server on UDP and the HTTPS server on TCP share one port number: QUIC
 // packets then reach a listener that does not speak QUIC. Free ports come in sequence, and Windows
 // reserves blocks of a hundred for one protocol only, so the program picks a number at random below
 // the free-port range and, if either side is refused, another, up to ten times.
-SurlServer? tftp = null;
-SurlServer? server = null;
-for (int attempt = 1; mode.StartsWith("swallowed") && server is null; attempt++)
+async Task<(SurlServer Https, SurlServer? Tftp)> StartHttpsAndTftpOnOnePortNumber()
 {
-    int port = Random.Shared.Next(20000, 40000);
-    var tftpOptions = new SurlServerOptions { ListenUrls = { $"tftp://127.0.0.1:{port}" }, RecordExchanges = true };
-    tftpOptions.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
-    options.ListenUrls.Clear();
-    options.ListenUrls.Add($"https://127.0.0.1:{port}");
-    try
+    for (int attempt = 1; ; attempt++)
     {
-        tftp = await SurlServer.StartAsync(tftpOptions);
-        server = await SurlServer.StartAsync(options);
-    }
-    catch (SurlServerStartException) when (attempt < 10)
-    {
-        if (tftp is not null)
+        int port = Random.Shared.Next(20000, 40000);
+        var tftpOptions = new SurlServerOptions { ListenUrls = { $"tftp://127.0.0.1:{port}" }, RecordExchanges = true };
+        tftpOptions.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
+        httpsOptions.ListenUrls.Clear();
+        httpsOptions.ListenUrls.Add($"https://127.0.0.1:{port}");
+
+        SurlServer? startedTftp = null;
+        try
         {
-            await tftp.DisposeAsync();
-            tftp = null;
+            startedTftp = await SurlServer.StartAsync(tftpOptions);
+            SurlServer startedHttps = await SurlServer.StartAsync(httpsOptions);
+            return (startedHttps, startedTftp);
+        }
+        catch (SurlServerStartException) when (attempt < 10)
+        {
+            if (startedTftp is not null)
+            {
+                await startedTftp.DisposeAsync();
+            }
         }
     }
 }
-server ??= await SurlServer.StartAsync(options);
 
 // The first Curl.Api request in a process pays a one-time set-up, and so does the first over QUIC;
 // pay them on a client of its own, so the request that counts neither waits nor finds a connection.
-ReadOnlyMemory<byte>? ca = File.ReadAllBytes("server.pem");
-var tls = new CurlTlsOptions { Origin = new CurlTlsPeerOptions { CertificateAuthorityBlob = ca } };
-await using (CurlClient warmUp = CurlClient.Create(new CurlClientOptions { Tls = tls }))
+async Task WarmUpCurlApi()
 {
-    foreach (HttpVersion version in mode == "h3" ? new[] { HttpVersion.None, HttpVersion.Http3Only } : new[] { HttpVersion.None })
+    HttpVersion[] warmUpVersions = shouldServeHttp3 ? [HttpVersion.None, HttpVersion.Http3Only] : [HttpVersion.None];
+    await using CurlClient warmUpClient = CurlClient.Create(new CurlClientOptions { Tls = tlsOptions });
+    foreach (HttpVersion version in warmUpVersions)
     {
-        var warm = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}hello.txt") { Http = new CurlHttpOptions { HttpVersion = version } };
-        CurlResponse first = await warmUp.SendAsync(warm, CancellationToken.None);
-        await first.Body.DisposeAsync();
+        var warmUpRequest = new CurlRequest(HttpMethod.Get, $"{httpsServer.BoundUrl}hello.txt")
+        {
+            Http = new CurlHttpOptions { HttpVersion = version },
+        };
+        CurlResponse warmUpResponse = await warmUpClient.SendAsync(warmUpRequest, CancellationToken.None);
+        await warmUpResponse.Body.DisposeAsync();
     }
 }
 
-// The client trusts server.pem.
-await using CurlClient client = CurlClient.Create(new CurlClientOptions { Tls = tls });
-
 // Http3 may fall back to TCP; Http3Only may not. HappyEyeballsTimeout gives QUIC 4 s before TCP
 // joins the race (h3); ConnectTimeout bounds a QUIC handshake that never finishes (swallowed-only).
-var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}hello.txt")
+async Task<int> AskForHttp3()
 {
-    Http = new CurlHttpOptions { HttpVersion = mode.EndsWith("only") ? HttpVersion.Http3Only : HttpVersion.Http3 },
-    Network = mode switch
+    var request = new CurlRequest(HttpMethod.Get, $"{httpsServer.BoundUrl}hello.txt")
     {
-        "h3" => new CurlNetworkOptions { HappyEyeballsTimeout = TimeSpan.FromSeconds(4) },
-        "swallowed-only" => new CurlNetworkOptions { ConnectTimeout = TimeSpan.FromSeconds(2) },
-        _ => null,
-    },
-};
-int exit = 0;
-try
-{
-    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
-    await using Stream body = response.Body;
-    Console.WriteLine($"HTTP/{response.Version} {response.StatusCode}");
-    Console.Write(await new StreamReader(body).ReadToEndAsync());
-}
-catch (CurlException e)
-{
-    // The code is curl's exit code; the message's wording is the platform's.
-    Console.WriteLine($"CurlException: {e.Code} ({(int)e.Code})");
-    exit = (int)e.Code;
+        Http = new CurlHttpOptions { HttpVersion = shouldInsistOnHttp3 ? HttpVersion.Http3Only : HttpVersion.Http3 },
+        Network = NetworkOptionsFor(scenario),
+    };
+    try
+    {
+        CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+        await using Stream body = response.Body;
+        Console.WriteLine($"HTTP/{response.Version} {response.StatusCode}");
+        Console.Write(await new StreamReader(body).ReadToEndAsync());
+        return 0;
+    }
+    catch (CurlException failure)
+    {
+        // The code is curl's exit code; the message's wording is the platform's.
+        Console.WriteLine($"CurlException: {failure.Code} ({(int)failure.Code})");
+        return (int)failure.Code;
+    }
 }
 
-if (tftp is not null)
+CurlNetworkOptions? NetworkOptionsFor(string chosenScenario) => chosenScenario switch
 {
-    // UDP has no answer to wait for: the listener records a packet a moment after it lands, so look
-    // again until it has, for up to 10 s.
-    for (DateTime deadline = DateTime.UtcNow.AddSeconds(10); tftp.Exchanges.Count == 0 && DateTime.UtcNow < deadline;)
+    "h3" => new CurlNetworkOptions { HappyEyeballsTimeout = TimeSpan.FromSeconds(4) },
+    "swallowed-only" => new CurlNetworkOptions { ConnectTimeout = TimeSpan.FromSeconds(2) },
+    _ => null,
+};
+
+// UDP has no answer to wait for: the listener records a packet a moment after it lands, so look
+// again until it has, for up to 10 s.
+async Task ReportWhatTheTftpListenerTook(SurlServer listener)
+{
+    DateTime deadline = DateTime.UtcNow.AddSeconds(10);
+    while (listener.Exchanges.Count == 0 && DateTime.UtcNow < deadline)
     {
         await Task.Delay(100);
     }
 
-    Console.WriteLine($"QUIC packets the TFTP listener took as exchanges: {(tftp.Exchanges.Count > 0 ? "some" : "none")}");
-    await tftp.DisposeAsync();
+    bool didTakeAnyPackets = listener.Exchanges.Count > 0;
+    Console.WriteLine($"QUIC packets the TFTP listener took as exchanges: {(didTakeAnyPackets ? "some" : "none")}");
 }
-
-await server.DisposeAsync();
-
-return exit;

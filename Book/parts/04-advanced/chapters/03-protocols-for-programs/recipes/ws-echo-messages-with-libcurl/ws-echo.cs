@@ -13,16 +13,23 @@ using Libcurl.Global;
 using Libcurl.Options;
 using Libcurl.WebSocket;
 
+const long UpgradeToWebSocketThenStop = 2L;
+const ushort NormalClosure = 1000;
+const int ExitCodeWhenServerClosedFirst = 1;
+
 if (args.Length < 1)
 {
     Console.Error.WriteLine("usage: dotnet run ws-echo.cs -- <ws-url> <message>...");
     return 2;
 }
 
+string serverUrl = args[0];
+string[] messages = args[1..];
+
 await using CurlLibrary library = CurlGlobal.Init();         // curl_global_init
 using CurlEasy easy = library.EasyInit();                    // curl_easy_init
-easy.SetOption(CurlOption.Url, args[0]);
-easy.SetOption(CurlOption.ConnectOnly, 2L);                  // 2: upgrade to WebSocket, then stop
+easy.SetOption(CurlOption.Url, serverUrl);
+easy.SetOption(CurlOption.ConnectOnly, UpgradeToWebSocketThenStop);
 CurlCode result = easy.Perform();                            // curl_easy_perform
 if (result != CurlCode.Ok)
 {
@@ -30,9 +37,9 @@ if (result != CurlCode.Ok)
 }
 
 // Deliberately small, so a longer message takes several curl_ws_recv calls.
-byte[] buffer = new byte[64];
+byte[] receiveBuffer = new byte[64];
 
-foreach (string message in args[1..])
+foreach (string message in messages)
 {
     result = easy.WebSocketSend(Encoding.UTF8.GetBytes(message), out _, 0, CurlWebSocketFlags.Text);
     if (result != CurlCode.Ok)
@@ -46,39 +53,55 @@ foreach (string message in args[1..])
         return Fail(result);
     }
 
-    if (flags.HasFlag(CurlWebSocketFlags.Close))
+    bool hasServerClosed = flags.HasFlag(CurlWebSocketFlags.Close);
+    if (hasServerClosed)
     {
-        Console.WriteLine(CloseLine(payload));                 // the server ended it first
-        return 1;
+        Console.WriteLine(DescribeClose(payload));
+        return ExitCodeWhenServerClosedFirst;
     }
 
-    Console.WriteLine($"{flags} {payload.Length}: {Encoding.UTF8.GetString(payload)}");
+    string echo = Encoding.UTF8.GetString(payload);
+    Console.WriteLine($"{flags} {payload.Length}: {echo}");
 }
+
+result = CloseNormally();
+if (result != CurlCode.Ok)
+{
+    return Fail(result);
+}
+
+return 0;
 
 // Close with 1000, normal closure, and wait for the server's CLOSE in answer.
-byte[] normal = new byte[2];
-BinaryPrimitives.WriteUInt16BigEndian(normal, 1000);
-result = easy.WebSocketSend(normal, out _, 0, CurlWebSocketFlags.Close);
-if (result == CurlCode.Ok)
+CurlCode CloseNormally()
 {
-    result = ReceiveMessage(out _, out byte[] closing);
-    if (result == CurlCode.Ok)
+    byte[] normalClosurePayload = new byte[2];
+    BinaryPrimitives.WriteUInt16BigEndian(normalClosurePayload, NormalClosure);
+    CurlCode sendResult = easy.WebSocketSend(normalClosurePayload, out _, 0, CurlWebSocketFlags.Close);
+    if (sendResult != CurlCode.Ok)
     {
-        Console.WriteLine(CloseLine(closing));
+        return sendResult;
     }
-}
 
-return result == CurlCode.Ok ? 0 : Fail(result);
+    CurlCode receiveResult = ReceiveMessage(out _, out byte[] serverClosePayload);
+    if (receiveResult != CurlCode.Ok)
+    {
+        return receiveResult;
+    }
+
+    Console.WriteLine(DescribeClose(serverClosePayload));
+    return CurlCode.Ok;
+}
 
 // curl_ws_recv until a whole message is in: CURLE_AGAIN means nothing has arrived yet, and a
 // frame's bytesleft (and CURLWS_CONT) say whether more of the message is still to come.
 CurlCode ReceiveMessage(out CurlWebSocketFlags flags, out byte[] payload)
 {
-    var whole = new MemoryStream();
+    var wholeMessage = new MemoryStream();
     flags = CurlWebSocketFlags.None;
     while (true)
     {
-        CurlCode code = easy.WebSocketRecv(buffer, out int received, out CurlWebSocketFrame? meta);
+        CurlCode code = easy.WebSocketRecv(receiveBuffer, out int receivedLength, out CurlWebSocketFrame? frame);
         if (code == CurlCode.Again)
         {
             Thread.Sleep(10);
@@ -87,23 +110,34 @@ CurlCode ReceiveMessage(out CurlWebSocketFlags flags, out byte[] payload)
 
         if (code != CurlCode.Ok)
         {
-            payload = whole.ToArray();
+            payload = wholeMessage.ToArray();
             return code;
         }
 
-        whole.Write(buffer, 0, received);
-        flags = meta!.Value.Flags;
-        if (meta.Value.BytesLeft == 0 && !flags.HasFlag(CurlWebSocketFlags.Continuation))
+        wholeMessage.Write(receiveBuffer, 0, receivedLength);
+        flags = frame!.Value.Flags;
+        bool isFrameComplete = frame.Value.BytesLeft == 0;
+        bool isContinued = flags.HasFlag(CurlWebSocketFlags.Continuation);
+        if (isFrameComplete && !isContinued)
         {
-            payload = whole.ToArray();
+            payload = wholeMessage.ToArray();
             return CurlCode.Ok;
         }
     }
 }
 
 // A CLOSE frame's payload starts with a two-byte status code, if it has one.
-static string CloseLine(byte[] payload) =>
-    payload.Length >= 2 ? $"close {BinaryPrimitives.ReadUInt16BigEndian(payload)}" : "close";
+static string DescribeClose(byte[] payload)
+{
+    bool hasStatusCode = payload.Length >= 2;
+    if (!hasStatusCode)
+    {
+        return "close";
+    }
+
+    ushort statusCode = BinaryPrimitives.ReadUInt16BigEndian(payload);
+    return $"close {statusCode}";
+}
 
 int Fail(CurlCode code)
 {

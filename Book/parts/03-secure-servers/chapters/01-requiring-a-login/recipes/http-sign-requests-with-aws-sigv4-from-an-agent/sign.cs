@@ -8,37 +8,38 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "fetch";
+const string UsEastS3Scope = "aws:amz:us-east-1:s3";
+
+string scenario = args.Length > 0 ? args[0] : "fetch";
+bool shouldOfferOtherLogins = scenario.StartsWith("default");
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // One account, an access key ID and its secret key; SigV4 alone, unless the scenario starts "default".
 var serverArguments = new List<string> { "--user", "AKIAEXAMPLE:topsecret" };
-if (!which.StartsWith("default")) serverArguments.AddRange(["--auth", "aws-sigv4"]);
+if (!shouldOfferOtherLogins)
+{
+    serverArguments.AddRange(["--auth", "aws-sigv4"]);
+}
+
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "http://127.0.0.1:0" },
     ["arguments"] = serverArguments,
     ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" },
 });
-string server = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string serverUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
+string fileUrl = serverUrl + "hello.txt";
 
-switch (which)
+switch (scenario)
 {
     case "fetch":
-        Console.Write(await Curl("-s", "--aws-sigv4", "aws:amz:us-east-1:s3", "-u", "AKIAEXAMPLE:topsecret", url + "hello.txt"));
+        Console.Write(await Curl("-s", "--aws-sigv4", UsEastS3Scope, "-u", "AKIAEXAMPLE:topsecret", fileUrl));
         break;
     case "wrong":
         Console.WriteLine(await Status("AKIAEXAMPLE:wrong"));
@@ -47,18 +48,10 @@ switch (which)
         Console.WriteLine(await Status("NOBODY:topsecret"));
         break;
     case "unsigned":
-        // transfer sends no login at all: the answer is the status and the headers.
-        CallToolResult bare = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = url + "hello.txt" });
-        using (JsonDocument answer = JsonDocument.Parse(bare.Content.OfType<TextContentBlock>().Single().Text))
-        {
-            int challenges = answer.RootElement.GetProperty("headers").EnumerateArray()
-                .Count(h => h.GetProperty("name").GetString()!.Equals("WWW-Authenticate", StringComparison.OrdinalIgnoreCase));
-            Console.WriteLine($"{answer.RootElement.GetProperty("statusCode").GetInt32()}; challenges: {challenges}");
-        }
+        await ShowUnsignedRequest();
         break;
     case "password":
-        Console.WriteLine($"Basic: {await Curl("-s", "-o", "hello.out", "-w", "%{http_code}", "-u", "AKIAEXAMPLE:topsecret", url + "hello.txt")}");
-        Console.WriteLine($"Digest: {await Curl("-s", "-o", "hello.out", "-w", "%{http_code}", "--digest", "-u", "AKIAEXAMPLE:topsecret", url + "hello.txt")}");
+        await ShowPasswordLogins();
         break;
     case "scope":
         Console.WriteLine(await Status("AKIAEXAMPLE:topsecret", "aws:amz:eu-west-1:ec2"));
@@ -67,30 +60,95 @@ switch (which)
         Console.WriteLine(await Status("AKIAEXAMPLE:topsecret", path: "missing.txt"));
         break;
     case "events":
-        await Status("AKIAEXAMPLE:topsecret");
-        await Status("AKIAEXAMPLE:wrong");
-        CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?> { ["server_id"] = server, ["kinds"] = new[] { "login_judged" } });
-        foreach (JsonElement e in events.StructuredContent!.Value.GetProperty("events").EnumerateArray())
-            Console.WriteLine($"{e.GetProperty("mechanism").GetString()} {e.GetProperty("account").GetString()}: {(e.GetProperty("is_accepted").GetBoolean() ? "accepted" : "refused")}");
+        await ShowLoginEvents();
         break;
     case "default":
         Console.WriteLine(await Status("AKIAEXAMPLE:topsecret"));
         break;
     case "default-wrong":
-        Console.WriteLine(await Curl("-s", "-D", "-", "-o", "hello.out", "--aws-sigv4", "aws:amz:us-east-1:s3", "-u", "AKIAEXAMPLE:wrong", url + "hello.txt") is var head
-            ? $"{head.Split("\r\n")[0]}; Digest challenge: {head.Contains("WWW-Authenticate: Digest")}" : "");
+        await ShowWrongSecretWithOtherLoginsOffered();
         break;
 }
+
 return 0;
+
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+// curl-mcp's transfer tool sends no login at all: the answer is the status and the headers.
+async Task ShowUnsignedRequest()
+{
+    CallToolResult result = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = fileUrl });
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    using JsonDocument answer = JsonDocument.Parse(answerText);
+
+    int statusCode = answer.RootElement.GetProperty("statusCode").GetInt32();
+    int challengeCount = answer.RootElement
+        .GetProperty("headers")
+        .EnumerateArray()
+        .Count(header => header.GetProperty("name").GetString()!.Equals("WWW-Authenticate", StringComparison.OrdinalIgnoreCase));
+    Console.WriteLine($"{statusCode}; challenges: {challengeCount}");
+}
+
+// The right secret sent as a password, with Basic and then with Digest.
+async Task ShowPasswordLogins()
+{
+    string basicStatus = await Curl("-s", "-o", "hello.out", "-w", "%{http_code}", "-u", "AKIAEXAMPLE:topsecret", fileUrl);
+    Console.WriteLine($"Basic: {basicStatus}");
+
+    string digestStatus = await Curl("-s", "-o", "hello.out", "-w", "%{http_code}", "--digest", "-u", "AKIAEXAMPLE:topsecret", fileUrl);
+    Console.WriteLine($"Digest: {digestStatus}");
+}
+
+async Task ShowLoginEvents()
+{
+    await Status("AKIAEXAMPLE:topsecret");
+    await Status("AKIAEXAMPLE:wrong");
+
+    CallToolResult result = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "login_judged" },
+    });
+    JsonElement loginEvents = result.StructuredContent!.Value.GetProperty("events");
+    foreach (JsonElement loginEvent in loginEvents.EnumerateArray())
+    {
+        string mechanism = loginEvent.GetProperty("mechanism").GetString()!;
+        string account = loginEvent.GetProperty("account").GetString()!;
+        bool isAccepted = loginEvent.GetProperty("is_accepted").GetBoolean();
+        string verdict = isAccepted ? "accepted" : "refused";
+        Console.WriteLine($"{mechanism} {account}: {verdict}");
+    }
+}
+
+// -D - writes the status line and headers to standard output; the body goes to hello.out.
+async Task ShowWrongSecretWithOtherLoginsOffered()
+{
+    string head = await Curl("-s", "-D", "-", "-o", "hello.out", "--aws-sigv4", UsEastS3Scope, "-u", "AKIAEXAMPLE:wrong", fileUrl);
+    string statusLine = head.Split("\r\n")[0];
+    bool hasDigestChallenge = head.Contains("WWW-Authenticate: Digest");
+    Console.WriteLine($"{statusLine}; Digest challenge: {hasDigestChallenge}");
+}
 
 // curl-mcp's curl tool with the arguments given; the answer is what curl wrote to standard output.
 async Task<string> Curl(params string[] arguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = arguments });
-    using JsonDocument answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    using JsonDocument answer = JsonDocument.Parse(answerText);
     return answer.RootElement.GetProperty("standardOutput").GetProperty("content").GetString()!;
 }
 
 // A signed request for a path; the answer is the status code.
-Task<string> Status(string login, string scope = "aws:amz:us-east-1:s3", string path = "hello.txt") =>
-    Curl("-s", "-o", "hello.out", "-w", "%{http_code}", "--aws-sigv4", scope, "-u", login, url + path);
+async Task<string> Status(string login, string scope = UsEastS3Scope, string path = "hello.txt")
+{
+    return await Curl("-s", "-o", "hello.out", "-w", "%{http_code}", "--aws-sigv4", scope, "-u", login, serverUrl + path);
+}

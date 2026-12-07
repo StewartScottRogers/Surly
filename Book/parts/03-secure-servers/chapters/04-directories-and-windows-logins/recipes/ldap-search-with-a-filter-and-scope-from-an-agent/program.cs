@@ -8,17 +8,9 @@ using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
 // The directory: two branches under dc=example,dc=com, as LDIF text.
 const string Ldif = """
@@ -53,50 +45,94 @@ const string Ldif = """
     """;
 
 // surl-mcp: an LDAP server that answers searches without a bind, and one that does not. Both start empty.
-var urls = new Dictionary<string, string>();
-string server = await Start("--allow-anonymous");
-string strict = await Start();
-CallToolResult added = await surl.CallToolAsync("add_ldap_entries", new Dictionary<string, object?>
-{
-    ["server_id"] = server, ["ldif"] = Ldif,
-});
-Console.WriteLine($"add_ldap_entries: {added.StructuredContent!.Value}");
+LdapServer server = await StartLdapServerAsync(surl, "--allow-anonymous");
+LdapServer strict = await StartLdapServerAsync(surl);
+JsonElement seeded = await AddEntriesAsync(surl, server, Ldif);
+Console.WriteLine($"add_ldap_entries: {seeded}");
 
-await Search(server, "one, (sn=B*)", "ou=people,dc=example,dc=com?mail?one?(sn=B*)");
-await Search(server, "base", "ou=people,dc=example,dc=com?ou?base?(objectClass=*)");
-await Search(server, "one from the top", "dc=example,dc=com?ou?one?(objectClass=organizationalUnit)");
-await Search(server, "sub, (cn=staff)", "dc=example,dc=com?cn?sub?(cn=staff)");
-await Search(server, "one, (cn=staff)", "dc=example,dc=com?cn?one?(cn=staff)");
-await Search(server, "and", "dc=example,dc=com?cn?sub?(&(objectClass=person)(mail=*example.com))");
-await Search(server, "not", "ou=people,dc=example,dc=com?cn?one?(!(cn=bob))");
-await Search(server, "no match", "ou=people,dc=example,dc=com?cn?one?(cn=zed)");
-await Search(server, "missing base", "ou=nowhere,dc=example,dc=com?cn?one?(cn=alice)");
-await Search(strict, "strict", "dc=example,dc=com?cn?sub?(cn=alice)");
+await SearchAsync(curl, server, "one, (sn=B*)", "ou=people,dc=example,dc=com?mail?one?(sn=B*)");
+await SearchAsync(curl, server, "base", "ou=people,dc=example,dc=com?ou?base?(objectClass=*)");
+await SearchAsync(curl, server, "one from the top", "dc=example,dc=com?ou?one?(objectClass=organizationalUnit)");
+await SearchAsync(curl, server, "sub, (cn=staff)", "dc=example,dc=com?cn?sub?(cn=staff)");
+await SearchAsync(curl, server, "one, (cn=staff)", "dc=example,dc=com?cn?one?(cn=staff)");
+await SearchAsync(curl, server, "and", "dc=example,dc=com?cn?sub?(&(objectClass=person)(mail=*example.com))");
+await SearchAsync(curl, server, "not", "ou=people,dc=example,dc=com?cn?one?(!(cn=bob))");
+await SearchAsync(curl, server, "no match", "ou=people,dc=example,dc=com?cn?one?(cn=zed)");
+await SearchAsync(curl, server, "missing base", "ou=nowhere,dc=example,dc=com?cn?one?(cn=alice)");
+await SearchAsync(curl, strict, "strict", "dc=example,dc=com?cn?sub?(cn=alice)");
 return 0;
 
-async Task<string> Start(params string[] options)
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
+{
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
+
+// start_server: the answer has the server's id and the URL it bound.
+static async Task<LdapServer> StartLdapServerAsync(McpClient surl, params string[] serverOptions)
 {
     CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
     {
         ["listen_urls"] = new[] { "ldap://127.0.0.1:0" },
-        ["arguments"] = options,
+        ["arguments"] = serverOptions,
     });
     JsonElement answer = started.StructuredContent!.Value;
-    urls[answer.GetProperty("server_id").GetString()!] = answer.GetProperty("bound_urls")[0].GetString()!;
-    return answer.GetProperty("server_id").GetString()!;
+    string serverId = answer.GetProperty("server_id").GetString()!;
+    string serverUrl = answer.GetProperty("bound_urls")[0].GetString()!;
+    return new LdapServer(serverId, serverUrl);
+}
+
+static async Task<JsonElement> AddEntriesAsync(McpClient surl, LdapServer server, string ldif)
+{
+    CallToolResult added = await surl.CallToolAsync("add_ldap_entries", new Dictionary<string, object?>
+    {
+        ["server_id"] = server.Id,
+        ["ldif"] = ldif,
+    });
+    return added.StructuredContent!.Value;
 }
 
 // curl-mcp's curl tool runs curl's own arguments and answers in text, as JSON. -u : is the anonymous bind.
 // Each entry prints on one line, its DN and attributes, and the exit code stands for the error message,
 // so neither the layout nor the wording of the LDAP library underneath matters.
-async Task Search(string id, string label, string search)
+static async Task SearchAsync(McpClient curl, LdapServer server, string label, string search)
 {
-    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
-    {
-        ["args"] = new[] { "-s", "-S", "-u", ":", urls[id] + search },
-    });
-    using JsonDocument answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);
-    string text = answer.RootElement.GetProperty("standardOutput").GetProperty("content").GetString()!.Replace("\r", "");
-    string[] entries = text.Split("DN: ", StringSplitOptions.RemoveEmptyEntries);
-    Console.WriteLine($"{label}: {entries.Length} [{string.Join(" | ", entries.Select(e => string.Join(", ", e.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()))))}] exit {answer.RootElement.GetProperty("exitCode")}");
+    string[] curlArguments = ["-s", "-S", "-u", ":", server.Url + search];
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
+    JsonElement answer = ReadJsonAnswer(result);
+    string searchOutput = answer.GetProperty("standardOutput").GetProperty("content").GetString()!;
+    string[] entries = DescribeEntries(searchOutput);
+    string entryList = string.Join(" | ", entries);
+    Console.WriteLine($"{label}: {entries.Length} [{entryList}] exit {answer.GetProperty("exitCode")}");
 }
+
+static string[] DescribeEntries(string searchOutput)
+{
+    return searchOutput
+        .Replace("\r", "")
+        .Split("DN: ", StringSplitOptions.RemoveEmptyEntries)
+        .Select(DescribeEntryOnOneLine)
+        .ToArray();
+}
+
+static string DescribeEntryOnOneLine(string entry)
+{
+    IEnumerable<string> lines = entry
+        .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+        .Select(line => line.Trim());
+    return string.Join(", ", lines);
+}
+
+static JsonElement ReadJsonAnswer(CallToolResult result)
+{
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerText).RootElement;
+}
+
+// A running surl-mcp server: the id that later calls name, and the ldap:// URL it bound.
+record LdapServer(string Id, string Url);

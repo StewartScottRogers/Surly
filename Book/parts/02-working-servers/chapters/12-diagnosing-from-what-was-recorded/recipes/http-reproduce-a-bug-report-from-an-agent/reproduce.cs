@@ -12,114 +12,192 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "cut";
-string report = "region,total\n" + string.Concat(Enumerable.Range(1, 40).Select(i => $"store-{i:D2},{1000 + i}\n"));
+string scenario = args.Length > 0 ? args[0] : "cut";
+bool shouldDeleteTheReportFirst = scenario == "state";
+IEnumerable<string> reportRows = Enumerable.Range(1, 40).Select(storeNumber => $"store-{storeNumber:D2},{1000 + storeNumber}\n");
+string report = "region,total\n" + string.Concat(reportRows);
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // The server the user reached, and what the user's app sent it.
-(string userServer, string userUrl) = await Start();
-if (which == "state")
+StartedServer userServer = await StartServer();
+if (shouldDeleteTheReportFirst)
 {
-    await surl.CallToolAsync("delete_file", new Dictionary<string, object?> { ["server_id"] = userServer, ["path"] = "/report.csv" });
+    await surl.CallToolAsync("delete_file", new Dictionary<string, object?>
+    {
+        ["server_id"] = userServer.Id,
+        ["path"] = "/report.csv",
+    });
 }
 
-string[] appHeaders = which == "state"
+string[] appArguments = shouldDeleteTheReportFirst
     ? ["-A", "shop/2.1"]
     : ["-A", "shop/2.1", "-H", "X-App-Build: 2.1.7", "-H", "Range: bytes=0-99"];
-Console.WriteLine($"the user's app: {await Curl([.. appHeaders, userUrl + "report.csv"])}");
+Console.WriteLine($"the user's app: {await Curl([.. appArguments, userServer.Url + "report.csv"])}");
 
 // The agent's work. 1: the user's request and the server's answer, from the record.
-CallToolResult got = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = userServer, ["scheme"] = "http" });
-JsonElement exchange = got.StructuredContent!.Value.GetProperty("exchanges").EnumerateArray().Last();
-JsonElement[] chunks = [.. exchange.GetProperty("chunks").EnumerateArray()];
-string head = chunks.First(c => c.GetProperty("direction").GetString() == "received").GetProperty("data").GetString()!;
-string answer = string.Concat(chunks.Where(c => c.GetProperty("direction").GetString() == "sent").Select(c => c.GetProperty("data").GetString()));
-string[] lines = head[..head.IndexOf("\r\n\r\n", StringComparison.Ordinal)].Split("\r\n");
-string[] requestLine = lines[0].Split(' ');
-List<string> headers = [.. lines.Skip(1).Where(h => !h.StartsWith("Host:", StringComparison.OrdinalIgnoreCase))];
-string reported = answer.Split("\r\n")[0].Split(' ')[1];
-Console.WriteLine($"recorded: {lines[0]} with {headers.Count} headers besides Host; answered {reported}");
+JsonElement[] userChunks = await ChunksOfLastExchange(userServer.Id);
+string[] reportedHeadLines = HeadLinesOf(userChunks);
+string[] requestLine = reportedHeadLines[0].Split(' ');
+List<string> reportedHeaders = WithoutHost(reportedHeadLines.Skip(1));
+string answerSent = string.Concat(DataOf(userChunks, "sent"));
+string reportedStatus = answerSent.Split("\r\n")[0].Split(' ')[1];
+Console.WriteLine($"recorded: {reportedHeadLines[0]} with {reportedHeaders.Count} headers besides Host; answered {reportedStatus}");
 
 // 2: replay it, every header as the user sent it, against a fresh server with the same files.
-(string freshServer, string freshUrl) = await Start();
-string replayed = await Replay(headers);
+StartedServer freshServer = await StartServer();
+string replayed = await Replay(reportedHeaders);
 Console.WriteLine($"replayed on a fresh server: {replayed}");
-Console.WriteLine(replayed.StartsWith(reported + " ") ? $"reproduced: {reported} both times" : $"not reproduced: {reported} for the user, {replayed.Split(' ')[0]} here; the answer depends on the server's state, not the request");
+bool isReproduced = HasReportedStatus(replayed);
+PrintWhetherReproduced(replayed, isReproduced);
 
-if (which == "head")
+if (scenario == "head")
 {
-    // The replayed request head, beside the reported one: equal but for Host.
-    CallToolResult again = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = freshServer, ["scheme"] = "http" });
-    string replayHead = again.StructuredContent!.Value.GetProperty("exchanges").EnumerateArray().Last()
-        .GetProperty("chunks").EnumerateArray().First(c => c.GetProperty("direction").GetString() == "received").GetProperty("data").GetString()!;
-    List<string> replayLines = [.. replayHead[..replayHead.IndexOf("\r\n\r\n", StringComparison.Ordinal)].Split("\r\n").Where(h => !h.StartsWith("Host:", StringComparison.OrdinalIgnoreCase))];
-    List<string> reportLines = [.. lines.Where(h => !h.StartsWith("Host:", StringComparison.OrdinalIgnoreCase))];
-    Console.WriteLine($"replayed head equals the reported one but for Host: {replayLines.SequenceEqual(reportLines)}");
-    replayLines.ForEach(l => Console.WriteLine($"  {l}"));
+    await PrintReplayedHeadBesideReported();
     return 0;
 }
 
-// 3: if it reproduced, drop one header at a time; the ones whose absence changes the answer matter.
-if (replayed.StartsWith(reported + " "))
+if (!isReproduced)
 {
-    foreach (string header in headers)
+    return 1;
+}
+
+// 3: it reproduced, so drop one header at a time; the ones whose absence changes the answer matter.
+foreach (string header in reportedHeaders)
+{
+    List<string> otherHeaders = reportedHeaders
+        .Where(otherHeader => otherHeader != header)
+        .ToList();
+    string answerWithout = await Replay(otherHeaders);
+    if (!HasReportedStatus(answerWithout))
     {
-        string without = await Replay([.. headers.Where(h => h != header)]);
-        if (!without.StartsWith(reported + " "))
-        {
-            Console.WriteLine($"without {header}: {without}; the answer turns on it");
-        }
+        Console.WriteLine($"without {header}: {answerWithout}; the answer turns on it");
+    }
+}
+
+return 0;
+
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+bool HasReportedStatus(string curlAnswer)
+{
+    return curlAnswer.StartsWith(reportedStatus + " ");
+}
+
+void PrintWhetherReproduced(string replayed, bool isReproduced)
+{
+    if (isReproduced)
+    {
+        Console.WriteLine($"reproduced: {reportedStatus} both times");
+        return;
     }
 
-    return 0;
+    string replayedStatus = replayed.Split(' ')[0];
+    Console.WriteLine($"not reproduced: {reportedStatus} for the user, {replayedStatus} here; the answer depends on the server's state, not the request");
 }
 
-return 1;
+// The replayed request head, beside the reported one: equal but for Host.
+async Task PrintReplayedHeadBesideReported()
+{
+    JsonElement[] replayChunks = await ChunksOfLastExchange(freshServer.Id);
+    List<string> replayedLines = WithoutHost(HeadLinesOf(replayChunks));
+    List<string> reportedLines = WithoutHost(reportedHeadLines);
+    Console.WriteLine($"replayed head equals the reported one but for Host: {replayedLines.SequenceEqual(reportedLines)}");
+    replayedLines.ForEach(line => Console.WriteLine($"  {line}"));
+}
 
 // A server on a free port holding the report, as the user's server did.
-async Task<(string Id, string Url)> Start()
+async Task<StartedServer> StartServer()
 {
     CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
     {
         ["listen_urls"] = new[] { "http://127.0.0.1:0" },
         ["files"] = new Dictionary<string, string> { ["report.csv"] = report },
     });
-    JsonElement s = started.StructuredContent!.Value;
-    return (s.GetProperty("server_id").GetString()!, s.GetProperty("bound_urls")[0].GetString()!);
+    JsonElement startedServer = started.StructuredContent!.Value;
+    string serverId = startedServer.GetProperty("server_id").GetString()!;
+    string boundUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
+    return new StartedServer(serverId, boundUrl);
+}
+
+async Task<JsonElement[]> ChunksOfLastExchange(string serverId)
+{
+    CallToolResult got = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["scheme"] = "http",
+    });
+    JsonElement lastExchange = got.StructuredContent!.Value
+        .GetProperty("exchanges")
+        .EnumerateArray()
+        .Last();
+    return lastExchange
+        .GetProperty("chunks")
+        .EnumerateArray()
+        .ToArray();
+}
+
+IEnumerable<string?> DataOf(JsonElement[] chunks, string direction)
+{
+    return chunks
+        .Where(chunk => chunk.GetProperty("direction").GetString() == direction)
+        .Select(chunk => chunk.GetProperty("data").GetString());
+}
+
+// The request head is the first chunk received, up to the blank line that ends it.
+string[] HeadLinesOf(JsonElement[] chunks)
+{
+    string head = DataOf(chunks, "received").First()!;
+    int headEnd = head.IndexOf("\r\n\r\n", StringComparison.Ordinal);
+    return head[..headEnd].Split("\r\n");
+}
+
+List<string> WithoutHost(IEnumerable<string> lines)
+{
+    return lines
+        .Where(line => !line.StartsWith("Host:", StringComparison.OrdinalIgnoreCase))
+        .ToList();
 }
 
 // The request again: the method, the target and each header but Host, with -H, on the fresh server.
-Task<string> Replay(List<string> with)
+Task<string> Replay(List<string> headers)
 {
-    List<string> argv = requestLine[0] == "GET" ? [] : ["-X", requestLine[0]];
-    foreach (string h in with)
+    string method = requestLine[0];
+    string target = requestLine[1];
+    List<string> curlArguments = method == "GET" ? [] : ["-X", method];
+    foreach (string header in headers)
     {
-        argv.AddRange(["-H", h]);
+        curlArguments.AddRange(["-H", header]);
     }
 
-    argv.Add(freshUrl.TrimEnd('/') + requestLine[1]);
-    return Curl([.. argv]);
+    curlArguments.Add(freshServer.Url.TrimEnd('/') + target);
+    return Curl([.. curlArguments]);
 }
 
 // The curl tool: the status and the bytes received.
-async Task<string> Curl(string[] argv)
+async Task<string> Curl(string[] curlArguments)
 {
+    string[] reportingArguments = ["-s", "-S", "--max-time", "10", "-o", "body.out", "-w", "%{http_code} %{size_download} bytes"];
     CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
-        ["args"] = new[] { "-s", "-S", "--max-time", "10", "-o", "body.out", "-w", "%{http_code} %{size_download} bytes" }.Concat(argv).ToArray(),
+        ["args"] = reportingArguments.Concat(curlArguments).ToArray(),
     });
-    using JsonDocument doc = JsonDocument.Parse(ran.Content.OfType<TextContentBlock>().Single().Text);
-    return doc.RootElement.GetProperty("standardOutput").GetProperty("content").GetString()!.Trim();
+    string answerText = ran.Content.OfType<TextContentBlock>().Single().Text;
+    using JsonDocument answer = JsonDocument.Parse(answerText);
+    return answer.RootElement.GetProperty("standardOutput").GetProperty("content").GetString()!.Trim();
 }
+
+// A server started with start_server: its server_id and its bound URL.
+record StartedServer(string Id, string Url);

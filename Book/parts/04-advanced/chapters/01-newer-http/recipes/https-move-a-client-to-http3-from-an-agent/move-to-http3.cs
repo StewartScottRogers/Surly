@@ -11,67 +11,113 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string mode = args.Length > 0 ? args[0] : "";
+string scenario = args.Length > 0 ? args[0] : "";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // surl-mcp: HTTPS with the certificate and key from setup, and HTTP/3 beside it.
-JsonElement server = (await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "https://127.0.0.1:0" },
     ["arguments"] = new[] { "--cert", "server.pem", "--key", "server.key", "--http3" },
     ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" },
-})).StructuredContent!.Value;
-string serverId = server.GetProperty("server_id").GetString()!;
-string url = server.GetProperty("bound_urls")[0].GetString()! + "hello.txt";
+});
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string url = startedServer.GetProperty("bound_urls")[0].GetString()! + "hello.txt";
 
 // First request: nothing known yet, so TCP; curl writes the answer's Alt-Svc to alt-svc.txt.
 File.Delete("alt-svc.txt");
-await Fetch("first", []);
-string saved = File.ReadLines("alt-svc.txt").Single(line => !line.StartsWith('#'));
-string[] f = saved.Split(' ');
-Console.WriteLine($"saved: {f[0]} {f[1]} to {f[3]} {f[4]} on {(f[2] == f[5] ? "the same port" : "another port")}");
+await FetchAndReport("first", []);
+PrintSavedAltSvcEntry();
 
 // Second request: curl reads the entry before it connects. --happy-eyeballs-timeout-ms holds TCP
 // back 4 s while QUIC finishes its handshake.
-await Fetch("second", mode switch { "none" => [], "http1.1" => ["--http1.1"], _ => ["--http3"] });
+await FetchAndReport("second", SecondRequestVersionOptions());
 return 0;
 
-async Task Fetch(string which, string[] version)
+async Task<McpClient> StartHost(string command, string rootVariable)
 {
-    CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?>
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
-        ["args"] = version.Concat(new[]
-        {
-            "--alt-svc", "alt-svc.txt", "--happy-eyeballs-timeout-ms", "4000", "--cacert", "server.pem",
-            "-s", "-o", "hello.txt", "-w", "HTTP/%{http_version}, Alt-Svc [%header{alt-svc}]", url,
-        }).ToArray(),
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
     });
-    JsonElement answer = JsonDocument.Parse(ran.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-    Console.WriteLine($"{which}: exit {answer.GetProperty("exitCode")}, {answer.GetProperty("standardOutput").GetProperty("content").GetString()}");
+    return await McpClient.CreateAsync(transport);
+}
 
-    // surl-mcp's get_exchanges: a QUIC exchange records bytes per stream, with a stream_id; TCP has none.
-    // The record can trail curl's answer by a moment, so after an HTTP/3 answer ask again until it is
-    // there, for at most 10 s.
-    bool h3 = answer.GetProperty("standardOutput").GetProperty("content").GetString()!.StartsWith("HTTP/3");
-    bool quic = false;
-    for (DateTime deadline = DateTime.UtcNow.AddSeconds(10); ; await Task.Delay(100))
+string[] SecondRequestVersionOptions() => scenario switch
+{
+    "none" => [],
+    "http1.1" => ["--http1.1"],
+    _ => ["--http3"],
+};
+
+void PrintSavedAltSvcEntry()
+{
+    string savedEntry = File.ReadLines("alt-svc.txt").Single(line => !line.StartsWith('#'));
+    string[] fields = savedEntry.Split(' ');
+    string sourceAlpn = fields[0];
+    string sourceHost = fields[1];
+    string sourcePort = fields[2];
+    string destinationAlpn = fields[3];
+    string destinationHost = fields[4];
+    string destinationPort = fields[5];
+    string whichPort = sourcePort == destinationPort ? "the same port" : "another port";
+    Console.WriteLine($"saved: {sourceAlpn} {sourceHost} to {destinationAlpn} {destinationHost} on {whichPort}");
+}
+
+async Task FetchAndReport(string whichRequest, string[] versionOptions)
+{
+    string[] commandLine =
+    [
+        .. versionOptions,
+        "--alt-svc", "alt-svc.txt", "--happy-eyeballs-timeout-ms", "4000", "--cacert", "server.pem",
+        "-s", "-o", "hello.txt", "-w", "HTTP/%{http_version}, Alt-Svc [%header{alt-svc}]", url,
+    ];
+    CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = commandLine });
+    string answerText = ran.Content.OfType<TextContentBlock>().Single().Text;
+    JsonElement answer = JsonDocument.Parse(answerText).RootElement;
+    string writtenOut = answer.GetProperty("standardOutput").GetProperty("content").GetString()!;
+    Console.WriteLine($"{whichRequest}: exit {answer.GetProperty("exitCode")}, {writtenOut}");
+
+    bool didAnswerOverHttp3 = writtenOut.StartsWith("HTTP/3");
+    bool didServerSeeQuic = await DidServerSeeQuic(didAnswerOverHttp3);
+    Console.WriteLine($"{whichRequest}: the server saw {(didServerSeeQuic ? "QUIC" : "TCP")}");
+}
+
+// surl-mcp's get_exchanges: a QUIC exchange records bytes per stream, with a stream_id; TCP has none.
+// The record can trail curl's answer by a moment, so after an HTTP/3 answer ask again until it is
+// there, for at most 10 s.
+async Task<bool> DidServerSeeQuic(bool didAnswerOverHttp3)
+{
+    DateTime deadline = DateTime.UtcNow.AddSeconds(10);
+    while (true)
     {
-        JsonElement seen = (await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = serverId })).StructuredContent!.Value;
-        JsonElement newest = seen.GetProperty("exchanges").EnumerateArray().Last();
-        quic = newest.GetProperty("chunks").EnumerateArray().Any(c => c.TryGetProperty("stream_id", out _));
-        if (quic || !h3 || DateTime.UtcNow >= deadline) break;
+        bool isNewestExchangeQuic = await IsNewestExchangeQuic();
+        bool shouldStopLooking = isNewestExchangeQuic || !didAnswerOverHttp3 || DateTime.UtcNow >= deadline;
+        if (shouldStopLooking)
+        {
+            return isNewestExchangeQuic;
+        }
+
+        await Task.Delay(100);
     }
-    Console.WriteLine($"{which}: the server saw {(quic ? "QUIC" : "TCP")}");
+}
+
+async Task<bool> IsNewestExchangeQuic()
+{
+    CallToolResult exchanges = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = serverId });
+    JsonElement newestExchange = exchanges.StructuredContent!.Value
+        .GetProperty("exchanges")
+        .EnumerateArray()
+        .Last();
+    return newestExchange
+        .GetProperty("chunks")
+        .EnumerateArray()
+        .Any(chunk => chunk.TryGetProperty("stream_id", out _));
 }

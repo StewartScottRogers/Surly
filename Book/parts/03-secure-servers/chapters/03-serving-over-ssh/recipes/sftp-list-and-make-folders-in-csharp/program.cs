@@ -12,35 +12,35 @@ using Surl.Api;
 await using CurlClient client = CurlClient.Create();
 
 // 1. Listings and folders on.
-await using SurlServer main = await Start(listDirectories: true, allowUploads: true);
-await Run("list", main, "/");
-await Run("mkdir /reports", main, "/", "mkdir /reports");
-await Run("list again", main, "/");
-await Run("mkdir /reports", main, "/", "mkdir /reports");
-await Run("mkdir /reports/2026", main, "/reports/", "mkdir /reports/2026");
-await Run("-mkdir /archive", main, "/", "-mkdir /archive");
-await Run("list last", main, "/");
+await using SurlServer main = await StartServerAsync(shouldListDirectories: true, shouldAllowUploads: true);
+await ListFolderAsync(client, "list", main, "/");
+await ListFolderAsync(client, "mkdir /reports", main, "/", "mkdir /reports");
+await ListFolderAsync(client, "list again", main, "/");
+await ListFolderAsync(client, "mkdir /reports", main, "/", "mkdir /reports");
+await ListFolderAsync(client, "mkdir /reports/2026", main, "/reports/", "mkdir /reports/2026");
+await ListFolderAsync(client, "-mkdir /archive", main, "/", "-mkdir /archive");
+await ListFolderAsync(client, "list last", main, "/");
 
 // 2. Listings on, folders off.
-await using SurlServer listingOnly = await Start(listDirectories: true, allowUploads: false);
-await Run("listing-only list", listingOnly, "/");
-await Run("listing-only mkdir", listingOnly, "/", "mkdir /reports");
+await using SurlServer listingOnly = await StartServerAsync(shouldListDirectories: true, shouldAllowUploads: false);
+await ListFolderAsync(client, "listing-only list", listingOnly, "/");
+await ListFolderAsync(client, "listing-only mkdir", listingOnly, "/", "mkdir /reports");
 
 // 3. Neither.
-await using SurlServer closed = await Start(listDirectories: false, allowUploads: false);
-await Run("closed list", closed, "/");
+await using SurlServer closed = await StartServerAsync(shouldListDirectories: false, shouldAllowUploads: false);
+await ListFolderAsync(client, "closed list", closed, "/");
 return 0;
 
 // A server on a free port with a throwaway host key, one account and one file in memory.
-static async Task<SurlServer> Start(bool listDirectories, bool allowUploads)
+static async Task<SurlServer> StartServerAsync(bool shouldListDirectories, bool shouldAllowUploads)
 {
     var options = new SurlServerOptions
     {
         ListenUrls = { "sftp://127.0.0.1:0" },
         ThrowawayHostKey = true,
         Accounts = { new SurlAccount("alice", "s3cret") },
-        ListDirectories = listDirectories,
-        AllowUploads = allowUploads,
+        ListDirectories = shouldListDirectories,
+        AllowUploads = shouldAllowUploads,
     };
     options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
     return await SurlServer.StartAsync(options);
@@ -48,28 +48,43 @@ static async Task<SurlServer> Start(bool listDirectories, bool allowUploads)
 
 // One transfer: the folder at path is listed, after the quote command if there is one. VerifyPeer off is
 // curl -k, which skips the check of the throwaway host key.
-async Task Run(string label, SurlServer server, string path, string? quote = null)
+static async Task ListFolderAsync(CurlClient client, string label, SurlServer server, string path, string? quoteCommand = null)
+{
+    CurlRequest request = BuildListingRequest(server, path, quoteCommand);
+    try
+    {
+        CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+        await using Stream body = response.Body;
+        string listing = await new StreamReader(body).ReadToEndAsync();
+        Console.WriteLine($"{label}: [{ReadNames(listing)}]");
+    }
+    catch (CurlException failure)
+    {
+        Console.WriteLine($"{label}: CurlException {(int)failure.Code} {failure.Code}");
+    }
+}
+
+static CurlRequest BuildListingRequest(SurlServer server, string path, string? quoteCommand)
 {
     var request = new CurlRequest(HttpMethod.Get, server.BoundUrl + path.TrimStart('/'))
     {
         Authentication = new CurlAuthenticationOptions { UserName = "alice", Password = "s3cret" },
         Tls = new CurlTlsOptions { Origin = new CurlTlsPeerOptions { VerifyPeer = false } },
     };
-    if (quote is not null)
+    if (quoteCommand is null)
     {
-        request = request with { Ftp = new CurlFtpOptions { Quote = [quote] } };
+        return request;
     }
 
-    try
-    {
-        CurlResponse response = await client.SendAsync(request, CancellationToken.None);
-        await using Stream body = response.Body;
-        string listing = await new StreamReader(body).ReadToEndAsync();
-        string names = string.Join(" ", listing.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.TrimEnd('\r').Split(' ')[^1]));
-        Console.WriteLine($"{label}: [{names}]");
-    }
-    catch (CurlException failure)
-    {
-        Console.WriteLine($"{label}: CurlException {(int)failure.Code} {failure.Code}");
-    }
+    return request with { Ftp = new CurlFtpOptions { Quote = [quoteCommand] } };
+}
+
+// The listing is in the style of ls -l: the name is the last word of each line.
+static string ReadNames(string listing)
+{
+    IEnumerable<string> names = listing
+        .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+        .Select(line => line.TrimEnd('\r'))
+        .Select(line => line.Split(' ')[^1]);
+    return string.Join(" ", names);
 }

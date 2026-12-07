@@ -5,6 +5,7 @@
 #:package Surly.Surl.Api@0.1.17
 #:package Surly.Curl.Api@0.4.0-preview.13
 
+using System.Text;
 using Curl.Api;
 using Curl.Api.Errors;
 using Curl.Api.Options.Authentication;
@@ -30,66 +31,105 @@ var options = new SurlServerOptions
     AuthenticationMethods = ["ntlmv1"],
     AllowUploads = mode != "no-uploads",
 };
-if (mode == "group")
-{
-    options.Groups.Add("editors=writer");
-    options.ShareAccess.Add("reports=reader:r,@editors:rw");
-}
-else
-{
-    options.ShareAccess.Add("reports=reader:r,writer:rw");
-}
+GrantAccessToReports(options, mode);
 
-await using var server = await SurlServer.StartAsync(options);
-string smb = server.BoundUrls[0].ToString();
+await using SurlServer server = await SurlServer.StartAsync(options);
+string smbUrl = server.BoundUrls[0].ToString();
 
 await using CurlClient client = CurlClient.Create();
 
 if (mode == "grants")
 {
-    Console.WriteLine($"writer uploads: {await Send("writer", "wr1te", "reports/new.txt", "q2 numbers\n")}");
-    Console.WriteLine($"on disk: {OnDisk(reports, "new.txt")}");
-    Console.WriteLine($"reader reads: {await Send("reader", "r3ad", "reports/q1.txt")}");
-    Console.WriteLine($"reader reads new: {await Send("reader", "r3ad", "reports/new.txt")}");
-    Console.WriteLine($"reader uploads: {await Send("reader", "r3ad", "reports/draft.txt", "unfinished\n")}");
-    Console.WriteLine($"on disk: {OnDisk(reports, "draft.txt")}");
-    Console.WriteLine($"carol reads: {await Send("carol", "c4rol", "reports/q1.txt")}");
-    Console.WriteLine($"carol uploads: {await Send("carol", "c4rol", "reports/carol.txt", "x\n")}");
-    Console.WriteLine($"carol reads other: {await Send("carol", "c4rol", "other/o.txt")}");
-    Console.WriteLine($"carol uploads other: {await Send("carol", "c4rol", "other/draft.txt", "unfinished\n")}");
-    Console.WriteLine($"on disk: {OnDisk(other, "draft.txt")}");
-    Console.WriteLine($"wrong password: {await Send("writer", "wrong", "reports/q1.txt")}");
-}
-else
-{
-    Console.WriteLine($"writer uploads: {await Send("writer", "wr1te", "reports/new.txt", "q2 numbers\n")}");
-    Console.WriteLine($"reader uploads: {await Send("reader", "r3ad", "reports/draft.txt", "unfinished\n")}");
-    Console.WriteLine($"reader reads: {await Send("reader", "r3ad", "reports/q1.txt")}");
+    await TryEveryGrantAsync();
+    return 0;
 }
 
+await TryWriterAndReaderAsync();
 return 0;
 
-static string OnDisk(string folder, string name) =>
-    File.Exists(Path.Combine(folder, name)) ? File.ReadAllText(Path.Combine(folder, name)).Trim() : "no file";
-
-// One request as one account: a body makes it an upload. The answer is the body read back, "stored"
-// for an upload that threw nothing (SMB has no status), or the CurlException's code.
-async Task<string> Send(string user, string password, string path, string? body = null)
+async Task TryEveryGrantAsync()
 {
-    var request = new CurlRequest(body is null ? HttpMethod.Get : HttpMethod.Put, smb + path)
-    {
-        Authentication = new CurlAuthenticationOptions { UserName = user, Password = password },
-    };
-    if (body is not null) request = request with { Body = System.Text.Encoding.UTF8.GetBytes(body) };
+    Console.WriteLine($"writer uploads: {await TryAsAccountAsync("writer", "wr1te", "reports/new.txt", "q2 numbers\n")}");
+    Console.WriteLine($"on disk: {DescribeFileOnDisk(reports, "new.txt")}");
+    Console.WriteLine($"reader reads: {await TryAsAccountAsync("reader", "r3ad", "reports/q1.txt")}");
+    Console.WriteLine($"reader reads new: {await TryAsAccountAsync("reader", "r3ad", "reports/new.txt")}");
+    Console.WriteLine($"reader uploads: {await TryAsAccountAsync("reader", "r3ad", "reports/draft.txt", "unfinished\n")}");
+    Console.WriteLine($"on disk: {DescribeFileOnDisk(reports, "draft.txt")}");
+    Console.WriteLine($"carol reads: {await TryAsAccountAsync("carol", "c4rol", "reports/q1.txt")}");
+    Console.WriteLine($"carol uploads: {await TryAsAccountAsync("carol", "c4rol", "reports/carol.txt", "x\n")}");
+    Console.WriteLine($"carol reads other: {await TryAsAccountAsync("carol", "c4rol", "other/o.txt")}");
+    Console.WriteLine($"carol uploads other: {await TryAsAccountAsync("carol", "c4rol", "other/draft.txt", "unfinished\n")}");
+    Console.WriteLine($"on disk: {DescribeFileOnDisk(other, "draft.txt")}");
+    Console.WriteLine($"wrong password: {await TryAsAccountAsync("writer", "wrong", "reports/q1.txt")}");
+}
+
+async Task TryWriterAndReaderAsync()
+{
+    Console.WriteLine($"writer uploads: {await TryAsAccountAsync("writer", "wr1te", "reports/new.txt", "q2 numbers\n")}");
+    Console.WriteLine($"reader uploads: {await TryAsAccountAsync("reader", "r3ad", "reports/draft.txt", "unfinished\n")}");
+    Console.WriteLine($"reader reads: {await TryAsAccountAsync("reader", "r3ad", "reports/q1.txt")}");
+}
+
+// One request as one account: text to upload makes it an upload. The answer is the body read back, "stored"
+// for an upload that threw nothing (SMB has no status), or the CurlException's code.
+async Task<string> TryAsAccountAsync(string user, string password, string path, string? uploadText = null)
+{
+    bool isUpload = uploadText is not null;
+    CurlRequest request = BuildRequest(smbUrl + path, user, password, uploadText);
     try
     {
-        CurlResponse response = await client.SendAsync(request, CancellationToken.None);
-        await using Stream stream = response.Body;
-        string text = (await new StreamReader(stream).ReadToEndAsync()).Trim();
-        return body is null ? text : "stored";
+        string answerText = await ReadBodyAsync(client, request);
+        return isUpload ? "stored" : answerText.Trim();
     }
     catch (CurlException failure)
     {
         return $"CurlException {(int)failure.Code} {failure.Code}";
     }
+}
+
+// The group run grants rw to the group editors, which holds writer; the others grant it to writer by name.
+static void GrantAccessToReports(SurlServerOptions options, string mode)
+{
+    bool isWriteGrantedToGroup = mode == "group";
+    if (isWriteGrantedToGroup)
+    {
+        options.Groups.Add("editors=writer");
+        options.ShareAccess.Add("reports=reader:r,@editors:rw");
+        return;
+    }
+
+    options.ShareAccess.Add("reports=reader:r,writer:rw");
+}
+
+static CurlRequest BuildRequest(string url, string user, string password, string? uploadText)
+{
+    HttpMethod method = uploadText is null ? HttpMethod.Get : HttpMethod.Put;
+    var request = new CurlRequest(method, url)
+    {
+        Authentication = new CurlAuthenticationOptions { UserName = user, Password = password },
+    };
+    if (uploadText is null)
+    {
+        return request;
+    }
+
+    return request with { Body = Encoding.UTF8.GetBytes(uploadText) };
+}
+
+static async Task<string> ReadBodyAsync(CurlClient client, CurlRequest request)
+{
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+    await using Stream body = response.Body;
+    return await new StreamReader(body).ReadToEndAsync();
+}
+
+static string DescribeFileOnDisk(string folder, string fileName)
+{
+    string filePath = Path.Combine(folder, fileName);
+    if (!File.Exists(filePath))
+    {
+        return "no file";
+    }
+
+    return File.ReadAllText(filePath).Trim();
 }

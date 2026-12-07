@@ -13,16 +13,13 @@ using Surl.Protocol.Abstractions;
 
 string scenario = args.Length > 0 ? args[0] : "fetch";
 
-// Which certificate file the server sends, and the key for the leaf at its head.
-(string cert, string key) = scenario switch
+(string certificateFile, string keyFile) = CertificateAndKeyFor(scenario);
+var options = new SurlServerOptions
 {
-    "leaf-only" => ("leaf2.pem", "leaf2.key"),
-    "root-in-the-file" => ("full.pem", "leaf.key"),
-    "leaf-first" => ("reversed.pem", "leaf.key"),
-    "key-match" => ("chain.pem", "inter.key"),
-    _ => ("chain.pem", "leaf.key"),
+    ListenUrls = { "https://127.0.0.1:0" },
+    CertificateFile = certificateFile,
+    KeyFile = keyFile,
 };
-var options = new SurlServerOptions { ListenUrls = { "https://127.0.0.1:0" }, CertificateFile = cert, KeyFile = key };
 options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
 
 SurlServer server;
@@ -30,33 +27,61 @@ try
 {
     server = await SurlServer.StartAsync(options);
 }
-catch (SurlServerStartException e)
+catch (SurlServerStartException refusal)
 {
     // A certificate file the server cannot use stops the start, as it stops surl: exit 58.
-    Console.WriteLine($"start refused: {e.ExitCode} ({(int)e.ExitCode})");
-    Console.WriteLine(e.Message.StartsWith("(58) Could not load the server certificate: "));
+    Console.WriteLine($"start refused: {refusal.ExitCode} ({(int)refusal.ExitCode})");
+    bool isCertificateLoadFailure = refusal.Message.StartsWith("(58) Could not load the server certificate: ");
+    Console.WriteLine(isCertificateLoadFailure);
     return 0;
 }
 
-await using (server)
+await using SurlServer _ = server;
+
+// The client trusts the root alone, or nothing. NoRevoke is curl's --ssl-no-revoke: the test
+// certificates carry no revocation address, which Windows' Schannel would otherwise insist on.
+var peer = new CurlTlsPeerOptions
 {
-    // The client trusts the root alone, or nothing. NoRevoke is curl's --ssl-no-revoke: the test
-    // certificates carry no revocation address, which Windows' Schannel would otherwise insist on.
-    // No trust is a null blob, not an empty one: an empty blob is a CA bundle holding nothing,
-    // which the OpenSSL build (Linux, macOS) refuses with SslCacertBadfile, 77.
-    ReadOnlyMemory<byte>? root = scenario == "no-trust" ? null : new ReadOnlyMemory<byte>(File.ReadAllBytes("root.pem"));
-    var peer = new CurlTlsPeerOptions { SslOptions = SslOptions.NoRevoke, CertificateAuthorityBlob = root };
-    await using CurlClient client = CurlClient.Create(new CurlClientOptions { Tls = new CurlTlsOptions { Origin = peer } });
-    try
-    {
-        CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}hello.txt"), CancellationToken.None);
-        await using Stream body = response.Body;
-        Console.WriteLine((int)response.StatusCode);
-        Console.Write(await new StreamReader(body).ReadToEndAsync());
-    }
-    catch (CurlException e)
-    {
-        Console.WriteLine($"verification failed: {e.Code} ({(int)e.Code})");
-    }
+    SslOptions = SslOptions.NoRevoke,
+    CertificateAuthorityBlob = TrustedRootFor(scenario),
+};
+await using CurlClient client = CurlClient.Create(new CurlClientOptions { Tls = new CurlTlsOptions { Origin = peer } });
+try
+{
+    var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}hello.txt");
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+    await using Stream body = response.Body;
+    Console.WriteLine((int)response.StatusCode);
+    Console.Write(await new StreamReader(body).ReadToEndAsync());
 }
+catch (CurlException failure)
+{
+    Console.WriteLine($"verification failed: {failure.Code} ({(int)failure.Code})");
+}
+
 return 0;
+
+// Which certificate file the server sends, and the key for the leaf at its head.
+static (string CertificateFile, string KeyFile) CertificateAndKeyFor(string scenario)
+{
+    return scenario switch
+    {
+        "leaf-only" => ("leaf2.pem", "leaf2.key"),
+        "root-in-the-file" => ("full.pem", "leaf.key"),
+        "leaf-first" => ("reversed.pem", "leaf.key"),
+        "key-match" => ("chain.pem", "inter.key"),
+        _ => ("chain.pem", "leaf.key"),
+    };
+}
+
+// No trust is a null blob, not an empty one: an empty blob is a CA bundle holding nothing,
+// which the OpenSSL build (Linux, macOS) refuses with SslCacertBadfile, 77.
+static ReadOnlyMemory<byte>? TrustedRootFor(string scenario)
+{
+    if (scenario == "no-trust")
+    {
+        return null;
+    }
+
+    return new ReadOnlyMemory<byte>(File.ReadAllBytes("root.pem"));
+}

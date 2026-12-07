@@ -13,66 +13,86 @@ using Curl.Api;
 using Curl.Api.Errors;
 using Surl.Api;
 
-var alice = new CurlAuthenticationOptions { UserName = "alice", Password = "secret" };
-var wrong = new CurlAuthenticationOptions { UserName = "alice", Password = "wrong" };
-var skipVerification = new CurlTlsOptions { Origin = new CurlTlsPeerOptions { VerifyPeer = false, VerifyHost = false } };
+var aliceLogin = new CurlAuthenticationOptions { UserName = "alice", Password = "secret" };
+var wrongPasswordLogin = new CurlAuthenticationOptions { UserName = "alice", Password = "wrong" };
+var skipVerification = new CurlTlsOptions
+{
+    Origin = new CurlTlsPeerOptions { VerifyPeer = false, VerifyHost = false },
+};
 
 await using CurlClient client = CurlClient.Create();
 
+await TryToStartWithoutCertificateAsync();
+await FetchFromSelfSignedServerAsync();
+await FetchFromServerWithOwnCertificateAsync();
+return 0;
+
 // An https listen URL needs a certificate; with none, the server refuses to start.
-try
+static async Task TryToStartWithoutCertificateAsync()
 {
-    await SurlServer.StartAsync(new SurlServerOptions { ListenUrls = { "https://127.0.0.1:0" } });
-}
-catch (SurlServerStartException refused)
-{
-    Console.WriteLine($"no certificate: {refused.Lines[0]}");
+    try
+    {
+        await SurlServer.StartAsync(new SurlServerOptions { ListenUrls = { "https://127.0.0.1:0" } });
+    }
+    catch (SurlServerStartException refused)
+    {
+        Console.WriteLine($"no certificate: {refused.Lines[0]}");
+    }
 }
 
 // 1. A throwaway certificate and one account.
-var options = new SurlServerOptions
+async Task FetchFromSelfSignedServerAsync()
 {
-    ListenUrls = { "https://127.0.0.1:0" },
-    SelfSigned = true,
-    Accounts = { new SurlAccount("alice", "secret") },
-};
-options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
-await using (var server = await SurlServer.StartAsync(options))
-{
-    string https = $"{server.BoundUrl}hello.txt";
+    var options = new SurlServerOptions
+    {
+        ListenUrls = { "https://127.0.0.1:0" },
+        SelfSigned = true,
+        Accounts = { new SurlAccount("alice", "secret") },
+    };
+    options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
+
+    await using SurlServer server = await SurlServer.StartAsync(options);
+    string helloUrl = $"{server.BoundUrl}hello.txt";
     Console.WriteLine($"self-signed: {server.BoundUrl}");
-    await Fetch("verified, alice", https, alice, tls: null);
-    await Fetch("unverified, no login", https, login: null, skipVerification);
-    await Fetch("unverified, wrong password", https, wrong, skipVerification);
-    await Fetch("unverified, alice", https, alice, skipVerification);
+    await FetchAsync("verified, alice", helloUrl, aliceLogin, tls: null);
+    await FetchAsync("unverified, no login", helloUrl, login: null, skipVerification);
+    await FetchAsync("unverified, wrong password", helloUrl, wrongPasswordLogin, skipVerification);
+    await FetchAsync("unverified, alice", helloUrl, aliceLogin, skipVerification);
 }
 
 // 2. A certificate the program makes, given to the server as files and to the client as trusted.
-DirectoryInfo dir = Directory.CreateTempSubdirectory();
-string certificatePem = MakeCertificate(Path.Combine(dir.FullName, "server.pem"), Path.Combine(dir.FullName, "server.key"));
-var own = new SurlServerOptions
+async Task FetchFromServerWithOwnCertificateAsync()
 {
-    ListenUrls = { "https://127.0.0.1:0" },
-    CertificateFile = Path.Combine(dir.FullName, "server.pem"),
-    KeyFile = Path.Combine(dir.FullName, "server.key"),
-    Accounts = { new SurlAccount("alice", "secret") },
-};
-own.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
-await using (var server = await SurlServer.StartAsync(own))
-{
-    Console.WriteLine($"own certificate: {server.BoundUrl}");
-    var trust = new CurlTlsOptions
+    DirectoryInfo certificateFolder = Directory.CreateTempSubdirectory();
+    string certificateFile = Path.Combine(certificateFolder.FullName, "server.pem");
+    string keyFile = Path.Combine(certificateFolder.FullName, "server.key");
+    string certificatePem = MakeCertificate(certificateFile, keyFile);
+
+    var options = new SurlServerOptions
     {
-        Origin = new CurlTlsPeerOptions { CertificateAuthorityBlob = Encoding.ASCII.GetBytes(certificatePem) },
+        ListenUrls = { "https://127.0.0.1:0" },
+        CertificateFile = certificateFile,
+        KeyFile = keyFile,
+        Accounts = { new SurlAccount("alice", "secret") },
     };
-    await Fetch("trusted, alice", $"{server.BoundUrl}hello.txt", alice, trust);
+    options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
+
+    await using (SurlServer server = await SurlServer.StartAsync(options))
+    {
+        string helloUrl = $"{server.BoundUrl}hello.txt";
+        Console.WriteLine($"own certificate: {server.BoundUrl}");
+        var trustOwnCertificate = new CurlTlsOptions
+        {
+            Origin = new CurlTlsPeerOptions { CertificateAuthorityBlob = Encoding.ASCII.GetBytes(certificatePem) },
+        };
+        await FetchAsync("trusted, alice", helloUrl, aliceLogin, trustOwnCertificate);
+    }
+
+    certificateFolder.Delete(recursive: true);
 }
 
-dir.Delete(recursive: true);
-return 0;
-
 // One GET; prints the status and the body, or the curl error code the client threw.
-async Task Fetch(string label, string url, CurlAuthenticationOptions? login, CurlTlsOptions? tls)
+async Task FetchAsync(string label, string url, CurlAuthenticationOptions? login, CurlTlsOptions? tls)
 {
     var request = new CurlRequest(HttpMethod.Get, url);
     if (login is not null)
@@ -89,12 +109,14 @@ async Task Fetch(string label, string url, CurlAuthenticationOptions? login, Cur
     {
         CurlResponse response = await client.SendAsync(request, CancellationToken.None);
         await using Stream body = response.Body;
-        string text = await new StreamReader(body).ReadToEndAsync();
-        Console.WriteLine($"{label}: {response.StatusCode} {text}".TrimEnd());
+        var bodyReader = new StreamReader(body);
+        string bodyText = await bodyReader.ReadToEndAsync();
+        Console.WriteLine($"{label}: {response.StatusCode} {bodyText}".TrimEnd());
     }
     catch (CurlException failure)
     {
-        Console.WriteLine($"{label}: CurlException {(int)failure.Code} {failure.Code}");
+        int curlErrorNumber = (int)failure.Code;
+        Console.WriteLine($"{label}: CurlException {curlErrorNumber} {failure.Code}");
     }
 }
 
@@ -103,12 +125,17 @@ static string MakeCertificate(string certificateFile, string keyFile)
 {
     using RSA key = RSA.Create(2048);
     var request = new CertificateRequest("CN=127.0.0.1", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-    var names = new SubjectAlternativeNameBuilder();
-    names.AddIpAddress(IPAddress.Loopback);
-    request.CertificateExtensions.Add(names.Build());
-    using X509Certificate2 certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddDays(30));
-    string pem = certificate.ExportCertificatePem() + "\n";
-    File.WriteAllText(certificateFile, pem);
+    var alternativeNames = new SubjectAlternativeNameBuilder();
+    alternativeNames.AddIpAddress(IPAddress.Loopback);
+    request.CertificateExtensions.Add(alternativeNames.Build());
+
+    // Five minutes back, so a clock a little behind the machine's still sees the certificate as valid.
+    DateTimeOffset validFrom = DateTimeOffset.UtcNow.AddMinutes(-5);
+    DateTimeOffset validUntil = DateTimeOffset.UtcNow.AddDays(30);
+    using X509Certificate2 certificate = request.CreateSelfSigned(validFrom, validUntil);
+
+    string certificatePem = certificate.ExportCertificatePem() + "\n";
+    File.WriteAllText(certificateFile, certificatePem);
     File.WriteAllText(keyFile, key.ExportPkcs8PrivateKeyPem() + "\n");
-    return pem;
+    return certificatePem;
 }

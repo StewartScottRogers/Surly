@@ -10,75 +10,88 @@
 #:package Surly.Curl.Api@0.4.0-preview.13
 
 using System.Diagnostics;
+using System.Text;
 using Curl.Api;
 using Curl.Api.Options.Http;
 using Surl.Api;
 using Surl.Protocol.Abstractions;
 
-string mode = args.Length > 0 ? args[0] : "";
+string scenario = args.Length > 0 ? args[0] : "";
+bool isSlowScenario = scenario == "slow";
 
 // The server: five small files in memory, every exchange recorded.
-var options = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" }, RecordExchanges = true };
-for (int i = 1; i <= 5; i++)
+var serverOptions = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" }, RecordExchanges = true };
+for (int fileNumber = 1; fileNumber <= 5; fileNumber++)
 {
-    options.Files[$"f{i}.txt"] = System.Text.Encoding.UTF8.GetBytes($"file {i}\n");
+    serverOptions.Files[$"f{fileNumber}.txt"] = Encoding.UTF8.GetBytes($"file {fileNumber}\n");
 }
 
 // Every request is held before it is answered, 1 s (2 s with slow), so the five are all in flight
 // together and none can find a connection another has finished with.
-options.Faults.Add(SurlFault.Delay(TimeSpan.FromSeconds(mode == "slow" ? 2 : 1)) with { Stage = FaultStage.Command });
+TimeSpan holdBeforeAnswering = TimeSpan.FromSeconds(isSlowScenario ? 2 : 1);
+serverOptions.Faults.Add(SurlFault.Delay(holdBeforeAnswering) with { Stage = FaultStage.Command });
 
-await using var server = await SurlServer.StartAsync(options);
+await using SurlServer server = await SurlServer.StartAsync(serverOptions);
 
-// The first Curl.Api request in a process pays a one-time set-up; pay it on a client of its own.
-await using (CurlClient warmUp = CurlClient.Create())
-{
-    CurlResponse first = await warmUp.SendAsync(new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}f1.txt"), CancellationToken.None);
-    await first.Body.DisposeAsync();
-}
-
-int before = server.Exchanges.Count;
+await WarmUpCurlApi();
+int exchangesBefore = server.Exchanges.Count;
 
 // The client: five requests started together on one CurlClient.
-var http = new CurlHttpOptions
+var httpOptions = new CurlHttpOptions
 {
-    HttpVersion = mode == "http1.1" ? HttpVersion.Http11 : HttpVersion.Http2PriorKnowledge,
-    PipeWait = mode != "separate",
+    HttpVersion = scenario == "http1.1" ? HttpVersion.Http11 : HttpVersion.Http2PriorKnowledge,
+    PipeWait = scenario != "separate",
 };
 await using CurlClient client = CurlClient.Create();
-var clock = Stopwatch.StartNew();
-string[] lines = await Task.WhenAll(Enumerable.Range(1, 5).Select(Get));
-clock.Stop();
+Stopwatch togetherClock = Stopwatch.StartNew();
+string[] answerLines = await Task.WhenAll(Enumerable.Range(1, 5).Select(FetchFile));
+togetherClock.Stop();
 
-foreach (string line in lines)
+foreach (string answerLine in answerLines)
 {
-    Console.WriteLine(line);
+    Console.WriteLine(answerLine);
 }
 
 // One exchange is one connection the server accepted.
-Console.WriteLine($"connections: {server.Exchanges.Count - before}");
-if (mode == "slow")
+Console.WriteLine($"connections: {server.Exchanges.Count - exchangesBefore}");
+if (isSlowScenario)
 {
-    // The same five again, one after another: the comparison of the two runs is the proof, not a fixed bound.
-    var apart = Stopwatch.StartNew();
-    for (int i = 1; i <= 5; i++)
-    {
-        await Get(i);
-    }
-
-    apart.Stop();
-    Console.WriteLine($"took {(int)clock.Elapsed.TotalSeconds} s");
-    Console.WriteLine($"one after another: {(int)apart.Elapsed.TotalSeconds} s");
-    Console.WriteLine($"together took less: {(clock.Elapsed < apart.Elapsed ? "yes" : "no")}");
+    await CompareWithOneAfterAnother(togetherClock.Elapsed);
 }
 
 return 0;
 
-async Task<string> Get(int i)
+// The first Curl.Api request in a process pays a one-time set-up; pay it on a client of its own.
+async Task WarmUpCurlApi()
 {
-    var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}f{i}.txt") { Http = http };
+    await using CurlClient warmUpClient = CurlClient.Create();
+    var warmUpRequest = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}f1.txt");
+    CurlResponse warmUpResponse = await warmUpClient.SendAsync(warmUpRequest, CancellationToken.None);
+    await warmUpResponse.Body.DisposeAsync();
+}
+
+// The same five again, one after another: the comparison of the two runs is the proof, not a fixed bound.
+async Task CompareWithOneAfterAnother(TimeSpan togetherTime)
+{
+    Stopwatch oneAfterAnotherClock = Stopwatch.StartNew();
+    for (int fileNumber = 1; fileNumber <= 5; fileNumber++)
+    {
+        await FetchFile(fileNumber);
+    }
+
+    oneAfterAnotherClock.Stop();
+    TimeSpan oneAfterAnotherTime = oneAfterAnotherClock.Elapsed;
+    bool didTogetherTakeLess = togetherTime < oneAfterAnotherTime;
+    Console.WriteLine($"took {(int)togetherTime.TotalSeconds} s");
+    Console.WriteLine($"one after another: {(int)oneAfterAnotherTime.TotalSeconds} s");
+    Console.WriteLine($"together took less: {(didTogetherTakeLess ? "yes" : "no")}");
+}
+
+async Task<string> FetchFile(int fileNumber)
+{
+    var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}f{fileNumber}.txt") { Http = httpOptions };
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await using Stream body = response.Body;
-    string text = await new StreamReader(body).ReadToEndAsync();
-    return $"f{i}.txt: HTTP/{response.Version} {response.StatusCode} {text.TrimEnd()}";
+    string bodyText = await new StreamReader(body).ReadToEndAsync();
+    return $"f{fileNumber}.txt: HTTP/{response.Version} {response.StatusCode} {bodyText.TrimEnd()}";
 }

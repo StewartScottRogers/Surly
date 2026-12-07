@@ -23,7 +23,7 @@ include::.generated/solution.adoc[]
 
 Over `http://`, the program gets `403 Forbidden` for the right password, for a wrong one and for no login at all. The server does not look at a password it received in clear, so the wrong one is no more refused than the right one, and the request with no login is not invited to try, which is why that `403` carries no `WWW-Authenticate` header. The listener decides: one server, one account, and the password is accepted on the first address and refused on the second. For a test whose client cannot use TLS, `AllowPlaintextAuthentication` checks Basic over `http://` too; see <<http-refuse-a-password-in-clear>>.
 
-`Authentication` on a `CurlRequest` takes the user name and password as `CurlAuthenticationOptions`; with no method named, the client sends Basic, which is the point of the test. `Show` prints each `WWW-Authenticate` header the answer carries between brackets, so an answer that offers nothing prints `[]`.
+`Authentication` on a `CurlRequest` takes the user name and password as `CurlAuthenticationOptions`; with no method named, the client sends Basic, which is the point of the test. `ShowLoginAttempt` prints each `WWW-Authenticate` header the answer carries between brackets, so an answer that offers nothing prints `[]`.
 
 include::.generated/claims.adoc[]
 

@@ -12,78 +12,113 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string mode = args.Length > 0 ? args[0] : "";
+string scenario = args.Length > 0 ? args[0] : "";
+bool isSlowScenario = scenario == "slow";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // surl-mcp: five small files in memory; with slow, every request is held 2 s.
-var files = new Dictionary<string, string>();
-for (int i = 1; i <= 5; i++)
-{
-    files[$"f{i}.txt"] = $"file {i}\n";
-}
-
+Dictionary<string, string> files = FiveSmallFiles();
+string[] serverArguments = isSlowScenario ? ["--fault", "delay;stage=command;ms=2000"] : [];
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "http://127.0.0.1:0" },
     ["files"] = files,
-    ["arguments"] = mode == "slow" ? new[] { "--fault", "delay;stage=command;ms=2000" } : Array.Empty<string>(),
+    ["arguments"] = serverArguments,
 });
-JsonElement server = started.StructuredContent!.Value;
-string serverId = server.GetProperty("server_id").GetString()!;
-string urls = server.GetProperty("bound_urls")[0].GetString()! + "f[1-5].txt";
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string fiveFileUrls = startedServer.GetProperty("bound_urls")[0].GetString()! + "f[1-5].txt";
 
-if (mode == "slow")
+if (isSlowScenario)
 {
-    var took = new List<TimeSpan>();
-    foreach (bool parallel in new[] { true, false })
-    {
-        var clock = Stopwatch.StartNew();
-        await Fetch(parallel ? ["--http2-prior-knowledge", "-Z"] : ["--http2-prior-knowledge"]);
-        took.Add(clock.Elapsed);
-        Console.WriteLine($"{(parallel ? "with -Z" : "without -Z")}: {(int)clock.Elapsed.TotalSeconds} s");
-    }
-
-    // The comparison of the two runs is the proof, not a fixed bound: a loaded machine stretches both.
-    Console.WriteLine($"with -Z took less: {(took[0] < took[1] ? "yes" : "no")}");
-    Console.WriteLine($"connections: {await Connections()}");
+    await CompareParallelWithOneAfterAnother();
     return 0;
 }
 
 // curl-mcp's curl tool: one command line, five URLs from the glob; -w prints one line per transfer.
-JsonElement answer = await Fetch([mode == "http1.1" ? "--http1.1" : "--http2-prior-knowledge", "-Z", "-w", "%{http_version} %{num_connects}\n"]);
-string[] lines = answer.GetProperty("standardOutput").GetProperty("content").GetString()!
+string versionOption = scenario == "http1.1" ? "--http1.1" : "--http2-prior-knowledge";
+JsonElement answer = await FetchFiveFiles([versionOption, "-Z", "-w", "%{http_version} %{num_connects}\n"]);
+string[] transferLines = answer
+    .GetProperty("standardOutput")
+    .GetProperty("content")
+    .GetString()!
     .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+IEnumerable<string> httpVersions = transferLines
+    .Select(line => line.Split(' ')[0])
+    .Distinct();
+int transfersThatOpenedAConnection = transferLines.Count(line => line.EndsWith(" 1"));
+
 Console.WriteLine($"exitCode: {answer.GetProperty("exitCode")}");
-Console.WriteLine($"versions: {string.Join(" ", lines.Select(l => l.Split(' ')[0]).Distinct())}");
-Console.WriteLine($"transfers: {lines.Length}, that opened a connection: {lines.Count(l => l.EndsWith(" 1"))}");
-Console.WriteLine($"connections: {await Connections()}");
+Console.WriteLine($"versions: {string.Join(" ", httpVersions)}");
+Console.WriteLine($"transfers: {transferLines.Length}, that opened a connection: {transfersThatOpenedAConnection}");
+Console.WriteLine($"connections: {await ConnectionsTheServerAccepted()}");
 return 0;
 
-async Task<JsonElement> Fetch(string[] options)
+async Task<McpClient> StartHost(string command, string rootVariable)
 {
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+Dictionary<string, string> FiveSmallFiles()
+{
+    var smallFiles = new Dictionary<string, string>();
+    for (int fileNumber = 1; fileNumber <= 5; fileNumber++)
+    {
+        smallFiles[$"f{fileNumber}.txt"] = $"file {fileNumber}\n";
+    }
+
+    return smallFiles;
+}
+
+async Task CompareParallelWithOneAfterAnother()
+{
+    TimeSpan parallelTime = await TimeFiveFiles(["--http2-prior-knowledge", "-Z"]);
+    Console.WriteLine($"with -Z: {(int)parallelTime.TotalSeconds} s");
+
+    TimeSpan oneAfterAnotherTime = await TimeFiveFiles(["--http2-prior-knowledge"]);
+    Console.WriteLine($"without -Z: {(int)oneAfterAnotherTime.TotalSeconds} s");
+
+    // The comparison of the two runs is the proof, not a fixed bound: a loaded machine stretches both.
+    bool didParallelTakeLess = parallelTime < oneAfterAnotherTime;
+    Console.WriteLine($"with -Z took less: {(didParallelTakeLess ? "yes" : "no")}");
+    Console.WriteLine($"connections: {await ConnectionsTheServerAccepted()}");
+}
+
+async Task<TimeSpan> TimeFiveFiles(string[] options)
+{
+    Stopwatch clock = Stopwatch.StartNew();
+    await FetchFiveFiles(options);
+    return clock.Elapsed;
+}
+
+async Task<JsonElement> FetchFiveFiles(string[] options)
+{
+    string[] commandLine = [.. options, "-s", "-o", "got/f#1.txt", "--create-dirs", fiveFileUrls];
     CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
-        ["args"] = options.Concat(new[] { "-s", "-o", "got/f#1.txt", "--create-dirs", urls }).ToArray(),
+        ["args"] = commandLine,
     });
-    return JsonDocument.Parse(ran.Content.OfType<TextContentBlock>().Single().Text).RootElement.Clone();
+    string answerText = ran.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerText).RootElement.Clone();
 }
 
 // surl-mcp's list_servers: exchange_count is the connections the server has accepted.
-async Task<int> Connections()
+async Task<int> ConnectionsTheServerAccepted()
 {
     CallToolResult listed = await surl.CallToolAsync("list_servers", new Dictionary<string, object?>());
-    return listed.StructuredContent!.Value.GetProperty("servers").EnumerateArray()
-        .Single(s => s.GetProperty("server_id").GetString() == serverId).GetProperty("exchange_count").GetInt32();
+    JsonElement thisServer = listed.StructuredContent!.Value
+        .GetProperty("servers")
+        .EnumerateArray()
+        .Single(listedServer => listedServer.GetProperty("server_id").GetString() == serverId);
+    return thisServer.GetProperty("exchange_count").GetInt32();
 }

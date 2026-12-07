@@ -13,15 +13,7 @@ using Surl.Api;
 int cookieLength = args.Length > 0 ? int.Parse(args[0]) : 1200;
 string limit = args.Length > 1 ? args[1] : "1024";
 
-// The server: one file in memory. A null MaxRequestHeadBytes is surl's own limit.
-var options = new SurlServerOptions
-{
-    ListenUrls = { "http://127.0.0.1:0" },
-    MaxRequestHeadBytes = limit == "default" ? null : int.Parse(limit),
-};
-options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
-
-await using SurlServer server = await SurlServer.StartAsync(options);
+await using SurlServer server = await SurlServer.StartAsync(CreateServerOptions(limit));
 
 // The client: one GET whose Cookie header is session= and then that many x characters.
 await using CurlClient client = CurlClient.Create();
@@ -35,15 +27,38 @@ Console.WriteLine($"{response.StatusCode} {response.ReasonPhrase}");
 // A 431 is an answer, not an exception: read what came with it.
 await using Stream body = response.Body;
 string text = await new StreamReader(body).ReadToEndAsync();
-if (response.StatusCode == 200)
+bool isServed = response.StatusCode == 200;
+if (isServed)
 {
     Console.Write(text);
 }
 else
 {
-    string connection = response.Headers.FirstOrDefault(h => h.Key.Equals("Connection", StringComparison.OrdinalIgnoreCase)).Value ?? "(none)";
+    string connection = FindHeader(response, "Connection") ?? "(none)";
     Console.WriteLine($"body: {text.Length} bytes, Connection: {connection}");
 }
 
 // Like curl -f: 22 for an error status, 0 otherwise.
-return response.StatusCode >= 400 ? 22 : 0;
+bool isErrorStatus = response.StatusCode >= 400;
+return isErrorStatus ? 22 : 0;
+
+// The server: one file in memory. A null MaxRequestHeadBytes is surl's own limit.
+static SurlServerOptions CreateServerOptions(string limit)
+{
+    bool shouldKeepDefaultLimit = limit == "default";
+    var options = new SurlServerOptions
+    {
+        ListenUrls = { "http://127.0.0.1:0" },
+        MaxRequestHeadBytes = shouldKeepDefaultLimit ? null : int.Parse(limit),
+    };
+    options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
+    return options;
+}
+
+static string? FindHeader(CurlResponse response, string headerName)
+{
+    return response.Headers
+        .Where(header => header.Key.Equals(headerName, StringComparison.OrdinalIgnoreCase))
+        .Select(header => header.Value)
+        .FirstOrDefault();
+}

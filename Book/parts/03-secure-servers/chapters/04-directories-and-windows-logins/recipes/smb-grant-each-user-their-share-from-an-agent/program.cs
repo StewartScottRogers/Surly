@@ -12,70 +12,134 @@ using ModelContextProtocol.Protocol;
 string mode = args[0];
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
+
+List<string> serverOptions = ChooseServerOptions(mode);
+string smbUrl = await StartSmbServerAsync(surl, serverOptions);
+
+if (mode == "grants")
 {
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
+    await TryEveryGrantAsync();
+    return 0;
+}
+
+await TryWriterAndReaderAsync();
+return 0;
+
+async Task TryEveryGrantAsync()
 {
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+    await RunCurlAsync("writer uploads", "writer:wr1te", "reports/new.txt", "-T", "new.txt");
+    await RunCurlAsync("reader reads", "reader:r3ad", "reports/q1.txt");
+    await RunCurlAsync("reader reads new", "reader:r3ad", "reports/new.txt");
+    await RunCurlAsync("reader uploads", "reader:r3ad", "reports/draft.txt", "-T", "draft.txt");
+    await RunCurlAsync("writer reads draft", "writer:wr1te", "reports/draft.txt");
+    await RunCurlAsync("carol reads", "carol:c4rol", "reports/q1.txt");
+    await RunCurlAsync("carol uploads", "carol:c4rol", "reports/carol.txt", "-T", "draft.txt");
+    await RunCurlAsync("carol reads other", "carol:c4rol", "other/o.txt");
+    await RunCurlAsync("carol uploads other", "carol:c4rol", "other/draft.txt", "-T", "draft.txt");
+    await RunCurlAsync("wrong password", "writer:wrong", "reports/q1.txt");
+}
+
+// no-uploads checks the reader can still read; group checks the reader is still refused a write.
+async Task TryWriterAndReaderAsync()
+{
+    await RunCurlAsync("writer uploads", "writer:wr1te", "reports/new.txt", "-T", "new.txt");
+    if (mode == "group")
+    {
+        await RunCurlAsync("reader uploads", "reader:r3ad", "reports/draft.txt", "-T", "draft.txt");
+        return;
+    }
+
+    await RunCurlAsync("reader reads", "reader:r3ad", "reports/q1.txt");
+}
+
+// curl-mcp's curl tool takes curl's own arguments: -T uploads a file from the confined folder.
+// Prints the exit code, then the text of standard output, or of standard error when standard output has none.
+async Task RunCurlAsync(string label, string login, string path, params string[] uploadArguments)
+{
+    string[] curlArguments = ["-s", "-S", "-u", login, .. uploadArguments, smbUrl + path];
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
+    JsonElement answer = ReadJsonAnswer(result);
+    string text = ReadStreamText(answer, "standardOutput") ?? ReadStreamText(answer, "standardError") ?? "";
+    int exitCode = answer.GetProperty("exitCode").GetInt32();
+    Console.WriteLine($"{label}: exit {exitCode} {text.Trim()}".TrimEnd());
+}
+
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
+{
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
 
 // surl-mcp: one server, its options as surl's own words. --share serves a folder as a share and
 // --share-access says who may read (r) or also write (rw) it.
-string folder = mode.Replace("-", "");
-var serverOptions = new List<string>
+static List<string> ChooseServerOptions(string mode)
 {
-    "--share", $"reports={folder}/reports", "--auth", "ntlmv1",
-    "-u", "reader:r3ad", "-u", "writer:wr1te", "-u", "carol:c4rol",
-};
-if (mode == "grants") serverOptions.AddRange(["--share", "other=grants/other"]);
-if (mode != "no-uploads") serverOptions.Add("--allow-uploads");
-if (mode == "group") serverOptions.AddRange(["--group", "editors=writer", "--share-access", "reports=reader:r,@editors:rw"]);
-else serverOptions.AddRange(["--share-access", "reports=reader:r,writer:rw"]);
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
-{
-    ["listen_urls"] = new[] { "smb://127.0.0.1:0" },
-    ["arguments"] = serverOptions,
-});
-string smb = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+    string siteFolder = mode.Replace("-", "");
+    var serverOptions = new List<string>
+    {
+        "--share", $"reports={siteFolder}/reports",
+        "--auth", "ntlmv1",
+        "-u", "reader:r3ad",
+        "-u", "writer:wr1te",
+        "-u", "carol:c4rol",
+    };
 
-// curl-mcp's curl tool takes curl's own arguments: -T uploads a file from the confined folder.
-if (mode == "grants")
-{
-    await Curl("writer uploads", "writer:wr1te", "reports/new.txt", "-T", "new.txt");
-    await Curl("reader reads", "reader:r3ad", "reports/q1.txt");
-    await Curl("reader reads new", "reader:r3ad", "reports/new.txt");
-    await Curl("reader uploads", "reader:r3ad", "reports/draft.txt", "-T", "draft.txt");
-    await Curl("writer reads draft", "writer:wr1te", "reports/draft.txt");
-    await Curl("carol reads", "carol:c4rol", "reports/q1.txt");
-    await Curl("carol uploads", "carol:c4rol", "reports/carol.txt", "-T", "draft.txt");
-    await Curl("carol reads other", "carol:c4rol", "other/o.txt");
-    await Curl("carol uploads other", "carol:c4rol", "other/draft.txt", "-T", "draft.txt");
-    await Curl("wrong password", "writer:wrong", "reports/q1.txt");
-}
-else
-{
-    await Curl("writer uploads", "writer:wr1te", "reports/new.txt", "-T", "new.txt");
-    if (mode == "group") await Curl("reader uploads", "reader:r3ad", "reports/draft.txt", "-T", "draft.txt");
-    else await Curl("reader reads", "reader:r3ad", "reports/q1.txt");
+    bool hasUngrantedShare = mode == "grants";
+    bool shouldAllowUploads = mode != "no-uploads";
+    bool isWriteGrantedToGroup = mode == "group";
+    if (hasUngrantedShare)
+    {
+        serverOptions.AddRange(["--share", "other=grants/other"]);
+    }
+
+    if (shouldAllowUploads)
+    {
+        serverOptions.Add("--allow-uploads");
+    }
+
+    if (isWriteGrantedToGroup)
+    {
+        serverOptions.AddRange(["--group", "editors=writer", "--share-access", "reports=reader:r,@editors:rw"]);
+        return serverOptions;
+    }
+
+    serverOptions.AddRange(["--share-access", "reports=reader:r,writer:rw"]);
+    return serverOptions;
 }
 
-return 0;
-
-// One curl run as one account: prints the exit code, then the first line of standard output or error.
-async Task Curl(string label, string login, string path, params string[] extra)
+static async Task<string> StartSmbServerAsync(McpClient surl, List<string> serverOptions)
 {
-    string[] curlArgs = ["-s", "-S", "-u", login, .. extra, smb + path];
-    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArgs });
-    using JsonDocument answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);
-    JsonElement root = answer.RootElement;
-    string text = Content(root, "standardOutput") ?? Content(root, "standardError") ?? "";
-    Console.WriteLine($"{label}: exit {root.GetProperty("exitCode").GetInt32()} {text.Trim()}".TrimEnd());
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "smb://127.0.0.1:0" },
+        ["arguments"] = serverOptions,
+    });
+    return started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
 }
 
-static string? Content(JsonElement root, string stream) =>
-    root.GetProperty(stream).ValueKind == JsonValueKind.Object && root.GetProperty(stream).GetProperty("content").GetString() is { Length: > 0 } s ? s : null;
+// A stream's text, or null when curl wrote nothing to it.
+static string? ReadStreamText(JsonElement answer, string streamName)
+{
+    JsonElement stream = answer.GetProperty(streamName);
+    if (stream.ValueKind is not JsonValueKind.Object)
+    {
+        return null;
+    }
+
+    string? text = stream.GetProperty("content").GetString();
+    return string.IsNullOrEmpty(text) ? null : text;
+}
+
+static JsonElement ReadJsonAnswer(CallToolResult result)
+{
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerText).RootElement;
+}

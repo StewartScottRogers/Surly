@@ -11,65 +11,111 @@ using Curl.Api.Errors;
 using Curl.Api.Options.Tls;
 using Surl.Api;
 
-string authority = args[0], client = args[1];
+const string HandshakeFailed = "TLS handshake failed";
+
+string authority = args[0];
+string presentedCertificate = args[1];
 
 // The server: its own certificate and key (--cert, --key), and CaCertificateFile (--cacert),
 // the authority a client certificate must come from. The log goes to a StringWriter.
+bool shouldAskForClientCertificate = authority != "none";
 var log = new StringWriter();
 var options = new SurlServerOptions
 {
     ListenUrls = { "https://127.0.0.1:0" },
     CertificateFile = "server.pem",
     KeyFile = "server.key",
-    CaCertificateFile = authority == "none" ? null : authority,
+    CaCertificateFile = shouldAskForClientCertificate ? authority : null,
     Log = TextWriter.Synchronized(log),
 };
 options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
+
 SurlServer server;
 try
 {
     server = await SurlServer.StartAsync(options);
 }
-catch (SurlServerStartException e)
+catch (SurlServerStartException refusal)
 {
-    Console.WriteLine($"server refused to start: {(int)e.ExitCode} {e.ExitCode}");
-    Console.WriteLine(e.Lines[0]);
-    return (int)e.ExitCode;
+    Console.WriteLine($"server refused to start: {(int)refusal.ExitCode} {refusal.ExitCode}");
+    Console.WriteLine(refusal.Lines[0]);
+    return (int)refusal.ExitCode;
 }
 
-await using var _ = server;
+await using SurlServer _ = server;
 
-// The client trusts server.pem (curl --cacert) and presents the chosen certificate (curl --cert).
-var tls = client switch
-{
-    "p12" => new CurlTlsPeerOptions { CertificateAuthorityFile = "server.pem", Certificate = "client.p12", CertificateType = "P12", KeyPassword = "s3cret" },
-    "stranger" => new CurlTlsPeerOptions { CertificateAuthorityFile = "server.pem", Certificate = "stranger.p12", CertificateType = "P12", KeyPassword = "s3cret" },
-    "pem" => new CurlTlsPeerOptions { CertificateAuthorityFile = "server.pem", Certificate = "client.pem", Key = "client.key" },
-    _ => new CurlTlsPeerOptions { CertificateAuthorityFile = "server.pem" },
-};
-await using CurlClient curl = CurlClient.Create(new CurlClientOptions { Tls = new CurlTlsOptions { Origin = tls }, Timeout = TimeSpan.FromSeconds(10) });
+CurlTlsPeerOptions tls = ClientTlsFor(presentedCertificate);
+await using CurlClient client = CurlClient.Create(new CurlClientOptions { Tls = new CurlTlsOptions { Origin = tls }, Timeout = TimeSpan.FromSeconds(10) });
 try
 {
-    CurlResponse response = await curl.SendAsync(new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}hello.txt"), CancellationToken.None);
+    var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}hello.txt");
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await using Stream body = response.Body;
     Console.WriteLine((int)response.StatusCode);
     Console.Write(await new StreamReader(body).ReadToEndAsync());
     return 0;
 }
-catch (CurlException e)
+catch (CurlException failure)
 {
-    Console.WriteLine($"client failed: {e.Code}");
+    Console.WriteLine($"client failed: {failure.Code}");
 }
 
-// What the server logged about the handshake, once it has written it.
-for (int i = 0; i < 50 && !log.ToString().Contains("TLS handshake failed"); i++)
+await WaitForLogLineAsync(log, HandshakeFailed);
+IEnumerable<string> handshakeFailures = log.ToString()
+    .Split('\n')
+    .Where(line => line.Contains(HandshakeFailed));
+foreach (string line in handshakeFailures)
 {
-    await Task.Delay(100);
-}
-
-foreach (string line in log.ToString().Split('\n').Where(l => l.Contains("TLS handshake failed")))
-{
-    Console.WriteLine("server: " + line[(line.IndexOf("* ") + 2)..].TrimEnd('\r'));
+    Console.WriteLine("server: " + WithoutLogPrefix(line));
 }
 
 return 1;
+
+// The client trusts server.pem (curl --cacert) and presents the chosen certificate (curl --cert).
+static CurlTlsPeerOptions ClientTlsFor(string presentedCertificate)
+{
+    return presentedCertificate switch
+    {
+        "p12" => new CurlTlsPeerOptions
+        {
+            CertificateAuthorityFile = "server.pem",
+            Certificate = "client.p12",
+            CertificateType = "P12",
+            KeyPassword = "s3cret",
+        },
+        "stranger" => new CurlTlsPeerOptions
+        {
+            CertificateAuthorityFile = "server.pem",
+            Certificate = "stranger.p12",
+            CertificateType = "P12",
+            KeyPassword = "s3cret",
+        },
+        "pem" => new CurlTlsPeerOptions
+        {
+            CertificateAuthorityFile = "server.pem",
+            Certificate = "client.pem",
+            Key = "client.key",
+        },
+        _ => new CurlTlsPeerOptions { CertificateAuthorityFile = "server.pem" },
+    };
+}
+
+// The server writes its log on its own thread, so the line may come a little after the failure.
+static async Task WaitForLogLineAsync(StringWriter log, string text)
+{
+    for (int attempt = 0; attempt < 50; attempt++)
+    {
+        if (log.ToString().Contains(text))
+        {
+            return;
+        }
+
+        await Task.Delay(100);
+    }
+}
+
+static string WithoutLogPrefix(string logLine)
+{
+    int messageStart = logLine.IndexOf("* ") + 2;
+    return logLine[messageStart..].TrimEnd('\r');
+}

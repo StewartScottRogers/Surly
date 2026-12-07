@@ -18,7 +18,7 @@ using Curl.Api;
 using Surl.Api;
 using Surl.Protocol.Abstractions;
 
-string which = args.Length > 0 ? args[0] : "run";
+string scenario = args.Length > 0 ? args[0] : "run";
 
 // The directory: an LDAP server, its people seeded as entries. Its accounts check binds: alice, bob,
 // and svc, the web server's service account. The certificate lets it upgrade with StartTLS.
@@ -27,7 +27,12 @@ await using SurlServer directory = await SurlServer.StartAsync(new SurlServerOpt
     ListenUrls = { "ldap://127.0.0.1:0" },
     CertificateFile = "server.pem",
     KeyFile = "server.key",
-    Accounts = { new SurlAccount("alice", "wonderland"), new SurlAccount("bob", "builder"), new SurlAccount("svc", "svcpass") },
+    Accounts =
+    {
+        new SurlAccount("alice", "wonderland"),
+        new SurlAccount("bob", "builder"),
+        new SurlAccount("svc", "svcpass"),
+    },
     RecordExchanges = true,
 });
 await directory.Directory.AddEntriesAsync("""
@@ -55,99 +60,147 @@ await directory.Directory.AddEntriesAsync("""
 // The web server: the report over HTTPS, every login it holds no account for checked against the
 // directory, searched as svc. Its own accounts: ops, and an old bob.
 File.WriteAllText("svc.pass", "svcpass\n");
-var options = new SurlServerOptions
+string directoryLookup =
+    $"ldap://127.0.0.1:{directory.BoundUrl.Port}/ou=people,dc=example,dc=com"
+    + ";bind-dn=cn=svc,dc=example,dc=com"
+    + ";bind-password-file=svc.pass"
+    + ";ca-file=server.pem";
+var webOptions = new SurlServerOptions
 {
     ListenUrls = { "https://127.0.0.1:0" },
     CertificateFile = "server.pem",
     KeyFile = "server.key",
     Accounts = { new SurlAccount("ops", "opspass"), new SurlAccount("bob", "localpass") },
-    AdditionalArguments =
-    {
-        "--user-ldap",
-        $"ldap://127.0.0.1:{directory.BoundUrl.Port}/ou=people,dc=example,dc=com;bind-dn=cn=svc,dc=example,dc=com;bind-password-file=svc.pass;ca-file=server.pem",
-    },
+    AdditionalArguments = { "--user-ldap", directoryLookup },
     RecordExchanges = true,
 };
-options.Files["report.txt"] = "q3 total: 1200\n"u8.ToArray();
-await using SurlServer web = await SurlServer.StartAsync(options);
+webOptions.Files["report.txt"] = "q3 total: 1200\n"u8.ToArray();
+await using SurlServer web = await SurlServer.StartAsync(webOptions);
 
 await using CurlClient client = CurlClient.Create(new CurlClientOptions { Timeout = TimeSpan.FromSeconds(30) });
-var trust = new CurlTlsOptions { Origin = new CurlTlsPeerOptions { CertificateAuthorityBlob = File.ReadAllBytes("server.pem") } };
-
-switch (which)
+var trustTheServerCertificate = new CurlTlsOptions
 {
-    case "starter" or "events":
-        string before = await Get("carol", "marvel");
-        await directory.Directory.AddEntriesAsync("""
-            dn: uid=carol,ou=people,dc=example,dc=com
-            objectClass: inetOrgPerson
-            uid: carol
-            cn: Carol Danvers
-            sn: Danvers
-            """);
-        string entryOnly = await Get("carol", "marvel");
-        directory.Accounts.Add("carol", "marvel");
-        string both = await Get("carol", "marvel");
-        if (which == "starter")
-        {
-            Console.WriteLine($"carol, not in the directory: {before}");
-            Console.WriteLine($"carol, entry only: {entryOnly}");
-            Console.WriteLine($"carol, entry and account: {both}");
-        }
-        else
-        {
-            foreach (LoginJudgedEvent e in web.FindEvents(new SurlEventQuery { Kind = SurlEventKind.LoginJudged, Account = "carol" }).Cast<LoginJudgedEvent>())
-            {
-                Console.WriteLine($"web judged: {e.Scheme} {e.Mechanism} {e.Account} {(e.IsAccepted ? "accepted" : "refused")}");
-            }
-        }
+    Origin = new CurlTlsPeerOptions { CertificateAuthorityBlob = File.ReadAllBytes("server.pem") },
+};
 
+switch (scenario)
+{
+    case "starter":
+        await PrintStarterLogins();
+        break;
+    case "events":
+        await PrintStarterLoginsAsTheWebServerJudgedThem();
         break;
     case "entry-password":
-        await directory.Directory.AddEntriesAsync("""
-            dn: uid=carol,ou=people,dc=example,dc=com
-            objectClass: inetOrgPerson
-            uid: carol
-            cn: Carol Danvers
-            sn: Danvers
-            userPassword: marvel
-            """);
-        Console.WriteLine($"carol, password in her entry only: {await Get("carol", "marvel")}");
+        await PrintLoginWithPasswordInEntryOnly();
         break;
     case "own":
-        Console.WriteLine($"bob, directory password: {await Get("bob", "builder")}");
-        Console.WriteLine($"ops: {await Get("ops", "opspass")}");
-        Console.WriteLine($"logins the directory judged: {directory.FindEvents(new SurlEventQuery { Kind = SurlEventKind.LoginJudged }).Count()}");
+        await PrintOwnAccountLogins();
         break;
     case "leaver":
-        Console.WriteLine($"alice: {await Get("alice", "wonderland")}");
-        directory.Accounts.Remove("alice");
-        Console.WriteLine($"alice, account removed from the directory: {await Get("alice", "wonderland")}");
+        await PrintLeaverLogins();
         break;
     case "shadow":
-        Console.WriteLine($"bob, directory password: {await Get("bob", "builder")}");
-        Console.WriteLine($"bob, the web server's own password: {await Get("bob", "localpass")}");
+        Console.WriteLine($"bob, directory password: {await FetchReport("bob", "builder")}");
+        Console.WriteLine($"bob, the web server's own password: {await FetchReport("bob", "localpass")}");
         break;
     case "no-login":
-        Console.WriteLine($"no login: {await Get(null, null)}");
+        Console.WriteLine($"no login: {await FetchReport(null, null)}");
         break;
     default:
-        Console.WriteLine($"alice: {await Get("alice", "wonderland")}");
+        Console.WriteLine($"alice: {await FetchReport("alice", "wonderland")}");
         break;
 }
 
 return 0;
 
+// carol logs in three times: not in the directory, with an entry only, with an entry and an account.
+async Task<StarterLogins> AdmitStarterStepByStep()
+{
+    string notInDirectory = await FetchReport("carol", "marvel");
+    await directory.Directory.AddEntriesAsync("""
+        dn: uid=carol,ou=people,dc=example,dc=com
+        objectClass: inetOrgPerson
+        uid: carol
+        cn: Carol Danvers
+        sn: Danvers
+        """);
+    string entryOnly = await FetchReport("carol", "marvel");
+    directory.Accounts.Add("carol", "marvel");
+    string entryAndAccount = await FetchReport("carol", "marvel");
+    return new StarterLogins(notInDirectory, entryOnly, entryAndAccount);
+}
+
+async Task PrintStarterLogins()
+{
+    StarterLogins logins = await AdmitStarterStepByStep();
+    Console.WriteLine($"carol, not in the directory: {logins.NotInDirectory}");
+    Console.WriteLine($"carol, entry only: {logins.EntryOnly}");
+    Console.WriteLine($"carol, entry and account: {logins.EntryAndAccount}");
+}
+
+async Task PrintStarterLoginsAsTheWebServerJudgedThem()
+{
+    await AdmitStarterStepByStep();
+    var carolsLogins = new SurlEventQuery { Kind = SurlEventKind.LoginJudged, Account = "carol" };
+    IEnumerable<LoginJudgedEvent> judgedLogins = web
+        .FindEvents(carolsLogins)
+        .Cast<LoginJudgedEvent>();
+    foreach (LoginJudgedEvent judgedLogin in judgedLogins)
+    {
+        string verdict = judgedLogin.IsAccepted ? "accepted" : "refused";
+        Console.WriteLine($"web judged: {judgedLogin.Scheme} {judgedLogin.Mechanism} {judgedLogin.Account} {verdict}");
+    }
+}
+
+async Task PrintLoginWithPasswordInEntryOnly()
+{
+    await directory.Directory.AddEntriesAsync("""
+        dn: uid=carol,ou=people,dc=example,dc=com
+        objectClass: inetOrgPerson
+        uid: carol
+        cn: Carol Danvers
+        sn: Danvers
+        userPassword: marvel
+        """);
+    Console.WriteLine($"carol, password in her entry only: {await FetchReport("carol", "marvel")}");
+}
+
+async Task PrintOwnAccountLogins()
+{
+    Console.WriteLine($"bob, directory password: {await FetchReport("bob", "builder")}");
+    Console.WriteLine($"ops: {await FetchReport("ops", "opspass")}");
+    var everyLogin = new SurlEventQuery { Kind = SurlEventKind.LoginJudged };
+    int loginsTheDirectoryJudged = directory.FindEvents(everyLogin).Count();
+    Console.WriteLine($"logins the directory judged: {loginsTheDirectoryJudged}");
+}
+
+async Task PrintLeaverLogins()
+{
+    Console.WriteLine($"alice: {await FetchReport("alice", "wonderland")}");
+    directory.Accounts.Remove("alice");
+    Console.WriteLine($"alice, account removed from the directory: {await FetchReport("alice", "wonderland")}");
+}
+
 // One GET of the report, with HTTP Basic when a name is given: the status, and the body when it is 200.
-async Task<string> Get(string? user, string? password)
+async Task<string> FetchReport(string? userName, string? password)
 {
     var request = new CurlRequest(HttpMethod.Get, $"{web.BoundUrl}report.txt")
     {
-        Tls = trust,
-        Authentication = user is null ? null : new CurlAuthenticationOptions { UserName = user, Password = password },
+        Tls = trustTheServerCertificate,
+        Authentication = userName is null
+            ? null
+            : new CurlAuthenticationOptions { UserName = userName, Password = password },
     };
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await using Stream body = response.Body;
-    string text = await new StreamReader(body).ReadToEndAsync();
-    return response.StatusCode == 200 ? $"200 {text.TrimEnd()}" : $"{response.StatusCode}";
+    string bodyText = await new StreamReader(body).ReadToEndAsync();
+    if (response.StatusCode is not 200)
+    {
+        return $"{response.StatusCode}";
+    }
+
+    return $"200 {bodyText.TrimEnd()}";
 }
+
+record StarterLogins(string NotInDirectory, string EntryOnly, string EntryAndAccount);

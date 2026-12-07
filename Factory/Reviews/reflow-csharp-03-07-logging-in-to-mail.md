@@ -1,0 +1,14 @@
+<!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
+# Reflow review: reflow-csharp-03-07-logging-in-to-mail
+
+Verdict: accept with fixes
+
+Scope: the eight programs of chapter 03-07, read against `git diff` and the human-readable-csharp skill. Every program prints the same lines in the same order, returns the same exit codes, and makes the same Surl and Curl calls with the same arguments. No `#:package` line, no `using` of a Surl or Curl namespace and no Surl or Curl API name changed; there are no MSTest tests in these recipes. No recipe.adoc named any helper, local or variable that was renamed (`Curl`, `Exit`, `Try`, `Fetch`, `Raw`, `Talk`, `Login`, `AllEndedAsync`, `which`, `mode`, `here`, `id`), so no prose needed a change. Each verified.yml postdates its program's rewrite and every case passes.
+
+1. Fix: imap-log-in-with-an-oauth-token-from-an-agent, `oauth-token.cs`. `ShowWhatTheServerJudgedAsync` held the JSON text of `is_accepted` in a `string` named `isAccepted`, which the skill reserves for booleans. Renamed it to `acceptedAsJson`. Output unchanged.
+2. Fix: pop3-log-in-with-apop-from-an-agent, `apop.cs`. Same `string isAccepted` in `ShowWhatTheServerJudgedAsync`; renamed it to `acceptedAsJson`.
+3. Fix: imap-keep-a-mailbox-off-smtp-from-an-agent, `keep-off-smtp.cs`. The helper `SendOverSmtp` sends nothing. It returns curl's argument list for a send. Renamed it to `SmtpSendArguments` (three call sites). The C# recipe's `SendOverSmtp` does build the request, so it keeps its name.
+4. Re-verified after fixes 1 to 3 on the pinned build (.rel/p29: Surl 0.1.17, Curl 0.4.0-preview.13): `verify.py imap-keep-a-mailbox-off-smtp-from-an-agent imap-log-in-with-an-oauth-token-from-an-agent pop3-log-in-with-apop-from-an-agent`, all three verified.
+5. Note, no change: imap-keep-a-mailbox-off-smtp-in-csharp, `keep-off-smtp.cs`. `ShowTheAppOnImapAndPop3Async` now makes both logins before printing either line, where the original printed each line straight after its login. Stdout and the server's events are the same, so it stands.
+6. Note, no change: smtp-log-in-with-cram-md5-in-csharp, `log-in.cs`. The `CurlClient` moved from an `await using` block into `SendOneMailAsync`. It is still disposed before `WaitForEveryExchangeToEndAsync`, so the wait for every exchange to end is unchanged.
+7. Note, no change: the rest of the rewrite follows the skill. It adds guard clauses (the `FetchAsync` early return, `if (!hasDelivered)`), names the question booleans (`shouldInsistOnPlain`, `isApopAlone`, `doesGreetingEndInTimestamp`), makes types explicit on method results, and runs LINQ one step per line. Named steps (`SendTheViewerOneMessageAsync` and the others) replace the top-level statement runs. `StartHostAsync` replaces the duplicated MCP host start-ups. `WaitForEveryExchangeToEndAsync` replaces the `for` loops that awaited in their iterator.

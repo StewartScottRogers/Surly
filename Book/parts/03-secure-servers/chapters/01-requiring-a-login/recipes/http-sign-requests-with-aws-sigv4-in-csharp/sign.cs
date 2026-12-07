@@ -10,73 +10,133 @@ using Surl.Api;
 using Surl.Protocol.Abstractions;
 
 string scenario = args.Length > 0 ? args[0] : "fetch";
+bool shouldOfferOtherLogins = scenario.StartsWith("default");
 
 // One account, an access key ID and its secret key. SigV4 alone, unless the scenario starts "default".
 var options = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" }, RecordExchanges = true };
 options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
 options.Accounts.Add(new SurlAccount("AKIAEXAMPLE", "topsecret"));
-if (!scenario.StartsWith("default"))
-    options.AuthenticationMethods = new List<string> { "aws-sigv4" };
-await using var server = await SurlServer.StartAsync(options);
-await using CurlClient client = CurlClient.Create();
-
-string lastBody = "";
-
-// One request, signed or logged in as given; the answer is the status line.
-async Task<CurlResponse> Send(string path, CurlAuthenticationOptions? login)
+if (!shouldOfferOtherLogins)
 {
-    var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{path}") { Authentication = login };
-    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
-    await using Stream body = response.Body;
-    lastBody = await new StreamReader(body).ReadToEndAsync();
-    return response;
+    options.AuthenticationMethods = new List<string> { "aws-sigv4" };
 }
-static CurlAuthenticationOptions Signed(string key, string secret, string scope = "aws:amz:us-east-1:s3") =>
-    new() { UserName = key, Password = secret, AwsSigV4 = scope };
-static string Line(CurlResponse r) => $"{(int)r.StatusCode} {r.ReasonPhrase}";
+
+await using SurlServer server = await SurlServer.StartAsync(options);
+await using CurlClient client = CurlClient.Create();
 
 switch (scenario)
 {
     case "fetch":
-        CurlResponse ok = await Send("hello.txt", Signed("AKIAEXAMPLE", "topsecret"));
-        Console.WriteLine(Line(ok));
-        Console.Write(lastBody);
+        await ShowSignedFetch();
         break;
     case "wrong":
-        Console.WriteLine(Line(await Send("hello.txt", Signed("AKIAEXAMPLE", "wrong"))));
+        Console.WriteLine(StatusLine(await Send("hello.txt", Signed("AKIAEXAMPLE", "wrong"))));
         break;
     case "unknown":
-        Console.WriteLine(Line(await Send("hello.txt", Signed("NOBODY", "topsecret"))));
+        Console.WriteLine(StatusLine(await Send("hello.txt", Signed("NOBODY", "topsecret"))));
         break;
     case "unsigned":
-        CurlResponse bare = await Send("hello.txt", null);
-        Console.WriteLine($"{Line(bare)}; challenges: {bare.Headers.Count(h => h.Key.Equals("WWW-Authenticate", StringComparison.OrdinalIgnoreCase))}");
+        await ShowUnsignedRequest();
         break;
     case "password":
-        foreach (var method in new[] { HttpAuthenticationMethods.Basic, HttpAuthenticationMethods.Digest })
-        {
-            var login = new CurlAuthenticationOptions { UserName = "AKIAEXAMPLE", Password = "topsecret", HttpAuthentication = method };
-            Console.WriteLine($"{method}: {Line(await Send("hello.txt", login))}");
-        }
+        await ShowPasswordLogins();
         break;
     case "scope":
-        Console.WriteLine(Line(await Send("hello.txt", Signed("AKIAEXAMPLE", "topsecret", "aws:amz:eu-west-1:ec2"))));
+        Console.WriteLine(StatusLine(await Send("hello.txt", Signed("AKIAEXAMPLE", "topsecret", "aws:amz:eu-west-1:ec2"))));
         break;
     case "missing":
-        Console.WriteLine(Line(await Send("missing.txt", Signed("AKIAEXAMPLE", "topsecret"))));
+        Console.WriteLine(StatusLine(await Send("missing.txt", Signed("AKIAEXAMPLE", "topsecret"))));
         break;
     case "events":
-        await Send("hello.txt", Signed("AKIAEXAMPLE", "topsecret"));
-        await Send("hello.txt", Signed("AKIAEXAMPLE", "wrong"));
-        foreach (var e in server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.LoginJudged }).Cast<LoginJudgedEvent>())
-            Console.WriteLine($"{e.Mechanism} {e.Account}: {(e.IsAccepted ? "accepted" : "refused")}");
+        await ShowLoginEvents();
         break;
     case "default":
-        Console.WriteLine(Line(await Send("hello.txt", Signed("AKIAEXAMPLE", "topsecret"))));
+        Console.WriteLine(StatusLine(await Send("hello.txt", Signed("AKIAEXAMPLE", "topsecret"))));
         break;
     case "default-wrong":
-        CurlResponse refused = await Send("hello.txt", Signed("AKIAEXAMPLE", "wrong"));
-        Console.WriteLine($"{Line(refused)}; Digest challenge: {refused.Headers.Any(h => h.Key.Equals("WWW-Authenticate", StringComparison.OrdinalIgnoreCase) && h.Value.StartsWith("Digest"))}");
+        await ShowWrongSecretWithOtherLoginsOffered();
         break;
 }
+
 return 0;
+
+// One request, signed or logged in as given; the answer is the response and its body as text.
+async Task<(CurlResponse Response, string BodyText)> SendAndRead(string path, CurlAuthenticationOptions? login)
+{
+    var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{path}") { Authentication = login };
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+    await using Stream body = response.Body;
+    string bodyText = await new StreamReader(body).ReadToEndAsync();
+    return (response, bodyText);
+}
+
+async Task<CurlResponse> Send(string path, CurlAuthenticationOptions? login)
+{
+    (CurlResponse response, _) = await SendAndRead(path, login);
+    return response;
+}
+
+static CurlAuthenticationOptions Signed(string accessKeyId, string secretKey, string scope = "aws:amz:us-east-1:s3")
+{
+    return new CurlAuthenticationOptions { UserName = accessKeyId, Password = secretKey, AwsSigV4 = scope };
+}
+
+static string StatusLine(CurlResponse response)
+{
+    return $"{(int)response.StatusCode} {response.ReasonPhrase}";
+}
+
+static IEnumerable<string> Challenges(CurlResponse response)
+{
+    return response.Headers
+        .Where(header => header.Key.Equals("WWW-Authenticate", StringComparison.OrdinalIgnoreCase))
+        .Select(header => header.Value);
+}
+
+async Task ShowSignedFetch()
+{
+    (CurlResponse response, string bodyText) = await SendAndRead("hello.txt", Signed("AKIAEXAMPLE", "topsecret"));
+    Console.WriteLine(StatusLine(response));
+    Console.Write(bodyText);
+}
+
+async Task ShowUnsignedRequest()
+{
+    CurlResponse response = await Send("hello.txt", null);
+    int challengeCount = Challenges(response).Count();
+    Console.WriteLine($"{StatusLine(response)}; challenges: {challengeCount}");
+}
+
+// The right secret sent as a password, with Basic and then with Digest.
+async Task ShowPasswordLogins()
+{
+    HttpAuthenticationMethods[] passwordMethods = [HttpAuthenticationMethods.Basic, HttpAuthenticationMethods.Digest];
+    foreach (HttpAuthenticationMethods method in passwordMethods)
+    {
+        var login = new CurlAuthenticationOptions { UserName = "AKIAEXAMPLE", Password = "topsecret", HttpAuthentication = method };
+        CurlResponse response = await Send("hello.txt", login);
+        Console.WriteLine($"{method}: {StatusLine(response)}");
+    }
+}
+
+async Task ShowLoginEvents()
+{
+    await Send("hello.txt", Signed("AKIAEXAMPLE", "topsecret"));
+    await Send("hello.txt", Signed("AKIAEXAMPLE", "wrong"));
+
+    IEnumerable<LoginJudgedEvent> loginEvents = server
+        .FindEvents(new SurlEventQuery { Kind = SurlEventKind.LoginJudged })
+        .Cast<LoginJudgedEvent>();
+    foreach (LoginJudgedEvent loginEvent in loginEvents)
+    {
+        string verdict = loginEvent.IsAccepted ? "accepted" : "refused";
+        Console.WriteLine($"{loginEvent.Mechanism} {loginEvent.Account}: {verdict}");
+    }
+}
+
+async Task ShowWrongSecretWithOtherLoginsOffered()
+{
+    CurlResponse response = await Send("hello.txt", Signed("AKIAEXAMPLE", "wrong"));
+    bool hasDigestChallenge = Challenges(response).Any(challenge => challenge.StartsWith("Digest"));
+    Console.WriteLine($"{StatusLine(response)}; Digest challenge: {hasDigestChallenge}");
+}

@@ -22,22 +22,24 @@ var options = new SurlServerOptions
     Topics = { "home/#;retain" },
     RecordExchanges = true,
 };
-if (scheme == "mqtts")
+bool isTls = scheme == "mqtts";
+if (isTls)
 {
     options.CertificateFile = "server.pem";
     options.KeyFile = "server.key";
 }
 
-await using var server = await SurlServer.StartAsync(options);
+await using SurlServer server = await SurlServer.StartAsync(options);
 
 // The client: a login, and for mqtts the certificate to trust (curl -u and --cacert).
+bool shouldLogIn = password != "none";
 var request = new CurlRequest(HttpMethod.Post, $"{server.BoundUrl}home/temp")
 {
     Body = CurlContent.FromBytes("21.5"u8.ToArray()),
     Authentication = new CurlAuthenticationOptions
     {
-        UserName = password == "none" ? null : "alice",
-        Password = password == "none" ? null : password,
+        UserName = shouldLogIn ? "alice" : null,
+        Password = shouldLogIn ? password : null,
     },
 };
 var tls = new CurlTlsPeerOptions { CertificateAuthorityFile = "server.pem" };
@@ -46,17 +48,19 @@ try
 {
     await client.SendAsync(request, CancellationToken.None);
 }
-catch (CurlException e)
+catch (CurlException refusal)
 {
-    Console.WriteLine($"refused: curl code {(int)e.Code} {e.Code}: {e.Message}");
+    Console.WriteLine($"refused: curl code {(int)refusal.Code} {refusal.Code}: {refusal.Message}");
     return 8;
 }
 
 // A QoS 0 publish is not acknowledged, so the call can return before the broker has kept it: wait,
 // for at most 10 s, for the end of the client's exchange, which the broker records after applying it.
-await server.WaitForEventAsync(new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded, AfterSequence = 0 }, TimeSpan.FromSeconds(10));
+var exchangeEnded = new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded, AfterSequence = 0 };
+await server.WaitForEventAsync(exchangeEnded, TimeSpan.FromSeconds(10));
 
 // The server kept the message, so it can say what the login let through.
 SurlRetainedMessage kept = await server.Messages.ReadRetainedAsync("home/temp", CancellationToken.None);
-Console.WriteLine($"{kept.Topic} = {Encoding.UTF8.GetString(kept.Payload.Span)}");
+string payload = Encoding.UTF8.GetString(kept.Payload.Span);
+Console.WriteLine($"{kept.Topic} = {payload}");
 return 0;

@@ -1,0 +1,12 @@
+<!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
+# Reflow review: reflow-csharp-03-06-managing-accounts
+
+Verdict: accept with fixes
+
+Checked: all twelve programs' diffs against the human-readable-csharp skill, line by line for behaviour and output; every `#:package` line, `using`, Surl and Curl API name and MCP tool name is unchanged, and none of these programs holds MSTest code; no recipe.adoc names an identifier the reflow renamed (`Get` in http-rotate-a-fixed-bearer-token-in-csharp is kept); every recipe's verified.yml post-dates its edited program.
+
+1. http-check-logins-against-ldap-in-csharp, `ldap-logins.cs`: `FetchReport` set `bool isServed` only to test `if (!isServed)`. Fixed: `if (response.StatusCode is not 200)`, a pattern instead of a negated boolean. Output unchanged; re-verified.
+2. http-rotate-a-password-in-process, `pick-up-password.cs`: `FetchReport` guarded with `if (!shouldRereadTheSecret)`, where that boolean already held `!doesTheAppCacheItsPassword` (a double negative). Fixed: `bool isFirstAnswerFinal = firstStatusCode is not 401 || doesTheAppCacheItsPassword; if (isFirstAnswerFinal)`. Same truth table; re-verified.
+3. http-rotate-a-password-in-process, `pick-up-password.cs`: the retry loop `for (int attempt = 1; ; attempt++)` is unrolled into a first and second `SendReportRequest`. This is equivalent: the old loop returned at attempt 2 at the latest, and the output strings `after 1 attempt(s)` and `after 2 attempt(s)` match. Accepted.
+4. http-find-who-failed-to-log-in-from-an-agent, `failed-logins.cs`: the grouping key changed from a tuple to the record `LoginOutcome`. Records compare by value, so the groups and the ordering (accepted last, then by count descending, then by account) are the same. Accepted.
+5. http-tell-clients-apart-by-account-in-csharp, `who-fetched.cs`, and surl-share-one-account-file-in-csharp, `program.cs`: the `await using (...)` blocks became methods with `await using` declarations (`FetchAsEachService`, `LogInOnEveryListener`). The clients are still disposed before the wait for the exchanges to end and before the server is disposed. The retained-message wait still makes at most 50 reads 100 ms apart, and only after a publish. Accepted. Left as found: `mqtt-grant-topics-to-a-group-from-an-agent/program.cs` `Read` tests `exitCode.GetInt32() != 0`. It is a plain comparison and reads clearly, so it is not a finding.

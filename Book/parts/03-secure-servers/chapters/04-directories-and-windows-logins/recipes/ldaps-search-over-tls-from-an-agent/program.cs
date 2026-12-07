@@ -9,65 +9,107 @@ using ModelContextProtocol.Protocol;
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it. server.pem and
 // server.key, a certificate and key for 127.0.0.1, are in it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
-
-// surl-mcp: one server, an ldaps and an ldap listener, one account, nothing loosened.
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
-{
-    ["listen_urls"] = new[] { "ldaps://127.0.0.1:0", "ldap://127.0.0.1:0" },
-    ["arguments"] = new[] { "--cert", "server.pem", "--key", "server.key", "--user", "alice:s3cret" },
-});
-JsonElement bound = started.StructuredContent!.Value.GetProperty("bound_urls");
-string ldaps = bound[0].GetString()!, ldap = bound[1].GetString()!;
-const string Search = "dc=example,dc=com?mail?sub?(cn=bob)";
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
 // The directory starts empty; add_ldap_entries puts two entries into it from LDIF text.
-CallToolResult added = await surl.CallToolAsync("add_ldap_entries", new Dictionary<string, object?>
-{
-    ["server_id"] = started.StructuredContent!.Value.GetProperty("server_id").GetString(),
-    ["ldif"] = """
-        dn: dc=example,dc=com
-        objectClass: domain
-        dc: example
+const string Ldif = """
+    dn: dc=example,dc=com
+    objectClass: domain
+    dc: example
 
-        dn: cn=bob,dc=example,dc=com
-        objectClass: person
-        cn: bob
-        mail: bob@example.com
-        """,
-});
-Console.WriteLine($"add_ldap_entries: {added.StructuredContent!.Value}");
+    dn: cn=bob,dc=example,dc=com
+    objectClass: person
+    cn: bob
+    mail: bob@example.com
+    """;
+const string BobsMailSearch = "dc=example,dc=com?mail?sub?(cn=bob)";
 
-await Bind("ldaps, right password", "-k", "-u", "alice:s3cret", ldaps + Search);
-await Bind("ldaps, wrong password", "-k", "-u", "alice:guess", ldaps + Search);
-await Bind("ldap, right password", "-u", "alice:s3cret", ldap + Search);
-await Bind("ldap, wrong password", "-u", "alice:guess", ldap + Search);
-await Bind("ldaps, certificate checked", "-u", "alice:s3cret", ldaps + Search);
+// surl-mcp: one server, an ldaps and an ldap listener, one account, nothing loosened.
+JsonElement server = await StartDirectoryServerAsync(surl);
+JsonElement boundUrls = server.GetProperty("bound_urls");
+string ldapsUrl = boundUrls[0].GetString()!;
+string ldapUrl = boundUrls[1].GetString()!;
+string serverId = server.GetProperty("server_id").GetString()!;
+
+JsonElement added = await AddEntriesAsync(surl, serverId, Ldif);
+Console.WriteLine($"add_ldap_entries: {added}");
+
+await BindAsync(curl, "ldaps, right password", "-k", "-u", "alice:s3cret", ldapsUrl + BobsMailSearch);
+await BindAsync(curl, "ldaps, wrong password", "-k", "-u", "alice:guess", ldapsUrl + BobsMailSearch);
+await BindAsync(curl, "ldap, right password", "-u", "alice:s3cret", ldapUrl + BobsMailSearch);
+await BindAsync(curl, "ldap, wrong password", "-u", "alice:guess", ldapUrl + BobsMailSearch);
+await BindAsync(curl, "ldaps, certificate checked", "-u", "alice:s3cret", ldapsUrl + BobsMailSearch);
 return 0;
+
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
+{
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
+
+static async Task<JsonElement> StartDirectoryServerAsync(McpClient surl)
+{
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "ldaps://127.0.0.1:0", "ldap://127.0.0.1:0" },
+        ["arguments"] = new[] { "--cert", "server.pem", "--key", "server.key", "--user", "alice:s3cret" },
+    });
+    return started.StructuredContent!.Value;
+}
+
+static async Task<JsonElement> AddEntriesAsync(McpClient surl, string serverId, string ldif)
+{
+    CallToolResult added = await surl.CallToolAsync("add_ldap_entries", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["ldif"] = ldif,
+    });
+    return added.StructuredContent!.Value;
+}
 
 // curl-mcp's curl tool runs curl's own arguments and answers in text, as JSON. -k skips the check of the
 // certificate. The program prints the exit code and which of two refusals the error message names; the rest
 // of the wording is the LDAP library's.
-async Task Bind(string label, params string[] more)
+static async Task BindAsync(McpClient curl, string label, params string[] bindArguments)
 {
-    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
-    {
-        ["args"] = new[] { "-s", "-S" }.Concat(more).ToArray(),
-    });
-    using JsonDocument answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);
-    string text = answer.RootElement.GetProperty("standardOutput").GetProperty("content").GetString()!.Replace("\r", "");
-    string lines = string.Join(", ", text.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()));
-    string error = answer.RootElement.GetProperty("standardError").GetProperty("content").GetString()!;
-    string reason = new[] { "Confidentiality Required", "Invalid Credentials" }.FirstOrDefault(error.Contains) ?? "";
-    Console.WriteLine($"{label}: [{lines}] exit {answer.RootElement.GetProperty("exitCode")} {reason}".TrimEnd());
+    string[] curlArguments = ["-s", "-S", .. bindArguments];
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
+    JsonElement answer = ReadJsonAnswer(result);
+    string searchOutput = ReadStreamContent(answer, "standardOutput").Replace("\r", "");
+    string entryLines = JoinLinesWithCommas(searchOutput);
+    string refusal = NameTheRefusal(ReadStreamContent(answer, "standardError"));
+    Console.WriteLine($"{label}: [{entryLines}] exit {answer.GetProperty("exitCode")} {refusal}".TrimEnd());
+}
+
+static string ReadStreamContent(JsonElement answer, string streamName)
+{
+    return answer.GetProperty(streamName).GetProperty("content").GetString()!;
+}
+
+static string JoinLinesWithCommas(string text)
+{
+    IEnumerable<string> lines = text
+        .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+        .Select(line => line.Trim());
+    return string.Join(", ", lines);
+}
+
+// The phrase that tells the two refusals apart, or nothing when the message names neither.
+static string NameTheRefusal(string errorMessage)
+{
+    string[] knownRefusals = ["Confidentiality Required", "Invalid Credentials"];
+    return knownRefusals.FirstOrDefault(refusal => errorMessage.Contains(refusal)) ?? "";
+}
+
+static JsonElement ReadJsonAnswer(CallToolResult result)
+{
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerText).RootElement;
 }

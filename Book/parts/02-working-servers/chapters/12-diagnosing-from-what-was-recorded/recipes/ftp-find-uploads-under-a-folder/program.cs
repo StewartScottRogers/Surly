@@ -15,7 +15,7 @@ using Curl.Api.Options.Protocols;
 using Surl.Api;
 using Surl.Protocol.Abstractions;
 
-string which = args.Length > 0 ? args[0] : "under";
+string scenario = args.Length > 0 ? args[0] : "under";
 
 var options = new SurlServerOptions
 {
@@ -34,34 +34,23 @@ await Upload("uploads/2026/c.txt", "gamma\n");
 await Upload("uploads2/d.txt", "delta\n");
 
 // The last upload's event is kept after the earlier ones: wait, bounded, for it, and the rest are there.
-var last = new SurlEventQuery { Store = StoreKind.Content, Name = "/uploads2/d.txt" };
-await server.WaitForEventAsync(last, TimeSpan.FromSeconds(30));
+var lastUpload = new SurlEventQuery { Store = StoreKind.Content, Name = "/uploads2/d.txt" };
+await server.WaitForEventAsync(lastUpload, TimeSpan.FromSeconds(30));
 
-string name = which switch
+if (scenario == "detail")
+{
+    PrintFirstUpload();
+    return 0;
+}
+
+string folderName = scenario switch
 {
     "all" => "",
     "nested" => "/uploads/2026",
     "case" => "/Uploads",
     _ => "/uploads",
 };
-var query = new SurlEventQuery { Store = StoreKind.Content, Name = name == "" ? null : name };
-IReadOnlyList<SurlEvent> found = server.FindEvents(query);
-
-if (which == "detail")
-{
-    var first = (StoreChangedEvent)server.FindEvents(new SurlEventQuery { Store = StoreKind.Content, Name = "/uploads/a.txt" }).Single();
-    Console.WriteLine($"{first.Change} {first.Name}, {first.ByteCount} bytes, exchange recorded: {first.ExchangeId is not null}");
-    return 0;
-}
-
-// A new folder is a change too: Created for the folder, Written for each file stored. The uploads are the writes.
-var changes = found.Cast<StoreChangedEvent>().ToList();
-var uploads = changes.Where(c => c.Change == StoreChange.Written).ToList();
-Console.WriteLine($"name {(name == "" ? "(none)" : name)}: {changes.Count} events, {uploads.Count} written");
-foreach (StoreChangedEvent upload in uploads)
-{
-    Console.WriteLine($"  {upload.Name} {upload.ByteCount} bytes");
-}
+PrintChangesUnder(folderName);
 return 0;
 
 async Task Upload(string path, string text)
@@ -74,4 +63,32 @@ async Task Upload(string path, string text)
     CurlResponse response = await client.SendAsync(put, CancellationToken.None);
     await using Stream body = response.Body;
     await body.CopyToAsync(Stream.Null);
+}
+
+void PrintFirstUpload()
+{
+    var firstUploadQuery = new SurlEventQuery { Store = StoreKind.Content, Name = "/uploads/a.txt" };
+    var firstUpload = (StoreChangedEvent)server.FindEvents(firstUploadQuery).Single();
+    bool isExchangeRecorded = firstUpload.ExchangeId is not null;
+    Console.WriteLine($"{firstUpload.Change} {firstUpload.Name}, {firstUpload.ByteCount} bytes, exchange recorded: {isExchangeRecorded}");
+}
+
+// A new folder is a change too: Created for the folder, Written for each file stored. The uploads are the writes.
+void PrintChangesUnder(string folderName)
+{
+    bool hasFolderName = folderName != "";
+    var query = new SurlEventQuery { Store = StoreKind.Content, Name = hasFolderName ? folderName : null };
+    List<StoreChangedEvent> changes = server.FindEvents(query)
+        .Cast<StoreChangedEvent>()
+        .ToList();
+    List<StoreChangedEvent> uploads = changes
+        .Where(change => change.Change == StoreChange.Written)
+        .ToList();
+
+    string shownName = hasFolderName ? folderName : "(none)";
+    Console.WriteLine($"name {shownName}: {changes.Count} events, {uploads.Count} written");
+    foreach (StoreChangedEvent upload in uploads)
+    {
+        Console.WriteLine($"  {upload.Name} {upload.ByteCount} bytes");
+    }
 }

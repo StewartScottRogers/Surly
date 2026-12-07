@@ -21,9 +21,9 @@ using Surl.Api;
 using Surl.Output;
 using Surl.Protocol.Abstractions;
 
-string which = args[0];
-const string Path = "/export.csv";
-string[] accounts = ["alice", "bob"];
+string scenario = args[0];
+const string ExportPath = "/export.csv";
+string[] accountNames = ["alice", "bob"];
 
 // The stand-in: two accounts, passwords taken over plain FTP, uploads up to 100 bytes, and the record kept.
 var log = new StringWriter();
@@ -31,26 +31,27 @@ var options = new SurlServerOptions
 {
     ListenUrls = { "ftp://127.0.0.1:0" },
     Accounts = { new SurlAccount("alice", "north-7"), new SurlAccount("bob", "south-9") },
-    AllowPlaintextAuthentication = which != "plaintext-off",
+    AllowPlaintextAuthentication = scenario != "plaintext-off",
     AllowUploads = true,
     MaxFileSize = 100,
-    RecordExchanges = which != "recording-off",
+    RecordExchanges = scenario != "recording-off",
     Log = TextWriter.Synchronized(log),
     LogLevel = LogLevel.Verbose,
 };
 await using SurlServer server = await SurlServer.StartAsync(options);
 
 // The uploads: one client, so one connection and one exchange, each.
-var results = new List<string>
+IEnumerable<string> bigFileRows = Enumerable.Range(1, 20).Select(rowNumber => $"{rowNumber},42\n");
+var uploadResults = new List<string>
 {
     await Upload("alice", "north-7", "id,total\n1,42\n"),
     await Upload("bob", "south-9", "id,total\n1,0\n"),
-    await Upload("alice", "north-7", string.Concat(Enumerable.Range(1, 20).Select(i => $"{i},42\n"))),
+    await Upload("alice", "north-7", string.Concat(bigFileRows)),
 };
 
 try
 {
-    await Settled();
+    await WaitForEveryExchangeToEnd();
 }
 catch (InvalidOperationException)
 {
@@ -58,66 +59,90 @@ catch (InvalidOperationException)
     return 1;
 }
 
-switch (which)
+switch (scenario)
 {
     case "who":
-        return Who();
+        return PrintWhoStoredTheFile();
     case "uploads":
     case "plaintext-off":
-        results.ForEach(Console.WriteLine);
+        uploadResults.ForEach(Console.WriteLine);
         break;
     case "file":
-        Console.Write(Encoding.UTF8.GetString((await server.Files.ReadAsync(Path)).Bytes.Span));
+        await PrintTheStoredFile();
         break;
     case "refused":
-        int asked = server.FindExchanges(new SurlEventQuery { Account = "alice" })
-            .Count(x => Encoding.ASCII.GetString(x.Received).Contains("STOR export.csv\r\n"));
-        int stored = server.FindEvents(new SurlEventQuery { Account = "alice", Store = StoreKind.Content, Name = Path }).Count;
-        Console.WriteLine($"alice: {asked} exchanges with STOR export.csv, {stored} store change");
+        PrintAlicesUploadsAskedAgainstStored();
         break;
     case "log":
         // The log line for each exchange is written as it goes; stopping the server ends them all.
         await server.StopAsync();
-        PassLines(log.ToString());
+        PrintPassLines(log.ToString());
         break;
     case "record":
-        PassLines(string.Concat(server.Exchanges.Select(x => Encoding.ASCII.GetString(x.Received))));
+        IEnumerable<string> textsSent = server.Exchanges.Select(exchange => Encoding.ASCII.GetString(exchange.Received));
+        PrintPassLines(string.Concat(textsSent));
         break;
 }
 
 return 0;
 
 // The finding: the store changes to the path in the exchanges that judged a login for each account, oldest first.
-int Who()
+int PrintWhoStoredTheFile()
 {
-    var changes = accounts
-        .SelectMany(account => server.FindEvents(new SurlEventQuery { Account = account, Store = StoreKind.Content, Name = Path })
-            .Select(change => (Account: account, Change: change)))
-        .OrderBy(found => found.Change.Sequence)
+    List<AccountChange> changes = accountNames
+        .SelectMany(StoreChangesBy)
+        .OrderBy(accountChange => accountChange.Change.Sequence)
         .ToList();
     if (changes.Count == 0)
     {
-        Console.WriteLine($"no store change to {Path} in the record");
+        Console.WriteLine($"no store change to {ExportPath} in the record");
         return 1;
     }
 
-    foreach (var (account, change) in changes)
+    foreach (AccountChange accountChange in changes)
     {
-        Console.WriteLine($"exchange {change.ExchangeId}: {account} stored {Path}");
+        Console.WriteLine($"exchange {accountChange.Change.ExchangeId}: {accountChange.AccountName} stored {ExportPath}");
     }
 
-    Console.WriteLine($"last stored by {changes[^1].Account}");
+    Console.WriteLine($"last stored by {changes[^1].AccountName}");
     return 0;
 }
 
-// The record is kept as exchanges run, so wait, with a bound, until every exchange that started has ended.
-async Task Settled()
+IEnumerable<AccountChange> StoreChangesBy(string accountName)
 {
-    for (int tries = 0; tries < 50; tries++)
+    var query = new SurlEventQuery { Account = accountName, Store = StoreKind.Content, Name = ExportPath };
+    return server.FindEvents(query)
+        .Select(change => new AccountChange(accountName, change));
+}
+
+async Task PrintTheStoredFile()
+{
+    SurlFileContents storedFile = await server.Files.ReadAsync(ExportPath);
+    Console.Write(Encoding.UTF8.GetString(storedFile.Bytes.Span));
+}
+
+void PrintAlicesUploadsAskedAgainstStored()
+{
+    int uploadsAsked = server.FindExchanges(new SurlEventQuery { Account = "alice" })
+        .Select(exchange => Encoding.ASCII.GetString(exchange.Received))
+        .Count(textSent => textSent.Contains("STOR export.csv\r\n"));
+    var storeChangesQuery = new SurlEventQuery { Account = "alice", Store = StoreKind.Content, Name = ExportPath };
+    int uploadsStored = server.FindEvents(storeChangesQuery).Count;
+    Console.WriteLine($"alice: {uploadsAsked} exchanges with STOR export.csv, {uploadsStored} store change");
+}
+
+// The record is kept as exchanges run, so wait, with a bound, until every exchange that started has ended.
+async Task WaitForEveryExchangeToEnd()
+{
+    for (int attempt = 0; attempt < 50; attempt++)
     {
-        int started = server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.ExchangeStarted }).Count;
-        int ended = server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded }).Count;
-        if (started == ended) return;
+        int startedCount = server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.ExchangeStarted }).Count;
+        int endedCount = server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded }).Count;
+        if (startedCount == endedCount)
+        {
+            return;
+        }
+
         await Task.Delay(200);
     }
 }
@@ -142,10 +167,16 @@ async Task<string> Upload(string account, string password, string content)
 }
 
 // The lines of a text that carry a PASS command, as they stand.
-void PassLines(string text)
+void PrintPassLines(string text)
 {
-    foreach (string line in text.Split('\n').Where(l => l.Contains("PASS ")))
+    IEnumerable<string> passLines = text
+        .Split('\n')
+        .Where(line => line.Contains("PASS "));
+    foreach (string line in passLines)
     {
         Console.WriteLine(line.Trim());
     }
 }
+
+// One store change, with the account whose login was judged on its exchange.
+record AccountChange(string AccountName, SurlEvent Change);

@@ -17,81 +17,120 @@ using Curl.Api.Errors;
 using Surl.Api;
 using Surl.Protocol.Abstractions;
 
-string mode = args.Length > 0 ? args[0] : "cram";
+string caseName = args.Length > 0 ? args[0] : "cram";
+bool shouldAllowPlaintextLogin = caseName == "loose";
+bool shouldSendWrongPassword = caseName == "wrong";
+bool shouldInsistOnPlain = caseName is "plain" or "loose";
 
 // SMTP for example.com, two mailboxes; the server records every exchange so the test can read it.
 var options = new SurlServerOptions
 {
     ListenUrls = { "smtp://127.0.0.1:0" },
-    AllowPlaintextAuthentication = mode == "loose",
+    AllowPlaintextAuthentication = shouldAllowPlaintextLogin,
     RecordExchanges = true,
 };
 options.MailDomains.Add("example.com");
 options.Mailboxes.Add("ann@example.com:annpass");
 options.Mailboxes.Add("bob@example.com:bobpass");
-await using var server = await SurlServer.StartAsync(options);
-Uri smtp = server.BoundUrl;
+await using SurlServer server = await SurlServer.StartAsync(options);
+Uri smtpUrl = server.BoundUrl;
 
-if (mode == "raw")
+if (caseName == "raw")
 {
-    // EHLO, PLAIN with the right password, PLAIN with a wrong one, LOGIN, QUIT; then every reply.
-    using var tcp = new TcpClient(smtp.Host, smtp.Port);
-    using NetworkStream wire = tcp.GetStream();
+    await LogInByHandWhateverIsOfferedAsync();
+    return 0;
+}
+
+bool wasSent = await SendOneMailAsync();
+await WaitForEveryExchangeToEndAsync();
+ShowWhatTheServerJudged();
+ShowWhatTheClientPutOnTheWire();
+return wasSent ? 0 : 1;
+
+// EHLO, PLAIN with the right password, PLAIN with a wrong one, LOGIN, QUIT; then the replies that matter.
+async Task LogInByHandWhateverIsOfferedAsync()
+{
+    using var connection = new TcpClient(smtpUrl.Host, smtpUrl.Port);
+    using NetworkStream wire = connection.GetStream();
     await wire.WriteAsync("EHLO client\r\nAUTH PLAIN AGFubkBleGFtcGxlLmNvbQBhbm5wYXNz\r\nAUTH PLAIN AGFubkBleGFtcGxlLmNvbQB3cm9uZw==\r\nAUTH LOGIN\r\nQUIT\r\n"u8.ToArray());
     string replies = await new StreamReader(wire, Encoding.ASCII).ReadToEndAsync();
-    foreach (string line in replies.Split("\r\n").Where(l => l.StartsWith("250 ") || l.StartsWith("235") || l.StartsWith("538")))
+    IEnumerable<string> offersAndVerdicts = replies
+        .Split("\r\n")
+        .Where(line => line.StartsWith("250 ") || line.StartsWith("235") || line.StartsWith("538"));
+    foreach (string line in offersAndVerdicts)
     {
         Console.WriteLine(line);
     }
-
-    return 0;
 }
 
 // The client: Curl.Api sends SMTP with a stream body. Without LoginOptions it picks the
 // strongest mechanism the server offers.
-var mail = new CurlRequest(HttpMethod.Put, $"{smtp}example.com")
+async Task<bool> SendOneMailAsync()
 {
-    Authentication = new CurlAuthenticationOptions
+    var mail = new CurlRequest(HttpMethod.Put, $"{smtpUrl}example.com")
     {
-        UserName = "ann@example.com",
-        Password = mode == "wrong" ? "wrong" : "annpass",
-        LoginOptions = mode is "plain" or "loose" ? "AUTH=PLAIN" : null,
-    },
-    Mail = new CurlMailOptions { MailFrom = "ann@example.com", MailRecipients = ["bob@example.com"] },
-    Body = CurlContent.FromStream(new MemoryStream("Subject: Lunch\r\n\r\nNoon at the usual place.\r\n"u8.ToArray())),
-};
-int exit = 0;
-await using (CurlClient client = CurlClient.Create())
-{
+        Authentication = new CurlAuthenticationOptions
+        {
+            UserName = "ann@example.com",
+            Password = shouldSendWrongPassword ? "wrong" : "annpass",
+            LoginOptions = shouldInsistOnPlain ? "AUTH=PLAIN" : null,
+        },
+        Mail = new CurlMailOptions { MailFrom = "ann@example.com", MailRecipients = ["bob@example.com"] },
+        Body = CurlContent.FromStream(new MemoryStream("Subject: Lunch\r\n\r\nNoon at the usual place.\r\n"u8.ToArray())),
+    };
+    await using CurlClient client = CurlClient.Create();
     try
     {
         CurlResponse sent = await client.SendAsync(mail, CancellationToken.None);
         await sent.Body.DisposeAsync();
         Console.WriteLine($"sent: SMTP {sent.StatusCode}");
+        return true;
     }
     catch (CurlException failed)
     {
         Console.WriteLine($"not sent: curl error {(int)failed.Code}: {failed.Message}");
-        exit = 1;
+        return false;
     }
 }
 
 // The server records an exchange's last bytes and its end a moment after the client has gone: wait,
 // for at most 10 s, until every exchange that started has ended.
-for (DateTime deadline = DateTime.UtcNow.AddSeconds(10); DateTime.UtcNow < deadline; await Task.Delay(100))
+async Task WaitForEveryExchangeToEndAsync()
 {
-    if (server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.ExchangeStarted }).Count == server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded }).Count) break;
+    DateTime deadline = DateTime.UtcNow.AddSeconds(10);
+    while (DateTime.UtcNow < deadline)
+    {
+        int startedCount = server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.ExchangeStarted }).Count;
+        int endedCount = server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded }).Count;
+        if (startedCount == endedCount)
+        {
+            return;
+        }
+
+        await Task.Delay(100);
+    }
 }
 
-// What the server judged, and what the client put on the wire.
-foreach (LoginJudgedEvent login in server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.LoginJudged }).Cast<LoginJudgedEvent>())
+void ShowWhatTheServerJudged()
 {
-    Console.WriteLine($"login judged: {login.Mechanism} {login.Account} {(login.IsAccepted ? "accepted" : "refused")}");
+    IEnumerable<LoginJudgedEvent> logins = server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.LoginJudged })
+        .Cast<LoginJudgedEvent>();
+    foreach (LoginJudgedEvent login in logins)
+    {
+        string verdict = login.IsAccepted ? "accepted" : "refused";
+        Console.WriteLine($"login judged: {login.Mechanism} {login.Account} {verdict}");
+    }
 }
 
-string received = string.Concat(server.FindExchanges(new SurlEventQuery { Scheme = "smtp" }).Select(x => Encoding.ASCII.GetString(x.Received)));
-string auth = received.Split("\r\n").FirstOrDefault(line => line.StartsWith("AUTH ")) ?? "(no AUTH)";
-string plain = Convert.ToBase64String("\0ann@example.com\0annpass"u8);
-Console.WriteLine($"client sent: {auth}");
-Console.WriteLine($"password on the wire, as is or in base64: {received.Contains("annpass") || received.Contains(plain)}");
-return exit;
+// The AUTH line the client sent, and whether the password crossed the wire as is or in the base64 PLAIN carries.
+void ShowWhatTheClientPutOnTheWire()
+{
+    IEnumerable<string> receivedPerExchange = server.FindExchanges(new SurlEventQuery { Scheme = "smtp" })
+        .Select(exchange => Encoding.ASCII.GetString(exchange.Received));
+    string sentByClient = string.Concat(receivedPerExchange);
+    string authLine = sentByClient.Split("\r\n").FirstOrDefault(line => line.StartsWith("AUTH ")) ?? "(no AUTH)";
+    string passwordAsPlainCarriesIt = Convert.ToBase64String("\0ann@example.com\0annpass"u8);
+    bool isPasswordOnTheWire = sentByClient.Contains("annpass") || sentByClient.Contains(passwordAsPlainCarriesIt);
+    Console.WriteLine($"client sent: {authLine}");
+    Console.WriteLine($"password on the wire, as is or in base64: {isPasswordOnTheWire}");
+}

@@ -15,55 +15,51 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "solution";
+string scenario = args.Length > 0 ? args[0] : "solution";
 const string Topic = "plant/line1/temp";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
-if (which == "bad-grant")
+if (scenario == "bad-grant")
 {
-    await BadGrant("--group", "sensors=sensor1", "--topic-access", "plant/#=sensors:pub");
-    await BadGrant("--group", "sensors=sensor1", "--topic-access", "plant/#=@robots:pub");
-    await BadGrant("--group", "sensors=sensor1,ghost");
+    await TryToStartWithBadGrant("--group", "sensors=sensor1", "--topic-access", "plant/#=sensors:pub");
+    await TryToStartWithBadGrant("--group", "sensors=sensor1", "--topic-access", "plant/#=@robots:pub");
+    await TryToStartWithBadGrant("--group", "sensors=sensor1,ghost");
     return 0;
 }
 
 // The broker: four accounts, two groups, and one grant line that gives each group its right. sensor3 is in no group,
 // until the "grown" case puts it in the sensors group and changes nothing else.
-var arguments = new List<string>
+bool hasSensor3JoinedTheSensors = scenario == "grown";
+string sensorsGroup = hasSensor3JoinedTheSensors ? "sensors=sensor1,sensor2,sensor3" : "sensors=sensor1,sensor2";
+var brokerArguments = new List<string>
 {
     "--user", "sensor1:s1pass", "--user", "sensor2:s2pass", "--user", "sensor3:s3pass", "--user", "dash1:d1pass",
-    "--group", which == "grown" ? "sensors=sensor1,sensor2,sensor3" : "sensors=sensor1,sensor2",
+    "--group", sensorsGroup,
     "--group", "dashboards=dash1",
     "--topic", "plant/#;retain",
     "--topic-access", "plant/#=@sensors:pub,@dashboards:sub",
 };
-if (which != "no-plaintext")
+bool shouldAllowPlaintextLogins = scenario != "no-plaintext";
+if (shouldAllowPlaintextLogins)
 {
-    arguments.Add("--allow-plaintext-auth");
+    brokerArguments.Add("--allow-plaintext-auth");
 }
 
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "mqtt://127.0.0.1:0" },
-    ["arguments"] = arguments,
+    ["arguments"] = brokerArguments,
 });
-string server = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string broker = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string brokerUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 long lastSequence = 0;
 
-switch (which)
+switch (scenario)
 {
     case "second":
         await Publish("sensor1", "s1pass", "21");
@@ -100,27 +96,41 @@ switch (which)
 
 return 0;
 
-// The curl tool runs curl's own arguments: -s keeps the progress meter out, -S puts an error message back, and -u is the login.
-async Task<JsonElement> Curl(string login, params string[] curlArguments)
+async Task<McpClient> StartHost(string command, string rootVariable)
 {
-    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
-        ["args"] = new[] { "-s", "-S", "-u", login }.Concat(curlArguments).ToArray(),
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
     });
-    return JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;
+    return await McpClient.CreateAsync(transport);
+}
+
+// The curl tool runs curl's own arguments: -s keeps the progress meter out, -S puts an error message back, and -u is the login.
+async Task<JsonElement> RunCurl(string login, params string[] curlArguments)
+{
+    string[] allArguments = ["-s", "-S", "-u", login, .. curlArguments];
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = allArguments });
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerText).RootElement;
 }
 
 // A publish is not acknowledged, so curl can return before the broker has applied it, or dropped it. The broker records
 // the end of the client's connection after, and that is what the agent waits for, with a bound, not a sleep.
 async Task Publish(string user, string password, string text)
 {
-    await Curl($"{user}:{password}", "-d", text, broker + Topic);
+    await RunCurl($"{user}:{password}", "-d", text, brokerUrl + Topic);
     CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
     {
-        ["server_id"] = server, ["after_sequence"] = lastSequence, ["kinds"] = new[] { "exchange_ended" }, ["timeout_ms"] = 10000,
+        ["server_id"] = serverId,
+        ["after_sequence"] = lastSequence,
+        ["kinds"] = new[] { "exchange_ended" },
+        ["timeout_ms"] = 10_000,
     });
     JsonElement found = waited.StructuredContent!.Value;
-    JsonElement ended = found.TryGetProperty("event", out JsonElement inner) ? inner : found;
+    // The ended event may come wrapped in an "event" property or as the answer itself.
+    JsonElement ended = found.TryGetProperty("event", out JsonElement wrappedEvent) ? wrappedEvent : found;
     if (!ended.TryGetProperty("sequence", out JsonElement sequence))
     {
         throw new TimeoutException("the broker did not end curl's connection in 10 s");
@@ -132,12 +142,29 @@ async Task Publish(string user, string password, string text)
 // A subscription: what comes back is the topic's two-byte length, the topic and the message. A refusal is an exit code, not a tool error.
 async Task Read(string user, string password)
 {
-    JsonElement answer = await Curl($"{user}:{password}", broker + Topic);
+    JsonElement answer = await RunCurl($"{user}:{password}", brokerUrl + Topic);
+    JsonElement exitCode = answer.GetProperty("exitCode");
+    if (exitCode.GetInt32() != 0)
+    {
+        string error = answer.GetProperty("standardError").GetProperty("content").GetString()!.TrimEnd();
+        Console.WriteLine($"{user} refused: exit {exitCode}, {error}");
+        return;
+    }
+
     string text = answer.GetProperty("standardOutput").GetProperty("content").GetString()!;
-    string error = answer.GetProperty("standardError").GetProperty("content").GetString()!.TrimEnd();
-    Console.WriteLine(answer.GetProperty("exitCode").GetInt32() != 0
-        ? $"{user} refused: exit {answer.GetProperty("exitCode")}, {error}"
-        : $"{user} reads {(text.Length == 0 ? "nothing" : text[(2 + Topic.Length)..])}");
+    Console.WriteLine($"{user} reads {MessageIn(text)}");
+}
+
+// Past the topic's two-byte length and the topic itself is the message.
+static string MessageIn(string text)
+{
+    if (text.Length == 0)
+    {
+        return "nothing";
+    }
+
+    int topicLengthAndTopic = 2 + Topic.Length;
+    return text[topicLengthAndTopic..];
 }
 
 // What the broker holds for the topic: read_retained_message reads the store without a client, so without a grant.
@@ -145,21 +172,33 @@ async Task<string> Kept()
 {
     CallToolResult result = await surl.CallToolAsync("read_retained_message", new Dictionary<string, object?>
     {
-        ["server_id"] = server, ["topic"] = Topic,
+        ["server_id"] = serverId,
+        ["topic"] = Topic,
     });
     JsonElement kept = result.StructuredContent!.Value;
-    return kept.TryGetProperty("retained", out JsonElement retained) && !retained.GetBoolean() ? "nothing" : kept.GetProperty("text").GetString()!;
+    bool isNothingRetained = kept.TryGetProperty("retained", out JsonElement retained) && !retained.GetBoolean();
+    if (isNothingRetained)
+    {
+        return "nothing";
+    }
+
+    return kept.GetProperty("text").GetString()!;
 }
 
 // Grants and groups are checked as the broker starts, so a bad one is a tool error carrying surl's exit code and message.
-async Task BadGrant(params string[] options)
+async Task TryToStartWithBadGrant(params string[] groupAndGrantOptions)
 {
+    string[] arguments = ["--user", "sensor1:s1pass", .. groupAndGrantOptions];
     CallToolResult failed = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
     {
         ["listen_urls"] = new[] { "mqtt://127.0.0.1:0" },
-        ["arguments"] = new[] { "--user", "sensor1:s1pass" }.Concat(options).ToArray(),
+        ["arguments"] = arguments,
     });
     JsonElement detail = failed.StructuredContent!.Value;
-    Console.WriteLine($"tool error: {(failed.IsError == true ? "yes" : "no")}, exit_code {detail.GetProperty("exit_code")} ({detail.GetProperty("exit_code_name")})");
+    bool isToolError = failed.IsError == true;
+    string toolErrorAnswer = isToolError ? "yes" : "no";
+    JsonElement exitCode = detail.GetProperty("exit_code");
+    JsonElement exitCodeName = detail.GetProperty("exit_code_name");
+    Console.WriteLine($"tool error: {toolErrorAnswer}, exit_code {exitCode} ({exitCodeName})");
     Console.WriteLine(failed.Content.OfType<TextContentBlock>().Single().Text);
 }

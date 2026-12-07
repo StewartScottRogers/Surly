@@ -17,58 +17,103 @@ string password = args.Length > 1 ? args[1] : "s3cret";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it. It holds
 // server.pem and server.key, which openssl wrote.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
-// surl-mcp: one account and no loosening option; --topic keeps what is published under home.
-var serverArguments = new List<string> { "--user", "alice:s3cret", "--topic", "home/#;retain" };
-if (scheme == "mqtts") serverArguments.AddRange(["--cert", "server.pem", "--key", "server.key"]);
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { $"{scheme}://127.0.0.1:0" },
-    ["arguments"] = serverArguments,
+    ["arguments"] = ServerArgumentsFor(scheme),
 });
-string server = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+JsonElement broker = started.StructuredContent!.Value;
+string serverId = broker.GetProperty("server_id").GetString()!;
+string baseUrl = broker.GetProperty("bound_urls")[0].GetString()!;
 
-// curl-mcp's curl tool takes curl's arguments, one list item each: -u is the login, --cacert the
-// certificate to trust, -d the message. -sS hides the progress meter and keeps the error text.
-var curlArgs = new List<string> { "-sS", "--cacert", "server.pem" };
-if (password != "none") curlArgs.AddRange(["-u", $"alice:{password}"]);
-curlArgs.AddRange(["-d", "21.5", url + "home/temp"]);
-CallToolResult published = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArgs });
-JsonElement answer = JsonDocument.Parse(published.Content.OfType<TextContentBlock>().Single().Text).RootElement;
-JsonElement error = answer.GetProperty("standardError");
-string said = error.ValueKind == JsonValueKind.Null ? "" : error.GetProperty("content").GetString()!.Trim();
-Console.WriteLine($"curl exit {answer.GetProperty("exitCode").GetInt32()} {said}".TrimEnd());
+CallToolResult published = await curl.CallToolAsync("curl", new Dictionary<string, object?>
+{
+    ["args"] = CurlArgumentsFor(password, baseUrl + "home/temp"),
+});
+JsonElement answer = JsonDocument.Parse(TextOf(published)).RootElement;
+int exitCode = answer.GetProperty("exitCode").GetInt32();
+string errorText = TrimmedContentOf(answer.GetProperty("standardError"));
+Console.WriteLine($"curl exit {exitCode} {errorText}".TrimEnd());
 
-// surl-mcp: the message the broker kept for the topic, if the login let the publish through. A QoS 0
-// publish is not acknowledged, so curl can return before the broker has kept it: after a publish that
-// went through, ask again until the message is there, for at most 10 s.
-bool through = answer.GetProperty("exitCode").GetInt32() == 0;
-JsonElement kept = await Kept();
-for (DateTime deadline = DateTime.UtcNow.AddSeconds(10); through && kept.TryGetProperty("retained", out _) && DateTime.UtcNow < deadline; kept = await Kept())
+// A QoS 0 publish is not acknowledged, so curl can return before the broker has kept it: after a
+// publish that went through, ask again until the message is there, for at most 10 s.
+bool wasPublished = exitCode == 0;
+JsonElement kept = await ReadRetainedMessageAsync(surl, serverId);
+DateTime deadline = DateTime.UtcNow.AddSeconds(10);
+while (wasPublished && IsNothingRetained(kept) && DateTime.UtcNow < deadline)
 {
     await Task.Delay(100);
+    kept = await ReadRetainedMessageAsync(surl, serverId);
 }
 
 Console.WriteLine($"read_retained_message: {kept.GetRawText()}");
 return 0;
 
-async Task<JsonElement> Kept()
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
+{
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
+
+// One account and no loosening option; --topic keeps what is published under home.
+static List<string> ServerArgumentsFor(string scheme)
+{
+    var arguments = new List<string> { "--user", "alice:s3cret", "--topic", "home/#;retain" };
+    bool isTls = scheme == "mqtts";
+    if (isTls)
+    {
+        arguments.AddRange(["--cert", "server.pem", "--key", "server.key"]);
+    }
+
+    return arguments;
+}
+
+// -u is the login, --cacert the certificate to trust, -d the message.
+// -sS hides the progress meter and keeps the error text.
+static List<string> CurlArgumentsFor(string password, string topicUrl)
+{
+    var arguments = new List<string> { "-sS", "--cacert", "server.pem" };
+    bool shouldLogIn = password != "none";
+    if (shouldLogIn)
+    {
+        arguments.AddRange(["-u", $"alice:{password}"]);
+    }
+
+    arguments.AddRange(["-d", "21.5", topicUrl]);
+    return arguments;
+}
+
+static string TrimmedContentOf(JsonElement output)
+{
+    if (output.ValueKind == JsonValueKind.Null)
+    {
+        return "";
+    }
+
+    return output.GetProperty("content").GetString()!.Trim();
+}
+
+// The answer is {"retained":false} while the broker has kept nothing for the topic.
+static bool IsNothingRetained(JsonElement kept) => kept.TryGetProperty("retained", out _);
+
+static async Task<JsonElement> ReadRetainedMessageAsync(McpClient surl, string serverId)
 {
     CallToolResult result = await surl.CallToolAsync("read_retained_message", new Dictionary<string, object?>
     {
-        ["server_id"] = server, ["topic"] = "home/temp",
+        ["server_id"] = serverId,
+        ["topic"] = "home/temp",
     });
     return result.StructuredContent!.Value.Clone();
 }
+
+static string TextOf(CallToolResult result) =>
+    result.Content.OfType<TextContentBlock>().Single().Text;

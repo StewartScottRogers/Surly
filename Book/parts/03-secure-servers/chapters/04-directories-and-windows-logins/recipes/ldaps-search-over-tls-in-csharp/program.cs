@@ -9,15 +9,7 @@ using Curl.Api;
 using Curl.Api.Errors;
 using Surl.Api;
 
-// One server, an ldaps and an ldap listener on one directory and one account, nothing loosened.
-var options = new SurlServerOptions
-{
-    ListenUrls = { "ldaps://127.0.0.1:0", "ldap://127.0.0.1:0" },
-    SelfSigned = true,
-    Accounts = { new SurlAccount("alice", "s3cret") },
-};
-await using SurlServer server = await SurlServer.StartAsync(options);
-await server.Directory.AddEntriesAsync("""
+const string Ldif = """
     dn: dc=example,dc=com
     objectClass: domain
     dc: example
@@ -26,46 +18,81 @@ await server.Directory.AddEntriesAsync("""
     objectClass: person
     cn: bob
     mail: bob@example.com
-    """);
-string ldaps = server.BoundUrls[0].ToString(), ldap = server.BoundUrls[1].ToString();
-const string Search = "dc=example,dc=com?mail?sub?(cn=bob)";
+    """;
+const string BobsMailSearch = "dc=example,dc=com?mail?sub?(cn=bob)";
+
+// One server, an ldaps and an ldap listener on one directory and one account, nothing loosened.
+var options = new SurlServerOptions
+{
+    ListenUrls = { "ldaps://127.0.0.1:0", "ldap://127.0.0.1:0" },
+    SelfSigned = true,
+    Accounts = { new SurlAccount("alice", "s3cret") },
+};
+await using SurlServer server = await SurlServer.StartAsync(options);
+await server.Directory.AddEntriesAsync(Ldif);
+string ldapsUrl = server.BoundUrls[0].ToString();
+string ldapUrl = server.BoundUrls[1].ToString();
 
 await using CurlClient client = CurlClient.Create();
-var skipCheck = new CurlTlsOptions { Origin = new CurlTlsPeerOptions { VerifyPeer = false, VerifyHost = false } };
-var trustIt = new CurlTlsOptions
+var skipCertificateCheck = new CurlTlsOptions
 {
-    Origin = new CurlTlsPeerOptions { CertificateAuthorityBlob = Encoding.ASCII.GetBytes(server.SelfSignedCertificatePem!) },
+    Origin = new CurlTlsPeerOptions { VerifyPeer = false, VerifyHost = false },
+};
+byte[] serverCertificate = Encoding.ASCII.GetBytes(server.SelfSignedCertificatePem!);
+var trustServerCertificate = new CurlTlsOptions
+{
+    Origin = new CurlTlsPeerOptions { CertificateAuthorityBlob = serverCertificate },
 };
 
-await Bind("ldaps, right password", ldaps + Search, "s3cret", skipCheck);
-await Bind("ldaps, wrong password", ldaps + Search, "guess", skipCheck);
-await Bind("ldap, right password", ldap + Search, "s3cret", tls: null);
-await Bind("ldap, wrong password", ldap + Search, "guess", tls: null);
-await Bind("ldaps, certificate checked", ldaps + Search, "s3cret", tls: null);
-await Bind("ldaps, certificate trusted", ldaps + Search, "s3cret", trustIt);
+await BindAsAliceAsync(client, "ldaps, right password", ldapsUrl + BobsMailSearch, "s3cret", skipCertificateCheck);
+await BindAsAliceAsync(client, "ldaps, wrong password", ldapsUrl + BobsMailSearch, "guess", skipCertificateCheck);
+await BindAsAliceAsync(client, "ldap, right password", ldapUrl + BobsMailSearch, "s3cret", tls: null);
+await BindAsAliceAsync(client, "ldap, wrong password", ldapUrl + BobsMailSearch, "guess", tls: null);
+await BindAsAliceAsync(client, "ldaps, certificate checked", ldapsUrl + BobsMailSearch, "s3cret", tls: null);
+await BindAsAliceAsync(client, "ldaps, certificate trusted", ldapsUrl + BobsMailSearch, "s3cret", trustServerCertificate);
 return 0;
 
 // One search with a simple bind as alice; prints the entry's attribute lines, or the curl error code thrown.
-async Task Bind(string label, string url, string password, CurlTlsOptions? tls)
+static async Task BindAsAliceAsync(CurlClient client, string label, string url, string password, CurlTlsOptions? tls)
 {
-    var request = new CurlRequest(HttpMethod.Get, url)
-    {
-        Authentication = new CurlAuthenticationOptions { UserName = "alice", Password = password },
-    };
-    if (tls is not null)
-    {
-        request = request with { Tls = tls };
-    }
-
+    CurlRequest request = BuildAliceRequest(url, password, tls);
     try
     {
-        CurlResponse response = await client.SendAsync(request, CancellationToken.None);
-        await using Stream body = response.Body;
-        string text = await new StreamReader(body).ReadToEndAsync();
-        Console.WriteLine($"{label}: {string.Join(", ", text.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()))}");
+        string searchOutput = await ReadBodyAsync(client, request);
+        Console.WriteLine($"{label}: {JoinLinesWithCommas(searchOutput)}");
     }
     catch (CurlException failure)
     {
         Console.WriteLine($"{label}: CurlException {(int)failure.Code} {failure.Code}: {failure.Message}");
     }
+}
+
+// Without TLS options the request keeps the client's defaults, which check the certificate.
+static CurlRequest BuildAliceRequest(string url, string password, CurlTlsOptions? tls)
+{
+    var request = new CurlRequest(HttpMethod.Get, url)
+    {
+        Authentication = new CurlAuthenticationOptions { UserName = "alice", Password = password },
+    };
+    if (tls is null)
+    {
+        return request;
+    }
+
+    return request with { Tls = tls };
+}
+
+static async Task<string> ReadBodyAsync(CurlClient client, CurlRequest request)
+{
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+    await using Stream body = response.Body;
+    return await new StreamReader(body).ReadToEndAsync();
+}
+
+static string JoinLinesWithCommas(string text)
+{
+    IEnumerable<string> lines = text
+        .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+        .Select(line => line.Trim());
+    return string.Join(", ", lines);
 }

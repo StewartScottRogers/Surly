@@ -29,25 +29,13 @@ var options = new SurlServerOptions
 };
 options.Files["invoices.csv"] = "id,total\n1,40\n"u8.ToArray();
 options.Files["index.html"] = "<p>search index</p>\n"u8.ToArray();
-await using var server = await SurlServer.StartAsync(options);
+await using SurlServer server = await SurlServer.StartAsync(options);
 
-// Each service has its own client, so its own connection, and so has a caller with a wrong
-// password; one-client sends all three through one client.
-await using (CurlClient billing = CurlClient.Create())
-await using (CurlClient search = CurlClient.Create())
-await using (CurlClient stranger = CurlClient.Create())
-{
-    bool one = mode == "one-client";
-    Console.WriteLine($"billing GET /invoices.csv: {await Get(billing, "invoices.csv", "billing", "b1-secret")}");
-    Console.WriteLine($"search GET /index.html: {await Get(one ? billing : search, "index.html", "search", "s1-secret")}");
-    Console.WriteLine($"search, wrong password, GET /invoices.csv: {await Get(one ? billing : stranger, "invoices.csv", "search", "guess")}");
-}
+await FetchAsEachService();
 
-// The server records an exchange's end a moment after the client has gone: wait, for at most 10 s,
-// until every exchange that started has ended, before reading the record.
-for (DateTime deadline = DateTime.UtcNow.AddSeconds(10); options.RecordExchanges && DateTime.UtcNow < deadline; await Task.Delay(100))
+if (options.RecordExchanges)
 {
-    if (server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.ExchangeStarted }).Count == server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded }).Count) break;
+    await WaitForEveryExchangeToEnd();
 }
 
 IReadOnlyList<SurlEvent> logins;
@@ -55,36 +43,91 @@ try
 {
     logins = server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.LoginJudged });
 }
-catch (InvalidOperationException off)
+catch (InvalidOperationException recordingIsOff)
 {
-    Console.WriteLine($"FindEvents: {off.GetType().Name}");
+    Console.WriteLine($"FindEvents: {recordingIsOff.GetType().Name}");
     return 1;
 }
 
-// Every login the server judged: the exchange it was in, the method and the account.
-foreach (LoginJudgedEvent login in logins.Cast<LoginJudgedEvent>())
+List<LoginJudgedEvent> judgedLogins = logins.Cast<LoginJudgedEvent>().ToList();
+PrintJudgedLogins();
+PrintWhatEachAccountFetched("billing");
+PrintWhatEachAccountFetched("search");
+PrintWhatTheLogSays();
+return 0;
+
+// Each service has its own client, so its own connection, and so has a caller with a wrong
+// password; one-client sends all three through one client.
+async Task FetchAsEachService()
 {
-    Console.WriteLine($"exchange {login.ExchangeId}: {login.Mechanism} {login.Account} {(login.IsAccepted ? "accepted" : "refused")}");
+    await using CurlClient billing = CurlClient.Create();
+    await using CurlClient search = CurlClient.Create();
+    await using CurlClient stranger = CurlClient.Create();
+    bool isOneClient = mode == "one-client";
+    CurlClient searchClient = isOneClient ? billing : search;
+    CurlClient strangerClient = isOneClient ? billing : stranger;
+    Console.WriteLine($"billing GET /invoices.csv: {await Get(billing, "invoices.csv", "billing", "b1-secret")}");
+    Console.WriteLine($"search GET /index.html: {await Get(searchClient, "index.html", "search", "s1-secret")}");
+    Console.WriteLine($"search, wrong password, GET /invoices.csv: {await Get(strangerClient, "invoices.csv", "search", "guess")}");
 }
 
-// What each account fetched: the request lines of the exchanges in which its login was accepted.
-foreach (string account in new[] { "billing", "search" })
+// The server records an exchange's end a moment after the client has gone: wait, for at most 10 s,
+// until every exchange that started has ended, before reading the record.
+async Task WaitForEveryExchangeToEnd()
 {
-    var accepted = logins.Cast<LoginJudgedEvent>().Where(l => l.Account == account && l.IsAccepted).Select(l => l.ExchangeId).ToHashSet();
-    var paths = server.FindExchanges(new SurlEventQuery { Account = account })
-        .Where(x => accepted.Contains(x.ExchangeId))
-        .SelectMany(x => Encoding.ASCII.GetString(x.Received).Split("\r\n"))
+    DateTime deadline = DateTime.UtcNow.AddSeconds(10);
+    while (DateTime.UtcNow < deadline)
+    {
+        int startedCount = server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.ExchangeStarted }).Count;
+        int endedCount = server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded }).Count;
+        if (startedCount == endedCount)
+        {
+            return;
+        }
+
+        await Task.Delay(100);
+    }
+}
+
+// Every login the server judged: the exchange it was in, the method and the account.
+void PrintJudgedLogins()
+{
+    foreach (LoginJudgedEvent login in judgedLogins)
+    {
+        string verdict = login.IsAccepted ? "accepted" : "refused";
+        Console.WriteLine($"exchange {login.ExchangeId}: {login.Mechanism} {login.Account} {verdict}");
+    }
+}
+
+// What an account fetched: the request lines of the exchanges in which its login was accepted.
+void PrintWhatEachAccountFetched(string account)
+{
+    HashSet<long?> acceptedExchangeIds = judgedLogins
+        .Where(login => login.Account == account && login.IsAccepted)
+        .Select(login => login.ExchangeId)
+        .ToHashSet();
+    IEnumerable<string> fetchedPaths = server
+        .FindExchanges(new SurlEventQuery { Account = account })
+        .Where(exchange => acceptedExchangeIds.Contains(exchange.ExchangeId))
+        .SelectMany(exchange => Encoding.ASCII.GetString(exchange.Received).Split("\r\n"))
         .Where(line => line.StartsWith("GET "))
-        .Select(line => line.Split(' ')[1])
+        .Select(requestLine => requestLine.Split(' ')[1])
         .Distinct();
-    Console.WriteLine($"{account} fetched: {string.Join(", ", paths)}");
+    Console.WriteLine($"{account} fetched: {string.Join(", ", fetchedPaths)}");
 }
 
 // The log says the same in words, and never holds a password.
-string text = log.ToString();
-Console.WriteLine($"log: {text.Split('\n').Count(l => l.Contains("Login accepted: Digest billing"))} line(s) Login accepted: Digest billing");
-Console.WriteLine($"log holds a password: {(text.Contains("b1-secret") || text.Contains("s1-secret") || text.Contains("guess") ? "yes" : "no")}");
-return 0;
+void PrintWhatTheLogSays()
+{
+    string logText = log.ToString();
+    int acceptedLines = logText
+        .Split('\n')
+        .Count(line => line.Contains("Login accepted: Digest billing"));
+    Console.WriteLine($"log: {acceptedLines} line(s) Login accepted: Digest billing");
+    bool doesLogHoldAPassword = logText.Contains("b1-secret") || logText.Contains("s1-secret") || logText.Contains("guess");
+    string answer = doesLogHoldAPassword ? "yes" : "no";
+    Console.WriteLine($"log holds a password: {answer}");
+}
 
 // One GET as a service makes it, logged in with Digest: the status code.
 async Task<int> Get(CurlClient client, string path, string user, string password)

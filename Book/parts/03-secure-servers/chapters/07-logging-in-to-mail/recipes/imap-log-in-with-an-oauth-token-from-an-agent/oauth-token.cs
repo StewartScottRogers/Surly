@@ -12,122 +12,191 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "default";
+const string FirstMessage = "INBOX;UID=1;SECTION=TEXT";
+
+string caseName = args.Length > 0 ? args[0] : "default";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
 // imaps and imap over one mail store. The token is an account with an empty user name (--user :token).
-var arguments = new List<string> { "--cert", "server.pem", "--key", "server.key", "--user", ":tok-abc123", "--mail-domain", "example.com", "--mailbox", "ann@example.com:annpass", "--mailbox", "bob@example.com:bobpass" };
-if (which == "loose")
+var surlArguments = new List<string>
 {
-    arguments.Add("--allow-plaintext-auth");
+    "--cert", "server.pem", "--key", "server.key",
+    "--user", ":tok-abc123",
+    "--mail-domain", "example.com",
+    "--mailbox", "ann@example.com:annpass",
+    "--mailbox", "bob@example.com:bobpass",
+};
+if (caseName == "loose")
+{
+    surlArguments.Add("--allow-plaintext-auth");
 }
 
-if (which == "one")
+if (caseName == "one")
 {
-    arguments.AddRange(["--auth", "oauthbearer"]);
+    surlArguments.AddRange(["--auth", "oauthbearer"]);
 }
 
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
-    ["listen_urls"] = new[] { "imaps://127.0.0.1:0", "imap://127.0.0.1:0" }, ["arguments"] = arguments.ToArray(),
+    ["listen_urls"] = new[] { "imaps://127.0.0.1:0", "imap://127.0.0.1:0" },
+    ["arguments"] = surlArguments.ToArray(),
 });
-string id = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string imaps = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
-string imap = started.StructuredContent!.Value.GetProperty("bound_urls")[1].GetString()!;
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string imapsUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
+string imapUrl = startedServer.GetProperty("bound_urls")[1].GetString()!;
 
-// One message in ann's INBOX, and a bounded wait for the delivery event before anyone reads it.
-await surl.CallToolAsync("seed_mail", new Dictionary<string, object?>
-{
-    ["server_id"] = id, ["to"] = "ann@example.com",
-    ["message"] = "From: ann@example.com\r\nTo: ann@example.com\r\nSubject: Lunch\r\n\r\nNoon at the usual place.\r\n",
-});
-CallToolResult wait = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
-{
-    ["server_id"] = id, ["kinds"] = new[] { "store_changed" }, ["store"] = "mail", ["timeout_ms"] = 10000,
-});
-if (wait.StructuredContent!.Value.TryGetProperty("timed_out", out _))
+bool hasDelivered = await SeedAnnsInboxAsync();
+if (!hasDelivered)
 {
     Console.WriteLine("no delivery event within 10 s");
     return 1;
 }
 
-const string Message = "INBOX;UID=1;SECTION=TEXT";
+switch (caseName)
+{
+    case "loose":
+        await TryTheTokenOverPlainImapAsync();
+        break;
+    case "one":
+        await TryXoauth2AgainstOauthBearerAloneAsync();
+        break;
+    default:
+        await TryEveryLoginAsync();
+        break;
+}
+
+await ShowWhatTheServerJudgedAsync();
+return 0;
+
+// One message in ann's INBOX, and a bounded wait for the delivery event before anyone reads it.
+async Task<bool> SeedAnnsInboxAsync()
+{
+    await surl.CallToolAsync("seed_mail", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["to"] = "ann@example.com",
+        ["message"] = "From: ann@example.com\r\nTo: ann@example.com\r\nSubject: Lunch\r\n\r\nNoon at the usual place.\r\n",
+    });
+    CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "store_changed" },
+        ["store"] = "mail",
+        ["timeout_ms"] = 10000,
+    });
+    bool hasTimedOut = waited.StructuredContent!.Value.TryGetProperty("timed_out", out _);
+    return !hasTimedOut;
+}
+
+async Task TryTheTokenOverPlainImapAsync()
+{
+    Console.WriteLine(await FetchAsync("imap, token", imapUrl + FirstMessage, "ann@example.com", "tok-abc123"));
+    Console.WriteLine(await FetchAsync("imap, wrong token", imapUrl + FirstMessage, "ann@example.com", "wrong-token"));
+    Console.WriteLine(await AuthenticateByHandAsync("imap, raw XOAUTH2, right token", "right.imap", imapUrl));
+}
+
+async Task TryXoauth2AgainstOauthBearerAloneAsync()
+{
+    Console.WriteLine(await FetchAsync("imaps, default mechanism", imapsUrl + FirstMessage, "ann@example.com", "tok-abc123"));
+    Console.WriteLine(await FetchAsync("imaps, XOAUTH2 insisted on", imapsUrl + FirstMessage, "ann@example.com", "tok-abc123", "--login-options", "AUTH=XOAUTH2"));
+    Console.WriteLine($"imaps advertises: {await AdvertisedAsync("imaps")}");
+}
+
+async Task TryEveryLoginAsync()
+{
+    Console.WriteLine(await FetchAsync("imaps, token", imapsUrl + FirstMessage, "ann@example.com", "tok-abc123"));
+    Console.WriteLine(await FetchAsync("imaps, XOAUTH2", imapsUrl + FirstMessage, "ann@example.com", "tok-abc123", "--login-options", "AUTH=XOAUTH2"));
+    Console.WriteLine(await FetchAsync("imaps, wrong token", imapsUrl + FirstMessage, "ann@example.com", "wrong-token"));
+    Console.WriteLine(await FetchAsync("imaps, bob with the token", imapsUrl + FirstMessage, "bob@example.com", "tok-abc123"));
+    Console.WriteLine(await FetchAsync("imap, token", imapUrl + FirstMessage, "ann@example.com", "tok-abc123"));
+    Console.WriteLine(await AuthenticateByHandAsync("imap, raw XOAUTH2, right token", "right.imap", imapUrl));
+    Console.WriteLine(await AuthenticateByHandAsync("imap, raw XOAUTH2, wrong token", "wrong.imap", imapUrl));
+    Console.WriteLine(await FetchAsync("imap, token after STARTTLS", imapUrl + FirstMessage, "ann@example.com", "tok-abc123", "--ssl-reqd"));
+    Console.WriteLine($"imaps advertises: {await AdvertisedAsync("imaps")}");
+    Console.WriteLine($"imap advertises: {await AdvertisedAsync("imap")}");
+}
 
 // One curl run with its own login: the exit code, and the body when it worked.
-async Task<string> Fetch(string label, string url, string user, string token, params string[] more)
+async Task<string> FetchAsync(string label, string url, string userName, string token, params string[] moreCurlArguments)
 {
-    JsonElement result = await Curl(["--cacert", "server.pem", "-u", user, "--oauth2-bearer", token, .. more, url]);
-    int exit = result.GetProperty("exitCode").GetInt32();
-    return exit == 0 ? $"{label}: curl exit 0, {result.GetProperty("standardOutput").GetProperty("content").GetString()!.Trim()}" : $"{label}: curl exit {exit}";
+    JsonElement answer = await RunCurlAsync(["--cacert", "server.pem", "-u", userName, "--oauth2-bearer", token, .. moreCurlArguments, url]);
+    int exitCode = answer.GetProperty("exitCode").GetInt32();
+    if (exitCode != 0)
+    {
+        return $"{label}: curl exit {exitCode}";
+    }
+
+    string body = answer.GetProperty("standardOutput").GetProperty("content").GetString()!.Trim();
+    return $"{label}: curl exit 0, {body}";
 }
 
 // Raw IMAP: AUTHENTICATE XOAUTH2 written to the port by curl's telnet:// from a fixture; prints the tagged reply.
-async Task<string> Raw(string label, string file, string url)
+async Task<string> AuthenticateByHandAsync(string label, string fixtureFile, string url)
 {
-    JsonElement result = await Curl("-T", file, url.Replace("imap://", "telnet://"));
-    string replies = result.GetProperty("standardOutput").GetProperty("content").GetString()!;
-    return $"{label}: {replies.Split("\r\n").First(line => line.StartsWith("a1 "))}";
+    string telnetUrl = url.Replace("imap://", "telnet://");
+    JsonElement answer = await RunCurlAsync("-T", fixtureFile, telnetUrl);
+    string replies = answer.GetProperty("standardOutput").GetProperty("content").GetString()!;
+    string taggedReply = replies.Split("\r\n").First(line => line.StartsWith("a1 "));
+    return $"{label}: {taggedReply}";
 }
 
 // The mechanisms a listener advertised: the first line the server sent in the first exchange it recorded.
-async Task<string> Advertised(string scheme)
+async Task<string> AdvertisedAsync(string scheme)
 {
-    CallToolResult recorded = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = id, ["scheme"] = scheme, ["max_exchanges"] = 1 });
-    string greeting = recorded.StructuredContent!.Value.GetProperty("exchanges")[0].GetProperty("chunks").EnumerateArray()
-        .First(c => c.GetProperty("direction").GetString() == "sent").GetProperty("data").GetString()!.Split("\r\n")[0];
-    return string.Join(" ", greeting.Split(' ', ']').Where(word => word.StartsWith("AUTH=")));
-}
-
-switch (which)
-{
-    case "loose":
-        Console.WriteLine(await Fetch("imap, token", imap + Message, "ann@example.com", "tok-abc123"));
-        Console.WriteLine(await Fetch("imap, wrong token", imap + Message, "ann@example.com", "wrong-token"));
-        Console.WriteLine(await Raw("imap, raw XOAUTH2, right token", "right.imap", imap));
-        break;
-    case "one":
-        Console.WriteLine(await Fetch("imaps, default mechanism", imaps + Message, "ann@example.com", "tok-abc123"));
-        Console.WriteLine(await Fetch("imaps, XOAUTH2 insisted on", imaps + Message, "ann@example.com", "tok-abc123", "--login-options", "AUTH=XOAUTH2"));
-        Console.WriteLine($"imaps advertises: {await Advertised("imaps")}");
-        break;
-    default:
-        Console.WriteLine(await Fetch("imaps, token", imaps + Message, "ann@example.com", "tok-abc123"));
-        Console.WriteLine(await Fetch("imaps, XOAUTH2", imaps + Message, "ann@example.com", "tok-abc123", "--login-options", "AUTH=XOAUTH2"));
-        Console.WriteLine(await Fetch("imaps, wrong token", imaps + Message, "ann@example.com", "wrong-token"));
-        Console.WriteLine(await Fetch("imaps, bob with the token", imaps + Message, "bob@example.com", "tok-abc123"));
-        Console.WriteLine(await Fetch("imap, token", imap + Message, "ann@example.com", "tok-abc123"));
-        Console.WriteLine(await Raw("imap, raw XOAUTH2, right token", "right.imap", imap));
-        Console.WriteLine(await Raw("imap, raw XOAUTH2, wrong token", "wrong.imap", imap));
-        Console.WriteLine(await Fetch("imap, token after STARTTLS", imap + Message, "ann@example.com", "tok-abc123", "--ssl-reqd"));
-        Console.WriteLine($"imaps advertises: {await Advertised("imaps")}");
-        Console.WriteLine($"imap advertises: {await Advertised("imap")}");
-        break;
+    CallToolResult recorded = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["scheme"] = scheme,
+        ["max_exchanges"] = 1,
+    });
+    JsonElement firstSentChunk = recorded.StructuredContent!.Value.GetProperty("exchanges")[0].GetProperty("chunks").EnumerateArray()
+        .First(chunk => chunk.GetProperty("direction").GetString() == "sent");
+    string greeting = firstSentChunk.GetProperty("data").GetString()!.Split("\r\n")[0];
+    IEnumerable<string> mechanisms = greeting
+        .Split(' ', ']')
+        .Where(word => word.StartsWith("AUTH="));
+    return string.Join(" ", mechanisms);
 }
 
 // What the server judged, in order and by scheme: one login_judged event per login it decided.
-CallToolResult logins = await surl.CallToolAsync("get_events", new Dictionary<string, object?> { ["server_id"] = id, ["kinds"] = new[] { "login_judged" } });
-foreach (JsonElement login in logins.StructuredContent!.Value.GetProperty("events").EnumerateArray())
+async Task ShowWhatTheServerJudgedAsync()
 {
-    Console.WriteLine($"login_judged: {login.GetProperty("scheme").GetString()} {login.GetProperty("mechanism").GetString()} {login.GetProperty("account").GetString()} is_accepted {login.GetProperty("is_accepted").GetRawText()}");
+    CallToolResult judged = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "login_judged" },
+    });
+    foreach (JsonElement login in judged.StructuredContent!.Value.GetProperty("events").EnumerateArray())
+    {
+        string scheme = login.GetProperty("scheme").GetString()!;
+        string mechanism = login.GetProperty("mechanism").GetString()!;
+        string account = login.GetProperty("account").GetString()!;
+        string acceptedAsJson = login.GetProperty("is_accepted").GetRawText();
+        Console.WriteLine($"login_judged: {scheme} {mechanism} {account} is_accepted {acceptedAsJson}");
+    }
 }
 
-return 0;
-
 // The curl tool runs curl's own arguments and answers in text that is JSON; -s keeps the progress meter out.
-async Task<JsonElement> Curl(params string[] curlArguments)
+async Task<JsonElement> RunCurlAsync(params string[] curlArguments)
 {
-    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments.Prepend("-s").ToArray() });
-    return JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement.Clone();
+    string[] quietArguments = curlArguments.Prepend("-s").ToArray();
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = quietArguments });
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    return JsonDocument.Parse(answerText).RootElement.Clone();
+}
+
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
+{
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
 }

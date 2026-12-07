@@ -17,39 +17,67 @@ using Curl.Api.Errors;
 using Surl.Api;
 using Surl.Protocol.Abstractions;
 
-string mode = args.Length > 0 ? args[0] : "apop";
+string caseName = args.Length > 0 ? args[0] : "apop";
+bool isDefaultServer = caseName == "default";
+bool isApopAlone = caseName == "apop";
 
 // POP3 for example.com with one mailbox. APOP is not in the default methods: it is named, alone or beside CRAM-MD5.
 var options = new SurlServerOptions { ListenUrls = { "pop3://127.0.0.1:0" }, RecordExchanges = true };
 options.MailDomains.Add("example.com");
 options.Mailboxes.Add("ann@example.com:annpass");
-if (mode != "default")
+if (!isDefaultServer)
 {
-    options.AuthenticationMethods = mode == "both" ? ["apop", "cram-md5"] : ["apop"];
+    options.AuthenticationMethods = caseName == "both" ? ["apop", "cram-md5"] : ["apop"];
 }
 
-await using var server = await SurlServer.StartAsync(options);
-Uri pop3 = server.BoundUrl;
+await using SurlServer server = await SurlServer.StartAsync(options);
+Uri pop3Url = server.BoundUrl;
+
+// The greeting, and a raw APOP with a made-up digest.
+string[] rawReplies = await TalkAsync("APOP ann@example.com 0123456789abcdef0123456789abcdef\r\n");
+string greeting = rawReplies[0];
+bool doesGreetingEndInTimestamp = Regex.IsMatch(greeting, @"^\+OK surl ready <[0-9a-f]+\.\d+@surl>$");
+Console.WriteLine($"greeting: {(doesGreetingEndInTimestamp ? "ends in a timestamp" : greeting)}");
+Console.WriteLine($"raw APOP: {rawReplies[1]}");
+
+Console.WriteLine($"Curl.Api login: {await LogInAsync("annpass")}");
+ShowWhatTheServerJudged();
+
+if (isApopAlone)
+{
+    await WaitForEveryExchangeToEndAsync();
+    CheckTheDigestOnTheWire();
+    Console.WriteLine($"wrong password: {await LogInAsync("wrong")}");
+
+    string[] userPassReplies = await TalkAsync("USER ann@example.com\r\nPASS annpass\r\n");
+    Console.WriteLine($"USER: {userPassReplies[1]}");
+    string[] capabilities = await TalkAsync("CAPA\r\n");
+    Console.WriteLine($"CAPA lists SASL: {capabilities.Any(line => line.StartsWith("SASL"))}");
+}
+
+return 0;
 
 // Raw POP3: the commands written by hand, every reply read back as lines.
-async Task<string[]> Talk(string commands)
+async Task<string[]> TalkAsync(string commands)
 {
-    using var tcp = new TcpClient(pop3.Host, pop3.Port);
-    using NetworkStream wire = tcp.GetStream();
+    using var connection = new TcpClient(pop3Url.Host, pop3Url.Port);
+    using NetworkStream wire = connection.GetStream();
     await wire.WriteAsync(Encoding.ASCII.GetBytes(commands + "QUIT\r\n"));
-    return (await new StreamReader(wire, Encoding.ASCII).ReadToEndAsync()).Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+    string replies = await new StreamReader(wire, Encoding.ASCII).ReadToEndAsync();
+    return replies.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
 }
 
 // One login on a client of its own, since a client reuses a connection that is already logged in.
-async Task<string> Login(string password)
+async Task<string> LogInAsync(string password)
 {
     await using CurlClient client = CurlClient.Create();
+    var request = new CurlRequest(HttpMethod.Get, pop3Url.ToString())
+    {
+        Authentication = new CurlAuthenticationOptions { UserName = "ann@example.com", Password = password },
+    };
     try
     {
-        CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, pop3.ToString())
-        {
-            Authentication = new CurlAuthenticationOptions { UserName = "ann@example.com", Password = password },
-        }, CancellationToken.None);
+        CurlResponse response = await client.SendAsync(request, CancellationToken.None);
         await response.Body.DisposeAsync();
         return "ok";
     }
@@ -59,41 +87,47 @@ async Task<string> Login(string password)
     }
 }
 
-// The greeting, and a raw APOP with a made-up digest.
-string[] raw = await Talk("APOP ann@example.com 0123456789abcdef0123456789abcdef\r\n");
-Console.WriteLine($"greeting: {(Regex.IsMatch(raw[0], @"^\+OK surl ready <[0-9a-f]+\.\d+@surl>$") ? "ends in a timestamp" : raw[0])}");
-Console.WriteLine($"raw APOP: {raw[1]}");
-
-Console.WriteLine($"Curl.Api login: {await Login("annpass")}");
-
 // What the server judged, and what the client sent.
-foreach (LoginJudgedEvent login in server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.LoginJudged }).Cast<LoginJudgedEvent>())
+void ShowWhatTheServerJudged()
 {
-    Console.WriteLine($"login judged: {login.Mechanism} {login.Account} {(login.IsAccepted ? "accepted" : "refused")}");
-}
-
-if (mode == "apop")
-{
-    // The server records an exchange's last bytes and its end a moment after the client has gone: wait,
-    // for at most 10 s, until every exchange that started has ended.
-    for (DateTime deadline = DateTime.UtcNow.AddSeconds(10); DateTime.UtcNow < deadline; await Task.Delay(100))
+    IEnumerable<LoginJudgedEvent> logins = server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.LoginJudged })
+        .Cast<LoginJudgedEvent>();
+    foreach (LoginJudgedEvent login in logins)
     {
-        if (server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.ExchangeStarted }).Count == server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded }).Count) break;
+        string verdict = login.IsAccepted ? "accepted" : "refused";
+        Console.WriteLine($"login judged: {login.Mechanism} {login.Account} {verdict}");
     }
-
-    // The exchange of that login: the server's timestamp is in what it sent, the APOP line in what the client sent.
-    SurlExchangeRecord exchange = server.FindExchanges(new SurlEventQuery { Scheme = "pop3" }).Last(x => Encoding.ASCII.GetString(x.Received).Contains("APOP ann@"));
-    string sent = Encoding.ASCII.GetString(exchange.Sent), received = Encoding.ASCII.GetString(exchange.Received);
-    string stamp = Regex.Match(sent, @"<[^>]+>").Value;
-    string digest = Regex.Match(received, @"APOP ann@example\.com ([0-9a-f]{32})").Groups[1].Value;
-    string expected = Convert.ToHexStringLower(MD5.HashData(Encoding.ASCII.GetBytes(stamp + "annpass")));
-    Console.WriteLine($"digest is MD5 of timestamp and password: {digest == expected}");
-    Console.WriteLine($"password on the wire: {received.Contains("annpass")}");
-    Console.WriteLine($"wrong password: {await Login("wrong")}");
-
-    string[] userPass = await Talk("USER ann@example.com\r\nPASS annpass\r\n");
-    Console.WriteLine($"USER: {userPass[1]}");
-    Console.WriteLine($"CAPA lists SASL: {(await Talk("CAPA\r\n")).Any(l => l.StartsWith("SASL"))}");
 }
 
-return 0;
+// The server records an exchange's last bytes and its end a moment after the client has gone: wait,
+// for at most 10 s, until every exchange that started has ended.
+async Task WaitForEveryExchangeToEndAsync()
+{
+    DateTime deadline = DateTime.UtcNow.AddSeconds(10);
+    while (DateTime.UtcNow < deadline)
+    {
+        int startedCount = server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.ExchangeStarted }).Count;
+        int endedCount = server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded }).Count;
+        if (startedCount == endedCount)
+        {
+            return;
+        }
+
+        await Task.Delay(100);
+    }
+}
+
+// The exchange of that login: the server's timestamp is in what it sent, the APOP line in what the client sent.
+void CheckTheDigestOnTheWire()
+{
+    SurlExchangeRecord loginExchange = server.FindExchanges(new SurlEventQuery { Scheme = "pop3" })
+        .Last(exchange => Encoding.ASCII.GetString(exchange.Received).Contains("APOP ann@"));
+    string sentByServer = Encoding.ASCII.GetString(loginExchange.Sent);
+    string sentByClient = Encoding.ASCII.GetString(loginExchange.Received);
+
+    string timestamp = Regex.Match(sentByServer, @"<[^>]+>").Value;
+    string digest = Regex.Match(sentByClient, @"APOP ann@example\.com ([0-9a-f]{32})").Groups[1].Value;
+    string expectedDigest = Convert.ToHexStringLower(MD5.HashData(Encoding.ASCII.GetBytes(timestamp + "annpass")));
+    Console.WriteLine($"digest is MD5 of timestamp and password: {digest == expectedDigest}");
+    Console.WriteLine($"password on the wire: {sentByClient.Contains("annpass")}");
+}

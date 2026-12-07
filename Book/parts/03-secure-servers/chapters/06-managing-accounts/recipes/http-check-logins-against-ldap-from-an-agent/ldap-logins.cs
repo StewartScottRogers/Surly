@@ -15,24 +15,18 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "run";
+string scenario = args.Length > 0 ? args[0] : "run";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // The directory: LDAP with StartTLS, accounts for alice, bob and svc, then the people as entries.
-(string directory, string ldap) = await Start("ldap://127.0.0.1:0",
-    ["--cert", "server.pem", "--key", "server.key", "-u", "alice:wonderland", "-u", "bob:builder", "-u", "svc:svcpass"], null);
+StartedServer directory = await StartServer(
+    "ldap://127.0.0.1:0",
+    ["--cert", "server.pem", "--key", "server.key", "-u", "alice:wonderland", "-u", "bob:builder", "-u", "svc:svcpass"],
+    files: null);
 await AddEntries("""
     dn: dc=example,dc=com
     objectClass: domain
@@ -57,85 +51,163 @@ await AddEntries("""
 
 // The web server: the report over HTTPS, every login it holds no account for checked against the
 // directory, searched as svc. Its own accounts: ops, the server's own, and an old bob.
-string port = new Uri(ldap).Port.ToString();
-(string web, string https) = await Start("https://127.0.0.1:0",
-    ["--cert", "server.pem", "--key", "server.key", "-u", "ops:opspass", "-u", "bob:localpass", "--user-ldap",
-     $"ldap://127.0.0.1:{port}/ou=people,dc=example,dc=com;bind-dn=cn=svc,dc=example,dc=com;bind-password-file=svc.pass;ca-file=server.pem"],
+int directoryPort = new Uri(directory.BoundUrl).Port;
+string directoryLookup =
+    $"ldap://127.0.0.1:{directoryPort}/ou=people,dc=example,dc=com"
+    + ";bind-dn=cn=svc,dc=example,dc=com"
+    + ";bind-password-file=svc.pass"
+    + ";ca-file=server.pem";
+StartedServer web = await StartServer(
+    "https://127.0.0.1:0",
+    ["--cert", "server.pem", "--key", "server.key", "-u", "ops:opspass", "-u", "bob:localpass", "--user-ldap", directoryLookup],
     new Dictionary<string, string> { ["report.txt"] = "q3 total: 1200\n" });
 
-switch (which)
+switch (scenario)
 {
-    case "starter" or "events":
-        string before = await Get("carol:marvel");
-        await AddEntries("""
-            dn: uid=carol,ou=people,dc=example,dc=com
-            objectClass: inetOrgPerson
-            uid: carol
-            cn: Carol Danvers
-            sn: Danvers
-            """);
-        string entryOnly = await Get("carol:marvel");
-        await surl.CallToolAsync("add_account", new Dictionary<string, object?> { ["server_id"] = directory, ["user"] = "carol", ["password"] = "marvel" });
-        string both = await Get("carol:marvel");
-        if (which == "starter")
-        {
-            Console.WriteLine($"carol, not in the directory: {before}");
-            Console.WriteLine($"carol, entry only: {entryOnly}");
-            Console.WriteLine($"carol, entry and account: {both}");
-            break;
-        }
-
-        CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
-        {
-            ["server_id"] = web, ["kinds"] = new[] { "login_judged" }, ["account"] = "carol",
-        });
-        foreach (JsonElement e in events.StructuredContent!.Value.GetProperty("events").EnumerateArray())
-        {
-            Console.WriteLine($"web judged: {e.GetProperty("scheme").GetString()} {e.GetProperty("mechanism").GetString()} carol {(e.GetProperty("is_accepted").GetBoolean() ? "accepted" : "refused")}");
-        }
-
+    case "starter":
+        await PrintStarterLogins();
+        break;
+    case "events":
+        await PrintStarterLoginsAsTheWebServerJudgedThem();
         break;
     case "leaver":
-        Console.WriteLine($"alice: {await Get("alice:wonderland")}");
-        await surl.CallToolAsync("remove_account", new Dictionary<string, object?> { ["server_id"] = directory, ["user"] = "alice" });
-        Console.WriteLine($"alice, account removed from the directory: {await Get("alice:wonderland")}");
+        await PrintLeaverLogins();
         break;
     case "shadow":
-        Console.WriteLine($"bob, directory password: {await Get("bob:builder")}");
-        Console.WriteLine($"bob, the web server's own password: {await Get("bob:localpass")}");
-        Console.WriteLine($"no login: {await Get(null)}");
+        Console.WriteLine($"bob, directory password: {await FetchReport("bob:builder")}");
+        Console.WriteLine($"bob, the web server's own password: {await FetchReport("bob:localpass")}");
+        Console.WriteLine($"no login: {await FetchReport(null)}");
         break;
     case "own":
-        Console.WriteLine($"ops: {await Get("ops:opspass")}");
+        Console.WriteLine($"ops: {await FetchReport("ops:opspass")}");
         break;
     default:
-        Console.WriteLine($"alice: {await Get("alice:wonderland")}");
+        Console.WriteLine($"alice: {await FetchReport("alice:wonderland")}");
         break;
 }
 
 return 0;
 
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
 // start_server: the server's ID and its bound URL.
-async Task<(string Id, string Url)> Start(string listen, string[] arguments, Dictionary<string, string>? files)
+async Task<StartedServer> StartServer(string listenUrl, string[] arguments, Dictionary<string, string>? files)
 {
     CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
     {
-        ["listen_urls"] = new[] { listen }, ["arguments"] = arguments, ["files"] = files ?? [],
+        ["listen_urls"] = new[] { listenUrl },
+        ["arguments"] = arguments,
+        ["files"] = files ?? [],
     });
-    JsonElement s = started.StructuredContent!.Value;
-    return (s.GetProperty("server_id").GetString()!, s.GetProperty("bound_urls")[0].GetString()!);
+    JsonElement startedServer = started.StructuredContent!.Value;
+    string serverId = startedServer.GetProperty("server_id").GetString()!;
+    string boundUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
+    return new StartedServer(serverId, boundUrl);
 }
 
 // add_ldap_entries: LDIF into the running directory, all or none.
-async Task AddEntries(string ldif) =>
-    await surl.CallToolAsync("add_ldap_entries", new Dictionary<string, object?> { ["server_id"] = directory, ["ldif"] = ldif });
+async Task AddEntries(string ldif)
+{
+    await surl.CallToolAsync("add_ldap_entries", new Dictionary<string, object?>
+    {
+        ["server_id"] = directory.Id,
+        ["ldif"] = ldif,
+    });
+}
+
+// carol logs in three times: not in the directory, with an entry only, with an entry and an account.
+async Task<StarterLogins> AdmitStarterStepByStep()
+{
+    string notInDirectory = await FetchReport("carol:marvel");
+    await AddEntries("""
+        dn: uid=carol,ou=people,dc=example,dc=com
+        objectClass: inetOrgPerson
+        uid: carol
+        cn: Carol Danvers
+        sn: Danvers
+        """);
+    string entryOnly = await FetchReport("carol:marvel");
+    await surl.CallToolAsync("add_account", new Dictionary<string, object?>
+    {
+        ["server_id"] = directory.Id,
+        ["user"] = "carol",
+        ["password"] = "marvel",
+    });
+    string entryAndAccount = await FetchReport("carol:marvel");
+    return new StarterLogins(notInDirectory, entryOnly, entryAndAccount);
+}
+
+async Task PrintStarterLogins()
+{
+    StarterLogins logins = await AdmitStarterStepByStep();
+    Console.WriteLine($"carol, not in the directory: {logins.NotInDirectory}");
+    Console.WriteLine($"carol, entry only: {logins.EntryOnly}");
+    Console.WriteLine($"carol, entry and account: {logins.EntryAndAccount}");
+}
+
+async Task PrintStarterLoginsAsTheWebServerJudgedThem()
+{
+    await AdmitStarterStepByStep();
+    CallToolResult found = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
+    {
+        ["server_id"] = web.Id,
+        ["kinds"] = new[] { "login_judged" },
+        ["account"] = "carol",
+    });
+    JsonElement judgedLogins = found.StructuredContent!.Value.GetProperty("events");
+    foreach (JsonElement judgedLogin in judgedLogins.EnumerateArray())
+    {
+        string scheme = judgedLogin.GetProperty("scheme").GetString()!;
+        string mechanism = judgedLogin.GetProperty("mechanism").GetString()!;
+        bool isAccepted = judgedLogin.GetProperty("is_accepted").GetBoolean();
+        string verdict = isAccepted ? "accepted" : "refused";
+        Console.WriteLine($"web judged: {scheme} {mechanism} carol {verdict}");
+    }
+}
+
+async Task PrintLeaverLogins()
+{
+    Console.WriteLine($"alice: {await FetchReport("alice:wonderland")}");
+    await surl.CallToolAsync("remove_account", new Dictionary<string, object?>
+    {
+        ["server_id"] = directory.Id,
+        ["user"] = "alice",
+    });
+    Console.WriteLine($"alice, account removed from the directory: {await FetchReport("alice:wonderland")}");
+}
 
 // The curl tool: one GET of the report, with -u when a login is given; the status, and the body when it is 200.
-async Task<string> Get(string? login)
+async Task<string> FetchReport(string? login)
 {
-    string[] argv = ["-s", "-S", "--max-time", "30", "--cacert", "server.pem", "-o", "report.out", "-w", "%{http_code}", .. login is null ? Array.Empty<string>() : ["-u", login], https + "report.txt"];
-    CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = argv });
-    using JsonDocument doc = JsonDocument.Parse(ran.Content.OfType<TextContentBlock>().Single().Text);
-    string status = doc.RootElement.GetProperty("standardOutput").GetProperty("content").GetString()!.Trim();
-    return status == "200" ? $"200 {File.ReadAllText(Path.Combine(here, "report.out")).TrimEnd()}" : status;
+    string[] loginArguments = login is null ? [] : ["-u", login];
+    string[] curlArguments =
+    [
+        "-s", "-S", "--max-time", "30", "--cacert", "server.pem", "-o", "report.out", "-w", "%{http_code}",
+        .. loginArguments,
+        web.BoundUrl + "report.txt",
+    ];
+    CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
+    string answerText = ran.Content.OfType<TextContentBlock>().Single().Text;
+    using JsonDocument answer = JsonDocument.Parse(answerText);
+    string statusCode = answer.RootElement.GetProperty("standardOutput").GetProperty("content").GetString()!.Trim();
+    if (statusCode != "200")
+    {
+        return statusCode;
+    }
+
+    string report = File.ReadAllText(Path.Combine(workingFolder, "report.out"));
+    return $"200 {report.TrimEnd()}";
 }
+
+record StartedServer(string Id, string BoundUrl);
+
+record StarterLogins(string NotInDirectory, string EntryOnly, string EntryAndAccount);

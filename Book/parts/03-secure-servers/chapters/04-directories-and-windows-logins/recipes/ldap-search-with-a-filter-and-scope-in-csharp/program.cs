@@ -40,44 +40,68 @@ const string Ldif = """
     member: cn=alice,ou=people,dc=example,dc=com
     """;
 
-var options = new SurlServerOptions { ListenUrls = { "ldap://127.0.0.1:0" }, AllowAnonymous = true };
-await using SurlServer server = await SurlServer.StartAsync(options);
+var anonymousOptions = new SurlServerOptions { ListenUrls = { "ldap://127.0.0.1:0" }, AllowAnonymous = true };
+await using SurlServer server = await SurlServer.StartAsync(anonymousOptions);
 await server.Directory.AddEntriesAsync(Ldif);
 await using CurlClient client = CurlClient.Create();
 
-await Search("one, (sn=B*)", "ou=people,dc=example,dc=com?mail?one?(sn=B*)");
-await Search("base", "ou=people,dc=example,dc=com?ou?base?(objectClass=*)");
-await Search("one from the top", "dc=example,dc=com?ou?one?(objectClass=organizationalUnit)");
-await Search("sub, (cn=staff)", "dc=example,dc=com?cn?sub?(cn=staff)");
-await Search("one, (cn=staff)", "dc=example,dc=com?cn?one?(cn=staff)");
-await Search("and", "dc=example,dc=com?cn?sub?(&(objectClass=person)(mail=*example.com))");
-await Search("not", "ou=people,dc=example,dc=com?cn?one?(!(cn=bob))");
-await Search("no match", "ou=people,dc=example,dc=com?cn?one?(cn=zed)");
-await Search("missing base", "ou=nowhere,dc=example,dc=com?cn?one?(cn=alice)");
+await SearchAsync(client, server, "one, (sn=B*)", "ou=people,dc=example,dc=com?mail?one?(sn=B*)");
+await SearchAsync(client, server, "base", "ou=people,dc=example,dc=com?ou?base?(objectClass=*)");
+await SearchAsync(client, server, "one from the top", "dc=example,dc=com?ou?one?(objectClass=organizationalUnit)");
+await SearchAsync(client, server, "sub, (cn=staff)", "dc=example,dc=com?cn?sub?(cn=staff)");
+await SearchAsync(client, server, "one, (cn=staff)", "dc=example,dc=com?cn?one?(cn=staff)");
+await SearchAsync(client, server, "and", "dc=example,dc=com?cn?sub?(&(objectClass=person)(mail=*example.com))");
+await SearchAsync(client, server, "not", "ou=people,dc=example,dc=com?cn?one?(!(cn=bob))");
+await SearchAsync(client, server, "no match", "ou=people,dc=example,dc=com?cn?one?(cn=zed)");
+await SearchAsync(client, server, "missing base", "ou=nowhere,dc=example,dc=com?cn?one?(cn=alice)");
 
 // Without AllowAnonymous the same anonymous search is refused.
-await using SurlServer strict = await SurlServer.StartAsync(new SurlServerOptions { ListenUrls = { "ldap://127.0.0.1:0" } });
-await Search("strict", "dc=example,dc=com?cn?sub?(cn=alice)", strict);
+var strictOptions = new SurlServerOptions { ListenUrls = { "ldap://127.0.0.1:0" } };
+await using SurlServer strict = await SurlServer.StartAsync(strictOptions);
+await SearchAsync(client, strict, "strict", "dc=example,dc=com?cn?sub?(cn=alice)");
 return 0;
 
 // One search as an anonymous client (an empty name and password, curl's -u :). The entries print as one line,
 // each DN with its attributes, so the layout of the LDAP library underneath does not matter.
-async Task Search(string label, string search, SurlServer? on = null)
+static async Task SearchAsync(CurlClient client, SurlServer server, string label, string search)
 {
-    var request = new CurlRequest(HttpMethod.Get, $"{(on ?? server).BoundUrl}{search}")
+    var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{search}")
     {
         Authentication = new CurlAuthenticationOptions { UserPassword = ":" },
     };
     try
     {
-        CurlResponse response = await client.SendAsync(request, CancellationToken.None);
-        await using Stream body = response.Body;
-        string text = await new StreamReader(body).ReadToEndAsync();
-        string[] entries = text.Replace("\r", "").Split("DN: ", StringSplitOptions.RemoveEmptyEntries);
-        Console.WriteLine($"{label}: {entries.Length} [{string.Join(" | ", entries.Select(e => string.Join(", ", e.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()))))}]");
+        string searchOutput = await ReadBodyAsync(client, request);
+        string[] entries = DescribeEntries(searchOutput);
+        string entryList = string.Join(" | ", entries);
+        Console.WriteLine($"{label}: {entries.Length} [{entryList}]");
     }
     catch (CurlException failure)
     {
         Console.WriteLine($"{label}: CurlException {(int)failure.Code} {failure.Code}");
     }
+}
+
+static async Task<string> ReadBodyAsync(CurlClient client, CurlRequest request)
+{
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+    await using Stream body = response.Body;
+    return await new StreamReader(body).ReadToEndAsync();
+}
+
+static string[] DescribeEntries(string searchOutput)
+{
+    return searchOutput
+        .Replace("\r", "")
+        .Split("DN: ", StringSplitOptions.RemoveEmptyEntries)
+        .Select(DescribeEntryOnOneLine)
+        .ToArray();
+}
+
+static string DescribeEntryOnOneLine(string entry)
+{
+    IEnumerable<string> lines = entry
+        .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+        .Select(line => line.Trim());
+    return string.Join(", ", lines);
 }

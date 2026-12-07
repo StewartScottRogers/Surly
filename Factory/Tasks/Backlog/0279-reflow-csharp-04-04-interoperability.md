@@ -15,3 +15,6 @@ The author approved (2026-12-06) rewriting all of the book's C# under the human-
 - [ ] Stage nothing and commit nothing: the operator commits after the shift
 ## Log
 - 2026-12-06 operator: filed from the author's approval of the C# reflow (ADR-0022).
+- 2026-12-07 04:50 lane-2: started as author
+- 2026-12-07 04:50 lane-2: failed (stopped by the operator for a reboot; not counted): agent exited 4294967295: Warning: this sign-in ends between 2026-12-08 and 2026-12-11 (in 1 day at the earliest). Renewing it does not move those dates. Run claude auth login before then, or use claude setup-token for unattended jobs. 
+- 2026-12-07 operator: runner stopped at 04:50 for a reboot before this task changed anything; back to Backlog.

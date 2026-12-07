@@ -14,69 +14,61 @@ using Libcurl.Global;
 using Libcurl.Info;
 using Libcurl.Options;
 
+const int StatusOk = 200;
+const int TransferFailed = -1;
+const int ExitCodeForRefusal = 22;                           // what curl -f exits with
+const int RtpChannel = 0;
+const int RtpHeaderLength = 12;
+const int InterleavedFrameHeaderLength = 4;
+const byte RtpMarkerBit = 0x80;
+const string InterleavedTcpTransport = "RTP/AVP/TCP;unicast;interleaved=0-1";
+
 if (args.Length is < 2 or > 3)
 {
     Console.Error.WriteLine("usage: dotnet run rtsp-play.cs -- <rtsp-url> <output-file> [transport]");
     return 2;
 }
 
-string transport = args.Length == 3 ? args[2] : "RTP/AVP/TCP;unicast;interleaved=0-1";
-var description = new MemoryStream();                        // DESCRIBE's body, the SDP
-var media = new MemoryStream();                              // the RTP payloads, in order
-int rtpPackets = 0, rtcpPackets = 0;
-bool lastPacket = false;
-CurlCode lastResult = CurlCode.Ok;                           // the last curl_easy_perform's result
+string streamUrl = args[0];
+string outputFile = args[1];
+bool hasTransportArgument = args.Length == 3;
+string transport = hasTransportArgument ? args[2] : InterleavedTcpTransport;
+
+var sessionDescription = new MemoryStream();                 // DESCRIBE's body, the SDP
+var mediaPayloads = new MemoryStream();                      // the RTP payloads, in order
+int rtpPacketCount = 0;
+int rtcpPacketCount = 0;
+bool hasReceivedLastPacket = false;
+CurlCode lastPerformResult = CurlCode.Ok;                    // the last curl_easy_perform's result
 
 await using CurlLibrary library = CurlGlobal.Init();         // curl_global_init
 using CurlEasy easy = library.EasyInit();                    // curl_easy_init
-easy.SetOption(CurlOption.Url, args[0]);
-easy.SetOption(CurlOption.RtspStreamUri, args[0]);
-easy.SetOption(CurlOption.Writefunction, (WriteCallback)(data =>
-{
-    description.Write(data);
-    return data.Length;
-}));
+easy.SetOption(CurlOption.Url, streamUrl);
+easy.SetOption(CurlOption.RtspStreamUri, streamUrl);
+easy.SetOption(CurlOption.Writefunction, (WriteCallback)SaveSessionDescription);
+easy.SetOption(CurlOption.Interleavefunction, (InterleaveCallback)ReceiveInterleavedFrame);
 
-// Each call is one whole interleaved frame: '$', the channel, a two-byte length, then the packet.
-easy.SetOption(CurlOption.Interleavefunction, (InterleaveCallback)(data =>
-{
-    ReadOnlySpan<byte> packet = data[4..];
-    if (data[1] == 0)                                        // channel 0: RTP
-    {
-        rtpPackets++;
-        media.Write(packet[12..]);                           // after the 12-byte RTP header
-        lastPacket = (packet[1] & 0x80) != 0;                // the marker bit ends the stream
-    }
-    else                                                     // channel 1: RTCP
-    {
-        rtcpPackets++;
-    }
-
-    return data.Length;
-}));
-
-int status = Request(RtspRequest.Describe);
-if (status != 200)
+int status = SendRequest(RtspRequest.Describe);
+if (status != StatusOk)
 {
     return Refused("DESCRIBE", status);
 }
 
-string mediaLine = Encoding.UTF8.GetString(description.ToArray()).Split("\r\n").First(line => line.StartsWith("m="));
-Console.WriteLine($"DESCRIBE {status}: {mediaLine}");
+Console.WriteLine($"DESCRIBE {status}: {FindMediaLine()}");
 
 easy.SetOption(CurlOption.RtspTransport, transport);
-status = Request(RtspRequest.Setup);
-if (status != 200)
+status = SendRequest(RtspRequest.Setup);
+if (status != StatusOk)
 {
     return Refused("SETUP", status);
 }
 
-easy.GetInfo(CurlInfo.RtspSessionId, out object? session);  // libcurl sends it on every later request
+easy.GetInfo(CurlInfo.RtspSessionId, out object? sessionId); // libcurl sends it on every later request
 Console.WriteLine($"SETUP {status}");
-Console.Error.WriteLine($"session {session}");
+Console.Error.WriteLine($"session {sessionId}");
 
-status = Request(RtspRequest.Play);
-if (status != 200)
+status = SendRequest(RtspRequest.Play);
+if (status != StatusOk)
 {
     return Refused("PLAY", status);
 }
@@ -84,48 +76,87 @@ if (status != 200)
 Console.WriteLine($"PLAY {status}");
 
 // RECEIVE sends nothing; it reads the interleaved frames that follow PLAY's answer.
-while (!lastPacket)
+while (!hasReceivedLastPacket)
 {
-    if (Request(RtspRequest.Receive) < 0)
+    status = SendRequest(RtspRequest.Receive);
+    if (status == TransferFailed)
     {
-        return Fail();
+        return ReportTransferFailure();
     }
 }
 
-status = Request(RtspRequest.Teardown);
+status = SendRequest(RtspRequest.Teardown);
 Console.WriteLine($"TEARDOWN {status}");
-Console.WriteLine($"RTP packets: {rtpPackets} ({media.Length} bytes), RTCP packets: {rtcpPackets}");
-File.WriteAllBytes(args[1], media.ToArray());
-return status == 200 ? 0 : 22;
+Console.WriteLine($"RTP packets: {rtpPacketCount} ({mediaPayloads.Length} bytes), RTCP packets: {rtcpPacketCount}");
+File.WriteAllBytes(outputFile, mediaPayloads.ToArray());
 
-// One curl_easy_perform for one RTSP request: the status code, or -1 when the transfer failed.
-int Request(RtspRequest request)
+if (status != StatusOk)
+{
+    return ExitCodeForRefusal;
+}
+
+return 0;
+
+long SaveSessionDescription(ReadOnlySpan<byte> data)
+{
+    sessionDescription.Write(data);
+    return data.Length;
+}
+
+// Each call is one whole interleaved frame: '$', the channel, a two-byte length, then the packet.
+long ReceiveInterleavedFrame(ReadOnlySpan<byte> frame)
+{
+    byte channel = frame[1];
+    if (channel != RtpChannel)                               // channel 1: RTCP
+    {
+        rtcpPacketCount++;
+        return frame.Length;
+    }
+
+    ReadOnlySpan<byte> rtpPacket = frame[InterleavedFrameHeaderLength..];
+    rtpPacketCount++;
+    mediaPayloads.Write(rtpPacket[RtpHeaderLength..]);
+    hasReceivedLastPacket = (rtpPacket[1] & RtpMarkerBit) != 0; // the marker bit ends the stream
+    return frame.Length;
+}
+
+string FindMediaLine()
+{
+    string description = Encoding.UTF8.GetString(sessionDescription.ToArray());
+    return description
+        .Split("\r\n")
+        .First(line => line.StartsWith("m="));
+}
+
+// One curl_easy_perform for one RTSP request: the status code, or TransferFailed.
+int SendRequest(RtspRequest request)
 {
     easy.SetOption(CurlOption.RtspRequest, request);
-    lastResult = easy.Perform();
-    if (lastResult != CurlCode.Ok)
+    lastPerformResult = easy.Perform();
+    if (lastPerformResult != CurlCode.Ok)
     {
-        return -1;
+        return TransferFailed;
     }
 
-    easy.GetInfo(CurlInfo.ResponseCode, out object? code);
-    return (int)(long)code!;
+    easy.GetInfo(CurlInfo.ResponseCode, out object? boxedResponseCode);
+    long responseCode = (long)boxedResponseCode!;
+    return (int)responseCode;
 }
 
-// An answer other than 200 ends the program as curl -f would, with 22.
-int Refused(string method, int code)
+// An answer other than 200 ends the program as curl -f would.
+int Refused(string method, int status)
 {
-    if (code < 0)
+    if (status == TransferFailed)
     {
-        return Fail();
+        return ReportTransferFailure();
     }
 
-    Console.WriteLine($"{method} {code}");
-    return 22;
+    Console.WriteLine($"{method} {status}");
+    return ExitCodeForRefusal;
 }
 
-int Fail()
+int ReportTransferFailure()
 {
-    Console.Error.WriteLine($"curl error {(int)lastResult} ({lastResult}): {easy.ErrorText}");
-    return (int)lastResult;
+    Console.Error.WriteLine($"curl error {(int)lastPerformResult} ({lastPerformResult}): {easy.ErrorText}");
+    return (int)lastPerformResult;
 }

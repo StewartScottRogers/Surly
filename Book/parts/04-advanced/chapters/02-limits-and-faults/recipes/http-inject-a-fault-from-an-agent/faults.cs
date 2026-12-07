@@ -13,132 +13,178 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "solution";
+const string ServiceUnavailableRule = "error;scheme=http;reply=503 Service Unavailable";
+
+string scenario = args.Length > 0 ? args[0] : "solution";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
-// A plain HTTP server on a free port, holding one file in memory; from-start also gives it a rule.
-string[] arguments = which == "from-start" ? ["--fault", "delay;stage=command;path=/slow.txt;ms=100"] : [];
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
-{
-    ["listen_urls"] = new[] { "http://127.0.0.1:0" },
-    ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" },
-    ["arguments"] = arguments,
-});
-string server = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+bool shouldStartWithRule = scenario == "from-start";
+(string serverId, string serverUrl) = await StartServerAsync(surl, shouldStartWithRule);
 
-switch (which)
+switch (scenario)
 {
     case "solution":
-        string rule = await AddFault("error;scheme=http;reply=503 Service Unavailable");
-        await Fetch("hello.txt");
-        await RemoveFault(rule);
-        await Fetch("hello.txt");
+        string ruleId = await AddFaultAsync(surl, serverId, ServiceUnavailableRule);
+        await FetchAsync(curl, serverUrl, "hello.txt");
+        await RemoveFaultAsync(surl, serverId, ruleId);
+        await FetchAsync(curl, serverUrl, "hello.txt");
         break;
     case "spent":
-        await AddFault("error;scheme=http;reply=503 Service Unavailable;times=1");
-        await Fetch("hello.txt");
-        await ListFaults();
-        await Fetch("hello.txt");
+        await AddFaultAsync(surl, serverId, ServiceUnavailableRule + ";times=1");
+        await FetchAsync(curl, serverUrl, "hello.txt");
+        await ListFaultsAsync(surl, serverId);
+        await FetchAsync(curl, serverUrl, "hello.txt");
         break;
     case "from-start":
-        await ListFaults();
+        await ListFaultsAsync(surl, serverId);
         break;
     case "drop":
-        await AddFault("drop;stage=command;path=/hello.txt");
-        await Fetch("hello.txt");
+        await AddFaultAsync(surl, serverId, "drop;stage=command;path=/hello.txt");
+        await FetchAsync(curl, serverUrl, "hello.txt");
         break;
     case "events":
-        await AddFault("error;scheme=http;reply=503 Service Unavailable");
-        await Fetch("hello.txt");
-        CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
-        {
-            ["server_id"] = server, ["kinds"] = new[] { "fault_applied" },
-        });
-        foreach (JsonElement e in events.StructuredContent!.Value.GetProperty("events").EnumerateArray())
-        {
-            Console.WriteLine($"get_events: {e.GetProperty("rule_id")} {e.GetProperty("fault_kind")} at {e.GetProperty("stage")} on {e.GetProperty("target")}");
-        }
-
+        await AddFaultAsync(surl, serverId, ServiceUnavailableRule);
+        await FetchAsync(curl, serverUrl, "hello.txt");
+        await ShowAppliedFaultsAsync(surl, serverId);
         break;
     case "refused":
-        await AddFault("error;scheme=http;reply=200 OK");
-        await RemoveFault("f9");
-        await ListFaults();
+        await AddFaultAsync(surl, serverId, "error;scheme=http;reply=200 OK");
+        await RemoveFaultAsync(surl, serverId, "f9");
+        await ListFaultsAsync(surl, serverId);
         break;
     default:
-        Console.Error.WriteLine($"unknown case {which}");
+        Console.Error.WriteLine($"unknown case {scenario}");
         return 2;
 }
 
 return 0;
 
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
+{
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
+
+// A plain HTTP server on a free port, holding one file in memory. A rule given at start is passed
+// in arguments as surl's own --fault option.
+static async Task<(string ServerId, string ServerUrl)> StartServerAsync(McpClient surl, bool shouldStartWithRule)
+{
+    string[] surlArguments = shouldStartWithRule ? ["--fault", "delay;stage=command;path=/slow.txt;ms=100"] : [];
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "http://127.0.0.1:0" },
+        ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" },
+        ["arguments"] = surlArguments,
+    });
+    JsonElement server = started.StructuredContent!.Value;
+    string serverId = server.GetProperty("server_id").GetString()!;
+    string serverUrl = server.GetProperty("bound_urls")[0].GetString()!;
+    return (serverId, serverUrl);
+}
+
 // add_fault takes one --fault item and answers the rule's ID, or is a tool error that says why not.
-async Task<string> AddFault(string fault)
+static async Task<string> AddFaultAsync(McpClient surl, string serverId, string fault)
 {
     CallToolResult result = await surl.CallToolAsync("add_fault", new Dictionary<string, object?>
     {
-        ["server_id"] = server, ["fault"] = fault,
+        ["server_id"] = serverId,
+        ["fault"] = fault,
     });
     if (result.IsError == true)
     {
-        Console.WriteLine($"add_fault: error: {result.Content.OfType<TextContentBlock>().Single().Text}");
+        Console.WriteLine($"add_fault: error: {ReadText(result)}");
         return "";
     }
 
-    string id = result.StructuredContent!.Value.GetProperty("fault_id").GetString()!;
-    Console.WriteLine($"add_fault: {id}");
-    return id;
+    string ruleId = result.StructuredContent!.Value.GetProperty("fault_id").GetString()!;
+    Console.WriteLine($"add_fault: {ruleId}");
+    return ruleId;
 }
 
-async Task RemoveFault(string id)
+static async Task RemoveFaultAsync(McpClient surl, string serverId, string ruleId)
 {
     CallToolResult result = await surl.CallToolAsync("remove_fault", new Dictionary<string, object?>
     {
-        ["server_id"] = server, ["fault_id"] = id,
+        ["server_id"] = serverId,
+        ["fault_id"] = ruleId,
     });
-    Console.WriteLine(result.IsError == true
-        ? $"remove_fault: error: {result.Content.OfType<TextContentBlock>().Single().Text}"
-        : $"remove_fault: {result.StructuredContent!.Value.GetProperty("fault_id").GetString()}");
+    if (result.IsError == true)
+    {
+        Console.WriteLine($"remove_fault: error: {ReadText(result)}");
+        return;
+    }
+
+    string removedId = result.StructuredContent!.Value.GetProperty("fault_id").GetString()!;
+    Console.WriteLine($"remove_fault: {removedId}");
 }
 
 // list_faults answers each rule's ID, its item as surl spells it, and how many times it has left.
-async Task ListFaults()
+static async Task ListFaultsAsync(McpClient surl, string serverId)
 {
-    CallToolResult result = await surl.CallToolAsync("list_faults", new Dictionary<string, object?> { ["server_id"] = server });
-    JsonElement faults = result.StructuredContent!.Value.GetProperty("faults");
-    Console.WriteLine($"list_faults: {faults.GetArrayLength()} rule(s)");
-    foreach (JsonElement f in faults.EnumerateArray())
+    var listArguments = new Dictionary<string, object?> { ["server_id"] = serverId };
+    CallToolResult result = await surl.CallToolAsync("list_faults", listArguments);
+    JsonElement rules = result.StructuredContent!.Value.GetProperty("faults");
+    Console.WriteLine($"list_faults: {rules.GetArrayLength()} rule(s)");
+    foreach (JsonElement rule in rules.EnumerateArray())
     {
-        Console.WriteLine($"  {f.GetProperty("fault_id")} {f.GetProperty("item")} remaining {f.GetProperty("remaining").GetRawText()}");
+        string remaining = rule.GetProperty("remaining").GetRawText();
+        Console.WriteLine($"  {rule.GetProperty("fault_id")} {rule.GetProperty("item")} remaining {remaining}");
+    }
+}
+
+// get_events with kinds fault_applied answers one event for each time a rule applied.
+static async Task ShowAppliedFaultsAsync(McpClient surl, string serverId)
+{
+    CallToolResult result = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["kinds"] = new[] { "fault_applied" },
+    });
+    JsonElement events = result.StructuredContent!.Value.GetProperty("events");
+    foreach (JsonElement applied in events.EnumerateArray())
+    {
+        string ruleId = applied.GetProperty("rule_id").ToString();
+        string faultKind = applied.GetProperty("fault_kind").ToString();
+        string stage = applied.GetProperty("stage").ToString();
+        string target = applied.GetProperty("target").ToString();
+        Console.WriteLine($"get_events: {ruleId} {faultKind} at {stage} on {target}");
     }
 }
 
 // transfer is curl-mcp's plain fetch; it answers the status and body, or curl's exit code, in text, as JSON.
-async Task Fetch(string path)
+static async Task FetchAsync(McpClient curl, string serverUrl, string path)
 {
-    CallToolResult result = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = url + path });
-    using JsonDocument answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);
-    JsonElement root = answer.RootElement;
-    if (root.TryGetProperty("failure", out JsonElement failure) && failure.ValueKind == JsonValueKind.Object)
+    var transferArguments = new Dictionary<string, object?> { ["url"] = serverUrl + path };
+    CallToolResult result = await curl.CallToolAsync("transfer", transferArguments);
+    using JsonDocument answerDocument = JsonDocument.Parse(ReadText(result));
+    JsonElement answer = answerDocument.RootElement;
+
+    bool didCurlFail = answer.TryGetProperty("failure", out JsonElement failure)
+        && failure.ValueKind == JsonValueKind.Object;
+    if (didCurlFail)
     {
         Console.WriteLine($"transfer {path}: curl exit {failure.GetProperty("exitCode")}");
         return;
     }
 
-    int status = root.GetProperty("statusCode").GetInt32();
-    string body = status == 200 ? " " + root.GetProperty("body").GetProperty("content").GetString()!.TrimEnd('\n') : "";
-    Console.WriteLine($"transfer {path}: {status}{body}");
+    int status = answer.GetProperty("statusCode").GetInt32();
+    if (status != 200)
+    {
+        Console.WriteLine($"transfer {path}: {status}");
+        return;
+    }
+
+    string body = answer.GetProperty("body").GetProperty("content").GetString()!.TrimEnd('\n');
+    Console.WriteLine($"transfer {path}: {status} {body}");
 }
+
+static string ReadText(CallToolResult result) => result.Content.OfType<TextContentBlock>().Single().Text;

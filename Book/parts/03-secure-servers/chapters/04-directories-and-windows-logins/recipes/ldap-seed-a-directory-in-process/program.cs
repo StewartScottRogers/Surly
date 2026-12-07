@@ -52,31 +52,36 @@ var options = new SurlServerOptions { ListenUrls = { "ldap://127.0.0.1:0" }, All
 await using SurlServer server = await SurlServer.StartAsync(options);
 await using CurlClient client = CurlClient.Create();
 
-Console.WriteLine($"empty: {await Search(server, People)}");
+Console.WriteLine($"empty: {await SearchAsync(client, server, People)}");
 
 await server.Directory.AddEntriesAsync(First);
-Console.WriteLine($"after the first batch: {await Search(server, People)}");
+Console.WriteLine($"after the first batch: {await SearchAsync(client, server, People)}");
 
 await server.Directory.AddEntriesAsync(Second);
-Console.WriteLine($"after the second batch: {await Search(server, People)}");
+Console.WriteLine($"after the second batch: {await SearchAsync(client, server, People)}");
 
-Console.WriteLine($"mixed batch: {await Seed(server, Mixed)}");
-Console.WriteLine($"carol after it: {await Search(server, "dc=example,dc=com?cn?sub?(cn=carol)")}");
-Console.WriteLine($"alice again: {await Seed(server, First.Split("\n\n")[2])}");
-Console.WriteLine($"not LDIF: {await Seed(server, "this is not LDIF")}");
+Console.WriteLine($"mixed batch: {await SeedAsync(server, Mixed)}");
+Console.WriteLine($"carol after it: {await SearchAsync(client, server, "dc=example,dc=com?cn?sub?(cn=carol)")}");
+string aliceAlone = First.Split("\n\n")[2];
+Console.WriteLine($"alice again: {await SeedAsync(server, aliceAlone)}");
+Console.WriteLine($"not LDIF: {await SeedAsync(server, "this is not LDIF")}");
 
 string exported = await server.Directory.ExportLdifAsync();
-Console.WriteLine($"export: alice {Has(exported, "cn=alice,ou=people")}, bob {Has(exported, "cn=bob,ou=people")}, userPassword {Has(exported, "userPassword")}, b0bpass {Has(exported, "b0bpass")}");
+string alice = PresentOrAbsent(exported, "cn=alice,ou=people");
+string bob = PresentOrAbsent(exported, "cn=bob,ou=people");
+string passwordAttribute = PresentOrAbsent(exported, "userPassword");
+string bobsPassword = PresentOrAbsent(exported, "b0bpass");
+Console.WriteLine($"export: alice {alice}, bob {bob}, userPassword {passwordAttribute}, b0bpass {bobsPassword}");
 
 // A second server is its own directory, empty again.
 await using SurlServer other = await SurlServer.StartAsync(options);
-Console.WriteLine($"another server: {await Search(other, People)}");
+Console.WriteLine($"another server: {await SearchAsync(client, other, People)}");
 return 0;
 
-static string Has(string text, string what) => text.Contains(what) ? "present" : "absent";
+static string PresentOrAbsent(string text, string wanted) => text.Contains(wanted) ? "present" : "absent";
 
 // Seeds a batch and says what happened: nothing thrown, or SurlSeedRefusedException.
-static async Task<string> Seed(SurlServer server, string ldif)
+static async Task<string> SeedAsync(SurlServer server, string ldif)
 {
     try
     {
@@ -92,24 +97,46 @@ static async Task<string> Seed(SurlServer server, string ldif)
 // One search as an anonymous client (an empty name and password, curl's -u :). The entries print as
 // one line, each DN with its attributes, sorted, so the layout of the LDAP library underneath does
 // not matter.
-async Task<string> Search(SurlServer on, string search)
+static async Task<string> SearchAsync(CurlClient client, SurlServer server, string search)
 {
-    var request = new CurlRequest(HttpMethod.Get, $"{on.BoundUrl}{search}")
+    var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{search}")
     {
         Authentication = new CurlAuthenticationOptions { UserPassword = ":" },
     };
     try
     {
-        CurlResponse response = await client.SendAsync(request, CancellationToken.None);
-        await using Stream body = response.Body;
-        string text = await new StreamReader(body).ReadToEndAsync();
-        string[] entries = text.Replace("\r", "").Split("DN: ", StringSplitOptions.RemoveEmptyEntries)
-            .Select(e => string.Join(", ", e.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim())))
-            .Order().ToArray();
-        return $"{entries.Length} [{string.Join(" | ", entries)}]";
+        string searchOutput = await ReadBodyAsync(client, request);
+        string[] entries = DescribeEntriesSorted(searchOutput);
+        string entryList = string.Join(" | ", entries);
+        return $"{entries.Length} [{entryList}]";
     }
     catch (CurlException failure)
     {
         return $"CurlException {(int)failure.Code} {failure.Code}";
     }
+}
+
+static async Task<string> ReadBodyAsync(CurlClient client, CurlRequest request)
+{
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+    await using Stream body = response.Body;
+    return await new StreamReader(body).ReadToEndAsync();
+}
+
+static string[] DescribeEntriesSorted(string searchOutput)
+{
+    return searchOutput
+        .Replace("\r", "")
+        .Split("DN: ", StringSplitOptions.RemoveEmptyEntries)
+        .Select(DescribeEntryOnOneLine)
+        .Order()
+        .ToArray();
+}
+
+static string DescribeEntryOnOneLine(string entry)
+{
+    IEnumerable<string> lines = entry
+        .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+        .Select(line => line.Trim());
+    return string.Join(", ", lines);
 }

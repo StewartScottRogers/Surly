@@ -24,24 +24,25 @@ var options = new SurlServerOptions
 options.AdditionalArguments.Add("--cert-type");
 options.AdditionalArguments.Add("P12");
 options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
+
 SurlServer server;
 try
 {
     server = await SurlServer.StartAsync(options);
 }
-catch (SurlServerStartException e)
+catch (SurlServerStartException refusal)
 {
-    Console.WriteLine($"server refused to start: {e.Message}");
+    Console.WriteLine($"server refused to start: {refusal.Message}");
     return 58;
 }
 
-await using var _ = server;
+await using SurlServer _ = server;
 
 // The client trusts server.pem, the same certificate as a PEM file (curl --cacert).
 var tls = new CurlTlsPeerOptions { CertificateAuthorityFile = "server.pem" };
 await using CurlClient client = CurlClient.Create(new CurlClientOptions { Tls = new CurlTlsOptions { Origin = tls } });
-CurlResponse response = await client.SendAsync(
-    new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}hello.txt"), CancellationToken.None);
+var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}hello.txt");
+CurlResponse response = await client.SendAsync(request, CancellationToken.None);
 await using Stream body = response.Body;
 Console.Write(await new StreamReader(body).ReadToEndAsync());
 return 0;

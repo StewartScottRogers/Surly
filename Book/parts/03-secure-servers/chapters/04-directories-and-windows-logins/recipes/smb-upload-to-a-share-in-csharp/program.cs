@@ -5,6 +5,7 @@
 #:package Surly.Surl.Api@0.1.17
 #:package Surly.Curl.Api@0.4.0-preview.13
 
+using System.Text;
 using Curl.Api;
 using Curl.Api.Errors;
 using Curl.Api.Options.Authentication;
@@ -12,11 +13,14 @@ using Surl.Api;
 
 // allow: uploads on. closed: the default, read-only. small: uploads on, but only 10 bytes of them.
 string mode = args[0];
+bool shouldAllowUploads = mode != "closed";
+bool isFileSizeCapped = mode == "small";
+bool isUploadAllowedAndUncapped = mode == "allow";
 
 // The served directory: each folder in it is an SMB share, so docs is one.
 string root = Path.Combine(Path.GetTempPath(), "smb-upload-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(Path.Combine(root, "docs"));
-string report = Path.Combine(root, "docs", "report.txt");
+string reportPath = Path.Combine(root, "docs", "report.txt");
 
 // One server, two listeners on one directory. NTLMv1 is the login curl makes in an SMB session
 // setup (--auth ntlmv1); Digest is the HTTP login.
@@ -26,48 +30,87 @@ var options = new SurlServerOptions
     DataDirectory = root,
     Accounts = { new SurlAccount("alice", "s3cret") },
     AuthenticationMethods = ["ntlmv1", "digest"],
-    AllowUploads = mode != "closed",
-    MaxFileSize = mode == "small" ? 10 : null,
+    AllowUploads = shouldAllowUploads,
+    MaxFileSize = isFileSizeCapped ? 10 : null,
 };
-await using var server = await SurlServer.StartAsync(options);
-string smb = server.BoundUrls[0] + "docs/report.txt";
-string http = server.BoundUrls[1] + "docs/report.txt";
+await using SurlServer server = await SurlServer.StartAsync(options);
+string smbReportUrl = server.BoundUrls[0] + "docs/report.txt";
+string httpReportUrl = server.BoundUrls[1] + "docs/report.txt";
 
 await using CurlClient client = CurlClient.Create();
 var smbLogin = new CurlAuthenticationOptions { UserName = "alice", Password = "s3cret" };
-var httpLogin = new CurlAuthenticationOptions { UserName = "alice", Password = "s3cret", HttpAuthentication = HttpAuthenticationMethods.Digest };
-
-Console.WriteLine($"upload: {await Send(smb, HttpMethod.Put, "quarterly numbers\n", smbLogin)}");
-Console.WriteLine($"on disk: {(File.Exists(report) ? File.ReadAllText(report).Trim() : "no file")}");
-if (mode == "allow")
+var httpLogin = new CurlAuthenticationOptions
 {
-    Console.WriteLine($"read over HTTP: {await Send(http, HttpMethod.Get, null, httpLogin)}");
+    UserName = "alice",
+    Password = "s3cret",
+    HttpAuthentication = HttpAuthenticationMethods.Digest,
+};
+
+Console.WriteLine($"upload: {await UploadAsync(client, smbReportUrl, "quarterly numbers\n", smbLogin)}");
+Console.WriteLine($"on disk: {DescribeFileOnDisk(reportPath)}");
+if (isUploadAllowedAndUncapped)
+{
+    Console.WriteLine($"read over HTTP: {await DownloadAsync(client, httpReportUrl, httpLogin)}");
 }
 
-Console.WriteLine($"read over SMB: {await Send(smb, HttpMethod.Get, null, smbLogin)}");
-if (mode == "allow")
+Console.WriteLine($"read over SMB: {await DownloadAsync(client, smbReportUrl, smbLogin)}");
+if (isUploadAllowedAndUncapped)
 {
-    Console.WriteLine($"upload again: {await Send(smb, HttpMethod.Put, "revised numbers\n", smbLogin)}");
-    Console.WriteLine($"read over SMB: {await Send(smb, HttpMethod.Get, null, smbLogin)}");
+    Console.WriteLine($"upload again: {await UploadAsync(client, smbReportUrl, "revised numbers\n", smbLogin)}");
+    Console.WriteLine($"read over SMB: {await DownloadAsync(client, smbReportUrl, smbLogin)}");
 }
 
 return 0;
 
-// One request: a body makes it an upload. The answer is the body read back, "stored" for an upload
-// that threw nothing (SMB has no status), or the CurlException's code.
-async Task<string> Send(string url, HttpMethod method, string? body, CurlAuthenticationOptions login)
+// An upload is a PUT with a body. SMB has no status, so an upload that threw nothing is "stored".
+static async Task<string> UploadAsync(CurlClient client, string url, string uploadText, CurlAuthenticationOptions login)
 {
-    var request = new CurlRequest(method, url) { Authentication = login };
-    if (body is not null) request = request with { Body = System.Text.Encoding.UTF8.GetBytes(body) };
+    var request = new CurlRequest(HttpMethod.Put, url)
+    {
+        Authentication = login,
+        Body = Encoding.UTF8.GetBytes(uploadText),
+    };
     try
     {
-        CurlResponse response = await client.SendAsync(request, CancellationToken.None);
-        await using Stream stream = response.Body;
-        string text = (await new StreamReader(stream).ReadToEndAsync()).Trim();
-        return body is null ? text : "stored";
+        await ReadBodyAsync(client, request);
+        return "stored";
     }
     catch (CurlException failure)
     {
-        return $"CurlException {(int)failure.Code} {failure.Code}";
+        return DescribeFailure(failure);
     }
+}
+
+// A download answers the body read back.
+static async Task<string> DownloadAsync(CurlClient client, string url, CurlAuthenticationOptions login)
+{
+    var request = new CurlRequest(HttpMethod.Get, url) { Authentication = login };
+    try
+    {
+        string body = await ReadBodyAsync(client, request);
+        return body.Trim();
+    }
+    catch (CurlException failure)
+    {
+        return DescribeFailure(failure);
+    }
+}
+
+static string DescribeFailure(CurlException failure) => $"CurlException {(int)failure.Code} {failure.Code}";
+
+static async Task<string> ReadBodyAsync(CurlClient client, CurlRequest request)
+{
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+    await using Stream body = response.Body;
+    return await new StreamReader(body).ReadToEndAsync();
+}
+
+static string DescribeFileOnDisk(string filePath)
+{
+    if (!File.Exists(filePath))
+    {
+        return "no file";
+    }
+
+    return File.ReadAllText(filePath).Trim();
 }

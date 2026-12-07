@@ -16,111 +16,182 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
-string which = args.Length > 0 ? args[0] : "solution";
+string scenario = args.Length > 0 ? args[0] : "solution";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
-// A plain HTTP server on a free port, holding one file in memory, with one account: alice.
-CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
-{
-    ["listen_urls"] = new[] { "http://127.0.0.1:0" },
-    ["arguments"] = new[] { "--user", "alice:secret" },
-    ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" },
-});
-string server = started.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-string url = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
+CallToolResult started = await StartServerWithAliceAsync();
+JsonElement startedServer = started.StructuredContent!.Value;
+string serverId = startedServer.GetProperty("server_id").GetString()!;
+string serverUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 
-switch (which)
+Task? scenarioRun = scenario switch
 {
-    case "solution":
-        await Fetch("bob before add_account", "--digest", "-u", "bob:builder");
-        await AddAccount("bob", "builder");
-        await Fetch("bob after add_account", "--digest", "-u", "bob:builder");
-        await RemoveAccount(server, "bob");
-        await Fetch("bob after remove_account", "--digest", "-u", "bob:builder");
-        break;
-    case "wrong-password":
-        await AddAccount("bob", "builder");
-        await Fetch("bob, wrong password", "--digest", "-u", "bob:wrong");
-        break;
-    case "no-overwrite":
-        await AddAccount("bob", "builder");
-        await AddAccount("bob", "other");
-        await Fetch("bob, first password", "--digest", "-u", "bob:builder");
-        break;
-    case "change-password":
-        await AddAccount("bob", "builder");
-        await RemoveAccount(server, "bob");
-        await AddAccount("bob", "other");
-        await Fetch("bob, new password", "--digest", "-u", "bob:other");
-        break;
-    case "no-colon":
-        await AddAccount("carol:x", "pw");
-        break;
-    case "basic-in-clear":
-        await AddAccount("bob", "builder");
-        await Fetch("bob, Basic", "-u", "bob:builder");
-        break;
-    case "no-such-account":
-        await AddAccount("bob", "builder");
-        await RemoveAccount(server, "bob");
-        await RemoveAccount(server, "bob");
-        await RemoveAccount("s99", "alice");
-        break;
-    case "last-account":
-        await RemoveAccount(server, "alice");
-        await Fetch("no login");
-        break;
-    case "first-account":
-        await RemoveAccount(server, "alice");
-        await AddAccount("carol", "pw");
-        await Fetch("no login");
-        await Fetch("carol", "--digest", "-u", "carol:pw");
-        break;
-    default:
-        Console.Error.WriteLine($"unknown case {which}");
-        return 2;
+    "solution" => AddAndRemoveBobAsync(),
+    "wrong-password" => LogInWithWrongPasswordAsync(),
+    "no-overwrite" => AddBobTwiceAsync(),
+    "change-password" => ChangeBobsPasswordAsync(),
+    "no-colon" => AddUserNameWithColonAsync(),
+    "basic-in-clear" => LogInWithBasicInClearAsync(),
+    "no-such-account" => RemoveAccountsThatAreNotThereAsync(),
+    "last-account" => RemoveTheLastAccountAsync(),
+    "first-account" => AddAnAccountToAServerWithNoneAsync(),
+    _ => null,
+};
+
+if (scenarioRun is null)
+{
+    Console.Error.WriteLine($"unknown case {scenario}");
+    return 2;
 }
 
+await scenarioRun;
 return 0;
 
+async Task AddAndRemoveBobAsync()
+{
+    await FetchHelloAsync("bob before add_account", "--digest", "-u", "bob:builder");
+    await AddAccountAsync("bob", "builder");
+    await FetchHelloAsync("bob after add_account", "--digest", "-u", "bob:builder");
+    await RemoveAccountAsync(serverId, "bob");
+    await FetchHelloAsync("bob after remove_account", "--digest", "-u", "bob:builder");
+}
+
+async Task LogInWithWrongPasswordAsync()
+{
+    await AddAccountAsync("bob", "builder");
+    await FetchHelloAsync("bob, wrong password", "--digest", "-u", "bob:wrong");
+}
+
+async Task AddBobTwiceAsync()
+{
+    await AddAccountAsync("bob", "builder");
+    await AddAccountAsync("bob", "other");
+    await FetchHelloAsync("bob, first password", "--digest", "-u", "bob:builder");
+}
+
+async Task ChangeBobsPasswordAsync()
+{
+    await AddAccountAsync("bob", "builder");
+    await RemoveAccountAsync(serverId, "bob");
+    await AddAccountAsync("bob", "other");
+    await FetchHelloAsync("bob, new password", "--digest", "-u", "bob:other");
+}
+
+async Task AddUserNameWithColonAsync()
+{
+    await AddAccountAsync("carol:x", "pw");
+}
+
+async Task LogInWithBasicInClearAsync()
+{
+    await AddAccountAsync("bob", "builder");
+    await FetchHelloAsync("bob, Basic", "-u", "bob:builder");
+}
+
+async Task RemoveAccountsThatAreNotThereAsync()
+{
+    string serverIdThatIsNotRunning = "s99";
+    await AddAccountAsync("bob", "builder");
+    await RemoveAccountAsync(serverId, "bob");
+    await RemoveAccountAsync(serverId, "bob");
+    await RemoveAccountAsync(serverIdThatIsNotRunning, "alice");
+}
+
+async Task RemoveTheLastAccountAsync()
+{
+    await RemoveAccountAsync(serverId, "alice");
+    await FetchHelloAsync("no login");
+}
+
+async Task AddAnAccountToAServerWithNoneAsync()
+{
+    await RemoveAccountAsync(serverId, "alice");
+    await AddAccountAsync("carol", "pw");
+    await FetchHelloAsync("no login");
+    await FetchHelloAsync("carol", "--digest", "-u", "carol:pw");
+}
+
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
+{
+    var transportOptions = new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+    };
+    return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
+}
+
+// A plain HTTP server on a free port, holding one file in memory, with one account: alice.
+async Task<CallToolResult> StartServerWithAliceAsync()
+{
+    return await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "http://127.0.0.1:0" },
+        ["arguments"] = new[] { "--user", "alice:secret" },
+        ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" },
+    });
+}
+
+async Task AddAccountAsync(string user, string password)
+{
+    CallToolResult result = await surl.CallToolAsync("add_account", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["user"] = user,
+        ["password"] = password,
+    });
+    ReportAccountCall($"add_account {user}", result);
+}
+
+async Task RemoveAccountAsync(string targetServerId, string user)
+{
+    CallToolResult result = await surl.CallToolAsync("remove_account", new Dictionary<string, object?>
+    {
+        ["server_id"] = targetServerId,
+        ["user"] = user,
+    });
+    ReportAccountCall($"remove_account {user}", result);
+}
+
 // add_account and remove_account answer the user back, or are a tool error that says why not.
-async Task AddAccount(string user, string password) => Report("add_account " + user,
-    await surl.CallToolAsync("add_account", new Dictionary<string, object?>
+static void ReportAccountCall(string call, CallToolResult result)
+{
+    bool isToolError = result.IsError == true;
+    if (isToolError)
     {
-        ["server_id"] = server, ["user"] = user, ["password"] = password,
-    }));
+        string reason = result.Content.OfType<TextContentBlock>().Single().Text;
+        Console.WriteLine($"{call}: error: {reason}");
+        return;
+    }
 
-async Task RemoveAccount(string id, string user) => Report("remove_account " + user,
-    await surl.CallToolAsync("remove_account", new Dictionary<string, object?>
-    {
-        ["server_id"] = id, ["user"] = user,
-    }));
-
-void Report(string call, CallToolResult result) => Console.WriteLine(result.IsError == true
-    ? $"{call}: error: {result.Content.OfType<TextContentBlock>().Single().Text}"
-    : $"{call}: {result.StructuredContent!.Value.GetProperty("user").GetString()}");
+    string user = result.StructuredContent!.Value.GetProperty("user").GetString()!;
+    Console.WriteLine($"{call}: {user}");
+}
 
 // The curl tool runs curl's own arguments; -w "%{http_code}" puts the status after the body.
-async Task Fetch(string who, params string[] login)
+async Task FetchHelloAsync(string label, params string[] loginArguments)
 {
+    string[] curlArguments = new[] { "-s", "-w", "%{http_code}" }
+        .Concat(loginArguments)
+        .Append(serverUrl + "hello.txt")
+        .ToArray();
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
-        ["args"] = new[] { "-s", "-w", "%{http_code}" }.Concat(login).Append(url + "hello.txt").ToArray(),
+        ["args"] = curlArguments,
     });
-    using JsonDocument answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);
+
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    using JsonDocument answer = JsonDocument.Parse(answerText);
     string output = answer.RootElement.GetProperty("standardOutput").GetProperty("content").GetString()!;
     int exitCode = answer.RootElement.GetProperty("exitCode").GetInt32();
-    Console.WriteLine($"{who}: {output[^3..]} {output[..^3].TrimEnd('\n')}".TrimEnd() + $" (curl exit {exitCode})");
+
+    string statusCode = output[^3..];
+    string body = output[..^3].TrimEnd('\n');
+    string statusAndBody = $"{label}: {statusCode} {body}".TrimEnd();
+    Console.WriteLine($"{statusAndBody} (curl exit {exitCode})");
 }

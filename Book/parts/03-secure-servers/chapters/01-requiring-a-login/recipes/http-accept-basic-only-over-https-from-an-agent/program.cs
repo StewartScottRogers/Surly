@@ -7,19 +7,14 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
+const string ChallengeHeaderPrefix = "WWW-Authenticate: ";
+const string HeadAndBodySeparator = "\r\n\r\n";
+
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it. server.pem and
 // server.key, the certificate and key for 127.0.0.1, are in it.
-string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "surl-mcp", Command = "surl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = here },
-}));
-await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
-{
-    Name = "curl-mcp", Command = "curl-mcp",
-    EnvironmentVariables = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = here },
-}));
+string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
 
 // surl-mcp: one server, an https and an http listener, one account, Basic the only method.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -28,32 +23,59 @@ CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary
     ["arguments"] = new[] { "--cert", "server.pem", "--key", "server.key", "--auth", "basic", "--user", "alice:s3cret" },
     ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" },
 });
-JsonElement bound = started.StructuredContent!.Value.GetProperty("bound_urls");
-string https = bound[0].GetString()! + "hello.txt";
-string http = bound[1].GetString()! + "hello.txt";
+JsonElement boundUrls = started.StructuredContent!.Value.GetProperty("bound_urls");
+string httpsFileUrl = boundUrls[0].GetString()! + "hello.txt";
+string httpFileUrl = boundUrls[1].GetString()! + "hello.txt";
 
-await Fetch("https, right password", https, "--cacert", "server.pem", "-u", "alice:s3cret");
-await Fetch("https, wrong password", https, "--cacert", "server.pem", "-u", "alice:guess");
-await Fetch("https, no login", https, "--cacert", "server.pem");
-await Fetch("https, Digest", https, "--cacert", "server.pem", "--digest", "-u", "alice:s3cret");
-await Fetch("http, right password", http, "-u", "alice:s3cret");
-await Fetch("http, wrong password", http, "-u", "alice:guess");
-await Fetch("http, no login", http);
+await ShowLoginAttempt("https, right password", httpsFileUrl, "--cacert", "server.pem", "-u", "alice:s3cret");
+await ShowLoginAttempt("https, wrong password", httpsFileUrl, "--cacert", "server.pem", "-u", "alice:guess");
+await ShowLoginAttempt("https, no login", httpsFileUrl, "--cacert", "server.pem");
+await ShowLoginAttempt("https, Digest", httpsFileUrl, "--cacert", "server.pem", "--digest", "-u", "alice:s3cret");
+await ShowLoginAttempt("http, right password", httpFileUrl, "-u", "alice:s3cret");
+await ShowLoginAttempt("http, wrong password", httpFileUrl, "-u", "alice:guess");
+await ShowLoginAttempt("http, no login", httpFileUrl);
 return 0;
+
+async Task<McpClient> StartHost(string command, string rootVariable)
+{
+    var transport = new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = command,
+        Command = command,
+        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
+    });
+    return await McpClient.CreateAsync(transport);
+}
+
+// One line per attempt: the status, the WWW-Authenticate headers between brackets, and the body if it was 200.
+// A refusal's body is one line naming its status, so only a 200's body is printed.
+async Task ShowLoginAttempt(string label, string url, params string[] curlArguments)
+{
+    string answer = await FetchWithHeaders(url, curlArguments);
+    string[] answerParts = answer.Split(HeadAndBodySeparator, 2);
+    string[] headLines = answerParts[0].Split("\r\n");
+
+    string statusCode = headLines[0].Split(' ')[1];
+    IEnumerable<string> challenges = headLines
+        .Where(line => line.StartsWith(ChallengeHeaderPrefix))
+        .Select(line => line[ChallengeHeaderPrefix.Length..]);
+    string offeredMethods = string.Join("; ", challenges);
+
+    bool wasFileServed = statusCode == "200";
+    string printedBody = wasFileServed ? answerParts[1] : "";
+    Console.WriteLine($"{label}: {statusCode} [{offeredMethods}] {printedBody}".TrimEnd());
+}
 
 // curl-mcp's curl tool runs curl's own arguments. -i puts the status line and headers before the body;
 // --http1.1 keeps the header names as the server wrote them. The answer is JSON in text.
-// A refusal's body is one line naming its status, so only a 200's body is printed.
-async Task Fetch(string label, string url, params string[] more)
+async Task<string> FetchWithHeaders(string url, string[] curlArguments)
 {
-    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
-    {
-        ["args"] = new[] { "-s", "-i", "--http1.1" }.Concat(more).Append(url).ToArray(),
-    });
-    using JsonDocument answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);
-    string output = answer.RootElement.GetProperty("standardOutput").GetProperty("content").GetString()!;
-    string[] head = output.Split("\r\n\r\n", 2)[0].Split("\r\n");
-    string offered = string.Join("; ", head.Where(l => l.StartsWith("WWW-Authenticate: ")).Select(l => l[18..]));
-    string status = head[0].Split(' ')[1];
-    Console.WriteLine($"{label}: {status} [{offered}] {(status == "200" ? output.Split("\r\n\r\n", 2)[1] : "")}".TrimEnd());
+    string[] allArguments = new[] { "-s", "-i", "--http1.1" }
+        .Concat(curlArguments)
+        .Append(url)
+        .ToArray();
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = allArguments });
+    string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
+    using JsonDocument answer = JsonDocument.Parse(answerText);
+    return answer.RootElement.GetProperty("standardOutput").GetProperty("content").GetString()!;
 }

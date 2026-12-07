@@ -29,24 +29,23 @@ var options = new SurlServerOptions
     LogLevel = LogLevel.Info,
 };
 options.Files["report.csv"] = "id,total\n1,40\n"u8.ToArray();
-await using var server = await SurlServer.StartAsync(options);
-Uri app = server.BoundUrls[0], other = server.BoundUrls[1], ftp = server.BoundUrls[2];
-Console.WriteLine($"app listener: {app}");
+await using SurlServer server = await SurlServer.StartAsync(options);
+Uri appListenerUrl = server.BoundUrls[0];
+Uri otherListenerUrl = server.BoundUrls[1];
+Uri ftpListenerUrl = server.BoundUrls[2];
+Console.WriteLine($"app listener: {appListenerUrl}");
 
 // The client under test.
-var request = scenario switch
+CurlRequest request = scenario switch
 {
-    "other" => new CurlRequest(HttpMethod.Get, $"{other}report.csv"),
-    "host" => new CurlRequest(HttpMethod.Get, $"{other}report.csv") { Headers = [new("Host", app.Authority)] },
-    "ftp" or "no-anonymous" => new CurlRequest(HttpMethod.Get, $"{ftp}report.csv"),
-    _ => new CurlRequest(HttpMethod.Get, $"{app}report.csv"),
+    "other" => new CurlRequest(HttpMethod.Get, $"{otherListenerUrl}report.csv"),
+    "host" => new CurlRequest(HttpMethod.Get, $"{otherListenerUrl}report.csv") { Headers = [new("Host", appListenerUrl.Authority)] },
+    "ftp" or "no-anonymous" => new CurlRequest(HttpMethod.Get, $"{ftpListenerUrl}report.csv"),
+    _ => new CurlRequest(HttpMethod.Get, $"{appListenerUrl}report.csv"),
 };
 try
 {
-    await using CurlClient client = CurlClient.Create();
-    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
-    await using Stream body = response.Body;
-    await body.CopyToAsync(Stream.Null);
+    await Fetch(request);
 }
 catch (CurlException refused)
 {
@@ -55,23 +54,56 @@ catch (CurlException refused)
 }
 
 // Wait, at most 10 s, for the client's exchange to end; the record is then whole.
-SurlExchangeRecord exchange = await server.WaitForExchangeAsync(new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded }, TimeSpan.FromSeconds(10));
-string head = Encoding.ASCII.GetString(exchange.Received);
-string host = head.Split("\r\n").FirstOrDefault(l => l.StartsWith("Host: ", StringComparison.Ordinal))?[6..] ?? "(none)";
-Console.WriteLine($"exchange {exchange.ExchangeId}: {exchange.ListenUrl}, scheme {exchange.Scheme}, Host {host}");
+var exchangeEnded = new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded };
+SurlExchangeRecord exchange = await server.WaitForExchangeAsync(exchangeEnded, TimeSpan.FromSeconds(10));
+Console.WriteLine($"exchange {exchange.ExchangeId}: {exchange.ListenUrl}, scheme {exchange.Scheme}, Host {HostHeaderOf(exchange)}");
 
-// The log's line for it names the scheme, the listener and the client.
-foreach (string line in log.ToString().Split('\n').Where(l => l.Contains(" opened: ", StringComparison.Ordinal)))
-{
-    Console.WriteLine($"log: {line.TrimEnd('\r')}");
-}
-Console.WriteLine($"exchanges through the app listener: {server.FindExchanges(new SurlEventQuery { ListenUrl = app }).Count()}");
+PrintLogLinesForExchanges();
+int appListenerExchangeCount = server.FindExchanges(new SurlEventQuery { ListenUrl = appListenerUrl }).Count();
+Console.WriteLine($"exchanges through the app listener: {appListenerExchangeCount}");
 
 // The assertion: the client's exchange came through the app listener.
-if (exchange.ListenUrl == app)
+bool didComeThroughAppListener = exchange.ListenUrl == appListenerUrl;
+if (didComeThroughAppListener)
 {
     Console.WriteLine("PASS: the fetch came through the app listener");
     return 0;
 }
+
 Console.WriteLine($"FAIL: the fetch came through {exchange.ListenUrl}, not the app listener");
 return 1;
+
+async Task Fetch(CurlRequest request)
+{
+    await using CurlClient client = CurlClient.Create();
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
+    await using Stream body = response.Body;
+    await body.CopyToAsync(Stream.Null);
+}
+
+string HostHeaderOf(SurlExchangeRecord exchange)
+{
+    const string HostPrefix = "Host: ";
+    string head = Encoding.ASCII.GetString(exchange.Received);
+    string? hostLine = head
+        .Split("\r\n")
+        .FirstOrDefault(line => line.StartsWith(HostPrefix, StringComparison.Ordinal));
+    if (hostLine is null)
+    {
+        return "(none)";
+    }
+
+    return hostLine[HostPrefix.Length..];
+}
+
+// The log's line for each exchange names the scheme, the listener and the client.
+void PrintLogLinesForExchanges()
+{
+    IEnumerable<string> openedLines = log.ToString()
+        .Split('\n')
+        .Where(line => line.Contains(" opened: ", StringComparison.Ordinal));
+    foreach (string line in openedLines)
+    {
+        Console.WriteLine($"log: {line.TrimEnd('\r')}");
+    }
+}
