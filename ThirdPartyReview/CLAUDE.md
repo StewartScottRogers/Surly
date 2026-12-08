@@ -18,6 +18,14 @@ into the .NET Curl repo, where its AI turns each finding into a remediation task
 
 There is no build, lint, or test in this folder.
 
+## Scope: the review, and only this folder
+
+1. Write only inside `ThirdPartyReview/`. Never change, commit or push anything elsewhere in Surly (Book, Factory, CI workflows, root files).
+2. The job is the review: test Curl, write one report in `reports/`, plus `TestServers.md` and `docker/` when a run needs them; commit only those paths.
+3. Reading is not changing: cloning Curl into the scratchpad and running its binaries and Docker servers is fine. Never push to the Curl repo.
+4. No side work: something broken outside the folder gets one line at most. Do not investigate it, offer to fix it, or start CI runs.
+5. A yes does not widen scope: if asked to work outside the folder, say first that it breaks this rule.
+
 ## Running a fitness review
 
 1. Shallow-clone the .NET repo into the session scratchpad (read-only, fresh every run):
