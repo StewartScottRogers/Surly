@@ -12,18 +12,18 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Read the pinned commits
         shell: bash
         run: |
           pin() { sed -n "s/^$1: *\([0-9a-f]*\).*/\1/p" Book/build/pins.yml; }
           echo "SURL_REF=$(pin surl)" >> "$GITHUB_ENV"
           echo "CURL_REF=$(pin curl)" >> "$GITHUB_ENV"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { repository: StewartScottRogers/Surl, ref: "${{ env.SURL_REF }}", path: programs/Surl }
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { repository: StewartScottRogers/Curl, ref: "${{ env.CURL_REF }}", path: programs/Curl }
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with: { dotnet-version: "10.0.x" }
       - name: Build surl and curl
         shell: bash

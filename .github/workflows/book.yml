@@ -16,13 +16,13 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/configure-pages@v5
+      - uses: actions/checkout@v7
+      - uses: actions/configure-pages@v6
         with:
           enablement: true
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with: { node-version: 22 }
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with: { python-version: "3.12" }
       - run: npm install -g asciidoctor && npm install playwright && npx playwright install --with-deps chromium
       - run: pip install pyyaml pygments
@@ -33,8 +33,8 @@ jobs:
         run: python3 Book/build/verify_results.py --into-tree
       - run: python3 Book/build/build.py
       - run: python3 Book/build/site.py
-      - uses: actions/upload-pages-artifact@v3
-        with: { path: Book/out/site }
+      - uses: actions/upload-pages-artifact@v5
+        with: { path: Book/out/site, include-hidden-files: true }   # keeps .nojekyll
   deploy:
     needs: build
     runs-on: ubuntu-latest
@@ -43,4 +43,4 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

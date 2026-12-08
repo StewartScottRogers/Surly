@@ -24,20 +24,20 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Read the pinned commits (an input overrides)
         shell: bash
         run: |
           pin() { sed -n "s/^$1: *\([0-9a-f]*\).*/\1/p" Book/build/pins.yml; }
           echo "SURL_REF=${{ inputs.surl_ref }}" | sed "s/=$/=$(pin surl)/" >> "$GITHUB_ENV"
           echo "CURL_REF=${{ inputs.curl_ref }}" | sed "s/=$/=$(pin curl)/" >> "$GITHUB_ENV"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { repository: StewartScottRogers/Surl, ref: "${{ env.SURL_REF }}", path: programs/Surl }
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { repository: StewartScottRogers/Curl, ref: "${{ env.CURL_REF }}", path: programs/Curl }
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with: { dotnet-version: "10.0.x" }
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with: { python-version: "3.12" }
       - run: pip install pyyaml
       - name: Get the pinned surl, curl and both MCP hosts (release binaries when tagged, else source); pack the libraries
@@ -69,7 +69,7 @@ jobs:
             grep -v ': verified$' verify.log | head -200 || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: verified-${{ matrix.os }}-${{ matrix.shard }}
