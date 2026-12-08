@@ -21,8 +21,8 @@ bool shouldMapTheTwoNames = scenario != "nomap";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // NATS and MQTT on one bus, every publish kept for a later subscriber, the two names joined.
 var serverArguments = new List<string> { "--topic", "#;retain" };
@@ -62,7 +62,7 @@ string mqttBaseUrl = boundUrls[1].GetString()!;
 switch (scenario)
 {
     case "forth" or "locked":
-        bool wasPublished = await PublishOverNatsAndReadOverMqtt();
+        bool wasPublished = await PublishOverNatsAndReadOverMqttAsync();
         if (!wasPublished)
         {
             return 1;
@@ -70,19 +70,19 @@ switch (scenario)
 
         break;
     case "late":
-        await PublishOverMqttThenSubscribeLateOverNats();
+        await PublishOverMqttThenSubscribeLateOverNatsAsync();
         break;
     case "nomap":
-        await PublishOverNatsWithNoMap();
+        await PublishOverNatsWithNoMapAsync();
         break;
     case "back":
-        await PublishOverMqttUntilTheNatsSubscriberHasIt();
+        await PublishOverMqttUntilTheNatsSubscriberHasItAsync();
         break;
 }
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -93,9 +93,9 @@ async Task<McpClient> StartHost(string command, string rootVariable)
     return await McpClient.CreateAsync(transport);
 }
 
-async Task<bool> PublishOverNatsAndReadOverMqtt()
+async Task<bool> PublishOverNatsAndReadOverMqttAsync()
 {
-    JsonElement published = await RunCurl("-s", "-S", "-d", "paid", natsBaseUrl + "orders.created");
+    JsonElement published = await RunCurlAsync("-s", "-S", "-d", "paid", natsBaseUrl + "orders.created");
     int publishExitCode = ExitCode(published);
     if (publishExitCode != 0)
     {
@@ -105,10 +105,10 @@ async Task<bool> PublishOverNatsAndReadOverMqtt()
     }
 
     // A NATS publish is not acknowledged: wait for the bus to keep it, then read it two ways.
-    await WaitForTheBusToChange("shop/orders/new");
-    Console.WriteLine($"retained on shop/orders/new: {await ReadRetainedText("shop/orders/new")}");
+    await WaitForTheBusToChangeAsync("shop/orders/new");
+    Console.WriteLine($"retained on shop/orders/new: {await ReadRetainedTextAsync("shop/orders/new")}");
 
-    JsonElement read = await RunCurl("-s", "-S", mqttBaseUrl + "shop/orders/new");
+    JsonElement read = await RunCurlAsync("-s", "-S", mqttBaseUrl + "shop/orders/new");
     // The subscriber writes the topic's length in two bytes, the topic, then the payload.
     string written = StandardOutput(read);
     int topicLength = (written[0] << 8) | written[1];
@@ -119,31 +119,31 @@ async Task<bool> PublishOverNatsAndReadOverMqtt()
     return true;
 }
 
-async Task PublishOverMqttThenSubscribeLateOverNats()
+async Task PublishOverMqttThenSubscribeLateOverNatsAsync()
 {
-    await RunCurl("-s", "-S", "-d", "shipped", mqttBaseUrl + "shop/orders/new");
-    await WaitForTheBusToChange("shop/orders/new");
-    Console.WriteLine($"retained on shop/orders/new: {await ReadRetainedText("shop/orders/new")}");
+    await RunCurlAsync("-s", "-S", "-d", "shipped", mqttBaseUrl + "shop/orders/new");
+    await WaitForTheBusToChangeAsync("shop/orders/new");
+    Console.WriteLine($"retained on shop/orders/new: {await ReadRetainedTextAsync("shop/orders/new")}");
 
-    JsonElement missed = await RunCurl("-s", "-S", "-m", "3", natsBaseUrl + "orders.created?count=1");
+    JsonElement missed = await RunCurlAsync("-s", "-S", "-m", "3", natsBaseUrl + "orders.created?count=1");
     string sent = StandardOutput(missed);
     string whatArrived = sent.Length > 0 ? sent.TrimEnd() : "(nothing)";
     Console.WriteLine($"late NATS subscriber, exit {ExitCode(missed)}: {whatArrived}");
 }
 
-async Task PublishOverNatsWithNoMap()
+async Task PublishOverNatsWithNoMapAsync()
 {
-    await RunCurl("-s", "-S", "-d", "paid", natsBaseUrl + "orders.created");
-    await WaitForTheBusToChange(topic: null);
-    Console.WriteLine($"retained on orders/created: {await ReadRetainedText("orders/created")}");
-    Console.WriteLine($"retained on shop/orders/new: {await ReadRetainedText("shop/orders/new")}");
+    await RunCurlAsync("-s", "-S", "-d", "paid", natsBaseUrl + "orders.created");
+    await WaitForTheBusToChangeAsync(topic: null);
+    Console.WriteLine($"retained on orders/created: {await ReadRetainedTextAsync("orders/created")}");
+    Console.WriteLine($"retained on shop/orders/new: {await ReadRetainedTextAsync("shop/orders/new")}");
 }
 
 // NATS keeps nothing for a late subscriber: start the subscriber, for one message, and publish
 // over MQTT every half second until it has one, for at most ten seconds.
-async Task PublishOverMqttUntilTheNatsSubscriberHasIt()
+async Task PublishOverMqttUntilTheNatsSubscriberHasItAsync()
 {
-    Task<JsonElement> subscriber = RunCurl("-s", "-S", "-m", "10", natsBaseUrl + "orders.created?count=1");
+    Task<JsonElement> subscriber = RunCurlAsync("-s", "-S", "-m", "10", natsBaseUrl + "orders.created?count=1");
     for (int publishCount = 0; publishCount < 20; publishCount++)
     {
         if (subscriber.IsCompleted)
@@ -151,7 +151,7 @@ async Task PublishOverMqttUntilTheNatsSubscriberHasIt()
             break;
         }
 
-        await RunCurl("-s", "-S", "-d", "shipped", mqttBaseUrl + "shop/orders/new");
+        await RunCurlAsync("-s", "-S", "-d", "shipped", mqttBaseUrl + "shop/orders/new");
         await Task.WhenAny(subscriber, Task.Delay(500));
     }
 
@@ -160,7 +160,7 @@ async Task PublishOverMqttUntilTheNatsSubscriberHasIt()
 }
 
 // Waits, at most ten seconds, for the bus to keep a message: on the topic named, or on any topic.
-async Task WaitForTheBusToChange(string? topic)
+async Task WaitForTheBusToChangeAsync(string? topic)
 {
     var waitArguments = new Dictionary<string, object?>
     {
@@ -178,7 +178,7 @@ async Task WaitForTheBusToChange(string? topic)
 }
 
 // The curl tool runs curl's own arguments and answers exitCode, standardOutput and standardError.
-async Task<JsonElement> RunCurl(params string[] curlArguments)
+async Task<JsonElement> RunCurlAsync(params string[] curlArguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
     string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
@@ -186,7 +186,7 @@ async Task<JsonElement> RunCurl(params string[] curlArguments)
 }
 
 // read_retained_message reads the bus by its MQTT topic name: the text kept, or retained false.
-async Task<string> ReadRetainedText(string topic)
+async Task<string> ReadRetainedTextAsync(string topic)
 {
     CallToolResult result = await surl.CallToolAsync("read_retained_message", new Dictionary<string, object?>
     {

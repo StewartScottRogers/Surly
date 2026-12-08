@@ -17,8 +17,8 @@ string scenario = args.Length > 0 ? args[0] : "trusted";
 
 // Both hosts are confined to this folder, which holds server.pem and server.key.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // surl-mcp: surl's TLS options go in arguments; the files are read from SURL_MCP_ROOT.
 bool isInClear = scenario == "in-clear";
@@ -75,7 +75,7 @@ string toolErrorShown = isToolError ? "yes" : "no";
 Console.WriteLine($"tool error: {toolErrorShown}");
 return isToolError ? 1 : 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {

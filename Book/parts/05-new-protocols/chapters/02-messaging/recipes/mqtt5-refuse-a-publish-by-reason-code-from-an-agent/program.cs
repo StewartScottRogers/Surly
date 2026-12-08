@@ -21,8 +21,8 @@ const string Topic = "plant/line1/temp";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
@@ -37,38 +37,38 @@ long lastEventSequence = 0;
 switch (scenario)
 {
     case "outside":
-        await Subscribe("ann:annpw", "office/desk");
+        await SubscribeAsync("ann:annpw", "office/desk");
         break;
     case "pub-only":
-        await Subscribe("dan:danpw", Topic);
+        await SubscribeAsync("dan:danpw", Topic);
         break;
     case "no-grant":
-        await Subscribe("cy:cypw", Topic);
+        await SubscribeAsync("cy:cypw", Topic);
         break;
     case "sub-only":
-        await ShowUngrantedPublishDropped("bob:bobpw", "99");
+        await ShowUngrantedPublishDroppedAsync("bob:bobpw", "99");
         break;
     case "no-grant-pub":
-        await ShowUngrantedPublishDropped("cy:cypw", "77");
+        await ShowUngrantedPublishDroppedAsync("cy:cypw", "77");
         break;
     case "wrong-password":
-        await Subscribe("ann:wrong", Topic);
+        await SubscribeAsync("ann:wrong", Topic);
         break;
     case "no-login":
-        await Subscribe(null, Topic);
+        await SubscribeAsync(null, Topic);
         break;
     case "clear":
-        await Subscribe("ann:annpw", Topic);
+        await SubscribeAsync("ann:annpw", Topic);
         break;
     default:
-        await Publish("ann:annpw", "21");
-        await Subscribe("bob:bobpw", Topic);
+        await PublishAsync("ann:annpw", "21");
+        await SubscribeAsync("bob:bobpw", Topic);
         break;
 }
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -101,16 +101,16 @@ List<string> BrokerArguments()
 
 // ann publishes 21 first, then an account without the pub right publishes over it; both a subscriber and the store
 // show 21 survived.
-async Task ShowUngrantedPublishDropped(string ungrantedLogin, string payload)
+async Task ShowUngrantedPublishDroppedAsync(string ungrantedLogin, string payload)
 {
-    await Publish("ann:annpw", "21");
-    await Publish(ungrantedLogin, payload);
-    await Subscribe("ann:annpw", Topic);
-    Console.WriteLine($"kept: {await RetainedText()}");
+    await PublishAsync("ann:annpw", "21");
+    await PublishAsync(ungrantedLogin, payload);
+    await SubscribeAsync("ann:annpw", Topic);
+    Console.WriteLine($"kept: {await RetainedTextAsync()}");
 }
 
 // The curl tool runs curl's own arguments: -s keeps the progress meter out, -S puts an error message back, and -u is the login.
-async Task<JsonElement> RunCurl(string? login, params string[] curlArguments)
+async Task<JsonElement> RunCurlAsync(string? login, params string[] curlArguments)
 {
     var allArguments = new List<string> { "-s", "-S" };
     if (login is not null)
@@ -126,9 +126,9 @@ async Task<JsonElement> RunCurl(string? login, params string[] curlArguments)
 
 // A publish at quality of service 0 is not answered, so curl can return before the broker has applied it or dropped it.
 // The broker records the end of the client's connection after, and that is what the agent waits for, with a bound.
-async Task Publish(string login, string payload)
+async Task PublishAsync(string login, string payload)
 {
-    await RunCurl(login, "-d", payload, brokerUrl + Topic);
+    await RunCurlAsync(login, "-d", payload, brokerUrl + Topic);
     CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
     {
         ["server_id"] = serverId,
@@ -147,10 +147,10 @@ async Task Publish(string login, string payload)
 }
 
 // A subscription: the retained message, the payload alone. A refusal is an exit code and a message, not a tool error.
-async Task Subscribe(string? login, string topic)
+async Task SubscribeAsync(string? login, string topic)
 {
     string accountName = login?.Split(':')[0] ?? "anonymous";
-    JsonElement answer = await RunCurl(login, brokerUrl + topic);
+    JsonElement answer = await RunCurlAsync(login, brokerUrl + topic);
     int exitCode = answer.GetProperty("exitCode").GetInt32();
     if (exitCode != 0)
     {
@@ -165,7 +165,7 @@ async Task Subscribe(string? login, string topic)
 }
 
 // What the broker holds for the topic: read_retained_message reads the store without a client, so without a grant.
-async Task<string> RetainedText()
+async Task<string> RetainedTextAsync()
 {
     CallToolResult result = await surl.CallToolAsync("read_retained_message", new Dictionary<string, object?>
     {

@@ -17,8 +17,8 @@ string ipv6TestFeature = scenario.StartsWith(NeedsPrefix) ? scenario[NeedsPrefix
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // What this curl has: version answers in text, as JSON.
 CallToolResult versionResult = await curl.CallToolAsync("version", new Dictionary<string, object?>());
@@ -55,18 +55,18 @@ foreach (var test in tests)
         continue;
     }
 
-    bool hasPassed = await RunTest(test.Name, test.Listen, test.File, test.Fetch, test.Expect);
+    bool hasPassed = await RunTestAsync(test.Name, test.Listen, test.File, test.Fetch, test.Expect);
     if (!hasPassed)
     {
         failedCount++;
     }
 }
 
-await PrintTheServersSurlStarted();
+await PrintTheServersSurlStartedAsync();
 
 return failedCount == 0 ? 0 : 1;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -90,7 +90,7 @@ string? MissingNeed(string scheme, string? feature)
 }
 
 // Run one test: a server holding the test's file (or, for missing-file, not), then one transfer.
-async Task<bool> RunTest(string name, string listenUrl, string fileName, string fetchPath, string expectedText)
+async Task<bool> RunTestAsync(string name, string listenUrl, string fileName, string fetchPath, string expectedText)
 {
     string fileContent = fileName == "surl" ? "a server that answers curl\n" : "hello\n";
     bool isFileLeftOut = scenario == "missing-file" && name == "page";
@@ -118,7 +118,7 @@ async Task<bool> RunTest(string name, string listenUrl, string fileName, string 
 }
 
 // What surl recorded: the servers this host started, one per test that ran, and their exchanges.
-async Task PrintTheServersSurlStarted()
+async Task PrintTheServersSurlStartedAsync()
 {
     CallToolResult listed = await surl.CallToolAsync("list_servers", new Dictionary<string, object?>());
     JsonElement servers = listed.StructuredContent!.Value;

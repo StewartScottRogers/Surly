@@ -16,8 +16,8 @@ string scenario = args.Length > 0 ? args[0] : "sweep";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // The service under test: one file on a free port.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -31,19 +31,19 @@ string statusUrl = startedServer.GetProperty("bound_urls")[0].GetString()! + "st
 
 if (scenario == "no-fail")
 {
-    await StartFreshOutage(2);
-    string trialResult = await RunTrial(1, 1, shouldFailOnErrorStatus: false);
+    await StartFreshOutageAsync(2);
+    string trialResult = await RunTrialAsync(1, 1, shouldFailOnErrorStatus: false);
     Console.WriteLine($"2 failures, --retry 1 without -f: {trialResult}");
     return 0;
 }
 
 if (scenario == "events")
 {
-    long sequenceBeforeTrial = await ReadLastEventSequence();
-    await StartFreshOutage(2);
-    string trialResult = await RunTrial(2, 1);
+    long sequenceBeforeTrial = await ReadLastEventSequenceAsync();
+    await StartFreshOutageAsync(2);
+    string trialResult = await RunTrialAsync(2, 1);
     Console.WriteLine($"2 failures, --retry 2 --retry-delay 1: {trialResult}");
-    await PrintFaultsAppliedSince(sequenceBeforeTrial);
+    await PrintFaultsAppliedSinceAsync(sequenceBeforeTrial);
     return 0;
 }
 
@@ -52,7 +52,7 @@ if (scenario == "events")
 (int Retries, int Delay) recommended = (0, 0);
 for (int failures = 1; failures <= 3; failures++)
 {
-    (int Retries, int Delay)? cheapestPolicy = await FindCheapestPolicyThatSucceeds(failures);
+    (int Retries, int Delay)? cheapestPolicy = await FindCheapestPolicyThatSucceedsAsync(failures);
     if (cheapestPolicy is not { } winner)
     {
         continue;
@@ -65,7 +65,7 @@ int mostSecondsOfWaiting = recommended.Retries * recommended.Delay;
 Console.WriteLine($"recommended: --retry {recommended.Retries} --retry-delay {recommended.Delay}, at most {mostSecondsOfWaiting} s of waiting");
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -77,12 +77,12 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // Tries each policy in order against a fresh outage of this size, printing each trial, until one succeeds.
-async Task<(int Retries, int Delay)?> FindCheapestPolicyThatSucceeds(int failures)
+async Task<(int Retries, int Delay)?> FindCheapestPolicyThatSucceedsAsync(int failures)
 {
     foreach ((int retries, int delay) in policies)
     {
-        await StartFreshOutage(failures);
-        string trialResult = await RunTrial(retries, delay);
+        await StartFreshOutageAsync(failures);
+        string trialResult = await RunTrialAsync(retries, delay);
         Console.WriteLine($"{failures} failures, --retry {retries} --retry-delay {delay}: {trialResult}");
         bool hasSucceeded = trialResult.StartsWith("exit 0");
         if (hasSucceeded)
@@ -95,7 +95,7 @@ async Task<(int Retries, int Delay)?> FindCheapestPolicyThatSucceeds(int failure
 }
 
 // A fresh outage: remove the last trial's rule, then fail the next N requests with 503.
-async Task StartFreshOutage(int failures)
+async Task StartFreshOutageAsync(int failures)
 {
     CallToolResult listed = await surl.CallToolAsync("list_faults", new Dictionary<string, object?>
     {
@@ -118,7 +118,7 @@ async Task StartFreshOutage(int failures)
 }
 
 // One trial of a policy with the curl tool: its exit code, the last status and the retries made.
-async Task<string> RunTrial(int retries, int delay, bool shouldFailOnErrorStatus = true)
+async Task<string> RunTrialAsync(int retries, int delay, bool shouldFailOnErrorStatus = true)
 {
     string[] policyArguments = ["-s", "-S", "--max-time", "30", "--retry", $"{retries}", "--retry-delay", $"{delay}", "-o", "status.out", "-w", "%{http_code} %{num_retries}", statusUrl];
     string[] curlArguments = shouldFailOnErrorStatus ? ["-f", .. policyArguments] : policyArguments;
@@ -133,7 +133,7 @@ async Task<string> RunTrial(int retries, int delay, bool shouldFailOnErrorStatus
 }
 
 // The sequence number of the server's last event, so a later get_events reads only what follows.
-async Task<long> ReadLastEventSequence()
+async Task<long> ReadLastEventSequenceAsync()
 {
     CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
@@ -145,7 +145,7 @@ async Task<long> ReadLastEventSequence()
         .Max();
 }
 
-async Task PrintFaultsAppliedSince(long sequence)
+async Task PrintFaultsAppliedSinceAsync(long sequence)
 {
     CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {

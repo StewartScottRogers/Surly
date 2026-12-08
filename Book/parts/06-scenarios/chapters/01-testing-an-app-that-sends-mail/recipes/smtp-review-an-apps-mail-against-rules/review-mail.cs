@@ -19,8 +19,8 @@ const string ReviewMailbox = "review@example.com";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // SMTP for example.com; every address with no mailbox of its own lands in review@example.com.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -38,15 +38,15 @@ JsonElement startedServer = started.StructuredContent!.Value;
 string serverId = startedServer.GetProperty("server_id").GetString()!;
 string smtpUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 
-await SendTheAppsMail(MailsTheAppSends(scenario));
+await SendTheAppsMailAsync(MailsTheAppSends(scenario));
 
-JsonElement[] messages = await ListReviewedMessages();
+JsonElement[] messages = await ListReviewedMessagesAsync();
 Console.WriteLine($"list_messages: {messages.Length} message(s)");
 
 int failedMessageCount = 0;
 foreach (JsonElement message in messages)
 {
-    bool keepsTheRules = await ReviewMessage(message.GetProperty("uid").GetInt64());
+    bool keepsTheRules = await ReviewMessageAsync(message.GetProperty("uid").GetInt64());
     if (!keepsTheRules)
     {
         failedMessageCount++;
@@ -57,7 +57,7 @@ bool hasMessages = messages.Length > 0;
 bool didEveryMessagePass = failedMessageCount == 0;
 return hasMessages && didEveryMessagePass ? 0 : 1;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -79,17 +79,17 @@ async Task<McpClient> StartHost(string command, string rootVariable)
     };
 }
 
-async Task SendTheAppsMail((string Recipient, string File)[] mails)
+async Task SendTheAppsMailAsync((string Recipient, string File)[] mails)
 {
     foreach ((string recipient, string file) in mails)
     {
-        JsonElement sent = await Curl("-u", "app@example.com:apppass", "--mail-from", "app@example.com", "--mail-rcpt", recipient, "-T", file, smtpUrl + Domain);
+        JsonElement sent = await CurlAsync("-u", "app@example.com:apppass", "--mail-from", "app@example.com", "--mail-rcpt", recipient, "-T", file, smtpUrl + Domain);
         Console.WriteLine($"app sent {file} to {recipient}: curl exit {sent.GetProperty("exitCode")}");
     }
 }
 
 // The review: every message in the catch-all mailbox, oldest first.
-async Task<JsonElement[]> ListReviewedMessages()
+async Task<JsonElement[]> ListReviewedMessagesAsync()
 {
     CallToolResult listed = await surl.CallToolAsync("list_messages", new Dictionary<string, object?>
     {
@@ -100,7 +100,7 @@ async Task<JsonElement[]> ListReviewedMessages()
     return [.. listed.StructuredContent!.Value.GetProperty("messages").EnumerateArray()];
 }
 
-async Task<bool> ReviewMessage(long uid)
+async Task<bool> ReviewMessageAsync(long uid)
 {
     CallToolResult read = await surl.CallToolAsync("read_message", new Dictionary<string, object?>
     {
@@ -178,7 +178,7 @@ static IEnumerable<string> OutsideAddresses(List<(string Name, string Value)> he
 }
 
 // The curl tool runs curl's own arguments and answers in text that is JSON; -s keeps the progress meter out.
-async Task<JsonElement> Curl(params string[] arguments)
+async Task<JsonElement> CurlAsync(params string[] arguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = arguments.Prepend("-s").ToArray() });
     string answerText = result.Content.OfType<TextContentBlock>().Single().Text;

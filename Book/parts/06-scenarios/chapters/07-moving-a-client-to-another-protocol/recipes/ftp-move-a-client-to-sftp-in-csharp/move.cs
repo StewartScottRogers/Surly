@@ -56,30 +56,30 @@ string strangersHostKeyPin = new string('A', 43);
 switch (scenario)
 {
     case "move":
-        await CompareTheTwoCopies();
+        await CompareTheTwoCopiesAsync();
         break;
     case "listing":
-        Console.WriteLine($"ftp: {await ListNames(ftpRoot)}");
-        Console.WriteLine($"sftp: {await ListNames(sftpRoot)}");
+        Console.WriteLine($"ftp: {await ListNamesAsync(ftpRoot)}");
+        Console.WriteLine($"sftp: {await ListNamesAsync(sftpRoot)}");
         break;
     case "missing":
-        await Fetch("ftp", ftpRoot + "nope.bin", RightPassword, hostKeyPin: null);
-        await Fetch("sftp", sftpRoot + "nope.bin", RightPassword, hostKeyPin: null);
+        await FetchAsync("ftp", ftpRoot + "nope.bin", RightPassword, hostKeyPin: null);
+        await FetchAsync("sftp", sftpRoot + "nope.bin", RightPassword, hostKeyPin: null);
         break;
     case "password":
-        await Fetch("ftp", ftpRoot + "report.bin", WrongPassword, hostKeyPin: null);
-        await Fetch("sftp", sftpRoot + "report.bin", WrongPassword, hostKeyPin: null);
+        await FetchAsync("ftp", ftpRoot + "report.bin", WrongPassword, hostKeyPin: null);
+        await FetchAsync("sftp", sftpRoot + "report.bin", WrongPassword, hostKeyPin: null);
         break;
     case "pin":
-        byte[]? pinnedCopy = await Fetch("pinned sftp", sftpRoot + "report.bin", RightPassword, serversHostKeyPin);
+        byte[]? pinnedCopy = await FetchAsync("pinned sftp", sftpRoot + "report.bin", RightPassword, serversHostKeyPin);
         ReportWhetherIdenticalToTheServers(pinnedCopy!);
         break;
     case "wrong-pin":
-        await Fetch("pinned sftp", sftpRoot + "report.bin", RightPassword, strangersHostKeyPin);
+        await FetchAsync("pinned sftp", sftpRoot + "report.bin", RightPassword, strangersHostKeyPin);
         break;
     case "cutover":
-        await Fetch("ftp", ftpRoot + "report.bin", RightPassword, hostKeyPin: null);
-        byte[]? sftpCopy = await Fetch("sftp", sftpRoot + "report.bin", RightPassword, hostKeyPin: null);
+        await FetchAsync("ftp", ftpRoot + "report.bin", RightPassword, hostKeyPin: null);
+        byte[]? sftpCopy = await FetchAsync("sftp", sftpRoot + "report.bin", RightPassword, hostKeyPin: null);
         ReportWhetherIdenticalToTheServers(sftpCopy!);
         break;
 }
@@ -88,10 +88,10 @@ return 0;
 
 // The report over both protocols, compared with each other and with the server's, then the logins
 // the server's log recorded for each.
-async Task CompareTheTwoCopies()
+async Task CompareTheTwoCopiesAsync()
 {
-    byte[]? ftpCopy = await Fetch("over ftp", ftpRoot + "report.bin", RightPassword, hostKeyPin: null);
-    byte[]? sftpCopy = await Fetch("over sftp", sftpRoot + "report.bin", RightPassword, hostKeyPin: null);
+    byte[]? ftpCopy = await FetchAsync("over ftp", ftpRoot + "report.bin", RightPassword, hostKeyPin: null);
+    byte[]? sftpCopy = await FetchAsync("over sftp", sftpRoot + "report.bin", RightPassword, hostKeyPin: null);
 
     bool areCopiesIdentical = ftpCopy!.AsSpan().SequenceEqual(sftpCopy);
     bool isFtpCopyTheServers = ftpCopy.AsSpan().SequenceEqual(report);
@@ -127,7 +127,7 @@ static string ReadHostKeyPin(string publicKeyFile)
 
 // One fetch: the bytes, or null with the code that refused it. A hostKeyPin of null skips the host key
 // check (curl -k), which is for a key you made yourself; a pin checks it.
-async Task<byte[]?> Fetch(string label, string url, string password, string? hostKeyPin)
+async Task<byte[]?> FetchAsync(string label, string url, string password, string? hostKeyPin)
 {
     var request = new CurlRequest(HttpMethod.Get, url)
     {
@@ -152,7 +152,7 @@ async Task<byte[]?> Fetch(string label, string url, string password, string? hos
 }
 
 // The names of the root folder: the long listing's last word on each line, in order.
-async Task<string> ListNames(string folderUrl)
+async Task<string> ListNamesAsync(string folderUrl)
 {
     var request = new CurlRequest(HttpMethod.Get, folderUrl)
     {

@@ -22,8 +22,8 @@ bool shouldKeepMessagesUnderDevices = scenario != "no-filter";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // STOMP and MQTT on one bus. --topic keeps what is sent under devices/; --idle-timeout ends a STOMP subscriber
 // once nothing arrives; --allow-anonymous lets both clients in without an account, for a test.
@@ -49,40 +49,40 @@ CallToolResult lastToolResult = started;
 switch (scenario)
 {
     case "latest-wins":
-        await Send("topic/devices/fan/state", "on");
-        await Send("topic/devices/fan/state", "off");
-        await Read("devices/fan/state");
+        await SendAsync("topic/devices/fan/state", "on");
+        await SendAsync("topic/devices/fan/state", "off");
+        await ReadAsync("devices/fan/state");
         break;
     case "empty-clears":
-        await Send("topic/devices/door/state", "on");
-        await Send("topic/devices/door/state", "");
-        await Read("devices/door/state");
+        await SendAsync("topic/devices/door/state", "on");
+        await SendAsync("topic/devices/door/state", "");
+        await ReadAsync("devices/door/state");
         break;
     case "wildcard":
-        await Send("topic/devices/hall/temp", "21.5");
-        await Send("topic/devices/hall/humidity", "55");
-        await Read("devices/hall/%23");
+        await SendAsync("topic/devices/hall/temp", "21.5");
+        await SendAsync("topic/devices/hall/humidity", "55");
+        await ReadAsync("devices/hall/%23");
         break;
     case "outside-the-filter":
-        await Send("topic/other/lamp", "on");
-        await Read("other/lamp");
+        await SendAsync("topic/other/lamp", "on");
+        await ReadAsync("other/lamp");
         break;
     case "queue-is-not-a-topic":
-        await Send("queue/devices/jobs", "job");
-        await Read("devices/jobs");
+        await SendAsync("queue/devices/jobs", "job");
+        await ReadAsync("devices/jobs");
         break;
     case "stomp-subscriber":
-        await Send("topic/devices/lamp/state", "on");
-        await Read("devices/lamp/state");
-        await SubscribeOverStomp("topic/devices/lamp/state");
+        await SendAsync("topic/devices/lamp/state", "on");
+        await ReadAsync("devices/lamp/state");
+        await SubscribeOverStompAsync("topic/devices/lamp/state");
         break;
     case "read-the-store":
-        await Send("topic/devices/lamp/state", "on");
-        await ReadTheStore("devices/lamp/state");
+        await SendAsync("topic/devices/lamp/state", "on");
+        await ReadTheStoreAsync("devices/lamp/state");
         break;
     default:
-        await Send("topic/devices/lamp/state", "on");
-        await Read("devices/lamp/state");
+        await SendAsync("topic/devices/lamp/state", "on");
+        await ReadAsync("devices/lamp/state");
         break;
 }
 
@@ -91,7 +91,7 @@ bool wasToolError = lastToolResult.IsError == true;
 Console.WriteLine($"tool error: {(wasToolError ? "yes" : "no")}");
 return wasToolError ? 1 : 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -103,7 +103,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // The curl tool runs curl's own arguments; the answer is JSON text with exitCode and the two streams.
-async Task<JsonElement> RunCurl(params string[] curlArguments)
+async Task<JsonElement> RunCurlAsync(params string[] curlArguments)
 {
     lastToolResult = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
     string answerText = lastToolResult.Content.OfType<TextContentBlock>().Single().Text;
@@ -112,17 +112,17 @@ async Task<JsonElement> RunCurl(params string[] curlArguments)
 
 // A STOMP send: -d with the body to the destination. curl can return before the broker has applied it, so the agent
 // waits for the broker to record the end of the exchange, with a bound.
-async Task Send(string destination, string body)
+async Task SendAsync(string destination, string body)
 {
-    await RunCurl("-s", "-d", body, stompBaseUrl + destination);
-    await WaitForTheExchangeToEnd();
+    await RunCurlAsync("-s", "-d", body, stompBaseUrl + destination);
+    await WaitForTheExchangeToEndAsync();
 }
 
 // An MQTT subscribe: each retained message as a two-byte topic length, the topic and the payload; it ends by itself.
-async Task Read(string topic)
+async Task ReadAsync(string topic)
 {
-    JsonElement answer = await RunCurl("-s", mqttBaseUrl + topic);
-    await WaitForTheExchangeToEnd();
+    JsonElement answer = await RunCurlAsync("-s", mqttBaseUrl + topic);
+    await WaitForTheExchangeToEndAsync();
     byte[] bytes = StandardOutputBytes(answer);
     List<string> messages = DecodeRetainedMessages(bytes);
     foreach (string line in messages.Order())
@@ -133,15 +133,15 @@ async Task Read(string topic)
     Console.WriteLine($"{messages.Count} retained, {bytes.Length} bytes");
 }
 
-async Task SubscribeOverStomp(string destination)
+async Task SubscribeOverStompAsync(string destination)
 {
-    JsonElement subscribed = await RunCurl("-s", "-m", "10", stompBaseUrl + destination);
-    await WaitForTheExchangeToEnd();
+    JsonElement subscribed = await RunCurlAsync("-s", "-m", "10", stompBaseUrl + destination);
+    await WaitForTheExchangeToEndAsync();
     int bytesSent = subscribed.GetProperty("standardOutput").GetProperty("content").GetString()!.Length;
     Console.WriteLine($"STOMP subscriber was sent {bytesSent} bytes, exit {subscribed.GetProperty("exitCode")}");
 }
 
-async Task ReadTheStore(string topic)
+async Task ReadTheStoreAsync(string topic)
 {
     lastToolResult = await surl.CallToolAsync("read_retained_message", new Dictionary<string, object?>
     {
@@ -151,7 +151,7 @@ async Task ReadTheStore(string topic)
     Console.WriteLine($"retained text: {lastToolResult.StructuredContent!.Value.GetProperty("text")}");
 }
 
-async Task WaitForTheExchangeToEnd()
+async Task WaitForTheExchangeToEndAsync()
 {
     CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
     {

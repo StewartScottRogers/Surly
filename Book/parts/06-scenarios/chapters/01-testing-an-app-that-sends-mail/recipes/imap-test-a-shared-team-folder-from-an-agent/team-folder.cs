@@ -16,8 +16,8 @@ string scenario = args.Length > 0 ? args[0] : "test";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // IMAP on a free port for example.com: three mailboxes, and a folder team shared by ann and bob.
 string[] serverArguments =
@@ -39,34 +39,34 @@ string teamFolderUrl = startedServer.GetProperty("bound_urls")[0].GetString()! +
 
 if (scenario == "seed")
 {
-    await TrySeedingTheTeamAddress();
+    await TrySeedingTheTeamAddressAsync();
     return 1;
 }
 
 // Ann appends notice.eml from this folder: -T on an IMAP URL is an APPEND.
-JsonElement appended = await Curl("-u", "ann@example.com:annpass", "-T", "notice.eml", teamFolderUrl);
+JsonElement appended = await CurlAsync("-u", "ann@example.com:annpass", "-T", "notice.eml", teamFolderUrl);
 Console.WriteLine($"ann appends: curl exit {appended.GetProperty("exitCode")}");
 
 if (scenario == "non-member")
 {
-    await ShowCarolIsKeptOut();
+    await ShowCarolIsKeptOutAsync();
     return 1;
 }
 
 // Bob reads it and flags it; Ann searches for flagged mail in the same folder.
-JsonElement bobRead = await Curl("-u", "bob@example.com:bobpass", teamFolderUrl + ";UID=1;SECTION=HEADER.FIELDS%20(SUBJECT)");
+JsonElement bobRead = await CurlAsync("-u", "bob@example.com:bobpass", teamFolderUrl + ";UID=1;SECTION=HEADER.FIELDS%20(SUBJECT)");
 Console.WriteLine($"bob reads: {StandardOutput(bobRead)}");
-JsonElement bobFlagged = await Curl("-u", "bob@example.com:bobpass", "-X", @"STORE 1 +FLAGS (\Flagged)", teamFolderUrl);
+JsonElement bobFlagged = await CurlAsync("-u", "bob@example.com:bobpass", "-X", @"STORE 1 +FLAGS (\Flagged)", teamFolderUrl);
 Console.WriteLine($"bob flags: {StandardOutput(bobFlagged)}");
-JsonElement annSearched = await Curl("-u", "ann@example.com:annpass", teamFolderUrl + "?FLAGGED");
+JsonElement annSearched = await CurlAsync("-u", "ann@example.com:annpass", teamFolderUrl + "?FLAGGED");
 string searchResult = StandardOutput(annSearched);
 Console.WriteLine($"ann searches: {searchResult}");
 
-await ShowWhatTheStoreHolds();
+await ShowWhatTheStoreHoldsAsync();
 bool didAnnFindTheFlaggedNotice = searchResult == "* SEARCH 1";
 return didAnnFindTheFlaggedNotice ? 0 : 1;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -78,7 +78,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // The folder has no address, so seed_mail cannot reach it.
-async Task TrySeedingTheTeamAddress()
+async Task TrySeedingTheTeamAddressAsync()
 {
     CallToolResult seeded = await surl.CallToolAsync("seed_mail", new Dictionary<string, object?>
     {
@@ -91,20 +91,20 @@ async Task TrySeedingTheTeamAddress()
     Console.WriteLine($"seed_mail: error {wasRefused}, {answer}");
 }
 
-async Task ShowCarolIsKeptOut()
+async Task ShowCarolIsKeptOutAsync()
 {
-    JsonElement carolRead = await Curl("-u", "carol@example.com:carolpass", teamFolderUrl + ";UID=1");
+    JsonElement carolRead = await CurlAsync("-u", "carol@example.com:carolpass", teamFolderUrl + ";UID=1");
     string curlError = carolRead.GetProperty("standardError").GetProperty("content").GetString()!.Trim();
     Console.WriteLine($"carol reads: curl exit {carolRead.GetProperty("exitCode")}, {curlError}");
 
     foreach (string owner in new[] { "ann@example.com", "carol@example.com" })
     {
-        IEnumerable<string?> mailboxNames = await MailboxNamesOf(owner);
+        IEnumerable<string?> mailboxNames = await MailboxNamesOfAsync(owner);
         Console.WriteLine($"list_mailboxes {owner}: {string.Join(", ", mailboxNames)}");
     }
 }
 
-async Task<IEnumerable<string?>> MailboxNamesOf(string owner)
+async Task<IEnumerable<string?>> MailboxNamesOfAsync(string owner)
 {
     CallToolResult listed = await surl.CallToolAsync("list_mailboxes", new Dictionary<string, object?>
     {
@@ -118,7 +118,7 @@ async Task<IEnumerable<string?>> MailboxNamesOf(string owner)
 }
 
 // The store, read without a client: Ann's view of the folder lists the message and its flags.
-async Task ShowWhatTheStoreHolds()
+async Task ShowWhatTheStoreHoldsAsync()
 {
     CallToolResult listed = await surl.CallToolAsync("list_messages", new Dictionary<string, object?>
     {
@@ -135,7 +135,7 @@ async Task ShowWhatTheStoreHolds()
 }
 
 // The curl tool runs curl's own arguments and answers in text that is JSON; -s keeps the progress meter out.
-async Task<JsonElement> Curl(params string[] arguments)
+async Task<JsonElement> CurlAsync(params string[] arguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {

@@ -23,8 +23,8 @@ byte[] bigFile = RandomNumberGenerator.GetBytes(2_000_000);
 File.WriteAllBytes(Path.Combine("site", "big.bin"), bigFile);
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // One server serving site on two HTTP listen URLs, ports chosen by the host.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -56,13 +56,13 @@ await surl.CallToolAsync("add_fault", new Dictionary<string, object?>
 });
 
 string listenerUrl = scenario == "reset" ? resetListenerUrl : gracefulListenerUrl;
-await Download(listenerUrl);
+await DownloadAsync(listenerUrl);
 ReportWhatWasKept();
-string ruleId = await ReportTheServersAccount();
-await ReportHowTheRuleCloses(ruleId);
+string ruleId = await ReportTheServersAccountAsync();
+await ReportHowTheRuleClosesAsync(ruleId);
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -75,7 +75,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 
 // The download, from the listener the case names. -w prints the status, the head's size and the body
 // bytes received; --max-time bounds a transfer that would otherwise wait.
-async Task Download(string fromListenerUrl)
+async Task DownloadAsync(string fromListenerUrl)
 {
     CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
@@ -104,7 +104,7 @@ void ReportWhatWasKept()
 
 // The server's account: the exchange's end with the bytes it sent, and the fault rule that cut it.
 // The server records the end a moment after the client sees it, so wait for it first.
-async Task<string> ReportTheServersAccount()
+async Task<string> ReportTheServersAccountAsync()
 {
     await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
     {
@@ -135,7 +135,7 @@ async Task<string> ReportTheServersAccount()
 }
 
 // list_faults: the rule's own item says how it closes; no close key means reset, the default.
-async Task ReportHowTheRuleCloses(string appliedRuleId)
+async Task ReportHowTheRuleClosesAsync(string appliedRuleId)
 {
     CallToolResult faults = await surl.CallToolAsync("list_faults", new Dictionary<string, object?> { ["server_id"] = serverId });
     string item = faults.StructuredContent!.Value

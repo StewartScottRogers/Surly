@@ -22,8 +22,8 @@ string scenario = args.Length > 0 ? args[0] : "solution";
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it. The .proto files
 // the recipe lists as fixtures are in it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // A gRPC server on a free port. It serves surl.test.Echo and reflection, and takes anonymous callers.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -40,33 +40,33 @@ string helloRequest = """{"message":"hello"}""";
 switch (scenario)
 {
     case "solution":
-        await CallWithCurl("--grpc-proto", "echo.proto", "-d", helloRequest, echoMethodUrl);
+        await CallWithCurlAsync("--grpc-proto", "echo.proto", "-d", helloRequest, echoMethodUrl);
         break;
     case "reflection":
-        await CallWithCurl("-d", helloRequest, echoMethodUrl);
+        await CallWithCurlAsync("-d", helloRequest, echoMethodUrl);
         break;
     case "streaming":
-        await CallWithCurl("--grpc-proto", "echo.proto", "-d", """{"message":"hi","count":2}""", serverUrl + "surl.test.Echo/Expand");
+        await CallWithCurlAsync("--grpc-proto", "echo.proto", "-d", """{"message":"hi","count":2}""", serverUrl + "surl.test.Echo/Expand");
         break;
     case "names":
-        await CallWithCurl("--grpc-proto", "renamed.proto", "-d", """{"text":"hello"}""", echoMethodUrl);
-        await CallWithCurl("--grpc-proto", "renamed.proto", "-d", helloRequest, echoMethodUrl);
-        await CallWithCurl("-d", """{"text":"hello"}""", echoMethodUrl);
+        await CallWithCurlAsync("--grpc-proto", "renamed.proto", "-d", """{"text":"hello"}""", echoMethodUrl);
+        await CallWithCurlAsync("--grpc-proto", "renamed.proto", "-d", helloRequest, echoMethodUrl);
+        await CallWithCurlAsync("-d", """{"text":"hello"}""", echoMethodUrl);
         break;
     case "method":
-        await CallWithCurl("--grpc-proto", "renamed.proto", "-d", "{}", serverUrl + "surl.test.Echo/Chat");
+        await CallWithCurlAsync("--grpc-proto", "renamed.proto", "-d", "{}", serverUrl + "surl.test.Echo/Chat");
         break;
     case "file-problems":
-        await CallWithCurl("--grpc-proto", "missing.proto", "-d", "{}", echoMethodUrl);
-        await CallWithCurl("--grpc-proto", "bad.proto", "-d", "{}", echoMethodUrl);
+        await CallWithCurlAsync("--grpc-proto", "missing.proto", "-d", "{}", echoMethodUrl);
+        await CallWithCurlAsync("--grpc-proto", "bad.proto", "-d", "{}", echoMethodUrl);
         break;
     case "wrong-service":
-        await CallWithCurl("--grpc-proto", "other.proto", "-d", """{"text":"x"}""", serverUrl + "shop.Echo/Echo");
+        await CallWithCurlAsync("--grpc-proto", "other.proto", "-d", """{"text":"x"}""", serverUrl + "shop.Echo/Echo");
         break;
     case "bytes":
-        await CallWithCurl("--grpc-proto", "echo.proto", "-d", helloRequest, echoMethodUrl);
-        await CallWithCurl("-d", helloRequest, echoMethodUrl);
-        await CompareTheBytesSent();
+        await CallWithCurlAsync("--grpc-proto", "echo.proto", "-d", helloRequest, echoMethodUrl);
+        await CallWithCurlAsync("-d", helloRequest, echoMethodUrl);
+        await CompareTheBytesSentAsync();
         break;
     default:
         Console.Error.WriteLine($"unknown case {scenario}");
@@ -75,7 +75,7 @@ switch (scenario)
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -88,7 +88,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 
 // The curl tool runs curl's own arguments, as the console would. -sS keeps the progress meter out and the
 // error message in. The reply is JSON, printed on one line; an error is curl's first line on standard error.
-async Task CallWithCurl(params string[] curlArguments)
+async Task CallWithCurlAsync(params string[] curlArguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
@@ -108,9 +108,9 @@ async Task CallWithCurl(params string[] curlArguments)
 
 // get_events lists what the server saw as events; each exchange ends with the bytes it sent. A call
 // by reflection makes the server send the service's descriptor too, so it sends more.
-async Task CompareTheBytesSent()
+async Task CompareTheBytesSentAsync()
 {
-    long[] bytesSentPerExchange = await WaitForTwoEndedExchanges();
+    long[] bytesSentPerExchange = await WaitForTwoEndedExchangesAsync();
     if (bytesSentPerExchange.Length < 2)
     {
         Console.WriteLine($"exchanges: {bytesSentPerExchange.Length} after 10 s, expected 2");
@@ -122,20 +122,20 @@ async Task CompareTheBytesSent()
 }
 
 // The second exchange can end a moment after curl returns, so ask again until both have, for up to 10 s.
-async Task<long[]> WaitForTwoEndedExchanges()
+async Task<long[]> WaitForTwoEndedExchangesAsync()
 {
     long[] bytesSentPerExchange = [];
     Stopwatch waited = Stopwatch.StartNew();
     while (bytesSentPerExchange.Length < 2 && waited.Elapsed.TotalSeconds < 10)
     {
-        bytesSentPerExchange = await BytesSentByEachEndedExchange();
+        bytesSentPerExchange = await BytesSentByEachEndedExchangeAsync();
         await Task.Delay(100);
     }
 
     return bytesSentPerExchange;
 }
 
-async Task<long[]> BytesSentByEachEndedExchange()
+async Task<long[]> BytesSentByEachEndedExchangeAsync()
 {
     CallToolResult result = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {

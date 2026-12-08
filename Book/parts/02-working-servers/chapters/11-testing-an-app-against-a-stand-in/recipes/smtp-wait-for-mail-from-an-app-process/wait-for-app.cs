@@ -85,7 +85,7 @@ try
 {
     var arrived = (StoreChangedEvent)await mailArrival;
     Console.WriteLine($"{arrived.Change} {arrived.Name}");
-    Console.WriteLine(await SubjectOfAnnsFirstMail());
+    Console.WriteLine(await SubjectOfAnnsFirstMailAsync());
 }
 catch (TimeoutException)
 {
@@ -99,7 +99,7 @@ await appExit;
 Console.WriteLine($"PASS; the app exited {app.ExitCode}");
 return 0;
 
-async Task<string> SubjectOfAnnsFirstMail()
+async Task<string> SubjectOfAnnsFirstMailAsync()
 {
     SurlMailMessage copy = await server.Mail.ReadMessageAsync("ann@example.com", "INBOX", 1);
     string message = Encoding.ASCII.GetString(copy.Bytes.Span);

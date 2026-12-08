@@ -15,8 +15,8 @@ string scenario = args.Length > 0 ? args[0] : "right";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // SMTP and IMAP on free ports over one mail store, serving example.com, with two mailboxes.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -32,7 +32,7 @@ string imapUrl = startedServer.GetProperty("bound_urls")[1].GetString()!;
 // The app's send: its login, the envelope, and the message from a file in this folder.
 string messageFile = scenario == "wrong-subject" ? "bad-subject.eml" : "signup.eml";
 string recipient = scenario == "wrong-recipient" ? "an@example.com" : "ann@example.com";
-JsonElement sent = await Curl(
+JsonElement sent = await CurlAsync(
     "--crlf", "-u", "app@example.com:apppass",
     "--mail-from", "app@example.com", "--mail-rcpt", recipient,
     "-T", messageFile, smtpUrl + "example.com");
@@ -40,7 +40,7 @@ Console.WriteLine($"app sent to {recipient}: curl exit {sent.GetProperty("exitCo
 
 // The test: From, To and Subject of Ann's first message, compared with what the test expects.
 const string ExpectedFields = "From: app@example.com\r\nTo: ann@example.com\r\nSubject: Welcome to Example\r\n\r\n";
-JsonElement fetched = await Curl("-u", "ann@example.com:annpass", imapUrl + "INBOX;UID=1;SECTION=HEADER.FIELDS%20(FROM%20TO%20SUBJECT)");
+JsonElement fetched = await CurlAsync("-u", "ann@example.com:annpass", imapUrl + "INBOX;UID=1;SECTION=HEADER.FIELDS%20(FROM%20TO%20SUBJECT)");
 JsonElement fetchedContent = fetched.GetProperty("standardOutput").GetProperty("content");
 string receivedFields = fetchedContent.GetString()!;
 bool areFieldsAsExpected = receivedFields == ExpectedFields;
@@ -49,12 +49,12 @@ Console.WriteLine(areFieldsAsExpected ? "PASS" : "FAIL");
 
 if (scenario == "wrong-recipient")
 {
-    await ShowWhatTheServerKept();
+    await ShowWhatTheServerKeptAsync();
 }
 
 return areFieldsAsExpected ? 0 : 1;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -66,7 +66,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // What the server stored for Ann, and what it answered the app, read without a client.
-async Task ShowWhatTheServerKept()
+async Task ShowWhatTheServerKeptAsync()
 {
     CallToolResult mailboxes = await surl.CallToolAsync("list_mailboxes", new Dictionary<string, object?>
     {
@@ -76,7 +76,7 @@ async Task ShowWhatTheServerKept()
     JsonElement inbox = mailboxes.StructuredContent!.Value.GetProperty("mailboxes")[0];
     Console.WriteLine($"list_mailboxes: {inbox.GetProperty("name")}, {inbox.GetProperty("message_count")} messages");
 
-    string[] conversation = await SmtpConversationLines();
+    string[] conversation = await SmtpConversationLinesAsync();
     int recipientCommandIndex = Array.FindIndex(conversation, line => line.StartsWith("> RCPT TO:"));
     string recipientCommand = conversation[recipientCommandIndex];
     string serverReply = conversation[recipientCommandIndex + 1];
@@ -84,7 +84,7 @@ async Task ShowWhatTheServerKept()
 }
 
 // The SMTP exchange as lines: "<" for what the server sent, ">" for what it received.
-async Task<string[]> SmtpConversationLines()
+async Task<string[]> SmtpConversationLinesAsync()
 {
     CallToolResult exchanges = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
     {
@@ -108,7 +108,7 @@ string ChunkAsLine(JsonElement chunk)
 }
 
 // The curl tool runs curl's own arguments and answers in text that is JSON; -s keeps the progress meter out.
-async Task<JsonElement> Curl(params string[] arguments)
+async Task<JsonElement> CurlAsync(params string[] arguments)
 {
     string[] quietArguments = arguments.Prepend("-s").ToArray();
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = quietArguments });

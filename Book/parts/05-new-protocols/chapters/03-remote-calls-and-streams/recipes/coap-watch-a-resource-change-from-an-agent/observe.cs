@@ -19,8 +19,8 @@ bool shouldAllowUploads = changeMethod != "no-uploads";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // CoAP and HTTP over one store holding thermostat.txt; clients with no login may write.
 string[] serverArguments = shouldAllowUploads
@@ -44,16 +44,16 @@ Task<CallToolResult> gatewayCall = curl.CallToolAsync("curl", new Dictionary<str
     ["args"] = new[] { "-s", "-m", "6", "--coap-observe", coapUrl },
 }).AsTask();
 
-await WaitUntilTheObserverIsRegistered();
+await WaitUntilTheObserverIsRegisteredAsync();
 
 // The file is replaced, or deleted, by another client.
 if (changeMethod == "put_file")
 {
-    await ReplaceWithPutFile();
+    await ReplaceWithPutFileAsync();
 }
 else
 {
-    await ChangeWithCurl();
+    await ChangeWithCurlAsync();
 }
 
 // What the gateway was sent, a line per representation, and how its curl ended.
@@ -62,7 +62,7 @@ Console.Write(gatewayAnswer.GetProperty("standardOutput").GetProperty("content")
 Console.WriteLine($"gateway exit {gatewayAnswer.GetProperty("exitCode").GetInt32()}");
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -74,11 +74,11 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // The observer is registered once the server has answered its exchange; wait for that, a tenth of a second at a time.
-async Task WaitUntilTheObserverIsRegistered()
+async Task WaitUntilTheObserverIsRegisteredAsync()
 {
     for (int attempt = 0; attempt < 100; attempt++)
     {
-        if (await HasTheServerAnsweredTheObserver())
+        if (await HasTheServerAnsweredTheObserverAsync())
         {
             return;
         }
@@ -88,7 +88,7 @@ async Task WaitUntilTheObserverIsRegistered()
 }
 
 // get_exchanges records what crossed the wire; the CoAP exchange has a sent chunk once the registration is answered.
-async Task<bool> HasTheServerAnsweredTheObserver()
+async Task<bool> HasTheServerAnsweredTheObserverAsync()
 {
     CallToolResult result = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
     {
@@ -107,7 +107,7 @@ static bool HasASentChunk(JsonElement exchange) =>
         .EnumerateArray()
         .Any(chunk => chunk.GetProperty("direction").GetString() == "sent");
 
-async Task ReplaceWithPutFile()
+async Task ReplaceWithPutFileAsync()
 {
     CallToolResult result = await surl.CallToolAsync("put_file", new Dictionary<string, object?>
     {
@@ -123,7 +123,7 @@ async Task ReplaceWithPutFile()
     Console.WriteLine("put_file done");
 }
 
-async Task ChangeWithCurl()
+async Task ChangeWithCurlAsync()
 {
     string[] changeArguments = changeMethod switch
     {

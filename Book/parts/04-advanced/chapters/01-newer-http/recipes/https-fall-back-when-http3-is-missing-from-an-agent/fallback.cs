@@ -20,8 +20,8 @@ bool shouldInsistOnHttp3 = scenario.EndsWith("only");
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 var files = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" };
 
@@ -36,7 +36,7 @@ JsonElement httpsServer;
 string? tftpServerId = null;
 if (shouldSwallowQuic)
 {
-    (JsonElement HttpsServer, string TftpServerId)? bothServers = await StartHttpsAndTftpOnOnePortNumber();
+    (JsonElement HttpsServer, string TftpServerId)? bothServers = await StartHttpsAndTftpOnOnePortNumberAsync();
     if (bothServers is null)
     {
         Console.Error.WriteLine("could not start both servers on one port number in 20 tries");
@@ -47,7 +47,7 @@ if (shouldSwallowQuic)
 }
 else
 {
-    CallToolResult started = await StartHttps(0);
+    CallToolResult started = await StartHttpsAsync(0);
     httpsServer = started.StructuredContent!.Value;
 }
 
@@ -67,12 +67,12 @@ Console.WriteLine($"tool error: {(isToolError ? "yes" : "no")}");
 
 if (tftpServerId is not null)
 {
-    await ReportWhatTheTftpListenerTook(tftpServerId);
+    await ReportWhatTheTftpListenerTookAsync(tftpServerId);
 }
 
 return isToolError ? 1 : 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -83,7 +83,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
     return await McpClient.CreateAsync(transport);
 }
 
-ValueTask<CallToolResult> StartHttps(int port) =>
+ValueTask<CallToolResult> StartHttpsAsync(int port) =>
     surl.CallToolAsync("start_server", new Dictionary<string, object?>
     {
         ["listen_urls"] = new[] { $"https://127.0.0.1:{port}" },
@@ -96,12 +96,12 @@ ValueTask<CallToolResult> StartHttps(int port) =>
 // can hold a block of UDP ports that TCP still hands out (Windows does), where asking TCP for
 // any free port (0) fails again and again. So the program draws the number itself, at random,
 // until both servers start, and gives up loudly rather than carry on without the listener.
-async Task<(JsonElement HttpsServer, string TftpServerId)?> StartHttpsAndTftpOnOnePortNumber()
+async Task<(JsonElement HttpsServer, string TftpServerId)?> StartHttpsAndTftpOnOnePortNumberAsync()
 {
     for (int attempt = 1; attempt <= 20; attempt++)
     {
         int port = Random.Shared.Next(20000, 40000);
-        CallToolResult httpsStarted = await StartHttps(port);
+        CallToolResult httpsStarted = await StartHttpsAsync(port);
         if (httpsStarted.IsError == true)
         {
             continue;
@@ -152,7 +152,7 @@ List<string> CurlCommandLine()
 }
 
 // surl-mcp's list_servers: the TFTP server counts every QUIC packet it took as an exchange.
-async Task ReportWhatTheTftpListenerTook(string tftpId)
+async Task ReportWhatTheTftpListenerTookAsync(string tftpId)
 {
     CallToolResult listed = await surl.CallToolAsync("list_servers", new Dictionary<string, object?>());
     int exchangeCount = listed.StructuredContent!.Value

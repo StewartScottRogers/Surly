@@ -13,8 +13,8 @@ var portByClientName = new Dictionary<string, string> { ["billing"] = args[0], [
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
@@ -27,10 +27,10 @@ string helloUrl = startedServer.GetProperty("bound_urls")[0].GetString()! + "hel
 
 foreach ((string clientName, string port) in portByClientName)
 {
-    await RunClient(clientName, port);
+    await RunClientAsync(clientName, port);
 }
 
-bool hasEveryExchangeEnded = await WaitForEveryExchangeToEnd();
+bool hasEveryExchangeEnded = await WaitForEveryExchangeToEndAsync();
 if (!hasEveryExchangeEnded)
 {
     Console.WriteLine("the exchanges did not end within 10 s");
@@ -54,7 +54,7 @@ foreach (JsonElement exchange in exchanges)
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -67,7 +67,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 
 // The clients: one curl tool call each, from its own local port. Search's second request has a
 // header whose name has a space in it.
-async Task RunClient(string clientName, string port)
+async Task RunClientAsync(string clientName, string port)
 {
     bool isMisbehavingClient = clientName == "search";
     string[] curlArguments = isMisbehavingClient
@@ -90,10 +90,10 @@ async Task RunClient(string clientName, string port)
 }
 
 // The record: wait (at most 10 s) until every exchange that started has ended, then read it.
-async Task<bool> WaitForEveryExchangeToEnd()
+async Task<bool> WaitForEveryExchangeToEndAsync()
 {
     Stopwatch waited = Stopwatch.StartNew();
-    while (await CountEvents("exchange_ended") < await CountEvents("exchange_started"))
+    while (await CountEventsAsync("exchange_ended") < await CountEventsAsync("exchange_started"))
     {
         if (waited.Elapsed > TimeSpan.FromSeconds(10))
         {
@@ -106,7 +106,7 @@ async Task<bool> WaitForEveryExchangeToEnd()
     return true;
 }
 
-async Task<int> CountEvents(string kind)
+async Task<int> CountEventsAsync(string kind)
 {
     CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {

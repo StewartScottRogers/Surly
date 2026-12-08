@@ -26,26 +26,26 @@ await using CurlClient client = CurlClient.Create();
 string expandMethodUrl = $"{server.BoundUrl}surl.test.Echo/Expand";
 
 // The first Curl.Api request in a process pays a one-time set-up of about four seconds; make it before any timing.
-await CallExpand("""{"message":"warm-up"}""", CancellationToken.None);
+await CallExpandAsync("""{"message":"warm-up"}""", CancellationToken.None);
 
 switch (mode)
 {
     case "stream":
-        string replies = await CallExpand("""{"message":"s","count":3}""", CancellationToken.None);
+        string replies = await CallExpandAsync("""{"message":"s","count":3}""", CancellationToken.None);
         Console.WriteLine(OnOneLine(replies));
         break;
     case "empty":
-        Console.WriteLine($"count 0: [{await CallExpand("""{"message":"s","count":0}""", CancellationToken.None)}]");
-        Console.WriteLine($"no count: [{await CallExpand("""{"message":"s"}""", CancellationToken.None)}]");
+        Console.WriteLine($"count 0: [{await CallExpandAsync("""{"message":"s","count":0}""", CancellationToken.None)}]");
+        Console.WriteLine($"no count: [{await CallExpandAsync("""{"message":"s"}""", CancellationToken.None)}]");
         break;
     case "limit":
-        await PrintTheCallOrItsFailure("""{"message":"s","count":1001}""");
+        await PrintTheCallOrItsFailureAsync("""{"message":"s","count":1001}""");
         break;
     case "part-way":
-        await PrintTheCallOrItsFailure("""{"message":"s","count":3,"statusCode":13,"statusMessage":"boom"}""");
+        await PrintTheCallOrItsFailureAsync("""{"message":"s","count":3,"statusCode":13,"statusMessage":"boom"}""");
         break;
     case "arrival":
-        await ReadForOneSecond();
+        await ReadForOneSecondAsync();
         break;
     default:
         Console.Error.WriteLine($"unknown mode {mode}");
@@ -58,7 +58,7 @@ CurlRequest ExpandRequest(string json) =>
     new(HttpMethod.Post, expandMethodUrl) { Body = Encoding.UTF8.GetBytes(json) };
 
 // One call: the replies are the response body, a JSON object each.
-async Task<string> CallExpand(string json, CancellationToken cancellation)
+async Task<string> CallExpandAsync(string json, CancellationToken cancellation)
 {
     CurlResponse response = await client.SendAsync(ExpandRequest(json), cancellation);
     await using Stream body = response.Body;
@@ -67,11 +67,11 @@ async Task<string> CallExpand(string json, CancellationToken cancellation)
     return replies.TrimEnd();
 }
 
-async Task PrintTheCallOrItsFailure(string json)
+async Task PrintTheCallOrItsFailureAsync(string json)
 {
     try
     {
-        Console.WriteLine(await CallExpand(json, CancellationToken.None));
+        Console.WriteLine(await CallExpandAsync(json, CancellationToken.None));
     }
     catch (CurlException failure)
     {
@@ -79,7 +79,7 @@ async Task PrintTheCallOrItsFailure(string json)
     }
 }
 
-async Task ReadForOneSecond()
+async Task ReadForOneSecondAsync()
 {
     using var oneSecond = new CancellationTokenSource(TimeSpan.FromSeconds(1));
     var received = new StringBuilder();
@@ -88,7 +88,7 @@ async Task ReadForOneSecond()
         CurlRequest request = ExpandRequest("""{"message":"s","count":10,"delayMilliseconds":300}""");
         CurlResponse response = await client.SendAsync(request, oneSecond.Token);
         await using Stream body = response.Body;
-        await ReadUntilTheEnd(body, received, oneSecond.Token);
+        await ReadUntilTheEndAsync(body, received, oneSecond.Token);
         Console.WriteLine("stream ended");
     }
     catch (OperationCanceledException)
@@ -101,7 +101,7 @@ async Task ReadForOneSecond()
 }
 
 // The text is gathered as it arrives, so what came before a cancellation is still there to count.
-static async Task ReadUntilTheEnd(Stream body, StringBuilder received, CancellationToken cancellation)
+static async Task ReadUntilTheEndAsync(Stream body, StringBuilder received, CancellationToken cancellation)
 {
     var buffer = new byte[4096];
     while (true)

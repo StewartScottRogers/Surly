@@ -37,7 +37,7 @@ catch (SurlServerStartException refusal)
 await using (server)
 {
     // Curl.Api logs in with the client key and fetches the file; the exchange it makes holds the server's offer.
-    string fetchedText = await FetchFileAsAlice(server.BoundUrl);
+    string fetchedText = await FetchFileAsAliceAsync(server.BoundUrl);
 
     byte[] bytesTheServerSent = server.Exchanges.First().Sent;
     List<string[]> nameLists = ReadKeyExchangeNameLists(bytesTheServerSent);
@@ -64,7 +64,7 @@ string[] AlgorithmArgumentsFor(string scenarioName)
     };
 }
 
-async Task<string> FetchFileAsAlice(Uri boundUrl)
+async Task<string> FetchFileAsAliceAsync(Uri boundUrl)
 {
     string urlWithUser = boundUrl.ToString().Replace("sftp://", "sftp://alice@");
     var request = new CurlRequest(HttpMethod.Get, $"{urlWithUser}hello.txt")

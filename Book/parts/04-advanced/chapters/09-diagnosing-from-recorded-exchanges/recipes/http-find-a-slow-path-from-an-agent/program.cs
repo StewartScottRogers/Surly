@@ -14,8 +14,8 @@ bool shouldShareOneConnection = scenario == "one-connection";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // The server under test: /reports/weekly.csv is held 1.5 s before every answer.
 var files = new Dictionary<string, string>
@@ -34,15 +34,15 @@ JsonElement startedServer = started.StructuredContent!.Value;
 string serverId = startedServer.GetProperty("server_id").GetString()!;
 string httpUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 
-await WarmUpTheTransferEngine();
-await RunTheTests();
+await WarmUpTheTransferEngineAsync();
+await RunTheTestsAsync();
 
 // The agent's part, from what the server recorded.
-JsonElement events = await WaitForEveryExchangeToEnd();
+JsonElement events = await WaitForEveryExchangeToEndAsync();
 Dictionary<int, DateTimeOffset> startTimeByExchange = TimesOf(events, "exchange_started");
 Dictionary<int, DateTimeOffset> endTimeByExchange = TimesOf(events, "exchange_ended");
 List<string> heldRequests = HeldRequestsIn(events);
-List<TimedExchange> timedExchanges = await TimeEachExchange();
+List<TimedExchange> timedExchanges = await TimeEachExchangeAsync();
 
 foreach (TimedExchange timed in timedExchanges)
 {
@@ -54,7 +54,7 @@ Console.WriteLine($"slowest: {slowest.Requests}");
 Console.WriteLine($"held by a fault: {string.Join(", ", heldRequests)}");
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -67,7 +67,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 
 // The first transfer curl-mcp makes sets its engine up: make it against a server of its own,
 // so the setup stays out of the recorded run.
-async Task WarmUpTheTransferEngine()
+async Task WarmUpTheTransferEngineAsync()
 {
     CallToolResult spareStarted = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
     {
@@ -79,7 +79,7 @@ async Task WarmUpTheTransferEngine()
 }
 
 // The test run. Every call is bounded at 10 s.
-async Task RunTheTests()
+async Task RunTheTestsAsync()
 {
     string[] paths = ["index.html", "reports/weekly.csv", "reports/daily.csv"];
     if (shouldShareOneConnection)
@@ -103,12 +103,12 @@ async Task RunTheTests()
 // get_events: when each exchange (for HTTP, a connection) started and ended.
 // An exchange ends once the server sees its connection close, a moment after the client is done:
 // ask again until every started exchange has ended, 5 s at most.
-async Task<JsonElement> WaitForEveryExchangeToEnd()
+async Task<JsonElement> WaitForEveryExchangeToEndAsync()
 {
     JsonElement latestEvents = default;
     for (int attempt = 0; attempt < 50; attempt++)
     {
-        latestEvents = await GetTimingEvents();
+        latestEvents = await GetTimingEventsAsync();
         if (OpenExchangeCount(latestEvents) == 0)
         {
             break;
@@ -120,7 +120,7 @@ async Task<JsonElement> WaitForEveryExchangeToEnd()
     return latestEvents;
 }
 
-async Task<JsonElement> GetTimingEvents()
+async Task<JsonElement> GetTimingEventsAsync()
 {
     CallToolResult result = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
@@ -161,7 +161,7 @@ static List<string> HeldRequestsIn(JsonElement events)
 }
 
 // get_exchanges: what each exchange carried; every request line a client sent starts a received chunk.
-async Task<List<TimedExchange>> TimeEachExchange()
+async Task<List<TimedExchange>> TimeEachExchangeAsync()
 {
     CallToolResult result = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = serverId });
     JsonElement exchanges = result.StructuredContent!.Value.GetProperty("exchanges");

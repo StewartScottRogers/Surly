@@ -28,8 +28,8 @@ bool needsAccounts = scenario is "login" or "wrong-password" or "no-login" or "c
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
@@ -45,42 +45,42 @@ long lastSequence = 0;
 switch (scenario)
 {
     case "old-to-new":
-        await Publish("mqtt", oldDeviceUrl + HallTemperature, "68");
-        await Subscribe("mqtt5", newDeviceUrl + HallTemperature);
-        await ReportRetained(HallTemperature);
+        await PublishAsync("mqtt", oldDeviceUrl + HallTemperature, "68");
+        await SubscribeAsync("mqtt5", newDeviceUrl + HallTemperature);
+        await ReportRetainedAsync(HallTemperature);
         break;
     case "new-to-old":
-        await Publish("mqtt5", newDeviceUrl + HallTemperature, "71");
-        await Subscribe("mqtt", oldDeviceUrl + HallTemperature);
+        await PublishAsync("mqtt5", newDeviceUrl + HallTemperature, "71");
+        await SubscribeAsync("mqtt", oldDeviceUrl + HallTemperature);
         break;
     case "replaced":
-        await Publish("mqtt5", newDeviceUrl + HallTemperature, "71");
-        await Publish("mqtt", oldDeviceUrl + HallTemperature, "72");
-        await Subscribe("mqtt5", newDeviceUrl + HallTemperature);
+        await PublishAsync("mqtt5", newDeviceUrl + HallTemperature, "71");
+        await PublishAsync("mqtt", oldDeviceUrl + HallTemperature, "72");
+        await SubscribeAsync("mqtt5", newDeviceUrl + HallTemperature);
         break;
     case "clear":
-        await Publish("mqtt", oldDeviceUrl + HallTemperature, "71");
-        await Publish("mqtt5", newDeviceUrl + HallTemperature, "");
-        await Subscribe("mqtt", oldDeviceUrl + HallTemperature);
-        await ReportRetained(HallTemperature);
+        await PublishAsync("mqtt", oldDeviceUrl + HallTemperature, "71");
+        await PublishAsync("mqtt5", newDeviceUrl + HallTemperature, "");
+        await SubscribeAsync("mqtt", oldDeviceUrl + HallTemperature);
+        await ReportRetainedAsync(HallTemperature);
         break;
     case "outside":
-        await Publish("mqtt5", newDeviceUrl + GardenTemperature, "5");
-        await Subscribe("mqtt", oldDeviceUrl + GardenTemperature);
-        await ReportRetained(GardenTemperature);
+        await PublishAsync("mqtt5", newDeviceUrl + GardenTemperature, "5");
+        await SubscribeAsync("mqtt", oldDeviceUrl + GardenTemperature);
+        await ReportRetainedAsync(GardenTemperature);
         break;
     case "login":
-        await Publish("mqtt", oldDeviceUrl + LampTemperature, "21", LampLogin);
-        await Subscribe("mqtt5", newDeviceUrl + LampTemperature, LampLogin);
+        await PublishAsync("mqtt", oldDeviceUrl + LampTemperature, "21", LampLogin);
+        await SubscribeAsync("mqtt5", newDeviceUrl + LampTemperature, LampLogin);
         break;
     default:
-        await PublishWithTheScenariosLogin();
+        await PublishWithTheScenariosLoginAsync();
         break;
 }
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -113,7 +113,7 @@ List<string> BuildSurlArguments()
 }
 
 // wrong-password, no-login and clear-password: one publish on the chosen version, then what the broker kept.
-async Task PublishWithTheScenariosLogin()
+async Task PublishWithTheScenariosLoginAsync()
 {
     string login = scenario switch
     {
@@ -122,12 +122,12 @@ async Task PublishWithTheScenariosLogin()
         _ => LampLogin,
     };
     string deviceUrl = version == "mqtt5" ? newDeviceUrl : oldDeviceUrl;
-    await Publish(version, deviceUrl + LampTemperature, "1", login);
-    await ReportRetained(LampTemperature);
+    await PublishAsync(version, deviceUrl + LampTemperature, "1", login);
+    await ReportRetainedAsync(LampTemperature);
 }
 
 // read_retained_message answers topic, qos and text, or retained false, which is a result and not an error.
-async Task ReportRetained(string topic)
+async Task ReportRetainedAsync(string topic)
 {
     CallToolResult result = await surl.CallToolAsync("read_retained_message", new Dictionary<string, object?>
     {
@@ -147,18 +147,18 @@ async Task ReportRetained(string topic)
 static string[] WithLogin(string login, params string[] curlArguments) =>
     login == NoLogin ? curlArguments : ["-u", login, .. curlArguments];
 
-async Task Publish(string versionLabel, string url, string message, string login = NoLogin)
+async Task PublishAsync(string versionLabel, string url, string message, string login = NoLogin)
 {
-    JsonElement answer = await RunCurl(WithLogin(login, "-d", message, url));
+    JsonElement answer = await RunCurlAsync(WithLogin(login, "-d", message, url));
     string sent = message == "" ? "an empty message" : message;
     string error = answer.GetProperty("standardError").GetProperty("content").GetString()!.TrimEnd();
     string errorNote = error == "" ? "" : $" ({error})";
     Console.WriteLine($"curl {versionLabel} publish {sent}: exit {answer.GetProperty("exitCode")}{errorNote}");
 }
 
-async Task Subscribe(string versionLabel, string url, string login = NoLogin)
+async Task SubscribeAsync(string versionLabel, string url, string login = NoLogin)
 {
-    JsonElement answer = await RunCurl(WithLogin(login, url));
+    JsonElement answer = await RunCurlAsync(WithLogin(login, url));
     string output = answer.GetProperty("standardOutput").GetProperty("content").GetString()!;
     string seen = DescribeSubscriberOutput(versionLabel, output);
     Console.WriteLine($"curl {versionLabel} subscribe: exit {answer.GetProperty("exitCode")}, {seen}");
@@ -184,7 +184,7 @@ static string DescribeSubscriberOutput(string versionLabel, string output)
 }
 
 // The curl tool runs curl's own arguments; -s keeps the progress meter out and -S puts an error message back.
-async Task<JsonElement> RunCurl(string[] curlArguments)
+async Task<JsonElement> RunCurlAsync(string[] curlArguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
@@ -192,13 +192,13 @@ async Task<JsonElement> RunCurl(string[] curlArguments)
     });
     string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
     JsonElement answer = JsonDocument.Parse(answerText).RootElement.Clone();
-    await WaitForTheBrokerToEndTheConnection();
+    await WaitForTheBrokerToEndTheConnectionAsync();
     return answer;
 }
 
 // A QoS 0 publish is not acknowledged, so curl can return before the broker has kept it. The broker
 // records the end of each client's connection, after what it sent is applied: wait for that, not a sleep.
-async Task WaitForTheBrokerToEndTheConnection()
+async Task WaitForTheBrokerToEndTheConnectionAsync()
 {
     CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
     {

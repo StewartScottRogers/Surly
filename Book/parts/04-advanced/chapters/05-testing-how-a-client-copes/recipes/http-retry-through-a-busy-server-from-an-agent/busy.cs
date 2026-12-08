@@ -19,8 +19,8 @@ bool isTimedScenario = scenario is "curl" or "transfer";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // A server on a free port with two files in memory, then a rule that makes /report.txt busy for two requests.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -47,11 +47,11 @@ string wantedUrl = baseUrl + wantedFile;
 var clock = Stopwatch.StartNew();
 if (isCurlToolScenario)
 {
-    await FetchWithCurlRetries();
+    await FetchWithCurlRetriesAsync();
 }
 else
 {
-    await FetchWithTheAgentsOwnRetries();
+    await FetchWithTheAgentsOwnRetriesAsync();
 }
 
 // Timing as a range that holds on a loaded machine: two waits of one second, nowhere near twenty.
@@ -61,11 +61,11 @@ if (isTimedScenario)
     Console.WriteLine($"waited between 2 and 20 s: {hasWaitedAboutTwoSeconds}");
 }
 
-await WaitUntilEveryExchangeHasEnded();
-await PrintWhatTheServerSaw();
+await WaitUntilEveryExchangeHasEndedAsync();
+await PrintWhatTheServerSawAsync();
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -77,7 +77,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // The curl tool runs a curl command line in-process and answers its exit code and output as JSON text.
-async Task FetchWithCurlRetries()
+async Task FetchWithCurlRetriesAsync()
 {
     string[] retryArguments = scenario switch
     {
@@ -98,7 +98,7 @@ async Task FetchWithCurlRetries()
 }
 
 // transfer makes one attempt each call; a 503 is an answer, so the agent decides to wait and ask again.
-async Task FetchWithTheAgentsOwnRetries()
+async Task FetchWithTheAgentsOwnRetriesAsync()
 {
     for (int attempt = 1; attempt <= 4; attempt++)
     {
@@ -123,12 +123,12 @@ async Task FetchWithTheAgentsOwnRetries()
 
 // The server records an exchange a moment after curl has its answer: ask until every exchange
 // that started has ended, for at most 10 s, before reading the record.
-async Task WaitUntilEveryExchangeHasEnded()
+async Task WaitUntilEveryExchangeHasEndedAsync()
 {
     DateTime deadline = DateTime.UtcNow.AddSeconds(10);
     while (DateTime.UtcNow < deadline)
     {
-        bool hasEveryExchangeEnded = await HasEveryExchangeEnded();
+        bool hasEveryExchangeEnded = await HasEveryExchangeEndedAsync();
         if (hasEveryExchangeEnded)
         {
             return;
@@ -138,7 +138,7 @@ async Task WaitUntilEveryExchangeHasEnded()
     }
 }
 
-async Task<bool> HasEveryExchangeEnded()
+async Task<bool> HasEveryExchangeEndedAsync()
 {
     CallToolResult seen = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
@@ -156,7 +156,7 @@ async Task<bool> HasEveryExchangeEnded()
 }
 
 // What the server saw: the request lines it received for the path, the times the rule acted, what is left of it.
-async Task PrintWhatTheServerSaw()
+async Task PrintWhatTheServerSawAsync()
 {
     CallToolResult exchanges = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = serverId });
     IEnumerable<string?> receivedData = exchanges.StructuredContent!.Value

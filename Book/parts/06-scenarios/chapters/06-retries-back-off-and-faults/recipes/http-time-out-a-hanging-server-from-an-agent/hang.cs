@@ -16,8 +16,8 @@ string scenario = args.Length > 0 ? args[0] : "timeout";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // The rule is surl's own --fault option, passed in arguments: hold the first request for /hello.txt 5 s.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -32,8 +32,8 @@ string helloUrl = startedServer.GetProperty("bound_urls")[0].GetString()! + "hel
 
 var clock = Stopwatch.StartNew();
 CallToolResult result = scenario == "retry"
-    ? await FetchWithCurlTool()
-    : await FetchWithTransfer(hasTimeLimit: scenario == "timeout");
+    ? await FetchWithCurlToolAsync()
+    : await FetchWithTransferAsync(hasTimeLimit: scenario == "timeout");
 
 bool isToolError = result.IsError == true;
 string toolErrorShown = isToolError ? "yes" : "no";
@@ -41,11 +41,11 @@ string timing = clock.Elapsed.TotalSeconds < 5 ? "within" : "after";
 Console.WriteLine($"tool error: {toolErrorShown}, {timing} 5 s");
 
 // What the server kept: an event each time the rule held a request, and what is left of the rule.
-await PrintFaultsApplied();
-await PrintRemainingRule();
+await PrintFaultsAppliedAsync();
+await PrintRemainingRuleAsync();
 return isToolError ? 1 : 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -57,7 +57,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // The curl tool runs a curl command line in-process; -m limits each try and --retry retries a timeout.
-async Task<CallToolResult> FetchWithCurlTool()
+async Task<CallToolResult> FetchWithCurlToolAsync()
 {
     CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
@@ -71,7 +71,7 @@ async Task<CallToolResult> FetchWithCurlTool()
 }
 
 // transfer: one attempt, with timeoutSeconds as the limit on the whole transfer, or none.
-async Task<CallToolResult> FetchWithTransfer(bool hasTimeLimit)
+async Task<CallToolResult> FetchWithTransferAsync(bool hasTimeLimit)
 {
     var request = new Dictionary<string, object?> { ["url"] = helloUrl };
     if (hasTimeLimit)
@@ -85,7 +85,7 @@ async Task<CallToolResult> FetchWithTransfer(bool hasTimeLimit)
     return fetched;
 }
 
-async Task PrintFaultsApplied()
+async Task PrintFaultsAppliedAsync()
 {
     CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
@@ -98,7 +98,7 @@ async Task PrintFaultsApplied()
     }
 }
 
-async Task PrintRemainingRule()
+async Task PrintRemainingRuleAsync()
 {
     CallToolResult faults = await surl.CallToolAsync("list_faults", new Dictionary<string, object?>
     {

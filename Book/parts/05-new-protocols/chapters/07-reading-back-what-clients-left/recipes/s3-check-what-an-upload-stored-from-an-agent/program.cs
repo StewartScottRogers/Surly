@@ -16,8 +16,8 @@ string scenario = args.Length > 0 ? args[0] : "stored";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it. The files to upload are in it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // An S3 server with one account and one bucket, photos, served as plain HTTP, which needs no certificate.
 var serverArguments = new List<string> { "--user", "AKIAIOSFODNN7EXAMPLE:s3cret", "--s3-plaintext" };
@@ -43,10 +43,10 @@ long lastSequence = 0;
 // The app under test uploads a file, signed with the account's key and secret (AWS Signature Version 4).
 string secret = scenario == "wrong-secret" ? "wrong" : "s3cret";
 bool isUploadExpectedToStore = scenario is not ("wrong-secret" or "uploads-off");
-await Upload("report.csv");
+await UploadAsync("report.csv");
 if (scenario == "replace")
 {
-    await Upload("report-v2.csv");
+    await UploadAsync("report-v2.csv");
 }
 
 // The check: the server's own copy, read back, and compared with the file the app uploaded.
@@ -70,7 +70,7 @@ bool isSameAsUploaded = storedText == File.ReadAllText(lastUploadedFile);
 Console.WriteLine($"same as {lastUploadedFile}: {isSameAsUploaded}");
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -83,7 +83,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 
 // curl-mcp's curl tool runs curl's own arguments. Over http:// a refusal is an ordinary response, so curl exits 0
 // and the S3 error code is in the XML body on standard output.
-async Task Upload(string file)
+async Task UploadAsync(string file)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
@@ -95,13 +95,13 @@ async Task Upload(string file)
     string errorCodeShown = errorCode.Success ? $", {errorCode.Groups[1]}" : "";
     Console.WriteLine($"upload {file}: exit {answer.GetProperty("exitCode")}{errorCodeShown}");
 
-    await WaitForWrite();
+    await WaitForWriteAsync();
 }
 
 // The upload is stored when the server has recorded the write: wait for a change of this key that is
 // "written", at most ten seconds each time (two when nothing is expected). An event of an earlier upload,
 // such as its metadata, can come first, so each event seen moves the sequence number on.
-async Task WaitForWrite()
+async Task WaitForWriteAsync()
 {
     int timeoutMilliseconds = isUploadExpectedToStore ? 10_000 : 2_000;
     while (true)

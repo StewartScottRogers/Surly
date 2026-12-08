@@ -35,7 +35,7 @@ File.WriteAllText("site/a.csv", "region,total\nnorth,1200\n");
 File.WriteAllText("site/b.csv", "region,total\nsouth,950\n");
 File.WriteAllText("site/c.csv", "region,total\neast,700\n");
 
-await using SurlServer server = await StartTheBucket();
+await using SurlServer server = await StartTheBucketAsync();
 
 await using CurlClient client = CurlClient.Create();
 var routeToTheServer = new CurlNetworkOptions { ConnectTo = [$"::127.0.0.1:{server.BoundUrl.Port}"] };
@@ -48,46 +48,46 @@ string secret = scenario == "wrong-secret" ? "wrong" : "s3cret";
 switch (scenario)
 {
     case "one-put-per-file":
-        await Sync();
+        await SyncAsync();
         Console.WriteLine($"puts so far: {CountStoredPuts()}");
         break;
     case "listing-with-sizes":
-        await ShowTheListingWithSizes();
+        await ShowTheListingWithSizesAsync();
         break;
     case "resync-one-file" or "one-more-put":
-        await ResyncAfterOneFileChanges();
+        await ResyncAfterOneFileChangesAsync();
         break;
     case "listing-proves-it":
-        await CompareTheListingBeforeAndAfter();
+        await CompareTheListingBeforeAndAfterAsync();
         break;
     case "changed-file-reads-back":
-        await Sync();
+        await SyncAsync();
         ChangeOneFile();
-        await Sync();
-        Console.Write(await GetText("s3://reports/b.csv"));
+        await SyncAsync();
+        Console.Write(await GetTextAsync("s3://reports/b.csv"));
         break;
     case "nothing-changed":
-        await SyncTwiceWithNoChange();
+        await SyncTwiceWithNoChangeAsync();
         break;
     case "wrong-secret" or "uploads-off":
-        Console.WriteLine($"put a.csv: {await DescribeRefusal(() => Put("a.csv"))}");
+        Console.WriteLine($"put a.csv: {await DescribeRefusalAsync(() => PutAsync("a.csv"))}");
         break;
     case "nothing-arrived":
-        Console.WriteLine($"put a.csv: {await DescribeRefusal(() => Put("a.csv"))}");
-        Console.WriteLine($"get a.csv: {await DescribeRefusal(() => GetText("s3://reports/a.csv"))}");
+        Console.WriteLine($"put a.csv: {await DescribeRefusalAsync(() => PutAsync("a.csv"))}");
+        Console.WriteLine($"get a.csv: {await DescribeRefusalAsync(() => GetTextAsync("s3://reports/a.csv"))}");
         break;
     case "listing-off":
-        Console.WriteLine($"list: {await DescribeRefusal(ListNames)}");
+        Console.WriteLine($"list: {await DescribeRefusalAsync(ListNamesAsync)}");
         break;
     default:
-        await SyncAndCompareTheStoreWithTheFolder();
+        await SyncAndCompareTheStoreWithTheFolderAsync();
         break;
 }
 
 return 0;
 
 // The bucket: one key pair, and an object that was there before the sync.
-async Task<SurlServer> StartTheBucket()
+async Task<SurlServer> StartTheBucketAsync()
 {
     bool areUploadsOff = scenario is "uploads-off" or "nothing-arrived";
     var options = new SurlServerOptions
@@ -108,10 +108,10 @@ void ChangeOneFile() => File.WriteAllText("site/b.csv", "region,total\nsouth,195
 
 IEnumerable<string> FilesToSync() => Directory.GetFiles("site").Order(StringComparer.Ordinal);
 
-async Task SyncAndCompareTheStoreWithTheFolder()
+async Task SyncAndCompareTheStoreWithTheFolderAsync()
 {
-    Console.WriteLine($"synced: {string.Join(" ", await Sync())}");
-    Console.WriteLine($"listing: {await ListNames()}");
+    Console.WriteLine($"synced: {string.Join(" ", await SyncAsync())}");
+    Console.WriteLine($"listing: {await ListNamesAsync()}");
     foreach (string file in FilesToSync())
     {
         string name = Path.GetFileName(file);
@@ -121,36 +121,36 @@ async Task SyncAndCompareTheStoreWithTheFolder()
     }
 }
 
-async Task ShowTheListingWithSizes()
+async Task ShowTheListingWithSizesAsync()
 {
-    await Sync();
-    foreach ((string key, ListedObject listed) in await ListSizesAndETags())
+    await SyncAsync();
+    foreach ((string key, ListedObject listed) in await ListSizesAndETagsAsync())
     {
         Console.WriteLine($"{key} {listed.Size} {listed.ETag}");
     }
 }
 
-async Task ResyncAfterOneFileChanges()
+async Task ResyncAfterOneFileChangesAsync()
 {
-    await Sync();
+    await SyncAsync();
     ChangeOneFile();
-    Console.WriteLine($"changed: {string.Join(" ", await Sync())}");
+    Console.WriteLine($"changed: {string.Join(" ", await SyncAsync())}");
     if (scenario == "one-more-put")
     {
         Console.WriteLine($"puts so far: {CountStoredPuts()}");
         return;
     }
 
-    Console.WriteLine($"listing: {await ListNames()}");
+    Console.WriteLine($"listing: {await ListNamesAsync()}");
 }
 
-async Task CompareTheListingBeforeAndAfter()
+async Task CompareTheListingBeforeAndAfterAsync()
 {
-    await Sync();
-    Dictionary<string, ListedObject> before = await ListSizesAndETags();
+    await SyncAsync();
+    Dictionary<string, ListedObject> before = await ListSizesAndETagsAsync();
     ChangeOneFile();
-    await Sync();
-    foreach ((string key, ListedObject after) in await ListSizesAndETags())
+    await SyncAsync();
+    foreach ((string key, ListedObject after) in await ListSizesAndETagsAsync())
     {
         ListedObject earlier = before[key];
         bool isUnchanged = earlier.ETag == after.ETag;
@@ -161,19 +161,19 @@ async Task CompareTheListingBeforeAndAfter()
     }
 }
 
-async Task SyncTwiceWithNoChange()
+async Task SyncTwiceWithNoChangeAsync()
 {
-    await Sync();
-    List<string> putAgain = await Sync();
+    await SyncAsync();
+    List<string> putAgain = await SyncAsync();
     string secondSync = putAgain.Count > 0 ? string.Join(" ", putAgain) : "nothing";
     Console.WriteLine($"second sync put: {secondSync}");
     Console.WriteLine($"puts so far: {CountStoredPuts()}");
 }
 
 // A sync: put each file of site/ whose MD5 is not the ETag of the object of that name. Returns what it put.
-async Task<List<string>> Sync()
+async Task<List<string>> SyncAsync()
 {
-    Dictionary<string, ListedObject> inTheBucket = await ListSizesAndETags();
+    Dictionary<string, ListedObject> inTheBucket = await ListSizesAndETagsAsync();
     var namesPut = new List<string>();
     foreach (string file in FilesToSync())
     {
@@ -185,7 +185,7 @@ async Task<List<string>> Sync()
             continue;
         }
 
-        await Put(name);
+        await PutAsync(name);
         namesPut.Add(name);
     }
 
@@ -195,7 +195,7 @@ async Task<List<string>> Sync()
 CurlAuthenticationOptions KeyPair() => new() { UserName = "AKIAIOSFODNN7EXAMPLE", Password = secret };
 
 // A put of one file of site/ through s3://, signed from the login alone.
-async Task Put(string name)
+async Task PutAsync(string name)
 {
     var request = new CurlRequest(HttpMethod.Put, $"s3://reports/{name}")
     {
@@ -209,7 +209,7 @@ async Task Put(string name)
 }
 
 // A get of a URL through the server, as text.
-async Task<string> GetText(string url)
+async Task<string> GetTextAsync(string url)
 {
     var request = new CurlRequest(HttpMethod.Get, url)
     {
@@ -223,16 +223,16 @@ async Task<string> GetText(string url)
 }
 
 // The bucket's names, from the s3:// listing: one a line.
-async Task<string> ListNames()
+async Task<string> ListNamesAsync()
 {
-    string listing = await GetText("s3://reports/");
+    string listing = await GetTextAsync("s3://reports/");
     string[] names = listing.Split('\n', StringSplitOptions.RemoveEmptyEntries);
     return string.Join(" ", names);
 }
 
 // The size and ETag of each key, from ListObjectsV2 signed with AWS Signature Version 4 over HTTPS to the
 // bucket's host name. The signed request is HTTP/1.1.
-async Task<Dictionary<string, ListedObject>> ListSizesAndETags()
+async Task<Dictionary<string, ListedObject>> ListSizesAndETagsAsync()
 {
     var request = new CurlRequest(HttpMethod.Get, "https://reports.s3.us-east-1.amazonaws.com/?list-type=2")
     {
@@ -262,7 +262,7 @@ int CountStoredPuts() => server
     .Count(e => e.ExchangeId is not null);
 
 // What a refusal says: the exception's code and, from its message, the status and error code.
-async Task<string> DescribeRefusal(Func<Task> call)
+async Task<string> DescribeRefusalAsync(Func<Task> call)
 {
     try
     {

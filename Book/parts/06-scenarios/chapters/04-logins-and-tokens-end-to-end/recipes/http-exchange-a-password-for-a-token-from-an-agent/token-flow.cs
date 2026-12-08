@@ -17,8 +17,8 @@ string? tokenOverride = args.Length > 1 ? args[1] : null;
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // The server: HTTPS with the certificate in this folder, one password account, one Bearer
 // token (the empty user name), and the token as a file.
@@ -36,15 +36,15 @@ JsonElement startedServer = started.StructuredContent!.Value;
 string serverId = startedServer.GetProperty("server_id").GetString()!;
 string serverUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 
-int exitCode = await RunLoginFlow();
-await PrintRecordedLogins();
+int exitCode = await RunLoginFlowAsync();
+await PrintRecordedLoginsAsync();
 return exitCode;
 
 // Step 1 logs in with Basic (curl -u names no method) and reads the token from the body;
 // step 2 calls the API with that token as a Bearer token.
-async Task<int> RunLoginFlow()
+async Task<int> RunLoginFlowAsync()
 {
-    (int loginExitCode, string issuedToken) = await Curl("-u", $"app:{password}", serverUrl + "token.txt");
+    (int loginExitCode, string issuedToken) = await CurlAsync("-u", $"app:{password}", serverUrl + "token.txt");
     Console.WriteLine($"login: curl exit {loginExitCode}");
     if (loginExitCode != 0)
     {
@@ -52,14 +52,14 @@ async Task<int> RunLoginFlow()
     }
 
     string bearerToken = tokenOverride ?? issuedToken.TrimEnd();
-    (int apiExitCode, string orders) = await Curl("--oauth2-bearer", bearerToken, serverUrl + "api/orders.json");
+    (int apiExitCode, string orders) = await CurlAsync("--oauth2-bearer", bearerToken, serverUrl + "api/orders.json");
     Console.WriteLine($"api: curl exit {apiExitCode} {orders.TrimEnd()}".TrimEnd());
     bool didApiCallSucceed = apiExitCode == 0;
     return didApiCallSucceed ? 0 : 1;
 }
 
 // What the server recorded: every login it judged, in order.
-async Task PrintRecordedLogins()
+async Task PrintRecordedLoginsAsync()
 {
     CallToolResult recorded = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
@@ -74,7 +74,7 @@ async Task PrintRecordedLogins()
     }
 }
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -86,7 +86,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // curl-mcp's curl tool over HTTPS, trusting server.pem, failing on an error status: exit code and output.
-async Task<(int ExitCode, string Output)> Curl(params string[] requestArguments)
+async Task<(int ExitCode, string Output)> CurlAsync(params string[] requestArguments)
 {
     string[] curlArguments = ["-sf", "--cacert", "server.pem", .. requestArguments];
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>

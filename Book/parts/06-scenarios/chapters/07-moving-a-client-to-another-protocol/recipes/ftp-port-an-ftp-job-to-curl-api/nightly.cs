@@ -55,46 +55,46 @@ await using CurlClient client = CurlClient.Create();
 switch (scenario)
 {
     case "jobs":
-        ReportCopies("old job", await RunOldJob("old", RightPassword));
-        ReportCopies("new job", await RunNewJob("new", RightPassword));
+        ReportCopies("old job", await RunOldJobAsync("old", RightPassword));
+        ReportCopies("new job", await RunNewJobAsync("new", RightPassword));
         break;
     case "listing":
-        Console.WriteLine($"old job lists: {string.Join(" ", await ListWithOldApi(RightPassword))}");
-        Console.WriteLine($"new job lists: {string.Join(" ", await ListWithCurlApi(RightPassword))}");
+        Console.WriteLine($"old job lists: {string.Join(" ", await ListWithOldApiAsync(RightPassword))}");
+        Console.WriteLine($"new job lists: {string.Join(" ", await ListWithCurlApiAsync(RightPassword))}");
         break;
     case "missing":
-        await ReportFailure("old job", () => DownloadWithOldApi("missing.csv", RightPassword));
-        await ReportFailure("new job", () => DownloadWithCurlApi("missing.csv", RightPassword));
+        await ReportFailureAsync("old job", () => DownloadWithOldApiAsync("missing.csv", RightPassword));
+        await ReportFailureAsync("new job", () => DownloadWithCurlApiAsync("missing.csv", RightPassword));
         break;
     case "password":
-        await ReportFailure("old job", () => ListWithOldApi(WrongPassword));
-        await ReportFailure("new job", () => ListWithCurlApi(WrongPassword));
+        await ReportFailureAsync("old job", () => ListWithOldApiAsync(WrongPassword));
+        await ReportFailureAsync("new job", () => ListWithCurlApiAsync(WrongPassword));
         break;
     case "plaintext":
-        await ReportFailure("old job", () => ListWithOldApi(RightPassword));
-        await ReportFailure("new job", () => ListWithCurlApi(RightPassword));
+        await ReportFailureAsync("old job", () => ListWithOldApiAsync(RightPassword));
+        await ReportFailureAsync("new job", () => ListWithCurlApiAsync(RightPassword));
         break;
     case "commands":
-        await CompareCommandsSent();
+        await CompareCommandsSentAsync();
         break;
 }
 
 return 0;
 
 // The old job: list the folder, then download each file, all with FtpWebRequest.
-async Task<string> RunOldJob(string intoFolder, string password)
+async Task<string> RunOldJobAsync(string intoFolder, string password)
 {
     Directory.CreateDirectory(intoFolder);
-    foreach (string name in await ListWithOldApi(password))
+    foreach (string name in await ListWithOldApiAsync(password))
     {
-        byte[] bytes = await DownloadWithOldApi(name, password);
+        byte[] bytes = await DownloadWithOldApiAsync(name, password);
         await File.WriteAllBytesAsync(Path.Combine(intoFolder, name), bytes);
     }
 
     return intoFolder;
 }
 
-async Task<List<string>> ListWithOldApi(string password)
+async Task<List<string>> ListWithOldApiAsync(string password)
 {
     FtpWebRequest request = CreateOldRequest(outFolderUrl, WebRequestMethods.Ftp.ListDirectory, password);
     using var response = (FtpWebResponse)await request.GetResponseAsync();
@@ -104,7 +104,7 @@ async Task<List<string>> ListWithOldApi(string password)
         .ToList();
 }
 
-async Task<byte[]> DownloadWithOldApi(string name, string password)
+async Task<byte[]> DownloadWithOldApiAsync(string name, string password)
 {
     FtpWebRequest request = CreateOldRequest(outFolderUrl + name, WebRequestMethods.Ftp.DownloadFile, password);
     using var response = (FtpWebResponse)await request.GetResponseAsync();
@@ -124,12 +124,12 @@ FtpWebRequest CreateOldRequest(string url, string method, string password)
 }
 
 // The new job: the same steps with Curl.Api, through one CurlClient, so one control connection.
-async Task<string> RunNewJob(string intoFolder, string password)
+async Task<string> RunNewJobAsync(string intoFolder, string password)
 {
     Directory.CreateDirectory(intoFolder);
-    foreach (string name in await ListWithCurlApi(password))
+    foreach (string name in await ListWithCurlApiAsync(password))
     {
-        byte[] bytes = await DownloadWithCurlApi(name, password);
+        byte[] bytes = await DownloadWithCurlApiAsync(name, password);
         await File.WriteAllBytesAsync(Path.Combine(intoFolder, name), bytes);
     }
 
@@ -137,9 +137,9 @@ async Task<string> RunNewJob(string intoFolder, string password)
 }
 
 // A GET on a folder URL is the long listing; the name is the last word of each line.
-async Task<List<string>> ListWithCurlApi(string password)
+async Task<List<string>> ListWithCurlApiAsync(string password)
 {
-    byte[] folderBytes = await DownloadWithCurlApi("", password);
+    byte[] folderBytes = await DownloadWithCurlApiAsync("", password);
     string longListing = Encoding.UTF8.GetString(folderBytes);
     return longListing
         .Split('\n', StringSplitOptions.RemoveEmptyEntries)
@@ -154,7 +154,7 @@ static string LastWord(string line)
     return line[(lastSpace + 1)..];
 }
 
-async Task<byte[]> DownloadWithCurlApi(string name, string password)
+async Task<byte[]> DownloadWithCurlApiAsync(string name, string password)
 {
     var request = new CurlRequest(HttpMethod.Get, outFolderUrl + name)
     {
@@ -188,7 +188,7 @@ bool IsCopyIdentical(string intoFolder, string name)
 }
 
 // A step that should fail: how each API says so.
-async Task ReportFailure(string job, Func<Task> step)
+async Task ReportFailureAsync(string job, Func<Task> step)
 {
     try
     {
@@ -206,11 +206,11 @@ async Task ReportFailure(string job, Func<Task> step)
 }
 
 // Both jobs against the one server; the exchanges recorded before the new job starts are the old job's.
-async Task CompareCommandsSent()
+async Task CompareCommandsSentAsync()
 {
-    await RunOldJob("old", RightPassword);
+    await RunOldJobAsync("old", RightPassword);
     int oldJobExchangeCount = server.Exchanges.Count;
-    await RunNewJob("new", RightPassword);
+    await RunNewJobAsync("new", RightPassword);
     ReportCommands("old job", server.Exchanges.Take(oldJobExchangeCount));
     ReportCommands("new job", server.Exchanges.Skip(oldJobExchangeCount));
 }

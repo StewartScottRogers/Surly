@@ -17,8 +17,8 @@ bool isStrict = scenario == "strict";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // One server: a Redis store for the sessions and an HTTP listener for the app's page, one account for both.
 var serverArguments = new List<string> { "--user", "app:s3cret" };
@@ -41,49 +41,49 @@ string httpUrl = boundUrls[1].GetString()!;
 
 if (isStrict)
 {
-    CurlRun refused = await RunCurl("-s", "-S", "-u", "app:s3cret", $"{redisUrl}GET/session:abc");
+    CurlRun refused = await RunCurlAsync("-s", "-S", "-u", "app:s3cret", $"{redisUrl}GET/session:abc");
     Console.WriteLine($"app: exit {refused.ExitCode}, {refused.Errors}");
     return 0;
 }
 
 // A first call to the curl tool can be slow; make one before the clock starts.
-await AskTheApp("warm-up");
+await AskTheAppAsync("warm-up");
 
 if (scenario == "solution")
 {
-    await TestTheSessionExpires();
+    await TestTheSessionExpiresAsync();
     return 0;
 }
 
-await TestTheSessionLifetimes();
+await TestTheSessionLifetimesAsync();
 return 0;
 
-async Task TestTheSessionExpires()
+async Task TestTheSessionExpiresAsync()
 {
-    await SetKey("session:abc", "alice", expireMilliseconds: 6_000);
-    Console.WriteLine($"at once: {await AskTheApp("abc")}");
-    string laterAnswer = await AskUntilLoggedOut("abc");
+    await SetKeyAsync("session:abc", "alice", expireMilliseconds: 6_000);
+    Console.WriteLine($"at once: {await AskTheAppAsync("abc")}");
+    string laterAnswer = await AskUntilLoggedOutAsync("abc");
     Console.WriteLine($"later: {laterAnswer}");
-    Console.WriteLine($"store: {await DescribeStoredKey("session:abc")}");
+    Console.WriteLine($"store: {await DescribeStoredKeyAsync("session:abc")}");
 }
 
-async Task TestTheSessionLifetimes()
+async Task TestTheSessionLifetimesAsync()
 {
-    await SetKey("session:def", "bob", expireMilliseconds: 60_000);
-    Console.WriteLine($"with a minute: {await DescribeStoredKey("session:def")}");
-    await SetKey("session:ghi", "carol", expireMilliseconds: null);
-    Console.WriteLine($"with no expiry: {await DescribeStoredKey("session:ghi")}");
-    Console.WriteLine($"never seeded: {await AskTheApp("nobody")}");
+    await SetKeyAsync("session:def", "bob", expireMilliseconds: 60_000);
+    Console.WriteLine($"with a minute: {await DescribeStoredKeyAsync("session:def")}");
+    await SetKeyAsync("session:ghi", "carol", expireMilliseconds: null);
+    Console.WriteLine($"with no expiry: {await DescribeStoredKeyAsync("session:ghi")}");
+    Console.WriteLine($"never seeded: {await AskTheAppAsync("nobody")}");
 }
 
 // Ask again once a second, at most fifteen times, until the app says logged out.
-async Task<string> AskUntilLoggedOut(string session)
+async Task<string> AskUntilLoggedOutAsync(string session)
 {
     string answer = "";
     for (int attempt = 0; attempt < 15 && !IsLoggedOut(answer); attempt++)
     {
         await Task.Delay(TimeSpan.FromSeconds(1));
-        answer = await AskTheApp(session);
+        answer = await AskTheAppAsync(session);
     }
 
     return answer;
@@ -96,22 +96,22 @@ static bool IsLoggedOut(string answer)
 
 // The app: looks the session up with GET over Redis, which writes the value and a line feed, or a lone line feed
 // for a missing or expired key. With a user, it shows the account page it fetches over HTTP.
-async Task<string> AskTheApp(string session)
+async Task<string> AskTheAppAsync(string session)
 {
-    CurlRun sessionLookup = await RunCurl("-s", "-u", "app:s3cret", $"{redisUrl}GET/session:{session}");
+    CurlRun sessionLookup = await RunCurlAsync("-s", "-u", "app:s3cret", $"{redisUrl}GET/session:{session}");
     string user = sessionLookup.Output.Trim();
     if (user.Length == 0)
     {
         return "logged out: sign in again";
     }
 
-    CurlRun accountPage = await RunCurl("-s", "-u", "app:s3cret", $"{httpUrl}account.txt");
+    CurlRun accountPage = await RunCurlAsync("-s", "-u", "app:s3cret", $"{httpUrl}account.txt");
     return $"logged in as {user}: {accountPage.Output.Trim()}";
 }
 
 // The store, read from the server's side: read_key answers the value and expires_at, a key with no expiry has no
 // expires_at, and a missing or expired key is a tool error.
-async Task<string> DescribeStoredKey(string key)
+async Task<string> DescribeStoredKeyAsync(string key)
 {
     CallToolResult read = await surl.CallToolAsync("read_key", new Dictionary<string, object?>
     {
@@ -144,7 +144,7 @@ static string DescribeTimeLeft(double secondsLeft)
     return $"expires in {secondsLeft} s";
 }
 
-async Task SetKey(string key, string value, int? expireMilliseconds)
+async Task SetKeyAsync(string key, string value, int? expireMilliseconds)
 {
     var toolArguments = new Dictionary<string, object?> { ["key"] = key, ["value"] = value };
     if (expireMilliseconds is int milliseconds)
@@ -157,7 +157,7 @@ async Task SetKey(string key, string value, int? expireMilliseconds)
 }
 
 // curl-mcp's curl tool runs curl with the arguments given; its answer is text, as JSON.
-async Task<CurlRun> RunCurl(params string[] curlArguments)
+async Task<CurlRun> RunCurlAsync(params string[] curlArguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
     string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
@@ -168,7 +168,7 @@ async Task<CurlRun> RunCurl(params string[] curlArguments)
     return new CurlRun(exitCode, output, errors);
 }
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {

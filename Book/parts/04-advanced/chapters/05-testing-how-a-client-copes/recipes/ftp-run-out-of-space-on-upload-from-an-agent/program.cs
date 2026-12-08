@@ -19,8 +19,8 @@ bool isServerClosedToUploads = scenario == "closed";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // surl-mcp: anonymous FTP in memory, last night's dump in /backups; uploads on and /backups full,
 // or, for "closed", no uploads at all.
@@ -43,34 +43,34 @@ string rootUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 switch (scenario)
 {
     case "append":
-        await Upload("backups/2026-11-19.dump", "--append");
-        await PrintLastNightsDump();
+        await UploadAsync("backups/2026-11-19.dump", "--append");
+        await PrintLastNightsDumpAsync();
         return 0;
     case "subfolder":
-        await Upload("backups/2026/2026-11-20.dump");
-        await ListFolder("/backups");
-        await ListFolder("/backups/2026");
+        await UploadAsync("backups/2026/2026-11-20.dump");
+        await ListFolderAsync("/backups");
+        await ListFolderAsync("/backups/2026");
         return 0;
     case "old":
-        await Upload("backups-old/2026-11-20.dump");
-        await ListFolder("/backups-old");
+        await UploadAsync("backups-old/2026-11-20.dump");
+        await ListFolderAsync("/backups-old");
         return 0;
 }
 
-await Upload("backups/2026-11-20.dump");
-await ListFolder("/backups");
+await UploadAsync("backups/2026-11-20.dump");
+await ListFolderAsync("/backups");
 if (isServerClosedToUploads)
 {
     return 0;
 }
 
-await Upload("staging/a.dump");
-await UploadWhileStagingFillsAndEmpties();
-await ListFolder("/staging");
-await PrintAppliedFaults();
+await UploadAsync("staging/a.dump");
+await UploadWhileStagingFillsAndEmptiesAsync();
+await ListFolderAsync("/staging");
+await PrintAppliedFaultsAsync();
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -82,7 +82,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // The disk under /staging fills while the server runs, then is freed.
-async Task UploadWhileStagingFillsAndEmpties()
+async Task UploadWhileStagingFillsAndEmptiesAsync()
 {
     CallToolResult added = await surl.CallToolAsync("add_fault", new Dictionary<string, object?>
     {
@@ -92,7 +92,7 @@ async Task UploadWhileStagingFillsAndEmpties()
     string faultId = added.StructuredContent!.Value.GetProperty("fault_id").GetString()!;
     Console.WriteLine($"add_fault: {faultId}");
 
-    await Upload("staging/b.dump");
+    await UploadAsync("staging/b.dump");
 
     await surl.CallToolAsync("remove_fault", new Dictionary<string, object?>
     {
@@ -101,10 +101,10 @@ async Task UploadWhileStagingFillsAndEmpties()
     });
     Console.WriteLine($"remove_fault: {faultId}");
 
-    await Upload("staging/b.dump");
+    await UploadAsync("staging/b.dump");
 }
 
-async Task PrintLastNightsDump()
+async Task PrintLastNightsDumpAsync()
 {
     CallToolResult read = await surl.CallToolAsync("read_file", new Dictionary<string, object?>
     {
@@ -116,7 +116,7 @@ async Task PrintLastNightsDump()
 }
 
 // surl-mcp: every time a rule acted, and on what.
-async Task PrintAppliedFaults()
+async Task PrintAppliedFaultsAsync()
 {
     CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
@@ -133,7 +133,7 @@ async Task PrintAppliedFaults()
 }
 
 // curl-mcp: the backup tool's upload of db.dump, with any folder made on the way.
-async Task Upload(string target, params string[] extraArguments)
+async Task UploadAsync(string target, params string[] extraArguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
@@ -161,7 +161,7 @@ async Task Upload(string target, params string[] extraArguments)
 }
 
 // surl-mcp: a folder of the server's store, without a request.
-async Task ListFolder(string folder)
+async Task ListFolderAsync(string folder)
 {
     CallToolResult listed = await surl.CallToolAsync("list_files", new Dictionary<string, object?>
     {

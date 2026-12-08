@@ -45,7 +45,7 @@ string[] targets =
     "http://192.0.2.1/orders.csv",
     $"http://127.0.0.1:{freePort}/orders.csv",
 ];
-await SendEveryRequestThroughProxy(targets);
+await SendEveryRequestThroughProxyAsync(targets);
 
 if (requestedCase == "reasons")
 {
@@ -67,7 +67,7 @@ if (requestedCase == "counts")
 PrintWhatTheProxyDidWithEachRequest(requestsAtProxy, requestsAtOrigin);
 return 0;
 
-async Task SendEveryRequestThroughProxy(string[] targetUrls)
+async Task SendEveryRequestThroughProxyAsync(string[] targetUrls)
 {
     var proxyOptions = new CurlProxyOptions { Proxy = proxy.ToString() };
     await using CurlClient client = CurlClient.Create(new CurlClientOptions { Proxy = proxyOptions });

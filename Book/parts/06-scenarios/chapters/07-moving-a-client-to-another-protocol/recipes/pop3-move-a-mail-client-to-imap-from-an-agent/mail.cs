@@ -23,12 +23,12 @@ bool isImapOnly = scenario == "cutover";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // surl-mcp: one mail store served over POP3 and IMAP, one mailbox, in surl's own words.
 string mailbox = isImapOnly ? $"{AnnsLogin};protocols=smtp,imap" : AnnsLogin;
-JsonElement started = await CallTool(surl, "start_server", new()
+JsonElement started = await CallToolAsync(surl, "start_server", new()
 {
     ["listen_urls"] = new[] { "pop3://127.0.0.1:0", "imap://127.0.0.1:0" },
     ["arguments"] = new[] { "--mail-domain", "example.com", "--mailbox", mailbox },
@@ -41,7 +41,7 @@ string imapRoot = started.GetProperty("bound_urls")[1].GetString()!;
 foreach (int orderNumber in new[] { 1, 2 })
 {
     string order = $"From: shop@example.com\r\nTo: {Ann}\r\nSubject: Order {orderNumber}\r\n\r\norder {orderNumber}\r\n";
-    await CallTool(surl, "seed_mail", new() { ["server_id"] = serverId, ["to"] = Ann, ["message"] = order });
+    await CallToolAsync(surl, "seed_mail", new() { ["server_id"] = serverId, ["to"] = Ann, ["message"] = order });
 }
 
 string firstMessageOverImap = imapRoot + "INBOX;UID=1";
@@ -51,39 +51,39 @@ string imapSearchUnseen = imapRoot + "INBOX?UNSEEN";
 switch (scenario)
 {
     case "move":
-        await CompareTheTwoCopies();
+        await CompareTheTwoCopiesAsync();
         break;
     case "ids":
-        Console.Write((await RunCurl(pop3Root)).StandardOutput);
-        Console.Write((await RunCurl(imapSearchAll)).StandardOutput);
-        Console.Write((await RunCurl("-X", "UIDL", pop3Root)).StandardOutput);
+        Console.Write((await RunCurlAsync(pop3Root)).StandardOutput);
+        Console.Write((await RunCurlAsync(imapSearchAll)).StandardOutput);
+        Console.Write((await RunCurlAsync("-X", "UIDL", pop3Root)).StandardOutput);
         break;
     case "flags":
-        await ReportInboxCounts("at start");
-        await RunCurl(firstMessageOverImap);
-        Console.Write($"IMAP search after an IMAP fetch of UID 1: {(await RunCurl(imapSearchUnseen)).StandardOutput}");
-        await RunCurl(pop3Root + "2");
-        Console.Write($"IMAP search after a POP3 retrieve of 2: {(await RunCurl(imapSearchUnseen)).StandardOutput}");
-        await ReportInboxCounts("at the end");
+        await ReportInboxCountsAsync("at start");
+        await RunCurlAsync(firstMessageOverImap);
+        Console.Write($"IMAP search after an IMAP fetch of UID 1: {(await RunCurlAsync(imapSearchUnseen)).StandardOutput}");
+        await RunCurlAsync(pop3Root + "2");
+        Console.Write($"IMAP search after a POP3 retrieve of 2: {(await RunCurlAsync(imapSearchUnseen)).StandardOutput}");
+        await ReportInboxCountsAsync("at the end");
         break;
     case "password":
-        Console.WriteLine($"pop3: exit {(await RunCurl("-u", AnnsWrongLogin, pop3Root)).ExitCode}");
-        Console.WriteLine($"imap: exit {(await RunCurl("-u", AnnsWrongLogin, imapSearchAll)).ExitCode}");
+        Console.WriteLine($"pop3: exit {(await RunCurlAsync("-u", AnnsWrongLogin, pop3Root)).ExitCode}");
+        Console.WriteLine($"imap: exit {(await RunCurlAsync("-u", AnnsWrongLogin, imapSearchAll)).ExitCode}");
         break;
     case "delete":
-        await RunCurl("-X", "DELE 1", pop3Root);
-        await ReportInboxCounts("after a POP3 DELE 1");
-        Console.WriteLine($"IMAP fetch of UID 1: exit {(await RunCurl(firstMessageOverImap)).ExitCode}");
+        await RunCurlAsync("-X", "DELE 1", pop3Root);
+        await ReportInboxCountsAsync("after a POP3 DELE 1");
+        Console.WriteLine($"IMAP fetch of UID 1: exit {(await RunCurlAsync(firstMessageOverImap)).ExitCode}");
         break;
     case "cutover":
-        Console.WriteLine($"pop3: exit {(await RunCurl(pop3Root)).ExitCode}");
-        Console.Write($"imap: {(await RunCurl(imapSearchAll)).StandardOutput}");
+        Console.WriteLine($"pop3: exit {(await RunCurlAsync(pop3Root)).ExitCode}");
+        Console.Write($"imap: {(await RunCurlAsync(imapSearchAll)).StandardOutput}");
         break;
 }
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -95,23 +95,23 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // The first message over each protocol, compared, then the logins the server accepted over each.
-async Task CompareTheTwoCopies()
+async Task CompareTheTwoCopiesAsync()
 {
-    (int _, string pop3Copy) = await RunCurl(pop3Root + "1");
-    (int _, string imapCopy) = await RunCurl(firstMessageOverImap);
+    (int _, string pop3Copy) = await RunCurlAsync(pop3Root + "1");
+    (int _, string imapCopy) = await RunCurlAsync(firstMessageOverImap);
     Console.WriteLine($"over pop3: {pop3Copy.Length} characters");
     Console.WriteLine($"over imap: {imapCopy.Length} characters");
     Console.WriteLine(pop3Copy == imapCopy ? "the two copies are identical" : "the copies DIFFER");
 
     foreach (string scheme in new[] { "pop3", "imap" })
     {
-        Console.WriteLine($"{scheme} logins recorded: {await CountAcceptedLoginsForAnn(scheme)}");
+        Console.WriteLine($"{scheme} logins recorded: {await CountAcceptedLoginsForAnnAsync(scheme)}");
     }
 }
 
-async Task<int> CountAcceptedLoginsForAnn(string scheme)
+async Task<int> CountAcceptedLoginsForAnnAsync(string scheme)
 {
-    JsonElement loginEvents = await CallTool(surl, "get_events", new()
+    JsonElement loginEvents = await CallToolAsync(surl, "get_events", new()
     {
         ["server_id"] = serverId,
         ["kinds"] = new[] { "login_judged" },
@@ -125,7 +125,7 @@ async Task<int> CountAcceptedLoginsForAnn(string scheme)
 }
 
 // One tool call; the structured answer, or the text answer parsed as JSON (curl-mcp answers in text).
-static async Task<JsonElement> CallTool(McpClient host, string tool, Dictionary<string, object?> arguments)
+static async Task<JsonElement> CallToolAsync(McpClient host, string tool, Dictionary<string, object?> arguments)
 {
     CallToolResult result = await host.CallToolAsync(tool, arguments);
     if (result.StructuredContent is JsonElement structured)
@@ -139,12 +139,12 @@ static async Task<JsonElement> CallTool(McpClient host, string tool, Dictionary<
 
 // One curl-mcp call, logged in as ann unless the arguments say otherwise: the exit code and standard
 // output, with CR LF line ends made LF. Each call is its own curl run, so a POP3 DELE commits at its end.
-async Task<(int ExitCode, string StandardOutput)> RunCurl(params string[] curlArguments)
+async Task<(int ExitCode, string StandardOutput)> RunCurlAsync(params string[] curlArguments)
 {
     bool hasOwnLogin = curlArguments.Contains("-u");
     string[] login = hasOwnLogin ? [] : ["-u", AnnsLogin];
     string[] allArguments = ["-s", .. login, .. curlArguments];
-    JsonElement answer = await CallTool(curl, "curl", new() { ["args"] = allArguments });
+    JsonElement answer = await CallToolAsync(curl, "curl", new() { ["args"] = allArguments });
 
     int exitCode = answer.GetProperty("exitCode").GetInt32();
     string standardOutput = answer.GetProperty("standardOutput").GetProperty("content").GetString()!;
@@ -152,9 +152,9 @@ async Task<(int ExitCode, string StandardOutput)> RunCurl(params string[] curlAr
 }
 
 // The store's count for INBOX, from list_mailboxes, read without a protocol.
-async Task ReportInboxCounts(string when)
+async Task ReportInboxCountsAsync(string when)
 {
-    JsonElement mailboxes = await CallTool(surl, "list_mailboxes", new() { ["server_id"] = serverId, ["owner"] = Ann });
+    JsonElement mailboxes = await CallToolAsync(surl, "list_mailboxes", new() { ["server_id"] = serverId, ["owner"] = Ann });
     JsonElement inbox = mailboxes
         .GetProperty("mailboxes")
         .EnumerateArray()

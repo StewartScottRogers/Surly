@@ -17,8 +17,8 @@ bool hasMailDomain = scenario != "no-domain";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // SMTP on a free port: mail for example.com only, with the app's mailbox and ann's.
 string[] serverArguments = hasMailDomain
@@ -35,7 +35,7 @@ string smtpUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 
 if (scenario == "seed")
 {
-    return await SeedMailForCarol();
+    return await SeedMailForCarolAsync();
 }
 
 // The app: logged in, sending welcome.eml from this folder to the recipient the scenario chooses.
@@ -51,7 +51,7 @@ string standardError = curlAnswer.GetProperty("standardError").GetProperty("cont
 string errorNote = standardError == "" ? "" : $", {standardError}";
 Console.WriteLine($"curl to {recipient}: exit {curlAnswer.GetProperty("exitCode")}, tool error {YesOrNo(wasSendRefused)}{errorNote}");
 
-(string recipientCommand, string serverReply) = await RecipientCommandAndReply();
+(string recipientCommand, string serverReply) = await RecipientCommandAndReplyAsync();
 Console.WriteLine($"get_exchanges: {recipientCommand} -> {serverReply}");
 
 // What the server stored for ann, read with no client.
@@ -68,7 +68,7 @@ if (hasMailDomain)
 
 return wasSendRefused ? 1 : 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -85,7 +85,7 @@ string YesOrNo(bool answerIsYes)
 }
 
 // seed_mail delivers as SMTP would, so the mail domain applies to it too.
-async Task<int> SeedMailForCarol()
+async Task<int> SeedMailForCarolAsync()
 {
     CallToolResult seeded = await surl.CallToolAsync("seed_mail", new Dictionary<string, object?>
     {
@@ -101,15 +101,15 @@ async Task<int> SeedMailForCarol()
 
 // What the server answered RCPT TO, byte for byte as recorded. The record of the exchange can lag
 // curl's answer a moment, so the agent reads it again until it holds the reply, for at most 10 s.
-async Task<(string Command, string Reply)> RecipientCommandAndReply()
+async Task<(string Command, string Reply)> RecipientCommandAndReplyAsync()
 {
     DateTime deadline = DateTime.UtcNow.AddSeconds(10);
-    JsonElement[] chunks = await RecordedSmtpChunks();
+    JsonElement[] chunks = await RecordedSmtpChunksAsync();
     int commandIndex = RecipientCommandIndex(chunks);
     while (!HasReplyAfter(commandIndex, chunks) && DateTime.UtcNow < deadline)
     {
         await Task.Delay(100);
-        chunks = await RecordedSmtpChunks();
+        chunks = await RecordedSmtpChunksAsync();
         commandIndex = RecipientCommandIndex(chunks);
     }
 
@@ -134,7 +134,7 @@ string ChunkText(JsonElement chunk)
 }
 
 // The chunks of the server's first SMTP exchange, or none while it has not recorded one.
-async Task<JsonElement[]> RecordedSmtpChunks()
+async Task<JsonElement[]> RecordedSmtpChunksAsync()
 {
     CallToolResult recorded = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
     {

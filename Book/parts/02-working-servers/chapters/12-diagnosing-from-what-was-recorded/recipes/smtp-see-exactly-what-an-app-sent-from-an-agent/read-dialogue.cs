@@ -19,8 +19,8 @@ string recipient = scenario == "fixed" ? "ann@example.com" : "test@example.com";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // SMTP for example.com: the app's mailbox, Ann's, and the test address from the app's development.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -32,15 +32,15 @@ JsonElement startedServer = started.StructuredContent!.Value;
 string serverId = startedServer.GetProperty("server_id").GetString()!;
 string smtpUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 
-await SendAsTheApp();
+await SendAsTheAppAsync();
 
 // The exchange is complete once the server has ended it; wait for that, then for Ann's mail, each with a bound.
-await WaitForEvent(new() { ["kinds"] = new[] { "exchange_ended" }, ["scheme"] = "smtp", ["timeout_ms"] = 10000 });
-bool hasAnnsMailArrived = await WaitForEvent(new() { ["kinds"] = new[] { "store_changed" }, ["store"] = "mail", ["name"] = "ann@example.com", ["timeout_ms"] = 2000 });
+await WaitForEventAsync(new() { ["kinds"] = new[] { "exchange_ended" }, ["scheme"] = "smtp", ["timeout_ms"] = 10000 });
+bool hasAnnsMailArrived = await WaitForEventAsync(new() { ["kinds"] = new[] { "store_changed" }, ["store"] = "mail", ["name"] = "ann@example.com", ["timeout_ms"] = 2000 });
 if (hasAnnsMailArrived)
 {
     Console.WriteLine("ann@example.com has the notice");
-    List<DialogueLine> recipientLines = (await Dialogue())
+    List<DialogueLine> recipientLines = (await DialogueAsync())
         .Where(line => line.Text.StartsWith("RCPT TO"))
         .ToList();
     recipientLines.ForEach(line => Console.WriteLine($"{line.Speaker}: {line.Text}"));
@@ -48,27 +48,27 @@ if (hasAnnsMailArrived)
 }
 
 Console.WriteLine("nothing for ann@example.com within 2 s");
-List<DialogueLine> dialogue = await Dialogue();
+List<DialogueLine> dialogue = await DialogueAsync();
 switch (scenario)
 {
     case "astray":
         ReadWhoTheEnvelopeNamed(dialogue);
         break;
     case "landed":
-        await PrintMessageCountOf("test@example.com");
-        await PrintMessageCountOf("ann@example.com");
+        await PrintMessageCountOfAsync("test@example.com");
+        await PrintMessageCountOfAsync("ann@example.com");
         break;
     case "login":
         PrintClientLinesBeforeMailFrom(dialogue);
         break;
     case "stored":
-        await PrintTopOfStoredCopy();
+        await PrintTopOfStoredCopyAsync();
         break;
 }
 
 return 1;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -80,7 +80,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // The app's send: its envelope names the address in its settings.
-async Task SendAsTheApp()
+async Task SendAsTheAppAsync()
 {
     CallToolResult sent = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
@@ -119,7 +119,7 @@ bool IsAcceptedRecipient(DialogueLine command, DialogueLine reply)
     return isRecipientCommand && isAcceptance;
 }
 
-async Task PrintMessageCountOf(string owner)
+async Task PrintMessageCountOfAsync(string owner)
 {
     CallToolResult listed = await surl.CallToolAsync("list_messages", new Dictionary<string, object?>
     {
@@ -141,7 +141,7 @@ void PrintClientLinesBeforeMailFrom(List<DialogueLine> dialogue)
         .ForEach(line => Console.WriteLine($"C: {line.Text}"));
 }
 
-async Task PrintTopOfStoredCopy()
+async Task PrintTopOfStoredCopyAsync()
 {
     CallToolResult read = await surl.CallToolAsync("read_message", new Dictionary<string, object?>
     {
@@ -160,7 +160,7 @@ async Task PrintTopOfStoredCopy()
 }
 
 // wait_for_event answers the event, or {"timed_out":true} when the bound passes.
-async Task<bool> WaitForEvent(Dictionary<string, object?> query)
+async Task<bool> WaitForEventAsync(Dictionary<string, object?> query)
 {
     query["server_id"] = serverId;
     CallToolResult waited = await surl.CallToolAsync("wait_for_event", query);
@@ -170,7 +170,7 @@ async Task<bool> WaitForEvent(Dictionary<string, object?> query)
 
 // The last SMTP exchange from get_exchanges, a line per protocol line: C what the client sent (the
 // server received), S what the server sent.
-async Task<List<DialogueLine>> Dialogue()
+async Task<List<DialogueLine>> DialogueAsync()
 {
     CallToolResult got = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
     {

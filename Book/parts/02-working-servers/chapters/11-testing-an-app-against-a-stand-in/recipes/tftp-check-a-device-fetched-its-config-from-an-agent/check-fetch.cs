@@ -29,8 +29,8 @@ string scenario = args[0];
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // surl-mcp: the stand-in TFTP server on a free port, holding four configs of 27 bytes in memory.
 string[] devices = ["r1", "r2", "r3", "r5"];
@@ -49,37 +49,37 @@ string tftpUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 switch (scenario)
 {
     case "solution":
-        await Fetch("r1.cfg", "--tftp-blksize", "1024");
-        return await Check("r1.cfg");
+        await FetchAsync("r1.cfg", "--tftp-blksize", "1024");
+        return await CheckAsync("r1.cfg");
     case "got-the-file":
-        await Fetch("r1.cfg", "--tftp-blksize", "1024");
+        await FetchAsync("r1.cfg", "--tftp-blksize", "1024");
         bool isIdentical = File.ReadAllText("got.cfg") == configs["r1.cfg"];
         Console.WriteLine(isIdentical ? "identical" : "different");
         return 0;
     case "after-another":
-        await Fetch("r2.cfg");
-        await Fetch("r1.cfg", "--tftp-blksize", "1024");
-        return await Check("r1.cfg");
+        await FetchAsync("r2.cfg");
+        await FetchAsync("r1.cfg", "--tftp-blksize", "1024");
+        return await CheckAsync("r1.cfg");
     case "default":
-        await Fetch("r2.cfg");
-        return await Check("r2.cfg");
+        await FetchAsync("r2.cfg");
+        return await CheckAsync("r2.cfg");
     case "no-options":
-        await Fetch("r3.cfg", "--tftp-no-options");
-        return await Check("r3.cfg");
+        await FetchAsync("r3.cfg", "--tftp-no-options");
+        return await CheckAsync("r3.cfg");
     case "missing":
-        await Fetch("r9.cfg");
-        return await Check("r9.cfg");
+        await FetchAsync("r9.cfg");
+        return await CheckAsync("r9.cfg");
     case "device-missing":
-        JsonElement deviceRun = await Fetch("r9.cfg");
+        JsonElement deviceRun = await FetchAsync("r9.cfg");
         JsonElement exitCode = deviceRun.GetProperty("exitCode");
         string errorText = deviceRun.GetProperty("standardError").GetProperty("content").GetString()!.Trim();
         Console.WriteLine($"device: exit code {exitCode}, {errorText}");
         return 0;
     default:
-        return await Check("r5.cfg");
+        return await CheckAsync("r5.cfg");
 }
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -91,7 +91,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // The device: curl-mcp's curl tool reads one file over TFTP into got.cfg, as the device's boot loader would.
-async Task<JsonElement> Fetch(string fileName, params string[] tftpOptions)
+async Task<JsonElement> FetchAsync(string fileName, params string[] tftpOptions)
 {
     string[] curlArguments = ["-s", "-S", "-m", "10", "-o", "got.cfg", .. tftpOptions, tftpUrl + fileName];
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
@@ -101,13 +101,13 @@ async Task<JsonElement> Fetch(string fileName, params string[] tftpOptions)
 
 // The check: waits, ten seconds at most in all, for each exchange to end, and reads the packets of each with
 // get_exchanges until one is a read request for the file.
-async Task<int> Check(string fileName)
+async Task<int> CheckAsync(string fileName)
 {
     long afterSequence = 0;
     Stopwatch waited = Stopwatch.StartNew();
     while (waited.Elapsed < TimeSpan.FromSeconds(10))
     {
-        JsonElement? nextEnded = await WaitForNextExchangeToEnd(afterSequence, waited);
+        JsonElement? nextEnded = await WaitForNextExchangeToEndAsync(afterSequence, waited);
         if (nextEnded is not JsonElement ended)
         {
             break;
@@ -115,7 +115,7 @@ async Task<int> Check(string fileName)
 
         afterSequence = ended.GetProperty("sequence").GetInt64();
         long exchangeId = ended.GetProperty("exchange_id").GetInt64();
-        List<Packet> packets = await RecordedPackets(exchangeId);
+        List<Packet> packets = await RecordedPacketsAsync(exchangeId);
         if (RequestedFileName(packets) != fileName)
         {
             continue;
@@ -129,7 +129,7 @@ async Task<int> Check(string fileName)
 }
 
 // The event of the next TFTP exchange to end, or null when none ends within what is left of the ten seconds.
-async Task<JsonElement?> WaitForNextExchangeToEnd(long afterSequence, Stopwatch waited)
+async Task<JsonElement?> WaitForNextExchangeToEndAsync(long afterSequence, Stopwatch waited)
 {
     int millisecondsLeft = Math.Max(1, 10000 - (int)waited.ElapsedMilliseconds);
     CallToolResult result = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
@@ -151,7 +151,7 @@ async Task<JsonElement?> WaitForNextExchangeToEnd(long afterSequence, Stopwatch 
 }
 
 // Every TFTP exchange is binary, so each chunk is a base64 datagram: a two-byte opcode, then its fields.
-async Task<List<Packet>> RecordedPackets(long exchangeId)
+async Task<List<Packet>> RecordedPacketsAsync(long exchangeId)
 {
     CallToolResult recorded = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
     {

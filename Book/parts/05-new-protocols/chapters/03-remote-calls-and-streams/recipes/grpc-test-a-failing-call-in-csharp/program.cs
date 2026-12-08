@@ -33,12 +33,12 @@ await using SurlServer server = await SurlServer.StartAsync(new SurlServerOption
 using var http = new HttpClient();
 string serverRoot = $"http://127.0.0.1:{server.BoundUrl.Port}/";
 
-await CallAndReport("not found", "Echo", [.. EncodeTextField(StatusMessageField, "no such order"), .. EncodeNumberField(StatusCodeField, 5)]);
-await CallAndReport("invalid", "Echo", [.. EncodeTextField(StatusMessageField, "quantity must be positive"), .. EncodeNumberField(StatusCodeField, 3)]);
-await CallAndReport("no message", "Echo", EncodeNumberField(StatusCodeField, 14));
-await CallAndReport("zero", "Echo", [.. EncodeTextField(MessageField, "order 7"), .. EncodeNumberField(StatusCodeField, 0)]);
-await CallAndReport("percent", "Echo", [.. EncodeTextField(StatusMessageField, "disk 100% full"), .. EncodeNumberField(StatusCodeField, 9)]);
-await CallAndReport("out of range", "Echo", [.. EncodeTextField(StatusMessageField, "odd"), .. EncodeNumberField(StatusCodeField, 99)]);
+await CallAndReportAsync("not found", "Echo", [.. EncodeTextField(StatusMessageField, "no such order"), .. EncodeNumberField(StatusCodeField, 5)]);
+await CallAndReportAsync("invalid", "Echo", [.. EncodeTextField(StatusMessageField, "quantity must be positive"), .. EncodeNumberField(StatusCodeField, 3)]);
+await CallAndReportAsync("no message", "Echo", EncodeNumberField(StatusCodeField, 14));
+await CallAndReportAsync("zero", "Echo", [.. EncodeTextField(MessageField, "order 7"), .. EncodeNumberField(StatusCodeField, 0)]);
+await CallAndReportAsync("percent", "Echo", [.. EncodeTextField(StatusMessageField, "disk 100% full"), .. EncodeNumberField(StatusCodeField, 9)]);
+await CallAndReportAsync("out of range", "Echo", [.. EncodeTextField(StatusMessageField, "odd"), .. EncodeNumberField(StatusCodeField, 99)]);
 byte[] failPartWayRequest =
 [
     .. EncodeTextField(MessageField, "s"),
@@ -46,19 +46,19 @@ byte[] failPartWayRequest =
     .. EncodeNumberField(StatusCodeField, 13),
     .. EncodeTextField(StatusMessageField, "boom"),
 ];
-await CallAndReport("part way", "Expand", failPartWayRequest);
-await CallAndReport("server deadline", "Echo", EncodeNumberField(StatusCodeField, 4));
-await GiveUpAfterOneSecond();
+await CallAndReportAsync("part way", "Expand", failPartWayRequest);
+await CallAndReportAsync("server deadline", "Echo", EncodeNumberField(StatusCodeField, 4));
+await GiveUpAfterOneSecondAsync();
 return 0;
 
 // The client's own deadline is not a status: the server holds the reply back and the client stops waiting.
-async Task GiveUpAfterOneSecond()
+async Task GiveUpAfterOneSecondAsync()
 {
     byte[] slowRequest = [.. EncodeTextField(MessageField, "x"), .. EncodeNumberField(DelayField, 3000)];
     try
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(1));
-        await Call("Echo", slowRequest, deadline.Token);
+        await CallAsync("Echo", slowRequest, deadline.Token);
         Console.WriteLine("client gives up: the reply came");
     }
     catch (OperationCanceledException)
@@ -68,9 +68,9 @@ async Task GiveUpAfterOneSecond()
 }
 
 // One call, and what curl would have made of it: the status, its message, the replies, and the exit code.
-async Task CallAndReport(string label, string method, byte[] request)
+async Task CallAndReportAsync(string label, string method, byte[] request)
 {
-    GrpcOutcome outcome = await Call(method, request, CancellationToken.None);
+    GrpcOutcome outcome = await CallAsync(method, request, CancellationToken.None);
     int curlExitCode = outcome.Status == 0 ? 0 : 22;
     string statusName = statusNames[outcome.Status];
     Console.WriteLine($"{label}: status {outcome.Status} ({statusName}), message [{outcome.Message}], replies {outcome.Replies.Count}, curl exit {curlExitCode}");
@@ -78,7 +78,7 @@ async Task CallAndReport(string label, string method, byte[] request)
 
 // A gRPC call is HTTP/2 with prior knowledge, a POST of one length-prefixed message, and the status in the
 // trailers; a call that fails before any reply has them in the headers instead.
-async Task<GrpcOutcome> Call(string method, byte[] message, CancellationToken cancellation)
+async Task<GrpcOutcome> CallAsync(string method, byte[] message, CancellationToken cancellation)
 {
     using var content = new ByteArrayContent(Frame(message))
     {

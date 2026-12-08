@@ -19,8 +19,8 @@ bool areTransfersAllowed = !scenario.StartsWith("refused-by-default");
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // A DNS server on a free port; UDP and TCP share it. --allow-zone-transfer goes in arguments, in surl's own words.
 string[] serverArguments = areTransfersAllowed ? ["--allow-zone-transfer"] : [];
@@ -90,7 +90,7 @@ bool wasToolError = transfer.IsError == true;
 Console.WriteLine($"tool error: {(wasToolError ? "yes" : "no")}");
 return wasToolError ? 1 : 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var hostTransport = new StdioClientTransport(new StdioClientTransportOptions
     {

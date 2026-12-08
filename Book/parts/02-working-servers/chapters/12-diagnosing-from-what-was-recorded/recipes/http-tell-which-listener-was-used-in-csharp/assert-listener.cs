@@ -45,7 +45,7 @@ CurlRequest request = scenario switch
 };
 try
 {
-    await Fetch(request);
+    await FetchAsync(request);
 }
 catch (CurlException refused)
 {
@@ -73,7 +73,7 @@ if (didComeThroughAppListener)
 Console.WriteLine($"FAIL: the fetch came through {exchange.ListenUrl}, not the app listener");
 return 1;
 
-async Task Fetch(CurlRequest request)
+async Task FetchAsync(CurlRequest request)
 {
     await using CurlClient client = CurlClient.Create();
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);

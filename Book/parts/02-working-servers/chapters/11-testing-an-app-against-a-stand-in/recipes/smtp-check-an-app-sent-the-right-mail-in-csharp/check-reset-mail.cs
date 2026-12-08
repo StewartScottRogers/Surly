@@ -30,25 +30,25 @@ string smtpUrl = $"{server.BoundUrls[0]}";
 string imapUrl = $"{server.BoundUrls[1]}";
 
 // The app's three runs: the right mail to ann, a local link to carol, and To: dave sent to bob.
-await Send("ann@example.com", ResetMail("ann@example.com", "https://app.example.com/reset/4f9c2a7e"));
-await Send("carol@example.com", ResetMail("carol@example.com", "http://localhost:5000/reset/9b03d6e1"));
-await Send("bob@example.com", ResetMail("dave@example.com", "https://app.example.com/reset/c71e0a52"));
+await SendAsync("ann@example.com", ResetMail("ann@example.com", "https://app.example.com/reset/4f9c2a7e"));
+await SendAsync("carol@example.com", ResetMail("carol@example.com", "http://localhost:5000/reset/9b03d6e1"));
+await SendAsync("bob@example.com", ResetMail("dave@example.com", "https://app.example.com/reset/c71e0a52"));
 
 // The test. Recipient and subject: the first copy in ann's INBOX, once it is there.
-string annsMail = await Delivered("ann@example.com", TimeSpan.FromSeconds(10));
+string annsMail = await DeliveredAsync("ann@example.com", TimeSpan.FromSeconds(10));
 Console.WriteLine($"ann: {HeaderFields(annsMail, "Delivered-To", "Subject")}");
 Console.WriteLine($"ann's link: {ResetLink(annsMail)}");
-Console.WriteLine($"search in ann's INBOX: {await SearchForTheResetMail("ann@example.com")}");
+Console.WriteLine($"search in ann's INBOX: {await SearchForTheResetMailAsync("ann@example.com")}");
 
 // The local link: delivered, but the search for the right link finds nothing.
-string carolsMail = await Delivered("carol@example.com", TimeSpan.FromSeconds(10));
-Console.WriteLine($"search in carol's INBOX: {await SearchForTheResetMail("carol@example.com")}");
+string carolsMail = await DeliveredAsync("carol@example.com", TimeSpan.FromSeconds(10));
+Console.WriteLine($"search in carol's INBOX: {await SearchForTheResetMailAsync("carol@example.com")}");
 Console.WriteLine($"carol's link: {ResetLink(carolsMail)}");
 
 // The wrong envelope: nothing reaches dave, so a two-second wait ends; bob has the copy.
 try
 {
-    await Delivered("dave@example.com", TimeSpan.FromSeconds(2));
+    await DeliveredAsync("dave@example.com", TimeSpan.FromSeconds(2));
     Console.WriteLine("dave: delivered");
 }
 catch (TimeoutException)
@@ -56,7 +56,7 @@ catch (TimeoutException)
     Console.WriteLine("dave: TimeoutException after 2 s");
 }
 
-string bobsMail = await Delivered("bob@example.com", TimeSpan.FromSeconds(10));
+string bobsMail = await DeliveredAsync("bob@example.com", TimeSpan.FromSeconds(10));
 Console.WriteLine($"bob: {HeaderFields(bobsMail, "Delivered-To", "To")}");
 return 0;
 
@@ -69,7 +69,7 @@ static byte[] ResetMail(string to, string link)
 }
 
 // The app's send through Curl.Api: the envelope recipient is the one that counts.
-async Task Send(string recipient, byte[] message)
+async Task SendAsync(string recipient, byte[] message)
 {
     var request = new CurlRequest(HttpMethod.Put, smtpUrl + "app.example.com")
     {
@@ -83,7 +83,7 @@ async Task Send(string recipient, byte[] message)
 }
 
 // Waits, within the bound, for the first delivery to owner's mailbox, then reads that copy from the store.
-async Task<string> Delivered(string owner, TimeSpan bound)
+async Task<string> DeliveredAsync(string owner, TimeSpan bound)
 {
     var deliveryToOwner = new SurlEventQuery { Kind = SurlEventKind.StoreChanged, Store = StoreKind.Mail, Name = owner };
     await server.WaitForEventAsync(deliveryToOwner, bound);
@@ -105,7 +105,7 @@ static string HeaderFields(string message, params string[] fieldNames)
 static string ResetLink(string message) => Regex.Match(message, @"https?://\S+/reset/[0-9a-f]+").Value;
 
 // Recipient, subject and link in one IMAP SEARCH, as the owner.
-async Task<string> SearchForTheResetMail(string owner)
+async Task<string> SearchForTheResetMailAsync(string owner)
 {
     string password = owner[..owner.IndexOf('@')] + "pass";
     string searchUrl = imapUrl

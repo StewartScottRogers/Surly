@@ -36,29 +36,29 @@ var trustTheServerCertificate = new CurlTlsOptions
 var signingKey = new CurlAuthenticationOptions { UserName = "AKIAIOSFODNN7EXAMPLE", Password = "s3cret" };
 
 // An s3:// URL names the bucket as its host, and ConnectTo sends the connection to the server.
-await Send("pics get", HttpMethod.Get, "s3://pics/sunset.txt");
-await Send("pics list", HttpMethod.Get, "s3://pics/");
-await Send("gallery get", HttpMethod.Get, "s3://gallery/sunset.txt");
-await Send("other get", HttpMethod.Get, "s3://other/o.txt");
-await Send("no bucket", HttpMethod.Get, "s3://videos/sunset.txt");
-await Send("https gallery", HttpMethod.Get, $"{httpsUrl}gallery/sunset.txt");
-await Send("https pics", HttpMethod.Get, $"{httpsUrl}pics/sunset.txt");
+await SendAsync("pics get", HttpMethod.Get, "s3://pics/sunset.txt");
+await SendAsync("pics list", HttpMethod.Get, "s3://pics/");
+await SendAsync("gallery get", HttpMethod.Get, "s3://gallery/sunset.txt");
+await SendAsync("other get", HttpMethod.Get, "s3://other/o.txt");
+await SendAsync("no bucket", HttpMethod.Get, "s3://videos/sunset.txt");
+await SendAsync("https gallery", HttpMethod.Get, $"{httpsUrl}gallery/sunset.txt");
+await SendAsync("https pics", HttpMethod.Get, $"{httpsUrl}pics/sunset.txt");
 
 // A put into the bucket pics writes the file into the folder gallery, read back from the store.
 CurlContent upload = CurlContent.FromStream(new MemoryStream("uploaded\n"u8.ToArray()), 9);
-await Send("pics put", HttpMethod.Put, "s3://pics/up.txt", upload);
+await SendAsync("pics put", HttpMethod.Put, "s3://pics/up.txt", upload);
 SurlFileContents landed = await server.Files.ReadAsync("/gallery/up.txt");
 string landedText = Encoding.UTF8.GetString(landed.Bytes.Span).TrimEnd();
 Console.WriteLine($"folder holds: [{landedText}]");
-await Send("gallery get", HttpMethod.Get, "s3://gallery/up.txt");
+await SendAsync("gallery get", HttpMethod.Get, "s3://gallery/up.txt");
 
-await ShowThatAMissingFolderStopsTheStart();
+await ShowThatAMissingFolderStopsTheStartAsync();
 return 0;
 
 // One request, signed. A listing's body is the keys, one to a line. A refusal throws CurlException.
 // An https:// URL goes to the server as it stands; an s3:// one names a bucket host, so ConnectTo
 // sends it to the s3 listener.
-async Task Send(string label, HttpMethod method, string url, CurlContent? content = null)
+async Task SendAsync(string label, HttpMethod method, string url, CurlContent? content = null)
 {
     bool isHttps = url.StartsWith("https");
     CurlNetworkOptions? network = isHttps
@@ -87,7 +87,7 @@ async Task Send(string label, HttpMethod method, string url, CurlContent? conten
 }
 
 // A bucket mapped onto a folder that is not on disk stops the start. DataDirectory is --directory.
-async Task ShowThatAMissingFolderStopsTheStart()
+async Task ShowThatAMissingFolderStopsTheStartAsync()
 {
     var optionsWithAMissingFolder = new SurlServerOptions
     {

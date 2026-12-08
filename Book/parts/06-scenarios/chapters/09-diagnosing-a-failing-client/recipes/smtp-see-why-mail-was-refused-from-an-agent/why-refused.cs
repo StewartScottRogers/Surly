@@ -42,17 +42,17 @@ string smtpUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 long lastSequence = 0;
 
 // The failure as the app's owner meets it: a quiet send that fails, and an empty mailbox.
-JsonElement quietSend = await SendAsTheApp(["-s"], "ann@example.org");
+JsonElement quietSend = await SendAsTheAppAsync(["-s"], "ann@example.org");
 Console.WriteLine($"app, to ann@example.org: curl exit {quietSend.GetProperty("exitCode")}, standardError \"{StandardError(quietSend)}\"");
-Console.WriteLine($"ann's INBOX holds {await CountInboxMessages("ann@example.com")}");
-Console.WriteLine($"refused: {await DescribeRefusals()}");
-JsonElement loudSend = await SendAsTheApp(["-s", "-S"], "ann@example.org");
+Console.WriteLine($"ann's INBOX holds {await CountInboxMessagesAsync("ann@example.com")}");
+Console.WriteLine($"refused: {await DescribeRefusalsAsync()}");
+JsonElement loudSend = await SendAsTheAppAsync(["-s", "-S"], "ann@example.org");
 Console.WriteLine($"with -S: curl exit {loudSend.GetProperty("exitCode")}, {StandardError(loudSend)}");
-await DescribeRefusals();
+await DescribeRefusalsAsync();
 
 // The fix, and the report arriving: delivery is asynchronous, so wait for its event first.
-JsonElement fixedSend = await SendAsTheApp(["-s", "-S", "-w", "%{response_code}"], "ann@example.com");
-Console.WriteLine($"app, to ann@example.com: {StandardOutput(fixedSend)}; {await DescribeRefusals()}");
+JsonElement fixedSend = await SendAsTheAppAsync(["-s", "-S", "-w", "%{response_code}"], "ann@example.com");
+Console.WriteLine($"app, to ann@example.com: {StandardOutput(fixedSend)}; {await DescribeRefusalsAsync()}");
 CallToolResult delivered = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
 {
     ["server_id"] = serverId,
@@ -62,22 +62,22 @@ CallToolResult delivered = await surl.CallToolAsync("wait_for_event", new Dictio
     ["timeout_ms"] = 10000,
 });
 bool wasDeliveryEventSeen = delivered.StructuredContent!.Value.TryGetProperty("event", out _);
-Console.WriteLine($"delivered event: {wasDeliveryEventSeen}; ann's INBOX holds {await CountInboxMessages("ann@example.com")}");
+Console.WriteLine($"delivered event: {wasDeliveryEventSeen}; ann's INBOX holds {await CountInboxMessagesAsync("ann@example.com")}");
 
 // The other ways a send fails.
-await SendAsTheApp(["-s"], "ann@example.com", login: null);
-Console.WriteLine($"no login: {await DescribeRefusals()}");
-await SendAsTheApp(["-s"], "ann@example.com", login: "app@example.com:wrongpass");
-Console.WriteLine($"wrong password: {await DescribeRefusals()}");
-JsonElement refusedLogin = await FindLastLoginJudgement("app@example.com");
+await SendAsTheAppAsync(["-s"], "ann@example.com", login: null);
+Console.WriteLine($"no login: {await DescribeRefusalsAsync()}");
+await SendAsTheAppAsync(["-s"], "ann@example.com", login: "app@example.com:wrongpass");
+Console.WriteLine($"wrong password: {await DescribeRefusalsAsync()}");
+JsonElement refusedLogin = await FindLastLoginJudgementAsync("app@example.com");
 Console.WriteLine($"login_judged: {refusedLogin.GetProperty("account").GetString()} {refusedLogin.GetProperty("mechanism").GetString()} is_accepted {refusedLogin.GetProperty("is_accepted")}");
-JsonElement sendToFullMailbox = await SendAsTheApp(["-s", "-S"], "ops@example.com");
-Console.WriteLine($"to a full mailbox: {await DescribeRefusals()}");
+JsonElement sendToFullMailbox = await SendAsTheAppAsync(["-s", "-S"], "ops@example.com");
+Console.WriteLine($"to a full mailbox: {await DescribeRefusalsAsync()}");
 Console.WriteLine($"curl said: exit {sendToFullMailbox.GetProperty("exitCode")}, {StandardError(sendToFullMailbox)}");
 return 0;
 
 // The app: curl's send through the curl tool, quiet as an app runs it.
-async Task<JsonElement> SendAsTheApp(string[] quietnessOptions, string recipient, string? login = "app@example.com:apppass")
+async Task<JsonElement> SendAsTheAppAsync(string[] quietnessOptions, string recipient, string? login = "app@example.com:apppass")
 {
     var arguments = new List<string>(quietnessOptions);
     if (login is not null)
@@ -93,9 +93,9 @@ async Task<JsonElement> SendAsTheApp(string[] quietnessOptions, string recipient
 
 // The diagnosis: wait (at most 10 s) until surl has ended the exchange, then each reply of 4xx or 5xx
 // in the last SMTP exchange, with the line the client sent just before it.
-async Task<string> DescribeRefusals()
+async Task<string> DescribeRefusalsAsync()
 {
-    await WaitForExchangeToEnd();
+    await WaitForExchangeToEndAsync();
     CallToolResult recorded = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
     {
         ["server_id"] = serverId,
@@ -107,7 +107,7 @@ async Task<string> DescribeRefusals()
     return refusals.Count == 0 ? "no refusal" : string.Join("; ", refusals);
 }
 
-async Task WaitForExchangeToEnd()
+async Task WaitForExchangeToEndAsync()
 {
     CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
     {
@@ -144,7 +144,7 @@ static List<string> FindRefusals(JsonElement exchange)
     return refusals;
 }
 
-async Task<JsonElement> FindLastLoginJudgement(string account)
+async Task<JsonElement> FindLastLoginJudgementAsync(string account)
 {
     CallToolResult judged = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
@@ -155,7 +155,7 @@ async Task<JsonElement> FindLastLoginJudgement(string account)
     return judged.StructuredContent!.Value.GetProperty("events").EnumerateArray().Last();
 }
 
-async Task<int> CountInboxMessages(string owner)
+async Task<int> CountInboxMessagesAsync(string owner)
 {
     CallToolResult mailboxes = await surl.CallToolAsync("list_mailboxes", new Dictionary<string, object?> { ["server_id"] = serverId, ["owner"] = owner });
     JsonElement inbox = mailboxes.StructuredContent!.Value

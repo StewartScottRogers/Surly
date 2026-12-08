@@ -45,19 +45,19 @@ string serverId = startedServer.GetProperty("server_id").GetString()!;
 string smtpUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 long lastSequence = 0;
 
-await ExplainWhatHappenedToSend("the report with its job log, to ann", "report-with-log.eml", ["ann@example.com"]);
-await ExplainWhatHappenedToSend("the report, to ann and bob", "report.eml", ["ann@example.com", "bob@example.org"], ["--mail-rcpt-allowfails"]);
-await ExplainWhatHappenedToSend("the report, to carol", "report.eml", ["carol@example.com"]);
+await ExplainWhatHappenedToSendAsync("the report with its job log, to ann", "report-with-log.eml", ["ann@example.com"]);
+await ExplainWhatHappenedToSendAsync("the report, to ann and bob", "report.eml", ["ann@example.com", "bob@example.org"], ["--mail-rcpt-allowfails"]);
+await ExplainWhatHappenedToSendAsync("the report, to carol", "report.eml", ["carol@example.com"]);
 return 0;
 
-async Task ExplainWhatHappenedToSend(string sendDescription, string messageFile, string[] recipients, string[]? extraArguments = null)
+async Task ExplainWhatHappenedToSendAsync(string sendDescription, string messageFile, string[] recipients, string[]? extraArguments = null)
 {
-    JsonElement curlAnswer = await SendAsTheAppDoes(messageFile, recipients, extraArguments ?? []);
+    JsonElement curlAnswer = await SendAsTheAppDoesAsync(messageFile, recipients, extraArguments ?? []);
     string standardError = curlAnswer.GetProperty("standardError").GetProperty("content").GetString()!.Trim();
     Console.WriteLine($"{sendDescription}: curl exit {curlAnswer.GetProperty("exitCode")}, standardError \"{standardError}\"");
 
     long sequenceBeforeExchangeEnded = lastSequence;
-    List<(string Sent, string Reply)> commandsAndReplies = await ReadEndedExchange();
+    List<(string Sent, string Reply)> commandsAndReplies = await ReadEndedExchangeAsync();
 
     ReportRefusals(commandsAndReplies, messageFile);
 
@@ -75,12 +75,12 @@ async Task ExplainWhatHappenedToSend(string sendDescription, string messageFile,
         .ToList();
     foreach (string recipient in acceptedRecipients)
     {
-        await ReportDelivery(recipient, sequenceBeforeExchangeEnded);
+        await ReportDeliveryAsync(recipient, sequenceBeforeExchangeEnded);
     }
 }
 
 // The app's send, quiet as an app runs it.
-async Task<JsonElement> SendAsTheAppDoes(string messageFile, string[] recipients, string[] extraArguments)
+async Task<JsonElement> SendAsTheAppDoesAsync(string messageFile, string[] recipients, string[] extraArguments)
 {
     var arguments = new List<string> { "-s", "-m", "10", "-u", "app@example.com:apppass", "--mail-from", "app@example.com" };
     foreach (string recipient in recipients)
@@ -96,7 +96,7 @@ async Task<JsonElement> SendAsTheAppDoes(string messageFile, string[] recipients
 }
 
 // Wait, at most 10 s, until surl has ended the exchange; then read it as each reply with the line the client sent just before it.
-async Task<List<(string Sent, string Reply)>> ReadEndedExchange()
+async Task<List<(string Sent, string Reply)>> ReadEndedExchangeAsync()
 {
     CallToolResult ended = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
     {
@@ -166,7 +166,7 @@ static void ReportRefusals(List<(string Sent, string Reply)> commandsAndReplies,
 }
 
 // Was the mail delivered to a recipient the server accepted with 250? Wait at most 5 s for it.
-async Task ReportDelivery(string recipient, long afterSequence)
+async Task ReportDeliveryAsync(string recipient, long afterSequence)
 {
     CallToolResult delivered = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
     {

@@ -16,8 +16,8 @@ string[] algorithmArguments = AlgorithmArgumentsFor(scenario);
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it, and the key files lie in it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 string[] serverArguments = ["--hostkey", "host_key", "--authorized-keys", "alice:client_key.pub", .. algorithmArguments];
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -38,9 +38,9 @@ JsonElement startedServer = started.StructuredContent!.Value;
 string serverId = startedServer.GetProperty("server_id").GetString()!;
 string fileUrl = startedServer.GetProperty("bound_urls")[0].GetString()! + "hello.txt";
 
-string fetchedText = await FetchFile(fileUrl);
+string fetchedText = await FetchFileAsync(fileUrl);
 
-byte[] bytesTheServerSent = await BytesTheServerSent(serverId);
+byte[] bytesTheServerSent = await BytesTheServerSentAsync(serverId);
 List<string[]> nameLists = ReadKeyExchangeNameLists(bytesTheServerSent);
 string[] ciphers = nameLists[2];
 string[] macs = nameLists[4];
@@ -63,7 +63,7 @@ string[] AlgorithmArgumentsFor(string scenarioName)
     };
 }
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -84,7 +84,7 @@ string SurlRefusalLine(CallToolResult refusal)
 }
 
 // curl-mcp's curl tool logs in with the client key; -k skips the host key check.
-async Task<string> FetchFile(string url)
+async Task<string> FetchFileAsync(string url)
 {
     CallToolResult fetched = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
@@ -96,7 +96,7 @@ async Task<string> FetchFile(string url)
 }
 
 // get_exchanges: the server's key exchange message follows its version line, in the first sent chunks.
-async Task<byte[]> BytesTheServerSent(string recordedServerId)
+async Task<byte[]> BytesTheServerSentAsync(string recordedServerId)
 {
     CallToolResult recorded = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = recordedServerId });
     JsonElement firstExchange = recorded.StructuredContent!.Value.GetProperty("exchanges")[0];

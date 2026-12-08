@@ -27,41 +27,41 @@ await using CurlClient client = CurlClient.Create();
 switch (scenario)
 {
     case "fetch":
-        await ShowSignedFetch();
+        await ShowSignedFetchAsync();
         break;
     case "wrong":
-        Console.WriteLine(StatusLine(await Send("hello.txt", Signed("AKIAEXAMPLE", "wrong"))));
+        Console.WriteLine(StatusLine(await SendAsync("hello.txt", Signed("AKIAEXAMPLE", "wrong"))));
         break;
     case "unknown":
-        Console.WriteLine(StatusLine(await Send("hello.txt", Signed("NOBODY", "topsecret"))));
+        Console.WriteLine(StatusLine(await SendAsync("hello.txt", Signed("NOBODY", "topsecret"))));
         break;
     case "unsigned":
-        await ShowUnsignedRequest();
+        await ShowUnsignedRequestAsync();
         break;
     case "password":
-        await ShowPasswordLogins();
+        await ShowPasswordLoginsAsync();
         break;
     case "scope":
-        Console.WriteLine(StatusLine(await Send("hello.txt", Signed("AKIAEXAMPLE", "topsecret", "aws:amz:eu-west-1:ec2"))));
+        Console.WriteLine(StatusLine(await SendAsync("hello.txt", Signed("AKIAEXAMPLE", "topsecret", "aws:amz:eu-west-1:ec2"))));
         break;
     case "missing":
-        Console.WriteLine(StatusLine(await Send("missing.txt", Signed("AKIAEXAMPLE", "topsecret"))));
+        Console.WriteLine(StatusLine(await SendAsync("missing.txt", Signed("AKIAEXAMPLE", "topsecret"))));
         break;
     case "events":
-        await ShowLoginEvents();
+        await ShowLoginEventsAsync();
         break;
     case "default":
-        Console.WriteLine(StatusLine(await Send("hello.txt", Signed("AKIAEXAMPLE", "topsecret"))));
+        Console.WriteLine(StatusLine(await SendAsync("hello.txt", Signed("AKIAEXAMPLE", "topsecret"))));
         break;
     case "default-wrong":
-        await ShowWrongSecretWithOtherLoginsOffered();
+        await ShowWrongSecretWithOtherLoginsOfferedAsync();
         break;
 }
 
 return 0;
 
 // One request, signed or logged in as given; the answer is the response and its body as text.
-async Task<(CurlResponse Response, string BodyText)> SendAndRead(string path, CurlAuthenticationOptions? login)
+async Task<(CurlResponse Response, string BodyText)> SendAndReadAsync(string path, CurlAuthenticationOptions? login)
 {
     var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{path}") { Authentication = login };
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);
@@ -70,9 +70,9 @@ async Task<(CurlResponse Response, string BodyText)> SendAndRead(string path, Cu
     return (response, bodyText);
 }
 
-async Task<CurlResponse> Send(string path, CurlAuthenticationOptions? login)
+async Task<CurlResponse> SendAsync(string path, CurlAuthenticationOptions? login)
 {
-    (CurlResponse response, _) = await SendAndRead(path, login);
+    (CurlResponse response, _) = await SendAndReadAsync(path, login);
     return response;
 }
 
@@ -93,36 +93,36 @@ static IEnumerable<string> Challenges(CurlResponse response)
         .Select(header => header.Value);
 }
 
-async Task ShowSignedFetch()
+async Task ShowSignedFetchAsync()
 {
-    (CurlResponse response, string bodyText) = await SendAndRead("hello.txt", Signed("AKIAEXAMPLE", "topsecret"));
+    (CurlResponse response, string bodyText) = await SendAndReadAsync("hello.txt", Signed("AKIAEXAMPLE", "topsecret"));
     Console.WriteLine(StatusLine(response));
     Console.Write(bodyText);
 }
 
-async Task ShowUnsignedRequest()
+async Task ShowUnsignedRequestAsync()
 {
-    CurlResponse response = await Send("hello.txt", null);
+    CurlResponse response = await SendAsync("hello.txt", null);
     int challengeCount = Challenges(response).Count();
     Console.WriteLine($"{StatusLine(response)}; challenges: {challengeCount}");
 }
 
 // The right secret sent as a password, with Basic and then with Digest.
-async Task ShowPasswordLogins()
+async Task ShowPasswordLoginsAsync()
 {
     HttpAuthenticationMethods[] passwordMethods = [HttpAuthenticationMethods.Basic, HttpAuthenticationMethods.Digest];
     foreach (HttpAuthenticationMethods method in passwordMethods)
     {
         var login = new CurlAuthenticationOptions { UserName = "AKIAEXAMPLE", Password = "topsecret", HttpAuthentication = method };
-        CurlResponse response = await Send("hello.txt", login);
+        CurlResponse response = await SendAsync("hello.txt", login);
         Console.WriteLine($"{method}: {StatusLine(response)}");
     }
 }
 
-async Task ShowLoginEvents()
+async Task ShowLoginEventsAsync()
 {
-    await Send("hello.txt", Signed("AKIAEXAMPLE", "topsecret"));
-    await Send("hello.txt", Signed("AKIAEXAMPLE", "wrong"));
+    await SendAsync("hello.txt", Signed("AKIAEXAMPLE", "topsecret"));
+    await SendAsync("hello.txt", Signed("AKIAEXAMPLE", "wrong"));
 
     IEnumerable<LoginJudgedEvent> loginEvents = server
         .FindEvents(new SurlEventQuery { Kind = SurlEventKind.LoginJudged })
@@ -134,9 +134,9 @@ async Task ShowLoginEvents()
     }
 }
 
-async Task ShowWrongSecretWithOtherLoginsOffered()
+async Task ShowWrongSecretWithOtherLoginsOfferedAsync()
 {
-    CurlResponse response = await Send("hello.txt", Signed("AKIAEXAMPLE", "wrong"));
+    CurlResponse response = await SendAsync("hello.txt", Signed("AKIAEXAMPLE", "wrong"));
     bool hasDigestChallenge = Challenges(response).Any(challenge => challenge.StartsWith("Digest"));
     Console.WriteLine($"{StatusLine(response)}; Digest challenge: {hasDigestChallenge}");
 }

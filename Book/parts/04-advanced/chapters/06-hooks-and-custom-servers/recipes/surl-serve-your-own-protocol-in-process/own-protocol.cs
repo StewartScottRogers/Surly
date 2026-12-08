@@ -54,62 +54,62 @@ await using (server)
     switch (scenario)
     {
         case "session":
-            await ShowWhatTheServerRecorded(server);
+            await ShowWhatTheServerRecordedAsync(server);
             break;
         case "events":
-            await ShowTheExchangeEndedEvent(server);
+            await ShowTheExchangeEndedEventAsync(server);
             break;
         case "fault":
-            await ShowTheFirstSessionDropped(server);
+            await ShowTheFirstSessionDroppedAsync(server);
             break;
         case "limit":
-            Console.Write(await RunSession(server, "short line\r\nthis line is longer than sixteen bytes\r\nQUIT\r\n"));
+            Console.Write(await RunSessionAsync(server, "short line\r\nthis line is longer than sixteen bytes\r\nQUIT\r\n"));
             break;
         case "idle":
-            await ShowASilentClientTimedOut(server);
+            await ShowASilentClientTimedOutAsync(server);
             break;
     }
 }
 
 return 0;
 
-static async Task ShowWhatTheServerRecorded(SurlServer server)
+static async Task ShowWhatTheServerRecordedAsync(SurlServer server)
 {
-    await RunOneSessionUntilItEnds(server);
+    await RunOneSessionUntilItEndsAsync(server);
     SurlExchangeRecord record = server.Exchanges.Single();
     Console.WriteLine($"recorded {record.Scheme} exchange: client sent {ShowLineEndings(record.Received)}, server sent {ShowLineEndings(record.Sent)}");
 }
 
-static async Task ShowTheExchangeEndedEvent(SurlServer server)
+static async Task ShowTheExchangeEndedEventAsync(SurlServer server)
 {
-    ExchangeEndedEvent ended = await RunOneSessionUntilItEnds(server);
+    ExchangeEndedEvent ended = await RunOneSessionUntilItEndsAsync(server);
     Console.WriteLine($"exchange {ended.ExchangeId} ended: {ended.ReceivedByteCount} bytes received, {ended.SentByteCount} sent");
 }
 
-static async Task ShowTheFirstSessionDropped(SurlServer server)
+static async Task ShowTheFirstSessionDroppedAsync(SurlServer server)
 {
-    string firstReply = await RunSession(server, "hello\r\nQUIT\r\n");
+    string firstReply = await RunSessionAsync(server, "hello\r\nQUIT\r\n");
     Console.WriteLine($"first session: {DescribeReply(firstReply)}");
-    Console.Write($"second session: {await RunSession(server, "hello\r\nQUIT\r\n")}");
+    Console.Write($"second session: {await RunSessionAsync(server, "hello\r\nQUIT\r\n")}");
 }
 
-static async Task ShowASilentClientTimedOut(SurlServer server)
+static async Task ShowASilentClientTimedOutAsync(SurlServer server)
 {
-    string lateReply = await RunSession(server, "hello\r\nQUIT\r\n", silenceBeforeSending: TimeSpan.FromSeconds(3));
+    string lateReply = await RunSessionAsync(server, "hello\r\nQUIT\r\n", silenceBeforeSending: TimeSpan.FromSeconds(3));
     Console.WriteLine($"after 3 s of silence: {DescribeReply(lateReply)}");
 }
 
 // The session's ExchangeEnded event comes once the server has finished recording it.
-static async Task<ExchangeEndedEvent> RunOneSessionUntilItEnds(SurlServer server)
+static async Task<ExchangeEndedEvent> RunOneSessionUntilItEndsAsync(SurlServer server)
 {
-    Console.Write(await RunSession(server, "hello\r\nQUIT\r\n"));
+    Console.Write(await RunSessionAsync(server, "hello\r\nQUIT\r\n"));
     var echoExchangeEnded = new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded, Scheme = "echo" };
     SurlEvent ended = await server.WaitForEventAsync(echoExchangeEnded, TimeSpan.FromSeconds(10), CancellationToken.None);
     return (ExchangeEndedEvent)ended;
 }
 
 // One client session: connect, optionally say nothing for a while, send text, read until the server closes.
-static async Task<string> RunSession(SurlServer server, string text, TimeSpan silenceBeforeSending = default)
+static async Task<string> RunSessionAsync(SurlServer server, string text, TimeSpan silenceBeforeSending = default)
 {
     using var client = new TcpClient();
     await client.ConnectAsync("127.0.0.1", server.BoundUrl.Port);
@@ -156,7 +156,7 @@ sealed class EchoServer : IConnectionProtocolServer
         int bytesRead;
         while ((bytesRead = await connection.ReadAsync(buffer, context.CancellationToken)) > 0)
         {
-            bool isSessionOver = await AnswerEachCompleteLine(buffer[..bytesRead], lineSoFar, connection, context);
+            bool isSessionOver = await AnswerEachCompleteLineAsync(buffer[..bytesRead], lineSoFar, connection, context);
             if (isSessionOver)
             {
                 return;
@@ -165,7 +165,7 @@ sealed class EchoServer : IConnectionProtocolServer
     }
 
     // A line is kept across reads until its line ending arrives. Returns true once the session is over.
-    static async Task<bool> AnswerEachCompleteLine(byte[] bytes, List<byte> lineSoFar, IConnection connection, ExchangeContext context)
+    static async Task<bool> AnswerEachCompleteLineAsync(byte[] bytes, List<byte> lineSoFar, IConnection connection, ExchangeContext context)
     {
         foreach (byte nextByte in bytes)
         {
@@ -173,7 +173,7 @@ sealed class EchoServer : IConnectionProtocolServer
             bool isLineTooLong = lineSoFar.Count > context.Limits.MaxLineBytes;
             if (isLineTooLong)
             {
-                await SendLine("ERR line too long", connection, context);
+                await SendLineAsync("ERR line too long", connection, context);
                 return true;
             }
 
@@ -187,17 +187,17 @@ sealed class EchoServer : IConnectionProtocolServer
             lineSoFar.Clear();
             if (line == "QUIT")
             {
-                await SendLine("BYE", connection, context);
+                await SendLineAsync("BYE", connection, context);
                 return true;
             }
 
-            await SendLine(line, connection, context);
+            await SendLineAsync(line, connection, context);
         }
 
         return false;
     }
 
-    static async Task SendLine(string text, IConnection connection, ExchangeContext context)
+    static async Task SendLineAsync(string text, IConnection connection, ExchangeContext context)
     {
         byte[] lineWithEnding = Encoding.ASCII.GetBytes(text + "\r\n");
         await connection.WriteAsync(lineWithEnding, context.CancellationToken);

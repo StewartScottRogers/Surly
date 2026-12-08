@@ -15,8 +15,8 @@ string mode = args.Length > 0 ? args[0] : "rotate";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // One surl: an origin serving a file, and a proxy beside it with one proxy account.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -34,42 +34,42 @@ string proxyUrl = boundUrls[1].GetString()!;
 switch (mode)
 {
     case "last":
-        await RemoveTheOnlyProxyAccount();
+        await RemoveTheOnlyProxyAccountAsync();
         return 0;
     case "not-an-origin-account":
-        await AddAnOriginAccountInstead();
+        await AddAnOriginAccountInsteadAsync();
         return 0;
 }
 
 // 1. The new password goes on a second proxy account, beside the old one.
-Console.WriteLine($"add_proxy_account app-v2: {await CallAccountTool("add_proxy_account", "app-v2", "new-secret")}");
-Console.WriteLine($"app-v1: {await FetchThroughTheProxy("app-v1:old-secret")}");
-Console.WriteLine($"app-v2: {await FetchThroughTheProxy("app-v2:new-secret")}");
+Console.WriteLine($"add_proxy_account app-v2: {await CallAccountToolAsync("add_proxy_account", "app-v2", "new-secret")}");
+Console.WriteLine($"app-v1: {await FetchThroughTheProxyAsync("app-v1:old-secret")}");
+Console.WriteLine($"app-v2: {await FetchThroughTheProxyAsync("app-v2:new-secret")}");
 
 // 2. The client has moved; the old account goes.
-Console.WriteLine($"remove_proxy_account app-v1: {await CallAccountTool("remove_proxy_account", "app-v1")}");
-Console.WriteLine($"app-v1: {await FetchThroughTheProxy("app-v1:old-secret")}");
-Console.WriteLine($"app-v2: {await FetchThroughTheProxy("app-v2:new-secret")}");
+Console.WriteLine($"remove_proxy_account app-v1: {await CallAccountToolAsync("remove_proxy_account", "app-v1")}");
+Console.WriteLine($"app-v1: {await FetchThroughTheProxyAsync("app-v1:old-secret")}");
+Console.WriteLine($"app-v2: {await FetchThroughTheProxyAsync("app-v2:new-secret")}");
 
 // 3. What the proxy judged for the old account, in order.
-await PrintOldAccountLogins();
+await PrintOldAccountLoginsAsync();
 return 0;
 
-async Task RemoveTheOnlyProxyAccount()
+async Task RemoveTheOnlyProxyAccountAsync()
 {
-    Console.WriteLine($"remove_proxy_account app-v1: {await CallAccountTool("remove_proxy_account", "app-v1")}");
-    Console.WriteLine($"no proxy login: {await FetchThroughTheProxy(login: null)}");
-    Console.WriteLine($"app-v1: {await FetchThroughTheProxy("app-v1:old-secret")}");
+    Console.WriteLine($"remove_proxy_account app-v1: {await CallAccountToolAsync("remove_proxy_account", "app-v1")}");
+    Console.WriteLine($"no proxy login: {await FetchThroughTheProxyAsync(login: null)}");
+    Console.WriteLine($"app-v1: {await FetchThroughTheProxyAsync("app-v1:old-secret")}");
 }
 
 // An origin account is not a proxy account: the proxy still refuses it.
-async Task AddAnOriginAccountInstead()
+async Task AddAnOriginAccountInsteadAsync()
 {
-    Console.WriteLine($"add_account app-v2: {await CallAccountTool("add_account", "app-v2", "new-secret")}");
-    Console.WriteLine($"app-v2: {await FetchThroughTheProxy("app-v2:new-secret")}");
+    Console.WriteLine($"add_account app-v2: {await CallAccountToolAsync("add_account", "app-v2", "new-secret")}");
+    Console.WriteLine($"app-v2: {await FetchThroughTheProxyAsync("app-v2:new-secret")}");
 }
 
-async Task PrintOldAccountLogins()
+async Task PrintOldAccountLoginsAsync()
 {
     CallToolResult found = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
@@ -86,7 +86,7 @@ async Task PrintOldAccountLogins()
 }
 
 // surl-mcp's account tools: the structured answer, or the tool error's text.
-async Task<string> CallAccountTool(string toolName, string user, string? password = null)
+async Task<string> CallAccountToolAsync(string toolName, string user, string? password = null)
 {
     var toolArguments = new Dictionary<string, object?> { ["server_id"] = serverId, ["user"] = user };
     if (password is not null)
@@ -105,7 +105,7 @@ async Task<string> CallAccountTool(string toolName, string user, string? passwor
 
 // The client: curl-mcp's curl tool, a GET for the origin's file through the proxy, logging in to
 // the proxy with Digest; the status code.
-async Task<string> FetchThroughTheProxy(string? login)
+async Task<string> FetchThroughTheProxyAsync(string? login)
 {
     string[] proxyLoginArguments = login is null ? [] : ["--proxy-digest", "-U", login];
     string[] curlArguments = ["-s", "-o", "hello.out", "-w", "%{http_code}", "-x", proxyUrl, .. proxyLoginArguments, originFileUrl];
@@ -117,7 +117,7 @@ async Task<string> FetchThroughTheProxy(string? login)
     return answer.RootElement.GetProperty("standardOutput").GetProperty("content").GetString()!;
 }
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {

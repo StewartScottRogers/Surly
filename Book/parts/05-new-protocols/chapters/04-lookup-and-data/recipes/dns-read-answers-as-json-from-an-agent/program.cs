@@ -20,8 +20,8 @@ string scenario = args.Length > 0 ? args[0] : "lookup";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // A DNS server on a free port; UDP and TCP share it. In no-dns-listener it is an HTTP server instead.
 bool hasDnsListener = scenario != "no-dns-listener";
@@ -51,39 +51,39 @@ CallToolResult lastResult = new();
 bool shouldSeedZone = scenario != "no-zone";
 if (shouldSeedZone)
 {
-    await SeedZone();
+    await SeedZoneAsync();
 }
 
 switch (scenario)
 {
     case "lookup":
-        await Lookup("example.test", "MX");
-        await Lookup("example.test", "TXT");
-        await Lookup("example.test", "AAAA");
+        await LookupAsync("example.test", "MX");
+        await LookupAsync("example.test", "TXT");
+        await LookupAsync("example.test", "AAAA");
         break;
     case "outside-the-zone":
-        await Lookup("nope.invalid", "A");
+        await LookupAsync("nope.invalid", "A");
         break;
     case "no-such-type":
-        await Lookup("example.test", "SRV");
+        await LookupAsync("example.test", "SRV");
         break;
     case "no-zone":
-        await Lookup("example.test", "MX");
+        await LookupAsync("example.test", "MX");
         break;
     case "tcp":
-        await Lookup("example.test", "AAAA", "--dns-transport", "tcp");
+        await LookupAsync("example.test", "AAAA", "--dns-transport", "tcp");
         break;
     case "read-zone":
-        await ReadZones();
+        await ReadZonesAsync();
         break;
     case "second-zone":
-        await SeedSecondZone();
+        await SeedSecondZoneAsync();
         break;
     case "no-dns-listener":
         Console.WriteLine($"add_dns_zone: error: {TextOf(lastResult)}");
         break;
     case "transfer":
-        await LookupWithTransfer();
+        await LookupWithTransferAsync();
         break;
     default:
         Console.Error.WriteLine($"unknown case {scenario}");
@@ -94,7 +94,7 @@ bool wasToolError = lastResult.IsError == true;
 Console.WriteLine($"tool error: {(wasToolError ? "yes" : "no")}");
 return wasToolError ? 1 : 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -106,7 +106,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // add_dns_zone adds a zone, from zone-file text, to the running server.
-async Task<CallToolResult> AddZone()
+async Task<CallToolResult> AddZoneAsync()
 {
     return await surl.CallToolAsync("add_dns_zone", new Dictionary<string, object?>
     {
@@ -116,9 +116,9 @@ async Task<CallToolResult> AddZone()
     });
 }
 
-async Task SeedZone()
+async Task SeedZoneAsync()
 {
-    lastResult = await AddZone();
+    lastResult = await AddZoneAsync();
     if (lastResult.IsError == true)
     {
         return;
@@ -128,14 +128,14 @@ async Task SeedZone()
     Console.WriteLine($"add_dns_zone: {apex}");
 }
 
-async Task SeedSecondZone()
+async Task SeedSecondZoneAsync()
 {
-    lastResult = await AddZone();
+    lastResult = await AddZoneAsync();
     Console.WriteLine($"add_dns_zone again: error: {TextOf(lastResult)}");
 }
 
 // read_zone with no apex lists the zones; with one it answers the zone as master-file text.
-async Task ReadZones()
+async Task ReadZonesAsync()
 {
     lastResult = await surl.CallToolAsync("read_zone", new Dictionary<string, object?>
     {
@@ -162,7 +162,7 @@ async Task ReadZones()
 }
 
 // The curl tool runs curl's own arguments: --dns-json asks for the answer as one line of JSON.
-async Task Lookup(string name, string type, params string[] extraArguments)
+async Task LookupAsync(string name, string type, params string[] extraArguments)
 {
     string[] curlArguments = ["-s", "--dns-json", .. extraArguments, $"{dnsUrl}{name}?type={type}"];
     lastResult = await curl.CallToolAsync("curl", new Dictionary<string, object?>
@@ -188,7 +188,7 @@ async Task Lookup(string name, string type, params string[] extraArguments)
 }
 
 // transfer takes a URL and no switches, so a dns URL comes back as dig-like text.
-async Task LookupWithTransfer()
+async Task LookupWithTransferAsync()
 {
     lastResult = await curl.CallToolAsync("transfer", new Dictionary<string, object?>
     {

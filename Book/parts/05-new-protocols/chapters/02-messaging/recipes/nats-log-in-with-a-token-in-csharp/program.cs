@@ -41,7 +41,7 @@ var trustedCertificate = new CurlTlsPeerOptions { CertificateAuthorityFile = "se
 await using CurlClient trustingClient = CurlClient.Create(new CurlClientOptions { Tls = new CurlTlsOptions { Origin = trustedCertificate } });
 await using CurlClient bareClient = CurlClient.Create();
 
-await PublishForCase();
+await PublishForCaseAsync();
 
 if (!shouldReadTheLog)
 {
@@ -81,42 +81,42 @@ SurlServerOptions ServerOptions()
     return serverOptions;
 }
 
-async Task PublishForCase()
+async Task PublishForCaseAsync()
 {
     switch (caseName)
     {
         case "clear":
         case "clear-log":
-            await Publish(bareClient, serverUrl, Token);
+            await PublishAsync(bareClient, serverUrl, Token);
             break;
         case "loose":
         case "loose-log":
-            await Publish(bareClient, serverUrl, WrongToken);
+            await PublishAsync(bareClient, serverUrl, WrongToken);
             break;
         case "loose-right":
-            await Publish(bareClient, serverUrl, Token);
+            await PublishAsync(bareClient, serverUrl, Token);
             break;
         case "tls-wrong":
-            await Publish(trustingClient, serverUrl, WrongToken);
+            await PublishAsync(trustingClient, serverUrl, WrongToken);
             break;
         case "tls-none":
-            await Publish(trustingClient, serverUrl, null);
+            await PublishAsync(trustingClient, serverUrl, null);
             break;
         case "untrusted":
-            await Publish(bareClient, serverUrl, Token);
+            await PublishAsync(bareClient, serverUrl, Token);
             break;
         case "wrong-scheme":
-            await Publish(trustingClient, serverUrl.Replace("natss://", "nats://"), Token);
+            await PublishAsync(trustingClient, serverUrl.Replace("natss://", "nats://"), Token);
             break;
         case "masked":
-            await Publish(trustingClient, serverUrl, WrongToken);
+            await PublishAsync(trustingClient, serverUrl, WrongToken);
             break;
         case "not-in-log":
         case "right":
-            await Publish(trustingClient, serverUrl, Token);
+            await PublishAsync(trustingClient, serverUrl, Token);
             break;
         default:
-            await Publish(bareClient, serverUrl, Token);
+            await PublishAsync(bareClient, serverUrl, Token);
             break;
     }
 }
@@ -141,7 +141,7 @@ void PrintFromTheLog(string[] lines)
 }
 
 // A login is a POST of a message to a subject; the token is the user name, with no password. A refusal is a CurlException.
-static async Task Publish(CurlClient client, string targetUrl, string? token)
+static async Task PublishAsync(CurlClient client, string targetUrl, string? token)
 {
     var request = new CurlRequest(HttpMethod.Post, targetUrl + "orders.new")
     {

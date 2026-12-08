@@ -27,9 +27,9 @@ await using SurlServer server = await SurlServer.StartAsync(options);
 // The clients, side by side. Each has its own CurlClient, so its own connection, from its own local port.
 // The search client's last request carries a header whose name has a space in it.
 string[][] statusCodesByClient = await Task.WhenAll(
-    RunClient("billing", 5, isMisbehaving: false),
-    RunClient("search", 3, isMisbehaving: true),
-    RunClient("reports", 5, isMisbehaving: false));
+    RunClientAsync("billing", 5, isMisbehaving: false),
+    RunClientAsync("search", 3, isMisbehaving: true),
+    RunClientAsync("reports", 5, isMisbehaving: false));
 IEnumerable<string> statusSummaries = portByClientName.Keys
     .Zip(statusCodesByClient, (clientName, statusCodes) => $"{clientName} {string.Join(" ", statusCodes)}");
 Console.WriteLine($"statuses: {string.Join("; ", statusSummaries)}");
@@ -118,7 +118,7 @@ void PrintBadRequest(SurlExchangeRecord exchange, byte[] request)
     }
 }
 
-async Task<string[]> RunClient(string clientName, int requestCount, bool isMisbehaving)
+async Task<string[]> RunClientAsync(string clientName, int requestCount, bool isMisbehaving)
 {
     var clientOptions = new CurlClientOptions { Network = new CurlNetworkOptions { LocalPort = portByClientName[clientName] } };
     await using CurlClient client = CurlClient.Create(clientOptions);

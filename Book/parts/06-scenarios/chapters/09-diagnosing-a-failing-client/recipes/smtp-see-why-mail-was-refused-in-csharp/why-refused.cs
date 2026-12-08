@@ -32,27 +32,27 @@ byte[] report = Encoding.ASCII.GetBytes("From: app@example.com\r\nTo: ann@exampl
 long lastSequence = 0;
 
 // The failure as the app's owner meets it, then the diagnosis.
-Console.WriteLine($"app, to ann@example.org: {await SendAsTheApp("ann@example.org")}");
-Console.WriteLine($"ann's INBOX holds {await CountInboxMessages("ann@example.com")}");
-Console.WriteLine($"refused: {await DescribeRefusals()}");
+Console.WriteLine($"app, to ann@example.org: {await SendAsTheAppAsync("ann@example.org")}");
+Console.WriteLine($"ann's INBOX holds {await CountInboxMessagesAsync("ann@example.com")}");
+Console.WriteLine($"refused: {await DescribeRefusalsAsync()}");
 
 // The fix, and the report arriving: delivery is asynchronous, so wait for its event first.
-Console.WriteLine($"app, to ann@example.com: {await SendAsTheApp("ann@example.com")}; {await DescribeRefusals()}");
+Console.WriteLine($"app, to ann@example.com: {await SendAsTheAppAsync("ann@example.com")}; {await DescribeRefusalsAsync()}");
 var deliveryToAnn = new SurlEventQuery { Store = StoreKind.Mail, Name = "ann@example.com/INBOX/;UID=1" };
 await server.WaitForEventAsync(deliveryToAnn, TimeSpan.FromSeconds(10));
-Console.WriteLine($"ann's INBOX holds {await CountInboxMessages("ann@example.com")}");
+Console.WriteLine($"ann's INBOX holds {await CountInboxMessagesAsync("ann@example.com")}");
 
 // The other ways a send fails.
-Console.WriteLine($"no login: {await SendAsTheApp("ann@example.com", password: null)}");
-Console.WriteLine($"  refused: {await DescribeRefusals()}");
-Console.WriteLine($"wrong password: {await SendAsTheApp("ann@example.com", password: "wrongpass")}");
-Console.WriteLine($"  refused: {await DescribeRefusals()}");
-Console.WriteLine($"to a full mailbox: {await SendAsTheApp("ops@example.com")}");
-Console.WriteLine($"  refused: {await DescribeRefusals()}");
+Console.WriteLine($"no login: {await SendAsTheAppAsync("ann@example.com", password: null)}");
+Console.WriteLine($"  refused: {await DescribeRefusalsAsync()}");
+Console.WriteLine($"wrong password: {await SendAsTheAppAsync("ann@example.com", password: "wrongpass")}");
+Console.WriteLine($"  refused: {await DescribeRefusalsAsync()}");
+Console.WriteLine($"to a full mailbox: {await SendAsTheAppAsync("ops@example.com")}");
+Console.WriteLine($"  refused: {await DescribeRefusalsAsync()}");
 return 0;
 
 // The app: one send on a fresh CurlClient. It would swallow the exception; the test prints it.
-async Task<string> SendAsTheApp(string recipient, string? password = "apppass")
+async Task<string> SendAsTheAppAsync(string recipient, string? password = "apppass")
 {
     await using CurlClient client = CurlClient.Create();
     CurlAuthenticationOptions? authentication = password is null
@@ -77,7 +77,7 @@ async Task<string> SendAsTheApp(string recipient, string? password = "apppass")
 
 // The diagnosis: wait (at most 10 s) until the exchange has ended, then each reply of 4xx or 5xx with the
 // client's line before it, from the record, and surl's reason, from the log lines of that exchange.
-async Task<string> DescribeRefusals()
+async Task<string> DescribeRefusalsAsync()
 {
     var exchangeEnded = new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded, AfterSequence = lastSequence };
     SurlEvent ended = await server.WaitForEventAsync(exchangeEnded, TimeSpan.FromSeconds(10));
@@ -128,7 +128,7 @@ string FindRefusalReasonInLog(long exchangeId)
     return reasonLine ?? "";
 }
 
-async Task<int> CountInboxMessages(string owner)
+async Task<int> CountInboxMessagesAsync(string owner)
 {
     IReadOnlyList<SurlMailboxInfo> mailboxes = await server.Mail.ListMailboxesAsync(owner);
     return mailboxes.Single(mailbox => mailbox.Name == "INBOX").MessageCount;

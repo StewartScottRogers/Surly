@@ -14,8 +14,8 @@ string mode = args.Length > 0 ? args[0] : "summary";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // One HTTPS server, three accounts, one file.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -34,28 +34,28 @@ string helloUrl = startedServer.GetProperty("bound_urls")[0].GetString()! + "hel
 
 // The clients: billing with Digest, search with Basic, and a reports job with a stale password
 // that tries three times, then one that types its own name wrong.
-await Fetch("--digest", "billing:b1-secret");
-await Fetch("--basic", "search:s1-secret");
+await FetchAsync("--digest", "billing:b1-secret");
+await FetchAsync("--basic", "search:s1-secret");
 for (int attempt = 0; attempt < 3; attempt++)
 {
-    await Fetch("--basic", "reports:r0-secret");
+    await FetchAsync("--basic", "reports:r0-secret");
 }
 
-await Fetch("--digest", "biling:b1-secret");
+await FetchAsync("--digest", "biling:b1-secret");
 
 // What the server judged.
-List<JsonElement> judgedLogins = await GetEvents("login_judged");
+List<JsonElement> judgedLogins = await GetEventsAsync("login_judged");
 
 if (mode == "exchange")
 {
-    await PrintWhereTheFirstRefusalCameFrom();
+    await PrintWhereTheFirstRefusalCameFromAsync();
     return 0;
 }
 
 PrintLoginsCountedFailuresFirst();
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -67,7 +67,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // curl-mcp's curl tool: one GET as a client makes it, trusting server.pem.
-async Task Fetch(string method, string login)
+async Task FetchAsync(string method, string login)
 {
     await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
@@ -75,7 +75,7 @@ async Task Fetch(string method, string login)
     });
 }
 
-async Task<List<JsonElement>> GetEvents(string kind)
+async Task<List<JsonElement>> GetEventsAsync(string kind)
 {
     CallToolResult found = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
@@ -89,11 +89,11 @@ async Task<List<JsonElement>> GetEvents(string kind)
 }
 
 // The first refused login's exchange: its exchange_started event says which address it came from.
-async Task PrintWhereTheFirstRefusalCameFrom()
+async Task PrintWhereTheFirstRefusalCameFromAsync()
 {
     JsonElement firstRefusal = judgedLogins.First(login => !login.GetProperty("is_accepted").GetBoolean());
     long exchangeId = firstRefusal.GetProperty("exchange_id").GetInt64();
-    List<JsonElement> exchangeStarts = await GetEvents("exchange_started");
+    List<JsonElement> exchangeStarts = await GetEventsAsync("exchange_started");
     JsonElement refusedExchangeStart = exchangeStarts.Single(start => start.GetProperty("exchange_id").GetInt64() == exchangeId);
     JsonElement account = firstRefusal.GetProperty("account");
     JsonElement client = refusedExchangeStart.GetProperty("client");

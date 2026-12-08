@@ -38,17 +38,17 @@ string localFolder = Directory.CreateDirectory($"local-{caseName}").FullName;
 bool shouldShowTags = caseName is "tags" or "older" or "same-second" or "same-stamp";
 int requestCount = 0;
 
-await Sync(1);
-await Sync(2);
-await ChangeTheServerBetweenRuns();
-await Sync(3);
+await SyncAsync(1);
+await SyncAsync(2);
+await ChangeTheServerBetweenRunsAsync();
+await SyncAsync(3);
 Console.WriteLine($"local a.txt: {localCopies["a.txt"].Text.TrimEnd()}");
 Console.WriteLine($"local b.txt: {localCopies["b.txt"].Text.TrimEnd()}");
 
-await PrintWhatTheServerAnswered();
+await PrintWhatTheServerAnsweredAsync();
 return 0;
 
-async Task ChangeTheServerBetweenRuns()
+async Task ChangeTheServerBetweenRunsAsync()
 {
     switch (caseName)
     {
@@ -78,19 +78,19 @@ async Task ChangeTheServerBetweenRuns()
 }
 
 // One run of the job: a GET for each file, with If-None-Match when a tag was saved.
-async Task Sync(int run)
+async Task SyncAsync(int run)
 {
     var report = new List<string>();
     foreach (string fileName in new[] { "a.txt", "b.txt" })
     {
-        string outcome = await SyncOneFile(fileName);
+        string outcome = await SyncOneFileAsync(fileName);
         report.Add(outcome);
     }
 
     Console.WriteLine($"run {run}: {string.Join(", ", report)}");
 }
 
-async Task<string> SyncOneFile(string fileName)
+async Task<string> SyncOneFileAsync(string fileName)
 {
     bool hasSavedCopy = localCopies.TryGetValue(fileName, out (string Text, string ETag) savedCopy);
     var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{fileName}")
@@ -114,14 +114,14 @@ async Task<string> SyncOneFile(string fileName)
         case 404:
             return $"{fileName} gone, local copy kept";
         case 200:
-            await SaveTheFetchedCopy(fileName, response, body);
+            await SaveTheFetchedCopyAsync(fileName, response, body);
             return $"{fileName} fetched";
         default:
             return $"{fileName} answered {response.StatusCode}, local copy kept";
     }
 }
 
-async Task SaveTheFetchedCopy(string fileName, CurlResponse response, Stream body)
+async Task SaveTheFetchedCopyAsync(string fileName, CurlResponse response, Stream body)
 {
     string text = await new StreamReader(body).ReadToEndAsync();
     localCopies[fileName] = (text, HeaderOrNone(response, "ETag"));
@@ -130,7 +130,7 @@ async Task SaveTheFetchedCopy(string fileName, CurlResponse response, Stream bod
 
 // What the server sent: every reply head is in the recorded exchanges. The record can trail the
 // client by a moment, so read it again until it holds a reply for every request, for up to 10 s.
-async Task PrintWhatTheServerAnswered()
+async Task PrintWhatTheServerAnsweredAsync()
 {
     string sentText = "";
     string receivedText = "";

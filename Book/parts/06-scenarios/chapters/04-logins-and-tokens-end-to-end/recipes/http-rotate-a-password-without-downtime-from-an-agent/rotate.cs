@@ -17,8 +17,8 @@ string mode = args.Length > 0 ? args[0] : "rotate";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // One server, HTTPS and FTP, the certificate from this folder, one account.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -36,53 +36,53 @@ string ftpFileUrl = boundUrls[1].GetString()! + "hello.txt";
 switch (mode)
 {
     case "in-place":
-        await ReplaceAPasswordInPlace();
+        await ReplaceAPasswordInPlaceAsync();
         return 0;
     case "last":
-        await RemoveTheOnlyAccount();
+        await RemoveTheOnlyAccountAsync();
         return 0;
     case "unknown":
-        Console.WriteLine($"remove_account app-v0: {await CallAccountTool("remove_account", "app-v0")}");
+        Console.WriteLine($"remove_account app-v0: {await CallAccountToolAsync("remove_account", "app-v0")}");
         return 0;
 }
 
 // 1. The new password goes on a second account, beside the old one.
-Console.WriteLine($"add_account app-v2: {await CallAccountTool("add_account", "app-v2", "new-secret")}");
+Console.WriteLine($"add_account app-v2: {await CallAccountToolAsync("add_account", "app-v2", "new-secret")}");
 
 // 2. The web client moves; the FTP job has not yet. Both log in.
-Console.WriteLine($"https app-v2: {await FetchOverHttps("app-v2:new-secret")}");
-Console.WriteLine($"ftp app-v1: {await FetchOverFtp("app-v1:old-secret")}");
+Console.WriteLine($"https app-v2: {await FetchOverHttpsAsync("app-v2:new-secret")}");
+Console.WriteLine($"ftp app-v1: {await FetchOverFtpAsync("app-v1:old-secret")}");
 
 // 3. Who still uses the old password: the logins the server judged for app-v1.
-await PrintLoginsStillOnTheOldAccount();
+await PrintLoginsStillOnTheOldAccountAsync();
 
 // 4. The FTP job moves; then the old account goes.
-Console.WriteLine($"ftp app-v2: {await FetchOverFtp("app-v2:new-secret")}");
-Console.WriteLine($"remove_account app-v1: {await CallAccountTool("remove_account", "app-v1")}");
+Console.WriteLine($"ftp app-v2: {await FetchOverFtpAsync("app-v2:new-secret")}");
+Console.WriteLine($"remove_account app-v1: {await CallAccountToolAsync("remove_account", "app-v1")}");
 
 // 5. The old password is refused everywhere; the new one is not.
-Console.WriteLine($"https app-v1: {await FetchOverHttps("app-v1:old-secret")}");
-Console.WriteLine($"ftp app-v1: {await FetchOverFtp("app-v1:old-secret")}");
-Console.WriteLine($"https app-v2: {await FetchOverHttps("app-v2:new-secret")}");
-Console.WriteLine($"ftp app-v2: {await FetchOverFtp("app-v2:new-secret")}");
+Console.WriteLine($"https app-v1: {await FetchOverHttpsAsync("app-v1:old-secret")}");
+Console.WriteLine($"ftp app-v1: {await FetchOverFtpAsync("app-v1:old-secret")}");
+Console.WriteLine($"https app-v2: {await FetchOverHttpsAsync("app-v2:new-secret")}");
+Console.WriteLine($"ftp app-v2: {await FetchOverFtpAsync("app-v2:new-secret")}");
 return 0;
 
 // Adding a name that exists replaces its password at once.
-async Task ReplaceAPasswordInPlace()
+async Task ReplaceAPasswordInPlaceAsync()
 {
-    Console.WriteLine($"add_account app-v1 again: {await CallAccountTool("add_account", "app-v1", "new-secret")}");
-    Console.WriteLine($"https app-v1 old password: {await FetchOverHttps("app-v1:old-secret")}");
-    Console.WriteLine($"https app-v1 new password: {await FetchOverHttps("app-v1:new-secret")}");
+    Console.WriteLine($"add_account app-v1 again: {await CallAccountToolAsync("add_account", "app-v1", "new-secret")}");
+    Console.WriteLine($"https app-v1 old password: {await FetchOverHttpsAsync("app-v1:old-secret")}");
+    Console.WriteLine($"https app-v1 new password: {await FetchOverHttpsAsync("app-v1:new-secret")}");
 }
 
 // Removing the only account leaves no login to ask for.
-async Task RemoveTheOnlyAccount()
+async Task RemoveTheOnlyAccountAsync()
 {
-    Console.WriteLine($"remove_account app-v1: {await CallAccountTool("remove_account", "app-v1")}");
-    Console.WriteLine($"https, no login: {await FetchOverHttps(login: null)}");
+    Console.WriteLine($"remove_account app-v1: {await CallAccountToolAsync("remove_account", "app-v1")}");
+    Console.WriteLine($"https, no login: {await FetchOverHttpsAsync(login: null)}");
 }
 
-async Task PrintLoginsStillOnTheOldAccount()
+async Task PrintLoginsStillOnTheOldAccountAsync()
 {
     CallToolResult found = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
@@ -99,7 +99,7 @@ async Task PrintLoginsStillOnTheOldAccount()
 }
 
 // surl-mcp's add_account or remove_account: the structured answer, or the tool error's text.
-async Task<string> CallAccountTool(string toolName, string user, string? password = null)
+async Task<string> CallAccountToolAsync(string toolName, string user, string? password = null)
 {
     var toolArguments = new Dictionary<string, object?> { ["server_id"] = serverId, ["user"] = user };
     if (password is not null)
@@ -117,17 +117,17 @@ async Task<string> CallAccountTool(string toolName, string user, string? passwor
 }
 
 // The web client: curl-mcp's curl tool, a GET over HTTPS (Basic with -u) trusting server.pem; the status code.
-async Task<string> FetchOverHttps(string? login)
+async Task<string> FetchOverHttpsAsync(string? login)
 {
     string[] loginArguments = login is null ? [] : ["-u", login];
-    JsonElement answer = await Curl(["-s", "-o", "hello.out", "-w", "%{http_code}", "--cacert", "server.pem", .. loginArguments, webFileUrl]);
+    JsonElement answer = await CurlAsync(["-s", "-o", "hello.out", "-w", "%{http_code}", "--cacert", "server.pem", .. loginArguments, webFileUrl]);
     return StandardOutput(answer);
 }
 
 // The FTP job: a download over explicit TLS (--ssl-reqd); the file, or curl's exit code.
-async Task<string> FetchOverFtp(string login)
+async Task<string> FetchOverFtpAsync(string login)
 {
-    JsonElement answer = await Curl(["-s", "--ssl-reqd", "--cacert", "server.pem", "-u", login, ftpFileUrl]);
+    JsonElement answer = await CurlAsync(["-s", "--ssl-reqd", "--cacert", "server.pem", "-u", login, ftpFileUrl]);
     int curlExitCode = answer.GetProperty("exitCode").GetInt32();
     if (curlExitCode != 0)
     {
@@ -142,14 +142,14 @@ string StandardOutput(JsonElement curlAnswer)
     return curlAnswer.GetProperty("standardOutput").GetProperty("content").GetString()!;
 }
 
-async Task<JsonElement> Curl(string[] curlArguments)
+async Task<JsonElement> CurlAsync(string[] curlArguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
     using JsonDocument answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);
     return answer.RootElement.Clone();
 }
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {

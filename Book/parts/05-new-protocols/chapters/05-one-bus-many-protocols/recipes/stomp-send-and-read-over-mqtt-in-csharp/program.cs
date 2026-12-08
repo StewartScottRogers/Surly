@@ -42,43 +42,43 @@ await using CurlClient client = CurlClient.Create();
 switch (scenario)
 {
     case "latest-wins":
-        await Send("topic/devices/fan/state", "on");
-        await Send("topic/devices/fan/state", "off");
-        await Read("devices/fan/state");
+        await SendAsync("topic/devices/fan/state", "on");
+        await SendAsync("topic/devices/fan/state", "off");
+        await ReadAsync("devices/fan/state");
         break;
     case "empty-clears":
-        await Send("topic/devices/door/state", "on");
-        await Send("topic/devices/door/state", "");
-        await Read("devices/door/state");
+        await SendAsync("topic/devices/door/state", "on");
+        await SendAsync("topic/devices/door/state", "");
+        await ReadAsync("devices/door/state");
         break;
     case "wildcard":
-        await Send("topic/devices/hall/temp", "21.5");
-        await Send("topic/devices/hall/humidity", "55");
-        await Read("devices/hall/%23");
+        await SendAsync("topic/devices/hall/temp", "21.5");
+        await SendAsync("topic/devices/hall/humidity", "55");
+        await ReadAsync("devices/hall/%23");
         break;
     case "outside-the-filter":
-        await Send("topic/other/lamp", "on");
-        await Read("other/lamp");
+        await SendAsync("topic/other/lamp", "on");
+        await ReadAsync("other/lamp");
         break;
     case "queue-is-not-a-topic":
-        await Send("queue/devices/jobs", "job");
-        await Read("devices/jobs");
+        await SendAsync("queue/devices/jobs", "job");
+        await ReadAsync("devices/jobs");
         break;
     case "stomp-subscriber":
-        await Send("topic/devices/lamp/state", "on");
-        await Read("devices/lamp/state");
-        await Subscribe("topic/devices/lamp/state");
+        await SendAsync("topic/devices/lamp/state", "on");
+        await ReadAsync("devices/lamp/state");
+        await SubscribeAsync("topic/devices/lamp/state");
         break;
     default:
-        await Send("topic/devices/lamp/state", "on");
-        await Read("devices/lamp/state");
+        await SendAsync("topic/devices/lamp/state", "on");
+        await ReadAsync("devices/lamp/state");
         break;
 }
 
 return 0;
 
 // A STOMP send: a POST of the body to the destination.
-async Task Send(string destination, string body)
+async Task SendAsync(string destination, string body)
 {
     var request = new CurlRequest(HttpMethod.Post, stompBaseUrl + destination)
     {
@@ -91,9 +91,9 @@ async Task Send(string destination, string body)
 
 // An MQTT subscribe: what comes back is each retained message as a two-byte topic length, the topic and the payload,
 // and the subscribe ends by itself once they are sent. The program prints one line per message and the byte count.
-async Task Read(string topic)
+async Task ReadAsync(string topic)
 {
-    byte[] bytes = await Fetch(mqttBaseUrl + topic);
+    byte[] bytes = await FetchAsync(mqttBaseUrl + topic);
     List<string> messages = DecodeRetainedMessages(bytes);
     foreach (string line in messages.Order())
     {
@@ -104,13 +104,13 @@ async Task Read(string topic)
 }
 
 // A STOMP subscribe: surl ends the idle subscription after the idle timeout; the token is only a ceiling.
-async Task Subscribe(string destination)
+async Task SubscribeAsync(string destination)
 {
-    byte[] bytes = await Fetch(stompBaseUrl + destination);
+    byte[] bytes = await FetchAsync(stompBaseUrl + destination);
     Console.WriteLine($"STOMP subscriber was sent {bytes.Length} bytes");
 }
 
-async Task<byte[]> Fetch(string url)
+async Task<byte[]> FetchAsync(string url)
 {
     using var tenSecondLimit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
     CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, url), tenSecondLimit.Token);
@@ -127,7 +127,7 @@ async Task WaitForEndsAsync()
 {
     var startedExchanges = new SurlEventQuery { Kind = SurlEventKind.ExchangeStarted };
     var endedExchanges = new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded };
-    var waited = Stopwatch.StartNew();
+    Stopwatch waited = Stopwatch.StartNew();
     while (waited.Elapsed.TotalSeconds < 10)
     {
         bool hasEveryExchangeEnded = server.FindEvents(endedExchanges).Count >= server.FindEvents(startedExchanges).Count;

@@ -31,10 +31,10 @@ string reportUrl = $"{server.BoundUrl}report.csv";
 // Each client on a CurlClient of its own, so on a connection, and an exchange, of its own.
 var goodRequest = new CurlRequest(HttpMethod.Get, reportUrl) { Headers = [new("X-Api-Key", "k123")] };
 CurlRequest badRequest = BuildBadRequest(reportUrl, shouldOmitHost);
-await FetchAndReport("good", goodRequest);
-await FetchAndReport("bad", badRequest);
+await FetchAndReportAsync("good", goodRequest);
+await FetchAndReportAsync("bad", badRequest);
 
-bool hasRecordCompleted = await WaitForEveryExchangeToEnd(server, TimeSpan.FromSeconds(10));
+bool hasRecordCompleted = await WaitForEveryExchangeToEndAsync(server, TimeSpan.FromSeconds(10));
 if (!hasRecordCompleted)
 {
     Console.WriteLine("the exchanges did not end within 10 s");
@@ -84,7 +84,7 @@ static CurlRequest BuildBadRequest(string url, bool shouldOmitHost)
     return new CurlRequest(HttpMethod.Get, url) { Headers = [new("X-Api-Key ", "k123")] };
 }
 
-static async Task FetchAndReport(string clientName, CurlRequest request)
+static async Task FetchAndReportAsync(string clientName, CurlRequest request)
 {
     await using CurlClient client = CurlClient.Create();
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);
@@ -103,7 +103,7 @@ static async Task FetchAndReport(string clientName, CurlRequest request)
 }
 
 // The record is whole once every exchange that started has ended.
-static async Task<bool> WaitForEveryExchangeToEnd(SurlServer server, TimeSpan limit)
+static async Task<bool> WaitForEveryExchangeToEndAsync(SurlServer server, TimeSpan limit)
 {
     var startedQuery = new SurlEventQuery { Kind = SurlEventKind.ExchangeStarted };
     var endedQuery = new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded };

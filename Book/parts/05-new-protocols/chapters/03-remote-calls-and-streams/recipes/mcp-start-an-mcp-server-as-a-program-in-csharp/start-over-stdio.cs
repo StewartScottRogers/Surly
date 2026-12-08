@@ -26,12 +26,12 @@ string scenario = args.Length > 0 ? args[0] : "call";
 
 if (scenario == "in-process")
 {
-    return await TryToHostItInProcess();
+    return await TryToHostItInProcessAsync();
 }
 
 if (scenario == "by-hand")
 {
-    return await SpeakJsonRpcByHand();
+    return await SpeakJsonRpcByHandAsync();
 }
 
 // The URL names the program and, after ?, its arguments split at &. The Body, if any, is the tools/call.
@@ -65,7 +65,7 @@ catch (CurlException failure)
     return (int)failure.Code;
 }
 
-static async Task<int> TryToHostItInProcess()
+static async Task<int> TryToHostItInProcessAsync()
 {
     try
     {
@@ -81,7 +81,7 @@ static async Task<int> TryToHostItInProcess()
 }
 
 // The program as the MCP client: it starts surl with mcp+stdio: and writes one JSON-RPC message a line.
-static async Task<int> SpeakJsonRpcByHand()
+static async Task<int> SpeakJsonRpcByHandAsync()
 {
     var startInfo = new ProcessStartInfo("surl")
     {
@@ -95,7 +95,7 @@ static async Task<int> SpeakJsonRpcByHand()
     surl.StandardInput.AutoFlush = true;
 
     int requestId = 0;
-    async Task<JsonNode> Ask(string method, string parameters)
+    async Task<JsonNode> AskAsync(string method, string parameters)
     {
         requestId++;
         await surl.StandardInput.WriteLineAsync($$"""{"jsonrpc":"2.0","id":{{requestId}},"method":"{{method}}","params":{{parameters}}}""");
@@ -108,10 +108,10 @@ static async Task<int> SpeakJsonRpcByHand()
         return JsonNode.Parse(answerLine)!;
     }
 
-    JsonNode initializeAnswer = await Ask("initialize", """{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}""");
+    JsonNode initializeAnswer = await AskAsync("initialize", """{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}""");
     Console.WriteLine($"server: {initializeAnswer["result"]!["serverInfo"]!["name"]}");
     await surl.StandardInput.WriteLineAsync("""{"jsonrpc":"2.0","method":"notifications/initialized"}""");
-    JsonNode pingAnswer = await Ask("ping", "{}");
+    JsonNode pingAnswer = await AskAsync("ping", "{}");
     Console.WriteLine($"ping: {pingAnswer["result"]!.ToJsonString()}");
 
     // Closing surl's input ends the session; surl exits on its own.

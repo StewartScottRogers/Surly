@@ -18,8 +18,8 @@ string scenario = args.Length > 0 ? args[0] : "ok";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
@@ -33,20 +33,20 @@ string broker = startedBroker.GetProperty("bound_urls")[0].GetString()!;
 long lastSequence = 0;
 foreach ((string topic, string state) in PlanTheRun(scenario))
 {
-    JsonElement answer = await PublishState(topic, state);
+    JsonElement answer = await PublishStateAsync(topic, state);
     if (scenario == "refused")
     {
         Console.WriteLine($"publish {topic}: exitCode {answer.GetProperty("exitCode")}");
     }
 
-    lastSequence = await WaitForTheConnectionToEnd(topic, lastSequence);
+    lastSequence = await WaitForTheConnectionToEndAsync(topic, lastSequence);
 }
 
 Dictionary<string, string> expectedStates = ChooseExpectedStates(scenario);
 int wrongTopicCount = 0;
 foreach ((string topic, string expectedState) in expectedStates)
 {
-    bool isKeptAsExpected = await CheckRetainedState(topic, expectedState);
+    bool isKeptAsExpected = await CheckRetainedStateAsync(topic, expectedState);
     if (!isKeptAsExpected)
     {
         wrongTopicCount++;
@@ -62,7 +62,7 @@ if (wrongTopicCount > 0)
 Console.WriteLine("every device left the state it should");
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -123,7 +123,7 @@ static Dictionary<string, string> ChooseExpectedStates(string scenario)
 }
 
 // A device publishes with curl-mcp's curl tool, as curl -d <state> mqtt://host/<topic>.
-async Task<JsonElement> PublishState(string topic, string state)
+async Task<JsonElement> PublishStateAsync(string topic, string state)
 {
     CallToolResult sent = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
@@ -135,7 +135,7 @@ async Task<JsonElement> PublishState(string topic, string state)
 
 // A QoS 0 publish is not acknowledged, so curl can return before the broker has kept it. The broker
 // records the end of each device's connection, after what it sent is applied: wait for that, not a sleep.
-async Task<long> WaitForTheConnectionToEnd(string topic, long afterSequence)
+async Task<long> WaitForTheConnectionToEndAsync(string topic, long afterSequence)
 {
     CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
     {
@@ -155,7 +155,7 @@ async Task<long> WaitForTheConnectionToEnd(string topic, long afterSequence)
 }
 
 // The check: what the topic should hold, against what the broker kept. Prints one line either way.
-async Task<bool> CheckRetainedState(string topic, string expectedState)
+async Task<bool> CheckRetainedStateAsync(string topic, string expectedState)
 {
     CallToolResult read = await surl.CallToolAsync("read_retained_message", new Dictionary<string, object?>
     {

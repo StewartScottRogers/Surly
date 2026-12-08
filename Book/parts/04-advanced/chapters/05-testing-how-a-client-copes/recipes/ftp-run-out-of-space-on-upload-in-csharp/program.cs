@@ -36,22 +36,22 @@ await using CurlClient client = CurlClient.Create();
 switch (scenario)
 {
     case "append":
-        await Upload("backups/2026-11-19.dump", shouldAppend: true);
+        await UploadAsync("backups/2026-11-19.dump", shouldAppend: true);
         break;
     case "staging":
-        await Upload("staging/2026-11-20.dump");
+        await UploadAsync("staging/2026-11-20.dump");
         break;
     case "subfolder":
-        await Upload("backups/2026/2026-11-20.dump");
+        await UploadAsync("backups/2026/2026-11-20.dump");
         break;
     case "old":
-        await Upload("backups-old/2026-11-20.dump");
+        await UploadAsync("backups-old/2026-11-20.dump");
         break;
     case "fills":
-        await UploadWhileStagingFillsAndEmpties();
+        await UploadWhileStagingFillsAndEmptiesAsync();
         break;
     default:
-        await Upload("backups/2026-11-20.dump");
+        await UploadAsync("backups/2026-11-20.dump");
         break;
 }
 
@@ -59,22 +59,22 @@ switch (scenario)
 string[] foldersToCheck = ["/backups", "/backups/2026", "/backups-old", "/staging"];
 foreach (string folder in foldersToCheck)
 {
-    await PrintFolder(folder);
+    await PrintFolderAsync(folder);
 }
 
 return 0;
 
 // The disk under /staging fills while the server runs, and is freed again.
-async Task UploadWhileStagingFillsAndEmpties()
+async Task UploadWhileStagingFillsAndEmptiesAsync()
 {
-    await Upload("staging/a.dump");
+    await UploadAsync("staging/a.dump");
     string fullDiskFaultId = server.Faults.Add(SurlFault.OutOfSpace() with { Path = "/staging" });
-    await Upload("staging/b.dump");
+    await UploadAsync("staging/b.dump");
     server.Faults.Remove(fullDiskFaultId);
-    await Upload("staging/b.dump");
+    await UploadAsync("staging/b.dump");
 }
 
-async Task PrintFolder(string folder)
+async Task PrintFolderAsync(string folder)
 {
     try
     {
@@ -99,7 +99,7 @@ static string DescribeEntry(SurlFolderEntry entry)
 }
 
 // The backup tool's upload: a PUT with a body on an ftp:// URL is STOR (with Append, APPE).
-async Task Upload(string target, bool shouldAppend = false)
+async Task UploadAsync(string target, bool shouldAppend = false)
 {
     var request = new CurlRequest(HttpMethod.Put, $"{server.BoundUrl}{target}")
     {

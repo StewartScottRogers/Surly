@@ -13,8 +13,8 @@ using Surl.Output;
 
 // The read-only server's log is kept to read the start-up warning from.
 var startUpLog = new StringWriter();
-await using SurlServer readOnlyServer = await StartPlainHttpServer(allowsUploads: false, startUpLog);
-await using SurlServer writableServer = await StartPlainHttpServer(allowsUploads: true, log: null);
+await using SurlServer readOnlyServer = await StartPlainHttpServerAsync(allowsUploads: false, startUpLog);
+await using SurlServer writableServer = await StartPlainHttpServerAsync(allowsUploads: true, log: null);
 
 // The start-up warning goes to the log, byte for byte as surl writes it.
 string warning = startUpLog.ToString()
@@ -23,32 +23,32 @@ string warning = startUpLog.ToString()
     .Trim();
 Console.WriteLine($"warning: {warning}");
 
-await ShowThatAnS3ListenerWithoutACertificateIsRefused();
+await ShowThatAnS3ListenerWithoutACertificateIsRefusedAsync();
 
 await using CurlClient client = CurlClient.Create();
 
 const string AccessKey = "AKIAIOSFODNN7EXAMPLE";
 const string Upload = "uploaded over plain http\n";
-await Send("signed", readOnlyServer, PathStyleUrl(readOnlyServer, "photos/hello.txt"), SigV4Login(AccessKey, "s3cret"));
+await SendAsync("signed", readOnlyServer, PathStyleUrl(readOnlyServer, "photos/hello.txt"), SigV4Login(AccessKey, "s3cret"));
 // An SDK that puts the bucket in the host name: ConnectTo sends the connection to the server.
-await Send("virtual host", readOnlyServer, "http://photos.s3.us-east-1.amazonaws.com/hello.txt", SigV4Login(AccessKey, "s3cret"));
-await Send("unsigned", readOnlyServer, PathStyleUrl(readOnlyServer, "photos/hello.txt"), new CurlAuthenticationOptions());
-await Send("wrong secret", readOnlyServer, PathStyleUrl(readOnlyServer, "photos/hello.txt"), SigV4Login(AccessKey, "wrong"));
-await Send("unknown key", readOnlyServer, PathStyleUrl(readOnlyServer, "photos/hello.txt"), SigV4Login("AKIAOTHEREXAMPLE", "s3cret"));
-await Send("missing key", readOnlyServer, PathStyleUrl(readOnlyServer, "photos/missing.txt"), SigV4Login(AccessKey, "s3cret"));
-await Send("uploads off", readOnlyServer, PathStyleUrl(readOnlyServer, "photos/up.txt"), SigV4Login(AccessKey, "s3cret"), Upload);
-await Send("uploads on", writableServer, PathStyleUrl(writableServer, "photos/up.txt"), SigV4Login(AccessKey, "s3cret"), Upload);
+await SendAsync("virtual host", readOnlyServer, "http://photos.s3.us-east-1.amazonaws.com/hello.txt", SigV4Login(AccessKey, "s3cret"));
+await SendAsync("unsigned", readOnlyServer, PathStyleUrl(readOnlyServer, "photos/hello.txt"), new CurlAuthenticationOptions());
+await SendAsync("wrong secret", readOnlyServer, PathStyleUrl(readOnlyServer, "photos/hello.txt"), SigV4Login(AccessKey, "wrong"));
+await SendAsync("unknown key", readOnlyServer, PathStyleUrl(readOnlyServer, "photos/hello.txt"), SigV4Login("AKIAOTHEREXAMPLE", "s3cret"));
+await SendAsync("missing key", readOnlyServer, PathStyleUrl(readOnlyServer, "photos/missing.txt"), SigV4Login(AccessKey, "s3cret"));
+await SendAsync("uploads off", readOnlyServer, PathStyleUrl(readOnlyServer, "photos/up.txt"), SigV4Login(AccessKey, "s3cret"), Upload);
+await SendAsync("uploads on", writableServer, PathStyleUrl(writableServer, "photos/up.txt"), SigV4Login(AccessKey, "s3cret"), Upload);
 
 SurlFileContents stored = await writableServer.Files.ReadAsync("/photos/up.txt");
 string storedText = Encoding.UTF8.GetString(stored.Bytes.Span).TrimEnd();
 Console.WriteLine($"stored: {storedText}");
 
-await ShowThatCurlsOwnS3UrlCannotReachIt();
+await ShowThatCurlsOwnS3UrlCannotReachItAsync();
 return 0;
 
 // Two servers on the same object, in memory, each one account. AdditionalArguments takes any surl option as
 // surl's own words, here --s3-plaintext: no certificate is needed. The writable one also allows uploads.
-Task<SurlServer> StartPlainHttpServer(bool allowsUploads, TextWriter? log)
+Task<SurlServer> StartPlainHttpServerAsync(bool allowsUploads, TextWriter? log)
 {
     var options = new SurlServerOptions
     {
@@ -64,7 +64,7 @@ Task<SurlServer> StartPlainHttpServer(bool allowsUploads, TextWriter? log)
 }
 
 // Without --s3-plaintext the same listen URL, with no certificate, is refused: surl would exit 58.
-async Task ShowThatAnS3ListenerWithoutACertificateIsRefused()
+async Task ShowThatAnS3ListenerWithoutACertificateIsRefusedAsync()
 {
     try
     {
@@ -96,7 +96,7 @@ string PathStyleUrl(SurlServer server, string path)
 
 // One request, a get, or a put when there is a body. Over http:// a refusal is an ordinary response, with the
 // status and the S3 error code in its XML body, not an exception.
-async Task Send(string label, SurlServer server, string url, CurlAuthenticationOptions login, string? upload = null)
+async Task SendAsync(string label, SurlServer server, string url, CurlAuthenticationOptions login, string? upload = null)
 {
     bool isUpload = upload is not null;
     var request = new CurlRequest(isUpload ? HttpMethod.Put : HttpMethod.Get, url)
@@ -114,7 +114,7 @@ async Task Send(string label, SurlServer server, string url, CurlAuthenticationO
 }
 
 // curl's own s3:// URL is TLS from the first byte, so it cannot talk to the plain-HTTP listener.
-async Task ShowThatCurlsOwnS3UrlCannotReachIt()
+async Task ShowThatCurlsOwnS3UrlCannotReachItAsync()
 {
     var request = new CurlRequest(HttpMethod.Get, "s3://photos/hello.txt")
     {

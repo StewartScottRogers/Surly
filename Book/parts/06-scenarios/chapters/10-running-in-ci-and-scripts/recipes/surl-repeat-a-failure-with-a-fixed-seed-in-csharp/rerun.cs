@@ -13,12 +13,12 @@ using Surl.Api;
 
 if (args is ["nonces"])
 {
-    return await CompareNonces();
+    return await CompareNoncesAsync();
 }
 
 if (args is ["bad-seed"])
 {
-    await StartWithABadSeed();
+    await StartWithABadSeedAsync();
     return 2;
 }
 
@@ -32,14 +32,14 @@ string endpoint = $"http://127.0.0.1:{server.BoundUrl.Port}/";
 // A readiness check that connects is one more exchange before the app's.
 if (args is [_, "probe"])
 {
-    await ProbeForReadiness(endpoint);
+    await ProbeForReadinessAsync(endpoint);
 }
 
-int uploadExitCode = await UploadBigFile(endpoint);
-await PrintWhatTheServerStored(server);
+int uploadExitCode = await UploadBigFileAsync(endpoint);
+await PrintWhatTheServerStoredAsync(server);
 return uploadExitCode;
 
-static async Task StartWithABadSeed()
+static async Task StartWithABadSeedAsync()
 {
     try
     {
@@ -52,7 +52,7 @@ static async Task StartWithABadSeed()
     }
 }
 
-static async Task ProbeForReadiness(string endpointUrl)
+static async Task ProbeForReadinessAsync(string endpointUrl)
 {
     await using CurlClient probe = CurlClient.Create();
     CurlResponse response = await probe.SendAsync(new CurlRequest(HttpMethod.Get, endpointUrl), CancellationToken.None);
@@ -60,7 +60,7 @@ static async Task ProbeForReadiness(string endpointUrl)
 }
 
 // What the server recorded: the object, if the upload completed.
-static async Task PrintWhatTheServerStored(SurlServer server)
+static async Task PrintWhatTheServerStoredAsync(SurlServer server)
 {
     try
     {
@@ -90,7 +90,7 @@ static SurlServerOptions S3EndpointOptions(long randomSeed)
 }
 
 // The app under test: a multipart upload of big.bin into the photos bucket.
-static async Task<int> UploadBigFile(string endpointUrl)
+static async Task<int> UploadBigFileAsync(string endpointUrl)
 {
     await using CurlClient client = CurlClient.Create();
     var login = new CurlAuthenticationOptions
@@ -101,7 +101,7 @@ static async Task<int> UploadBigFile(string endpointUrl)
     };
     string objectUrl = $"{endpointUrl}photos/big.bin";
 
-    string initiateAnswer = await SendAndRead(HttpMethod.Post, $"{objectUrl}?uploads", body: null);
+    string initiateAnswer = await SendAndReadAsync(HttpMethod.Post, $"{objectUrl}?uploads", body: null);
     string uploadId = Regex.Match(initiateAnswer, "<UploadId>([0-9a-f]+)</UploadId>").Groups[1].Value;
     Console.WriteLine($"upload {uploadId}");
 
@@ -113,13 +113,13 @@ static async Task<int> UploadBigFile(string endpointUrl)
         return 1;
     }
 
-    string etag = await UploadPartOne(uploadId);
-    await SendAndRead(HttpMethod.Post, $"{objectUrl}?uploadId={uploadId}",
+    string etag = await UploadPartOneAsync(uploadId);
+    await SendAndReadAsync(HttpMethod.Post, $"{objectUrl}?uploadId={uploadId}",
         $"<CompleteMultipartUpload><Part><PartNumber>1</PartNumber><ETag>{etag}</ETag></Part></CompleteMultipartUpload>");
     Console.WriteLine("stored big.bin");
     return 0;
 
-    async Task<string> UploadPartOne(string partUploadId)
+    async Task<string> UploadPartOneAsync(string partUploadId)
     {
         var partRequest = new CurlRequest(HttpMethod.Put, $"{objectUrl}?partNumber=1&uploadId={partUploadId}")
         {
@@ -133,7 +133,7 @@ static async Task<int> UploadBigFile(string endpointUrl)
             .Value;
     }
 
-    async Task<string> SendAndRead(HttpMethod method, string target, string? body)
+    async Task<string> SendAndReadAsync(HttpMethod method, string target, string? body)
     {
         var request = new CurlRequest(method, target) { Authentication = login };
         if (body is not null)
@@ -148,16 +148,16 @@ static async Task<int> UploadBigFile(string endpointUrl)
 }
 
 // Two HTTP servers with the same seed and one account: their Digest nonces still differ.
-static async Task<int> CompareNonces()
+static async Task<int> CompareNoncesAsync()
 {
-    string firstNonce = await FirstDigestNonce();
-    string secondNonce = await FirstDigestNonce();
+    string firstNonce = await FirstDigestNonceAsync();
+    string secondNonce = await FirstDigestNonceAsync();
     Console.WriteLine($"same seed, same nonce: {firstNonce == secondNonce}");
     return 0;
 }
 
 // The first Digest nonce a fresh server with seed 3 and an account sends.
-static async Task<string> FirstDigestNonce()
+static async Task<string> FirstDigestNonceAsync()
 {
     var options = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" }, RandomSeed = 3 };
     options.Accounts.Add(new SurlAccount("alice", "s3cret"));

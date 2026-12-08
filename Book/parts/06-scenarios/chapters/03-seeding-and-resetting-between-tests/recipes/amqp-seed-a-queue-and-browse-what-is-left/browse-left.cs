@@ -26,21 +26,21 @@ options.Queues.Add("jobs");
 options.Accounts.Add(new SurlAccount("worker", "s3cret"));
 await using SurlServer server = await SurlServer.StartAsync(options);
 
-bool wasTheSeedAccepted = await SeedFiveJobs();
+bool wasTheSeedAccepted = await SeedFiveJobsAsync();
 if (!wasTheSeedAccepted)
 {
     return 1;
 }
 
 int jobsToTake = scenario == "greedy" ? 3 : 2;
-bool didTheWorkerSucceed = await WorkerTakesJobs(jobsToTake);
+bool didTheWorkerSucceed = await WorkerTakesJobsAsync(jobsToTake);
 if (!didTheWorkerSucceed)
 {
     return 1;
 }
 
 // The check: browse what is left, without taking anything, and compare with what the test expects.
-SurlQueuePage page = await BrowseJobs();
+SurlQueuePage page = await BrowseJobsAsync();
 string[] jobsLeft = [.. page.Messages.Select(message => Encoding.UTF8.GetString(message.Payload.Span))];
 string[] expectedJobsLeft = ["job-3", "job-4", "job-5"];
 Console.WriteLine($"left: {string.Join(", ", jobsLeft)} (ready {page.ReadyCount}, in flight {page.InFlightCount})");
@@ -51,17 +51,17 @@ if (!jobsLeft.SequenceEqual(expectedJobsLeft))
 }
 
 // Browsing took nothing: a second look finds the same three.
-SurlQueuePage secondLook = await BrowseJobs();
+SurlQueuePage secondLook = await BrowseJobsAsync();
 Console.WriteLine($"browsed again: ready {secondLook.ReadyCount}");
 
 // Between tests: reset returns the queue to its state at start, empty.
 await server.ResetAsync();
-SurlQueuePage afterReset = await BrowseJobs();
+SurlQueuePage afterReset = await BrowseJobsAsync();
 Console.WriteLine($"after reset: ready {afterReset.ReadyCount}");
 return 0;
 
 // The seed: five jobs, put straight into the queue, before the worker runs.
-async Task<bool> SeedFiveJobs()
+async Task<bool> SeedFiveJobsAsync()
 {
     string seedQueue = scenario == "unknown-queue" ? "job" : "jobs";
     try
@@ -81,14 +81,14 @@ async Task<bool> SeedFiveJobs()
 }
 
 // The worker under test: here it takes jobs over AMQP with Curl.Api, as curl amqp://... does.
-async Task<bool> WorkerTakesJobs(int count)
+async Task<bool> WorkerTakesJobsAsync(int count)
 {
     await using CurlClient client = CurlClient.Create();
     for (int jobsTaken = 0; jobsTaken < count; jobsTaken++)
     {
         try
         {
-            string job = await TakeOneJob(client);
+            string job = await TakeOneJobAsync(client);
             Console.WriteLine($"worker took {job}");
         }
         catch (CurlException failed)
@@ -101,7 +101,7 @@ async Task<bool> WorkerTakesJobs(int count)
     return true;
 }
 
-async Task<string> TakeOneJob(CurlClient client)
+async Task<string> TakeOneJobAsync(CurlClient client)
 {
     var getJob = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}%2F/jobs")
     {
@@ -112,7 +112,7 @@ async Task<string> TakeOneJob(CurlClient client)
     return await new StreamReader(body).ReadToEndAsync();
 }
 
-Task<SurlQueuePage> BrowseJobs()
+Task<SurlQueuePage> BrowseJobsAsync()
 {
     return server.Messages.BrowseQueueAsync("jobs", -1, 100, CancellationToken.None);
 }

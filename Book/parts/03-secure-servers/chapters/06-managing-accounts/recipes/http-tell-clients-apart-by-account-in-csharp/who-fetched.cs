@@ -31,11 +31,11 @@ options.Files["invoices.csv"] = "id,total\n1,40\n"u8.ToArray();
 options.Files["index.html"] = "<p>search index</p>\n"u8.ToArray();
 await using SurlServer server = await SurlServer.StartAsync(options);
 
-await FetchAsEachService();
+await FetchAsEachServiceAsync();
 
 if (options.RecordExchanges)
 {
-    await WaitForEveryExchangeToEnd();
+    await WaitForEveryExchangeToEndAsync();
 }
 
 IReadOnlyList<SurlEvent> logins;
@@ -58,7 +58,7 @@ return 0;
 
 // Each service has its own client, so its own connection, and so has a caller with a wrong
 // password; one-client sends all three through one client.
-async Task FetchAsEachService()
+async Task FetchAsEachServiceAsync()
 {
     await using CurlClient billing = CurlClient.Create();
     await using CurlClient search = CurlClient.Create();
@@ -66,14 +66,14 @@ async Task FetchAsEachService()
     bool isOneClient = mode == "one-client";
     CurlClient searchClient = isOneClient ? billing : search;
     CurlClient strangerClient = isOneClient ? billing : stranger;
-    Console.WriteLine($"billing GET /invoices.csv: {await Get(billing, "invoices.csv", "billing", "b1-secret")}");
-    Console.WriteLine($"search GET /index.html: {await Get(searchClient, "index.html", "search", "s1-secret")}");
-    Console.WriteLine($"search, wrong password, GET /invoices.csv: {await Get(strangerClient, "invoices.csv", "search", "guess")}");
+    Console.WriteLine($"billing GET /invoices.csv: {await GetAsync(billing, "invoices.csv", "billing", "b1-secret")}");
+    Console.WriteLine($"search GET /index.html: {await GetAsync(searchClient, "index.html", "search", "s1-secret")}");
+    Console.WriteLine($"search, wrong password, GET /invoices.csv: {await GetAsync(strangerClient, "invoices.csv", "search", "guess")}");
 }
 
 // The server records an exchange's end a moment after the client has gone: wait, for at most 10 s,
 // until every exchange that started has ended, before reading the record.
-async Task WaitForEveryExchangeToEnd()
+async Task WaitForEveryExchangeToEndAsync()
 {
     DateTime deadline = DateTime.UtcNow.AddSeconds(10);
     while (DateTime.UtcNow < deadline)
@@ -130,7 +130,7 @@ void PrintWhatTheLogSays()
 }
 
 // One GET as a service makes it, logged in with Digest: the status code.
-async Task<int> Get(CurlClient client, string path, string user, string password)
+async Task<int> GetAsync(CurlClient client, string path, string user, string password)
 {
     var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{path}")
     {

@@ -35,7 +35,7 @@ string httpUrl = server.BoundUrls[0].ToString();
 string ftpUrl = server.BoundUrls[1].ToString();
 
 // The client under test, as a test would run it: each request answered, refused or dropped.
-await RunTheClient();
+await RunTheClientAsync();
 
 // The server's side: one FaultApplied event each time a rule acted.
 await server.StopAsync();
@@ -69,17 +69,17 @@ bool hasEveryRuleFired = neverFired.Count == 0;
 Console.WriteLine(hasEveryRuleFired ? "every rule fired" : $"never fired: {string.Join(", ", neverFired)}");
 return hasEveryRuleFired ? 0 : 1;
 
-async Task RunTheClient()
+async Task RunTheClientAsync()
 {
-    string firstReport = await Fetch(httpUrl + "report.txt");
-    string secondReport = await Fetch(httpUrl + "report.txt");
-    string thirdReport = await Fetch(httpUrl + "report.txt");
+    string firstReport = await FetchAsync(httpUrl + "report.txt");
+    string secondReport = await FetchAsync(httpUrl + "report.txt");
+    string thirdReport = await FetchAsync(httpUrl + "report.txt");
     Console.WriteLine($"GET /report.txt: {firstReport}, {secondReport}, {thirdReport}");
 
-    Console.WriteLine($"GET /slow/status.txt: {await Fetch(httpUrl + "slow/status.txt")}");
+    Console.WriteLine($"GET /slow/status.txt: {await FetchAsync(httpUrl + "slow/status.txt")}");
 
-    string firstFtpLogin = await Fetch(ftpUrl + "report.txt");
-    string secondFtpLogin = await Fetch(ftpUrl + "report.txt");
+    string firstFtpLogin = await FetchAsync(ftpUrl + "report.txt");
+    string secondFtpLogin = await FetchAsync(ftpUrl + "report.txt");
     Console.WriteLine($"FTP report.txt: {firstFtpLogin}, {secondFtpLogin}");
 
     if (scenario == "partial")
@@ -87,11 +87,11 @@ async Task RunTheClient()
         return;
     }
 
-    Console.WriteLine($"GET /export.csv: {await Fetch(httpUrl + "export.csv")}");
+    Console.WriteLine($"GET /export.csv: {await FetchAsync(httpUrl + "export.csv")}");
 }
 
 // One request from a fresh client: the status, or the CurlException's code.
-static async Task<string> Fetch(string url)
+static async Task<string> FetchAsync(string url)
 {
     await using CurlClient client = CurlClient.Create();
     var request = new CurlRequest(HttpMethod.Get, url)

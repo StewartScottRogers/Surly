@@ -33,7 +33,7 @@ await using CurlClient client = CurlClient.Create();
 
 if (scenario is "no-share-topic" or "no-anonymous")
 {
-    await ShowRefusedSubscription();
+    await ShowRefusedSubscriptionAsync();
     return 0;
 }
 
@@ -44,20 +44,20 @@ var secondWorkerLines = new List<string>();
 var monitorLines = new List<string>();
 Task[] subscribers =
 [
-    Subscribe(SharedJobsFilter, firstWorkerLines),
-    Subscribe(SharedJobsFilter, secondWorkerLines),
-    Subscribe(JobsFilter, monitorLines),
+    SubscribeAsync(SharedJobsFilter, firstWorkerLines),
+    SubscribeAsync(SharedJobsFilter, secondWorkerLines),
+    SubscribeAsync(JobsFilter, monitorLines),
 ];
 
-bool isEverySubscriberReady = await WaitUntilEverySubscriberHoldsAPing();
+bool isEverySubscriberReady = await WaitUntilEverySubscriberHoldsAPingAsync();
 if (!isEverySubscriberReady)
 {
     Console.WriteLine("FAIL: not all subscribed within 20 s");
     return 1;
 }
 
-await PublishJobs();
-await WaitForEveryJobToArrive();
+await PublishJobsAsync();
+await WaitForEveryJobToArriveAsync();
 
 stop.Cancel();
 await Task.WhenAll(subscribers);
@@ -82,13 +82,13 @@ Console.WriteLine($"between them: {string.Join(" ", jobsBetweenWorkers.Order())}
 
 if (scenario == "late")
 {
-    await ShowLateSubscribers();
+    await ShowLateSubscribersAsync();
 }
 
 return isPassing ? 0 : 1;
 
 // A subscription the broker refuses: a share filter with no topic, or a worker with no login.
-async Task ShowRefusedSubscription()
+async Task ShowRefusedSubscriptionAsync()
 {
     string filter = scenario == "no-share-topic" ? "%24share/workers" : SharedJobsFilter;
     try
@@ -103,7 +103,7 @@ async Task ShowRefusedSubscription()
 }
 
 // They are subscribed once each holds a ping; the group hands each ping to one worker. At most 20 s.
-async Task<bool> WaitUntilEverySubscriberHoldsAPing()
+async Task<bool> WaitUntilEverySubscriberHoldsAPingAsync()
 {
     for (int attempt = 0; attempt < 100; attempt++)
     {
@@ -127,7 +127,7 @@ bool IsEverySubscriberHoldingALine()
 }
 
 // The app publishes six jobs over mqtt://.
-async Task PublishJobs()
+async Task PublishJobsAsync()
 {
     string publishUrl = $"{server.BoundUrls[1]}jobs";
     for (int jobNumber = 1; jobNumber <= JobCount; jobNumber++)
@@ -142,7 +142,7 @@ async Task PublishJobs()
 }
 
 // The test: within 10 s the workers hold six jobs between them, none twice, and each at least one; the monitor all six.
-async Task WaitForEveryJobToArrive()
+async Task WaitForEveryJobToArriveAsync()
 {
     for (int attempt = 0; attempt < 100; attempt++)
     {
@@ -158,21 +158,21 @@ async Task WaitForEveryJobToArrive()
 }
 
 // After the run: a worker joining the group, and a plain subscriber to jobs, each for 3 s.
-async Task ShowLateSubscribers()
+async Task ShowLateSubscribersAsync()
 {
     using var late = new CancellationTokenSource(TimeSpan.FromSeconds(3));
     var lateWorkerLines = new List<string>();
     var latePlainSubscriberLines = new List<string>();
     await Task.WhenAll(
-        Subscribe(SharedJobsFilter, lateWorkerLines, late.Token),
-        Subscribe(JobsFilter, latePlainSubscriberLines, late.Token));
+        SubscribeAsync(SharedJobsFilter, lateWorkerLines, late.Token),
+        SubscribeAsync(JobsFilter, latePlainSubscriberLines, late.Token));
     Console.WriteLine($"late worker: [{string.Join(" ", lateWorkerLines)}]");
     Console.WriteLine($"late plain subscriber: [{string.Join(" ", latePlainSubscriberLines)}]");
 }
 
 // A subscription: Curl.Api's GET of an mqtt5:// URL subscribes to the topic filter in its path, and its body is
 // each payload as it arrives, here a line each. It returns once the first payload comes, and ends when stopped.
-async Task Subscribe(string filter, List<string> lines, CancellationToken? until = null)
+async Task SubscribeAsync(string filter, List<string> lines, CancellationToken? until = null)
 {
     CancellationToken token = until ?? stop.Token;
     try

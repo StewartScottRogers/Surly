@@ -65,7 +65,7 @@ await using (warmUp.Body) { }
 // All fifty at once: each task saves one file, a 200's body only, and answers its last status.
 int exceptions = 0;
 int retried = 0;
-IEnumerable<Task<int>> downloads = Enumerable.Range(1, FileCount).Select(DownloadOneFile);
+IEnumerable<Task<int>> downloads = Enumerable.Range(1, FileCount).Select(DownloadOneFileAsync);
 int[] lastStatuses = await Task.WhenAll(downloads);
 
 int wholeFiles = Enumerable.Range(1, FileCount).Count(IsSavedAndWhole);
@@ -96,7 +96,7 @@ if (isEqualCase)
 bool hasEveryFileWhole = wholeFiles == FileCount;
 return hasEveryFileWhole || isEqualCase ? 0 : 22;
 
-async Task<int> DownloadOneFile(int number)
+async Task<int> DownloadOneFileAsync(int number)
 {
     for (int attempt = 0; ; attempt++)
     {

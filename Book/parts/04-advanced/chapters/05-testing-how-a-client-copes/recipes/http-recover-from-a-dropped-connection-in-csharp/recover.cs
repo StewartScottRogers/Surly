@@ -29,7 +29,7 @@ int retriesMade = 0;
 CurlCode? lastFailure = null;
 for (int attempt = 1; ; attempt++)
 {
-    lastFailure = await TryFetch(attempt);
+    lastFailure = await TryFetchAsync(attempt);
     bool hasArrived = lastFailure is null;
     bool hasRetriesLeft = retriesMade < allowedRetries;
     if (hasArrived || !hasRetriesLeft)
@@ -57,7 +57,7 @@ if (lastFailure is CurlCode failureCode)
 return 0;
 
 // One attempt: the failure's code, or null once the file has arrived.
-async Task<CurlCode?> TryFetch(int attempt)
+async Task<CurlCode?> TryFetchAsync(int attempt)
 {
     try
     {

@@ -19,8 +19,8 @@ string scenario = args.Length > 0 ? args[0] : "wrong";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // XMPP with STARTTLS on the certificate in this folder, and one account.
 var serverArguments = new List<string> { "--cert", "server.pem", "--key", "server.key", "--user", "alice:s3cret" };
@@ -100,7 +100,7 @@ foreach (JsonElement judgedLogin in judgedLogins)
 
 return clientExitCode == 0 ? 0 : 1;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {

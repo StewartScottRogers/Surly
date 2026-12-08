@@ -29,7 +29,7 @@ options.Faults.Add(SurlFault.ProtocolError("503") with { Scheme = "http", Path =
 await using SurlServer server = await SurlServer.StartAsync(options);
 
 // One untimed request first: the first one in a process takes seconds to set up, and would show as a long gap.
-await FetchStatus("warmup.txt");
+await FetchStatusAsync("warmup.txt");
 var exchangeEnded = new SurlEventQuery { Scheme = "http", Kind = SurlEventKind.ExchangeEnded };
 SurlEvent warmUpEnded = await server.WaitForEventAsync(exchangeEnded, TimeSpan.FromSeconds(30));
 long lastSeenSequence = warmUpEnded.Sequence;
@@ -39,7 +39,7 @@ TimeSpan[] designedWaits = [TimeSpan.FromMilliseconds(250), TimeSpan.FromMillise
 TimeSpan[] clientWaits = scenario == "flat"
     ? [designedWaits[0], designedWaits[0], designedWaits[0]]
     : designedWaits;
-List<int> statuses = await RunClientUnderTest(clientWaits);
+List<int> statuses = await RunClientUnderTestAsync(clientWaits);
 Console.WriteLine($"attempts: {string.Join(" ", statuses)}");
 
 // The record: one exchange for each attempt. Wait, bounded, for each to be recorded as ended, then read the start times.
@@ -106,13 +106,13 @@ if (scenario == "doubling")
 
 return 0;
 
-async Task<List<int>> RunClientUnderTest(TimeSpan[] waits)
+async Task<List<int>> RunClientUnderTestAsync(TimeSpan[] waits)
 {
     var attemptStatuses = new List<int>();
     for (int attempt = 0; attempt < 4; attempt++)
     {
         // A new client for each attempt, so each attempt is a connection of its own and has its own start in the record.
-        int status = await FetchStatus("hello.txt");
+        int status = await FetchStatusAsync("hello.txt");
         attemptStatuses.Add(status);
         if (status == 200)
         {
@@ -147,7 +147,7 @@ void PrintGapRanges()
     }
 }
 
-async Task<int> FetchStatus(string path)
+async Task<int> FetchStatusAsync(string path)
 {
     await using CurlClient client = CurlClient.Create();
     var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{path}");

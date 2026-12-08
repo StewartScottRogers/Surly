@@ -24,7 +24,7 @@ const string Topic = "plant/line1/temp";
 
 if (scenario == "bad-grant")
 {
-    return await TryToStartWithBadGrants();
+    return await TryToStartWithBadGrantsAsync();
 }
 
 // The broker: four accounts, two groups, and one grant line that gives each group its right. sensor3 is in no group,
@@ -54,35 +54,35 @@ long lastSequence = 0;
 switch (scenario)
 {
     case "second":
-        await Publish("sensor1", "s1pass", "21");
-        await Publish("sensor2", "s2pass", "22");
-        await Read("dash1", "d1pass");
+        await PublishAsync("sensor1", "s1pass", "21");
+        await PublishAsync("sensor2", "s2pass", "22");
+        await ReadAsync("dash1", "d1pass");
         break;
     case "dashboard":
-        await Publish("sensor1", "s1pass", "22");
-        await Publish("dash1", "d1pass", "99");
-        Console.WriteLine($"kept: {await Kept()}");
-        await Read("sensor1", "s1pass");
+        await PublishAsync("sensor1", "s1pass", "22");
+        await PublishAsync("dash1", "d1pass", "99");
+        Console.WriteLine($"kept: {await KeptAsync()}");
+        await ReadAsync("sensor1", "s1pass");
         break;
     case "outsider":
-        await Publish("sensor1", "s1pass", "22");
-        await Publish("sensor3", "s3pass", "77");
-        Console.WriteLine($"kept: {await Kept()}");
-        await Read("sensor3", "s3pass");
+        await PublishAsync("sensor1", "s1pass", "22");
+        await PublishAsync("sensor3", "s3pass", "77");
+        Console.WriteLine($"kept: {await KeptAsync()}");
+        await ReadAsync("sensor3", "s3pass");
         break;
     case "grown":
-        await Publish("sensor3", "s3pass", "23");
-        await Read("dash1", "d1pass");
+        await PublishAsync("sensor3", "s3pass", "23");
+        await ReadAsync("dash1", "d1pass");
         break;
     case "wrong-password":
-        await Read("dash1", "nope");
+        await ReadAsync("dash1", "nope");
         break;
     case "no-plaintext":
-        await Read("sensor1", "s1pass");
+        await ReadAsync("sensor1", "s1pass");
         break;
     default:
-        await Publish("sensor1", "s1pass", "21");
-        await Read("dash1", "d1pass");
+        await PublishAsync("sensor1", "s1pass", "21");
+        await ReadAsync("dash1", "d1pass");
         break;
 }
 
@@ -99,7 +99,7 @@ CurlRequest Request(HttpMethod method, string user, string password)
 
 // A publish is not acknowledged, so the call can return before the broker has applied it, or dropped it. The end of
 // the client's exchange is recorded after, and that is what the test waits for, with a bound, not a sleep.
-async Task Publish(string user, string password, string text)
+async Task PublishAsync(string user, string password, string text)
 {
     CurlContent message = CurlContent.FromBytes(Encoding.UTF8.GetBytes(text));
     CurlRequest request = Request(HttpMethod.Post, user, password) with { Body = message };
@@ -110,11 +110,11 @@ async Task Publish(string user, string password, string text)
 }
 
 // A subscription: what comes back is the topic's two-byte length, the topic and the message. A refusal is a CurlException.
-async Task Read(string user, string password)
+async Task ReadAsync(string user, string password)
 {
     try
     {
-        string message = await Subscribe(user, password);
+        string message = await SubscribeAsync(user, password);
         Console.WriteLine($"{user} reads {message}");
     }
     catch (CurlException failure)
@@ -123,7 +123,7 @@ async Task Read(string user, string password)
     }
 }
 
-async Task<string> Subscribe(string user, string password)
+async Task<string> SubscribeAsync(string user, string password)
 {
     CurlResponse response = await client.SendAsync(Request(HttpMethod.Get, user, password), CancellationToken.None);
     await using Stream body = response.Body;
@@ -140,7 +140,7 @@ async Task<string> Subscribe(string user, string password)
 }
 
 // What the broker holds for the topic, read without a client, so it is not subject to the grants.
-async Task<string> Kept()
+async Task<string> KeptAsync()
 {
     SurlRetainedMessage? kept = await server.Messages.ReadRetainedAsync(Topic, CancellationToken.None);
     if (kept is null)
@@ -152,7 +152,7 @@ async Task<string> Kept()
 }
 
 // Grants and groups are checked as the server starts, so a bad one is a refusal to start, not a late failure.
-async Task<int> TryToStartWithBadGrants()
+async Task<int> TryToStartWithBadGrantsAsync()
 {
     // Each pair is a group and a grant; the first names a group, the grant after it is the one under test.
     (string Group, string? Grant)[] badGrants =
@@ -163,13 +163,13 @@ async Task<int> TryToStartWithBadGrants()
     ];
     foreach ((string group, string? grant) in badGrants)
     {
-        await TryToStart(group, grant);
+        await TryToStartAsync(group, grant);
     }
 
     return 0;
 }
 
-async Task TryToStart(string group, string? grant)
+async Task TryToStartAsync(string group, string? grant)
 {
     var brokenOptions = new SurlServerOptions
     {

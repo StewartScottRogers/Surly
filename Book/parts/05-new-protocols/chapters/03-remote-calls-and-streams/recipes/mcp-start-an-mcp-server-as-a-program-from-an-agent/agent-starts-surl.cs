@@ -19,7 +19,7 @@ string workingFolder = Directory.GetCurrentDirectory();
 
 if (scenario == "curl-mcp")
 {
-    return await LetCurlMcpStartSurl();
+    return await LetCurlMcpStartSurlAsync();
 }
 
 // The agent's own MCP client starts surl as its server: no port, no surl-mcp.
@@ -42,10 +42,10 @@ try
 {
     return scenario switch
     {
-        "no-login" => await ListTheTools(),
-        "missing" => await ReadAMissingFile(),
-        "write" or "upload" => await WriteAFile(),
-        _ => await ListReadAndEcho(),
+        "no-login" => await ListTheToolsAsync(),
+        "missing" => await ReadAMissingFileAsync(),
+        "write" or "upload" => await WriteAFileAsync(),
+        _ => await ListReadAndEchoAsync(),
     };
 }
 catch (McpProtocolException failure)
@@ -56,7 +56,7 @@ catch (McpProtocolException failure)
 }
 
 // curl-mcp runs curl in-process; the mcp+stdio URL makes curl start surl and call the tool.
-async Task<int> LetCurlMcpStartSurl()
+async Task<int> LetCurlMcpStartSurlAsync()
 {
     await using McpClient curl = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -81,13 +81,13 @@ async Task<int> LetCurlMcpStartSurl()
     return didTheToolFail ? 1 : 0;
 }
 
-async Task<int> ListTheTools()
+async Task<int> ListTheToolsAsync()
 {
-    await PrintTheToolNames();
+    await PrintTheToolNamesAsync();
     return 0;
 }
 
-async Task<int> ReadAMissingFile()
+async Task<int> ReadAMissingFileAsync()
 {
     CallToolResult result = await surl.CallToolAsync("read_file", new Dictionary<string, object?>
     {
@@ -97,7 +97,7 @@ async Task<int> ReadAMissingFile()
     return 1;
 }
 
-async Task<int> WriteAFile()
+async Task<int> WriteAFileAsync()
 {
     CallToolResult result = await surl.CallToolAsync("write_file", new Dictionary<string, object?>
     {
@@ -108,9 +108,9 @@ async Task<int> WriteAFile()
     return 0;
 }
 
-async Task<int> ListReadAndEcho()
+async Task<int> ListReadAndEchoAsync()
 {
-    await PrintTheToolNames();
+    await PrintTheToolNamesAsync();
     CallToolResult readResult = await surl.CallToolAsync("read_file", new Dictionary<string, object?>
     {
         ["path"] = "hello.txt",
@@ -124,7 +124,7 @@ async Task<int> ListReadAndEcho()
     return 0;
 }
 
-async Task PrintTheToolNames()
+async Task PrintTheToolNamesAsync()
 {
     IList<McpClientTool> tools = await surl.ListToolsAsync();
     IEnumerable<string> toolNames = tools.Select(tool => tool.Name);

@@ -16,8 +16,8 @@ string scenario = args.Length > 0 ? args[0] : "right";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // SMTP and IMAP over one mail store for example.com: four mailboxes and two aliases.
 string alertsAliasTarget = scenario == "typo-target" ? "opps@example.com" : "ops@example.com";
@@ -52,9 +52,9 @@ string alertsAddress = scenario == "wrong-address" ? "alert@example.com" : "aler
 long lastSeenSequence = 0;
 foreach ((string recipient, string file) in appMails)
 {
-    JsonElement sent = await Curl("--crlf", "-u", "app@example.com:apppass", "--mail-from", "app@example.com",
+    JsonElement sent = await CurlAsync("--crlf", "-u", "app@example.com:apppass", "--mail-from", "app@example.com",
         "--mail-rcpt", recipient, "-T", file, smtpUrl + "example.com");
-    List<string> deliveredTo = await NewDeliveries();
+    List<string> deliveredTo = await NewDeliveriesAsync();
     Console.WriteLine($"{recipient}: curl exit {sent.GetProperty("exitCode")}, delivered to [{string.Join(", ", deliveredTo)}]");
 }
 
@@ -68,7 +68,7 @@ var expectedSubjects = new Dictionary<string, string>
 int wrongMailboxCount = 0;
 foreach ((string owner, string expectedSubject) in expectedSubjects)
 {
-    string actualSubject = await OnlySubjectIn(owner);
+    string actualSubject = await OnlySubjectInAsync(owner);
     if (actualSubject == expectedSubject)
     {
         Console.WriteLine($"{owner}: {expectedSubject}");
@@ -81,7 +81,7 @@ foreach ((string owner, string expectedSubject) in expectedSubjects)
 
 return wrongMailboxCount == 0 ? 0 : 1;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -93,7 +93,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // The names of the messages the mail store gained since the last event seen, which moves on past them.
-async Task<List<string>> NewDeliveries()
+async Task<List<string>> NewDeliveriesAsync()
 {
     CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
@@ -113,7 +113,7 @@ async Task<List<string>> NewDeliveries()
 }
 
 // The Subject of the one message in an account's INBOX, or "nothing" unless there is exactly one.
-async Task<string> OnlySubjectIn(string owner)
+async Task<string> OnlySubjectInAsync(string owner)
 {
     CallToolResult listed = await surl.CallToolAsync("list_messages", new Dictionary<string, object?>
     {
@@ -143,7 +143,7 @@ async Task<string> OnlySubjectIn(string owner)
 }
 
 // The curl tool runs curl's own arguments and answers in text that is JSON; -s keeps the progress meter out.
-async Task<JsonElement> Curl(params string[] arguments)
+async Task<JsonElement> CurlAsync(params string[] arguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = arguments.Prepend("-s").ToArray() });
     string answerText = result.Content.OfType<TextContentBlock>().Single().Text;

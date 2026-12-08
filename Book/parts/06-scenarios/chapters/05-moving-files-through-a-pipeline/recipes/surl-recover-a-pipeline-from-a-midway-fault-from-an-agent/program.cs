@@ -19,10 +19,10 @@ const string ReportName = "2026-11-24.csv";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
-JsonElement server = await StartTheServer();
+JsonElement server = await StartTheServerAsync();
 string serverId = server.GetProperty("server_id").GetString()!;
 int[] ports = server.GetProperty("bound_urls")
     .EnumerateArray()
@@ -48,19 +48,19 @@ var steps = new (string Name, string[] CurlArguments)[]
         "-u", "AKIAIOSFODNN7EXAMPLE:s3cret", "-T", "report.csv", "-w", "%{http_code}", $"s3://archive/{ReportName}"]),
 };
 
-await RunThePipeline();
-await PrintTheExchanges();
-await PrintTheArchivedCopy();
+await RunThePipelineAsync();
+await PrintTheExchangesAsync();
+await PrintTheArchivedCopyAsync();
 
 if (scenario == "events")
 {
-    await PrintTheFaultEvents();
-    await PrintTheRemainingFaults();
+    await PrintTheFaultEventsAsync();
+    await PrintTheRemainingFaultsAsync();
 }
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var options = new StdioClientTransportOptions
     {
@@ -73,7 +73,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 
 // One server for the three services, in memory: FTP, HTTPS and S3, the job's login and its key pair,
 // uploads on, and yesterday's report in each folder.
-async Task<JsonElement> StartTheServer()
+async Task<JsonElement> StartTheServerAsync()
 {
     const string YesterdaysReport = "region,total\r\nnorth,1180\r\nsouth,940\r\n";
     CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -96,11 +96,11 @@ async Task<JsonElement> StartTheServer()
 }
 
 // The agent runs the steps in order and, unless told to stop, runs a failed step once more, alone.
-async Task RunThePipeline()
+async Task RunThePipelineAsync()
 {
     foreach ((string name, string[] curlArguments) in steps)
     {
-        CurlOutcome outcome = await Curl(curlArguments);
+        CurlOutcome outcome = await CurlAsync(curlArguments);
         Console.WriteLine($"{name}: exitCode {outcome.ExitCode}{outcome.Printed}");
         if (outcome.HasSucceeded)
         {
@@ -113,13 +113,13 @@ async Task RunThePipeline()
             return;
         }
 
-        CurlOutcome retried = await Curl(curlArguments);
+        CurlOutcome retried = await CurlAsync(curlArguments);
         Console.WriteLine($"{name} again: exitCode {retried.ExitCode}{retried.Printed}");
     }
 }
 
 // What the server recorded: its exchanges, by scheme.
-async Task PrintTheExchanges()
+async Task PrintTheExchangesAsync()
 {
     foreach (string scheme in new[] { "ftp", "https", "s3" })
     {
@@ -134,7 +134,7 @@ async Task PrintTheExchanges()
 }
 
 // The archive's copy, read from the server's store.
-async Task PrintTheArchivedCopy()
+async Task PrintTheArchivedCopyAsync()
 {
     CallToolResult read = await surl.CallToolAsync("read_file", new Dictionary<string, object?>
     {
@@ -147,7 +147,7 @@ async Task PrintTheArchivedCopy()
     Console.WriteLine($"archive: {comparison}");
 }
 
-async Task PrintTheFaultEvents()
+async Task PrintTheFaultEventsAsync()
 {
     CallToolResult found = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
@@ -163,7 +163,7 @@ async Task PrintTheFaultEvents()
     }
 }
 
-async Task PrintTheRemainingFaults()
+async Task PrintTheRemainingFaultsAsync()
 {
     CallToolResult listed = await surl.CallToolAsync("list_faults", new Dictionary<string, object?> { ["server_id"] = serverId });
     foreach (JsonElement fault in listed.StructuredContent!.Value.GetProperty("faults").EnumerateArray())
@@ -173,7 +173,7 @@ async Task PrintTheRemainingFaults()
 }
 
 // One curl tool call: its exit code and, after a comma, what it printed (stdout, then stderr).
-async Task<CurlOutcome> Curl(string[] curlArguments)
+async Task<CurlOutcome> CurlAsync(string[] curlArguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
     string answerJson = result.Content.OfType<TextContentBlock>().Single().Text;

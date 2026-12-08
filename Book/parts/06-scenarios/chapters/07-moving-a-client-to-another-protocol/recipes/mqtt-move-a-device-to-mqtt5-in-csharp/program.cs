@@ -52,7 +52,7 @@ long lastSequence = 0;
 
 try
 {
-    await PlayScenario();
+    await PlayScenarioAsync();
 }
 catch (CurlException refusal)
 {
@@ -62,48 +62,48 @@ catch (CurlException refusal)
 
 return 0;
 
-async Task PlayScenario()
+async Task PlayScenarioAsync()
 {
     switch (scenario)
     {
         case "old-to-new":
-            await Publish(oldDeviceUrl, HallTemperature, "68");
-            Console.WriteLine($"mqtt5 subscriber reads: {DescribePayload(await Subscribe(newDeviceUrl, HallTemperature))}");
-            Console.WriteLine($"broker keeps: {await ReadRetained(HallTemperature)}");
+            await PublishAsync(oldDeviceUrl, HallTemperature, "68");
+            Console.WriteLine($"mqtt5 subscriber reads: {DescribePayload(await SubscribeAsync(newDeviceUrl, HallTemperature))}");
+            Console.WriteLine($"broker keeps: {await ReadRetainedAsync(HallTemperature)}");
             break;
         case "new-to-old":
-            await PublishFromMqtt5Side(HallTemperature, "71");
-            byte[] oldDeviceMessage = await Subscribe(oldDeviceUrl, HallTemperature);
+            await PublishFromMqtt5SideAsync(HallTemperature, "71");
+            byte[] oldDeviceMessage = await SubscribeAsync(oldDeviceUrl, HallTemperature);
             Console.WriteLine($"mqtt subscriber reads: {DescribeMqtt311Message(oldDeviceMessage)}");
             break;
         case "replaced":
-            await PublishFromMqtt5Side(HallTemperature, "71");
-            await Publish(oldDeviceUrl, HallTemperature, "72");
-            Console.WriteLine($"mqtt5 subscriber reads: {DescribePayload(await Subscribe(newDeviceUrl, HallTemperature))}");
+            await PublishFromMqtt5SideAsync(HallTemperature, "71");
+            await PublishAsync(oldDeviceUrl, HallTemperature, "72");
+            Console.WriteLine($"mqtt5 subscriber reads: {DescribePayload(await SubscribeAsync(newDeviceUrl, HallTemperature))}");
             break;
         case "clear":
-            await Publish(oldDeviceUrl, HallTemperature, "71");
-            await PublishFromMqtt5Side(HallTemperature, "");
-            Console.WriteLine($"mqtt subscriber reads {(await Subscribe(oldDeviceUrl, HallTemperature)).Length} bytes");
-            Console.WriteLine($"broker keeps: {await ReadRetained(HallTemperature)}");
+            await PublishAsync(oldDeviceUrl, HallTemperature, "71");
+            await PublishFromMqtt5SideAsync(HallTemperature, "");
+            Console.WriteLine($"mqtt subscriber reads {(await SubscribeAsync(oldDeviceUrl, HallTemperature)).Length} bytes");
+            Console.WriteLine($"broker keeps: {await ReadRetainedAsync(HallTemperature)}");
             break;
         case "outside":
-            await Publish(oldDeviceUrl, GardenTemperature, "5");
-            Console.WriteLine($"mqtt5 subscriber reads: {DescribePayload(await Subscribe(newDeviceUrl, GardenTemperature))}");
-            Console.WriteLine($"broker keeps: {await ReadRetained(GardenTemperature)}");
+            await PublishAsync(oldDeviceUrl, GardenTemperature, "5");
+            Console.WriteLine($"mqtt5 subscriber reads: {DescribePayload(await SubscribeAsync(newDeviceUrl, GardenTemperature))}");
+            Console.WriteLine($"broker keeps: {await ReadRetainedAsync(GardenTemperature)}");
             break;
         case "login":
-            await Publish(oldDeviceUrl, LampTemperature, "21", LampPassword);
-            Console.WriteLine($"mqtt5 subscriber reads: {DescribePayload(await Subscribe(newDeviceUrl, LampTemperature, LampPassword))}");
+            await PublishAsync(oldDeviceUrl, LampTemperature, "21", LampPassword);
+            Console.WriteLine($"mqtt5 subscriber reads: {DescribePayload(await SubscribeAsync(newDeviceUrl, LampTemperature, LampPassword))}");
             break;
         default:
-            await SubscribeWithTheScenariosLogin();
+            await SubscribeWithTheScenariosLoginAsync();
             break;
     }
 }
 
 // wrong-password, no-login and clear-password: one subscribe on the chosen version; "accepted" if it is let in.
-async Task SubscribeWithTheScenariosLogin()
+async Task SubscribeWithTheScenariosLoginAsync()
 {
     string deviceUrl = version == "mqtt5" ? newDeviceUrl : oldDeviceUrl;
     string? password = scenario switch
@@ -112,14 +112,14 @@ async Task SubscribeWithTheScenariosLogin()
         "wrong-password" => "wrong",
         _ => LampPassword,
     };
-    await Subscribe(deviceUrl, LampTemperature, password);
+    await SubscribeAsync(deviceUrl, LampTemperature, password);
     Console.WriteLine("accepted");
 }
 
 // A client call, as a device makes it. A publish is not acknowledged and a subscribe is over when the broker has
 // sent its retained messages, so each call is followed by the broker's own record of the exchange ending, awaited
 // with a bound; the sequence before the call is what the wait starts after.
-async Task<byte[]> CallBroker(HttpMethod method, string deviceUrl, string topic, string? message, string? password)
+async Task<byte[]> CallBrokerAsync(HttpMethod method, string deviceUrl, string topic, string? message, string? password)
 {
     long sequenceBefore = lastSequence;
     CurlRequest request = BuildRequest(method, $"{deviceUrl}{topic}", message, password);
@@ -157,14 +157,14 @@ static CurlRequest BuildRequest(HttpMethod method, string url, string? message, 
 
 // Curl.Api in this build does not publish over mqtt5:// (a POST there sends a subscribe, and nothing is kept), so the
 // MQTT 5 side of the bus is played by the server's own publish, which sets the retain flag itself.
-async Task PublishFromMqtt5Side(string topic, string message) =>
+async Task PublishFromMqtt5SideAsync(string topic, string message) =>
     await server.Messages.PublishAsync(topic, Encoding.UTF8.GetBytes(message), true, CancellationToken.None);
 
-Task Publish(string deviceUrl, string topic, string message, string? password = null) =>
-    CallBroker(HttpMethod.Post, deviceUrl, topic, message, password);
+Task PublishAsync(string deviceUrl, string topic, string message, string? password = null) =>
+    CallBrokerAsync(HttpMethod.Post, deviceUrl, topic, message, password);
 
-Task<byte[]> Subscribe(string deviceUrl, string topic, string? password = null) =>
-    CallBroker(HttpMethod.Get, deviceUrl, topic, message: null, password);
+Task<byte[]> SubscribeAsync(string deviceUrl, string topic, string? password = null) =>
+    CallBrokerAsync(HttpMethod.Get, deviceUrl, topic, message: null, password);
 
 static string DescribePayload(byte[] payload) => payload.Length == 0 ? "nothing" : Encoding.UTF8.GetString(payload);
 
@@ -179,7 +179,7 @@ static string DescribeMqtt311Message(byte[] message)
 }
 
 // What the broker holds for a topic, read without a client and so without a login.
-async Task<string> ReadRetained(string topic)
+async Task<string> ReadRetainedAsync(string topic)
 {
     SurlRetainedMessage? retained = await server.Messages.ReadRetainedAsync(topic, CancellationToken.None);
     return retained is null ? "nothing" : Encoding.UTF8.GetString(retained.Payload.Span);

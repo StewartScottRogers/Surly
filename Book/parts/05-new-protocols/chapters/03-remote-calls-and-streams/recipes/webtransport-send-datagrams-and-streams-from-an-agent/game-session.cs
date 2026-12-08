@@ -18,8 +18,8 @@ string scenario = args.Length > 0 ? args[0] : "datagram";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // surl-mcp: WebTransport on a free UDP port, with the certificate and one account.
 string[] serverArguments = scenario == "no-cert"
@@ -65,14 +65,14 @@ Console.Write(curlAnswer.GetProperty("standardError").GetProperty("content").Get
 
 if (scenario == "wrong")
 {
-    await PrintTheJudgedLogin();
+    await PrintTheJudgedLoginAsync();
 }
 
 bool didTheToolFail = ran.IsError == true;
 Console.WriteLine($"tool error: {(didTheToolFail ? "yes" : "no")}");
 return didTheToolFail ? 1 : 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -110,7 +110,7 @@ string[] SendArguments() => scenario switch
 };
 
 // surl-mcp: the login surl judged for the session, by account.
-async Task PrintTheJudgedLogin()
+async Task PrintTheJudgedLoginAsync()
 {
     CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
     {

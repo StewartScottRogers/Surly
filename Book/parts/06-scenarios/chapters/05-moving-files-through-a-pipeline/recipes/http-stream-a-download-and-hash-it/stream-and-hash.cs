@@ -25,7 +25,7 @@ options.Files["big.bin"] = originalBytes;
 await using SurlServer server = await SurlServer.StartAsync(options);
 
 // The first request in a process sets the engine up, which takes a few seconds: get it out of the way.
-await WarmUpTheEngine(server);
+await WarmUpTheEngineAsync(server);
 
 if (caseName == "dropped")
 {
@@ -38,7 +38,7 @@ await using CurlClient client = CurlClient.Create(new CurlClientOptions { Timeou
 long heapBefore = GC.GetTotalMemory(true);
 using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
 CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}big.bin"), CancellationToken.None);
-StreamedDownload download = await StreamToFileAndHash(response, hash, heapBefore);
+StreamedDownload download = await StreamToFileAndHashAsync(response, hash, heapBefore);
 
 long heapGrowth = Math.Max(download.HeapPeak, GC.GetTotalMemory(true)) - heapBefore;
 string streamedHash = Convert.ToHexStringLower(hash.GetHashAndReset());
@@ -75,7 +75,7 @@ File.Move("big.bin.part", "big.bin", overwrite: true);
 Console.WriteLine("kept as big.bin");
 return 0;
 
-static async Task WarmUpTheEngine(SurlServer server)
+static async Task WarmUpTheEngineAsync(SurlServer server)
 {
     await using CurlClient warmUpClient = CurlClient.Create();
     var warmUpRequest = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}warm-up.txt");
@@ -84,7 +84,7 @@ static async Task WarmUpTheEngine(SurlServer server)
 }
 
 // Each block read from the body goes to the file and into the hash, so the whole file is never in memory.
-static async Task<StreamedDownload> StreamToFileAndHash(CurlResponse response, IncrementalHash hash, long heapBefore)
+static async Task<StreamedDownload> StreamToFileAndHashAsync(CurlResponse response, IncrementalHash hash, long heapBefore)
 {
     long receivedBytes = 0;
     long heapPeak = heapBefore;

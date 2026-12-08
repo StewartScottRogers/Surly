@@ -20,30 +20,30 @@ const string FilePath = "/q1 report#final.txt";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 if (scenario == "raw")
 {
-    await BuildWithoutEncodingAndCheck();
+    await BuildWithoutEncodingAndCheckAsync();
     return 1;
 }
 
-JsonElement server = await StartServer(shouldAllowPasswordsInClear: scenario != "in-clear");
+JsonElement server = await StartServerAsync(shouldAllowPasswordsInClear: scenario != "in-clear");
 
 bool haveAllFetchesPassed = true;
 foreach (JsonElement boundUrl in server.GetProperty("bound_urls").EnumerateArray())
 {
     var listenUrl = new Uri(boundUrl.GetString()!);
-    bool hasFetchPassed = await BuildCheckAndUse(listenUrl);
+    bool hasFetchPassed = await BuildCheckAndUseAsync(listenUrl);
     haveAllFetchesPassed &= hasFetchPassed;
 }
 
-await PrintTheLoginsSurlJudged(server.GetProperty("server_id").GetString()!);
+await PrintTheLoginsSurlJudgedAsync(server.GetProperty("server_id").GetString()!);
 
 return haveAllFetchesPassed ? 0 : 1;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -55,9 +55,9 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // Without UrlEncode, build_url puts the parts in as they are, and parse_url cannot read the result back.
-async Task BuildWithoutEncodingAndCheck()
+async Task BuildWithoutEncodingAndCheckAsync()
 {
-    JsonElement built = await CallCurl("build_url", new()
+    JsonElement built = await CallCurlAsync("build_url", new()
     {
         ["scheme"] = "ftp",
         ["user"] = User,
@@ -68,7 +68,7 @@ async Task BuildWithoutEncodingAndCheck()
     });
     Console.WriteLine($"built: {built.GetProperty("url")}");
 
-    JsonElement check = await CallCurl("parse_url", new() { ["url"] = built.GetProperty("url").GetString() });
+    JsonElement check = await CallCurlAsync("parse_url", new() { ["url"] = built.GetProperty("url").GetString() });
     JsonElement failure = check.GetProperty("failure");
     Console.WriteLine($"check: {failure.GetProperty("kind")}: {failure.GetProperty("text")}");
     Console.WriteLine("not used");
@@ -76,7 +76,7 @@ async Task BuildWithoutEncodingAndCheck()
 
 // The server: the account and the file the test data names, over HTTP and FTP. Both send the password
 // in clear, which surl refuses unchecked unless --allow-plaintext-auth is given.
-async Task<JsonElement> StartServer(bool shouldAllowPasswordsInClear)
+async Task<JsonElement> StartServerAsync(bool shouldAllowPasswordsInClear)
 {
     string[] login = ["--user", $"{User}:{Password}"];
     string[] serverArguments = shouldAllowPasswordsInClear ? ["--allow-plaintext-auth", .. login] : login;
@@ -90,22 +90,22 @@ async Task<JsonElement> StartServer(bool shouldAllowPasswordsInClear)
 }
 
 // Build the URL for one listener, check it reads back as the test data, then fetch with it.
-async Task<bool> BuildCheckAndUse(Uri listenUrl)
+async Task<bool> BuildCheckAndUseAsync(Uri listenUrl)
 {
-    string url = await BuildEncodedUrl(listenUrl);
+    string url = await BuildEncodedUrlAsync(listenUrl);
     string urlWithoutPort = url.Replace($":{listenUrl.Port}/", ":<port>/");
     Console.WriteLine($"{listenUrl.Scheme} built: {urlWithoutPort}");
 
-    bool arePartsTheTestData = await ReadsBackAsTheTestData(url, listenUrl.Host);
+    bool arePartsTheTestData = await ReadsBackAsTheTestDataAsync(url, listenUrl.Host);
     Console.WriteLine($"{listenUrl.Scheme} parts read back: {arePartsTheTestData}");
 
-    return await Fetch(url, listenUrl.Scheme);
+    return await FetchAsync(url, listenUrl.Scheme);
 }
 
 // Build: each part as it is in the test data; UrlEncode percent-encodes what the URL reserves.
-async Task<string> BuildEncodedUrl(Uri listenUrl)
+async Task<string> BuildEncodedUrlAsync(Uri listenUrl)
 {
-    JsonElement built = await CallCurl("build_url", new()
+    JsonElement built = await CallCurlAsync("build_url", new()
     {
         ["scheme"] = listenUrl.Scheme,
         ["user"] = User,
@@ -119,9 +119,9 @@ async Task<string> BuildEncodedUrl(Uri listenUrl)
 }
 
 // Check: parse it back with UrlDecode; every part must be the test data again.
-async Task<bool> ReadsBackAsTheTestData(string url, string expectedHost)
+async Task<bool> ReadsBackAsTheTestDataAsync(string url, string expectedHost)
 {
-    JsonElement parsed = await CallCurl("parse_url", new() { ["url"] = url, ["flags"] = new[] { "UrlDecode" } });
+    JsonElement parsed = await CallCurlAsync("parse_url", new() { ["url"] = url, ["flags"] = new[] { "UrlDecode" } });
     JsonElement parts = parsed.GetProperty("parts");
     bool isUserSame = parts.GetProperty("user").GetString() == User;
     bool isPasswordSame = parts.GetProperty("password").GetString() == Password;
@@ -131,9 +131,9 @@ async Task<bool> ReadsBackAsTheTestData(string url, string expectedHost)
 }
 
 // Use: fetch the file with the curl tool.
-async Task<bool> Fetch(string url, string scheme)
+async Task<bool> FetchAsync(string url, string scheme)
 {
-    JsonElement fetched = await CallCurl("curl", new() { ["args"] = new[] { "-s", "-w", "%{response_code}", url } });
+    JsonElement fetched = await CallCurlAsync("curl", new() { ["args"] = new[] { "-s", "-w", "%{response_code}", url } });
     string output = fetched.GetProperty("standardOutput").GetProperty("content").GetString()!.Replace("\r\n", "\n");
     string outputOnOneLine = output.Replace("\n", " ").Trim();
     int exitCode = fetched.GetProperty("exitCode").GetInt32();
@@ -142,7 +142,7 @@ async Task<bool> Fetch(string url, string scheme)
 }
 
 // What surl recorded: the logins it judged, by account.
-async Task PrintTheLoginsSurlJudged(string serverId)
+async Task PrintTheLoginsSurlJudgedAsync(string serverId)
 {
     CallToolResult recorded = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
@@ -158,7 +158,7 @@ async Task PrintTheLoginsSurlJudged(string serverId)
 }
 
 // One curl-mcp call; curl-mcp answers in text, as JSON.
-async Task<JsonElement> CallCurl(string tool, Dictionary<string, object?> toolArguments)
+async Task<JsonElement> CallCurlAsync(string tool, Dictionary<string, object?> toolArguments)
 {
     CallToolResult result = await curl.CallToolAsync(tool, toolArguments);
     return JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;

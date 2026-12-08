@@ -11,8 +11,8 @@ using ModelContextProtocol.Protocol;
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // SMTP and IMAP on free ports over one mail store; each stored copy starts with Delivered-To.
 var serverArguments = new List<string> { "--mail-delivered-to", "--mail-domain", "example.com" };
@@ -33,30 +33,30 @@ string smtpUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 string imapUrl = startedServer.GetProperty("bound_urls")[1].GetString()!;
 
 // The app's three runs: the right mail to ann, a local link to carol, and To: dave sent to bob.
-await Send("ann@example.com", "reset.eml");
-await Send("carol@example.com", "local-link.eml");
-await Send("bob@example.com", "wrong-to.eml");
+await SendAsync("ann@example.com", "reset.eml");
+await SendAsync("carol@example.com", "local-link.eml");
+await SendAsync("bob@example.com", "wrong-to.eml");
 
 // Recipient and subject: wait for the delivery into ann's mailbox, then read the stored copy.
-string annsMail = await Delivered("ann@example.com", 10000) ?? "";
+string annsMail = await DeliveredAsync("ann@example.com", 10000) ?? "";
 Console.WriteLine($"ann: {HeaderFields(annsMail, "Delivered-To", "Subject")}");
 Console.WriteLine($"ann's link: {ResetLink(annsMail)}");
-Console.WriteLine($"search in ann's INBOX: {await SearchForTheResetMail("ann@example.com")}");
+Console.WriteLine($"search in ann's INBOX: {await SearchForTheResetMailAsync("ann@example.com")}");
 
 // The local link: delivered, but the search for the right link finds nothing.
-string carolsMail = await Delivered("carol@example.com", 10000) ?? "";
-Console.WriteLine($"search in carol's INBOX: {await SearchForTheResetMail("carol@example.com")}");
+string carolsMail = await DeliveredAsync("carol@example.com", 10000) ?? "";
+Console.WriteLine($"search in carol's INBOX: {await SearchForTheResetMailAsync("carol@example.com")}");
 Console.WriteLine($"carol's link: {ResetLink(carolsMail)}");
 
 // The wrong envelope: nothing reaches dave, so a two-second wait times out; bob has the copy.
-string? davesMail = await Delivered("dave@example.com", 2000);
+string? davesMail = await DeliveredAsync("dave@example.com", 2000);
 string daveOutcome = davesMail is null ? "timed_out after 2000 ms" : "delivered";
 Console.WriteLine($"dave: {daveOutcome}");
-string bobsMail = await Delivered("bob@example.com", 10000) ?? "";
+string bobsMail = await DeliveredAsync("bob@example.com", 10000) ?? "";
 Console.WriteLine($"bob: {HeaderFields(bobsMail, "Delivered-To", "To")}");
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -68,9 +68,9 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // The app's send, through the curl tool: the envelope recipient is the one that counts.
-async Task Send(string recipient, string messageFile)
+async Task SendAsync(string recipient, string messageFile)
 {
-    await RunCurl(
+    await RunCurlAsync(
         "-u", "app@example.com:apppass",
         "--mail-from", "app@example.com",
         "--mail-rcpt", recipient,
@@ -79,7 +79,7 @@ async Task Send(string recipient, string messageFile)
 }
 
 // Waits, within the bound, for the first delivery to owner's mailbox; then reads that copy. Null if none came.
-async Task<string?> Delivered(string owner, int timeoutMilliseconds)
+async Task<string?> DeliveredAsync(string owner, int timeoutMilliseconds)
 {
     CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
     {
@@ -119,17 +119,17 @@ static string HeaderFields(string message, params string[] fieldNames)
 static string ResetLink(string message) => Regex.Match(message, @"https?://\S+/reset/[0-9a-f]+").Value;
 
 // Recipient, subject and link in one IMAP SEARCH, as the owner, through the curl tool.
-async Task<string> SearchForTheResetMail(string owner)
+async Task<string> SearchForTheResetMailAsync(string owner)
 {
     string password = owner[..owner.IndexOf('@')] + "pass";
     string searchUrl = imapUrl
         + $"INBOX?TO%20{owner}%20SUBJECT%20%22Reset%20your%20password%22%20BODY%20https://app.example.com/reset/";
-    JsonElement answer = await RunCurl("-u", $"{owner}:{password}", searchUrl);
+    JsonElement answer = await RunCurlAsync("-u", $"{owner}:{password}", searchUrl);
     return answer.GetProperty("standardOutput").GetProperty("content").GetString()!.Trim();
 }
 
 // The curl tool runs curl's own arguments and answers in text that is JSON; -s -S keeps only errors.
-async Task<JsonElement> RunCurl(params string[] curlArguments)
+async Task<JsonElement> RunCurlAsync(params string[] curlArguments)
 {
     string[] quietArguments = ["-s", "-S", .. curlArguments];
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = quietArguments });

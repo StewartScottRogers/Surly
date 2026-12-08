@@ -25,10 +25,10 @@ const string BlobPath = "/photos/note.txt";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string thisFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
-CallToolResult started = await StartTheStandIn();
+CallToolResult started = await StartTheStandInAsync();
 if (started.IsError == true)
 {
     // A refused start carries surl's own exit code and message.
@@ -48,29 +48,29 @@ string token = scenario == "wrong-token" ? "t0ken-xyz" : "t0ken-abc";
 switch (scenario)
 {
     case "get-back":
-        await GetTheBlobBack();
+        await GetTheBlobBackAsync();
         break;
     case "md5":
-        await CompareTheContentHash();
+        await CompareTheContentHashAsync();
         break;
     case "listed":
-        await ListTheContainer();
+        await ListTheContainerAsync();
         break;
     case "missing-blob":
-        await GetAMissingBlob();
+        await GetAMissingBlobAsync();
         break;
     case "uploads-off-reads":
-        await GetTheSeededBlob();
+        await GetTheSeededBlobAsync();
         break;
     default:
         // put, and every refusal of a put.
-        await PutTheBlob();
+        await PutTheBlobAsync();
         break;
 }
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -82,7 +82,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // surl-mcp: the stand-in. One Bearer token (an account with an empty name), uploads and listings on.
-async Task<CallToolResult> StartTheStandIn()
+async Task<CallToolResult> StartTheStandInAsync()
 {
     bool areUploadsOff = scenario is "uploads-off" or "uploads-off-reads";
     var serverArguments = new List<string> { "--user", ":t0ken-abc", "--list-directories" };
@@ -109,16 +109,16 @@ async Task<CallToolResult> StartTheStandIn()
     });
 }
 
-async Task GetTheBlobBack()
+async Task GetTheBlobBackAsync()
 {
-    await Send("PUT", BlobPath, noteContents);
-    JsonElement answer = await Send("GET", BlobPath);
+    await SendAsync("PUT", BlobPath, noteContents);
+    JsonElement answer = await SendAsync("GET", BlobPath);
     Console.WriteLine($"get: {answer.GetProperty("statusCode")} {BodyText(answer).TrimEnd()}");
 }
 
-async Task CompareTheContentHash()
+async Task CompareTheContentHashAsync()
 {
-    JsonElement answer = await Send("PUT", BlobPath, noteContents);
+    JsonElement answer = await SendAsync("PUT", BlobPath, noteContents);
     string contentHash = HeaderValue(answer, "Content-MD5");
     string ownHash = Convert.ToBase64String(MD5.HashData(Encoding.UTF8.GetBytes(noteContents)));
     Console.WriteLine($"put: {answer.GetProperty("statusCode")}");
@@ -126,10 +126,10 @@ async Task CompareTheContentHash()
     Console.WriteLine($"the upload's own hash agrees: {contentHash == ownHash}");
 }
 
-async Task ListTheContainer()
+async Task ListTheContainerAsync()
 {
-    await Send("PUT", BlobPath, noteContents);
-    JsonElement listing = await Send("GET", "/photos?restype=container&comp=list");
+    await SendAsync("PUT", BlobPath, noteContents);
+    JsonElement listing = await SendAsync("GET", "/photos?restype=container&comp=list");
     string listingXml = BodyText(listing);
     Console.WriteLine($"list: {listing.GetProperty("statusCode")}");
     foreach (string blobName in new[] { "note.txt", "seed.txt" })
@@ -139,21 +139,21 @@ async Task ListTheContainer()
     }
 }
 
-async Task GetAMissingBlob()
+async Task GetAMissingBlobAsync()
 {
-    JsonElement answer = await Send("GET", "/photos/other.txt");
+    JsonElement answer = await SendAsync("GET", "/photos/other.txt");
     Console.WriteLine($"get: {answer.GetProperty("statusCode")} {HeaderValue(answer, "x-ms-error-code")}");
 }
 
-async Task GetTheSeededBlob()
+async Task GetTheSeededBlobAsync()
 {
-    JsonElement answer = await Send("GET", "/photos/seed.txt");
+    JsonElement answer = await SendAsync("GET", "/photos/seed.txt");
     Console.WriteLine($"get: {answer.GetProperty("statusCode")} {BodyText(answer).TrimEnd()}");
 }
 
-async Task PutTheBlob()
+async Task PutTheBlobAsync()
 {
-    JsonElement answer = await Send("PUT", BlobPath, noteContents);
+    JsonElement answer = await SendAsync("PUT", BlobPath, noteContents);
     string errorCode = HeaderValue(answer, "x-ms-error-code");
     string errorSuffix = errorCode.Length > 0 ? $" {errorCode}" : "";
     Console.WriteLine($"put: {answer.GetProperty("statusCode")}{errorSuffix}");
@@ -176,7 +176,7 @@ async Task PutTheBlob()
 // One request as an Azure client sends it: the REST version, the blob type for a put, the Bearer token.
 // A refusal scenario leaves out the one header it names.
 // curl-mcp's transfer answers in text, as JSON; a refusal is an answer, not a tool error.
-async Task<JsonElement> Send(string method, string path, string? upload = null)
+async Task<JsonElement> SendAsync(string method, string path, string? upload = null)
 {
     bool isPut = upload is not null;
     var headers = new JsonArray();

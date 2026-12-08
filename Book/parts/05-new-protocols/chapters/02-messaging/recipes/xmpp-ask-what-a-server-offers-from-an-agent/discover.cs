@@ -20,8 +20,8 @@ string[] trustAndLogInAsAlice = [.. trustTheCertificate, "-u", "alice:s3cret"];
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it. server.pem and
 // server.key, made by `openssl` in setup, are in it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // An XMPP server with a certificate and two accounts: TLS is required before a login.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -36,26 +36,26 @@ string serverUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 switch (caseName)
 {
     case "solution":
-        await Ask([.. trustAndLogInAsAlice, serverUrl + "127.0.0.1"]);
+        await AskAsync([.. trustAndLogInAsAlice, serverUrl + "127.0.0.1"]);
         break;
     case "account":
-        await Ask([.. trustAndLogInAsAlice, serverUrl + "alice@127.0.0.1"]);
+        await AskAsync([.. trustAndLogInAsAlice, serverUrl + "alice@127.0.0.1"]);
         break;
     case "items-not-asked":
-        await Ask([.. trustAndLogInAsAlice, serverUrl + "127.0.0.1?disco;items"]);
-        await PrintQuestionsCurlAsked();
+        await AskAsync([.. trustAndLogInAsAlice, serverUrl + "127.0.0.1?disco;items"]);
+        await PrintQuestionsCurlAskedAsync();
         break;
     case "stanza-errors":
-        await Ask([.. trustAndLogInAsAlice, serverUrl + "127.0.0.1?disco;node=x"]);
-        await Ask([.. trustAndLogInAsAlice, serverUrl + "bob@127.0.0.1"]);
-        await Ask([.. trustAndLogInAsAlice, serverUrl + "example.com"]);
+        await AskAsync([.. trustAndLogInAsAlice, serverUrl + "127.0.0.1?disco;node=x"]);
+        await AskAsync([.. trustAndLogInAsAlice, serverUrl + "bob@127.0.0.1"]);
+        await AskAsync([.. trustAndLogInAsAlice, serverUrl + "example.com"]);
         break;
     case "login":
-        await Ask([.. trustTheCertificate, serverUrl + "127.0.0.1"]);
-        await Ask([.. trustTheCertificate, "-u", "alice:wrong", serverUrl + "127.0.0.1"]);
+        await AskAsync([.. trustTheCertificate, serverUrl + "127.0.0.1"]);
+        await AskAsync([.. trustTheCertificate, "-u", "alice:wrong", serverUrl + "127.0.0.1"]);
         break;
     case "untrusted":
-        await Ask(["-u", "alice:s3cret", serverUrl + "127.0.0.1"]);
+        await AskAsync(["-u", "alice:s3cret", serverUrl + "127.0.0.1"]);
         break;
     default:
         Console.Error.WriteLine($"unknown case {caseName}");
@@ -64,7 +64,7 @@ switch (caseName)
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -77,7 +77,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 
 // The curl tool runs curl's own arguments. With no -d, an xmpp: URL asks service discovery, so
 // curl writes the answer.
-async Task Ask(string[] curlArguments)
+async Task AskAsync(string[] curlArguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
@@ -107,16 +107,16 @@ string WhatCurlSaid(int exitCode, string standardOutput, string standardError)
 
 // get_exchanges answers what each client sent and what the server sent back, as text. The program
 // prints the IQ questions curl asked, from the chunks the server received.
-async Task PrintQuestionsCurlAsked()
+async Task PrintQuestionsCurlAskedAsync()
 {
     // The server records the last bytes of an exchange a moment after curl has its answer: ask again
     // until a question is there, for at most 10 s.
-    List<string> questions = await DiscoveryQuestionsReceived();
+    List<string> questions = await DiscoveryQuestionsReceivedAsync();
     DateTime deadline = DateTime.UtcNow.AddSeconds(10);
     while (questions.Count == 0 && DateTime.UtcNow < deadline)
     {
         await Task.Delay(100);
-        questions = await DiscoveryQuestionsReceived();
+        questions = await DiscoveryQuestionsReceivedAsync();
     }
 
     foreach (string question in questions)
@@ -125,7 +125,7 @@ async Task PrintQuestionsCurlAsked()
     }
 }
 
-async Task<List<string>> DiscoveryQuestionsReceived()
+async Task<List<string>> DiscoveryQuestionsReceivedAsync()
 {
     CallToolResult result = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = serverId });
     return result.StructuredContent!.Value

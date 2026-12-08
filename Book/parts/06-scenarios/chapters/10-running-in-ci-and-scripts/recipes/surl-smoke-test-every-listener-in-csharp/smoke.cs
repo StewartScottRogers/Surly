@@ -31,30 +31,30 @@ Uri imapUrl = environment.BoundUrls[3];
 
 if (mode == "hung")
 {
-    return await SmokeWithAHungListener(httpUrl, imapUrl);
+    return await SmokeWithAHungListenerAsync(httpUrl, imapUrl);
 }
 
 if (mode == "gone")
 {
-    Uri goneUrl = await UrlOfAStoppedServer();
-    return await Smoke(goneUrl, ftpUrl);
+    Uri goneUrl = await UrlOfAStoppedServerAsync();
+    return await SmokeAsync(goneUrl, ftpUrl);
 }
 
-int smokeExitCode = await Smoke([.. environment.BoundUrls]);
+int smokeExitCode = await SmokeAsync([.. environment.BoundUrls]);
 PrintTheExchangesPerScheme(environment);
 return smokeExitCode;
 
 // An SMTP listener that holds every connection for a minute before it says anything.
-static async Task<int> SmokeWithAHungListener(Uri httpUrl, Uri imapUrl)
+static async Task<int> SmokeWithAHungListenerAsync(Uri httpUrl, Uri imapUrl)
 {
     var hungOptions = new SurlServerOptions { ListenUrls = { "smtp://127.0.0.1:0" } };
     hungOptions.Faults.Add(SurlFault.Delay(TimeSpan.FromMinutes(1)));
     await using SurlServer hung = await SurlServer.StartAsync(hungOptions);
-    return await Smoke(httpUrl, hung.BoundUrl, imapUrl);
+    return await SmokeAsync(httpUrl, hung.BoundUrl, imapUrl);
 }
 
 // A server that was started and stopped: nothing listens at its URL any more.
-static async Task<Uri> UrlOfAStoppedServer()
+static async Task<Uri> UrlOfAStoppedServerAsync()
 {
     SurlServer stopped = await SurlServer.StartAsync(new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" } });
     Uri goneUrl = stopped.BoundUrl;
@@ -74,7 +74,7 @@ static void PrintTheExchangesPerScheme(SurlServer environmentServer)
 // One quick request to each URL in turn, in its own protocol: a GET over HTTP, a NOOP over the
 // others. A listener passes if it answers at all, a refusal included. The first that does not
 // answer within 3 seconds ends the check with curl's exit code; the rest are not tried.
-static async Task<int> Smoke(params Uri[] urls)
+static async Task<int> SmokeAsync(params Uri[] urls)
 {
     foreach (Uri url in urls)
     {

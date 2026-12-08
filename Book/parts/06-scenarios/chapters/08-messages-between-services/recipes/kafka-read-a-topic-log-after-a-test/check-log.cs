@@ -25,7 +25,7 @@ await using SurlServer server = await SurlServer.StartAsync(
     new SurlServerOptions { ListenUrls = { "kafka://127.0.0.1:0" }, AllowAnonymous = true });
 
 string[] steps = ["created", "paid", "packed", "shipped"];
-await RunTheOrderService();
+await RunTheOrderServiceAsync();
 
 // What the test expects the log to hold, oldest first.
 string[] expected = [.. steps.Select(step => $"order-1001:{step}")];
@@ -35,21 +35,21 @@ switch (scenario)
     case "solution":
     case "dropped":
     case "wrong-value":
-        return await Compare();
+        return await CompareAsync();
     case "fields":
-        await PrintEachRecordsFields();
+        await PrintEachRecordsFieldsAsync();
         break;
     case "pages":
-        await PrintTheLogInPages();
+        await PrintTheLogInPagesAsync();
         break;
     case "kept":
-        await PrintReadsAroundAConsumer();
+        await PrintReadsAroundAConsumerAsync();
         break;
     case "past-the-end":
-        await PrintReadPastTheEnd();
+        await PrintReadPastTheEndAsync();
         break;
     case "no-topic":
-        await PrintReadOfATopicNobodyWroteTo();
+        await PrintReadOfATopicNobodyWroteToAsync();
         break;
 }
 
@@ -57,7 +57,7 @@ return 0;
 
 // The code under test: a service that writes one event for each step of an order. A real service would use a
 // Kafka client; Curl.Api cannot produce yet, so the events reach the log through the server's PublishAsync.
-async Task RunTheOrderService()
+async Task RunTheOrderServiceAsync()
 {
     foreach (string step in steps)
     {
@@ -83,23 +83,23 @@ string StatusWrittenFor(string step)
     return step;
 }
 
-async Task PrintEachRecordsFields()
+async Task PrintEachRecordsFieldsAsync()
 {
-    SurlLogPage firstRead = await Read(0);
+    SurlLogPage firstRead = await ReadAsync(0);
     foreach (SurlLogRecord record in firstRead.Records)
     {
         string key = record.Key.HasValue ? "set" : "none";
         Console.WriteLine($"offset {record.Offset}: key {key}, value {Text(record)}");
     }
 
-    SurlLogPage all = await Read(0);
+    SurlLogPage all = await ReadAsync(0);
     bool areTimestampsInOrder = all.Records
         .Zip(all.Records.Skip(1), (earlier, later) => earlier.Timestamp <= later.Timestamp)
         .All(isInOrder => isInOrder);
     Console.WriteLine($"timestamps in order: {areTimestampsInOrder}");
 }
 
-async Task PrintTheLogInPages()
+async Task PrintTheLogInPagesAsync()
 {
     long nextOffset = 0;
     bool hasMore = true;
@@ -114,19 +114,19 @@ async Task PrintTheLogInPages()
     }
 }
 
-async Task PrintReadsAroundAConsumer()
+async Task PrintReadsAroundAConsumerAsync()
 {
-    SurlLogPage firstRead = await Read(0);
+    SurlLogPage firstRead = await ReadAsync(0);
     Console.WriteLine($"first read: {firstRead.Records.Count} records");
-    SurlLogPage secondRead = await Read(0);
+    SurlLogPage secondRead = await ReadAsync(0);
     Console.WriteLine($"second read: {secondRead.Records.Count} records");
-    string[] consumed = await ConsumeOrdersFromOffsetTwo();
+    string[] consumed = await ConsumeOrdersFromOffsetTwoAsync();
     Console.WriteLine($"consumer from offset 2: [{string.Join(", ", consumed)}]");
-    SurlLogPage thirdRead = await Read(0);
+    SurlLogPage thirdRead = await ReadAsync(0);
     Console.WriteLine($"third read: {thirdRead.Records.Count} records");
 }
 
-async Task<string[]> ConsumeOrdersFromOffsetTwo()
+async Task<string[]> ConsumeOrdersFromOffsetTwoAsync()
 {
     await using CurlClient client = CurlClient.Create();
     var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}orders?offset=2");
@@ -136,11 +136,11 @@ async Task<string[]> ConsumeOrdersFromOffsetTwo()
     return values.Split('\n', StringSplitOptions.RemoveEmptyEntries);
 }
 
-async Task PrintReadPastTheEnd()
+async Task PrintReadPastTheEndAsync()
 {
     try
     {
-        await Read(9);
+        await ReadAsync(9);
     }
     catch (SurlReadRefusedException refused)
     {
@@ -148,7 +148,7 @@ async Task PrintReadPastTheEnd()
     }
 }
 
-async Task PrintReadOfATopicNobodyWroteTo()
+async Task PrintReadOfATopicNobodyWroteToAsync()
 {
     try
     {
@@ -161,15 +161,15 @@ async Task PrintReadOfATopicNobodyWroteTo()
     }
 }
 
-Task<SurlLogPage> Read(long fromOffset) =>
+Task<SurlLogPage> ReadAsync(long fromOffset) =>
     server.Messages.ReadLogAsync("orders", fromOffset: fromOffset, cancellationToken: CancellationToken.None);
 
 static string Text(SurlLogRecord record) => Encoding.UTF8.GetString(record.Payload.Span);
 
 // The check: read the whole log, list it, and name what is missing and what is not expected.
-async Task<int> Compare()
+async Task<int> CompareAsync()
 {
-    SurlLogPage page = await Read(0);
+    SurlLogPage page = await ReadAsync(0);
     string[] found = [.. page.Records.Select(Text)];
     foreach (SurlLogRecord record in page.Records)
     {

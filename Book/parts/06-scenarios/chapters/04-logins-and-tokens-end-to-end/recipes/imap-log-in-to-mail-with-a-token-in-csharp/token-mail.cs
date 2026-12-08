@@ -41,7 +41,7 @@ var deliveredNames = new List<string>();
 var deliverySignal = new SemaphoreSlim(0);
 using IDisposable watchingDeliveries = server.OnEvent(
     new SurlEventQuery { Kind = SurlEventKind.StoreChanged, Store = StoreKind.Mail },
-    RecordDelivery);
+    RecordDeliveryAsync);
 
 var trustTheServerCertificate = new CurlTlsOptions
 {
@@ -55,35 +55,35 @@ if (shouldShowWhy)
     {
         Authentication = new CurlAuthenticationOptions { UserName = "ann@example.com", Password = "annpass" },
     };
-    Console.WriteLine($"ann's password over imaps, no protocols=http: {await Run(passwordLogin)}");
+    Console.WriteLine($"ann's password over imaps, no protocols=http: {await RunAsync(passwordLogin)}");
     return 0;
 }
 
 // The happy path: bob sends with the token, the program waits up to ten seconds for the delivery, ann reads.
-Console.WriteLine($"bob sends over smtps with the token: {await Run(Send(smtpsUrl, "bob@example.com", password: null, Token))}");
+Console.WriteLine($"bob sends over smtps with the token: {await RunAsync(Send(smtpsUrl, "bob@example.com", password: null, Token))}");
 bool hasArrived = await deliverySignal.WaitAsync(TimeSpan.FromSeconds(10));
 string deliveredName = hasArrived ? deliveredNames[0] : "no delivery event within 10 s";
 Console.WriteLine($"delivered: {deliveredName}");
-Console.WriteLine($"ann reads over imaps with the token: {await Run(Read(imapsUrl, "ann@example.com", password: null, Token))}");
+Console.WriteLine($"ann reads over imaps with the token: {await RunAsync(Read(imapsUrl, "ann@example.com", password: null, Token))}");
 
-await PrintHowTheMessageWasStored();
+await PrintHowTheMessageWasStoredAsync();
 
 // XOAUTH2 on request, then every way in that stays shut.
-Console.WriteLine($"bob sends with XOAUTH2: {await Run(Send(smtpsUrl, "bob@example.com", password: null, Token, mechanism: "AUTH=XOAUTH2"))}");
+Console.WriteLine($"bob sends with XOAUTH2: {await RunAsync(Send(smtpsUrl, "bob@example.com", password: null, Token, mechanism: "AUTH=XOAUTH2"))}");
 await deliverySignal.WaitAsync(TimeSpan.FromSeconds(10));
-Console.WriteLine($"bob's password over smtps: {await Run(Send(smtpsUrl, "bob@example.com", "bobpass", token: null))}");
-Console.WriteLine($"ann's password over imaps: {await Run(Read(imapsUrl, "ann@example.com", "annpass", token: null))}");
-Console.WriteLine($"wrong token over smtps: {await Run(Send(smtpsUrl, "bob@example.com", password: null, "wrong-token"))}");
-Console.WriteLine($"token over plain smtp: {await Run(Send(smtpUrl, "bob@example.com", password: null, Token))}");
-Console.WriteLine($"token over plain imap: {await Run(Read(imapUrl, "ann@example.com", password: null, Token))}");
-Console.WriteLine($"token to a recipient outside the domain: {await Run(Send(smtpsUrl, "bob@example.com", password: null, Token, recipient: "carol@elsewhere.org"))}");
+Console.WriteLine($"bob's password over smtps: {await RunAsync(Send(smtpsUrl, "bob@example.com", "bobpass", token: null))}");
+Console.WriteLine($"ann's password over imaps: {await RunAsync(Read(imapsUrl, "ann@example.com", "annpass", token: null))}");
+Console.WriteLine($"wrong token over smtps: {await RunAsync(Send(smtpsUrl, "bob@example.com", password: null, "wrong-token"))}");
+Console.WriteLine($"token over plain smtp: {await RunAsync(Send(smtpUrl, "bob@example.com", password: null, Token))}");
+Console.WriteLine($"token over plain imap: {await RunAsync(Read(imapUrl, "ann@example.com", password: null, Token))}");
+Console.WriteLine($"token to a recipient outside the domain: {await RunAsync(Send(smtpsUrl, "bob@example.com", password: null, Token, recipient: "carol@elsewhere.org"))}");
 
 // What the server recorded: how many messages are in ann's INBOX, and every login it judged.
-await PrintAnnsInboxCount();
+await PrintAnnsInboxCountAsync();
 PrintJudgedLogins();
 return 0;
 
-ValueTask RecordDelivery(SurlEvent storeEvent, CancellationToken cancellation)
+ValueTask RecordDeliveryAsync(SurlEvent storeEvent, CancellationToken cancellation)
 {
     lock (deliveredNames)
     {
@@ -95,7 +95,7 @@ ValueTask RecordDelivery(SurlEvent storeEvent, CancellationToken cancellation)
 }
 
 // What the server stored: the message as it holds it, read straight from the store.
-async Task PrintHowTheMessageWasStored()
+async Task PrintHowTheMessageWasStoredAsync()
 {
     SurlMailMessage stored = await server.Mail.ReadMessageAsync("ann@example.com", "INBOX", 1);
     string storedText = Encoding.ASCII.GetString(stored.Bytes.Span);
@@ -104,7 +104,7 @@ async Task PrintHowTheMessageWasStored()
     Console.WriteLine($"stored with ESMTPSA, from bob: {wasSentWithALogin && isFromBob}");
 }
 
-async Task PrintAnnsInboxCount()
+async Task PrintAnnsInboxCountAsync()
 {
     IReadOnlyList<SurlMailboxInfo> annsMailboxes = await server.Mail.ListMailboxesAsync("ann@example.com");
     SurlMailboxInfo inbox = annsMailboxes.Single(mailbox => mailbox.Name == "INBOX");
@@ -125,7 +125,7 @@ void PrintJudgedLogins()
 
 // One request on a client of its own, because a client reuses a connection that is already logged in.
 // Returns what the server answered, or the curl error.
-async Task<string> Run(CurlRequest request)
+async Task<string> RunAsync(CurlRequest request)
 {
     await using CurlClient client = CurlClient.Create();
     try

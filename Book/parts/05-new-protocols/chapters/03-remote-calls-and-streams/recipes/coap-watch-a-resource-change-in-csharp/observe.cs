@@ -39,7 +39,7 @@ Uri httpUrl = server.BoundUrls[1];
 using var gateway = new UdpClient(coapUrl.Host, coapUrl.Port);
 byte[] registration = [0x41, 0x01, 0x00, 0x01, 0x7A, 0x60, 0x5D, 0x01, .. "thermostat.txt"u8];
 await gateway.SendAsync(registration);
-Console.WriteLine($"registered: {await ReceiveTheNextMessage()}");
+Console.WriteLine($"registered: {await ReceiveTheNextMessageAsync()}");
 
 // The file is replaced, or deleted, by another client.
 await using CurlClient client = CurlClient.Create();
@@ -49,7 +49,7 @@ await changed.Body.DisposeAsync();
 Console.WriteLine($"{change.Method} answered {DescribeTheAnswer(changed)}");
 
 // The test's assertion: the gateway is sent the change within 5 seconds.
-Console.WriteLine($"then: {await ReceiveTheNextMessage()}");
+Console.WriteLine($"then: {await ReceiveTheNextMessageAsync()}");
 return 0;
 
 CurlRequest BuildTheChange()
@@ -76,19 +76,19 @@ string DescribeTheAnswer(CurlResponse response)
 
 // The next message for the gateway, within 5 seconds: its code, its Observe number if it has one, its Max-Age
 // (option 14) and its payload.
-async Task<string> ReceiveTheNextMessage()
+async Task<string> ReceiveTheNextMessageAsync()
 {
-    byte[]? message = await ReceiveWithinFiveSeconds();
+    byte[]? message = await ReceiveWithinFiveSecondsAsync();
     if (message is null)
     {
         return "nothing within 5 s";
     }
 
-    await AcknowledgeIfConfirmable(message);
+    await AcknowledgeIfConfirmableAsync(message);
     return Describe(message);
 }
 
-async Task<byte[]?> ReceiveWithinFiveSeconds()
+async Task<byte[]?> ReceiveWithinFiveSecondsAsync()
 {
     using var timeLimit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
     try
@@ -103,7 +103,7 @@ async Task<byte[]?> ReceiveWithinFiveSeconds()
 }
 
 // A confirmable notification is acknowledged, as RFC 7641 asks.
-async Task AcknowledgeIfConfirmable(byte[] message)
+async Task AcknowledgeIfConfirmableAsync(byte[] message)
 {
     int messageType = (message[0] >> 4) & 0b11;
     bool isConfirmable = messageType == 0;

@@ -27,7 +27,7 @@ using Surl.Api;
 string scenario = args.Length > 0 ? args[0] : "write-and-read";
 byte[] greeting = "hello from gcs\n"u8.ToArray();
 
-await using SurlServer server = await StartTheStore();
+await using SurlServer server = await StartTheStoreAsync();
 
 // BoundUrls holds one address per listen URL, in order: gs:// first, https:// second.
 int gsPort = server.BoundUrls[0].Port;
@@ -43,51 +43,51 @@ var routeToTheServer = new CurlNetworkOptions { ConnectTo = [$"::127.0.0.1:{gsPo
 switch (scenario)
 {
     case "no-trailing-newline":
-        await CompareAnObjectWithoutATrailingNewline();
+        await CompareAnObjectWithoutATrailingNewlineAsync();
         break;
     case "nested-name":
-        await ReadANestedName();
+        await ReadANestedNameAsync();
         break;
     case "file-is-an-object":
-        Console.WriteLine(await Describe("get", () => Get("gs://photos/seed.txt", HmacKey())));
+        Console.WriteLine(await DescribeAsync("get", () => GetAsync("gs://photos/seed.txt", HmacKey())));
         break;
     case "put-with-the-token":
-        Console.WriteLine(await Describe("put", () => Put("gs://photos/by-token.txt", greeting, OAuthToken())));
-        Console.WriteLine(await Describe("read", () => Get($"{https}/photos/by-token.txt", BasicLogin())));
+        Console.WriteLine(await DescribeAsync("put", () => PutAsync("gs://photos/by-token.txt", greeting, OAuthToken())));
+        Console.WriteLine(await DescribeAsync("read", () => GetAsync($"{https}/photos/by-token.txt", BasicLogin())));
         break;
     case "content-type":
-        ObjectAnswer seed = await Get($"{https}/photos/seed.txt", OAuthToken());
+        ObjectAnswer seed = await GetAsync($"{https}/photos/seed.txt", OAuthToken());
         Console.WriteLine($"Content-Type: {seed.ContentType}");
         break;
     case "https-needs-a-login":
-        ObjectAnswer withoutLogin = await Get($"{https}/photos/seed.txt", new CurlAuthenticationOptions());
+        ObjectAnswer withoutLogin = await GetAsync($"{https}/photos/seed.txt", new CurlAuthenticationOptions());
         Console.WriteLine($"read with no login: {withoutLogin.Status}");
         break;
     case "wrong-secret":
-        Console.WriteLine(await Describe("put", () => Put("gs://photos/refused.txt", greeting, HmacKey("wrong"))));
+        Console.WriteLine(await DescribeAsync("put", () => PutAsync("gs://photos/refused.txt", greeting, HmacKey("wrong"))));
         break;
     case "refused-is-not-written":
-        await ShowThatARefusedPutWritesNothing();
+        await ShowThatARefusedPutWritesNothingAsync();
         break;
     case "missing-object":
-        Console.WriteLine(await Describe("get", () => Get("gs://photos/missing.txt", HmacKey())));
+        Console.WriteLine(await DescribeAsync("get", () => GetAsync("gs://photos/missing.txt", HmacKey())));
         break;
     case "uploads-off":
-        Console.WriteLine(await Describe("put", () => Put("gs://photos/note.txt", greeting, HmacKey())));
+        Console.WriteLine(await DescribeAsync("put", () => PutAsync("gs://photos/note.txt", greeting, HmacKey())));
         break;
     case "uploads-off-reads":
-        Console.WriteLine(await Describe("gs get", () => Get("gs://photos/seed.txt", HmacKey())));
-        Console.WriteLine(await Describe("https get", () => Get($"{https}/photos/seed.txt", BasicLogin())));
+        Console.WriteLine(await DescribeAsync("gs get", () => GetAsync("gs://photos/seed.txt", HmacKey())));
+        Console.WriteLine(await DescribeAsync("https get", () => GetAsync($"{https}/photos/seed.txt", BasicLogin())));
         break;
     default:
-        await WriteThroughCloudStorageAndReadOverHttps();
+        await WriteThroughCloudStorageAndReadOverHttpsAsync();
         break;
 }
 
 return 0;
 
 // One store, served as Cloud Storage and as HTTPS, with two logins: an HMAC key pair and an OAuth token.
-async Task<SurlServer> StartTheStore()
+async Task<SurlServer> StartTheStoreAsync()
 {
     bool areUploadsOff = scenario.StartsWith("uploads-off");
     var options = new SurlServerOptions
@@ -123,37 +123,37 @@ CurlAuthenticationOptions BasicLogin() => new()
 };
 
 // The write goes through gs:// with the HMAC key pair, the read over https:// with the token.
-async Task WriteThroughCloudStorageAndReadOverHttps()
+async Task WriteThroughCloudStorageAndReadOverHttpsAsync()
 {
-    Console.WriteLine(await Describe("put", () => Put("gs://photos/note.txt", greeting, HmacKey())));
-    Console.WriteLine(await Describe("read", () => Get($"{https}/photos/note.txt", OAuthToken())));
+    Console.WriteLine(await DescribeAsync("put", () => PutAsync("gs://photos/note.txt", greeting, HmacKey())));
+    Console.WriteLine(await DescribeAsync("read", () => GetAsync($"{https}/photos/note.txt", OAuthToken())));
     SurlFileContents stored = await server.Files.ReadAsync("/photos/note.txt");
     Console.WriteLine($"stored: {Encoding.UTF8.GetString(stored.Bytes.Span).TrimEnd()}");
 }
 
-async Task CompareAnObjectWithoutATrailingNewline()
+async Task CompareAnObjectWithoutATrailingNewlineAsync()
 {
     byte[] lastLineUnended = "line one\nline two"u8.ToArray();
-    await Put("gs://photos/tail.txt", lastLineUnended, HmacKey());
-    ObjectAnswer read = await Get($"{https}/photos/tail.txt", OAuthToken());
+    await PutAsync("gs://photos/tail.txt", lastLineUnended, HmacKey());
+    ObjectAnswer read = await GetAsync($"{https}/photos/tail.txt", OAuthToken());
     bool isIdenticalToTheUpload = read.Body.AsSpan().SequenceEqual(lastLineUnended);
     Console.WriteLine($"read {read.Body.Length} bytes, identical to the upload: {isIdenticalToTheUpload}");
 }
 
-async Task ReadANestedName()
+async Task ReadANestedNameAsync()
 {
     const string NestedPath = "/photos/2026/q1/report.txt";
-    await Put("gs://photos/2026/q1/report.txt", "q1 totals\n"u8.ToArray(), HmacKey());
-    ObjectAnswer read = await Get($"{https}{NestedPath}", OAuthToken());
+    await PutAsync("gs://photos/2026/q1/report.txt", "q1 totals\n"u8.ToArray(), HmacKey());
+    ObjectAnswer read = await GetAsync($"{https}{NestedPath}", OAuthToken());
     Console.Write($"read: {Encoding.UTF8.GetString(read.Body)}");
     SurlFileContents stored = await server.Files.ReadAsync(NestedPath);
     Console.WriteLine($"stored at {NestedPath}: {Encoding.UTF8.GetString(stored.Bytes.Span).TrimEnd()}");
 }
 
-async Task ShowThatARefusedPutWritesNothing()
+async Task ShowThatARefusedPutWritesNothingAsync()
 {
-    Console.WriteLine(await Describe("put", () => Put("gs://photos/refused.txt", greeting, HmacKey("wrong"))));
-    ObjectAnswer read = await Get($"{https}/photos/refused.txt", OAuthToken());
+    Console.WriteLine(await DescribeAsync("put", () => PutAsync("gs://photos/refused.txt", greeting, HmacKey("wrong"))));
+    ObjectAnswer read = await GetAsync($"{https}/photos/refused.txt", OAuthToken());
     Console.WriteLine($"read over https: {read.Status}");
     try
     {
@@ -180,7 +180,7 @@ CurlRequest BuildRequest(HttpMethod method, string url, CurlAuthenticationOption
 }
 
 // A put, answered with its status alone.
-async Task<ObjectAnswer> Put(string url, byte[] upload, CurlAuthenticationOptions login)
+async Task<ObjectAnswer> PutAsync(string url, byte[] upload, CurlAuthenticationOptions login)
 {
     CurlRequest request = BuildRequest(HttpMethod.Put, url, login, upload);
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);
@@ -189,7 +189,7 @@ async Task<ObjectAnswer> Put(string url, byte[] upload, CurlAuthenticationOption
 }
 
 // A get: the status, the bytes and the Content-Type header.
-async Task<ObjectAnswer> Get(string url, CurlAuthenticationOptions login)
+async Task<ObjectAnswer> GetAsync(string url, CurlAuthenticationOptions login)
 {
     CurlRequest request = BuildRequest(HttpMethod.Get, url, login);
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);
@@ -204,7 +204,7 @@ async Task<ObjectAnswer> Get(string url, CurlAuthenticationOptions login)
 
 // One line for a call: its status and text, or, when a gs:// refusal throws, the status and error code from
 // the exception's message.
-async Task<string> Describe(string label, Func<Task<ObjectAnswer>> call)
+async Task<string> DescribeAsync(string label, Func<Task<ObjectAnswer>> call)
 {
     try
     {

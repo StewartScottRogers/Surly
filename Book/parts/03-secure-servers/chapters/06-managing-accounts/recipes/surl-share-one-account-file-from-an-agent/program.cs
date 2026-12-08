@@ -13,8 +13,8 @@ string userFile = args.Length > 2 ? args[2] : "users.txt";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // surl-mcp: one server, four TLS listeners, one account file. --user-file and the certificate are
 // surl's own options in `arguments`; the files are read from the confined folder.
@@ -42,15 +42,15 @@ string imapsUrl = boundUrls[2].GetString()!;
 string mqttsUrl = boundUrls[3].GetString()!;
 
 // curl-mcp's curl tool takes curl's own arguments: one call, one protocol, the same -u.
-await RunCurl("https", "-f", "-u", login, httpsUrl + "hello.txt");
-await RunCurl("ftps", "-u", login, ftpsUrl + "hello.txt");
-await RunCurl("imaps", "-u", login, "-X", "STATUS INBOX (MESSAGES)", imapsUrl);
-await RunCurl("mqtts", "-u", login, "-d", "on", mqttsUrl + "t/lamp");
+await RunCurlAsync("https", "-f", "-u", login, httpsUrl + "hello.txt");
+await RunCurlAsync("ftps", "-u", login, ftpsUrl + "hello.txt");
+await RunCurlAsync("imaps", "-u", login, "-X", "STATUS INBOX (MESSAGES)", imapsUrl);
+await RunCurlAsync("mqtts", "-u", login, "-d", "on", mqttsUrl + "t/lamp");
 
-await PrintJudgedLogins();
+await PrintJudgedLoginsAsync();
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -62,7 +62,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // surl-mcp records every login it judges: the account and whether it was accepted, per exchange.
-async Task PrintJudgedLogins()
+async Task PrintJudgedLoginsAsync()
 {
     CallToolResult found = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
@@ -86,7 +86,7 @@ static string DescribeLogin(JsonElement login)
 }
 
 // One curl run: prints the protocol, the exit code, then the first line of standard output or error.
-async Task RunCurl(string protocolLabel, params string[] curlArguments)
+async Task RunCurlAsync(string protocolLabel, params string[] curlArguments)
 {
     string[] allArguments = ["-s", "-S", "--cacert", "server.pem", .. curlArguments];
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = allArguments });

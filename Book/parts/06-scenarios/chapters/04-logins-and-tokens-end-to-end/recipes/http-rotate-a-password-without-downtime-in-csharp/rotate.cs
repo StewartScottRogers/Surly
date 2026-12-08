@@ -43,13 +43,13 @@ var trustTheServerCertificate = new CurlTlsOptions
 switch (mode)
 {
     case "in-place":
-        await ReplaceAPasswordInPlace();
+        await ReplaceAPasswordInPlaceAsync();
         return 0;
     case "last":
-        await RemoveTheOnlyAccount();
+        await RemoveTheOnlyAccountAsync();
         return 0;
     case "open-session":
-        await RemoveAnAccountUnderAnOpenSession();
+        await RemoveAnAccountUnderAnOpenSessionAsync();
         return 0;
 }
 
@@ -58,25 +58,25 @@ server.Accounts.Add("app-v2", "new-secret");
 Console.WriteLine("added app-v2");
 
 // 2. The web client moves; the FTP job has not yet. Both log in.
-Console.WriteLine($"https app-v2: {await FetchOverHttps("app-v2", "new-secret")}");
-Console.WriteLine($"ftps app-v1: {await CheckOverFtps("app-v1", "old-secret")}");
+Console.WriteLine($"https app-v2: {await FetchOverHttpsAsync("app-v2", "new-secret")}");
+Console.WriteLine($"ftps app-v1: {await CheckOverFtpsAsync("app-v1", "old-secret")}");
 
 // 3. Who still uses the old password: the logins the server judged for app-v1.
 PrintLoginsStillOnTheOldAccount();
 
 // 4. The FTP job moves; then the old account goes.
-Console.WriteLine($"ftps app-v2: {await CheckOverFtps("app-v2", "new-secret")}");
+Console.WriteLine($"ftps app-v2: {await CheckOverFtpsAsync("app-v2", "new-secret")}");
 Console.WriteLine($"removed app-v1: {server.Accounts.Remove("app-v1")}");
 
 // 5. The old password is refused everywhere; the new one is not.
-Console.WriteLine($"https app-v1: {await FetchOverHttps("app-v1", "old-secret")}");
-Console.WriteLine($"ftps app-v1: {await CheckOverFtps("app-v1", "old-secret")}");
-Console.WriteLine($"https app-v2: {await FetchOverHttps("app-v2", "new-secret")}");
-Console.WriteLine($"ftps app-v2: {await CheckOverFtps("app-v2", "new-secret")}");
+Console.WriteLine($"https app-v1: {await FetchOverHttpsAsync("app-v1", "old-secret")}");
+Console.WriteLine($"ftps app-v1: {await CheckOverFtpsAsync("app-v1", "old-secret")}");
+Console.WriteLine($"https app-v2: {await FetchOverHttpsAsync("app-v2", "new-secret")}");
+Console.WriteLine($"ftps app-v2: {await CheckOverFtpsAsync("app-v2", "new-secret")}");
 return 0;
 
 // The account book holds one password per name: Add does not change a password.
-async Task ReplaceAPasswordInPlace()
+async Task ReplaceAPasswordInPlaceAsync()
 {
     try
     {
@@ -89,16 +89,16 @@ async Task ReplaceAPasswordInPlace()
 
     Console.WriteLine($"Remove app-v1: {server.Accounts.Remove("app-v1")}");
     server.Accounts.Add("app-v1", "new-secret");
-    Console.WriteLine($"https app-v1 old password: {await FetchOverHttps("app-v1", "old-secret")}");
-    Console.WriteLine($"https app-v1 new password: {await FetchOverHttps("app-v1", "new-secret")}");
+    Console.WriteLine($"https app-v1 old password: {await FetchOverHttpsAsync("app-v1", "old-secret")}");
+    Console.WriteLine($"https app-v1 new password: {await FetchOverHttpsAsync("app-v1", "new-secret")}");
 }
 
 // Removing the only account does not lock everyone out: it leaves no login to ask for.
-async Task RemoveTheOnlyAccount()
+async Task RemoveTheOnlyAccountAsync()
 {
     Console.WriteLine($"Remove app-v1: {server.Accounts.Remove("app-v1")}");
     Console.WriteLine($"HasAccounts: {server.Accounts.HasAccounts}");
-    Console.WriteLine($"https, no login: {await FetchOverHttps(user: null, password: null)}");
+    Console.WriteLine($"https, no login: {await FetchOverHttpsAsync(user: null, password: null)}");
     string noAccountLeftLine = serverLog
         .ToString()
         .Split('\n')
@@ -107,17 +107,17 @@ async Task RemoveTheOnlyAccount()
 }
 
 // One FTP client logs in as app-v1 and keeps its connection; the account goes; it checks again.
-async Task RemoveAnAccountUnderAnOpenSession()
+async Task RemoveAnAccountUnderAnOpenSessionAsync()
 {
     server.Accounts.Add("app-v2", "new-secret");
     await using (CurlClient ftpJob = CurlClient.Create())
     {
-        Console.WriteLine($"ftps app-v1, first check: {await CheckOverFtps("app-v1", "old-secret", ftpJob)}");
+        Console.WriteLine($"ftps app-v1, first check: {await CheckOverFtpsAsync("app-v1", "old-secret", ftpJob)}");
         Console.WriteLine($"Remove app-v1: {server.Accounts.Remove("app-v1")}");
-        Console.WriteLine($"ftps app-v1, same connection: {await CheckOverFtps("app-v1", "old-secret", ftpJob)}");
+        Console.WriteLine($"ftps app-v1, same connection: {await CheckOverFtpsAsync("app-v1", "old-secret", ftpJob)}");
     }
 
-    Console.WriteLine($"ftps app-v1, new connection: {await CheckOverFtps("app-v1", "old-secret")}");
+    Console.WriteLine($"ftps app-v1, new connection: {await CheckOverFtpsAsync("app-v1", "old-secret")}");
 }
 
 void PrintLoginsStillOnTheOldAccount()
@@ -133,7 +133,7 @@ void PrintLoginsStillOnTheOldAccount()
 }
 
 // The web client: a GET over HTTPS with Basic, trusting the server's certificate; the status code.
-async Task<string> FetchOverHttps(string? user, string? password)
+async Task<string> FetchOverHttpsAsync(string? user, string? password)
 {
     var request = new CurlRequest(HttpMethod.Get, webFileUrl) { Tls = trustTheServerCertificate };
     if (user is not null)
@@ -159,7 +159,7 @@ async Task<string> FetchOverHttps(string? user, string? password)
 // The FTP job: over FTPS, TLS from the first byte, it checks the file is there before its run.
 // A HEAD logs in and asks SIZE, as curl -I does, with no data connection: the size, or the failure.
 // A client passed in keeps its connection between checks; without one, each check opens its own.
-async Task<string> CheckOverFtps(string user, string password, CurlClient? sharedClient = null)
+async Task<string> CheckOverFtpsAsync(string user, string password, CurlClient? sharedClient = null)
 {
     var request = new CurlRequest(HttpMethod.Head, ftpFileUrl)
     {

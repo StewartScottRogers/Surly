@@ -40,12 +40,12 @@ catch (SurlServerStartException refusal)
 
 await using (server)
 {
-    await LogInOnEveryListener();
+    await LogInOnEveryListenerAsync();
 }
 
 return 0;
 
-async Task LogInOnEveryListener()
+async Task LogInOnEveryListenerAsync()
 {
     // The client: the same login on every listener, and the certificate to trust (curl -u, --cacert).
     var trustTheServerCertificate = new CurlTlsPeerOptions { CertificateAuthorityFile = "server.pem" };
@@ -58,53 +58,53 @@ async Task LogInOnEveryListener()
     string imapsUrl = server.BoundUrls[2].ToString();
     string mqttsUrl = server.BoundUrls[3].ToString();
 
-    Console.WriteLine($"https: {await Try(FetchOverHttps)}");
-    Console.WriteLine($"ftps: {await Try(FetchOverFtps)}");
-    Console.WriteLine($"imaps: {await Try(ListMailboxesOverImaps)}");
-    string publishOutcome = await Try(PublishOverMqtts);
+    Console.WriteLine($"https: {await TryAsync(FetchOverHttpsAsync)}");
+    Console.WriteLine($"ftps: {await TryAsync(FetchOverFtpsAsync)}");
+    Console.WriteLine($"imaps: {await TryAsync(ListMailboxesOverImapsAsync)}");
+    string publishOutcome = await TryAsync(PublishOverMqttsAsync);
     Console.WriteLine($"mqtts: {publishOutcome}");
 
     bool wasPublished = publishOutcome == "published";
-    SurlRetainedMessage? kept = wasPublished ? await WaitForRetainedLamp() : null;
+    SurlRetainedMessage? kept = wasPublished ? await WaitForRetainedLampAsync() : null;
     string retained = kept is null ? "nothing" : Encoding.UTF8.GetString(kept.Payload.Span);
     Console.WriteLine($"retained: {retained}");
 
-    async Task<string> FetchOverHttps()
+    async Task<string> FetchOverHttpsAsync()
     {
-        CurlResponse response = await Send(new CurlRequest(HttpMethod.Get, httpsUrl + "hello.txt") { Authentication = login });
-        string body = await Read(response);
+        CurlResponse response = await SendAsync(new CurlRequest(HttpMethod.Get, httpsUrl + "hello.txt") { Authentication = login });
+        string body = await ReadAsync(response);
         return $"{response.StatusCode} {body.Trim()}".Trim();
     }
 
-    async Task<string> FetchOverFtps()
+    async Task<string> FetchOverFtpsAsync()
     {
-        CurlResponse response = await Send(new CurlRequest(HttpMethod.Get, ftpsUrl + "hello.txt") { Authentication = login });
-        string body = await Read(response);
+        CurlResponse response = await SendAsync(new CurlRequest(HttpMethod.Get, ftpsUrl + "hello.txt") { Authentication = login });
+        string body = await ReadAsync(response);
         return body.Trim();
     }
 
-    async Task<string> ListMailboxesOverImaps()
+    async Task<string> ListMailboxesOverImapsAsync()
     {
-        CurlResponse response = await Send(new CurlRequest(HttpMethod.Get, imapsUrl) { Authentication = login });
-        string mailboxList = await Read(response);
+        CurlResponse response = await SendAsync(new CurlRequest(HttpMethod.Get, imapsUrl) { Authentication = login });
+        string mailboxList = await ReadAsync(response);
         bool isInboxListed = mailboxList.Contains("INBOX");
         return isInboxListed ? "INBOX listed" : "no INBOX";
     }
 
-    async Task<string> PublishOverMqtts()
+    async Task<string> PublishOverMqttsAsync()
     {
         var publish = new CurlRequest(HttpMethod.Post, mqttsUrl + "t/lamp")
         {
             Body = CurlContent.FromBytes("on"u8.ToArray()),
             Authentication = login,
         };
-        await Send(publish);
+        await SendAsync(publish);
         return "published";
     }
 
     // The broker keeps what the login let through. A QoS 0 publish is not acknowledged, so the
     // client returns before the broker has stored it: wait for it, a moment at most.
-    async Task<SurlRetainedMessage?> WaitForRetainedLamp()
+    async Task<SurlRetainedMessage?> WaitForRetainedLampAsync()
     {
         for (int attempt = 0; attempt < 50; attempt++)
         {
@@ -120,17 +120,17 @@ async Task LogInOnEveryListener()
         return null;
     }
 
-    Task<CurlResponse> Send(CurlRequest request) => client.SendAsync(request, CancellationToken.None);
+    Task<CurlResponse> SendAsync(CurlRequest request) => client.SendAsync(request, CancellationToken.None);
 }
 
-static async Task<string> Read(CurlResponse response)
+static async Task<string> ReadAsync(CurlResponse response)
 {
     await using Stream stream = response.Body;
     return await new StreamReader(stream).ReadToEndAsync();
 }
 
 // The answer, or the CurlException's code: a refused FTPS, IMAPS or MQTTS login throws.
-static async Task<string> Try(Func<Task<string>> call)
+static async Task<string> TryAsync(Func<Task<string>> call)
 {
     try
     {

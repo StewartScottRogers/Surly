@@ -15,8 +15,8 @@ string scenario = args.Length > 0 ? args[0] : "retry";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // A server on a free port with one file in memory, then a rule that drops the first request for it.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -37,26 +37,26 @@ Console.WriteLine($"add_fault: {added.StructuredContent!.Value.GetProperty("faul
 switch (scenario)
 {
     case "retry":
-        await RunCurl(["-s", "--retry", "1", "--retry-all-errors", "-w", "%{num_retries}\n", helloUrl]);
+        await RunCurlAsync(["-s", "--retry", "1", "--retry-all-errors", "-w", "%{num_retries}\n", helloUrl]);
         break;
     case "retry-alone":
-        await RunCurl(["-s", "--retry", "1", "-w", "%{num_retries}\n", helloUrl]);
+        await RunCurlAsync(["-s", "--retry", "1", "-w", "%{num_retries}\n", helloUrl]);
         break;
     case "other-path":
         // Two requests for a path the rule does not name, on one connection.
         string otherUrl = helloUrl.Replace("hello.txt", "other.txt");
-        await RunCurl(["-s", "-w", "%{http_code} %{num_connects}\n", otherUrl, otherUrl]);
+        await RunCurlAsync(["-s", "-w", "%{http_code} %{num_connects}\n", otherUrl, otherUrl]);
         break;
     default:
-        await TransferTwice();
+        await TransferTwiceAsync();
         break;
 }
 
-await WaitUntilEveryExchangeHasEnded();
-await PrintWhatTheServerCounted();
+await WaitUntilEveryExchangeHasEndedAsync();
+await PrintWhatTheServerCountedAsync();
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -68,7 +68,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // The curl tool runs a curl command line in-process and answers its exit code and output as JSON text.
-async Task RunCurl(string[] curlArguments)
+async Task RunCurlAsync(string[] curlArguments)
 {
     CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
     JsonElement answer = ParseAnswer(ran);
@@ -78,7 +78,7 @@ async Task RunCurl(string[] curlArguments)
 }
 
 // transfer makes one attempt each call; a dropped connection is a failure with curl's exit code.
-async Task TransferTwice()
+async Task TransferTwiceAsync()
 {
     for (int attempt = 1; attempt <= 2; attempt++)
     {
@@ -100,12 +100,12 @@ async Task TransferTwice()
 
 // The server records an exchange a moment after curl has its answer: ask until every exchange
 // that started has ended, for at most 10 s, before reading the record.
-async Task WaitUntilEveryExchangeHasEnded()
+async Task WaitUntilEveryExchangeHasEndedAsync()
 {
     DateTime deadline = DateTime.UtcNow.AddSeconds(10);
     while (DateTime.UtcNow < deadline)
     {
-        bool hasEveryExchangeEnded = await HasEveryExchangeEnded();
+        bool hasEveryExchangeEnded = await HasEveryExchangeEndedAsync();
         if (hasEveryExchangeEnded)
         {
             return;
@@ -115,7 +115,7 @@ async Task WaitUntilEveryExchangeHasEnded()
     }
 }
 
-async Task<bool> HasEveryExchangeEnded()
+async Task<bool> HasEveryExchangeEndedAsync()
 {
     CallToolResult seen = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
@@ -133,7 +133,7 @@ async Task<bool> HasEveryExchangeEnded()
 }
 
 // What the server counted: its exchanges, the times the rule acted, and what is left of the rule.
-async Task PrintWhatTheServerCounted()
+async Task PrintWhatTheServerCountedAsync()
 {
     CallToolResult servers = await surl.CallToolAsync("list_servers", new Dictionary<string, object?>());
     JsonElement thisServer = servers.StructuredContent!.Value

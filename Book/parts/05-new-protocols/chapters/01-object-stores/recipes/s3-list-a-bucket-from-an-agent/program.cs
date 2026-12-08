@@ -11,28 +11,28 @@ using ModelContextProtocol.Protocol;
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it. server.pem and
 // server.key, a certificate and key for 127.0.0.1 and every bucket host name, are in it.
 string thisFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 const string Login = "AKIAIOSFODNN7EXAMPLE:s3cret";
-(string listingServerId, int listingPort) = await StartBucketServer("--user", Login, "--list-directories");
-(_, int portWithoutListings) = await StartBucketServer("--user", Login);
-(_, int anonymousPort) = await StartBucketServer("--list-directories", "--allow-anonymous");
+(string listingServerId, int listingPort) = await StartBucketServerAsync("--user", Login, "--list-directories");
+(_, int portWithoutListings) = await StartBucketServerAsync("--user", Login);
+(_, int anonymousPort) = await StartBucketServerAsync("--list-directories", "--allow-anonymous");
 
-await Fetch("prefix", listingPort, "s3://photos/2026/", "-u", Login);
-await Fetch("top", listingPort, "s3://photos/", "-u", Login);
-await Fetch("empty", listingPort, "s3://photos/2030/", "-u", Login);
-await Fetch("no bucket", listingPort, "s3://videos/", "-u", Login);
-await Fetch("unsigned", listingPort, "s3://photos/2026/");
-await Fetch("listing off", portWithoutListings, "s3://photos/", "-u", Login);
-await Fetch("listing off, get", portWithoutListings, "s3://photos/readme.txt", "-u", Login);
-await Fetch("anonymous", anonymousPort, "s3://photos/2026/");
+await FetchAsync("prefix", listingPort, "s3://photos/2026/", "-u", Login);
+await FetchAsync("top", listingPort, "s3://photos/", "-u", Login);
+await FetchAsync("empty", listingPort, "s3://photos/2030/", "-u", Login);
+await FetchAsync("no bucket", listingPort, "s3://videos/", "-u", Login);
+await FetchAsync("unsigned", listingPort, "s3://photos/2026/");
+await FetchAsync("listing off", portWithoutListings, "s3://photos/", "-u", Login);
+await FetchAsync("listing off, get", portWithoutListings, "s3://photos/readme.txt", "-u", Login);
+await FetchAsync("anonymous", anonymousPort, "s3://photos/2026/");
 
 // surl-mcp can also list the store itself, which asks no one's permission: the same two names.
-await ShowTheStoredFiles(listingServerId, "/photos/2026");
+await ShowTheStoredFilesAsync(listingServerId, "/photos/2026");
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -45,7 +45,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 
 // surl-mcp: three servers on the same four objects, in memory. The bucket photos is the first folder of
 // each path in files.
-async Task<(string Id, int Port)> StartBucketServer(params string[] moreArguments)
+async Task<(string Id, int Port)> StartBucketServerAsync(params string[] moreArguments)
 {
     string[] serverArguments = new[] { "--cert", "server.pem", "--key", "server.key" }
         .Concat(moreArguments)
@@ -68,7 +68,7 @@ async Task<(string Id, int Port)> StartBucketServer(params string[] moreArgument
     return (serverId, boundUrl.Port);
 }
 
-async Task ShowTheStoredFiles(string serverId, string folder)
+async Task ShowTheStoredFilesAsync(string serverId, string folder)
 {
     CallToolResult files = await surl.CallToolAsync("list_files", new Dictionary<string, object?>
     {
@@ -85,7 +85,7 @@ async Task ShowTheStoredFiles(string serverId, string folder)
 // curl-mcp's curl tool runs curl's own arguments and answers in text, as JSON. --connect-to sends the
 // connection to the server whatever bucket host the URL names; --cacert trusts its certificate. The program
 // prints the exit code and the lines of standard output, or the S3 error in standard error.
-async Task Fetch(string label, int port, string url, params string[] moreArguments)
+async Task FetchAsync(string label, int port, string url, params string[] moreArguments)
 {
     string[] curlArguments = new[] { "-sS", "--cacert", "server.pem", "--connect-to", $"::127.0.0.1:{port}" }
         .Concat(moreArguments)

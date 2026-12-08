@@ -43,7 +43,7 @@ const string Zone = """
 bool shouldSeedZone = scenario != "no-zone";
 if (shouldSeedZone)
 {
-    bool wasSeeded = await TrySeedZone();
+    bool wasSeeded = await TrySeedZoneAsync();
     if (!wasSeeded)
     {
         return 1;
@@ -71,7 +71,7 @@ await using CurlClient client = CurlClient.Create();
 
 foreach ((string name, string type) in lookups)
 {
-    string answerText = await Lookup(name, type);
+    string answerText = await LookupAsync(name, type);
     string status = Regex.Match(answerText, @"status: (\w+)").Groups[1].Value;
     JsonArray answers = AnswersOf(answerText);
 
@@ -87,7 +87,7 @@ foreach ((string name, string type) in lookups)
 
 return 0;
 
-async Task<bool> TrySeedZone()
+async Task<bool> TrySeedZoneAsync()
 {
     try
     {
@@ -106,7 +106,7 @@ async Task<bool> TrySeedZone()
     }
 }
 
-async Task<string> Lookup(string name, string type)
+async Task<string> LookupAsync(string name, string type)
 {
     var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{name}?type={type}");
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);

@@ -17,8 +17,8 @@ string scenario = args.Length > 0 ? args[0] : "fetch";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // One server: the origin on the listen URL, and a proxy from --proxy in arguments.
 List<string> surlArguments = ["--proxy", "http://127.0.0.1:0"];
@@ -56,7 +56,7 @@ if (scenario == "every-origin")
 string targetUrl = scenario == "fetch" ? originUrl + "hello.txt" : "http://192.0.2.1/hello.txt";
 if (scenario == "tunnel-outside")
 {
-    await TunnelWithCurlTool();
+    await TunnelWithCurlToolAsync();
     return 0;
 }
 
@@ -75,7 +75,7 @@ string via = answer
     .FirstOrDefault() ?? "none";
 Console.WriteLine($"statusCode: {answer.GetProperty("statusCode")}, Via: {via}, failure: {answer.GetProperty("failure").GetRawText()}");
 
-JsonElement recordedExchanges = await WaitForWholeRequestHeads();
+JsonElement recordedExchanges = await WaitForWholeRequestHeadsAsync();
 foreach (JsonElement exchange in recordedExchanges.EnumerateArray())
 {
     Console.WriteLine(DescribeWhatTheListenerReceived(exchange));
@@ -85,7 +85,7 @@ bool isToolError = fetched.IsError == true;
 Console.WriteLine($"tool error: {(isToolError ? "yes" : "no")}");
 return isToolError ? 1 : 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -97,7 +97,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // transfer has no tunnel field: the curl tool takes curl's own -p.
-async Task TunnelWithCurlTool()
+async Task TunnelWithCurlToolAsync()
 {
     CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
@@ -111,12 +111,12 @@ async Task TunnelWithCurlTool()
 
 // The record can trail curl's answer by a moment: ask again until every exchange holds a whole
 // request head, for at most 10 s.
-async Task<JsonElement> WaitForWholeRequestHeads()
+async Task<JsonElement> WaitForWholeRequestHeadsAsync()
 {
     DateTime deadline = DateTime.UtcNow.AddSeconds(10);
     while (true)
     {
-        JsonElement recorded = await RecordedExchanges();
+        JsonElement recorded = await RecordedExchangesAsync();
         bool isEveryHeadWhole = recorded.EnumerateArray().All(HoldsWholeRequestHead);
         if (isEveryHeadWhole || DateTime.UtcNow >= deadline)
         {
@@ -127,7 +127,7 @@ async Task<JsonElement> WaitForWholeRequestHeads()
     }
 }
 
-async Task<JsonElement> RecordedExchanges()
+async Task<JsonElement> RecordedExchangesAsync()
 {
     CallToolResult exchanges = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = serverId });
     return exchanges.StructuredContent!.Value.GetProperty("exchanges").Clone();

@@ -10,38 +10,38 @@ using ModelContextProtocol.Protocol;
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it. up.txt is in it.
 string thisFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
-(string readOnlyServerId, int readOnlyPort, string[] startUpLines) = await StartPlainHttpServer("--s3-plaintext");
-(string writableServerId, int writablePort, _) = await StartPlainHttpServer("--s3-plaintext", "--allow-uploads");
+(string readOnlyServerId, int readOnlyPort, string[] startUpLines) = await StartPlainHttpServerAsync("--s3-plaintext");
+(string writableServerId, int writablePort, _) = await StartPlainHttpServerAsync("--s3-plaintext", "--allow-uploads");
 string warning = startUpLines.First(line => line.Contains("--s3-plaintext"));
 Console.WriteLine($"warning: {warning}");
 
-await ShowThatAnS3ListenerWithoutACertificateIsRefused();
+await ShowThatAnS3ListenerWithoutACertificateIsRefusedAsync();
 
 const string AccessKey = "AKIAIOSFODNN7EXAMPLE";
-await Fetch("signed", PathStyleUrl(readOnlyPort, "photos/hello.txt"), SigV4Login(AccessKey, "s3cret"));
+await FetchAsync("signed", PathStyleUrl(readOnlyPort, "photos/hello.txt"), SigV4Login(AccessKey, "s3cret"));
 // An SDK that puts the bucket in the host name: --connect-to sends the connection to the server.
-await Fetch("virtual host", "http://photos.s3.us-east-1.amazonaws.com/hello.txt", [.. SigV4Login(AccessKey, "s3cret"), "--connect-to", $"::127.0.0.1:{readOnlyPort}"]);
-await Fetch("unsigned", PathStyleUrl(readOnlyPort, "photos/hello.txt"));
-await Fetch("wrong secret", PathStyleUrl(readOnlyPort, "photos/hello.txt"), SigV4Login(AccessKey, "wrong"));
-await Fetch("unknown key", PathStyleUrl(readOnlyPort, "photos/hello.txt"), SigV4Login("AKIAOTHEREXAMPLE", "s3cret"));
-await Fetch("missing key", PathStyleUrl(readOnlyPort, "photos/missing.txt"), SigV4Login(AccessKey, "s3cret"));
-await Fetch("uploads off", PathStyleUrl(readOnlyPort, "photos/up.txt"), [.. SigV4Login(AccessKey, "s3cret"), "-T", "up.txt"]);
-await Fetch("uploads on", PathStyleUrl(writablePort, "photos/up.txt"), [.. SigV4Login(AccessKey, "s3cret"), "-T", "up.txt"]);
+await FetchAsync("virtual host", "http://photos.s3.us-east-1.amazonaws.com/hello.txt", [.. SigV4Login(AccessKey, "s3cret"), "--connect-to", $"::127.0.0.1:{readOnlyPort}"]);
+await FetchAsync("unsigned", PathStyleUrl(readOnlyPort, "photos/hello.txt"));
+await FetchAsync("wrong secret", PathStyleUrl(readOnlyPort, "photos/hello.txt"), SigV4Login(AccessKey, "wrong"));
+await FetchAsync("unknown key", PathStyleUrl(readOnlyPort, "photos/hello.txt"), SigV4Login("AKIAOTHEREXAMPLE", "s3cret"));
+await FetchAsync("missing key", PathStyleUrl(readOnlyPort, "photos/missing.txt"), SigV4Login(AccessKey, "s3cret"));
+await FetchAsync("uploads off", PathStyleUrl(readOnlyPort, "photos/up.txt"), [.. SigV4Login(AccessKey, "s3cret"), "-T", "up.txt"]);
+await FetchAsync("uploads on", PathStyleUrl(writablePort, "photos/up.txt"), [.. SigV4Login(AccessKey, "s3cret"), "-T", "up.txt"]);
 // curl's own s3:// URL is TLS from the first byte, so it cannot talk to the plain-HTTP listener.
-await Fetch("s3 url", "s3://photos/hello.txt", ["-u", "AKIAIOSFODNN7EXAMPLE:s3cret", "--connect-to", $"::127.0.0.1:{readOnlyPort}"]);
+await FetchAsync("s3 url", "s3://photos/hello.txt", ["-u", "AKIAIOSFODNN7EXAMPLE:s3cret", "--connect-to", $"::127.0.0.1:{readOnlyPort}"]);
 
 // surl-mcp reads back what the servers hold: the accepted put is an object, the refused one left none.
-await ShowWhatIsStored("writable", writableServerId, "/photos/up.txt");
-await ShowWhatIsStored("main", readOnlyServerId, "/photos/up.txt");
+await ShowWhatIsStoredAsync("writable", writableServerId, "/photos/up.txt");
+await ShowWhatIsStoredAsync("main", readOnlyServerId, "/photos/up.txt");
 
 // surl-mcp keeps what the server judged. An unsigned request carries no login, so it is never judged.
-await ShowTheJudgedLogins(readOnlyServerId);
+await ShowTheJudgedLoginsAsync(readOnlyServerId);
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -54,7 +54,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 
 // surl-mcp: two servers on one object each, in memory, with --s3-plaintext and no certificate. The writable
 // one also allows uploads. start_server answers with the lines surl wrote on start, the warning among them.
-async Task<(string Id, int Port, string[] Lines)> StartPlainHttpServer(params string[] moreArguments)
+async Task<(string Id, int Port, string[] Lines)> StartPlainHttpServerAsync(params string[] moreArguments)
 {
     string[] serverArguments = new[] { "--user", "AKIAIOSFODNN7EXAMPLE:s3cret" }
         .Concat(moreArguments)
@@ -76,7 +76,7 @@ async Task<(string Id, int Port, string[] Lines)> StartPlainHttpServer(params st
 }
 
 // Without --s3-plaintext the same listen URL, with no certificate, is refused, a tool error that names surl's exit code.
-async Task ShowThatAnS3ListenerWithoutACertificateIsRefused()
+async Task ShowThatAnS3ListenerWithoutACertificateIsRefusedAsync()
 {
     CallToolResult refused = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
     {
@@ -109,7 +109,7 @@ string PathStyleUrl(int port, string path)
 
 // curl-mcp's curl tool runs curl's own arguments and answers in text, as JSON. Over http:// a refusal is a
 // response, so curl exits 0 and the S3 error code is in the XML body on standard output.
-async Task Fetch(string label, string url, params string[] moreArguments)
+async Task FetchAsync(string label, string url, params string[] moreArguments)
 {
     string[] curlArguments = new[] { "-sS" }
         .Concat(moreArguments)
@@ -134,7 +134,7 @@ async Task Fetch(string label, string url, params string[] moreArguments)
 }
 
 // surl-mcp's read_file answers the text of a file in the served store, or an error when there is none.
-async Task ShowWhatIsStored(string label, string serverId, string path)
+async Task ShowWhatIsStoredAsync(string label, string serverId, string path)
 {
     CallToolResult read = await surl.CallToolAsync("read_file", new Dictionary<string, object?>
     {
@@ -152,7 +152,7 @@ async Task ShowWhatIsStored(string label, string serverId, string path)
     Console.WriteLine($"stored {label} {path}: {storedText}");
 }
 
-async Task ShowTheJudgedLogins(string serverId)
+async Task ShowTheJudgedLoginsAsync(string serverId)
 {
     CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {

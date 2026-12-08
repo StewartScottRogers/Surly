@@ -32,7 +32,7 @@ await using var server = await SurlServer.StartAsync(options);
 Uri httpUrl = server.BoundUrls[0];
 Uri smtpUrl = server.BoundUrls[1];
 
-await WarmUpCurl(httpUrl);
+await WarmUpCurlAsync(httpUrl);
 
 // The test: place the order, then wait for the receipt file and the receipt mail together.
 await using var app = new OrderApp(httpUrl, smtpUrl, doesTheAppMail);
@@ -47,7 +47,7 @@ var receiptFileQuery = new SurlEventQuery { Store = StoreKind.Content, Name = "/
 var receiptMailQuery = new SurlEventQuery { Store = StoreKind.Mail, Name = "ann@example.com" };
 Task<SurlEvent> uploaded = server.WaitForEventAsync(receiptFileQuery, timeout);
 Task<SurlEvent> mailed = server.WaitForEventAsync(receiptMailQuery, timeout);
-await WaitForBoth(uploaded, mailed);
+await WaitForBothAsync(uploaded, mailed);
 
 ReportHowTheWaitEnded("upload", uploaded);
 ReportHowTheWaitEnded("mail", mailed);
@@ -62,11 +62,11 @@ long elapsedMilliseconds = clock.ElapsedMilliseconds;
 bool cameAfterTheDelayAndInsideTheTimeout = elapsedMilliseconds >= 1000 && elapsedMilliseconds < 30000;
 Console.WriteLine($"both came after the app's 1 s delay and well inside the timeout: {cameAfterTheDelayAndInsideTheTimeout}");
 
-await ShowWhatTheServerRecorded();
+await ShowWhatTheServerRecordedAsync();
 return 0;
 
 // One untimed request first: the first Curl.Api request in a process is slow to start.
-async Task WarmUpCurl(Uri url)
+async Task WarmUpCurlAsync(Uri url)
 {
     await using CurlClient warmUpClient = CurlClient.Create();
     var headRequest = new CurlRequest(HttpMethod.Head, $"{url}");
@@ -74,7 +74,7 @@ async Task WarmUpCurl(Uri url)
     await warmUpResponse.Body.DisposeAsync();
 }
 
-async Task WaitForBoth(Task<SurlEvent> firstWait, Task<SurlEvent> secondWait)
+async Task WaitForBothAsync(Task<SurlEvent> firstWait, Task<SurlEvent> secondWait)
 {
     try
     {
@@ -100,7 +100,7 @@ void ReportHowTheWaitEnded(string whatWasAwaited, Task<SurlEvent> wait)
 }
 
 // What the server recorded, read without a client.
-async Task ShowWhatTheServerRecorded()
+async Task ShowWhatTheServerRecordedAsync()
 {
     SurlFileContents receipt = await server.Files.ReadAsync("/receipt-7.txt");
     Console.Write($"receipt file: {Encoding.UTF8.GetString(receipt.Bytes.Span)}");
@@ -121,23 +121,23 @@ sealed class OrderApp(Uri httpUrl, Uri smtpUrl, bool sendsMail) : IAsyncDisposab
 
     public void PlaceOrder(int orderNumber, string customer)
     {
-        backgroundWork = Task.Run(() => SendReceipt(orderNumber, customer));
+        backgroundWork = Task.Run(() => SendReceiptAsync(orderNumber, customer));
     }
 
-    private async Task SendReceipt(int orderNumber, string customer)
+    private async Task SendReceiptAsync(int orderNumber, string customer)
     {
         await Task.Delay(TimeSpan.FromSeconds(1));
         string receipt = $"Receipt for order {orderNumber}: 3 widgets, 42.00\n";
-        await UploadReceipt(orderNumber, receipt);
+        await UploadReceiptAsync(orderNumber, receipt);
         if (!sendsMail)
         {
             return;
         }
 
-        await MailReceipt(orderNumber, customer, receipt);
+        await MailReceiptAsync(orderNumber, customer, receipt);
     }
 
-    private async Task UploadReceipt(int orderNumber, string receipt)
+    private async Task UploadReceiptAsync(int orderNumber, string receipt)
     {
         var upload = new CurlRequest(HttpMethod.Put, $"{httpUrl}receipt-{orderNumber}.txt")
         {
@@ -153,7 +153,7 @@ sealed class OrderApp(Uri httpUrl, Uri smtpUrl, bool sendsMail) : IAsyncDisposab
         await uploadResponse.Body.DisposeAsync();
     }
 
-    private async Task MailReceipt(int orderNumber, string customer, string receipt)
+    private async Task MailReceiptAsync(int orderNumber, string customer, string receipt)
     {
         string message =
             $"From: app@example.com\r\nTo: {customer}\r\nSubject: Your receipt for order {orderNumber}\r\n\r\n" +

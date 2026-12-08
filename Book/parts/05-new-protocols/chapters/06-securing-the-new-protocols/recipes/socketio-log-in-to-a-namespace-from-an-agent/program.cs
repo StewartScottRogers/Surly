@@ -25,8 +25,8 @@ bool allowsAnonymous = args.Contains("anonymous");
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it. It holds
 // server.pem and server.key, which openssl wrote.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // surl-mcp: one account; the two loosening options only when asked for.
 string account = hasTokenAccount ? ":tok123" : "alice:s3cret";
@@ -70,7 +70,7 @@ Console.WriteLine($"out: {StreamText(answer.GetProperty("standardOutput"))}");
 Console.WriteLine($"err: {StreamText(answer.GetProperty("standardError"))}");
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {

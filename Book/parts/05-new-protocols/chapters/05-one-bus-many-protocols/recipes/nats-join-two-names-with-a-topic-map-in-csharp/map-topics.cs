@@ -54,7 +54,7 @@ await using (server)
     switch (scenario)
     {
         case "forth" or "locked":
-            bool wasPublished = await PublishOverNatsAndReadOverMqtt(client, natsBaseUrl, mqttBaseUrl);
+            bool wasPublished = await PublishOverNatsAndReadOverMqttAsync(client, natsBaseUrl, mqttBaseUrl);
             if (!wasPublished)
             {
                 return 1;
@@ -62,24 +62,24 @@ await using (server)
 
             break;
         case "nomap":
-            await PublishOverNatsWithNoMap(client, natsBaseUrl, mqttBaseUrl);
+            await PublishOverNatsWithNoMapAsync(client, natsBaseUrl, mqttBaseUrl);
             break;
         case "back":
-            await PublishOverMqttUntilTheNatsSubscriberHasIt(client, natsBaseUrl, mqttBaseUrl);
+            await PublishOverMqttUntilTheNatsSubscriberHasItAsync(client, natsBaseUrl, mqttBaseUrl);
             break;
         case "late":
-            await PublishOverMqttThenSubscribeLateOverNats(client, natsBaseUrl, mqttBaseUrl);
+            await PublishOverMqttThenSubscribeLateOverNatsAsync(client, natsBaseUrl, mqttBaseUrl);
             break;
     }
 }
 
 return 0;
 
-static async Task<bool> PublishOverNatsAndReadOverMqtt(CurlClient client, string natsBaseUrl, string mqttBaseUrl)
+static async Task<bool> PublishOverNatsAndReadOverMqttAsync(CurlClient client, string natsBaseUrl, string mqttBaseUrl)
 {
     try
     {
-        await Publish(client, natsBaseUrl + "orders.created", "paid");
+        await PublishAsync(client, natsBaseUrl + "orders.created", "paid");
     }
     catch (CurlException refused)
     {
@@ -87,17 +87,17 @@ static async Task<bool> PublishOverNatsAndReadOverMqtt(CurlClient client, string
         return false;
     }
 
-    Console.WriteLine($"MQTT shop/orders/new: {await Subscribe(client, mqttBaseUrl + "shop/orders/new")}");
+    Console.WriteLine($"MQTT shop/orders/new: {await SubscribeAsync(client, mqttBaseUrl + "shop/orders/new")}");
     return true;
 }
 
-static async Task PublishOverNatsWithNoMap(CurlClient client, string natsBaseUrl, string mqttBaseUrl)
+static async Task PublishOverNatsWithNoMapAsync(CurlClient client, string natsBaseUrl, string mqttBaseUrl)
 {
-    await Publish(client, natsBaseUrl + "orders.created", "paid");
+    await PublishAsync(client, natsBaseUrl + "orders.created", "paid");
     foreach (string topic in new[] { "orders/created", "shop/orders/new" })
     {
         // A topic with nothing kept answers an empty body.
-        string payload = await Subscribe(client, mqttBaseUrl + topic);
+        string payload = await SubscribeAsync(client, mqttBaseUrl + topic);
         string whatIsKept = payload == "" ? "(nothing)" : payload;
         Console.WriteLine($"MQTT {topic}: {whatIsKept}");
     }
@@ -105,7 +105,7 @@ static async Task PublishOverNatsWithNoMap(CurlClient client, string natsBaseUrl
 
 // NATS keeps nothing for a late subscriber: subscribe first, for one message, and publish
 // over MQTT every 200 ms until it has one, for at most ten seconds.
-static async Task PublishOverMqttUntilTheNatsSubscriberHasIt(CurlClient client, string natsBaseUrl, string mqttBaseUrl)
+static async Task PublishOverMqttUntilTheNatsSubscriberHasItAsync(CurlClient client, string natsBaseUrl, string mqttBaseUrl)
 {
     using var tenSecondLimit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
     var subscribeRequest = new CurlRequest(HttpMethod.Get, natsBaseUrl + "orders.created?count=1");
@@ -113,7 +113,7 @@ static async Task PublishOverMqttUntilTheNatsSubscriberHasIt(CurlClient client, 
     while (!subscriber.IsCompleted && !tenSecondLimit.IsCancellationRequested)
     {
         await using CurlClient shop = CurlClient.Create();
-        await Publish(shop, mqttBaseUrl + "shop/orders/new", "shipped");
+        await PublishAsync(shop, mqttBaseUrl + "shop/orders/new", "shipped");
         await Task.WhenAny(subscriber, Task.Delay(200));
     }
 
@@ -126,9 +126,9 @@ static async Task PublishOverMqttUntilTheNatsSubscriberHasIt(CurlClient client, 
 }
 
 // The publish comes first and is kept for MQTT. The NATS subscriber arrives after it.
-static async Task PublishOverMqttThenSubscribeLateOverNats(CurlClient client, string natsBaseUrl, string mqttBaseUrl)
+static async Task PublishOverMqttThenSubscribeLateOverNatsAsync(CurlClient client, string natsBaseUrl, string mqttBaseUrl)
 {
-    await Publish(client, mqttBaseUrl + "shop/orders/new", "shipped");
+    await PublishAsync(client, mqttBaseUrl + "shop/orders/new", "shipped");
     using var twoSecondWait = new CancellationTokenSource(TimeSpan.FromSeconds(2));
     try
     {
@@ -144,7 +144,7 @@ static async Task PublishOverMqttThenSubscribeLateOverNats(CurlClient client, st
 }
 
 // One publish: a POST with the payload as its body (NATS PUB, MQTT PUBLISH).
-static async Task Publish(CurlClient client, string url, string payload)
+static async Task PublishAsync(CurlClient client, string url, string payload)
 {
     var request = new CurlRequest(HttpMethod.Post, url)
     {
@@ -156,7 +156,7 @@ static async Task Publish(CurlClient client, string url, string payload)
 
 // An MQTT subscribe: the retained message comes as the topic's length in two bytes, the topic and
 // the payload, and the server then ends the session. Returns the payload.
-static async Task<string> Subscribe(CurlClient client, string url)
+static async Task<string> SubscribeAsync(CurlClient client, string url)
 {
     CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, url), CancellationToken.None);
     var received = new MemoryStream();

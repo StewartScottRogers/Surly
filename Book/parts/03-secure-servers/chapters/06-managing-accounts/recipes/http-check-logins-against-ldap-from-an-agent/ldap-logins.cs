@@ -19,15 +19,15 @@ string scenario = args.Length > 0 ? args[0] : "run";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // The directory: LDAP with StartTLS, accounts for alice, bob and svc, then the people as entries.
-StartedServer directory = await StartServer(
+StartedServer directory = await StartServerAsync(
     "ldap://127.0.0.1:0",
     ["--cert", "server.pem", "--key", "server.key", "-u", "alice:wonderland", "-u", "bob:builder", "-u", "svc:svcpass"],
     files: null);
-await AddEntries("""
+await AddEntriesAsync("""
     dn: dc=example,dc=com
     objectClass: domain
     dc: example
@@ -57,7 +57,7 @@ string directoryLookup =
     + ";bind-dn=cn=svc,dc=example,dc=com"
     + ";bind-password-file=svc.pass"
     + ";ca-file=server.pem";
-StartedServer web = await StartServer(
+StartedServer web = await StartServerAsync(
     "https://127.0.0.1:0",
     ["--cert", "server.pem", "--key", "server.key", "-u", "ops:opspass", "-u", "bob:localpass", "--user-ldap", directoryLookup],
     new Dictionary<string, string> { ["report.txt"] = "q3 total: 1200\n" });
@@ -65,30 +65,30 @@ StartedServer web = await StartServer(
 switch (scenario)
 {
     case "starter":
-        await PrintStarterLogins();
+        await PrintStarterLoginsAsync();
         break;
     case "events":
-        await PrintStarterLoginsAsTheWebServerJudgedThem();
+        await PrintStarterLoginsAsTheWebServerJudgedThemAsync();
         break;
     case "leaver":
-        await PrintLeaverLogins();
+        await PrintLeaverLoginsAsync();
         break;
     case "shadow":
-        Console.WriteLine($"bob, directory password: {await FetchReport("bob:builder")}");
-        Console.WriteLine($"bob, the web server's own password: {await FetchReport("bob:localpass")}");
-        Console.WriteLine($"no login: {await FetchReport(null)}");
+        Console.WriteLine($"bob, directory password: {await FetchReportAsync("bob:builder")}");
+        Console.WriteLine($"bob, the web server's own password: {await FetchReportAsync("bob:localpass")}");
+        Console.WriteLine($"no login: {await FetchReportAsync(null)}");
         break;
     case "own":
-        Console.WriteLine($"ops: {await FetchReport("ops:opspass")}");
+        Console.WriteLine($"ops: {await FetchReportAsync("ops:opspass")}");
         break;
     default:
-        Console.WriteLine($"alice: {await FetchReport("alice:wonderland")}");
+        Console.WriteLine($"alice: {await FetchReportAsync("alice:wonderland")}");
         break;
 }
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -100,7 +100,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // start_server: the server's ID and its bound URL.
-async Task<StartedServer> StartServer(string listenUrl, string[] arguments, Dictionary<string, string>? files)
+async Task<StartedServer> StartServerAsync(string listenUrl, string[] arguments, Dictionary<string, string>? files)
 {
     CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
     {
@@ -115,7 +115,7 @@ async Task<StartedServer> StartServer(string listenUrl, string[] arguments, Dict
 }
 
 // add_ldap_entries: LDIF into the running directory, all or none.
-async Task AddEntries(string ldif)
+async Task AddEntriesAsync(string ldif)
 {
     await surl.CallToolAsync("add_ldap_entries", new Dictionary<string, object?>
     {
@@ -125,38 +125,38 @@ async Task AddEntries(string ldif)
 }
 
 // carol logs in three times: not in the directory, with an entry only, with an entry and an account.
-async Task<StarterLogins> AdmitStarterStepByStep()
+async Task<StarterLogins> AdmitStarterStepByStepAsync()
 {
-    string notInDirectory = await FetchReport("carol:marvel");
-    await AddEntries("""
+    string notInDirectory = await FetchReportAsync("carol:marvel");
+    await AddEntriesAsync("""
         dn: uid=carol,ou=people,dc=example,dc=com
         objectClass: inetOrgPerson
         uid: carol
         cn: Carol Danvers
         sn: Danvers
         """);
-    string entryOnly = await FetchReport("carol:marvel");
+    string entryOnly = await FetchReportAsync("carol:marvel");
     await surl.CallToolAsync("add_account", new Dictionary<string, object?>
     {
         ["server_id"] = directory.Id,
         ["user"] = "carol",
         ["password"] = "marvel",
     });
-    string entryAndAccount = await FetchReport("carol:marvel");
+    string entryAndAccount = await FetchReportAsync("carol:marvel");
     return new StarterLogins(notInDirectory, entryOnly, entryAndAccount);
 }
 
-async Task PrintStarterLogins()
+async Task PrintStarterLoginsAsync()
 {
-    StarterLogins logins = await AdmitStarterStepByStep();
+    StarterLogins logins = await AdmitStarterStepByStepAsync();
     Console.WriteLine($"carol, not in the directory: {logins.NotInDirectory}");
     Console.WriteLine($"carol, entry only: {logins.EntryOnly}");
     Console.WriteLine($"carol, entry and account: {logins.EntryAndAccount}");
 }
 
-async Task PrintStarterLoginsAsTheWebServerJudgedThem()
+async Task PrintStarterLoginsAsTheWebServerJudgedThemAsync()
 {
-    await AdmitStarterStepByStep();
+    await AdmitStarterStepByStepAsync();
     CallToolResult found = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
         ["server_id"] = web.Id,
@@ -174,19 +174,19 @@ async Task PrintStarterLoginsAsTheWebServerJudgedThem()
     }
 }
 
-async Task PrintLeaverLogins()
+async Task PrintLeaverLoginsAsync()
 {
-    Console.WriteLine($"alice: {await FetchReport("alice:wonderland")}");
+    Console.WriteLine($"alice: {await FetchReportAsync("alice:wonderland")}");
     await surl.CallToolAsync("remove_account", new Dictionary<string, object?>
     {
         ["server_id"] = directory.Id,
         ["user"] = "alice",
     });
-    Console.WriteLine($"alice, account removed from the directory: {await FetchReport("alice:wonderland")}");
+    Console.WriteLine($"alice, account removed from the directory: {await FetchReportAsync("alice:wonderland")}");
 }
 
 // The curl tool: one GET of the report, with -u when a login is given; the status, and the body when it is 200.
-async Task<string> FetchReport(string? login)
+async Task<string> FetchReportAsync(string? login)
 {
     string[] loginArguments = login is null ? [] : ["-u", login];
     string[] curlArguments =

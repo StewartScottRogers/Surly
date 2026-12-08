@@ -11,31 +11,31 @@ using ModelContextProtocol.Protocol;
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it. server.pem and
 // server.key, a certificate and key for 127.0.0.1, are in it.
 string thisFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 string[] bothAccounts = { "--user", "devstoreaccount1:c2VjcmV0", "--user", ":t0ken-abc" };
 string[] listingServerArguments = bothAccounts.Append("--list-directories").ToArray();
-(string listingServerId, int listingPort) = await StartBlobServer(listingServerArguments);
-(_, int portWithoutListings) = await StartBlobServer(bothAccounts);
-(_, int anonymousPort) = await StartBlobServer("--user", "devstoreaccount1:c2VjcmV0", "--list-directories", "--allow-anonymous");
+(string listingServerId, int listingPort) = await StartBlobServerAsync(listingServerArguments);
+(_, int portWithoutListings) = await StartBlobServerAsync(bothAccounts);
+(_, int anonymousPort) = await StartBlobServerAsync("--user", "devstoreaccount1:c2VjcmV0", "--list-directories", "--allow-anonymous");
 
 string[] bearerToken = { "--oauth2-bearer", "t0ken-abc" };
-await Fetch("prefix", listingPort, "devstoreaccount1/photos/2026/", bearerToken);
-await Fetch("top", listingPort, "devstoreaccount1/photos/", bearerToken);
-await Fetch("empty", listingPort, "devstoreaccount1/photos/2030/", bearerToken);
-await Fetch("no container", listingPort, "devstoreaccount1/videos/", bearerToken);
-await Fetch("shared key", listingPort, "devstoreaccount1/photos/2026/", "-u", "devstoreaccount1:c2VjcmV0");
-await Fetch("no token", listingPort, "devstoreaccount1/photos/2026/");
-await Fetch("listing off", portWithoutListings, "devstoreaccount1/photos/", bearerToken);
-await Fetch("listing off, get", portWithoutListings, "devstoreaccount1/photos/readme.txt", bearerToken);
-await Fetch("anonymous", anonymousPort, "devstoreaccount1/photos/2026/");
+await FetchAsync("prefix", listingPort, "devstoreaccount1/photos/2026/", bearerToken);
+await FetchAsync("top", listingPort, "devstoreaccount1/photos/", bearerToken);
+await FetchAsync("empty", listingPort, "devstoreaccount1/photos/2030/", bearerToken);
+await FetchAsync("no container", listingPort, "devstoreaccount1/videos/", bearerToken);
+await FetchAsync("shared key", listingPort, "devstoreaccount1/photos/2026/", "-u", "devstoreaccount1:c2VjcmV0");
+await FetchAsync("no token", listingPort, "devstoreaccount1/photos/2026/");
+await FetchAsync("listing off", portWithoutListings, "devstoreaccount1/photos/", bearerToken);
+await FetchAsync("listing off, get", portWithoutListings, "devstoreaccount1/photos/readme.txt", bearerToken);
+await FetchAsync("anonymous", anonymousPort, "devstoreaccount1/photos/2026/");
 
 // surl-mcp can also list the store itself, which asks no one's permission: the same two names.
-await ShowTheStoredFiles(listingServerId, "/photos/2026");
+await ShowTheStoredFilesAsync(listingServerId, "/photos/2026");
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -48,7 +48,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 
 // surl-mcp: three servers on the same four blobs, in memory. The container photos is the first folder
 // of each path in files.
-async Task<(string Id, int Port)> StartBlobServer(params string[] moreArguments)
+async Task<(string Id, int Port)> StartBlobServerAsync(params string[] moreArguments)
 {
     string[] serverArguments = new[] { "--cert", "server.pem", "--key", "server.key" }
         .Concat(moreArguments)
@@ -71,7 +71,7 @@ async Task<(string Id, int Port)> StartBlobServer(params string[] moreArguments)
     return (serverId, boundUrl.Port);
 }
 
-async Task ShowTheStoredFiles(string serverId, string folder)
+async Task ShowTheStoredFilesAsync(string serverId, string folder)
 {
     CallToolResult files = await surl.CallToolAsync("list_files", new Dictionary<string, object?>
     {
@@ -88,7 +88,7 @@ async Task ShowTheStoredFiles(string serverId, string folder)
 // curl-mcp's curl tool runs curl's own arguments and answers in text, as JSON. --cacert trusts the server's
 // certificate. The program prints the exit code and the lines of standard output, or the Azure error in
 // standard error.
-async Task Fetch(string label, int port, string path, params string[] moreArguments)
+async Task FetchAsync(string label, int port, string path, params string[] moreArguments)
 {
     string[] curlArguments = new[] { "-sS", "--cacert", "server.pem" }
         .Concat(moreArguments)

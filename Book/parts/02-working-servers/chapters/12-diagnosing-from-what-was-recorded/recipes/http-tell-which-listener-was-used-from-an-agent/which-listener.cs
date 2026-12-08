@@ -13,8 +13,8 @@ using ModelContextProtocol.Protocol;
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // One server, three listeners on free ports, one report; --allow-anonymous opens FTP to anyone.
 bool isNoAnonymousScenario = args.Length > 0 && args[0] == "no-anonymous";
@@ -38,7 +38,7 @@ string ftpListenerUrl = boundUrls[2];
 
 if (!shouldAllowAnonymous)
 {
-    await PrintRefusedFtpFetch();
+    await PrintRefusedFtpFetchAsync();
     return 1;
 }
 
@@ -49,23 +49,23 @@ for (int index = 0; index < boundUrls.Length; index++)
 
 // The clients: the app, meant for listener 1 and configured with 2; an FTP download from 3; and a
 // client that connects to 2 with a Host naming 1 (only the curl tool takes -H Host as given).
-await FetchWithTransfer($"{otherListenerUrl}report.csv");
-await FetchWithTransfer($"{ftpListenerUrl}report.csv");
-await FetchWithHostNamingTheAppListener();
+await FetchWithTransferAsync($"{otherListenerUrl}report.csv");
+await FetchWithTransferAsync($"{ftpListenerUrl}report.csv");
+await FetchWithHostNamingTheAppListenerAsync();
 
-bool hasEveryExchangeEnded = await WaitForEveryExchangeToEnd();
+bool hasEveryExchangeEnded = await WaitForEveryExchangeToEndAsync();
 if (!hasEveryExchangeEnded)
 {
     Console.WriteLine("the exchanges did not end within 10 s");
     return 1;
 }
 
-await PrintListenerOfEachExchange();
-await PrintExchangesOfListener(1, appListenerUrl);
-await PrintExchangesOfListener(2, otherListenerUrl);
+await PrintListenerOfEachExchangeAsync();
+await PrintExchangesOfListenerAsync(1, appListenerUrl);
+await PrintExchangesOfListenerAsync(2, otherListenerUrl);
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -76,7 +76,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
     return await McpClient.CreateAsync(transport);
 }
 
-async Task PrintRefusedFtpFetch()
+async Task PrintRefusedFtpFetchAsync()
 {
     CallToolResult refused = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = $"{ftpListenerUrl}report.csv" });
     string refusalText = refused.Content.OfType<TextContentBlock>().Single().Text;
@@ -86,7 +86,7 @@ async Task PrintRefusedFtpFetch()
     Console.WriteLine($"ftp without --allow-anonymous: exitCode {exitCode}, tool error: {toolErrorAnswer}");
 }
 
-async Task FetchWithTransfer(string url)
+async Task FetchWithTransferAsync(string url)
 {
     CallToolResult fetched = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = url });
     string answerText = fetched.Content.OfType<TextContentBlock>().Single().Text;
@@ -94,7 +94,7 @@ async Task FetchWithTransfer(string url)
     Console.WriteLine($"client {url}: status {answer.RootElement.GetProperty("statusCode").GetInt32()}");
 }
 
-async Task FetchWithHostNamingTheAppListener()
+async Task FetchWithHostNamingTheAppListenerAsync()
 {
     string appHost = new Uri(appListenerUrl).Authority;
     CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?>
@@ -108,10 +108,10 @@ async Task FetchWithHostNamingTheAppListener()
 }
 
 // The record is whole once every exchange that started has ended: wait for that, at most 10 s.
-async Task<bool> WaitForEveryExchangeToEnd()
+async Task<bool> WaitForEveryExchangeToEndAsync()
 {
     Stopwatch waited = Stopwatch.StartNew();
-    while ((await Events("exchange_ended")).Length < (await Events("exchange_started")).Length)
+    while ((await EventsAsync("exchange_ended")).Length < (await EventsAsync("exchange_started")).Length)
     {
         if (waited.Elapsed > TimeSpan.FromSeconds(10))
         {
@@ -124,7 +124,7 @@ async Task<bool> WaitForEveryExchangeToEnd()
     return true;
 }
 
-async Task<JsonElement[]> Events(string kind)
+async Task<JsonElement[]> EventsAsync(string kind)
 {
     CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
@@ -138,7 +138,7 @@ async Task<JsonElement[]> Events(string kind)
 }
 
 // Each exchange's listen URL, from its exchange_started event, beside the Host its request carried.
-async Task PrintListenerOfEachExchange()
+async Task PrintListenerOfEachExchangeAsync()
 {
     CallToolResult recorded = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = serverId });
     Dictionary<long, string> requestTextByExchangeId = recorded.StructuredContent!.Value
@@ -148,7 +148,7 @@ async Task PrintListenerOfEachExchange()
             exchange => exchange.GetProperty("exchange_id").GetInt64(),
             TextTheClientSent);
 
-    foreach (JsonElement exchangeStarted in await Events("exchange_started"))
+    foreach (JsonElement exchangeStarted in await EventsAsync("exchange_started"))
     {
         long exchangeId = exchangeStarted.GetProperty("exchange_id").GetInt64();
         string listenUrl = exchangeStarted.GetProperty("listen_url").GetString()!;
@@ -172,7 +172,7 @@ string TextTheClientSent(JsonElement exchange)
 }
 
 // get_exchanges filtered by listen_url answers one listener's exchanges alone.
-async Task PrintExchangesOfListener(int listenerNumber, string listenUrl)
+async Task PrintExchangesOfListenerAsync(int listenerNumber, string listenUrl)
 {
     CallToolResult listenerExchanges = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
     {

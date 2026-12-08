@@ -15,8 +15,8 @@ bool shouldOfferOtherLogins = scenario.StartsWith("default");
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // One account, an access key ID and its secret key; SigV4 alone, unless the scenario starts "default".
 var serverArguments = new List<string> { "--user", "AKIAEXAMPLE:topsecret" };
@@ -39,40 +39,40 @@ string fileUrl = serverUrl + "hello.txt";
 switch (scenario)
 {
     case "fetch":
-        Console.Write(await Curl("-s", "--aws-sigv4", UsEastS3Scope, "-u", "AKIAEXAMPLE:topsecret", fileUrl));
+        Console.Write(await CurlAsync("-s", "--aws-sigv4", UsEastS3Scope, "-u", "AKIAEXAMPLE:topsecret", fileUrl));
         break;
     case "wrong":
-        Console.WriteLine(await Status("AKIAEXAMPLE:wrong"));
+        Console.WriteLine(await StatusAsync("AKIAEXAMPLE:wrong"));
         break;
     case "unknown":
-        Console.WriteLine(await Status("NOBODY:topsecret"));
+        Console.WriteLine(await StatusAsync("NOBODY:topsecret"));
         break;
     case "unsigned":
-        await ShowUnsignedRequest();
+        await ShowUnsignedRequestAsync();
         break;
     case "password":
-        await ShowPasswordLogins();
+        await ShowPasswordLoginsAsync();
         break;
     case "scope":
-        Console.WriteLine(await Status("AKIAEXAMPLE:topsecret", "aws:amz:eu-west-1:ec2"));
+        Console.WriteLine(await StatusAsync("AKIAEXAMPLE:topsecret", "aws:amz:eu-west-1:ec2"));
         break;
     case "missing":
-        Console.WriteLine(await Status("AKIAEXAMPLE:topsecret", path: "missing.txt"));
+        Console.WriteLine(await StatusAsync("AKIAEXAMPLE:topsecret", path: "missing.txt"));
         break;
     case "events":
-        await ShowLoginEvents();
+        await ShowLoginEventsAsync();
         break;
     case "default":
-        Console.WriteLine(await Status("AKIAEXAMPLE:topsecret"));
+        Console.WriteLine(await StatusAsync("AKIAEXAMPLE:topsecret"));
         break;
     case "default-wrong":
-        await ShowWrongSecretWithOtherLoginsOffered();
+        await ShowWrongSecretWithOtherLoginsOfferedAsync();
         break;
 }
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -84,7 +84,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // curl-mcp's transfer tool sends no login at all: the answer is the status and the headers.
-async Task ShowUnsignedRequest()
+async Task ShowUnsignedRequestAsync()
 {
     CallToolResult result = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = fileUrl });
     string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
@@ -99,19 +99,19 @@ async Task ShowUnsignedRequest()
 }
 
 // The right secret sent as a password, with Basic and then with Digest.
-async Task ShowPasswordLogins()
+async Task ShowPasswordLoginsAsync()
 {
-    string basicStatus = await Curl("-s", "-o", "hello.out", "-w", "%{http_code}", "-u", "AKIAEXAMPLE:topsecret", fileUrl);
+    string basicStatus = await CurlAsync("-s", "-o", "hello.out", "-w", "%{http_code}", "-u", "AKIAEXAMPLE:topsecret", fileUrl);
     Console.WriteLine($"Basic: {basicStatus}");
 
-    string digestStatus = await Curl("-s", "-o", "hello.out", "-w", "%{http_code}", "--digest", "-u", "AKIAEXAMPLE:topsecret", fileUrl);
+    string digestStatus = await CurlAsync("-s", "-o", "hello.out", "-w", "%{http_code}", "--digest", "-u", "AKIAEXAMPLE:topsecret", fileUrl);
     Console.WriteLine($"Digest: {digestStatus}");
 }
 
-async Task ShowLoginEvents()
+async Task ShowLoginEventsAsync()
 {
-    await Status("AKIAEXAMPLE:topsecret");
-    await Status("AKIAEXAMPLE:wrong");
+    await StatusAsync("AKIAEXAMPLE:topsecret");
+    await StatusAsync("AKIAEXAMPLE:wrong");
 
     CallToolResult result = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
@@ -130,16 +130,16 @@ async Task ShowLoginEvents()
 }
 
 // -D - writes the status line and headers to standard output; the body goes to hello.out.
-async Task ShowWrongSecretWithOtherLoginsOffered()
+async Task ShowWrongSecretWithOtherLoginsOfferedAsync()
 {
-    string head = await Curl("-s", "-D", "-", "-o", "hello.out", "--aws-sigv4", UsEastS3Scope, "-u", "AKIAEXAMPLE:wrong", fileUrl);
+    string head = await CurlAsync("-s", "-D", "-", "-o", "hello.out", "--aws-sigv4", UsEastS3Scope, "-u", "AKIAEXAMPLE:wrong", fileUrl);
     string statusLine = head.Split("\r\n")[0];
     bool hasDigestChallenge = head.Contains("WWW-Authenticate: Digest");
     Console.WriteLine($"{statusLine}; Digest challenge: {hasDigestChallenge}");
 }
 
 // curl-mcp's curl tool with the arguments given; the answer is what curl wrote to standard output.
-async Task<string> Curl(params string[] arguments)
+async Task<string> CurlAsync(params string[] arguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = arguments });
     string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
@@ -148,7 +148,7 @@ async Task<string> Curl(params string[] arguments)
 }
 
 // A signed request for a path; the answer is the status code.
-async Task<string> Status(string login, string scope = UsEastS3Scope, string path = "hello.txt")
+async Task<string> StatusAsync(string login, string scope = UsEastS3Scope, string path = "hello.txt")
 {
-    return await Curl("-s", "-o", "hello.out", "-w", "%{http_code}", "--aws-sigv4", scope, "-u", login, serverUrl + path);
+    return await CurlAsync("-s", "-o", "hello.out", "-w", "%{http_code}", "--aws-sigv4", scope, "-u", login, serverUrl + path);
 }

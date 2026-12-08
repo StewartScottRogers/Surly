@@ -27,8 +27,8 @@ bool shouldCatchAllMail = scenario == "catch-all";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // SMTP for example.com: the app's mailbox and Ann's.
 var serverArguments = new List<string> { "--mail-domain", "example.com", "--mailbox", "app@example.com:apppass", "--mailbox", "ann@example.com:annpass" };
@@ -46,13 +46,13 @@ JsonElement startedServer = started.StructuredContent!.Value;
 string serverId = startedServer.GetProperty("server_id").GetString()!;
 string smtpUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 
-await SendAsTheApp();
+await SendAsTheAppAsync();
 
 // The record is complete once the exchange has ended; then a bounded wait for the delivery.
-await CallSurl("wait_for_event", new() { ["kinds"] = new[] { "exchange_ended" }, ["scheme"] = "smtp", ["timeout_ms"] = 10000 });
-CallToolResult deliveryWait = await CallSurl("wait_for_event", new() { ["kinds"] = new[] { "store_changed" }, ["store"] = "mail", ["timeout_ms"] = 2000 });
+await CallSurlAsync("wait_for_event", new() { ["kinds"] = new[] { "exchange_ended" }, ["scheme"] = "smtp", ["timeout_ms"] = 10000 });
+CallToolResult deliveryWait = await CallSurlAsync("wait_for_event", new() { ["kinds"] = new[] { "store_changed" }, ["store"] = "mail", ["timeout_ms"] = 2000 });
 JsonElement deliveryWaited = deliveryWait.StructuredContent!.Value;
-List<DialogueLine> dialogue = await Dialogue();
+List<DialogueLine> dialogue = await DialogueAsync();
 
 switch (scenario)
 {
@@ -61,11 +61,11 @@ switch (scenario)
         PrintReplyTo(".", ".");
         return 0;
     case "mailboxes":
-        await PrintMailboxesOf(recipient);
-        await PrintMailboxesOf("ann@example.com");
+        await PrintMailboxesOfAsync(recipient);
+        await PrintMailboxesOfAsync("ann@example.com");
         return 0;
     case "events":
-        CallToolResult storeChanges = await CallSurl("get_events", new() { ["kinds"] = new[] { "store_changed" }, ["store"] = "mail" });
+        CallToolResult storeChanges = await CallSurlAsync("get_events", new() { ["kinds"] = new[] { "store_changed" }, ["store"] = "mail" });
         int storeChangeCount = storeChanges.StructuredContent!.Value.GetProperty("events").GetArrayLength();
         Console.WriteLine($"store_changed events: {storeChangeCount}");
         return 0;
@@ -82,10 +82,10 @@ switch (scenario)
         return 0;
 }
 
-await ExplainWhatHappened();
+await ExplainWhatHappenedAsync();
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -97,7 +97,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // The app's send, as the app makes it.
-async Task SendAsTheApp()
+async Task SendAsTheAppAsync()
 {
     CallToolResult sent = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
@@ -109,12 +109,12 @@ async Task SendAsTheApp()
 }
 
 // The agent's explanation, from what the server recorded.
-async Task ExplainWhatHappened()
+async Task ExplainWhatHappenedAsync()
 {
     bool wasDelivered = !deliveryWaited.TryGetProperty("timed_out", out _);
     bool wasRecipientAccepted = ReplyTo("RCPT TO").StartsWith("250");
     bool wasMessageAccepted = ReplyTo(".").StartsWith("250");
-    CallToolResult recipientMailboxes = await CallSurl("list_mailboxes", new() { ["owner"] = recipient });
+    CallToolResult recipientMailboxes = await CallSurlAsync("list_mailboxes", new() { ["owner"] = recipient });
     bool hasMailbox = recipientMailboxes.IsError != true;
     Console.WriteLine($"recipient accepted: {wasRecipientAccepted}; message accepted: {wasMessageAccepted}; delivered: {wasDelivered}; {recipient} has a mailbox: {hasMailbox}");
 
@@ -143,9 +143,9 @@ void PrintDelivery()
     Console.WriteLine($"{delivery.GetProperty("change").GetString()} {delivery.GetProperty("name").GetString()}");
 }
 
-async Task PrintMailboxesOf(string owner)
+async Task PrintMailboxesOfAsync(string owner)
 {
-    CallToolResult mailboxes = await CallSurl("list_mailboxes", new() { ["owner"] = owner });
+    CallToolResult mailboxes = await CallSurlAsync("list_mailboxes", new() { ["owner"] = owner });
     if (mailboxes.IsError == true)
     {
         Console.WriteLine($"{owner}: tool error: {mailboxes.Content.OfType<TextContentBlock>().Single().Text}");
@@ -159,16 +159,16 @@ async Task PrintMailboxesOf(string owner)
     Console.WriteLine($"{owner}: {string.Join(", ", mailboxNames)}");
 }
 
-async Task<CallToolResult> CallSurl(string tool, Dictionary<string, object?> arguments)
+async Task<CallToolResult> CallSurlAsync(string tool, Dictionary<string, object?> arguments)
 {
     arguments["server_id"] = serverId;
     return await surl.CallToolAsync(tool, arguments);
 }
 
 // The last SMTP exchange from get_exchanges, a line per protocol line: C what the client sent, S what the server sent.
-async Task<List<DialogueLine>> Dialogue()
+async Task<List<DialogueLine>> DialogueAsync()
 {
-    CallToolResult got = await CallSurl("get_exchanges", new() { ["scheme"] = "smtp" });
+    CallToolResult got = await CallSurlAsync("get_exchanges", new() { ["scheme"] = "smtp" });
     JsonElement lastExchange = got.StructuredContent!.Value
         .GetProperty("exchanges")
         .EnumerateArray()

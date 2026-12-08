@@ -25,7 +25,7 @@ string chatUrl = $"{server.BoundUrl}chat";
 
 if (scenario == "no-echo")
 {
-    await TryToConnect();
+    await TryToConnectAsync();
     return 0;
 }
 
@@ -33,18 +33,18 @@ await using CurlWebSocket socket = await client.ConnectWebSocketAsync(chatUrl, d
 
 if (scenario == "too-big")
 {
-    await SendAMessageTooBig();
+    await SendAMessageTooBigAsync();
     return 0;
 }
 
-await ChatAndCheckTheEchoes();
+await ChatAndCheckTheEchoesAsync();
 
 // The client closes; the server answers with a close frame echoing the code.
 await socket.CloseAsync(1000, "done", deadline.Token);
 CurlWebSocketMessage closed = await socket.ReceiveAsync(deadline.Token);
 Console.WriteLine($"close: {closed.Type} {closed.CloseStatus}");
 
-await PrintWhatTheServerSent();
+await PrintWhatTheServerSentAsync();
 return 0;
 
 // --ws-echo makes the WebSocket server send every whole message back; it has no SurlServerOptions property.
@@ -65,7 +65,7 @@ static SurlServerOptions BuildServerOptions(string scenario)
     return options;
 }
 
-async Task TryToConnect()
+async Task TryToConnectAsync()
 {
     try
     {
@@ -77,7 +77,7 @@ async Task TryToConnect()
     }
 }
 
-async Task SendAMessageTooBig()
+async Task SendAMessageTooBigAsync()
 {
     await socket.SendTextAsync(new string('x', 2000), deadline.Token);
     CurlWebSocketMessage answer = await socket.ReceiveAsync(deadline.Token);
@@ -85,7 +85,7 @@ async Task SendAMessageTooBig()
 }
 
 // The chat: send three messages, then read three; an echo server answers each whole message, in order.
-async Task ChatAndCheckTheEchoes()
+async Task ChatAndCheckTheEchoesAsync()
 {
     string[] chat = ["hi", "how are you?", "bye for now"];
     foreach (string line in chat)
@@ -108,7 +108,7 @@ async Task ChatAndCheckTheEchoes()
 
 // The server's record: wait, at most 10 s, for the exchange to end, then read the frames it sent after the
 // 101 head.
-async Task PrintWhatTheServerSent()
+async Task PrintWhatTheServerSentAsync()
 {
     await server.WaitForEventAsync(new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded }, TimeSpan.FromSeconds(10));
     byte[] sent = server.Exchanges.Single().Sent;

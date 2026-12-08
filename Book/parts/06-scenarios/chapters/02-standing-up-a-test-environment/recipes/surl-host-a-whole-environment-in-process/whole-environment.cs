@@ -31,7 +31,7 @@ options.MailDomains.Add("example.com");
 options.Mailboxes.Add("ann@example.com:annpass");
 options.Topics.Add("orders/#;retain");
 
-SurlServer? startedServer = await TryStartServer(options);
+SurlServer? startedServer = await TryStartServerAsync(options);
 if (startedServer is null)
 {
     return 1;
@@ -53,7 +53,7 @@ await server.Keys.SetAsync("feature:shipping", shippingFlag);
 bool hasShipped;
 try
 {
-    hasShipped = await RunTheApp();
+    hasShipped = await RunTheAppAsync();
 }
 catch (CurlException failed)
 {
@@ -62,16 +62,16 @@ catch (CurlException failed)
 }
 
 // The test: ann reads her mail over IMAP as a client would; the rest straight from the stores.
-string searchResult = await SearchAnnsInboxForTheOrderMail();
-SurlRetainedMessage? retained = await WaitForTheRetainedMessage(hasShipped);
+string searchResult = await SearchAnnsInboxForTheOrderMailAsync();
+SurlRetainedMessage? retained = await WaitForTheRetainedMessageAsync(hasShipped);
 string retainedText = retained is null ? "(none)" : Encoding.UTF8.GetString(retained.Payload.Span);
 
 var checks = new (string What, string Actual, string Expected)[]
 {
     ("IMAP search for ann's order mail", searchResult.Trim(), "* SEARCH 1"),
-    ("file invoice-7.txt", await FileText("/invoice-7.txt"), "Invoice 7: 3 widgets, 42.00"),
+    ("file invoice-7.txt", await FileTextAsync("/invoice-7.txt"), "Invoice 7: 3 widgets, 42.00"),
     ("retained on orders/7", retainedText, "shipped"),
-    ("redis order:7", await KeyText("order:7"), "shipped"),
+    ("redis order:7", await KeyTextAsync("order:7"), "shipped"),
 };
 foreach ((string what, string actual, string expected) in checks)
 {
@@ -82,7 +82,7 @@ foreach ((string what, string actual, string expected) in checks)
 bool didEveryCheckPass = checks.All(check => check.Actual == check.Expected);
 return didEveryCheckPass ? 0 : 1;
 
-static async Task<SurlServer?> TryStartServer(SurlServerOptions serverOptions)
+static async Task<SurlServer?> TryStartServerAsync(SurlServerOptions serverOptions)
 {
     try
     {
@@ -96,12 +96,12 @@ static async Task<SurlServer?> TryStartServer(SurlServerOptions serverOptions)
 }
 
 // The app ships order 7 if the flag says so: a Redis read, an upload, a mail, an event, a Redis write.
-async Task<bool> RunTheApp()
+async Task<bool> RunTheAppAsync()
 {
     var login = new CurlAuthenticationOptions { UserName = "app", Password = "apppass" };
     await using CurlClient app = CurlClient.Create();
 
-    string flag = await Text(app, new CurlRequest(HttpMethod.Get, $"{redisUrl}GET/feature:shipping") { Authentication = login });
+    string flag = await TextAsync(app, new CurlRequest(HttpMethod.Get, $"{redisUrl}GET/feature:shipping") { Authentication = login });
     string trimmedFlag = flag.Trim();
     Console.WriteLine($"app read feature:shipping = {trimmedFlag}");
     if (trimmedFlag != "on")
@@ -109,37 +109,37 @@ async Task<bool> RunTheApp()
         return false;
     }
 
-    await Text(app, new CurlRequest(HttpMethod.Put, $"{httpUrl}invoice-7.txt")
+    await TextAsync(app, new CurlRequest(HttpMethod.Put, $"{httpUrl}invoice-7.txt")
     {
         Authentication = login with { HttpAuthentication = HttpAuthenticationMethods.Digest },
         Body = "Invoice 7: 3 widgets, 42.00\n"u8.ToArray(),
     });
     byte[] shippedMail = "From: app@example.com\r\nTo: ann@example.com\r\nSubject: Order 7 shipped\r\n\r\nOrder 7 is on its way.\r\n"u8.ToArray();
-    await Text(app, new CurlRequest(HttpMethod.Put, $"{smtpUrl}example.com")
+    await TextAsync(app, new CurlRequest(HttpMethod.Put, $"{smtpUrl}example.com")
     {
         Authentication = login,
         Mail = new CurlMailOptions { MailFrom = "app@example.com", MailRecipients = ["ann@example.com"] },
         Body = CurlContent.FromStream(new MemoryStream(shippedMail)),
     });
-    await Text(app, new CurlRequest(HttpMethod.Post, $"{mqttUrl}orders/7") { Authentication = login, Body = "shipped"u8.ToArray() });
-    await Text(app, new CurlRequest(HttpMethod.Get, $"{redisUrl}SET/order:7/shipped") { Authentication = login });
+    await TextAsync(app, new CurlRequest(HttpMethod.Post, $"{mqttUrl}orders/7") { Authentication = login, Body = "shipped"u8.ToArray() });
+    await TextAsync(app, new CurlRequest(HttpMethod.Get, $"{redisUrl}SET/order:7/shipped") { Authentication = login });
     Console.WriteLine("app shipped order 7");
     return true;
 }
 
-async Task<string> SearchAnnsInboxForTheOrderMail()
+async Task<string> SearchAnnsInboxForTheOrderMailAsync()
 {
     await using CurlClient ann = CurlClient.Create();
     var search = new CurlRequest(HttpMethod.Get, $"{imapUrl}INBOX?SUBJECT%20%22Order%207%22")
     {
         Authentication = new CurlAuthenticationOptions { UserName = "ann@example.com", Password = "annpass" },
     };
-    return await Text(ann, search);
+    return await TextAsync(ann, search);
 }
 
 // The MQTT publish is QoS 0, never acknowledged, so the broker may keep it a moment after the app
 // is done: the test reads again until it is there, for at most 10 s.
-async Task<SurlRetainedMessage?> WaitForTheRetainedMessage(bool isExpected)
+async Task<SurlRetainedMessage?> WaitForTheRetainedMessageAsync(bool isExpected)
 {
     SurlRetainedMessage? retainedMessage = await server.Messages.ReadRetainedAsync("orders/7");
     DateTime deadline = DateTime.UtcNow.AddSeconds(10);
@@ -153,14 +153,14 @@ async Task<SurlRetainedMessage?> WaitForTheRetainedMessage(bool isExpected)
 }
 
 // The body of one request as text.
-static async Task<string> Text(CurlClient client, CurlRequest request)
+static async Task<string> TextAsync(CurlClient client, CurlRequest request)
 {
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await using Stream body = response.Body;
     return await new StreamReader(body).ReadToEndAsync();
 }
 
-async Task<string> FileText(string path)
+async Task<string> FileTextAsync(string path)
 {
     try
     {
@@ -173,7 +173,7 @@ async Task<string> FileText(string path)
     }
 }
 
-async Task<string> KeyText(string key)
+async Task<string> KeyTextAsync(string key)
 {
     try
     {

@@ -32,15 +32,15 @@ await using CurlClient client = CurlClient.Create(clientOptions);
 
 // One fetch first, untimed: the first request in a process starts the curl engine, which can take
 // seconds on a busy machine, and the stopwatches below should time only the transfers.
-await Fetch(otherPath, shouldReport: false);
-await Task.WhenAll(Fetch("/slow/report.txt"), Fetch(otherPath));
+await FetchAsync(otherPath, shouldReport: false);
+await Task.WhenAll(FetchAsync("/slow/report.txt"), FetchAsync(otherPath));
 return 0;
 
 // Prints one line as the fetch ends: its status or curl's error code, and whether it took the hold's ten seconds.
-async Task Fetch(string path, bool shouldReport = true)
+async Task FetchAsync(string path, bool shouldReport = true)
 {
     var clock = Stopwatch.StartNew();
-    string outcome = await FetchOutcome(path);
+    string outcome = await FetchOutcomeAsync(path);
     if (!shouldReport)
     {
         return;
@@ -51,7 +51,7 @@ async Task Fetch(string path, bool shouldReport = true)
     Console.WriteLine($"{path}: {outcome}, {timing} 10 s");
 }
 
-async Task<string> FetchOutcome(string path)
+async Task<string> FetchOutcomeAsync(string path)
 {
     try
     {

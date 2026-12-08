@@ -35,7 +35,7 @@ string mqttUrl = $"{server.BoundUrls[3]}";
 string publishedTopic;
 try
 {
-    publishedTopic = await ShipOrder7();
+    publishedTopic = await ShipOrder7Async();
 }
 catch (CurlException failed)
 {
@@ -51,7 +51,7 @@ string subjectLine = Encoding.UTF8.GetString(mail.Bytes.Span)
     .First(line => line.StartsWith("Subject: "));
 string subject = subjectLine["Subject: ".Length..];
 SurlFileContents invoice = await server.Files.ReadAsync("/invoice-7.txt", CancellationToken.None);
-SurlRetainedMessage? retained = await WaitForTheRetainedMessage(isExpected: publishedTopic == "orders/7");
+SurlRetainedMessage? retained = await WaitForTheRetainedMessageAsync(isExpected: publishedTopic == "orders/7");
 string retainedText = retained is null ? "(none)" : Encoding.UTF8.GetString(retained.Payload.Span);
 
 var checks = new (string Store, string Actual, string Expected)[]
@@ -70,13 +70,13 @@ bool didEveryCheckPass = checks.All(check => check.Actual == check.Expected);
 return didEveryCheckPass ? 0 : 1;
 
 // The app: when order 7 ships it mails the customer, uploads the invoice and publishes an event.
-async Task<string> ShipOrder7()
+async Task<string> ShipOrder7Async()
 {
     var login = new CurlAuthenticationOptions { UserName = "app@example.com", Password = "apppass" };
     await using CurlClient app = CurlClient.Create();
 
     byte[] shippedMail = "From: app@example.com\r\nTo: ann@example.com\r\nSubject: Order 7 shipped\r\n\r\nOrder 7 is on its way.\r\n"u8.ToArray();
-    int mailStatus = await Send(app, new CurlRequest(HttpMethod.Put, $"{smtpUrl}example.com")
+    int mailStatus = await SendAsync(app, new CurlRequest(HttpMethod.Put, $"{smtpUrl}example.com")
     {
         Authentication = login,
         Mail = new CurlMailOptions { MailFrom = "app@example.com", MailRecipients = ["ann@example.com"] },
@@ -84,7 +84,7 @@ async Task<string> ShipOrder7()
     });
     Console.WriteLine($"app mailed ann: {mailStatus}");
 
-    int uploadStatus = await Send(app, new CurlRequest(HttpMethod.Put, $"{httpUrl}invoice-7.txt")
+    int uploadStatus = await SendAsync(app, new CurlRequest(HttpMethod.Put, $"{httpUrl}invoice-7.txt")
     {
         Authentication = login with { HttpAuthentication = HttpAuthenticationMethods.Digest },
         Body = "Invoice 7: 3 widgets, 42.00\n"u8.ToArray(),
@@ -92,14 +92,14 @@ async Task<string> ShipOrder7()
     Console.WriteLine($"app uploaded the invoice: {uploadStatus}");
 
     string topic = scenario == "wrong-topic" ? "invoices/7" : "orders/7";
-    await Send(app, new CurlRequest(HttpMethod.Post, $"{mqttUrl}{topic}") { Authentication = login, Body = "shipped"u8.ToArray() });
+    await SendAsync(app, new CurlRequest(HttpMethod.Post, $"{mqttUrl}{topic}") { Authentication = login, Body = "shipped"u8.ToArray() });
     Console.WriteLine($"app published on {topic}");
     return topic;
 }
 
 // The publish is MQTT QoS 0, never acknowledged, so the broker may keep it a moment after the app is
 // done: the test reads again until it is there, for at most 10 s.
-async Task<SurlRetainedMessage?> WaitForTheRetainedMessage(bool isExpected)
+async Task<SurlRetainedMessage?> WaitForTheRetainedMessageAsync(bool isExpected)
 {
     SurlRetainedMessage? retainedMessage = await server.Messages.ReadRetainedAsync("orders/7", CancellationToken.None);
     DateTime deadline = DateTime.UtcNow.AddSeconds(10);
@@ -113,7 +113,7 @@ async Task<SurlRetainedMessage?> WaitForTheRetainedMessage(bool isExpected)
 }
 
 // One request; the status code, with the body read and discarded.
-static async Task<int> Send(CurlClient client, CurlRequest request)
+static async Task<int> SendAsync(CurlClient client, CurlRequest request)
 {
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await using Stream body = response.Body;

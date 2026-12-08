@@ -46,21 +46,21 @@ var upload = new CurlRequest(HttpMethod.Put, $"{server.BoundUrl}release.txt")
 };
 
 int maxRetries = shouldRetryOnce ? 1 : 0;
-CurlCode result = await DeployWithRetry(maxRetries);
+CurlCode result = await DeployWithRetryAsync(maxRetries);
 
-await PrintWhatTheServerStored();
+await PrintWhatTheServerStoredAsync();
 PrintEveryLoginJudged();
 Console.WriteLine($"rule refusals left: {server.Faults.List().Single().Remaining}");
 return (int)result;
 
 // The deploy step: one retry of a refused login, after a second; any other failure is final.
-async Task<CurlCode> DeployWithRetry(int retriesAllowed)
+async Task<CurlCode> DeployWithRetryAsync(int retriesAllowed)
 {
     for (int attempt = 1; ; attempt++)
     {
         try
         {
-            await SendUpload();
+            await SendUploadAsync();
             Console.WriteLine($"try {attempt}: uploaded");
             return CurlCode.Ok;
         }
@@ -78,14 +78,14 @@ async Task<CurlCode> DeployWithRetry(int retriesAllowed)
     }
 }
 
-async Task SendUpload()
+async Task SendUploadAsync()
 {
     CurlResponse response = await client.SendAsync(upload, CancellationToken.None);
     await using Stream body = response.Body;
     await body.CopyToAsync(Stream.Null);
 }
 
-async Task PrintWhatTheServerStored()
+async Task PrintWhatTheServerStoredAsync()
 {
     try
     {

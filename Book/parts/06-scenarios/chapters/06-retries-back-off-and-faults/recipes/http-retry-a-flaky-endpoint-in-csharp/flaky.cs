@@ -27,7 +27,7 @@ await using CurlClient client = CurlClient.Create();
 int retries = 0;
 int attempt = 1;
 TimeSpan wait = TimeSpan.FromSeconds(1);
-(int status, string body) = await FetchOnce(attempt);
+(int status, string body) = await FetchOnceAsync(attempt);
 while (ShouldRetry(status))
 {
     Console.WriteLine($", waiting {wait.TotalSeconds} s");
@@ -35,7 +35,7 @@ while (ShouldRetry(status))
     wait *= 2;
     retries++;
     attempt++;
-    (status, body) = await FetchOnce(attempt);
+    (status, body) = await FetchOnceAsync(attempt);
 }
 
 string attemptEnding = status == 200 ? $", {body}" : "\n";
@@ -52,7 +52,7 @@ Console.WriteLine($"{rule.Id} remaining: {rule.Remaining}");
 return status >= 400 ? 22 : 0;
 
 // One request, its body read to the end and disposed before the next; the line it starts is ended by the caller.
-async Task<(int Status, string Body)> FetchOnce(int attemptNumber)
+async Task<(int Status, string Body)> FetchOnceAsync(int attemptNumber)
 {
     CurlResponse response = await client.SendAsync(
         new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{path}"), CancellationToken.None);

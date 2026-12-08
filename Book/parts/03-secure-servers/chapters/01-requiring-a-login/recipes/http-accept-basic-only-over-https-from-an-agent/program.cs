@@ -13,8 +13,8 @@ const string HeadAndBodySeparator = "\r\n\r\n";
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it. server.pem and
 // server.key, the certificate and key for 127.0.0.1, are in it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // surl-mcp: one server, an https and an http listener, one account, Basic the only method.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -27,16 +27,16 @@ JsonElement boundUrls = started.StructuredContent!.Value.GetProperty("bound_urls
 string httpsFileUrl = boundUrls[0].GetString()! + "hello.txt";
 string httpFileUrl = boundUrls[1].GetString()! + "hello.txt";
 
-await ShowLoginAttempt("https, right password", httpsFileUrl, "--cacert", "server.pem", "-u", "alice:s3cret");
-await ShowLoginAttempt("https, wrong password", httpsFileUrl, "--cacert", "server.pem", "-u", "alice:guess");
-await ShowLoginAttempt("https, no login", httpsFileUrl, "--cacert", "server.pem");
-await ShowLoginAttempt("https, Digest", httpsFileUrl, "--cacert", "server.pem", "--digest", "-u", "alice:s3cret");
-await ShowLoginAttempt("http, right password", httpFileUrl, "-u", "alice:s3cret");
-await ShowLoginAttempt("http, wrong password", httpFileUrl, "-u", "alice:guess");
-await ShowLoginAttempt("http, no login", httpFileUrl);
+await ShowLoginAttemptAsync("https, right password", httpsFileUrl, "--cacert", "server.pem", "-u", "alice:s3cret");
+await ShowLoginAttemptAsync("https, wrong password", httpsFileUrl, "--cacert", "server.pem", "-u", "alice:guess");
+await ShowLoginAttemptAsync("https, no login", httpsFileUrl, "--cacert", "server.pem");
+await ShowLoginAttemptAsync("https, Digest", httpsFileUrl, "--cacert", "server.pem", "--digest", "-u", "alice:s3cret");
+await ShowLoginAttemptAsync("http, right password", httpFileUrl, "-u", "alice:s3cret");
+await ShowLoginAttemptAsync("http, wrong password", httpFileUrl, "-u", "alice:guess");
+await ShowLoginAttemptAsync("http, no login", httpFileUrl);
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -49,9 +49,9 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 
 // One line per attempt: the status, the WWW-Authenticate headers between brackets, and the body if it was 200.
 // A refusal's body is one line naming its status, so only a 200's body is printed.
-async Task ShowLoginAttempt(string label, string url, params string[] curlArguments)
+async Task ShowLoginAttemptAsync(string label, string url, params string[] curlArguments)
 {
-    string answer = await FetchWithHeaders(url, curlArguments);
+    string answer = await FetchWithHeadersAsync(url, curlArguments);
     string[] answerParts = answer.Split(HeadAndBodySeparator, 2);
     string[] headLines = answerParts[0].Split("\r\n");
 
@@ -68,7 +68,7 @@ async Task ShowLoginAttempt(string label, string url, params string[] curlArgume
 
 // curl-mcp's curl tool runs curl's own arguments. -i puts the status line and headers before the body;
 // --http1.1 keeps the header names as the server wrote them. The answer is JSON in text.
-async Task<string> FetchWithHeaders(string url, string[] curlArguments)
+async Task<string> FetchWithHeadersAsync(string url, string[] curlArguments)
 {
     string[] allArguments = new[] { "-s", "-i", "--http1.1" }
         .Concat(curlArguments)

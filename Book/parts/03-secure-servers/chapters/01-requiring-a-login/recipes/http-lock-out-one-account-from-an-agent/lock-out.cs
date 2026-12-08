@@ -20,8 +20,8 @@ bool shouldApplyRuleOnce = scenario == "once";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // Two accounts and one file, in memory.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -38,37 +38,37 @@ string fileUrl = startedServer.GetProperty("bound_urls")[0].GetString()! + "hell
 string? faultId = null;
 if (shouldLockOutBob)
 {
-    faultId = await AddLockOutRule();
+    faultId = await AddLockOutRuleAsync();
 }
 
 switch (scenario)
 {
     case "lift":
-        await LockOutAndLift();
+        await LockOutAndLiftAsync();
         break;
     case "wrong":
-        Console.WriteLine($"bob, right password: {await Status("bob:b2-secret")}");
-        Console.WriteLine($"bob, wrong password: {await Status("bob:not-his-password")}");
+        Console.WriteLine($"bob, right password: {await StatusAsync("bob:b2-secret")}");
+        Console.WriteLine($"bob, wrong password: {await StatusAsync("bob:not-his-password")}");
         break;
     case "calm":
-        Console.WriteLine($"bob: {await Status("bob:b2-secret")}");
+        Console.WriteLine($"bob: {await StatusAsync("bob:b2-secret")}");
         break;
     case "once":
-        Console.WriteLine($"bob: {await Status("bob:b2-secret")}");
-        Console.WriteLine($"bob: {await Status("bob:b2-secret")}");
-        Console.WriteLine($"uses left: {await DescribeRule()}");
+        Console.WriteLine($"bob: {await StatusAsync("bob:b2-secret")}");
+        Console.WriteLine($"bob: {await StatusAsync("bob:b2-secret")}");
+        Console.WriteLine($"uses left: {await DescribeRuleAsync()}");
         break;
     case "rule":
-        Console.WriteLine(await DescribeRule());
+        Console.WriteLine(await DescribeRuleAsync());
         break;
     case "events":
-        await ShowEvents();
+        await ShowEventsAsync();
         break;
 }
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -80,7 +80,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // surl-mcp's add_fault: bob's login is refused whatever his password; "once" limits it to one use.
-async Task<string?> AddLockOutRule()
+async Task<string?> AddLockOutRuleAsync()
 {
     string rule = shouldApplyRuleOnce ? "refuse-login;account=bob;times=1" : "refuse-login;account=bob";
     CallToolResult added = await surl.CallToolAsync("add_fault", new Dictionary<string, object?>
@@ -91,10 +91,10 @@ async Task<string?> AddLockOutRule()
     return added.StructuredContent!.Value.GetProperty("fault_id").GetString();
 }
 
-async Task LockOutAndLift()
+async Task LockOutAndLiftAsync()
 {
-    Console.WriteLine($"alice: {await Status("alice:a1-secret")}");
-    Console.WriteLine($"bob: {await Status("bob:b2-secret")}");
+    Console.WriteLine($"alice: {await StatusAsync("alice:a1-secret")}");
+    Console.WriteLine($"bob: {await StatusAsync("bob:b2-secret")}");
 
     CallToolResult removed = await surl.CallToolAsync("remove_fault", new Dictionary<string, object?>
     {
@@ -104,15 +104,15 @@ async Task LockOutAndLift()
     bool wasToolError = removed.IsError == true;
     Console.WriteLine($"removed {faultId}, tool error: {(wasToolError ? "yes" : "no")}");
 
-    Console.WriteLine($"bob: {await Status("bob:b2-secret")}");
+    Console.WriteLine($"bob: {await StatusAsync("bob:b2-secret")}");
 }
 
-async Task ShowEvents()
+async Task ShowEventsAsync()
 {
-    await Status("alice:a1-secret");
-    await Status("bob:b2-secret");
+    await StatusAsync("alice:a1-secret");
+    await StatusAsync("bob:b2-secret");
 
-    foreach (JsonElement loginEvent in (await Events("login_judged")).EnumerateArray())
+    foreach (JsonElement loginEvent in (await EventsAsync("login_judged")).EnumerateArray())
     {
         string mechanism = loginEvent.GetProperty("mechanism").GetString()!;
         string account = loginEvent.GetProperty("account").GetString()!;
@@ -121,7 +121,7 @@ async Task ShowEvents()
         Console.WriteLine($"{mechanism} {account}: {verdict}");
     }
 
-    foreach (JsonElement faultEvent in (await Events("fault_applied")).EnumerateArray())
+    foreach (JsonElement faultEvent in (await EventsAsync("fault_applied")).EnumerateArray())
     {
         string ruleId = faultEvent.GetProperty("rule_id").GetString()!;
         string faultKind = faultEvent.GetProperty("fault_kind").GetString()!;
@@ -130,7 +130,7 @@ async Task ShowEvents()
 }
 
 // curl-mcp's curl tool: a Digest login as user:password; -w prints the status code after the body.
-async Task<string> Status(string login)
+async Task<string> StatusAsync(string login)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
@@ -143,7 +143,7 @@ async Task<string> Status(string login)
 
 // surl-mcp's list_faults: the rule's ID, its text, and how many uses it has left.
 // The "once" scenario prints the uses left alone.
-async Task<string> DescribeRule()
+async Task<string> DescribeRuleAsync()
 {
     CallToolResult listed = await surl.CallToolAsync("list_faults", new Dictionary<string, object?> { ["server_id"] = serverId });
     JsonElement onlyRule = listed.StructuredContent!.Value
@@ -165,7 +165,7 @@ async Task<string> DescribeRule()
 }
 
 // surl-mcp's get_events of one kind, oldest first.
-async Task<JsonElement> Events(string kind)
+async Task<JsonElement> EventsAsync(string kind)
 {
     CallToolResult result = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {

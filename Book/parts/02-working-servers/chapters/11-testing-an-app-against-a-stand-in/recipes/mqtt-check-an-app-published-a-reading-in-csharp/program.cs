@@ -47,7 +47,7 @@ long lastSequence = 0;
 
 try
 {
-    return await RunScenario();
+    return await RunScenarioAsync();
 }
 catch (CurlException refused)
 {
@@ -56,48 +56,48 @@ catch (CurlException refused)
     return (int)refused.Code;
 }
 
-async Task<int> RunScenario()
+async Task<int> RunScenarioAsync()
 {
     switch (scenario)
     {
         case "nothing":
-            return await Check(HallTopic, "19.0");
+            return await CheckAsync(HallTopic, "19.0");
         case "misspelt":
-            await AppPublishes(MisspeltHallTopic, "19.0");
-            return await Check(HallTopic, "19.0");
+            await AppPublishesAsync(MisspeltHallTopic, "19.0");
+            return await CheckAsync(HallTopic, "19.0");
         case "misspelt-kept":
-            await AppPublishes(MisspeltHallTopic, "19.0");
-            return await Check(MisspeltHallTopic, "19.0");
+            await AppPublishesAsync(MisspeltHallTopic, "19.0");
+            return await CheckAsync(MisspeltHallTopic, "19.0");
         case "outside":
-            await AppPublishes("lab/kitchen/temp", "21.5");
-            return await Check("lab/kitchen/temp", "21.5");
+            await AppPublishesAsync("lab/kitchen/temp", "21.5");
+            return await CheckAsync("lab/kitchen/temp", "21.5");
         case "replaced":
-            await AppPublishes(KitchenTopic, "21.5");
-            await AppPublishes(KitchenTopic, "22.0");
-            return await Check(KitchenTopic, "22.0");
+            await AppPublishesAsync(KitchenTopic, "21.5");
+            await AppPublishesAsync(KitchenTopic, "22.0");
+            return await CheckAsync(KitchenTopic, "22.0");
         case "earlier":
-            await AppPublishes(KitchenTopic, "21.5");
-            await AppPublishes(KitchenTopic, "22.0");
-            return await Check(KitchenTopic, "21.5");
+            await AppPublishesAsync(KitchenTopic, "21.5");
+            await AppPublishesAsync(KitchenTopic, "22.0");
+            return await CheckAsync(KitchenTopic, "21.5");
         case "wrong":
-            await AppPublishes(KitchenTopic, "21.5");
-            return await Check(KitchenTopic, "22.0");
+            await AppPublishesAsync(KitchenTopic, "21.5");
+            return await CheckAsync(KitchenTopic, "22.0");
         case "twice":
-            await AppPublishes(KitchenTopic, "21.5");
-            int firstCheck = await Check(KitchenTopic, "21.5");
-            int secondCheck = await Check(KitchenTopic, "21.5");
+            await AppPublishesAsync(KitchenTopic, "21.5");
+            int firstCheck = await CheckAsync(KitchenTopic, "21.5");
+            int secondCheck = await CheckAsync(KitchenTopic, "21.5");
             return firstCheck | secondCheck;
         default:
             // The app under test: one publish, as the app's own client would send it.
-            await AppPublishes(KitchenTopic, "21.5");
-            return await Check(KitchenTopic, "21.5");
+            await AppPublishesAsync(KitchenTopic, "21.5");
+            return await CheckAsync(KitchenTopic, "21.5");
     }
 }
 
 // The app: Curl.Api publishes with the retain flag clear, as `curl -d` does. A publish at QoS 0 gets no answer, so
 // SendAsync can return before the broker has applied it; the test waits for the broker to record the end of that
 // exchange, with a bound that only a failure reaches, and never sleeps.
-async Task AppPublishes(string topic, string reading)
+async Task AppPublishesAsync(string topic, string reading)
 {
     var publish = new CurlRequest(HttpMethod.Post, $"{server.BoundUrl}{topic}")
     {
@@ -114,7 +114,7 @@ async Task AppPublishes(string topic, string reading)
 }
 
 // What the broker holds for a topic, read from its store with no client and no login: null when nothing is kept.
-async Task<string?> KeptReading(string topic)
+async Task<string?> KeptReadingAsync(string topic)
 {
     SurlRetainedMessage? kept = await server.Messages.ReadRetainedAsync(topic, CancellationToken.None);
     if (kept is null)
@@ -127,9 +127,9 @@ async Task<string?> KeptReading(string topic)
 }
 
 // The test's assertion: 0 when the broker holds the expected reading, 1 with a message that names what it holds.
-async Task<int> Check(string topic, string expectedReading)
+async Task<int> CheckAsync(string topic, string expectedReading)
 {
-    string? kept = await KeptReading(topic);
+    string? kept = await KeptReadingAsync(topic);
     if (kept is null)
     {
         Console.WriteLine($"FAIL: nothing kept on {topic}");

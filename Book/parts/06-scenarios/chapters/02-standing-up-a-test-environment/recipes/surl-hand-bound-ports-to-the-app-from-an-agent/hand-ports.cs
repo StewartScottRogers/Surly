@@ -15,8 +15,8 @@ string scenario = args.Length > 0 ? args[0] : "hand";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // The test environment: a greeting over HTTP and one mailbox over SMTP, both on free ports.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -36,7 +36,7 @@ string[] urlsForTheApp = startedServer
 
 if (scenario == "list")
 {
-    await FindTheBoundUrlsAgain();
+    await FindTheBoundUrlsAgainAsync();
     return 0;
 }
 
@@ -45,7 +45,7 @@ string httpUrl = urlsForTheApp[0].TrimEnd('/') + "/";
 string smtpUrl = urlsForTheApp[1].TrimEnd('/') + "/";
 Console.WriteLine($"the app gets {httpUrl} and {smtpUrl}");
 
-JsonElement fetched = await Curl(["-fsS", httpUrl + "greeting.txt"]);
+JsonElement fetched = await CurlAsync(["-fsS", httpUrl + "greeting.txt"]);
 int fetchExitCode = fetched.GetProperty("exitCode").GetInt32();
 if (fetchExitCode != 0)
 {
@@ -55,17 +55,17 @@ if (fetchExitCode != 0)
 }
 
 string greeting = fetched.GetProperty("standardOutput").GetProperty("content").GetString()!.TrimEnd();
-JsonElement mailed = await Curl(
+JsonElement mailed = await CurlAsync(
     ["-sS", "-u", "app@example.com:secret", "--mail-from", "app@example.com",
      "--mail-rcpt", "app@example.com", "-T", "-", smtpUrl + "example.com"],
     $"Subject: Welcome\r\n\r\n{greeting}\r\n");
 Console.WriteLine($"the app mailed: {greeting} (curl exit {mailed.GetProperty("exitCode")})");
 
-await ShowWhatTheServerStored();
+await ShowWhatTheServerStoredAsync();
 return 0;
 
 // An agent that lost start_server's answer asks the host again.
-async Task FindTheBoundUrlsAgain()
+async Task FindTheBoundUrlsAgainAsync()
 {
     CallToolResult listed = await surl.CallToolAsync("list_servers", new Dictionary<string, object?>());
     JsonElement ourServer = listed.StructuredContent!.Value
@@ -77,7 +77,7 @@ async Task FindTheBoundUrlsAgain()
 }
 
 // What the server recorded, read from its mail store without a client.
-async Task ShowWhatTheServerStored()
+async Task ShowWhatTheServerStoredAsync()
 {
     CallToolResult listed = await surl.CallToolAsync("list_messages", new Dictionary<string, object?>
     {
@@ -91,7 +91,7 @@ async Task ShowWhatTheServerStored()
     }
 }
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -103,7 +103,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // curl-mcp's curl tool runs curl's own command line; it answers in text, as JSON.
-async Task<JsonElement> Curl(string[] curlArguments, string? standardInput = null)
+async Task<JsonElement> CurlAsync(string[] curlArguments, string? standardInput = null)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {

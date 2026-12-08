@@ -19,8 +19,8 @@ bool doesClientAvoidTheFault = scenario is "scoped" or "not-met";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
@@ -48,13 +48,13 @@ Console.WriteLine($"add_fault: {faultId}");
 
 if (scenario == "removed")
 {
-    await TransferBeforeAndAfterRemoval();
+    await TransferBeforeAndAfterRemovalAsync();
     return 0;
 }
 
 if (scenario == "unknown-id")
 {
-    await RemoveAFaultNeverGiven();
+    await RemoveAFaultNeverGivenAsync();
     return 0;
 }
 
@@ -70,20 +70,20 @@ Task<CallToolResult> runningClient = curl.CallToolAsync("curl", new Dictionary<s
 
 if (scenario == "not-met")
 {
-    await WaitInVainForTheClientToMeetTheFault();
+    await WaitInVainForTheClientToMeetTheFaultAsync();
 }
 
 if (scenario == "solution")
 {
-    await WaitForTheClientToMeetTheFaultThenRemoveIt();
+    await WaitForTheClientToMeetTheFaultThenRemoveItAsync();
 }
 
 CallToolResult clientResult = await runningClient;
 PrintWhatTheClientGot(clientResult);
-await PrintWhatTheServerRecorded();
+await PrintWhatTheServerRecordedAsync();
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -95,14 +95,14 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // One attempt at a time: the rule answers 503, and once it is removed the same request is served.
-async Task TransferBeforeAndAfterRemoval()
+async Task TransferBeforeAndAfterRemovalAsync()
 {
-    Console.WriteLine($"transfer before remove_fault: {await StatusOfOneRequest()}");
-    await RemoveTheFault();
-    Console.WriteLine($"transfer after remove_fault: {await StatusOfOneRequest()}");
+    Console.WriteLine($"transfer before remove_fault: {await StatusOfOneRequestAsync()}");
+    await RemoveTheFaultAsync();
+    Console.WriteLine($"transfer after remove_fault: {await StatusOfOneRequestAsync()}");
 }
 
-async Task RemoveAFaultNeverGiven()
+async Task RemoveAFaultNeverGivenAsync()
 {
     CallToolResult refused = await surl.CallToolAsync("remove_fault", new Dictionary<string, object?>
     {
@@ -115,27 +115,27 @@ async Task RemoveAFaultNeverGiven()
 }
 
 // The client asks for a file the rule is not for: the agent waits, and nothing is there to see.
-async Task WaitInVainForTheClientToMeetTheFault()
+async Task WaitInVainForTheClientToMeetTheFaultAsync()
 {
-    JsonElement waited = await WaitForFaultApplied(timeoutMilliseconds: 1500);
+    JsonElement waited = await WaitForFaultAppliedAsync(timeoutMilliseconds: 1500);
     Console.WriteLine($"wait_for_event: timed_out {waited.GetProperty("timed_out").GetRawText()}");
 }
 
 // Wait, with a bound, for the event that says the client met the fault, then take the rule away.
-async Task WaitForTheClientToMeetTheFaultThenRemoveIt()
+async Task WaitForTheClientToMeetTheFaultThenRemoveItAsync()
 {
-    JsonElement waited = await WaitForFaultApplied(timeoutMilliseconds: 10000);
+    JsonElement waited = await WaitForFaultAppliedAsync(timeoutMilliseconds: 10000);
     JsonElement metFault = waited.GetProperty("event");
     string kind = metFault.GetProperty("kind").GetString()!;
     string ruleId = metFault.GetProperty("rule_id").GetString()!;
     string target = metFault.GetProperty("target").GetString()!;
     Console.WriteLine($"wait_for_event: {kind} {ruleId} {target}");
 
-    await RemoveTheFault();
+    await RemoveTheFaultAsync();
     Console.WriteLine($"remove_fault: {faultId}");
 }
 
-async Task<JsonElement> WaitForFaultApplied(int timeoutMilliseconds)
+async Task<JsonElement> WaitForFaultAppliedAsync(int timeoutMilliseconds)
 {
     CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
     {
@@ -146,7 +146,7 @@ async Task<JsonElement> WaitForFaultApplied(int timeoutMilliseconds)
     return waited.StructuredContent!.Value;
 }
 
-async Task RemoveTheFault()
+async Task RemoveTheFaultAsync()
 {
     await surl.CallToolAsync("remove_fault", new Dictionary<string, object?>
     {
@@ -173,7 +173,7 @@ void PrintWhatTheClientGot(CallToolResult clientResult)
 }
 
 // The server's record: how many times the rule acted, and which rules are left.
-async Task PrintWhatTheServerRecorded()
+async Task PrintWhatTheServerRecordedAsync()
 {
     CallToolResult appliedResult = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
@@ -197,7 +197,7 @@ async Task PrintWhatTheServerRecorded()
 }
 
 // The status of one request for the faulted file, through transfer: one attempt, no retry.
-async Task<int> StatusOfOneRequest()
+async Task<int> StatusOfOneRequestAsync()
 {
     CallToolResult result = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = baseUrl + "report.txt" });
     string answerText = result.Content.OfType<TextContentBlock>().Single().Text;

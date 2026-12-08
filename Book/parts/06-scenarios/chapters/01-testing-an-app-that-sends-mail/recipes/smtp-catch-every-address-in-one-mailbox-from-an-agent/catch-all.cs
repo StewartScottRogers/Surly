@@ -16,8 +16,8 @@ string scenario = args.Length > 0 ? args[0] : "catch-all";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // SMTP and POP3 on free ports, example.com, a mailbox for the app and one for the catch-all.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -44,16 +44,16 @@ string[] addresses = scenario == "other-domain"
     : ["user-1@example.com", "user-2@example.com", "user-3@example.com"];
 foreach (string address in addresses)
 {
-    await SendInvitationTo(address);
+    await SendInvitationToAsync(address);
 }
 
 // The test: the catch-all's POP3 list, one line per message.
-JsonElement listed = await Curl("-u", "catchall@example.com:catchpass", pop3Url);
+JsonElement listed = await CurlAsync("-u", "catchall@example.com:catchpass", pop3Url);
 string scanListing = listed.GetProperty("standardOutput").GetProperty("content").GetString()!;
 int caughtCount = scanListing.Split("\r\n", StringSplitOptions.RemoveEmptyEntries).Length;
 Console.WriteLine($"caught over POP3: {caughtCount}");
 
-await PrintTheCountInTheStore();
+await PrintTheCountInTheStoreAsync();
 
 bool wasEveryAddressCaught = caughtCount == addresses.Length;
 return wasEveryAddressCaught ? 0 : 1;
@@ -79,7 +79,7 @@ List<string> ServerArgumentsFor(string scenarioName)
     return serverArguments;
 }
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -90,9 +90,9 @@ async Task<McpClient> StartHost(string command, string rootVariable)
     return await McpClient.CreateAsync(transport);
 }
 
-async Task SendInvitationTo(string address)
+async Task SendInvitationToAsync(string address)
 {
-    JsonElement sent = await Curl(
+    JsonElement sent = await CurlAsync(
         "--crlf",
         "-u", "app@example.com:apppass",
         "--mail-from", "app@example.com",
@@ -105,7 +105,7 @@ async Task SendInvitationTo(string address)
 }
 
 // The same count from the store, with no client.
-async Task PrintTheCountInTheStore()
+async Task PrintTheCountInTheStoreAsync()
 {
     CallToolResult listedMailboxes = await surl.CallToolAsync("list_mailboxes", new Dictionary<string, object?>
     {
@@ -117,7 +117,7 @@ async Task PrintTheCountInTheStore()
 }
 
 // The curl tool runs curl's own arguments and answers in text that is JSON; -s -S keeps only errors.
-async Task<JsonElement> Curl(params string[] arguments)
+async Task<JsonElement> CurlAsync(params string[] arguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {

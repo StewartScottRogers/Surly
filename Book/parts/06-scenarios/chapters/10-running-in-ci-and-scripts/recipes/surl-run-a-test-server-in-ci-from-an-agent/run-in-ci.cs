@@ -16,8 +16,8 @@ string mode = args.Length > 0 ? args[0] : "pass";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // port-taken: something else already holds the HTTP port the run asks for.
 using var portHolder = new TcpListener(IPAddress.Loopback, 0);
@@ -51,13 +51,13 @@ int runExitCode = 0;
 try
 {
     string password = mode == "wrong-password" ? "wrong" : "secret";
-    runExitCode = await RunTests(password);
-    int messageCount = await CountInboxMessages(shouldWaitForDelivery: runExitCode == 0);
+    runExitCode = await RunTestsAsync(password);
+    int messageCount = await CountInboxMessagesAsync(shouldWaitForDelivery: runExitCode == 0);
     Console.WriteLine($"server stored {messageCount} message(s)");
 }
 finally
 {
-    bool hasStopFailed = await StopServerAndReport();
+    bool hasStopFailed = await StopServerAndReportAsync();
     if (hasStopFailed && runExitCode == 0)
     {
         runExitCode = 1;
@@ -66,7 +66,7 @@ finally
 
 return runExitCode;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -78,26 +78,26 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // The tests, through curl-mcp's curl tool; the first failure ends them.
-async Task<int> RunTests(string password)
+async Task<int> RunTestsAsync(string password)
 {
-    int fetchExitCode = await Curl("fetch", "-fsS", "-o", "greeting.txt", httpUrl + "greeting.txt");
+    int fetchExitCode = await CurlAsync("fetch", "-fsS", "-o", "greeting.txt", httpUrl + "greeting.txt");
     if (fetchExitCode != 0)
     {
         return fetchExitCode;
     }
 
-    return await Curl("mail", "-sS", "--crlf", "-u", $"app@example.com:{password}", "--mail-from", "app@example.com",
+    return await CurlAsync("mail", "-sS", "--crlf", "-u", $"app@example.com:{password}", "--mail-from", "app@example.com",
         "--mail-rcpt", "app@example.com", "-T", "greeting.txt", smtpUrl + "example.com");
 }
 
 // What the server recorded: the messages in the mailbox the tests mailed. Delivery follows the
 // accepted send a moment later, so after a passing run ask again until the message is in, for up to 10 s.
-async Task<int> CountInboxMessages(bool shouldWaitForDelivery)
+async Task<int> CountInboxMessagesAsync(bool shouldWaitForDelivery)
 {
     var waited = Stopwatch.StartNew();
     while (true)
     {
-        int messageCount = await ReadInboxMessageCount();
+        int messageCount = await ReadInboxMessageCountAsync();
         bool isDone = !shouldWaitForDelivery || messageCount > 0 || waited.Elapsed.TotalSeconds >= 10;
         if (isDone)
         {
@@ -108,7 +108,7 @@ async Task<int> CountInboxMessages(bool shouldWaitForDelivery)
     }
 }
 
-async Task<int> ReadInboxMessageCount()
+async Task<int> ReadInboxMessageCountAsync()
 {
     CallToolResult listed = await surl.CallToolAsync("list_mailboxes", new Dictionary<string, object?>
     {
@@ -123,7 +123,7 @@ async Task<int> ReadInboxMessageCount()
 }
 
 // Stop the server whatever happened; then no server of this host is left running.
-async Task<bool> StopServerAndReport()
+async Task<bool> StopServerAndReportAsync()
 {
     CallToolResult stopped = await surl.CallToolAsync("stop_server", new Dictionary<string, object?> { ["server_id"] = serverId });
     CallToolResult listed = await surl.CallToolAsync("list_servers", new Dictionary<string, object?>());
@@ -134,7 +134,7 @@ async Task<bool> StopServerAndReport()
 }
 
 // One test: the curl tool with these arguments; prints and returns curl's exit code.
-async Task<int> Curl(string label, params string[] curlArguments)
+async Task<int> CurlAsync(string label, params string[] curlArguments)
 {
     CallToolResult answer = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
     JsonElement root = JsonDocument.Parse(answer.Content.OfType<TextContentBlock>().Single().Text).RootElement;

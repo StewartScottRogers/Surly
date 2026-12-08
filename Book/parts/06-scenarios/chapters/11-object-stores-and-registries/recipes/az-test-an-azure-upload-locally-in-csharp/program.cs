@@ -45,23 +45,23 @@ await using (CurlClient client = CurlClient.Create())
     switch (scenario)
     {
         case "get-back":
-            await GetTheBlobBack(blobs);
+            await GetTheBlobBackAsync(blobs);
             break;
         case "md5":
-            await CompareTheContentHash(blobs);
+            await CompareTheContentHashAsync(blobs);
             break;
         case "listed":
-            await ListTheContainer(blobs);
+            await ListTheContainerAsync(blobs);
             break;
         case "missing-blob":
-            await GetAMissingBlob(blobs);
+            await GetAMissingBlobAsync(blobs);
             break;
         case "uploads-off-reads":
-            await GetTheSeededBlob(blobs);
+            await GetTheSeededBlobAsync(blobs);
             break;
         default:
             // put, and every refusal of a put.
-            await PutTheBlob(blobs, server);
+            await PutTheBlobAsync(blobs, server);
             break;
     }
 }
@@ -89,7 +89,7 @@ SurlServerOptions DescribeTheStandIn()
     return standIn;
 }
 
-async Task GetTheBlobBack(AzureBlobCaller blobs)
+async Task GetTheBlobBackAsync(AzureBlobCaller blobs)
 {
     await blobs.PutAsync(BlobPath, noteContents);
     CurlResponse answer = await blobs.GetAsync(BlobPath);
@@ -97,7 +97,7 @@ async Task GetTheBlobBack(AzureBlobCaller blobs)
     Console.WriteLine($"get: {answer.StatusCode} {body.TrimEnd()}");
 }
 
-async Task CompareTheContentHash(AzureBlobCaller blobs)
+async Task CompareTheContentHashAsync(AzureBlobCaller blobs)
 {
     CurlResponse answer = await blobs.PutAsync(BlobPath, noteContents);
     string contentHash = AzureBlobCaller.HeaderValue(answer, "Content-MD5");
@@ -107,7 +107,7 @@ async Task CompareTheContentHash(AzureBlobCaller blobs)
     Console.WriteLine($"the file's own hash agrees: {contentHash == ownHash}");
 }
 
-async Task ListTheContainer(AzureBlobCaller blobs)
+async Task ListTheContainerAsync(AzureBlobCaller blobs)
 {
     await blobs.PutAsync(BlobPath, noteContents);
     CurlResponse listing = await blobs.GetAsync("/photos?restype=container&comp=list");
@@ -120,20 +120,20 @@ async Task ListTheContainer(AzureBlobCaller blobs)
     }
 }
 
-async Task GetAMissingBlob(AzureBlobCaller blobs)
+async Task GetAMissingBlobAsync(AzureBlobCaller blobs)
 {
     CurlResponse answer = await blobs.GetAsync("/photos/other.txt");
     Console.WriteLine($"get: {answer.StatusCode} {AzureBlobCaller.HeaderValue(answer, "x-ms-error-code")}");
 }
 
-async Task GetTheSeededBlob(AzureBlobCaller blobs)
+async Task GetTheSeededBlobAsync(AzureBlobCaller blobs)
 {
     CurlResponse answer = await blobs.GetAsync("/photos/seed.txt");
     string body = await AzureBlobCaller.ReadBodyAsync(answer);
     Console.WriteLine($"get: {answer.StatusCode} {body.TrimEnd()}");
 }
 
-async Task PutTheBlob(AzureBlobCaller blobs, SurlServer standIn)
+async Task PutTheBlobAsync(AzureBlobCaller blobs, SurlServer standIn)
 {
     CurlResponse answer = await blobs.PutAsync(BlobPath, noteContents);
     string errorCode = AzureBlobCaller.HeaderValue(answer, "x-ms-error-code");

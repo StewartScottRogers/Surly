@@ -20,7 +20,7 @@ byte[] report = "region,total\r\nnorth,1200\r\nsouth,950\r\n"u8.ToArray();
 byte[] yesterdaysReport = "region,total\r\nnorth,1180\r\nsouth,940\r\n"u8.ToArray();
 const string ReportName = "2026-11-24.csv";
 
-await using SurlServer server = await StartTheServer();
+await using SurlServer server = await StartTheServerAsync();
 await using CurlClient client = CurlClient.Create();
 var trustTheServer = new CurlTlsOptions
 {
@@ -31,14 +31,14 @@ var jobLogin = new CurlAuthenticationOptions { UserName = "nightly", Password = 
 // The pipeline's three steps, in order; each returns what its server answered.
 var steps = new List<(string Name, Func<Task<string>> Run)>
 {
-    ("ftps", UploadToTheInbox),
-    ("https", UploadToStaging),
-    ("s3", UploadToTheArchive),
+    ("ftps", UploadToTheInboxAsync),
+    ("https", UploadToStagingAsync),
+    ("s3", UploadToTheArchiveAsync),
 };
 
-int exitCode = await RunThePipeline();
+int exitCode = await RunThePipelineAsync();
 PrintTheExchanges();
-await PrintTheArchivedCopy();
+await PrintTheArchivedCopyAsync();
 
 if (scenario == "events")
 {
@@ -49,7 +49,7 @@ return exitCode;
 
 // One server for the three services, over one store: FTP over TLS, HTTPS and S3, the job's login and
 // its key pair, uploads on, and yesterday's report in each folder. It cuts one S3 answer after 1 byte.
-async Task<SurlServer> StartTheServer()
+async Task<SurlServer> StartTheServerAsync()
 {
     var options = new SurlServerOptions
     {
@@ -76,24 +76,24 @@ async Task<SurlServer> StartTheServer()
     return await SurlServer.StartAsync(options);
 }
 
-async Task<string> UploadToTheInbox() =>
-    await Put(new CurlRequest(HttpMethod.Put, $"{server.BoundUrls[0]}inbox/{ReportName}")
+async Task<string> UploadToTheInboxAsync() =>
+    await PutAsync(new CurlRequest(HttpMethod.Put, $"{server.BoundUrls[0]}inbox/{ReportName}")
     {
         Tls = trustTheServer,
         Authentication = jobLogin,
         Body = report,
     });
 
-async Task<string> UploadToStaging() =>
-    await Put(new CurlRequest(HttpMethod.Put, $"{server.BoundUrls[1]}staging/{ReportName}")
+async Task<string> UploadToStagingAsync() =>
+    await PutAsync(new CurlRequest(HttpMethod.Put, $"{server.BoundUrls[1]}staging/{ReportName}")
     {
         Tls = trustTheServer,
         Authentication = jobLogin,
         Body = report,
     });
 
-async Task<string> UploadToTheArchive() =>
-    await Put(new CurlRequest(HttpMethod.Put, $"s3://archive/{ReportName}")
+async Task<string> UploadToTheArchiveAsync() =>
+    await PutAsync(new CurlRequest(HttpMethod.Put, $"s3://archive/{ReportName}")
     {
         Network = new CurlNetworkOptions { ConnectTo = [$"::127.0.0.1:{server.BoundUrls[2].Port}"] },
         Tls = trustTheServer,
@@ -103,7 +103,7 @@ async Task<string> UploadToTheArchive() =>
 
 // Run the steps in order. A failed step is run once more, alone, when the pipeline allows it;
 // the steps before it are done and stay done.
-async Task<int> RunThePipeline()
+async Task<int> RunThePipelineAsync()
 {
     foreach ((string name, Func<Task<string>> run) in steps)
     {
@@ -139,7 +139,7 @@ string CountExchanges(string scheme)
 }
 
 // The archive's copy, read from the server's store.
-async Task PrintTheArchivedCopy()
+async Task PrintTheArchivedCopyAsync()
 {
     SurlFileContents archivedFile = await server.Files.ReadAsync($"/archive/{ReportName}");
     byte[] archivedBytes = archivedFile.Bytes.ToArray();
@@ -160,7 +160,7 @@ void PrintTheFaultEvents()
 }
 
 // One upload; the last reply code, 226 for FTP.
-async Task<string> Put(CurlRequest request)
+async Task<string> PutAsync(CurlRequest request)
 {
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await response.Body.DisposeAsync();

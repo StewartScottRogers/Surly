@@ -21,8 +21,8 @@ bool shouldAllowPlaintextLogin = scenario == "allowed";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // FTP with a certificate, so a client can ask for TLS, one account, and a report to fetch.
 var serverArguments = new List<string> { "--cert", "server.pem", "--key", "server.key", "--user", "app:s3cret" };
@@ -41,15 +41,15 @@ JsonElement startedServer = started.StructuredContent!.Value;
 string serverId = startedServer.GetProperty("server_id").GetString()!;
 string ftpUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 
-await FetchTheReport();
-long exchangeId = await WaitForTheExchangeToEnd();
-List<JsonElement> loginJudgements = await LoginJudgementsOf(exchangeId);
+await FetchTheReportAsync();
+long exchangeId = await WaitForTheExchangeToEndAsync();
+List<JsonElement> loginJudgements = await LoginJudgementsOfAsync(exchangeId);
 foreach (JsonElement judgement in loginJudgements)
 {
     Console.WriteLine($"login_judged: account {judgement.GetProperty("account")}, mechanism {judgement.GetProperty("mechanism")}, is_accepted {judgement.GetProperty("is_accepted")}");
 }
 
-List<RecordedLine> recordedLines = await RecordedLinesOf(exchangeId);
+List<RecordedLine> recordedLines = await RecordedLinesOfAsync(exchangeId);
 List<string> clientCommands = recordedLines
     .Where(line => line.IsFromClient)
     .Select(line => line.Text)
@@ -58,7 +58,7 @@ PrintLoginCommands(clientCommands);
 PrintDiagnosis(loginJudgements, clientCommands, recordedLines);
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -70,7 +70,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // The client's attempt.
-async Task FetchTheReport()
+async Task FetchTheReportAsync()
 {
     string[] loginArguments = scenario switch
     {
@@ -98,7 +98,7 @@ async Task FetchTheReport()
 }
 
 // The record is complete once the server has ended the exchange; wait for that, with a bound.
-async Task<long> WaitForTheExchangeToEnd()
+async Task<long> WaitForTheExchangeToEndAsync()
 {
     CallToolResult ended = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
     {
@@ -113,7 +113,7 @@ async Task<long> WaitForTheExchangeToEnd()
         .GetInt64();
 }
 
-async Task<List<JsonElement>> LoginJudgementsOf(long exchangeId)
+async Task<List<JsonElement>> LoginJudgementsOfAsync(long exchangeId)
 {
     CallToolResult judged = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
@@ -129,7 +129,7 @@ async Task<List<JsonElement>> LoginJudgementsOf(long exchangeId)
 }
 
 // The exchange itself: what the client sent and what the server answered, a line at a time.
-async Task<List<RecordedLine>> RecordedLinesOf(long exchangeId)
+async Task<List<RecordedLine>> RecordedLinesOfAsync(long exchangeId)
 {
     CallToolResult got = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
     {

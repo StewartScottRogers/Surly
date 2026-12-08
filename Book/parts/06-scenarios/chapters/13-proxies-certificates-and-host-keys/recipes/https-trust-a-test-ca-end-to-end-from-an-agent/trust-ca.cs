@@ -18,15 +18,15 @@ string mode = args.Length > 0 ? args[0] : "trusted";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
-string httpsUrl = await StartWebServer();
-(string mailServerId, string smtpsUrl) = await StartMailServer();
+string httpsUrl = await StartWebServerAsync();
+(string mailServerId, string smtpsUrl) = await StartMailServerAsync();
 
 string[] trustArguments = TrustArgumentsFor(mode);
 
-CurlOutcome fetched = await Curl([.. trustArguments, "-s", httpsUrl + "hello.txt"]);
+CurlOutcome fetched = await CurlAsync([.. trustArguments, "-s", httpsUrl + "hello.txt"]);
 string fetchedText = fetched.ExitCode == 0 ? ", " + fetched.Output.TrimEnd() : "";
 Console.WriteLine($"HTTPS: curl exit {fetched.ExitCode}{fetchedText}");
 
@@ -36,7 +36,7 @@ if (isWebOnlyCase)
     return 0;
 }
 
-CurlOutcome sent = await Curl(
+CurlOutcome sent = await CurlAsync(
 [
     .. trustArguments,
     "-s",
@@ -54,11 +54,11 @@ if (sent.ExitCode != 0)
     return 0;
 }
 
-int messagesInAnnInbox = await CountAnnMessagesOnceDelivered();
+int messagesInAnnInbox = await CountAnnMessagesOnceDeliveredAsync();
 Console.WriteLine($"ann@example.com holds {messagesInAnnInbox}");
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -70,7 +70,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // HTTPS with the www certificate, or with the one another authority signed.
-async Task<string> StartWebServer()
+async Task<string> StartWebServerAsync()
 {
     bool isAgainstStrayServer = mode is "stray" or "insecure";
     string certificateName = isAgainstStrayServer ? "stray" : "www";
@@ -84,7 +84,7 @@ async Task<string> StartWebServer()
 }
 
 // SMTPS with the mail certificate, for example.com: the app's mailbox and Ann's.
-async Task<(string ServerId, string Url)> StartMailServer()
+async Task<(string ServerId, string Url)> StartMailServerAsync()
 {
     CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
     {
@@ -131,7 +131,7 @@ string[] TrustArgumentsFor(string trustMode)
 }
 
 // Delivery is asynchronous: wait, with a bound, for the mail to reach Ann's mailbox, then count it.
-async Task<int> CountAnnMessagesOnceDelivered()
+async Task<int> CountAnnMessagesOnceDeliveredAsync()
 {
     await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
     {
@@ -152,7 +152,7 @@ async Task<int> CountAnnMessagesOnceDelivered()
 
 // The curl tool runs curl's own arguments and answers exitCode and standardOutput as JSON; a
 // nonzero exit is a tool error with the same answer.
-async Task<CurlOutcome> Curl(string[] arguments)
+async Task<CurlOutcome> CurlAsync(string[] arguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = arguments });
     using JsonDocument answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);

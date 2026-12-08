@@ -57,16 +57,16 @@ await using CurlClient client = CurlClient.Create();
 int exitCode = 0;
 if (scenario != "last-night")
 {
-    exitCode = await UploadTheExport();
+    exitCode = await UploadTheExportAsync();
 }
 
-await ReadThePathAsTheNextStep();
-await PrintWhatTheStoreHolds();
+await ReadThePathAsTheNextStepAsync();
+await PrintWhatTheStoreHoldsAsync();
 PrintDeletedPartialUploads();
 return exitCode;
 
 // The uploader: a PUT with a body on an ftp:// URL is STOR (on http://, an HTTP PUT).
-async Task<int> UploadTheExport()
+async Task<int> UploadTheExportAsync()
 {
     bool isHttpPut = scenario == "http-put";
     Uri listener = isHttpPut ? httpUrl : ftpUrl;
@@ -88,7 +88,7 @@ async Task<int> UploadTheExport()
 }
 
 // The next step: read the same path over HTTP.
-async Task ReadThePathAsTheNextStep()
+async Task ReadThePathAsTheNextStepAsync()
 {
     CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{httpUrl}{exportPath}"), CancellationToken.None);
     var body = new MemoryStream();
@@ -104,7 +104,7 @@ async Task ReadThePathAsTheNextStep()
 }
 
 // The test's check: nothing half-written in the server's store.
-async Task PrintWhatTheStoreHolds()
+async Task PrintWhatTheStoreHoldsAsync()
 {
     try
     {

@@ -44,14 +44,14 @@ await using SurlServer server = await SurlServer.StartAsync(options);
 IEnumerable<string> bigFileRows = Enumerable.Range(1, 20).Select(rowNumber => $"{rowNumber},42\n");
 var uploadResults = new List<string>
 {
-    await Upload("alice", "north-7", "id,total\n1,42\n"),
-    await Upload("bob", "south-9", "id,total\n1,0\n"),
-    await Upload("alice", "north-7", string.Concat(bigFileRows)),
+    await UploadAsync("alice", "north-7", "id,total\n1,42\n"),
+    await UploadAsync("bob", "south-9", "id,total\n1,0\n"),
+    await UploadAsync("alice", "north-7", string.Concat(bigFileRows)),
 };
 
 try
 {
-    await WaitForEveryExchangeToEnd();
+    await WaitForEveryExchangeToEndAsync();
 }
 catch (InvalidOperationException)
 {
@@ -68,7 +68,7 @@ switch (scenario)
         uploadResults.ForEach(Console.WriteLine);
         break;
     case "file":
-        await PrintTheStoredFile();
+        await PrintTheStoredFileAsync();
         break;
     case "refused":
         PrintAlicesUploadsAskedAgainstStored();
@@ -115,7 +115,7 @@ IEnumerable<AccountChange> StoreChangesBy(string accountName)
         .Select(change => new AccountChange(accountName, change));
 }
 
-async Task PrintTheStoredFile()
+async Task PrintTheStoredFileAsync()
 {
     SurlFileContents storedFile = await server.Files.ReadAsync(ExportPath);
     Console.Write(Encoding.UTF8.GetString(storedFile.Bytes.Span));
@@ -132,7 +132,7 @@ void PrintAlicesUploadsAskedAgainstStored()
 }
 
 // The record is kept as exchanges run, so wait, with a bound, until every exchange that started has ended.
-async Task WaitForEveryExchangeToEnd()
+async Task WaitForEveryExchangeToEndAsync()
 {
     for (int attempt = 0; attempt < 50; attempt++)
     {
@@ -147,7 +147,7 @@ async Task WaitForEveryExchangeToEnd()
     }
 }
 
-async Task<string> Upload(string account, string password, string content)
+async Task<string> UploadAsync(string account, string password, string content)
 {
     await using CurlClient client = CurlClient.Create();
     var put = new CurlRequest(HttpMethod.Put, $"{server.BoundUrl}export.csv")

@@ -17,8 +17,8 @@ string mode = args.Length > 0 ? args[0] : "stream";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // A gRPC server on a free port. It serves surl.test.Echo, and takes anonymous callers.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -32,20 +32,20 @@ string expandMethodUrl = serverUrl + "surl.test.Echo/Expand";
 switch (mode)
 {
     case "stream":
-        await PrintTheCall("""{"message":"s","count":3}""");
+        await PrintTheCallAsync("""{"message":"s","count":3}""");
         break;
     case "empty":
-        await PrintTheCall("""{"message":"s","count":0}""");
-        await PrintTheCall("""{"message":"s"}""");
+        await PrintTheCallAsync("""{"message":"s","count":0}""");
+        await PrintTheCallAsync("""{"message":"s"}""");
         break;
     case "limit":
-        await PrintTheCall("""{"message":"s","count":1001}""");
+        await PrintTheCallAsync("""{"message":"s","count":1001}""");
         break;
     case "part-way":
-        await PrintTheCall("""{"message":"s","count":3,"statusCode":13,"statusMessage":"boom"}""");
+        await PrintTheCallAsync("""{"message":"s","count":3,"statusCode":13,"statusMessage":"boom"}""");
         break;
     case "arrival":
-        await ReadForOneSecond();
+        await ReadForOneSecondAsync();
         break;
     default:
         Console.Error.WriteLine($"unknown mode {mode}");
@@ -54,7 +54,7 @@ switch (mode)
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -65,16 +65,16 @@ async Task<McpClient> StartHost(string command, string rootVariable)
     return await McpClient.CreateAsync(transport);
 }
 
-async Task PrintTheCall(string request)
+async Task PrintTheCallAsync(string request)
 {
-    StreamCallOutcome outcome = await CallExpand(request);
+    StreamCallOutcome outcome = await CallExpandAsync(request);
     Console.WriteLine(outcome.Summary);
 }
 
-async Task ReadForOneSecond()
+async Task ReadForOneSecondAsync()
 {
     // -m also goes to the server as grpc-timeout; an empty -H grpc-timeout: keeps it off, so only curl stops.
-    StreamCallOutcome outcome = await CallExpand("""{"message":"s","count":10,"delayMilliseconds":300}""", "-m", "1", "-H", "grpc-timeout:");
+    StreamCallOutcome outcome = await CallExpandAsync("""{"message":"s","count":10,"delayMilliseconds":300}""", "-m", "1", "-H", "grpc-timeout:");
     bool wasCutPartWay = outcome.ReplyCount is > 0 and < 10;
     string replyCountShown = wasCutPartWay ? "some" : outcome.ReplyCount.ToString();
     Console.WriteLine($"curl exit {outcome.ExitCode}, {replyCountShown} of 10 replies");
@@ -82,7 +82,7 @@ async Task ReadForOneSecond()
 
 // The curl tool runs curl's own arguments, as the console would; the request is JSON given with -d, and the
 // types come from the server's reflection. The answer carries the replies, the exit code and curl's error.
-async Task<StreamCallOutcome> CallExpand(string request, params string[] extraArguments)
+async Task<StreamCallOutcome> CallExpandAsync(string request, params string[] extraArguments)
 {
     string[] curlArguments = ["-sS", .. extraArguments, "-d", request, expandMethodUrl];
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>

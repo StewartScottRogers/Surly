@@ -14,8 +14,8 @@ string part = args.Length > 0 ? args[0] : "match";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
@@ -59,7 +59,7 @@ string[] runPaths = ["index.html", "orders.json", "reports/q3.txt", "export.csv"
 var failedRequests = new List<(string Path, string Result)>();
 foreach (string path in runPaths)
 {
-    string result = await RunRequest(path);
+    string result = await RunRequestAsync(path);
     Console.WriteLine($"run /{path}: {result}");
     bool isSuccess = result.StartsWith('2') && result.EndsWith(" 0");
     if (!isSuccess)
@@ -73,13 +73,13 @@ await Task.Delay(TimeSpan.FromSeconds(3));
 
 // The server's side: every exchange with its request line and the first line it sent back,
 // and every fault_applied event with the exchange it acted on.
-JsonElement exchanges = await CallSurlForList("get_exchanges", "exchanges", new Dictionary<string, object?> { ["server_id"] = serverId });
-JsonElement appliedFaults = await CallSurlForList("get_events", "events", new Dictionary<string, object?>
+JsonElement exchanges = await CallSurlForListAsync("get_exchanges", "exchanges", new Dictionary<string, object?> { ["server_id"] = serverId });
+JsonElement appliedFaults = await CallSurlForListAsync("get_events", "events", new Dictionary<string, object?>
 {
     ["server_id"] = serverId,
     ["kinds"] = new[] { "fault_applied" },
 });
-JsonElement rules = await CallSurlForList("list_faults", "faults", new Dictionary<string, object?> { ["server_id"] = serverId });
+JsonElement rules = await CallSurlForListAsync("list_faults", "faults", new Dictionary<string, object?> { ["server_id"] = serverId });
 
 if (part == "rules")
 {
@@ -96,7 +96,7 @@ if (part == "answers")
 PrintFailedRequestsWithTheirFaults();
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -108,7 +108,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // One request through the curl tool; the answer's last line is the status and curl's exit code.
-async Task<string> RunRequest(string path)
+async Task<string> RunRequestAsync(string path)
 {
     CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
@@ -118,7 +118,7 @@ async Task<string> RunRequest(string path)
     return standardOutput.Split('\n')[^1];
 }
 
-async Task<JsonElement> CallSurlForList(string toolName, string listName, Dictionary<string, object?> arguments)
+async Task<JsonElement> CallSurlForListAsync(string toolName, string listName, Dictionary<string, object?> arguments)
 {
     CallToolResult result = await surl.CallToolAsync(toolName, arguments);
     return result.StructuredContent!.Value.GetProperty(listName);

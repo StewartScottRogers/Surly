@@ -44,11 +44,11 @@ var trustTheRegistry = new CurlTlsOptions
 await using CurlClient client = CurlClient.Create();
 
 // The build: push build 41 under 1.0, and keep the manifest's digest for the deploy.
-string pushedDigest = await Build("app build 41\n", "1.0");
+string pushedDigest = await BuildAsync("app build 41\n", "1.0");
 Console.WriteLine($"build pushed 1.0: {pushedDigest}");
 if (scenario is "moved" or "pinned")
 {
-    string rebuiltDigest = await Build("app build 42\n", "1.0");
+    string rebuiltDigest = await BuildAsync("app build 42\n", "1.0");
     Console.WriteLine($"rebuild pushed 1.0: {rebuiltDigest}");
 }
 
@@ -69,7 +69,7 @@ string reference = scenario switch
 string deployPassword = scenario == "password" ? "wrong" : "d3ploy";
 try
 {
-    return await Deploy(reference, pushedDigest, deployPassword);
+    return await DeployAsync(reference, pushedDigest, deployPassword);
 }
 catch (CurlException failure)
 {
@@ -79,7 +79,7 @@ catch (CurlException failure)
 
 // Pushes the empty config, one layer and the manifest that names them under the tag; answers
 // the manifest's digest.
-async Task<string> Build(string layerText, string tag)
+async Task<string> BuildAsync(string layerText, string tag)
 {
     byte[] config = "{}"u8.ToArray();
     byte[] layer = Encoding.ASCII.GetBytes(layerText);
@@ -117,9 +117,9 @@ byte[] BuildManifest(byte[] config, byte[] layer)
 
 // Pulls the manifest at the reference, checks it against the digest the build pushed, then pulls
 // and checks each blob it names. 0 when the image is the one the build pushed.
-async Task<int> Deploy(string reference, string expectedDigest, string password)
+async Task<int> DeployAsync(string reference, string expectedDigest, string password)
 {
-    PulledContent manifest = await Pull(repository + reference, password);
+    PulledContent manifest = await PullAsync(repository + reference, password);
     string pulledDigest = $"sha256:{Hex(manifest.Bytes)}";
     string registryDigest = manifest.Response.Headers
         .First(h => h.Key.Equals("Docker-Content-Digest", StringComparison.OrdinalIgnoreCase))
@@ -131,7 +131,7 @@ async Task<int> Deploy(string reference, string expectedDigest, string password)
         return 1;
     }
 
-    bool isEveryBlobIntact = await CheckEveryBlobTheManifestNames(manifest.Bytes, password);
+    bool isEveryBlobIntact = await CheckEveryBlobTheManifestNamesAsync(manifest.Bytes, password);
     if (!isEveryBlobIntact)
     {
         return 1;
@@ -142,7 +142,7 @@ async Task<int> Deploy(string reference, string expectedDigest, string password)
 }
 
 // Stops at the first blob whose hash or size is not what the manifest says.
-async Task<bool> CheckEveryBlobTheManifestNames(byte[] manifestBytes, string password)
+async Task<bool> CheckEveryBlobTheManifestNamesAsync(byte[] manifestBytes, string password)
 {
     using JsonDocument manifest = JsonDocument.Parse(manifestBytes);
     IEnumerable<JsonElement> descriptors = new[] { manifest.RootElement.GetProperty("config") }
@@ -151,7 +151,7 @@ async Task<bool> CheckEveryBlobTheManifestNames(byte[] manifestBytes, string pas
     {
         string digest = descriptor.GetProperty("digest").GetString()!;
         int expectedSize = descriptor.GetProperty("size").GetInt32();
-        PulledContent blob = await Pull($"{repository}@{digest}", password);
+        PulledContent blob = await PullAsync($"{repository}@{digest}", password);
         bool hasTheRightHash = $"sha256:{Hex(blob.Bytes)}" == digest;
         bool isIntact = hasTheRightHash && blob.Bytes.Length == expectedSize;
         string verdict = isIntact ? "hash ok" : "HASH DIFFERS";
@@ -165,7 +165,7 @@ async Task<bool> CheckEveryBlobTheManifestNames(byte[] manifestBytes, string pas
     return true;
 }
 
-async Task<PulledContent> Pull(string url, string password)
+async Task<PulledContent> PullAsync(string url, string password)
 {
     CurlRequest request = Request(HttpMethod.Get, url, "deploy", password);
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);

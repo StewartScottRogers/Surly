@@ -30,7 +30,7 @@ File.WriteAllText(secretFile, "old-secret");
 // The app runs for the whole test: one client, so one connection, and the password as it read it.
 await using CurlClient client = CurlClient.Create();
 string password = File.ReadAllText(secretFile);
-Console.WriteLine($"before: {await FetchReport()}");
+Console.WriteLine($"before: {await FetchReportAsync()}");
 
 // Mid-test: the password changes on the server and in the app's secret file.
 try
@@ -45,7 +45,7 @@ catch (ArgumentException)
 Console.WriteLine($"Accounts.Remove app: {server.Accounts.Remove("app")}");
 server.Accounts.Add("app", "new-secret");
 File.WriteAllText(secretFile, "new-secret");
-Console.WriteLine($"after: {await FetchReport()}");
+Console.WriteLine($"after: {await FetchReportAsync()}");
 
 // What the server judged for app since the change, in order.
 var appLogins = new SurlEventQuery { Kind = SurlEventKind.LoginJudged, Account = "app" };
@@ -60,9 +60,9 @@ return 0;
 
 // The app's one call: a Digest GET with the password it holds; on a 401 the rereading app reads
 // its secret file again and tries once more.
-async Task<string> FetchReport()
+async Task<string> FetchReportAsync()
 {
-    int firstStatusCode = await SendReportRequest();
+    int firstStatusCode = await SendReportRequestAsync();
     bool isFirstAnswerFinal = firstStatusCode is not 401 || doesTheAppCacheItsPassword;
     if (isFirstAnswerFinal)
     {
@@ -70,11 +70,11 @@ async Task<string> FetchReport()
     }
 
     password = File.ReadAllText(secretFile);
-    int secondStatusCode = await SendReportRequest();
+    int secondStatusCode = await SendReportRequestAsync();
     return $"{secondStatusCode} after 2 attempt(s)";
 }
 
-async Task<int> SendReportRequest()
+async Task<int> SendReportRequestAsync()
 {
     var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}report.txt")
     {

@@ -39,14 +39,14 @@ int lockedPort = locked.BoundUrl.Port;
 string[] targets = mode == "locked"
     ? [$"ftp://localhost:{lockedPort}/hello.txt"]
     : [$"http://localhost:{httpPort}/hello.txt", $"ftp://localhost:{ftpPort}/hello.txt"];
-await CallEachThroughProxy(targets);
+await CallEachThroughProxyAsync(targets);
 
 await server.StopAsync();
 PrintProxyConnections(log.ToString());
 return 0;
 
 // The client: every call goes through the proxy, which resolves localhost (socks5h).
-async Task CallEachThroughProxy(string[] targetUrls)
+async Task CallEachThroughProxyAsync(string[] targetUrls)
 {
     var clientOptions = new CurlClientOptions
     {
@@ -57,12 +57,12 @@ async Task CallEachThroughProxy(string[] targetUrls)
     foreach (string target in targetUrls)
     {
         string scheme = target[..target.IndexOf(':')];
-        string outcome = await Fetch(client, target);
+        string outcome = await FetchAsync(client, target);
         Console.WriteLine($"{scheme}: {outcome}");
     }
 }
 
-async Task<string> Fetch(CurlClient client, string target)
+async Task<string> FetchAsync(CurlClient client, string target)
 {
     try
     {

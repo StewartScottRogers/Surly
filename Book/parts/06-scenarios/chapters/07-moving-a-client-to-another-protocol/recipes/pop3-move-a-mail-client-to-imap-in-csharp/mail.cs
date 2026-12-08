@@ -50,43 +50,43 @@ string imapSearchUnseen = $"{imapRoot}INBOX?UNSEEN";
 switch (scenario)
 {
     case "move":
-        await CompareTheTwoCopies();
+        await CompareTheTwoCopiesAsync();
         break;
     case "ids":
-        Console.Write(await Read(label: null, HttpMethod.Get, pop3Root));
-        Console.Write(await Read(label: null, HttpMethod.Get, imapSearchAll));
-        Console.Write(await Read(label: null, new HttpMethod("UIDL"), pop3Root));
+        Console.Write(await ReadAsync(label: null, HttpMethod.Get, pop3Root));
+        Console.Write(await ReadAsync(label: null, HttpMethod.Get, imapSearchAll));
+        Console.Write(await ReadAsync(label: null, new HttpMethod("UIDL"), pop3Root));
         break;
     case "flags":
-        await ReportInboxCounts("at start");
-        await Read(label: null, HttpMethod.Get, firstMessageOverImap);
-        Console.Write($"IMAP search after an IMAP fetch of UID 1: {await Read(label: null, HttpMethod.Get, imapSearchUnseen)}");
-        await Read(label: null, HttpMethod.Get, $"{pop3Root}2");
-        Console.Write($"IMAP search after a POP3 retrieve of 2: {await Read(label: null, HttpMethod.Get, imapSearchUnseen)}");
-        await ReportInboxCounts("at the end");
+        await ReportInboxCountsAsync("at start");
+        await ReadAsync(label: null, HttpMethod.Get, firstMessageOverImap);
+        Console.Write($"IMAP search after an IMAP fetch of UID 1: {await ReadAsync(label: null, HttpMethod.Get, imapSearchUnseen)}");
+        await ReadAsync(label: null, HttpMethod.Get, $"{pop3Root}2");
+        Console.Write($"IMAP search after a POP3 retrieve of 2: {await ReadAsync(label: null, HttpMethod.Get, imapSearchUnseen)}");
+        await ReportInboxCountsAsync("at the end");
         break;
     case "password":
-        await Read("pop3", HttpMethod.Get, pop3Root, WrongPassword);
-        await Read("imap", HttpMethod.Get, imapSearchAll, WrongPassword);
+        await ReadAsync("pop3", HttpMethod.Get, pop3Root, WrongPassword);
+        await ReadAsync("imap", HttpMethod.Get, imapSearchAll, WrongPassword);
         break;
     case "delete":
-        await Read(label: null, new HttpMethod("DELE"), firstMessageOverPop3);
-        await ReportInboxCounts("after a POP3 DELE 1");
-        await Read("IMAP fetch of UID 1", HttpMethod.Get, firstMessageOverImap);
+        await ReadAsync(label: null, new HttpMethod("DELE"), firstMessageOverPop3);
+        await ReportInboxCountsAsync("after a POP3 DELE 1");
+        await ReadAsync("IMAP fetch of UID 1", HttpMethod.Get, firstMessageOverImap);
         break;
     case "cutover":
-        await Read("pop3", HttpMethod.Get, pop3Root);
-        Console.Write($"imap: {await Read(label: null, HttpMethod.Get, imapSearchAll)}");
+        await ReadAsync("pop3", HttpMethod.Get, pop3Root);
+        Console.Write($"imap: {await ReadAsync(label: null, HttpMethod.Get, imapSearchAll)}");
         break;
 }
 
 return 0;
 
 // The first message over each protocol, compared, then the logins the server accepted over each.
-async Task CompareTheTwoCopies()
+async Task CompareTheTwoCopiesAsync()
 {
-    string? pop3Copy = await Read("over pop3", HttpMethod.Get, firstMessageOverPop3);
-    string? imapCopy = await Read("over imap", HttpMethod.Get, firstMessageOverImap);
+    string? pop3Copy = await ReadAsync("over pop3", HttpMethod.Get, firstMessageOverPop3);
+    string? imapCopy = await ReadAsync("over imap", HttpMethod.Get, firstMessageOverImap);
     Console.WriteLine(pop3Copy == imapCopy ? "the two copies are identical" : "the copies DIFFER");
 
     foreach (string scheme in new[] { "pop3", "imap" })
@@ -103,7 +103,7 @@ async Task CompareTheTwoCopies()
 
 // One request through a client of its own, disposed at the end: a CurlClient keeps its connection, and
 // a POP3 delete is committed when the session ends. The body as text, or null with the refusal.
-async Task<string?> Read(string? label, HttpMethod method, string url, string password = RightPassword)
+async Task<string?> ReadAsync(string? label, HttpMethod method, string url, string password = RightPassword)
 {
     await using CurlClient client = CurlClient.Create();
     var request = new CurlRequest(method, url)
@@ -131,7 +131,7 @@ async Task<string?> Read(string? label, HttpMethod method, string url, string pa
 }
 
 // The store's count for INBOX, read without a protocol.
-async Task ReportInboxCounts(string when)
+async Task ReportInboxCountsAsync(string when)
 {
     IReadOnlyList<SurlMailboxInfo> mailboxes = await server.Mail.ListMailboxesAsync(Ann);
     SurlMailboxInfo inbox = mailboxes.Single(candidate => candidate.Name == "INBOX");

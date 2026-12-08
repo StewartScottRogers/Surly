@@ -21,13 +21,13 @@ using Surl.Api;
 string step = args.Length > 0 ? args[0] : "moved";
 bool isAfterTheMove = step.StartsWith("after");
 
-if (step == "no-certificate" && await IsRefusedWithoutCertificate())
+if (step == "no-certificate" && await IsRefusedWithoutCertificateAsync())
 {
     return 0;
 }
 
 // During the move: the same file over plain HTTP and HTTPS, every exchange recorded.
-SurlServer server = await StartServer(hasCertificate: true, "http://127.0.0.1:0", "https://127.0.0.1:0");
+SurlServer server = await StartServerAsync(hasCertificate: true, "http://127.0.0.1:0", "https://127.0.0.1:0");
 string plainUrl = $"{server.BoundUrls[0]}hello.txt";
 string secureUrl = $"{server.BoundUrls[1]}hello.txt";
 
@@ -45,7 +45,7 @@ if (isAfterTheMove)
     // After the move: the same server started again with its HTTPS listen URL alone, port included.
     await server.StopAsync();
     string httpsListenUrl = server.BoundUrls[1].ToString();
-    server = await StartServer(hasCertificate: true, httpsListenUrl);
+    server = await StartServerAsync(hasCertificate: true, httpsListenUrl);
     IEnumerable<string> schemes = server.BoundUrls.Select(url => url.Scheme);
     Console.WriteLine($"listening: {string.Join(" ", schemes)}");
 }
@@ -53,29 +53,29 @@ if (isAfterTheMove)
 switch (step)
 {
     case "moved" or "after":
-        await FetchAndReport("moved client, https", movedClient, secureUrl);
+        await FetchAndReportAsync("moved client, https", movedClient, secureUrl);
         break;
     case "unmoved":
-        await FetchAndReport("unmoved client, http", unmovedClient, plainUrl);
+        await FetchAndReportAsync("unmoved client, http", unmovedClient, plainUrl);
         break;
     case "guard":
-        await FetchAndReport("moved client, http", movedClient, plainUrl);
+        await FetchAndReportAsync("moved client, http", movedClient, plainUrl);
         break;
     case "untrusted":
-        await FetchWithoutTrustingTheCertificate();
+        await FetchWithoutTrustingTheCertificateAsync();
         break;
     case "after-plain":
-        await FetchAndReport("unmoved client, http", unmovedClient, plainUrl);
+        await FetchAndReportAsync("unmoved client, http", unmovedClient, plainUrl);
         break;
     case "record":
-        await FetchAndReport("moved client, https", movedClient, secureUrl);
-        await FetchAndReport("unmoved client, http", unmovedClient, plainUrl);
-        await FetchAndReport("moved client, http", movedClient, plainUrl);
+        await FetchAndReportAsync("moved client, https", movedClient, secureUrl);
+        await FetchAndReportAsync("unmoved client, http", unmovedClient, plainUrl);
+        await FetchAndReportAsync("moved client, http", movedClient, plainUrl);
         ReportRecordedSchemes();
         break;
     case "after-record":
-        await FetchAndReport("moved client, https", movedClient, secureUrl);
-        await FetchAndReport("unmoved client, http", unmovedClient, plainUrl);
+        await FetchAndReportAsync("moved client, https", movedClient, secureUrl);
+        await FetchAndReportAsync("unmoved client, http", unmovedClient, plainUrl);
         ReportRecordedSchemes();
         break;
 }
@@ -84,11 +84,11 @@ await server.StopAsync();
 return 0;
 
 // An https listen URL with no certificate: surl refuses to start.
-static async Task<bool> IsRefusedWithoutCertificate()
+static async Task<bool> IsRefusedWithoutCertificateAsync()
 {
     try
     {
-        await StartServer(hasCertificate: false, "https://127.0.0.1:0");
+        await StartServerAsync(hasCertificate: false, "https://127.0.0.1:0");
         return false;
     }
     catch (SurlServerStartException refused)
@@ -98,11 +98,11 @@ static async Task<bool> IsRefusedWithoutCertificate()
     }
 }
 
-async Task FetchWithoutTrustingTheCertificate()
+async Task FetchWithoutTrustingTheCertificateAsync()
 {
     var httpsOnly = new CurlClientOptions { Network = new CurlNetworkOptions { Protocols = "https" } };
     await using CurlClient untrustingClient = CurlClient.Create(httpsOnly);
-    await FetchAndReport("client without the CA certificate, https", untrustingClient, secureUrl);
+    await FetchAndReportAsync("client without the CA certificate, https", untrustingClient, secureUrl);
 }
 
 void ReportRecordedSchemes()
@@ -111,7 +111,7 @@ void ReportRecordedSchemes()
     Console.WriteLine($"exchanges: {string.Join(" ", schemes)}");
 }
 
-static async Task<SurlServer> StartServer(bool hasCertificate, params string[] listenUrls)
+static async Task<SurlServer> StartServerAsync(bool hasCertificate, params string[] listenUrls)
 {
     var options = new SurlServerOptions { RecordExchanges = true };
     if (hasCertificate)
@@ -129,7 +129,7 @@ static async Task<SurlServer> StartServer(bool hasCertificate, params string[] l
     return await SurlServer.StartAsync(options);
 }
 
-static async Task FetchAndReport(string clientDescription, CurlClient client, string url)
+static async Task FetchAndReportAsync(string clientDescription, CurlClient client, string url)
 {
     try
     {

@@ -53,34 +53,34 @@ byte[] file = RandomNumberGenerator.GetBytes(isOverTheLimit ? 13_000_000 : 11_00
 
 if (scenario == "single")
 {
-    (int status, string body, _) = await Send(HttpMethod.Put, "huge.tar", file);
+    (int status, string body, _) = await SendAsync(HttpMethod.Put, "huge.tar", file);
     Console.WriteLine($"put: {status} {ErrorCode(body)}");
     return 0;
 }
 
 string objectKey = scenario == "huge" ? "huge.tar" : "backup.tar";
 int partSize = scenario == "small" ? 1_000_000 : FiveMebibytes;
-bool isStored = await UploadInParts(objectKey, file, partSize);
+bool isStored = await UploadInPartsAsync(objectKey, file, partSize);
 if (isStored)
 {
-    await ShowTheStoredObject(objectKey);
+    await ShowTheStoredObjectAsync(objectKey);
 }
 else
 {
-    await ShowWhatTheBucketHolds();
+    await ShowWhatTheBucketHoldsAsync();
 }
 
 return 0;
 
 // Read back from the server's store, not over S3.
-async Task ShowTheStoredObject(string key)
+async Task ShowTheStoredObjectAsync(string key)
 {
     SurlFileContents kept = await server.Files.ReadAsync($"/backups/{key}");
     bool isSameAsTheFile = kept.Bytes.Span.SequenceEqual(file);
     Console.WriteLine($"stored: {kept.Bytes.Length} bytes, same as the file: {isSameAsTheFile}");
 }
 
-async Task ShowWhatTheBucketHolds()
+async Task ShowWhatTheBucketHoldsAsync()
 {
     SurlFolderPage page = await server.Files.ListAsync("/backups");
     IEnumerable<string> objectNames = page.Entries
@@ -92,9 +92,9 @@ async Task ShowWhatTheBucketHolds()
 
 // The app's uploader: start, one put per part, complete with each part's number and ETag. When a part
 // or the completion is refused it aborts the upload; it does not check the answer to the start.
-async Task<bool> UploadInParts(string key, byte[] data, int sizeOfEachPart)
+async Task<bool> UploadInPartsAsync(string key, byte[] data, int sizeOfEachPart)
 {
-    (int status, string body, _) = await Send(HttpMethod.Post, $"{key}?uploads", null);
+    (int status, string body, _) = await SendAsync(HttpMethod.Post, $"{key}?uploads", null);
     string uploadId = Regex.Match(body, "<UploadId>([^<]+)</UploadId>").Groups[1].Value;
     Console.WriteLine($"initiate: {status}");
 
@@ -104,11 +104,11 @@ async Task<bool> UploadInParts(string key, byte[] data, int sizeOfEachPart)
     {
         partNumber++;
         byte[] part = data[offset..Math.Min(offset + sizeOfEachPart, data.Length)];
-        (status, body, string? etag) = await Send(HttpMethod.Put, $"{key}?partNumber={partNumber}&uploadId={uploadId}", part);
+        (status, body, string? etag) = await SendAsync(HttpMethod.Put, $"{key}?partNumber={partNumber}&uploadId={uploadId}", part);
         Console.WriteLine($"part {partNumber}: {status}");
         if (status != 200)
         {
-            return await Abort(key, uploadId, body);
+            return await AbortAsync(key, uploadId, body);
         }
 
         completion.Append($"<Part><PartNumber>{partNumber}</PartNumber><ETag>{etag}</ETag></Part>");
@@ -116,26 +116,26 @@ async Task<bool> UploadInParts(string key, byte[] data, int sizeOfEachPart)
 
     completion.Append("</CompleteMultipartUpload>");
     byte[] completionBody = Encoding.UTF8.GetBytes(completion.ToString());
-    (status, body, _) = await Send(HttpMethod.Post, $"{key}?uploadId={uploadId}", completionBody);
+    (status, body, _) = await SendAsync(HttpMethod.Post, $"{key}?uploadId={uploadId}", completionBody);
     Console.WriteLine($"complete: {status}");
     if (status != 200)
     {
-        return await Abort(key, uploadId, body);
+        return await AbortAsync(key, uploadId, body);
     }
 
     return true;
 }
 
-async Task<bool> Abort(string key, string uploadId, string refusal)
+async Task<bool> AbortAsync(string key, string uploadId, string refusal)
 {
     Console.WriteLine($"refused: {ErrorCode(refusal)}");
-    (int status, _, _) = await Send(HttpMethod.Delete, $"{key}?uploadId={uploadId}", null);
+    (int status, _, _) = await SendAsync(HttpMethod.Delete, $"{key}?uploadId={uploadId}", null);
     Console.WriteLine($"abort: {status}");
     return false;
 }
 
 // One signed request. Over HTTPS an S3 refusal is an ordinary response with an XML Error body.
-async Task<(int Status, string Body, string? ETag)> Send(HttpMethod method, string path, byte[]? body)
+async Task<(int Status, string Body, string? ETag)> SendAsync(HttpMethod method, string path, byte[]? body)
 {
     var request = new CurlRequest(method, BucketUrl + path)
     {

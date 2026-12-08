@@ -50,32 +50,32 @@ int cutConnections = 0;
 switch (scenario)
 {
     case "whole":
-        await FetchBothHalves();
+        await FetchBothHalvesAsync();
         break;
     case "short":
-        await GetRange(1_000_000, 1_999_999, new MemoryStream());
+        await GetRangeAsync(1_000_000, 1_999_999, new MemoryStream());
         break;
     default:
-        await FetchTheFirstHalf();
+        await FetchTheFirstHalfAsync();
         ShowTheCutsTheServerCounted();
         break;
 }
 
 return 0;
 
-async Task FetchBothHalves()
+async Task FetchBothHalvesAsync()
 {
     var joined = new MemoryStream();
-    await GetRange(0, 1_999_999, joined);
-    await GetRange(2_000_000, 3_999_999, joined);
+    await GetRangeAsync(0, 1_999_999, joined);
+    await GetRangeAsync(2_000_000, 3_999_999, joined);
     bool isTheWholeObject = joined.ToArray().AsSpan().SequenceEqual(wholeObject);
     Console.WriteLine($"object whole: {YesOrNo(isTheWholeObject)}");
 }
 
-async Task FetchTheFirstHalf()
+async Task FetchTheFirstHalfAsync()
 {
     var firstHalf = new MemoryStream();
-    bool isWhole = await GetRange(0, 1_999_999, firstHalf);
+    bool isWhole = await GetRangeAsync(0, 1_999_999, firstHalf);
     if (!isWhole)
     {
         return;
@@ -98,7 +98,7 @@ void ShowTheCutsTheServerCounted()
 
 // The downloader: bytes first..last into the stream. After a try that ends short it asks only for the
 // bytes after those it holds; at most 5 tries. An answer other than 206 is not a cut: it stops there.
-async Task<bool> GetRange(long first, long last, MemoryStream destination)
+async Task<bool> GetRangeAsync(long first, long last, MemoryStream destination)
 {
     long lengthBefore = destination.Length;
     long bytesFetched = 0;
@@ -110,7 +110,7 @@ async Task<bool> GetRange(long first, long last, MemoryStream destination)
             break;
         }
 
-        long? bytesThisTry = await FetchOnce(from, last, destination);
+        long? bytesThisTry = await FetchOnceAsync(from, last, destination);
         if (bytesThisTry is null)
         {
             return false;
@@ -126,7 +126,7 @@ async Task<bool> GetRange(long first, long last, MemoryStream destination)
 }
 
 // One try: the bytes it received, whether it completed or was cut, or null when the answer was not 206.
-async Task<long?> FetchOnce(long from, long last, MemoryStream destination)
+async Task<long?> FetchOnceAsync(long from, long last, MemoryStream destination)
 {
     var request = new CurlRequest(HttpMethod.Get, "https://media.s3.us-east-1.amazonaws.com/big.bin")
     {

@@ -38,27 +38,27 @@ long lastExchangeId = 0;
 
 // Each client fails as it is configured, retrying as an app in a loop would: -f with --retry-all-errors retries a 401.
 string[] retryLoop = ["-s", "-S", "-m", "10", "-f", "--retry", "2", "--retry-all-errors", "--retry-delay", "1"];
-await Diagnose("wrong password", [.. retryLoop, "--digest", "-u", "app:S3cret"]);
-await Diagnose("wrong user", [.. retryLoop, "--digest", "-u", "ap:s3cret"]);
-await Diagnose("wrong method", [.. retryLoop, "--ntlm", "-u", "app:s3cret"]);
-await Diagnose("no login", [.. retryLoop]);
-await Diagnose("fixed", [.. retryLoop, "--digest", "-u", "app:s3cret"]);
+await DiagnoseAsync("wrong password", [.. retryLoop, "--digest", "-u", "app:S3cret"]);
+await DiagnoseAsync("wrong user", [.. retryLoop, "--digest", "-u", "ap:s3cret"]);
+await DiagnoseAsync("wrong method", [.. retryLoop, "--ntlm", "-u", "app:s3cret"]);
+await DiagnoseAsync("no login", [.. retryLoop]);
+await DiagnoseAsync("fixed", [.. retryLoop, "--digest", "-u", "app:s3cret"]);
 return 0;
 
-async Task Diagnose(string clientName, string[] curlOptions)
+async Task DiagnoseAsync(string clientName, string[] curlOptions)
 {
     string[] arguments = [.. curlOptions, "-o", "report.csv", baseUrl + "report.csv"];
     CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = arguments });
     JsonElement curlAnswer = JsonDocument.Parse(ran.Content.OfType<TextContentBlock>().Single().Text).RootElement;
     Console.WriteLine($"{clientName}: curl exit {curlAnswer.GetProperty("exitCode")}");
 
-    List<JsonElement> events = await WaitForEveryExchangeToEnd();
+    List<JsonElement> events = await WaitForEveryExchangeToEndAsync();
     lastSequence = events.Max(serverEvent => serverEvent.GetProperty("sequence").GetInt64());
     List<JsonElement> judgedLogins = events
         .Where(serverEvent => KindOf(serverEvent) == "login_judged")
         .ToList();
 
-    List<JsonElement> exchanges = await NewExchanges();
+    List<JsonElement> exchanges = await NewExchangesAsync();
     lastExchangeId = exchanges[^1].GetProperty("exchange_id").GetInt64();
     IEnumerable<string> finalStatuses = exchanges
         .Select(FinalStatus)
@@ -75,12 +75,12 @@ async Task Diagnose(string clientName, string[] curlOptions)
 }
 
 // The record is whole once every exchange that started has ended: poll for that, at most 10 s.
-async Task<List<JsonElement>> WaitForEveryExchangeToEnd()
+async Task<List<JsonElement>> WaitForEveryExchangeToEndAsync()
 {
     List<JsonElement> events = [];
     for (int attempt = 0; attempt < 50; attempt++)
     {
-        events = await Events(new() { ["server_id"] = serverId, ["after_sequence"] = lastSequence });
+        events = await EventsAsync(new() { ["server_id"] = serverId, ["after_sequence"] = lastSequence });
         int startedCount = events.Count(serverEvent => KindOf(serverEvent) == "exchange_started");
         int endedCount = events.Count(serverEvent => KindOf(serverEvent) == "exchange_ended");
         bool isRecordWhole = startedCount > 0 && startedCount == endedCount;
@@ -94,7 +94,7 @@ async Task<List<JsonElement>> WaitForEveryExchangeToEnd()
     return events;
 }
 
-async Task<List<JsonElement>> NewExchanges()
+async Task<List<JsonElement>> NewExchangesAsync()
 {
     CallToolResult recorded = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
     {
@@ -103,7 +103,7 @@ async Task<List<JsonElement>> NewExchanges()
     return recorded.StructuredContent!.Value.GetProperty("exchanges").EnumerateArray().ToList();
 }
 
-async Task<List<JsonElement>> Events(Dictionary<string, object?> query)
+async Task<List<JsonElement>> EventsAsync(Dictionary<string, object?> query)
 {
     CallToolResult result = await surl.CallToolAsync("get_events", query);
     return result.StructuredContent!.Value

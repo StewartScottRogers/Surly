@@ -19,8 +19,8 @@ bool shouldAllowPlaintextLogin = scenario != "locked";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // surl-mcp: one server, an AMQP 0-9-1 listener and an AMQP 1.0 listener, one account, one message bus.
 var serverArguments = new List<string> { "--user", "alice:s3cret" };
@@ -44,39 +44,39 @@ long lastSequence = 0;
 switch (scenario)
 {
     case "solution":
-        await Send("0-9-1", "hello");
-        await Receive("over 1.0", "1.0", "orders");
-        await Receive("over 0-9-1 after", "0-9-1", "orders");
-        await PrintWhatIsLeftOnOrders();
+        await SendAsync("0-9-1", "hello");
+        await ReceiveAsync("over 1.0", "1.0", "orders");
+        await ReceiveAsync("over 0-9-1 after", "0-9-1", "orders");
+        await PrintWhatIsLeftOnOrdersAsync();
         break;
     case "reverse":
-        await Send("1.0", "back");
-        await Receive("over 0-9-1", "0-9-1", "orders");
+        await SendAsync("1.0", "back");
+        await ReceiveAsync("over 0-9-1", "0-9-1", "orders");
         break;
     case "order":
-        await Send("0-9-1", "one");
-        await Send("1.0", "two");
-        await Receive("first over 0-9-1", "0-9-1", "orders");
-        await Receive("second over 0-9-1", "0-9-1", "orders");
+        await SendAsync("0-9-1", "one");
+        await SendAsync("1.0", "two");
+        await ReceiveAsync("first over 0-9-1", "0-9-1", "orders");
+        await ReceiveAsync("second over 0-9-1", "0-9-1", "orders");
         break;
     case "address":
-        await Send("0-9-1", "only-orders");
-        await Receive("refunds over 1.0", "1.0", "refunds", waitSeconds: 2);
-        await Receive("orders over 1.0", "1.0", "orders");
+        await SendAsync("0-9-1", "only-orders");
+        await ReceiveAsync("refunds over 1.0", "1.0", "refunds", waitSeconds: 2);
+        await ReceiveAsync("orders over 1.0", "1.0", "orders");
         break;
     case "wrong":
-        await Receive("1.0", "1.0", "orders", password: "wrong");
-        await Receive("0-9-1", "0-9-1", "orders", password: "wrong");
+        await ReceiveAsync("1.0", "1.0", "orders", password: "wrong");
+        await ReceiveAsync("0-9-1", "0-9-1", "orders", password: "wrong");
         break;
     case "locked":
-        await Receive("1.0", "1.0", "orders");
-        await Receive("0-9-1", "0-9-1", "orders");
+        await ReceiveAsync("1.0", "1.0", "orders");
+        await ReceiveAsync("0-9-1", "0-9-1", "orders");
         break;
 }
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -95,18 +95,18 @@ string QueueUrl(string version, string queue)
 
 // curl-mcp's curl tool runs curl with the arguments given: -d is a send, no -d a receive. An AMQP 1.0
 // receive from an empty address waits, so every receive carries -m, curl's time limit in seconds.
-async Task Send(string version, string text)
+async Task SendAsync(string version, string text)
 {
-    await RunCurl(["-sS", "-u", "alice:s3cret", "-d", text, QueueUrl(version, "orders")]);
-    await WaitUntilEnqueued();
+    await RunCurlAsync(["-sS", "-u", "alice:s3cret", "-d", text, QueueUrl(version, "orders")]);
+    await WaitUntilEnqueuedAsync();
 }
 
 // The send is asynchronous: wait, with a bound, for the bus to say the message is on the queue.
-async Task WaitUntilEnqueued()
+async Task WaitUntilEnqueuedAsync()
 {
     for (int attempt = 0; attempt < 10; attempt++)
     {
-        JsonElement busChange = await WaitForNextBusChange();
+        JsonElement busChange = await WaitForNextBusChangeAsync();
         lastSequence = busChange.GetProperty("sequence").GetInt64();
         bool isEnqueued = busChange.GetProperty("change").GetString() == "enqueued";
         if (isEnqueued)
@@ -118,7 +118,7 @@ async Task WaitUntilEnqueued()
     throw new TimeoutException("no enqueued event");
 }
 
-async Task<JsonElement> WaitForNextBusChange()
+async Task<JsonElement> WaitForNextBusChangeAsync()
 {
     CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
     {
@@ -137,10 +137,10 @@ async Task<JsonElement> WaitForNextBusChange()
     return busChange;
 }
 
-async Task Receive(string label, string version, string queue, int waitSeconds = 5, string password = "s3cret")
+async Task ReceiveAsync(string label, string version, string queue, int waitSeconds = 5, string password = "s3cret")
 {
     string[] curlArguments = ["-sS", "-m", waitSeconds.ToString(), "-u", $"alice:{password}", QueueUrl(version, queue)];
-    CurlAnswer answer = await RunCurl(curlArguments);
+    CurlAnswer answer = await RunCurlAsync(curlArguments);
     string toolErrorWord = answer.IsToolError ? "yes" : "no";
     string line = $"{label}: exit {answer.ExitCode}, tool error {toolErrorWord}, output [{answer.Output}]";
     bool hasError = answer.Error.Length > 0;
@@ -150,14 +150,14 @@ async Task Receive(string label, string version, string queue, int waitSeconds =
 // browse_queue lists what is ready on the queue without taking it, and counts what is in flight.
 // The receivers have gone, but the server settles what they took only once it has noticed: browse
 // again until nothing is in flight, for at most 10 s.
-async Task PrintWhatIsLeftOnOrders()
+async Task PrintWhatIsLeftOnOrdersAsync()
 {
     DateTime deadline = DateTime.UtcNow.AddSeconds(10);
-    JsonElement queuePage = await BrowseOrders();
+    JsonElement queuePage = await BrowseOrdersAsync();
     while (InFlightCount(queuePage) > 0 && DateTime.UtcNow < deadline)
     {
         await Task.Delay(100);
-        queuePage = await BrowseOrders();
+        queuePage = await BrowseOrdersAsync();
     }
 
     int readyCount = queuePage.GetProperty("ready_count").GetInt32();
@@ -166,7 +166,7 @@ async Task PrintWhatIsLeftOnOrders()
 
 static int InFlightCount(JsonElement queuePage) => queuePage.GetProperty("in_flight_count").GetInt32();
 
-async Task<JsonElement> BrowseOrders()
+async Task<JsonElement> BrowseOrdersAsync()
 {
     CallToolResult browsed = await surl.CallToolAsync("browse_queue", new Dictionary<string, object?>
     {
@@ -176,7 +176,7 @@ async Task<JsonElement> BrowseOrders()
     return browsed.StructuredContent!.Value.Clone();
 }
 
-async Task<CurlAnswer> RunCurl(string[] curlArguments)
+async Task<CurlAnswer> RunCurlAsync(string[] curlArguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
     string answerText = result.Content.OfType<TextContentBlock>().Single().Text;

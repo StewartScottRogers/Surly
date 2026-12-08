@@ -23,8 +23,8 @@ bool shouldAlignOldClient = scenario == "aligned";
 await using SurlServer oldServer = await SurlServer.StartAsync(CreateServerOptions());
 await using SurlServer newServer = await SurlServer.StartAsync(CreateServerOptions());
 
-int oldClientPutStatus = await RunOldClient();
-int newClientPutStatus = await RunNewClient();
+int oldClientPutStatus = await RunOldClientAsync();
+int newClientPutStatus = await RunNewClientAsync();
 
 // Both clients are disposed, so their connections are closed: wait, bounded, for each server to record the end.
 var exchangeEnded = new SurlEventQuery { Scheme = "http", Kind = SurlEventKind.ExchangeEnded };
@@ -73,7 +73,7 @@ SurlServerOptions CreateServerOptions()
 }
 
 // The old client: a GET, then a PUT with a header of its own. Its answer to the PUT is the status.
-async Task<int> RunOldClient()
+async Task<int> RunOldClientAsync()
 {
     using var oldClient = new HttpClient();
     if (shouldAlignOldClient)
@@ -92,11 +92,11 @@ async Task<int> RunOldClient()
 }
 
 // The new client: the same two calls.
-async Task<int> RunNewClient()
+async Task<int> RunNewClientAsync()
 {
     await using CurlClient client = CurlClient.Create();
     CurlResponse getResponse = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{newServer.BoundUrl}report.txt"), CancellationToken.None);
-    await DrainBody(getResponse);
+    await DrainBodyAsync(getResponse);
 
     var put = new CurlRequest(HttpMethod.Put, $"{newServer.BoundUrl}up.txt")
     {
@@ -105,11 +105,11 @@ async Task<int> RunNewClient()
     };
     CurlResponse putResponse = await client.SendAsync(put, CancellationToken.None);
     int putStatus = putResponse.StatusCode;
-    await DrainBody(putResponse);
+    await DrainBodyAsync(putResponse);
     return putStatus;
 }
 
-static async Task DrainBody(CurlResponse response)
+static async Task DrainBodyAsync(CurlResponse response)
 {
     await using Stream body = response.Body;
     await body.CopyToAsync(Stream.Null);

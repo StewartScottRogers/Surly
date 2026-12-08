@@ -23,8 +23,8 @@ bool canClientsListFolders = scenario is not ("client-listing" or "server-listin
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it. scratch.txt is what the app uploads.
 string workingFolder = Directory.GetCurrentDirectory();
 File.WriteAllText("scratch.txt", "scratch\n");
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // surl-mcp: the stand-in, with no login, and a folder work/ holding one file the app must not remove. A client can list
 // a folder only with --list-directories; list_files, the agent's own view of the store, needs no option.
@@ -53,44 +53,44 @@ string workFolderUrl = boundUrl + "work/";
 switch (scenario)
 {
     case "clean":
-        await Upload();
-        await Cleanup("a.tmp", "b.tmp");
-        await Check();
+        await UploadAsync();
+        await CleanupAsync("a.tmp", "b.tmp");
+        await CheckAsync();
         break;
     case "kept":
-        await Upload();
-        await Cleanup("a.tmp", "b.tmp");
-        Console.WriteLine($"folder holds: {string.Join(" ", await NamesInWorkFolder())}");
+        await UploadAsync();
+        await CleanupAsync("a.tmp", "b.tmp");
+        Console.WriteLine($"folder holds: {string.Join(" ", await NamesInWorkFolderAsync())}");
         break;
     case "leaky-app":
-        await Upload();
-        await Cleanup("a.tmp");
+        await UploadAsync();
+        await CleanupAsync("a.tmp");
         break;
     case "leftover":
-        await Upload();
-        await Cleanup("a.tmp");
-        await Check();
+        await UploadAsync();
+        await CleanupAsync("a.tmp");
+        await CheckAsync();
         break;
     case "delete-missing":
-        await Cleanup("gone.tmp");
+        await CleanupAsync("gone.tmp");
         break;
     case "client-listing":
-        await RunCurl("client listing", ["-l", workFolderUrl]);
+        await RunCurlAsync("client listing", ["-l", workFolderUrl]);
         break;
     case "server-listing":
-        Console.WriteLine($"list_files /work: {string.Join(" ", await NamesInWorkFolder())}");
+        Console.WriteLine($"list_files /work: {string.Join(" ", await NamesInWorkFolderAsync())}");
         break;
     case "uploads-off":
-        await Upload();
+        await UploadAsync();
         break;
     default:
-        await Check();
+        await CheckAsync();
         break;
 }
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -102,28 +102,28 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // The app: two uploads in one curl command, as it does while it works.
-Task Upload()
+Task UploadAsync()
 {
     string[] uploadArguments =
     [
         "-T", "scratch.txt", workFolderUrl + "a.tmp",
         "-T", "scratch.txt", workFolderUrl + "b.tmp",
     ];
-    return RunCurl("app upload", uploadArguments);
+    return RunCurlAsync("app upload", uploadArguments);
 }
 
 // The app: -Q with a leading dash sends each command after the transfer, which is a listing of the folder, since a
 // command needs a transfer to ride on.
-Task Cleanup(params string[] fileNames)
+Task CleanupAsync(params string[] fileNames)
 {
     IEnumerable<string> deleteArguments = fileNames.SelectMany(fileName => new[] { "-Q", $"-DELE {fileName}" });
-    return RunCurl("app cleanup", ["-l", .. deleteArguments, workFolderUrl]);
+    return RunCurlAsync("app cleanup", ["-l", .. deleteArguments, workFolderUrl]);
 }
 
 // The check: the names in the store, as list_files answers them, with no client and no listing option.
-async Task Check()
+async Task CheckAsync()
 {
-    string[] fileNames = await NamesInWorkFolder();
+    string[] fileNames = await NamesInWorkFolderAsync();
     string[] leftoverFileNames = fileNames
         .Where(fileName => fileName.EndsWith(".tmp"))
         .ToArray();
@@ -137,7 +137,7 @@ async Task Check()
     Console.WriteLine("clean");
 }
 
-async Task<string[]> NamesInWorkFolder()
+async Task<string[]> NamesInWorkFolderAsync()
 {
     CallToolResult listed = await surl.CallToolAsync("list_files", new Dictionary<string, object?>
     {
@@ -154,7 +154,7 @@ async Task<string[]> NamesInWorkFolder()
 
 // The curl tool runs curl's own arguments, one list item each, with no shell; -sS hides the progress meter and keeps
 // the error text. A refusal is an answer with a non-zero exitCode, not a failure of the call.
-async Task RunCurl(string description, string[] curlArguments)
+async Task RunCurlAsync(string description, string[] curlArguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {

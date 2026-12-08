@@ -36,14 +36,14 @@ options.Mailboxes.Add("ann@example.com:annpass");
 options.Mailboxes.Add("test@example.com:testpass");
 await using SurlServer server = await SurlServer.StartAsync(options);
 
-await SendTheNotice();
+await SendTheNoticeAsync();
 
 // The client is disposed, so it has sent QUIT; wait for the server to end the exchange, with a bound.
 var smtpExchangeEnded = new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded, Scheme = "smtp" };
 await server.WaitForEventAsync(smtpExchangeEnded, TimeSpan.FromSeconds(10), CancellationToken.None);
 
 // The test's assertion: the notice reaches Ann's mailbox within 2 seconds.
-bool hasAnnsMailArrived = await WaitForAnnsMail();
+bool hasAnnsMailArrived = await WaitForAnnsMailAsync();
 if (hasAnnsMailArrived)
 {
     Console.WriteLine("PASS: ann@example.com has the notice");
@@ -62,8 +62,8 @@ switch (scenario)
         Dialogue(startingAt: "MAIL FROM").ForEach(Console.WriteLine);
         break;
     case "landed":
-        await PrintMessageCountOf("test@example.com");
-        await PrintMessageCountOf("ann@example.com");
+        await PrintMessageCountOfAsync("test@example.com");
+        await PrintMessageCountOfAsync("ann@example.com");
         break;
     case "login":
         PrintClientLinesBeforeMailFrom();
@@ -72,14 +72,14 @@ switch (scenario)
         PrintLoginLinesOfTheLog();
         break;
     case "stored":
-        await PrintTopOfStoredCopy();
+        await PrintTopOfStoredCopyAsync();
         break;
 }
 
 return 1;
 
 // The app: one notice to Ann, whose envelope names the address in the app's settings.
-async Task SendTheNotice()
+async Task SendTheNoticeAsync()
 {
     await using CurlClient client = CurlClient.Create();
     var notice = new CurlRequest(HttpMethod.Put, $"{server.BoundUrl}shop.example.com")
@@ -94,7 +94,7 @@ async Task SendTheNotice()
     Console.WriteLine($"SMTP {sent.StatusCode}");
 }
 
-async Task<bool> WaitForAnnsMail()
+async Task<bool> WaitForAnnsMailAsync()
 {
     var annsMailStored = new SurlEventQuery { Kind = SurlEventKind.StoreChanged, Store = StoreKind.Mail, Name = "ann@example.com" };
     try
@@ -108,7 +108,7 @@ async Task<bool> WaitForAnnsMail()
     }
 }
 
-async Task PrintMessageCountOf(string owner)
+async Task PrintMessageCountOfAsync(string owner)
 {
     SurlMessagePage inbox = await server.Mail.ListMessagesAsync(owner, "INBOX");
     Console.WriteLine($"{owner} holds {inbox.Messages.Count}");
@@ -148,7 +148,7 @@ string WithoutLeadingField(string logLine)
     return logLine.Substring(firstSpace + 1).TrimEnd('\r');
 }
 
-async Task PrintTopOfStoredCopy()
+async Task PrintTopOfStoredCopyAsync()
 {
     SurlMailMessage storedCopy = await server.Mail.ReadMessageAsync("test@example.com", "INBOX", 1);
     Console.WriteLine("stored:");

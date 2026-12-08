@@ -15,8 +15,8 @@ string mode = args.Length > 0 ? args[0] : "careful";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // One server, two accounts, one file.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -29,7 +29,7 @@ JsonElement startedServer = started.StructuredContent!.Value;
 string serverId = startedServer.GetProperty("server_id").GetString()!;
 string fileUrl = startedServer.GetProperty("bound_urls")[0].GetString()! + "hello.txt";
 
-string faultId = await RefuseEveryLoginOfApp();
+string faultId = await RefuseEveryLoginOfAppAsync();
 Console.WriteLine($"add_fault: {faultId}");
 if (mode == "lifted")
 {
@@ -44,14 +44,14 @@ if (mode == "lifted")
 // The client under test: curl with --retry, and for the hammering client --retry-all-errors.
 string[] carefulRetry = ["--retry", "3", "--retry-delay", "1"];
 string[] retryArguments = mode == "hammering" ? [.. carefulRetry, "--retry-all-errors"] : carefulRetry;
-Console.WriteLine($"app: {await Fetch("app:s3cret", retryArguments)}");
-Console.WriteLine($"other: {await Fetch("other:o-secret", retryArguments)}");
+Console.WriteLine($"app: {await FetchAsync("app:s3cret", retryArguments)}");
+Console.WriteLine($"other: {await FetchAsync("other:o-secret", retryArguments)}");
 
-await PrintWhatTheServerSaw();
+await PrintWhatTheServerSawAsync();
 return 0;
 
 // The rule: every login of app is refused, whatever its password.
-async Task<string> RefuseEveryLoginOfApp()
+async Task<string> RefuseEveryLoginOfAppAsync()
 {
     CallToolResult added = await surl.CallToolAsync("add_fault", new Dictionary<string, object?>
     {
@@ -62,7 +62,7 @@ async Task<string> RefuseEveryLoginOfApp()
 }
 
 // What the server saw: every login it judged for app, and how many the rule refused.
-async Task PrintWhatTheServerSaw()
+async Task PrintWhatTheServerSawAsync()
 {
     CallToolResult found = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
@@ -79,7 +79,7 @@ async Task PrintWhatTheServerSaw()
 }
 
 // curl-mcp's curl tool: -f makes a 401 exit 22; -w prints the status and the retries made.
-async Task<string> Fetch(string login, string[] retryOptions)
+async Task<string> FetchAsync(string login, string[] retryOptions)
 {
     string[] curlArguments = ["-sS", "-f", "--digest", "-u", login, "-o", "hello.out", "-w", "%{http_code} %{num_retries}", .. retryOptions, fileUrl];
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
@@ -92,7 +92,7 @@ async Task<string> Fetch(string login, string[] retryOptions)
     return $"{statusAndRetries}, exit {curlExitCode}";
 }
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {

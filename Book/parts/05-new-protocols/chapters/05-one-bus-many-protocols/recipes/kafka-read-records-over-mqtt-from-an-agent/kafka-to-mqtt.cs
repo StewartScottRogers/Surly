@@ -18,8 +18,8 @@ bool shouldAllowAnonymous = scenario != "no-anonymous";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // Kafka and MQTT 5 on one bus; the last message under shop/ is kept, and an MQTT 5 subscribe ends once it is sent.
 List<string> serverArguments = ["--topic", "shop/#;retain", "--mqtt5-disconnect-after-retained"];
@@ -41,17 +41,17 @@ string mqtt5BaseUrl = boundUrls[1].GetString()!;
 
 if (scenario == "reverse")
 {
-    await PublishOverMqttAndConsumeOverKafka();
+    await PublishOverMqttAndConsumeOverKafkaAsync();
     return 0;
 }
 
-await ProduceOneRecord();
+await ProduceOneRecordAsync();
 if (scenario == "no-anonymous")
 {
     return 0;
 }
 
-JsonElement subscribed = await RunCurl("-s", "-S", "-m", "10", mqtt5BaseUrl + "shop/orders");
+JsonElement subscribed = await RunCurlAsync("-s", "-S", "-m", "10", mqtt5BaseUrl + "shop/orders");
 Console.WriteLine($"MQTT subscriber of shop/orders: [{StandardOutput(subscribed)}]");
 if (scenario == "ends")
 {
@@ -60,12 +60,12 @@ if (scenario == "ends")
 
 if (scenario == "store")
 {
-    await ReadTheStoreUnderEachSpelling();
+    await ReadTheStoreUnderEachSpellingAsync();
 }
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -77,34 +77,34 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // The test's own publish, under the MQTT name, then a Kafka consumer of the Kafka name.
-async Task PublishOverMqttAndConsumeOverKafka()
+async Task PublishOverMqttAndConsumeOverKafkaAsync()
 {
-    await CallSurlTool("publish_message", new() { ["topic"] = "shop/orders", ["payload"] = "order-1001 placed" });
-    JsonElement consumed = await RunCurl("-s", "-S", "-m", "10", kafkaBaseUrl + "shop.orders");
+    await CallSurlToolAsync("publish_message", new() { ["topic"] = "shop/orders", ["payload"] = "order-1001 placed" });
+    JsonElement consumed = await RunCurlAsync("-s", "-S", "-m", "10", kafkaBaseUrl + "shop.orders");
     string recordsOnOneLine = StandardOutput(consumed).Replace("\n", "|");
     Console.WriteLine($"Kafka consumer of shop.orders: [{recordsOnOneLine}]");
 }
 
-async Task ProduceOneRecord()
+async Task ProduceOneRecordAsync()
 {
-    JsonElement produced = await RunCurl("-s", "-S", "-m", "10", "-d", "order-1001 placed", kafkaBaseUrl + "shop.orders");
+    JsonElement produced = await RunCurlAsync("-s", "-S", "-m", "10", "-d", "order-1001 placed", kafkaBaseUrl + "shop.orders");
     string errorText = produced.GetProperty("standardError").GetProperty("content").GetString()!.Trim();
     string producerLine = $"producer exit {ExitCode(produced)} {errorText}";
     Console.WriteLine(producerLine.TrimEnd());
 }
 
-async Task ReadTheStoreUnderEachSpelling()
+async Task ReadTheStoreUnderEachSpellingAsync()
 {
-    JsonElement retained = await CallSurlTool("read_retained_message", new() { ["topic"] = "shop/orders" });
+    JsonElement retained = await CallSurlToolAsync("read_retained_message", new() { ["topic"] = "shop/orders" });
     Console.WriteLine($"read_retained_message shop/orders: {retained.GetProperty("text").GetString()}");
 
-    JsonElement log = await CallSurlTool("read_log", new() { ["topic"] = "shop/orders" });
+    JsonElement log = await CallSurlToolAsync("read_log", new() { ["topic"] = "shop/orders" });
     IEnumerable<string> records = log.GetProperty("records")
         .EnumerateArray()
         .Select(record => $"{record.GetProperty("offset")} {record.GetProperty("text")}");
     Console.WriteLine($"read_log shop/orders: {string.Join(", ", records)}");
 
-    // The Kafka spelling is a tool error, so it is called directly rather than through CallSurlTool.
+    // The Kafka spelling is a tool error, so it is called directly rather than through CallSurlToolAsync.
     CallToolResult dotted = await surl.CallToolAsync("read_log", new Dictionary<string, object?>
     {
         ["server_id"] = serverId,
@@ -115,7 +115,7 @@ async Task ReadTheStoreUnderEachSpelling()
 }
 
 // A surl-mcp tool on this server: its structured answer.
-async Task<JsonElement> CallSurlTool(string tool, Dictionary<string, object?> toolArguments)
+async Task<JsonElement> CallSurlToolAsync(string tool, Dictionary<string, object?> toolArguments)
 {
     toolArguments["server_id"] = serverId;
     CallToolResult result = await surl.CallToolAsync(tool, toolArguments);
@@ -123,7 +123,7 @@ async Task<JsonElement> CallSurlTool(string tool, Dictionary<string, object?> to
 }
 
 // curl-mcp answers in text, as JSON, also when curl's exit is not 0.
-async Task<JsonElement> RunCurl(params string[] curlArguments)
+async Task<JsonElement> RunCurlAsync(params string[] curlArguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
     string answerText = result.Content.OfType<TextContentBlock>().Single().Text;

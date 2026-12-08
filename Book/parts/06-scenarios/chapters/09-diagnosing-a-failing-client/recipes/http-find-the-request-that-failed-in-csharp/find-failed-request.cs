@@ -31,10 +31,10 @@ foreach (int reportNumber in Enumerable.Range(1, 50).Where(number => number != 3
 }
 await using SurlServer server = await SurlServer.StartAsync(options);
 
-int okCount = await FetchReports(server.BoundUrl, lastReport);
+int okCount = await FetchReportsAsync(server.BoundUrl, lastReport);
 Console.WriteLine($"run: {lastReport} requests, {okCount} answered 200");
 
-bool hasRecordCompleted = await WaitForEveryExchangeToEnd(server, TimeSpan.FromSeconds(10));
+bool hasRecordCompleted = await WaitForEveryExchangeToEndAsync(server, TimeSpan.FromSeconds(10));
 if (!hasRecordCompleted)
 {
     Console.WriteLine("the exchanges did not end within 10 s");
@@ -103,7 +103,7 @@ void ReportFailure(long exchangeId, string[] requestHead, string[] answerLines)
 }
 
 // The client run: one client, one request after another.
-static async Task<int> FetchReports(Uri baseUrl, int lastReport)
+static async Task<int> FetchReportsAsync(Uri baseUrl, int lastReport)
 {
     int answeredOkCount = 0;
     await using CurlClient client = CurlClient.Create();
@@ -122,7 +122,7 @@ static async Task<int> FetchReports(Uri baseUrl, int lastReport)
 }
 
 // The record is whole once every exchange that started has ended.
-static async Task<bool> WaitForEveryExchangeToEnd(SurlServer server, TimeSpan limit)
+static async Task<bool> WaitForEveryExchangeToEndAsync(SurlServer server, TimeSpan limit)
 {
     var startedQuery = new SurlEventQuery { Kind = SurlEventKind.ExchangeStarted };
     var endedQuery = new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded };

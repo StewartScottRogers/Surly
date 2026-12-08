@@ -23,15 +23,15 @@ await using SurlServer server = await SurlServer.StartAsync(new SurlServerOption
 var trustedCertificate = new CurlTlsPeerOptions { CertificateAuthorityFile = "server.pem" };
 await using CurlClient client = CurlClient.Create(new CurlClientOptions { Tls = new CurlTlsOptions { Origin = trustedCertificate } });
 
-await Ask("server", "127.0.0.1", "alice", "s3cret");
-await Ask("account", "alice@127.0.0.1", "alice", "s3cret");
-await Ask("?disco", "127.0.0.1?disco", "alice", "s3cret");
-await Ask("?disco;items", "127.0.0.1?disco;items", "alice", "s3cret");
-await Ask("node x", "127.0.0.1?disco;node=x", "alice", "s3cret");
-await Ask("bob", "bob@127.0.0.1", "alice", "s3cret");
-await Ask("example.com", "example.com", "alice", "s3cret");
-await Ask("wrong password", "127.0.0.1", "alice", "wrong");
-await Ask("no login", "127.0.0.1", null, null);
+await AskAsync("server", "127.0.0.1", "alice", "s3cret");
+await AskAsync("account", "alice@127.0.0.1", "alice", "s3cret");
+await AskAsync("?disco", "127.0.0.1?disco", "alice", "s3cret");
+await AskAsync("?disco;items", "127.0.0.1?disco;items", "alice", "s3cret");
+await AskAsync("node x", "127.0.0.1?disco;node=x", "alice", "s3cret");
+await AskAsync("bob", "bob@127.0.0.1", "alice", "s3cret");
+await AskAsync("example.com", "example.com", "alice", "s3cret");
+await AskAsync("wrong password", "127.0.0.1", "alice", "wrong");
+await AskAsync("no login", "127.0.0.1", null, null);
 
 // curl asks for info only. To read the items answer, a program writes the stanzas itself, on a server
 // that takes a password with no TLS, which is for a test.
@@ -41,11 +41,11 @@ await using SurlServer plaintextServer = await SurlServer.StartAsync(new SurlSer
     Accounts = { new SurlAccount("alice", "s3cret") },
     AllowPlaintextAuthentication = true,
 });
-await AskByHand(plaintextServer);
+await AskByHandAsync(plaintextServer);
 return 0;
 
 // One question: the entity to ask is the path, and the answer prints on one line.
-async Task Ask(string label, string entityPath, string? user, string? password)
+async Task AskAsync(string label, string entityPath, string? user, string? password)
 {
     var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{entityPath}")
     {
@@ -65,7 +65,7 @@ async Task Ask(string label, string entityPath, string? user, string? password)
 }
 
 // A client by hand: SASL PLAIN, a resource, then two IQs to the server and to the account.
-static async Task AskByHand(SurlServer plaintextServer)
+static async Task AskByHandAsync(SurlServer plaintextServer)
 {
     Uri address = plaintextServer.BoundUrl;
     using var tcp = new TcpClient();
@@ -73,11 +73,11 @@ static async Task AskByHand(SurlServer plaintextServer)
     NetworkStream stream = tcp.GetStream();
     const string StreamHeader = "<?xml version='1.0'?><stream:stream to='127.0.0.1' xmlns='jabber:client' xmlns:stream='http://etherx.jabber.org/streams' version='1.0'>";
 
-    await SendAndReadReply(stream, StreamHeader);
+    await SendAndReadReplyAsync(stream, StreamHeader);
     string plainCredentials = Convert.ToBase64String("\0alice\0s3cret"u8.ToArray());
-    await SendAndReadReply(stream, $"<auth xmlns='urn:ietf:params:xml:ns:xmpp-sasl' mechanism='PLAIN'>{plainCredentials}</auth>");
-    await SendAndReadReply(stream, StreamHeader);
-    await SendAndReadReply(stream, "<iq type='set' id='b'><bind xmlns='urn:ietf:params:xml:ns:xmpp-bind'><resource>r</resource></bind></iq>");
+    await SendAndReadReplyAsync(stream, $"<auth xmlns='urn:ietf:params:xml:ns:xmpp-sasl' mechanism='PLAIN'>{plainCredentials}</auth>");
+    await SendAndReadReplyAsync(stream, StreamHeader);
+    await SendAndReadReplyAsync(stream, "<iq type='set' id='b'><bind xmlns='urn:ietf:params:xml:ns:xmpp-bind'><resource>r</resource></bind></iq>");
 
     (string Label, string Entity, string DiscoveryKind)[] questions =
     [
@@ -88,13 +88,13 @@ static async Task AskByHand(SurlServer plaintextServer)
     foreach ((string label, string entity, string discoveryKind) in questions)
     {
         string question = $"<iq type='get' id='q' to='{entity}'><query xmlns='http://jabber.org/protocol/disco#{discoveryKind}'/></iq>";
-        string answer = await SendAndReadReply(stream, question);
+        string answer = await SendAndReadReplyAsync(stream, question);
         Console.WriteLine($"{label}: {answer}");
     }
 }
 
 // Writes the bytes and reads what comes back until the server pauses.
-static async Task<string> SendAndReadReply(NetworkStream stream, string xml)
+static async Task<string> SendAndReadReplyAsync(NetworkStream stream, string xml)
 {
     await stream.WriteAsync(Encoding.UTF8.GetBytes(xml));
     var received = new StringBuilder();

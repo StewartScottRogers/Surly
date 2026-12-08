@@ -11,32 +11,32 @@ using ModelContextProtocol.Protocol;
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it. server.pem, server.key
 // (a certificate and key for 127.0.0.1 and every bucket host name) and note.txt are in it.
 string thisFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
-(string strictServerId, int strictPort) = await StartBucketServer();
-(_, int openPort) = await StartBucketServer("--allow-anonymous", "--allow-uploads");
+(string strictServerId, int strictPort) = await StartBucketServerAsync();
+(_, int openPort) = await StartBucketServerAsync("--allow-anonymous", "--allow-uploads");
 
 const string AccessKey = "AKIAIOSFODNN7EXAMPLE";
-await Fetch("unsigned", strictPort, "s3://photos/hello.txt");
-await Fetch("unknown key", strictPort, "s3://photos/hello.txt", "-u", "AKIAOTHEREXAMPLE:s3cret");
-await Fetch("wrong secret", strictPort, "s3://photos/hello.txt", "-u", $"{AccessKey}:wrong");
-await Fetch("signed", strictPort, "s3://photos/hello.txt", "-u", $"{AccessKey}:s3cret");
-await Fetch("signed put", strictPort, "s3://photos/note.txt", "-u", $"{AccessKey}:s3cret", "-T", "note.txt");
-await Fetch("signed listing", strictPort, "s3://photos/", "-u", $"{AccessKey}:s3cret");
-await Fetch("missing key", strictPort, "s3://photos/missing.txt", "-u", $"{AccessKey}:s3cret");
-await Fetch("missing bucket", strictPort, "s3://videos/hello.txt", "-u", $"{AccessKey}:s3cret");
-await Fetch("anonymous read", openPort, "s3://photos/hello.txt");
-await Fetch("anonymous write", openPort, "s3://photos/note.txt", "-T", "note.txt");
-await Fetch("anonymous unknown key", openPort, "s3://photos/hello.txt", "-u", "AKIAOTHEREXAMPLE:s3cret");
-await Fetch("anonymous wrong secret", openPort, "s3://photos/hello.txt", "-u", $"{AccessKey}:wrong");
+await FetchAsync("unsigned", strictPort, "s3://photos/hello.txt");
+await FetchAsync("unknown key", strictPort, "s3://photos/hello.txt", "-u", "AKIAOTHEREXAMPLE:s3cret");
+await FetchAsync("wrong secret", strictPort, "s3://photos/hello.txt", "-u", $"{AccessKey}:wrong");
+await FetchAsync("signed", strictPort, "s3://photos/hello.txt", "-u", $"{AccessKey}:s3cret");
+await FetchAsync("signed put", strictPort, "s3://photos/note.txt", "-u", $"{AccessKey}:s3cret", "-T", "note.txt");
+await FetchAsync("signed listing", strictPort, "s3://photos/", "-u", $"{AccessKey}:s3cret");
+await FetchAsync("missing key", strictPort, "s3://photos/missing.txt", "-u", $"{AccessKey}:s3cret");
+await FetchAsync("missing bucket", strictPort, "s3://videos/hello.txt", "-u", $"{AccessKey}:s3cret");
+await FetchAsync("anonymous read", openPort, "s3://photos/hello.txt");
+await FetchAsync("anonymous write", openPort, "s3://photos/note.txt", "-T", "note.txt");
+await FetchAsync("anonymous unknown key", openPort, "s3://photos/hello.txt", "-u", "AKIAOTHEREXAMPLE:s3cret");
+await FetchAsync("anonymous wrong secret", openPort, "s3://photos/hello.txt", "-u", $"{AccessKey}:wrong");
 
 // surl-mcp keeps what the server judged. An unsigned request carries no login, so it is never judged;
 // the other two are, each against the access key it named.
-await ShowTheJudgedLogins(strictServerId);
+await ShowTheJudgedLoginsAsync(strictServerId);
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -49,7 +49,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 
 // surl-mcp: two servers on one object each, in memory. The strict one has one account and nothing loosened;
 // the open one adds --allow-anonymous and --allow-uploads, to show that an unsigned put is still refused.
-async Task<(string Id, int Port)> StartBucketServer(params string[] moreArguments)
+async Task<(string Id, int Port)> StartBucketServerAsync(params string[] moreArguments)
 {
     string[] serverArguments = new[] { "--cert", "server.pem", "--key", "server.key", "--user", "AKIAIOSFODNN7EXAMPLE:s3cret" }
         .Concat(moreArguments)
@@ -66,7 +66,7 @@ async Task<(string Id, int Port)> StartBucketServer(params string[] moreArgument
     return (serverId, boundUrl.Port);
 }
 
-async Task ShowTheJudgedLogins(string serverId)
+async Task ShowTheJudgedLoginsAsync(string serverId)
 {
     CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
@@ -85,7 +85,7 @@ async Task ShowTheJudgedLogins(string serverId)
 // curl-mcp's curl tool runs curl's own arguments and answers in text, as JSON. --connect-to sends the
 // connection to the server whatever bucket host the URL names; --cacert trusts its certificate. The program
 // prints curl's exit code, then the body, or the status and the S3 error code and message.
-async Task Fetch(string label, int port, string url, params string[] moreArguments)
+async Task FetchAsync(string label, int port, string url, params string[] moreArguments)
 {
     string[] curlArguments = new[] { "-sS", "--cacert", "server.pem", "--connect-to", $"::127.0.0.1:{port}" }
         .Concat(moreArguments)

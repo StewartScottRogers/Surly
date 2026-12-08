@@ -18,8 +18,8 @@ string chosenCase = args.Length > 0 ? args[0] : "capped";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // surl-mcp: fifty files of 50,000 characters, and surl's own limit of four connections per address.
 Dictionary<string, string> servedFiles = MakeTheFiles();
@@ -49,7 +49,7 @@ int wholeFiles = servedFiles.Count(served => IsSavedAndWhole(served.Key, served.
 Console.WriteLine($"saved and whole: {wholeFiles} of 50");
 return wholeFiles == FileCount ? 0 : 1;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {

@@ -14,8 +14,8 @@ string recipient = args.Length > 0 ? args[0] : "ann@example.com";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // The server: SMTP, IMAP and POP3 over one mail store, with one mailbox.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -33,30 +33,30 @@ string[] boundUrls = startedServer
 string imapUrl = boundUrls[1];
 string pop3Url = boundUrls[2];
 
-bool wasEveryMessageSeeded = await SeedTenMessages();
+bool wasEveryMessageSeeded = await SeedTenMessagesAsync();
 if (!wasEveryMessageSeeded)
 {
     return 1;
 }
 
-JsonElement inbox = await Inbox();
+JsonElement inbox = await InboxAsync();
 Console.WriteLine($"seeded: {inbox.GetProperty("message_count")} messages, {inbox.GetProperty("unseen_count")} unseen");
 
 // The client under test: it reads UID 3 over IMAP, then deletes message 1 over POP3.
-string message = await Curl(["-sS", "-u", "ann@example.com:secret", imapUrl + "INBOX;UID=3"]);
+string message = await CurlAsync(["-sS", "-u", "ann@example.com:secret", imapUrl + "INBOX;UID=3"]);
 string subjectLine = message.Split('\n').First(line => line.StartsWith("Subject:")).TrimEnd();
 Console.WriteLine($"the client read: {subjectLine}");
-await Curl(["-sS", "-u", "ann@example.com:secret", "-X", "DELE 1", pop3Url]);
+await CurlAsync(["-sS", "-u", "ann@example.com:secret", "-X", "DELE 1", pop3Url]);
 Console.WriteLine("the client sent DELE 1");
 
 int messagesBeforeTheDelete = inbox.GetProperty("message_count").GetInt32();
-inbox = await WaitForTheCountToDrop(messagesBeforeTheDelete);
+inbox = await WaitForTheCountToDropAsync(messagesBeforeTheDelete);
 Console.WriteLine($"after: {inbox.GetProperty("message_count")} messages, {inbox.GetProperty("unseen_count")} unseen");
-await ReportSeenAndLeftMessages();
+await ReportSeenAndLeftMessagesAsync();
 return 0;
 
 // The seed: ten messages, delivered as SMTP would deliver them, before any client connects.
-async Task<bool> SeedTenMessages()
+async Task<bool> SeedTenMessagesAsync()
 {
     for (int orderNumber = 1; orderNumber <= 10; orderNumber++)
     {
@@ -79,20 +79,20 @@ async Task<bool> SeedTenMessages()
 
 // After: the store as the client left it, read from the server's side. The server commits the DELE
 // as the POP3 session ends, so the agent reads again until the count drops, for at most 10 s.
-async Task<JsonElement> WaitForTheCountToDrop(int messagesBefore)
+async Task<JsonElement> WaitForTheCountToDropAsync(int messagesBefore)
 {
-    JsonElement currentInbox = await Inbox();
+    JsonElement currentInbox = await InboxAsync();
     DateTime deadline = DateTime.UtcNow.AddSeconds(10);
     while (currentInbox.GetProperty("message_count").GetInt32() >= messagesBefore && DateTime.UtcNow < deadline)
     {
         await Task.Delay(100);
-        currentInbox = await Inbox();
+        currentInbox = await InboxAsync();
     }
 
     return currentInbox;
 }
 
-async Task ReportSeenAndLeftMessages()
+async Task ReportSeenAndLeftMessagesAsync()
 {
     CallToolResult listed = await surl.CallToolAsync("list_messages", new Dictionary<string, object?>
     {
@@ -118,7 +118,7 @@ static bool IsSeen(JsonElement summary)
 }
 
 // ann's INBOX, as list_mailboxes answers it.
-async Task<JsonElement> Inbox()
+async Task<JsonElement> InboxAsync()
 {
     CallToolResult boxes = await surl.CallToolAsync("list_mailboxes", new Dictionary<string, object?>
     {
@@ -133,7 +133,7 @@ async Task<JsonElement> Inbox()
 }
 
 // One curl command line; curl-mcp answers in text, as JSON.
-async Task<string> Curl(string[] curlArguments)
+async Task<string> CurlAsync(string[] curlArguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
     string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
@@ -141,7 +141,7 @@ async Task<string> Curl(string[] curlArguments)
     return answer.GetProperty("standardOutput").GetProperty("content").GetString()!;
 }
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {

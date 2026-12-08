@@ -25,30 +25,30 @@ byte[] wholeObject = RandomNumberGenerator.GetBytes(4_000_000);
 File.WriteAllBytes(Path.Combine("store", "media", "big.bin"), wholeObject);
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
-(string serverId, int port) = await StartTheBucketServer();
+(string serverId, int port) = await StartTheBucketServerAsync();
 string secret = scenario == "refused" ? "wrong" : "s3cret";
 int cutConnections = 0;
 
 switch (scenario)
 {
     case "whole":
-        await FetchBothHalves();
+        await FetchBothHalvesAsync();
         break;
     case "short":
-        await GetRange(1_000_000, 1_999_999, "dl/mid");
+        await GetRangeAsync(1_000_000, 1_999_999, "dl/mid");
         break;
     default:
-        await FetchTheFirstHalf();
-        await ShowTheCutsTheServerCounted();
+        await FetchTheFirstHalfAsync();
+        await ShowTheCutsTheServerCountedAsync();
         break;
 }
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -60,7 +60,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // The bucket server: TLS, one account, and every connection closed cleanly once 1,500,000 bytes have gone out on it.
-async Task<(string ServerId, int Port)> StartTheBucketServer()
+async Task<(string ServerId, int Port)> StartTheBucketServerAsync()
 {
     string[] serverArguments =
     [
@@ -81,19 +81,19 @@ async Task<(string ServerId, int Port)> StartTheBucketServer()
     return (id, boundUrl.Port);
 }
 
-async Task FetchBothHalves()
+async Task FetchBothHalvesAsync()
 {
     // The second half is fetched only when the first arrived whole.
-    bool areBothHalvesWhole = await GetRange(0, 1_999_999, "dl/part0")
-        && await GetRange(2_000_000, 3_999_999, "dl/part1");
+    bool areBothHalvesWhole = await GetRangeAsync(0, 1_999_999, "dl/part0")
+        && await GetRangeAsync(2_000_000, 3_999_999, "dl/part1");
     byte[] joined = [.. File.ReadAllBytes("dl/part0"), .. File.ReadAllBytes("dl/part1")];
     bool isTheWholeObject = areBothHalvesWhole && joined.AsSpan().SequenceEqual(wholeObject);
     Console.WriteLine($"object whole: {YesOrNo(isTheWholeObject)}");
 }
 
-async Task FetchTheFirstHalf()
+async Task FetchTheFirstHalfAsync()
 {
-    bool isWhole = await GetRange(0, 1_999_999, "dl/part0");
+    bool isWhole = await GetRangeAsync(0, 1_999_999, "dl/part0");
     if (!isWhole)
     {
         return;
@@ -105,7 +105,7 @@ async Task FetchTheFirstHalf()
 }
 
 // surl-mcp get_events: the server's own account, one fault_applied event for each cut connection.
-async Task ShowTheCutsTheServerCounted()
+async Task ShowTheCutsTheServerCountedAsync()
 {
     CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
@@ -124,7 +124,7 @@ async Task ShowTheCutsTheServerCounted()
 // The downloader: bytes first..last into the file. Each try is one curl tool call with -r, written to a
 // file of its own and appended; after a try that ends short, the next asks only for the bytes after those
 // the file holds; at most 5 tries. An error status (-f makes it exit 22) is not a cut: it stops there.
-async Task<bool> GetRange(long first, long last, string file)
+async Task<bool> GetRangeAsync(long first, long last, string file)
 {
     string tryFile = file + ".try";
     File.WriteAllBytes(file, []);
@@ -137,7 +137,7 @@ async Task<bool> GetRange(long first, long last, string file)
             break;
         }
 
-        (int exitCode, string report) = await FetchOnce(from, last, tryFile);
+        (int exitCode, string report) = await FetchOnceAsync(from, last, tryFile);
         Console.WriteLine($"bytes={from}-{last}: {report}, exitCode {exitCode}");
         bool isErrorStatus = report.StartsWith('4') || report.StartsWith('5');
         if (isErrorStatus)
@@ -161,7 +161,7 @@ async Task<bool> GetRange(long first, long last, string file)
 }
 
 // One try: curl's exit code, and what -w reports, the status and the bytes downloaded.
-async Task<(int ExitCode, string Report)> FetchOnce(long from, long last, string tryFile)
+async Task<(int ExitCode, string Report)> FetchOnceAsync(long from, long last, string tryFile)
 {
     string[] curlArguments =
     [

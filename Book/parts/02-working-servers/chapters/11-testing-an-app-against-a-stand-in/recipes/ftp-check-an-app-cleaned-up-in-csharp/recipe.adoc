@@ -11,7 +11,7 @@ Your app writes temporary files to a File Transfer Protocol (FTP) server and sho
 
 ==== Solution
 
-The program starts `SurlServer` in process, runs the app, which is its `Upload` and `Cleanup` methods using a `CurlClient`, and then runs the check. The argument picks the scenario; the first, `clean`, is an app that uploads two temporary files and deletes both:
+The program starts `SurlServer` in process, runs the app, which is its `UploadAsync` and `CleanupAsync` methods using a `CurlClient`, and then runs the check. The argument picks the scenario; the first, `clean`, is an app that uploads two temporary files and deletes both:
 
 include::.generated/solution.adoc[]
 

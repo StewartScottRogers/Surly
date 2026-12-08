@@ -19,8 +19,8 @@ const string OrderMessageId = "<order-1042@shop.example.com>";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // SMTP for the shop to send, IMAP to search Ann's mailbox, one mail store.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -37,12 +37,12 @@ string imapUrl = boundUrls[1].GetString()!;
 // The fault: cut the next SMTP connection cleanly once the server has sent 320 bytes, one past its 354.
 int cutAfterBytes = scenario == "cut-before" ? 319 : 320;
 string dropRule = $"drop;scheme=smtp;after-bytes={cutAfterBytes};times=1";
-CallToolResult added = await CallSurl("add_fault", new() { ["fault"] = dropRule, ["close"] = "graceful" });
+CallToolResult added = await CallSurlAsync("add_fault", new() { ["fault"] = dropRule, ["close"] = "graceful" });
 Console.WriteLine($"add_fault: {added.StructuredContent!.Value.GetProperty("fault_id").GetString()}");
 
 // The sender: curl with one retry on any error, or none.
 string[] retryOptions = scenario == "no-retry" ? [] : ["--retry", "1", "--retry-all-errors", "--retry-delay", "1"];
-JsonElement sendRun = await RunCurl([
+JsonElement sendRun = await RunCurlAsync([
     "-s", "-S", "--crlf", "-m", "10",
     "-u", "shop@example.com:shoppass",
     "--mail-from", "shop@example.com",
@@ -55,7 +55,7 @@ string[] replyAndRetries = StandardOutputOf(sendRun).Split(' ');
 Console.WriteLine($"curl exit {sendRun.GetProperty("exitCode").GetInt32()}, reply {replyAndRetries[0]}, retries {replyAndRetries[1]}");
 
 // The count: the UIDs whose Message-ID header is the order's, by an IMAP search through the curl tool.
-JsonElement searchRun = await RunCurl([
+JsonElement searchRun = await RunCurlAsync([
     "-s", "-S",
     "-u", "ann@example.com:annpass",
     "-X", $"UID SEARCH HEADER Message-ID {OrderMessageId}",
@@ -65,7 +65,7 @@ string[] matchingUids = searchReply["* SEARCH".Length..].Split(' ', StringSplitO
 Console.WriteLine($"{OrderMessageId}: UIDs {string.Join(" ", matchingUids)}");
 
 // The deliveries behind them, from the server's events, and the exchange each came from.
-JsonElement storeEvents = await GetEvents(new() { ["kinds"] = new[] { "store_changed" }, ["store"] = "mail" });
+JsonElement storeEvents = await GetEventsAsync(new() { ["kinds"] = new[] { "store_changed" }, ["store"] = "mail" });
 List<string> deliveringExchangeIds = storeEvents.EnumerateArray()
     .Where(storeEvent => storeEvent.GetProperty("change").GetString() == "delivered")
     .Select(storeEvent => storeEvent.GetProperty("exchange_id").GetRawText())
@@ -78,13 +78,13 @@ Console.WriteLine(wasStoredOnce ? "PASS" : $"FAIL: the order was stored {matchin
 
 if (scenario == "tries")
 {
-    await WaitForBothExchangesToEnd();
-    await PrintWhatEachExchangeSentAfterThe354();
+    await WaitForBothExchangesToEndAsync();
+    await PrintWhatEachExchangeSentAfterThe354Async();
 }
 
 return wasStoredOnce ? 0 : 1;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -96,11 +96,11 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // Both exchanges must have ended before their records are read; wait with a bound.
-async Task WaitForBothExchangesToEnd()
+async Task WaitForBothExchangesToEndAsync()
 {
     for (int poll = 0; poll < 100; poll++)
     {
-        JsonElement endedEvents = await GetEvents(new() { ["kinds"] = new[] { "exchange_ended" }, ["scheme"] = "smtp" });
+        JsonElement endedEvents = await GetEventsAsync(new() { ["kinds"] = new[] { "exchange_ended" }, ["scheme"] = "smtp" });
         if (endedEvents.GetArrayLength() >= 2)
         {
             return;
@@ -110,9 +110,9 @@ async Task WaitForBothExchangesToEnd()
     }
 }
 
-async Task PrintWhatEachExchangeSentAfterThe354()
+async Task PrintWhatEachExchangeSentAfterThe354Async()
 {
-    CallToolResult recorded = await CallSurl("get_exchanges", new() { ["scheme"] = "smtp" });
+    CallToolResult recorded = await CallSurlAsync("get_exchanges", new() { ["scheme"] = "smtp" });
     JsonElement exchanges = recorded.StructuredContent!.Value.GetProperty("exchanges");
     foreach (JsonElement exchange in exchanges.EnumerateArray())
     {
@@ -151,7 +151,7 @@ static void PrintSentAfterThe354(JsonElement exchange)
 }
 
 // The curl tool: curl's own arguments; it answers exitCode, standardOutput and standardError as JSON.
-async Task<JsonElement> RunCurl(string[] curlArguments)
+async Task<JsonElement> RunCurlAsync(string[] curlArguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
     string answer = result.Content.OfType<TextContentBlock>().Single().Text;
@@ -161,13 +161,13 @@ async Task<JsonElement> RunCurl(string[] curlArguments)
 static string StandardOutputOf(JsonElement curlRun) =>
     curlRun.GetProperty("standardOutput").GetProperty("content").GetString()!;
 
-async Task<JsonElement> GetEvents(Dictionary<string, object?> query)
+async Task<JsonElement> GetEventsAsync(Dictionary<string, object?> query)
 {
-    CallToolResult result = await CallSurl("get_events", query);
+    CallToolResult result = await CallSurlAsync("get_events", query);
     return result.StructuredContent!.Value.GetProperty("events");
 }
 
-async Task<CallToolResult> CallSurl(string tool, Dictionary<string, object?> arguments)
+async Task<CallToolResult> CallSurlAsync(string tool, Dictionary<string, object?> arguments)
 {
     arguments["server_id"] = serverId;
     return await surl.CallToolAsync(tool, arguments);

@@ -28,37 +28,37 @@ await server.Zones.AddZoneAsync("example.test", """
     www IN A   192.0.2.1
     """);
 SurlSnapshot baseline = await server.SnapshotAsync();
-string baselineView = await DescribeWhatATestSees();
+string baselineView = await DescribeWhatATestSeesAsync();
 Console.WriteLine($"baseline: {baselineView}");
 
 // A test that needs more names adds a zone of its own under the class's domain.
-await AddBetaZone("192.0.2.30");
-Console.WriteLine($"test 1: {await DescribeWhatATestSees()}");
+await AddBetaZoneAsync("192.0.2.30");
+Console.WriteLine($"test 1: {await DescribeWhatATestSeesAsync()}");
 
 switch (scenario)
 {
     case "no-restore":
-        Console.WriteLine($"test 2 finds the baseline: {await FindsBaseline()}");
+        Console.WriteLine($"test 2 finds the baseline: {await FindsBaselineAsync()}");
         return 1;
     case "reset":
         await server.ResetAsync();
-        Console.WriteLine($"after ResetAsync: {await DescribeWhatATestSees()}");
+        Console.WriteLine($"after ResetAsync: {await DescribeWhatATestSeesAsync()}");
         return 1;
     case "twice":
         await server.RestoreAsync(baseline);
-        Console.WriteLine($"test 2 finds the baseline: {await FindsBaseline()}");
-        await AddBetaZone("192.0.2.31");
+        Console.WriteLine($"test 2 finds the baseline: {await FindsBaselineAsync()}");
+        await AddBetaZoneAsync("192.0.2.31");
         await server.RestoreAsync(baseline);
-        Console.WriteLine($"test 3 finds the baseline: {await FindsBaseline()}");
+        Console.WriteLine($"test 3 finds the baseline: {await FindsBaselineAsync()}");
         return 0;
     default:
         await server.RestoreAsync(baseline);
-        Console.WriteLine($"after RestoreAsync: {await DescribeWhatATestSees()}");
-        Console.WriteLine($"test 2 finds the baseline: {await FindsBaseline()}");
+        Console.WriteLine($"after RestoreAsync: {await DescribeWhatATestSeesAsync()}");
+        Console.WriteLine($"test 2 finds the baseline: {await FindsBaselineAsync()}");
         return 0;
 }
 
-async Task AddBetaZone(string address)
+async Task AddBetaZoneAsync(string address)
 {
     await server.Zones.AddZoneAsync("beta.example.test", $"""
         $ORIGIN beta.example.test.
@@ -69,24 +69,24 @@ async Task AddBetaZone(string address)
         """);
 }
 
-async Task<bool> FindsBaseline()
+async Task<bool> FindsBaselineAsync()
 {
-    string currentView = await DescribeWhatATestSees();
+    string currentView = await DescribeWhatATestSeesAsync();
     return currentView == baselineView;
 }
 
 // What a test sees: the zones held and two names, one from the class's zone and one a test adds.
-async Task<string> DescribeWhatATestSees()
+async Task<string> DescribeWhatATestSeesAsync()
 {
     IEnumerable<string> zones = await server.Zones.ListAsync();
-    string classZoneAnswer = await LookUp("api.example.test");
-    string testZoneAnswer = await LookUp("api.beta.example.test");
+    string classZoneAnswer = await LookUpAsync("api.example.test");
+    string testZoneAnswer = await LookUpAsync("api.beta.example.test");
     return $"zones [{string.Join(" ", zones)}], api.example.test {classZoneAnswer}, "
         + $"api.beta.example.test {testZoneAnswer}";
 }
 
 // One A lookup over UDP: the status from the header line and the address from the answer line, if any.
-async Task<string> LookUp(string name)
+async Task<string> LookUpAsync(string name)
 {
     var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{name}?type=A");
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);

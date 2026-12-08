@@ -25,92 +25,92 @@ Directory.CreateDirectory(stateFolder);
 
 try
 {
-    await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-    await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+    await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+    await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
     string serverId = "";
     string baseUrl = "";
     long lastSequence = 0;
-    await StartServer(shouldKeepQueuesFirstTime);
+    await StartServerAsync(shouldKeepQueuesFirstTime);
 
     // Three jobs and one scratch message are queued, then the worker takes job-1.
     foreach (string job in new[] { "job-1", "job-2", "job-3" })
     {
-        await Send("jobs", job);
+        await SendAsync("jobs", job);
     }
 
-    await Send("scratch", "tmp");
-    Console.WriteLine($"worker took: {await Take("jobs")}");
+    await SendAsync("scratch", "tmp");
+    Console.WriteLine($"worker took: {await TakeAsync("jobs")}");
 
     switch (scenario)
     {
         case "disk":
-            await PrintStateFilesWhileRunningAndStopped();
+            await PrintStateFilesWhileRunningAndStoppedAsync();
             break;
         case "memory":
-            await CountJobsAcrossARestartWithoutADirectory();
+            await CountJobsAcrossARestartWithoutADirectoryAsync();
             break;
         default:
-            await TakeJobsAcrossRestarts();
+            await TakeJobsAcrossRestartsAsync();
             break;
     }
 
     return 0;
 
-    async Task PrintStateFilesWhileRunningAndStopped()
+    async Task PrintStateFilesWhileRunningAndStoppedAsync()
     {
         Console.WriteLine($"running: lock {IsStateFileThere("lock")}, index {IsStateFileThere("bus", "queues", "index")}");
-        await StopServer();
+        await StopServerAsync();
         Console.WriteLine($"stopped: lock {IsStateFileThere("lock")}, index {IsStateFileThere("bus", "queues", "index")}");
     }
 
-    async Task CountJobsAcrossARestartWithoutADirectory()
+    async Task CountJobsAcrossARestartWithoutADirectoryAsync()
     {
-        Console.WriteLine($"while it runs, jobs holds {await CountReady("jobs")}");
-        await Restart(shouldKeepQueues: false);
-        Console.WriteLine($"after a restart, jobs holds {await CountReady("jobs")}");
-        await StopServer();
+        Console.WriteLine($"while it runs, jobs holds {await CountReadyAsync("jobs")}");
+        await RestartAsync(shouldKeepQueues: false);
+        Console.WriteLine($"after a restart, jobs holds {await CountReadyAsync("jobs")}");
+        await StopServerAsync();
     }
 
     // The restart: stop the server, start another on the same folder.
-    async Task TakeJobsAcrossRestarts()
+    async Task TakeJobsAcrossRestartsAsync()
     {
-        await Restart(shouldKeepQueues: true);
-        Console.WriteLine($"after the restart: {await Take("jobs")}");
+        await RestartAsync(shouldKeepQueues: true);
+        Console.WriteLine($"after the restart: {await TakeAsync("jobs")}");
         if (scenario == "scratch")
         {
-            Console.WriteLine($"scratch after the restart: [{await Take("scratch")}]");
+            Console.WriteLine($"scratch after the restart: [{await TakeAsync("scratch")}]");
         }
 
         if (scenario == "twice")
         {
-            await QueueAJobAndRestartTwice();
+            await QueueAJobAndRestartTwiceAsync();
         }
 
-        await StopServer();
+        await StopServerAsync();
     }
 
-    async Task QueueAJobAndRestartTwice()
+    async Task QueueAJobAndRestartTwiceAsync()
     {
-        await Send("jobs", "job-4");
-        await Restart(shouldKeepQueues: true);
-        string firstJob = await Take("jobs");
-        string secondJob = await Take("jobs");
+        await SendAsync("jobs", "job-4");
+        await RestartAsync(shouldKeepQueues: true);
+        string firstJob = await TakeAsync("jobs");
+        string secondJob = await TakeAsync("jobs");
         Console.WriteLine($"after the second restart: {firstJob} then {secondJob}");
-        await Restart(shouldKeepQueues: true);
-        Console.WriteLine($"after the third restart: [{await Take("jobs")}]");
+        await RestartAsync(shouldKeepQueues: true);
+        Console.WriteLine($"after the third restart: [{await TakeAsync("jobs")}]");
     }
 
     bool IsStateFileThere(params string[] pathParts) => File.Exists(Path.Combine([stateFolder, ".surl", .. pathParts]));
 
-    async Task Restart(bool shouldKeepQueues)
+    async Task RestartAsync(bool shouldKeepQueues)
     {
-        await StopServer();
-        await StartServer(shouldKeepQueues);
+        await StopServerAsync();
+        await StartServerAsync(shouldKeepQueues);
     }
 
     // The same options every time; --directory is what is kept. jobs is durable, scratch is not.
-    async Task StartServer(bool shouldKeepQueues)
+    async Task StartServerAsync(bool shouldKeepQueues)
     {
         var serverArguments = new List<string> { "--allow-anonymous", "--queue", "jobs;durable", "--queue", "scratch" };
         if (shouldKeepQueues)
@@ -129,14 +129,14 @@ try
         baseUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
     }
 
-    Task StopServer() =>
+    Task StopServerAsync() =>
         surl.CallToolAsync("stop_server", new Dictionary<string, object?> { ["server_id"] = serverId }).AsTask();
 
     // AMQP 0-9-1 names the virtual host first; %2F is the virtual host /.
     string QueueUrl(string queue) => $"{baseUrl}%2F/{queue}";
 
     // curl-mcp's curl tool: -d sends to the queue, no -d takes one message.
-    async Task<string> RunCurl(params string[] curlArguments)
+    async Task<string> RunCurlAsync(params string[] curlArguments)
     {
         string[] quietArguments = ["-sS", .. curlArguments];
         CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = quietArguments });
@@ -145,20 +145,20 @@ try
         return answer.RootElement.GetProperty("standardOutput").GetProperty("content").GetString()!;
     }
 
-    Task<string> Take(string queue) => RunCurl(QueueUrl(queue));
+    Task<string> TakeAsync(string queue) => RunCurlAsync(QueueUrl(queue));
 
-    async Task Send(string queue, string text)
+    async Task SendAsync(string queue, string text)
     {
-        await RunCurl("-d", text, QueueUrl(queue));
-        await WaitUntilEnqueued();
+        await RunCurlAsync("-d", text, QueueUrl(queue));
+        await WaitUntilEnqueuedAsync();
     }
 
     // A send is asynchronous: wait, with a bound, for the bus to report the message on the queue.
-    async Task WaitUntilEnqueued()
+    async Task WaitUntilEnqueuedAsync()
     {
         for (int attempt = 0; attempt < 10; attempt++)
         {
-            JsonElement busChange = await WaitForNextBusChange();
+            JsonElement busChange = await WaitForNextBusChangeAsync();
             lastSequence = busChange.GetProperty("sequence").GetInt64();
             bool isEnqueued = busChange.GetProperty("change").GetString() == "enqueued";
             if (isEnqueued)
@@ -170,7 +170,7 @@ try
         throw new TimeoutException("no enqueued event");
     }
 
-    async Task<JsonElement> WaitForNextBusChange()
+    async Task<JsonElement> WaitForNextBusChangeAsync()
     {
         CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
         {
@@ -190,7 +190,7 @@ try
     }
 
     // browse_queue counts what is ready without taking anything.
-    async Task<int> CountReady(string queue)
+    async Task<int> CountReadyAsync(string queue)
     {
         CallToolResult browsed = await surl.CallToolAsync("browse_queue", new Dictionary<string, object?>
         {
@@ -205,7 +205,7 @@ finally
     Directory.Delete(stateFolder, true);
 }
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {

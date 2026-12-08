@@ -22,55 +22,55 @@ bool isAfterTheMove = step.StartsWith("after");
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 if (step == "no-certificate")
 {
-    await ReportStartWithoutCertificate();
+    await ReportStartWithoutCertificateAsync();
     return 0;
 }
 
 // During the move: the same file over plain HTTP and HTTPS, with the certificate setup: made.
-JsonElement server = await StartServer("http://127.0.0.1:0", "https://127.0.0.1:0");
+JsonElement server = await StartServerAsync("http://127.0.0.1:0", "https://127.0.0.1:0");
 string plainUrl = BoundUrl(server, 0) + "hello.txt";
 string secureUrl = BoundUrl(server, 1) + "hello.txt";
 
 if (isAfterTheMove)
 {
-    server = await RestartOnHttpsAlone();
+    server = await RestartOnHttpsAloneAsync();
 }
 
 switch (step)
 {
     case "moved" or "after":
-        await FetchWithMovedClient(secureUrl);
+        await FetchWithMovedClientAsync(secureUrl);
         break;
     case "unmoved" or "after-plain":
-        await FetchWithUnmovedClient(plainUrl);
+        await FetchWithUnmovedClientAsync(plainUrl);
         break;
     case "guard":
-        await FetchWithMovedClient(plainUrl);
+        await FetchWithMovedClientAsync(plainUrl);
         break;
     case "untrusted":
-        await RunCurlAndReport("client without the CA certificate, https", "-sS", "--proto", "=https", secureUrl);
+        await RunCurlAndReportAsync("client without the CA certificate, https", "-sS", "--proto", "=https", secureUrl);
         break;
     case "record":
-        await FetchWithMovedClient(secureUrl);
-        await FetchWithUnmovedClient(plainUrl);
-        await FetchWithMovedClient(plainUrl);
-        await ReportRecord();
+        await FetchWithMovedClientAsync(secureUrl);
+        await FetchWithUnmovedClientAsync(plainUrl);
+        await FetchWithMovedClientAsync(plainUrl);
+        await ReportRecordAsync();
         break;
     case "after-record":
-        await FetchWithMovedClient(secureUrl);
-        await FetchWithUnmovedClient(plainUrl);
-        await ReportRecord();
+        await FetchWithMovedClientAsync(secureUrl);
+        await FetchWithUnmovedClientAsync(plainUrl);
+        await ReportRecordAsync();
         break;
 }
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -82,7 +82,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // An https listen URL with no certificate: start_server answers why it would not start.
-async Task ReportStartWithoutCertificate()
+async Task ReportStartWithoutCertificateAsync()
 {
     CallToolResult refused = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
     {
@@ -94,7 +94,7 @@ async Task ReportStartWithoutCertificate()
     Console.WriteLine($"tool error: {(isToolError ? "yes" : "no")}");
 }
 
-async Task<JsonElement> StartServer(params string[] listenUrls)
+async Task<JsonElement> StartServerAsync(params string[] listenUrls)
 {
     CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
     {
@@ -111,7 +111,7 @@ static string BoundUrl(JsonElement startedServer, int index) =>
 static string SchemeOf(string url) => url.Split(':')[0];
 
 // After the move: stop the server and start it again on its HTTPS address alone.
-async Task<JsonElement> RestartOnHttpsAlone()
+async Task<JsonElement> RestartOnHttpsAloneAsync()
 {
     CallToolResult stopped = await surl.CallToolAsync("stop_server", new Dictionary<string, object?>
     {
@@ -119,7 +119,7 @@ async Task<JsonElement> RestartOnHttpsAlone()
     });
     Console.WriteLine($"stopped: {stopped.StructuredContent!.Value.GetProperty("exit_code_name")}");
 
-    JsonElement restarted = await StartServer(BoundUrl(server, 1));
+    JsonElement restarted = await StartServerAsync(BoundUrl(server, 1));
     IEnumerable<string> schemes = restarted
         .GetProperty("bound_urls")
         .EnumerateArray()
@@ -129,11 +129,11 @@ async Task<JsonElement> RestartOnHttpsAlone()
 }
 
 // The moved client: the curl tool with --proto =https, trusting the test certificate with --cacert.
-Task FetchWithMovedClient(string url) =>
-    RunCurlAndReport($"moved client, {SchemeOf(url)}", "-sS", "--proto", "=https", "--cacert", "server.pem", url);
+Task FetchWithMovedClientAsync(string url) =>
+    RunCurlAndReportAsync($"moved client, {SchemeOf(url)}", "-sS", "--proto", "=https", "--cacert", "server.pem", url);
 
 // What curl printed: the page when it succeeded, else the first line of its error.
-async Task RunCurlAndReport(string clientDescription, params string[] curlArguments)
+async Task RunCurlAndReportAsync(string clientDescription, params string[] curlArguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
     string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
@@ -148,7 +148,7 @@ async Task RunCurlAndReport(string clientDescription, params string[] curlArgume
 }
 
 // A client not yet moved: transfer, which takes any scheme.
-async Task FetchWithUnmovedClient(string url)
+async Task FetchWithUnmovedClientAsync(string url)
 {
     CallToolResult result = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = url });
     string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
@@ -165,13 +165,13 @@ async Task FetchWithUnmovedClient(string url)
 }
 
 // The record: the scheme of every exchange, and those that came in over plain http.
-async Task ReportRecord()
+async Task ReportRecordAsync()
 {
-    Console.WriteLine($"exchanges: {await ListRecordedSchemes(onlyScheme: null)}");
-    Console.WriteLine($"exchanges over http: {await ListRecordedSchemes(onlyScheme: "http")}");
+    Console.WriteLine($"exchanges: {await ListRecordedSchemesAsync(onlyScheme: null)}");
+    Console.WriteLine($"exchanges over http: {await ListRecordedSchemesAsync(onlyScheme: "http")}");
 }
 
-async Task<string> ListRecordedSchemes(string? onlyScheme)
+async Task<string> ListRecordedSchemesAsync(string? onlyScheme)
 {
     var query = new Dictionary<string, object?> { ["server_id"] = server.GetProperty("server_id").GetString() };
     if (onlyScheme is not null)

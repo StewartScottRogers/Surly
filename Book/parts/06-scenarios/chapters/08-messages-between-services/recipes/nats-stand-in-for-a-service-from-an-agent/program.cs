@@ -20,8 +20,8 @@ bool isSilentStandIn = scenario == "silent";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
@@ -34,20 +34,20 @@ string natsUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 
 if (scenario == "none")
 {
-    CurlRun unanswered = await RunCurl("-sS", "-m", "10", "-d", "sku=A1", $"{natsUrl}prices.get?request");
+    CurlRun unanswered = await RunCurlAsync("-sS", "-m", "10", "-d", "sku=A1", $"{natsUrl}prices.get?request");
     Console.WriteLine($"app: exit {unanswered.ExitCode}, {unanswered.Errors}");
     return 0;
 }
 
 // The listening side: a subscriber to prices.get that ends after one message. The call runs while the agent
 // goes on; the server's record shows its SUB once the server has it.
-Task<CurlRun> subscriber = RunCurl("-sS", "-m", "20", $"{natsUrl}prices.get?count=1");
-await FindInServerRecord("received", @"SUB prices\.get 1\r\n");
+Task<CurlRun> subscriber = RunCurlAsync("-sS", "-m", "20", $"{natsUrl}prices.get?count=1");
+await FindInServerRecordAsync("received", @"SUB prices\.get 1\r\n");
 
 // The app: a request with a reply subject of curl's own, which waits for one reply.
 string appTimeoutSeconds = isSilentStandIn ? "3" : "10";
-Task<CurlRun> app = RunCurl("-sS", "-m", appTimeoutSeconds, "-d", "sku=A1", $"{natsUrl}prices.get?request");
-Match appRequest = await FindInServerRecord("received", @"PUB prices\.get (_INBOX\.[0-9a-f]+) 6\r\n");
+Task<CurlRun> app = RunCurlAsync("-sS", "-m", appTimeoutSeconds, "-d", "sku=A1", $"{natsUrl}prices.get?request");
+Match appRequest = await FindInServerRecordAsync("received", @"PUB prices\.get (_INBOX\.[0-9a-f]+) 6\r\n");
 string replySubject = appRequest.Groups[1].Value;
 CurlRun subscriberRun = await subscriber;
 string whatTheAppAsked = subscriberRun.Output.TrimEnd();
@@ -75,13 +75,13 @@ Console.WriteLine($"reply subject: {replySubject}");
 // The server's record of both sides: the app's PUB it received, and the reply it sent the app as a MSG on the inbox.
 Console.WriteLine($"server record, the app's request: {appRequest.Value.TrimEnd()}");
 string replyPattern = Regex.Escape($"MSG {replySubject} ") + @"\d+ 10\r\nprice=9\.99\r\n";
-Match replyToApp = await FindInServerRecord("sent", replyPattern);
+Match replyToApp = await FindInServerRecordAsync("sent", replyPattern);
 string replyHeader = replyToApp.Value.Split('\r')[0];
 Console.WriteLine($"server record, the reply sent to the app: {replyHeader}");
 return 0;
 
 // curl-mcp's curl tool runs curl with the arguments given; its answer is text, as JSON.
-async Task<CurlRun> RunCurl(params string[] curlArguments)
+async Task<CurlRun> RunCurlAsync(params string[] curlArguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
     string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
@@ -94,12 +94,12 @@ async Task<CurlRun> RunCurl(params string[] curlArguments)
 
 // The server's record: get_exchanges gives what each client sent (received) and what the server sent it (sent),
 // chunk by chunk. It is written as the server works, so look for the pattern every 100 ms, for at most 10 s.
-async Task<Match> FindInServerRecord(string direction, string pattern)
+async Task<Match> FindInServerRecordAsync(string direction, string pattern)
 {
     Stopwatch waited = Stopwatch.StartNew();
     while (waited.Elapsed.TotalSeconds < 10)
     {
-        Match? found = await SearchServerRecordOnce(direction, pattern);
+        Match? found = await SearchServerRecordOnceAsync(direction, pattern);
         if (found is not null)
         {
             return found;
@@ -111,7 +111,7 @@ async Task<Match> FindInServerRecord(string direction, string pattern)
     throw new TimeoutException($"the server's record held no {direction} {pattern} after 10 s");
 }
 
-async Task<Match?> SearchServerRecordOnce(string direction, string pattern)
+async Task<Match?> SearchServerRecordOnceAsync(string direction, string pattern)
 {
     CallToolResult record = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
     {
@@ -152,7 +152,7 @@ static string DecodeChunk(JsonElement chunk)
     return Encoding.UTF8.GetString(Convert.FromBase64String(data));
 }
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {

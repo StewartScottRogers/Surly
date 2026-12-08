@@ -34,13 +34,13 @@ await using CurlClient directClient = CurlClient.Create();
 
 if (scenario == "proxied")
 {
-    await Fetch(clientThroughProxy, "hello.txt");
-    await Fetch(clientThroughProxy, "prices.json");
+    await FetchAsync(clientThroughProxy, "hello.txt");
+    await FetchAsync(clientThroughProxy, "prices.json");
 }
 else
 {
-    await Fetch(clientThroughProxy, "hello.txt");
-    await Fetch(directClient, "hello.txt");
+    await FetchAsync(clientThroughProxy, "hello.txt");
+    await FetchAsync(directClient, "hello.txt");
 }
 
 int requestsForwardedByProxy = RequestHeadsReceivedBy(proxy)
@@ -55,7 +55,7 @@ Console.WriteLine($"origin: {headsViaProxy} via the proxy, {headsDirect} direct"
 bool didEveryRequestUseProxy = headsDirect == 0;
 return didEveryRequestUseProxy ? 0 : 1;
 
-async Task Fetch(CurlClient client, string path)
+async Task FetchAsync(CurlClient client, string path)
 {
     var request = new CurlRequest(HttpMethod.Get, $"{origin}{path}");
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);

@@ -38,28 +38,28 @@ string slowEchoRequest = """{"message":"x","delayMilliseconds":3000}""";
 // The first Curl.Api request in a process pays a one-time set-up of about four seconds; make it before any timing.
 await using (CurlClient warmUpClient = CurlClient.Create())
 {
-    await Call(warmUpClient, "Echo", """{"message":"warm-up"}""", noExtraHeaders);
+    await CallAsync(warmUpClient, "Echo", """{"message":"warm-up"}""", noExtraHeaders);
 }
 
 switch (mode)
 {
     case "gives-up":
-        await PrintTheAttempt(1, "Echo", slowEchoRequest, noExtraHeaders, shouldRemoveTheTimeoutHeader: true);
+        await PrintTheAttemptAsync(1, "Echo", slowEchoRequest, noExtraHeaders, shouldRemoveTheTimeoutHeader: true);
         break;
     case "within-limit":
-        await PrintTheAttempt(10, "Echo", """{"message":"x","delayMilliseconds":200}""", noExtraHeaders);
+        await PrintTheAttemptAsync(10, "Echo", """{"message":"x","delayMilliseconds":200}""", noExtraHeaders);
         break;
     case "how-long":
-        await TimeTheWait();
+        await TimeTheWaitAsync();
         break;
     case "server-deadline":
-        await PrintTheAttempt(10, "Echo", slowEchoRequest, [new("grpc-timeout", "300m")]);
+        await PrintTheAttemptAsync(10, "Echo", slowEchoRequest, [new("grpc-timeout", "300m")]);
         break;
     case "stream-deadline":
-        await PrintTheAttempt(10, "Expand", """{"message":"s","count":10,"delayMilliseconds":300}""", [new("grpc-timeout", "1S")]);
+        await PrintTheAttemptAsync(10, "Expand", """{"message":"s","count":10,"delayMilliseconds":300}""", [new("grpc-timeout", "1S")]);
         break;
     case "header":
-        await CheckWhetherTheLimitReachesTheServer();
+        await CheckWhetherTheLimitReachesTheServerAsync();
         break;
     default:
         Console.Error.WriteLine($"unknown mode {mode}");
@@ -75,17 +75,17 @@ static CurlClient ClientWithALimitOf(int seconds)
     return CurlClient.Create(options);
 }
 
-async Task PrintTheAttempt(int limitInSeconds, string method, string json, KeyValuePair<string, string>[] headers, bool shouldRemoveTheTimeoutHeader = false)
+async Task PrintTheAttemptAsync(int limitInSeconds, string method, string json, KeyValuePair<string, string>[] headers, bool shouldRemoveTheTimeoutHeader = false)
 {
     await using CurlClient client = ClientWithALimitOf(limitInSeconds);
-    Console.WriteLine(await Attempt(client, method, json, headers, shouldRemoveTheTimeoutHeader));
+    Console.WriteLine(await AttemptAsync(client, method, json, headers, shouldRemoveTheTimeoutHeader));
 }
 
-async Task TimeTheWait()
+async Task TimeTheWaitAsync()
 {
     await using CurlClient client = ClientWithALimitOf(1);
     Stopwatch clock = Stopwatch.StartNew();
-    await Attempt(client, "Echo", slowEchoRequest, noExtraHeaders, shouldRemoveTheTimeoutHeader: true);
+    await AttemptAsync(client, "Echo", slowEchoRequest, noExtraHeaders, shouldRemoveTheTimeoutHeader: true);
     double secondsWaited = clock.Elapsed.TotalSeconds;
     bool endedAtTheLimit = secondsWaited is >= 1 and < 3;
     if (endedAtTheLimit)
@@ -97,12 +97,12 @@ async Task TimeTheWait()
     Console.WriteLine($"waited {secondsWaited:F1} s");
 }
 
-async Task CheckWhetherTheLimitReachesTheServer()
+async Task CheckWhetherTheLimitReachesTheServerAsync()
 {
     await using CurlClient client = ClientWithALimitOf(5);
-    await Call(client, "Echo", """{"message":"x"}""", noExtraHeaders);
+    await CallAsync(client, "Echo", """{"message":"x"}""", noExtraHeaders);
     Console.WriteLine($"after a call with the limit: {CountLogLinesNamingGrpcTimeout()} lines name grpc-timeout");
-    await Call(client, "Echo", """{"message":"x"}""", noExtraHeaders, shouldRemoveTheTimeoutHeader: true);
+    await CallAsync(client, "Echo", """{"message":"x"}""", noExtraHeaders, shouldRemoveTheTimeoutHeader: true);
     Console.WriteLine($"after a call with the header removed: {CountLogLinesNamingGrpcTimeout()} lines name grpc-timeout");
 }
 
@@ -114,7 +114,7 @@ int CountLogLinesNamingGrpcTimeout() =>
         .Count(line => line.Contains("metadata: grpc-timeout"));
 
 // One call: a POST of the request as JSON, the reply read to the end.
-async Task<string> Call(CurlClient client, string method, string json, KeyValuePair<string, string>[] headers, bool shouldRemoveTheTimeoutHeader = false)
+async Task<string> CallAsync(CurlClient client, string method, string json, KeyValuePair<string, string>[] headers, bool shouldRemoveTheTimeoutHeader = false)
 {
     string[] removedHeaders = shouldRemoveTheTimeoutHeader ? ["grpc-timeout"] : [];
     var request = new CurlRequest(HttpMethod.Post, echoServiceUrl + method)
@@ -131,11 +131,11 @@ async Task<string> Call(CurlClient client, string method, string json, KeyValueP
 }
 
 // The same call, with what a failure looks like: the code and name curl would exit with, and its message.
-async Task<string> Attempt(CurlClient client, string method, string json, KeyValuePair<string, string>[] headers, bool shouldRemoveTheTimeoutHeader = false)
+async Task<string> AttemptAsync(CurlClient client, string method, string json, KeyValuePair<string, string>[] headers, bool shouldRemoveTheTimeoutHeader = false)
 {
     try
     {
-        return await Call(client, method, json, headers, shouldRemoveTheTimeoutHeader);
+        return await CallAsync(client, method, json, headers, shouldRemoveTheTimeoutHeader);
     }
     catch (CurlException failure)
     {

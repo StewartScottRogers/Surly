@@ -20,8 +20,8 @@ string chosenCase = args.Length > 0 ? args[0] : "retry";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // The image: 200,000 bytes that repeat from run to run. In the folder, what a download cut off at
 // 65,536 bytes leaves behind.
@@ -53,20 +53,20 @@ CallToolResult addedFault = await surl.CallToolAsync("add_fault", new Dictionary
 Console.WriteLine($"fault: {addedFault.StructuredContent!.Value.GetProperty("fault_id").GetString()}");
 
 // curl-mcp: -C - resumes from the end of image.iso; -w prints the retries and the bytes this call fetched.
-await ResumeTheDownload();
+await ResumeTheDownloadAsync();
 
 // surl-mcp: the copy against the server's file, and every REST the server was sent.
-await PrintHowTheCopyCompares();
+await PrintHowTheCopyComparesAsync();
 
-await WaitForExchangesToEnd();
-List<string> restCommands = await ReadRestCommandsTheServerReceived();
+await WaitForExchangesToEndAsync();
+List<string> restCommands = await ReadRestCommandsTheServerReceivedAsync();
 Console.WriteLine($"server was sent: {string.Join(", ", restCommands)}");
 
 // surl-mcp: every time the rule acted.
-await PrintAppliedFaults();
+await PrintAppliedFaultsAsync();
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -87,25 +87,25 @@ static byte[] ChooseStartingCopy(string caseName, byte[] image)
     };
 }
 
-async Task ResumeTheDownload()
+async Task ResumeTheDownloadAsync()
 {
     if (chosenCase == "by-hand")
     {
-        await Fetch([]);
-        await Fetch([]);
+        await FetchAsync([]);
+        await FetchAsync([]);
         return;
     }
 
     if (chosenCase is "whole" or "longer")
     {
-        await Fetch([]);
+        await FetchAsync([]);
         return;
     }
 
-    await Fetch(["--retry", "1", "--retry-all-errors"]);
+    await FetchAsync(["--retry", "1", "--retry-all-errors"]);
 }
 
-async Task Fetch(string[] extraArguments)
+async Task FetchAsync(string[] extraArguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
@@ -123,7 +123,7 @@ async Task Fetch(string[] extraArguments)
     Console.WriteLine($"copy: {new FileInfo(CopyName).Length} bytes");
 }
 
-async Task PrintHowTheCopyCompares()
+async Task PrintHowTheCopyComparesAsync()
 {
     CallToolResult read = await surl.CallToolAsync("read_file", new Dictionary<string, object?>
     {
@@ -138,7 +138,7 @@ async Task PrintHowTheCopyCompares()
     Console.WriteLine($"image.iso: {copy.Length} bytes, {comparison}");
 }
 
-async Task<List<string>> ReadRestCommandsTheServerReceived()
+async Task<List<string>> ReadRestCommandsTheServerReceivedAsync()
 {
     CallToolResult exchanges = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = serverId });
     return exchanges.StructuredContent!.Value.GetProperty("exchanges")
@@ -161,7 +161,7 @@ static string ReadChunkData(JsonElement chunk)
     return data.GetString() ?? "";
 }
 
-async Task PrintAppliedFaults()
+async Task PrintAppliedFaultsAsync()
 {
     CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
@@ -179,12 +179,12 @@ async Task PrintAppliedFaults()
 
 // The server records an exchange's end a moment after its client is done: ask again until every
 // exchange it started has ended, for at most 10 s, before reading what it recorded.
-async Task WaitForExchangesToEnd()
+async Task WaitForExchangesToEndAsync()
 {
     Stopwatch waited = Stopwatch.StartNew();
     while (waited.Elapsed.TotalSeconds < 10)
     {
-        if (await CountExchangesStillOpen() == 0)
+        if (await CountExchangesStillOpenAsync() == 0)
         {
             return;
         }
@@ -193,7 +193,7 @@ async Task WaitForExchangesToEnd()
     }
 }
 
-async Task<int> CountExchangesStillOpen()
+async Task<int> CountExchangesStillOpenAsync()
 {
     CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {

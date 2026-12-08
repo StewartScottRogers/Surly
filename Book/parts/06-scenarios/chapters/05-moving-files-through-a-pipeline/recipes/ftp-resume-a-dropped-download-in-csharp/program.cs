@@ -47,7 +47,7 @@ File.WriteAllBytes(LocalCopy, ChooseStartingCopy(chosenCase, image));
 await using CurlClient client = CurlClient.Create();
 for (int attempt = 1; attempt <= MostTries; attempt++)
 {
-    bool isWorthAnotherTry = await TryToResume(attempt);
+    bool isWorthAnotherTry = await TryToResumeAsync(attempt);
     if (!isWorthAnotherTry)
     {
         break;
@@ -76,12 +76,12 @@ static byte[] ChooseStartingCopy(string caseName, byte[] image)
 }
 
 // Answers whether the attempt ended in a dropped connection that another try could get past.
-async Task<bool> TryToResume(int attempt)
+async Task<bool> TryToResumeAsync(int attempt)
 {
     long bytesAlreadyOnDisk = new FileInfo(LocalCopy).Length;
     try
     {
-        await DownloadTheRest(bytesAlreadyOnDisk);
+        await DownloadTheRestAsync(bytesAlreadyOnDisk);
         long bytesFetched = new FileInfo(LocalCopy).Length - bytesAlreadyOnDisk;
         Console.WriteLine($"try {attempt}: from {bytesAlreadyOnDisk}: {bytesFetched} bytes");
         return false;
@@ -94,7 +94,7 @@ async Task<bool> TryToResume(int attempt)
     }
 }
 
-async Task DownloadTheRest(long bytesAlreadyOnDisk)
+async Task DownloadTheRestAsync(long bytesAlreadyOnDisk)
 {
     // REST asks the server to start after the bytes we have; it is sent after TYPE, just before RETR.
     // IgnoreContentLength stops the client checking the bytes against SIZE, which is the whole file's.

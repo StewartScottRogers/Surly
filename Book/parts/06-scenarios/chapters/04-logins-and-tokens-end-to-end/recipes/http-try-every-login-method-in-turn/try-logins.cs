@@ -18,8 +18,8 @@ string password = args.Length > 1 ? args[1] : "s3cret";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // The server: one password account, app, and one Bearer token (the empty user name), plus the
 // options this run is about.
@@ -47,15 +47,15 @@ string serverId = startedServer.GetProperty("server_id").GetString()!;
 string reportUrl = startedServer.GetProperty("bound_urls")[0].GetString()! + "report.txt";
 long lastEndedExchange = 0;
 
-await PrintWhatNoLoginIsOffered();
-await TryEachLoginMethod();
-await PrintRecordedLogins();
+await PrintWhatNoLoginIsOfferedAsync();
+await TryEachLoginMethodAsync();
+await PrintRecordedLoginsAsync();
 return 0;
 
 // What a request with no login is offered: the schemes of its WWW-Authenticate headers.
-async Task PrintWhatNoLoginIsOffered()
+async Task PrintWhatNoLoginIsOfferedAsync()
 {
-    string headers = await Curl("-s", "-D", "-", "-o", "body.out", reportUrl);
+    string headers = await CurlAsync("-s", "-D", "-", "-o", "body.out", reportUrl);
     string[] headerLines = headers.Split('\n');
     string status = headerLines[0].Split(' ')[1];
     string[] offeredSchemes = headerLines
@@ -67,7 +67,7 @@ async Task PrintWhatNoLoginIsOffered()
 }
 
 // Each method in turn, one curl call each: the status it got.
-async Task TryEachLoginMethod()
+async Task TryEachLoginMethodAsync()
 {
     var loginMethods = new (string Name, string[] LoginArguments)[]
     {
@@ -78,7 +78,7 @@ async Task TryEachLoginMethod()
     var usableMethods = new List<string>();
     foreach ((string name, string[] loginArguments) in loginMethods)
     {
-        string status = await Curl([.. loginArguments, "-s", "-o", "body.out", "-w", "%{http_code}", reportUrl]);
+        string status = await CurlAsync([.. loginArguments, "-s", "-o", "body.out", "-w", "%{http_code}", reportUrl]);
         Console.WriteLine($"{name}: {status}");
         if (status == "200")
         {
@@ -90,7 +90,7 @@ async Task TryEachLoginMethod()
 }
 
 // What the server judged, read once every exchange has ended: logins checked, refused or accepted.
-async Task PrintRecordedLogins()
+async Task PrintRecordedLoginsAsync()
 {
     CallToolResult recorded = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
@@ -105,7 +105,7 @@ async Task PrintRecordedLogins()
     }
 }
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -118,7 +118,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 
 // curl-mcp's curl tool, trusting server.pem: its standard output. Then wait, at most 10 seconds,
 // for the server to end the exchange, so the record is complete before anyone reads it.
-async Task<string> Curl(params string[] requestArguments)
+async Task<string> CurlAsync(params string[] requestArguments)
 {
     string[] curlArguments = ["--cacert", "server.pem", "--max-time", "10", .. requestArguments];
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
@@ -128,13 +128,13 @@ async Task<string> Curl(params string[] requestArguments)
     using JsonDocument answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);
     JsonElement standardOutput = answer.RootElement.GetProperty("standardOutput");
 
-    await WaitForTheExchangeToEnd();
+    await WaitForTheExchangeToEndAsync();
 
     bool hasOutput = standardOutput.ValueKind == JsonValueKind.Object;
     return hasOutput ? standardOutput.GetProperty("content").GetString() ?? "" : "";
 }
 
-async Task WaitForTheExchangeToEnd()
+async Task WaitForTheExchangeToEndAsync()
 {
     CallToolResult ended = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
     {

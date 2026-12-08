@@ -22,8 +22,8 @@ string scenario = args.Length > 0 ? args[0] : "move";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // surl-mcp: one account per client, in surl's own words. Basic over plain HTTP is refused unless
 // --allow-plaintext-auth says otherwise, so the move is the loosened server and "cutover" is not.
@@ -47,27 +47,27 @@ string reportUrl = server.GetProperty("bound_urls")[0].GetString()! + "report.tx
 switch (scenario)
 {
     case "move":
-        await CompareTheTwoClients();
+        await CompareTheTwoClientsAsync();
         break;
     case "challenge":
-        Console.WriteLine($"no login offers: {await ReadOfferedSchemes(reportUrl)}");
+        Console.WriteLine($"no login offers: {await ReadOfferedSchemesAsync(reportUrl)}");
         break;
     case "wrong":
-        Console.WriteLine($"billing, Basic, wrong password: {await FetchStatus("--basic", "-u", "billing:wrong", reportUrl)}");
-        await ReportJudgedLogins();
+        Console.WriteLine($"billing, Basic, wrong password: {await FetchStatusAsync("--basic", "-u", "billing:wrong", reportUrl)}");
+        await ReportJudgedLoginsAsync();
         break;
     case "any":
-        Console.WriteLine($"billing, --anyauth: {await FetchStatus("--anyauth", "-u", BillingLogin, reportUrl)}");
-        await ReportJudgedLogins();
+        Console.WriteLine($"billing, --anyauth: {await FetchStatusAsync("--anyauth", "-u", BillingLogin, reportUrl)}");
+        await ReportJudgedLoginsAsync();
         break;
     case "cutover":
-        await TryEveryClientAfterCutover();
+        await TryEveryClientAfterCutoverAsync();
         break;
 }
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -79,7 +79,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // During the move: surl's warning on start, one client on each method, and what the server recorded.
-async Task CompareTheTwoClients()
+async Task CompareTheTwoClientsAsync()
 {
     string plaintextWarning = server
         .GetProperty("log_lines")
@@ -87,10 +87,10 @@ async Task CompareTheTwoClients()
         .Select(line => line.GetString()!)
         .First(line => line.Contains("warning"));
     Console.WriteLine(plaintextWarning);
-    Console.WriteLine($"billing, Basic: {await FetchStatus("--basic", "-u", BillingLogin, reportUrl)}");
-    Console.WriteLine($"search, Digest: {await FetchStatus("--digest", "-u", SearchLogin, reportUrl)}");
+    Console.WriteLine($"billing, Basic: {await FetchStatusAsync("--basic", "-u", BillingLogin, reportUrl)}");
+    Console.WriteLine($"search, Digest: {await FetchStatusAsync("--digest", "-u", SearchLogin, reportUrl)}");
 
-    string loginEvents = await ReportJudgedLogins();
+    string loginEvents = await ReportJudgedLoginsAsync();
     Console.WriteLine($"still sending Basic: {string.Join(", ", AccountsAcceptedWith(loginEvents, "Basic"))}");
     Console.WriteLine($"moved to Digest: {string.Join(", ", AccountsAcceptedWith(loginEvents, "Digest"))}");
 
@@ -99,21 +99,21 @@ async Task CompareTheTwoClients()
 }
 
 // After the cutover: every kind of client, then how many Basic logins were judged and arrived.
-async Task TryEveryClientAfterCutover()
+async Task TryEveryClientAfterCutoverAsync()
 {
-    Console.WriteLine($"billing, Basic: {await FetchStatus("--basic", "-u", BillingLogin, reportUrl)}");
-    Console.WriteLine($"billing, Basic, offers: {await ReadOfferedSchemes(reportUrl, "--basic", "-u", BillingLogin)}");
-    Console.WriteLine($"no login offers: {await ReadOfferedSchemes(reportUrl)}");
-    Console.WriteLine($"search, Digest: {await FetchStatus("--digest", "-u", SearchLogin, reportUrl)}");
-    Console.WriteLine($"billing, --anyauth: {await FetchStatus("--anyauth", "-u", BillingLogin, reportUrl)}");
+    Console.WriteLine($"billing, Basic: {await FetchStatusAsync("--basic", "-u", BillingLogin, reportUrl)}");
+    Console.WriteLine($"billing, Basic, offers: {await ReadOfferedSchemesAsync(reportUrl, "--basic", "-u", BillingLogin)}");
+    Console.WriteLine($"no login offers: {await ReadOfferedSchemesAsync(reportUrl)}");
+    Console.WriteLine($"search, Digest: {await FetchStatusAsync("--digest", "-u", SearchLogin, reportUrl)}");
+    Console.WriteLine($"billing, --anyauth: {await FetchStatusAsync("--anyauth", "-u", BillingLogin, reportUrl)}");
 
-    string loginEvents = await ReadLoginEvents();
+    string loginEvents = await ReadLoginEventsAsync();
     Console.WriteLine($"Basic logins judged: {AccountsAcceptedWith(loginEvents, "Basic").Count()}");
-    Console.WriteLine($"requests that arrived with Basic: {await CountRequestsThatArrivedWithBasic()}");
+    Console.WriteLine($"requests that arrived with Basic: {await CountRequestsThatArrivedWithBasicAsync()}");
 }
 
 // One curl-mcp call: what curl wrote to standard output. curl-mcp answers in text, as JSON.
-async Task<string> RunCurl(params string[] curlArguments)
+async Task<string> RunCurlAsync(params string[] curlArguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
     string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
@@ -122,13 +122,13 @@ async Task<string> RunCurl(params string[] curlArguments)
 }
 
 // The status code of one GET; the body goes to a file in the folder.
-async Task<string> FetchStatus(params string[] loginAndUrl) =>
-    await RunCurl(["-s", "-o", "reply.txt", "-w", "%{http_code}", .. loginAndUrl]);
+async Task<string> FetchStatusAsync(params string[] loginAndUrl) =>
+    await RunCurlAsync(["-s", "-o", "reply.txt", "-w", "%{http_code}", .. loginAndUrl]);
 
 // The schemes the WWW-Authenticate headers of one answer offer, in order, read from curl -i.
-async Task<string> ReadOfferedSchemes(string url, params string[] login)
+async Task<string> ReadOfferedSchemesAsync(string url, params string[] login)
 {
-    string reply = await RunCurl(["-s", "-i", .. login, url]);
+    string reply = await RunCurlAsync(["-s", "-i", .. login, url]);
     string[] replyLines = reply.Split('\n');
     List<string> offeredSchemes = replyLines
         .Where(line => line.StartsWith("WWW-Authenticate:", StringComparison.OrdinalIgnoreCase))
@@ -140,7 +140,7 @@ async Task<string> ReadOfferedSchemes(string url, params string[] login)
 }
 
 // surl-mcp's login_judged events, as the JSON text get_events answers.
-async Task<string> ReadLoginEvents()
+async Task<string> ReadLoginEventsAsync()
 {
     CallToolResult result = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
@@ -156,9 +156,9 @@ static IEnumerable<JsonElement> EventsIn(string loginEvents) =>
         .EnumerateArray();
 
 // Every login the server judged: method, account, verdict; and the events' text.
-async Task<string> ReportJudgedLogins()
+async Task<string> ReportJudgedLoginsAsync()
 {
-    string loginEvents = await ReadLoginEvents();
+    string loginEvents = await ReadLoginEventsAsync();
     foreach (JsonElement login in EventsIn(loginEvents))
     {
         string mechanism = login.GetProperty("mechanism").GetString()!;
@@ -179,7 +179,7 @@ static IEnumerable<string> AccountsAcceptedWith(string loginEvents, string mecha
         .Distinct();
 
 // The exchanges whose received bytes carry a Basic Authorization header.
-async Task<int> CountRequestsThatArrivedWithBasic()
+async Task<int> CountRequestsThatArrivedWithBasicAsync()
 {
     CallToolResult result = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = serverId });
     return result.StructuredContent!.Value

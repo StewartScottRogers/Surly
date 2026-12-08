@@ -12,7 +12,7 @@ using Surl.Api;
 
 if (args is ["shared-directory"] or ["shared-port"])
 {
-    return await Clash(args[0]);
+    return await ClashAsync(args[0]);
 }
 
 int workerCount = args.Length > 0 ? int.Parse(args[0]) : 4;
@@ -21,7 +21,7 @@ int workerWithWrongPassword = args.Length > 1 ? int.Parse(args[1]) : 0;
 // All workers at once; each starts, tests and stops its own server.
 IEnumerable<Task<WorkerResult>> runningWorkers = Enumerable
     .Range(1, workerCount)
-    .Select(workerNumber => Worker(workerNumber, workerNumber == workerWithWrongPassword ? "wrong" : "s3cret"));
+    .Select(workerNumber => WorkerAsync(workerNumber, workerNumber == workerWithWrongPassword ? "wrong" : "s3cret"));
 WorkerResult[] results = await Task.WhenAll(runningWorkers);
 foreach (WorkerResult result in results)
 {
@@ -38,7 +38,7 @@ bool hasAnyWorkerFailed = results.Any(result => !result.HasPassed);
 return hasAnyWorkerFailed ? 1 : 0;
 
 // One worker: its own server, its own tests, its own stop.
-static async Task<WorkerResult> Worker(int workerNumber, string password)
+static async Task<WorkerResult> WorkerAsync(int workerNumber, string password)
 {
     var options = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" }, AllowUploads = true };
     options.Accounts.Add(new SurlAccount("tester", "s3cret"));
@@ -46,7 +46,7 @@ static async Task<WorkerResult> Worker(int workerNumber, string password)
     await using SurlServer server = await SurlServer.StartAsync(options);
     try
     {
-        return await RunWorkerTests(workerNumber, password, server);
+        return await RunWorkerTestsAsync(workerNumber, password, server);
     }
     finally
     {
@@ -55,7 +55,7 @@ static async Task<WorkerResult> Worker(int workerNumber, string password)
 }
 
 // The tests: upload a result under the name every worker uses, then read it and whoami.txt back.
-static async Task<WorkerResult> RunWorkerTests(int workerNumber, string password, SurlServer server)
+static async Task<WorkerResult> RunWorkerTestsAsync(int workerNumber, string password, SurlServer server)
 {
     await using CurlClient client = CurlClient.Create();
     var login = new CurlAuthenticationOptions
@@ -67,14 +67,14 @@ static async Task<WorkerResult> RunWorkerTests(int workerNumber, string password
     string url = server.BoundUrl.ToString();
     int port = server.BoundUrl.Port;
 
-    int uploadStatus = await Upload(client, $"{url}result.txt", login, $"result of worker {workerNumber}\n");
+    int uploadStatus = await UploadAsync(client, $"{url}result.txt", login, $"result of worker {workerNumber}\n");
     if (uploadStatus != 201)
     {
         return new WorkerResult(workerNumber, port, HasPassed: false, $"worker {workerNumber} failed: upload answered {uploadStatus}");
     }
 
-    string result = await Get(client, $"{url}result.txt", login);
-    string whoami = await Get(client, $"{url}whoami.txt", login);
+    string result = await GetAsync(client, $"{url}result.txt", login);
+    string whoami = await GetAsync(client, $"{url}whoami.txt", login);
 
     // What this worker's server recorded, read from its own store.
     SurlFileContents stored = await server.Files.ReadAsync("/result.txt");
@@ -82,7 +82,7 @@ static async Task<WorkerResult> RunWorkerTests(int workerNumber, string password
     return new WorkerResult(workerNumber, port, HasPassed: true, $"worker {workerNumber}: {whoami}, {result}; stored {storedText}");
 }
 
-static async Task<int> Upload(CurlClient client, string url, CurlAuthenticationOptions login, string text)
+static async Task<int> UploadAsync(CurlClient client, string url, CurlAuthenticationOptions login, string text)
 {
     var upload = new CurlRequest(HttpMethod.Put, url)
     {
@@ -94,7 +94,7 @@ static async Task<int> Upload(CurlClient client, string url, CurlAuthenticationO
     return response.StatusCode;
 }
 
-static async Task<string> Get(CurlClient client, string url, CurlAuthenticationOptions login)
+static async Task<string> GetAsync(CurlClient client, string url, CurlAuthenticationOptions login)
 {
     var request = new CurlRequest(HttpMethod.Get, url) { Authentication = login };
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);
@@ -104,7 +104,7 @@ static async Task<string> Get(CurlClient client, string url, CurlAuthenticationO
 }
 
 // What a worker meets when it shares a data directory or a fixed port with another.
-static async Task<int> Clash(string sharedResource)
+static async Task<int> ClashAsync(string sharedResource)
 {
     Directory.CreateDirectory("shared");
     var firstOptions = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" }, DataDirectory = "shared" };

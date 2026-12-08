@@ -44,32 +44,32 @@ HttpAuthenticationMethods basic = HttpAuthenticationMethods.Basic;
 switch (scenario)
 {
     case "fetch":
-        Show("fetch", await Fetch(httpProxyUrl, "app:proxy-pw", digest, "web:site-pw"));
+        Show("fetch", await FetchAsync(httpProxyUrl, "app:proxy-pw", digest, "web:site-pw"));
         break;
     case "no-login":
-        Show("no proxy login", await Fetch(httpProxyUrl, null, digest, "web:site-pw"));
+        Show("no proxy login", await FetchAsync(httpProxyUrl, null, digest, "web:site-pw"));
         break;
     case "wrong":
-        Show("wrong proxy password", await Fetch(httpProxyUrl, "app:guess", digest, "web:site-pw"));
+        Show("wrong proxy password", await FetchAsync(httpProxyUrl, "app:guess", digest, "web:site-pw"));
         break;
     case "basic-http":
-        Show("Basic to the http proxy", await Fetch(httpProxyUrl, "app:proxy-pw", basic, "web:site-pw"));
+        Show("Basic to the http proxy", await FetchAsync(httpProxyUrl, "app:proxy-pw", basic, "web:site-pw"));
         break;
     case "https-offers":
-        Show("no proxy login", await Fetch(httpsProxyUrl, null, digest, "web:site-pw"));
+        Show("no proxy login", await FetchAsync(httpsProxyUrl, null, digest, "web:site-pw"));
         break;
     case "basic-https":
-        Show("Basic to the https proxy", await Fetch(httpsProxyUrl, "app:proxy-pw", basic, "web:site-pw"));
+        Show("Basic to the https proxy", await FetchAsync(httpsProxyUrl, "app:proxy-pw", basic, "web:site-pw"));
         break;
     case "plaintext":
-        Show("Basic to the http proxy", await Fetch(httpProxyUrl, "app:proxy-pw", basic, "web:site-pw"));
+        Show("Basic to the http proxy", await FetchAsync(httpProxyUrl, "app:proxy-pw", basic, "web:site-pw"));
         break;
     case "swapped":
-        Show("origin account at the proxy", await Fetch(httpProxyUrl, "web:site-pw", digest, "web:site-pw"));
-        Show("proxy account at the origin", await Fetch(httpProxyUrl, "app:proxy-pw", digest, "app:proxy-pw"));
+        Show("origin account at the proxy", await FetchAsync(httpProxyUrl, "web:site-pw", digest, "web:site-pw"));
+        Show("proxy account at the origin", await FetchAsync(httpProxyUrl, "app:proxy-pw", digest, "app:proxy-pw"));
         break;
     case "events":
-        Show("fetch", await Fetch(httpProxyUrl, "app:proxy-pw", digest, "web:site-pw"));
+        Show("fetch", await FetchAsync(httpProxyUrl, "app:proxy-pw", digest, "web:site-pw"));
         ShowJudgedLogins();
         break;
 }
@@ -78,7 +78,7 @@ return 0;
 
 // One request for the origin's file through a proxy, with a proxy login and an origin login. The
 // answer is read before the client goes: the status, the body of a 200, and what a 407 offers.
-async Task<ProxiedAnswer> Fetch(Uri proxyUrl, string? proxyLogin, HttpAuthenticationMethods proxyMethod, string originLogin)
+async Task<ProxiedAnswer> FetchAsync(Uri proxyUrl, string? proxyLogin, HttpAuthenticationMethods proxyMethod, string originLogin)
 {
     await using CurlClient client = CurlClient.Create(new CurlClientOptions
     {

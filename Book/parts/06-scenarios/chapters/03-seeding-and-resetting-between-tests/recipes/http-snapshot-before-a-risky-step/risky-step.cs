@@ -17,8 +17,8 @@ bool isServingFilesOnDisk = scenario == "on-disk";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // The test data: two files in memory, served over HTTP and FTP, open to anonymous uploads;
 // on-disk serves the folder data/ instead.
@@ -46,7 +46,7 @@ string httpUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 string ftpUrl = startedServer.GetProperty("bound_urls")[1].GetString()!;
 
 // Before the risky step: a snapshot.
-CallToolResult snapshot = await TakeSnapshot();
+CallToolResult snapshot = await TakeSnapshotAsync();
 if (snapshot.IsError == true)
 {
     Console.WriteLine($"snapshot_server refused: {Text(snapshot)}");
@@ -59,59 +59,59 @@ Console.WriteLine($"snapshot: {snapshotId}");
 switch (scenario)
 {
     case "five-snapshots":
-        return await TakeFourMoreAndRestoreTheFirst();
+        return await TakeFourMoreAndRestoreTheFirstAsync();
     case "other-server":
-        return await RestoreIntoAnotherServer();
+        return await RestoreIntoAnotherServerAsync();
 }
 
 // The risky step: overwrite users.json, then archive it into a folder that is not there.
-int overwriteExitCode = await Curl("-s", "-T", "broken.json", ftpUrl + "users.json");
-int archiveExitCode = await Curl("-s", "-T", "broken.json", ftpUrl + "archive/users.json");
+int overwriteExitCode = await CurlAsync("-s", "-T", "broken.json", ftpUrl + "users.json");
+int archiveExitCode = await CurlAsync("-s", "-T", "broken.json", ftpUrl + "archive/users.json");
 Console.WriteLine($"step: overwrite users.json, curl exit {overwriteExitCode}; archive it, curl exit {archiveExitCode}");
-Console.WriteLine($"after the step: users.json is {await Get("users.json")}");
+Console.WriteLine($"after the step: users.json is {await GetAsync("users.json")}");
 
 // The step failed, so put the data back as it was before it.
 bool didTheStepFail = archiveExitCode != 0;
 if (didTheStepFail)
 {
-    int restoreExitCode = await Restore(serverId, snapshotId);
+    int restoreExitCode = await RestoreAsync(serverId, snapshotId);
     if (restoreExitCode != 0)
     {
         return restoreExitCode;
     }
 }
 
-Console.WriteLine($"after the restore: users.json is {await Get("users.json")}");
-await ReportRecordedChanges();
+Console.WriteLine($"after the restore: users.json is {await GetAsync("users.json")}");
+await ReportRecordedChangesAsync();
 return 0;
 
-async Task<CallToolResult> TakeSnapshot()
+async Task<CallToolResult> TakeSnapshotAsync()
 {
     return await surl.CallToolAsync("snapshot_server", new Dictionary<string, object?> { ["server_id"] = serverId });
 }
 
-async Task<int> TakeFourMoreAndRestoreTheFirst()
+async Task<int> TakeFourMoreAndRestoreTheFirstAsync()
 {
     for (int extraSnapshots = 0; extraSnapshots < 4; extraSnapshots++)
     {
-        await TakeSnapshot();
+        await TakeSnapshotAsync();
     }
 
-    return await Restore(serverId, snapshotId);
+    return await RestoreAsync(serverId, snapshotId);
 }
 
-async Task<int> RestoreIntoAnotherServer()
+async Task<int> RestoreIntoAnotherServerAsync()
 {
     CallToolResult otherStarted = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
     {
         ["listen_urls"] = new[] { "http://127.0.0.1:0" },
     });
     string otherServerId = otherStarted.StructuredContent!.Value.GetProperty("server_id").GetString()!;
-    return await Restore(otherServerId, snapshotId);
+    return await RestoreAsync(otherServerId, snapshotId);
 }
 
 // What the server recorded: each change to the content store, in order.
-async Task ReportRecordedChanges()
+async Task ReportRecordedChangesAsync()
 {
     CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
@@ -126,7 +126,7 @@ async Task ReportRecordedChanges()
 }
 
 // restore_server: puts the snapshot back, or says why it cannot.
-async Task<int> Restore(string targetServerId, string snapshotToRestore)
+async Task<int> RestoreAsync(string targetServerId, string snapshotToRestore)
 {
     CallToolResult result = await surl.CallToolAsync("restore_server", new Dictionary<string, object?>
     {
@@ -144,7 +144,7 @@ async Task<int> Restore(string targetServerId, string snapshotToRestore)
 }
 
 // curl-mcp's curl tool: curl's exit code.
-async Task<int> Curl(params string[] arguments)
+async Task<int> CurlAsync(params string[] arguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = arguments });
     using JsonDocument answer = JsonDocument.Parse(Text(result));
@@ -152,14 +152,14 @@ async Task<int> Curl(params string[] arguments)
 }
 
 // curl-mcp's transfer: one GET over HTTP, the body as text.
-async Task<string> Get(string path)
+async Task<string> GetAsync(string path)
 {
     CallToolResult fetched = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = httpUrl + path });
     using JsonDocument answer = JsonDocument.Parse(Text(fetched));
     return answer.RootElement.GetProperty("body").GetProperty("content").GetString()!.TrimEnd();
 }
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {

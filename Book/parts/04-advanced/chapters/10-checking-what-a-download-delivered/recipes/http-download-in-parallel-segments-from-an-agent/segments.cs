@@ -20,8 +20,8 @@ bool isServerSlow = scenario == "slow";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // surl-mcp: 400,000 bytes that are the same on every run, seeded as base64.
 byte[] original = new byte[400_000];
@@ -40,13 +40,13 @@ string[] ranges = ["0-99999", "100000-199999", "200000-299999", "300000-399999"]
 
 if (scenario == "past-the-end")
 {
-    await ShowTheRefusalOfARangePastTheEnd();
+    await ShowTheRefusalOfARangePastTheEndAsync();
     return 0;
 }
 
 byte[][] segments = scenario == "curl"
-    ? await FetchSegmentsWithOneCurlCall()
-    : await FetchSegmentsWithATransferEach();
+    ? await FetchSegmentsWithOneCurlCallAsync()
+    : await FetchSegmentsWithATransferEachAsync();
 
 // Join in range order and compare digests.
 byte[] joined = segments
@@ -56,7 +56,7 @@ bool isIdentical = SHA256.HashData(joined).SequenceEqual(SHA256.HashData(origina
 string verdict = isIdentical ? "identical" : "differs";
 Console.WriteLine($"joined: {joined.Length} bytes, {verdict}");
 
-List<string> receivedRangeLines = await WaitForTheRangesTheServerReceived();
+List<string> receivedRangeLines = await WaitForTheRangesTheServerReceivedAsync();
 foreach (string rangeLine in receivedRangeLines)
 {
     Console.WriteLine($"server received {rangeLine}");
@@ -64,13 +64,13 @@ foreach (string rangeLine in receivedRangeLines)
 
 if (isServerSlow)
 {
-    int mostOpenAtOnce = await MostConnectionsOpenAtOnce();
+    int mostOpenAtOnce = await MostConnectionsOpenAtOnceAsync();
     Console.WriteLine($"connections open at once: {mostOpenAtOnce}");
 }
 
 return isIdentical ? 0 : 1;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -81,9 +81,9 @@ async Task<McpClient> StartHost(string command, string rootVariable)
     return await McpClient.CreateAsync(transport);
 }
 
-async Task ShowTheRefusalOfARangePastTheEnd()
+async Task ShowTheRefusalOfARangePastTheEndAsync()
 {
-    JsonElement refused = await Transfer("800000-899999");
+    JsonElement refused = await TransferAsync("800000-899999");
     string contentRange = Header(refused, "Content-Range");
     string failure = refused.GetProperty("failure").GetRawText();
     Console.WriteLine($"statusCode: {refused.GetProperty("statusCode")}, Content-Range {contentRange}, failure: {failure}");
@@ -92,7 +92,7 @@ async Task ShowTheRefusalOfARangePastTheEnd()
 // curl: one command line, a transfer per range separated by --next, run side by side. curl may
 // reuse a finished connection for a later range; Connection: close gives each range its own, so
 // each request head is the first thing in its own exchange of the server's record.
-async Task<byte[][]> FetchSegmentsWithOneCurlCall()
+async Task<byte[][]> FetchSegmentsWithOneCurlCallAsync()
 {
     var curlArguments = new List<string> { "--parallel", "--parallel-immediate" };
     for (int index = 0; index < ranges.Length; index++)
@@ -115,9 +115,9 @@ async Task<byte[][]> FetchSegmentsWithOneCurlCall()
 }
 
 // transfer: one call per range, all four sent before any answer is awaited.
-async Task<byte[][]> FetchSegmentsWithATransferEach()
+async Task<byte[][]> FetchSegmentsWithATransferEachAsync()
 {
-    JsonElement[] answers = await Task.WhenAll(ranges.Select(Transfer));
+    JsonElement[] answers = await Task.WhenAll(ranges.Select(TransferAsync));
     foreach (JsonElement answer in answers)
     {
         JsonElement body = answer.GetProperty("body");
@@ -134,20 +134,20 @@ async Task<byte[][]> FetchSegmentsWithATransferEach()
 // The server's side: get_exchanges holds each request head it received, up to 64 KiB per exchange
 // (so one request per connection). The record can trail the client by a moment, so ask again until
 // all four ranges are there, for up to 10 s.
-async Task<List<string>> WaitForTheRangesTheServerReceived()
+async Task<List<string>> WaitForTheRangesTheServerReceivedAsync()
 {
     List<string> rangeLines = [];
     Stopwatch waited = Stopwatch.StartNew();
     while (rangeLines.Count < 4 && waited.Elapsed.TotalSeconds < 10)
     {
-        rangeLines = await RangeLinesInTheServerRecord();
+        rangeLines = await RangeLinesInTheServerRecordAsync();
         await Task.Delay(100);
     }
 
     return rangeLines;
 }
 
-async Task<List<string>> RangeLinesInTheServerRecord()
+async Task<List<string>> RangeLinesInTheServerRecordAsync()
 {
     CallToolResult seen = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = serverId });
     return seen.StructuredContent!.Value.GetProperty("exchanges").EnumerateArray()
@@ -160,7 +160,7 @@ async Task<List<string>> RangeLinesInTheServerRecord()
 }
 
 // get_events: connections opened and closed, in order. The most open at once were in flight together.
-async Task<int> MostConnectionsOpenAtOnce()
+async Task<int> MostConnectionsOpenAtOnceAsync()
 {
     CallToolResult result = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
@@ -182,7 +182,7 @@ async Task<int> MostConnectionsOpenAtOnce()
     return mostOpen;
 }
 
-async Task<JsonElement> Transfer(string range)
+async Task<JsonElement> TransferAsync(string range)
 {
     var headers = new JsonArray { (JsonNode)new JsonObject { ["name"] = "Range", ["value"] = $"bytes={range}" } };
     CallToolResult result = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = fileUrl, ["headers"] = headers });

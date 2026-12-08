@@ -26,49 +26,49 @@ Directory.CreateDirectory(stateFolder);
 
 try
 {
-    await using McpClient surlHost = await StartHost("surl-mcp", "SURL_MCP_ROOT", here);
-    await using McpClient curlHost = await StartHost("curl-mcp", "CURL_MCP_ROOT", here);
+    await using McpClient surlHost = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", here);
+    await using McpClient curlHost = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", here);
 
     long lastSequence = 0;
     bool shouldAllowAnonymous = scenario != "refused";
-    (string serverId, string amqpUrl, string stompUrl) = await StartServer(shouldAllowAnonymous);
+    (string serverId, string amqpUrl, string stompUrl) = await StartServerAsync(shouldAllowAnonymous);
 
     switch (scenario)
     {
         case "solution":
-            await QueueJobs("job-1", "job-2", "job-3");
-            Console.WriteLine($"worker received: {await RunWorker("worker.stomp")}");
-            await CheckQueueAndRecord(expectedAcknowledgements: 3);
+            await QueueJobsAsync("job-1", "job-2", "job-3");
+            Console.WriteLine($"worker received: {await RunWorkerAsync("worker.stomp")}");
+            await CheckQueueAndRecordAsync(expectedAcknowledgements: 3);
             break;
         case "restart":
-            await QueueJobs("job-4", "job-5");
-            await StopServer();
-            (serverId, amqpUrl, stompUrl) = await StartServer(shouldAllowAnonymous: true);
-            Console.WriteLine($"after the restart the worker received: {await RunWorker("two.stomp")}");
-            await CheckQueueAndRecord(expectedAcknowledgements: 2);
+            await QueueJobsAsync("job-4", "job-5");
+            await StopServerAsync();
+            (serverId, amqpUrl, stompUrl) = await StartServerAsync(shouldAllowAnonymous: true);
+            Console.WriteLine($"after the restart the worker received: {await RunWorkerAsync("two.stomp")}");
+            await CheckQueueAndRecordAsync(expectedAcknowledgements: 2);
             break;
         case "fails":
-            await QueueJobs("job-6", "job-7", "job-8");
-            Console.WriteLine($"worker received: {await RunWorker("two.stomp")}");
-            Console.WriteLine($"after the worker: ready {await BrowseJobs()}");
-            (_, _, string secondReceive, _) = await RunCurl("-sS", "-m", "5", $"{amqpUrl}%2F/jobs");
+            await QueueJobsAsync("job-6", "job-7", "job-8");
+            Console.WriteLine($"worker received: {await RunWorkerAsync("two.stomp")}");
+            Console.WriteLine($"after the worker: ready {await BrowseJobsAsync()}");
+            (_, _, string secondReceive, _) = await RunCurlAsync("-sS", "-m", "5", $"{amqpUrl}%2F/jobs");
             Console.WriteLine($"second receive: [{secondReceive}]");
-            await CheckQueueAndRecord(expectedAcknowledgements: 3);
+            await CheckQueueAndRecordAsync(expectedAcknowledgements: 3);
             break;
         case "refused":
-            (int exitCode, bool isToolError, _, string error) = await RunCurl("-sS", "-m", "5", $"{amqpUrl}%2F/jobs");
+            (int exitCode, bool isToolError, _, string error) = await RunCurlAsync("-sS", "-m", "5", $"{amqpUrl}%2F/jobs");
             string toolErrorAnswer = isToolError ? "yes" : "no";
             Console.WriteLine($"receive: exit {exitCode}, tool error {toolErrorAnswer}, error {error}");
-            string workerAnswer = await RunWorker("worker.stomp");
+            string workerAnswer = await RunWorkerAsync("worker.stomp");
             Console.WriteLine($"worker: {workerAnswer.Split('\n')[0]}");
             break;
     }
 
-    await StopServer();
+    await StopServerAsync();
     return 0;
 
     // The same options every time; --directory is what keeps the durable queue.
-    async Task<(string ServerId, string AmqpUrl, string StompUrl)> StartServer(bool shouldAllowAnonymous)
+    async Task<(string ServerId, string AmqpUrl, string StompUrl)> StartServerAsync(bool shouldAllowAnonymous)
     {
         var arguments = new List<string> { "--directory", stateFolder, "--queue", "jobs;durable" };
         if (shouldAllowAnonymous)
@@ -87,11 +87,11 @@ try
         return (server.GetProperty("server_id").GetString()!, boundUrls[0].GetString()!, boundUrls[1].GetString()!);
     }
 
-    Task StopServer() =>
+    Task StopServerAsync() =>
         surlHost.CallToolAsync("stop_server", new Dictionary<string, object?> { ["server_id"] = serverId }).AsTask();
 
     // curl-mcp's curl tool runs curl with the arguments given; its answer is text, as JSON.
-    async Task<CurlAnswer> RunCurl(params string[] curlArguments)
+    async Task<CurlAnswer> RunCurlAsync(params string[] curlArguments)
     {
         CallToolResult result = await curlHost.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
         string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
@@ -106,20 +106,20 @@ try
 
     // The app: curl -d queues one job over AMQP, and a send is asynchronous, so wait, with a bound, for the bus
     // to report it before the next.
-    async Task QueueJobs(params string[] jobs)
+    async Task QueueJobsAsync(params string[] jobs)
     {
         foreach (string job in jobs)
         {
-            await RunCurl("-sS", "-m", "5", "-d", job, $"{amqpUrl}%2F/jobs");
-            await WaitUntilEnqueued(job);
+            await RunCurlAsync("-sS", "-m", "5", "-d", job, $"{amqpUrl}%2F/jobs");
+            await WaitUntilEnqueuedAsync(job);
         }
     }
 
-    async Task WaitUntilEnqueued(string job)
+    async Task WaitUntilEnqueuedAsync(string job)
     {
         for (int attempt = 0; attempt < 10; attempt++)
         {
-            (long sequence, string? change) = await WaitForNextBusChange(job);
+            (long sequence, string? change) = await WaitForNextBusChangeAsync(job);
             lastSequence = sequence;
             if (change == "enqueued")
             {
@@ -128,7 +128,7 @@ try
         }
     }
 
-    async Task<(long Sequence, string? Change)> WaitForNextBusChange(string job)
+    async Task<(long Sequence, string? Change)> WaitForNextBusChangeAsync(string job)
     {
         CallToolResult waited = await surlHost.CallToolAsync("wait_for_event", new Dictionary<string, object?>
         {
@@ -148,24 +148,24 @@ try
     }
 
     // The worker: curl -T sends a file of STOMP frames to a telnet:// URL and writes what the server answers.
-    async Task<string> RunWorker(string framesFile)
+    async Task<string> RunWorkerAsync(string framesFile)
     {
         Uri stompAddress = new(stompUrl);
         string telnetUrl = $"telnet://{stompAddress.Host}:{stompAddress.Port}/";
-        (_, _, string answer, _) = await RunCurl("-sS", "-m", "10", "-T", framesFile, telnetUrl);
+        (_, _, string answer, _) = await RunCurlAsync("-sS", "-m", "10", "-T", framesFile, telnetUrl);
         return DescribeWorkerAnswer(answer);
     }
 
     // browse_queue counts what is ready and what a consumer holds, and lists the ready messages, without taking any.
     // The server puts back what a consumer held only once it notices the consumer has gone, so browse until
     // nothing is in flight, for at most 10 s.
-    async Task<string> BrowseJobs()
+    async Task<string> BrowseJobsAsync()
     {
         JsonElement page = default;
         Stopwatch waited = Stopwatch.StartNew();
         while (waited.Elapsed.TotalSeconds < 10)
         {
-            page = await BrowseQueueOnce();
+            page = await BrowseQueueOnceAsync();
             if (page.GetProperty("in_flight_count").GetInt32() == 0)
             {
                 break;
@@ -177,7 +177,7 @@ try
         return DescribeQueuePage(page);
     }
 
-    async Task<JsonElement> BrowseQueueOnce()
+    async Task<JsonElement> BrowseQueueOnceAsync()
     {
         CallToolResult browsed = await surlHost.CallToolAsync("browse_queue", new Dictionary<string, object?>
         {
@@ -189,22 +189,22 @@ try
 
     // What the test checks afterwards: the queue, and the bus record of what happened to the messages. The record
     // is written as the server works, so poll get_events, with a bound, until the last acknowledgement is in.
-    async Task CheckQueueAndRecord(int expectedAcknowledgements)
+    async Task CheckQueueAndRecordAsync(int expectedAcknowledgements)
     {
-        Console.WriteLine($"queue: ready {await BrowseJobs()}");
-        Dictionary<string, int> counts = await WaitForAcknowledgements(expectedAcknowledgements);
+        Console.WriteLine($"queue: ready {await BrowseJobsAsync()}");
+        Dictionary<string, int> counts = await WaitForAcknowledgementsAsync(expectedAcknowledgements);
         int enqueued = counts.GetValueOrDefault("enqueued");
         int delivered = counts.GetValueOrDefault("delivered");
         int acknowledged = counts.GetValueOrDefault("acknowledged");
         Console.WriteLine($"events: enqueued {enqueued}, delivered {delivered}, acknowledged {acknowledged}");
     }
 
-    async Task<Dictionary<string, int>> WaitForAcknowledgements(int expectedAcknowledgements)
+    async Task<Dictionary<string, int>> WaitForAcknowledgementsAsync(int expectedAcknowledgements)
     {
         var counts = new Dictionary<string, int>();
         for (int attempt = 0; attempt < 50; attempt++)
         {
-            counts = await CountBusChanges();
+            counts = await CountBusChangesAsync();
             if (counts.GetValueOrDefault("acknowledged") >= expectedAcknowledgements)
             {
                 break;
@@ -216,7 +216,7 @@ try
         return counts;
     }
 
-    async Task<Dictionary<string, int>> CountBusChanges()
+    async Task<Dictionary<string, int>> CountBusChangesAsync()
     {
         CallToolResult events = await surlHost.CallToolAsync("get_events", new Dictionary<string, object?>
         {
@@ -237,7 +237,7 @@ finally
     Directory.Delete(stateFolder, true);
 }
 
-static async Task<McpClient> StartHost(string command, string rootVariable, string root)
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string root)
 {
     var options = new StdioClientTransportOptions
     {

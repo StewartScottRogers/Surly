@@ -26,7 +26,7 @@ await using SurlServer server = await SurlServer.StartAsync(options);
 // The seed: a string key set as a SET would, with no client and no login. The expiry is a TimeSpan.
 if (scenario == "bounds")
 {
-    await TryExpiriesOutOfBounds();
+    await TryExpiriesOutOfBoundsAsync();
     return 0;
 }
 
@@ -35,11 +35,11 @@ TimeSpan? firstExpiry = scenario == "no-expiry" ? null : TimeSpan.FromMinutes(1)
 await server.Keys.SetAsync("session", "abc", firstExpiry);
 if (scenario == "no-plaintext")
 {
-    return await GetThroughClient();
+    return await GetThroughClientAsync();
 }
 
-await ReadWithoutClient("before");
-await GetThroughClient();
+await ReadWithoutClientAsync("before");
+await GetThroughClientAsync();
 if (scenario == "no-expiry")
 {
     return 0;
@@ -48,11 +48,11 @@ if (scenario == "no-expiry")
 // Set it again with an expiry of one second, then wait two: a slow machine only waits longer.
 await server.Keys.SetAsync("session", "abc", TimeSpan.FromSeconds(1));
 await Task.Delay(2000);
-await ReadWithoutClient("after");
-await GetThroughClient();
+await ReadWithoutClientAsync("after");
+await GetThroughClientAsync();
 return 0;
 
-async Task TryExpiriesOutOfBounds()
+async Task TryExpiriesOutOfBoundsAsync()
 {
     TimeSpan[] refusedExpiries = [TimeSpan.Zero, TimeSpan.FromDays(366)];
     foreach (TimeSpan expiry in refusedExpiries)
@@ -72,7 +72,7 @@ async Task TryExpiriesOutOfBounds()
 }
 
 // The store as the test sees it, read without a client: the value and when it expires.
-async Task ReadWithoutClient(string when)
+async Task ReadWithoutClientAsync(string when)
 {
     try
     {
@@ -97,7 +97,7 @@ static string DescribeExpiry(SurlKeyInfo info)
 }
 
 // The client: Redis over the URL path, GET session, logged in as alice; null is an empty body.
-async Task<int> GetThroughClient()
+async Task<int> GetThroughClientAsync()
 {
     var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}GET/session")
     {

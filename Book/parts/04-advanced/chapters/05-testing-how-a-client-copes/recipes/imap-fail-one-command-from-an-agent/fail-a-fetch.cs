@@ -26,8 +26,8 @@ string scenario = args.Length > 0 ? args[0] : "first-fails";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
@@ -45,53 +45,53 @@ JsonElement server = started.StructuredContent!.Value;
 string serverId = server.GetProperty("server_id").GetString()!;
 string imapUrl = server.GetProperty("bound_urls")[0].GetString()!;
 
-await DeliverTheShippingNotices();
+await DeliverTheShippingNoticesAsync();
 
 switch (scenario)
 {
     case "search":
-        Console.WriteLine($"search: {Describe(await FetchAs("ann", "INBOX?ALL"))}");
-        Console.WriteLine($"fetch: {Describe(await FetchAs("ann", FirstMessageText))}");
+        Console.WriteLine($"search: {Describe(await FetchAsAccountAsync("ann", "INBOX?ALL"))}");
+        Console.WriteLine($"fetch: {Describe(await FetchAsAccountAsync("ann", FirstMessageText))}");
         break;
     case "retry-alone":
         // curl's own retries: --retry alone does not count a NO as transient.
-        JsonElement retriedAlone = await FetchAs("ann", FirstMessageText,
+        JsonElement retriedAlone = await FetchAsAccountAsync("ann", FirstMessageText,
             "--retry", "2", "--retry-delay", "1", "-w", "retries %{num_retries}\n");
         Console.WriteLine($"ann, --retry: {Describe(retriedAlone)}");
         break;
     case "retry-all":
-        JsonElement retriedOnAllErrors = await FetchAs("ann", FirstMessageText,
+        JsonElement retriedOnAllErrors = await FetchAsAccountAsync("ann", FirstMessageText,
             "--retry", "2", "--retry-all-errors", "--retry-delay", "1", "-w", "retries %{num_retries}\n");
         Console.WriteLine($"ann, --retry-all-errors: {Describe(retriedOnAllErrors)}");
         break;
     case "select":
-        Console.WriteLine($"search: {Describe(await FetchAs("ann", "INBOX?ALL"))}");
-        Console.WriteLine($"search again: {Describe(await FetchAs("ann", "INBOX?ALL"))}");
+        Console.WriteLine($"search: {Describe(await FetchAsAccountAsync("ann", "INBOX?ALL"))}");
+        Console.WriteLine($"search again: {Describe(await FetchAsAccountAsync("ann", "INBOX?ALL"))}");
         break;
     case "reply":
     case "absent":
-        await PrintTheServersReplies();
+        await PrintTheServersRepliesAsync();
         break;
     case "log":
-        await PrintTheStartWarningAndTheEvent();
+        await PrintTheStartWarningAndTheEventAsync();
         break;
     case "count":
-        await PrintWhatIsLeftOfEachRuleAfterTwoFetches();
+        await PrintWhatIsLeftOfEachRuleAfterTwoFetchesAsync();
         break;
     case "late-rule":
-        await AddAndRemoveARuleDuringTheTest();
+        await AddAndRemoveARuleDuringTheTestAsync();
         break;
     case "bad-shape":
         break;
     default:
-        Console.WriteLine($"fetch 1: {Describe(await FetchAs("ann", FirstMessageText))}");
-        Console.WriteLine($"fetch 2: {Describe(await FetchAs("ann", FirstMessageText))}");
+        Console.WriteLine($"fetch 1: {Describe(await FetchAsAccountAsync("ann", FirstMessageText))}");
+        Console.WriteLine($"fetch 2: {Describe(await FetchAsAccountAsync("ann", FirstMessageText))}");
         break;
 }
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -134,7 +134,7 @@ List<string> ServerArguments()
 }
 
 // The mail the app will fetch, put in each account's store with no client.
-async Task DeliverTheShippingNotices()
+async Task DeliverTheShippingNoticesAsync()
 {
     string[] recipients = ["ann@example.com", "bob@example.com"];
     foreach (string recipient in recipients)
@@ -148,16 +148,16 @@ async Task DeliverTheShippingNotices()
     }
 }
 
-async Task PrintTheServersReplies()
+async Task PrintTheServersRepliesAsync()
 {
-    await FetchAs("ann", FirstMessageText);
+    await FetchAsAccountAsync("ann", FirstMessageText);
     if (scenario == "absent")
     {
         // Ann's rule is spent, and her store has no message with UID 99.
-        Console.WriteLine($"uid 99: {Describe(await FetchAs("ann", "INBOX;UID=99;SECTION=TEXT"))}");
+        Console.WriteLine($"uid 99: {Describe(await FetchAsAccountAsync("ann", "INBOX;UID=99;SECTION=TEXT"))}");
     }
 
-    await WaitUntilEveryExchangeHasEnded();
+    await WaitUntilEveryExchangeHasEndedAsync();
 
     CallToolResult exchanges = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = serverId });
     IEnumerable<string?> sentData = exchanges.StructuredContent!.Value
@@ -179,12 +179,12 @@ async Task PrintTheServersReplies()
 
 // The server records an exchange a moment after curl has its answer: ask until every exchange
 // that started has ended, for at most 10 s, before reading the record.
-async Task WaitUntilEveryExchangeHasEnded()
+async Task WaitUntilEveryExchangeHasEndedAsync()
 {
     DateTime deadline = DateTime.UtcNow.AddSeconds(10);
     while (DateTime.UtcNow < deadline)
     {
-        bool hasEveryExchangeEnded = await HasEveryExchangeEnded();
+        bool hasEveryExchangeEnded = await HasEveryExchangeEndedAsync();
         if (hasEveryExchangeEnded)
         {
             return;
@@ -194,7 +194,7 @@ async Task WaitUntilEveryExchangeHasEnded()
     }
 }
 
-async Task<bool> HasEveryExchangeEnded()
+async Task<bool> HasEveryExchangeEndedAsync()
 {
     CallToolResult seen = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
@@ -211,9 +211,9 @@ async Task<bool> HasEveryExchangeEnded()
     return startedCount == endedCount;
 }
 
-async Task PrintTheStartWarningAndTheEvent()
+async Task PrintTheStartWarningAndTheEventAsync()
 {
-    await FetchAs("ann", FirstMessageText);
+    await FetchAsAccountAsync("ann", FirstMessageText);
     IEnumerable<string> warningLines = server
         .GetProperty("log_lines")
         .EnumerateArray()
@@ -239,20 +239,20 @@ async Task PrintTheStartWarningAndTheEvent()
     }
 }
 
-async Task PrintWhatIsLeftOfEachRuleAfterTwoFetches()
+async Task PrintWhatIsLeftOfEachRuleAfterTwoFetchesAsync()
 {
-    await FetchAs("ann", FirstMessageText);
-    await FetchAs("ann", FirstMessageText);
-    JsonElement rules = await ListFaults();
+    await FetchAsAccountAsync("ann", FirstMessageText);
+    await FetchAsAccountAsync("ann", FirstMessageText);
+    JsonElement rules = await ListFaultsAsync();
     foreach (JsonElement rule in rules.EnumerateArray())
     {
         Console.WriteLine($"{rule.GetProperty("fault_id").GetString()} remaining: {rule.GetProperty("remaining")}");
     }
 }
 
-async Task AddAndRemoveARuleDuringTheTest()
+async Task AddAndRemoveARuleDuringTheTestAsync()
 {
-    Console.WriteLine($"before: {Describe(await FetchAs("ann", FirstMessageText))}");
+    Console.WriteLine($"before: {Describe(await FetchAsAccountAsync("ann", FirstMessageText))}");
 
     CallToolResult added = await surl.CallToolAsync("add_fault", new Dictionary<string, object?>
     {
@@ -260,21 +260,21 @@ async Task AddAndRemoveARuleDuringTheTest()
         ["fault"] = "error;scheme=imap;command=FETCH;reply=NO [SERVERBUG] fetch failed",
     });
     string ruleId = added.StructuredContent!.Value.GetProperty("fault_id").GetString()!;
-    Console.WriteLine($"with the rule: {Describe(await FetchAs("ann", FirstMessageText))}");
-    Console.WriteLine($"with the rule again: {Describe(await FetchAs("ann", FirstMessageText))}");
+    Console.WriteLine($"with the rule: {Describe(await FetchAsAccountAsync("ann", FirstMessageText))}");
+    Console.WriteLine($"with the rule again: {Describe(await FetchAsAccountAsync("ann", FirstMessageText))}");
 
     await surl.CallToolAsync("remove_fault", new Dictionary<string, object?>
     {
         ["server_id"] = serverId,
         ["fault_id"] = ruleId,
     });
-    JsonElement rulesLeft = await ListFaults();
+    JsonElement rulesLeft = await ListFaultsAsync();
     Console.WriteLine($"removed {ruleId}, rules left: {rulesLeft.GetArrayLength()}");
-    Console.WriteLine($"after: {Describe(await FetchAs("ann", FirstMessageText))}");
+    Console.WriteLine($"after: {Describe(await FetchAsAccountAsync("ann", FirstMessageText))}");
 }
 
 // One read as the account, with curl's own arguments; -s -S keeps the progress meter out and the errors in.
-async Task<JsonElement> FetchAs(string accountName, string path, params string[] extraArguments)
+async Task<JsonElement> FetchAsAccountAsync(string accountName, string path, params string[] extraArguments)
 {
     string[] curlArguments =
     [
@@ -307,7 +307,7 @@ static string Describe(JsonElement answer)
     return $"exit {exitCode}, {errorText} | {outputOnOneLine}";
 }
 
-async Task<JsonElement> ListFaults()
+async Task<JsonElement> ListFaultsAsync()
 {
     CallToolResult listed = await surl.CallToolAsync("list_faults", new Dictionary<string, object?> { ["server_id"] = serverId });
     return listed.StructuredContent!.Value.GetProperty("faults");

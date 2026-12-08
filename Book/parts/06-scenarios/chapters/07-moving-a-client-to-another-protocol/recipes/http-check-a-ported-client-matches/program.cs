@@ -20,8 +20,8 @@ bool doesPortSendMethod = scenario != "no-method";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // The server that records what both clients send.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -40,13 +40,13 @@ string[] oldCommandLine = isPlainCommandLine
     : ["-s", "--compressed", "-u", "deploy:secret", "-e", "https://app.example/", "-A", "nightly/2",
        "-H", "Accept: application/json", "-H", "X-Api-Key: k1", "-d", "a=1", "-o", "old.out", serverUrl + "in.txt"];
 await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = oldCommandLine });
-string oldRequest = await ReadRecordedRequest(1);
+string oldRequest = await ReadRecordedRequestAsync(1);
 
 var portHeaders = new List<(string Name, string Value)> { ("Accept", "application/json"), ("X-Api-Key", "k1") };
 string portPath = isPlainCommandLine ? "report.txt" : "in.txt";
 string portBody = scenario == "body" ? "a=1\n" : "a=1";
-await SendPort(portHeaders);
-string firstPortRequest = await ReadRecordedRequest(2);
+await SendPortAsync(portHeaders);
+string firstPortRequest = await ReadRecordedRequestAsync(2);
 Console.WriteLine($"port, first try: {DescribeDifferences(oldRequest, firstPortRequest)}");
 
 if (isPlainCommandLine)
@@ -60,12 +60,12 @@ List<(string Name, string Value)> forgottenHeaders = ParseHeaders(oldRequest)
     .Where(oldHeader => !portHeadersSent.Any(sent => IsSameName(sent.Name, oldHeader.Name)))
     .ToList();
 portHeaders.AddRange(forgottenHeaders);
-await SendPort(portHeaders);
-string secondPortRequest = await ReadRecordedRequest(3);
+await SendPortAsync(portHeaders);
+string secondPortRequest = await ReadRecordedRequestAsync(3);
 Console.WriteLine($"port, second try: {DescribeDifferences(oldRequest, secondPortRequest)}");
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -77,7 +77,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // The port: the same request as fields, through curl-mcp's transfer. -d makes a POST, so the port says POST.
-async Task SendPort(List<(string Name, string Value)> headers)
+async Task SendPortAsync(List<(string Name, string Value)> headers)
 {
     JsonNode[] headerFields = headers
         .Select(header => (JsonNode)new JsonObject { ["name"] = header.Name, ["value"] = header.Value })
@@ -107,9 +107,9 @@ async Task SendPort(List<(string Name, string Value)> headers)
 }
 
 // The nth exchange the server recorded: its request line, headers and body as received.
-async Task<string> ReadRecordedRequest(int exchangeNumber)
+async Task<string> ReadRecordedRequestAsync(int exchangeNumber)
 {
-    await WaitForEndedExchanges(exchangeNumber);
+    await WaitForEndedExchangesAsync(exchangeNumber);
     CallToolResult recorded = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = serverId });
     JsonElement exchange = recorded.StructuredContent!.Value
         .GetProperty("exchanges")
@@ -124,7 +124,7 @@ async Task<string> ReadRecordedRequest(int exchangeNumber)
 }
 
 // An exchange ends a moment after the client has its answer: wait for this many of them, for at most 10 s.
-async Task WaitForEndedExchanges(int count)
+async Task WaitForEndedExchangesAsync(int count)
 {
     DateTime deadline = DateTime.UtcNow.AddSeconds(10);
     while (DateTime.UtcNow < deadline)

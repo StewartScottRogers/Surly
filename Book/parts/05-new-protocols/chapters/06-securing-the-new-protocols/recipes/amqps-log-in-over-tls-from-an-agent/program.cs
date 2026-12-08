@@ -20,8 +20,8 @@ string scenario = args.Length > 0 ? args[0] : "login";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it, and it holds the certificate.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // One server, two listeners: AMQPS with the certificate setup made, and plain AMQP. One account and, unless a case
 // asks for it, no loosening. The options are surl's own words, in arguments.
@@ -65,25 +65,25 @@ CallToolResult lastCall = started;
 switch (scenario)
 {
     case "plain-refused" or "plaintext-allowed":
-        await PublishAndReadBack(amqpQueueUrl, "alice:s3cret");
+        await PublishAndReadBackAsync(amqpQueueUrl, "alice:s3cret");
         break;
     case "plaintext-wrong-password":
-        await PublishAndReadBack(amqpQueueUrl, "alice:wrong");
+        await PublishAndReadBackAsync(amqpQueueUrl, "alice:wrong");
         break;
     case "wrong-password":
-        await PublishAndReadBack(amqpsQueueUrl, "alice:wrong", trustsCertificate: true);
+        await PublishAndReadBackAsync(amqpsQueueUrl, "alice:wrong", trustsCertificate: true);
         break;
     case "unknown-user":
-        await PublishAndReadBack(amqpsQueueUrl, "bob:s3cret", trustsCertificate: true);
+        await PublishAndReadBackAsync(amqpsQueueUrl, "bob:s3cret", trustsCertificate: true);
         break;
     case "no-login":
-        await PublishAndReadBack(amqpsQueueUrl, null, trustsCertificate: true);
+        await PublishAndReadBackAsync(amqpsQueueUrl, null, trustsCertificate: true);
         break;
     case "untrusted-certificate":
-        await PublishAndReadBack(amqpsQueueUrl, "alice:s3cret");
+        await PublishAndReadBackAsync(amqpsQueueUrl, "alice:s3cret");
         break;
     default:
-        await PublishAndReadBack(amqpsQueueUrl, "alice:s3cret", trustsCertificate: true);
+        await PublishAndReadBackAsync(amqpsQueueUrl, "alice:s3cret", trustsCertificate: true);
         break;
 }
 
@@ -93,7 +93,7 @@ string toolErrorShown = wasLastCallToolError ? "yes" : "no";
 Console.WriteLine($"tool error: {toolErrorShown}");
 return wasLastCallToolError ? 1 : 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -105,11 +105,11 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // Publish paid, then read it back, as curl would with -d and without. A login that is refused stops at the publish.
-async Task PublishAndReadBack(string queueUrl, string? login, bool trustsCertificate = false)
+async Task PublishAndReadBackAsync(string queueUrl, string? login, bool trustsCertificate = false)
 {
     List<string> commonArguments = CommonCurlArguments(login, trustsCertificate);
 
-    JsonElement published = await RunCurl([.. commonArguments, "-d", "paid", queueUrl]);
+    JsonElement published = await RunCurlAsync([.. commonArguments, "-d", "paid", queueUrl]);
     int publishExitCode = published.GetProperty("exitCode").GetInt32();
     if (publishExitCode != 0)
     {
@@ -117,8 +117,8 @@ async Task PublishAndReadBack(string queueUrl, string? login, bool trustsCertifi
         return;
     }
 
-    await WaitForMessageOnQueue();
-    JsonElement read = await RunCurl([.. commonArguments, queueUrl]);
+    await WaitForMessageOnQueueAsync();
+    JsonElement read = await RunCurlAsync([.. commonArguments, queueUrl]);
     string? message = read.GetProperty("standardOutput").GetProperty("content").GetString();
     Console.WriteLine($"curl exit {read.GetProperty("exitCode")}: read {message}");
 }
@@ -155,7 +155,7 @@ static void ReportRefusedPublish(int exitCode, JsonElement published)
 }
 
 // A publish is not answered: wait, with a bound, for the bus to report the message on the queue.
-async Task WaitForMessageOnQueue()
+async Task WaitForMessageOnQueueAsync()
 {
     await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
     {
@@ -168,7 +168,7 @@ async Task WaitForMessageOnQueue()
 }
 
 // The curl tool runs curl's own arguments; the answer is JSON text with exitCode and the two streams.
-async Task<JsonElement> RunCurl(string[] curlArguments)
+async Task<JsonElement> RunCurlAsync(string[] curlArguments)
 {
     lastCall = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
     string answerText = lastCall.Content.OfType<TextContentBlock>().Single().Text;

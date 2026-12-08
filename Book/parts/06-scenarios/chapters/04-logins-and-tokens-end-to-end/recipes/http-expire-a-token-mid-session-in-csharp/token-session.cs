@@ -52,7 +52,7 @@ var client = new TokenClient(curl, trustTheServerCertificate, baseUrl, "app", pa
 
 if (mode == "endpoint")
 {
-    await ShowTheTokenEndpoint();
+    await ShowTheTokenEndpointAsync();
     return 0;
 }
 
@@ -69,12 +69,12 @@ if (exitCode == 0 && shouldCallTwice)
     exitCode = await client.CallAsync();
 }
 
-await WaitForEveryLogin();
+await WaitForEveryLoginAsync();
 PrintRecordedLogins();
 return exitCode;
 
 // What the token endpoint answers, and what a call with no token gets.
-async Task ShowTheTokenEndpoint()
+async Task ShowTheTokenEndpointAsync()
 {
     var basicLogin = new CurlAuthenticationOptions
     {
@@ -82,13 +82,13 @@ async Task ShowTheTokenEndpoint()
         Password = "s3cret",
         HttpAuthentication = HttpAuthenticationMethods.Basic,
     };
-    (CurlResponse _, string tokenAnswer) = await Get("token?service=surl", basicLogin);
+    (CurlResponse _, string tokenAnswer) = await GetAsync("token?service=surl", basicLogin);
     using (JsonDocument answer = JsonDocument.Parse(tokenAnswer))
     {
         Console.WriteLine($"token endpoint: expires_in {answer.RootElement.GetProperty("expires_in")}");
     }
 
-    (CurlResponse callWithNoToken, string _) = await Get("v2/", null);
+    (CurlResponse callWithNoToken, string _) = await GetAsync("v2/", null);
     string challenge = callWithNoToken.Headers
         .First(header => header.Key.Equals("WWW-Authenticate", StringComparison.OrdinalIgnoreCase))
         .Value;
@@ -96,7 +96,7 @@ async Task ShowTheTokenEndpoint()
 }
 
 // The logins the server judged: wait, at most 10 seconds each, for as many as were made.
-async Task WaitForEveryLogin()
+async Task WaitForEveryLoginAsync()
 {
     long lastSequence = 0;
     for (int loginNumber = 0; loginNumber < client.LoginCount; loginNumber++)
@@ -119,7 +119,7 @@ void PrintRecordedLogins()
     }
 }
 
-async Task<(CurlResponse Response, string Body)> Get(string path, CurlAuthenticationOptions? login)
+async Task<(CurlResponse Response, string Body)> GetAsync(string path, CurlAuthenticationOptions? login)
 {
     var request = new CurlRequest(HttpMethod.Get, baseUrl + path)
     {

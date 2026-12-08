@@ -18,8 +18,8 @@ string scenario = args.Length > 0 ? args[0] : "log";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // A Kafka broker. Every topic has one partition. --allow-anonymous lets the producer in with no login.
 string[] serverArguments = scenario == "closed" ? [] : ["--allow-anonymous"];
@@ -34,37 +34,37 @@ string ordersTopicUrl = startedServer.GetProperty("bound_urls")[0].GetString()! 
 
 if (scenario != "no-topic")
 {
-    await ProduceOrderSteps();
+    await ProduceOrderStepsAsync();
 }
 
 switch (scenario)
 {
     case "from":
-        PrintPage(await ReadLog("orders", 2, 100));
+        PrintPage(await ReadLogAsync("orders", 2, 100));
         break;
     case "paging":
-        await ReadTwoAtATime();
+        await ReadTwoAtATimeAsync();
         break;
     case "replay":
-        await ReplayAsConsumer();
+        await ReplayAsConsumerAsync();
         break;
     case "past-end":
-        await ShowRefusedRead("orders", 9);
+        await ShowRefusedReadAsync("orders", 9);
         break;
     case "no-topic":
-        await ShowRefusedRead("refunds", 0);
+        await ShowRefusedReadAsync("refunds", 0);
         break;
     case "closed":
-        await ShowRefusedRead("orders", 0);
+        await ShowRefusedReadAsync("orders", 0);
         break;
     default:
-        PrintPage(await ReadLog("orders", 0, 100));
+        PrintPage(await ReadLogAsync("orders", 0, 100));
         break;
 }
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -76,12 +76,12 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // The producer under test: one record for each step of an order, written with curl.
-async Task ProduceOrderSteps()
+async Task ProduceOrderStepsAsync()
 {
     string[] orderSteps = ["order-1001:placed", "order-1001:paid", "order-1001:packed", "order-1001:shipped"];
     foreach (string step in orderSteps)
     {
-        CurlRun run = await RunCurl("-d", step, ordersTopicUrl);
+        CurlRun run = await RunCurlAsync("-d", step, ordersTopicUrl);
         if (run.ExitCode != 0)
         {
             Console.WriteLine($"producer could not write: exit {run.ExitCode} ({run.Error})");
@@ -90,12 +90,12 @@ async Task ProduceOrderSteps()
     }
 }
 
-async Task ReadTwoAtATime()
+async Task ReadTwoAtATimeAsync()
 {
     long nextOffset = 0;
     while (true)
     {
-        JsonElement page = await ReadLog("orders", nextOffset, 2);
+        JsonElement page = await ReadLogAsync("orders", nextOffset, 2);
         PrintPage(page, $"page from {nextOffset}");
         if (!page.GetProperty("has_more").GetBoolean())
         {
@@ -107,20 +107,20 @@ async Task ReadTwoAtATime()
 }
 
 // A consumer starts where it likes: the records are still there.
-async Task ReplayAsConsumer()
+async Task ReplayAsConsumerAsync()
 {
-    PrintPage(await ReadLog("orders", 0, 100), "read_log");
-    CurlRun consumer = await RunCurl(ordersTopicUrl + "?offset=2");
+    PrintPage(await ReadLogAsync("orders", 0, 100), "read_log");
+    CurlRun consumer = await RunCurlAsync(ordersTopicUrl + "?offset=2");
     string consumedRecords = consumer.Output
         .Replace("\r", "")
         .Replace("\n", ", ")
         .TrimEnd(',', ' ');
     Console.WriteLine($"consumer from offset 2: {consumedRecords}");
-    PrintPage(await ReadLog("orders", 0, 100), "read_log again");
+    PrintPage(await ReadLogAsync("orders", 0, 100), "read_log again");
 }
 
 // read_log reads the log of a topic from an offset, as many records as the limit, and takes nothing.
-async Task<JsonElement> ReadLog(string topic, long fromOffset, int limit)
+async Task<JsonElement> ReadLogAsync(string topic, long fromOffset, int limit)
 {
     CallToolResult result = await surl.CallToolAsync("read_log", new Dictionary<string, object?>
     {
@@ -132,7 +132,7 @@ async Task<JsonElement> ReadLog(string topic, long fromOffset, int limit)
     return result.StructuredContent!.Value;
 }
 
-async Task ShowRefusedRead(string topic, long fromOffset)
+async Task ShowRefusedReadAsync(string topic, long fromOffset)
 {
     CallToolResult result = await surl.CallToolAsync("read_log", new Dictionary<string, object?>
     {
@@ -154,7 +154,7 @@ void PrintPage(JsonElement page, string label = "read_log")
 }
 
 // The curl tool runs curl's own arguments; -s keeps the progress meter out and -S puts an error message back.
-async Task<CurlRun> RunCurl(params string[] curlArguments)
+async Task<CurlRun> RunCurlAsync(params string[] curlArguments)
 {
     string[] allArguments = ["-s", "-S", "--max-time", "20", .. curlArguments];
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>

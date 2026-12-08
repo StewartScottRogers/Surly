@@ -34,7 +34,7 @@ await using SurlServer server = await SurlServer.StartAsync(options);
 // The first request in a process has one-time set-up costs: make one, to a path that is never busy,
 // before anything is timed.
 await using CurlClient client = CurlClient.Create();
-await Fetch("health.txt");
+await FetchAsync("health.txt");
 
 // A busy answer is a response, not an exception; these are the statuses curl --retry counts as transient.
 int[] transientStatuses = [408, 429, 500, 502, 503, 504, 522, 524];
@@ -43,7 +43,7 @@ int retriesMade = 0;
 int lastStatus;
 for (int attempt = 1; ; attempt++)
 {
-    (lastStatus, string text) = await Fetch(wantedFile);
+    (lastStatus, string text) = await FetchAsync(wantedFile);
     Console.Write($"attempt {attempt}: {lastStatus}");
 
     bool isTransient = transientStatuses.Contains(lastStatus);
@@ -74,7 +74,7 @@ else
 
 if (shouldFetchAgain)
 {
-    (int laterStatus, _) = await Fetch(wantedFile);
+    (int laterStatus, _) = await FetchAsync(wantedFile);
     Console.WriteLine($"again: {laterStatus}");
 }
 
@@ -91,7 +91,7 @@ Console.WriteLine($"{rule.Id} remaining: {rule.Remaining}");
 bool isErrorStatus = lastStatus >= 400;
 return isErrorStatus ? 22 : 0;
 
-async Task<(int Status, string Text)> Fetch(string fileName)
+async Task<(int Status, string Text)> FetchAsync(string fileName)
 {
     var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{fileName}");
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);

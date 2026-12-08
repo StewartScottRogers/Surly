@@ -22,8 +22,8 @@ bool shouldTrustTestCa = mode != "no-ca";
 bool shouldSkipRevocationCheck = mode != "revocation";
 bool shouldVerifyServer = mode != "insecure";
 
-await using SurlServer web = await StartWebServer();
-await using SurlServer mail = await StartMailServer();
+await using SurlServer web = await StartWebServerAsync();
+await using SurlServer mail = await StartMailServerAsync();
 
 // The clients' trust: the test CA alone. NoRevoke is --ssl-no-revoke, for Windows, which asks
 // about revocation and finds no revocation list in a test certificate.
@@ -36,7 +36,7 @@ var peer = new CurlTlsPeerOptions
 };
 await using CurlClient client = CurlClient.Create(new CurlClientOptions { Tls = new CurlTlsOptions { Origin = peer } });
 
-await FetchOverHttps();
+await FetchOverHttpsAsync();
 
 bool isWebOnlyCase = mode is "stray" or "insecure" or "revocation";
 if (isWebOnlyCase)
@@ -44,7 +44,7 @@ if (isWebOnlyCase)
     return 0;
 }
 
-bool wasMailSent = await SendMailOverSmtps();
+bool wasMailSent = await SendMailOverSmtpsAsync();
 if (!wasMailSent)
 {
     return 0;
@@ -63,7 +63,7 @@ Console.WriteLine($"ann@example.com holds {annInbox.Messages.Count}");
 return 0;
 
 // HTTPS with the www certificate; or, for stray and insecure, a certificate another authority signed.
-async Task<SurlServer> StartWebServer()
+async Task<SurlServer> StartWebServerAsync()
 {
     string certificateName = isAgainstStrayServer ? "stray" : "www";
     var webOptions = new SurlServerOptions
@@ -77,7 +77,7 @@ async Task<SurlServer> StartWebServer()
 }
 
 // SMTPS with the mail certificate, for example.com: the app's mailbox and Ann's.
-async Task<SurlServer> StartMailServer()
+async Task<SurlServer> StartMailServerAsync()
 {
     var mailOptions = new SurlServerOptions
     {
@@ -92,7 +92,7 @@ async Task<SurlServer> StartMailServer()
     return await SurlServer.StartAsync(mailOptions);
 }
 
-async Task FetchOverHttps()
+async Task FetchOverHttpsAsync()
 {
     try
     {
@@ -108,7 +108,7 @@ async Task FetchOverHttps()
     }
 }
 
-async Task<bool> SendMailOverSmtps()
+async Task<bool> SendMailOverSmtpsAsync()
 {
     var request = new CurlRequest(HttpMethod.Put, $"{mail.BoundUrl}client.example.com")
     {

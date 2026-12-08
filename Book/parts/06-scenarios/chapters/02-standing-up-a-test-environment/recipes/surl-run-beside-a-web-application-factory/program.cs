@@ -53,7 +53,7 @@ using var client = new HttpClient { BaseAddress = app.Address };
 
 if (scenario == "two-apps")
 {
-    await StartASecondAppFromTheSameSettings();
+    await StartASecondAppFromTheSameSettingsAsync();
     return 0;
 }
 
@@ -68,9 +68,9 @@ if (!shouldInjectTheAddresses)
 
 HttpResponseMessage signup = await client.PostAsync("/signup?email=ann@example.com", null);
 Console.WriteLine($"/signup: {(int)signup.StatusCode}");
-return await CheckTheMailToAnn();
+return await CheckTheMailToAnnAsync();
 
-async Task StartASecondAppFromTheSameSettings()
+async Task StartASecondAppFromTheSameSettingsAsync()
 {
     await using App secondApp = await App.StartAsync(settings);
     using var secondClient = new HttpClient { BaseAddress = secondApp.Address };
@@ -84,7 +84,7 @@ async Task StartASecondAppFromTheSameSettings()
 }
 
 // The server's record: mail delivered to ann, waited for at most ten seconds, two in the one case that has none.
-async Task<int> CheckTheMailToAnn()
+async Task<int> CheckTheMailToAnnAsync()
 {
     var mailToAnn = new SurlEventQuery { Kind = SurlEventKind.StoreChanged, Store = StoreKind.Mail, Name = "ann@example.com" };
     TimeSpan timeout = scenario == "no-plaintext" ? TimeSpan.FromSeconds(2) : TimeSpan.FromSeconds(10);
@@ -131,8 +131,8 @@ sealed class App : IAsyncDisposable
         builder.Services.AddHttpClient();
         WebApplication web = builder.Build();
 
-        web.MapGet("/rates", PassOnTheRates);
-        web.MapPost("/signup", MailAWelcome);
+        web.MapGet("/rates", PassOnTheRatesAsync);
+        web.MapPost("/signup", MailAWelcomeAsync);
 
         await web.StartAsync();
         IServerAddressesFeature addresses = web.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!;
@@ -141,7 +141,7 @@ sealed class App : IAsyncDisposable
     }
 
     // GET /rates: the app asks its upstream for rates.json and passes the answer on.
-    private static async Task<IResult> PassOnTheRates(IHttpClientFactory httpClientFactory, IConfiguration configuration)
+    private static async Task<IResult> PassOnTheRatesAsync(IHttpClientFactory httpClientFactory, IConfiguration configuration)
     {
         try
         {
@@ -155,7 +155,7 @@ sealed class App : IAsyncDisposable
     }
 
     // POST /signup: the app mails a welcome to the address it was given.
-    private static async Task<IResult> MailAWelcome(string email, IConfiguration configuration)
+    private static async Task<IResult> MailAWelcomeAsync(string email, IConfiguration configuration)
     {
         string? smtpHost = configuration["Smtp:Host"];
         int smtpPort = int.Parse(configuration["Smtp:Port"] ?? "25");

@@ -11,7 +11,7 @@ Your app uploads a nightly export over the File Transfer Protocol (FTP). You wan
 
 ==== Solution
 
-The program starts `SurlServer` in process, runs the app, which is its `Export` method using a `CurlClient`, and then runs the check. The argument picks the scenario; the first, `matches`, is an app that uploads the right export:
+The program starts `SurlServer` in process, runs the app, which is its `ExportAsync` method using a `CurlClient`, and then runs the check. The argument picks the scenario; the first, `matches`, is an app that uploads the right export:
 
 include::.generated/solution.adoc[]
 

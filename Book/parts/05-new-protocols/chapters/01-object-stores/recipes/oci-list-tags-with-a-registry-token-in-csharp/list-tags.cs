@@ -26,7 +26,7 @@ const string Manifest = "{\"schemaVersion\":2,\"mediaType\":\"application/vnd.oc
 string scenario = args.Length > 0 ? args[0] : "";
 bool isAnonymous = scenario == "anonymous";
 
-await using SurlServer server = await StartRegistry();
+await using SurlServer server = await StartRegistryAsync();
 string registryUrl = $"https://127.0.0.1:{server.BoundUrl.Port}";
 
 // The client trusts exactly the certificate the server made, so verification stays on.
@@ -45,15 +45,15 @@ var basicLogin = new CurlAuthenticationOptions
 
 return scenario switch
 {
-    "no-token" => await ShowTheChallengeWithNoToken(),
-    "anonymous" => await ListTheTagsAnonymously(),
-    "password" => await ListTheTagsWithThePasswordAsBasic(),
-    _ => await ListTheTagsWithAToken(),
+    "no-token" => await ShowTheChallengeWithNoTokenAsync(),
+    "anonymous" => await ListTheTagsAnonymouslyAsync(),
+    "password" => await ListTheTagsWithThePasswordAsBasicAsync(),
+    _ => await ListTheTagsWithATokenAsync(),
 };
 
 // The registry: TLS with a certificate it makes, one account (none when anonymous), and the repository demo/app seeded
 // as an OCI image layout in memory, one manifest under three tags.
-Task<SurlServer> StartRegistry()
+Task<SurlServer> StartRegistryAsync()
 {
     var options = new SurlServerOptions
     {
@@ -83,32 +83,32 @@ string ImageIndexWithTags(params string[] tags)
         + "]}";
 }
 
-async Task<int> ShowTheChallengeWithNoToken()
+async Task<int> ShowTheChallengeWithNoTokenAsync()
 {
-    (CurlResponse refused, _) = await Get(TagListPath, login: null);
+    (CurlResponse refused, _) = await GetAsync(TagListPath, login: null);
     Console.WriteLine($"{refused.StatusCode} {HeaderValue(refused, "WWW-Authenticate")}");
     return 0;
 }
 
-async Task<int> ListTheTagsAnonymously()
+async Task<int> ListTheTagsAnonymouslyAsync()
 {
-    (CurlResponse listed, string tagList) = await Get(TagListPath, login: null);
+    (CurlResponse listed, string tagList) = await GetAsync(TagListPath, login: null);
     Console.WriteLine($"{listed.StatusCode} {tagList}");
     return 0;
 }
 
-async Task<int> ListTheTagsWithThePasswordAsBasic()
+async Task<int> ListTheTagsWithThePasswordAsBasicAsync()
 {
-    (CurlResponse response, _) = await Get(TagListPath, basicLogin);
+    (CurlResponse response, _) = await GetAsync(TagListPath, basicLogin);
     Console.WriteLine($"{response.StatusCode}");
     return 0;
 }
 
 // The token: a Basic login at the token endpoint, for a token scoped to pull the repository. Then the tag
 // list with the token; with pages, two at a time, following each Link header.
-async Task<int> ListTheTagsWithAToken()
+async Task<int> ListTheTagsWithATokenAsync()
 {
-    string? token = await RequestAToken();
+    string? token = await RequestATokenAsync();
     if (token is null)
     {
         return 1;
@@ -119,7 +119,7 @@ async Task<int> ListTheTagsWithAToken()
     int lastStatus = 0;
     while (nextPage is not null)
     {
-        (CurlResponse listed, string tagList) = await Get(nextPage, bearerLogin);
+        (CurlResponse listed, string tagList) = await GetAsync(nextPage, bearerLogin);
         lastStatus = (int)listed.StatusCode;
         string? link = HeaderValue(listed, "Link");
         string linkLine = link is null ? "" : $"\nLink: {link}";
@@ -131,10 +131,10 @@ async Task<int> ListTheTagsWithAToken()
     return isListed ? 0 : 1;
 }
 
-async Task<string?> RequestAToken()
+async Task<string?> RequestATokenAsync()
 {
     string scope = scenario == "scope" ? "repository:other/app:pull" : "repository:demo/app:pull";
-    (CurlResponse issued, string answer) = await Get($"/token?service=surl&scope={scope}", basicLogin);
+    (CurlResponse issued, string answer) = await GetAsync($"/token?service=surl&scope={scope}", basicLogin);
     if (issued.StatusCode != 200)
     {
         Console.WriteLine($"token endpoint: {issued.StatusCode}, no token");
@@ -148,7 +148,7 @@ async Task<string?> RequestAToken()
     return token;
 }
 
-async Task<(CurlResponse Response, string Body)> Get(string path, CurlAuthenticationOptions? login)
+async Task<(CurlResponse Response, string Body)> GetAsync(string path, CurlAuthenticationOptions? login)
 {
     var request = new CurlRequest(HttpMethod.Get, registryUrl + path)
     {

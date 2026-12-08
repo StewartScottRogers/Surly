@@ -17,8 +17,8 @@ string scenario = args.Length > 0 ? args[0] : "browse";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // An AMQP broker with the queue jobs from the start. --allow-anonymous lets the app in with no account.
 var serverArguments = new List<string> { "--queue", "jobs" };
@@ -42,23 +42,23 @@ long lastSequence = 0;
 bool doesAppQueueJobs = scenario is not ("empty" or "no-queue");
 if (doesAppQueueJobs)
 {
-    await QueueThreeJobs();
+    await QueueThreeJobsAsync();
 }
 
 switch (scenario)
 {
     case "paging":
-        await BrowseTwoAtATime();
+        await BrowseTwoAtATimeAsync();
         break;
     case "no-queue":
-        await BrowseMissingQueue();
+        await BrowseMissingQueueAsync();
         break;
     default:
-        PrintPage("browse", await BrowseJobs(-1, 100));
-        PrintPage("browse again", await BrowseJobs(-1, 100));
+        PrintPage("browse", await BrowseJobsAsync(-1, 100));
+        PrintPage("browse again", await BrowseJobsAsync(-1, 100));
         if (scenario == "untouched")
         {
-            await TakeOneJobAsWorker();
+            await TakeOneJobAsWorkerAsync();
         }
 
         break;
@@ -66,7 +66,7 @@ switch (scenario)
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -78,28 +78,28 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // The app under test queues three jobs, in this order.
-async Task QueueThreeJobs()
+async Task QueueThreeJobsAsync()
 {
     string[] jobs = ["resize cat.png", "resize dog.png", "mail ann"];
     foreach (string job in jobs)
     {
-        CurlRun run = await RunCurl("-d", job, jobsQueueUrl);
+        CurlRun run = await RunCurlAsync("-d", job, jobsQueueUrl);
         if (run.ExitCode != 0)
         {
             Console.WriteLine($"app could not queue: exit {run.ExitCode} ({run.Error})");
             return;
         }
 
-        await WaitForEnqueue();
+        await WaitForEnqueueAsync();
     }
 }
 
-async Task BrowseTwoAtATime()
+async Task BrowseTwoAtATimeAsync()
 {
     int afterPosition = -1;
     while (true)
     {
-        JsonElement page = await BrowseJobs(afterPosition, 2);
+        JsonElement page = await BrowseJobsAsync(afterPosition, 2);
         JsonElement[] messages = page.GetProperty("messages").EnumerateArray().ToArray();
         IEnumerable<string> listed = messages
             .Select(message => $"{message.GetProperty("position")} {message.GetProperty("text").GetString()}");
@@ -114,7 +114,7 @@ async Task BrowseTwoAtATime()
     }
 }
 
-async Task BrowseMissingQueue()
+async Task BrowseMissingQueueAsync()
 {
     CallToolResult missing = await surl.CallToolAsync("browse_queue", new Dictionary<string, object?>
     {
@@ -125,15 +125,15 @@ async Task BrowseMissingQueue()
 }
 
 // A worker takes a job with curl's get: the first one, because the browse took nothing.
-async Task TakeOneJobAsWorker()
+async Task TakeOneJobAsWorkerAsync()
 {
-    CurlRun run = await RunCurl(jobsQueueUrl);
+    CurlRun run = await RunCurlAsync(jobsQueueUrl);
     Console.WriteLine($"worker took: {run.Output}");
-    PrintPage("browse after the worker", await BrowseJobs(-1, 100));
+    PrintPage("browse after the worker", await BrowseJobsAsync(-1, 100));
 }
 
 // browse_queue lists messages from a position, in delivery order, and counts the ready and in-flight ones.
-async Task<JsonElement> BrowseJobs(int afterPosition, int limit)
+async Task<JsonElement> BrowseJobsAsync(int afterPosition, int limit)
 {
     CallToolResult result = await surl.CallToolAsync("browse_queue", new Dictionary<string, object?>
     {
@@ -155,7 +155,7 @@ void PrintPage(string label, JsonElement page)
 }
 
 // The curl tool runs curl's own arguments; -s keeps the progress meter out and -S puts an error message back.
-async Task<CurlRun> RunCurl(params string[] curlArguments)
+async Task<CurlRun> RunCurlAsync(params string[] curlArguments)
 {
     string[] allArguments = ["-s", "-S", .. curlArguments];
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
@@ -170,7 +170,7 @@ async Task<CurlRun> RunCurl(params string[] curlArguments)
 }
 
 // A send is done when the broker has recorded the message as queued: wait for that event, at most ten seconds.
-async Task WaitForEnqueue()
+async Task WaitForEnqueueAsync()
 {
     CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
     {

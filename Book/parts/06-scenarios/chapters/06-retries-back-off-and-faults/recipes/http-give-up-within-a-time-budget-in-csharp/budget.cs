@@ -32,7 +32,7 @@ options.Files["report.txt"] = "report ready\n"u8.ToArray();
 await using SurlServer server = await SurlServer.StartAsync(options);
 string reportUrl = $"{server.BoundUrl}report.txt";
 
-await WarmUp();
+await WarmUpAsync();
 AddFaults();
 
 // The retry loop. Each try gets a new client, so a new connection; "hang" limits each try to 1 s.
@@ -42,12 +42,12 @@ CurlClientOptions clientOptions = isHanging
     : new CurlClientOptions();
 Stopwatch clock = Stopwatch.StartNew();
 int retries = 0;
-string outcome = await TryOnce();
+string outcome = await TryOnceAsync();
 while (!ShouldGiveUp(outcome))
 {
     await Task.Delay(TimeSpan.FromSeconds(1));
     retries++;
-    outcome = await TryOnce();
+    outcome = await TryOnceAsync();
 }
 
 double seconds = clock.Elapsed.TotalSeconds;
@@ -57,7 +57,7 @@ ReportWhatTheServerSaw();
 return outcome == "200" ? 0 : 22;
 
 // The first Curl.Api request in a process pays a one-time set-up; make it before any rule and any clock.
-async Task WarmUp()
+async Task WarmUpAsync()
 {
     await using CurlClient warmUpClient = CurlClient.Create();
     CurlResponse response = await warmUpClient.SendAsync(new CurlRequest(HttpMethod.Get, reportUrl), CancellationToken.None);
@@ -78,7 +78,7 @@ void AddFaults()
 }
 
 // One try on a new client: the status it was answered with, or the curl error it failed with.
-async Task<string> TryOnce()
+async Task<string> TryOnceAsync()
 {
     await using CurlClient client = CurlClient.Create(clientOptions);
     try

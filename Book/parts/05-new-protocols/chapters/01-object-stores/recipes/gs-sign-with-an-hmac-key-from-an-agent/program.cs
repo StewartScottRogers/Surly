@@ -11,35 +11,35 @@ using ModelContextProtocol.Protocol;
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it. server.pem, server.key
 // (a certificate and key for 127.0.0.1 and Google's storage host) and note.txt are in it.
 string thisFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
-(string readOnlyServerId, int readOnlyPort) = await StartStorageServer();
-(string writableServerId, int writablePort) = await StartStorageServer("--allow-uploads");
+(string readOnlyServerId, int readOnlyPort) = await StartStorageServerAsync();
+(string writableServerId, int writablePort) = await StartStorageServerAsync("--allow-uploads");
 
 const string HelloObject = "gs://photos/hello.txt";
-await Fetch("hmac", readOnlyPort, HelloObject, HmacKey("s3cret"));
-await Fetch("bearer", readOnlyPort, HelloObject, OAuthToken("ya29.t0ken"));
-await Fetch("wrong secret", readOnlyPort, HelloObject, HmacKey("wrong"));
-await Fetch("unknown key", readOnlyPort, HelloObject, ["-u", "GOOGOTHERKEY:s3cret"]);
-await Fetch("unknown token", readOnlyPort, HelloObject, OAuthToken("ya29.other"));
-await Fetch("no login", readOnlyPort, HelloObject);
-await Fetch("uploads off hmac", readOnlyPort, "gs://photos/note.txt", [.. HmacKey("s3cret"), "-T", "note.txt"]);
-await Fetch("uploads off bearer", readOnlyPort, "gs://photos/note.txt", [.. OAuthToken("ya29.t0ken"), "-T", "note.txt"]);
-await Fetch("uploads on hmac", writablePort, "gs://photos/note.txt", [.. HmacKey("s3cret"), "-T", "note.txt"]);
-await Fetch("uploads on bearer", writablePort, "gs://photos/token.txt", [.. OAuthToken("ya29.t0ken"), "-T", "note.txt"]);
+await FetchAsync("hmac", readOnlyPort, HelloObject, HmacKey("s3cret"));
+await FetchAsync("bearer", readOnlyPort, HelloObject, OAuthToken("ya29.t0ken"));
+await FetchAsync("wrong secret", readOnlyPort, HelloObject, HmacKey("wrong"));
+await FetchAsync("unknown key", readOnlyPort, HelloObject, ["-u", "GOOGOTHERKEY:s3cret"]);
+await FetchAsync("unknown token", readOnlyPort, HelloObject, OAuthToken("ya29.other"));
+await FetchAsync("no login", readOnlyPort, HelloObject);
+await FetchAsync("uploads off hmac", readOnlyPort, "gs://photos/note.txt", [.. HmacKey("s3cret"), "-T", "note.txt"]);
+await FetchAsync("uploads off bearer", readOnlyPort, "gs://photos/note.txt", [.. OAuthToken("ya29.t0ken"), "-T", "note.txt"]);
+await FetchAsync("uploads on hmac", writablePort, "gs://photos/note.txt", [.. HmacKey("s3cret"), "-T", "note.txt"]);
+await FetchAsync("uploads on bearer", writablePort, "gs://photos/token.txt", [.. OAuthToken("ya29.t0ken"), "-T", "note.txt"]);
 
 // surl-mcp reads back what the servers hold: the accepted puts are objects, the refused one left none.
-await ShowWhatIsStored("writable", writableServerId, "/photos/note.txt");
-await ShowWhatIsStored("writable", writableServerId, "/photos/token.txt");
-await ShowWhatIsStored("main", readOnlyServerId, "/photos/note.txt");
+await ShowWhatIsStoredAsync("writable", writableServerId, "/photos/note.txt");
+await ShowWhatIsStoredAsync("writable", writableServerId, "/photos/token.txt");
+await ShowWhatIsStoredAsync("main", readOnlyServerId, "/photos/note.txt");
 
 // surl-mcp keeps what the server judged. A request with no login names no account, so it is never judged;
 // the others are, each against the name it carried (a token is judged as the account "bearer token").
-await ShowTheJudgedLogins(readOnlyServerId);
+await ShowTheJudgedLoginsAsync(readOnlyServerId);
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -52,7 +52,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 
 // surl-mcp: two servers on one object each, in memory. Both hold an HMAC key pair and, under an empty name,
 // an OAuth token; the writable one adds --allow-uploads.
-async Task<(string Id, int Port)> StartStorageServer(params string[] moreArguments)
+async Task<(string Id, int Port)> StartStorageServerAsync(params string[] moreArguments)
 {
     string[] serverArguments = new[] { "--cert", "server.pem", "--key", "server.key", "--user", "GOOGTESTKEY:s3cret", "--user", ":ya29.t0ken" }
         .Concat(moreArguments)
@@ -82,7 +82,7 @@ string[] OAuthToken(string token)
 // curl-mcp's curl tool runs curl's own arguments and answers in text, as JSON. --connect-to sends the
 // connection to the server whatever host the URL names; --cacert trusts its certificate. The program prints
 // curl's exit code, then the body, or the status and the error code from standard error.
-async Task Fetch(string label, int port, string url, params string[] moreArguments)
+async Task FetchAsync(string label, int port, string url, params string[] moreArguments)
 {
     string[] curlArguments = new[] { "-sS", "--cacert", "server.pem", "--connect-to", $"::127.0.0.1:{port}" }
         .Concat(moreArguments)
@@ -107,7 +107,7 @@ async Task Fetch(string label, int port, string url, params string[] moreArgumen
 }
 
 // surl-mcp's read_file answers the text of a file in the served store, or an error when there is none.
-async Task ShowWhatIsStored(string label, string serverId, string path)
+async Task ShowWhatIsStoredAsync(string label, string serverId, string path)
 {
     CallToolResult read = await surl.CallToolAsync("read_file", new Dictionary<string, object?>
     {
@@ -125,7 +125,7 @@ async Task ShowWhatIsStored(string label, string serverId, string path)
     Console.WriteLine($"stored {label} {path}: {storedText}");
 }
 
-async Task ShowTheJudgedLogins(string serverId)
+async Task ShowTheJudgedLoginsAsync(string serverId)
 {
     CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {

@@ -78,7 +78,7 @@ using IDisposable watching = server.OnEvent(
 
 if (scenario == "curl")
 {
-    return await SendWithCurlApi();
+    return await SendWithCurlApiAsync();
 }
 
 // The app: SmtpClient with the notice for everyone, logged in as app@example.com.
@@ -99,14 +99,14 @@ foreach (string address in recipients)
 
 SendAndPrintWhatWasReported(app, notice);
 
-bool haveDeliveriesArrived = await HaveDeliveriesArrived(expectedDeliveries);
+bool haveDeliveriesArrived = await HaveDeliveriesArrivedAsync(expectedDeliveries);
 if (!haveDeliveriesArrived)
 {
     Console.WriteLine("no delivery within 10 s");
     return 1;
 }
 
-await PrintWhatEachMailboxHolds();
+await PrintWhatEachMailboxHoldsAsync();
 if (scenario == "log")
 {
     PrintLoggedRefusalsAndStores();
@@ -145,7 +145,7 @@ static void SendAndPrintWhatWasReported(SmtpClient smtpClient, MailMessage messa
 }
 
 // The same notice as one envelope with Curl.Api: first as curl sends it, then with MailRecipientAllowFails.
-async Task<int> SendWithCurlApi()
+async Task<int> SendWithCurlApiAsync()
 {
     await using CurlClient client = CurlClient.Create();
     bool[] allowFailsSettings = [false, true];
@@ -157,7 +157,7 @@ async Task<int> SendWithCurlApi()
             Mail = new CurlMailOptions { MailFrom = "app@example.com", MailRecipients = recipients, MailRecipientAllowFails = shouldAllowFails },
             Body = CurlContent.FromStream(new MemoryStream(Encoding.ASCII.GetBytes(NoticeText(recipients)))),
         };
-        bool wasDeliveredInTime = await SendOnceWithCurlApi(client, request, shouldAllowFails);
+        bool wasDeliveredInTime = await SendOnceWithCurlApiAsync(client, request, shouldAllowFails);
         if (!wasDeliveredInTime)
         {
             Console.WriteLine("no delivery within 10 s");
@@ -165,29 +165,29 @@ async Task<int> SendWithCurlApi()
         }
     }
 
-    await PrintWhatEachMailboxHolds();
+    await PrintWhatEachMailboxHoldsAsync();
     return 0;
 }
 
 // Answers false only when an accepted send's two deliveries do not arrive in time.
-async Task<bool> SendOnceWithCurlApi(CurlClient client, CurlRequest request, bool shouldAllowFails)
+async Task<bool> SendOnceWithCurlApiAsync(CurlClient client, CurlRequest request, bool shouldAllowFails)
 {
     try
     {
         CurlResponse sent = await client.SendAsync(request, CancellationToken.None);
         await sent.Body.DisposeAsync();
         Console.WriteLine($"allow fails {shouldAllowFails}: SMTP {sent.StatusCode}");
-        return await HaveDeliveriesArrived(2);
+        return await HaveDeliveriesArrivedAsync(2);
     }
     catch (CurlException refused)
     {
         Console.WriteLine($"allow fails {shouldAllowFails}: curl error {(int)refused.Code} {refused.Code}: {refused.Message}");
-        await PrintWhatEachMailboxHolds();
+        await PrintWhatEachMailboxHoldsAsync();
         return true;
     }
 }
 
-async Task<bool> HaveDeliveriesArrived(int count)
+async Task<bool> HaveDeliveriesArrivedAsync(int count)
 {
     for (int delivery = 0; delivery < count; delivery++)
     {
@@ -202,7 +202,7 @@ async Task<bool> HaveDeliveriesArrived(int count)
 }
 
 // What each person's mailbox holds, read from the store with no client.
-async Task PrintWhatEachMailboxHolds()
+async Task PrintWhatEachMailboxHoldsAsync()
 {
     string[] owners = ["ann@example.com", "bob@example.com", "cy@example.com"];
     foreach (string owner in owners)

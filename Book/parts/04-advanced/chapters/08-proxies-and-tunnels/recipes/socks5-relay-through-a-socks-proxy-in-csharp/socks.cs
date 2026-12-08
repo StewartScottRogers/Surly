@@ -67,7 +67,7 @@ await using CurlClient client = CurlClient.Create(new CurlClientOptions
     Authentication = proxyLogin,
     Timeout = TimeSpan.FromSeconds(20),
 });
-Console.WriteLine(await Fetch(targetUrl));
+Console.WriteLine(await FetchAsync(targetUrl));
 
 // What the SOCKS server said it did: its "Connected to" and "Answered" event lines.
 await server.StopAsync();
@@ -82,7 +82,7 @@ foreach (string line in socksEventLines)
 
 return 0;
 
-async Task<string> Fetch(string url)
+async Task<string> FetchAsync(string url)
 {
     try
     {

@@ -40,7 +40,7 @@ await using CurlClient client = CurlClient.Create();
 
 try
 {
-    await ProduceAndRead();
+    await ProduceAndReadAsync();
 }
 catch (CurlException refused)
 {
@@ -49,30 +49,30 @@ catch (CurlException refused)
 
 if (scenario == "names")
 {
-    await ReadTheStoreUnderEachSpelling();
-    await ConsumeTheMqttSpellingOverKafka();
+    await ReadTheStoreUnderEachSpellingAsync();
+    await ConsumeTheMqttSpellingOverKafkaAsync();
 }
 
 return 0;
 
-async Task ProduceAndRead()
+async Task ProduceAndReadAsync()
 {
-    await Produce("order-1001 placed");
+    await ProduceAsync("order-1001 placed");
     if (shouldProduceASecondRecord)
     {
-        await Produce("order-1002 placed");
+        await ProduceAsync("order-1002 placed");
     }
 
-    Console.WriteLine($"MQTT subscriber of shop/orders: [{await Read(mqtt5BaseUrl + "shop/orders")}]");
+    Console.WriteLine($"MQTT subscriber of shop/orders: [{await ReadAsync(mqtt5BaseUrl + "shop/orders")}]");
     if (shouldAlsoConsumeOverKafka)
     {
-        string consumed = await Read(kafkaBaseUrl + "shop.orders");
+        string consumed = await ReadAsync(kafkaBaseUrl + "shop.orders");
         Console.WriteLine($"Kafka consumer of shop.orders: [{consumed.Replace("\n", "|")}]");
     }
 }
 
 // The store names topics the MQTT way: the Kafka topic shop.orders is shop/orders there.
-async Task ReadTheStoreUnderEachSpelling()
+async Task ReadTheStoreUnderEachSpellingAsync()
 {
     SurlLogPage log = await server.Messages.ReadLogAsync("shop/orders", 0, cancellationToken: CancellationToken.None);
     IEnumerable<string> records = log.Records
@@ -89,11 +89,11 @@ async Task ReadTheStoreUnderEachSpelling()
     }
 }
 
-async Task ConsumeTheMqttSpellingOverKafka()
+async Task ConsumeTheMqttSpellingOverKafkaAsync()
 {
     try
     {
-        await Read(kafkaBaseUrl + "shop/orders");
+        await ReadAsync(kafkaBaseUrl + "shop/orders");
     }
     catch (CurlException refused)
     {
@@ -102,7 +102,7 @@ async Task ConsumeTheMqttSpellingOverKafka()
 }
 
 // A Kafka produce: a POST of the record's value to the topic.
-async Task Produce(string value)
+async Task ProduceAsync(string value)
 {
     var request = new CurlRequest(HttpMethod.Post, kafkaBaseUrl + "shop.orders")
     {
@@ -113,7 +113,7 @@ async Task Produce(string value)
 }
 
 // A GET: over MQTT 5 a subscribe, which is sent the kept message and ends; over Kafka a consume from offset 0.
-async Task<string> Read(string url)
+async Task<string> ReadAsync(string url)
 {
     using var tenSecondLimit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
     CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, url), tenSecondLimit.Token);

@@ -19,8 +19,8 @@ string scenario = args.Length > 0 ? args[0] : "solution";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // A DNS server on a free port, holding no zone yet.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -42,36 +42,36 @@ const string Zone =
 switch (scenario)
 {
     case "solution":
-        await AddZone("example.com", Zone);
-        await ReadZone(null);
-        await Lookup("www.example.com");
+        await AddZoneAsync("example.com", Zone);
+        await ReadZoneAsync(null);
+        await LookupAsync("www.example.com");
         break;
     case "zone-as-served":
-        await AddZone("example.com", Zone);
-        await ReadZone("example.com");
+        await AddZoneAsync("example.com", Zone);
+        await ReadZoneAsync("example.com");
         break;
     case "refused-until-added":
-        await Lookup("www.example.com");
-        await AddZone("example.com", Zone);
-        await Lookup("www.example.com");
+        await LookupAsync("www.example.com");
+        await AddZoneAsync("example.com", Zone);
+        await LookupAsync("www.example.com");
         break;
     case "no-such-name":
-        await AddZone("example.com", Zone);
-        await Lookup("nope.example.com");
+        await AddZoneAsync("example.com", Zone);
+        await LookupAsync("nope.example.com");
         break;
     case "second-zone":
         string zoneWithNewAddress = Zone.Replace("192.0.2.10", "192.0.2.99");
-        await AddZone("example.com", Zone);
-        await AddZone("example.com", zoneWithNewAddress);
-        await Lookup("www.example.com");
+        await AddZoneAsync("example.com", Zone);
+        await AddZoneAsync("example.com", zoneWithNewAddress);
+        await LookupAsync("www.example.com");
         break;
     case "no-soa":
-        await AddZone("example.org", "$TTL 3600\nwww IN A 192.0.2.1\n");
-        await ReadZone(null);
+        await AddZoneAsync("example.org", "$TTL 3600\nwww IN A 192.0.2.1\n");
+        await ReadZoneAsync(null);
         break;
     case "no-such-zone":
-        await AddZone("example.com", Zone);
-        await ReadZone("example.net");
+        await AddZoneAsync("example.com", Zone);
+        await ReadZoneAsync("example.net");
         break;
     default:
         Console.Error.WriteLine($"unknown case {scenario}");
@@ -80,7 +80,7 @@ switch (scenario)
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -92,7 +92,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // add_dns_zone parses the zone and serves it at once, as if it had been a file at start.
-async Task AddZone(string apex, string zoneText)
+async Task AddZoneAsync(string apex, string zoneText)
 {
     CallToolResult result = await surl.CallToolAsync("add_dns_zone", new Dictionary<string, object?>
     {
@@ -112,7 +112,7 @@ async Task AddZone(string apex, string zoneText)
 }
 
 // read_zone with no apex lists the apexes served; with one, it answers that zone's records.
-async Task ReadZone(string? apex)
+async Task ReadZoneAsync(string? apex)
 {
     var arguments = new Dictionary<string, object?> { ["server_id"] = serverId };
     if (apex is not null)
@@ -138,7 +138,7 @@ async Task ReadZone(string? apex)
 }
 
 // The curl tool asks over the dns: URL; the program prints the status and the answer's records.
-async Task Lookup(string name)
+async Task LookupAsync(string name)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {

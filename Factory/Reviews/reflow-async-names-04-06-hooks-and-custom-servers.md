@@ -1,0 +1,12 @@
+<!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
+# Reflow review: reflow-async-names-04-06-hooks-and-custom-servers
+
+Verdict: accept
+
+No fixes were made.
+
+1. http-catch-a-hook-that-fails, `program.cs`: the change only adds the `Async` suffix to the eight local functions that return a task (`FetchReportAsync`, `WaitForNextFailureAsync`, `DescribeNextFailureAsync` and the five `Show…Async` scenario functions), at both the declarations and the call sites. The bodies, the scenario keys and every `Console.WriteLine` are unchanged, so the output `recipe.yml` expects is unchanged.
+2. http-change-an-answer-per-request, `program.cs`: the change only renames six functions to `DecideTheAnswerAsync`, `FetchAsync` and four scenario functions ending in `Async`. `DecideTheAnswerAsync` is not marked `async`, but it returns `ValueTask<SurlFault>`, so the suffix is correct. The override lambda now calls the new name, and the output is unchanged.
+3. smtp-collect-mail-with-an-event-callback, `on-delivery.cs`: the change renames seventeen functions that return a task, including the nine scenario functions in the `switch` expression. `RecordingCallback` keeps its name, which is correct: it returns a delegate synchronously and is not itself awaited. `MailboxToWatch` and `SubjectLineOf` keep their names because they are synchronous. The output is unchanged.
+4. surl-serve-your-own-protocol-in-process, `own-protocol.cs`: the change renames six top-level functions and two `EchoServer` helpers (`AnswerEachCompleteLineAsync` and `SendLineAsync`). `ServeAsync` belongs to the Surl `IConnectionProtocolServer` interface and is untouched. `ShowLineEndings` and `DescribeReply` are synchronous and keep their names. The output is unchanged.
+5. All four recipes: a search of every file in the four folders found no old name left, including `recipe.adoc` and `review.md`. Each `recipe.adoc` names only Surl and Curl API members (`WaitForEventAsync`, `StartAsync`, `ServeAsync`, `DeliverAsync`, `ReadMessageAsync`, `ResetAsync`, `ListMessagesAsync`), and none of them was renamed. The `#:package` lines (`Surly.Surl.Api@0.1.18` and `Surly.Curl.Api@0.4.0-preview.15`) are unchanged. None of these programs has MSTest tests. Against the skill, the new names keep their domain intent and gain the standard .NET marker for task-returning methods. The change introduces nothing else the skill would flag.

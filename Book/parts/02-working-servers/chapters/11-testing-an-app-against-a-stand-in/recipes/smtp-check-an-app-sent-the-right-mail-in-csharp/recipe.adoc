@@ -15,7 +15,7 @@ Host the server in the test with Surl.Api, let the app send, wait for each deliv
 
 include::.generated/solution.adoc[]
 
-The three `Send` calls stand in for the app; in a real test the app sends to `server.BoundUrls[0]`.
+The three `SendAsync` calls stand in for the app; in a real test the app sends to `server.BoundUrls[0]`.
 
 ==== Discussion
 

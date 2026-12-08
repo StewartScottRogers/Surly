@@ -19,45 +19,45 @@ string scenario = args.Length > 0 ? args[0] : "change";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 List<string> brokerArguments = ChooseBrokerArguments();
-(string serverId, string brokerUrl) = await Start();
+(string serverId, string brokerUrl) = await StartAsync();
 
 switch (scenario)
 {
     case "twice":
-        await Seed("devices/door/config", "interval=30");
-        await Seed("devices/door/config", "interval=5");
-        await Device("devices/door/config");
+        await SeedAsync("devices/door/config", "interval=30");
+        await SeedAsync("devices/door/config", "interval=5");
+        await DeviceAsync("devices/door/config");
         break;
     case "topics":
-        await Seed("devices/lamp/config", "interval=15");
-        await Seed("devices/door/config", "interval=5");
-        await Seed("devices/door/config", "interval=10");
-        await Device("devices/lamp/config");
-        await Device("devices/door/config");
+        await SeedAsync("devices/lamp/config", "interval=15");
+        await SeedAsync("devices/door/config", "interval=5");
+        await SeedAsync("devices/door/config", "interval=10");
+        await DeviceAsync("devices/lamp/config");
+        await DeviceAsync("devices/door/config");
         break;
     case "clear":
-        await Seed("devices/lamp/config", "interval=60");
-        await Seed("devices/lamp/config", "");
-        await Device("devices/lamp/config");
-        Console.WriteLine($"kept: {await Kept("devices/lamp/config")}");
+        await SeedAsync("devices/lamp/config", "interval=60");
+        await SeedAsync("devices/lamp/config", "");
+        await DeviceAsync("devices/lamp/config");
+        Console.WriteLine($"kept: {await KeptAsync("devices/lamp/config")}");
         break;
     case "filter":
     case "no-retain":
-        await PublishThenSeedOneTopic();
+        await PublishThenSeedOneTopicAsync();
         break;
     case "restart":
-        await SeedThenRestartTheBroker();
+        await SeedThenRestartTheBrokerAsync();
         break;
     case "closed":
-        await Seed("devices/lamp/config", "interval=60");
-        await Device("devices/lamp/config");
+        await SeedAsync("devices/lamp/config", "interval=60");
+        await DeviceAsync("devices/lamp/config");
         break;
     default:
-        await SeedThenChangeMidTest();
+        await SeedThenChangeMidTestAsync();
         break;
 }
 
@@ -86,37 +86,37 @@ List<string> ChooseBrokerArguments()
     return arguments;
 }
 
-async Task SeedThenChangeMidTest()
+async Task SeedThenChangeMidTestAsync()
 {
     // The seed, before the test: the retain flag is set by the call itself.
-    await Seed("devices/lamp/config", "interval=60");
-    await Device("devices/lamp/config");
+    await SeedAsync("devices/lamp/config", "interval=60");
+    await DeviceAsync("devices/lamp/config");
 
     // The change, in the middle of the test: the new message replaces the old on the topic.
-    await Seed("devices/lamp/config", "interval=15");
-    await Device("devices/lamp/config");
-    Console.WriteLine($"kept: {await Kept("devices/lamp/config")}");
+    await SeedAsync("devices/lamp/config", "interval=15");
+    await DeviceAsync("devices/lamp/config");
+    Console.WriteLine($"kept: {await KeptAsync("devices/lamp/config")}");
 }
 
 // A client's publish has the retain flag clear, so only the filter keeps it; a seed sets the flag itself.
-async Task PublishThenSeedOneTopic()
+async Task PublishThenSeedOneTopicAsync()
 {
     string topic = scenario == "filter" ? "lab/lamp/config" : "devices/lamp/config";
-    await Publish(topic, "interval=60");
-    Console.WriteLine($"curl publish, kept: {await Kept(topic)}");
-    await Seed(topic, "interval=60");
-    Console.WriteLine($"seeded, kept: {await Kept(topic)}");
+    await PublishAsync(topic, "interval=60");
+    Console.WriteLine($"curl publish, kept: {await KeptAsync(topic)}");
+    await SeedAsync(topic, "interval=60");
+    Console.WriteLine($"seeded, kept: {await KeptAsync(topic)}");
 }
 
-async Task SeedThenRestartTheBroker()
+async Task SeedThenRestartTheBrokerAsync()
 {
-    await Seed("devices/lamp/config", "interval=60");
+    await SeedAsync("devices/lamp/config", "interval=60");
     await surl.CallToolAsync("stop_server", new Dictionary<string, object?> { ["server_id"] = serverId });
-    (serverId, brokerUrl) = await Start();
-    Console.WriteLine($"after the restart: {await Kept("devices/lamp/config")}");
+    (serverId, brokerUrl) = await StartAsync();
+    Console.WriteLine($"after the restart: {await KeptAsync("devices/lamp/config")}");
 }
 
-async Task<(string ServerId, string BrokerUrl)> Start()
+async Task<(string ServerId, string BrokerUrl)> StartAsync()
 {
     CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
     {
@@ -130,7 +130,7 @@ async Task<(string ServerId, string BrokerUrl)> Start()
 }
 
 // publish_message publishes as a client would, with no client and no login; retain keeps it as the topic's message.
-async Task Seed(string topic, string text)
+async Task SeedAsync(string topic, string text)
 {
     CallToolResult result = await surl.CallToolAsync("publish_message", new Dictionary<string, object?>
     {
@@ -146,7 +146,7 @@ async Task Seed(string topic, string text)
 }
 
 // The curl tool runs curl's own arguments; -s keeps the progress meter out and -S puts an error message back.
-async Task<JsonElement> Curl(params string[] curlArguments)
+async Task<JsonElement> CurlAsync(params string[] curlArguments)
 {
     string[] quietArguments = new[] { "-s", "-S" }.Concat(curlArguments).ToArray();
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = quietArguments });
@@ -155,9 +155,9 @@ async Task<JsonElement> Curl(params string[] curlArguments)
 }
 
 // What the device reads: curl subscribes to the topic, and what comes back is the topic's two-byte length, the topic and the message.
-async Task Device(string topic)
+async Task DeviceAsync(string topic)
 {
-    JsonElement answer = await Curl(brokerUrl + topic);
+    JsonElement answer = await CurlAsync(brokerUrl + topic);
     bool wasRefused = answer.GetProperty("exitCode").GetInt32() != 0;
     if (wasRefused)
     {
@@ -172,13 +172,13 @@ async Task Device(string topic)
 }
 
 // A publish as the device's own client makes it, with the retain flag clear.
-async Task Publish(string topic, string text)
+async Task PublishAsync(string topic, string text)
 {
-    await Curl("-d", text, brokerUrl + topic);
+    await CurlAsync("-d", text, brokerUrl + topic);
 }
 
 // What the broker holds for a topic: read_retained_message answers topic, qos and text, or retained false, which is not an error.
-async Task<string> Kept(string topic)
+async Task<string> KeptAsync(string topic)
 {
     CallToolResult result = await surl.CallToolAsync("read_retained_message", new Dictionary<string, object?>
     {
@@ -195,7 +195,7 @@ async Task<string> Kept(string topic)
     return $"{kept.GetProperty("text")} at QoS {kept.GetProperty("qos")}";
 }
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {

@@ -63,15 +63,15 @@ await using CurlClient client = CurlClient.Create();
 
 Task<bool> scenarioRun = scenario switch
 {
-    "filter" => SendToBobThenToAnn(),
-    "dispose" => DisposeTheCallbackBetweenTwoDeliveries(),
-    "two" => SendOneMailToTwoCallbacks(),
-    "order" => SendThreeMailsInOrder(),
-    "kinds" => SeedAMessageThenReset(),
-    "react" => WriteToTheSupportDesk(),
-    "throws" => SendTwoMailsBesideAFailingCallback(),
-    "unknown" => SendToAnAddressWithNoMailbox(),
-    _ => SendOneMailToAnn(),
+    "filter" => SendToBobThenToAnnAsync(),
+    "dispose" => DisposeTheCallbackBetweenTwoDeliveriesAsync(),
+    "two" => SendOneMailToTwoCallbacksAsync(),
+    "order" => SendThreeMailsInOrderAsync(),
+    "kinds" => SeedAMessageThenResetAsync(),
+    "react" => WriteToTheSupportDeskAsync(),
+    "throws" => SendTwoMailsBesideAFailingCallbackAsync(),
+    "unknown" => SendToAnAddressWithNoMailboxAsync(),
+    _ => SendOneMailToAnnAsync(),
 };
 bool didEveryCallbackRun = await scenarioRun;
 
@@ -113,39 +113,39 @@ static string? MailboxToWatch(string scenario) => scenario switch
 // The label tells two callbacks on the same query apart.
 Func<SurlEvent, CancellationToken, ValueTask> RecordingCallback(string label)
 {
-    return (surlEvent, cancellationToken) => RecordTheChange(label, surlEvent, cancellationToken);
+    return (surlEvent, cancellationToken) => RecordTheChangeAsync(label, surlEvent, cancellationToken);
 }
 
-async ValueTask RecordTheChange(string label, SurlEvent surlEvent, CancellationToken cancellationToken)
+async ValueTask RecordTheChangeAsync(string label, SurlEvent surlEvent, CancellationToken cancellationToken)
 {
     var change = (StoreChangedEvent)surlEvent;
     string line = $"{label}{change.Change} {change.Name}";
     if (change.Change == StoreChange.Delivered)
     {
-        line += await DescribeTheDelivery(change, cancellationToken);
+        line += await DescribeTheDeliveryAsync(change, cancellationToken);
     }
 
     callbackLines.Enqueue(line);
     callbackRuns.Release();
 }
 
-async Task<string> DescribeTheDelivery(StoreChangedEvent delivery, CancellationToken cancellationToken)
+async Task<string> DescribeTheDeliveryAsync(StoreChangedEvent delivery, CancellationToken cancellationToken)
 {
-    SurlMailMessage message = await ReadTheDeliveredMessage(delivery.Name, cancellationToken);
+    SurlMailMessage message = await ReadTheDeliveredMessageAsync(delivery.Name, cancellationToken);
     string subjectLine = SubjectLineOf(message);
     bool doBytesMatch = delivery.ByteCount == message.Bytes.Length;
     string byteComparison = doBytesMatch ? "bytes match the stored message" : "bytes differ";
     string exchange = delivery.ExchangeId is null ? "none" : "recorded";
     if (scenario == "react")
     {
-        await AcknowledgeToTheApp(subjectLine, cancellationToken);
+        await AcknowledgeToTheAppAsync(subjectLine, cancellationToken);
     }
 
     return $", {byteComparison}, exchange {exchange}, {subjectLine}";
 }
 
 // The event's name is the owner, the mailbox and the UID: ann@example.com/INBOX/;UID=1.
-async Task<SurlMailMessage> ReadTheDeliveredMessage(string eventName, CancellationToken cancellationToken)
+async Task<SurlMailMessage> ReadTheDeliveredMessageAsync(string eventName, CancellationToken cancellationToken)
 {
     string owner = eventName[..eventName.IndexOf('/')];
     uint uid = uint.Parse(eventName[(eventName.LastIndexOf('=') + 1)..]);
@@ -161,14 +161,14 @@ static string SubjectLineOf(SurlMailMessage message)
 }
 
 // A reaction: the callback delivers an acknowledgement into the sender's own mailbox.
-async Task AcknowledgeToTheApp(string subjectLine, CancellationToken cancellationToken)
+async Task AcknowledgeToTheAppAsync(string subjectLine, CancellationToken cancellationToken)
 {
     string subject = subjectLine["Subject: ".Length..];
     string reply = $"From: support@example.com\r\nTo: app@example.com\r\nSubject: Re: {subject}\r\n\r\nWe have it.\r\n";
     await server.Mail.DeliverAsync("app@example.com", Encoding.ASCII.GetBytes(reply), cancellationToken);
 }
 
-async Task SendFromTheApp(string to, string subject)
+async Task SendFromTheAppAsync(string to, string subject)
 {
     string message = $"From: app@example.com\r\nTo: {to}\r\nSubject: {subject}\r\n\r\nHello.\r\n";
     var request = new CurlRequest(HttpMethod.Put, $"{server.BoundUrl}example.com")
@@ -183,7 +183,7 @@ async Task SendFromTheApp(string to, string subject)
 }
 
 // Each wait has a bound, so a missing mail fails the test instead of hanging it.
-static async Task<bool> WaitForRuns(SemaphoreSlim runs, int expectedRuns)
+static async Task<bool> WaitForRunsAsync(SemaphoreSlim runs, int expectedRuns)
 {
     for (int run = 0; run < expectedRuns; run++)
     {
@@ -197,70 +197,70 @@ static async Task<bool> WaitForRuns(SemaphoreSlim runs, int expectedRuns)
     return true;
 }
 
-async Task<bool> SendOneMailToAnn()
+async Task<bool> SendOneMailToAnnAsync()
 {
-    await SendFromTheApp("ann@example.com", "Order 1042 has shipped");
-    return await WaitForRuns(callbackRuns, 1);
+    await SendFromTheAppAsync("ann@example.com", "Order 1042 has shipped");
+    return await WaitForRunsAsync(callbackRuns, 1);
 }
 
-async Task<bool> SendToBobThenToAnn()
+async Task<bool> SendToBobThenToAnnAsync()
 {
-    await SendFromTheApp("bob@example.com", "For Bob");
-    await SendFromTheApp("ann@example.com", "For Ann");
-    return await WaitForRuns(callbackRuns, 1);
+    await SendFromTheAppAsync("bob@example.com", "For Bob");
+    await SendFromTheAppAsync("ann@example.com", "For Ann");
+    return await WaitForRunsAsync(callbackRuns, 1);
 }
 
-async Task<bool> DisposeTheCallbackBetweenTwoDeliveries()
+async Task<bool> DisposeTheCallbackBetweenTwoDeliveriesAsync()
 {
-    await SendFromTheApp("ann@example.com", "Before");
-    bool didCallbackRun = await WaitForRuns(callbackRuns, 1);
+    await SendFromTheAppAsync("ann@example.com", "Before");
+    bool didCallbackRun = await WaitForRunsAsync(callbackRuns, 1);
     firstCallback.Dispose();
-    await SendFromTheApp("ann@example.com", "After");
+    await SendFromTheAppAsync("ann@example.com", "After");
 
     // The delivery happened all the same: the witness, a callback that was not disposed, hears both.
-    bool didWitnessHearBoth = didCallbackRun && await WaitForRuns(witnessRuns, 2);
+    bool didWitnessHearBoth = didCallbackRun && await WaitForRunsAsync(witnessRuns, 2);
     Console.WriteLine($"witness heard 2 deliveries: {didWitnessHearBoth}");
     return didWitnessHearBoth;
 }
 
-async Task<bool> SendOneMailToTwoCallbacks()
+async Task<bool> SendOneMailToTwoCallbacksAsync()
 {
-    await SendFromTheApp("ann@example.com", "Hello");
-    return await WaitForRuns(callbackRuns, 2);
+    await SendFromTheAppAsync("ann@example.com", "Hello");
+    return await WaitForRunsAsync(callbackRuns, 2);
 }
 
-async Task<bool> SendThreeMailsInOrder()
+async Task<bool> SendThreeMailsInOrderAsync()
 {
-    await SendFromTheApp("ann@example.com", "First");
-    await SendFromTheApp("ann@example.com", "Second");
-    await SendFromTheApp("ann@example.com", "Third");
-    return await WaitForRuns(callbackRuns, 3);
+    await SendFromTheAppAsync("ann@example.com", "First");
+    await SendFromTheAppAsync("ann@example.com", "Second");
+    await SendFromTheAppAsync("ann@example.com", "Third");
+    return await WaitForRunsAsync(callbackRuns, 3);
 }
 
-async Task<bool> SeedAMessageThenReset()
+async Task<bool> SeedAMessageThenResetAsync()
 {
     await server.Mail.DeliverAsync("ann@example.com", Encoding.ASCII.GetBytes("Subject: Seeded\r\n\r\nHello.\r\n"));
     await server.ResetAsync();
-    return await WaitForRuns(callbackRuns, 2);
+    return await WaitForRunsAsync(callbackRuns, 2);
 }
 
-async Task<bool> WriteToTheSupportDesk()
+async Task<bool> WriteToTheSupportDeskAsync()
 {
-    await SendFromTheApp("support@example.com", "Help with my order");
-    return await WaitForRuns(callbackRuns, 1);
+    await SendFromTheAppAsync("support@example.com", "Help with my order");
+    return await WaitForRunsAsync(callbackRuns, 1);
 }
 
-async Task<bool> SendTwoMailsBesideAFailingCallback()
+async Task<bool> SendTwoMailsBesideAFailingCallbackAsync()
 {
-    await SendFromTheApp("ann@example.com", "First");
-    await SendFromTheApp("ann@example.com", "Second");
-    return await WaitForRuns(callbackRuns, 2);
+    await SendFromTheAppAsync("ann@example.com", "First");
+    await SendFromTheAppAsync("ann@example.com", "Second");
+    return await WaitForRunsAsync(callbackRuns, 2);
 }
 
 // No callback is expected here, so the case passes either way and the line shows what happened.
-async Task<bool> SendToAnAddressWithNoMailbox()
+async Task<bool> SendToAnAddressWithNoMailboxAsync()
 {
-    await SendFromTheApp("nobody@example.com", "To nobody");
+    await SendFromTheAppAsync("nobody@example.com", "To nobody");
     bool didCallbackRun = await callbackRuns.WaitAsync(TimeSpan.FromSeconds(2));
     Console.WriteLine($"a callback within 2 s: {didCallbackRun}");
     return true;

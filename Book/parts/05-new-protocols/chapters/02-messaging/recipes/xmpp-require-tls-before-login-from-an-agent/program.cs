@@ -30,8 +30,8 @@ bool hasCertificate = !isPlaintextServer && !hasNoCertificate;
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
 string certificateFile = Path.Combine(workingFolder, "server.pem");
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
@@ -49,10 +49,10 @@ string serverId = startedServer.GetProperty("server_id").GetString()!;
 string xmppUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 string xmppsUrl = hasCertificate ? startedServer.GetProperty("bound_urls")[1].GetString()! : "";
 
-await RunCase();
+await RunCaseAsync();
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -99,48 +99,48 @@ void PrintStartRefusal(CallToolResult refusal)
     Console.WriteLine(refusal.Content.OfType<TextContentBlock>().Single().Text);
 }
 
-async Task RunCase()
+async Task RunCaseAsync()
 {
     switch (caseName)
     {
         case "offered":
         case "plain-offered":
-            CurlAnswer featuresAnswer = await SendByHand("open.xml");
+            CurlAnswer featuresAnswer = await SendByHandAsync("open.xml");
             Console.WriteLine(Between(featuresAnswer.StandardOutput, "<stream:features>", "</stream:features>"));
             break;
         case "early":
         case "plain-login":
-            CurlAnswer loginAnswer = await SendByHand("login.xml");
+            CurlAnswer loginAnswer = await SendByHandAsync("login.xml");
             Console.WriteLine(Regex.Match(loginAnswer.StandardOutput, "<failure.*</failure>|<success[^>]*>").Value);
             break;
         case "xmpps":
-            await AskDiscoveryInfo(xmppsUrl, "alice:s3cret", "--cacert", certificateFile);
+            await AskDiscoveryInfoAsync(xmppsUrl, "alice:s3cret", "--cacert", certificateFile);
             break;
         case "untrusted":
-            await AskDiscoveryInfo(xmppUrl, "alice:s3cret");
+            await AskDiscoveryInfoAsync(xmppUrl, "alice:s3cret");
             break;
         case "wrong":
-            await AskDiscoveryInfo(xmppUrl, "alice:wrong", "--cacert", certificateFile);
+            await AskDiscoveryInfoAsync(xmppUrl, "alice:wrong", "--cacert", certificateFile);
             break;
         case "no-login":
-            await AskDiscoveryInfo(xmppUrl, null, "--cacert", certificateFile);
+            await AskDiscoveryInfoAsync(xmppUrl, null, "--cacert", certificateFile);
             break;
         case "plain-curl":
-            await AskDiscoveryInfo(xmppUrl, "alice:s3cret");
+            await AskDiscoveryInfoAsync(xmppUrl, "alice:s3cret");
             break;
         case "plain-wrong":
-            await AskDiscoveryInfo(xmppUrl, "alice:wrong");
+            await AskDiscoveryInfoAsync(xmppUrl, "alice:wrong");
             break;
         case "recorded":
-            await RunCurl("--cacert", certificateFile, "-u", "alice:s3cret", xmppUrl + "127.0.0.1");
-            await PrintWhatTheServerRecorded();
+            await RunCurlAsync("--cacert", certificateFile, "-u", "alice:s3cret", xmppUrl + "127.0.0.1");
+            await PrintWhatTheServerRecordedAsync();
             break;
         case "recorded-early":
-            await SendByHand("login.xml");
-            await PrintWhatTheServerRecorded();
+            await SendByHandAsync("login.xml");
+            await PrintWhatTheServerRecordedAsync();
             break;
         default:
-            await AskDiscoveryInfo(xmppUrl, "alice:s3cret", "--cacert", certificateFile);
+            await AskDiscoveryInfoAsync(xmppUrl, "alice:s3cret", "--cacert", certificateFile);
             break;
     }
 }
@@ -153,7 +153,7 @@ static string Between(string text, string from, string to)
 }
 
 // The curl tool runs curl's own arguments: -s keeps the progress meter out, -S puts an error message back, and -u is the login.
-async Task<CurlAnswer> RunCurl(params string[] curlArguments)
+async Task<CurlAnswer> RunCurlAsync(params string[] curlArguments)
 {
     string[] allArguments = ["-s", "-S", .. curlArguments];
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = allArguments });
@@ -165,7 +165,7 @@ async Task<CurlAnswer> RunCurl(params string[] curlArguments)
 }
 
 // curl upgrades with STARTTLS itself when the server asks, logs in, and asks the server's domain what it is.
-async Task AskDiscoveryInfo(string serverUrl, string? login, params string[] extraCurlArguments)
+async Task AskDiscoveryInfoAsync(string serverUrl, string? login, params string[] extraCurlArguments)
 {
     var curlArguments = new List<string>(extraCurlArguments);
     if (login is not null)
@@ -174,7 +174,7 @@ async Task AskDiscoveryInfo(string serverUrl, string? login, params string[] ext
     }
 
     curlArguments.Add(serverUrl + "127.0.0.1");
-    CurlAnswer answer = await RunCurl(curlArguments.ToArray());
+    CurlAnswer answer = await RunCurlAsync(curlArguments.ToArray());
     Console.Write(DiscoveryOutcome(answer));
 }
 
@@ -191,16 +191,16 @@ string DiscoveryOutcome(CurlAnswer answer)
 
 // A raw client, by hand: telnet:// does nothing to the bytes, and -T uploads a file as they are. A telnet connection
 // stays open, so -m 3 ends the wait for more, with exit 28, and what the server had sent by then is the answer.
-async Task<CurlAnswer> SendByHand(string stanzaFile)
+async Task<CurlAnswer> SendByHandAsync(string stanzaFile)
 {
     string telnetUrl = "telnet://" + new Uri(xmppUrl).Authority;
-    return await RunCurl("-m", "3", "-T", Path.Combine(workingFolder, stanzaFile), telnetUrl);
+    return await RunCurlAsync("-m", "3", "-T", Path.Combine(workingFolder, stanzaFile), telnetUrl);
 }
 
 // What the server recorded of its first exchange, as get_exchanges answers it: every chunk of it in order, decrypted,
 // so what came before the upgrade and what came after are both in the record. The exchange ends a moment after the
 // client has gone, so the agent waits for that event, with a bound, before it reads.
-async Task PrintWhatTheServerRecorded()
+async Task PrintWhatTheServerRecordedAsync()
 {
     await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
     {

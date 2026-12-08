@@ -21,13 +21,13 @@ string scenario = args.Length > 0 ? args[0] : "fetch";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 var helloFile = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" };
 
 if (scenario == "no-certificate")
 {
-    await StartProxyWithoutCertificate();
+    await StartProxyWithoutCertificateAsync();
     return 0;
 }
 
@@ -53,7 +53,7 @@ string secureOriginUrl = originStarted.StructuredContent!.Value.GetProperty("bou
 
 if (scenario == "proxy-unchecked")
 {
-    await FetchWithProxyCheckSkipped();
+    await FetchWithProxyCheckSkippedAsync();
     return 0;
 }
 
@@ -62,12 +62,12 @@ Console.WriteLine(DescribeTransfer(fetched));
 
 if (scenario == "seen")
 {
-    await ShowWhatTheProxyReceived();
+    await ShowWhatTheProxyReceivedAsync();
 }
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -78,7 +78,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
     return await McpClient.CreateAsync(transport);
 }
 
-async Task StartProxyWithoutCertificate()
+async Task StartProxyWithoutCertificateAsync()
 {
     CallToolResult refused = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
     {
@@ -91,7 +91,7 @@ async Task StartProxyWithoutCertificate()
 }
 
 // transfer has no field for --proxy-insecure: the curl tool takes curl's own words.
-async Task FetchWithProxyCheckSkipped()
+async Task FetchWithProxyCheckSkippedAsync()
 {
     CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
@@ -154,7 +154,7 @@ string DescribeTransfer(CallToolResult transferResult)
 }
 
 // surl-mcp get_exchanges on the proxy's listen URL: the request it decrypted, as text.
-async Task ShowWhatTheProxyReceived()
+async Task ShowWhatTheProxyReceivedAsync()
 {
     CallToolResult exchanges = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
     {

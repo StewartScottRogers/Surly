@@ -27,8 +27,8 @@ string downloadPath = Path.Combine("dl", "big.txt");
 File.Delete(downloadPath);
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // The server serves site/ and drops every connection once it has sent 4,000,000 bytes on it.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -42,32 +42,32 @@ string serverUrl = server.GetProperty("bound_urls")[0].GetString()!;
 
 if (scenario == "short")
 {
-    await TransferTheShortFile();
+    await TransferTheShortFileAsync();
     return 0;
 }
 
 if (scenario == "restart")
 {
-    await RunCurl("restarting", "-sS", "--max-time", "30", "--retry", "2", "--retry-all-errors", "--retry-delay", "1",
+    await RunCurlAsync("restarting", "-sS", "--max-time", "30", "--retry", "2", "--retry-all-errors", "--retry-delay", "1",
         "-o", "dl/again.txt", "-w", "%{num_retries} retries", serverUrl + "big.txt");
     return 0;
 }
 
-int firstExitCode = await RunCurl("from the start", "-sS", "--max-time", "30", "-o", "dl/big.txt",
+int firstExitCode = await RunCurlAsync("from the start", "-sS", "--max-time", "30", "-o", "dl/big.txt",
     "-w", "%{http_code} %{size_download}", serverUrl + "big.txt");
 bool wasCutOff = firstExitCode != 0;
 if (wasCutOff)
 {
     Console.WriteLine($"partial file: {new FileInfo(downloadPath).Length} bytes");
-    await RunCurl("resumed", "-sS", "--max-time", "30", "-C", "-", "-o", "dl/big.txt", "-w", "%{http_code}", serverUrl + "big.txt");
+    await RunCurlAsync("resumed", "-sS", "--max-time", "30", "-C", "-", "-o", "dl/big.txt", "-w", "%{http_code}", serverUrl + "big.txt");
 }
 
 bool isWholeFile = File.ReadAllBytes(downloadPath).AsSpan().SequenceEqual(bigFile);
 Console.WriteLine($"whole file: {(isWholeFile ? "yes" : "no")}");
-await PrintAppliedFaults();
+await PrintAppliedFaultsAsync();
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -78,7 +78,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
     return await McpClient.CreateAsync(transport);
 }
 
-async Task TransferTheShortFile()
+async Task TransferTheShortFileAsync()
 {
     CallToolResult fetched = await curl.CallToolAsync("transfer", new Dictionary<string, object?>
     {
@@ -92,7 +92,7 @@ async Task TransferTheShortFile()
 }
 
 // The curl tool runs curl's own words and writes the download under CURL_MCP_ROOT.
-async Task<int> RunCurl(string label, params string[] curlArguments)
+async Task<int> RunCurlAsync(string label, params string[] curlArguments)
 {
     CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
     JsonElement run = ParseAnswer(ran);
@@ -103,7 +103,7 @@ async Task<int> RunCurl(string label, params string[] curlArguments)
 }
 
 // surl-mcp get_events: the server's own account of the cut.
-async Task PrintAppliedFaults()
+async Task PrintAppliedFaultsAsync()
 {
     CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {

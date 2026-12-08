@@ -15,8 +15,8 @@ string scenario = args.Length > 0 ? args[0] : "expire";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // A Redis listener on a free port and one account, alice, whose password may cross it in clear.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -31,33 +31,33 @@ string redisUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 switch (scenario)
 {
     case "no-expiry":
-        await SetSessionKey(null);
-        await ReadSessionKey("before");
-        await RunRedisCommand("TTL", "session");
-        await RunRedisCommand("EXPIRE", "session", "1000");
-        await RunRedisCommand("TTL", "session");
+        await SetSessionKeyAsync(null);
+        await ReadSessionKeyAsync("before");
+        await RunRedisCommandAsync("TTL", "session");
+        await RunRedisCommandAsync("EXPIRE", "session", "1000");
+        await RunRedisCommandAsync("TTL", "session");
         break;
     case "bounds":
-        await SetSessionKey(0);
-        await SetSessionKey(31_536_000_001);
-        await SetSessionKey(1);
+        await SetSessionKeyAsync(0);
+        await SetSessionKeyAsync(31_536_000_001);
+        await SetSessionKeyAsync(1);
         break;
     default:
         // expire_ms is the key's life in milliseconds: set_key sets it as SET with PX would.
-        await SetSessionKey(6000);
-        await ReadSessionKey("before");
-        await RunRedisCommand("GET", "session");
-        await RunRedisCommand("TTL", "session");
+        await SetSessionKeyAsync(6000);
+        await ReadSessionKeyAsync("before");
+        await RunRedisCommandAsync("GET", "session");
+        await RunRedisCommandAsync("TTL", "session");
         await Task.Delay(7000);
-        await ReadSessionKey("after");
-        await RunRedisCommand("GET", "session");
-        await RunRedisCommand("TTL", "session");
+        await ReadSessionKeyAsync("after");
+        await RunRedisCommandAsync("GET", "session");
+        await RunRedisCommandAsync("TTL", "session");
         break;
 }
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -68,7 +68,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
     return await McpClient.CreateAsync(transport);
 }
 
-async Task SetSessionKey(long? expireMilliseconds)
+async Task SetSessionKeyAsync(long? expireMilliseconds)
 {
     var arguments = new Dictionary<string, object?>
     {
@@ -103,7 +103,7 @@ async Task SetSessionKey(long? expireMilliseconds)
 }
 
 // read_key answers the value, and expires_at: a time while the key has a limit, null if it has none.
-async Task ReadSessionKey(string when)
+async Task ReadSessionKeyAsync(string when)
 {
     CallToolResult result = await surl.CallToolAsync("read_key", new Dictionary<string, object?>
     {
@@ -124,7 +124,7 @@ async Task ReadSessionKey(string when)
 }
 
 // The curl tool runs curl's own arguments; the URL path is the Redis command. -s keeps the progress meter out.
-async Task RunRedisCommand(params string[] command)
+async Task RunRedisCommandAsync(params string[] command)
 {
     string commandPath = string.Join('/', command);
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>

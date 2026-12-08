@@ -18,48 +18,48 @@ string caseName = args.Length > 0 ? args[0] : "solution";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
-(string serverId, string brokerUrl) = await StartBroker();
+(string serverId, string brokerUrl) = await StartBrokerAsync();
 
 // Five records: a, b and c through surl-mcp, d and e through curl, as two kinds of producer.
 foreach (string value in new[] { "a", "b", "c" })
 {
-    await Publish(value);
+    await PublishAsync(value);
 }
 
-await ProduceWithCurl("d");
-await ProduceWithCurl("e");
+await ProduceWithCurlAsync("d");
+await ProduceWithCurlAsync("e");
 
 switch (caseName)
 {
     case "solution":
-        await Consume("orders?offset=3");
+        await ConsumeAsync("orders?offset=3");
         break;
     case "whole-log":
-        await Consume("orders");
-        await Consume("orders?offset=0");
+        await ConsumeAsync("orders");
+        await ConsumeAsync("orders?offset=0");
         break;
     case "caught-up":
-        await Consume("orders?offset=5");
-        await Publish("f");
-        await Consume("orders?offset=5");
+        await ConsumeAsync("orders?offset=5");
+        await PublishAsync("f");
+        await ConsumeAsync("orders?offset=5");
         break;
     case "past-the-end":
-        await Consume("orders?offset=9");
+        await ConsumeAsync("orders?offset=9");
         break;
     case "not-a-number":
-        await Consume("orders?offset=abc");
+        await ConsumeAsync("orders?offset=abc");
         break;
     case "read-log":
-        await ReadLog(3);
-        await ReadLog(0, limit: 2);
-        await ReadLog(9);
+        await ReadLogAsync(3);
+        await ReadLogAsync(0, limit: 2);
+        await ReadLogAsync(9);
         break;
     case "fresh-broker":
-        (_, brokerUrl) = await StartBroker();
-        await Consume("orders?offset=5");
+        (_, brokerUrl) = await StartBrokerAsync();
+        await ConsumeAsync("orders?offset=5");
         break;
     default:
         Console.Error.WriteLine($"unknown case {caseName}");
@@ -68,7 +68,7 @@ switch (caseName)
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -80,7 +80,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // start_server answers server_id and bound_urls; the broker takes anonymous clients, for a test.
-async Task<(string ServerId, string BrokerUrl)> StartBroker()
+async Task<(string ServerId, string BrokerUrl)> StartBrokerAsync()
 {
     CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
     {
@@ -94,7 +94,7 @@ async Task<(string ServerId, string BrokerUrl)> StartBroker()
 }
 
 // publish_message appends a record to the topic, as a producer would.
-async Task Publish(string payload) => await surl.CallToolAsync("publish_message", new Dictionary<string, object?>
+async Task PublishAsync(string payload) => await surl.CallToolAsync("publish_message", new Dictionary<string, object?>
 {
     ["server_id"] = serverId,
     ["topic"] = "orders",
@@ -102,7 +102,7 @@ async Task Publish(string payload) => await surl.CallToolAsync("publish_message"
 });
 
 // read_log reads the topic from an offset, with the offsets that curl never prints.
-async Task ReadLog(int fromOffset, int? limit = null)
+async Task ReadLogAsync(int fromOffset, int? limit = null)
 {
     var readArguments = new Dictionary<string, object?>
     {
@@ -134,7 +134,7 @@ async Task ReadLog(int fromOffset, int? limit = null)
 
 // The curl tool runs curl's own arguments, as the console would. Without -d, a kafka: URL consumes.
 // -sS keeps the progress meter out and the error in. Its answer is text, as JSON.
-async Task<CurlAnswer> RunCurl(params string[] curlArguments)
+async Task<CurlAnswer> RunCurlAsync(params string[] curlArguments)
 {
     string[] quietArguments = ["-sS", .. curlArguments];
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = quietArguments });
@@ -143,11 +143,11 @@ async Task<CurlAnswer> RunCurl(params string[] curlArguments)
     return new CurlAnswer(result.IsError == true, answer.RootElement.Clone());
 }
 
-Task ProduceWithCurl(string value) => RunCurl("-d", value, brokerUrl + "orders");
+Task ProduceWithCurlAsync(string value) => RunCurlAsync("-d", value, brokerUrl + "orders");
 
-async Task Consume(string topicAndQuery)
+async Task ConsumeAsync(string topicAndQuery)
 {
-    CurlAnswer answer = await RunCurl(brokerUrl + topicAndQuery);
+    CurlAnswer answer = await RunCurlAsync(brokerUrl + topicAndQuery);
     JsonElement root = answer.Root;
     int exitCode = root.GetProperty("exitCode").GetInt32();
     string output = root.GetProperty("standardOutput").GetProperty("content").GetString()!.Replace("\n", "|");

@@ -17,8 +17,8 @@ string scenario = args.Length > 0 ? args[0] : "right";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // HTTP and IMAP; uploads allowed; the agent's own account keeps the server needing a login.
 var serverArguments = new List<string> { "--allow-uploads" };
@@ -41,45 +41,45 @@ string imapUrl = startedServer.GetProperty("bound_urls")[1].GetString()!;
 switch (scenario)
 {
     case "right":
-        await RunTwoTasksInTurn();
-        await ShowWhatIsLeftAfterwards();
+        await RunTwoTasksInTurnAsync();
+        await ShowWhatIsLeftAfterwardsAsync();
         return 0;
     case "overlap":
-        await ShowTwoTasksAtOnce();
+        await ShowTwoTasksAtOnceAsync();
         return 1;
     case "no-standing":
-        await ShowAServerWithNoStandingAccount();
+        await ShowAServerWithNoStandingAccountAsync();
         return 1;
     default:
-        await ShowATaskAccountOverImap();
+        await ShowATaskAccountOverImapAsync();
         return 1;
 }
 
-async Task RunTwoTasksInTurn()
+async Task RunTwoTasksInTurnAsync()
 {
     foreach (string task in new[] { "task-1", "task-2" })
     {
         string login = $"{task}:{task}-secret";
-        await Surl("add_account", new() { ["user"] = task, ["password"] = $"{task}-secret" });
-        string uploadStatus = await Curl("--digest", "-u", login, "-T", "result.txt", "-o", "put.out", "-w", "%{http_code}", $"{httpUrl}{task}.txt");
-        string readBackStatus = await Curl("--digest", "-u", login, "-o", "get.out", "-w", "%{http_code}", $"{httpUrl}{task}.txt");
+        await SurlAsync("add_account", new() { ["user"] = task, ["password"] = $"{task}-secret" });
+        string uploadStatus = await CurlAsync("--digest", "-u", login, "-T", "result.txt", "-o", "put.out", "-w", "%{http_code}", $"{httpUrl}{task}.txt");
+        string readBackStatus = await CurlAsync("--digest", "-u", login, "-o", "get.out", "-w", "%{http_code}", $"{httpUrl}{task}.txt");
         Console.WriteLine($"{task}: account added, upload {uploadStatus}, read back {readBackStatus}");
 
-        await Surl("delete_file", new() { ["path"] = $"/{task}.txt" });
-        await Surl("remove_account", new() { ["user"] = task });
+        await SurlAsync("delete_file", new() { ["path"] = $"/{task}.txt" });
+        await SurlAsync("remove_account", new() { ["user"] = task });
         Console.WriteLine($"{task}: file deleted, account removed");
     }
 }
 
-async Task ShowWhatIsLeftAfterwards()
+async Task ShowWhatIsLeftAfterwardsAsync()
 {
-    string lateStatus = await Curl("--digest", "-u", "task-1:task-1-secret", "-o", "get.out", "-w", "%{http_code}", $"{httpUrl}task-1.txt");
+    string lateStatus = await CurlAsync("--digest", "-u", "task-1:task-1-secret", "-o", "get.out", "-w", "%{http_code}", $"{httpUrl}task-1.txt");
     Console.WriteLine($"task-1 logs in afterwards: HTTP {lateStatus}");
 
-    JsonElement rootListing = await Surl("list_files", new() { ["path"] = "/" });
+    JsonElement rootListing = await SurlAsync("list_files", new() { ["path"] = "/" });
     Console.WriteLine($"files left: {rootListing.GetProperty("entries").GetArrayLength()}");
 
-    JsonElement accountEvents = await Surl("get_events", new() { ["store"] = "accounts" });
+    JsonElement accountEvents = await SurlAsync("get_events", new() { ["store"] = "accounts" });
     IEnumerable<string> accountChanges = accountEvents
         .GetProperty("events")
         .EnumerateArray()
@@ -87,44 +87,44 @@ async Task ShowWhatIsLeftAfterwards()
     Console.WriteLine("accounts store: " + string.Join(", ", accountChanges));
 }
 
-async Task ShowTwoTasksAtOnce()
+async Task ShowTwoTasksAtOnceAsync()
 {
-    await Surl("add_account", new() { ["user"] = "task-1", ["password"] = "task-1-secret" });
-    await Surl("add_account", new() { ["user"] = "task-2", ["password"] = "task-2-secret" });
-    await Curl("--digest", "-u", "task-1:task-1-secret", "-T", "result.txt", "-o", "put.out", $"{httpUrl}task-1.txt");
-    string whatTask2Saw = await Curl("--digest", "-u", "task-2:task-2-secret", "-w", " (%{http_code})", $"{httpUrl}task-1.txt");
+    await SurlAsync("add_account", new() { ["user"] = "task-1", ["password"] = "task-1-secret" });
+    await SurlAsync("add_account", new() { ["user"] = "task-2", ["password"] = "task-2-secret" });
+    await CurlAsync("--digest", "-u", "task-1:task-1-secret", "-T", "result.txt", "-o", "put.out", $"{httpUrl}task-1.txt");
+    string whatTask2Saw = await CurlAsync("--digest", "-u", "task-2:task-2-secret", "-w", " (%{http_code})", $"{httpUrl}task-1.txt");
     Console.WriteLine($"task-2 reads task-1.txt: {whatTask2Saw.Replace("\n", "")}");
 }
 
-async Task ShowAServerWithNoStandingAccount()
+async Task ShowAServerWithNoStandingAccountAsync()
 {
-    await Surl("put_file", new() { ["path"] = "/report.txt", ["text"] = "left behind\n" });
-    await Surl("add_account", new() { ["user"] = "task-1", ["password"] = "task-1-secret" });
-    string statusWithAnAccount = await Curl("-o", "get.out", "-w", "%{http_code}", $"{httpUrl}report.txt");
+    await SurlAsync("put_file", new() { ["path"] = "/report.txt", ["text"] = "left behind\n" });
+    await SurlAsync("add_account", new() { ["user"] = "task-1", ["password"] = "task-1-secret" });
+    string statusWithAnAccount = await CurlAsync("-o", "get.out", "-w", "%{http_code}", $"{httpUrl}report.txt");
     Console.WriteLine($"while task-1 exists, GET with no login: HTTP {statusWithAnAccount}");
 
-    await Surl("remove_account", new() { ["user"] = "task-1" });
-    string statusWithNoAccount = await Curl("-o", "get.out", "-w", "%{http_code}", $"{httpUrl}report.txt");
+    await SurlAsync("remove_account", new() { ["user"] = "task-1" });
+    string statusWithNoAccount = await CurlAsync("-o", "get.out", "-w", "%{http_code}", $"{httpUrl}report.txt");
     Console.WriteLine($"after the last account is removed, GET with no login: HTTP {statusWithNoAccount}");
 }
 
 // Each task account gets an INBOX of its own; mail seeded to task-1 is task-1's alone.
-async Task ShowATaskAccountOverImap()
+async Task ShowATaskAccountOverImapAsync()
 {
-    await Surl("add_account", new() { ["user"] = "task-1", ["password"] = "task-1-secret" });
-    await Surl("add_account", new() { ["user"] = "task-2", ["password"] = "task-2-secret" });
-    await Surl("seed_mail", new() { ["to"] = "task-1@example.com", ["message"] = "Subject: job\r\n\r\nfor task-1\r\n" });
-    Console.WriteLine($"task-1 IMAP INBOX: {await ListInbox("task-1:task-1-secret")}");
-    Console.WriteLine($"task-2 IMAP INBOX: {await ListInbox("task-2:task-2-secret")}");
+    await SurlAsync("add_account", new() { ["user"] = "task-1", ["password"] = "task-1-secret" });
+    await SurlAsync("add_account", new() { ["user"] = "task-2", ["password"] = "task-2-secret" });
+    await SurlAsync("seed_mail", new() { ["to"] = "task-1@example.com", ["message"] = "Subject: job\r\n\r\nfor task-1\r\n" });
+    Console.WriteLine($"task-1 IMAP INBOX: {await ListInboxAsync("task-1:task-1-secret")}");
+    Console.WriteLine($"task-2 IMAP INBOX: {await ListInboxAsync("task-2:task-2-secret")}");
 
-    await Surl("remove_account", new() { ["user"] = "task-1" });
-    Console.WriteLine($"task-1 IMAP login after remove_account: curl exit {await CurlExit("-u", "task-1:task-1-secret", imapUrl)}");
+    await SurlAsync("remove_account", new() { ["user"] = "task-1" });
+    Console.WriteLine($"task-1 IMAP login after remove_account: curl exit {await CurlExitAsync("-u", "task-1:task-1-secret", imapUrl)}");
 
     // The mailbox outlives the account: a new account of the same name finds the old mail.
-    await Surl("add_account", new() { ["user"] = "task-1", ["password"] = "new-secret" });
-    Console.WriteLine($"task-1 added again, IMAP INBOX: {await ListInbox("task-1:new-secret")}");
+    await SurlAsync("add_account", new() { ["user"] = "task-1", ["password"] = "new-secret" });
+    Console.WriteLine($"task-1 added again, IMAP INBOX: {await ListInboxAsync("task-1:new-secret")}");
 
-    JsonElement loginEvents = await Surl("get_events", new() { ["kinds"] = new[] { "login_judged" }, ["account"] = "task-1" });
+    JsonElement loginEvents = await SurlAsync("get_events", new() { ["kinds"] = new[] { "login_judged" }, ["account"] = "task-1" });
     IEnumerable<string> loginVerdicts = loginEvents
         .GetProperty("events")
         .EnumerateArray()
@@ -132,13 +132,13 @@ async Task ShowATaskAccountOverImap()
     Console.WriteLine("login_judged: " + string.Join(", ", loginVerdicts));
 }
 
-async Task<string> ListInbox(string login)
+async Task<string> ListInboxAsync(string login)
 {
-    string listing = await Curl("-u", login, $"{imapUrl}INBOX?ALL");
+    string listing = await CurlAsync("-u", login, $"{imapUrl}INBOX?ALL");
     return listing.TrimEnd();
 }
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -150,7 +150,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // A surl-mcp tool on this server, answering in structured content.
-async Task<JsonElement> Surl(string toolName, Dictionary<string, object?> toolArguments)
+async Task<JsonElement> SurlAsync(string toolName, Dictionary<string, object?> toolArguments)
 {
     toolArguments["server_id"] = serverId;
     CallToolResult result = await surl.CallToolAsync(toolName, toolArguments);
@@ -158,19 +158,19 @@ async Task<JsonElement> Surl(string toolName, Dictionary<string, object?> toolAr
 }
 
 // The curl tool: what curl wrote to standard output, or its exit code. -s keeps the meter out.
-async Task<string> Curl(params string[] curlArguments)
+async Task<string> CurlAsync(params string[] curlArguments)
 {
-    JsonElement answer = await CurlAnswer(curlArguments);
+    JsonElement answer = await CurlAnswerAsync(curlArguments);
     return answer.GetProperty("standardOutput").GetProperty("content").GetString()!;
 }
 
-async Task<int> CurlExit(params string[] curlArguments)
+async Task<int> CurlExitAsync(params string[] curlArguments)
 {
-    JsonElement answer = await CurlAnswer(curlArguments);
+    JsonElement answer = await CurlAnswerAsync(curlArguments);
     return answer.GetProperty("exitCode").GetInt32();
 }
 
-async Task<JsonElement> CurlAnswer(string[] curlArguments)
+async Task<JsonElement> CurlAnswerAsync(string[] curlArguments)
 {
     string[] quietArguments = curlArguments.Prepend("-s").ToArray();
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = quietArguments });

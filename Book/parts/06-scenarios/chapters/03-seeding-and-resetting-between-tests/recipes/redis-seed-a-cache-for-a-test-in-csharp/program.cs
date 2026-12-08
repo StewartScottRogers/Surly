@@ -37,66 +37,66 @@ var aliceLogin = new CurlAuthenticationOptions { UserName = "alice", Password = 
 switch (scenario)
 {
     case "no-plaintext":
-        return await Refused();
+        return await RefusedAsync();
     case "origin":
-        await ShowOriginStatuses();
+        await ShowOriginStatusesAsync();
         return 0;
     case "ttl":
-        await ShowTimesToLive();
+        await ShowTimesToLiveAsync();
         return 0;
     case "miss-now":
-        await ForceAMissAndRefill();
+        await ForceAMissAndRefillAsync();
         return 0;
 }
 
-await LetTheCachedCopyExpire();
+await LetTheCachedCopyExpireAsync();
 return 0;
 
-async Task LetTheCachedCopyExpire()
+async Task LetTheCachedCopyExpireAsync()
 {
     // The app's first read goes through Curl.Api, which can take seconds to start: it is made before any short expiry runs.
-    Console.WriteLine($"settings:currency: {await Curl(redisUrl + "GET/settings:currency")}");
+    Console.WriteLine($"settings:currency: {await CurlAsync(redisUrl + "GET/settings:currency")}");
 
     // The cached copy lives four seconds. It is read in memory and through the client at once, while it lives.
     await server.Keys.SetAsync("cache:products", "cached-copy", TimeSpan.FromSeconds(4));
-    Console.WriteLine($"cache:products: {await Curl(redisUrl + "GET/cache:products")}, expires {await Expires("cache:products")}");
+    Console.WriteLine($"cache:products: {await CurlAsync(redisUrl + "GET/cache:products")}, expires {await ExpiresAsync("cache:products")}");
 
     // Wait one second past its life, and read again. A slow machine only waits longer.
     await Task.Delay(5000);
-    Console.WriteLine($"settings:currency: {await Curl(redisUrl + "GET/settings:currency")}");
-    Console.WriteLine($"cache:products: {await Curl(redisUrl + "GET/cache:products")}, expires {await Expires("cache:products")}");
-    Console.WriteLine($"origin: {await Curl(httpUrl + "products.json")}");
+    Console.WriteLine($"settings:currency: {await CurlAsync(redisUrl + "GET/settings:currency")}");
+    Console.WriteLine($"cache:products: {await CurlAsync(redisUrl + "GET/cache:products")}, expires {await ExpiresAsync("cache:products")}");
+    Console.WriteLine($"origin: {await CurlAsync(httpUrl + "products.json")}");
 }
 
-async Task ShowOriginStatuses()
+async Task ShowOriginStatusesAsync()
 {
-    Console.WriteLine($"products.json with a login: {await Status(httpUrl + "products.json", login: true)}");
-    Console.WriteLine($"missing.json with a login: {await Status(httpUrl + "missing.json", login: true)}");
-    Console.WriteLine($"products.json with no login: {await Status(httpUrl + "products.json", login: false)}");
+    Console.WriteLine($"products.json with a login: {await StatusAsync(httpUrl + "products.json", login: true)}");
+    Console.WriteLine($"missing.json with a login: {await StatusAsync(httpUrl + "missing.json", login: true)}");
+    Console.WriteLine($"products.json with no login: {await StatusAsync(httpUrl + "products.json", login: false)}");
 }
 
-async Task ShowTimesToLive()
+async Task ShowTimesToLiveAsync()
 {
     await server.Keys.SetAsync("cache:prices", "seeded", TimeSpan.FromMinutes(1));
     foreach (string key in new[] { "settings:currency", "cache:prices", "never-seeded" })
     {
-        string expires = await Expires(key);
-        string timeToLive = await Ttl(key);
+        string expires = await ExpiresAsync(key);
+        string timeToLive = await TtlAsync(key);
         Console.WriteLine($"{key}: expires {expires}, TTL {timeToLive}");
     }
 }
 
-async Task ForceAMissAndRefill()
+async Task ForceAMissAndRefillAsync()
 {
     await server.Keys.SetAsync("cache:orders", "old", TimeSpan.FromMinutes(1));
-    Console.WriteLine($"DEL: {await Curl(redisUrl + "DEL/cache:orders")}");
-    Console.WriteLine($"GET: {await Curl(redisUrl + "GET/cache:orders")}");
+    Console.WriteLine($"DEL: {await CurlAsync(redisUrl + "DEL/cache:orders")}");
+    Console.WriteLine($"GET: {await CurlAsync(redisUrl + "GET/cache:orders")}");
     await server.Keys.SetAsync("cache:orders", "refilled", TimeSpan.FromMinutes(1));
-    Console.WriteLine($"GET after the refill: {await Curl(redisUrl + "GET/cache:orders")}");
+    Console.WriteLine($"GET after the refill: {await CurlAsync(redisUrl + "GET/cache:orders")}");
 }
 
 // The body of a request, as alice, with its trailing line feed taken off: null is a lone line feed, so empty, shown as null.
-async Task<string> Curl(string url)
+async Task<string> CurlAsync(string url)
 {
     var get = new CurlRequest(HttpMethod.Get, url) { Authentication = aliceLogin };
     CurlResponse response = await client.SendAsync(get, CancellationToken.None);
@@ -106,14 +106,14 @@ async Task<string> Curl(string url)
 }
 
 // The time to live as Redis counts it: seconds left, -1 with no expiry, -2 with no key.
-async Task<string> Ttl(string key)
+async Task<string> TtlAsync(string key)
 {
-    int seconds = int.Parse(await Curl($"{redisUrl}TTL/{key}"));
+    int seconds = int.Parse(await CurlAsync($"{redisUrl}TTL/{key}"));
     return seconds > 0 ? "positive" : seconds.ToString();
 }
 
 // The same key as the test sees it without a client: when it expires, or that it is gone.
-async Task<string> Expires(string key)
+async Task<string> ExpiresAsync(string key)
 {
     try
     {
@@ -137,7 +137,7 @@ static string DescribeExpiry(DateTimeOffset? expiresAt)
 }
 
 // The status of an HTTP request; a 404 or a 401 is a response, not an exception.
-async Task<int> Status(string url, bool login)
+async Task<int> StatusAsync(string url, bool login)
 {
     var get = new CurlRequest(HttpMethod.Get, url) { Authentication = login ? aliceLogin : null };
     CurlResponse response = await client.SendAsync(get, CancellationToken.None);
@@ -146,11 +146,11 @@ async Task<int> Status(string url, bool login)
 }
 
 // A login the server refuses is a CurlException, whose Code is the exit code curl would give.
-async Task<int> Refused()
+async Task<int> RefusedAsync()
 {
     try
     {
-        await Curl(redisUrl + "GET/settings:currency");
+        await CurlAsync(redisUrl + "GET/settings:currency");
         return 0;
     }
     catch (CurlException failure)

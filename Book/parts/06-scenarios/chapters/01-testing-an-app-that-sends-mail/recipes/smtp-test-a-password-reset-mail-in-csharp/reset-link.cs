@@ -28,7 +28,7 @@ string imapUrl = $"{server.BoundUrls[1]}";
 string httpUrl = $"{server.BoundUrls[2]}";
 await using CurlClient client = CurlClient.Create();
 
-await RunTheApp();
+await RunTheAppAsync();
 
 // The test: Ann's first message, its body only, over IMAP.
 string mailBody = await ReadAsync(new CurlRequest(HttpMethod.Get, $"{imapUrl}INBOX;UID=1;SECTION=TEXT")
@@ -60,7 +60,7 @@ Console.Write($"{page.StatusCode} {page.ReasonPhrase}: {pageText}");
 return 0;
 
 // The app: a fresh token, the reset page under it, and a mail with the link.
-async Task RunTheApp()
+async Task RunTheAppAsync()
 {
     string token = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
     await server.Files.PutAsync($"/reset/{token}", Encoding.UTF8.GetBytes("Choose a new password for ann@example.com.\n"));

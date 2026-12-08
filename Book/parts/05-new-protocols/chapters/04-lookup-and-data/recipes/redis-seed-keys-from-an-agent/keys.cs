@@ -20,8 +20,8 @@ string scenario = args.Length > 0 ? args[0] : "solution";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // A Redis listener on a free port and one account, alice, whose password may cross it in clear;
 // in no-redis-listener, an HTTP listener instead.
@@ -39,48 +39,48 @@ string redisUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 switch (scenario)
 {
     case "solution":
-        await SetKey(new() { ["key"] = "greeting", ["value"] = "hello" });
-        await ReadKey("greeting");
-        await ListKeys(new());
-        await RunCurl("-u", "alice:s3cret", redisUrl + "GET/greeting");
+        await SetKeyAsync(new() { ["key"] = "greeting", ["value"] = "hello" });
+        await ReadKeyAsync("greeting");
+        await ListKeysAsync(new());
+        await RunCurlAsync("-u", "alice:s3cret", redisUrl + "GET/greeting");
         break;
     case "client-needs-login":
-        await SetKey(new() { ["key"] = "greeting", ["value"] = "hello" });
-        await RunCurl("-S", redisUrl + "GET/greeting");
+        await SetKeyAsync(new() { ["key"] = "greeting", ["value"] = "hello" });
+        await RunCurlAsync("-S", redisUrl + "GET/greeting");
         break;
     case "pattern-and-pages":
-        await SetKey(new() { ["key"] = "user:2", ["value"] = "bob" });
-        await SetKey(new() { ["key"] = "greeting", ["value"] = "hello" });
-        await SetKey(new() { ["key"] = "user:1", ["value"] = "alice" });
-        await ListKeys(new() { ["pattern"] = "user:*" });
-        await ListKeys(new() { ["limit"] = 1 });
-        await ListKeys(new() { ["limit"] = 1, ["after_key"] = "greeting" });
+        await SetKeyAsync(new() { ["key"] = "user:2", ["value"] = "bob" });
+        await SetKeyAsync(new() { ["key"] = "greeting", ["value"] = "hello" });
+        await SetKeyAsync(new() { ["key"] = "user:1", ["value"] = "alice" });
+        await ListKeysAsync(new() { ["pattern"] = "user:*" });
+        await ListKeysAsync(new() { ["limit"] = 1 });
+        await ListKeysAsync(new() { ["limit"] = 1, ["after_key"] = "greeting" });
         break;
     case "curl-writes":
-        await SetKey(new() { ["key"] = "greeting", ["value"] = "hello" });
-        await RunCurl("-u", "alice:s3cret", redisUrl + "SET/greeting", "-d", "changed");
-        await ReadKey("greeting");
+        await SetKeyAsync(new() { ["key"] = "greeting", ["value"] = "hello" });
+        await RunCurlAsync("-u", "alice:s3cret", redisUrl + "SET/greeting", "-d", "changed");
+        await ReadKeyAsync("greeting");
         break;
     case "database":
-        await SetKey(new() { ["key"] = "greeting", ["value"] = "hello", ["database"] = 2 });
-        await RunCurl("-u", "alice:s3cret", redisUrl + "2/GET/greeting");
-        await ListKeys(new());
+        await SetKeyAsync(new() { ["key"] = "greeting", ["value"] = "hello", ["database"] = 2 });
+        await RunCurlAsync("-u", "alice:s3cret", redisUrl + "2/GET/greeting");
+        await ListKeysAsync(new());
         break;
     case "bytes":
-        await SetKey(new() { ["key"] = "raw", ["value_base64"] = "AAEC" });
-        await ReadKey("raw");
+        await SetKeyAsync(new() { ["key"] = "raw", ["value_base64"] = "AAEC" });
+        await ReadKeyAsync("raw");
         break;
     case "expires":
-        await SetKey(new() { ["key"] = "session", ["value"] = "abc", ["expire_ms"] = 1000 });
+        await SetKeyAsync(new() { ["key"] = "session", ["value"] = "abc", ["expire_ms"] = 1000 });
         await Task.Delay(3000);
-        await ReadKey("session");
-        await RunCurl("-u", "alice:s3cret", redisUrl + "GET/session");
+        await ReadKeyAsync("session");
+        await RunCurlAsync("-u", "alice:s3cret", redisUrl + "GET/session");
         break;
     case "no-such-key":
-        await ReadKey("missing");
+        await ReadKeyAsync("missing");
         break;
     case "no-redis-listener":
-        await SetKey(new() { ["key"] = "greeting", ["value"] = "hello" });
+        await SetKeyAsync(new() { ["key"] = "greeting", ["value"] = "hello" });
         break;
     default:
         Console.Error.WriteLine($"unknown case {scenario}");
@@ -91,7 +91,7 @@ return 0;
 
 // set_key writes into the store as a client's SET would, with no client and no login;
 // a server with no Redis listener has no store, and the call is a tool error.
-async Task SetKey(Dictionary<string, object?> arguments)
+async Task SetKeyAsync(Dictionary<string, object?> arguments)
 {
     arguments["server_id"] = serverId;
     CallToolResult result = await surl.CallToolAsync("set_key", arguments);
@@ -109,7 +109,7 @@ async Task SetKey(Dictionary<string, object?> arguments)
 }
 
 // read_key answers the value as text, or as base64 when it is not UTF-8 text.
-async Task ReadKey(string key)
+async Task ReadKeyAsync(string key)
 {
     CallToolResult result = await surl.CallToolAsync("read_key", new Dictionary<string, object?>
     {
@@ -131,7 +131,7 @@ async Task ReadKey(string key)
 }
 
 // list_keys answers the keys in order, a page at a time; has_more says whether a page follows.
-async Task ListKeys(Dictionary<string, object?> arguments)
+async Task ListKeysAsync(Dictionary<string, object?> arguments)
 {
     arguments["server_id"] = serverId;
     CallToolResult result = await surl.CallToolAsync("list_keys", arguments);
@@ -145,7 +145,7 @@ async Task ListKeys(Dictionary<string, object?> arguments)
 }
 
 // The curl tool runs curl's own arguments; -s keeps the progress meter out of the answer.
-async Task RunCurl(params string[] arguments)
+async Task RunCurlAsync(params string[] arguments)
 {
     string[] curlArguments = ["-s", .. arguments];
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
@@ -161,7 +161,7 @@ async Task RunCurl(params string[] arguments)
     Console.WriteLine($"curl exit {exitCode}, output {output}{errorShown}");
 }
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {

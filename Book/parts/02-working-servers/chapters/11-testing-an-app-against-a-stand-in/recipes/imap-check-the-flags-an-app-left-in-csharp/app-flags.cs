@@ -28,17 +28,17 @@ foreach (string subject in subjects)
 }
 
 // The app's run: it reads both orders, reads the spam's subject and marks it \Deleted, and leaves the newsletter alone.
-await Imap("INBOX;UID=1");
-await Imap("INBOX;UID=2");
-await Imap("INBOX;UID=3;SECTION=HEADER.FIELDS%20(SUBJECT)");
-await Imap("INBOX", @"STORE 3 +FLAGS (\Deleted)");
+await ImapAsync("INBOX;UID=1");
+await ImapAsync("INBOX;UID=2");
+await ImapAsync("INBOX;UID=3;SECTION=HEADER.FIELDS%20(SUBJECT)");
+await ImapAsync("INBOX", @"STORE 3 +FLAGS (\Deleted)");
 
 // The test: every message's flags, from the store, which sets none.
-Console.WriteLine($"after the app: {await FlagsInInbox()}");
-Console.WriteLine($"listed again: {await FlagsInInbox()}");
-Console.WriteLine($"IMAP UNSEEN: {await Imap("INBOX?UNSEEN")}");
-Console.WriteLine($"IMAP DELETED: {await Imap("INBOX?DELETED")}");
-Console.WriteLine($"IMAP SEEN NOT DELETED: {await Imap("INBOX?SEEN%20NOT%20DELETED")}");
+Console.WriteLine($"after the app: {await FlagsInInboxAsync()}");
+Console.WriteLine($"listed again: {await FlagsInInboxAsync()}");
+Console.WriteLine($"IMAP UNSEEN: {await ImapAsync("INBOX?UNSEEN")}");
+Console.WriteLine($"IMAP DELETED: {await ImapAsync("INBOX?DELETED")}");
+Console.WriteLine($"IMAP SEEN NOT DELETED: {await ImapAsync("INBOX?SEEN%20NOT%20DELETED")}");
 
 IReadOnlyList<SurlMailboxInfo> mailboxes = await server.Mail.ListMailboxesAsync(Ann);
 SurlMailboxInfo inbox = mailboxes.Single(mailbox => mailbox.Name == "INBOX");
@@ -48,19 +48,19 @@ Console.WriteLine($"store: {inbox.MessageCount} messages, {inbox.UnseenCount} un
 SurlMailMessage peeked = await server.Mail.ReadMessageAsync(Ann, "INBOX", 4);
 string peekedFlags = string.Join(" ", peeked.Summary.Flags);
 Console.WriteLine($"ReadMessageAsync UID 4: {peeked.Bytes.Length} bytes, flags ({peekedFlags})");
-await Imap("INBOX;UID=4");
-Console.WriteLine($"after an IMAP fetch of UID 4: {await FlagsInInbox()}");
-Console.WriteLine($"STORE 4 -FLAGS (\\Seen): {await Imap("INBOX", @"STORE 4 -FLAGS (\Seen)")}");
+await ImapAsync("INBOX;UID=4");
+Console.WriteLine($"after an IMAP fetch of UID 4: {await FlagsInInboxAsync()}");
+Console.WriteLine($"STORE 4 -FLAGS (\\Seen): {await ImapAsync("INBOX", @"STORE 4 -FLAGS (\Seen)")}");
 
 // EXPUNGE removes what is marked \Deleted; numbers shift, UIDs do not.
-Console.WriteLine($"EXPUNGE: {await Imap("INBOX", "EXPUNGE")}");
-Console.WriteLine($"after EXPUNGE: {await FlagsInInbox()}");
-string uidFetch = await Imap("INBOX", "UID FETCH 1:* FLAGS");
+Console.WriteLine($"EXPUNGE: {await ImapAsync("INBOX", "EXPUNGE")}");
+Console.WriteLine($"after EXPUNGE: {await FlagsInInboxAsync()}");
+string uidFetch = await ImapAsync("INBOX", "UID FETCH 1:* FLAGS");
 Console.WriteLine($"IMAP UID FETCH: {uidFetch.ReplaceLineEndings(" | ")}");
 return 0;
 
 // One IMAP request on a fresh connection: a URL to fetch, or a command (CURLOPT_CUSTOMREQUEST) on INBOX.
-async Task<string> Imap(string path, string? command = null)
+async Task<string> ImapAsync(string path, string? command = null)
 {
     var request = new CurlRequest(HttpMethod.Get, imapUrl + path)
     {
@@ -75,7 +75,7 @@ async Task<string> Imap(string path, string? command = null)
     return answer.Trim();
 }
 
-async Task<string> FlagsInInbox()
+async Task<string> FlagsInInboxAsync()
 {
     SurlMessagePage page = await server.Mail.ListMessagesAsync(Ann, "INBOX", 0, 100);
     IEnumerable<string> messageFlags = page.Messages

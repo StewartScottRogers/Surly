@@ -25,10 +25,10 @@ try
 {
     return scenario switch
     {
-        "kept" => await RestartWithKeptKey(),
-        "rekeyed" => await StartWithChangedKey(),
-        "throwaway" => await RestartWithThrowawayKeys(),
-        _ => await StartWithNoHostKey(),
+        "kept" => await RestartWithKeptKeyAsync(),
+        "rekeyed" => await StartWithChangedKeyAsync(),
+        "throwaway" => await RestartWithThrowawayKeysAsync(),
+        _ => await StartWithNoHostKeyAsync(),
     };
 }
 catch (SurlServerStartException refusal)
@@ -48,13 +48,13 @@ string PinFromPublicKeyFile(string publicKeyFile)
     return Convert.ToBase64String(fingerprint).TrimEnd('=');
 }
 
-async Task<int> RestartWithKeptKey()
+async Task<int> RestartWithKeptKeyAsync()
 {
     var servedFingerprints = new List<string>();
     for (int start = 1; start <= 3; start++)
     {
         var log = new StringWriter();
-        string fetched = await StartAndFetch("host_key", log);
+        string fetched = await StartAndFetchAsync("host_key", log);
         Console.WriteLine($"start {start}: {fetched}");
         servedFingerprints.Add(ServedFingerprint(log));
     }
@@ -64,10 +64,10 @@ async Task<int> RestartWithKeptKey()
     return 0;
 }
 
-async Task<int> StartWithChangedKey()
+async Task<int> StartWithChangedKeyAsync()
 {
     var log = new StringWriter();
-    Console.WriteLine(await StartAndFetch("other_key", log));
+    Console.WriteLine(await StartAndFetchAsync("other_key", log));
     string logText = log.ToString();
     bool wasKeyExchangeLogged = logText.Contains("SSH negotiated kex");
     bool wasLoginRequestLogged = logText.Contains("login request");
@@ -75,12 +75,12 @@ async Task<int> StartWithChangedKey()
     return 1;
 }
 
-async Task<int> RestartWithThrowawayKeys()
+async Task<int> RestartWithThrowawayKeysAsync()
 {
     var firstLog = new StringWriter();
     var secondLog = new StringWriter();
-    await StartAndFetch(null, firstLog);
-    await StartAndFetch(null, secondLog);
+    await StartAndFetchAsync(null, firstLog);
+    await StartAndFetchAsync(null, secondLog);
     string firstLogLine = firstLog.ToString().Split('\n')[0].TrimEnd('\r');
     Console.WriteLine(firstLogLine);
     bool isSameKey = ServedFingerprint(firstLog) == ServedFingerprint(secondLog);
@@ -88,7 +88,7 @@ async Task<int> RestartWithThrowawayKeys()
     return 0;
 }
 
-async Task<int> StartWithNoHostKey()
+async Task<int> StartWithNoHostKeyAsync()
 {
     var options = new SurlServerOptions { ListenUrls = { "sftp://127.0.0.1:0" } };
     await using SurlServer server = await SurlServer.StartAsync(options);
@@ -97,7 +97,7 @@ async Task<int> StartWithNoHostKey()
 
 // One start of the server, with its verbose log kept, and one fetch with the pin.
 // No key file means a throwaway key.
-async Task<string> StartAndFetch(string? keyFile, StringWriter log)
+async Task<string> StartAndFetchAsync(string? keyFile, StringWriter log)
 {
     var options = new SurlServerOptions
     {
@@ -114,10 +114,10 @@ async Task<string> StartAndFetch(string? keyFile, StringWriter log)
 
     options.Files["hello.txt"] = "hello from surl\n"u8.ToArray();
     await using SurlServer server = await SurlServer.StartAsync(options);
-    return await FetchWithPin($"{server.BoundUrl}hello.txt");
+    return await FetchWithPinAsync($"{server.BoundUrl}hello.txt");
 }
 
-async Task<string> FetchWithPin(string url)
+async Task<string> FetchWithPinAsync(string url)
 {
     var request = new CurlRequest(HttpMethod.Get, url)
     {

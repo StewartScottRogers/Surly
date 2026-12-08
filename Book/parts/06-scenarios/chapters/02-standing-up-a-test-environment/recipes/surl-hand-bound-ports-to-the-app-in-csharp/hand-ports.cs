@@ -13,22 +13,22 @@ using Surl.Api;
 
 string scenario = args.Length > 0 ? args[0] : "app";
 
-await using SurlServer server = await StartTestServer("http://127.0.0.1:0", "smtp://127.0.0.1:0");
+await using SurlServer server = await StartTestServerAsync("http://127.0.0.1:0", "smtp://127.0.0.1:0");
 
 switch (scenario)
 {
     case "twice":
-        await StartASecondServerBesideTheFirst();
+        await StartASecondServerBesideTheFirstAsync();
         return 0;
     case "fixed-port":
-        return await AskForTheFirstServersPort();
+        return await AskForTheFirstServersPortAsync();
 }
 
 // BoundUrls is in the order of ListenUrls, port 0 replaced by the port each listener got.
 Uri httpUrl = server.BoundUrls[0];
 Uri smtpUrl = server.BoundUrls[1];
 Console.WriteLine($"the app gets {httpUrl} and {smtpUrl}");
-await RunApp(httpUrl, smtpUrl);
+await RunAppAsync(httpUrl, smtpUrl);
 
 // What the server recorded, read from its mail store without a client.
 SurlMessagePage inbox = await server.Mail.ListMessagesAsync("app@example.com", "INBOX");
@@ -40,9 +40,9 @@ foreach (SurlMessageSummary message in inbox.Messages)
 Console.WriteLine($"server stopped: {await server.StopAsync()}");
 return 0;
 
-async Task StartASecondServerBesideTheFirst()
+async Task StartASecondServerBesideTheFirstAsync()
 {
-    await using SurlServer secondServer = await StartTestServer("http://127.0.0.1:0", "smtp://127.0.0.1:0");
+    await using SurlServer secondServer = await StartTestServerAsync("http://127.0.0.1:0", "smtp://127.0.0.1:0");
     Console.WriteLine($"first:  {string.Join(" ", server.BoundUrls)}");
     Console.WriteLine($"second: {string.Join(" ", secondServer.BoundUrls)}");
 
@@ -50,11 +50,11 @@ async Task StartASecondServerBesideTheFirst()
     Console.WriteLine(isAPortShared ? "a port is shared" : "no port is shared");
 }
 
-async Task<int> AskForTheFirstServersPort()
+async Task<int> AskForTheFirstServersPortAsync()
 {
     try
     {
-        await StartTestServer(server.BoundUrls[0].ToString(), "smtp://127.0.0.1:0");
+        await StartTestServerAsync(server.BoundUrls[0].ToString(), "smtp://127.0.0.1:0");
         return 0;
     }
     catch (SurlServerStartException refused)
@@ -66,7 +66,7 @@ async Task<int> AskForTheFirstServersPort()
 }
 
 // The test environment: a greeting over HTTP and one mailbox over SMTP, held in memory.
-static async Task<SurlServer> StartTestServer(string httpListenUrl, string smtpListenUrl)
+static async Task<SurlServer> StartTestServerAsync(string httpListenUrl, string smtpListenUrl)
 {
     var options = new SurlServerOptions { ListenUrls = { httpListenUrl, smtpListenUrl } };
     options.Files["greeting.txt"] = "Welcome aboard.\n"u8.ToArray();
@@ -76,10 +76,10 @@ static async Task<SurlServer> StartTestServer(string httpListenUrl, string smtpL
 }
 
 // Stands in for the app under test: it knows its two servers only by the URLs it is handed.
-static async Task RunApp(Uri httpUrl, Uri smtpUrl)
+static async Task RunAppAsync(Uri httpUrl, Uri smtpUrl)
 {
     await using CurlClient client = CurlClient.Create();
-    string greeting = await FetchGreeting(client, httpUrl);
+    string greeting = await FetchGreetingAsync(client, httpUrl);
 
     string message = $"Subject: Welcome\r\n\r\n{greeting}\r\n";
     var mail = new CurlRequest(HttpMethod.Put, $"{smtpUrl}example.com")
@@ -93,7 +93,7 @@ static async Task RunApp(Uri httpUrl, Uri smtpUrl)
     Console.WriteLine($"the app mailed: {greeting} (SMTP {sent.StatusCode})");
 }
 
-static async Task<string> FetchGreeting(CurlClient client, Uri httpUrl)
+static async Task<string> FetchGreetingAsync(CurlClient client, Uri httpUrl)
 {
     var request = new CurlRequest(HttpMethod.Get, $"{httpUrl}greeting.txt");
     CurlResponse page = await client.SendAsync(request, CancellationToken.None);

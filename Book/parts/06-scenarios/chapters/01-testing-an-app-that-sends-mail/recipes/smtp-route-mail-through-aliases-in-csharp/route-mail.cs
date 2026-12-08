@@ -44,36 +44,36 @@ await using (server)
     string alertsAddress = scenario == "wrong-address" ? "alert@example.com" : "alerts@example.com";
     if (scenario == "seed")
     {
-        await SeedThroughTheAliases(alertsAddress);
+        await SeedThroughTheAliasesAsync(alertsAddress);
     }
     else
     {
-        await SendAsTheApp(alertsAddress);
+        await SendAsTheAppAsync(alertsAddress);
     }
 
-    return await CountWrongMailboxes() == 0 ? 0 : 1;
+    return await CountWrongMailboxesAsync() == 0 ? 0 : 1;
 }
 
 // The test puts both mails in the store through the aliases, with no SMTP.
-async Task SeedThroughTheAliases(string alertsAddress)
+async Task SeedThroughTheAliasesAsync(string alertsAddress)
 {
     await server.Mail.DeliverAsync("support@example.com", Message("support@example.com", "Cannot log in"), CancellationToken.None);
     await server.Mail.DeliverAsync(alertsAddress, Message(alertsAddress, "Disk full"), CancellationToken.None);
 }
 
-async Task SendAsTheApp(string alertsAddress)
+async Task SendAsTheAppAsync(string alertsAddress)
 {
     await using CurlClient app = CurlClient.Create();
-    int supportStatus = await Send(app, "support@example.com", "Cannot log in");
+    int supportStatus = await SendMailAsync(app, "support@example.com", "Cannot log in");
     Console.WriteLine($"support@: SMTP {supportStatus}");
 
     string alertsLocalPart = alertsAddress.Split('@')[0];
-    int alertsStatus = await Send(app, alertsAddress, "Disk full");
+    int alertsStatus = await SendMailAsync(app, alertsAddress, "Disk full");
     Console.WriteLine($"{alertsLocalPart}@: SMTP {alertsStatus}");
 }
 
 // The test: the subjects in each target mailbox's INBOX, read from the store.
-async Task<int> CountWrongMailboxes()
+async Task<int> CountWrongMailboxesAsync()
 {
     var expectedSubjects = new Dictionary<string, string>
     {
@@ -84,7 +84,7 @@ async Task<int> CountWrongMailboxes()
     int wrongMailboxCount = 0;
     foreach ((string owner, string expectedSubject) in expectedSubjects)
     {
-        List<string> actualSubjects = await Subjects(owner);
+        List<string> actualSubjects = await SubjectsAsync(owner);
         bool holdsOnlyTheExpectedMail = actualSubjects is [string onlySubject] && onlySubject == expectedSubject;
         if (holdsOnlyTheExpectedMail)
         {
@@ -100,7 +100,7 @@ async Task<int> CountWrongMailboxes()
 }
 
 // One mail from the app: Curl.Api sends SMTP with a stream body, logging in with CRAM-MD5.
-async Task<int> Send(CurlClient client, string recipient, string subject)
+async Task<int> SendMailAsync(CurlClient client, string recipient, string subject)
 {
     var mail = new CurlRequest(HttpMethod.Put, $"{server.BoundUrl}example.com")
     {
@@ -120,7 +120,7 @@ ReadOnlyMemory<byte> Message(string recipient, string subject)
 }
 
 // Every message's Subject field in an account's INBOX, without a client and without setting \Seen.
-async Task<List<string>> Subjects(string owner)
+async Task<List<string>> SubjectsAsync(string owner)
 {
     var subjects = new List<string>();
     SurlMessagePage page = await server.Mail.ListMessagesAsync(owner, "INBOX", 0, 100, CancellationToken.None);

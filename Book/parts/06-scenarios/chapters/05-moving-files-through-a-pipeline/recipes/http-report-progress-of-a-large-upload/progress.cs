@@ -26,24 +26,24 @@ await using SurlServer server = await SurlServer.StartAsync(options);
 await using CurlClient client = CurlClient.Create();
 
 // The first request in a process sets the engine up, which takes a few seconds: get it out of the way.
-await WarmUpTheEngine(client, server);
+await WarmUpTheEngineAsync(client, server);
 
 byte[] uploadedBytes = MakeSixteenMebibytesOfData();
 var progressLog = new ProgressLog();
-CurlResponse putResponse = await UploadWithProgress(client, server, uploadedBytes, progressLog);
+CurlResponse putResponse = await UploadWithProgressAsync(client, server, uploadedBytes, progressLog);
 Console.WriteLine($"PUT: {putResponse.StatusCode} {putResponse.ReasonPhrase}");
 
 PrintWhatTheReportsSay(progressLog.All);
 
 if (doesServerTakeUploads)
 {
-    await PrintWhatTheServerStored(server, uploadedBytes);
+    await PrintWhatTheServerStoredAsync(server, uploadedBytes);
 }
 
 bool wasUploadAccepted = putResponse.StatusCode is 201 or 204;
 return wasUploadAccepted ? 0 : 1;
 
-static async Task WarmUpTheEngine(CurlClient client, SurlServer server)
+static async Task WarmUpTheEngineAsync(CurlClient client, SurlServer server)
 {
     var warmUpRequest = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}warm-up.txt");
     CurlResponse warmUpResponse = await client.SendAsync(warmUpRequest, CancellationToken.None);
@@ -58,7 +58,7 @@ static byte[] MakeSixteenMebibytesOfData()
 }
 
 // The body comes from a stream; Progress is told about the transfer as it goes.
-static async Task<CurlResponse> UploadWithProgress(
+static async Task<CurlResponse> UploadWithProgressAsync(
     CurlClient client, SurlServer server, byte[] uploadedBytes, ProgressLog progressLog)
 {
     var putRequest = new CurlRequest(HttpMethod.Put, $"{server.BoundUrl}upload.bin")
@@ -87,7 +87,7 @@ static void PrintWhatTheReportsSay(List<CurlTransferProgress> reports)
     Console.WriteLine($"phases seen: {string.Join(", ", phasesSeen)}");
 }
 
-static async Task PrintWhatTheServerStored(SurlServer server, byte[] uploadedBytes)
+static async Task PrintWhatTheServerStoredAsync(SurlServer server, byte[] uploadedBytes)
 {
     SurlFileContents storedFile = await server.Files.ReadAsync("/upload.bin");
     byte[] storedHash = SHA256.HashData(storedFile.Bytes.Span);

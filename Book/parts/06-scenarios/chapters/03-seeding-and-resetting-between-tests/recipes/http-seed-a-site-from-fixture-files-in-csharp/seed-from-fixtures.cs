@@ -31,7 +31,7 @@ foreach (string fixturePath in Directory.EnumerateFiles("fixtures", "*", SearchO
 
 if (scenario == "on-disk")
 {
-    bool wasRefused = await StartWithTheFolderAsDataDirectoryToo();
+    bool wasRefused = await StartWithTheFolderAsDataDirectoryTooAsync();
     if (wasRefused)
     {
         return 1;
@@ -45,9 +45,9 @@ Console.WriteLine($"seeded: {string.Join(", ", options.Files.Keys)}");
 await using CurlClient client = CurlClient.Create();
 
 // The test: replace users.json and add orders/2.json over HTTP, then read users.json over FTP.
-Console.WriteLine($"HTTP PUT users.json: {await Put(httpUrl + "users.json")}");
-Console.WriteLine($"HTTP PUT orders/2.json: {await Put(httpUrl + "orders/2.json")}");
-Console.WriteLine($"FTP GET users.json: {await Get(ftpUrl + "users.json")}");
+Console.WriteLine($"HTTP PUT users.json: {await PutAsync(httpUrl + "users.json")}");
+Console.WriteLine($"HTTP PUT orders/2.json: {await PutAsync(httpUrl + "orders/2.json")}");
+Console.WriteLine($"FTP GET users.json: {await GetAsync(ftpUrl + "users.json")}");
 
 // The fixtures on disk are as the repository holds them.
 IEnumerable<string?> orderFilesOnDisk = Directory.EnumerateFiles("fixtures/orders")
@@ -58,14 +58,14 @@ Console.WriteLine($"fixtures/orders on disk: {string.Join(", ", orderFilesOnDisk
 
 // The next test starts from the originals: ResetAsync returns the store to the Files given at start.
 await server.ResetAsync();
-Console.WriteLine($"after reset, HTTP GET users.json: {await Get(httpUrl + "users.json")}");
+Console.WriteLine($"after reset, HTTP GET users.json: {await GetAsync(httpUrl + "users.json")}");
 SurlFolderPage ordersAfterReset = await server.Files.ListAsync("/orders");
 IEnumerable<string> orderNamesAfterReset = ordersAfterReset.Entries.Select(entry => entry.Name);
 Console.WriteLine($"after reset, orders/: {string.Join(", ", orderNamesAfterReset)}");
 return 0;
 
 // The server refuses a folder on disk and files in memory at once.
-async Task<bool> StartWithTheFolderAsDataDirectoryToo()
+async Task<bool> StartWithTheFolderAsDataDirectoryTooAsync()
 {
     options.DataDirectory = "fixtures";
     try
@@ -81,7 +81,7 @@ async Task<bool> StartWithTheFolderAsDataDirectoryToo()
 }
 
 // An HTTP PUT as a test makes it, with no login: the status.
-async Task<string> Put(string url)
+async Task<string> PutAsync(string url)
 {
     var put = new CurlRequest(HttpMethod.Put, url) { Body = "[]\n"u8.ToArray() };
     CurlResponse response = await client.SendAsync(put, CancellationToken.None);
@@ -91,7 +91,7 @@ async Task<string> Put(string url)
 }
 
 // One GET over HTTP or FTP: the body, the status when it is an HTTP error, or curl's error.
-async Task<string> Get(string url)
+async Task<string> GetAsync(string url)
 {
     try
     {

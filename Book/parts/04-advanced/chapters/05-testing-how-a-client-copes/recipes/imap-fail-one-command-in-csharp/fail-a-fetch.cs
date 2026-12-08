@@ -53,42 +53,42 @@ catch (SurlServerStartException refused)
 
 await using (server)
 {
-    await DeliverTheShippingNotice();
+    await DeliverTheShippingNoticeAsync();
 
     switch (scenario)
     {
         case "search":
-            Console.WriteLine($"search: {await Read("INBOX?ALL")}");
-            Console.WriteLine($"fetch: {await TryRead(FirstMessageText)}");
+            Console.WriteLine($"search: {await ReadAsync("INBOX?ALL")}");
+            Console.WriteLine($"fetch: {await TryReadAsync(FirstMessageText)}");
             break;
         case "retry":
-            await FetchWithUpToThreeTries();
+            await FetchWithUpToThreeTriesAsync();
             break;
         case "no-retry":
-            return await FetchOnceAndGiveUp();
+            return await FetchOnceAndGiveUpAsync();
         case "select":
-            Console.WriteLine($"search: {await TryRead("INBOX?ALL")}");
-            Console.WriteLine($"search again: {await TryRead("INBOX?ALL")}");
+            Console.WriteLine($"search: {await TryReadAsync("INBOX?ALL")}");
+            Console.WriteLine($"search again: {await TryReadAsync("INBOX?ALL")}");
             break;
         case "reply":
-            await PrintTheServersReplies();
+            await PrintTheServersRepliesAsync();
             break;
         case "log":
-            await PrintTheServersLogOfTheFault();
+            await PrintTheServersLogOfTheFaultAsync();
             break;
         case "count":
-            await CountTheRulesUses();
+            await CountTheRulesUsesAsync();
             break;
         case "missing":
-            Console.WriteLine($"refused fetch: {await TryRead(FirstMessageText)}");
-            Console.WriteLine($"missing message: {await TryRead("INBOX;UID=99;SECTION=TEXT")}");
+            Console.WriteLine($"refused fetch: {await TryReadAsync(FirstMessageText)}");
+            Console.WriteLine($"missing message: {await TryReadAsync("INBOX;UID=99;SECTION=TEXT")}");
             break;
         case "late-rule":
-            await AddAndRemoveARuleDuringTheTest();
+            await AddAndRemoveARuleDuringTheTestAsync();
             break;
         default:
-            Console.WriteLine($"fetch 1: {await TryRead(FirstMessageText)}");
-            Console.WriteLine($"fetch 2: {await TryRead(FirstMessageText)}");
+            Console.WriteLine($"fetch 1: {await TryReadAsync(FirstMessageText)}");
+            Console.WriteLine($"fetch 2: {await TryReadAsync(FirstMessageText)}");
             break;
     }
 
@@ -115,7 +115,7 @@ void AddTheStartingRule(SurlServerOptions serverOptions)
 }
 
 // The mail the app will fetch, put in the store with no client.
-async Task DeliverTheShippingNotice()
+async Task DeliverTheShippingNoticeAsync()
 {
     byte[] shippingNotice =
         "From: shop@example.com\r\nTo: ann@example.com\r\nSubject: Order 1042 has shipped\r\n\r\nYour order is on its way.\r\n"u8.ToArray();
@@ -123,11 +123,11 @@ async Task DeliverTheShippingNotice()
 }
 
 // The app's own loop: up to three tries, straight away.
-async Task FetchWithUpToThreeTries()
+async Task FetchWithUpToThreeTriesAsync()
 {
     for (int attempt = 1; attempt <= 3; attempt++)
     {
-        string outcome = await TryRead(FirstMessageText);
+        string outcome = await TryReadAsync(FirstMessageText);
         Console.WriteLine($"try {attempt}: {outcome}");
         if (!IsFailure(outcome))
         {
@@ -136,19 +136,19 @@ async Task FetchWithUpToThreeTries()
     }
 }
 
-async Task<int> FetchOnceAndGiveUp()
+async Task<int> FetchOnceAndGiveUpAsync()
 {
-    string outcome = await TryRead(FirstMessageText);
+    string outcome = await TryReadAsync(FirstMessageText);
     Console.WriteLine($"try 1: {outcome}");
     IReadOnlyList<SurlMailboxInfo> mailboxes = await server.Mail.ListMailboxesAsync("ann@example.com");
     Console.WriteLine($"messages: {mailboxes.Single().MessageCount}");
     return IsFailure(outcome) ? 1 : 0;
 }
 
-async Task PrintTheServersReplies()
+async Task PrintTheServersRepliesAsync()
 {
-    await TryRead(FirstMessageText);
-    await WaitUntilEveryExchangeHasEnded();
+    await TryReadAsync(FirstMessageText);
+    await WaitUntilEveryExchangeHasEndedAsync();
 
     string sentText = string.Concat(server.Exchanges.Select(exchange => Encoding.ASCII.GetString(exchange.Sent)));
     IEnumerable<string> fetchReplies = sentText
@@ -162,7 +162,7 @@ async Task PrintTheServersReplies()
 
 // The server records an exchange a moment after the client has its answer: look again until
 // every exchange that started has ended, for up to 10 s.
-async Task WaitUntilEveryExchangeHasEnded()
+async Task WaitUntilEveryExchangeHasEndedAsync()
 {
     DateTime deadline = DateTime.UtcNow.AddSeconds(10);
     while (DateTime.UtcNow < deadline)
@@ -178,9 +178,9 @@ async Task WaitUntilEveryExchangeHasEnded()
     }
 }
 
-async Task PrintTheServersLogOfTheFault()
+async Task PrintTheServersLogOfTheFaultAsync()
 {
-    await TryRead(FirstMessageText);
+    await TryReadAsync(FirstMessageText);
     IEnumerable<string> faultLines = serverLog
         .ToString()
         .Split('\n')
@@ -192,31 +192,31 @@ async Task PrintTheServersLogOfTheFault()
     }
 }
 
-async Task CountTheRulesUses()
+async Task CountTheRulesUsesAsync()
 {
-    await TryRead(FirstMessageText);
-    await TryRead(FirstMessageText);
+    await TryReadAsync(FirstMessageText);
+    await TryReadAsync(FirstMessageText);
     SurlFaultRule rule = server.Faults.List().Single();
     Console.WriteLine($"rule {rule.Id} remaining: {rule.Remaining}");
     int faultsApplied = server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.FaultApplied }).Count;
     Console.WriteLine($"fault applied: {faultsApplied}");
 }
 
-async Task AddAndRemoveARuleDuringTheTest()
+async Task AddAndRemoveARuleDuringTheTestAsync()
 {
-    Console.WriteLine($"before: {await TryRead(FirstMessageText)}");
+    Console.WriteLine($"before: {await TryReadAsync(FirstMessageText)}");
     SurlFault fetchFailure = SurlFault.ProtocolError("NO [SERVERBUG] fetch failed") with { Scheme = "imap", Command = "FETCH" };
     string ruleId = server.Faults.Add(fetchFailure);
-    Console.WriteLine($"with the rule: {await TryRead(FirstMessageText)}");
-    Console.WriteLine($"with the rule again: {await TryRead(FirstMessageText)}");
+    Console.WriteLine($"with the rule: {await TryReadAsync(FirstMessageText)}");
+    Console.WriteLine($"with the rule again: {await TryReadAsync(FirstMessageText)}");
     Console.WriteLine($"removed {ruleId}: {server.Faults.Remove(ruleId)}");
-    Console.WriteLine($"after: {await TryRead(FirstMessageText)}");
+    Console.WriteLine($"after: {await TryReadAsync(FirstMessageText)}");
 }
 
 static bool IsFailure(string outcome) => outcome.StartsWith("failed");
 
 // One IMAP read as ann, on a client of its own: a CurlClient keeps its session and its selected folder.
-async Task<string> Read(string path)
+async Task<string> ReadAsync(string path)
 {
     await using CurlClient client = CurlClient.Create();
     var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{path}")
@@ -230,11 +230,11 @@ async Task<string> Read(string path)
 }
 
 // The same, with a refusal turned into text: the exception type, curl's code and the message.
-async Task<string> TryRead(string path)
+async Task<string> TryReadAsync(string path)
 {
     try
     {
-        return await Read(path);
+        return await ReadAsync(path);
     }
     catch (CurlException failure)
     {

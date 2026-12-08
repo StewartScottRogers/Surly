@@ -26,15 +26,15 @@ await using SurlServer server = await SurlServer.StartAsync(options);
 byte[] mail = "Subject: Hello\r\n\r\nHi.\r\n"u8.ToArray();
 
 // The seeds a test might write, each tried in turn.
-await Seed("mail to ann@example.com", () => server.Mail.DeliverAsync("ann@example.com", mail));
-await Seed("mail to bob@example.com", () => server.Mail.DeliverAsync("bob@example.com", mail));
-await Seed("mail to not-an-address", () => server.Mail.DeliverAsync("not-an-address", mail));
-await Seed("file /.surl/seed.txt", () => server.Files.PutAsync("/.surl/seed.txt", "x"u8.ToArray()));
-await Seed("file /big.txt, 100 bytes", () => server.Files.PutAsync("/big.txt", new byte[100]));
-await Seed("file seed.txt", () => server.Files.PutAsync("seed.txt", "x"u8.ToArray()));
+await SeedAsync("mail to ann@example.com", () => server.Mail.DeliverAsync("ann@example.com", mail));
+await SeedAsync("mail to bob@example.com", () => server.Mail.DeliverAsync("bob@example.com", mail));
+await SeedAsync("mail to not-an-address", () => server.Mail.DeliverAsync("not-an-address", mail));
+await SeedAsync("file /.surl/seed.txt", () => server.Files.PutAsync("/.surl/seed.txt", "x"u8.ToArray()));
+await SeedAsync("file /big.txt, 100 bytes", () => server.Files.PutAsync("/big.txt", new byte[100]));
+await SeedAsync("file seed.txt", () => server.Files.PutAsync("seed.txt", "x"u8.ToArray()));
 
 ReportRecordedChanges();
-await PutToTheReservedPathAsAClient();
+await PutToTheReservedPathAsAClientAsync();
 return 0;
 
 // What the server recorded: only the seed it took changed a store.
@@ -51,7 +51,7 @@ void ReportRecordedChanges()
 }
 
 // A client is refused the reserved path the same way: a PUT, logged in and with uploads on.
-async Task PutToTheReservedPathAsAClient()
+async Task PutToTheReservedPathAsAClientAsync()
 {
     await using CurlClient client = CurlClient.Create();
     var put = new CurlRequest(HttpMethod.Put, $"{server.BoundUrls[1]}.surl/seed.txt")
@@ -71,7 +71,7 @@ async Task PutToTheReservedPathAsAClient()
 
 // One seed: done, refused by the store (which store, its name for the refusal, the message),
 // or misused (a path no request may name).
-static async Task Seed(string what, Func<Task> seed)
+static async Task SeedAsync(string what, Func<Task> seed)
 {
     try
     {

@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 // Runs an app that writes temporary files over FTP against an in-process Surl.Api server and checks, with the
-// server's own Files.ListAsync, that it left none behind. The app is the Upload and Cleanup methods below.
+// server's own Files.ListAsync, that it left none behind. The app is the UploadAsync and CleanupAsync methods below.
 // Run: dotnet run program.cs -- <case>
 //   clean            the app deletes both temporary files, the check passes
 //   kept             what the folder holds after a clean run
@@ -40,7 +40,7 @@ string workFolderUrl = $"{server.BoundUrl}work/";
 
 try
 {
-    return await RunScenario();
+    return await RunScenarioAsync();
 }
 catch (CurlException failure)
 {
@@ -48,47 +48,47 @@ catch (CurlException failure)
     return (int)failure.Code;
 }
 
-async Task<int> RunScenario()
+async Task<int> RunScenarioAsync()
 {
     switch (scenario)
     {
         case "clean":
-            await Upload();
-            await Cleanup(temporaryFileNames);
-            return await Check();
+            await UploadAsync();
+            await CleanupAsync(temporaryFileNames);
+            return await CheckAsync();
         case "kept":
-            await Upload();
-            await Cleanup(temporaryFileNames);
-            Console.WriteLine($"folder holds: {string.Join(" ", await NamesInWorkFolder())}");
+            await UploadAsync();
+            await CleanupAsync(temporaryFileNames);
+            Console.WriteLine($"folder holds: {string.Join(" ", await NamesInWorkFolderAsync())}");
             return 0;
         case "leaky-app":
-            await Upload();
-            await Cleanup(["a.tmp"]);
+            await UploadAsync();
+            await CleanupAsync(["a.tmp"]);
             Console.WriteLine("app finished");
             return 0;
         case "leftover":
-            await Upload();
-            await Cleanup(["a.tmp"]);
-            return await Check();
+            await UploadAsync();
+            await CleanupAsync(["a.tmp"]);
+            return await CheckAsync();
         case "delete-missing":
-            await Cleanup(["gone.tmp"]);
+            await CleanupAsync(["gone.tmp"]);
             return 0;
         case "server-listing":
-            Console.WriteLine($"server lists: {string.Join(" ", await NamesInWorkFolder())}");
+            Console.WriteLine($"server lists: {string.Join(" ", await NamesInWorkFolderAsync())}");
             return 0;
         case "client-listing":
-            await ListWorkFolderAsClient();
+            await ListWorkFolderAsClientAsync();
             return 0;
         case "uploads-off":
-            await Upload();
+            await UploadAsync();
             return 0;
         default:
-            return await Check();
+            return await CheckAsync();
     }
 }
 
 // The app: writes two temporary files with an FTP upload each, as it does while it works.
-async Task Upload()
+async Task UploadAsync()
 {
     await using CurlClient client = CurlClient.Create();
     foreach (string fileName in temporaryFileNames)
@@ -104,7 +104,7 @@ async Task Upload()
 // The app: deletes the files it names. PostQuote is curl -Q with a leading dash, commands sent after the transfer,
 // which is a listing of the folder, since a command needs a transfer to ride on. The commands run when the listing
 // has been read to its end, and a refused one is thrown then, so the body is read.
-async Task Cleanup(string[] fileNames)
+async Task CleanupAsync(string[] fileNames)
 {
     IEnumerable<string> deleteCommands = fileNames.Select(fileName => $"DELE {fileName}");
     var listing = new CurlRequest(HttpMethod.Get, workFolderUrl)
@@ -119,7 +119,7 @@ async Task Cleanup(string[] fileNames)
 }
 
 // A client's own listing of the folder, which the server refuses without ListDirectories.
-async Task ListWorkFolderAsClient()
+async Task ListWorkFolderAsClientAsync()
 {
     await using CurlClient client = CurlClient.Create();
     var listing = new CurlRequest(HttpMethod.Get, workFolderUrl);
@@ -127,7 +127,7 @@ async Task ListWorkFolderAsClient()
 }
 
 // The names in the folder as the server's store holds them, with no client and no login.
-async Task<string[]> NamesInWorkFolder()
+async Task<string[]> NamesInWorkFolderAsync()
 {
     SurlFolderPage page = await server.Files.ListAsync("/work");
     return page.Entries
@@ -137,9 +137,9 @@ async Task<string[]> NamesInWorkFolder()
 }
 
 // The check: fails, exit 1, naming every temporary file left.
-async Task<int> Check()
+async Task<int> CheckAsync()
 {
-    string[] fileNames = await NamesInWorkFolder();
+    string[] fileNames = await NamesInWorkFolderAsync();
     string[] leftoverFileNames = fileNames
         .Where(fileName => fileName.EndsWith(".tmp"))
         .ToArray();

@@ -8,9 +8,9 @@ using Curl.Api;
 using Curl.Api.Errors;
 using Surl.Api;
 
-await using SurlServer listingServer = await StartBucketServer(allowsListings: true, allowsAnonymousCallers: false);
-await using SurlServer serverWithoutListings = await StartBucketServer(allowsListings: false, allowsAnonymousCallers: false);
-await using SurlServer anonymousServer = await StartBucketServer(allowsListings: true, allowsAnonymousCallers: true);
+await using SurlServer listingServer = await StartBucketServerAsync(allowsListings: true, allowsAnonymousCallers: false);
+await using SurlServer serverWithoutListings = await StartBucketServerAsync(allowsListings: false, allowsAnonymousCallers: false);
+await using SurlServer anonymousServer = await StartBucketServerAsync(allowsListings: true, allowsAnonymousCallers: true);
 
 // The client trusts the certificate. An s3:// URL names the bucket as its host and curl sends it to
 // <bucket>.s3.us-east-1.amazonaws.com; ConnectTo (--connect-to) sends the connection to the server instead.
@@ -20,19 +20,19 @@ var trustTheServerCertificate = new CurlTlsOptions
     Origin = new CurlTlsPeerOptions { CertificateAuthorityBlob = File.ReadAllBytes("server.pem") },
 };
 
-await ShowWhatTheServerAnswers("prefix", listingServer, "s3://photos/2026/", isSigned: true);
-await ShowWhatTheServerAnswers("top", listingServer, "s3://photos/", isSigned: true);
-await ShowWhatTheServerAnswers("empty", listingServer, "s3://photos/2030/", isSigned: true);
-await ShowWhatTheServerAnswers("no bucket", listingServer, "s3://videos/", isSigned: true);
-await ShowWhatTheServerAnswers("unsigned", listingServer, "s3://photos/2026/", isSigned: false);
-await ShowWhatTheServerAnswers("listing off", serverWithoutListings, "s3://photos/", isSigned: true);
-await ShowWhatTheServerAnswers("listing off, get", serverWithoutListings, "s3://photos/readme.txt", isSigned: true);
-await ShowWhatTheServerAnswers("anonymous", anonymousServer, "s3://photos/2026/", isSigned: false);
+await ShowWhatTheServerAnswersAsync("prefix", listingServer, "s3://photos/2026/", isSigned: true);
+await ShowWhatTheServerAnswersAsync("top", listingServer, "s3://photos/", isSigned: true);
+await ShowWhatTheServerAnswersAsync("empty", listingServer, "s3://photos/2030/", isSigned: true);
+await ShowWhatTheServerAnswersAsync("no bucket", listingServer, "s3://videos/", isSigned: true);
+await ShowWhatTheServerAnswersAsync("unsigned", listingServer, "s3://photos/2026/", isSigned: false);
+await ShowWhatTheServerAnswersAsync("listing off", serverWithoutListings, "s3://photos/", isSigned: true);
+await ShowWhatTheServerAnswersAsync("listing off, get", serverWithoutListings, "s3://photos/readme.txt", isSigned: true);
+await ShowWhatTheServerAnswersAsync("anonymous", anonymousServer, "s3://photos/2026/", isSigned: false);
 return 0;
 
 // Three servers on one set of files, each in memory: the bucket photos holds three objects.
 // server.pem and server.key, a certificate for 127.0.0.1 and for every bucket's host name, are in the folder.
-Task<SurlServer> StartBucketServer(bool allowsListings, bool allowsAnonymousCallers)
+Task<SurlServer> StartBucketServerAsync(bool allowsListings, bool allowsAnonymousCallers)
 {
     var options = new SurlServerOptions
     {
@@ -52,7 +52,7 @@ Task<SurlServer> StartBucketServer(bool allowsListings, bool allowsAnonymousCall
 
 // One request. A listing is a URL that ends in a slash, and its body is the keys, one to a line. A refusal
 // throws CurlException; the program prints its code and message.
-async Task ShowWhatTheServerAnswers(string label, SurlServer server, string url, bool isSigned)
+async Task ShowWhatTheServerAnswersAsync(string label, SurlServer server, string url, bool isSigned)
 {
     CurlAuthenticationOptions authentication = isSigned
         ? new CurlAuthenticationOptions { UserName = "AKIAIOSFODNN7EXAMPLE", Password = "s3cret" }

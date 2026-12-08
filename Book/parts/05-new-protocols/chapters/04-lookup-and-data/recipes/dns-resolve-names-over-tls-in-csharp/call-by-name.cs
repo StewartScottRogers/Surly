@@ -26,7 +26,7 @@ var options = new SurlServerOptions
 };
 options.Files["status.txt"] = "orders api: up\n"u8.ToArray();
 
-await using SurlServer? server = await TryStartServer(options);
+await using SurlServer? server = await TryStartServerAsync(options);
 if (server is null)
 {
     return 1;
@@ -58,7 +58,7 @@ var lookup = new CurlRequest(HttpMethod.Get, $"{dnsUrl}{name}")
     Dns = new CurlDnsOptions { Transport = "tls", Json = true },
     Tls = shouldTrustServer ? trustServerCertificate : null,
 };
-JsonNode? answer = await TryLookUp(lookup);
+JsonNode? answer = await TryLookUpAsync(lookup);
 if (answer is null)
 {
     return 1;
@@ -82,7 +82,7 @@ string statusText = await new StreamReader(statusPage).ReadToEndAsync();
 Console.Write($"{response.StatusCode} {statusText}");
 return 0;
 
-static async Task<SurlServer?> TryStartServer(SurlServerOptions options)
+static async Task<SurlServer?> TryStartServerAsync(SurlServerOptions options)
 {
     try
     {
@@ -95,7 +95,7 @@ static async Task<SurlServer?> TryStartServer(SurlServerOptions options)
     }
 }
 
-async Task<JsonNode?> TryLookUp(CurlRequest lookup)
+async Task<JsonNode?> TryLookUpAsync(CurlRequest lookup)
 {
     try
     {

@@ -17,8 +17,8 @@ bool isSlowScenario = scenario == "slow";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // surl-mcp: five small files in memory; with slow, every request is held 2 s.
 Dictionary<string, string> files = FiveSmallFiles();
@@ -35,13 +35,13 @@ string fiveFileUrls = startedServer.GetProperty("bound_urls")[0].GetString()! + 
 
 if (isSlowScenario)
 {
-    await CompareParallelWithOneAfterAnother();
+    await CompareParallelWithOneAfterAnotherAsync();
     return 0;
 }
 
 // curl-mcp's curl tool: one command line, five URLs from the glob; -w prints one line per transfer.
 string versionOption = scenario == "http1.1" ? "--http1.1" : "--http2-prior-knowledge";
-JsonElement answer = await FetchFiveFiles([versionOption, "-Z", "-w", "%{http_version} %{num_connects}\n"]);
+JsonElement answer = await FetchFiveFilesAsync([versionOption, "-Z", "-w", "%{http_version} %{num_connects}\n"]);
 string[] transferLines = answer
     .GetProperty("standardOutput")
     .GetProperty("content")
@@ -55,10 +55,10 @@ int transfersThatOpenedAConnection = transferLines.Count(line => line.EndsWith("
 Console.WriteLine($"exitCode: {answer.GetProperty("exitCode")}");
 Console.WriteLine($"versions: {string.Join(" ", httpVersions)}");
 Console.WriteLine($"transfers: {transferLines.Length}, that opened a connection: {transfersThatOpenedAConnection}");
-Console.WriteLine($"connections: {await ConnectionsTheServerAccepted()}");
+Console.WriteLine($"connections: {await ConnectionsTheServerAcceptedAsync()}");
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -80,28 +80,28 @@ Dictionary<string, string> FiveSmallFiles()
     return smallFiles;
 }
 
-async Task CompareParallelWithOneAfterAnother()
+async Task CompareParallelWithOneAfterAnotherAsync()
 {
-    TimeSpan parallelTime = await TimeFiveFiles(["--http2-prior-knowledge", "-Z"]);
+    TimeSpan parallelTime = await TimeFiveFilesAsync(["--http2-prior-knowledge", "-Z"]);
     Console.WriteLine($"with -Z: {(int)parallelTime.TotalSeconds} s");
 
-    TimeSpan oneAfterAnotherTime = await TimeFiveFiles(["--http2-prior-knowledge"]);
+    TimeSpan oneAfterAnotherTime = await TimeFiveFilesAsync(["--http2-prior-knowledge"]);
     Console.WriteLine($"without -Z: {(int)oneAfterAnotherTime.TotalSeconds} s");
 
     // The comparison of the two runs is the proof, not a fixed bound: a loaded machine stretches both.
     bool didParallelTakeLess = parallelTime < oneAfterAnotherTime;
     Console.WriteLine($"with -Z took less: {(didParallelTakeLess ? "yes" : "no")}");
-    Console.WriteLine($"connections: {await ConnectionsTheServerAccepted()}");
+    Console.WriteLine($"connections: {await ConnectionsTheServerAcceptedAsync()}");
 }
 
-async Task<TimeSpan> TimeFiveFiles(string[] options)
+async Task<TimeSpan> TimeFiveFilesAsync(string[] options)
 {
     Stopwatch clock = Stopwatch.StartNew();
-    await FetchFiveFiles(options);
+    await FetchFiveFilesAsync(options);
     return clock.Elapsed;
 }
 
-async Task<JsonElement> FetchFiveFiles(string[] options)
+async Task<JsonElement> FetchFiveFilesAsync(string[] options)
 {
     string[] commandLine = [.. options, "-s", "-o", "got/f#1.txt", "--create-dirs", fiveFileUrls];
     CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?>
@@ -113,7 +113,7 @@ async Task<JsonElement> FetchFiveFiles(string[] options)
 }
 
 // surl-mcp's list_servers: exchange_count is the connections the server has accepted.
-async Task<int> ConnectionsTheServerAccepted()
+async Task<int> ConnectionsTheServerAcceptedAsync()
 {
     CallToolResult listed = await surl.CallToolAsync("list_servers", new Dictionary<string, object?>());
     JsonElement thisServer = listed.StructuredContent!.Value

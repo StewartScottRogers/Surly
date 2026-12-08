@@ -21,8 +21,8 @@ string scenario = args.Length > 0 ? args[0] : "solution";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // DNS over TLS on one free port, with the certificate setup made unless the case says otherwise;
 // the service on another.
@@ -77,19 +77,19 @@ if (shouldUseCurlResolver)
 {
     // One call: curl looks the name up on the DNS over TLS listener, then fetches the page.
     string[] trustArguments = scenario == "resolver-untrusted" ? [] : ["--cacert", "server.pem"];
-    return await CallByName(trustArguments);
+    return await CallByNameAsync(trustArguments);
 }
 
 if (scenario == "self-signed")
 {
     // No file holds the throwaway certificate, so the second call skips verification.
-    await CallByName([]);
-    return await CallByName(["--insecure"]);
+    await CallByNameAsync([]);
+    return await CallByNameAsync(["--insecure"]);
 }
 
-return await LookUpThenCall();
+return await LookUpThenCallAsync();
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -101,18 +101,18 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // One curl call by name, with --dns-over-tls as its resolver.
-async Task<int> CallByName(string[] trustArguments)
+async Task<int> CallByNameAsync(string[] trustArguments)
 {
-    CurlRun call = await RunCurl(["-s", "-S", "--max-time", "10", "--dns-over-tls", resolverAddress, .. trustArguments, serviceUrl]);
+    CurlRun call = await RunCurlAsync(["-s", "-S", "--max-time", "10", "--dns-over-tls", resolverAddress, .. trustArguments, serviceUrl]);
     Console.Write($"curl exit {call.ExitCode}\n{call.Output.TrimEnd()}\n");
     return call.ExitCode == 0 ? 0 : 1;
 }
 
 // Two calls: a dns:// lookup over TLS that answers as JSON, then the service called at that address.
-async Task<int> LookUpThenCall()
+async Task<int> LookUpThenCallAsync()
 {
     string[] trustArguments = scenario == "untrusted" ? [] : ["--cacert", "server.pem"];
-    CurlRun lookup = await RunCurl(["-s", "-S", "--max-time", "10", "--dns-transport", "tls", .. trustArguments, "--dns-json", dnsUrl + name]);
+    CurlRun lookup = await RunCurlAsync(["-s", "-S", "--max-time", "10", "--dns-transport", "tls", .. trustArguments, "--dns-json", dnsUrl + name]);
     if (lookup.ExitCode != 0)
     {
         // The error text names the platform's TLS library; the exit code is the same everywhere.
@@ -130,13 +130,13 @@ async Task<int> LookUpThenCall()
     }
 
     // The call: the URL keeps the name; --resolve connects that name and port to the address.
-    CurlRun call = await RunCurl("-s", "-S", "--max-time", "10", "--resolve", $"{name}:{httpPort}:{address}", serviceUrl);
+    CurlRun call = await RunCurlAsync("-s", "-S", "--max-time", "10", "--resolve", $"{name}:{httpPort}:{address}", serviceUrl);
     Console.Write($"call: curl exit {call.ExitCode}\n{call.Output}");
     return call.ExitCode == 0 ? 0 : 1;
 }
 
 // One curl tool call: its exit code, and its standard output, or its standard error when it failed.
-async Task<CurlRun> RunCurl(params string[] curlArguments)
+async Task<CurlRun> RunCurlAsync(params string[] curlArguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {

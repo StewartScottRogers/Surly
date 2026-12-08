@@ -42,13 +42,13 @@ var users = new (string Name, string[] Headers)[]
 };
 foreach ((string userName, string[] headerArguments) in users)
 {
-    await FetchReport(userName, headerArguments);
-    await DiagnoseLastExchange();
+    await FetchReportAsync(userName, headerArguments);
+    await DiagnoseLastExchangeAsync();
 }
 
 return 0;
 
-async Task FetchReport(string userName, string[] headerArguments)
+async Task FetchReportAsync(string userName, string[] headerArguments)
 {
     string[] arguments = ["-s", "-m", "10", .. headerArguments, baseUrl + "report.csv"];
     CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = arguments });
@@ -59,7 +59,7 @@ async Task FetchReport(string userName, string[] headerArguments)
 }
 
 // The diagnosis: the exchange as surl recorded it, once it has ended (waited for at most 10 s).
-async Task DiagnoseLastExchange()
+async Task DiagnoseLastExchangeAsync()
 {
     CallToolResult ended = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
     {

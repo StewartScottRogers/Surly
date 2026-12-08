@@ -10,37 +10,37 @@ using Curl.Api.Errors;
 using Surl.Api;
 
 // The broker, in-process. AllowAnonymous is --allow-anonymous: no login, for a test.
-await using SurlServer server = await StartBroker();
+await using SurlServer server = await StartBrokerAsync();
 await using CurlClient client = CurlClient.Create();
 
 // The consumer has read the records at offsets 0 to 2 and saved the offset 3.
 foreach (string value in new[] { "a", "b", "c" })
 {
-    await Produce(server, value);
+    await ProduceAsync(server, value);
 }
 
-await Produce(server, "d");
-await Produce(server, "e");
+await ProduceAsync(server, "d");
+await ProduceAsync(server, "e");
 
-await Consume("saved offset 3", server, "3");
-await Consume("no offset", server, null);
-await Consume("offset 0", server, "0");
-await Consume("offset 2", server, "2");
-await Consume("caught up at 5", server, "5");
-await Produce(server, "f");
-await Consume("resume at 5", server, "5");
-await Consume("past the end at 7", server, "7");
-await Consume("not a number", server, "abc");
+await ConsumeAsync("saved offset 3", server, "3");
+await ConsumeAsync("no offset", server, null);
+await ConsumeAsync("offset 0", server, "0");
+await ConsumeAsync("offset 2", server, "2");
+await ConsumeAsync("caught up at 5", server, "5");
+await ProduceAsync(server, "f");
+await ConsumeAsync("resume at 5", server, "5");
+await ConsumeAsync("past the end at 7", server, "7");
+await ConsumeAsync("not a number", server, "abc");
 
-await PrintLogFromTheServerSide();
+await PrintLogFromTheServerSideAsync();
 
 // A new server has a new, empty log, so the saved offset 6 is past its end.
-await using SurlServer restarted = await StartBroker();
-await Consume("after a restart at 6", restarted, "6");
+await using SurlServer restarted = await StartBrokerAsync();
+await ConsumeAsync("after a restart at 6", restarted, "6");
 return 0;
 
 // The server side sees offsets, which curl never prints.
-async Task PrintLogFromTheServerSide()
+async Task PrintLogFromTheServerSideAsync()
 {
     SurlLogPage page = await server.Messages.ReadLogAsync("orders", fromOffset: 4, cancellationToken: CancellationToken.None);
     IEnumerable<string> records = page.Records
@@ -57,15 +57,15 @@ async Task PrintLogFromTheServerSide()
     }
 }
 
-static Task<SurlServer> StartBroker() =>
+static Task<SurlServer> StartBrokerAsync() =>
     SurlServer.StartAsync(new SurlServerOptions { ListenUrls = { "kafka://127.0.0.1:0" }, AllowAnonymous = true });
 
 // The server is given its records directly: PublishAsync appends to the topic, as a producer would.
-static Task Produce(SurlServer broker, string value) =>
+static Task ProduceAsync(SurlServer broker, string value) =>
     broker.Messages.PublishAsync("orders", Encoding.UTF8.GetBytes(value));
 
 // A GET is a consume from the offset in the query, or from 0 without one, to the end of the log.
-async Task Consume(string label, SurlServer broker, string? offset)
+async Task ConsumeAsync(string label, SurlServer broker, string? offset)
 {
     string query = offset is null ? "" : $"?offset={offset}";
     try

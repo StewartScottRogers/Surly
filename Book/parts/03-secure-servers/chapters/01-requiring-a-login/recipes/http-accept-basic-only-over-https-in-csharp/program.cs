@@ -29,17 +29,17 @@ var trustServerCertificate = new CurlTlsOptions
 };
 await using CurlClient client = CurlClient.Create();
 
-await ShowLoginAttempt("https, right password", httpsFileUrl, "alice", "s3cret", tls: trustServerCertificate);
-await ShowLoginAttempt("https, wrong password", httpsFileUrl, "alice", "guess", tls: trustServerCertificate);
-await ShowLoginAttempt("https, no login", httpsFileUrl, null, null, tls: trustServerCertificate);
-await ShowLoginAttempt("http, right password", httpFileUrl, "alice", "s3cret", tls: null);
-await ShowLoginAttempt("http, wrong password", httpFileUrl, "alice", "guess", tls: null);
-await ShowLoginAttempt("http, no login", httpFileUrl, null, null, tls: null);
+await ShowLoginAttemptAsync("https, right password", httpsFileUrl, "alice", "s3cret", tls: trustServerCertificate);
+await ShowLoginAttemptAsync("https, wrong password", httpsFileUrl, "alice", "guess", tls: trustServerCertificate);
+await ShowLoginAttemptAsync("https, no login", httpsFileUrl, null, null, tls: trustServerCertificate);
+await ShowLoginAttemptAsync("http, right password", httpFileUrl, "alice", "s3cret", tls: null);
+await ShowLoginAttemptAsync("http, wrong password", httpFileUrl, "alice", "guess", tls: null);
+await ShowLoginAttemptAsync("http, no login", httpFileUrl, null, null, tls: null);
 return 0;
 
 // One GET: prints the status, the WWW-Authenticate headers the answer carries, and the body if it was 200
 // (a refusal's body is one line naming its status).
-async Task ShowLoginAttempt(string label, string url, string? user, string? password, CurlTlsOptions? tls)
+async Task ShowLoginAttemptAsync(string label, string url, string? user, string? password, CurlTlsOptions? tls)
 {
     CurlRequest request = BuildRequest(url, user, password, tls);
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);

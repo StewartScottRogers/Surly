@@ -15,12 +15,12 @@ bool isInfoAsked = args is ["info", ..];
 LogLevel logLevel = isInfoAsked ? LogLevel.Info : LogLevel.Verbose;
 
 int failedCount = 0;
-failedCount += await Run("fetches the report", output => FetchTest(output, "report.csv"));
-failedCount += await Run("fetches the summary", output => FetchTest(output, "summary.csv"));
+failedCount += await RunAsync("fetches the report", output => FetchTestAsync(output, "report.csv"));
+failedCount += await RunAsync("fetches the summary", output => FetchTestAsync(output, "summary.csv"));
 return failedCount == 0 ? 0 : 1;
 
 // One test: a server with report.csv, its log in this test's output; fetch a path, expect 200.
-async Task FetchTest(Action<string> writeTestOutput, string path)
+async Task FetchTestAsync(Action<string> writeTestOutput, string path)
 {
     var options = new SurlServerOptions
     {
@@ -41,7 +41,7 @@ async Task FetchTest(Action<string> writeTestOutput, string path)
 }
 
 // The stand-in framework: runs a test with its own output, reports it, and shows the output of a failure.
-static async Task<int> Run(string testName, Func<Action<string>, Task> test)
+static async Task<int> RunAsync(string testName, Func<Action<string>, Task> test)
 {
     var outputLines = new List<string>();
     void WriteTestOutput(string line)

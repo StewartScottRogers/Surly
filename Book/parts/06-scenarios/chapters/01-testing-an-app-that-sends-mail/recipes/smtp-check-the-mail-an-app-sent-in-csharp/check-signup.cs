@@ -37,7 +37,7 @@ if (!wasSent)
     return 1;
 }
 
-string? headerFields = await FetchAnnsFirstHeaderFields();
+string? headerFields = await FetchAnnsFirstHeaderFieldsAsync();
 if (headerFields is null)
 {
     return 1;
@@ -92,7 +92,7 @@ bool SendSignUpMailAsTheApp()
 }
 
 // The test: Ann's first message, only its From, To and Subject fields, over IMAP.
-async Task<string?> FetchAnnsFirstHeaderFields()
+async Task<string?> FetchAnnsFirstHeaderFieldsAsync()
 {
     await using CurlClient client = CurlClient.Create();
     CurlRequest fetch = new(HttpMethod.Get, $"{imapUrl}INBOX;UID=1;SECTION=HEADER.FIELDS%20(FROM%20TO%20SUBJECT)")

@@ -20,14 +20,14 @@ const string Topic = "plant/line1/temp";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 if (scenario == "bad-grant")
 {
-    await TryToStartWithBadGrant("--group", "sensors=sensor1", "--topic-access", "plant/#=sensors:pub");
-    await TryToStartWithBadGrant("--group", "sensors=sensor1", "--topic-access", "plant/#=@robots:pub");
-    await TryToStartWithBadGrant("--group", "sensors=sensor1,ghost");
+    await TryToStartWithBadGrantAsync("--group", "sensors=sensor1", "--topic-access", "plant/#=sensors:pub");
+    await TryToStartWithBadGrantAsync("--group", "sensors=sensor1", "--topic-access", "plant/#=@robots:pub");
+    await TryToStartWithBadGrantAsync("--group", "sensors=sensor1,ghost");
     return 0;
 }
 
@@ -62,41 +62,41 @@ long lastSequence = 0;
 switch (scenario)
 {
     case "second":
-        await Publish("sensor1", "s1pass", "21");
-        await Publish("sensor2", "s2pass", "22");
-        await Read("dash1", "d1pass");
+        await PublishAsync("sensor1", "s1pass", "21");
+        await PublishAsync("sensor2", "s2pass", "22");
+        await ReadAsync("dash1", "d1pass");
         break;
     case "dashboard":
-        await Publish("sensor1", "s1pass", "22");
-        await Publish("dash1", "d1pass", "99");
-        Console.WriteLine($"kept: {await Kept()}");
-        await Read("sensor1", "s1pass");
+        await PublishAsync("sensor1", "s1pass", "22");
+        await PublishAsync("dash1", "d1pass", "99");
+        Console.WriteLine($"kept: {await KeptAsync()}");
+        await ReadAsync("sensor1", "s1pass");
         break;
     case "outsider":
-        await Publish("sensor1", "s1pass", "22");
-        await Publish("sensor3", "s3pass", "77");
-        Console.WriteLine($"kept: {await Kept()}");
-        await Read("sensor3", "s3pass");
+        await PublishAsync("sensor1", "s1pass", "22");
+        await PublishAsync("sensor3", "s3pass", "77");
+        Console.WriteLine($"kept: {await KeptAsync()}");
+        await ReadAsync("sensor3", "s3pass");
         break;
     case "grown":
-        await Publish("sensor3", "s3pass", "23");
-        await Read("dash1", "d1pass");
+        await PublishAsync("sensor3", "s3pass", "23");
+        await ReadAsync("dash1", "d1pass");
         break;
     case "wrong-password":
-        await Read("dash1", "nope");
+        await ReadAsync("dash1", "nope");
         break;
     case "no-plaintext":
-        await Read("sensor1", "s1pass");
+        await ReadAsync("sensor1", "s1pass");
         break;
     default:
-        await Publish("sensor1", "s1pass", "21");
-        await Read("dash1", "d1pass");
+        await PublishAsync("sensor1", "s1pass", "21");
+        await ReadAsync("dash1", "d1pass");
         break;
 }
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -108,7 +108,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // The curl tool runs curl's own arguments: -s keeps the progress meter out, -S puts an error message back, and -u is the login.
-async Task<JsonElement> RunCurl(string login, params string[] curlArguments)
+async Task<JsonElement> RunCurlAsync(string login, params string[] curlArguments)
 {
     string[] allArguments = ["-s", "-S", "-u", login, .. curlArguments];
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = allArguments });
@@ -118,9 +118,9 @@ async Task<JsonElement> RunCurl(string login, params string[] curlArguments)
 
 // A publish is not acknowledged, so curl can return before the broker has applied it, or dropped it. The broker records
 // the end of the client's connection after, and that is what the agent waits for, with a bound, not a sleep.
-async Task Publish(string user, string password, string text)
+async Task PublishAsync(string user, string password, string text)
 {
-    await RunCurl($"{user}:{password}", "-d", text, brokerUrl + Topic);
+    await RunCurlAsync($"{user}:{password}", "-d", text, brokerUrl + Topic);
     CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
     {
         ["server_id"] = serverId,
@@ -140,9 +140,9 @@ async Task Publish(string user, string password, string text)
 }
 
 // A subscription: what comes back is the topic's two-byte length, the topic and the message. A refusal is an exit code, not a tool error.
-async Task Read(string user, string password)
+async Task ReadAsync(string user, string password)
 {
-    JsonElement answer = await RunCurl($"{user}:{password}", brokerUrl + Topic);
+    JsonElement answer = await RunCurlAsync($"{user}:{password}", brokerUrl + Topic);
     JsonElement exitCode = answer.GetProperty("exitCode");
     if (exitCode.GetInt32() != 0)
     {
@@ -168,7 +168,7 @@ static string MessageIn(string text)
 }
 
 // What the broker holds for the topic: read_retained_message reads the store without a client, so without a grant.
-async Task<string> Kept()
+async Task<string> KeptAsync()
 {
     CallToolResult result = await surl.CallToolAsync("read_retained_message", new Dictionary<string, object?>
     {
@@ -186,7 +186,7 @@ async Task<string> Kept()
 }
 
 // Grants and groups are checked as the broker starts, so a bad one is a tool error carrying surl's exit code and message.
-async Task TryToStartWithBadGrant(params string[] groupAndGrantOptions)
+async Task TryToStartWithBadGrantAsync(params string[] groupAndGrantOptions)
 {
     string[] arguments = ["--user", "sensor1:s1pass", .. groupAndGrantOptions];
     CallToolResult failed = await surl.CallToolAsync("start_server", new Dictionary<string, object?>

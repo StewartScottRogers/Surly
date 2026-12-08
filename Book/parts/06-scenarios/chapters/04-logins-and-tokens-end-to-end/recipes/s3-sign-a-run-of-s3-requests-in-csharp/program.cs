@@ -41,7 +41,7 @@ var trustTheServerCertificate = new CurlTlsOptions
 
 if (testCase == "s3-delete")
 {
-    await DeleteOverAnS3Url();
+    await DeleteOverAnS3UrlAsync();
     return 0;
 }
 
@@ -49,26 +49,26 @@ if (testCase == "s3-delete")
 string[] secretsToTry = ["wrong", "s3cret"];
 foreach (string secret in secretsToTry)
 {
-    await RunTheSteps(secret);
+    await RunTheStepsAsync(secret);
 }
 
 return 0;
 
-async Task DeleteOverAnS3Url()
+async Task DeleteOverAnS3UrlAsync()
 {
-    await Step("delete over s3://, wrong secret", HttpMethod.Delete, "s3://reports/2026-q2.csv", "wrong");
-    await Step("delete over s3://", HttpMethod.Delete, "s3://reports/2026-q2.csv", "s3cret");
+    await StepAsync("delete over s3://, wrong secret", HttpMethod.Delete, "s3://reports/2026-q2.csv", "wrong");
+    await StepAsync("delete over s3://", HttpMethod.Delete, "s3://reports/2026-q2.csv", "s3cret");
     SurlFolderPage objectsLeft = await server.Files.ListAsync("/reports");
     Console.WriteLine($"store: {objectsLeft.Entries.Count} objects");
 }
 
-async Task RunTheSteps(string secret)
+async Task RunTheStepsAsync(string secret)
 {
     Console.WriteLine($"-- secret {secret}");
-    await Step("put", HttpMethod.Put, "s3://reports/2026-q3.csv", secret, "region,total\nnorth,1200\n");
-    await Step("list", HttpMethod.Get, "s3://reports/", secret);
-    await Step("delete", HttpMethod.Delete, BucketUrl + "2026-q2.csv", secret);
-    await Step("list", HttpMethod.Get, "s3://reports/", secret);
+    await StepAsync("put", HttpMethod.Put, "s3://reports/2026-q3.csv", secret, "region,total\nnorth,1200\n");
+    await StepAsync("list", HttpMethod.Get, "s3://reports/", secret);
+    await StepAsync("delete", HttpMethod.Delete, BucketUrl + "2026-q2.csv", secret);
+    await StepAsync("list", HttpMethod.Get, "s3://reports/", secret);
 
     // What the server holds after the run, read from its store rather than over S3.
     SurlFolderPage page = await server.Files.ListAsync("/reports");
@@ -77,7 +77,7 @@ async Task RunTheSteps(string secret)
 }
 
 // One signed request. s3:// URLs are signed from the login alone; the https:// DELETE names AwsSigV4.
-async Task Step(string label, HttpMethod method, string url, string secret, string? upload = null)
+async Task StepAsync(string label, HttpMethod method, string url, string secret, string? upload = null)
 {
     bool isHttpsUrl = url.StartsWith("https:");
     var request = new CurlRequest(method, url)

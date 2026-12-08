@@ -40,17 +40,17 @@ File.Delete(downloadPath);
 
 if (scenario == "short")
 {
-    await FetchTheShortFile();
+    await FetchTheShortFileAsync();
     return 0;
 }
 
 if (scenario == "restart")
 {
-    await DownloadThreeTimesFromTheStart();
+    await DownloadThreeTimesFromTheStartAsync();
     return 0;
 }
 
-int cutConnectionCount = await DownloadResumingUntilWhole();
+int cutConnectionCount = await DownloadResumingUntilWholeAsync();
 
 bool isWholeFile = File.ReadAllBytes(downloadPath).AsSpan().SequenceEqual(bigFile);
 Console.WriteLine($"whole file: {(isWholeFile ? "yes" : "no")}");
@@ -64,7 +64,7 @@ bool areAllDrops = drops.All(drop => drop.Kind == FaultKind.Drop);
 Console.WriteLine($"fault events: {drops.Count} for {cutConnectionCount} cut connections, all Drop: {areAllDrops}");
 return 0;
 
-async Task FetchTheShortFile()
+async Task FetchTheShortFileAsync()
 {
     var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}hello.txt");
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);
@@ -73,12 +73,12 @@ async Task FetchTheShortFile()
     Console.WriteLine($"{response.StatusCode}, {text.TrimEnd()}");
 }
 
-async Task DownloadThreeTimesFromTheStart()
+async Task DownloadThreeTimesFromTheStartAsync()
 {
     int cutCount = 0;
     for (int attempt = 0; attempt < 3; attempt++)
     {
-        bool isComplete = await Fetch(shouldResume: false);
+        bool isComplete = await FetchAsync(shouldResume: false);
         if (!isComplete)
         {
             cutCount++;
@@ -90,9 +90,9 @@ async Task DownloadThreeTimesFromTheStart()
 
 // A downloader that resumes until the file is whole: each cut connection is followed by a Range request
 // for the bytes after what is on disk. Five resumes are far more than a 5 MB file cut at 4 MB needs.
-async Task<int> DownloadResumingUntilWhole()
+async Task<int> DownloadResumingUntilWholeAsync()
 {
-    bool isComplete = await Fetch(shouldResume: false);
+    bool isComplete = await FetchAsync(shouldResume: false);
     if (isComplete)
     {
         return 0;
@@ -102,7 +102,7 @@ async Task<int> DownloadResumingUntilWhole()
     Console.WriteLine($"partial file: {new FileInfo(downloadPath).Length} bytes");
     for (int resume = 0; resume < 5; resume++)
     {
-        isComplete = await Fetch(shouldResume: true);
+        isComplete = await FetchAsync(shouldResume: true);
         if (isComplete)
         {
             break;
@@ -115,7 +115,7 @@ async Task<int> DownloadResumingUntilWhole()
 }
 
 // One try: ask for the bytes after what the file already holds, append what comes, and say how it ended.
-async Task<bool> Fetch(bool shouldResume)
+async Task<bool> FetchAsync(bool shouldResume)
 {
     long bytesOnDisk = 0;
     if (shouldResume && File.Exists(downloadPath))

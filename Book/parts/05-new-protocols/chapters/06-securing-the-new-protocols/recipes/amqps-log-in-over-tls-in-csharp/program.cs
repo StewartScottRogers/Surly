@@ -62,12 +62,12 @@ await server.Messages.EnqueueAsync("orders", Encoding.UTF8.GetBytes("paid"));
 
 string outcome = scenario switch
 {
-    "plain-refused" or "plaintext-allowed" => await ReadOneMessage(amqpListener, "alice", "s3cret"),
-    "plaintext-wrong-password" => await ReadOneMessage(amqpListener, "alice", "wrong"),
-    "wrong-password" => await ReadOneMessage(amqpsListener, "alice", "wrong"),
-    "unknown-user" => await ReadOneMessage(amqpsListener, "bob", "s3cret"),
-    "no-login" => await ReadOneMessage(amqpsListener, null, null),
-    _ => await ReadOneMessage(amqpsListener, "alice", "s3cret"),
+    "plain-refused" or "plaintext-allowed" => await ReadOneMessageAsync(amqpListener, "alice", "s3cret"),
+    "plaintext-wrong-password" => await ReadOneMessageAsync(amqpListener, "alice", "wrong"),
+    "wrong-password" => await ReadOneMessageAsync(amqpsListener, "alice", "wrong"),
+    "unknown-user" => await ReadOneMessageAsync(amqpsListener, "bob", "s3cret"),
+    "no-login" => await ReadOneMessageAsync(amqpsListener, null, null),
+    _ => await ReadOneMessageAsync(amqpsListener, "alice", "s3cret"),
 };
 Console.WriteLine(outcome);
 
@@ -81,7 +81,7 @@ static CurlClientOptions OptionsTrustingCertificate(string certificateFile)
 
 // A GET takes one message and answers its body. AMQP 0-9-1 names a virtual host and then the queue: %2F is the
 // virtual host /. A refusal is a CurlException with curl's own code, not a status.
-async Task<string> ReadOneMessage(Uri listener, string? user, string? password)
+async Task<string> ReadOneMessageAsync(Uri listener, string? user, string? password)
 {
     CurlAuthenticationOptions? login = user is null
         ? null

@@ -8,9 +8,9 @@ using Curl.Api;
 using Curl.Api.Errors;
 using Surl.Api;
 
-await using SurlServer listingServer = await StartBlobServer(allowsListings: true, allowsAnonymousCallers: false);
-await using SurlServer serverWithoutListings = await StartBlobServer(allowsListings: false, allowsAnonymousCallers: false);
-await using SurlServer anonymousServer = await StartBlobServer(allowsListings: true, allowsAnonymousCallers: true);
+await using SurlServer listingServer = await StartBlobServerAsync(allowsListings: true, allowsAnonymousCallers: false);
+await using SurlServer serverWithoutListings = await StartBlobServerAsync(allowsListings: false, allowsAnonymousCallers: false);
+await using SurlServer anonymousServer = await StartBlobServerAsync(allowsListings: true, allowsAnonymousCallers: true);
 
 // The client trusts the certificate. The URL is the emulator's path style: account, container, then the
 // blob name; a path that ends in a slash is a listing.
@@ -23,20 +23,20 @@ var bearerToken = new CurlAuthenticationOptions { XOAuth2Bearer = "t0ken-abc" };
 var sharedKey = new CurlAuthenticationOptions { UserName = "devstoreaccount1", Password = "c2VjcmV0" };
 var noCredentials = new CurlAuthenticationOptions();
 
-await ShowWhatTheServerAnswers("prefix", listingServer, "devstoreaccount1/photos/2026/", bearerToken);
-await ShowWhatTheServerAnswers("top", listingServer, "devstoreaccount1/photos/", bearerToken);
-await ShowWhatTheServerAnswers("empty", listingServer, "devstoreaccount1/photos/2030/", bearerToken);
-await ShowWhatTheServerAnswers("no container", listingServer, "devstoreaccount1/videos/", bearerToken);
-await ShowWhatTheServerAnswers("shared key", listingServer, "devstoreaccount1/photos/2026/", sharedKey);
-await ShowWhatTheServerAnswers("no token", listingServer, "devstoreaccount1/photos/2026/", noCredentials);
-await ShowWhatTheServerAnswers("listing off", serverWithoutListings, "devstoreaccount1/photos/", bearerToken);
-await ShowWhatTheServerAnswers("listing off, get", serverWithoutListings, "devstoreaccount1/photos/readme.txt", bearerToken);
-await ShowWhatTheServerAnswers("anonymous", anonymousServer, "devstoreaccount1/photos/2026/", noCredentials);
+await ShowWhatTheServerAnswersAsync("prefix", listingServer, "devstoreaccount1/photos/2026/", bearerToken);
+await ShowWhatTheServerAnswersAsync("top", listingServer, "devstoreaccount1/photos/", bearerToken);
+await ShowWhatTheServerAnswersAsync("empty", listingServer, "devstoreaccount1/photos/2030/", bearerToken);
+await ShowWhatTheServerAnswersAsync("no container", listingServer, "devstoreaccount1/videos/", bearerToken);
+await ShowWhatTheServerAnswersAsync("shared key", listingServer, "devstoreaccount1/photos/2026/", sharedKey);
+await ShowWhatTheServerAnswersAsync("no token", listingServer, "devstoreaccount1/photos/2026/", noCredentials);
+await ShowWhatTheServerAnswersAsync("listing off", serverWithoutListings, "devstoreaccount1/photos/", bearerToken);
+await ShowWhatTheServerAnswersAsync("listing off, get", serverWithoutListings, "devstoreaccount1/photos/readme.txt", bearerToken);
+await ShowWhatTheServerAnswersAsync("anonymous", anonymousServer, "devstoreaccount1/photos/2026/", noCredentials);
 return 0;
 
 // Three servers on one set of blobs, each in memory: the container photos holds four blobs.
 // server.pem and server.key, a certificate for 127.0.0.1, are in the folder.
-Task<SurlServer> StartBlobServer(bool allowsListings, bool allowsAnonymousCallers)
+Task<SurlServer> StartBlobServerAsync(bool allowsListings, bool allowsAnonymousCallers)
 {
     var options = new SurlServerOptions
     {
@@ -57,7 +57,7 @@ Task<SurlServer> StartBlobServer(bool allowsListings, bool allowsAnonymousCaller
 
 // One request. A listing's body is the blob names, one to a line. A refusal throws CurlException; the
 // program prints its code and the first line of its message.
-async Task ShowWhatTheServerAnswers(string label, SurlServer server, string path, CurlAuthenticationOptions authentication)
+async Task ShowWhatTheServerAnswersAsync(string label, SurlServer server, string path, CurlAuthenticationOptions authentication)
 {
     var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{path}")
     {

@@ -15,8 +15,8 @@ string scenario = args.Length > 0 ? args[0] : "start";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // The file, read the way surl reads it: url lines are listen URLs, every other line an option.
 string configFile = scenario is "start" or "config" ? "test-env.conf" : scenario;
@@ -70,20 +70,20 @@ string smtpUrl = boundUrls[2];
 Console.WriteLine($"started {listenUrls.Count} listeners with: {string.Join(" ", serverArguments)}");
 
 // The tests, with curl-mcp's curl tool: HTTP and FTP share the directory; SMTP takes the app's mail.
-int messageCountBefore = await InboxMessageCount();
+int messageCountBefore = await InboxMessageCountAsync();
 
-string hello = await Curl(["-fsS", "-u", "tester:secret", httpUrl + "hello.txt"]);
+string hello = await CurlAsync(["-fsS", "-u", "tester:secret", httpUrl + "hello.txt"]);
 Console.WriteLine(hello.TrimEnd());
 
-await Curl(["-sS", "-u", "tester:secret", "-T", "-", ftpUrl + "upload.txt"], "uploaded over FTP\n");
-string uploaded = await Curl(["-fsS", "-u", "tester:secret", httpUrl + "upload.txt"]);
+await CurlAsync(["-sS", "-u", "tester:secret", "-T", "-", ftpUrl + "upload.txt"], "uploaded over FTP\n");
+string uploaded = await CurlAsync(["-fsS", "-u", "tester:secret", httpUrl + "upload.txt"]);
 Console.WriteLine(uploaded.TrimEnd());
 
-await Curl(
+await CurlAsync(
     ["-sS", "-u", "app@example.com:secret", "--mail-from", "app@example.com", "--mail-rcpt", "app@example.com",
      "-T", "-", smtpUrl + "example.com"],
     "Subject: Ready\r\n\r\nThe environment is up.\r\n");
-int messageCountAfter = await InboxMessageCount();
+int messageCountAfter = await InboxMessageCountAsync();
 Console.WriteLine($"stored: {messageCountAfter - messageCountBefore} more message in INBOX");
 return 0;
 
@@ -108,7 +108,7 @@ static (string Name, string Value) ParseConfigLine(string line)
     return (name, valueBeforeComment);
 }
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -120,7 +120,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // One curl command line; curl-mcp answers in text, as JSON. A failure stops the run.
-async Task<string> Curl(string[] curlArguments, string? standardInput = null)
+async Task<string> CurlAsync(string[] curlArguments, string? standardInput = null)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
@@ -140,7 +140,7 @@ async Task<string> Curl(string[] curlArguments, string? standardInput = null)
 }
 
 // The app's INBOX, read from the server's side; the directory keeps mail from earlier runs.
-async Task<int> InboxMessageCount()
+async Task<int> InboxMessageCountAsync()
 {
     CallToolResult listed = await surl.CallToolAsync("list_mailboxes", new Dictionary<string, object?>
     {

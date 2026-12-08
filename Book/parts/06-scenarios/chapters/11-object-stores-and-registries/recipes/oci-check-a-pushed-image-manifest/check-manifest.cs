@@ -49,25 +49,25 @@ byte[] secondLayer = "layer two is a bit longer\n"u8.ToArray();
 byte[] layerTheManifestNames = scenario == "missing-layer" ? "never pushed\n"u8.ToArray() : secondLayer;
 byte[] manifest = BuildManifest(layerTheManifestNames);
 
-await PushTheImage();
-await DamageTheStore();
+await PushTheImageAsync();
+await DamageTheStoreAsync();
 
 // The check, from the store: the tag, the manifest it names, and each blob the manifest names.
-string? taggedDigest = await FindTheTaggedManifest();
+string? taggedDigest = await FindTheTaggedManifestAsync();
 if (taggedDigest is null)
 {
     Console.WriteLine("index.json: none, so no tag points at a manifest");
-    Console.WriteLine($"blobs in the store: {await CountBlobs()}");
+    Console.WriteLine($"blobs in the store: {await CountBlobsAsync()}");
     Console.WriteLine("FAIL: image 1.0 did not land");
     return 1;
 }
 
-byte[] storedManifest = await ReadBlob(taggedDigest);
+byte[] storedManifest = await ReadBlobAsync(taggedDigest);
 string manifestHash = Digest(storedManifest) == taggedDigest ? "hash ok" : "HASH DIFFERS";
 bool isThePushedManifest = storedManifest.AsSpan().SequenceEqual(manifest);
 Console.WriteLine($"manifest {ShortDigest(taggedDigest)}: {manifestHash}, the pushed bytes: {isThePushedManifest}");
 
-int problemCount = await CheckEveryBlobTheManifestNames(storedManifest);
+int problemCount = await CheckEveryBlobTheManifestNamesAsync(storedManifest);
 if (problemCount > 0)
 {
     Console.WriteLine($"FAIL: image 1.0 landed with {problemCount} problem(s)");
@@ -78,7 +78,7 @@ Console.WriteLine("PASS: image 1.0 landed whole");
 return 0;
 
 // The build's push: each blob by its digest, then the manifest under the tag 1.0. The first refusal ends it.
-async Task PushTheImage()
+async Task PushTheImageAsync()
 {
     var pushes = new List<(string Target, byte[] Bytes)>
     {
@@ -100,7 +100,7 @@ async Task PushTheImage()
     {
         foreach ((string target, byte[] bytes) in pushes)
         {
-            await Push(target, bytes);
+            await PushAsync(target, bytes);
         }
     }
     catch (CurlException failure)
@@ -109,7 +109,7 @@ async Task PushTheImage()
     }
 }
 
-async Task Push(string target, byte[] bytes)
+async Task PushAsync(string target, byte[] bytes)
 {
     var request = new CurlRequest(HttpMethod.Put, repository + target)
     {
@@ -122,7 +122,7 @@ async Task Push(string target, byte[] bytes)
 }
 
 // The lost-layer and corrupt-layer cases change the store after the push, as a faulty registry might.
-async Task DamageTheStore()
+async Task DamageTheStoreAsync()
 {
     if (scenario == "lost-layer")
     {
@@ -136,7 +136,7 @@ async Task DamageTheStore()
 }
 
 // The digest index.json gives the tag 1.0, or null when there is no index.json.
-async Task<string?> FindTheTaggedManifest()
+async Task<string?> FindTheTaggedManifestAsync()
 {
     SurlFileContents indexFile;
     try
@@ -158,7 +158,7 @@ async Task<string?> FindTheTaggedManifest()
     return digest;
 }
 
-async Task<int> CheckEveryBlobTheManifestNames(byte[] manifestBytes)
+async Task<int> CheckEveryBlobTheManifestNamesAsync(byte[] manifestBytes)
 {
     using JsonDocument parsed = JsonDocument.Parse(manifestBytes);
     IEnumerable<JsonElement> descriptors = new[] { parsed.RootElement.GetProperty("config") }
@@ -168,7 +168,7 @@ async Task<int> CheckEveryBlobTheManifestNames(byte[] manifestBytes)
     {
         string digest = descriptor.GetProperty("digest").GetString()!;
         int size = descriptor.GetProperty("size").GetInt32();
-        string verdict = await JudgeBlob(digest, size);
+        string verdict = await JudgeBlobAsync(digest, size);
         if (!verdict.StartsWith("present"))
         {
             problemCount++;
@@ -181,12 +181,12 @@ async Task<int> CheckEveryBlobTheManifestNames(byte[] manifestBytes)
 }
 
 // Whether a blob is there, the size the manifest says, and hashes to its name.
-async Task<string> JudgeBlob(string digest, int expectedSize)
+async Task<string> JudgeBlobAsync(string digest, int expectedSize)
 {
     byte[] blob;
     try
     {
-        blob = await ReadBlob(digest);
+        blob = await ReadBlobAsync(digest);
     }
     catch (SurlNotFoundException)
     {
@@ -206,13 +206,13 @@ async Task<string> JudgeBlob(string digest, int expectedSize)
     return $"present, {expectedSize} bytes, hash ok";
 }
 
-async Task<byte[]> ReadBlob(string digest)
+async Task<byte[]> ReadBlobAsync(string digest)
 {
     SurlFileContents blob = await server.Files.ReadAsync(BlobPath(digest));
     return blob.Bytes.ToArray();
 }
 
-async Task<int> CountBlobs()
+async Task<int> CountBlobsAsync()
 {
     try
     {

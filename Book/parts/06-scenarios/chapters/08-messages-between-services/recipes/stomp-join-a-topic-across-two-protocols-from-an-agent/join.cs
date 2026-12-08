@@ -23,8 +23,8 @@ const string LastOrder = "order 1002\n";
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string here = Directory.GetCurrentDirectory();
 string receivedFile = Path.Combine(here, "got.txt");
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // surl-mcp: one broker for both services, STOMP and MQTT 5 on one message bus, keeping the latest message under
 // orders/.
@@ -44,7 +44,7 @@ string destination = chosenCase switch
     "queue" => "queue/orders/created",
     _ => "topic/orders/created",
 };
-string[]? received = await Join(destination, NewServiceTopic);
+string[]? received = await JoinAsync(destination, NewServiceTopic);
 if (received is null)
 {
     Console.WriteLine($"nothing crossed from /{destination} to {NewServiceTopic}");
@@ -57,10 +57,10 @@ switch (chosenCase)
         PrintLines(received);
         break;
     case "kept":
-        await PrintRetainedMessage();
+        await PrintRetainedMessageAsync();
         break;
     case "stomp-retained":
-        await PrintWhatAStompSubscriberIsSent();
+        await PrintWhatAStompSubscriberIsSentAsync();
         break;
     default:
         PrintOrders(received);
@@ -69,7 +69,7 @@ switch (chosenCase)
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -93,13 +93,13 @@ void PrintOrders(IEnumerable<string> lines)
 
 // The broker's own record: the topic's retained message, read without a client. The store may trail the
 // subscriber a moment, so look for at most ten seconds.
-async Task PrintRetainedMessage()
+async Task PrintRetainedMessageAsync()
 {
     JsonElement kept = default;
     Stopwatch waited = Stopwatch.StartNew();
     while (waited.Elapsed < TimeSpan.FromSeconds(10))
     {
-        kept = await ReadRetainedMessage();
+        kept = await ReadRetainedMessageAsync();
         bool isLastOrderKept = kept.TryGetProperty("text", out JsonElement text) && text.GetString() == LastOrder;
         if (isLastOrderKept)
         {
@@ -113,7 +113,7 @@ async Task PrintRetainedMessage()
     Console.Write($"kept on {NewServiceTopic}: {keptText}");
 }
 
-async Task<JsonElement> ReadRetainedMessage()
+async Task<JsonElement> ReadRetainedMessageAsync()
 {
     CallToolResult read = await surl.CallToolAsync("read_retained_message", new Dictionary<string, object?>
     {
@@ -124,9 +124,9 @@ async Task<JsonElement> ReadRetainedMessage()
 }
 
 // A STOMP subscriber to the same topic. Nothing comes, so -m 3 ends the wait.
-async Task PrintWhatAStompSubscriberIsSent()
+async Task PrintWhatAStompSubscriberIsSentAsync()
 {
-    JsonElement subscribed = await Curl("-s", "-m", "3", stomp + "topic/orders/created");
+    JsonElement subscribed = await CurlAsync("-s", "-m", "3", stomp + "topic/orders/created");
     JsonElement exitCode = subscribed.GetProperty("exitCode");
     string output = subscribed.GetProperty("standardOutput").GetProperty("content").GetString()!;
     Console.WriteLine($"STOMP subscriber: exit code {exitCode}, {output.Length} characters");
@@ -135,20 +135,20 @@ async Task PrintWhatAStompSubscriberIsSent()
 // The test: starts the new service, has the old one send ping until the new one has it (ten tries a second apart at
 // most), then two orders, and waits, ten seconds at most, for the second. Answers every line the new service
 // received, or null if nothing crossed.
-async Task<string[]?> Join(string from, string topic)
+async Task<string[]?> JoinAsync(string from, string topic)
 {
     File.Delete(receivedFile);
     StartNewService(topic);
 
-    bool hasJoined = await SendPingsUntilReceived(from);
+    bool hasJoined = await SendPingsUntilReceivedAsync(from);
     if (!hasJoined)
     {
         return null;
     }
 
-    await Send(from, "order 1001\n");
-    await Send(from, LastOrder);
-    await WaitFor(() => ReadReceived().Contains("order 1002"), TimeSpan.FromSeconds(10));
+    await SendAsync(from, "order 1001\n");
+    await SendAsync(from, LastOrder);
+    await WaitForAsync(() => ReadReceived().Contains("order 1002"), TimeSpan.FromSeconds(10));
     return ReadReceived();
 }
 
@@ -177,12 +177,12 @@ string[] ReadReceived()
     }
 }
 
-async Task<bool> SendPingsUntilReceived(string from)
+async Task<bool> SendPingsUntilReceivedAsync(string from)
 {
     for (int attempt = 0; attempt < 10; attempt++)
     {
-        await Send(from, "ping\n");
-        bool hasPing = await WaitFor(() => ReadReceived().Contains("ping"), TimeSpan.FromSeconds(1));
+        await SendAsync(from, "ping\n");
+        bool hasPing = await WaitForAsync(() => ReadReceived().Contains("ping"), TimeSpan.FromSeconds(1));
         if (hasPing)
         {
             return true;
@@ -193,7 +193,7 @@ async Task<bool> SendPingsUntilReceived(string from)
 }
 
 // Checks every 50 ms until the condition holds or the limit passes; answers whether it held.
-async Task<bool> WaitFor(Func<bool> condition, TimeSpan limit)
+async Task<bool> WaitForAsync(Func<bool> condition, TimeSpan limit)
 {
     Stopwatch waited = Stopwatch.StartNew();
     while (waited.Elapsed < limit)
@@ -210,7 +210,7 @@ async Task<bool> WaitFor(Func<bool> condition, TimeSpan limit)
 }
 
 // The old service: the curl tool sends the message over STOMP, read from its standard input to keep the line feed.
-async Task Send(string to, string message)
+async Task SendAsync(string to, string message)
 {
     await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
@@ -219,7 +219,7 @@ async Task Send(string to, string message)
     });
 }
 
-async Task<JsonElement> Curl(params string[] arguments)
+async Task<JsonElement> CurlAsync(params string[] arguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = arguments });
     string resultText = result.Content.OfType<TextContentBlock>().Single().Text;

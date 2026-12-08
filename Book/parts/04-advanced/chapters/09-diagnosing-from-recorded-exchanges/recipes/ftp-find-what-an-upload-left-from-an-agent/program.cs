@@ -14,8 +14,8 @@ bool shouldFailEarly = scenario == "fail-early";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // The server: anonymous FTP that takes uploads (both loosen surl's defaults), with a reports folder.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -36,12 +36,12 @@ PlannedUpload[] uploadPlan =
     new("out/monthly.csv", "/reports/monthly.csv"),
 ];
 
-int jobExitCode = await RunTheUploadJob();
+int jobExitCode = await RunTheUploadJobAsync();
 
 // The agent's part, from the server's store alone.
-await ListTheTargetFolders();
-int missingCount = await CountMissingFiles();
-await PrintWrittenFiles();
+await ListTheTargetFoldersAsync();
+int missingCount = await CountMissingFilesAsync();
+await PrintWrittenFilesAsync();
 
 bool didEverythingLand = missingCount == 0;
 if (didEverythingLand)
@@ -53,7 +53,7 @@ if (didEverythingLand)
 Console.WriteLine($"verdict: {missingCount} of {uploadPlan.Length} files did not land; the job exited {jobExitCode}");
 return 1;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -65,7 +65,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // One curl call for the whole plan, the way a script would run it.
-async Task<int> RunTheUploadJob()
+async Task<int> RunTheUploadJobAsync()
 {
     var jobArguments = new List<string> { "-s", "--max-time", "20", "-w", "%{url.path} %{exitcode}\\n" };
     if (shouldFailEarly)
@@ -93,7 +93,7 @@ async Task<int> RunTheUploadJob()
 }
 
 // list_files: what each target folder holds.
-async Task ListTheTargetFolders()
+async Task ListTheTargetFoldersAsync()
 {
     IEnumerable<string> targetFolders = uploadPlan
         .Select(upload => upload.RemoteFolder)
@@ -116,7 +116,7 @@ async Task ListTheTargetFolders()
 }
 
 // read_file: each planned file, compared with the local bytes the job sent.
-async Task<int> CountMissingFiles()
+async Task<int> CountMissingFilesAsync()
 {
     int missingSoFar = 0;
     foreach (PlannedUpload upload in uploadPlan)
@@ -139,7 +139,7 @@ async Task<int> CountMissingFiles()
 }
 
 // get_events: the store's own account of what was written.
-async Task PrintWrittenFiles()
+async Task PrintWrittenFilesAsync()
 {
     CallToolResult changes = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {

@@ -24,23 +24,23 @@ const string EmptyConfigDigest = "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string thisFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
-(string serverId, string repository) = await StartTheRegistry();
+(string serverId, string repository) = await StartTheRegistryAsync();
 
-string pushedDigest = await PushBuild41();
+string pushedDigest = await PushBuild41Async();
 if (scenario is "moved" or "pinned")
 {
-    await PushBuild42UnderTheSameTag();
+    await PushBuild42UnderTheSameTagAsync();
 }
 
 if (scenario == "changed")
 {
-    await OverwriteBuild41sLayer();
+    await OverwriteBuild41sLayerAsync();
 }
 
-await ShowWhatTheRegistryRecorded();
+await ShowWhatTheRegistryRecordedAsync();
 
 // The deploy: pull the manifest, compare, then pull and check each blob it names.
 string reference = scenario switch
@@ -49,7 +49,7 @@ string reference = scenario switch
     "unknown" => ":2.0",
     _ => ":1.0",
 };
-CurlCall pull = await Curl("deploy:d3ploy", repository + reference);
+CurlCall pull = await CurlAsync("deploy:d3ploy", repository + reference);
 if (pull.Exit != 0)
 {
     Console.WriteLine($"pull {reference}: exit {pull.Exit}, {pull.Text}");
@@ -64,7 +64,7 @@ if (pulledDigest != pushedDigest)
     return 1;
 }
 
-bool isEveryBlobIntact = await CheckEveryBlobTheManifestNames(pull.Text);
+bool isEveryBlobIntact = await CheckEveryBlobTheManifestNamesAsync(pull.Text);
 if (!isEveryBlobIntact)
 {
     return 1;
@@ -73,7 +73,7 @@ if (!isEveryBlobIntact)
 Console.WriteLine($"verdict: {reference} is the image the build pushed");
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -86,7 +86,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 
 // The test registry: TLS with the certificate from setup, an account for the build and one for
 // the deploy, pushes allowed, the store in memory.
-async Task<(string ServerId, string Repository)> StartTheRegistry()
+async Task<(string ServerId, string Repository)> StartTheRegistryAsync()
 {
     string[] serverArguments =
     [
@@ -108,9 +108,9 @@ async Task<(string ServerId, string Repository)> StartTheRegistry()
 }
 
 // The build: one call pushes the config, the layer and the manifest under 1.0.
-async Task<string> PushBuild41()
+async Task<string> PushBuild41Async()
 {
-    CurlCall push = await Curl("build:b1ld",
+    CurlCall push = await CurlAsync("build:b1ld",
         "-T", "empty.json", $"{repository}@{EmptyConfigDigest}",
         "-T", "app.txt", $"{repository}@{Build41LayerDigest}",
         "-T", "manifest.json", $"{repository}:1.0");
@@ -120,16 +120,16 @@ async Task<string> PushBuild41()
     return manifestDigest;
 }
 
-async Task PushBuild42UnderTheSameTag()
+async Task PushBuild42UnderTheSameTagAsync()
 {
-    CurlCall rebuild = await Curl("build:b1ld",
+    CurlCall rebuild = await CurlAsync("build:b1ld",
         "-T", "app-42.txt", $"{repository}@{Build42LayerDigest}",
         "-T", "manifest-42.json", $"{repository}:1.0");
     Console.WriteLine($"rebuild push: exit {rebuild.Exit}");
 }
 
 // Other bytes of the same length over build 41's layer, as the store's owner, not a client.
-async Task OverwriteBuild41sLayer()
+async Task OverwriteBuild41sLayerAsync()
 {
     string layerPath = $"/demo/app/blobs/sha256/{Build41LayerDigest["sha256:".Length..]}";
     await surl.CallToolAsync("put_file", new Dictionary<string, object?>
@@ -142,7 +142,7 @@ async Task OverwriteBuild41sLayer()
 }
 
 // What the registry recorded: the tag in index.json, and the digest it points at.
-async Task ShowWhatTheRegistryRecorded()
+async Task ShowWhatTheRegistryRecordedAsync()
 {
     CallToolResult index = await surl.CallToolAsync("read_file", new Dictionary<string, object?>
     {
@@ -168,7 +168,7 @@ string TagOf(JsonElement indexEntry)
 }
 
 // Pulls each blob the manifest names and checks its hash; stops at the first that will not pull.
-async Task<bool> CheckEveryBlobTheManifestNames(string manifestText)
+async Task<bool> CheckEveryBlobTheManifestNamesAsync(string manifestText)
 {
     using JsonDocument manifest = JsonDocument.Parse(manifestText);
     IEnumerable<JsonElement> descriptors = new[] { manifest.RootElement.GetProperty("config") }
@@ -176,7 +176,7 @@ async Task<bool> CheckEveryBlobTheManifestNames(string manifestText)
     foreach (JsonElement descriptor in descriptors)
     {
         string digest = descriptor.GetProperty("digest").GetString()!;
-        CurlCall blobPull = await Curl("deploy:d3ploy", $"{repository}@{digest}");
+        CurlCall blobPull = await CurlAsync("deploy:d3ploy", $"{repository}@{digest}");
         if (blobPull.Exit != 0)
         {
             Console.WriteLine($"blob {ShortDigest(digest)}: exit {blobPull.Exit}, {blobPull.Text}");
@@ -193,7 +193,7 @@ async Task<bool> CheckEveryBlobTheManifestNames(string manifestText)
 
 // One call of the curl tool with the registry's certificate and an account; answers curl's exit
 // code and standard output, or the first line of standard error when curl failed.
-async Task<CurlCall> Curl(string account, params string[] transferArguments)
+async Task<CurlCall> CurlAsync(string account, params string[] transferArguments)
 {
     string[] curlArguments = new[] { "-s", "-S", "--cacert", "server.pem", "-u", account }
         .Concat(transferArguments)

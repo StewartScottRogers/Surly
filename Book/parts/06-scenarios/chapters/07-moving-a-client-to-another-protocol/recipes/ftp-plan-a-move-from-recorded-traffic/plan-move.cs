@@ -21,8 +21,8 @@ bool isWorkingAroundGaps = scenario == "workaround";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // FTP (TLS on request) and SFTP over one in-memory store: the job's account, uploads and listings on,
 // tonight's report, yesterday's upload, the job's log and a file to clear away.
@@ -52,13 +52,13 @@ string[] boundUrls = startedServer
 string ftpRoot = boundUrls[0];
 string sftpRoot = boundUrls[1];
 
-await RunTheOldFtpJob();
+await RunTheOldFtpJobAsync();
 
-List<string> commandsTheJobUsed = await ReadCommandsTheJobUsed();
+List<string> commandsTheJobUsed = await ReadCommandsTheJobUsedAsync();
 Console.WriteLine($"FTP commands the job used: {string.Join(", ", commandsTheJobUsed)}");
 if (isShowingCommands)
 {
-    string uploadAfterRename = await ReadServerFile("/in/upload.csv");
+    string uploadAfterRename = await ReadServerFileAsync("/in/upload.csv");
     Console.WriteLine($"in/upload.csv after RNTO: {uploadAfterRename.Trim()}");
     return 0;
 }
@@ -71,7 +71,7 @@ Dictionary<string, SftpTrial> sftpTrialByFtpCommand = DescribeSftpTrials();
 List<string> commandsToTry = commandsTheJobUsed;
 if (isWorkingAroundGaps)
 {
-    await RunCurl([.. sftpLogin, "-T", "up.txt", sftpRoot + "in/upload.tmp"]);
+    await RunCurlAsync([.. sftpLogin, "-T", "up.txt", sftpRoot + "in/upload.tmp"]);
     sftpTrialByFtpCommand["RNFR"] = new SftpTrial(
         "rm, then rename",
         [.. sftpLogin, "-Q", "rm /in/upload.csv", "-Q", "rename /in/upload.tmp /in/upload.csv", "-l", sftpRoot + "in/"],
@@ -83,13 +83,13 @@ if (isWorkingAroundGaps)
     commandsToTry = ["RNFR", "MDTM"];
 }
 
-List<string> gaps = await TryEachOverSftp(commandsToTry);
+List<string> gaps = await TryEachOverSftpAsync(commandsToTry);
 
 if (isShowingEffects)
 {
     foreach (string path in new[] { "in/log.txt", "in/upload.csv" })
     {
-        string leftBehind = await ReadServerFile("/" + path);
+        string leftBehind = await ReadServerFileAsync("/" + path);
         Console.WriteLine($"{path} after SFTP: {leftBehind.Trim().Replace("\n", " / ")}");
     }
 }
@@ -98,7 +98,7 @@ string gapList = gaps.Count == 0 ? "none" : string.Join(", ", gaps);
 Console.WriteLine($"gaps: {gapList}");
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -110,19 +110,19 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // The old job, as it runs every night: one curl call per step, FTP with TLS.
-async Task RunTheOldFtpJob()
+async Task RunTheOldFtpJobAsync()
 {
     string[] ftpsLogin = ["-sS", "--ssl-reqd", "--cacert", "server.pem", "-u", "job:s3cret"];
-    await RunCurl([.. ftpsLogin, "-l", ftpRoot + "out/"]);
-    await RunCurl([.. ftpsLogin, "-o", "report.csv", ftpRoot + "out/report.csv"]);
-    await RunCurl([.. ftpsLogin, "-T", "up.txt", ftpRoot + "in/upload.tmp"]);
-    await RunCurl([.. ftpsLogin, "-T", "up.txt", "--append", ftpRoot + "in/log.txt"]);
-    await RunCurl([.. ftpsLogin, "-Q", "RNFR in/upload.tmp", "-Q", "RNTO in/upload.csv", "-Q", "DELE in/old.csv", "-l", ftpRoot + "in/"]);
-    await RunCurl([.. ftpsLogin, "-I", ftpRoot + "out/report.csv"]);
+    await RunCurlAsync([.. ftpsLogin, "-l", ftpRoot + "out/"]);
+    await RunCurlAsync([.. ftpsLogin, "-o", "report.csv", ftpRoot + "out/report.csv"]);
+    await RunCurlAsync([.. ftpsLogin, "-T", "up.txt", ftpRoot + "in/upload.tmp"]);
+    await RunCurlAsync([.. ftpsLogin, "-T", "up.txt", "--append", ftpRoot + "in/log.txt"]);
+    await RunCurlAsync([.. ftpsLogin, "-Q", "RNFR in/upload.tmp", "-Q", "RNTO in/upload.csv", "-Q", "DELE in/old.csv", "-l", ftpRoot + "in/"]);
+    await RunCurlAsync([.. ftpsLogin, "-I", ftpRoot + "out/report.csv"]);
 }
 
 // What the job really sent: the commands of every FTP exchange, less the login and session ones, each once.
-async Task<List<string>> ReadCommandsTheJobUsed()
+async Task<List<string>> ReadCommandsTheJobUsedAsync()
 {
     var sessionCommands = new HashSet<string> { "USER", "PASS", "AUTH", "PBSZ", "PROT", "PWD", "CWD", "EPSV", "PASV", "TYPE", "QUIT", "REST" };
     CallToolResult recorded = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
@@ -191,13 +191,13 @@ Dictionary<string, SftpTrial> DescribeSftpTrials() => new()
 };
 
 // RNTO is tried with RNFR, as one rename, so it has no trial of its own.
-async Task<List<string>> TryEachOverSftp(List<string> ftpCommands)
+async Task<List<string>> TryEachOverSftpAsync(List<string> ftpCommands)
 {
     var gapsFound = new List<string>();
     foreach (string command in ftpCommands.Where(command => command != "RNTO"))
     {
         SftpTrial trial = sftpTrialByFtpCommand[command];
-        (int exitCode, string output, string error) = await RunCurl(trial.CurlArguments);
+        (int exitCode, string output, string error) = await RunCurlAsync(trial.CurlArguments);
         bool hasWorked = trial.HasWorked(exitCode, output);
         Console.WriteLine($"{command}: sftp {trial.Description}, exitCode {exitCode}, {DescribeOutcome(hasWorked, error)}");
         if (isWorkingAroundGaps && command == "MDTM")
@@ -225,7 +225,7 @@ static string DescribeOutcome(bool hasWorked, string error)
     return hasErrorMessage ? $"GAP: {error}" : "GAP, no Last-Modified";
 }
 
-async Task<string> ReadServerFile(string path)
+async Task<string> ReadServerFileAsync(string path)
 {
     CallToolResult read = await surl.CallToolAsync("read_file", new Dictionary<string, object?>
     {
@@ -236,7 +236,7 @@ async Task<string> ReadServerFile(string path)
 }
 
 // One curl tool call: its exit code, standard output and standard error.
-async Task<(int ExitCode, string StandardOutput, string StandardError)> RunCurl(string[] curlArguments)
+async Task<(int ExitCode, string StandardOutput, string StandardError)> RunCurlAsync(string[] curlArguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
     string answerText = result.Content.OfType<TextContentBlock>().Single().Text;

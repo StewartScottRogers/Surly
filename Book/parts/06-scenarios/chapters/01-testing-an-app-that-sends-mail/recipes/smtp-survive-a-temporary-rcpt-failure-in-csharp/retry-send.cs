@@ -30,7 +30,7 @@ await using SurlServer server = await SurlServer.StartAsync(options);
 Uri smtpUrl = server.BoundUrls[0];
 
 int allowedTries = scenario == "no-retry" ? 1 : 3;
-bool wasSent = await SendWithRetries(allowedTries);
+bool wasSent = await SendWithRetriesAsync(allowedTries);
 
 // What the server did and stored, read with no client.
 SurlFaultRule rule = server.Faults.List()[0];
@@ -55,7 +55,7 @@ SurlFault RcptFaultFor(string scenarioName)
 }
 
 // The app's sender: up to the allowed tries, the next one only after a temporary (4xx) refusal.
-async Task<bool> SendWithRetries(int maximumTries)
+async Task<bool> SendWithRetriesAsync(int maximumTries)
 {
     using var app = new SmtpClient(smtpUrl.Host, smtpUrl.Port)
     {

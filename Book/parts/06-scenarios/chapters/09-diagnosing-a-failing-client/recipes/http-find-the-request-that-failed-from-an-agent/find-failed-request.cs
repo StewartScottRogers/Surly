@@ -55,7 +55,7 @@ int okCount = statusCodes.Count(code => code == "200");
 int curlExitCode = run.RootElement.GetProperty("exitCode").GetInt32();
 Console.WriteLine($"run: {statusCodes.Length} requests, {okCount} answered 200, exit {curlExitCode}");
 
-bool hasRecordCompleted = await WaitForEveryExchangeToEnd(TimeSpan.FromSeconds(10));
+bool hasRecordCompleted = await WaitForEveryExchangeToEndAsync(TimeSpan.FromSeconds(10));
 if (!hasRecordCompleted)
 {
     Console.WriteLine("the exchanges did not end within 10 s");
@@ -71,12 +71,12 @@ int requestCount = 0;
 int failedCount = 0;
 foreach (JsonElement exchange in exchanges)
 {
-    await WalkExchange(exchange);
+    await WalkExchangeAsync(exchange);
 }
 Console.WriteLine($"{requestCount} requests, {failedCount} answered 400 or more");
 return failedCount > 0 ? 0 : 1;
 
-async Task WalkExchange(JsonElement exchange)
+async Task WalkExchangeAsync(JsonElement exchange)
 {
     long exchangeId = exchange.GetProperty("exchange_id").GetInt64();
     // get_exchanges keeps at most 64 KiB of an exchange; past that the record is cut.
@@ -100,12 +100,12 @@ async Task WalkExchange(JsonElement exchange)
         if (direction == "sent" && IsFailingStatusLine(lines[0]))
         {
             failedCount++;
-            await ReportFailure(exchangeId, requestHead, lines);
+            await ReportFailureAsync(exchangeId, requestHead, lines);
         }
     }
 }
 
-async Task ReportFailure(long exchangeId, string[] requestHead, string[] answerLines)
+async Task ReportFailureAsync(long exchangeId, string[] requestHead, string[] answerLines)
 {
     Console.WriteLine($"request {requestCount} of the run, exchange {exchangeId}");
     foreach (string line in requestHead)
@@ -130,10 +130,10 @@ async Task ReportFailure(long exchangeId, string[] requestHead, string[] answerL
 }
 
 // The record is whole once every exchange that started has ended.
-async Task<bool> WaitForEveryExchangeToEnd(TimeSpan limit)
+async Task<bool> WaitForEveryExchangeToEndAsync(TimeSpan limit)
 {
     Stopwatch clock = Stopwatch.StartNew();
-    while (await CountEvents("exchange_ended") < await CountEvents("exchange_started"))
+    while (await CountEventsAsync("exchange_ended") < await CountEventsAsync("exchange_started"))
     {
         if (clock.Elapsed > limit)
         {
@@ -145,7 +145,7 @@ async Task<bool> WaitForEveryExchangeToEnd(TimeSpan limit)
     return true;
 }
 
-async Task<int> CountEvents(string kind)
+async Task<int> CountEventsAsync(string kind)
 {
     CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?> { ["server_id"] = serverId, ["kinds"] = new[] { kind } });
     return events.StructuredContent!.Value.GetProperty("events").GetArrayLength();

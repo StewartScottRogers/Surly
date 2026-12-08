@@ -17,8 +17,8 @@ string scenario = args.Length > 0 ? args[0] : "temporary";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // SMTP on a free port for example.com, a mailbox for the app and one for ann.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -45,15 +45,15 @@ if (added.IsError is true)
 Console.WriteLine($"add_fault: {added.StructuredContent!.Value.GetProperty("fault_id")}");
 
 int allowedTries = scenario == "no-retry" ? 1 : 3;
-await SendWithRetries(allowedTries);
+await SendWithRetriesAsync(allowedTries);
 
-await PrintFaultRule();
-await PrintFaultsApplied();
-int storedMessageCount = await CountAnnsMessages();
+await PrintFaultRuleAsync();
+await PrintFaultsAppliedAsync();
+int storedMessageCount = await CountAnnsMessagesAsync();
 Console.WriteLine($"list_mailboxes: {storedMessageCount} message(s) for ann");
 return storedMessageCount == 1 ? 0 : 1;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -75,11 +75,11 @@ string FaultRuleFor(string scenarioName)
 }
 
 // The sender: the curl tool sends order.eml; a 4xx refusal is tried again after a second, at most three tries.
-async Task SendWithRetries(int maximumTries)
+async Task SendWithRetriesAsync(int maximumTries)
 {
     for (int attempt = 1; attempt <= maximumTries; attempt++)
     {
-        JsonElement sent = await Curl("--crlf", "-u", "app@example.com:apppass", "--mail-from", "app@example.com",
+        JsonElement sent = await CurlAsync("--crlf", "-u", "app@example.com:apppass", "--mail-from", "app@example.com",
             "--mail-rcpt", "ann@example.com", "-T", "order.eml", "-w", "%{response_code}", smtpUrl + "example.com");
         int exitCode = sent.GetProperty("exitCode").GetInt32();
         string replyCode = sent.GetProperty("standardOutput").GetProperty("content").GetString()!;
@@ -97,14 +97,14 @@ async Task SendWithRetries(int maximumTries)
 }
 
 // What the server applied and stored, read without a client.
-async Task PrintFaultRule()
+async Task PrintFaultRuleAsync()
 {
     CallToolResult faults = await surl.CallToolAsync("list_faults", new Dictionary<string, object?> { ["server_id"] = serverId });
     JsonElement rule = faults.StructuredContent!.Value.GetProperty("faults")[0];
     Console.WriteLine($"list_faults: {rule.GetProperty("fault_id")} remaining {rule.GetProperty("remaining").GetRawText()}");
 }
 
-async Task PrintFaultsApplied()
+async Task PrintFaultsAppliedAsync()
 {
     CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
@@ -115,7 +115,7 @@ async Task PrintFaultsApplied()
     Console.WriteLine($"get_events: {appliedCount} fault_applied");
 }
 
-async Task<int> CountAnnsMessages()
+async Task<int> CountAnnsMessagesAsync()
 {
     CallToolResult mailboxes = await surl.CallToolAsync("list_mailboxes", new Dictionary<string, object?>
     {
@@ -127,7 +127,7 @@ async Task<int> CountAnnsMessages()
 }
 
 // The curl tool runs curl's own arguments and answers in text that is JSON; -s keeps the progress meter out.
-async Task<JsonElement> Curl(params string[] arguments)
+async Task<JsonElement> CurlAsync(params string[] arguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = arguments.Prepend("-s").ToArray() });
     string answerText = result.Content.OfType<TextContentBlock>().Single().Text;

@@ -17,12 +17,12 @@ string ftpsPassword = args.Length > 0 ? args[0] : "s3cret";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 if (ftpsPassword == "log-file")
 {
-    await AskForALogFile();
+    await AskForALogFileAsync();
     return 1;
 }
 
@@ -41,22 +41,22 @@ string ftpsUrl = server.GetProperty("bound_urls")[1].GetString()!;
 
 // The tests, through curl-mcp's curl tool: the first failure ends the run.
 bool hasRunPassed =
-    await Test("https password", "-u", "app:s3cret", httpsUrl + "report.csv")
-    && await Test("https token", "--oauth2-bearer", "tok-7f3a9c", httpsUrl + "report.csv")
-    && await Test("ftps password", "-u", "app:" + ftpsPassword, ftpsUrl + "report.csv");
+    await TestAsync("https password", "-u", "app:s3cret", httpsUrl + "report.csv")
+    && await TestAsync("https token", "--oauth2-bearer", "tok-7f3a9c", httpsUrl + "report.csv")
+    && await TestAsync("ftps password", "-u", "app:" + ftpsPassword, ftpsUrl + "report.csv");
 if (hasRunPassed)
 {
     return 0;
 }
 
-await WaitForEveryExchangeToEnd();
+await WaitForEveryExchangeToEndAsync();
 Directory.CreateDirectory("ci-logs");
-await KeepTheEvents();
-await KeepTheExchangesWithoutWhatClientsSent();
+await KeepTheEventsAsync();
+await KeepTheExchangesWithoutWhatClientsSentAsync();
 Console.WriteLine("kept ci-logs/events.json, ci-logs/exchanges.txt");
 return 1;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -67,7 +67,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
     return await McpClient.CreateAsync(transport);
 }
 
-async Task AskForALogFile()
+async Task AskForALogFileAsync()
 {
     CallToolResult refused = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
     {
@@ -80,12 +80,12 @@ async Task AskForALogFile()
 
 // The server records the end of the last exchange a moment after its client is done: ask again
 // until every exchange it started has ended, for at most 10 s, before keeping the record.
-async Task WaitForEveryExchangeToEnd()
+async Task WaitForEveryExchangeToEndAsync()
 {
     var waited = Stopwatch.StartNew();
     while (waited.Elapsed.TotalSeconds < 10)
     {
-        int unfinishedExchanges = await CountUnfinishedExchanges();
+        int unfinishedExchanges = await CountUnfinishedExchangesAsync();
         if (unfinishedExchanges == 0)
         {
             return;
@@ -95,7 +95,7 @@ async Task WaitForEveryExchangeToEnd()
     }
 }
 
-async Task<int> CountUnfinishedExchanges()
+async Task<int> CountUnfinishedExchangesAsync()
 {
     CallToolResult recorded = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
@@ -110,14 +110,14 @@ async Task<int> CountUnfinishedExchanges()
 }
 
 // The events name each login's method and account, never its secret: keep them whole.
-async Task KeepTheEvents()
+async Task KeepTheEventsAsync()
 {
     CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?> { ["server_id"] = serverId });
     File.WriteAllText("ci-logs/events.json", events.StructuredContent!.Value.GetRawText());
 }
 
 // The exchanges hold every byte both ways: keep what the server sent, and only a count of what it received.
-async Task KeepTheExchangesWithoutWhatClientsSent()
+async Task KeepTheExchangesWithoutWhatClientsSentAsync()
 {
     CallToolResult recorded = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = serverId });
     var keptText = new StringBuilder();
@@ -164,7 +164,7 @@ bool IsSentByTheServer(JsonElement chunk)
 }
 
 // One test: curl -sS --cacert server.pem <login> <url>, through the curl tool; prints the exit code.
-async Task<bool> Test(string label, string loginOption, string loginValue, string url)
+async Task<bool> TestAsync(string label, string loginOption, string loginValue, string url)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {

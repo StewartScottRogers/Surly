@@ -16,8 +16,8 @@ string scenario = args.Length > 0 ? args[0] : "right";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // SMTP and IMAP on free ports over one mail store, serving example.com, with two mailboxes.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -32,17 +32,17 @@ string imapUrl = startedServer.GetProperty("bound_urls")[1].GetString()!;
 
 // The app's send: its login, the envelope, and the message from a file in this folder.
 string messageFile = MessageFileFor(scenario);
-JsonElement sent = await Curl(
+JsonElement sent = await CurlAsync(
     "--crlf", "-u", "app@example.com:apppass",
     "--mail-from", "app@example.com", "--mail-rcpt", "ann@example.com",
     "-T", messageFile, smtpUrl + "example.com");
 Console.WriteLine($"app sent {messageFile}: curl exit {sent.GetProperty("exitCode")}");
 
-string storedMessage = await ReadStoredMessage();
+string storedMessage = await ReadStoredMessageAsync();
 Console.WriteLine($"read_message: {AttachmentHeaderLine(storedMessage)}");
 
 // The test: part 2 of Ann's first message over IMAP, still base64, decoded and compared byte for byte.
-JsonElement fetched = await Curl("-u", "ann@example.com:annpass", imapUrl + "INBOX;UID=1;SECTION=2");
+JsonElement fetched = await CurlAsync("-u", "ann@example.com:annpass", imapUrl + "INBOX;UID=1;SECTION=2");
 string encodedPart = fetched.GetProperty("standardOutput").GetProperty("content").GetString()!;
 Console.WriteLine($"fetch part 2: curl exit {fetched.GetProperty("exitCode")}, {encodedPart.Length} characters");
 if (encodedPart.Length == 0)
@@ -73,7 +73,7 @@ string MessageFileFor(string scenarioName)
     };
 }
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -85,7 +85,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // What the store holds, read without a client.
-async Task<string> ReadStoredMessage()
+async Task<string> ReadStoredMessageAsync()
 {
     CallToolResult read = await surl.CallToolAsync("read_message", new Dictionary<string, object?>
     {
@@ -106,7 +106,7 @@ string AttachmentHeaderLine(string message)
 }
 
 // The curl tool runs curl's own arguments and answers in text that is JSON; -s keeps the progress meter out.
-async Task<JsonElement> Curl(params string[] arguments)
+async Task<JsonElement> CurlAsync(params string[] arguments)
 {
     string[] quietArguments = arguments.Prepend("-s").ToArray();
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = quietArguments });

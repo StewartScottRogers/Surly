@@ -10,8 +10,8 @@ using Curl.Api;
 using Curl.Api.Errors;
 using Surl.Api;
 
-await using SurlServer strictServer = await StartBucketServer(isLoosened: false);
-await using SurlServer openServer = await StartBucketServer(isLoosened: true);
+await using SurlServer strictServer = await StartBucketServerAsync(isLoosened: false);
+await using SurlServer openServer = await StartBucketServerAsync(isLoosened: true);
 
 await using CurlClient client = CurlClient.Create();
 var trustTheServerCertificate = new CurlTlsOptions
@@ -21,23 +21,23 @@ var trustTheServerCertificate = new CurlTlsOptions
 
 const string AccessKey = "AKIAIOSFODNN7EXAMPLE";
 var unsigned = new CurlAuthenticationOptions();
-await Send("signed", strictServer, "s3://photos/hello.txt", SigningKey(AccessKey, "s3cret"));
-await Send("unsigned", strictServer, "s3://photos/hello.txt", unsigned);
-await Send("unknown key", strictServer, "s3://photos/hello.txt", SigningKey("AKIAOTHEREXAMPLE", "s3cret"));
-await Send("wrong secret", strictServer, "s3://photos/hello.txt", SigningKey(AccessKey, "wrong"));
-await Send("signed put", strictServer, "s3://photos/note.txt", SigningKey(AccessKey, "s3cret"), "a note\n");
-await Send("signed listing", strictServer, "s3://photos/", SigningKey(AccessKey, "s3cret"));
-await Send("missing key", strictServer, "s3://photos/missing.txt", SigningKey(AccessKey, "s3cret"));
-await Send("missing bucket", strictServer, "s3://videos/hello.txt", SigningKey(AccessKey, "s3cret"));
-await Send("anonymous read", openServer, "s3://photos/hello.txt", unsigned);
-await Send("anonymous put", openServer, "s3://photos/note.txt", unsigned, "a note\n");
-await Send("anonymous unknown key", openServer, "s3://photos/hello.txt", SigningKey("AKIAOTHEREXAMPLE", "s3cret"));
-await Send("anonymous wrong secret", openServer, "s3://photos/hello.txt", SigningKey(AccessKey, "wrong"));
+await SendAsync("signed", strictServer, "s3://photos/hello.txt", SigningKey(AccessKey, "s3cret"));
+await SendAsync("unsigned", strictServer, "s3://photos/hello.txt", unsigned);
+await SendAsync("unknown key", strictServer, "s3://photos/hello.txt", SigningKey("AKIAOTHEREXAMPLE", "s3cret"));
+await SendAsync("wrong secret", strictServer, "s3://photos/hello.txt", SigningKey(AccessKey, "wrong"));
+await SendAsync("signed put", strictServer, "s3://photos/note.txt", SigningKey(AccessKey, "s3cret"), "a note\n");
+await SendAsync("signed listing", strictServer, "s3://photos/", SigningKey(AccessKey, "s3cret"));
+await SendAsync("missing key", strictServer, "s3://photos/missing.txt", SigningKey(AccessKey, "s3cret"));
+await SendAsync("missing bucket", strictServer, "s3://videos/hello.txt", SigningKey(AccessKey, "s3cret"));
+await SendAsync("anonymous read", openServer, "s3://photos/hello.txt", unsigned);
+await SendAsync("anonymous put", openServer, "s3://photos/note.txt", unsigned, "a note\n");
+await SendAsync("anonymous unknown key", openServer, "s3://photos/hello.txt", SigningKey("AKIAOTHEREXAMPLE", "s3cret"));
+await SendAsync("anonymous wrong secret", openServer, "s3://photos/hello.txt", SigningKey(AccessKey, "wrong"));
 return 0;
 
 // Two servers on the same object, each in memory. The strict one has one account and nothing loosened; the
 // open one also allows anonymous callers and uploads. server.pem and server.key are in the folder.
-Task<SurlServer> StartBucketServer(bool isLoosened)
+Task<SurlServer> StartBucketServerAsync(bool isLoosened)
 {
     var options = new SurlServerOptions
     {
@@ -60,7 +60,7 @@ CurlAuthenticationOptions SigningKey(string accessKey, string secret)
 // One request, a get, or a put when there is a body. An answer prints its status and body; a refusal throws
 // CurlException, and the program names it from the status and S3 error code in the message, which is how a
 // client explains why S3 said no.
-async Task Send(string label, SurlServer server, string url, CurlAuthenticationOptions login, string? upload = null)
+async Task SendAsync(string label, SurlServer server, string url, CurlAuthenticationOptions login, string? upload = null)
 {
     bool isUpload = upload is not null;
     var request = new CurlRequest(isUpload ? HttpMethod.Put : HttpMethod.Get, url)

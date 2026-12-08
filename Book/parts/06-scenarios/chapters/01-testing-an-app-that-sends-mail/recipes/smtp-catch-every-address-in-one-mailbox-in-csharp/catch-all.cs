@@ -59,7 +59,7 @@ using (var app = new SmtpClient(smtpUrl.Host, smtpUrl.Port) { Credentials = new 
 Console.WriteLine($"mailed {addresses.Length} addresses");
 
 // The test: list the catch-all's maildrop over POP3, one line per message, and count the lines.
-string scanListing = await ReadCatchAllListing();
+string scanListing = await ReadCatchAllListingAsync();
 int caughtCount = scanListing.Split("\r\n", StringSplitOptions.RemoveEmptyEntries).Length;
 Console.WriteLine($"caught over POP3: {caughtCount}");
 
@@ -84,7 +84,7 @@ void SendInvitations(SmtpClient sender)
     }
 }
 
-async Task<string> ReadCatchAllListing()
+async Task<string> ReadCatchAllListingAsync()
 {
     await using CurlClient client = CurlClient.Create();
     var request = new CurlRequest(HttpMethod.Get, pop3Url)

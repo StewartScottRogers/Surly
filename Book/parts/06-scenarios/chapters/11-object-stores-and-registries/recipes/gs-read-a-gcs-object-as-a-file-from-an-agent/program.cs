@@ -26,10 +26,10 @@ string scenario = args.Length > 0 ? args[0] : "write-and-read";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string thisFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
-JsonElement server = await StartTheStore();
+JsonElement server = await StartTheStoreAsync();
 string serverId = server.GetProperty("server_id").GetString()!;
 // bound_urls has one address per listen URL, in order: gs:// first, https:// second.
 JsonElement boundUrls = server.GetProperty("bound_urls");
@@ -47,52 +47,52 @@ string[] trustTheServerCertificate = ["--cacert", "server.pem"];
 switch (scenario)
 {
     case "no-trailing-newline":
-        await CompareAnObjectWithoutATrailingNewline();
+        await CompareAnObjectWithoutATrailingNewlineAsync();
         break;
     case "nested-name":
-        await ReadANestedName();
+        await ReadANestedNameAsync();
         break;
     case "file-is-an-object":
-        CurlCall seed = await Curl(["-sS", .. routeToTheServer, .. hmacKey, "gs://photos/seed.txt"]);
+        CurlCall seed = await CurlAsync(["-sS", .. routeToTheServer, .. hmacKey, "gs://photos/seed.txt"]);
         Console.WriteLine($"get: {Describe(seed)}");
         break;
     case "put-with-the-token":
-        await PutWithTheTokenAndReadWithTheKey();
+        await PutWithTheTokenAndReadWithTheKeyAsync();
         break;
     case "content-type":
-        CurlCall typed = await Curl(["-sS", .. trustTheServerCertificate, .. oauthToken, "-o", "seed.out", "-w", "%{content_type}", $"{https}/photos/seed.txt"]);
+        CurlCall typed = await CurlAsync(["-sS", .. trustTheServerCertificate, .. oauthToken, "-o", "seed.out", "-w", "%{content_type}", $"{https}/photos/seed.txt"]);
         Console.WriteLine($"Content-Type: {typed.Text}");
         break;
     case "https-needs-a-login":
-        CurlCall withoutLogin = await Curl(["-sS", .. trustTheServerCertificate, "-o", "none.out", "-w", "%{http_code}", $"{https}/photos/seed.txt"]);
+        CurlCall withoutLogin = await CurlAsync(["-sS", .. trustTheServerCertificate, "-o", "none.out", "-w", "%{http_code}", $"{https}/photos/seed.txt"]);
         Console.WriteLine($"read with no login: {withoutLogin.Text}");
         break;
     case "wrong-secret":
-        CurlCall refused = await Curl(["-sS", .. routeToTheServer, .. wrongSecret, "-T", "note.txt", "gs://photos/refused.txt"]);
+        CurlCall refused = await CurlAsync(["-sS", .. routeToTheServer, .. wrongSecret, "-T", "note.txt", "gs://photos/refused.txt"]);
         Console.WriteLine($"put: {Describe(refused)}");
         break;
     case "refused-is-not-written":
-        await ShowThatARefusedPutWritesNothing();
+        await ShowThatARefusedPutWritesNothingAsync();
         break;
     case "missing-object":
-        CurlCall missing = await Curl(["-sS", .. routeToTheServer, .. hmacKey, "gs://photos/missing.txt"]);
+        CurlCall missing = await CurlAsync(["-sS", .. routeToTheServer, .. hmacKey, "gs://photos/missing.txt"]);
         Console.WriteLine($"get: {Describe(missing)}");
         break;
     case "uploads-off":
-        CurlCall put = await Curl(["-sS", .. routeToTheServer, .. hmacKey, "-T", "note.txt", "gs://photos/note.txt"]);
+        CurlCall put = await CurlAsync(["-sS", .. routeToTheServer, .. hmacKey, "-T", "note.txt", "gs://photos/note.txt"]);
         Console.WriteLine($"put: {Describe(put)}");
         break;
     case "uploads-off-reads":
-        await ReadWithUploadsOff();
+        await ReadWithUploadsOffAsync();
         break;
     default:
-        await WriteThroughCloudStorageAndReadOverHttps();
+        await WriteThroughCloudStorageAndReadOverHttpsAsync();
         break;
 }
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -104,7 +104,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // surl-mcp: one store in memory served as Cloud Storage and as HTTPS, with an HMAC key pair and an OAuth token.
-async Task<JsonElement> StartTheStore()
+async Task<JsonElement> StartTheStoreAsync()
 {
     bool areUploadsOff = scenario.StartsWith("uploads-off");
     var serverArguments = new List<string>
@@ -130,65 +130,65 @@ async Task<JsonElement> StartTheStore()
 
 // One curl-mcp call with two transfers: the write through gs:// with the HMAC key pair, the read over
 // https:// with the token. --next gives the second its own options.
-async Task WriteThroughCloudStorageAndReadOverHttps()
+async Task WriteThroughCloudStorageAndReadOverHttpsAsync()
 {
-    CurlCall both = await Curl([
+    CurlCall both = await CurlAsync([
         "-sS", .. routeToTheServer, .. hmacKey, "-T", "note.txt", "gs://photos/note.txt",
         "--next",
         "-sS", .. trustTheServerCertificate, .. oauthToken, $"{https}/photos/note.txt",
     ]);
     Console.WriteLine($"put and read: exit {both.Exit}");
     Console.WriteLine($"read: {both.Text}");
-    Console.WriteLine($"stored: {await StoredText("/photos/note.txt")}");
+    Console.WriteLine($"stored: {await StoredTextAsync("/photos/note.txt")}");
 }
 
 // -o keeps the bytes in a file, so what curl wrote can be compared; -w reports how many arrived.
-async Task CompareAnObjectWithoutATrailingNewline()
+async Task CompareAnObjectWithoutATrailingNewlineAsync()
 {
-    await Curl(["-sS", .. routeToTheServer, .. hmacKey, "-T", "tail.txt", "gs://photos/tail.txt"]);
-    CurlCall read = await Curl(["-sS", .. trustTheServerCertificate, .. oauthToken, "-o", "got.txt", "-w", "%{size_download}", $"{https}/photos/tail.txt"]);
+    await CurlAsync(["-sS", .. routeToTheServer, .. hmacKey, "-T", "tail.txt", "gs://photos/tail.txt"]);
+    CurlCall read = await CurlAsync(["-sS", .. trustTheServerCertificate, .. oauthToken, "-o", "got.txt", "-w", "%{size_download}", $"{https}/photos/tail.txt"]);
     byte[] received = File.ReadAllBytes("got.txt");
     byte[] uploaded = File.ReadAllBytes("tail.txt");
     bool isIdenticalToTheUpload = received.AsSpan().SequenceEqual(uploaded);
     Console.WriteLine($"read {read.Text} bytes, identical to the upload: {isIdenticalToTheUpload}");
 }
 
-async Task ReadANestedName()
+async Task ReadANestedNameAsync()
 {
-    await Curl(["-sS", .. routeToTheServer, .. hmacKey, "-T", "report.txt", "gs://photos/2026/q1/report.txt"]);
-    CurlCall read = await Curl(["-sS", .. trustTheServerCertificate, .. oauthToken, $"{https}/photos/2026/q1/report.txt"]);
+    await CurlAsync(["-sS", .. routeToTheServer, .. hmacKey, "-T", "report.txt", "gs://photos/2026/q1/report.txt"]);
+    CurlCall read = await CurlAsync(["-sS", .. trustTheServerCertificate, .. oauthToken, $"{https}/photos/2026/q1/report.txt"]);
     Console.WriteLine($"read: {read.Text}");
-    Console.WriteLine($"stored at /photos/2026/q1/report.txt: {await StoredText("/photos/2026/q1/report.txt")}");
+    Console.WriteLine($"stored at /photos/2026/q1/report.txt: {await StoredTextAsync("/photos/2026/q1/report.txt")}");
 }
 
-async Task PutWithTheTokenAndReadWithTheKey()
+async Task PutWithTheTokenAndReadWithTheKeyAsync()
 {
-    CurlCall put = await Curl(["-sS", .. routeToTheServer, .. oauthToken, "-T", "note.txt", "gs://photos/by-token.txt"]);
+    CurlCall put = await CurlAsync(["-sS", .. routeToTheServer, .. oauthToken, "-T", "note.txt", "gs://photos/by-token.txt"]);
     Console.WriteLine($"put: {Describe(put)}");
-    CurlCall read = await Curl(["-sS", .. trustTheServerCertificate, .. hmacKey, $"{https}/photos/by-token.txt"]);
+    CurlCall read = await CurlAsync(["-sS", .. trustTheServerCertificate, .. hmacKey, $"{https}/photos/by-token.txt"]);
     Console.WriteLine($"read: {Describe(read)}");
 }
 
-async Task ShowThatARefusedPutWritesNothing()
+async Task ShowThatARefusedPutWritesNothingAsync()
 {
-    CurlCall put = await Curl(["-sS", .. routeToTheServer, .. wrongSecret, "-T", "note.txt", "gs://photos/refused.txt"]);
+    CurlCall put = await CurlAsync(["-sS", .. routeToTheServer, .. wrongSecret, "-T", "note.txt", "gs://photos/refused.txt"]);
     Console.WriteLine($"put: {Describe(put)}");
-    CurlCall read = await Curl(["-sS", .. trustTheServerCertificate, .. oauthToken, "-o", "none.out", "-w", "%{http_code}", $"{https}/photos/refused.txt"]);
+    CurlCall read = await CurlAsync(["-sS", .. trustTheServerCertificate, .. oauthToken, "-o", "none.out", "-w", "%{http_code}", $"{https}/photos/refused.txt"]);
     Console.WriteLine($"read over https: {read.Text}");
-    Console.WriteLine($"store: {await StoredText("/photos/refused.txt")}");
+    Console.WriteLine($"store: {await StoredTextAsync("/photos/refused.txt")}");
 }
 
-async Task ReadWithUploadsOff()
+async Task ReadWithUploadsOffAsync()
 {
-    CurlCall overCloudStorage = await Curl(["-sS", .. routeToTheServer, .. hmacKey, "gs://photos/seed.txt"]);
+    CurlCall overCloudStorage = await CurlAsync(["-sS", .. routeToTheServer, .. hmacKey, "gs://photos/seed.txt"]);
     Console.WriteLine($"gs get: {Describe(overCloudStorage)}");
-    CurlCall overHttps = await Curl(["-sS", .. trustTheServerCertificate, .. hmacKey, $"{https}/photos/seed.txt"]);
+    CurlCall overHttps = await CurlAsync(["-sS", .. trustTheServerCertificate, .. hmacKey, $"{https}/photos/seed.txt"]);
     Console.WriteLine($"https get: {Describe(overHttps)}");
 }
 
 // One curl-mcp call: curl's exit code, whether the tool called it an error, and what it wrote. On success the
 // text is standard output; a refusal is a tool error whose text is curl's own message.
-async Task<CurlCall> Curl(IEnumerable<string> curlArguments)
+async Task<CurlCall> CurlAsync(IEnumerable<string> curlArguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
@@ -218,7 +218,7 @@ string Describe(CurlCall call)
 }
 
 // What surl-mcp's read_file says of a stored object: its text, or that it is not there.
-async Task<string> StoredText(string path)
+async Task<string> StoredTextAsync(string path)
 {
     CallToolResult read = await surl.CallToolAsync("read_file", new Dictionary<string, object?>
     {

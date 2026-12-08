@@ -54,7 +54,7 @@ string overrideId = server.Faults.AddOverride(
 string[] documentPaths = ["prices.json", "stock.json", "rates/eur.json", "rates/usd.json", "rates-archive.json"];
 foreach (string documentPath in documentPaths)
 {
-    await FetchDocument(documentPath);
+    await FetchDocumentAsync(documentPath);
 }
 
 switch (scenario)
@@ -72,7 +72,7 @@ switch (scenario)
 
 return 0;
 
-async Task FetchDocument(string documentPath)
+async Task FetchDocumentAsync(string documentPath)
 {
     var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{documentPath}");
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);

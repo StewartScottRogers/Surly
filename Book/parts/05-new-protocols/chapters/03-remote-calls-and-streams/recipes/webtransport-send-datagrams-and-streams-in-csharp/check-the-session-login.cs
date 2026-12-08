@@ -46,17 +46,17 @@ catch (SurlServerStartException failure)
 
 await using (server)
 {
-    int exitCode = await SendTheGameData();
+    int exitCode = await SendTheGameDataAsync();
     if (!shouldShowWhatSurlRecorded)
     {
         return exitCode;
     }
 
-    await PrintWhatSurlRecorded();
+    await PrintWhatSurlRecordedAsync();
     return exitCode;
 }
 
-async Task<int> SendTheGameData()
+async Task<int> SendTheGameDataAsync()
 {
     await using CurlClient client = CurlClient.Create(new CurlClientOptions
     {
@@ -129,7 +129,7 @@ void PrintTheEcho(byte[] payload, byte[] echoed)
 }
 
 // What surl recorded: the CONNECT it received, its answer, and the login it judged.
-async Task PrintWhatSurlRecorded()
+async Task PrintWhatSurlRecordedAsync()
 {
     var loginQuery = new SurlEventQuery { Kind = SurlEventKind.LoginJudged };
     if (shouldWaitForTheLogin)

@@ -29,22 +29,22 @@ SortedDictionary<string, byte[]> manifest = WriteTheSourceFolder();
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
-JsonElement started = await StartTheS3Server();
+JsonElement started = await StartTheS3ServerAsync();
 string serverId = started.GetProperty("server_id").GetString()!;
 string boundUrl = started.GetProperty("bound_urls")[0].GetString()!;
 int port = new Uri(boundUrl).Port;
 
-await RunTheSync();
-await ChangeTheStoreForTheScenario();
+await RunTheSyncAsync();
+await ChangeTheStoreForTheScenarioAsync();
 
 // The audit: every object in the store, key to size, against the manifest. 1000 is the most list_files gives.
 int pageSize = isPaged ? 2 : 1000;
 int listFilesCalls = 0;
 SortedDictionary<string, long> storedSizes = new(StringComparer.Ordinal);
-await ListFolder("/reports", "");
+await ListFolderAsync("/reports", "");
 
 if (isPaged)
 {
@@ -54,7 +54,7 @@ if (isPaged)
 IEnumerable<string> storedObjects = storedSizes.Select(stored => $"{stored.Key}({stored.Value})");
 Console.WriteLine($"store: {string.Join(" ", storedObjects)}");
 
-List<string> findings = await CompareTheStoreWithTheManifest();
+List<string> findings = await CompareTheStoreWithTheManifestAsync();
 PrintTheAudit(findings);
 return 0;
 
@@ -76,7 +76,7 @@ SortedDictionary<string, byte[]> WriteTheSourceFolder()
     return sourceFiles;
 }
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var options = new StdioClientTransportOptions
     {
@@ -88,7 +88,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // surl-mcp: an S3 server in memory, with the bucket reports holding an object a past run left behind.
-async Task<JsonElement> StartTheS3Server()
+async Task<JsonElement> StartTheS3ServerAsync()
 {
     var serverArguments = new List<string>
     {
@@ -117,7 +117,7 @@ async Task<JsonElement> StartTheS3Server()
 }
 
 // The sync: one curl call, a put for each file it is given.
-async Task RunTheSync()
+async Task RunTheSyncAsync()
 {
     string[] fileNames = scenario == "partial"
         ? ["a.csv", "gone.csv", "b.csv", "c.csv"]
@@ -129,7 +129,7 @@ async Task RunTheSync()
         syncArguments.AddRange(["-T", $"out/{fileName}", $"s3://reports/{fileName}"]);
     }
 
-    CurlAnswer answer = await Curl(syncArguments);
+    CurlAnswer answer = await CurlAsync(syncArguments);
     string complaint = LastCurlComplaint(answer.Text);
     string complaintPart = complaint.Length > 0 ? $", {complaint}" : "";
     Console.WriteLine($"sync: exit {answer.ExitCode}, tool error: {YesOrNo(answer.IsError)}{complaintPart}");
@@ -147,54 +147,54 @@ string LastCurlComplaint(string text)
     return text[lastComplaintStart..];
 }
 
-async Task ChangeTheStoreForTheScenario()
+async Task ChangeTheStoreForTheScenarioAsync()
 {
     switch (scenario)
     {
         case "drift":
             // Someone changes an object to text of the same length, deletes another and leaves a third.
-            await PutText("/reports/a.csv", "region,total\nnorth,9999\n");
-            await DeleteFile("/reports/b.csv");
-            await PutText("/reports/z.csv", "extra\n");
+            await PutTextAsync("/reports/a.csv", "region,total\nnorth,9999\n");
+            await DeleteFileAsync("/reports/b.csv");
+            await PutTextAsync("/reports/z.csv", "extra\n");
             break;
         case "resized":
-            await PutText("/reports/a.csv", "region,total\nnorth,12000\n");
+            await PutTextAsync("/reports/a.csv", "region,total\nnorth,12000\n");
             // The same 23 bytes as b.csv, but for a zero byte at the end.
-            await PutBytes("/reports/b.csv", "region,total\nsouth,950\0"u8.ToArray());
+            await PutBytesAsync("/reports/b.csv", "region,total\nsouth,950\0"u8.ToArray());
             break;
         case "clean":
-            await DeleteFile("/reports/old.csv");
+            await DeleteFileAsync("/reports/old.csv");
             break;
         case "nested":
-            await PutText("/reports/2026/n.csv", "extra\n");
+            await PutTextAsync("/reports/2026/n.csv", "extra\n");
             break;
         case "client-view":
-            await ShowTheClientListing();
+            await ShowTheClientListingAsync();
             break;
         case "no-listing":
-            await ShowTheRefusedClientListing();
+            await ShowTheRefusedClientListingAsync();
             break;
     }
 }
 
-async Task ShowTheClientListing()
+async Task ShowTheClientListingAsync()
 {
-    CurlAnswer listing = await Curl(["-s", .. S3Options(), "s3://reports/"]);
+    CurlAnswer listing = await CurlAsync(["-s", .. S3Options(), "s3://reports/"]);
     Console.WriteLine($"client listing: {listing.Text}");
 }
 
-async Task ShowTheRefusedClientListing()
+async Task ShowTheRefusedClientListingAsync()
 {
-    CurlAnswer refusal = await Curl(["-sS", .. S3Options(), "s3://reports/"]);
+    CurlAnswer refusal = await CurlAsync(["-sS", .. S3Options(), "s3://reports/"]);
     Console.WriteLine($"client listing: exit {refusal.ExitCode}, tool error: {YesOrNo(refusal.IsError)}, {refusal.Text}");
 }
 
-async Task<List<string>> CompareTheStoreWithTheManifest()
+async Task<List<string>> CompareTheStoreWithTheManifestAsync()
 {
     List<string> differences = [];
     foreach ((string name, byte[] expectedBytes) in manifest)
     {
-        string? difference = await DescribeDifference(name, expectedBytes);
+        string? difference = await DescribeDifferenceAsync(name, expectedBytes);
         if (difference is not null)
         {
             differences.Add(difference);
@@ -209,7 +209,7 @@ async Task<List<string>> CompareTheStoreWithTheManifest()
 }
 
 // Null when the stored object matches the manifest. The same size proves nothing, so the bytes are read.
-async Task<string?> DescribeDifference(string name, byte[] expectedBytes)
+async Task<string?> DescribeDifferenceAsync(string name, byte[] expectedBytes)
 {
     if (!storedSizes.TryGetValue(name, out long storedSize))
     {
@@ -221,7 +221,7 @@ async Task<string?> DescribeDifference(string name, byte[] expectedBytes)
         return $"changed {name}: {storedSize} bytes, expected {expectedBytes.Length}";
     }
 
-    byte[] storedBytes = await ReadFile($"/reports/{name}");
+    byte[] storedBytes = await ReadFileAsync($"/reports/{name}");
     bool hasSameBytes = storedBytes.SequenceEqual(expectedBytes);
     return hasSameBytes ? null : $"changed {name}: same size, different bytes";
 }
@@ -244,7 +244,7 @@ string[] S3Options() =>
 string YesOrNo(bool answer) => answer ? "yes" : "no";
 
 // One curl-mcp call: the exit code, whether the tool called it an error, and standard output and error together.
-async Task<CurlAnswer> Curl(List<string> curlArguments)
+async Task<CurlAnswer> CurlAsync(List<string> curlArguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
     string answerJson = result.Content.OfType<TextContentBlock>().Single().Text;
@@ -265,7 +265,7 @@ string ReadStream(JsonElement root, string streamName)
 }
 
 // One folder of the store, page after page until has_more is false, and every folder under it.
-async Task ListFolder(string path, string keyPrefix)
+async Task ListFolderAsync(string path, string keyPrefix)
 {
     string? lastNameSeen = null;
     bool hasMorePages = true;
@@ -282,24 +282,24 @@ async Task ListFolder(string path, string keyPrefix)
             listArguments["after_name"] = lastNameSeen;
         }
 
-        JsonElement page = await CallSurl("list_files", listArguments);
+        JsonElement page = await CallSurlAsync("list_files", listArguments);
         listFilesCalls++;
         foreach (JsonElement entry in page.GetProperty("entries").EnumerateArray())
         {
             lastNameSeen = entry.GetProperty("name").GetString()!;
-            await RecordEntry(entry, path, keyPrefix, lastNameSeen);
+            await RecordEntryAsync(entry, path, keyPrefix, lastNameSeen);
         }
 
         hasMorePages = page.GetProperty("has_more").GetBoolean();
     }
 }
 
-async Task RecordEntry(JsonElement entry, string path, string keyPrefix, string name)
+async Task RecordEntryAsync(JsonElement entry, string path, string keyPrefix, string name)
 {
     bool isFolder = entry.GetProperty("kind").GetString() == "folder";
     if (isFolder)
     {
-        await ListFolder($"{path}/{name}", $"{keyPrefix}{name}/");
+        await ListFolderAsync($"{path}/{name}", $"{keyPrefix}{name}/");
         return;
     }
 
@@ -307,9 +307,9 @@ async Task RecordEntry(JsonElement entry, string path, string keyPrefix, string 
 }
 
 // The bytes of a stored file: read_file answers text when they are plain UTF-8, base64 when not.
-async Task<byte[]> ReadFile(string path)
+async Task<byte[]> ReadFileAsync(string path)
 {
-    JsonElement file = await CallSurl("read_file", new() { ["server_id"] = serverId, ["path"] = path });
+    JsonElement file = await CallSurlAsync("read_file", new() { ["server_id"] = serverId, ["path"] = path });
     if (file.TryGetProperty("text", out JsonElement text))
     {
         return Encoding.UTF8.GetBytes(text.GetString()!);
@@ -318,17 +318,17 @@ async Task<byte[]> ReadFile(string path)
     return file.GetProperty("base64").GetBytesFromBase64();
 }
 
-async Task PutText(string path, string text) =>
-    await CallSurl("put_file", new() { ["server_id"] = serverId, ["path"] = path, ["text"] = text });
+async Task PutTextAsync(string path, string text) =>
+    await CallSurlAsync("put_file", new() { ["server_id"] = serverId, ["path"] = path, ["text"] = text });
 
-async Task PutBytes(string path, byte[] bytes) =>
-    await CallSurl("put_file", new() { ["server_id"] = serverId, ["path"] = path, ["base64"] = Convert.ToBase64String(bytes) });
+async Task PutBytesAsync(string path, byte[] bytes) =>
+    await CallSurlAsync("put_file", new() { ["server_id"] = serverId, ["path"] = path, ["base64"] = Convert.ToBase64String(bytes) });
 
-async Task DeleteFile(string path) =>
-    await CallSurl("delete_file", new() { ["server_id"] = serverId, ["path"] = path });
+async Task DeleteFileAsync(string path) =>
+    await CallSurlAsync("delete_file", new() { ["server_id"] = serverId, ["path"] = path });
 
 // One surl-mcp call, answered as its structured content.
-async Task<JsonElement> CallSurl(string tool, Dictionary<string, object?> toolArguments)
+async Task<JsonElement> CallSurlAsync(string tool, Dictionary<string, object?> toolArguments)
 {
     CallToolResult result = await surl.CallToolAsync(tool, toolArguments);
     return result.StructuredContent!.Value;

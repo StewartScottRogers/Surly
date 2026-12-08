@@ -30,30 +30,30 @@ Uri amqpUrl = server.BoundUrls[1];
 
 string[] queuedJobs = ["resize cat.png", "resize dog.png", "mail ann"];
 string appQueueName = scenario == "wrong-queue" ? "job" : "jobs";
-await QueueJobsAsApp(appQueueName, queuedJobs);
+await QueueJobsAsAppAsync(appQueueName, queuedJobs);
 
 string[] expectedJobs = queuedJobs;
 if (scenario == "taken")
 {
-    await TakeOneJobAsWorker();
+    await TakeOneJobAsWorkerAsync();
     expectedJobs = queuedJobs[1..];
 }
 
 if (scenario == "paging")
 {
-    await BrowseTwoAtATime();
+    await BrowseTwoAtATimeAsync();
     return 0;
 }
 
 // The check: what the queue holds, in order, without taking anything.
-SurlQueuePage held = await BrowseJobs(-1, 100);
+SurlQueuePage held = await BrowseJobsAsync(-1, 100);
 Console.WriteLine($"browse: ready {held.ReadyCount}, in flight {held.InFlightCount}");
 foreach (SurlQueueMessage message in held.Messages)
 {
     Console.WriteLine($"  {message.Position} {TextOf(message)}");
 }
 
-SurlQueuePage browsedAgain = await BrowseJobs(-1, 100);
+SurlQueuePage browsedAgain = await BrowseJobsAsync(-1, 100);
 Console.WriteLine($"browse again: ready {browsedAgain.ReadyCount}");
 
 bool holdsExactlyWhatIsExpected = held.Messages
@@ -62,19 +62,19 @@ bool holdsExactlyWhatIsExpected = held.Messages
 Console.WriteLine($"queue holds exactly what the test expects: {holdsExactlyWhatIsExpected}");
 if (scenario == "wrong-queue")
 {
-    await ShowStrayQueue();
+    await ShowStrayQueueAsync();
 }
 
 return holdsExactlyWhatIsExpected ? 0 : 1;
 
 // The app under test queues three jobs, in this order.
-async Task QueueJobsAsApp(string queueName, string[] jobs)
+async Task QueueJobsAsAppAsync(string queueName, string[] jobs)
 {
     try
     {
         foreach (string job in jobs)
         {
-            await SendOverStomp(queueName, job);
+            await SendOverStompAsync(queueName, job);
         }
 
         Console.WriteLine($"app queued {jobs.Length} jobs");
@@ -86,7 +86,7 @@ async Task QueueJobsAsApp(string queueName, string[] jobs)
 }
 
 // The app's side: one STOMP SEND to /queue/<name>. The URL path is the destination, the body is the message.
-async Task SendOverStomp(string queueName, string text)
+async Task SendOverStompAsync(string queueName, string text)
 {
     var send = new CurlRequest(HttpMethod.Post, $"{stompUrl}queue/{queueName}")
     {
@@ -97,7 +97,7 @@ async Task SendOverStomp(string queueName, string text)
 }
 
 // A worker takes the first job off the queue, as curl does with amqp://.
-async Task TakeOneJobAsWorker()
+async Task TakeOneJobAsWorkerAsync()
 {
     var take = new CurlRequest(HttpMethod.Get, $"{amqpUrl}%2F/jobs");
     CurlResponse took = await client.SendAsync(take, CancellationToken.None);
@@ -107,12 +107,12 @@ async Task TakeOneJobAsWorker()
 }
 
 // Two at a time: after_position -1 is the start, and each page names the position to go on from.
-async Task BrowseTwoAtATime()
+async Task BrowseTwoAtATimeAsync()
 {
     int afterPosition = -1;
     while (true)
     {
-        SurlQueuePage page = await BrowseJobs(afterPosition, 2);
+        SurlQueuePage page = await BrowseJobsAsync(afterPosition, 2);
         IEnumerable<string> listed = page.Messages
             .Select(message => $"{message.Position} {TextOf(message)}");
         Console.WriteLine($"page after {afterPosition}: {string.Join(", ", listed)} (more: {page.HasMore})");
@@ -126,14 +126,14 @@ async Task BrowseTwoAtATime()
 }
 
 // The server made a queue of the app's name: the three jobs are there, in a queue nobody reads.
-async Task ShowStrayQueue()
+async Task ShowStrayQueueAsync()
 {
     SurlQueuePage strayed = await server.Messages.BrowseQueueAsync("job", -1, 100, CancellationToken.None);
     Console.WriteLine($"queue job: ready {strayed.ReadyCount}");
 }
 
 // Browsing reads the queue and takes nothing; the page is a snapshot, in delivery order.
-Task<SurlQueuePage> BrowseJobs(int afterPosition, int limit) =>
+Task<SurlQueuePage> BrowseJobsAsync(int afterPosition, int limit) =>
     server.Messages.BrowseQueueAsync("jobs", afterPosition, limit, CancellationToken.None);
 
 static string TextOf(SurlQueueMessage message) => Encoding.UTF8.GetString(message.Payload.Span);

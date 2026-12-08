@@ -28,10 +28,10 @@ await using SurlServer server = await SurlServer.StartAsync(options);
 await using CurlClient client = CurlClient.Create();
 
 // The code under test uploads four files: three under /uploads, one in the folder /uploads2.
-await Upload("uploads/a.txt", "alpha\n");
-await Upload("uploads/b.txt", "beta\n");
-await Upload("uploads/2026/c.txt", "gamma\n");
-await Upload("uploads2/d.txt", "delta\n");
+await UploadAsync("uploads/a.txt", "alpha\n");
+await UploadAsync("uploads/b.txt", "beta\n");
+await UploadAsync("uploads/2026/c.txt", "gamma\n");
+await UploadAsync("uploads2/d.txt", "delta\n");
 
 // The last upload's event is kept after the earlier ones: wait, bounded, for it, and the rest are there.
 var lastUpload = new SurlEventQuery { Store = StoreKind.Content, Name = "/uploads2/d.txt" };
@@ -53,7 +53,7 @@ string folderName = scenario switch
 PrintChangesUnder(folderName);
 return 0;
 
-async Task Upload(string path, string text)
+async Task UploadAsync(string path, string text)
 {
     var put = new CurlRequest(HttpMethod.Put, $"ftp://127.0.0.1:{server.BoundUrl.Port}/{path}")
     {

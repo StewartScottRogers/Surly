@@ -11,8 +11,8 @@ using ModelContextProtocol.Protocol;
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
@@ -36,10 +36,10 @@ foreach (string faultRule in faultRules)
 string[] requestedPaths = ["report.txt", "report.txt", "status.txt", "reports.txt", "status.txt"];
 foreach (string path in requestedPaths)
 {
-    await FetchAsTheClient(path);
+    await FetchAsTheClientAsync(path);
 }
 
-bool hasRecordEnded = await WaitForEveryExchangeToEnd();
+bool hasRecordEnded = await WaitForEveryExchangeToEndAsync();
 if (!hasRecordEnded)
 {
     Console.WriteLine("the exchanges did not end within 10 s");
@@ -47,14 +47,14 @@ if (!hasRecordEnded)
 }
 
 // The fault events, by the exchange each acted on.
-List<JsonElement> faultEvents = await EventsOf("fault_applied");
+List<JsonElement> faultEvents = await EventsOfAsync("fault_applied");
 Dictionary<long, JsonElement> faultEventByExchangeId = faultEvents.ToDictionary(faultEvent => faultEvent.GetProperty("exchange_id").GetInt64());
 
-await JudgeEveryFailedExchange();
-await PrintRemainingFaults();
+await JudgeEveryFailedExchangeAsync();
+await PrintRemainingFaultsAsync();
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -65,7 +65,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
     return await McpClient.CreateAsync(transport);
 }
 
-async Task FetchAsTheClient(string path)
+async Task FetchAsTheClientAsync(string path)
 {
     string[] curlArguments = ["-s", "--max-time", "30", "-o", "out.txt", "-w", "%{http_code}", httpUrl + path];
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
@@ -77,10 +77,10 @@ async Task FetchAsTheClient(string path)
 }
 
 // Wait, at most 10 s, until every exchange that started has ended, so the record is whole.
-async Task<bool> WaitForEveryExchangeToEnd()
+async Task<bool> WaitForEveryExchangeToEndAsync()
 {
     Stopwatch clock = Stopwatch.StartNew();
-    while ((await EventsOf("exchange_ended")).Count < (await EventsOf("exchange_started")).Count)
+    while ((await EventsOfAsync("exchange_ended")).Count < (await EventsOfAsync("exchange_started")).Count)
     {
         if (clock.Elapsed > TimeSpan.FromSeconds(10))
         {
@@ -93,7 +93,7 @@ async Task<bool> WaitForEveryExchangeToEnd()
     return true;
 }
 
-async Task<List<JsonElement>> EventsOf(string kind)
+async Task<List<JsonElement>> EventsOfAsync(string kind)
 {
     CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?> { ["server_id"] = serverId, ["kinds"] = new[] { kind } });
     return events.StructuredContent!.Value
@@ -103,7 +103,7 @@ async Task<List<JsonElement>> EventsOf(string kind)
 }
 
 // Every exchange: its request, its answer (or none), and whether a fault rule acted on it.
-async Task JudgeEveryFailedExchange()
+async Task JudgeEveryFailedExchangeAsync()
 {
     CallToolResult recorded = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = serverId });
     JsonElement exchanges = recorded.StructuredContent!.Value.GetProperty("exchanges");
@@ -155,7 +155,7 @@ string VerdictOn(long exchangeId)
 }
 
 // The rules are spent: each had times=1 and acted once.
-async Task PrintRemainingFaults()
+async Task PrintRemainingFaultsAsync()
 {
     CallToolResult listed = await surl.CallToolAsync("list_faults", new Dictionary<string, object?> { ["server_id"] = serverId });
     IEnumerable<string> remainingByFault = listed.StructuredContent!.Value

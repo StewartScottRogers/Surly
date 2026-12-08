@@ -25,8 +25,8 @@ if (args.Length > 1)
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // An FTP server on a free port with one account and one file in memory, then a rule that
 // refuses the first login (two for "slow") whatever the password.
@@ -45,24 +45,24 @@ string serverId = startedServer.GetProperty("server_id").GetString()!;
 string fileUrl = startedServer.GetProperty("bound_urls")[0].GetString()! + "hello.txt";
 if (!isStrict)
 {
-    await AddRefuseLoginRule();
+    await AddRefuseLoginRuleAsync();
 }
 
 if (scenario == "transfer")
 {
-    await FetchWithTransferUntilLoggedIn();
+    await FetchWithTransferUntilLoggedInAsync();
 }
 else
 {
-    await FetchWithCurlTool();
+    await FetchWithCurlToolAsync();
 }
 
-await PrintJudgedLogins();
-await PrintFaultRules();
+await PrintJudgedLoginsAsync();
+await PrintFaultRulesAsync();
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -73,7 +73,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
     return await McpClient.CreateAsync(transport);
 }
 
-async Task AddRefuseLoginRule()
+async Task AddRefuseLoginRuleAsync()
 {
     string fault = scenario == "slow" ? "refuse-login;times=2" : "refuse-login;times=1";
     CallToolResult added = await surl.CallToolAsync("add_fault", new Dictionary<string, object?>
@@ -86,7 +86,7 @@ async Task AddRefuseLoginRule()
 
 // transfer makes one attempt each call and takes the account in the URL; a refused login is
 // a tool error with exit code 67, so the agent waits a second and calls again.
-async Task FetchWithTransferUntilLoggedIn()
+async Task FetchWithTransferUntilLoggedInAsync()
 {
     string urlWithLogin = fileUrl.Replace("ftp://", "ftp://app:s3cret@");
     for (int attempt = 1; attempt <= 4; attempt++)
@@ -107,7 +107,7 @@ async Task FetchWithTransferUntilLoggedIn()
     }
 }
 
-async Task FetchWithCurlTool()
+async Task FetchWithCurlToolAsync()
 {
     string[] curlOptions = scenario switch
     {
@@ -117,15 +117,15 @@ async Task FetchWithCurlTool()
         "strict" => ["-u", "app:s3cret", "--retry", "1", "--retry-all-errors", "--retry-delay", "1"],
         _ => ["-u", "app:s3cret", "--retry", "3", "--retry-all-errors"],
     };
-    await RunCurl(curlOptions);
+    await RunCurlAsync(curlOptions);
     if (scenario == "retry-only")
     {
-        await RunCurl(["-u", "app:s3cret"]);
+        await RunCurlAsync(["-u", "app:s3cret"]);
     }
 }
 
 // The curl tool runs a curl command line in-process; print its exit code and both streams.
-async Task RunCurl(string[] curlOptions)
+async Task RunCurlAsync(string[] curlOptions)
 {
     string[] curlArguments = new[] { "--no-progress-meter", "-w", "%{exitcode} %{num_retries}\n" }
         .Concat(curlOptions)
@@ -144,7 +144,7 @@ async Task RunCurl(string[] curlOptions)
 }
 
 // What the server judged: each login, accepted or refused, and whether the rule refused it.
-async Task PrintJudgedLogins()
+async Task PrintJudgedLoginsAsync()
 {
     CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
@@ -158,7 +158,7 @@ async Task PrintJudgedLogins()
     Console.WriteLine($"get_events: {string.Join(", ", logins)}");
 }
 
-async Task PrintFaultRules()
+async Task PrintFaultRulesAsync()
 {
     CallToolResult faults = await surl.CallToolAsync("list_faults", new Dictionary<string, object?> { ["server_id"] = serverId });
     foreach (JsonElement rule in faults.StructuredContent!.Value.GetProperty("faults").EnumerateArray())

@@ -17,8 +17,8 @@ string scenario = args.Length > 0 ? args[0] : "apart";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // A Redis listener on a free port and one account, alice, whose password may cross it in clear.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -32,36 +32,36 @@ string redisUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 
 if (scenario == "range")
 {
-    await SetKey("greeting", "x", 16);
-    await RunCurl("-u", "alice:s3cret", redisUrl + "16/GET/greeting");
+    await SetKeyAsync("greeting", "x", 16);
+    await RunCurlAsync("-u", "alice:s3cret", redisUrl + "16/GET/greeting");
     return 0;
 }
 
 if (scenario == "no-login")
 {
-    await RunCurl(redisUrl + "1/GET/greeting");
+    await RunCurlAsync(redisUrl + "1/GET/greeting");
     return 0;
 }
 
 // The seed: the same key name in two databases, each with its own value, with no client and no login.
-await SetKey("greeting", "from-app-one", 1);
-await SetKey("greeting", "from-app-two", 2);
+await SetKeyAsync("greeting", "from-app-one", 1);
+await SetKeyAsync("greeting", "from-app-two", 2);
 
 switch (scenario)
 {
     case "delete":
         // DEL runs in database 1 only, and answers how many keys it removed.
-        await RunCurl("-u", "alice:s3cret", redisUrl + "1/DEL/greeting");
-        await ReadKey("greeting", 1);
-        await ReadKey("greeting", 2);
+        await RunCurlAsync("-u", "alice:s3cret", redisUrl + "1/DEL/greeting");
+        await ReadKeyAsync("greeting", 1);
+        await ReadKeyAsync("greeting", 2);
         break;
     case "list":
-        await SetKey("other", "x", 1);
+        await SetKeyAsync("other", "x", 1);
         int[] listedDatabases = [0, 1, 2];
         foreach (int database in listedDatabases)
         {
-            await ListKeys(database);
-            await RunCurl("-u", "alice:s3cret", redisUrl + $"{database}/DBSIZE");
+            await ListKeysAsync(database);
+            await RunCurlAsync("-u", "alice:s3cret", redisUrl + $"{database}/DBSIZE");
         }
 
         break;
@@ -69,9 +69,9 @@ switch (scenario)
         int[] readDatabases = [1, 2, 0];
         foreach (int database in readDatabases)
         {
-            await ReadKey("greeting", database);
+            await ReadKeyAsync("greeting", database);
             // The database number is the first segment of the URL path, then the command and its arguments.
-            await RunCurl("-u", "alice:s3cret", redisUrl + $"{database}/GET/greeting");
+            await RunCurlAsync("-u", "alice:s3cret", redisUrl + $"{database}/GET/greeting");
         }
 
         break;
@@ -79,7 +79,7 @@ switch (scenario)
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -91,7 +91,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // set_key takes the database, 0 to 15; a value outside that never reaches surl, and the host answers an invalid-params error.
-async Task SetKey(string key, string value, int database)
+async Task SetKeyAsync(string key, string value, int database)
 {
     var arguments = new Dictionary<string, object?>
     {
@@ -120,7 +120,7 @@ async Task SetKey(string key, string value, int database)
 }
 
 // read_key answers the value of one database; a key missing there is a tool error, not an empty value.
-async Task ReadKey(string key, int database)
+async Task ReadKeyAsync(string key, int database)
 {
     CallToolResult result = await surl.CallToolAsync("read_key", new Dictionary<string, object?>
     {
@@ -139,7 +139,7 @@ async Task ReadKey(string key, int database)
 }
 
 // list_keys answers the keys of one database, in order.
-async Task ListKeys(int database)
+async Task ListKeysAsync(int database)
 {
     CallToolResult result = await surl.CallToolAsync("list_keys", new Dictionary<string, object?>
     {
@@ -154,7 +154,7 @@ async Task ListKeys(int database)
 }
 
 // The curl tool runs curl's own arguments, the URL path being the Redis command; -s keeps the progress meter out.
-async Task RunCurl(params string[] arguments)
+async Task RunCurlAsync(params string[] arguments)
 {
     string[] curlArguments = ["-s", "-S", .. arguments];
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>

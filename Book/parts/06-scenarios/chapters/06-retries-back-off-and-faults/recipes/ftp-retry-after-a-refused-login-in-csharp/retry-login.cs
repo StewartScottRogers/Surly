@@ -66,14 +66,14 @@ var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}hello.txt")
 // up to `allowedRetries` retries. Any other failure is not this program's to retry.
 int retries = 0;
 int attempt = 1;
-bool hasFetchedFile = await TryFetchFile(attempt);
+bool hasFetchedFile = await TryFetchFileAsync(attempt);
 while (!hasFetchedFile && retries < allowedRetries)
 {
     Console.WriteLine($", waiting {waitBetweenAttempts.TotalSeconds} s");
     await Task.Delay(waitBetweenAttempts);
     retries++;
     attempt++;
-    hasFetchedFile = await TryFetchFile(attempt);
+    hasFetchedFile = await TryFetchFileAsync(attempt);
 }
 
 if (!hasFetchedFile)
@@ -85,7 +85,7 @@ Console.WriteLine($"retries: {retries}");
 if (scenario == "permanent")
 {
     // The rule is spent, so the next fetch logs in.
-    string nextContent = await FetchFile();
+    string nextContent = await FetchFileAsync();
     Console.Write($"next fetch: {nextContent}");
 }
 
@@ -106,11 +106,11 @@ Console.WriteLine($"PASS ****: {CountLinesContaining(logText, "PASS ****")}");
 return hasFetchedFile ? 0 : 67;
 
 // Prints the attempt's outcome, leaving the line open after a refusal for what the caller does next.
-async Task<bool> TryFetchFile(int attemptNumber)
+async Task<bool> TryFetchFileAsync(int attemptNumber)
 {
     try
     {
-        string content = await FetchFile();
+        string content = await FetchFileAsync();
         Console.Write($"attempt {attemptNumber}: {content}");
         return true;
     }
@@ -122,7 +122,7 @@ async Task<bool> TryFetchFile(int attemptNumber)
 }
 
 // A new client for each fetch, so each is a fresh connection and a fresh login.
-async Task<string> FetchFile()
+async Task<string> FetchFileAsync()
 {
     await using CurlClient client = CurlClient.Create();
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);

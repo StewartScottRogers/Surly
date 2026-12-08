@@ -26,7 +26,7 @@ await using CurlClient client = CurlClient.Create();
 
 try
 {
-    SurlServer server = await StartServer(shouldKeepQueuesFirstTime);
+    SurlServer server = await StartServerAsync(shouldKeepQueuesFirstTime);
 
     // Three jobs and one scratch message are put on the queues, then the worker takes job-1.
     foreach (string job in new[] { "job-1", "job-2", "job-3" })
@@ -35,18 +35,18 @@ try
     }
 
     await server.Messages.EnqueueAsync("scratch", "tmp"u8.ToArray());
-    Console.WriteLine($"worker took: {await Take(server, "jobs")}");
+    Console.WriteLine($"worker took: {await TakeAsync(server, "jobs")}");
 
     switch (scenario)
     {
         case "disk":
-            await PrintStateFilesWhileRunningAndStopped(server);
+            await PrintStateFilesWhileRunningAndStoppedAsync(server);
             break;
         case "memory":
-            await CountJobsAcrossARestartWithoutADirectory(server);
+            await CountJobsAcrossARestartWithoutADirectoryAsync(server);
             break;
         default:
-            await TakeJobsAcrossRestarts(server);
+            await TakeJobsAcrossRestartsAsync(server);
             break;
     }
 
@@ -57,59 +57,59 @@ finally
     dataFolder.Delete(true);
 }
 
-async Task PrintStateFilesWhileRunningAndStopped(SurlServer server)
+async Task PrintStateFilesWhileRunningAndStoppedAsync(SurlServer server)
 {
     Console.WriteLine($"running: lock {File.Exists(lockFile)}, index {File.Exists(indexFile)}");
     await server.DisposeAsync();
     Console.WriteLine($"stopped: lock {File.Exists(lockFile)}, index {File.Exists(indexFile)}");
 }
 
-async Task CountJobsAcrossARestartWithoutADirectory(SurlServer server)
+async Task CountJobsAcrossARestartWithoutADirectoryAsync(SurlServer server)
 {
-    Console.WriteLine($"while it runs, jobs holds {await CountReady(server, "jobs")}");
-    server = await Restart(server, shouldKeepQueues: false);
-    Console.WriteLine($"after a restart, jobs holds {await CountReady(server, "jobs")}");
+    Console.WriteLine($"while it runs, jobs holds {await CountReadyAsync(server, "jobs")}");
+    server = await RestartAsync(server, shouldKeepQueues: false);
+    Console.WriteLine($"after a restart, jobs holds {await CountReadyAsync(server, "jobs")}");
     await server.DisposeAsync();
 }
 
 // The restart: stop the server, start another on the same folder.
-async Task TakeJobsAcrossRestarts(SurlServer server)
+async Task TakeJobsAcrossRestartsAsync(SurlServer server)
 {
-    server = await Restart(server, shouldKeepQueues: true);
-    Console.WriteLine($"after the restart: {await Take(server, "jobs")}");
+    server = await RestartAsync(server, shouldKeepQueues: true);
+    Console.WriteLine($"after the restart: {await TakeAsync(server, "jobs")}");
     if (scenario == "scratch")
     {
-        Console.WriteLine($"scratch after the restart: [{await Take(server, "scratch")}]");
+        Console.WriteLine($"scratch after the restart: [{await TakeAsync(server, "scratch")}]");
     }
 
     if (scenario == "twice")
     {
-        server = await QueueAJobAndRestartTwice(server);
+        server = await QueueAJobAndRestartTwiceAsync(server);
     }
 
     await server.DisposeAsync();
 }
 
-async Task<SurlServer> QueueAJobAndRestartTwice(SurlServer server)
+async Task<SurlServer> QueueAJobAndRestartTwiceAsync(SurlServer server)
 {
     await server.Messages.EnqueueAsync("jobs", "job-4"u8.ToArray());
-    server = await Restart(server, shouldKeepQueues: true);
-    string firstJob = await Take(server, "jobs");
-    string secondJob = await Take(server, "jobs");
+    server = await RestartAsync(server, shouldKeepQueues: true);
+    string firstJob = await TakeAsync(server, "jobs");
+    string secondJob = await TakeAsync(server, "jobs");
     Console.WriteLine($"after the second restart: {firstJob} then {secondJob}");
-    server = await Restart(server, shouldKeepQueues: true);
-    Console.WriteLine($"after the third restart: [{await Take(server, "jobs")}]");
+    server = await RestartAsync(server, shouldKeepQueues: true);
+    Console.WriteLine($"after the third restart: [{await TakeAsync(server, "jobs")}]");
     return server;
 }
 
-async Task<SurlServer> Restart(SurlServer stoppingServer, bool shouldKeepQueues)
+async Task<SurlServer> RestartAsync(SurlServer stoppingServer, bool shouldKeepQueues)
 {
     await stoppingServer.DisposeAsync();
-    return await StartServer(shouldKeepQueues);
+    return await StartServerAsync(shouldKeepQueues);
 }
 
 // The same options every time; the directory is what is kept. jobs is durable, scratch is not.
-async Task<SurlServer> StartServer(bool shouldKeepQueues)
+async Task<SurlServer> StartServerAsync(bool shouldKeepQueues)
 {
     var serverOptions = new SurlServerOptions { ListenUrls = { "amqp://127.0.0.1:0" }, AllowAnonymous = true };
     serverOptions.Queues.Add("jobs;durable");
@@ -123,7 +123,7 @@ async Task<SurlServer> StartServer(bool shouldKeepQueues)
 }
 
 // A GET takes one message and answers its body; an empty queue answers an empty body.
-async Task<string> Take(SurlServer runningServer, string queue)
+async Task<string> TakeAsync(SurlServer runningServer, string queue)
 {
     var takeRequest = new CurlRequest(HttpMethod.Get, $"{runningServer.BoundUrl}%2F/{queue}");
     CurlResponse response = await client.SendAsync(takeRequest, CancellationToken.None);
@@ -132,7 +132,7 @@ async Task<string> Take(SurlServer runningServer, string queue)
 }
 
 // Browsing counts what is ready without taking anything.
-async Task<int> CountReady(SurlServer runningServer, string queue)
+async Task<int> CountReadyAsync(SurlServer runningServer, string queue)
 {
     SurlQueuePage queuePage = await runningServer.Messages.BrowseQueueAsync(queue, -1, 100, CancellationToken.None);
     return queuePage.ReadyCount;

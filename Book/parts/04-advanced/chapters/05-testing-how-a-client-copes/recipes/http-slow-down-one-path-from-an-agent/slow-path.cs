@@ -17,8 +17,8 @@ bool hasLimit = limitInSeconds > 0;
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // The rule is surl's own --fault option, passed in arguments.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -37,11 +37,11 @@ string serverId = startedServer.GetProperty("server_id").GetString()!;
 string serverUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 
 // Two transfers at once; each prints a line as it ends.
-await Task.WhenAll(Fetch("/slow/report.txt"), Fetch(otherPath));
-await PrintAppliedFaults();
+await Task.WhenAll(FetchAsync("/slow/report.txt"), FetchAsync(otherPath));
+await PrintAppliedFaultsAsync();
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -53,7 +53,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // The server kept an event each time the rule held a request.
-async Task PrintAppliedFaults()
+async Task PrintAppliedFaultsAsync()
 {
     CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
@@ -67,7 +67,7 @@ async Task PrintAppliedFaults()
 }
 
 // transfer answers in text, as JSON: a status, or a failure with curl's exit code.
-async Task Fetch(string path)
+async Task FetchAsync(string path)
 {
     var transferArguments = new Dictionary<string, object?> { ["url"] = serverUrl + path.TrimStart('/') };
     if (hasLimit)

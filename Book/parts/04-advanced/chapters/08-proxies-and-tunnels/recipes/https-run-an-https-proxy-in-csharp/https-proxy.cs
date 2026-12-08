@@ -24,7 +24,7 @@ string scenario = args.Length > 0 ? args[0] : "fetch";
 
 if (scenario == "no-certificate")
 {
-    await StartProxyWithoutCertificate();
+    await StartProxyWithoutCertificateAsync();
     return 0;
 }
 
@@ -77,7 +77,7 @@ await using CurlClient client = CurlClient.Create(new CurlClientOptions
     Tls = new CurlTlsOptions { Proxy = proxyTrust, Origin = originTrust },
     Timeout = TimeSpan.FromSeconds(20),
 });
-Console.WriteLine(await Fetch($"{originUrl}hello.txt"));
+Console.WriteLine(await FetchAsync($"{originUrl}hello.txt"));
 
 if (scenario == "seen")
 {
@@ -91,7 +91,7 @@ if (scenario == "seen")
 
 return 0;
 
-static async Task StartProxyWithoutCertificate()
+static async Task StartProxyWithoutCertificateAsync()
 {
     try
     {
@@ -108,7 +108,7 @@ static async Task StartProxyWithoutCertificate()
     }
 }
 
-async Task<string> Fetch(string url)
+async Task<string> FetchAsync(string url)
 {
     try
     {

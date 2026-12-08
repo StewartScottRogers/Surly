@@ -45,10 +45,10 @@ var trust = new CurlTlsOptions { Origin = new CurlTlsPeerOptions { CertificateAu
 string sourcePath = scenario == "missing" ? "out/missing.csv" : "out/report.csv";
 try
 {
-    byte[] report = await DownloadReport();
+    byte[] report = await DownloadReportAsync();
     Console.WriteLine($"ftp: {report.Length} bytes");
 
-    int uploadStatus = await UploadToTheBucket(report);
+    int uploadStatus = await UploadToTheBucketAsync(report);
     Console.WriteLine($"s3: {uploadStatus}");
 }
 catch (CurlException failure)
@@ -73,7 +73,7 @@ catch (SurlNotFoundException)
 }
 
 // Download over FTP: ftps:// is TLS before the login is sent; the plain listener is the second URL.
-async Task<byte[]> DownloadReport()
+async Task<byte[]> DownloadReportAsync()
 {
     Uri listener = scenario == "plain" ? ftp.BoundUrls[1] : ftp.BoundUrl;
     var request = new CurlRequest(HttpMethod.Get, $"{listener}{sourcePath}")
@@ -92,7 +92,7 @@ async Task<byte[]> DownloadReport()
 }
 
 // Upload to S3: a PUT with a body on an s3:// URL, signed with the key pair.
-async Task<int> UploadToTheBucket(byte[] report)
+async Task<int> UploadToTheBucketAsync(byte[] report)
 {
     var request = new CurlRequest(HttpMethod.Put, "s3://reports/2026-11-20.csv")
     {

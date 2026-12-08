@@ -18,8 +18,8 @@ bool isAnonymousRefused = scenario == "no-anonymous";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // An MQTT 5 broker that keeps the last message on jobs.
 string[] brokerArguments = isAnonymousRefused
@@ -38,17 +38,17 @@ string jobsUrl = brokerUrl + "jobs";
 
 if (isAnonymousRefused)
 {
-    await ShowAnonymousWorkerRefused();
+    await ShowAnonymousWorkerRefusedAsync();
     return 0;
 }
 
 // Three subscriptions, each a curl call that listens for at most 8 seconds. They run while the agent goes on.
-Task<JsonElement> firstWorker = RunCurl("-s", "-m", "8", sharedJobsUrl);
-Task<JsonElement> secondWorker = RunCurl("-s", "-m", "8", sharedJobsUrl);
-Task<JsonElement> monitor = RunCurl("-s", "-m", "8", jobsUrl);
+Task<JsonElement> firstWorker = RunCurlAsync("-s", "-m", "8", sharedJobsUrl);
+Task<JsonElement> secondWorker = RunCurlAsync("-s", "-m", "8", sharedJobsUrl);
+Task<JsonElement> monitor = RunCurlAsync("-s", "-m", "8", jobsUrl);
 
-await WaitUntilSubscribed(3);
-await PublishJobs(6);
+await WaitUntilSubscribedAsync(3);
+await PublishJobsAsync(6);
 
 // When the subscriptions end, each one's output is what it was sent.
 string[] firstWorkerJobs = JobsIn(await firstWorker);
@@ -64,12 +64,12 @@ Console.WriteLine($"between them: {string.Join(" ", jobsBetweenWorkers)}");
 
 if (scenario == "late")
 {
-    await ShowLateSubscribers();
+    await ShowLateSubscribersAsync();
 }
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -80,36 +80,36 @@ async Task<McpClient> StartHost(string command, string rootVariable)
     return await McpClient.CreateAsync(transport);
 }
 
-async Task ShowAnonymousWorkerRefused()
+async Task ShowAnonymousWorkerRefusedAsync()
 {
-    JsonElement refused = await RunCurl("-s", "-S", "-m", "5", sharedJobsUrl);
+    JsonElement refused = await RunCurlAsync("-s", "-S", "-m", "5", sharedJobsUrl);
     int exitCode = refused.GetProperty("exitCode").GetInt32();
     string errorMessage = refused.GetProperty("standardError").GetProperty("content").GetString()!.Trim();
     Console.WriteLine($"worker exit {exitCode}: {errorMessage}");
 }
 
 // All three are subscribed once the broker has sent three SUBACKs; ask a tenth of a second apart, at most 5 s.
-async Task WaitUntilSubscribed(int expectedSubscriptionCount)
+async Task WaitUntilSubscribedAsync(int expectedSubscriptionCount)
 {
-    for (int attempt = 0; await SubscribedCount() < expectedSubscriptionCount && attempt < 50; attempt++)
+    for (int attempt = 0; await SubscribedCountAsync() < expectedSubscriptionCount && attempt < 50; attempt++)
     {
         await Task.Delay(100);
     }
 }
 
 // The app publishes the jobs, a line each.
-async Task PublishJobs(int jobCount)
+async Task PublishJobsAsync(int jobCount)
 {
     for (int jobNumber = 1; jobNumber <= jobCount; jobNumber++)
     {
-        await RunCurl("-s", "-S", "-d", $"job-{jobNumber}\n", jobsUrl);
+        await RunCurlAsync("-s", "-S", "-d", $"job-{jobNumber}\n", jobsUrl);
     }
 }
 
-async Task ShowLateSubscribers()
+async Task ShowLateSubscribersAsync()
 {
-    JsonElement lateWorker = await RunCurl("-s", "-m", "3", sharedJobsUrl);
-    JsonElement latePlainSubscriber = await RunCurl("-s", "-m", "3", jobsUrl);
+    JsonElement lateWorker = await RunCurlAsync("-s", "-m", "3", sharedJobsUrl);
+    JsonElement latePlainSubscriber = await RunCurlAsync("-s", "-m", "3", jobsUrl);
     Console.WriteLine($"late worker: {DescribeLateAnswer(lateWorker)}");
     Console.WriteLine($"late plain subscriber: {DescribeLateAnswer(latePlainSubscriber)}");
 }
@@ -122,7 +122,7 @@ string DescribeLateAnswer(JsonElement answer)
 }
 
 // curl-mcp answers in text, as JSON, also when curl's exit is not 0.
-async Task<JsonElement> RunCurl(params string[] curlArguments)
+async Task<JsonElement> RunCurlAsync(params string[] curlArguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
     string answerJson = result.Content.OfType<TextContentBlock>().Single().Text;
@@ -135,7 +135,7 @@ static string[] JobsIn(JsonElement answer)
     return output.Split('\n', StringSplitOptions.RemoveEmptyEntries);
 }
 
-async Task<int> SubscribedCount()
+async Task<int> SubscribedCountAsync()
 {
     CallToolResult recorded = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
     {

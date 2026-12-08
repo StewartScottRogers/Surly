@@ -12,8 +12,8 @@ const string Billing = "billing@example.com";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // SMTP on a free port, serving two domains.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -34,32 +34,32 @@ string smtpUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 long lastSequence = 0;
 
 // The app's send to an outside address; then what the server answered its RCPT TO, from the record.
-Console.WriteLine($"carol@elsewhere.org: {await Send(Billing, "carol@elsewhere.org", "invoice.eml")}");
-List<RecipientReply> recipientReplies = await RecordedRecipientReplies();
+Console.WriteLine($"carol@elsewhere.org: {await SendAsync(Billing, "carol@elsewhere.org", "invoice.eml")}");
+List<RecipientReply> recipientReplies = await RecordedRecipientRepliesAsync();
 RecipientReply latestReply = recipientReplies[^1];
 Console.WriteLine($"recorded: {latestReply.RecipientLine} -> {latestReply.ReplyLine}");
 
-Console.WriteLine($"sales@example.org: {await Send(Billing, "sales@example.org", "invoice.eml")}");
-Console.WriteLine($"ann@mail.example.com: {await Send(Billing, "ann@mail.example.com", "invoice.eml")}");
-Console.WriteLine($"ann@example.com.evil.org: {await Send(Billing, "ann@example.com.evil.org", "invoice.eml")}");
+Console.WriteLine($"sales@example.org: {await SendAsync(Billing, "sales@example.org", "invoice.eml")}");
+Console.WriteLine($"ann@mail.example.com: {await SendAsync(Billing, "ann@mail.example.com", "invoice.eml")}");
+Console.WriteLine($"ann@example.com.evil.org: {await SendAsync(Billing, "ann@example.com.evil.org", "invoice.eml")}");
 
 // Letter case: accepted, and the delivery into ann's mailbox comes within ten seconds.
-Console.WriteLine($"ANN@EXAMPLE.COM: {await Send(Billing, "ANN@EXAMPLE.COM", "invoice.eml")}");
-Console.WriteLine($"delivered: {await WaitForDeliveryToAnn()}");
+Console.WriteLine($"ANN@EXAMPLE.COM: {await SendAsync(Billing, "ANN@EXAMPLE.COM", "invoice.eml")}");
+Console.WriteLine($"delivered: {await WaitForDeliveryToAnnAsync()}");
 
 // Only the envelope's recipients are judged: not the sender, not the header fields.
-Console.WriteLine($"from noreply@elsewhere.org: {await Send("noreply@elsewhere.org", "ann@example.com", "invoice.eml")}");
-Console.WriteLine($"Cc carol@elsewhere.org, sent to ann: {await Send(Billing, "ann@example.com", "cc-outside.eml")}");
+Console.WriteLine($"from noreply@elsewhere.org: {await SendAsync("noreply@elsewhere.org", "ann@example.com", "invoice.eml")}");
+Console.WriteLine($"Cc carol@elsewhere.org, sent to ann: {await SendAsync(Billing, "ann@example.com", "cc-outside.eml")}");
 
 // Every recipient the server refused, from the whole record.
-List<RecipientReply> allReplies = await RecordedRecipientReplies();
+List<RecipientReply> allReplies = await RecordedRecipientRepliesAsync();
 IEnumerable<string> refusedRecipients = allReplies
     .Where(reply => reply.ReplyLine.StartsWith("550 "))
     .Select(reply => reply.RecipientLine["RCPT TO:".Length..]);
 Console.WriteLine($"refused: {string.Join(", ", refusedRecipients)}");
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -71,7 +71,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // The app's send through the curl tool; then a bounded wait until surl has ended the exchange.
-async Task<string> Send(string sender, string recipient, string messageFile)
+async Task<string> SendAsync(string sender, string recipient, string messageFile)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
@@ -88,11 +88,11 @@ async Task<string> Send(string sender, string recipient, string messageFile)
     });
     string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
     JsonElement answer = JsonDocument.Parse(answerText).RootElement;
-    await WaitForTheExchangeToEnd();
+    await WaitForTheExchangeToEndAsync();
     return DescribeOutcome(answer);
 }
 
-async Task WaitForTheExchangeToEnd()
+async Task WaitForTheExchangeToEndAsync()
 {
     CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
     {
@@ -123,7 +123,7 @@ string DescribeOutcome(JsonElement answer)
     return $"{outcome}, {errorText}";
 }
 
-async Task<string> WaitForDeliveryToAnn()
+async Task<string> WaitForDeliveryToAnnAsync()
 {
     CallToolResult delivered = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
     {
@@ -140,7 +140,7 @@ async Task<string> WaitForDeliveryToAnn()
 }
 
 // Each RCPT TO line any client sent, with the server's next line, across every SMTP exchange recorded.
-async Task<List<RecipientReply>> RecordedRecipientReplies()
+async Task<List<RecipientReply>> RecordedRecipientRepliesAsync()
 {
     CallToolResult recorded = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
     {

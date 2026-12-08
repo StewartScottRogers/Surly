@@ -21,8 +21,8 @@ bool shouldAllowAnonymous = scenario != "locked";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // MQTT and AMQP on one bus: the queue jobs, and every message under devices/ kept.
 var serverArguments = new List<string> { "--queue", "jobs", "--topic", "devices/#;retain" };
@@ -43,46 +43,46 @@ string mqttBaseUrl = boundUrls[0].GetString()!;
 string amqpBaseUrl = boundUrls[1].GetString()!;
 long lastEventSequence = 0;
 
-string snapshotId = await SeedAndSnapshotTheStartingState();
+string snapshotId = await SeedAndSnapshotTheStartingStateAsync();
 
 if (scenario == "locked")
 {
-    await PrintTheRefusedPublish();
+    await PrintTheRefusedPublishAsync();
     return 1;
 }
 
-await RunTest();
+await RunTestAsync();
 switch (scenario)
 {
     case "restore":
-        await RestoreSnapshot();
-        await PrintWhatTheNextTestFinds($"after restore_server {snapshotId}");
+        await RestoreSnapshotAsync();
+        await PrintWhatTheNextTestFindsAsync($"after restore_server {snapshotId}");
         break;
     case "dirty":
-        await PrintWhatTheNextTestFinds("after the test");
+        await PrintWhatTheNextTestFindsAsync("after the test");
         break;
     case "twice":
-        await RestoreSnapshot();
-        await RunTest();
-        await RestoreSnapshot();
-        await PrintWhatTheNextTestFinds($"after a second test and restore_server {snapshotId} again");
+        await RestoreSnapshotAsync();
+        await RunTestAsync();
+        await RestoreSnapshotAsync();
+        await PrintWhatTheNextTestFindsAsync($"after a second test and restore_server {snapshotId} again");
         break;
     case "reset":
-        await CallServerTool("reset_server", new());
-        await PrintWhatTheNextTestFinds("after reset_server");
+        await CallServerToolAsync("reset_server", new());
+        await PrintWhatTheNextTestFindsAsync("after reset_server");
         break;
     case "unknown":
-        await PrintTheFailedRestore("p9");
+        await PrintTheFailedRestoreAsync("p9");
         return 1;
     case "dropped":
-        await TakeFourMoreSnapshots();
-        await PrintTheFailedRestore(snapshotId);
+        await TakeFourMoreSnapshotsAsync();
+        await PrintTheFailedRestoreAsync(snapshotId);
         return 1;
 }
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -94,38 +94,38 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // The state every test starts from, seeded once and snapshotted once.
-async Task<string> SeedAndSnapshotTheStartingState()
+async Task<string> SeedAndSnapshotTheStartingStateAsync()
 {
-    await CallServerTool("publish_message", new() { ["topic"] = "devices/lamp/state", ["payload"] = "off", ["retain"] = true });
-    await CallServerTool("publish_message", new() { ["queue"] = "jobs", ["payload"] = "job-1" });
-    await CallServerTool("publish_message", new() { ["queue"] = "jobs", ["payload"] = "job-2" });
-    JsonElement snapshot = await CallServerTool("snapshot_server", new());
+    await CallServerToolAsync("publish_message", new() { ["topic"] = "devices/lamp/state", ["payload"] = "off", ["retain"] = true });
+    await CallServerToolAsync("publish_message", new() { ["queue"] = "jobs", ["payload"] = "job-1" });
+    await CallServerToolAsync("publish_message", new() { ["queue"] = "jobs", ["payload"] = "job-2" });
+    JsonElement snapshot = await CallServerToolAsync("snapshot_server", new());
     return snapshot.GetProperty("snapshot_id").GetString()!;
 }
 
-async Task PrintTheRefusedPublish()
+async Task PrintTheRefusedPublishAsync()
 {
-    JsonElement refused = await RunCurl("-s", "-S", "-d", "on", mqttBaseUrl + "devices/lamp/state");
+    JsonElement refused = await RunCurlAsync("-s", "-S", "-d", "on", mqttBaseUrl + "devices/lamp/state");
     int exitCode = refused.GetProperty("exitCode").GetInt32();
     string errorText = refused.GetProperty("standardError").GetProperty("content").GetString()!.TrimEnd();
     Console.WriteLine($"publish refused: exit {exitCode}, {errorText}");
 }
 
-async Task RestoreSnapshot()
+async Task RestoreSnapshotAsync()
 {
-    await CallServerTool("restore_server", new() { ["snapshot_id"] = snapshotId });
+    await CallServerToolAsync("restore_server", new() { ["snapshot_id"] = snapshotId });
 }
 
-async Task TakeFourMoreSnapshots()
+async Task TakeFourMoreSnapshotsAsync()
 {
     for (int snapshotNumber = 0; snapshotNumber < 4; snapshotNumber++)
     {
-        await CallServerTool("snapshot_server", new());
+        await CallServerToolAsync("snapshot_server", new());
     }
 }
 
 // A restore that fails is a tool error, so it is called directly to read the error text.
-async Task PrintTheFailedRestore(string missingSnapshotId)
+async Task PrintTheFailedRestoreAsync(string missingSnapshotId)
 {
     CallToolResult failed = await surl.CallToolAsync("restore_server", new Dictionary<string, object?>
     {
@@ -137,32 +137,32 @@ async Task PrintTheFailedRestore(string missingSnapshotId)
 }
 
 // A test that changes the bus: it turns the lamp on, takes a job over AMQP and adds a device.
-async Task RunTest()
+async Task RunTestAsync()
 {
-    await RunCurl("-s", "-S", "-d", "on", mqttBaseUrl + "devices/lamp/state");
-    await RunCurl("-s", "-S", amqpBaseUrl + "%2F/jobs");
-    await RunCurl("-s", "-S", "-d", "on", mqttBaseUrl + "devices/hall/state");
+    await RunCurlAsync("-s", "-S", "-d", "on", mqttBaseUrl + "devices/lamp/state");
+    await RunCurlAsync("-s", "-S", amqpBaseUrl + "%2F/jobs");
+    await RunCurlAsync("-s", "-S", "-d", "on", mqttBaseUrl + "devices/hall/state");
 }
 
 // What the next test would find: two retained topics and the queue.
-async Task PrintWhatTheNextTestFinds(string when)
+async Task PrintWhatTheNextTestFindsAsync(string when)
 {
     Console.WriteLine(when + ":");
     foreach (string topic in new[] { "devices/lamp/state", "devices/hall/state" })
     {
-        Console.WriteLine($"  {topic}: {await ReadRetainedText(topic)}");
+        Console.WriteLine($"  {topic}: {await ReadRetainedTextAsync(topic)}");
     }
 
-    JsonElement queued = await CallServerTool("browse_queue", new() { ["queue"] = "jobs" });
+    JsonElement queued = await CallServerToolAsync("browse_queue", new() { ["queue"] = "jobs" });
     IEnumerable<string?> jobs = queued.GetProperty("messages")
         .EnumerateArray()
         .Select(message => message.GetProperty("text").GetString());
     Console.WriteLine($"  jobs: [{string.Join(", ", jobs)}]");
 }
 
-async Task<string?> ReadRetainedText(string topic)
+async Task<string?> ReadRetainedTextAsync(string topic)
 {
-    JsonElement kept = await CallServerTool("read_retained_message", new() { ["topic"] = topic });
+    JsonElement kept = await CallServerToolAsync("read_retained_message", new() { ["topic"] = topic });
     bool hasRetainedMessage = kept.TryGetProperty("text", out JsonElement text);
     if (!hasRetainedMessage)
     {
@@ -173,7 +173,7 @@ async Task<string?> ReadRetainedText(string topic)
 }
 
 // A surl-mcp tool on this server: its structured answer.
-async Task<JsonElement> CallServerTool(string tool, Dictionary<string, object?> toolArguments)
+async Task<JsonElement> CallServerToolAsync(string tool, Dictionary<string, object?> toolArguments)
 {
     toolArguments["server_id"] = serverId;
     CallToolResult result = await surl.CallToolAsync(tool, toolArguments);
@@ -182,17 +182,17 @@ async Task<JsonElement> CallServerTool(string tool, Dictionary<string, object?> 
 
 // The curl tool runs curl's own arguments; a publish is not acknowledged, so the agent then waits,
 // at most ten seconds, for the server to end the exchange.
-async Task<JsonElement> RunCurl(params string[] curlArguments)
+async Task<JsonElement> RunCurlAsync(params string[] curlArguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
-    await WaitForTheExchangeToEnd();
+    await WaitForTheExchangeToEndAsync();
     string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
     return JsonDocument.Parse(answerText).RootElement;
 }
 
-async Task WaitForTheExchangeToEnd()
+async Task WaitForTheExchangeToEndAsync()
 {
-    JsonElement ended = await CallServerTool("wait_for_event", new()
+    JsonElement ended = await CallServerToolAsync("wait_for_event", new()
     {
         ["kinds"] = new[] { "exchange_ended" },
         ["after_sequence"] = lastEventSequence,

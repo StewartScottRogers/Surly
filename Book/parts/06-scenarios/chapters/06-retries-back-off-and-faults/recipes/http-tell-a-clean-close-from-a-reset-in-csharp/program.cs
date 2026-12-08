@@ -38,12 +38,12 @@ await using SurlServer server = await SurlServer.StartAsync(options);
 // still ends as a CurlException.
 await using CurlClient client = CurlClient.Create(new CurlClientOptions { Timeout = TimeSpan.FromSeconds(30) });
 var kept = new MemoryStream();
-await Download();
+await DownloadAsync();
 ReportWhatWasSentAndReceived();
 ReportTheServersAccount();
 return 0;
 
-async Task Download()
+async Task DownloadAsync()
 {
     int status = 0;
     try

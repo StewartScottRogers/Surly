@@ -21,8 +21,8 @@ string scenario = args.Length > 0 ? args[0] : "fetch";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // One server: the origin on localhost and a SOCKS5 server; -U gives every proxy listener an account.
 List<string> surlArguments = scenario switch
@@ -45,10 +45,10 @@ int originPort = new Uri(originUrl).Port;
 
 bool isNameResolutionCase = scenario is "local" or "remote-name";
 bool wasRelayed = isNameResolutionCase
-    ? await FetchWithCurlTool()
-    : await FetchWithTransfer();
+    ? await FetchWithCurlToolAsync()
+    : await FetchWithTransferAsync();
 
-JsonElement recordedExchanges = await WaitForSocksExchangesToSettle(wasRelayed);
+JsonElement recordedExchanges = await WaitForSocksExchangesToSettleAsync(wasRelayed);
 foreach (JsonElement exchange in recordedExchanges.EnumerateArray())
 {
     DescribeSocksExchange(exchange);
@@ -56,7 +56,7 @@ foreach (JsonElement exchange in recordedExchanges.EnumerateArray())
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -68,7 +68,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // transfer has no field for --resolve: the curl tool takes curl's own words.
-async Task<bool> FetchWithCurlTool()
+async Task<bool> FetchWithCurlToolAsync()
 {
     string proxyScheme = scenario == "local" ? "socks5" : "socks5h";
     string proxyUrl = socksUrl.Replace("socks5h", proxyScheme);
@@ -92,7 +92,7 @@ async Task<bool> FetchWithCurlTool()
 }
 
 // curl-mcp transfer: proxy takes the scheme, and a login as user:password@ in the URL.
-async Task<bool> FetchWithTransfer()
+async Task<bool> FetchWithTransferAsync()
 {
     string proxyUrl = scenario switch
     {
@@ -126,7 +126,7 @@ async Task<bool> FetchWithTransfer()
 // surl-mcp get_exchanges: the SOCKS exchange's chunks, base64 when they are not text. The record can
 // trail curl's answer by a moment: ask again until each SOCKS message has its reply, and a relayed
 // request is there when the fetch worked, for at most 10 s.
-async Task<JsonElement> WaitForSocksExchangesToSettle(bool wasRelayed)
+async Task<JsonElement> WaitForSocksExchangesToSettleAsync(bool wasRelayed)
 {
     DateTime deadline = DateTime.UtcNow.AddSeconds(10);
     while (true)

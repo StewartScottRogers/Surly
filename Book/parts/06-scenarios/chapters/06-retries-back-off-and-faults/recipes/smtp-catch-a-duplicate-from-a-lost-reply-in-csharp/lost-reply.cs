@@ -43,25 +43,25 @@ await using SurlServer server = await SurlServer.StartAsync(options);
 int allowedTries = scenario == "no-retry" ? 1 : 2;
 await using (CurlClient client = CurlClient.Create(new CurlClientOptions { Timeout = TimeSpan.FromSeconds(10) }))
 {
-    await SendOrderConfirmation(client, allowedTries);
+    await SendOrderConfirmationAsync(client, allowedTries);
 }
 
 // The test: how many messages in Ann's INBOX carry the order's Message-ID.
-int copies = await CountCopiesOfTheOrder();
+int copies = await CountCopiesOfTheOrderAsync();
 Console.WriteLine($"{OrderMessageId} stored {copies} time(s)");
 bool wasStoredOnce = copies == 1;
 Console.WriteLine(wasStoredOnce ? "PASS" : "FAIL: the order was not stored exactly once");
 
 if (scenario == "tries")
 {
-    await WaitForBothExchangesToEnd();
+    await WaitForBothExchangesToEndAsync();
     PrintWhatEachExchangeSentAfterThe354();
     PrintDeliveringExchanges();
 }
 
 return wasStoredOnce ? 0 : 1;
 
-async Task SendOrderConfirmation(CurlClient client, int triesAllowed)
+async Task SendOrderConfirmationAsync(CurlClient client, int triesAllowed)
 {
     for (int attempt = 1; attempt <= triesAllowed; attempt++)
     {
@@ -91,7 +91,7 @@ CurlRequest BuildOrderConfirmation()
     };
 }
 
-async Task<int> CountCopiesOfTheOrder()
+async Task<int> CountCopiesOfTheOrderAsync()
 {
     SurlMessagePage inbox = await server.Mail.ListMessagesAsync("ann@example.com", "INBOX");
     int copiesFound = 0;
@@ -106,7 +106,7 @@ async Task<int> CountCopiesOfTheOrder()
 }
 
 // The client is disposed and has sent QUIT; wait, with a bound, until both exchanges have ended.
-async Task WaitForBothExchangesToEnd()
+async Task WaitForBothExchangesToEndAsync()
 {
     var endedQuery = new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded, Scheme = "smtp" };
     for (int poll = 0; poll < 100; poll++)

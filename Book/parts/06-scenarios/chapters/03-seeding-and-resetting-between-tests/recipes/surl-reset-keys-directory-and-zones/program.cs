@@ -27,56 +27,56 @@ string ldapUrl = server.BoundUrls[1].ToString();
 string dnsUrl = server.BoundUrls[2].ToString();
 await using CurlClient client = CurlClient.Create();
 
-await Seed();
-string baseline = await Show();
+await SeedAsync();
+string baseline = await ShowAsync();
 Console.WriteLine($"baseline: {baseline}");
 SurlSnapshot snapshot = await server.SnapshotAsync();
 
-await Change();
-Console.WriteLine($"after the test: {await Show()}");
+await ChangeAsync();
+Console.WriteLine($"after the test: {await ShowAsync()}");
 
 switch (scenario)
 {
     case "reset":
-        await ResetAndSeedAgain();
+        await ResetAndSeedAgainAsync();
         return 0;
     case "twice":
-        await ChangeAndRestoreTwice();
+        await ChangeAndRestoreTwiceAsync();
         return 0;
     case "no-restore":
-        Console.WriteLine($"next test finds the baseline: {await IsAtTheBaseline()}");
+        Console.WriteLine($"next test finds the baseline: {await IsAtTheBaselineAsync()}");
         return 1;
     default:
         await server.RestoreAsync(snapshot);
-        Console.WriteLine($"after RestoreAsync: {await Show()}");
-        Console.WriteLine($"back at the baseline: {await IsAtTheBaseline()}");
+        Console.WriteLine($"after RestoreAsync: {await ShowAsync()}");
+        Console.WriteLine($"back at the baseline: {await IsAtTheBaselineAsync()}");
         return 0;
 }
 
-async Task ResetAndSeedAgain()
+async Task ResetAndSeedAgainAsync()
 {
     await server.ResetAsync();
-    Console.WriteLine($"after ResetAsync: {await Show()}");
-    await Seed();
-    Console.WriteLine($"seeded again: {await IsAtTheBaseline()}");
+    Console.WriteLine($"after ResetAsync: {await ShowAsync()}");
+    await SeedAsync();
+    Console.WriteLine($"seeded again: {await IsAtTheBaselineAsync()}");
 }
 
-async Task ChangeAndRestoreTwice()
+async Task ChangeAndRestoreTwiceAsync()
 {
     await server.RestoreAsync(snapshot);
-    Console.WriteLine($"first restore is the baseline: {await IsAtTheBaseline()}");
-    await Change();
+    Console.WriteLine($"first restore is the baseline: {await IsAtTheBaselineAsync()}");
+    await ChangeAsync();
     await server.RestoreAsync(snapshot);
-    Console.WriteLine($"second restore is the baseline: {await IsAtTheBaseline()}");
+    Console.WriteLine($"second restore is the baseline: {await IsAtTheBaselineAsync()}");
 }
 
-async Task<bool> IsAtTheBaseline()
+async Task<bool> IsAtTheBaselineAsync()
 {
-    return await Show() == baseline;
+    return await ShowAsync() == baseline;
 }
 
 // What every test starts from: one key, a tree of two entries and one zone.
-async Task Seed()
+async Task SeedAsync()
 {
     await server.Keys.SetAsync("greeting", "hello", null);
     await server.Directory.AddEntriesAsync("""
@@ -99,7 +99,7 @@ async Task Seed()
 }
 
 // What a test does: replaces the key, adds an entry and a second zone.
-async Task Change()
+async Task ChangeAsync()
 {
     await server.Keys.SetAsync("greeting", "changed", null);
     await server.Directory.AddEntriesAsync("""
@@ -118,18 +118,18 @@ async Task Change()
 }
 
 // The three stores as a client sees them: the key and the key count, the entries under the root, two names.
-async Task<string> Show()
+async Task<string> ShowAsync()
 {
-    string greeting = await Redis("GET/greeting");
-    string keyCount = await Redis("DBSIZE");
-    string directory = await Entries();
-    string exampleAddress = await Lookup("www.example.test");
-    string otherAddress = await Lookup("www.other.test");
+    string greeting = await RedisAsync("GET/greeting");
+    string keyCount = await RedisAsync("DBSIZE");
+    string directory = await EntriesAsync();
+    string exampleAddress = await LookupAsync("www.example.test");
+    string otherAddress = await LookupAsync("www.other.test");
     return $"greeting {greeting}, keys {keyCount}, directory {directory}, "
         + $"www.example.test {exampleAddress}, www.other.test {otherAddress}";
 }
 
-async Task<string> Redis(string command)
+async Task<string> RedisAsync(string command)
 {
     CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, redisUrl + command), CancellationToken.None);
     await using Stream body = response.Body;
@@ -138,7 +138,7 @@ async Task<string> Redis(string command)
 }
 
 // Entries under the root, an anonymous search (curl's -u :). A tree with no root is curl exit 39.
-async Task<string> Entries()
+async Task<string> EntriesAsync()
 {
     var search = new CurlRequest(HttpMethod.Get, $"{ldapUrl}dc=example,dc=com?cn?sub?(objectClass=*)")
     {
@@ -159,7 +159,7 @@ async Task<string> Entries()
 }
 
 // One A lookup: the status from the header line and the address from the answer line, if there is one.
-async Task<string> Lookup(string name)
+async Task<string> LookupAsync(string name)
 {
     CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{dnsUrl}{name}?type=A"), CancellationToken.None);
     await using Stream body = response.Body;

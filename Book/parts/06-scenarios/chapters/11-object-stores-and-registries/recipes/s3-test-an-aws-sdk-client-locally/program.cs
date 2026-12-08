@@ -43,17 +43,17 @@ using var s3 = new AmazonS3Client(credentials, config);
 
 try
 {
-    await PutThisQuartersReport();
+    await PutThisQuartersReportAsync();
     switch (scenario)
     {
         case "checksum":
             ShowHowThePutWasSent();
             break;
         case "get":
-            await GetTheReportAndAMissingOne();
+            await GetTheReportAndAMissingOneAsync();
             break;
         default:
-            await CheckWhatTheAppWrote();
+            await CheckWhatTheAppWroteAsync();
             break;
     }
 }
@@ -67,7 +67,7 @@ catch (AmazonS3Exception refused)
 return 0;
 
 // What the app does: write this quarter's report.
-async Task PutThisQuartersReport()
+async Task PutThisQuartersReportAsync()
 {
     PutObjectResponse put = await s3.PutObjectAsync(new PutObjectRequest
     {
@@ -94,7 +94,7 @@ void ShowHowThePutWasSent()
 }
 
 // The second get names a key that is not there, so it throws, and the catch reports it.
-async Task GetTheReportAndAMissingOne()
+async Task GetTheReportAndAMissingOneAsync()
 {
     using GetObjectResponse report = await s3.GetObjectAsync("reports", "2026-q3.csv");
     string reportText = await new StreamReader(report.ResponseStream).ReadToEndAsync();
@@ -103,7 +103,7 @@ async Task GetTheReportAndAMissingOne()
 }
 
 // What the test checks: the object in the server's store, and the bucket as the SDK lists it.
-async Task CheckWhatTheAppWrote()
+async Task CheckWhatTheAppWroteAsync()
 {
     SurlFileContents stored = await server.Files.ReadAsync("/reports/2026-q3.csv");
     Console.Write($"stored:\n{Encoding.UTF8.GetString(stored.Bytes.Span)}");

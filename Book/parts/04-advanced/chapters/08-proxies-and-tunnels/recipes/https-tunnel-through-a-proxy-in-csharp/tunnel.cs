@@ -59,11 +59,11 @@ await using CurlClient client = CurlClient.Create(new CurlClientOptions
     },
 });
 
-bool hasFetched = await FetchAndShow($"{originUrl}hello.txt");
+bool hasFetched = await FetchAndShowAsync($"{originUrl}hello.txt");
 bool shouldShowRecord = hasFetched && scenario == "seen";
 if (shouldShowRecord)
 {
-    await WaitForBothRequestHeads();
+    await WaitForBothRequestHeadsAsync();
     ShowWhatCrossedTheProxy();
 }
 
@@ -79,7 +79,7 @@ static CurlTlsPeerOptions TrustFor(bool shouldTrustServerCertificate)
     return new CurlTlsPeerOptions();
 }
 
-async Task<bool> FetchAndShow(string url)
+async Task<bool> FetchAndShowAsync(string url)
 {
     try
     {
@@ -98,7 +98,7 @@ async Task<bool> FetchAndShow(string url)
 
 // The record can trail the answer by a moment: look again until the proxy and the origin each
 // hold a whole request head, for up to 10 s.
-async Task WaitForBothRequestHeads()
+async Task WaitForBothRequestHeadsAsync()
 {
     DateTime deadline = DateTime.UtcNow.AddSeconds(10);
     while (!HaveBothRecordedARequestHead() && DateTime.UtcNow < deadline)

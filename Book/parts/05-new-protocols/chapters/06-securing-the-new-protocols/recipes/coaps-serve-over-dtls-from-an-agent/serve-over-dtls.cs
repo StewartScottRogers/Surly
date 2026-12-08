@@ -20,8 +20,8 @@ bool isPlainCoap = scenario is "account" or "account-transfer" or "password" or 
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // surl-mcp: one resource on a free UDP port; the certificate, an account, or both, as the case says.
 bool servesCertificate = !isPlainCoap && scenario is not ("psk" or "nothing");
@@ -67,15 +67,15 @@ if (scenario == "plain-port")
 
 bool readsWithTransferTool = scenario is "transfer" or "account-transfer";
 CallToolResult result = readsWithTransferTool
-    ? await ReadWithTransferTool(sensorUrl)
-    : await ReadWithCurlTool(sensorUrl);
+    ? await ReadWithTransferToolAsync(sensorUrl)
+    : await ReadWithCurlToolAsync(sensorUrl);
 
 bool isToolError = result.IsError == true;
 string toolErrorShown = isToolError ? "yes" : "no";
 Console.WriteLine($"tool error: {toolErrorShown}");
 return isToolError ? 1 : 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -87,7 +87,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // transfer: the request as fields; caFile trusts the certificate, timeoutSeconds bounds it.
-async Task<CallToolResult> ReadWithTransferTool(string url)
+async Task<CallToolResult> ReadWithTransferToolAsync(string url)
 {
     var fields = new Dictionary<string, object?> { ["url"] = url, ["timeoutSeconds"] = 10 };
     if (!isPlainCoap)
@@ -105,7 +105,7 @@ async Task<CallToolResult> ReadWithTransferTool(string url)
 }
 
 // curl: -i writes the CoAP response code before the payload; -m 10 bounds the request.
-async Task<CallToolResult> ReadWithCurlTool(string url)
+async Task<CallToolResult> ReadWithCurlToolAsync(string url)
 {
     var curlArguments = new List<string> { "-sS", "-i", "-m", "10" };
     bool trustsCertificate = scenario != "untrusted" && !isPlainCoap;

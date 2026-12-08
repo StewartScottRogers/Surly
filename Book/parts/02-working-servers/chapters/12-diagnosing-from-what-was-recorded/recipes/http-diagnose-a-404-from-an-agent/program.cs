@@ -19,8 +19,8 @@ bool shouldDeleteBetweenRequests = scenario == "deleted";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // The server under test, holding the reports a client is meant to fetch.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -59,15 +59,15 @@ foreach (string path in requestedPaths)
     }
 }
 
-await WaitForEveryExchangeToEnd(requestedPaths.Length);
-List<AnsweredRequest> answeredRequests = await RecordedRequests();
+await WaitForEveryExchangeToEndAsync(requestedPaths.Length);
+List<AnsweredRequest> answeredRequests = await RecordedRequestsAsync();
 
 int notFoundCount = 0;
 foreach (AnsweredRequest request in answeredRequests.Where(request => request.Status == "404"))
 {
     notFoundCount++;
     Console.WriteLine($"404 for {request.Path}");
-    Console.WriteLine("  " + await Diagnose(request.Path));
+    Console.WriteLine("  " + await DiagnoseAsync(request.Path));
 }
 
 if (shouldDeleteBetweenRequests)
@@ -83,7 +83,7 @@ if (notFoundCount == 0)
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -96,12 +96,12 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 
 // The server records an exchange a moment after the client has its answer: ask until every exchange
 // that started has ended, for at most 10 s, before reading the record.
-async Task WaitForEveryExchangeToEnd(int expectedExchangeCount)
+async Task WaitForEveryExchangeToEndAsync(int expectedExchangeCount)
 {
     DateTime deadline = DateTime.UtcNow.AddSeconds(10);
     while (DateTime.UtcNow < deadline)
     {
-        List<string?> eventKinds = await ExchangeEventKinds();
+        List<string?> eventKinds = await ExchangeEventKindsAsync();
         int startedCount = eventKinds.Count(kind => kind == "exchange_started");
         int endedCount = eventKinds.Count(kind => kind == "exchange_ended");
         bool hasEveryExchangeEnded = startedCount == expectedExchangeCount && endedCount == expectedExchangeCount;
@@ -115,7 +115,7 @@ async Task WaitForEveryExchangeToEnd(int expectedExchangeCount)
 }
 
 // The record: the request lines the server received, paired in order with the status lines it sent.
-async Task<List<AnsweredRequest>> RecordedRequests()
+async Task<List<AnsweredRequest>> RecordedRequestsAsync()
 {
     CallToolResult recorded = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = serverId });
     JsonElement exchanges = recorded.StructuredContent!.Value.GetProperty("exchanges");
@@ -148,14 +148,14 @@ string JoinedChunks(JsonElement exchange, string direction)
 
 // Walk the path from the root. A folder that is not there makes the path wrong; if every folder is
 // there, the file is the one thing missing.
-async Task<string> Diagnose(string path)
+async Task<string> DiagnoseAsync(string path)
 {
     string[] segments = path.Trim('/').Split('/');
     string folder = "";
     for (int index = 0; index < segments.Length; index++)
     {
         string folderToList = folder == "" ? "/" : folder;
-        string[] names = await NamesIn(folderToList);
+        string[] names = await NamesInAsync(folderToList);
         string wantedName = segments[index];
         if (names.Contains(wantedName, StringComparer.Ordinal))
         {
@@ -184,7 +184,7 @@ string DescribeMissingName(string folder, string[] names, string wantedName, boo
     return $"the path is wrong: {folder} holds {folderContents}, no {wantedName}{likeness}";
 }
 
-async Task<string[]> NamesIn(string folder)
+async Task<string[]> NamesInAsync(string folder)
 {
     CallToolResult listed = await surl.CallToolAsync("list_files", new Dictionary<string, object?>
     {
@@ -199,7 +199,7 @@ async Task<string[]> NamesIn(string folder)
 }
 
 // The kinds of the exchange events kept for the server, oldest first.
-async Task<List<string?>> ExchangeEventKinds()
+async Task<List<string?>> ExchangeEventKindsAsync()
 {
     CallToolResult result = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {

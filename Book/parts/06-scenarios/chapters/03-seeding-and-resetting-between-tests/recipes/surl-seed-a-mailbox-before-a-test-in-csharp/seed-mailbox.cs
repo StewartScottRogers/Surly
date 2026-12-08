@@ -22,19 +22,19 @@ options.MailDomains.Add("example.com");
 options.Mailboxes.Add("ann@example.com:secret");
 await using SurlServer server = await SurlServer.StartAsync(options);
 
-bool wasTheSeedAccepted = await SeedTenMessages();
+bool wasTheSeedAccepted = await SeedTenMessagesAsync();
 if (!wasTheSeedAccepted)
 {
     return 1;
 }
 
-SurlMailboxInfo inbox = await Inbox();
+SurlMailboxInfo inbox = await InboxAsync();
 Console.WriteLine($"seeded: {inbox.MessageCount} messages, {inbox.UnseenCount} unseen");
 
-await RunTheClient();
+await RunTheClientAsync();
 
 int messagesBeforeTheDelete = inbox.MessageCount;
-inbox = await WaitForTheCountToDrop(messagesBeforeTheDelete);
+inbox = await WaitForTheCountToDropAsync(messagesBeforeTheDelete);
 Console.WriteLine($"after: {inbox.MessageCount} messages, {inbox.UnseenCount} unseen");
 
 SurlMessagePage inboxPage = await server.Mail.ListMessagesAsync("ann@example.com", "INBOX");
@@ -48,7 +48,7 @@ Console.WriteLine($"left: UID {string.Join(" ", leftUids)}");
 return 0;
 
 // The seed: ten messages, delivered as SMTP would deliver them, before any client connects.
-async Task<bool> SeedTenMessages()
+async Task<bool> SeedTenMessagesAsync()
 {
     try
     {
@@ -68,14 +68,14 @@ async Task<bool> SeedTenMessages()
 }
 
 // The client under test: it reads UID 3 over IMAP and deletes message 1 over POP3, then closes.
-async Task RunTheClient()
+async Task RunTheClientAsync()
 {
     var ann = new CurlAuthenticationOptions { UserName = "ann@example.com", Password = "secret" };
     await using CurlClient client = CurlClient.Create();
 
     var readUid3 = new CurlRequest(HttpMethod.Get, $"{server.BoundUrls[1]}INBOX;UID=3") { Authentication = ann };
     CurlResponse read = await client.SendAsync(readUid3, CancellationToken.None);
-    string message = await ReadBody(read);
+    string message = await ReadBodyAsync(read);
     string subjectLine = message.Split("\r\n").First(line => line.StartsWith("Subject:"));
     Console.WriteLine($"the client read: {subjectLine}");
 
@@ -84,11 +84,11 @@ async Task RunTheClient()
     await deleted.Body.DisposeAsync();
     Console.WriteLine("the client sent DELE 1");
 
-    SurlMailboxInfo inboxBeforeClose = await Inbox();
+    SurlMailboxInfo inboxBeforeClose = await InboxAsync();
     Console.WriteLine($"before the client closed: {inboxBeforeClose.MessageCount} messages");
 }
 
-static async Task<string> ReadBody(CurlResponse response)
+static async Task<string> ReadBodyAsync(CurlResponse response)
 {
     await using Stream body = response.Body;
     return await new StreamReader(body).ReadToEndAsync();
@@ -97,20 +97,20 @@ static async Task<string> ReadBody(CurlResponse response)
 // After: the store as the client left it, read from the server's side. The server commits the DELE
 // when it sees the POP3 session end, a moment after the client closes, so the test reads again until
 // the count drops, for at most 10 s.
-async Task<SurlMailboxInfo> WaitForTheCountToDrop(int messagesBefore)
+async Task<SurlMailboxInfo> WaitForTheCountToDropAsync(int messagesBefore)
 {
-    SurlMailboxInfo currentInbox = await Inbox();
+    SurlMailboxInfo currentInbox = await InboxAsync();
     DateTime deadline = DateTime.UtcNow.AddSeconds(10);
     while (currentInbox.MessageCount >= messagesBefore && DateTime.UtcNow < deadline)
     {
         await Task.Delay(100);
-        currentInbox = await Inbox();
+        currentInbox = await InboxAsync();
     }
 
     return currentInbox;
 }
 
-async Task<SurlMailboxInfo> Inbox()
+async Task<SurlMailboxInfo> InboxAsync()
 {
     IReadOnlyList<SurlMailboxInfo> mailboxes = await server.Mail.ListMailboxesAsync("ann@example.com");
     return mailboxes.Single(mailbox => mailbox.Name == "INBOX");

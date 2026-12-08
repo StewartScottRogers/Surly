@@ -17,8 +17,8 @@ string loginKind = args.Length > 1 ? args[1] : "right";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // One server: the origin on localhost and a SOCKS5 server; -U gives every proxy listener an account.
 List<string> surlArguments = ["-U", "app:socks-pw"];
@@ -39,12 +39,12 @@ string originUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 string socksUrl = startedServer.GetProperty("bound_urls")[1].GetString()!;
 ShowStartWarnings();
 
-await FetchThroughSocks();
-await ShowJudgedLogins();
-await ShowRecordedReplies();
+await FetchThroughSocksAsync();
+await ShowJudgedLoginsAsync();
+await ShowRecordedRepliesAsync();
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -68,7 +68,7 @@ void ShowStartWarnings()
 }
 
 // curl-mcp transfer: a login in the proxy URL as user:password@, or in the proxyUser field.
-async Task FetchThroughSocks()
+async Task FetchThroughSocksAsync()
 {
     string proxyUrl = loginKind switch
     {
@@ -105,7 +105,7 @@ async Task FetchThroughSocks()
 }
 
 // surl-mcp get_events: the login the server judged, if it judged one.
-async Task ShowJudgedLogins()
+async Task ShowJudgedLoginsAsync()
 {
     CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
@@ -128,7 +128,7 @@ async Task ShowJudgedLogins()
 
 // surl-mcp get_exchanges: the SOCKS5 server's replies, in hexadecimal, and whether the password is in
 // what the client sent, as the server recorded it.
-async Task ShowRecordedReplies()
+async Task ShowRecordedRepliesAsync()
 {
     CallToolResult exchanges = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
     {

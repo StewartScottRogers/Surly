@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 // Runs an app that uploads a nightly export over FTP against an in-process Surl.Api server and checks, with the
-// server's own Files.ReadAsync, that what arrived is byte for byte the expected file. The app is the Export method.
+// server's own Files.ReadAsync, that what arrived is byte for byte the expected file. The app is the ExportAsync method.
 // Run: dotnet run program.cs -- <case>
 //   matches        the app uploads the right export, the check passes
 //   over-http      the same file, fetched over HTTP from the same server
@@ -37,7 +37,7 @@ string httpUrl = server.BoundUrls[1].ToString();
 
 try
 {
-    return await RunScenario();
+    return await RunScenarioAsync();
 }
 catch (CurlException failure)
 {
@@ -45,29 +45,29 @@ catch (CurlException failure)
     return (int)failure.Code;
 }
 
-async Task<int> RunScenario()
+async Task<int> RunScenarioAsync()
 {
     switch (scenario)
     {
         case "matches":
-            await Export(shouldLeaveOutLastRow: false);
-            return await Check("/exports/nightly.csv");
+            await ExportAsync(shouldLeaveOutLastRow: false);
+            return await CheckAsync("/exports/nightly.csv");
         case "over-http":
-            await Export(shouldLeaveOutLastRow: false);
-            await FetchOverHttp();
+            await ExportAsync(shouldLeaveOutLastRow: false);
+            await FetchOverHttpAsync();
             return 0;
         case "broken-app":
-            await Export(shouldLeaveOutLastRow: true);
+            await ExportAsync(shouldLeaveOutLastRow: true);
             Console.WriteLine("app finished");
             return 0;
         case "mismatch":
-            await Export(shouldLeaveOutLastRow: true);
-            return await Check("/exports/nightly.csv");
+            await ExportAsync(shouldLeaveOutLastRow: true);
+            return await CheckAsync("/exports/nightly.csv");
         case "missing":
-            await Export(shouldLeaveOutLastRow: false);
-            return await Check("/exports/nightly-2.csv");
+            await ExportAsync(shouldLeaveOutLastRow: false);
+            return await CheckAsync("/exports/nightly-2.csv");
         default:
-            await Export(shouldLeaveOutLastRow: false);
+            await ExportAsync(shouldLeaveOutLastRow: false);
             Console.WriteLine("app finished");
             return 0;
     }
@@ -75,7 +75,7 @@ async Task<int> RunScenario()
 
 // The app: writes tonight's export and uploads it to exports/nightly.csv, making the folder if need be, as
 // curl --ftp-create-dirs does. Told to leave out the last row, it does, as a bug would.
-async Task Export(bool shouldLeaveOutLastRow)
+async Task ExportAsync(bool shouldLeaveOutLastRow)
 {
     string export = shouldLeaveOutLastRow ? ExportWithoutLastRow : CompleteExport;
     var upload = new CurlRequest(HttpMethod.Put, ftpUrl + "exports/nightly.csv")
@@ -89,7 +89,7 @@ async Task Export(bool shouldLeaveOutLastRow)
 }
 
 // The same file as another client of the server sees it, over HTTP.
-async Task FetchOverHttp()
+async Task FetchOverHttpAsync()
 {
     var fetch = new CurlRequest(HttpMethod.Get, httpUrl + "exports/nightly.csv");
 
@@ -101,7 +101,7 @@ async Task FetchOverHttp()
 }
 
 // The check: reads the file from the server's store, with no client and no login, and compares it byte for byte.
-async Task<int> Check(string path)
+async Task<int> CheckAsync(string path)
 {
     SurlFileContents arrived;
     try

@@ -18,8 +18,8 @@ string scenario = args.Length > 0 ? args[0] : "right";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // SMTP for the app, example.com, three mailboxes.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -45,7 +45,7 @@ string smtpUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
     "already" => (0, "ann@example.com", 10000),
     _ => (2000, "ann@example.com", 10000),
 };
-Task app = RunTheApp(sendDelayMilliseconds, recipient);
+Task app = RunTheAppAsync(sendDelayMilliseconds, recipient);
 if (scenario == "already")
 {
     await app;
@@ -53,13 +53,13 @@ if (scenario == "already")
 
 // Wait for the mail store to deliver to ann, at most timeoutMilliseconds.
 var clock = Stopwatch.StartNew();
-JsonElement waitAnswer = await WaitForMailToAnn(timeoutMilliseconds);
+JsonElement waitAnswer = await WaitForMailToAnnAsync(timeoutMilliseconds);
 long elapsedMilliseconds = clock.ElapsedMilliseconds;
 
 bool didTheWaitTimeOut = waitAnswer.TryGetProperty("timed_out", out _);
 if (didTheWaitTimeOut)
 {
-    await ReportTheTimeout();
+    await ReportTheTimeoutAsync();
     return 1;
 }
 
@@ -69,7 +69,7 @@ ReportHowSoonTheWaitReturned();
 await app;
 return 0;
 
-async Task ReportTheTimeout()
+async Task ReportTheTimeoutAsync()
 {
     bool waitedTheWholeTimeout = elapsedMilliseconds >= timeoutMilliseconds;
     Console.WriteLine($"wait_for_event: {waitAnswer.GetRawText()}, after at least {timeoutMilliseconds} ms: {waitedTheWholeTimeout}");
@@ -80,7 +80,7 @@ async Task ReportTheTimeout()
     }
 
     // The event is kept, so a second wait returns it, whenever it is called.
-    JsonElement secondWaitAnswer = await WaitForMailToAnn(10000);
+    JsonElement secondWaitAnswer = await WaitForMailToAnnAsync(10000);
     Console.WriteLine($"second wait: {secondWaitAnswer.GetProperty("event").GetProperty("name")}");
 }
 
@@ -98,7 +98,7 @@ void ReportHowSoonTheWaitReturned()
     Console.WriteLine($"returned once the app had sent, before the timeout: {returnedAfterTheSendAndBeforeTheTimeout}");
 }
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -109,7 +109,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
     return await McpClient.CreateAsync(transport);
 }
 
-async Task<JsonElement> WaitForMailToAnn(int timeout)
+async Task<JsonElement> WaitForMailToAnnAsync(int timeout)
 {
     CallToolResult result = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
     {
@@ -123,7 +123,7 @@ async Task<JsonElement> WaitForMailToAnn(int timeout)
 }
 
 // The app under test: after a delay, one mail sent with the curl tool.
-async Task RunTheApp(int sendDelay, string mailRecipient)
+async Task RunTheAppAsync(int sendDelay, string mailRecipient)
 {
     await Task.Delay(sendDelay);
     await curl.CallToolAsync("curl", new Dictionary<string, object?>

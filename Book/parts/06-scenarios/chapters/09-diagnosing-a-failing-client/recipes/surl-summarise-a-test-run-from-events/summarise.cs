@@ -61,22 +61,22 @@ File.WriteAllText("mail.txt", "Subject: Run finished\r\n\r\nAll done.\r\n");
 string ftpPassword = mode == "wrong-ftp-password" ? "wrong" : "s3cret";
 int[] curlExitCodes =
 [
-    await RunCurl("-s", "-o", "a.out", "--digest", "-u", "alice:s3cret", httpUrl + "report.txt"),
-    await RunCurl("-s", "-o", "b.out", "--digest", "-u", "alice:wrong", httpUrl + "report.txt"),
-    await RunCurl("-s", "-o", "c.out", "--digest", "-u", "alice:s3cret", "--retry", "1", httpUrl + "flaky.txt"),
-    await RunCurl("-s", "-u", $"alice:{ftpPassword}", "-T", "upload.csv", ftpUrl + "upload.csv"),
-    await RunCurl("-s", "-u", "app@example.com:secret", "--mail-from", "app@example.com", "--mail-rcpt", "app@example.com",
+    await RunCurlAsync("-s", "-o", "a.out", "--digest", "-u", "alice:s3cret", httpUrl + "report.txt"),
+    await RunCurlAsync("-s", "-o", "b.out", "--digest", "-u", "alice:wrong", httpUrl + "report.txt"),
+    await RunCurlAsync("-s", "-o", "c.out", "--digest", "-u", "alice:s3cret", "--retry", "1", httpUrl + "flaky.txt"),
+    await RunCurlAsync("-s", "-u", $"alice:{ftpPassword}", "-T", "upload.csv", ftpUrl + "upload.csv"),
+    await RunCurlAsync("-s", "-u", "app@example.com:secret", "--mail-from", "app@example.com", "--mail-rcpt", "app@example.com",
         "-T", "mail.txt", smtpUrl + "example.com"),
 ];
 Console.WriteLine("curl exits: " + string.Join(" ", curlExitCodes));
 
 // Every event the server kept, page by page, once every exchange has ended (for up to 10 s).
-List<JsonElement> events = await ReadAllEvents();
+List<JsonElement> events = await ReadAllEventsAsync();
 Stopwatch waited = Stopwatch.StartNew();
 while (CountEvents("exchange_started") != CountEvents("exchange_ended") && waited.Elapsed.TotalSeconds < 10)
 {
     await Task.Delay(100);
-    events = await ReadAllEvents();
+    events = await ReadAllEventsAsync();
 }
 
 // Which scheme each exchange came in on, to name it beside the events that carry only exchange_id.
@@ -143,7 +143,7 @@ static void Report(string heading, IEnumerable<string> lines)
     }
 }
 
-async Task<List<JsonElement>> ReadAllEvents()
+async Task<List<JsonElement>> ReadAllEventsAsync()
 {
     var keptEvents = new List<JsonElement>();
     long afterSequence = 0;
@@ -170,7 +170,7 @@ async Task<List<JsonElement>> ReadAllEvents()
 }
 
 // The curl tool with these arguments; answers curl's exit code.
-async Task<int> RunCurl(params string[] arguments)
+async Task<int> RunCurlAsync(params string[] arguments)
 {
     CallToolResult answer = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = arguments });
     string answerText = answer.Content.OfType<TextContentBlock>().Single().Text;

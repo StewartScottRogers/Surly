@@ -23,8 +23,8 @@ string scenario = args.Length > 0 ? args[0] : "match";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
@@ -36,13 +36,13 @@ string serverUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 
 return scenario switch
 {
-    "wrong-digest" => await FetchVerified("tool-1.0.bin", OtherDigest, "other.bin"),
-    "changed" => await FetchAgainAfterTheServedFileChanges(),
-    "missing" => await FetchAFileTheServerDoesNotHave(),
-    _ => await FetchVerified("tool-1.0.bin", PublishedDigest, "tool-1.0.bin"),
+    "wrong-digest" => await FetchVerifiedAsync("tool-1.0.bin", OtherDigest, "other.bin"),
+    "changed" => await FetchAgainAfterTheServedFileChangesAsync(),
+    "missing" => await FetchAFileTheServerDoesNotHaveAsync(),
+    _ => await FetchVerifiedAsync("tool-1.0.bin", PublishedDigest, "tool-1.0.bin"),
 };
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -53,9 +53,9 @@ async Task<McpClient> StartHost(string command, string rootVariable)
     return await McpClient.CreateAsync(transport);
 }
 
-async Task<int> FetchAgainAfterTheServedFileChanges()
+async Task<int> FetchAgainAfterTheServedFileChangesAsync()
 {
-    await FetchVerified("tool-1.0.bin", PublishedDigest, "tool-1.0.bin");
+    await FetchVerifiedAsync("tool-1.0.bin", PublishedDigest, "tool-1.0.bin");
     await surl.CallToolAsync("put_file", new Dictionary<string, object?>
     {
         ["server_id"] = startedServer.GetProperty("server_id").GetString(),
@@ -63,22 +63,22 @@ async Task<int> FetchAgainAfterTheServedFileChanges()
         ["text"] = "installer for tool 1.0, with something added\n",
     });
 
-    int exitCode = await FetchVerified("tool-1.0.bin", PublishedDigest, "tool-1.0.bin");
+    int exitCode = await FetchVerifiedAsync("tool-1.0.bin", PublishedDigest, "tool-1.0.bin");
     string keptContent = File.ReadAllText("tool-1.0.bin").TrimEnd();
     Console.WriteLine($"on disk: tool-1.0.bin {keptContent}");
     return exitCode;
 }
 
-async Task<int> FetchAFileTheServerDoesNotHave()
+async Task<int> FetchAFileTheServerDoesNotHaveAsync()
 {
-    int exitCode = await FetchVerified("tool-2.0.bin", PublishedDigest, "tool-2.0.bin");
+    int exitCode = await FetchVerifiedAsync("tool-2.0.bin", PublishedDigest, "tool-2.0.bin");
     string fileState = File.Exists("tool-2.0.bin") ? "written" : "missing";
     Console.WriteLine($"on disk: tool-2.0.bin {fileState}");
     return exitCode;
 }
 
 // Downloads path with transfer, hashes the body's bytes, and writes file only if the digest matches.
-async Task<int> FetchVerified(string path, string expectedDigest, string file)
+async Task<int> FetchVerifiedAsync(string path, string expectedDigest, string file)
 {
     CallToolResult result = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = serverUrl + path });
     string answerText = result.Content.OfType<TextContentBlock>().Single().Text;

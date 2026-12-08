@@ -16,8 +16,8 @@ string scenario = args.Length > 0 ? args[0] : "solution";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string here = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // One server is the broker and the mail server, with POP3 to read the mailbox; --topic keeps the latest message on every topic under sensors/.
 CallToolResult startResult = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -35,55 +35,55 @@ long lastSequence = 0;
 
 if (scenario == "solution")
 {
-    await TestAReadingPastTheLimit();
+    await TestAReadingPastTheLimitAsync();
 }
 else
 {
-    await TestReadingsThatSendNothing();
+    await TestReadingsThatSendNothingAsync();
 }
 
-await CallSurl("stop_server", new());
+await CallSurlAsync("stop_server", new());
 return 0;
 
-async Task TestAReadingPastTheLimit()
+async Task TestAReadingPastTheLimitAsync()
 {
-    await PublishReading("boiler", "81.5");
-    Console.WriteLine($"service: {await RunTheService("boiler", 75)}");
+    await PublishReadingAsync("boiler", "81.5");
+    Console.WriteLine($"service: {await RunTheServiceAsync("boiler", 75)}");
 
     // The check: wait, at most 10 s, for the mail store to report the delivery, list the anonymous mailbox (the
     // empty owner), then read it over POP3 with the curl tool: message 1 is the alert, and the list has one line per message.
-    JsonElement delivered = await WaitForEvent("store_changed", "mail");
+    JsonElement delivered = await WaitForEventAsync("store_changed", "mail");
     string change = delivered.GetProperty("change").GetString()!;
     string deliveredTo = delivered.GetProperty("name").GetString()!;
     Console.WriteLine($"delivered: {change} {deliveredTo}");
 
-    JsonElement listed = await CallSurl("list_messages", new() { ["owner"] = "", ["mailbox"] = "INBOX" });
+    JsonElement listed = await CallSurlAsync("list_messages", new() { ["owner"] = "", ["mailbox"] = "INBOX" });
     JsonElement messages = listed.GetProperty("messages");
     long firstUid = messages[0].GetProperty("uid").GetInt64();
     Console.WriteLine($"list_messages for the empty owner: {messages.GetArrayLength()} message(s), UID {firstUid}");
 
-    (_, string alert) = await RunCurl("-s", "-m", "10", $"{pop3}1");
+    (_, string alert) = await RunCurlAsync("-s", "-m", "10", $"{pop3}1");
     Console.WriteLine($"alert: {JoinTheShownLines(alert)}");
-    Console.WriteLine($"mailbox: {await CountMessagesInTheMailbox()} message(s)");
+    Console.WriteLine($"mailbox: {await CountMessagesInTheMailboxAsync()} message(s)");
 
-    JsonElement kept = await CallSurl("read_retained_message", new() { ["topic"] = "sensors/boiler/temp" });
+    JsonElement kept = await CallSurlAsync("read_retained_message", new() { ["topic"] = "sensors/boiler/temp" });
     Console.WriteLine($"kept: {DescribeKeptReading(kept)}");
 }
 
-async Task TestReadingsThatSendNothing()
+async Task TestReadingsThatSendNothingAsync()
 {
-    await PublishReading("boiler", "64.0");
-    Console.WriteLine($"service: {await RunTheService("boiler", 75)}");
-    await PublishReading("kiln", "75");
-    Console.WriteLine($"service: {await RunTheService("kiln", 75)}");
+    await PublishReadingAsync("boiler", "64.0");
+    Console.WriteLine($"service: {await RunTheServiceAsync("boiler", 75)}");
+    await PublishReadingAsync("kiln", "75");
+    Console.WriteLine($"service: {await RunTheServiceAsync("kiln", 75)}");
 
-    JsonElement deliveries = await CallSurl("get_events", new() { ["kinds"] = new[] { "store_changed" }, ["store"] = "mail" });
+    JsonElement deliveries = await CallSurlAsync("get_events", new() { ["kinds"] = new[] { "store_changed" }, ["store"] = "mail" });
     Console.WriteLine($"deliveries: {deliveries.GetProperty("events").GetArrayLength()}");
-    Console.WriteLine($"mailbox: {await CountMessagesInTheMailbox()} message(s)");
-    Console.WriteLine($"service: {await RunTheService("pump", 75)}");
+    Console.WriteLine($"mailbox: {await CountMessagesInTheMailboxAsync()} message(s)");
+    Console.WriteLine($"service: {await RunTheServiceAsync("pump", 75)}");
 }
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -96,16 +96,16 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 
 // The sensor: curl -d publishes at QoS 0, which the broker does not acknowledge, so the call can return before the
 // reading is kept. Wait, at most 10 s, for that exchange to end: by then the broker has applied it.
-async Task PublishReading(string sensor, string reading)
+async Task PublishReadingAsync(string sensor, string reading)
 {
-    await RunCurl("-s", "-m", "10", "-d", reading, $"{mqtt}sensors/{sensor}/temp");
-    await WaitForEvent("exchange_ended");
+    await RunCurlAsync("-s", "-m", "10", "-d", reading, $"{mqtt}sensors/{sensor}/temp");
+    await WaitForEventAsync("exchange_ended");
 }
 
 // The service under test: reads a sensor's latest reading and past the limit mails ops@example.com.
-async Task<string> RunTheService(string sensor, double limit)
+async Task<string> RunTheServiceAsync(string sensor, double limit)
 {
-    string reading = await ReadLatestReading($"sensors/{sensor}/temp");
+    string reading = await ReadLatestReadingAsync($"sensors/{sensor}/temp");
     if (reading.Length == 0)
     {
         return $"no reading from {sensor}";
@@ -117,7 +117,7 @@ async Task<string> RunTheService(string sensor, double limit)
         return $"no alert for {sensor} at {reading}";
     }
 
-    int exitCode = await MailTheAlert(sensor, reading, limit);
+    int exitCode = await MailTheAlertAsync(sensor, reading, limit);
     if (exitCode != 0)
     {
         return $"the alert failed, exit {exitCode}";
@@ -127,7 +127,7 @@ async Task<string> RunTheService(string sensor, double limit)
 }
 
 // Tries five times, a second apart, before giving up with an empty reading.
-async Task<string> ReadLatestReading(string topic)
+async Task<string> ReadLatestReadingAsync(string topic)
 {
     for (int attempt = 1; attempt <= 5; attempt++)
     {
@@ -136,7 +136,7 @@ async Task<string> ReadLatestReading(string topic)
             await Task.Delay(TimeSpan.FromSeconds(1));
         }
 
-        string reading = await SubscribeOnce(topic);
+        string reading = await SubscribeOnceAsync(topic);
         if (reading.Length > 0)
         {
             return reading;
@@ -147,29 +147,29 @@ async Task<string> ReadLatestReading(string topic)
 }
 
 // A subscriber is sent the topic's length in two bytes, the topic, then the payload.
-async Task<string> SubscribeOnce(string topic)
+async Task<string> SubscribeOnceAsync(string topic)
 {
-    (_, string answer) = await RunCurl("-s", "-m", "10", $"{mqtt}{topic}");
-    await WaitForEvent("exchange_ended");
+    (_, string answer) = await RunCurlAsync("-s", "-m", "10", $"{mqtt}{topic}");
+    await WaitForEventAsync("exchange_ended");
 
     int headerLength = 2 + topic.Length;
     bool hasPayload = answer.Length > headerLength;
     return hasPayload ? answer[headerLength..] : "";
 }
 
-async Task<int> MailTheAlert(string sensor, string reading, double limit)
+async Task<int> MailTheAlertAsync(string sensor, string reading, double limit)
 {
     File.WriteAllText(Path.Combine(here, "alert.eml"),
         $"From: sensors@example.com\r\nTo: ops@example.com\r\nSubject: {sensor} at {reading} C\r\n\r\n{sensor} reads {reading} C, past the limit of {limit} C.\r\n");
-    (int exitCode, _) = await RunCurl(
+    (int exitCode, _) = await RunCurlAsync(
         "-sS", "-m", "10", "--mail-from", "sensors@example.com", "--mail-rcpt", "ops@example.com", "-T", "alert.eml", smtp);
     return exitCode;
 }
 
 // Over POP3, the list of the mailbox has one line per message.
-async Task<int> CountMessagesInTheMailbox()
+async Task<int> CountMessagesInTheMailboxAsync()
 {
-    (_, string list) = await RunCurl("-s", "-m", "10", pop3);
+    (_, string list) = await RunCurlAsync("-s", "-m", "10", pop3);
     return list.Split("\r\n", StringSplitOptions.RemoveEmptyEntries).Length;
 }
 
@@ -194,7 +194,7 @@ static string DescribeKeptReading(JsonElement kept)
 }
 
 // surl-mcp answers in structured content; the server is always this one.
-async Task<JsonElement> CallSurl(string tool, Dictionary<string, object?> arguments)
+async Task<JsonElement> CallSurlAsync(string tool, Dictionary<string, object?> arguments)
 {
     arguments["server_id"] = serverId;
     CallToolResult result = await surl.CallToolAsync(tool, arguments);
@@ -202,7 +202,7 @@ async Task<JsonElement> CallSurl(string tool, Dictionary<string, object?> argume
 }
 
 // wait_for_event returns the first matching event after the last one seen, at most 10 s on.
-async Task<JsonElement> WaitForEvent(string kind, string? store = null)
+async Task<JsonElement> WaitForEventAsync(string kind, string? store = null)
 {
     var arguments = new Dictionary<string, object?>
     {
@@ -215,7 +215,7 @@ async Task<JsonElement> WaitForEvent(string kind, string? store = null)
         arguments["store"] = store;
     }
 
-    JsonElement waited = await CallSurl("wait_for_event", arguments);
+    JsonElement waited = await CallSurlAsync("wait_for_event", arguments);
     if (!waited.TryGetProperty("event", out JsonElement found))
     {
         throw new TimeoutException($"no {kind} event in 10 s");
@@ -226,7 +226,7 @@ async Task<JsonElement> WaitForEvent(string kind, string? store = null)
 }
 
 // curl-mcp's curl tool runs curl with the arguments given; its answer is text, as JSON.
-async Task<(int ExitCode, string Output)> RunCurl(params string[] curlArguments)
+async Task<(int ExitCode, string Output)> RunCurlAsync(params string[] curlArguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
     string answerText = result.Content.OfType<TextContentBlock>().Single().Text;

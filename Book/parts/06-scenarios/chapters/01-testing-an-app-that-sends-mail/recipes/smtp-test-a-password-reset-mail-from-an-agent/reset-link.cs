@@ -18,8 +18,8 @@ string scenario = args.Length > 0 ? args[0] : "right";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // SMTP, IMAP and HTTP on free ports over one server's stores, serving mail for example.com.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -34,10 +34,10 @@ string smtpUrl = boundUrls[0].GetString()!;
 string imapUrl = boundUrls[1].GetString()!;
 string httpUrl = boundUrls[2].GetString()!;
 
-await RunTheApp();
+await RunTheAppAsync();
 
 // The test: the body of Ann's first message over IMAP, and the first reset link in it.
-JsonElement fetched = await Curl("-u", "ann@example.com:annpass", imapUrl + "INBOX;UID=1;SECTION=TEXT");
+JsonElement fetched = await CurlAsync("-u", "ann@example.com:annpass", imapUrl + "INBOX;UID=1;SECTION=TEXT");
 string mailBody = fetched.GetProperty("standardOutput").GetProperty("content").GetString()!;
 Match resetLink = Regex.Match(mailBody, @"http://\S+/reset/\S+");
 if (!resetLink.Success)
@@ -62,7 +62,7 @@ string pageText = page.GetProperty("body").GetProperty("content").GetString()!;
 Console.Write($"{statusCode}: {pageText}");
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -74,7 +74,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // The app: a fresh token, its reset page published under it, and a mail with the link.
-async Task RunTheApp()
+async Task RunTheAppAsync()
 {
     string token = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
     await surl.CallToolAsync("put_file", new Dictionary<string, object?>
@@ -86,7 +86,7 @@ async Task RunTheApp()
 
     string link = LinkTheAppMails(token);
     File.WriteAllText("reset.eml", $"From: app@example.com\r\nTo: ann@example.com\r\nSubject: Reset your password\r\n\r\nOpen this link to choose a new password:\r\n{link}\r\n");
-    JsonElement sent = await Curl("-u", "app@example.com:apppass", "--mail-from", "app@example.com",
+    JsonElement sent = await CurlAsync("-u", "app@example.com:apppass", "--mail-from", "app@example.com",
         "--mail-rcpt", "ann@example.com", "-T", "reset.eml", smtpUrl + "example.com");
     Console.WriteLine($"app sent: curl exit {sent.GetProperty("exitCode")}");
 }
@@ -102,7 +102,7 @@ string LinkTheAppMails(string token)
 }
 
 // The curl tool runs curl's own arguments and answers in text that is JSON; -s keeps the progress meter out.
-async Task<JsonElement> Curl(params string[] arguments)
+async Task<JsonElement> CurlAsync(params string[] arguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = arguments.Prepend("-s").ToArray() });
     string answerText = result.Content.OfType<TextContentBlock>().Single().Text;

@@ -59,34 +59,34 @@ await using (CurlClient client = CurlClient.Create())
 {
     if (areUrlsInTheFile)
     {
-        await TryTheListenUrlFromTheFile(client);
+        await TryTheListenUrlFromTheFileAsync(client);
         return 0;
     }
 
-    return await TryEachServer(client);
+    return await TryEachServerAsync(client);
 }
 
 // The file's url line is the only listen URL; it names no account, so no login is needed.
-async Task TryTheListenUrlFromTheFile(CurlClient client)
+async Task TryTheListenUrlFromTheFileAsync(CurlClient client)
 {
     Uri fileUrl = server.BoundUrls[0];
     Console.WriteLine($"listening on {server.BoundUrls.Count} URL from the file, {fileUrl.Scheme}");
-    Console.WriteLine($"HTTP: {await Fetch(client, $"{fileUrl}hello.txt", null)}");
+    Console.WriteLine($"HTTP: {await FetchAsync(client, $"{fileUrl}hello.txt", null)}");
 }
 
-async Task<int> TryEachServer(CurlClient client)
+async Task<int> TryEachServerAsync(CurlClient client)
 {
     var tester = new CurlAuthenticationOptions { UserName = "tester", Password = "secret" };
     int messageCountBefore;
     try
     {
         // HTTP and FTP serve one directory, so both find hello.txt.
-        Console.WriteLine($"HTTP: {await Fetch(client, $"{server.BoundUrls[0]}hello.txt", tester)}");
-        Console.WriteLine($"FTP: {await Fetch(client, $"{server.BoundUrls[1]}hello.txt", tester)}");
+        Console.WriteLine($"HTTP: {await FetchAsync(client, $"{server.BoundUrls[0]}hello.txt", tester)}");
+        Console.WriteLine($"FTP: {await FetchAsync(client, $"{server.BoundUrls[1]}hello.txt", tester)}");
 
         // SMTP takes the app's mail after its login. The directory keeps mail from earlier runs.
-        messageCountBefore = (await AppInbox()).MessageCount;
-        await SendTheAppsMail(client);
+        messageCountBefore = (await AppInboxAsync()).MessageCount;
+        await SendTheAppsMailAsync(client);
     }
     catch (CurlException failure)
     {
@@ -95,12 +95,12 @@ async Task<int> TryEachServer(CurlClient client)
     }
 
     // What the server recorded: the mailbox, read from the server's side.
-    SurlMailboxInfo inbox = await AppInbox();
+    SurlMailboxInfo inbox = await AppInboxAsync();
     Console.WriteLine($"stored: {inbox.MessageCount - messageCountBefore} more message in {inbox.Name}");
     return 0;
 }
 
-async Task SendTheAppsMail(CurlClient client)
+async Task SendTheAppsMailAsync(CurlClient client)
 {
     var mail = new CurlRequest(HttpMethod.Put, $"{server.BoundUrls[2]}example.com")
     {
@@ -113,14 +113,14 @@ async Task SendTheAppsMail(CurlClient client)
     Console.WriteLine($"SMTP: {sent.StatusCode}");
 }
 
-async Task<SurlMailboxInfo> AppInbox()
+async Task<SurlMailboxInfo> AppInboxAsync()
 {
     IReadOnlyList<SurlMailboxInfo> mailboxes = await server.Mail.ListMailboxesAsync("app@example.com");
     return mailboxes.Single();
 }
 
 // One GET: the body, or the status when it is an HTTP error.
-static async Task<string> Fetch(CurlClient client, string url, CurlAuthenticationOptions? login)
+static async Task<string> FetchAsync(CurlClient client, string url, CurlAuthenticationOptions? login)
 {
     var request = new CurlRequest(HttpMethod.Get, url) { Authentication = login };
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);

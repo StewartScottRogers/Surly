@@ -11,8 +11,8 @@ using ModelContextProtocol.Protocol;
 // server.key (a certificate and key for 127.0.0.1 and every bucket host name), up.txt and a folder spare
 // holding spare/gallery/sunset.txt are in it.
 string thisFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // surl-mcp: one server, an s3 and an https listener on one store held in memory. The folder gallery is the
 // bucket pics, and other is a folder nobody mapped.
@@ -38,23 +38,23 @@ string httpsUrl = answer.GetProperty("bound_urls")[1].GetString()!;
 
 const string Login = "AKIAIOSFODNN7EXAMPLE:s3cret";
 string toTheS3Listener = $"::127.0.0.1:{s3Url.Port}";
-await Fetch("pics get", "--connect-to", toTheS3Listener, "-u", Login, "s3://pics/sunset.txt");
-await Fetch("pics list", "--connect-to", toTheS3Listener, "-u", Login, "s3://pics/");
-await Fetch("gallery get", "--connect-to", toTheS3Listener, "-u", Login, "s3://gallery/sunset.txt");
-await Fetch("other get", "--connect-to", toTheS3Listener, "-u", Login, "s3://other/o.txt");
-await Fetch("no bucket", "--connect-to", toTheS3Listener, "-u", Login, "s3://videos/sunset.txt");
-await Fetch("https gallery", "-u", Login, httpsUrl + "gallery/sunset.txt");
-await Fetch("https pics", "-f", "-u", Login, httpsUrl + "pics/sunset.txt");
-await Fetch("put", "--connect-to", toTheS3Listener, "-u", Login, "-T", "up.txt", "s3://pics/up.txt");
+await FetchAsync("pics get", "--connect-to", toTheS3Listener, "-u", Login, "s3://pics/sunset.txt");
+await FetchAsync("pics list", "--connect-to", toTheS3Listener, "-u", Login, "s3://pics/");
+await FetchAsync("gallery get", "--connect-to", toTheS3Listener, "-u", Login, "s3://gallery/sunset.txt");
+await FetchAsync("other get", "--connect-to", toTheS3Listener, "-u", Login, "s3://other/o.txt");
+await FetchAsync("no bucket", "--connect-to", toTheS3Listener, "-u", Login, "s3://videos/sunset.txt");
+await FetchAsync("https gallery", "-u", Login, httpsUrl + "gallery/sunset.txt");
+await FetchAsync("https pics", "-f", "-u", Login, httpsUrl + "pics/sunset.txt");
+await FetchAsync("put", "--connect-to", toTheS3Listener, "-u", Login, "-T", "up.txt", "s3://pics/up.txt");
 
 // surl-mcp reads the store back by the folder's path, and the put is in gallery, not in a folder pics.
-await ShowTheStoredFile("/gallery/up.txt");
-await ShowTheTopFolders();
+await ShowTheStoredFileAsync("/gallery/up.txt");
+await ShowTheTopFoldersAsync();
 
-await ShowThatAMissingFolderStopsTheStart();
+await ShowThatAMissingFolderStopsTheStartAsync();
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -65,7 +65,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
     return await McpClient.CreateAsync(transport);
 }
 
-async Task ShowTheStoredFile(string path)
+async Task ShowTheStoredFileAsync(string path)
 {
     CallToolResult read = await surl.CallToolAsync("read_file", new Dictionary<string, object?>
     {
@@ -76,7 +76,7 @@ async Task ShowTheStoredFile(string path)
     Console.WriteLine($"read_file {path}: {storedText}");
 }
 
-async Task ShowTheTopFolders()
+async Task ShowTheTopFoldersAsync()
 {
     CallToolResult root = await surl.CallToolAsync("list_files", new Dictionary<string, object?>
     {
@@ -91,7 +91,7 @@ async Task ShowTheTopFolders()
 }
 
 // A bucket mapped onto a folder that is not on disk stops the start: a tool error with surl's exit code.
-async Task ShowThatAMissingFolderStopsTheStart()
+async Task ShowThatAMissingFolderStopsTheStartAsync()
 {
     CallToolResult refused = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
     {
@@ -108,7 +108,7 @@ async Task ShowThatAMissingFolderStopsTheStart()
 // curl-mcp's curl tool runs curl's own arguments and answers in text, as JSON. --connect-to sends the
 // connection to the server whatever bucket host the URL names; --cacert trusts its certificate. The program
 // prints the exit code and the lines of standard output, or the first line of standard error.
-async Task Fetch(string label, params string[] moreArguments)
+async Task FetchAsync(string label, params string[] moreArguments)
 {
     string[] curlArguments = new[] { "-sS", "--cacert", "server.pem" }
         .Concat(moreArguments)

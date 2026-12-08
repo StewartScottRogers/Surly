@@ -32,9 +32,9 @@ var collectedDeliveries = new List<string>();
 var allDelivered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 using IDisposable collecting = server.OnEvent(
     new SurlEventQuery { Kind = SurlEventKind.StoreChanged, Store = StoreKind.Mail },
-    CollectDelivery);
+    CollectDeliveryAsync);
 
-await SendMailsAsTheApp();
+await SendMailsAsTheAppAsync();
 
 // The test: wait, at most two seconds, for the collector to hold what it expects, then assert on it.
 Task firstToFinish = await Task.WhenAny(allDelivered.Task, Task.Delay(TimeSpan.FromSeconds(2)));
@@ -67,7 +67,7 @@ return isComplete ? 0 : 1;
     };
 }
 
-async ValueTask CollectDelivery(SurlEvent surlEvent, CancellationToken cancellationToken)
+async ValueTask CollectDeliveryAsync(SurlEvent surlEvent, CancellationToken cancellationToken)
 {
     var change = (StoreChangedEvent)surlEvent;
     if (change.Change is not StoreChange.Delivered)
@@ -104,7 +104,7 @@ async ValueTask CollectDelivery(SurlEvent surlEvent, CancellationToken cancellat
 }
 
 // The app runs: it sends each mail over SMTP with Curl.Api.
-async Task SendMailsAsTheApp()
+async Task SendMailsAsTheAppAsync()
 {
     await using CurlClient client = CurlClient.Create();
     foreach ((string recipient, string subject) in mailsToSend)

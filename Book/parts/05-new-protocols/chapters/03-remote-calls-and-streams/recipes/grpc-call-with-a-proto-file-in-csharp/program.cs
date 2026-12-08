@@ -30,39 +30,39 @@ string serverRoot = $"http://127.0.0.1:{server.BoundUrl.Port}/";
 
 // With the file: the program encodes the request itself and decodes the reply itself.
 byte[] echoRequest = EncodeTextField(MessageField, "hello");
-GrpcReply echoReply = await CallByHand("surl.test.Echo/Echo", echoRequest);
+GrpcReply echoReply = await CallByHandAsync("surl.test.Echo/Echo", echoRequest);
 byte[] echoed = echoReply.Messages[0];
 Console.WriteLine($"echo: request {Convert.ToHexString(echoRequest)}, reply {Convert.ToHexString(echoed)}, message {ReadField(echoed, MessageField)}, status {echoReply.Status}");
 
 byte[] expandRequest = [.. EncodeTextField(MessageField, "hi"), .. EncodeNumberField(CountField, 2)];
-GrpcReply expandReply = await CallByHand("surl.test.Echo/Expand", expandRequest);
+GrpcReply expandReply = await CallByHandAsync("surl.test.Echo/Expand", expandRequest);
 IEnumerable<string> expandedMessages = expandReply.Messages
     .Select(message => $"{ReadField(message, MessageField)}/{ReadField(message, IndexField)}");
 Console.WriteLine($"expand: {expandReply.Messages.Count} replies: {string.Join(", ", expandedMessages)}");
 
 // A field number the type does not have is not an error for the server; it reads nothing from it.
-GrpcReply unknownFieldReply = await CallByHand("surl.test.Echo/Echo", EncodeTextField(9, "hello"));
+GrpcReply unknownFieldReply = await CallByHandAsync("surl.test.Echo/Echo", EncodeTextField(9, "hello"));
 Console.WriteLine($"field 9: reply message [{ReadField(unknownFieldReply.Messages[0], MessageField)}], status {unknownFieldReply.Status}");
 
 // Without the file: server reflection answers with the services it serves. The question is a
 // ServerReflectionRequest whose field 7, list_services, is set to an empty string.
-GrpcReply reflectionReply = await CallByHand("grpc.reflection.v1.ServerReflection/ServerReflectionInfo", EncodeTextField(7, ""));
+GrpcReply reflectionReply = await CallByHandAsync("grpc.reflection.v1.ServerReflection/ServerReflectionInfo", EncodeTextField(7, ""));
 Console.WriteLine($"reflection lists: {string.Join(", ", ServiceNamesIn(reflectionReply.Messages[0]))}");
 
 // Curl.Api calls by reflection alone: it finds the types itself and sends an empty request, so the
 // reply is the empty reply, printed as JSON; the same empty request by hand is a reply of no bytes.
 await using CurlClient client = CurlClient.Create();
-string curlReplyText = await CallWithCurlApi("surl.test.Echo/Echo");
+string curlReplyText = await CallWithCurlApiAsync("surl.test.Echo/Echo");
 Console.WriteLine($"Curl.Api, no body: {curlReplyText.Trim()}");
-GrpcReply emptyReply = await CallByHand("surl.test.Echo/Echo", []);
+GrpcReply emptyReply = await CallByHandAsync("surl.test.Echo/Echo", []);
 Console.WriteLine($"by hand, empty request: reply of {emptyReply.Messages[0].Length} bytes");
 
 // Curl.Api refuses what reflection cannot find, as a CurlException with curl's own exit code.
-await ShowTheRefusal("unknown service", "surl.test.Other/Echo");
-await ShowTheRefusal("unknown method", "surl.test.Echo/Shout");
+await ShowTheRefusalAsync("unknown service", "surl.test.Other/Echo");
+await ShowTheRefusalAsync("unknown method", "surl.test.Echo/Shout");
 return 0;
 
-async Task<string> CallWithCurlApi(string method)
+async Task<string> CallWithCurlApiAsync(string method)
 {
     var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{method}");
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);
@@ -71,7 +71,7 @@ async Task<string> CallWithCurlApi(string method)
     return await reader.ReadToEndAsync();
 }
 
-async Task ShowTheRefusal(string label, string method)
+async Task ShowTheRefusalAsync(string label, string method)
 {
     try
     {
@@ -85,7 +85,7 @@ async Task ShowTheRefusal(string label, string method)
 }
 
 // One call: HTTP/2 with prior knowledge, a POST of one length-prefixed message, and the status in the trailers.
-async Task<GrpcReply> CallByHand(string method, byte[] message)
+async Task<GrpcReply> CallByHandAsync(string method, byte[] message)
 {
     using var content = new ByteArrayContent(Frame(message))
     {

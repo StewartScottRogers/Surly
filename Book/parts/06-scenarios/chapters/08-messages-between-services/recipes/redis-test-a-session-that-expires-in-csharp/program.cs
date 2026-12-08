@@ -32,48 +32,48 @@ var appLogin = new CurlAuthenticationOptions { UserName = "app", Password = "s3c
 
 if (isStrict)
 {
-    Console.WriteLine($"app: {await AskTheAppOrDescribeRefusal("abc")}");
+    Console.WriteLine($"app: {await AskTheAppOrDescribeRefusalAsync("abc")}");
     return 0;
 }
 
 // A first Curl.Api request sets the engine up, which takes seconds; make it before the clock starts.
-await AskTheApp("warm-up");
+await AskTheAppAsync("warm-up");
 
 if (scenario == "solution")
 {
-    await TestTheSessionExpires();
+    await TestTheSessionExpiresAsync();
     return 0;
 }
 
-await TestTheSessionLifetimes();
+await TestTheSessionLifetimesAsync();
 return 0;
 
-async Task TestTheSessionExpires()
+async Task TestTheSessionExpiresAsync()
 {
     await server.Keys.SetAsync("session:abc", "alice", TimeSpan.FromSeconds(6));
-    Console.WriteLine($"at once: {await AskTheApp("abc")}");
-    string laterAnswer = await AskUntilLoggedOut("abc");
+    Console.WriteLine($"at once: {await AskTheAppAsync("abc")}");
+    string laterAnswer = await AskUntilLoggedOutAsync("abc");
     Console.WriteLine($"later: {laterAnswer}");
-    Console.WriteLine($"store: {await DescribeStoredKey("session:abc")}");
+    Console.WriteLine($"store: {await DescribeStoredKeyAsync("session:abc")}");
 }
 
-async Task TestTheSessionLifetimes()
+async Task TestTheSessionLifetimesAsync()
 {
     await server.Keys.SetAsync("session:def", "bob", TimeSpan.FromSeconds(60));
-    Console.WriteLine($"with EX 60: {await DescribeStoredKey("session:def")}");
+    Console.WriteLine($"with EX 60: {await DescribeStoredKeyAsync("session:def")}");
     await server.Keys.SetAsync("session:ghi", "carol", null);
-    Console.WriteLine($"with no expiry: {await DescribeStoredKey("session:ghi")}");
-    Console.WriteLine($"never seeded: {await AskTheApp("nobody")}");
+    Console.WriteLine($"with no expiry: {await DescribeStoredKeyAsync("session:ghi")}");
+    Console.WriteLine($"never seeded: {await AskTheAppAsync("nobody")}");
 }
 
 // Ask again once a second, at most fifteen times, until the app says logged out.
-async Task<string> AskUntilLoggedOut(string session)
+async Task<string> AskUntilLoggedOutAsync(string session)
 {
     string answer = "";
     for (int attempt = 0; attempt < 15 && !IsLoggedOut(answer); attempt++)
     {
         await Task.Delay(TimeSpan.FromSeconds(1));
-        answer = await AskTheApp(session);
+        answer = await AskTheAppAsync(session);
     }
 
     return answer;
@@ -84,11 +84,11 @@ static bool IsLoggedOut(string answer)
     return answer.StartsWith("logged out", StringComparison.Ordinal);
 }
 
-async Task<string> AskTheAppOrDescribeRefusal(string session)
+async Task<string> AskTheAppOrDescribeRefusalAsync(string session)
 {
     try
     {
-        return await AskTheApp(session);
+        return await AskTheAppAsync(session);
     }
     catch (CurlException refused)
     {
@@ -98,20 +98,20 @@ async Task<string> AskTheAppOrDescribeRefusal(string session)
 
 // The app: looks the session up with a GET over Redis; the body is the value and a line feed, and a lone line feed
 // for a missing or expired key. With a user, it shows the account page it fetches over HTTP.
-async Task<string> AskTheApp(string session)
+async Task<string> AskTheAppAsync(string session)
 {
-    string sessionLookup = await Fetch($"{redisUrl}GET/session:{session}");
+    string sessionLookup = await FetchAsync($"{redisUrl}GET/session:{session}");
     string user = sessionLookup.TrimEnd('\n');
     if (user.Length == 0)
     {
         return "logged out: sign in again";
     }
 
-    string accountPage = await Fetch($"{httpUrl}account.txt");
+    string accountPage = await FetchAsync($"{httpUrl}account.txt");
     return $"logged in as {user}: {accountPage.TrimEnd('\n')}";
 }
 
-async Task<string> Fetch(string url)
+async Task<string> FetchAsync(string url)
 {
     var request = new CurlRequest(HttpMethod.Get, url) { Authentication = appLogin };
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);
@@ -120,7 +120,7 @@ async Task<string> Fetch(string url)
 }
 
 // The store, read from the server's side: the key's value and how long it has left, or that it is gone.
-async Task<string> DescribeStoredKey(string key)
+async Task<string> DescribeStoredKeyAsync(string key)
 {
     SurlKeyContents contents;
     try

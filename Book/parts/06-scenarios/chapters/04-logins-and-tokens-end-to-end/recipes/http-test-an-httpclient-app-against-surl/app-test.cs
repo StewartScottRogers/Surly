@@ -48,7 +48,7 @@ var app = new OrdersApp(http);
 
 try
 {
-    await RunTheApp();
+    await RunTheAppAsync();
 }
 catch (HttpRequestException failed)
 {
@@ -59,7 +59,7 @@ catch (HttpRequestException failed)
 PrintRecordedLogins();
 return 0;
 
-async Task RunTheApp()
+async Task RunTheAppAsync()
 {
     if (mode == "credentials")
     {

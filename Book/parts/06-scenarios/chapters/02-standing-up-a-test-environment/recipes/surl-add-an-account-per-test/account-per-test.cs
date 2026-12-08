@@ -34,30 +34,30 @@ await using CurlClient client = CurlClient.Create();
 switch (scenario)
 {
     case "overlap":
-        await ShowTwoAccountsAtOnce();
+        await ShowTwoAccountsAtOnceAsync();
         return 1;
     case "imap":
-        await ShowAnAccountOverImap();
+        await ShowAnAccountOverImapAsync();
         return 1;
     case "leftover":
         ShowALeftoverAccount();
         return 1;
 }
 
-await RunTwoTestsInTurn();
-await ShowWhatIsLeftAfterwards();
+await RunTwoTestsInTurnAsync();
+await ShowWhatIsLeftAfterwardsAsync();
 return 0;
 
 // Two tests in turn, each wrapped the same way: an account before, the account and its files gone after.
-async Task RunTwoTestsInTurn()
+async Task RunTwoTestsInTurnAsync()
 {
     foreach (string testAccount in new[] { "test-1", "test-2" })
     {
         server.Accounts.Add(testAccount, $"{testAccount}-secret");
         try
         {
-            string uploadStatus = await Send(Put(testAccount, $"{testAccount}.txt"));
-            string readBackStatus = await Send(Get(testAccount, $"{testAccount}.txt"));
+            string uploadStatus = await SendAsync(Put(testAccount, $"{testAccount}.txt"));
+            string readBackStatus = await SendAsync(Get(testAccount, $"{testAccount}.txt"));
             Console.WriteLine($"{testAccount}: upload {uploadStatus}, read back {readBackStatus}");
         }
         finally
@@ -68,9 +68,9 @@ async Task RunTwoTestsInTurn()
     }
 }
 
-async Task ShowWhatIsLeftAfterwards()
+async Task ShowWhatIsLeftAfterwardsAsync()
 {
-    Console.WriteLine($"test-1 logs in afterwards: {await Send(Get("test-1", "test-1.txt"))}");
+    Console.WriteLine($"test-1 logs in afterwards: {await SendAsync(Get("test-1", "test-1.txt"))}");
 
     SurlFolderPage rootListing = await server.Files.ListAsync("/");
     Console.WriteLine($"files left: {rootListing.Entries.Count}");
@@ -82,25 +82,25 @@ async Task ShowWhatIsLeftAfterwards()
     Console.WriteLine($"accounts store: {string.Join(", ", accountChanges)}");
 }
 
-async Task ShowTwoAccountsAtOnce()
+async Task ShowTwoAccountsAtOnceAsync()
 {
     server.Accounts.Add("test-1", "test-1-secret");
     server.Accounts.Add("test-2", "test-2-secret");
-    await Send(Put("test-1", "test-1.txt"));
-    Console.WriteLine($"test-2 reads test-1.txt: {await Send(Get("test-2", "test-1.txt"))}");
+    await SendAsync(Put("test-1", "test-1.txt"));
+    Console.WriteLine($"test-2 reads test-1.txt: {await SendAsync(Get("test-2", "test-1.txt"))}");
 }
 
-async Task ShowAnAccountOverImap()
+async Task ShowAnAccountOverImapAsync()
 {
     server.Accounts.Add("test-1", "test-1-secret");
-    Console.WriteLine($"test-1 lists its IMAP mailboxes: {await Imap("test-1", "", client)}");
-    Console.WriteLine($"test-1 reads its INBOX: {await Imap("test-1", "INBOX?ALL", client)}");
+    Console.WriteLine($"test-1 lists its IMAP mailboxes: {await ImapAsync("test-1", "", client)}");
+    Console.WriteLine($"test-1 reads its INBOX: {await ImapAsync("test-1", "INBOX?ALL", client)}");
     server.Accounts.Remove("test-1");
 
     // The client's connection is still logged in as test-1 and keeps its login; a new one logs in afresh.
-    Console.WriteLine($"test-1 on its open connection after Remove: {await Imap("test-1", "", client)}");
+    Console.WriteLine($"test-1 on its open connection after Remove: {await ImapAsync("test-1", "", client)}");
     await using CurlClient freshClient = CurlClient.Create();
-    Console.WriteLine($"test-1 logs in afresh after Remove: {await Imap("test-1", "", freshClient)}");
+    Console.WriteLine($"test-1 logs in afresh after Remove: {await ImapAsync("test-1", "", freshClient)}");
 }
 
 void ShowALeftoverAccount()
@@ -142,7 +142,7 @@ static CurlAuthenticationOptions DigestLogin(string account)
     };
 }
 
-async Task<string> Send(CurlRequest request)
+async Task<string> SendAsync(CurlRequest request)
 {
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await using Stream body = response.Body;
@@ -151,7 +151,7 @@ async Task<string> Send(CurlRequest request)
 }
 
 // An IMAP request: "ok", or the CurlException code it threw.
-async Task<string> Imap(string account, string path, CurlClient imapClient)
+async Task<string> ImapAsync(string account, string path, CurlClient imapClient)
 {
     var request = new CurlRequest(HttpMethod.Get, $"{imapUrl}{path}")
     {

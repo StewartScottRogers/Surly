@@ -14,8 +14,8 @@ const string Token = "tok-abc123";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // With the argument "why" the mailboxes are ordinary ones, to show what protocols=http closes.
 bool shouldShowWhy = args.Length > 0 && args[0] == "why";
@@ -46,36 +46,36 @@ string imapUrl = boundUrls[3].GetString()!;
 
 if (shouldShowWhy)
 {
-    await ShowAPasswordLoginWithoutTheRestriction();
+    await ShowAPasswordLoginWithoutTheRestrictionAsync();
     return 0;
 }
 
 // The happy path: bob sends with the token, the agent waits for the delivery, ann reads.
-Console.WriteLine($"bob sends over smtps with the token: {await Send(smtpsUrl, TokenLogin("bob@example.com"))}");
-(long firstDelivery, string deliveredName) = await WaitForDelivery(0);
+Console.WriteLine($"bob sends over smtps with the token: {await SendAsync(smtpsUrl, TokenLogin("bob@example.com"))}");
+(long firstDelivery, string deliveredName) = await WaitForDeliveryAsync(0);
 Console.WriteLine($"delivered: {deliveredName}");
-Console.WriteLine($"ann reads over imaps with the token: {await Read(imapsUrl, TokenLogin("ann@example.com"))}");
+Console.WriteLine($"ann reads over imaps with the token: {await ReadAsync(imapsUrl, TokenLogin("ann@example.com"))}");
 
-await PrintHowTheMessageWasStored();
+await PrintHowTheMessageWasStoredAsync();
 
 // XOAUTH2 on request, then every way in that stays shut.
-Console.WriteLine($"bob sends with XOAUTH2: {await Send(smtpsUrl, [.. TokenLogin("bob@example.com"), "--login-options", "AUTH=XOAUTH2"])}");
-await WaitForDelivery(firstDelivery);
-Console.WriteLine($"bob's password over smtps: {FirstPart(await Send(smtpsUrl, ["-u", "bob@example.com:bobpass"]))}");
-Console.WriteLine($"ann's password over imaps: {await Read(imapsUrl, ["-u", "ann@example.com:annpass"])}");
-Console.WriteLine($"wrong token over smtps: {FirstPart(await Send(smtpsUrl, ["-u", "bob@example.com", "--oauth2-bearer", "wrong-token"]))}");
-Console.WriteLine($"token over plain smtp: {await Send(smtpUrl, TokenLogin("bob@example.com"))}");
-Console.WriteLine($"token over plain imap: {await Read(imapUrl, TokenLogin("ann@example.com"))}");
-Console.WriteLine($"token to a recipient outside the domain: {await Send(smtpsUrl, TokenLogin("bob@example.com"), "carol@elsewhere.org")}");
+Console.WriteLine($"bob sends with XOAUTH2: {await SendAsync(smtpsUrl, [.. TokenLogin("bob@example.com"), "--login-options", "AUTH=XOAUTH2"])}");
+await WaitForDeliveryAsync(firstDelivery);
+Console.WriteLine($"bob's password over smtps: {FirstPart(await SendAsync(smtpsUrl, ["-u", "bob@example.com:bobpass"]))}");
+Console.WriteLine($"ann's password over imaps: {await ReadAsync(imapsUrl, ["-u", "ann@example.com:annpass"])}");
+Console.WriteLine($"wrong token over smtps: {FirstPart(await SendAsync(smtpsUrl, ["-u", "bob@example.com", "--oauth2-bearer", "wrong-token"]))}");
+Console.WriteLine($"token over plain smtp: {await SendAsync(smtpUrl, TokenLogin("bob@example.com"))}");
+Console.WriteLine($"token over plain imap: {await ReadAsync(imapUrl, TokenLogin("ann@example.com"))}");
+Console.WriteLine($"token to a recipient outside the domain: {await SendAsync(smtpsUrl, TokenLogin("bob@example.com"), "carol@elsewhere.org")}");
 
 // What the server recorded: how many messages are in ann's INBOX, and every login it judged.
-await PrintAnnsInboxCount();
-await PrintJudgedLogins();
+await PrintAnnsInboxCountAsync();
+await PrintJudgedLoginsAsync();
 return 0;
 
-async Task ShowAPasswordLoginWithoutTheRestriction()
+async Task ShowAPasswordLoginWithoutTheRestrictionAsync()
 {
-    JsonElement listing = await Curl("--cacert", "server.pem", "-u", "ann@example.com:annpass", imapsUrl);
+    JsonElement listing = await CurlAsync("--cacert", "server.pem", "-u", "ann@example.com:annpass", imapsUrl);
     string mailboxList = StandardOutput(listing).Trim();
     Console.WriteLine($"ann's password over imaps, no protocols=http: curl exit {listing.GetProperty("exitCode")}, {mailboxList}");
 }
@@ -86,7 +86,7 @@ string[] TokenLogin(string user) => ["-u", user, "--oauth2-bearer", Token];
 string FirstPart(string outcome) => outcome.Split(':')[0];
 
 // What the server stored: the message as it holds it.
-async Task PrintHowTheMessageWasStored()
+async Task PrintHowTheMessageWasStoredAsync()
 {
     CallToolResult stored = await surl.CallToolAsync("read_message", new Dictionary<string, object?>
     {
@@ -101,7 +101,7 @@ async Task PrintHowTheMessageWasStored()
     Console.WriteLine($"stored with ESMTPSA, from bob: {wasSentWithALogin && isFromBob}");
 }
 
-async Task PrintAnnsInboxCount()
+async Task PrintAnnsInboxCountAsync()
 {
     CallToolResult listed = await surl.CallToolAsync("list_mailboxes", new Dictionary<string, object?>
     {
@@ -115,7 +115,7 @@ async Task PrintAnnsInboxCount()
     Console.WriteLine($"list_mailboxes: INBOX holds {inbox.GetProperty("message_count")} messages");
 }
 
-async Task PrintJudgedLogins()
+async Task PrintJudgedLoginsAsync()
 {
     CallToolResult recorded = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
@@ -133,9 +133,9 @@ async Task PrintJudgedLogins()
 }
 
 // A send of lunch.eml as bob, with the token or a password: the SMTP reply code, or curl's exit and error.
-async Task<string> Send(string url, string[] loginArguments, string recipient = "ann@example.com")
+async Task<string> SendAsync(string url, string[] loginArguments, string recipient = "ann@example.com")
 {
-    JsonElement result = await Curl([
+    JsonElement result = await CurlAsync([
         "--cacert", "server.pem", "--crlf", .. loginArguments,
         "--mail-from", "bob@example.com", "--mail-rcpt", recipient,
         "-T", "lunch.eml", "-w", "%{response_code}", url + "example.com"]);
@@ -150,9 +150,9 @@ async Task<string> Send(string url, string[] loginArguments, string recipient = 
 }
 
 // A read of ann's message 1, with the token or a password: its text, or curl's exit code.
-async Task<string> Read(string url, string[] loginArguments)
+async Task<string> ReadAsync(string url, string[] loginArguments)
 {
-    JsonElement result = await Curl(["--cacert", "server.pem", .. loginArguments, url + "INBOX;UID=1;SECTION=TEXT"]);
+    JsonElement result = await CurlAsync(["--cacert", "server.pem", .. loginArguments, url + "INBOX;UID=1;SECTION=TEXT"]);
     int curlExitCode = result.GetProperty("exitCode").GetInt32();
     if (curlExitCode != 0)
     {
@@ -163,7 +163,7 @@ async Task<string> Read(string url, string[] loginArguments)
 }
 
 // Waits, for at most ten seconds, for the first delivery after the given event; returns its sequence and name.
-async Task<(long Sequence, string Name)> WaitForDelivery(long afterSequence)
+async Task<(long Sequence, string Name)> WaitForDeliveryAsync(long afterSequence)
 {
     CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
     {
@@ -187,7 +187,7 @@ string StandardOutput(JsonElement curlResult)
 }
 
 // One curl run: the exit code, and the output when it worked. -sS keeps the progress meter out and the error message in.
-async Task<JsonElement> Curl(params string[] curlArguments)
+async Task<JsonElement> CurlAsync(params string[] curlArguments)
 {
     string[] quietArguments = ["-sS", .. curlArguments];
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = quietArguments });
@@ -195,7 +195,7 @@ async Task<JsonElement> Curl(params string[] curlArguments)
     return answer.RootElement.Clone();
 }
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {

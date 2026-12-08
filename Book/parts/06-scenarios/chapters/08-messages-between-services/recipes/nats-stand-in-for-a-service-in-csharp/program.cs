@@ -36,7 +36,7 @@ await client.SendAsync(warmUpRequest, CancellationToken.None);
 
 if (scenario == "none")
 {
-    Console.WriteLine($"app: {await AskForPrice()}");
+    Console.WriteLine($"app: {await AskForPriceAsync()}");
     return 0;
 }
 
@@ -47,13 +47,13 @@ using var standInConnection = new TcpClient();
 await standInConnection.ConnectAsync(natsUrl.Host, natsUrl.Port, standInLimit.Token);
 NetworkStream standInStream = standInConnection.GetStream();
 var standInReader = new StreamReader(standInStream, Encoding.ASCII);
-await SendFromStandIn("CONNECT {\"verbose\":false}\r\nSUB prices.get 1\r\nPING\r\n");
-await ReadUntilPong();
+await SendFromStandInAsync("CONNECT {\"verbose\":false}\r\nSUB prices.get 1\r\nPING\r\n");
+await ReadUntilPongAsync();
 
-Task<string> app = AskForPrice();
+Task<string> app = AskForPriceAsync();
 
 // The request arrives as MSG <subject> <sid> <reply subject> <bytes>, then the payload.
-string? requestLine = await ReadUntilRequestArrives();
+string? requestLine = await ReadUntilRequestArrivesAsync();
 string replySubject = requestLine!.Split(' ')[3];
 string whatTheAppAsked = (await standInReader.ReadLineAsync(standInLimit.Token))!;
 if (isSilentStandIn)
@@ -63,7 +63,7 @@ if (isSilentStandIn)
     return 0;
 }
 
-await SendFromStandIn($"PUB {replySubject} 10\r\nprice=9.99\r\n");
+await SendFromStandInAsync($"PUB {replySubject} 10\r\nprice=9.99\r\n");
 Console.WriteLine($"app got: {await app}");
 Console.WriteLine($"the app asked: {whatTheAppAsked}");
 Console.WriteLine($"reply subject: {replySubject}");
@@ -71,18 +71,18 @@ Console.WriteLine($"reply subject: {replySubject}");
 // The server's record: every byte each client sent, kept as it arrives. Look for both PUB lines, at most 5 s.
 string appRequestLine = $"PUB prices.get {replySubject} 6\r\n";
 string standInReplyLine = $"PUB {replySubject} 10\r\n";
-await WaitForServerRecordOfBoth(appRequestLine, standInReplyLine);
+await WaitForServerRecordOfBothAsync(appRequestLine, standInReplyLine);
 Console.WriteLine($"server record, the app's request: {CountExchangesHolding(appRequestLine)}");
 Console.WriteLine($"server record, the stand-in's reply: {CountExchangesHolding(standInReplyLine)}");
 return 0;
 
-Task SendFromStandIn(string text)
+Task SendFromStandInAsync(string text)
 {
     byte[] bytes = Encoding.ASCII.GetBytes(text);
     return standInStream.WriteAsync(bytes, standInLimit.Token).AsTask();
 }
 
-async Task ReadUntilPong()
+async Task ReadUntilPongAsync()
 {
     string? line;
     do
@@ -92,7 +92,7 @@ async Task ReadUntilPong()
     while (line is not "PONG");
 }
 
-async Task<string?> ReadUntilRequestArrives()
+async Task<string?> ReadUntilRequestArrivesAsync()
 {
     string? line = await standInReader.ReadLineAsync(standInLimit.Token);
     while (line is not null && !line.StartsWith("MSG prices.get ", StringComparison.Ordinal))
@@ -103,7 +103,7 @@ async Task<string?> ReadUntilRequestArrives()
     return line;
 }
 
-async Task WaitForServerRecordOfBoth(string firstLine, string secondLine)
+async Task WaitForServerRecordOfBothAsync(string firstLine, string secondLine)
 {
     Stopwatch waited = Stopwatch.StartNew();
     while (IsMissingFromServerRecord(firstLine, secondLine) && waited.Elapsed.TotalSeconds < 5)
@@ -126,7 +126,7 @@ int CountExchangesHolding(string text)
 
 // The app: a POST to nats://host:port/prices.get?request publishes the body with a reply subject of its own and
 // answers with the first reply.
-async Task<string> AskForPrice()
+async Task<string> AskForPriceAsync()
 {
     var priceRequest = new CurlRequest(HttpMethod.Post, $"{natsUrl}prices.get?request") { Body = "sku=A1"u8.ToArray() };
     try

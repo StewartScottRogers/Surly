@@ -16,11 +16,11 @@ string mode = args.Length > 0 ? args[0] : "all";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // The environment: four listeners on free ports over one store.
-(string environmentId, string[] environmentUrls) = await Start(
+(string environmentId, string[] environmentUrls) = await StartAsync(
     ["http://127.0.0.1:0", "ftp://127.0.0.1:0", "smtp://127.0.0.1:0", "imap://127.0.0.1:0"],
     ["--mail-domain", "example.com", "--mailbox", "app@example.com:secret"]);
 string httpUrl = environmentUrls[0];
@@ -29,21 +29,21 @@ string imapUrl = environmentUrls[3];
 
 if (mode == "hung")
 {
-    string hungUrl = await StartHungListener();
-    return await Smoke(httpUrl, hungUrl, imapUrl);
+    string hungUrl = await StartHungListenerAsync();
+    return await SmokeAsync(httpUrl, hungUrl, imapUrl);
 }
 
 if (mode == "gone")
 {
-    string goneUrl = await UrlOfAStoppedServer();
-    return await Smoke(goneUrl, ftpUrl);
+    string goneUrl = await UrlOfAStoppedServerAsync();
+    return await SmokeAsync(goneUrl, ftpUrl);
 }
 
-int smokeExitCode = await Smoke(environmentUrls);
-await PrintTheExchangesSurlStarted();
+int smokeExitCode = await SmokeAsync(environmentUrls);
+await PrintTheExchangesSurlStartedAsync();
 return smokeExitCode;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -55,22 +55,22 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // An SMTP listener that holds every connection for a minute before it says anything.
-async Task<string> StartHungListener()
+async Task<string> StartHungListenerAsync()
 {
-    (_, string[] hungUrls) = await Start(["smtp://127.0.0.1:0"], ["--fault", "delay;ms=60000"]);
+    (_, string[] hungUrls) = await StartAsync(["smtp://127.0.0.1:0"], ["--fault", "delay;ms=60000"]);
     return hungUrls[0];
 }
 
 // A server that was started and stopped: nothing listens at its URL any more.
-async Task<string> UrlOfAStoppedServer()
+async Task<string> UrlOfAStoppedServerAsync()
 {
-    (string stoppedId, string[] goneUrls) = await Start(["http://127.0.0.1:0"], []);
+    (string stoppedId, string[] goneUrls) = await StartAsync(["http://127.0.0.1:0"], []);
     await surl.CallToolAsync("stop_server", new Dictionary<string, object?> { ["server_id"] = stoppedId });
     return goneUrls[0];
 }
 
 // What the server saw: the scheme of each exchange it started.
-async Task PrintTheExchangesSurlStarted()
+async Task PrintTheExchangesSurlStartedAsync()
 {
     CallToolResult recorded = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
@@ -85,7 +85,7 @@ async Task PrintTheExchangesSurlStarted()
 }
 
 // start_server on these listen URLs with these surl options; answers its ID and bound URLs.
-async Task<(string ServerId, string[] BoundUrls)> Start(string[] listenUrls, string[] surlOptions)
+async Task<(string ServerId, string[] BoundUrls)> StartAsync(string[] listenUrls, string[] surlOptions)
 {
     CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
     {
@@ -105,12 +105,12 @@ async Task<(string ServerId, string[] BoundUrls)> Start(string[] listenUrls, str
 // One quick request to each URL in turn through the curl tool, in its own protocol: a GET over
 // HTTP, a NOOP over the others. A listener passes if it answers at all, a refusal included. The
 // first that does not answer within 3 seconds ends the check with curl's exit code.
-async Task<int> Smoke(params string[] targetUrls)
+async Task<int> SmokeAsync(params string[] targetUrls)
 {
     foreach (string url in targetUrls)
     {
         string scheme = url[..url.IndexOf(':')];
-        (int exitCode, string replyCode) = await AskOnce(url, scheme);
+        (int exitCode, string replyCode) = await AskOnceAsync(url, scheme);
         bool hasNotAnswered = exitCode != 0 && replyCode == "000";
         if (hasNotAnswered)
         {
@@ -124,7 +124,7 @@ async Task<int> Smoke(params string[] targetUrls)
     return 0;
 }
 
-async Task<(int ExitCode, string ReplyCode)> AskOnce(string url, string scheme)
+async Task<(int ExitCode, string ReplyCode)> AskOnceAsync(string url, string scheme)
 {
     string[] request = scheme == "http" ? [] : ["-X", "NOOP"];
     string[] curlArguments = ["-s", "-m", "3", "-o", "smoke.out", "-w", "%{response_code}", .. request, url];

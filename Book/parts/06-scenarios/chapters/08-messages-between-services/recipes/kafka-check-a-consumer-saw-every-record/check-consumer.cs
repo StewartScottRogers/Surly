@@ -19,8 +19,8 @@ string scenario = args.Length > 0 ? args[0] : "solution";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string here = Directory.GetCurrentDirectory();
-await using McpClient surlHost = await StartHost("surl-mcp", "SURL_MCP_ROOT", here);
-await using McpClient curlHost = await StartHost("curl-mcp", "CURL_MCP_ROOT", here);
+await using McpClient surlHost = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", here);
+await using McpClient curlHost = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", here);
 
 // surl-mcp: a Kafka broker that takes anonymous clients, for a test.
 CallToolResult started = await surlHost.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -37,13 +37,13 @@ string ordersUrl = brokerUrl + "orders";
 // A Kafka produce is acknowledged by the broker before it returns, so the log holds each record at once.
 foreach (string value in new[] { "evt-1", "evt-2", "evt-3" })
 {
-    await PublishThroughSurl(value);
+    await PublishThroughSurlAsync(value);
 }
 
 int lastNumberBeforeConsumer = scenario == "late" ? 4 : 6;
 for (int number = 4; number <= lastNumberBeforeConsumer; number++)
 {
-    await ProduceThroughCurl($"evt-{number}");
+    await ProduceThroughCurlAsync($"evt-{number}");
 }
 
 switch (scenario)
@@ -51,24 +51,24 @@ switch (scenario)
     case "solution":
     case "skipped":
     case "late":
-        return await CheckTheConsumerSawEveryRecord();
+        return await CheckTheConsumerSawEveryRecordAsync();
     case "pages":
-        await PrintTheLogInPages();
+        await PrintTheLogInPagesAsync();
         break;
     case "kept":
-        await PrintTheLogAroundTheConsumer();
+        await PrintTheLogAroundTheConsumerAsync();
         break;
     case "past-the-end":
-        await Show("orders", 9);
+        await ShowAsync("orders", 9);
         break;
     case "no-topic":
-        await Show("refunds", 0);
+        await ShowAsync("refunds", 0);
         break;
 }
 
 return 0;
 
-Task PublishThroughSurl(string value) =>
+Task PublishThroughSurlAsync(string value) =>
     surlHost.CallToolAsync("publish_message", new Dictionary<string, object?>
     {
         ["server_id"] = serverId,
@@ -76,21 +76,21 @@ Task PublishThroughSurl(string value) =>
         ["payload"] = value,
     }).AsTask();
 
-Task ProduceThroughCurl(string value) => Curl("-sS", "-d", value, ordersUrl);
+Task ProduceThroughCurlAsync(string value) => CurlAsync("-sS", "-d", value, ordersUrl);
 
-async Task<int> CheckTheConsumerSawEveryRecord()
+async Task<int> CheckTheConsumerSawEveryRecordAsync()
 {
     // What the consumer reports is what the curl tool consumes: each value, a newline after each.
     int startOffset = scenario == "skipped" ? 2 : 0;
-    string[] reported = await Consume(startOffset);
+    string[] reported = await ConsumeAsync(startOffset);
     Console.WriteLine($"consumer reported: {string.Join(", ", reported)}");
     if (scenario == "late")
     {
-        await ProduceThroughCurl("evt-5");
-        await ProduceThroughCurl("evt-6");
+        await ProduceThroughCurlAsync("evt-5");
+        await ProduceThroughCurlAsync("evt-6");
     }
 
-    List<LogRecord> log = await ReadAll();
+    List<LogRecord> log = await ReadAllAsync();
     string[] missed = [.. log
         .Where(record => !reported.Contains(record.Text))
         .Select(record => $"offset {record.Offset} {record.Text}")];
@@ -107,13 +107,13 @@ async Task<int> CheckTheConsumerSawEveryRecord()
     return 0;
 }
 
-async Task PrintTheLogInPages()
+async Task PrintTheLogInPagesAsync()
 {
     long nextOffset = 0;
     bool hasMore = true;
     while (hasMore)
     {
-        JsonElement page = await ReadLog(nextOffset, limit: 3);
+        JsonElement page = await ReadLogAsync(nextOffset, limit: 3);
         string texts = string.Join(", ", RecordsOn(page).Select(record => record.Text));
         long pageNextOffset = page.GetProperty("next_offset").GetInt64();
         bool pageHasMore = page.GetProperty("has_more").GetBoolean();
@@ -123,18 +123,18 @@ async Task PrintTheLogInPages()
     }
 }
 
-async Task PrintTheLogAroundTheConsumer()
+async Task PrintTheLogAroundTheConsumerAsync()
 {
-    List<LogRecord> before = await ReadAll();
+    List<LogRecord> before = await ReadAllAsync();
     Console.WriteLine($"before the consumer: {before.Count} records");
-    string[] reported = await Consume(0);
+    string[] reported = await ConsumeAsync(0);
     Console.WriteLine($"the consumer reported: {reported.Length} records");
-    List<LogRecord> after = await ReadAll();
+    List<LogRecord> after = await ReadAllAsync();
     Console.WriteLine($"after the consumer: {after.Count} records");
 }
 
 // The curl tool runs curl with the arguments given, as the console would; its answer is text, as JSON.
-async Task<string> Curl(params string[] arguments)
+async Task<string> CurlAsync(params string[] arguments)
 {
     CallToolResult result = await curlHost.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = arguments });
     using JsonDocument answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);
@@ -142,14 +142,14 @@ async Task<string> Curl(params string[] arguments)
 }
 
 // A consume from an offset writes each value and a newline, to the end of the log.
-async Task<string[]> Consume(int offset)
+async Task<string[]> ConsumeAsync(int offset)
 {
-    string output = await Curl("-sS", $"{ordersUrl}?offset={offset}");
+    string output = await CurlAsync("-sS", $"{ordersUrl}?offset={offset}");
     return output.Split('\n', StringSplitOptions.RemoveEmptyEntries);
 }
 
 // read_log is the broker's own view of the topic: offsets and text, a page at a time.
-async Task<JsonElement> ReadLog(long fromOffset, int limit)
+async Task<JsonElement> ReadLogAsync(long fromOffset, int limit)
 {
     CallToolResult result = await surlHost.CallToolAsync("read_log", new Dictionary<string, object?>
     {
@@ -162,14 +162,14 @@ async Task<JsonElement> ReadLog(long fromOffset, int limit)
 }
 
 // The whole log: pages are followed with next_offset until has_more is false.
-async Task<List<LogRecord>> ReadAll()
+async Task<List<LogRecord>> ReadAllAsync()
 {
     var records = new List<LogRecord>();
     long nextOffset = 0;
     bool hasMore = true;
     while (hasMore)
     {
-        JsonElement page = await ReadLog(nextOffset, limit: 100);
+        JsonElement page = await ReadLogAsync(nextOffset, limit: 100);
         records.AddRange(RecordsOn(page));
         nextOffset = page.GetProperty("next_offset").GetInt64();
         hasMore = page.GetProperty("has_more").GetBoolean();
@@ -179,7 +179,7 @@ async Task<List<LogRecord>> ReadAll()
 }
 
 // A read the broker refuses is a tool error whose text names the log.
-async Task Show(string topic, long fromOffset)
+async Task ShowAsync(string topic, long fromOffset)
 {
     CallToolResult result = await surlHost.CallToolAsync("read_log", new Dictionary<string, object?>
     {
@@ -197,7 +197,7 @@ static IEnumerable<LogRecord> RecordsOn(JsonElement page) =>
         .EnumerateArray()
         .Select(record => new LogRecord(record.GetProperty("offset").GetInt64(), record.GetProperty("text").GetString()!));
 
-static async Task<McpClient> StartHost(string command, string rootVariable, string root)
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string root)
 {
     var options = new StdioClientTransportOptions
     {

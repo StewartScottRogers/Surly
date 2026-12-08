@@ -49,9 +49,9 @@ try
     Console.WriteLine($"SMTP_URL={smtpUrl}");
 
     string password = mode == "wrong-password" ? "wrong" : "secret";
-    runExitCode = await RunTests(httpUrl, smtpUrl, password);
+    runExitCode = await RunTestsAsync(httpUrl, smtpUrl, password);
 
-    SurlMessagePage inbox = await ReadInbox(server, shouldWaitForDelivery: runExitCode == 0);
+    SurlMessagePage inbox = await ReadInboxAsync(server, shouldWaitForDelivery: runExitCode == 0);
     Console.WriteLine($"server stored {inbox.Messages.Count} message(s)");
 }
 finally
@@ -69,7 +69,7 @@ return runExitCode;
 
 // What the server recorded: the messages in the mailbox the tests mailed. Delivery follows the
 // accepted send a moment later, so after a passing run read again until the message is in, for up to 10 s.
-static async Task<SurlMessagePage> ReadInbox(SurlServer server, bool shouldWaitForDelivery)
+static async Task<SurlMessagePage> ReadInboxAsync(SurlServer server, bool shouldWaitForDelivery)
 {
     SurlMessagePage inbox = await server.Mail.ListMessagesAsync("app@example.com", "INBOX");
     var waited = Stopwatch.StartNew();
@@ -83,13 +83,13 @@ static async Task<SurlMessagePage> ReadInbox(SurlServer server, bool shouldWaitF
 }
 
 // The tests: fetch the greeting over HTTP, mail it over SMTP. Returns 0, or curl's exit code.
-static async Task<int> RunTests(Uri httpUrl, Uri smtpUrl, string password)
+static async Task<int> RunTestsAsync(Uri httpUrl, Uri smtpUrl, string password)
 {
     await using CurlClient client = CurlClient.Create();
     try
     {
-        string greeting = await FetchGreeting(client, httpUrl);
-        int smtpStatus = await MailGreeting(client, smtpUrl, password, greeting);
+        string greeting = await FetchGreetingAsync(client, httpUrl);
+        int smtpStatus = await MailGreetingAsync(client, smtpUrl, password, greeting);
         Console.WriteLine($"mailed: {greeting} (SMTP {smtpStatus})");
         return 0;
     }
@@ -100,7 +100,7 @@ static async Task<int> RunTests(Uri httpUrl, Uri smtpUrl, string password)
     }
 }
 
-static async Task<string> FetchGreeting(CurlClient client, Uri httpUrl)
+static async Task<string> FetchGreetingAsync(CurlClient client, Uri httpUrl)
 {
     CurlResponse page = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{httpUrl}greeting.txt"), CancellationToken.None);
     await using Stream body = page.Body;
@@ -108,7 +108,7 @@ static async Task<string> FetchGreeting(CurlClient client, Uri httpUrl)
     return pageText.TrimEnd();
 }
 
-static async Task<int> MailGreeting(CurlClient client, Uri smtpUrl, string password, string greeting)
+static async Task<int> MailGreetingAsync(CurlClient client, Uri smtpUrl, string password, string greeting)
 {
     byte[] message = Encoding.UTF8.GetBytes($"Subject: Greeting\r\n\r\n{greeting}\r\n");
     var mail = new CurlRequest(HttpMethod.Put, $"{smtpUrl}example.com")

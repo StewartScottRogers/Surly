@@ -39,7 +39,7 @@ string destination = chosenCase switch
     "queue" => "queue/orders/created",
     _ => "topic/orders/created",
 };
-List<string>? received = await Join(destination, NewServiceTopic);
+List<string>? received = await JoinAsync(destination, NewServiceTopic);
 if (received is null)
 {
     Console.WriteLine($"nothing crossed from /{destination} to {NewServiceTopic}");
@@ -52,10 +52,10 @@ switch (chosenCase)
         PrintLines(received);
         break;
     case "kept":
-        await PrintRetainedMessage();
+        await PrintRetainedMessageAsync();
         break;
     case "stomp-retained":
-        await PrintWhatAStompSubscriberIsSent();
+        await PrintWhatAStompSubscriberIsSentAsync();
         break;
     default:
         PrintOrders(received);
@@ -77,7 +77,7 @@ void PrintOrders(IEnumerable<string> lines)
 
 // The broker's own record: the topic's retained message, read from the store without a client. The new
 // service has it already, but the store may trail it a moment, so look for at most ten seconds.
-async Task PrintRetainedMessage()
+async Task PrintRetainedMessageAsync()
 {
     SurlRetainedMessage? kept = null;
     Stopwatch waited = Stopwatch.StartNew();
@@ -98,7 +98,7 @@ async Task PrintRetainedMessage()
 }
 
 // A STOMP subscriber to the same topic. Nothing comes, so the test stops waiting after 3 s.
-async Task PrintWhatAStompSubscriberIsSent()
+async Task PrintWhatAStompSubscriberIsSentAsync()
 {
     using var bytes = new MemoryStream();
     using var ceiling = new CancellationTokenSource(TimeSpan.FromSeconds(3));
@@ -119,21 +119,21 @@ async Task PrintWhatAStompSubscriberIsSent()
 // The test: starts the new service, has the old one send ping until the new one has it (ten tries a second apart at
 // most), then two orders, and waits, ten seconds at most, for the second. Answers every line the new service
 // received, or null if nothing crossed.
-async Task<List<string>?> Join(string from, string topic)
+async Task<List<string>?> JoinAsync(string from, string topic)
 {
     var lines = new List<string>();
     using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-    Task service = RunNewService(topic, lines, stop.Token);
+    Task service = RunNewServiceAsync(topic, lines, stop.Token);
 
-    bool hasJoined = await SendPingsUntilReceived(from, lines);
+    bool hasJoined = await SendPingsUntilReceivedAsync(from, lines);
     if (hasJoined)
     {
-        await Send(from, "order 1001\n");
-        await Send(from, LastOrder);
-        await WaitFor(() => HasReceived(lines, "order 1002"), TimeSpan.FromSeconds(10));
+        await SendAsync(from, "order 1001\n");
+        await SendAsync(from, LastOrder);
+        await WaitForAsync(() => HasReceived(lines, "order 1002"), TimeSpan.FromSeconds(10));
     }
 
-    await StopNewService(service, stop);
+    await StopNewServiceAsync(service, stop);
 
     lock (lines)
     {
@@ -142,7 +142,7 @@ async Task<List<string>?> Join(string from, string topic)
 }
 
 // The new service: an MQTT 5 subscriber stays subscribed, and its body is each message as it arrives.
-Task RunNewService(string topic, List<string> lines, CancellationToken stopToken)
+Task RunNewServiceAsync(string topic, List<string> lines, CancellationToken stopToken)
 {
     return Task.Run(async () =>
     {
@@ -160,7 +160,7 @@ Task RunNewService(string topic, List<string> lines, CancellationToken stopToken
     });
 }
 
-async Task StopNewService(Task service, CancellationTokenSource stop)
+async Task StopNewServiceAsync(Task service, CancellationTokenSource stop)
 {
     stop.Cancel();
     try
@@ -172,12 +172,12 @@ async Task StopNewService(Task service, CancellationTokenSource stop)
     }
 }
 
-async Task<bool> SendPingsUntilReceived(string from, List<string> lines)
+async Task<bool> SendPingsUntilReceivedAsync(string from, List<string> lines)
 {
     for (int attempt = 0; attempt < 10; attempt++)
     {
-        await Send(from, "ping\n");
-        bool hasPing = await WaitFor(() => HasReceived(lines, "ping"), TimeSpan.FromSeconds(1));
+        await SendAsync(from, "ping\n");
+        bool hasPing = await WaitForAsync(() => HasReceived(lines, "ping"), TimeSpan.FromSeconds(1));
         if (hasPing)
         {
             return true;
@@ -196,7 +196,7 @@ bool HasReceived(List<string> lines, string line)
 }
 
 // Checks every 50 ms until the condition holds or the limit passes; answers whether it held.
-async Task<bool> WaitFor(Func<bool> condition, TimeSpan limit)
+async Task<bool> WaitForAsync(Func<bool> condition, TimeSpan limit)
 {
     Stopwatch waited = Stopwatch.StartNew();
     while (waited.Elapsed < limit)
@@ -213,7 +213,7 @@ async Task<bool> WaitFor(Func<bool> condition, TimeSpan limit)
 }
 
 // The old service: a STOMP send is a POST of the message to the destination.
-async Task Send(string to, string message)
+async Task SendAsync(string to, string message)
 {
     var request = new CurlRequest(HttpMethod.Post, stomp + to)
     {

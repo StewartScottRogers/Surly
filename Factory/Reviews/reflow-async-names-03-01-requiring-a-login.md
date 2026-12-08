@@ -1,0 +1,10 @@
+<!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
+# Reflow review: reflow-async-names-03-01-requiring-a-login
+
+Verdict: accept
+
+1. All six recipes, every `.cs` file: the change only renames local functions. Each one that returns `Task` or `Task<T>` now ends in `Async` (`StartHostAsync`, `ShowLoginAttemptAsync`, `FetchWithHeadersAsync`, `AddLockOutRuleAsync`, `LockOutAndLiftAsync`, `ShowEventsAsync`, `StatusAsync`, `DescribeRuleAsync`, `EventsAsync`, `FetchAsync`, `CurlAsync`, `ShowUnsignedRequestAsync`, `ShowPasswordLoginsAsync`, `ShowLoginEventsAsync`, `ShowWrongSecretWithOtherLoginsOfferedAsync`, `ShowSignedFetchAsync`, `SendAndReadAsync`, `SendAsync`), and every call site was updated. The synchronous functions (`BuildRequest`, `ShowRule`, `Signed`, `StatusLine`, `Challenges`) kept their names, as they should. No string literal, argument, tool name, branch or `Console` call changed, so what each program does and prints is unchanged and recipe.yml's expectations still hold.
+2. http-accept-basic-only-over-https-in-csharp, recipe.adoc: the one prose mention, `ShowLoginAttempt`, was correctly updated to `ShowLoginAttemptAsync`. None of the other five recipe.adoc files names a renamed function; none of them still uses an old name.
+3. All six recipes: the `#:package` lines (ModelContextProtocol.Core@2.4.0, Surly.Surl.Api@0.1.18, Surly.Curl.Api@0.4.0-preview.15) are untouched. Surl, Curl and MCP API names (`CallToolAsync`, `client.SendAsync`, `CurlRequest`, `CurlAuthenticationOptions`, `FindEvents`, `Faults.List`/`Remove`) are untouched. None of the recipes has tests, so MSTest does not come into it. mcp.json, run.ps1 and run.sh have no content changes, only CRLF warnings.
+4. http-sign-requests-with-aws-sigv4-in-csharp, sign.cs: the local `SendAsync(path, login)` now has the same name as the `client.SendAsync(request, token)` it calls inside `SendAndReadAsync`. This compiles and is unambiguous, because one is a member call and the other a local call. A reader might pause over it, but it follows the naming rule, so no change was made.
+5. Fixes made by this review: none.

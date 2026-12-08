@@ -54,8 +54,8 @@ using IDisposable watching = server.OnEvent(
 await using CurlClient client = CurlClient.Create();
 
 bool wasDelivered = scenario == "twice"
-    ? await SendOnceWithoutRetryThenWithOne()
-    : await Send("send", 1);
+    ? await SendOnceWithoutRetryThenWithOneAsync()
+    : await SendAsync("send", 1);
 if (!wasDelivered)
 {
     Console.WriteLine("no delivery within 10 s");
@@ -63,7 +63,7 @@ if (!wasDelivered)
 }
 
 // The test: what the store holds, and what the server's log says, read with no client.
-Console.WriteLine($"ann@example.com holds {await CountMessagesAnnHolds()}");
+Console.WriteLine($"ann@example.com holds {await CountMessagesAnnHoldsAsync()}");
 if (scenario == "log")
 {
     PrintLoggedConnectionsAndStores();
@@ -71,15 +71,15 @@ if (scenario == "log")
 
 return 0;
 
-async Task<bool> SendOnceWithoutRetryThenWithOne()
+async Task<bool> SendOnceWithoutRetryThenWithOneAsync()
 {
-    await Send("first send", 0);
-    Console.WriteLine($"ann@example.com holds {await CountMessagesAnnHolds()}");
-    return await Send("second send", 1);
+    await SendAsync("first send", 0);
+    Console.WriteLine($"ann@example.com holds {await CountMessagesAnnHoldsAsync()}");
+    return await SendAsync("second send", 1);
 }
 
 // The app's sender: up to 1 + retries tries, each on a new connection, the next one after any error, one second later.
-async Task<bool> Send(string label, int retries)
+async Task<bool> SendAsync(string label, int retries)
 {
     for (int attempt = 1; attempt <= 1 + retries; attempt++)
     {
@@ -119,7 +119,7 @@ void PrintLoggedConnectionsAndStores()
 }
 
 // How many messages ann's INBOX holds, read from the store.
-async Task<int> CountMessagesAnnHolds()
+async Task<int> CountMessagesAnnHoldsAsync()
 {
     SurlMessagePage inbox = await server.Mail.ListMessagesAsync("ann@example.com", "INBOX");
     return inbox.Messages.Count;

@@ -33,59 +33,55 @@ File.WriteAllText("site/c.csv", "region,total\neast,700\n");
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string thisFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
-(string serverId, int port) = await StartTheBucket();
+(string serverId, int port) = await StartTheBucketAsync();
 string secret = scenario == "wrong-secret" ? "wrong" : "s3cret";
 
 switch (scenario)
 {
-    case "events-debug":
-        await Sync();
-        Console.WriteLine((await StoreChangedEvents()).GetRawText());
-        break;
     case "one-put-per-file":
-        await Sync();
-        Console.WriteLine($"puts so far: {await CountStoredPuts()}");
+        await SyncAsync();
+        Console.WriteLine($"puts so far: {await CountStoredPutsAsync()}");
         break;
     case "listing-with-sizes":
-        await ShowTheListingWithSizes();
+        await ShowTheListingWithSizesAsync();
         break;
     case "resync-one-file" or "one-more-put":
-        await ResyncAfterOneFileChanges();
+        await ResyncAfterOneFileChangesAsync();
         break;
     case "listing-proves-it":
-        await CompareTheListingBeforeAndAfter();
+        await CompareTheListingBeforeAndAfterAsync();
         break;
     case "changed-file-reads-back":
-        await Sync();
+        await SyncAsync();
         ChangeOneFile();
-        await Sync();
-        CurlCall changed = await Curl(["s3://reports/b.csv"]);
+        await SyncAsync();
+        CurlCall changed = await CurlAsync(["s3://reports/b.csv"]);
         Console.Write(changed.Text);
         break;
     case "nothing-changed":
-        await SyncTwiceWithNoChange();
+        await SyncTwiceWithNoChangeAsync();
         break;
     case "wrong-secret" or "uploads-off":
-        Console.WriteLine($"put a.csv: {DescribeRefusal(await Put("a.csv"))}");
+        Console.WriteLine($"put a.csv: {DescribeRefusal(await PutAsync("a.csv"))}");
         break;
     case "nothing-arrived":
-        Console.WriteLine($"put a.csv: {DescribeRefusal(await Put("a.csv"))}");
-        Console.WriteLine($"get a.csv: {DescribeRefusal(await Curl(["s3://reports/a.csv"]))}");
+        Console.WriteLine($"put a.csv: {DescribeRefusal(await PutAsync("a.csv"))}");
+        Console.WriteLine($"get a.csv: {DescribeRefusal(await CurlAsync(["s3://reports/a.csv"]))}");
         break;
     case "listing-off":
-        Console.WriteLine($"list: {DescribeRefusal(await Curl(["s3://reports/"]))}");
+        Console.WriteLine($"list: {DescribeRefusal(await CurlAsync(["s3://reports/"]))}");
         break;
     default:
-        await SyncAndCompareTheStoreWithTheFolder();
+        await SyncAndCompareTheStoreWithTheFolderAsync();
         break;
 }
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -97,7 +93,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // surl-mcp: the bucket, in memory, with an object that was there before the sync.
-async Task<(string ServerId, int Port)> StartTheBucket()
+async Task<(string ServerId, int Port)> StartTheBucketAsync()
 {
     bool areUploadsOff = scenario is "uploads-off" or "nothing-arrived";
     var serverArguments = new List<string>
@@ -132,10 +128,10 @@ void ChangeOneFile() => File.WriteAllText("site/b.csv", "region,total\nsouth,195
 
 IEnumerable<string> FilesToSync() => Directory.GetFiles("site").Order(StringComparer.Ordinal);
 
-async Task SyncAndCompareTheStoreWithTheFolder()
+async Task SyncAndCompareTheStoreWithTheFolderAsync()
 {
-    Console.WriteLine($"synced: {string.Join(" ", await Sync())}");
-    Console.WriteLine($"listing: {await ListNames()}");
+    Console.WriteLine($"synced: {string.Join(" ", await SyncAsync())}");
+    Console.WriteLine($"listing: {await ListNamesAsync()}");
     // The store, read with surl-mcp's read_file, with no S3 in between.
     foreach (string file in FilesToSync())
     {
@@ -151,36 +147,36 @@ async Task SyncAndCompareTheStoreWithTheFolder()
     }
 }
 
-async Task ShowTheListingWithSizes()
+async Task ShowTheListingWithSizesAsync()
 {
-    await Sync();
-    foreach ((string key, ListedObject listed) in await ListSizesAndETags())
+    await SyncAsync();
+    foreach ((string key, ListedObject listed) in await ListSizesAndETagsAsync())
     {
         Console.WriteLine($"{key} {listed.Size} {listed.ETag}");
     }
 }
 
-async Task ResyncAfterOneFileChanges()
+async Task ResyncAfterOneFileChangesAsync()
 {
-    await Sync();
+    await SyncAsync();
     ChangeOneFile();
-    Console.WriteLine($"changed: {string.Join(" ", await Sync())}");
+    Console.WriteLine($"changed: {string.Join(" ", await SyncAsync())}");
     if (scenario == "one-more-put")
     {
-        Console.WriteLine($"puts so far: {await CountStoredPuts()}");
+        Console.WriteLine($"puts so far: {await CountStoredPutsAsync()}");
         return;
     }
 
-    Console.WriteLine($"listing: {await ListNames()}");
+    Console.WriteLine($"listing: {await ListNamesAsync()}");
 }
 
-async Task CompareTheListingBeforeAndAfter()
+async Task CompareTheListingBeforeAndAfterAsync()
 {
-    await Sync();
-    Dictionary<string, ListedObject> before = await ListSizesAndETags();
+    await SyncAsync();
+    Dictionary<string, ListedObject> before = await ListSizesAndETagsAsync();
     ChangeOneFile();
-    await Sync();
-    foreach ((string key, ListedObject after) in await ListSizesAndETags())
+    await SyncAsync();
+    foreach ((string key, ListedObject after) in await ListSizesAndETagsAsync())
     {
         ListedObject earlier = before[key];
         bool isUnchanged = earlier.ETag == after.ETag;
@@ -191,19 +187,19 @@ async Task CompareTheListingBeforeAndAfter()
     }
 }
 
-async Task SyncTwiceWithNoChange()
+async Task SyncTwiceWithNoChangeAsync()
 {
-    await Sync();
-    List<string> putAgain = await Sync();
+    await SyncAsync();
+    List<string> putAgain = await SyncAsync();
     string secondSync = putAgain.Count > 0 ? string.Join(" ", putAgain) : "nothing";
     Console.WriteLine($"second sync put: {secondSync}");
-    Console.WriteLine($"puts so far: {await CountStoredPuts()}");
+    Console.WriteLine($"puts so far: {await CountStoredPutsAsync()}");
 }
 
 // A sync: put each file of site/ whose MD5 is not the ETag of the object of that name. Returns what it put.
-async Task<List<string>> Sync()
+async Task<List<string>> SyncAsync()
 {
-    Dictionary<string, ListedObject> inTheBucket = await ListSizesAndETags();
+    Dictionary<string, ListedObject> inTheBucket = await ListSizesAndETagsAsync();
     var namesPut = new List<string>();
     foreach (string file in FilesToSync())
     {
@@ -215,7 +211,7 @@ async Task<List<string>> Sync()
             continue;
         }
 
-        await Put(name);
+        await PutAsync(name);
         namesPut.Add(name);
     }
 
@@ -223,21 +219,21 @@ async Task<List<string>> Sync()
 }
 
 // A put of one file of site/ through s3://, in one curl-mcp call.
-Task<CurlCall> Put(string name) => Curl(["-T", $"site/{name}", $"s3://reports/{name}"]);
+Task<CurlCall> PutAsync(string name) => CurlAsync(["-T", $"site/{name}", $"s3://reports/{name}"]);
 
 // The bucket's names, from the s3:// listing: one a line.
-async Task<string> ListNames()
+async Task<string> ListNamesAsync()
 {
-    CurlCall listing = await Curl(["s3://reports/"]);
+    CurlCall listing = await CurlAsync(["s3://reports/"]);
     string[] names = listing.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries);
     return string.Join(" ", names);
 }
 
 // The size and ETag of each key, from ListObjectsV2 signed with AWS Signature Version 4 over HTTPS to the
 // bucket's host name. The signed request is HTTP/1.1.
-async Task<Dictionary<string, ListedObject>> ListSizesAndETags()
+async Task<Dictionary<string, ListedObject>> ListSizesAndETagsAsync()
 {
-    CurlCall listing = await Curl(["--http1.1", "--aws-sigv4", "aws:amz:us-east-1:s3", "https://reports.s3.us-east-1.amazonaws.com/?list-type=2"]);
+    CurlCall listing = await CurlAsync(["--http1.1", "--aws-sigv4", "aws:amz:us-east-1:s3", "https://reports.s3.us-east-1.amazonaws.com/?list-type=2"]);
     return Regex.Matches(listing.Text, "<Key>([^<]*)</Key>.*?<ETag>\"([^\"]*)\"</ETag><Size>(\\d+)</Size>")
         .ToDictionary(
             m => m.Groups[1].Value,
@@ -246,7 +242,7 @@ async Task<Dictionary<string, ListedObject>> ListSizesAndETags()
 
 // One curl-mcp call. Every request goes to the server with the certificate and the login; the exit code, whether
 // the tool called it an error, and the text: standard output on success, standard error otherwise.
-async Task<CurlCall> Curl(IEnumerable<string> transferArguments)
+async Task<CurlCall> CurlAsync(IEnumerable<string> transferArguments)
 {
     List<string> curlArguments =
     [
@@ -285,7 +281,7 @@ string DescribeRefusal(CurlCall call)
 }
 
 // The content store's change events surl-mcp kept.
-async Task<JsonElement> StoreChangedEvents()
+async Task<JsonElement> StoreChangedEventsAsync()
 {
     CallToolResult result = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
@@ -298,9 +294,9 @@ async Task<JsonElement> StoreChangedEvents()
 
 // How many objects the server has stored for requests. The object that was there before the sync was seeded,
 // not put, so it has no exchange behind it.
-async Task<int> CountStoredPuts()
+async Task<int> CountStoredPutsAsync()
 {
-    JsonElement events = await StoreChangedEvents();
+    JsonElement events = await StoreChangedEventsAsync();
     return events.GetProperty("events")
         .EnumerateArray()
         .Count(HasAnExchangeBehindIt);

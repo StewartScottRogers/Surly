@@ -26,12 +26,12 @@ string[] wholeBatch = [.. localSizes.Keys];
 string[] firstThreeFiles = ["notes.txt", "config.ini", "data.csv"];
 
 // Both hosts start at once: each takes seconds to come up on a loaded machine.
-Task<McpClient> surlStarting = StartHost("surl-mcp", "SURL_MCP_ROOT");
-Task<McpClient> curlStarting = StartHost("curl-mcp", "CURL_MCP_ROOT");
+Task<McpClient> surlStarting = StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+Task<McpClient> curlStarting = StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 await using McpClient surl = await surlStarting;
 await using McpClient curl = await curlStarting;
 
-JsonElement started = await StartTheSftpServer();
+JsonElement started = await StartTheSftpServerAsync();
 string serverId = started.GetProperty("server_id").GetString()!;
 string serverRoot = started.GetProperty("bound_urls")[0].GetString()!;
 
@@ -46,24 +46,24 @@ string wrongPin = new('A', 43);
 switch (scenario)
 {
     case "all":
-        await UploadAndCheck(pin, UploadPairs("batch", wholeBatch), shouldList: true);
+        await UploadAndCheckAsync(pin, UploadPairs("batch", wholeBatch), shouldList: true);
         break;
     case "glob":
         // One -T with a glob: curl expands it, and each file goes to the folder URL under its own name.
-        await UploadAndCheck(pin, ["-T", "batch/{blob.bin,config.ini,data.csv,notes.txt}", $"{serverRoot}inbox/"], shouldList: true);
+        await UploadAndCheckAsync(pin, ["-T", "batch/{blob.bin,config.ini,data.csv,notes.txt}", $"{serverRoot}inbox/"], shouldList: true);
         break;
     case "glob-escape":
-        await ShowTheGlobEscapeRefused();
+        await ShowTheGlobEscapeRefusedAsync();
         break;
     case "wrong-pin":
-        await UploadAndCheck(wrongPin, UploadPairs("batch", ["notes.txt"]), shouldList: false);
+        await UploadAndCheckAsync(wrongPin, UploadPairs("batch", ["notes.txt"]), shouldList: false);
         break;
     case "missing":
-        await UploadAndCheck(pin, UploadPairs("batch", firstThreeFiles), shouldList: true);
+        await UploadAndCheckAsync(pin, UploadPairs("batch", firstThreeFiles), shouldList: true);
         break;
     case "short":
         string[] shortUploads = [.. UploadPairs("batch", firstThreeFiles), .. UploadPairs("short", ["blob.bin"])];
-        await UploadAndCheck(pin, shortUploads, shouldList: true);
+        await UploadAndCheckAsync(pin, shortUploads, shouldList: true);
         break;
     case "repaired":
         // The short file first, then the whole batch over it, in one process.
@@ -73,18 +73,18 @@ switch (scenario)
             .. UploadPairs("short", ["blob.bin"]),
             .. UploadPairs("batch", wholeBatch),
         ];
-        await UploadAndCheck(pin, repairingUploads, shouldList: true);
+        await UploadAndCheckAsync(pin, repairingUploads, shouldList: true);
         break;
     case "uploads-off":
-        await UploadAndCheck(pin, UploadPairs("batch", ["notes.txt"]), shouldList: false);
+        await UploadAndCheckAsync(pin, UploadPairs("batch", ["notes.txt"]), shouldList: false);
         break;
     case "no-listing":
-        await UploadAndCheck(pin, UploadPairs("batch", ["notes.txt"]), shouldList: true);
+        await UploadAndCheckAsync(pin, UploadPairs("batch", ["notes.txt"]), shouldList: true);
         break;
 }
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var options = new StdioClientTransportOptions
     {
@@ -97,7 +97,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 
 // surl-mcp: an SFTP server on the host key from setup, with one account. Uploads and listings are on unless
 // the scenario turns one off.
-async Task<JsonElement> StartTheSftpServer()
+async Task<JsonElement> StartTheSftpServerAsync()
 {
     var serverArguments = new List<string> { "--hostkey", "host_key", "--user", "alice:s3cret" };
 
@@ -122,9 +122,9 @@ async Task<JsonElement> StartTheSftpServer()
 }
 
 // curl-mcp checks every expansion of the glob; one outside CURL_MCP_ROOT refuses the call before curl runs.
-async Task ShowTheGlobEscapeRefused()
+async Task ShowTheGlobEscapeRefusedAsync()
 {
-    JsonElement refused = await Curl(
+    JsonElement refused = await CurlAsync(
         "-s", "-S", "--hostpubsha256", pin, "-u", "alice:s3cret",
         "-T", "batch/{notes.txt,../../outside.txt}", $"{serverRoot}inbox/");
     string failureKind = refused.GetProperty("failure").GetProperty("kind").GetString()!;
@@ -139,7 +139,7 @@ string[] UploadPairs(string folder, string[] names) => names
 // One call: the pinned host key, the login, --ftp-create-dirs for /inbox/, the uploads, and the listing when asked.
 // Without a listing, only the exit code matters; with one, a zero exit code carries the long listing, which is
 // compared with the local batch: every name and size.
-async Task UploadAndCheck(string hostPin, string[] uploads, bool shouldList)
+async Task UploadAndCheckAsync(string hostPin, string[] uploads, bool shouldList)
 {
     var curlArguments = new List<string> { "-s", "-S", "--hostpubsha256", hostPin, "-u", "alice:s3cret", "--ftp-create-dirs" };
     curlArguments.AddRange(uploads);
@@ -148,7 +148,7 @@ async Task UploadAndCheck(string hostPin, string[] uploads, bool shouldList)
         curlArguments.Add($"{serverRoot}inbox/");
     }
 
-    JsonElement answer = await Curl([.. curlArguments]);
+    JsonElement answer = await CurlAsync([.. curlArguments]);
     int exitCode = answer.GetProperty("exitCode").GetInt32();
     if (exitCode != 0)
     {
@@ -177,7 +177,7 @@ async Task UploadAndCheck(string hostPin, string[] uploads, bool shouldList)
         .Select(remote => $"{remote.Key} {remote.Value}");
     Console.WriteLine($"all {localSizes.Count} files match: {string.Join(", ", matchedFiles)}");
 
-    await ConfirmTheStoreAgrees();
+    await ConfirmTheStoreAgreesAsync();
 }
 
 // The long listing: one "name size" pair for each file.
@@ -207,7 +207,7 @@ List<string> FindProblems(Dictionary<string, long> remoteSizes)
 }
 
 // The store agrees: surl-mcp's list_files reads what the server holds, with byte counts.
-async Task ConfirmTheStoreAgrees()
+async Task ConfirmTheStoreAgreesAsync()
 {
     CallToolResult stored = await surl.CallToolAsync("list_files", new Dictionary<string, object?>
     {
@@ -225,7 +225,7 @@ async Task ConfirmTheStoreAgrees()
     Console.WriteLine($"the store agrees: {doesStoreAgree}");
 }
 
-async Task<JsonElement> Curl(params string[] curlArguments)
+async Task<JsonElement> CurlAsync(params string[] curlArguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
     string answerJson = result.Content.OfType<TextContentBlock>().Single().Text;

@@ -52,9 +52,9 @@ var ftpsLogin = new CurlAuthenticationOptions { UserName = "app", Password = ftp
 
 // The tests: the first failure ends the run.
 bool hasRunPassed =
-    await Fetch("https password", httpsUrl, passwordLogin)
-    && await Fetch("https token", httpsUrl, tokenLogin)
-    && await Fetch("ftps password", ftpsUrl, ftpsLogin);
+    await FetchAsync("https password", httpsUrl, passwordLogin)
+    && await FetchAsync("https token", httpsUrl, tokenLogin)
+    && await FetchAsync("ftps password", ftpsUrl, ftpsLogin);
 if (hasRunPassed)
 {
     return 0;
@@ -68,7 +68,7 @@ Console.WriteLine("kept ci-logs/surl.log");
 return 1;
 
 // One fetch of report.csv with the given login; prints the outcome and says whether it passed.
-async Task<bool> Fetch(string label, string baseUrl, CurlAuthenticationOptions login)
+async Task<bool> FetchAsync(string label, string baseUrl, CurlAuthenticationOptions login)
 {
     try
     {

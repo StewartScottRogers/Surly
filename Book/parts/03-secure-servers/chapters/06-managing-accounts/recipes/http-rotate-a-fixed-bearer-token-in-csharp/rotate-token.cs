@@ -43,29 +43,29 @@ var trustTheServerCertificate = new CurlTlsOptions
 switch (mode)
 {
     case "refusals":
-        await PrintRefusals();
+        await PrintRefusalsAsync();
         return 0;
     case "recorded":
-        await PrintWhereTheTokenWasRecorded();
+        await PrintWhereTheTokenWasRecordedAsync();
         return 0;
     case "reopen":
-        await PrintReopeningByReset();
+        await PrintReopeningByResetAsync();
         return 0;
     case "anonymous":
-        await PrintAnonymousLogins();
+        await PrintAnonymousLoginsAsync();
         return 0;
 }
 
 // 1. With no account the server needs no login. Adding the token closes it.
-Console.WriteLine($"no token, no account: {await Get(null)}");
+Console.WriteLine($"no token, no account: {await GetAsync(null)}");
 server.Accounts.Add("", "token-one");
-Console.WriteLine($"no token: {await Get(null)}");
-Console.WriteLine($"token-one: {await Get("token-one")}");
+Console.WriteLine($"no token: {await GetAsync(null)}");
+Console.WriteLine($"token-one: {await GetAsync("token-one")}");
 
 // 2. Replace it: the old token is refused from the next request on.
 server.Accounts.SetPassword("", "token-two");
-Console.WriteLine($"token-one: {await Get("token-one")}");
-Console.WriteLine($"token-two: {await Get("token-two")}");
+Console.WriteLine($"token-one: {await GetAsync("token-one")}");
+Console.WriteLine($"token-two: {await GetAsync("token-two")}");
 
 // 3. What the server judged: every token login is the account "bearer token", never the token.
 PrintJudgedLogins();
@@ -73,27 +73,27 @@ PrintJudgedLogins();
 // 4. Remove it: the old token is refused, and the server, with no account left, still asks for a login.
 Console.WriteLine($"Remove: {server.Accounts.Remove("")}");
 Console.WriteLine($"HasAccounts: {server.Accounts.HasAccounts}");
-Console.WriteLine($"token-two: {await Get("token-two")}");
-Console.WriteLine($"no token: {await Get(null)}");
+Console.WriteLine($"token-two: {await GetAsync("token-two")}");
+Console.WriteLine($"no token: {await GetAsync(null)}");
 PrintNoAccountLeftWarning();
 bool isEitherTokenInTheLog = LogContains("token-one") || LogContains("token-two");
 Console.WriteLine($"tokens in the log: {isEitherTokenInTheLog}");
 return 0;
 
-async Task PrintRefusals()
+async Task PrintRefusalsAsync()
 {
     server.Accounts.Add("", "token-one");
     Console.WriteLine($"Add again: {Refusal(() => server.Accounts.Add("", "token-two"))}");
-    Console.WriteLine($"token-one: {await Get("token-one")}");
+    Console.WriteLine($"token-one: {await GetAsync("token-one")}");
     server.Accounts.Remove("");
     Console.WriteLine($"Remove, none set: {server.Accounts.Remove("")}");
     Console.WriteLine($"SetPassword, none set: {Refusal(() => server.Accounts.SetPassword("", "token-two"))}");
 }
 
-async Task PrintWhereTheTokenWasRecorded()
+async Task PrintWhereTheTokenWasRecordedAsync()
 {
     server.Accounts.Add("", "token-one");
-    Console.WriteLine($"token-one: {await Get("token-one")}");
+    Console.WriteLine($"token-one: {await GetAsync("token-one")}");
     bool isRecorded = server.Exchanges.Any(SentTokenOne);
     Console.WriteLine($"token in the recorded exchanges: {isRecorded}");
     Console.WriteLine($"token in the log: {LogContains("token-one")}");
@@ -105,20 +105,20 @@ static bool SentTokenOne(SurlExchangeRecord exchange)
     return received.Contains("Authorization: Bearer token-one");
 }
 
-async Task PrintReopeningByReset()
+async Task PrintReopeningByResetAsync()
 {
     server.Accounts.Add("", "token-one");
     server.Accounts.Remove("");
-    Console.WriteLine($"no token, removed: {await Get(null)}");
+    Console.WriteLine($"no token, removed: {await GetAsync(null)}");
     await server.ResetAsync(CancellationToken.None);
-    Console.WriteLine($"no token, reset: {await Get(null)}");
+    Console.WriteLine($"no token, reset: {await GetAsync(null)}");
 }
 
-async Task PrintAnonymousLogins()
+async Task PrintAnonymousLoginsAsync()
 {
     server.Accounts.Add("", "token-one");
-    Console.WriteLine($"no token: {await Get(null)}");
-    Console.WriteLine($"wrong token: {await Get("wrong")}");
+    Console.WriteLine($"no token: {await GetAsync(null)}");
+    Console.WriteLine($"wrong token: {await GetAsync("wrong")}");
 }
 
 void PrintJudgedLogins()
@@ -146,7 +146,7 @@ void PrintNoAccountLeftWarning()
 bool LogContains(string text) => log.ToString().Contains(text);
 
 // A GET over HTTPS, with the token as a Bearer header or with none; the status code.
-async Task<int> Get(string? token)
+async Task<int> GetAsync(string? token)
 {
     var request = new CurlRequest(HttpMethod.Get, helloUrl) { Tls = trustTheServerCertificate };
     if (mode == "recorded")

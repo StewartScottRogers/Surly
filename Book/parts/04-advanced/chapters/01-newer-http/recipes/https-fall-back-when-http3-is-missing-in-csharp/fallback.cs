@@ -39,7 +39,7 @@ SurlServer? tftpServer = null;
 SurlServer httpsServer;
 if (shouldSwallowQuic)
 {
-    (httpsServer, tftpServer) = await StartHttpsAndTftpOnOnePortNumber();
+    (httpsServer, tftpServer) = await StartHttpsAndTftpOnOnePortNumberAsync();
 }
 else
 {
@@ -49,14 +49,14 @@ else
 // The client trusts server.pem.
 ReadOnlyMemory<byte>? certificateAuthority = File.ReadAllBytes("server.pem");
 var tlsOptions = new CurlTlsOptions { Origin = new CurlTlsPeerOptions { CertificateAuthorityBlob = certificateAuthority } };
-await WarmUpCurlApi();
+await WarmUpCurlApiAsync();
 await using CurlClient client = CurlClient.Create(new CurlClientOptions { Tls = tlsOptions });
 
-int exitCode = await AskForHttp3();
+int exitCode = await AskForHttp3Async();
 
 if (tftpServer is not null)
 {
-    await ReportWhatTheTftpListenerTook(tftpServer);
+    await ReportWhatTheTftpListenerTookAsync(tftpServer);
     await tftpServer.DisposeAsync();
 }
 
@@ -68,7 +68,7 @@ return exitCode;
 // packets then reach a listener that does not speak QUIC. Free ports come in sequence, and Windows
 // reserves blocks of a hundred for one protocol only, so the program picks a number at random below
 // the free-port range and, if either side is refused, another, up to ten times.
-async Task<(SurlServer Https, SurlServer? Tftp)> StartHttpsAndTftpOnOnePortNumber()
+async Task<(SurlServer Https, SurlServer? Tftp)> StartHttpsAndTftpOnOnePortNumberAsync()
 {
     for (int attempt = 1; ; attempt++)
     {
@@ -97,7 +97,7 @@ async Task<(SurlServer Https, SurlServer? Tftp)> StartHttpsAndTftpOnOnePortNumbe
 
 // The first Curl.Api request in a process pays a one-time set-up, and so does the first over QUIC;
 // pay them on a client of its own, so the request that counts neither waits nor finds a connection.
-async Task WarmUpCurlApi()
+async Task WarmUpCurlApiAsync()
 {
     HttpVersion[] warmUpVersions = shouldServeHttp3 ? [HttpVersion.None, HttpVersion.Http3Only] : [HttpVersion.None];
     await using CurlClient warmUpClient = CurlClient.Create(new CurlClientOptions { Tls = tlsOptions });
@@ -114,7 +114,7 @@ async Task WarmUpCurlApi()
 
 // Http3 may fall back to TCP; Http3Only may not. HappyEyeballsTimeout gives QUIC 4 s before TCP
 // joins the race (h3); ConnectTimeout bounds a QUIC handshake that never finishes (swallowed-only).
-async Task<int> AskForHttp3()
+async Task<int> AskForHttp3Async()
 {
     var request = new CurlRequest(HttpMethod.Get, $"{httpsServer.BoundUrl}hello.txt")
     {
@@ -146,7 +146,7 @@ CurlNetworkOptions? NetworkOptionsFor(string chosenScenario) => chosenScenario s
 
 // UDP has no answer to wait for: the listener records a packet a moment after it lands, so look
 // again until it has, for up to 10 s.
-async Task ReportWhatTheTftpListenerTook(SurlServer listener)
+async Task ReportWhatTheTftpListenerTookAsync(SurlServer listener)
 {
     DateTime deadline = DateTime.UtcNow.AddSeconds(10);
     while (listener.Exchanges.Count == 0 && DateTime.UtcNow < deadline)

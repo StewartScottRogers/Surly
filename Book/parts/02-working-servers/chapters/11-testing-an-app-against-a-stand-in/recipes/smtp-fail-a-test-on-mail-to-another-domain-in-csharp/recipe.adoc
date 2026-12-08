@@ -15,7 +15,7 @@ Host the server with Surl.Api for each domain you own and record its exchanges; 
 
 include::.generated/solution.adoc[]
 
-Each `Send` call stands in for the app; in a real test the app sends to `server.BoundUrls[0]`.
+Each `SendAsync` call stands in for the app; in a real test the app sends to `server.BoundUrls[0]`.
 
 ==== Discussion
 

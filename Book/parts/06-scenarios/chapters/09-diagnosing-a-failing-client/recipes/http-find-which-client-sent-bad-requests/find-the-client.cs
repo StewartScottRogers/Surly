@@ -43,12 +43,12 @@ string[][][] runs =
     [["index.csv"], ["-H", "X-Request ID: 7", "index.csv?q=a"], ["-H", "X-Request ID: 8", "index.csv?q=b"], ["index.csv"]],
     [["invoices.csv"], ["index.csv"], ["invoices.csv"]],
 ];
-Dictionary<string, List<int>> exitCodesByClient = await RunInTurns();
+Dictionary<string, List<int>> exitCodesByClient = await RunInTurnsAsync();
 IEnumerable<string> exitSummaries = clientNames
     .Select(name => $"{name} {string.Join(" ", exitCodesByClient[name])}");
 Console.WriteLine($"curl exits: {string.Join("; ", exitSummaries)}");
 
-await WaitForEveryExchangeToEnd();
+await WaitForEveryExchangeToEndAsync();
 
 // Every exchange, grouped by the endpoint it arrived on.
 CallToolResult recorded = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = serverId, ["max_exchanges"] = 100 });
@@ -94,7 +94,7 @@ bool isEveryAddressLocal = searchExchanges.All(exchange => exchange.GetProperty(
 Console.WriteLine($"client addresses of search's {searchExchanges.Count} connections: {distinctAddressCount} different, all 127.0.0.1: {isEveryAddressLocal}");
 return 0;
 
-async Task<Dictionary<string, List<int>>> RunInTurns()
+async Task<Dictionary<string, List<int>>> RunInTurnsAsync()
 {
     Dictionary<string, List<int>> exitCodes = clientNames.ToDictionary(name => name, _ => new List<int>());
     IEnumerable<(int Turn, int Client)> requestsInTurnOrder = Enumerable
@@ -103,7 +103,7 @@ async Task<Dictionary<string, List<int>>> RunInTurns()
         .Where(request => request.Turn < runs[request.Client].Length);
     foreach ((int turn, int client) in requestsInTurnOrder)
     {
-        int exitCode = await SendRequest(endpoints[client], runs[client][turn]);
+        int exitCode = await SendRequestAsync(endpoints[client], runs[client][turn]);
         exitCodes[clientNames[client]].Add(exitCode);
     }
 
@@ -111,7 +111,7 @@ async Task<Dictionary<string, List<int>>> RunInTurns()
 }
 
 // A request is its curl options followed by the path, which goes on the client's own endpoint.
-async Task<int> SendRequest(string endpoint, string[] request)
+async Task<int> SendRequestAsync(string endpoint, string[] request)
 {
     string[] arguments = ["-s", "-m", "10", "-o", "out.txt", .. request[..^1], endpoint + request[^1]];
     CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = arguments });
@@ -120,7 +120,7 @@ async Task<int> SendRequest(string endpoint, string[] request)
 }
 
 // The record is whole once every exchange that started has ended: poll for that, at most 10 s.
-async Task WaitForEveryExchangeToEnd()
+async Task WaitForEveryExchangeToEndAsync()
 {
     for (int attempt = 0; attempt < 50; attempt++)
     {

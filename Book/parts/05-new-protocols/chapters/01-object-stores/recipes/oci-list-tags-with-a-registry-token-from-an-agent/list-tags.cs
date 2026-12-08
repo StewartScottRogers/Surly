@@ -23,20 +23,20 @@ string scenario = args.Length > 0 ? args[0] : "tags";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string thisFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
-string registryUrl = await StartRegistry();
+string registryUrl = await StartRegistryAsync();
 
 return scenario switch
 {
-    "no-token" => await ShowTheChallengeWithNoToken(),
-    "anonymous" => await ListTheTagsAnonymously(),
-    "password" => await ListTheTagsWithThePasswordAsBasic(),
-    _ => await ListTheTagsWithAToken(),
+    "no-token" => await ShowTheChallengeWithNoTokenAsync(),
+    "anonymous" => await ListTheTagsAnonymouslyAsync(),
+    "password" => await ListTheTagsWithThePasswordAsBasicAsync(),
+    _ => await ListTheTagsWithATokenAsync(),
 };
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -49,7 +49,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 
 // The registry: TLS with the certificate from setup, one account, and demo/app as an OCI image
 // layout in memory, one manifest under three tags. Answers the registry's https:// address.
-async Task<string> StartRegistry()
+async Task<string> StartRegistryAsync()
 {
     string[] login = scenario == "anonymous"
         ? ["--allow-anonymous"]
@@ -84,32 +84,32 @@ string ImageIndexWithTags(params string[] tags)
         + "]}";
 }
 
-async Task<int> ShowTheChallengeWithNoToken()
+async Task<int> ShowTheChallengeWithNoTokenAsync()
 {
-    RegistryAnswer refused = await Get(TagListPath);
+    RegistryAnswer refused = await GetAsync(TagListPath);
     Console.WriteLine($"{refused.Status} {refused.Headers["www-authenticate"]}");
     return 0;
 }
 
-async Task<int> ListTheTagsAnonymously()
+async Task<int> ListTheTagsAnonymouslyAsync()
 {
-    RegistryAnswer listed = await Get(TagListPath);
+    RegistryAnswer listed = await GetAsync(TagListPath);
     ShowStatusBodyAndLink(listed);
     return 0;
 }
 
-async Task<int> ListTheTagsWithThePasswordAsBasic()
+async Task<int> ListTheTagsWithThePasswordAsBasicAsync()
 {
-    RegistryAnswer answer = await Get(TagListPath, "-u", "alice:s3cret");
+    RegistryAnswer answer = await GetAsync(TagListPath, "-u", "alice:s3cret");
     Console.WriteLine($"{answer.Status}");
     return 0;
 }
 
 // The token: a Basic login at the token endpoint, for a token scoped to pull the repository. Then the tag
 // list with the token; with pages, two at a time, following each Link header.
-async Task<int> ListTheTagsWithAToken()
+async Task<int> ListTheTagsWithATokenAsync()
 {
-    string? token = await RequestAToken();
+    string? token = await RequestATokenAsync();
     if (token is null)
     {
         return 1;
@@ -119,7 +119,7 @@ async Task<int> ListTheTagsWithAToken()
     int lastStatus = 0;
     while (nextPage is not null)
     {
-        RegistryAnswer listed = await Get(nextPage, "--oauth2-bearer", token);
+        RegistryAnswer listed = await GetAsync(nextPage, "--oauth2-bearer", token);
         ShowStatusBodyAndLink(listed);
         lastStatus = listed.Status;
         nextPage = listed.Headers.TryGetValue("link", out string? link) ? link.Split('<', '>')[1] : null;
@@ -129,11 +129,11 @@ async Task<int> ListTheTagsWithAToken()
     return isListed ? 0 : 1;
 }
 
-async Task<string?> RequestAToken()
+async Task<string?> RequestATokenAsync()
 {
     string scope = scenario == "scope" ? "repository:other/app:pull" : "repository:demo/app:pull";
     string credentials = scenario == "wrong" ? "alice:wrong" : "alice:s3cret";
-    RegistryAnswer issued = await Get($"/token?service=surl&scope={scope}", "-u", credentials);
+    RegistryAnswer issued = await GetAsync($"/token?service=surl&scope={scope}", "-u", credentials);
     if (issued.Status != 200)
     {
         Console.WriteLine($"token endpoint: {issued.Status}, no token");
@@ -158,7 +158,7 @@ void ShowStatusBodyAndLink(RegistryAnswer answer)
 
 // One GET through the curl tool, with -D - so the status line and headers come before the body
 // in standardOutput; answers the status, the headers (names in lower case) and the body.
-async Task<RegistryAnswer> Get(string path, params string[] login)
+async Task<RegistryAnswer> GetAsync(string path, params string[] login)
 {
     string[] curlArguments = new[] { "-s", "-S", "--cacert", "server.pem", "-D", "-" }
         .Concat(login)

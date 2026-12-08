@@ -17,8 +17,8 @@ bool isServingTheFolderItself = scenario == "on-disk";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 Dictionary<string, string> fixtureFiles = ReadFixtureFiles();
 string[] serverArguments = scenario switch
@@ -47,8 +47,8 @@ IEnumerable<string> seededNames = isServingTheFolderItself ? ["(the folder itsel
 Console.WriteLine($"seeded: {string.Join(", ", seededNames)}");
 
 // The test: replace users.json over FTP with curl -T, then read it over HTTP.
-await UploadNewUsersOverFtp();
-Console.WriteLine($"HTTP GET users.json: {await Get("users.json")}");
+await UploadNewUsersOverFtpAsync();
+Console.WriteLine($"HTTP GET users.json: {await GetAsync("users.json")}");
 Console.WriteLine($"fixtures/users.json on disk: {File.ReadAllText("fixtures/users.json").TrimEnd()}");
 
 // The next test starts from the originals: reset_server returns the store to its state at start.
@@ -59,7 +59,7 @@ if (reset.IsError == true)
     return 1;
 }
 
-Console.WriteLine($"after reset, HTTP GET users.json: {await Get("users.json")}");
+Console.WriteLine($"after reset, HTTP GET users.json: {await GetAsync("users.json")}");
 return 0;
 
 // Every file under fixtures/, by its '/' separated path, as text for start_server's files.
@@ -72,7 +72,7 @@ static Dictionary<string, string> ReadFixtureFiles()
             File.ReadAllText);
 }
 
-async Task UploadNewUsersOverFtp()
+async Task UploadNewUsersOverFtpAsync()
 {
     CallToolResult upload = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
@@ -83,14 +83,14 @@ async Task UploadNewUsersOverFtp()
 }
 
 // curl-mcp's transfer: one GET over HTTP, the body as text.
-async Task<string> Get(string path)
+async Task<string> GetAsync(string path)
 {
     CallToolResult fetched = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = httpUrl + path });
     using JsonDocument answer = JsonDocument.Parse(Text(fetched));
     return answer.RootElement.GetProperty("body").GetProperty("content").GetString()!.TrimEnd();
 }
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {

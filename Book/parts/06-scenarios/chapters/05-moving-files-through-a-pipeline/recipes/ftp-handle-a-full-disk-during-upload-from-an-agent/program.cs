@@ -20,8 +20,8 @@ string scenario = args.Length > 0 ? args[0] : "archive";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // The export to upload, in the folder: tonight's, or one too big for the room left.
 string exportFile = "export.csv";
@@ -59,16 +59,16 @@ string exportPath = scenario switch
 
 if (scenario != "last-night")
 {
-    await UploadTheExport();
+    await UploadTheExportAsync();
 }
 
-await ReadThePathAsTheNextStep();
-await PrintWhatTheStoreHolds();
-await PrintAppliedFaults();
+await ReadThePathAsTheNextStepAsync();
+await PrintWhatTheStoreHoldsAsync();
+await PrintAppliedFaultsAsync();
 return 0;
 
 // curl-mcp: the uploader. Any nonzero exitCode is a failed upload.
-async Task UploadTheExport()
+async Task UploadTheExportAsync()
 {
     string[] curlArguments = scenario == "http-put"
         ? ["-sS", "-f", "-w", "%{http_code} ", "-T", exportFile, httpUrl + exportPath]
@@ -85,7 +85,7 @@ async Task UploadTheExport()
 }
 
 // curl-mcp: the next step, reading the same path over HTTP.
-async Task ReadThePathAsTheNextStep()
+async Task ReadThePathAsTheNextStepAsync()
 {
     CallToolResult fetched = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = httpUrl + exportPath });
     using JsonDocument answer = JsonDocument.Parse(fetched.Content.OfType<TextContentBlock>().Single().Text);
@@ -113,7 +113,7 @@ string DescribeBody(string content)
 }
 
 // surl-mcp: what the store holds at that path.
-async Task PrintWhatTheStoreHolds()
+async Task PrintWhatTheStoreHoldsAsync()
 {
     CallToolResult read = await surl.CallToolAsync("read_file", new Dictionary<string, object?>
     {
@@ -130,7 +130,7 @@ async Task PrintWhatTheStoreHolds()
 }
 
 // surl-mcp: every time the rule acted, and on what.
-async Task PrintAppliedFaults()
+async Task PrintAppliedFaultsAsync()
 {
     CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
@@ -144,7 +144,7 @@ async Task PrintAppliedFaults()
     Console.WriteLine($"fault_applied: {faultList}");
 }
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {

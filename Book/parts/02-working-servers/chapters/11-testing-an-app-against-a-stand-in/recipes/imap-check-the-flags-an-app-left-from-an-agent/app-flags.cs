@@ -14,8 +14,8 @@ const string AnnLogin = "ann@example.com:annpass";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // IMAP on a free port, example.com, one mailbox.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -31,7 +31,7 @@ string imapUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 string[] subjects = ["Order 1 shipped", "Order 2 shipped", "You have won a prize", "Our autumn newsletter"];
 for (int uid = 1; uid <= subjects.Length; uid++)
 {
-    bool hasArrived = await SeedMessage(uid, subjects[uid - 1]);
+    bool hasArrived = await SeedMessageAsync(uid, subjects[uid - 1]);
     if (!hasArrived)
     {
         Console.WriteLine($"message {uid} never arrived");
@@ -40,38 +40,38 @@ for (int uid = 1; uid <= subjects.Length; uid++)
 }
 
 // The app's run: it reads both orders, reads the spam's subject and marks it \Deleted, and leaves the newsletter alone.
-await RunCurl("-o", "read1.eml", "-u", AnnLogin, imapUrl + "INBOX;UID=1");
-await RunCurl("-o", "read2.eml", "-u", AnnLogin, imapUrl + "INBOX;UID=2");
-await RunCurl("-o", "subject3.txt", "-u", AnnLogin, imapUrl + "INBOX;UID=3;SECTION=HEADER.FIELDS%20(SUBJECT)");
-await RunCurl("-o", "store3.txt", "-u", AnnLogin, "-X", @"STORE 3 +FLAGS (\Deleted)", imapUrl + "INBOX");
+await RunCurlAsync("-o", "read1.eml", "-u", AnnLogin, imapUrl + "INBOX;UID=1");
+await RunCurlAsync("-o", "read2.eml", "-u", AnnLogin, imapUrl + "INBOX;UID=2");
+await RunCurlAsync("-o", "subject3.txt", "-u", AnnLogin, imapUrl + "INBOX;UID=3;SECTION=HEADER.FIELDS%20(SUBJECT)");
+await RunCurlAsync("-o", "store3.txt", "-u", AnnLogin, "-X", @"STORE 3 +FLAGS (\Deleted)", imapUrl + "INBOX");
 
 // The check: every message's flags from list_messages, which sets none.
-Console.WriteLine($"after the app: {await FlagsInInbox()}");
-Console.WriteLine($"listed again: {await FlagsInInbox()}");
-Console.WriteLine($"IMAP UNSEEN: {await CurlOutput("-u", AnnLogin, imapUrl + "INBOX?UNSEEN")}");
-Console.WriteLine($"IMAP DELETED: {await CurlOutput("-u", AnnLogin, imapUrl + "INBOX?DELETED")}");
-Console.WriteLine($"IMAP SEEN NOT DELETED: {await CurlOutput("-u", AnnLogin, imapUrl + "INBOX?SEEN%20NOT%20DELETED")}");
+Console.WriteLine($"after the app: {await FlagsInInboxAsync()}");
+Console.WriteLine($"listed again: {await FlagsInInboxAsync()}");
+Console.WriteLine($"IMAP UNSEEN: {await CurlOutputAsync("-u", AnnLogin, imapUrl + "INBOX?UNSEEN")}");
+Console.WriteLine($"IMAP DELETED: {await CurlOutputAsync("-u", AnnLogin, imapUrl + "INBOX?DELETED")}");
+Console.WriteLine($"IMAP SEEN NOT DELETED: {await CurlOutputAsync("-u", AnnLogin, imapUrl + "INBOX?SEEN%20NOT%20DELETED")}");
 
-JsonElement inbox = await FindInbox();
+JsonElement inbox = await FindInboxAsync();
 JsonElement messageCount = inbox.GetProperty("message_count");
 JsonElement unseenCount = inbox.GetProperty("unseen_count");
 Console.WriteLine($"list_mailboxes: {messageCount} messages, {unseenCount} unseen");
 
 // read_message lets the agent look inside without a flag; fetching over IMAP to look is a read and sets \Seen.
-string peekedSubject = await ReadSubject(uid: 4);
-Console.WriteLine($"read_message UID 4: {peekedSubject}; after it: {await FlagsInInbox()}");
-await RunCurl("-o", "read4.eml", "-u", AnnLogin, imapUrl + "INBOX;UID=4");
-Console.WriteLine($"after a curl fetch of UID 4: {await FlagsInInbox()}");
-Console.WriteLine($"STORE 4 -FLAGS (\\Seen): {await CurlOutput("-u", AnnLogin, "-X", @"STORE 4 -FLAGS (\Seen)", imapUrl + "INBOX")}");
+string peekedSubject = await ReadSubjectAsync(uid: 4);
+Console.WriteLine($"read_message UID 4: {peekedSubject}; after it: {await FlagsInInboxAsync()}");
+await RunCurlAsync("-o", "read4.eml", "-u", AnnLogin, imapUrl + "INBOX;UID=4");
+Console.WriteLine($"after a curl fetch of UID 4: {await FlagsInInboxAsync()}");
+Console.WriteLine($"STORE 4 -FLAGS (\\Seen): {await CurlOutputAsync("-u", AnnLogin, "-X", @"STORE 4 -FLAGS (\Seen)", imapUrl + "INBOX")}");
 
 // EXPUNGE removes what is marked \Deleted; numbers shift, UIDs do not.
-Console.WriteLine($"EXPUNGE: {await CurlOutput("-u", AnnLogin, "-X", "EXPUNGE", imapUrl + "INBOX")}");
-Console.WriteLine($"after EXPUNGE: {await FlagsInInbox()}");
-string uidFetch = await CurlOutput("-u", AnnLogin, "-X", "UID FETCH 1:* FLAGS", imapUrl + "INBOX");
+Console.WriteLine($"EXPUNGE: {await CurlOutputAsync("-u", AnnLogin, "-X", "EXPUNGE", imapUrl + "INBOX")}");
+Console.WriteLine($"after EXPUNGE: {await FlagsInInboxAsync()}");
+string uidFetch = await CurlOutputAsync("-u", AnnLogin, "-X", "UID FETCH 1:* FLAGS", imapUrl + "INBOX");
 Console.WriteLine($"IMAP UID FETCH: {uidFetch.ReplaceLineEndings(" | ")}");
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -83,7 +83,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // Seeds one message and waits for the store to say it is in, so the app never runs ahead of the mail.
-async Task<bool> SeedMessage(int uid, string subject)
+async Task<bool> SeedMessageAsync(int uid, string subject)
 {
     await surl.CallToolAsync("seed_mail", new Dictionary<string, object?>
     {
@@ -102,7 +102,7 @@ async Task<bool> SeedMessage(int uid, string subject)
     return waited.StructuredContent!.Value.TryGetProperty("event", out _);
 }
 
-async Task<JsonElement> FindInbox()
+async Task<JsonElement> FindInboxAsync()
 {
     CallToolResult listed = await surl.CallToolAsync("list_mailboxes", new Dictionary<string, object?>
     {
@@ -115,7 +115,7 @@ async Task<JsonElement> FindInbox()
         .Single(mailbox => mailbox.GetProperty("name").GetString() == "INBOX");
 }
 
-async Task<string> ReadSubject(int uid)
+async Task<string> ReadSubjectAsync(int uid)
 {
     CallToolResult read = await surl.CallToolAsync("read_message", new Dictionary<string, object?>
     {
@@ -131,7 +131,7 @@ async Task<string> ReadSubject(int uid)
 }
 
 // list_messages answers each message's uid and flags, in UID order.
-async Task<string> FlagsInInbox()
+async Task<string> FlagsInInboxAsync()
 {
     CallToolResult listed = await surl.CallToolAsync("list_messages", new Dictionary<string, object?>
     {
@@ -155,14 +155,14 @@ string DescribeFlags(JsonElement message)
     return $"UID {message.GetProperty("uid")} ({string.Join(" ", flags)})";
 }
 
-async Task<string> CurlOutput(params string[] curlArguments)
+async Task<string> CurlOutputAsync(params string[] curlArguments)
 {
-    JsonElement answer = await RunCurl(curlArguments);
+    JsonElement answer = await RunCurlAsync(curlArguments);
     return answer.GetProperty("standardOutput").GetProperty("content").GetString()!.Trim();
 }
 
 // The curl tool runs curl's own arguments and answers in text that is JSON; -s -S keeps only errors.
-async Task<JsonElement> RunCurl(params string[] curlArguments)
+async Task<JsonElement> RunCurlAsync(params string[] curlArguments)
 {
     string[] quietArguments = ["-s", "-S", .. curlArguments];
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = quietArguments });

@@ -55,23 +55,23 @@ string? uploadedFileName = scenario switch
 };
 if (uploadedFileName is not null)
 {
-    await RunApp(uploadedFileName);
+    await RunAppAsync(uploadedFileName);
 }
 
 if (scenario == "arrives")
 {
-    return await ReportTheArrival();
+    return await ReportTheArrivalAsync();
 }
 
 if (scenario == "no-advance")
 {
-    return await WaitWithoutMovingTheClock();
+    return await WaitWithoutMovingTheClockAsync();
 }
 
-return await MoveTheClockPastTheBound();
+return await MoveTheClockPastTheBoundAsync();
 
 // The app: the nightly export, which uploads its report with a Digest login.
-async Task RunApp(string fileName)
+async Task RunAppAsync(string fileName)
 {
     var upload = new CurlRequest(HttpMethod.Put, $"{server.BoundUrl}reports/{fileName}")
     {
@@ -91,7 +91,7 @@ async Task RunApp(string fileName)
     Console.WriteLine($"app uploaded /reports/{fileName}: {response.StatusCode}, Date {serverDate}");
 }
 
-async Task<int> ReportTheArrival()
+async Task<int> ReportTheArrivalAsync()
 {
     var written = (StoreChangedEvent)await waitForReport;
     TimeSpan fakeTimeSpent = clock.GetUtcNow() - FakeClock.Start;
@@ -100,7 +100,7 @@ async Task<int> ReportTheArrival()
     return 0;
 }
 
-async Task<int> WaitWithoutMovingTheClock()
+async Task<int> WaitWithoutMovingTheClockAsync()
 {
     try
     {
@@ -116,7 +116,7 @@ async Task<int> WaitWithoutMovingTheClock()
 }
 
 // Nothing has come for the report, so the wait stays open however long real time runs.
-async Task<int> MoveTheClockPastTheBound()
+async Task<int> MoveTheClockPastTheBoundAsync()
 {
     await Task.Delay(300);
     Console.WriteLine($"after 0 s of fake time: {WaitState()}");

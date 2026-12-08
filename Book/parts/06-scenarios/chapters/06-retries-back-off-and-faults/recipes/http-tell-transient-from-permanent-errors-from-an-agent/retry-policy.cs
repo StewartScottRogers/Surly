@@ -23,8 +23,8 @@ if (args.Length > 1)
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // A server with three files in memory and three rules: /report.txt busy (503) for one request,
 // /broken.txt always 500, /locked.txt always 403. /missing.txt is not there, a plain 404.
@@ -50,7 +50,7 @@ string[] faultRules =
 ];
 foreach (string faultRule in faultRules)
 {
-    string faultId = await AddFault(faultRule);
+    string faultId = await AddFaultAsync(faultRule);
     Console.Write($"{faultId} ");
 }
 
@@ -62,25 +62,25 @@ foreach (string path in paths)
 {
     if (scenario == "transfer")
     {
-        await FetchWithTransfer(path);
+        await FetchWithTransferAsync(path);
         continue;
     }
 
-    await FetchWithCurlTool(path, shouldRetryAllErrors: scenario == "all");
+    await FetchWithCurlToolAsync(path, shouldRetryAllErrors: scenario == "all");
 }
 
 // What the server saw: the requests for each path, from the bytes each client sent, and how
 // often each rule answered, from its fault_applied events.
-await WaitForExchangesToEnd();
-string receivedText = await ReadReceivedText();
+await WaitForExchangesToEndAsync();
+string receivedText = await ReadReceivedTextAsync();
 IEnumerable<string> requestCounts = paths.Select(path => $"{path} {CountRequests(receivedText, path)}");
 Console.WriteLine($"requests: {string.Join(", ", requestCounts)}");
 
-IEnumerable<string> ruleCounts = await CountFaultsAppliedByRule();
+IEnumerable<string> ruleCounts = await CountFaultsAppliedByRuleAsync();
 Console.WriteLine($"fault_applied: {string.Join(", ", ruleCounts)}");
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -91,7 +91,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
     return await McpClient.CreateAsync(transport);
 }
 
-async Task<string> AddFault(string faultRule)
+async Task<string> AddFaultAsync(string faultRule)
 {
     CallToolResult added = await surl.CallToolAsync("add_fault", new Dictionary<string, object?>
     {
@@ -103,13 +103,13 @@ async Task<string> AddFault(string faultRule)
 
 // transfer makes one attempt per call and an error status is an answer, not a tool error:
 // the agent reads statusCode and decides, one second apart, at most two retries.
-async Task FetchWithTransfer(string path)
+async Task FetchWithTransferAsync(string path)
 {
-    (int status, int retries) = await TransferWithRetries(path, maxRetries: 2);
+    (int status, int retries) = await TransferWithRetriesAsync(path, maxRetries: 2);
     Console.WriteLine($"transfer {path}: {status}, retries {retries}");
 }
 
-async Task<(int Status, int Retries)> TransferWithRetries(string path, int maxRetries)
+async Task<(int Status, int Retries)> TransferWithRetriesAsync(string path, int maxRetries)
 {
     for (int retries = 0; ; retries++)
     {
@@ -131,7 +131,7 @@ async Task<(int Status, int Retries)> TransferWithRetries(string path, int maxRe
 }
 
 // The curl tool runs a curl command line in-process; -w prints the last status and the retries.
-async Task FetchWithCurlTool(string path, bool shouldRetryAllErrors)
+async Task FetchWithCurlToolAsync(string path, bool shouldRetryAllErrors)
 {
     List<string> curlArguments = ["-s", "-f", "--retry", "2", "--retry-delay", "1", "-o", "-", "-w", "%{http_code} %{num_retries}"];
     if (shouldRetryAllErrors)
@@ -152,12 +152,12 @@ async Task FetchWithCurlTool(string path, bool shouldRetryAllErrors)
 
 // The server records an exchange's end a moment after its client is done: ask again until every
 // exchange it started has ended, for at most 10 s, before reading what it recorded.
-async Task WaitForExchangesToEnd()
+async Task WaitForExchangesToEndAsync()
 {
     var waited = Stopwatch.StartNew();
     while (waited.Elapsed.TotalSeconds < 10)
     {
-        if (await HaveAllExchangesEnded())
+        if (await HaveAllExchangesEndedAsync())
         {
             return;
         }
@@ -166,7 +166,7 @@ async Task WaitForExchangesToEnd()
     }
 }
 
-async Task<bool> HaveAllExchangesEnded()
+async Task<bool> HaveAllExchangesEndedAsync()
 {
     CallToolResult exchangeEvents = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
@@ -181,7 +181,7 @@ async Task<bool> HaveAllExchangesEnded()
 }
 
 // Every chunk the clients sent, joined in order.
-async Task<string> ReadReceivedText()
+async Task<string> ReadReceivedTextAsync()
 {
     CallToolResult exchanges = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
     {
@@ -194,7 +194,7 @@ async Task<string> ReadReceivedText()
     return string.Concat(receivedChunks);
 }
 
-async Task<IEnumerable<string>> CountFaultsAppliedByRule()
+async Task<IEnumerable<string>> CountFaultsAppliedByRuleAsync()
 {
     CallToolResult faultEvents = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {

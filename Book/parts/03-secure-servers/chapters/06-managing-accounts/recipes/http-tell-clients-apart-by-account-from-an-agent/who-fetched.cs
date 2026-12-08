@@ -15,8 +15,8 @@ string scenario = args.Length > 0 ? args[0] : "logins";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // One server, one account per service, two files in memory.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -34,28 +34,28 @@ string serverId = startedServer.GetProperty("server_id").GetString()!;
 string serverUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 
 // Each service fetches as itself; each curl call is its own process, so its own connection.
-Console.WriteLine($"billing GET /invoices.csv: {await Fetch("billing:b1-secret", "invoices.csv")}");
-Console.WriteLine($"search GET /index.html: {await Fetch("search:s1-secret", "index.html")}");
-Console.WriteLine($"search, wrong password, GET /invoices.csv: {await Fetch("search:guess", "invoices.csv")}");
+Console.WriteLine($"billing GET /invoices.csv: {await FetchAsync("billing:b1-secret", "invoices.csv")}");
+Console.WriteLine($"search GET /index.html: {await FetchAsync("search:s1-secret", "index.html")}");
+Console.WriteLine($"search, wrong password, GET /invoices.csv: {await FetchAsync("search:guess", "invoices.csv")}");
 
-await WaitForEveryExchangeToEnd();
+await WaitForEveryExchangeToEndAsync();
 
 switch (scenario)
 {
     case "by-account":
-        await PrintEventsForAccount("billing");
+        await PrintEventsForAccountAsync("billing");
         break;
     case "nobody":
-        await PrintEventsForAccount("nobody");
+        await PrintEventsForAccountAsync("nobody");
         break;
     default:
-        await PrintLoginsAndWhatEachAccountFetched();
+        await PrintLoginsAndWhatEachAccountFetchedAsync();
         break;
 }
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -68,12 +68,12 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 
 // The server records an exchange's end a moment after curl has its answer: ask until every exchange
 // that started has ended, for at most 10 s, before reading the record.
-async Task WaitForEveryExchangeToEnd()
+async Task WaitForEveryExchangeToEndAsync()
 {
     DateTime deadline = DateTime.UtcNow.AddSeconds(10);
     while (DateTime.UtcNow < deadline)
     {
-        JsonElement exchangeEvents = await Events(new() { ["kinds"] = new[] { "exchange_started", "exchange_ended" } });
+        JsonElement exchangeEvents = await EventsAsync(new() { ["kinds"] = new[] { "exchange_started", "exchange_ended" } });
         List<string?> kinds = exchangeEvents
             .EnumerateArray()
             .Select(exchangeEvent => exchangeEvent.GetProperty("kind").GetString())
@@ -90,9 +90,9 @@ async Task WaitForEveryExchangeToEnd()
 }
 
 // Every kept event that names the account or belongs to an exchange that judged a login for it.
-async Task PrintEventsForAccount(string account)
+async Task PrintEventsForAccountAsync(string account)
 {
-    JsonElement accountEvents = await Events(new() { ["account"] = account });
+    JsonElement accountEvents = await EventsAsync(new() { ["account"] = account });
     foreach (JsonElement accountEvent in accountEvents.EnumerateArray())
     {
         Console.WriteLine($"{account}: exchange {accountEvent.GetProperty("exchange_id")} {accountEvent.GetProperty("kind")}");
@@ -102,9 +102,9 @@ async Task PrintEventsForAccount(string account)
 }
 
 // Every login the server judged, then the request lines of each accepted login's exchange.
-async Task PrintLoginsAndWhatEachAccountFetched()
+async Task PrintLoginsAndWhatEachAccountFetchedAsync()
 {
-    JsonElement logins = await Events(new() { ["kinds"] = new[] { "login_judged" } });
+    JsonElement logins = await EventsAsync(new() { ["kinds"] = new[] { "login_judged" } });
     foreach (JsonElement login in logins.EnumerateArray())
     {
         JsonElement exchangeId = login.GetProperty("exchange_id");
@@ -117,7 +117,7 @@ async Task PrintLoginsAndWhatEachAccountFetched()
     IEnumerable<JsonElement> acceptedLogins = logins.EnumerateArray().Where(IsAccepted);
     foreach (JsonElement login in acceptedLogins)
     {
-        IEnumerable<string> fetchedPaths = await FetchedPaths(login.GetProperty("exchange_id").GetInt64());
+        IEnumerable<string> fetchedPaths = await FetchedPathsAsync(login.GetProperty("exchange_id").GetInt64());
         Console.WriteLine($"{login.GetProperty("account")} fetched: {string.Join(", ", fetchedPaths)}");
     }
 }
@@ -125,7 +125,7 @@ async Task PrintLoginsAndWhatEachAccountFetched()
 static bool IsAccepted(JsonElement login) => login.GetProperty("is_accepted").GetBoolean();
 
 // get_exchanges for one exchange: the paths of the GET request lines the server received in it.
-async Task<IEnumerable<string>> FetchedPaths(long exchangeId)
+async Task<IEnumerable<string>> FetchedPathsAsync(long exchangeId)
 {
     CallToolResult found = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
     {
@@ -146,7 +146,7 @@ async Task<IEnumerable<string>> FetchedPaths(long exchangeId)
 }
 
 // curl-mcp's curl tool: a Digest login; -w prints the status code after the body.
-async Task<string> Fetch(string login, string path)
+async Task<string> FetchAsync(string login, string path)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
@@ -160,7 +160,7 @@ async Task<string> Fetch(string login, string path)
 }
 
 // surl-mcp's get_events for this server, with the given filters: the events list.
-async Task<JsonElement> Events(Dictionary<string, object?> filters)
+async Task<JsonElement> EventsAsync(Dictionary<string, object?> filters)
 {
     filters["server_id"] = serverId;
     CallToolResult result = await surl.CallToolAsync("get_events", filters);

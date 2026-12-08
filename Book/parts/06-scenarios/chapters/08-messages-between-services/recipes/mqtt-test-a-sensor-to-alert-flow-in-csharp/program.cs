@@ -34,19 +34,19 @@ var mailDeliveries = new SurlEventQuery { Kind = SurlEventKind.StoreChanged, Sto
 
 if (scenario == "solution")
 {
-    await TestAReadingPastTheLimit();
+    await TestAReadingPastTheLimitAsync();
 }
 else
 {
-    await TestReadingsThatSendNothing();
+    await TestReadingsThatSendNothingAsync();
 }
 
 return 0;
 
-async Task TestAReadingPastTheLimit()
+async Task TestAReadingPastTheLimitAsync()
 {
-    await PublishReading("boiler", "81.5");
-    Console.WriteLine($"service: {await RunTheService("boiler", 75)}");
+    await PublishReadingAsync("boiler", "81.5");
+    Console.WriteLine($"service: {await RunTheServiceAsync("boiler", 75)}");
 
     // The check: wait, at most 10 s, for the mail store to report a delivery, then read the message it names,
     // owner/INBOX/;UID=n.
@@ -63,20 +63,20 @@ async Task TestAReadingPastTheLimit()
     Console.WriteLine($"kept: {DescribeKeptReading(kept)}");
 }
 
-async Task TestReadingsThatSendNothing()
+async Task TestReadingsThatSendNothingAsync()
 {
-    await PublishReading("boiler", "64.0");
-    Console.WriteLine($"service: {await RunTheService("boiler", 75)}");
-    await PublishReading("kiln", "75");
-    Console.WriteLine($"service: {await RunTheService("kiln", 75)}");
+    await PublishReadingAsync("boiler", "64.0");
+    Console.WriteLine($"service: {await RunTheServiceAsync("boiler", 75)}");
+    await PublishReadingAsync("kiln", "75");
+    Console.WriteLine($"service: {await RunTheServiceAsync("kiln", 75)}");
     Console.WriteLine($"deliveries: {server.FindEvents(mailDeliveries).Count}");
-    Console.WriteLine($"service: {await RunTheService("pump", 75)}");
+    Console.WriteLine($"service: {await RunTheServiceAsync("pump", 75)}");
 }
 
 // The sensor: a POST to the topic's URL publishes the body at QoS 0, which the broker does not acknowledge, so
 // the call can return before the reading is kept. Wait, at most 10 s, for the exchange to end: by then the
 // broker has applied it. Take the last sequence before the POST, or the wait could miss an exchange that ended.
-async Task PublishReading(string sensor, string reading)
+async Task PublishReadingAsync(string sensor, string reading)
 {
     long lastSequence = server.FindEvents(new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded })
         .Select(endedEvent => (long)endedEvent.Sequence)
@@ -91,9 +91,9 @@ async Task PublishReading(string sensor, string reading)
 }
 
 // The service under test: reads a sensor's latest reading and past the limit mails ops@example.com.
-async Task<string> RunTheService(string sensor, double limit)
+async Task<string> RunTheServiceAsync(string sensor, double limit)
 {
-    string reading = await ReadLatestReading($"sensors/{sensor}/temp");
+    string reading = await ReadLatestReadingAsync($"sensors/{sensor}/temp");
     if (reading.Length == 0)
     {
         return $"no reading from {sensor}";
@@ -105,12 +105,12 @@ async Task<string> RunTheService(string sensor, double limit)
         return $"no alert for {sensor} at {reading}";
     }
 
-    await MailTheAlert(sensor, reading, limit);
+    await MailTheAlertAsync(sensor, reading, limit);
     return $"alert sent for {sensor} at {reading}";
 }
 
 // Tries five times, a second apart, before giving up with an empty reading.
-async Task<string> ReadLatestReading(string topic)
+async Task<string> ReadLatestReadingAsync(string topic)
 {
     for (int attempt = 1; attempt <= 5; attempt++)
     {
@@ -119,7 +119,7 @@ async Task<string> ReadLatestReading(string topic)
             await Task.Delay(TimeSpan.FromSeconds(1));
         }
 
-        string reading = await SubscribeOnce(topic);
+        string reading = await SubscribeOnceAsync(topic);
         if (reading.Length > 0)
         {
             return reading;
@@ -130,7 +130,7 @@ async Task<string> ReadLatestReading(string topic)
 }
 
 // A subscriber is sent the topic's length in two bytes, the topic, then the payload.
-async Task<string> SubscribeOnce(string topic)
+async Task<string> SubscribeOnceAsync(string topic)
 {
     CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{mqtt}{topic}"), CancellationToken.None);
     await using Stream body = response.Body;
@@ -142,7 +142,7 @@ async Task<string> SubscribeOnce(string topic)
     return Encoding.ASCII.GetString(payload);
 }
 
-async Task MailTheAlert(string sensor, string reading, double limit)
+async Task MailTheAlertAsync(string sensor, string reading, double limit)
 {
     string message =
         $"From: sensors@example.com\r\nTo: ops@example.com\r\nSubject: {sensor} at {reading} C\r\n\r\n{sensor} reads {reading} C, past the limit of {limit} C.\r\n";

@@ -26,8 +26,8 @@ bool isHanging = scenario is "hang" or "transfer";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
@@ -41,12 +41,12 @@ string reportUrl = startedServer.GetProperty("bound_urls")[0].GetString()! + "re
 // The first transfer in curl-mcp pays a one-time set-up: make it, untimed, before any rule.
 await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = reportUrl, ["timeoutSeconds"] = 30 });
 
-await AddFaults();
+await AddFaultsAsync();
 
 Stopwatch clock = Stopwatch.StartNew();
 int tries = scenario == "transfer"
-    ? await TransferWithTheAgentsOwnBudget()
-    : await RunCurlWithItsOwnBudget();
+    ? await TransferWithTheAgentsOwnBudgetAsync()
+    : await RunCurlWithItsOwnBudgetAsync();
 
 double seconds = clock.Elapsed.TotalSeconds;
 (double minimumSeconds, double maximumSeconds) = ExpectedSecondsFor(scenario);
@@ -54,10 +54,10 @@ bool isWithinRange = seconds >= minimumSeconds && seconds < maximumSeconds;
 string verdict = isWithinRange ? "yes" : $"no, {seconds:0.0} s";
 Console.WriteLine($"took {minimumSeconds} to {maximumSeconds} s: {verdict}");
 
-await ReportWhatTheServerSaw();
+await ReportWhatTheServerSawAsync();
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -69,7 +69,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // Now the faults: hold each connection 1.5 s and answer every request 503, or hold every request 5 s.
-async Task AddFaults()
+async Task AddFaultsAsync()
 {
     string[] faults = isHanging
         ? ["delay;stage=command;ms=5000"]
@@ -82,22 +82,22 @@ async Task AddFaults()
 
 // transfer makes one attempt per call; timeoutSeconds bounds it. The agent keeps the budget:
 // after a failed call it stops once 3 s have passed, else waits 1 s and calls again.
-async Task<int> TransferWithTheAgentsOwnBudget()
+async Task<int> TransferWithTheAgentsOwnBudgetAsync()
 {
     int transferTries = 1;
-    int exitCode = await TransferOnce();
+    int exitCode = await TransferOnceAsync();
     while (!HasAgentGivenUp(transferTries))
     {
         await Task.Delay(TimeSpan.FromSeconds(1));
         transferTries++;
-        exitCode = await TransferOnce();
+        exitCode = await TransferOnceAsync();
     }
 
     Console.WriteLine($"transfer: exit {exitCode} after {transferTries - 1} retries");
     return transferTries;
 }
 
-async Task<int> TransferOnce()
+async Task<int> TransferOnceAsync()
 {
     CallToolResult fetched = await curl.CallToolAsync("transfer", new Dictionary<string, object?> { ["url"] = reportUrl, ["timeoutSeconds"] = 1 });
     JsonElement failure = Answer(fetched).GetProperty("failure");
@@ -112,7 +112,7 @@ bool HasAgentGivenUp(int transferTries)
 }
 
 // The curl tool runs a curl command line in-process: curl keeps the budget itself.
-async Task<int> RunCurlWithItsOwnBudget()
+async Task<int> RunCurlWithItsOwnBudgetAsync()
 {
     string[] curlArguments = new[] { "-s", "-w", "%{http_code} %{num_retries}" }
         .Concat(RetryOptionsFor(scenario))
@@ -130,7 +130,7 @@ async Task<int> RunCurlWithItsOwnBudget()
 }
 
 // What the server saw: each rule acts once per try.
-async Task ReportWhatTheServerSaw()
+async Task ReportWhatTheServerSawAsync()
 {
     CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {

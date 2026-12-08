@@ -35,46 +35,46 @@ long lastEventSequence = 0;
 switch (scenario)
 {
     case "later":
-        await Publish("dash/temp", "21");
-        await Subscribe("first", "dash/temp");
-        await Subscribe("second", "dash/temp");
+        await PublishAsync("dash/temp", "21");
+        await SubscribeAsync("first", "dash/temp");
+        await SubscribeAsync("second", "dash/temp");
         break;
     case "wildcard":
-        await Publish("dash/temp", "21");
-        await Publish("dash/humidity", "22");
-        await Subscribe("dashboard", "dash/%23", shouldSortPayloads: true);
+        await PublishAsync("dash/temp", "21");
+        await PublishAsync("dash/humidity", "22");
+        await SubscribeAsync("dashboard", "dash/%23", shouldSortPayloads: true);
         break;
     case "outside":
-        await Publish("lab/temp", "5");
-        await Subscribe("dashboard", "lab/temp");
+        await PublishAsync("lab/temp", "5");
+        await SubscribeAsync("dashboard", "lab/temp");
         break;
     case "clear":
-        await Publish("dash/temp", "21");
-        await Publish("dash/temp", "");
-        await Subscribe("dashboard", "dash/temp");
+        await PublishAsync("dash/temp", "21");
+        await PublishAsync("dash/temp", "");
+        await SubscribeAsync("dashboard", "dash/temp");
         break;
     case "plain":
-        await TryUpgrade("mqtt-less client", plainWebSocketUrl + "mqtt");
+        await TryUpgradeAsync("mqtt-less client", plainWebSocketUrl + "mqtt");
         break;
     case "other-path":
-        await TryUpgrade("other path", plainWebSocketUrl + "other");
+        await TryUpgradeAsync("other path", plainWebSocketUrl + "other");
         break;
     case "no-login":
-        await Subscribe("anonymous", "dash/temp");
+        await SubscribeAsync("anonymous", "dash/temp");
         break;
     case "clear-text":
-        await Subscribe("ann", "dash/temp", "ann", "s3cret");
+        await SubscribeAsync("ann", "dash/temp", "ann", "s3cret");
         break;
     case "allowed":
-        await Publish("dash/temp", "21", "ann", "s3cret");
-        await Subscribe("ann", "dash/temp", "ann", "s3cret");
+        await PublishAsync("dash/temp", "21", "ann", "s3cret");
+        await SubscribeAsync("ann", "dash/temp", "ann", "s3cret");
         break;
     case "wrong":
-        await Subscribe("ann", "dash/temp", "ann", "wrong");
+        await SubscribeAsync("ann", "dash/temp", "ann", "wrong");
         break;
     default:
-        await Publish("dash/temp", "21");
-        await Subscribe("dashboard", "dash/temp");
+        await PublishAsync("dash/temp", "21");
+        await SubscribeAsync("dashboard", "dash/temp");
         break;
 }
 
@@ -111,17 +111,17 @@ CurlRequest CreateRequest(HttpMethod method, string url, string? user, string? p
 
 // A publish over mqtt:// at quality of service 0 is not answered, so the call can return before the broker has applied
 // it. The end of the client's exchange is recorded after, and that is what the program waits for, with a bound.
-async Task Publish(string topic, string payload, string? user = null, string? password = null)
+async Task PublishAsync(string topic, string payload, string? user = null, string? password = null)
 {
     CurlRequest request = CreateRequest(HttpMethod.Post, tcpUrl + topic, user, password) with
     {
         Body = CurlContent.FromBytes(Encoding.UTF8.GetBytes(payload)),
     };
     await client.SendAsync(request, CancellationToken.None);
-    await WaitForExchangeToEnd();
+    await WaitForExchangeToEndAsync();
 }
 
-async Task WaitForExchangeToEnd()
+async Task WaitForExchangeToEndAsync()
 {
     var nextExchangeEnd = new SurlEventQuery { Kind = SurlEventKind.ExchangeEnded, AfterSequence = lastEventSequence };
     SurlEvent endedEvent = await server.WaitForEventAsync(nextExchangeEnd, TimeSpan.FromSeconds(10));
@@ -129,11 +129,11 @@ async Task WaitForExchangeToEnd()
 }
 
 // A subscription over mqtt5+ws://: what comes back is the retained messages, the payloads alone. A refusal is a CurlException.
-async Task Subscribe(string clientName, string topic, string? user = null, string? password = null, bool shouldSortPayloads = false)
+async Task SubscribeAsync(string clientName, string topic, string? user = null, string? password = null, bool shouldSortPayloads = false)
 {
     try
     {
-        string payloads = await ReadRetainedPayloads(topic, user, password);
+        string payloads = await ReadRetainedPayloadsAsync(topic, user, password);
         if (shouldSortPayloads)
         {
             payloads = SortTwoCharacterPayloads(payloads);
@@ -148,7 +148,7 @@ async Task Subscribe(string clientName, string topic, string? user = null, strin
     }
 }
 
-async Task<string> ReadRetainedPayloads(string topic, string? user, string? password)
+async Task<string> ReadRetainedPayloadsAsync(string topic, string? user, string? password)
 {
     CurlRequest request = CreateRequest(HttpMethod.Get, webSocketUrl + topic, user, password);
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);
@@ -169,7 +169,7 @@ static string SortTwoCharacterPayloads(string payloads)
 }
 
 // A WebSocket client that is not an MQTT client: the upgrade is refused, and the refusal is a CurlException.
-async Task TryUpgrade(string clientName, string url)
+async Task TryUpgradeAsync(string clientName, string url)
 {
     try
     {

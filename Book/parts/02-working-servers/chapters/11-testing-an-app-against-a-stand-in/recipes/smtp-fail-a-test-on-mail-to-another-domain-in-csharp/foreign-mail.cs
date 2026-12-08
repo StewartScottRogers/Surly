@@ -36,22 +36,22 @@ string smtpUrl = $"{server.BoundUrls[0]}";
 long lastSequence = 0;
 
 // The app's send to an outside address; then what the server answered its RCPT TO, from the record.
-Console.WriteLine($"carol@elsewhere.org: {await Send(Billing, "carol@elsewhere.org", Invoice)}");
+Console.WriteLine($"carol@elsewhere.org: {await SendAsync(Billing, "carol@elsewhere.org", Invoice)}");
 Console.WriteLine($"recorded: {RecipientReply(server.Exchanges[^1])}");
 
-Console.WriteLine($"sales@example.org: {await Send(Billing, "sales@example.org", Invoice)}");
-Console.WriteLine($"ann@mail.example.com: {await Send(Billing, "ann@mail.example.com", Invoice)}");
-Console.WriteLine($"ann@example.com.evil.org: {await Send(Billing, "ann@example.com.evil.org", Invoice)}");
+Console.WriteLine($"sales@example.org: {await SendAsync(Billing, "sales@example.org", Invoice)}");
+Console.WriteLine($"ann@mail.example.com: {await SendAsync(Billing, "ann@mail.example.com", Invoice)}");
+Console.WriteLine($"ann@example.com.evil.org: {await SendAsync(Billing, "ann@example.com.evil.org", Invoice)}");
 
 // Letter case: accepted, and the delivery into ann's mailbox comes within ten seconds.
-Console.WriteLine($"ANN@EXAMPLE.COM: {await Send(Billing, "ANN@EXAMPLE.COM", Invoice)}");
+Console.WriteLine($"ANN@EXAMPLE.COM: {await SendAsync(Billing, "ANN@EXAMPLE.COM", Invoice)}");
 var deliveryToAnn = new SurlEventQuery { Kind = SurlEventKind.StoreChanged, Store = StoreKind.Mail, Name = "ann@example.com" };
 var delivered = (StoreChangedEvent)await server.WaitForEventAsync(deliveryToAnn, TimeSpan.FromSeconds(10));
 Console.WriteLine($"delivered: {delivered.Name}");
 
 // Only the envelope's recipients are judged: not the sender, not the header fields.
-Console.WriteLine($"from noreply@elsewhere.org: {await Send("noreply@elsewhere.org", "ann@example.com", Invoice)}");
-Console.WriteLine($"Cc carol@elsewhere.org, sent to ann: {await Send(Billing, "ann@example.com", InvoiceCopiedOutside)}");
+Console.WriteLine($"from noreply@elsewhere.org: {await SendAsync("noreply@elsewhere.org", "ann@example.com", Invoice)}");
+Console.WriteLine($"Cc carol@elsewhere.org, sent to ann: {await SendAsync(Billing, "ann@example.com", InvoiceCopiedOutside)}");
 
 // The log names each refusal and its reason; StopAsync ends every exchange first.
 await server.StopAsync();
@@ -69,9 +69,9 @@ return 0;
 
 // The app's send, on a fresh CurlClient; then a bounded wait until surl has ended the exchange,
 // so the record is complete before anyone reads it.
-async Task<string> Send(string sender, string recipient, string message)
+async Task<string> SendAsync(string sender, string recipient, string message)
 {
-    string outcome = await TrySend(sender, recipient, message);
+    string outcome = await TrySendAsync(sender, recipient, message);
 
     var nextSmtpExchangeEnded = new SurlEventQuery
     {
@@ -85,7 +85,7 @@ async Task<string> Send(string sender, string recipient, string message)
 }
 
 // The status of a sent mail, or the refusal Curl.Api threw for it.
-async Task<string> TrySend(string sender, string recipient, string message)
+async Task<string> TrySendAsync(string sender, string recipient, string message)
 {
     var request = new CurlRequest(HttpMethod.Put, smtpUrl + "app.example.com")
     {

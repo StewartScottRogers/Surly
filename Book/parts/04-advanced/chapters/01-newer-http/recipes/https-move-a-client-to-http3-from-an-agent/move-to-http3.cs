@@ -15,8 +15,8 @@ string scenario = args.Length > 0 ? args[0] : "";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // surl-mcp: HTTPS with the certificate and key from setup, and HTTP/3 beside it.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -31,15 +31,15 @@ string url = startedServer.GetProperty("bound_urls")[0].GetString()! + "hello.tx
 
 // First request: nothing known yet, so TCP; curl writes the answer's Alt-Svc to alt-svc.txt.
 File.Delete("alt-svc.txt");
-await FetchAndReport("first", []);
+await FetchAndReportAsync("first", []);
 PrintSavedAltSvcEntry();
 
 // Second request: curl reads the entry before it connects. --happy-eyeballs-timeout-ms holds TCP
 // back 4 s while QUIC finishes its handshake.
-await FetchAndReport("second", SecondRequestVersionOptions());
+await FetchAndReportAsync("second", SecondRequestVersionOptions());
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -71,7 +71,7 @@ void PrintSavedAltSvcEntry()
     Console.WriteLine($"saved: {sourceAlpn} {sourceHost} to {destinationAlpn} {destinationHost} on {whichPort}");
 }
 
-async Task FetchAndReport(string whichRequest, string[] versionOptions)
+async Task FetchAndReportAsync(string whichRequest, string[] versionOptions)
 {
     string[] commandLine =
     [
@@ -86,19 +86,19 @@ async Task FetchAndReport(string whichRequest, string[] versionOptions)
     Console.WriteLine($"{whichRequest}: exit {answer.GetProperty("exitCode")}, {writtenOut}");
 
     bool didAnswerOverHttp3 = writtenOut.StartsWith("HTTP/3");
-    bool didServerSeeQuic = await DidServerSeeQuic(didAnswerOverHttp3);
+    bool didServerSeeQuic = await DidServerSeeQuicAsync(didAnswerOverHttp3);
     Console.WriteLine($"{whichRequest}: the server saw {(didServerSeeQuic ? "QUIC" : "TCP")}");
 }
 
 // surl-mcp's get_exchanges: a QUIC exchange records bytes per stream, with a stream_id; TCP has none.
 // The record can trail curl's answer by a moment, so after an HTTP/3 answer ask again until it is
 // there, for at most 10 s.
-async Task<bool> DidServerSeeQuic(bool didAnswerOverHttp3)
+async Task<bool> DidServerSeeQuicAsync(bool didAnswerOverHttp3)
 {
     DateTime deadline = DateTime.UtcNow.AddSeconds(10);
     while (true)
     {
-        bool isNewestExchangeQuic = await IsNewestExchangeQuic();
+        bool isNewestExchangeQuic = await IsNewestExchangeQuicAsync();
         bool shouldStopLooking = isNewestExchangeQuic || !didAnswerOverHttp3 || DateTime.UtcNow >= deadline;
         if (shouldStopLooking)
         {
@@ -109,7 +109,7 @@ async Task<bool> DidServerSeeQuic(bool didAnswerOverHttp3)
     }
 }
 
-async Task<bool> IsNewestExchangeQuic()
+async Task<bool> IsNewestExchangeQuicAsync()
 {
     CallToolResult exchanges = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = serverId });
     JsonElement newestExchange = exchanges.StructuredContent!.Value

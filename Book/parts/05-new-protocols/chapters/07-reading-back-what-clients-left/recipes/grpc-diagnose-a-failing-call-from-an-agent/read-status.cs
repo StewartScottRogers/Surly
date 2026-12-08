@@ -19,8 +19,8 @@ string scenario = args.Length > 0 ? args[0] : "notfound";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // gRPC on a free port; surl.test.Echo answers with the status the request asks for.
 string[] serverArguments = scenario == "nologin" ? [] : ["--allow-anonymous"];
@@ -33,10 +33,10 @@ JsonElement startedServer = started.StructuredContent!.Value;
 string serverId = startedServer.GetProperty("server_id").GetString()!;
 string grpcUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 
-await MakeTheTestsCall();
+await MakeTheTestsCallAsync();
 
 // The agent's part: wait for the exchange to end, then read it back.
-JsonElement exchange = await ReadTheExchange();
+JsonElement exchange = await ReadTheExchangeAsync();
 const int Http2PrefaceLength = 24;
 byte[] clientBytes = JoinChunks(exchange, "received")[Http2PrefaceLength..];
 byte[] serverBytes = JoinChunks(exchange, "sent");
@@ -58,7 +58,7 @@ foreach ((int streamId, List<HeaderField> responseHeaders) in responseHeadersByS
 
 return hasAnyCallFailed ? 1 : 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -69,7 +69,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
     return await McpClient.CreateAsync(transport);
 }
 
-async Task MakeTheTestsCall()
+async Task MakeTheTestsCallAsync()
 {
     string request = scenario switch
     {
@@ -88,7 +88,7 @@ async Task MakeTheTestsCall()
     Console.WriteLine($"test: curl exit {exitCode}{errorShown}");
 }
 
-async Task<JsonElement> ReadTheExchange()
+async Task<JsonElement> ReadTheExchangeAsync()
 {
     await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
     {

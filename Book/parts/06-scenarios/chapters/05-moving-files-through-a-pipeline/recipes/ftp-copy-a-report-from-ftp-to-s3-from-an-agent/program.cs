@@ -16,17 +16,17 @@ string scenario = args.Length > 0 ? args[0] : "copy";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // surl-mcp: the FTP server with tonight's report, and the S3 server with a bucket. Both in memory.
 const string TonightsReport = "region,total\r\nnorth,1200\r\nsouth,950\r\n";
 const string LastNightsReport = "region,total\r\nnorth,1180\r\nsouth,940\r\n";
-(string Id, int Port) ftpServer = await StartServer(
+(string Id, int Port) ftpServer = await StartServerAsync(
     "ftp://127.0.0.1:0",
     ["--user", "nightly:s3cret"],
     new() { ["out/report.csv"] = TonightsReport });
-(string Id, int Port) s3Server = await StartServer(
+(string Id, int Port) s3Server = await StartServerAsync(
     "s3://127.0.0.1:0",
     ["--user", "AKIAIOSFODNN7EXAMPLE:s3cret", "--allow-uploads"],
     new() { ["reports/2026-11-19.csv"] = LastNightsReport });
@@ -35,22 +35,22 @@ const string LastNightsReport = "region,total\r\nnorth,1180\r\nsouth,940\r\n";
 switch (scenario)
 {
     case "stale":
-        await CopyReport("out/report.csv", "2026-11-20.csv", shouldFailEarly: true);
-        await CopyReport("out/missing.csv", "2026-11-21.csv", shouldFailEarly: false);
+        await CopyReportAsync("out/report.csv", "2026-11-20.csv", shouldFailEarly: true);
+        await CopyReportAsync("out/missing.csv", "2026-11-21.csv", shouldFailEarly: false);
         break;
     case "missing":
-        await CopyReport("out/missing.csv", "2026-11-21.csv", shouldFailEarly: true);
+        await CopyReportAsync("out/missing.csv", "2026-11-21.csv", shouldFailEarly: true);
         break;
     default:
-        await CopyReport("out/report.csv", "2026-11-20.csv", shouldFailEarly: true);
+        await CopyReportAsync("out/report.csv", "2026-11-20.csv", shouldFailEarly: true);
         break;
 }
 
 // surl-mcp: compare the object with the source, both read from the servers' stores.
-string sourceReport = await ReadStoredText(ftpServer.Id, "/out/report.csv") ?? "";
+string sourceReport = await ReadStoredTextAsync(ftpServer.Id, "/out/report.csv") ?? "";
 foreach (string objectName in new[] { "2026-11-20.csv", "2026-11-21.csv" })
 {
-    string? storedObject = await ReadStoredText(s3Server.Id, "/reports/" + objectName);
+    string? storedObject = await ReadStoredTextAsync(s3Server.Id, "/reports/" + objectName);
     Console.WriteLine($"{objectName}: {DescribeObject(storedObject, sourceReport)}");
 }
 
@@ -71,7 +71,7 @@ static string DescribeObject(string? storedObject, string sourceReport)
     return "different from the source";
 }
 
-async Task<(string, int)> StartServer(string listenUrl, string[] extraArguments, Dictionary<string, string> files)
+async Task<(string, int)> StartServerAsync(string listenUrl, string[] extraArguments, Dictionary<string, string> files)
 {
     CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
     {
@@ -85,7 +85,7 @@ async Task<(string, int)> StartServer(string listenUrl, string[] extraArguments,
     return (serverId, boundUrl.Port);
 }
 
-async Task CopyReport(string sourcePath, string objectName, bool shouldFailEarly)
+async Task CopyReportAsync(string sourcePath, string objectName, bool shouldFailEarly)
 {
     string[] failEarlyOption = shouldFailEarly ? ["--fail-early"] : [];
     List<string> curlArguments =
@@ -104,7 +104,7 @@ async Task CopyReport(string sourcePath, string objectName, bool shouldFailEarly
     Console.WriteLine($"{sourcePath} -> {objectName}: exitCode {curlRun.GetProperty("exitCode")}, tool error {toolError}{errorSuffix}");
 }
 
-async Task<string?> ReadStoredText(string serverId, string path)
+async Task<string?> ReadStoredTextAsync(string serverId, string path)
 {
     CallToolResult read = await surl.CallToolAsync("read_file", new Dictionary<string, object?>
     {
@@ -119,7 +119,7 @@ async Task<string?> ReadStoredText(string serverId, string path)
     return read.StructuredContent!.Value.GetProperty("text").GetString();
 }
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {

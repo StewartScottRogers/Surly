@@ -42,10 +42,10 @@ await using CurlClient client = CurlClient.Create(clientOptions);
 if (isTimeoutCase)
 {
     await using CurlClient setUpClient = CurlClient.Create();
-    await FetchAndDiscard(setUpClient, "hello.txt");
+    await FetchAndDiscardAsync(setUpClient, "hello.txt");
 }
 
-await FetchAndDiscard(client, "hello.txt");
+await FetchAndDiscardAsync(client, "hello.txt");
 
 // The stuck request, given up on after one second.
 using var giveUp = new CancellationTokenSource();
@@ -55,7 +55,7 @@ if (!isTimeoutCase)
 }
 
 Stopwatch clock = Stopwatch.StartNew();
-await SendTheStuckRequest(giveUp.Token);
+await SendTheStuckRequestAsync(giveUp.Token);
 
 // Under 30 s, half the 60 s hold: a request that waited out the hold could not come in under that.
 Console.WriteLine($"given up after: {DescribeHowLongItTook(clock.Elapsed)}");
@@ -63,7 +63,7 @@ Console.WriteLine($"given up after: {DescribeHowLongItTook(clock.Elapsed)}");
 // The next request on the same client.
 clock.Restart();
 CurlResponse next = await client.SendAsync(new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}hello.txt"), CancellationToken.None);
-await PrintTheNextAnswer(next);
+await PrintTheNextAnswerAsync(next);
 
 bool isOnANewConnection = next.Info.NumConnects == 1;
 Console.WriteLine($"next on a new connection: {YesOrNo(isOnANewConnection)}");
@@ -76,7 +76,7 @@ Console.WriteLine($"next took under 30 s: {YesOrNo(tookUnderThirtySeconds)}");
 
 if (chosenCase == "freed")
 {
-    return await WaitForTheFreedPlace(next.StatusCode);
+    return await WaitForTheFreedPlaceAsync(next.StatusCode);
 }
 
 // In one-slot, a 503 or a 200 are both the server's honest answer (see the recipe), so neither fails the run.
@@ -88,13 +88,13 @@ static string YesOrNo(bool answer)
     return answer ? "yes" : "no";
 }
 
-async Task FetchAndDiscard(CurlClient someClient, string fileName)
+async Task FetchAndDiscardAsync(CurlClient someClient, string fileName)
 {
     CurlResponse response = await someClient.SendAsync(new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{fileName}"), CancellationToken.None);
     await using (response.Body) { }
 }
 
-async Task SendTheStuckRequest(CancellationToken giveUpToken)
+async Task SendTheStuckRequestAsync(CancellationToken giveUpToken)
 {
     try
     {
@@ -122,7 +122,7 @@ static string DescribeHowLongItTook(TimeSpan elapsed)
     return $"{elapsed.TotalSeconds:F1} s";
 }
 
-static async Task PrintTheNextAnswer(CurlResponse next)
+static async Task PrintTheNextAnswerAsync(CurlResponse next)
 {
     await using Stream body = next.Body;
     string text = "";
@@ -148,7 +148,7 @@ bool AnyConnectionCarriedHelloAfterStuck()
 }
 
 // The place the abandoned request held comes free: send again, after a moment each time, until a 200.
-async Task<int> WaitForTheFreedPlace(int firstStatus)
+async Task<int> WaitForTheFreedPlaceAsync(int firstStatus)
 {
     Stopwatch waited = Stopwatch.StartNew();
     int status = firstStatus;

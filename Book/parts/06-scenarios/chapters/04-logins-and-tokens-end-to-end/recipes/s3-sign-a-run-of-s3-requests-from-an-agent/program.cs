@@ -16,8 +16,8 @@ bool isReadOnly = testCase == "read-only";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // surl-mcp: one key pair, listings on, uploads on unless read-only, last quarter's report in the bucket.
 var serverArguments = new List<string> { "--cert", "server.pem", "--key", "server.key", "--user", "AKIAIOSFODNN7EXAMPLE:s3cret", "--list-directories" };
@@ -40,25 +40,25 @@ int serverPort = new Uri(startedServer.GetProperty("bound_urls")[0].GetString()!
 string[] secretsToTry = isReadOnly ? ["s3cret"] : ["wrong", "s3cret"];
 foreach (string secret in secretsToTry)
 {
-    await RunTheSteps(secret);
+    await RunTheStepsAsync(secret);
 }
 
-await PrintTheStore();
-await PrintJudgedLogins();
+await PrintTheStoreAsync();
+await PrintJudgedLoginsAsync();
 return 0;
 
-async Task RunTheSteps(string secret)
+async Task RunTheStepsAsync(string secret)
 {
     Console.WriteLine($"-- secret {secret}");
     string login = $"AKIAIOSFODNN7EXAMPLE:{secret}";
-    await Curl("put, list", ["-u", login, "-T", "q3.csv", "s3://reports/2026-q3.csv", "s3://reports/"]);
-    await Curl("delete", ["--aws-sigv4", "aws:amz:us-east-1:s3", "-u", login, "-X", "DELETE", "-w", "%{http_code}",
+    await CurlAsync("put, list", ["-u", login, "-T", "q3.csv", "s3://reports/2026-q3.csv", "s3://reports/"]);
+    await CurlAsync("delete", ["--aws-sigv4", "aws:amz:us-east-1:s3", "-u", login, "-X", "DELETE", "-w", "%{http_code}",
         "https://reports.s3.us-east-1.amazonaws.com/2026-q2.csv"]);
-    await Curl("list", ["-u", login, "s3://reports/"]);
+    await CurlAsync("list", ["-u", login, "s3://reports/"]);
 }
 
 // surl-mcp: what the server holds.
-async Task PrintTheStore()
+async Task PrintTheStoreAsync()
 {
     CallToolResult listed = await surl.CallToolAsync("list_files", new Dictionary<string, object?>
     {
@@ -73,7 +73,7 @@ async Task PrintTheStore()
 }
 
 // surl-mcp: each login the server judged, in order.
-async Task PrintJudgedLogins()
+async Task PrintJudgedLoginsAsync()
 {
     CallToolResult recorded = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
@@ -90,7 +90,7 @@ async Task PrintJudgedLogins()
 
 // One curl-mcp call. --connect-to sends every bucket host to the server; --cacert trusts its certificate.
 // The answer is text holding JSON; the program prints the exit code, the output on one line, and an S3 code.
-async Task Curl(string label, List<string> stepArguments)
+async Task CurlAsync(string label, List<string> stepArguments)
 {
     List<string> curlArguments = ["-sS", "--cacert", "server.pem", "--connect-to", $"::127.0.0.1:{serverPort}", .. stepArguments];
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
@@ -123,7 +123,7 @@ string WithoutErrorDocument(string output)
     return Regex.Replace(output, "<\\?xml.*</Error>", "", RegexOptions.Singleline);
 }
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {

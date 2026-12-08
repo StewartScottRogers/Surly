@@ -86,38 +86,38 @@ var trustTheServerCertificate = new CurlTlsOptions
 switch (scenario)
 {
     case "starter":
-        await PrintStarterLogins();
+        await PrintStarterLoginsAsync();
         break;
     case "events":
-        await PrintStarterLoginsAsTheWebServerJudgedThem();
+        await PrintStarterLoginsAsTheWebServerJudgedThemAsync();
         break;
     case "entry-password":
-        await PrintLoginWithPasswordInEntryOnly();
+        await PrintLoginWithPasswordInEntryOnlyAsync();
         break;
     case "own":
-        await PrintOwnAccountLogins();
+        await PrintOwnAccountLoginsAsync();
         break;
     case "leaver":
-        await PrintLeaverLogins();
+        await PrintLeaverLoginsAsync();
         break;
     case "shadow":
-        Console.WriteLine($"bob, directory password: {await FetchReport("bob", "builder")}");
-        Console.WriteLine($"bob, the web server's own password: {await FetchReport("bob", "localpass")}");
+        Console.WriteLine($"bob, directory password: {await FetchReportAsync("bob", "builder")}");
+        Console.WriteLine($"bob, the web server's own password: {await FetchReportAsync("bob", "localpass")}");
         break;
     case "no-login":
-        Console.WriteLine($"no login: {await FetchReport(null, null)}");
+        Console.WriteLine($"no login: {await FetchReportAsync(null, null)}");
         break;
     default:
-        Console.WriteLine($"alice: {await FetchReport("alice", "wonderland")}");
+        Console.WriteLine($"alice: {await FetchReportAsync("alice", "wonderland")}");
         break;
 }
 
 return 0;
 
 // carol logs in three times: not in the directory, with an entry only, with an entry and an account.
-async Task<StarterLogins> AdmitStarterStepByStep()
+async Task<StarterLogins> AdmitStarterStepByStepAsync()
 {
-    string notInDirectory = await FetchReport("carol", "marvel");
+    string notInDirectory = await FetchReportAsync("carol", "marvel");
     await directory.Directory.AddEntriesAsync("""
         dn: uid=carol,ou=people,dc=example,dc=com
         objectClass: inetOrgPerson
@@ -125,23 +125,23 @@ async Task<StarterLogins> AdmitStarterStepByStep()
         cn: Carol Danvers
         sn: Danvers
         """);
-    string entryOnly = await FetchReport("carol", "marvel");
+    string entryOnly = await FetchReportAsync("carol", "marvel");
     directory.Accounts.Add("carol", "marvel");
-    string entryAndAccount = await FetchReport("carol", "marvel");
+    string entryAndAccount = await FetchReportAsync("carol", "marvel");
     return new StarterLogins(notInDirectory, entryOnly, entryAndAccount);
 }
 
-async Task PrintStarterLogins()
+async Task PrintStarterLoginsAsync()
 {
-    StarterLogins logins = await AdmitStarterStepByStep();
+    StarterLogins logins = await AdmitStarterStepByStepAsync();
     Console.WriteLine($"carol, not in the directory: {logins.NotInDirectory}");
     Console.WriteLine($"carol, entry only: {logins.EntryOnly}");
     Console.WriteLine($"carol, entry and account: {logins.EntryAndAccount}");
 }
 
-async Task PrintStarterLoginsAsTheWebServerJudgedThem()
+async Task PrintStarterLoginsAsTheWebServerJudgedThemAsync()
 {
-    await AdmitStarterStepByStep();
+    await AdmitStarterStepByStepAsync();
     var carolsLogins = new SurlEventQuery { Kind = SurlEventKind.LoginJudged, Account = "carol" };
     IEnumerable<LoginJudgedEvent> judgedLogins = web
         .FindEvents(carolsLogins)
@@ -153,7 +153,7 @@ async Task PrintStarterLoginsAsTheWebServerJudgedThem()
     }
 }
 
-async Task PrintLoginWithPasswordInEntryOnly()
+async Task PrintLoginWithPasswordInEntryOnlyAsync()
 {
     await directory.Directory.AddEntriesAsync("""
         dn: uid=carol,ou=people,dc=example,dc=com
@@ -163,27 +163,27 @@ async Task PrintLoginWithPasswordInEntryOnly()
         sn: Danvers
         userPassword: marvel
         """);
-    Console.WriteLine($"carol, password in her entry only: {await FetchReport("carol", "marvel")}");
+    Console.WriteLine($"carol, password in her entry only: {await FetchReportAsync("carol", "marvel")}");
 }
 
-async Task PrintOwnAccountLogins()
+async Task PrintOwnAccountLoginsAsync()
 {
-    Console.WriteLine($"bob, directory password: {await FetchReport("bob", "builder")}");
-    Console.WriteLine($"ops: {await FetchReport("ops", "opspass")}");
+    Console.WriteLine($"bob, directory password: {await FetchReportAsync("bob", "builder")}");
+    Console.WriteLine($"ops: {await FetchReportAsync("ops", "opspass")}");
     var everyLogin = new SurlEventQuery { Kind = SurlEventKind.LoginJudged };
     int loginsTheDirectoryJudged = directory.FindEvents(everyLogin).Count();
     Console.WriteLine($"logins the directory judged: {loginsTheDirectoryJudged}");
 }
 
-async Task PrintLeaverLogins()
+async Task PrintLeaverLoginsAsync()
 {
-    Console.WriteLine($"alice: {await FetchReport("alice", "wonderland")}");
+    Console.WriteLine($"alice: {await FetchReportAsync("alice", "wonderland")}");
     directory.Accounts.Remove("alice");
-    Console.WriteLine($"alice, account removed from the directory: {await FetchReport("alice", "wonderland")}");
+    Console.WriteLine($"alice, account removed from the directory: {await FetchReportAsync("alice", "wonderland")}");
 }
 
 // One GET of the report, with HTTP Basic when a name is given: the status, and the body when it is 200.
-async Task<string> FetchReport(string? userName, string? password)
+async Task<string> FetchReportAsync(string? userName, string? password)
 {
     var request = new CurlRequest(HttpMethod.Get, $"{web.BoundUrl}report.txt")
     {

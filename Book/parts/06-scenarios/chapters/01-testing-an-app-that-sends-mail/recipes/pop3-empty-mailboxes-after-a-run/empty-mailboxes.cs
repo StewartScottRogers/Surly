@@ -15,8 +15,8 @@ string scenario = args.Length > 0 ? args[0] : "empty";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // POP3 and IMAP on free ports over one mail store: example.com, two mailboxes.
 var passwords = new Dictionary<string, string>
@@ -46,37 +46,37 @@ foreach (string recipient in new[] { "ann@example.com", "ann@example.com", "bob@
 }
 
 // What is left, mailbox by mailbox.
-Dictionary<string, int> messagesLeft = await MessageCounts();
+Dictionary<string, int> messagesLeft = await MessageCountsAsync();
 PrintCounts("left", messagesLeft);
 HashSet<string> emptiedOwners = [];
 
 if (scenario == "reset")
 {
-    await ResetTheWholeServer();
+    await ResetTheWholeServerAsync();
 }
 else
 {
-    await DeleteEverythingOverPop3();
+    await DeleteEverythingOverPop3Async();
 }
 
 // The check: every mailbox empty in the store, and ann's INBOX empty to an IMAP client too.
 // The server commits the deletes as each POP3 session ends, so the agent reads again until the
 // emptied mailboxes show it, for at most 10 s.
-Dictionary<string, int> messagesAfter = await MessageCounts();
+Dictionary<string, int> messagesAfter = await MessageCountsAsync();
 DateTime deadline = DateTime.UtcNow.AddSeconds(10);
 while (IsADeleteStillUncommitted(messagesAfter) && DateTime.UtcNow < deadline)
 {
     await Task.Delay(100);
-    messagesAfter = await MessageCounts();
+    messagesAfter = await MessageCountsAsync();
 }
 
 PrintCounts("after", messagesAfter);
-await PrintAnnsInboxOverImap();
+await PrintAnnsInboxOverImapAsync();
 
 bool isEveryMailboxEmpty = messagesAfter.Values.All(count => count == 0);
 return isEveryMailboxEmpty ? 0 : 1;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -88,7 +88,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // The whole server back to its state at start, which had no mail.
-async Task ResetTheWholeServer()
+async Task ResetTheWholeServerAsync()
 {
     CallToolResult reset = await surl.CallToolAsync("reset_server", new Dictionary<string, object?> { ["server_id"] = serverId });
     string toolErrorAnswer = reset.IsError == true ? "yes" : "no";
@@ -96,15 +96,15 @@ async Task ResetTheWholeServer()
 }
 
 // Over POP3, one session per mailbox: DELE each message number, then QUIT commits them.
-async Task DeleteEverythingOverPop3()
+async Task DeleteEverythingOverPop3Async()
 {
     foreach ((string owner, int count) in messagesLeft.Where(pair => pair.Value > 0))
     {
-        await DeleteMailboxOverPop3(owner, count);
+        await DeleteMailboxOverPop3Async(owner, count);
     }
 }
 
-async Task DeleteMailboxOverPop3(string owner, int messageCount)
+async Task DeleteMailboxOverPop3Async(string owner, int messageCount)
 {
     bool shouldUseWrongPassword = scenario == "wrong-password" && owner == "ann@example.com";
     string password = shouldUseWrongPassword ? "wrong" : passwords[owner];
@@ -145,7 +145,7 @@ bool IsADeleteStillUncommitted(Dictionary<string, int> counts)
     return emptiedOwners.Any(owner => counts[owner] > 0);
 }
 
-async Task PrintAnnsInboxOverImap()
+async Task PrintAnnsInboxOverImapAsync()
 {
     CallToolResult search = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
@@ -157,7 +157,7 @@ async Task PrintAnnsInboxOverImap()
 }
 
 // list_mailboxes for each owner: the message count of its INBOX.
-async Task<Dictionary<string, int>> MessageCounts()
+async Task<Dictionary<string, int>> MessageCountsAsync()
 {
     var counts = new Dictionary<string, int>();
     foreach (string owner in passwords.Keys)

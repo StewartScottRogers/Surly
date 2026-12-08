@@ -29,7 +29,7 @@ await using SurlServer server = await SurlServer.StartAsync(serverOptions);
 
 ReadOnlyMemory<byte>? certificateAuthority = File.ReadAllBytes("server.pem");
 var tlsOptions = new CurlTlsOptions { Origin = new CurlTlsPeerOptions { CertificateAuthorityBlob = certificateAuthority } };
-await WarmUpCurlApi();
+await WarmUpCurlApiAsync();
 
 // The client trusts server.pem and keeps its alt-svc cache in alt-svc.txt, open to every version.
 await using CurlClient client = CurlClient.Create(new CurlClientOptions { Tls = tlsOptions });
@@ -37,17 +37,17 @@ File.Delete("alt-svc.txt");
 client.AltSvc.Use(Path.GetFullPath("alt-svc.txt"), AltSvcControl.H1 | AltSvcControl.H2 | AltSvcControl.H3);
 
 // First request: nothing known yet, so TCP; the answer's Alt-Svc lands in the file.
-await FetchAndReport("first", HttpVersion.None);
-await PrintSavedAltSvcEntries();
+await FetchAndReportAsync("first", HttpVersion.None);
+await PrintSavedAltSvcEntriesAsync();
 
 // Second request: the entry is read before it connects. HappyEyeballsTimeout holds TCP back 4 s
 // while QUIC finishes its handshake.
-await FetchAndReport("second", SecondRequestVersion());
+await FetchAndReportAsync("second", SecondRequestVersion());
 return 0;
 
 // The first Curl.Api request in a process pays a one-time set-up, and so does the first over QUIC;
 // pay both on a client of its own, so the requests that count neither wait nor find a connection.
-async Task WarmUpCurlApi()
+async Task WarmUpCurlApiAsync()
 {
     await using CurlClient warmUpClient = CurlClient.Create(new CurlClientOptions { Tls = tlsOptions });
     foreach (HttpVersion version in new[] { HttpVersion.None, HttpVersion.Http3Only })
@@ -68,7 +68,7 @@ HttpVersion SecondRequestVersion() => scenario switch
     _ => HttpVersion.Http3,
 };
 
-async Task PrintSavedAltSvcEntries()
+async Task PrintSavedAltSvcEntriesAsync()
 {
     foreach (CurlAltSvcEntry entry in await client.AltSvc.GetEntriesAsync(CancellationToken.None))
     {
@@ -77,7 +77,7 @@ async Task PrintSavedAltSvcEntries()
     }
 }
 
-async Task FetchAndReport(string whichRequest, HttpVersion version)
+async Task FetchAndReportAsync(string whichRequest, HttpVersion version)
 {
     int exchangesBefore = server.Exchanges.Count;
     var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}hello.txt")
@@ -95,13 +95,13 @@ async Task FetchAndReport(string whichRequest, HttpVersion version)
     Console.WriteLine($"{whichRequest}: HTTP/{response.Version} {response.StatusCode}, Alt-Svc [{string.Join("; ", altSvcValues)}]");
 
     bool didAnswerOverHttp3 = response.Version.Major == 3;
-    bool didServerSeeQuic = await DidServerSeeQuic(exchangesBefore, didAnswerOverHttp3);
+    bool didServerSeeQuic = await DidServerSeeQuicAsync(exchangesBefore, didAnswerOverHttp3);
     Console.WriteLine($"{whichRequest}: the server saw {(didServerSeeQuic ? "QUIC" : "TCP")}");
 }
 
 // A QUIC exchange records its bytes per QUIC stream; a TCP one has no stream IDs. The record can
 // trail the answer by a moment, so after an HTTP/3 answer look again until it is there, for up to 10 s.
-async Task<bool> DidServerSeeQuic(int exchangesBefore, bool didAnswerOverHttp3)
+async Task<bool> DidServerSeeQuicAsync(int exchangesBefore, bool didAnswerOverHttp3)
 {
     DateTime deadline = DateTime.UtcNow.AddSeconds(10);
     while (didAnswerOverHttp3 && !HasNewQuicExchange(exchangesBefore) && DateTime.UtcNow < deadline)

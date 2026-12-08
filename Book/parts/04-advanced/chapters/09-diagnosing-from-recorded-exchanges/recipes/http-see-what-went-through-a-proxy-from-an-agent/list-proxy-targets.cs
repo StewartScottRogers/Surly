@@ -11,8 +11,8 @@ using ModelContextProtocol.Protocol;
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // One server, three listeners: the app's host, another host, and the proxy (bound_urls in that order).
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -45,17 +45,17 @@ string[][] appRequests =
 ];
 foreach (string[] appRequest in appRequests)
 {
-    await RunAppRequest(appRequest);
+    await RunAppRequestAsync(appRequest);
 }
 
-bool hasRecordEnded = await WaitForEveryExchangeToEnd();
+bool hasRecordEnded = await WaitForEveryExchangeToEndAsync();
 if (!hasRecordEnded)
 {
     Console.WriteLine("the exchanges did not end within 10 s");
     return 1;
 }
 
-List<string> proxyTargets = await PrintWhatWentThroughTheProxy();
+List<string> proxyTargets = await PrintWhatWentThroughTheProxyAsync();
 List<string> distinctTargets = proxyTargets
     .Distinct()
     .ToList();
@@ -64,10 +64,10 @@ IEnumerable<string> strayTargets = distinctTargets
     .Select(NameOfHost);
 Console.WriteLine($"targets: {distinctTargets.Count}; besides the app's host: {string.Join(", ", strayTargets)}");
 
-await PrintWhatTheOtherHostReceived();
+await PrintWhatTheOtherHostReceivedAsync();
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -93,7 +93,7 @@ string NameOfHost(string target)
     return target;
 }
 
-async Task RunAppRequest(string[] appRequest)
+async Task RunAppRequestAsync(string[] appRequest)
 {
     string[] quietArguments = ["-s", "--max-time", "30", "-o", "out.txt", "-w", "%{http_code}"];
     string[] curlArguments = [.. quietArguments, .. appRequest];
@@ -109,10 +109,10 @@ async Task RunAppRequest(string[] appRequest)
 }
 
 // Wait, at most 10 s, until every exchange that started has ended, so the record is whole.
-async Task<bool> WaitForEveryExchangeToEnd()
+async Task<bool> WaitForEveryExchangeToEndAsync()
 {
     Stopwatch clock = Stopwatch.StartNew();
-    while (await CountEvents("exchange_ended") < await CountEvents("exchange_started"))
+    while (await CountEventsAsync("exchange_ended") < await CountEventsAsync("exchange_started"))
     {
         if (clock.Elapsed > TimeSpan.FromSeconds(10))
         {
@@ -125,7 +125,7 @@ async Task<bool> WaitForEveryExchangeToEnd()
     return true;
 }
 
-async Task<int> CountEvents(string kind)
+async Task<int> CountEventsAsync(string kind)
 {
     CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?> { ["server_id"] = serverId, ["kinds"] = new[] { kind } });
     return events.StructuredContent!.Value.GetProperty("events").GetArrayLength();
@@ -134,7 +134,7 @@ async Task<int> CountEvents(string kind)
 // The proxy listener's exchanges only. A request to a proxy names its target: absolute form
 // (GET http://host:port/path) for a forwarded request, CONNECT host:port for a tunnel. The answer
 // head is the first sent chunk after it.
-async Task<List<string>> PrintWhatWentThroughTheProxy()
+async Task<List<string>> PrintWhatWentThroughTheProxyAsync()
 {
     CallToolResult recorded = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = serverId, ["listen_url"] = proxyUrl });
     JsonElement exchanges = recorded.StructuredContent!.Value.GetProperty("exchanges");
@@ -205,7 +205,7 @@ static IEnumerable<ProxiedRequest> ProxiedRequestsIn(JsonElement exchange)
 
 // The other host's own record shows the paths, the tunnelled one included: a forwarded request
 // carries Via: 1.1 surl, a tunnelled one does not.
-async Task PrintWhatTheOtherHostReceived()
+async Task PrintWhatTheOtherHostReceivedAsync()
 {
     CallToolResult recorded = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = serverId, ["listen_url"] = otherHostUrl });
     JsonElement exchanges = recorded.StructuredContent!.Value.GetProperty("exchanges");

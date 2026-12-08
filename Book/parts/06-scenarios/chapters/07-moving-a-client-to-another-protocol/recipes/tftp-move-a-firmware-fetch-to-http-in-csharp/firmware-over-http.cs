@@ -32,15 +32,15 @@ await using CurlClient client = CurlClient.Create();
 switch (scenario)
 {
     case "missing":
-        await AskBothForAMissingImage();
+        await AskBothForAMissingImageAsync();
         return 0;
     case "write":
-        await SendAFileToBoth();
+        await SendAFileToBothAsync();
         return 0;
 }
 
-byte[] overTftp = await FetchBytes(BuildTftpFetch());
-byte[] overHttp = await FetchBytes(new CurlRequest(HttpMethod.Get, httpRoot + "firmware.bin"));
+byte[] overTftp = await FetchBytesAsync(BuildTftpFetch());
+byte[] overHttp = await FetchBytesAsync(new CurlRequest(HttpMethod.Get, httpRoot + "firmware.bin"));
 Console.WriteLine($"tftp: {overTftp.Length} bytes");
 Console.WriteLine($"http: {overHttp.Length} bytes");
 
@@ -61,7 +61,7 @@ CurlRequest BuildTftpFetch()
 }
 
 // The whole body, as bytes. TFTP has no status line, so StatusCode is 0 there and the bytes are the answer.
-async Task<byte[]> FetchBytes(CurlRequest request)
+async Task<byte[]> FetchBytesAsync(CurlRequest request)
 {
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await using Stream body = response.Body;
@@ -70,25 +70,25 @@ async Task<byte[]> FetchBytes(CurlRequest request)
     return received.ToArray();
 }
 
-async Task AskBothForAMissingImage()
+async Task AskBothForAMissingImageAsync()
 {
-    await ReportTftpRefusal(new CurlRequest(HttpMethod.Get, tftpRoot + "nope.bin"));
-    await ReportHttpStatus(new CurlRequest(HttpMethod.Get, httpRoot + "nope.bin"));
+    await ReportTftpRefusalAsync(new CurlRequest(HttpMethod.Get, tftpRoot + "nope.bin"));
+    await ReportHttpStatusAsync(new CurlRequest(HttpMethod.Get, httpRoot + "nope.bin"));
 }
 
 // Uploads are off unless surl is started with --allow-uploads. A body to a tftp:// URL is a TFTP write,
 // which the server refuses; an HTTP client with no login is told so.
-async Task SendAFileToBoth()
+async Task SendAFileToBothAsync()
 {
-    await ReportTftpRefusal(new CurlRequest(HttpMethod.Put, tftpRoot + "up.bin") { Body = new byte[] { 1, 2, 3 } });
-    await ReportHttpStatus(new CurlRequest(HttpMethod.Put, httpRoot + "up.bin") { Body = new byte[] { 1, 2, 3 } });
+    await ReportTftpRefusalAsync(new CurlRequest(HttpMethod.Put, tftpRoot + "up.bin") { Body = new byte[] { 1, 2, 3 } });
+    await ReportHttpStatusAsync(new CurlRequest(HttpMethod.Put, httpRoot + "up.bin") { Body = new byte[] { 1, 2, 3 } });
 }
 
-async Task ReportTftpRefusal(CurlRequest request)
+async Task ReportTftpRefusalAsync(CurlRequest request)
 {
     try
     {
-        await FetchBytes(request);
+        await FetchBytesAsync(request);
     }
     catch (CurlException refusal)
     {
@@ -96,7 +96,7 @@ async Task ReportTftpRefusal(CurlRequest request)
     }
 }
 
-async Task ReportHttpStatus(CurlRequest request)
+async Task ReportHttpStatusAsync(CurlRequest request)
 {
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await response.Body.DisposeAsync();

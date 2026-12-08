@@ -23,8 +23,8 @@ File.WriteAllBytes("blob.bin", originalBytes);
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
@@ -36,16 +36,16 @@ string serverId = startedServer.GetProperty("server_id").GetString()!;
 string fileUrl = startedServer.GetProperty("bound_urls")[0].GetString()! + "blob.bin";
 
 // Step 1: upload. curl -T sends the local file; the answer carries curl's exit code.
-JsonElement upload = await Curl(["-s", "-T", "blob.bin", fileUrl]);
+JsonElement upload = await CurlAsync(["-s", "-T", "blob.bin", fileUrl]);
 Console.WriteLine($"upload exit: {upload.GetProperty("exitCode")}");
 
 // Step 2: what the server holds. read_file answers base64, so every byte is readable; an error answer is "no file".
 if (scenario == "damaged")
 {
-    await ReplaceStoredCopyWithADamagedOne();
+    await ReplaceStoredCopyWithADamagedOneAsync();
 }
 
-byte[]? storedBytes = await ReadStoredCopy();
+byte[]? storedBytes = await ReadStoredCopyAsync();
 if (storedBytes is null)
 {
     Console.WriteLine("stored: no file");
@@ -56,13 +56,13 @@ bool isStoredCopyIntact = Hash(storedBytes) == Hash(originalBytes);
 Console.WriteLine($"stored: {storedBytes.Length} bytes, same as the original: {isStoredCopyIntact}");
 
 // Step 3: download it again, the way a consumer would, and compare that too.
-JsonElement download = await Curl(["-s", "-o", "back.bin", fileUrl]);
+JsonElement download = await CurlAsync(["-s", "-o", "back.bin", fileUrl]);
 Console.WriteLine($"download exit: {download.GetProperty("exitCode")}");
 bool isDownloadIntact = Hash(File.ReadAllBytes("back.bin")) == Hash(originalBytes);
 Console.WriteLine($"download same as the original: {isDownloadIntact}");
 
 // Step 4: the server's own record of the upload, the commands only: a binary transfer and the store.
-List<string> uploadCommands = await WaitForTheStoreCommand();
+List<string> uploadCommands = await WaitForTheStoreCommandAsync();
 Console.WriteLine("server received: " + string.Join(", ", uploadCommands));
 return 0;
 
@@ -89,7 +89,7 @@ List<string> ChooseServerArguments()
     return serverArguments;
 }
 
-async Task ReplaceStoredCopyWithADamagedOne()
+async Task ReplaceStoredCopyWithADamagedOneAsync()
 {
     byte[] damagedBytes = (byte[])originalBytes.Clone();
     damagedBytes[100] ^= 1;
@@ -101,7 +101,7 @@ async Task ReplaceStoredCopyWithADamagedOne()
     });
 }
 
-async Task<byte[]?> ReadStoredCopy()
+async Task<byte[]?> ReadStoredCopyAsync()
 {
     CallToolResult stored = await surl.CallToolAsync("read_file", new Dictionary<string, object?>
     {
@@ -118,7 +118,7 @@ async Task<byte[]?> ReadStoredCopy()
 }
 
 // The record can trail the clients by a moment, so ask again until the STOR is in it, for up to 10 s.
-async Task<List<string>> WaitForTheStoreCommand()
+async Task<List<string>> WaitForTheStoreCommandAsync()
 {
     List<string> commands = [];
     Stopwatch waited = Stopwatch.StartNew();
@@ -131,12 +131,12 @@ async Task<List<string>> WaitForTheStoreCommand()
             return commands;
         }
 
-        commands = await ReadTransferCommands();
+        commands = await ReadTransferCommandsAsync();
         await Task.Delay(100);
     }
 }
 
-async Task<List<string>> ReadTransferCommands()
+async Task<List<string>> ReadTransferCommandsAsync()
 {
     CallToolResult recorded = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
     {
@@ -151,14 +151,14 @@ async Task<List<string>> ReadTransferCommands()
 }
 
 // One curl-mcp call: curl with these arguments. The answer is text, JSON, and a failed run is still an answer.
-async Task<JsonElement> Curl(string[] curlArguments)
+async Task<JsonElement> CurlAsync(string[] curlArguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
     string answerText = result.Content.OfType<TextContentBlock>().Single().Text;
     return JsonDocument.Parse(answerText).RootElement;
 }
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {

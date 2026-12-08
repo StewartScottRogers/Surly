@@ -33,7 +33,7 @@ serverOptions.Faults.Add(SurlFault.Delay(holdBeforeAnswering) with { Stage = Fau
 
 await using SurlServer server = await SurlServer.StartAsync(serverOptions);
 
-await WarmUpCurlApi();
+await WarmUpCurlApiAsync();
 int exchangesBefore = server.Exchanges.Count;
 
 // The client: five requests started together on one CurlClient.
@@ -44,7 +44,7 @@ var httpOptions = new CurlHttpOptions
 };
 await using CurlClient client = CurlClient.Create();
 Stopwatch togetherClock = Stopwatch.StartNew();
-string[] answerLines = await Task.WhenAll(Enumerable.Range(1, 5).Select(FetchFile));
+string[] answerLines = await Task.WhenAll(Enumerable.Range(1, 5).Select(FetchFileAsync));
 togetherClock.Stop();
 
 foreach (string answerLine in answerLines)
@@ -56,13 +56,13 @@ foreach (string answerLine in answerLines)
 Console.WriteLine($"connections: {server.Exchanges.Count - exchangesBefore}");
 if (isSlowScenario)
 {
-    await CompareWithOneAfterAnother(togetherClock.Elapsed);
+    await CompareWithOneAfterAnotherAsync(togetherClock.Elapsed);
 }
 
 return 0;
 
 // The first Curl.Api request in a process pays a one-time set-up; pay it on a client of its own.
-async Task WarmUpCurlApi()
+async Task WarmUpCurlApiAsync()
 {
     await using CurlClient warmUpClient = CurlClient.Create();
     var warmUpRequest = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}f1.txt");
@@ -71,12 +71,12 @@ async Task WarmUpCurlApi()
 }
 
 // The same five again, one after another: the comparison of the two runs is the proof, not a fixed bound.
-async Task CompareWithOneAfterAnother(TimeSpan togetherTime)
+async Task CompareWithOneAfterAnotherAsync(TimeSpan togetherTime)
 {
     Stopwatch oneAfterAnotherClock = Stopwatch.StartNew();
     for (int fileNumber = 1; fileNumber <= 5; fileNumber++)
     {
-        await FetchFile(fileNumber);
+        await FetchFileAsync(fileNumber);
     }
 
     oneAfterAnotherClock.Stop();
@@ -87,7 +87,7 @@ async Task CompareWithOneAfterAnother(TimeSpan togetherTime)
     Console.WriteLine($"together took less: {(didTogetherTakeLess ? "yes" : "no")}");
 }
 
-async Task<string> FetchFile(int fileNumber)
+async Task<string> FetchFileAsync(int fileNumber)
 {
     var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}f{fileNumber}.txt") { Http = httpOptions };
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);

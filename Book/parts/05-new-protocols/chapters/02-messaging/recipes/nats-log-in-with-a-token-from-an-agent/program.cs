@@ -31,8 +31,8 @@ bool isLoosened = caseName is "loose" or "loose-events" or "loose-right";
 string workingFolder = Directory.GetCurrentDirectory();
 string certificateFile = Path.Combine(workingFolder, "server.pem");
 string[] trustTheCertificate = ["--cacert", certificateFile, "--ssl-no-revoke"];
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
@@ -43,10 +43,10 @@ JsonElement startedServer = started.StructuredContent!.Value;
 string serverId = startedServer.GetProperty("server_id").GetString()!;
 string serverUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 
-await RunCase();
+await RunCaseAsync();
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -83,53 +83,53 @@ List<string> ServerArguments()
     return serverArguments;
 }
 
-async Task RunCase()
+async Task RunCaseAsync()
 {
     switch (caseName)
     {
         case "clear":
-            await Publish(serverUrl, Token);
+            await PublishAsync(serverUrl, Token);
             break;
         case "clear-events":
-            await Publish(serverUrl, Token);
-            Console.WriteLine($"logins judged: {await CountJudgedLogins()}");
+            await PublishAsync(serverUrl, Token);
+            Console.WriteLine($"logins judged: {await CountJudgedLoginsAsync()}");
             break;
         case "loose":
-            await Publish(serverUrl, WrongToken);
+            await PublishAsync(serverUrl, WrongToken);
             break;
         case "loose-events":
-            await Publish(serverUrl, WrongToken);
-            Console.WriteLine($"logins judged: {await CountJudgedLogins()}");
+            await PublishAsync(serverUrl, WrongToken);
+            Console.WriteLine($"logins judged: {await CountJudgedLoginsAsync()}");
             break;
         case "loose-right":
-            await Publish(serverUrl, Token);
+            await PublishAsync(serverUrl, Token);
             break;
         case "tls-wrong":
-            await Publish(serverUrl, WrongToken, trustTheCertificate);
+            await PublishAsync(serverUrl, WrongToken, trustTheCertificate);
             break;
         case "tls-none":
-            await Publish(serverUrl, null, trustTheCertificate);
+            await PublishAsync(serverUrl, null, trustTheCertificate);
             break;
         case "untrusted":
-            await Publish(serverUrl, Token);
+            await PublishAsync(serverUrl, Token);
             break;
         case "wrong-scheme":
-            await Publish(serverUrl.Replace("natss://", "nats://"), Token, trustTheCertificate);
+            await PublishAsync(serverUrl.Replace("natss://", "nats://"), Token, trustTheCertificate);
             break;
         case "sent-as-token":
-            await Publish(serverUrl, WrongToken, trustTheCertificate);
-            await PrintHowTheTokenWasSent();
+            await PublishAsync(serverUrl, WrongToken, trustTheCertificate);
+            await PrintHowTheTokenWasSentAsync();
             break;
         case "record":
-            await Publish(serverUrl, Token, trustTheCertificate);
-            bool doesRecordHoldTheToken = (await RecordedText()).Contains(Token);
+            await PublishAsync(serverUrl, Token, trustTheCertificate);
+            bool doesRecordHoldTheToken = (await RecordedTextAsync()).Contains(Token);
             Console.WriteLine($"record holds the token: {doesRecordHoldTheToken}");
             break;
         case "right":
-            await Publish(serverUrl, Token, trustTheCertificate);
+            await PublishAsync(serverUrl, Token, trustTheCertificate);
             break;
         default:
-            await Publish(serverUrl, Token);
+            await PublishAsync(serverUrl, Token);
             break;
     }
 }
@@ -137,7 +137,7 @@ async Task RunCase()
 // The curl tool runs curl's own arguments: -s keeps the progress meter out, -S puts an error message back, and a token is
 // -u with the token as the user name and nothing after the colon. A refusal is an exit code and a message, not a tool error;
 // a TLS error's wording is the TLS library's, so only its code is shown.
-async Task Publish(string targetUrl, string? token, params string[] extraCurlArguments)
+async Task PublishAsync(string targetUrl, string? token, params string[] extraCurlArguments)
 {
     var curlArguments = new List<string> { "-s", "-S" };
     curlArguments.AddRange(extraCurlArguments);
@@ -164,9 +164,9 @@ string PublishOutcome(int exitCode, string errorText)
     };
 }
 
-async Task PrintHowTheTokenWasSent()
+async Task PrintHowTheTokenWasSentAsync()
 {
-    string connectLine = Regex.Match(await RecordedText(), "CONNECT [^\r\n]*").Value;
+    string connectLine = Regex.Match(await RecordedTextAsync(), "CONNECT [^\r\n]*").Value;
     string authTokenField = Regex.Match(connectLine, "\"auth_token\":\"[^\"]*\"").Value;
     bool hasUser = connectLine.Contains("\"user\"");
     bool hasPassword = connectLine.Contains("\"pass\"");
@@ -175,7 +175,7 @@ async Task PrintHowTheTokenWasSent()
 
 // The server ends the client's exchange a moment after the client has gone, so the agent waits for that event, with a
 // bound and not a sleep, before it reads the server's record.
-async Task WaitForExchangeToEnd()
+async Task WaitForExchangeToEndAsync()
 {
     await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
     {
@@ -186,9 +186,9 @@ async Task WaitForExchangeToEnd()
 }
 
 // The logins the server judged: login_judged events. A login refused unchecked, because of where it travelled, is not one.
-async Task<int> CountJudgedLogins()
+async Task<int> CountJudgedLoginsAsync()
 {
-    await WaitForExchangeToEnd();
+    await WaitForExchangeToEndAsync();
     CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
         ["server_id"] = serverId,
@@ -198,9 +198,9 @@ async Task<int> CountJudgedLogins()
 }
 
 // The server's record of every exchange, as text: what the client sent and what the server sent back.
-async Task<string> RecordedText()
+async Task<string> RecordedTextAsync()
 {
-    await WaitForExchangeToEnd();
+    await WaitForExchangeToEndAsync();
     CallToolResult result = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = serverId });
     IEnumerable<string?> chunkTexts = result.StructuredContent!.Value
         .GetProperty("exchanges")

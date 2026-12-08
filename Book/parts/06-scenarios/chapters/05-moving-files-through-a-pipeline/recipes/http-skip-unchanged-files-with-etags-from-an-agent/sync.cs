@@ -16,8 +16,8 @@ string caseName = args.Length > 0 ? args[0] : "changed";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT", workingFolder);
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT", workingFolder);
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
 
 // surl-mcp: a server holding two files in memory.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -31,21 +31,21 @@ string serverId = startedServer.GetProperty("server_id").GetString()!;
 string localFolder = $"local-{caseName}";
 bool shouldFailOnHttpErrors = caseName != "no-fail";
 
-await Sync(1);
+await SyncAsync(1);
 if (caseName == "tags")
 {
-    await ShowTheTags();
+    await ShowTheTagsAsync();
     return 0;
 }
 
-await Sync(2);
-await ChangeTheServerBetweenRuns();
-await Sync(3);
+await SyncAsync(2);
+await ChangeTheServerBetweenRunsAsync();
+await SyncAsync(3);
 string localText = File.ReadAllText(Path.Combine(workingFolder, localFolder, "a.txt"));
 Console.WriteLine($"local a.txt: {localText.TrimEnd()}");
 return 0;
 
-async Task ChangeTheServerBetweenRuns()
+async Task ChangeTheServerBetweenRunsAsync()
 {
     bool shouldDelete = caseName is "deleted" or "no-fail";
     if (shouldDelete)
@@ -69,19 +69,19 @@ async Task ChangeTheServerBetweenRuns()
 }
 
 // One run of the job: one curl tool call per file, sending the saved tag and saving the new one.
-async Task Sync(int run)
+async Task SyncAsync(int run)
 {
     var report = new List<string>();
     foreach (string fileName in new[] { "a.txt", "b.txt" })
     {
-        string outcome = await FetchIfChanged(fileName);
+        string outcome = await FetchIfChangedAsync(fileName);
         report.Add(outcome);
     }
 
     Console.WriteLine($"run {run}: {string.Join(", ", report)}");
 }
 
-async Task<string> FetchIfChanged(string fileName)
+async Task<string> FetchIfChangedAsync(string fileName)
 {
     string tagFile = $"{localFolder}/{fileName}.etag";
     string[] commandLine =
@@ -102,9 +102,9 @@ async Task<string> FetchIfChanged(string fileName)
     return $"{fileName} {statusCode} (exit {exitCode})";
 }
 
-async Task ShowTheTags()
+async Task ShowTheTagsAsync()
 {
-    string serverETag = await FetchTheServerETag("a.txt");
+    string serverETag = await FetchTheServerETagAsync("a.txt");
     string savedTag = File.ReadAllText(Path.Combine(workingFolder, localFolder, "a.txt.etag")).Trim();
     bool isSavedTagCurrent = savedTag == serverETag;
     Console.WriteLine($"saved tag is the server's ETag: {YesOrNo(isSavedTagCurrent)}");
@@ -123,7 +123,7 @@ async Task ShowTheTags()
 }
 
 // transfer: a HEAD request, answered as JSON text with the headers as name and value pairs.
-async Task<string> FetchTheServerETag(string fileName)
+async Task<string> FetchTheServerETagAsync(string fileName)
 {
     CallToolResult head = await curl.CallToolAsync("transfer", new Dictionary<string, object?>
     {
@@ -139,7 +139,7 @@ async Task<string> FetchTheServerETag(string fileName)
     return etagHeader.GetProperty("value").GetString()!;
 }
 
-static async Task<McpClient> StartHost(string command, string rootVariable, string rootFolder)
+static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {

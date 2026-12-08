@@ -34,8 +34,8 @@ byte[] data = RandomNumberGenerator.GetBytes(isOverTheLimit ? 13_000_000 : 11_00
 File.WriteAllBytes(objectKey, data);
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // The bucket server: TLS, one account, uploads allowed up to 12 MiB.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -48,16 +48,16 @@ string serverId = startAnswer.GetProperty("server_id").GetString()!;
 int port = new Uri(startAnswer.GetProperty("bound_urls")[0].GetString()!).Port;
 string objectUrl = $"https://backups.s3.us-east-1.amazonaws.com/{objectKey}";
 
-string uploadId = await StartTheUpload();
+string uploadId = await StartTheUploadAsync();
 int partSize = scenario == "small" ? 1_000_000 : FiveMebibytes;
-string? completion = await PutTheParts(uploadId, partSize);
-bool isStored = completion is not null && await CompleteTheUpload(uploadId, completion);
+string? completion = await PutThePartsAsync(uploadId, partSize);
+bool isStored = completion is not null && await CompleteTheUploadAsync(uploadId, completion);
 if (!isStored)
 {
-    await AbortTheUpload(uploadId);
+    await AbortTheUploadAsync(uploadId);
 }
 
-await ShowWhatTheBucketHolds();
+await ShowWhatTheBucketHoldsAsync();
 if (isStored)
 {
     byte[] stored = File.ReadAllBytes(Path.Combine("store", "backups", objectKey));
@@ -66,7 +66,7 @@ if (isStored)
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -78,16 +78,16 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // Start the upload; the answer, kept in a file, carries the UploadId.
-async Task<string> StartTheUpload()
+async Task<string> StartTheUploadAsync()
 {
-    (string status, _) = await Curl("-X", "POST", "-o", AnswerFile, "-w", "%{http_code}", objectUrl + "?uploads");
+    (string status, _) = await CurlAsync("-X", "POST", "-o", AnswerFile, "-w", "%{http_code}", objectUrl + "?uploads");
     Console.WriteLine($"initiate: {status}");
     return Regex.Match(File.ReadAllText(AnswerFile), "<UploadId>([^<]+)</UploadId>").Groups[1].Value;
 }
 
 // One put per part, the part's bytes in a file of its own; each answer's ETag names the part. Answers the
 // completion's list of parts, or null when a part was refused.
-async Task<string?> PutTheParts(string upload, int sizeOfEachPart)
+async Task<string?> PutThePartsAsync(string upload, int sizeOfEachPart)
 {
     string completion = "<CompleteMultipartUpload>";
     int partNumber = 0;
@@ -97,7 +97,7 @@ async Task<string?> PutTheParts(string upload, int sizeOfEachPart)
         string partFile = $"work/part{partNumber}";
         File.WriteAllBytes(partFile, data[offset..Math.Min(offset + sizeOfEachPart, data.Length)]);
         string partUrl = $"{objectUrl}?partNumber={partNumber}&uploadId={upload}";
-        (string status, string etag) = await Curl("-T", partFile, "-o", AnswerFile, "-w", "%{http_code} %header{etag}", partUrl);
+        (string status, string etag) = await CurlAsync("-T", partFile, "-o", AnswerFile, "-w", "%{http_code} %header{etag}", partUrl);
         Console.WriteLine($"part {partNumber}: {status}");
         if (status != "200")
         {
@@ -111,25 +111,25 @@ async Task<string?> PutTheParts(string upload, int sizeOfEachPart)
 }
 
 // Complete with every part's number and ETag.
-async Task<bool> CompleteTheUpload(string upload, string completion)
+async Task<bool> CompleteTheUploadAsync(string upload, string completion)
 {
     File.WriteAllText("work/complete.xml", completion + "</CompleteMultipartUpload>");
-    (string status, _) = await Curl("--data-binary", "@work/complete.xml", "-o", AnswerFile, "-w", "%{http_code}", $"{objectUrl}?uploadId={upload}");
+    (string status, _) = await CurlAsync("--data-binary", "@work/complete.xml", "-o", AnswerFile, "-w", "%{http_code}", $"{objectUrl}?uploadId={upload}");
     Console.WriteLine($"complete: {status}");
     return status == "200";
 }
 
 // After a refusal: name it from the answer, then abort.
-async Task AbortTheUpload(string upload)
+async Task AbortTheUploadAsync(string upload)
 {
     string errorCode = Regex.Match(File.ReadAllText(AnswerFile), "<Code>([^<]+)</Code>").Groups[1].Value;
     Console.WriteLine($"refused: {errorCode}");
-    (string status, _) = await Curl("-X", "DELETE", "-o", AnswerFile, "-w", "%{http_code}", $"{objectUrl}?uploadId={upload}");
+    (string status, _) = await CurlAsync("-X", "DELETE", "-o", AnswerFile, "-w", "%{http_code}", $"{objectUrl}?uploadId={upload}");
     Console.WriteLine($"abort: {status}");
 }
 
 // surl-mcp list_files: what the bucket holds, and each object's size.
-async Task ShowWhatTheBucketHolds()
+async Task ShowWhatTheBucketHoldsAsync()
 {
     CallToolResult listed = await surl.CallToolAsync("list_files", new Dictionary<string, object?>
     {
@@ -147,7 +147,7 @@ async Task ShowWhatTheBucketHolds()
 
 // One curl tool call, signed with SigV4 to the bucket's host name at the local port. Answers what -w printed,
 // split at its first space.
-async Task<(string Status, string Etag)> Curl(params string[] words)
+async Task<(string Status, string Etag)> CurlAsync(params string[] words)
 {
     string[] commonArguments = ["-s", "--max-time", "60", "--cacert", "server.pem", "--connect-to", $"::127.0.0.1:{port}", "--aws-sigv4", "aws:amz:us-east-1:s3", "-u", "AKIAIOSFODNN7EXAMPLE:s3cret"];
     string[] curlArguments = commonArguments.Concat(words).ToArray();

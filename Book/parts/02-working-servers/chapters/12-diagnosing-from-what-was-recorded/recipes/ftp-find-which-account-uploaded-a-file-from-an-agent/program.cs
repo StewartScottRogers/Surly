@@ -25,8 +25,8 @@ File.WriteAllText("good.csv", "id,total\n1,42\n");
 File.WriteAllText("bad.csv", "id,total\n1,0\n");
 IEnumerable<string> bigFileRows = Enumerable.Range(1, 20).Select(rowNumber => $"{rowNumber},42\n");
 File.WriteAllText("big.csv", string.Concat(bigFileRows));
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // surl-mcp: two accounts, passwords taken over plain FTP, uploads up to 100 bytes.
 var serverArguments = new List<string> { "--user", "alice:north-7", "--user", "bob:south-9", "--allow-uploads", "--max-filesize", "100" };
@@ -58,35 +58,35 @@ string exportUrl = startedServer.GetProperty("bound_urls")[0].GetString()! + "ex
 // The uploads: each curl tool call is one connection, so one exchange.
 string[] uploadResults =
 [
-    await Upload("alice:north-7", "good.csv"),
-    await Upload("bob:south-9", "bad.csv"),
-    await Upload("alice:north-7", "big.csv"),
+    await UploadAsync("alice:north-7", "good.csv"),
+    await UploadAsync("bob:south-9", "bad.csv"),
+    await UploadAsync("alice:north-7", "big.csv"),
 ];
-await WaitForEveryExchangeToEnd();
+await WaitForEveryExchangeToEndAsync();
 
 switch (scenario)
 {
     case "who":
-        await PrintWhoStoredTheFile();
+        await PrintWhoStoredTheFileAsync();
         break;
     case "uploads":
     case "plaintext-off":
         Array.ForEach(uploadResults, Console.WriteLine);
         break;
     case "file":
-        await PrintTheStoredFile();
+        await PrintTheStoredFileAsync();
         break;
     case "refused":
-        await PrintUploadsAskedAgainstStored();
+        await PrintUploadsAskedAgainstStoredAsync();
         break;
     case "record":
-        await PrintRecordedPassLines();
+        await PrintRecordedPassLinesAsync();
         break;
 }
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -98,9 +98,9 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // The finding: each store change to the path, joined by exchange_id to the login judged on that exchange.
-async Task PrintWhoStoredTheFile()
+async Task PrintWhoStoredTheFileAsync()
 {
-    List<JsonElement> loginJudgements = await Events(new() { ["kinds"] = new[] { "login_judged" } });
+    List<JsonElement> loginJudgements = await EventsAsync(new() { ["kinds"] = new[] { "login_judged" } });
     Dictionary<long, string> accountByExchangeId = loginJudgements
         .Where(judgement => judgement.GetProperty("is_accepted").GetBoolean())
         .ToDictionary(
@@ -108,7 +108,7 @@ async Task PrintWhoStoredTheFile()
             judgement => judgement.GetProperty("account").GetString()!);
 
     string lastAccount = "";
-    foreach (JsonElement change in await StoreChangesToTheExport())
+    foreach (JsonElement change in await StoreChangesToTheExportAsync())
     {
         long exchangeId = change.GetProperty("exchange_id").GetInt64();
         lastAccount = accountByExchangeId[exchangeId];
@@ -124,7 +124,7 @@ async Task PrintWhoStoredTheFile()
     Console.WriteLine($"last stored by {lastAccount}");
 }
 
-async Task PrintTheStoredFile()
+async Task PrintTheStoredFileAsync()
 {
     CallToolResult read = await surl.CallToolAsync("read_file", new Dictionary<string, object?>
     {
@@ -134,17 +134,17 @@ async Task PrintTheStoredFile()
     Console.Write(read.StructuredContent!.Value.GetProperty("text").GetString());
 }
 
-async Task PrintUploadsAskedAgainstStored()
+async Task PrintUploadsAskedAgainstStoredAsync()
 {
-    List<string> textsSent = await TextSentInEachExchange();
+    List<string> textsSent = await TextSentInEachExchangeAsync();
     int uploadsAsked = textsSent.Count(text => text.Contains("STOR export.csv\r\n"));
-    int uploadsStored = (await StoreChangesToTheExport()).Count;
+    int uploadsStored = (await StoreChangesToTheExportAsync()).Count;
     Console.WriteLine($"{uploadsAsked} exchanges with STOR export.csv, {uploadsStored} store changes");
 }
 
-async Task PrintRecordedPassLines()
+async Task PrintRecordedPassLinesAsync()
 {
-    List<string> textsSent = await TextSentInEachExchange();
+    List<string> textsSent = await TextSentInEachExchangeAsync();
     IEnumerable<string> passLines = textsSent
         .SelectMany(text => text.Split("\r\n"))
         .Where(line => line.StartsWith("PASS "));
@@ -154,18 +154,18 @@ async Task PrintRecordedPassLines()
     }
 }
 
-Task<List<JsonElement>> StoreChangesToTheExport()
+Task<List<JsonElement>> StoreChangesToTheExportAsync()
 {
-    return Events(new() { ["kinds"] = new[] { "store_changed" }, ["name"] = "/export.csv" });
+    return EventsAsync(new() { ["kinds"] = new[] { "store_changed" }, ["name"] = "/export.csv" });
 }
 
 // The record is kept as exchanges run: wait, with a bound, until every exchange that started has ended.
-async Task WaitForEveryExchangeToEnd()
+async Task WaitForEveryExchangeToEndAsync()
 {
     for (int attempt = 0; attempt < 50; attempt++)
     {
-        int startedCount = (await Events(new() { ["kinds"] = new[] { "exchange_started" } })).Count;
-        int endedCount = (await Events(new() { ["kinds"] = new[] { "exchange_ended" } })).Count;
+        int startedCount = (await EventsAsync(new() { ["kinds"] = new[] { "exchange_started" } })).Count;
+        int endedCount = (await EventsAsync(new() { ["kinds"] = new[] { "exchange_ended" } })).Count;
         if (startedCount == endedCount)
         {
             return;
@@ -176,7 +176,7 @@ async Task WaitForEveryExchangeToEnd()
 }
 
 // get_events answers the events kept that match, oldest first.
-async Task<List<JsonElement>> Events(Dictionary<string, object?> filters)
+async Task<List<JsonElement>> EventsAsync(Dictionary<string, object?> filters)
 {
     filters["server_id"] = serverId;
     CallToolResult result = await surl.CallToolAsync("get_events", filters);
@@ -188,7 +188,7 @@ async Task<List<JsonElement>> Events(Dictionary<string, object?> filters)
 }
 
 // get_exchanges answers each exchange's chunks; the text the client sent is its received chunks joined.
-async Task<List<string>> TextSentInEachExchange()
+async Task<List<string>> TextSentInEachExchangeAsync()
 {
     CallToolResult result = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?> { ["server_id"] = serverId });
     return result.StructuredContent!.Value
@@ -211,7 +211,7 @@ string TextTheClientSent(JsonElement exchange)
 
 // The curl tool runs curl's own arguments, one list item each, with no shell. A refusal is an answer with a
 // non-zero exitCode, not a failure of the call.
-async Task<string> Upload(string login, string fileName)
+async Task<string> UploadAsync(string login, string fileName)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {

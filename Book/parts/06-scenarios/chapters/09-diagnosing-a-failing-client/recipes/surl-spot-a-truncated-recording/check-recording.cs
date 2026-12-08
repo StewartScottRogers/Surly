@@ -25,7 +25,7 @@ await using SurlServer server = await SurlServer.StartAsync(options);
 string[] paths = [.. Enumerable.Repeat("status.txt", 8), "export.csv"];
 foreach (string path in paths)
 {
-    await FetchOnItsOwnConnection($"{server.BoundUrl}{path}");
+    await FetchOnItsOwnConnectionAsync($"{server.BoundUrl}{path}");
 }
 
 // Before judging the client, the test checks that the record is whole.
@@ -86,7 +86,7 @@ static string BuildOrderExport()
     return string.Concat(orderLines);
 }
 
-static async Task FetchOnItsOwnConnection(string url)
+static async Task FetchOnItsOwnConnectionAsync(string url)
 {
     await using CurlClient client = CurlClient.Create();
     CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, url), CancellationToken.None);

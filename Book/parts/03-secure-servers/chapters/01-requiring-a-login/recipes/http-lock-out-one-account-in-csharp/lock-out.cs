@@ -29,32 +29,32 @@ await using CurlClient client = CurlClient.Create();
 switch (scenario)
 {
     case "lift":
-        await LockOutAndLift();
+        await LockOutAndLiftAsync();
         break;
     case "wrong":
-        Console.WriteLine($"bob, right password: {await Fetch("bob", "b2-secret")}");
-        Console.WriteLine($"bob, wrong password: {await Fetch("bob", "not-his-password")}");
+        Console.WriteLine($"bob, right password: {await FetchAsync("bob", "b2-secret")}");
+        Console.WriteLine($"bob, wrong password: {await FetchAsync("bob", "not-his-password")}");
         break;
     case "calm":
-        Console.WriteLine($"bob: {await Fetch("bob", "b2-secret")}");
+        Console.WriteLine($"bob: {await FetchAsync("bob", "b2-secret")}");
         break;
     case "once":
-        Console.WriteLine($"bob: {await Fetch("bob", "b2-secret")}");
-        Console.WriteLine($"bob: {await Fetch("bob", "b2-secret")}");
+        Console.WriteLine($"bob: {await FetchAsync("bob", "b2-secret")}");
+        Console.WriteLine($"bob: {await FetchAsync("bob", "b2-secret")}");
         Console.WriteLine($"uses left: {server.Faults.List().Single().Remaining}");
         break;
     case "rule":
         ShowRule();
         break;
     case "events":
-        await ShowEvents();
+        await ShowEventsAsync();
         break;
 }
 
 return 0;
 
 // One request, logged in with Digest as the named account; the answer is the status line.
-async Task<string> Fetch(string user, string password)
+async Task<string> FetchAsync(string user, string password)
 {
     var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}hello.txt")
     {
@@ -71,16 +71,16 @@ async Task<string> Fetch(string user, string password)
     return $"{(int)response.StatusCode} {response.ReasonPhrase}";
 }
 
-async Task LockOutAndLift()
+async Task LockOutAndLiftAsync()
 {
-    Console.WriteLine($"alice: {await Fetch("alice", "a1-secret")}");
-    Console.WriteLine($"bob: {await Fetch("bob", "b2-secret")}");
+    Console.WriteLine($"alice: {await FetchAsync("alice", "a1-secret")}");
+    Console.WriteLine($"bob: {await FetchAsync("bob", "b2-secret")}");
 
     string faultId = server.Faults.List().Single().Id;
     bool wasLifted = server.Faults.Remove(faultId);
     Console.WriteLine($"lifted {faultId}: {wasLifted}");
 
-    Console.WriteLine($"bob: {await Fetch("bob", "b2-secret")}");
+    Console.WriteLine($"bob: {await FetchAsync("bob", "b2-secret")}");
 }
 
 void ShowRule()
@@ -90,10 +90,10 @@ void ShowRule()
     Console.WriteLine($"{rule.Id}: {rule.Item}, remaining {remaining}");
 }
 
-async Task ShowEvents()
+async Task ShowEventsAsync()
 {
-    await Fetch("alice", "a1-secret");
-    await Fetch("bob", "b2-secret");
+    await FetchAsync("alice", "a1-secret");
+    await FetchAsync("bob", "b2-secret");
 
     IEnumerable<LoginJudgedEvent> loginEvents = server
         .FindEvents(new SurlEventQuery { Kind = SurlEventKind.LoginJudged })

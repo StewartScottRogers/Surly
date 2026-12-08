@@ -36,13 +36,13 @@ var trustTheServerCertificate = new CurlTlsOptions
 };
 await using CurlClient client = CurlClient.Create();
 
-int exitCode = await RunLoginFlow();
+int exitCode = await RunLoginFlowAsync();
 PrintRecordedLogins();
 return exitCode;
 
 // Step 1 logs in with Basic and reads the token from the body;
 // step 2 calls the API with that token as a Bearer token.
-async Task<int> RunLoginFlow()
+async Task<int> RunLoginFlowAsync()
 {
     var basicLogin = new CurlAuthenticationOptions
     {
@@ -50,7 +50,7 @@ async Task<int> RunLoginFlow()
         Password = password,
         HttpAuthentication = HttpAuthenticationMethods.Basic,
     };
-    (int loginStatus, string issuedToken) = await Get("token.txt", basicLogin);
+    (int loginStatus, string issuedToken) = await GetAsync("token.txt", basicLogin);
     Console.WriteLine($"login: {loginStatus}");
     if (loginStatus != 200)
     {
@@ -62,7 +62,7 @@ async Task<int> RunLoginFlow()
         XOAuth2Bearer = tokenOverride ?? issuedToken.TrimEnd(),
         HttpAuthentication = HttpAuthenticationMethods.Bearer,
     };
-    (int apiStatus, string orders) = await Get("api/orders.json", bearerLogin);
+    (int apiStatus, string orders) = await GetAsync("api/orders.json", bearerLogin);
     Console.WriteLine($"api: {apiStatus} {orders.TrimEnd()}".TrimEnd());
     return apiStatus == 200 ? 0 : 1;
 }
@@ -81,7 +81,7 @@ void PrintRecordedLogins()
 }
 
 // One GET over HTTPS with the given login: the status, and the body when the status is 200.
-async Task<(int Status, string Body)> Get(string path, CurlAuthenticationOptions login)
+async Task<(int Status, string Body)> GetAsync(string path, CurlAuthenticationOptions login)
 {
     var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{path}")
     {

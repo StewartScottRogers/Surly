@@ -58,13 +58,13 @@ await using CurlClient client = CurlClient.Create(new CurlClientOptions
 });
 string targetUrl = scenario == "fetch" ? $"{originUrl}hello.txt" : "http://192.0.2.1/hello.txt";
 
-bool hasFetched = await FetchAndShow(targetUrl);
+bool hasFetched = await FetchAndShowAsync(targetUrl);
 if (!hasFetched)
 {
     return 1;
 }
 
-await WaitForWholeRequestHeads();
+await WaitForWholeRequestHeadsAsync();
 
 // What each listener received: the request line, and the Via header if any.
 foreach (SurlExchangeRecord exchange in server.Exchanges)
@@ -74,7 +74,7 @@ foreach (SurlExchangeRecord exchange in server.Exchanges)
 
 return 0;
 
-async Task<bool> FetchAndShow(string url)
+async Task<bool> FetchAndShowAsync(string url)
 {
     try
     {
@@ -99,7 +99,7 @@ async Task<bool> FetchAndShow(string url)
 
 // The record can trail the answer by a moment: look again until every exchange holds a whole
 // request head, for up to 10 s.
-async Task WaitForWholeRequestHeads()
+async Task WaitForWholeRequestHeadsAsync()
 {
     DateTime deadline = DateTime.UtcNow.AddSeconds(10);
     while (DateTime.UtcNow < deadline)

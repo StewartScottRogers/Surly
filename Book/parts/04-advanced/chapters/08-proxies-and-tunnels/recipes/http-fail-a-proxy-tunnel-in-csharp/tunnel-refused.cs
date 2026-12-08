@@ -57,7 +57,7 @@ string requestedUrl = scenario switch
     "busy" => $"{plainOriginUrl}busy.txt",
     _ => $"{plainOriginUrl}hello.txt",
 };
-Console.WriteLine(await Fetch(requestedUrl));
+Console.WriteLine(await FetchAsync(requestedUrl));
 
 if (scenario == "seen")
 {
@@ -67,7 +67,7 @@ if (scenario == "seen")
 
 return 0;
 
-async Task<string> Fetch(string url)
+async Task<string> FetchAsync(string url)
 {
     try
     {

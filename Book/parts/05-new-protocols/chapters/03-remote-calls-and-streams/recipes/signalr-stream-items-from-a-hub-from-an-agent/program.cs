@@ -22,8 +22,8 @@ bool shouldAllowAnonymous = scenario != "refused";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // A hub on a free port. --allow-anonymous is surl's own option, passed in arguments; refused leaves it out.
 var startArguments = new Dictionary<string, object?> { ["listen_urls"] = new[] { "signalr://127.0.0.1:0" } };
@@ -46,31 +46,31 @@ bool didAnyCallFail = false;
 switch (scenario)
 {
     case "empty":
-        await CallTheHub(StreamInvocation, "Count", "[0]");
+        await CallTheHubAsync(StreamInvocation, "Count", "[0]");
         break;
     case "unknown-method":
-        await CallTheHub(StreamInvocation, "Shout", "[]");
+        await CallTheHubAsync(StreamInvocation, "Shout", "[]");
         break;
     case "wrong-type":
-        await CallTheHub(OrdinaryInvocation, "Count", "[3]");
-        await CallTheHub(StreamInvocation, "Echo", "[\"hi\"]");
+        await CallTheHubAsync(OrdinaryInvocation, "Count", "[3]");
+        await CallTheHubAsync(StreamInvocation, "Echo", "[\"hi\"]");
         break;
     case "invalid-arg":
-        await CallTheHub(StreamInvocation, "Count", "[-1]");
+        await CallTheHubAsync(StreamInvocation, "Count", "[-1]");
         break;
     default:
-        await CallTheHub(StreamInvocation, "Count", "[5]");
+        await CallTheHubAsync(StreamInvocation, "Count", "[5]");
         break;
 }
 
 if (isTheSolution)
 {
-    await PrintWhatTheHubSaw();
+    await PrintWhatTheHubSawAsync();
 }
 
 return didAnyCallFail ? 1 : 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -82,7 +82,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // What the hub saw: one exchange for the negotiate request and one for the WebSocket that carried the stream.
-async Task PrintWhatTheHubSaw()
+async Task PrintWhatTheHubSawAsync()
 {
     CallToolResult result = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
@@ -98,7 +98,7 @@ async Task PrintWhatTheHubSaw()
 
 // The curl tool runs curl's own arguments: -d is the one message sent after the handshake, a stream
 // invocation (type 4) or an ordinary one (type 1); -s keeps the progress meter out of the answer.
-async Task CallTheHub(int messageType, string target, string hubArguments)
+async Task CallTheHubAsync(int messageType, string target, string hubArguments)
 {
     string invocation = $$"""{"type":{{messageType}},"target":"{{target}}","arguments":{{hubArguments}}}""";
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>

@@ -27,35 +27,35 @@ await using CurlClient client = CurlClient.Create();
 switch (scenario)
 {
     case "twice":
-        await Seed("devices/door/config", "interval=30");
-        await Seed("devices/door/config", "interval=5");
-        await Device("devices/door/config");
+        await SeedAsync("devices/door/config", "interval=30");
+        await SeedAsync("devices/door/config", "interval=5");
+        await DeviceAsync("devices/door/config");
         break;
     case "topics":
-        await Seed("devices/lamp/config", "interval=15");
-        await Seed("devices/door/config", "interval=5");
-        await Seed("devices/door/config", "interval=10");
-        await Device("devices/lamp/config");
-        await Device("devices/door/config");
+        await SeedAsync("devices/lamp/config", "interval=15");
+        await SeedAsync("devices/door/config", "interval=5");
+        await SeedAsync("devices/door/config", "interval=10");
+        await DeviceAsync("devices/lamp/config");
+        await DeviceAsync("devices/door/config");
         break;
     case "clear":
-        await Seed("devices/lamp/config", "interval=60");
-        await Seed("devices/lamp/config", "");
-        await Device("devices/lamp/config");
-        Console.WriteLine($"kept: {await Kept("devices/lamp/config")}");
+        await SeedAsync("devices/lamp/config", "interval=60");
+        await SeedAsync("devices/lamp/config", "");
+        await DeviceAsync("devices/lamp/config");
+        Console.WriteLine($"kept: {await KeptAsync("devices/lamp/config")}");
         break;
     case "filter":
-        await PublishThenSeed("lab/lamp/config");
+        await PublishThenSeedAsync("lab/lamp/config");
         break;
     case "no-retain":
-        await PublishThenSeed("devices/lamp/config");
+        await PublishThenSeedAsync("devices/lamp/config");
         break;
     case "restart":
-        return await Restart();
+        return await RestartAsync();
     case "closed":
-        return await Closed();
+        return await ClosedAsync();
     default:
-        await SeedThenChangeMidTest();
+        await SeedThenChangeMidTestAsync();
         break;
 }
 
@@ -78,36 +78,36 @@ SurlServerOptions BrokerOptions()
     return options;
 }
 
-async Task SeedThenChangeMidTest()
+async Task SeedThenChangeMidTestAsync()
 {
     // The seed, before the test: the retain flag is set by the call itself.
-    await Seed("devices/lamp/config", "interval=60");
-    await Device("devices/lamp/config");
+    await SeedAsync("devices/lamp/config", "interval=60");
+    await DeviceAsync("devices/lamp/config");
 
     // The change, in the middle of the test: the new message replaces the old on the topic.
-    await Seed("devices/lamp/config", "interval=15");
-    await Device("devices/lamp/config");
-    Console.WriteLine($"kept: {await Kept("devices/lamp/config")}");
+    await SeedAsync("devices/lamp/config", "interval=15");
+    await DeviceAsync("devices/lamp/config");
+    Console.WriteLine($"kept: {await KeptAsync("devices/lamp/config")}");
 }
 
 // A client's publish has the retain flag clear, so only the filter keeps it; a seed sets the flag itself.
-async Task PublishThenSeed(string topic)
+async Task PublishThenSeedAsync(string topic)
 {
-    await Publish(topic, "interval=60");
-    Console.WriteLine($"curl publish, kept: {await Kept(topic)}");
-    await Seed(topic, "interval=60");
-    Console.WriteLine($"seeded, kept: {await Kept(topic)}");
+    await PublishAsync(topic, "interval=60");
+    Console.WriteLine($"curl publish, kept: {await KeptAsync(topic)}");
+    await SeedAsync(topic, "interval=60");
+    Console.WriteLine($"seeded, kept: {await KeptAsync(topic)}");
 }
 
 // Seeds a retained message as a client's publish with RETAIN set would, with no client and no login.
-async Task Seed(string topic, string text, SurlServer? targetServer = null)
+async Task SeedAsync(string topic, string text, SurlServer? targetServer = null)
 {
     SurlServer broker = targetServer ?? server;
     await broker.Messages.PublishAsync(topic, Encoding.UTF8.GetBytes(text), true, CancellationToken.None);
 }
 
 // What the device reads: every message the broker sends when it subscribes, as the text after the topic's two-byte length and name.
-async Task Device(string topic)
+async Task DeviceAsync(string topic)
 {
     var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{topic}");
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);
@@ -123,7 +123,7 @@ async Task Device(string topic)
 
 // A publish as the device's own client makes it, with the retain flag clear. It is QoS 0, never
 // acknowledged, so the test waits for the broker to end that first exchange before reading the store.
-async Task Publish(string topic, string text)
+async Task PublishAsync(string topic, string text)
 {
     var request = new CurlRequest(HttpMethod.Post, $"{server.BoundUrl}{topic}")
     {
@@ -136,7 +136,7 @@ async Task Publish(string topic, string text)
 }
 
 // What the broker holds for a topic, read without a client and without dropping it.
-async Task<string> Kept(string topic)
+async Task<string> KeptAsync(string topic)
 {
     SurlRetainedMessage? kept = await server.Messages.ReadRetainedAsync(topic, CancellationToken.None);
     if (kept is null)
@@ -148,12 +148,12 @@ async Task<string> Kept(string topic)
 }
 
 // With a data directory the retained messages are on disk: a second server on the same directory still has them.
-async Task<int> Restart()
+async Task<int> RestartAsync()
 {
     string dataDirectory = Directory.CreateTempSubdirectory("retained-").FullName;
     try
     {
-        await SeedABrokerThatThenStops(dataDirectory);
+        await SeedABrokerThatThenStopsAsync(dataDirectory);
 
         SurlServerOptions restartedOptions = BrokerOptions();
         restartedOptions.DataDirectory = dataDirectory;
@@ -169,21 +169,21 @@ async Task<int> Restart()
     }
 }
 
-async Task SeedABrokerThatThenStops(string dataDirectory)
+async Task SeedABrokerThatThenStopsAsync(string dataDirectory)
 {
     SurlServerOptions firstOptions = BrokerOptions();
     firstOptions.DataDirectory = dataDirectory;
     await using SurlServer first = await SurlServer.StartAsync(firstOptions);
-    await Seed("devices/lamp/config", "interval=60", first);
+    await SeedAsync("devices/lamp/config", "interval=60", first);
 }
 
 // The seed needs no login, but the device does: a broker with no AllowAnonymous refuses its connection.
-async Task<int> Closed()
+async Task<int> ClosedAsync()
 {
-    await Seed("devices/lamp/config", "interval=60");
+    await SeedAsync("devices/lamp/config", "interval=60");
     try
     {
-        await Device("devices/lamp/config");
+        await DeviceAsync("devices/lamp/config");
         return 0;
     }
     catch (CurlException failure)

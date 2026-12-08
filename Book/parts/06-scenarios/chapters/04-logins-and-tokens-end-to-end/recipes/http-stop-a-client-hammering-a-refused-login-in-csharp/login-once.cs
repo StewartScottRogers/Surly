@@ -35,9 +35,9 @@ await using SurlServer server = await SurlServer.StartAsync(options);
 // The client under test: up to three retries, and a rule for which statuses are worth one.
 await using CurlClient client = CurlClient.Create();
 Func<int, bool> isWorthRetrying = mode == "hammering" ? IsAnyFailure : IsTemporaryFailure;
-(int appStatus, int appRetries) = await GetWithRetries("app", "s3cret", isWorthRetrying);
+(int appStatus, int appRetries) = await GetWithRetriesAsync("app", "s3cret", isWorthRetrying);
 Console.WriteLine($"app: {appStatus} after {appRetries} retries");
-(int otherStatus, int _) = await GetWithRetries("other", "o-secret", isWorthRetrying);
+(int otherStatus, int _) = await GetWithRetriesAsync("other", "o-secret", isWorthRetrying);
 Console.WriteLine($"other: {otherStatus}");
 
 PrintWhatTheServerSaw();
@@ -59,7 +59,7 @@ void PrintWhatTheServerSaw()
 }
 
 // One GET with Digest, retried while the policy says so; the last status and the retries made.
-async Task<(int Status, int Retries)> GetWithRetries(string user, string password, Func<int, bool> isWorthRetrying)
+async Task<(int Status, int Retries)> GetWithRetriesAsync(string user, string password, Func<int, bool> isWorthRetrying)
 {
     var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}hello.txt")
     {
@@ -73,7 +73,7 @@ async Task<(int Status, int Retries)> GetWithRetries(string user, string passwor
     int retriesMade = 0;
     while (true)
     {
-        int status = await SendAndDrain(request);
+        int status = await SendAndDrainAsync(request);
         bool hasSucceeded = status < 400;
         bool hasRetriesLeft = retriesMade < MaximumRetries;
         if (hasSucceeded || !hasRetriesLeft || !isWorthRetrying(status))
@@ -85,7 +85,7 @@ async Task<(int Status, int Retries)> GetWithRetries(string user, string passwor
     }
 }
 
-async Task<int> SendAndDrain(CurlRequest request)
+async Task<int> SendAndDrainAsync(CurlRequest request)
 {
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await using Stream body = response.Body;

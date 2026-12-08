@@ -44,7 +44,7 @@ options.Faults.Add(SurlFault.ProtocolError(tryLaterReply) with { Scheme = "smtp"
 try
 {
     await using SurlServer server = await SurlServer.StartAsync(options);
-    return await RunTheTest(server);
+    return await RunTheTestAsync(server);
 }
 catch (SurlServerStartException refused)
 {
@@ -52,7 +52,7 @@ catch (SurlServerStartException refused)
     return 0;
 }
 
-async Task<int> RunTheTest(SurlServer server)
+async Task<int> RunTheTestAsync(SurlServer server)
 {
     // Delivery is asynchronous: every delivery is an event, and a wait for the next one has a bound.
     var deliveries = new ConcurrentQueue<string>();
@@ -74,20 +74,20 @@ async Task<int> RunTheTest(SurlServer server)
     switch (scenario)
     {
         case "abandon":
-            await Send("first", annAndBob);
+            await SendAsync("first", annAndBob);
             break;
         case "allowfails":
-            await Send("first", annAndBob);
-            wasDelivered = await Send("second", annAndBob, shouldAllowFailedRecipients: true);
+            await SendAsync("first", annAndBob);
+            wasDelivered = await SendAsync("second", annAndBob, shouldAllowFailedRecipients: true);
             break;
         case "spent":
-            await Send("first", annAndBob);
-            await Send("second", annAndBob, shouldAllowFailedRecipients: true);
-            wasDelivered = await Send("third", annOnly);
+            await SendAsync("first", annAndBob);
+            await SendAsync("second", annAndBob, shouldAllowFailedRecipients: true);
+            wasDelivered = await SendAsync("third", annOnly);
             break;
         default:
-            await Send("first", annOnly);
-            wasDelivered = await Send("second", annOnly);
+            await SendAsync("first", annOnly);
+            wasDelivered = await SendAsync("second", annOnly);
             break;
     }
 
@@ -97,22 +97,22 @@ async Task<int> RunTheTest(SurlServer server)
         return 1;
     }
 
-    await PrintTheRuleAndTheStore();
+    await PrintTheRuleAndTheStoreAsync();
 
     if (scenario == "received")
     {
-        await PrintTheReceivedLine();
+        await PrintTheReceivedLineAsync();
     }
 
     if (scenario == "log")
     {
-        await PrintWhatTheServerLogged();
+        await PrintWhatTheServerLoggedAsync();
     }
 
     return 0;
 
     // The app: one message, logged in as app@example.com; the EHLO name is the URL's path.
-    async Task<bool> Send(string ehloName, string[] recipients, bool shouldAllowFailedRecipients = false)
+    async Task<bool> SendAsync(string ehloName, string[] recipients, bool shouldAllowFailedRecipients = false)
     {
         byte[] message = Encoding.ASCII.GetBytes(
             "From: app@example.com\r\nTo: ann@example.com\r\nSubject: Order 1042 has shipped\r\n\r\nYour order is on its way.\r\n");
@@ -143,24 +143,24 @@ async Task<int> RunTheTest(SurlServer server)
     }
 
     // The test: the rule and the store, read with no client.
-    async Task PrintTheRuleAndTheStore()
+    async Task PrintTheRuleAndTheStoreAsync()
     {
         SurlFaultRule rule = server.Faults.List()[0];
         Console.WriteLine($"rule {rule.Id} remaining: {rule.Remaining}");
-        Console.WriteLine($"ann@example.com holds {await CountMessages("ann@example.com")}");
+        Console.WriteLine($"ann@example.com holds {await CountMessagesAsync("ann@example.com")}");
         if (isRefusedTwice)
         {
-            Console.WriteLine($"bob@example.com holds {await CountMessages("bob@example.com")}");
+            Console.WriteLine($"bob@example.com holds {await CountMessagesAsync("bob@example.com")}");
         }
     }
 
-    async Task<int> CountMessages(string owner)
+    async Task<int> CountMessagesAsync(string owner)
     {
         SurlMessagePage inbox = await server.Mail.ListMessagesAsync(owner, "INBOX");
         return inbox.Messages.Count;
     }
 
-    async Task PrintTheReceivedLine()
+    async Task PrintTheReceivedLineAsync()
     {
         SurlMailMessage storedCopy = await server.Mail.ReadMessageAsync("ann@example.com", "INBOX", 1);
         string receivedLine = Encoding.ASCII
@@ -171,7 +171,7 @@ async Task<int> RunTheTest(SurlServer server)
         Console.WriteLine(receivedLine[..commentStart]);
     }
 
-    async Task PrintWhatTheServerLogged()
+    async Task PrintWhatTheServerLoggedAsync()
     {
         // The log line can trail the delivery by a moment: look again until there is one per delivery, for up to 10 s.
         DateTime deadline = DateTime.UtcNow.AddSeconds(10);

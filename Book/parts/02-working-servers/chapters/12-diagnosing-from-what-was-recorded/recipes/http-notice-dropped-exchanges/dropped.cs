@@ -45,17 +45,17 @@ await using CurlClient sessionClient = CurlClient.Create();
 int requestCount = 0;
 if (shouldOpenSession)
 {
-    await Get(sessionClient, "session/start");
+    await GetAsync(sessionClient, "session/start");
 }
 
 var itemsToRead = new ConcurrentQueue<int>(Enumerable.Range(1, ItemCount));
-IEnumerable<Task> workers = Enumerable.Range(0, WorkerCount).Select(_ => ReadItems(itemsToRead));
+IEnumerable<Task> workers = Enumerable.Range(0, WorkerCount).Select(_ => ReadItemsAsync(itemsToRead));
 await Task.WhenAll(workers);
-await Get(sessionClient, "session/end");
+await GetAsync(sessionClient, "session/end");
 
 if (!shouldKeepConnectionsOpen)
 {
-    await WaitForTheRecordToCatchUp();
+    await WaitForTheRecordToCatchUpAsync();
 }
 
 int keptCount = server.Exchanges.Count;
@@ -102,17 +102,17 @@ if (keptCount < requestCount)
 Console.WriteLine("FAIL: nothing was dropped, so the app never opened its session");
 return 1;
 
-async Task ReadItems(ConcurrentQueue<int> itemsToRead)
+async Task ReadItemsAsync(ConcurrentQueue<int> itemsToRead)
 {
     await using CurlClient worker = CurlClient.Create();
     while (itemsToRead.TryDequeue(out int itemNumber))
     {
-        await Get(worker, $"items/{itemNumber}");
+        await GetAsync(worker, $"items/{itemNumber}");
     }
 }
 
 // The record is written off the serving path; give it at most 10 seconds to catch up.
-async Task WaitForTheRecordToCatchUp()
+async Task WaitForTheRecordToCatchUpAsync()
 {
     for (int attempt = 0; attempt < 100; attempt++)
     {
@@ -127,7 +127,7 @@ async Task WaitForTheRecordToCatchUp()
 }
 
 // One GET that closes its connection (kept-open: leaves it open).
-async Task Get(CurlClient client, string path)
+async Task GetAsync(CurlClient client, string path)
 {
     var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{path}")
     {

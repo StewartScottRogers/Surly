@@ -33,7 +33,7 @@ await using CurlClient client = CurlClient.Create();
 
 if (mode == "past-the-end")
 {
-    await ShowTheRefusalOfARangePastTheEnd();
+    await ShowTheRefusalOfARangePastTheEndAsync();
     return 0;
 }
 
@@ -45,7 +45,7 @@ long segmentLength = (fileSize + segmentCount - 1) / segmentCount;
 
 // One request per range, all started together; each copies its bytes to its place in the result.
 byte[] joined = new byte[fileSize];
-string[] segmentReports = await Task.WhenAll(Enumerable.Range(0, segmentCount).Select(FetchSegment));
+string[] segmentReports = await Task.WhenAll(Enumerable.Range(0, segmentCount).Select(FetchSegmentAsync));
 foreach (string report in segmentReports)
 {
     Console.WriteLine(report);
@@ -55,7 +55,7 @@ bool isIdentical = SHA256.HashData(joined).SequenceEqual(SHA256.HashData(origina
 string verdict = isIdentical ? "identical" : "differs";
 Console.WriteLine($"joined: {joined.Length} bytes, {verdict}");
 
-List<List<string>> rangeLinesPerConnection = await WaitForTheRangesTheServerReceived();
+List<List<string>> rangeLinesPerConnection = await WaitForTheRangesTheServerReceivedAsync();
 IEnumerable<string> receivedRangeLines = rangeLinesPerConnection
     .SelectMany(rangeLines => rangeLines)
     .OrderBy(FirstByteOf);
@@ -67,7 +67,7 @@ foreach (string rangeLine in receivedRangeLines)
 Console.WriteLine($"connections that carried a range: {rangeLinesPerConnection.Count}");
 return isIdentical ? 0 : 1;
 
-async Task ShowTheRefusalOfARangePastTheEnd()
+async Task ShowTheRefusalOfARangePastTheEndAsync()
 {
     var request = new CurlRequest(HttpMethod.Get, fileUrl) { Headers = [new("Range", "bytes=2000000-2999999")] };
     CurlResponse refused = await client.SendAsync(request, CancellationToken.None);
@@ -75,7 +75,7 @@ async Task ShowTheRefusalOfARangePastTheEnd()
     Console.WriteLine($"{refused.StatusCode} {refused.ReasonPhrase}, Content-Range {Header(refused, "Content-Range")}");
 }
 
-async Task<string> FetchSegment(int index)
+async Task<string> FetchSegmentAsync(int index)
 {
     long firstByte = index * segmentLength;
     long lastByte = Math.Min(firstByte + segmentLength, fileSize) - 1;
@@ -91,7 +91,7 @@ async Task<string> FetchSegment(int index)
 
 // The server's side: the Range header of every request it received, and how many connections carried them.
 // The record can trail the answers by a moment: look again until every range is there, for up to 10 s.
-async Task<List<List<string>>> WaitForTheRangesTheServerReceived()
+async Task<List<List<string>>> WaitForTheRangesTheServerReceivedAsync()
 {
     DateTime deadline = DateTime.UtcNow.AddSeconds(10);
     List<List<string>> rangeLinesPerConnection = RangeLinesPerConnection();

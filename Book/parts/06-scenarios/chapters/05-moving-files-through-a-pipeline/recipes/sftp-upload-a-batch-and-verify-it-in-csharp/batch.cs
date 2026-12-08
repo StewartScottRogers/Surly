@@ -45,56 +45,56 @@ string wrongPin = new string('A', 43);
 switch (scenario)
 {
     case "all":
-        await UploadWholeBatch();
-        await CompareWithServer();
+        await UploadWholeBatchAsync();
+        await CompareWithServerAsync();
         break;
     case "wrong-pin":
-        await UploadNotesAndReport(wrongPin);
+        await UploadNotesAndReportAsync(wrongPin);
         break;
     case "missing":
-        await UploadFirstThreeFiles();
-        await CompareWithServer();
+        await UploadFirstThreeFilesAsync();
+        await CompareWithServerAsync();
         break;
     case "short":
-        await UploadFirstThreeFiles();
-        await Upload("blob.bin", shortBlob, pin);
-        await CompareWithServer();
+        await UploadFirstThreeFilesAsync();
+        await UploadAsync("blob.bin", shortBlob, pin);
+        await CompareWithServerAsync();
         break;
     case "repaired":
-        await UploadFirstThreeFiles();
-        await Upload("blob.bin", shortBlob, pin);
-        await UploadWholeBatch();
-        await CompareWithServer();
+        await UploadFirstThreeFilesAsync();
+        await UploadAsync("blob.bin", shortBlob, pin);
+        await UploadWholeBatchAsync();
+        await CompareWithServerAsync();
         break;
     case "uploads-off":
-        await UploadNotesAndReport(pin);
+        await UploadNotesAndReportAsync(pin);
         break;
     case "no-listing":
-        await UploadNotesAndReport(pin);
-        await CompareWithServer();
+        await UploadNotesAndReportAsync(pin);
+        await CompareWithServerAsync();
         break;
 }
 return 0;
 
-async Task UploadWholeBatch()
+async Task UploadWholeBatchAsync()
 {
     foreach ((string name, byte[] bytes) in batch)
     {
-        await Upload(name, bytes, pin);
+        await UploadAsync(name, bytes, pin);
     }
 }
 
-async Task UploadFirstThreeFiles()
+async Task UploadFirstThreeFilesAsync()
 {
     foreach (string name in firstThreeFiles)
     {
-        await Upload(name, batch[name], pin);
+        await UploadAsync(name, batch[name], pin);
     }
 }
 
-async Task UploadNotesAndReport(string hostPin)
+async Task UploadNotesAndReportAsync(string hostPin)
 {
-    string outcome = await Upload("notes.txt", batch["notes.txt"], hostPin);
+    string outcome = await UploadAsync("notes.txt", batch["notes.txt"], hostPin);
     Console.WriteLine($"upload: {outcome}");
 }
 
@@ -105,7 +105,7 @@ CurlRequest CreateRequest(HttpMethod method, string path, string hostPin) => new
 };
 
 // curl -T --ftp-create-dirs: one file into /inbox/. The answer is "ok" or the code that refused it.
-async Task<string> Upload(string name, byte[] bytes, string hostPin)
+async Task<string> UploadAsync(string name, byte[] bytes, string hostPin)
 {
     CurlRequest request = CreateRequest(HttpMethod.Put, $"inbox/{name}", hostPin) with
     {
@@ -127,7 +127,7 @@ async Task<string> Upload(string name, byte[] bytes, string hostPin)
 string DescribeRefusal(CurlException refusal) => $"{refusal.Code} ({(int)refusal.Code})";
 
 // The server's side: the long listing of /inbox/, one "name size" pair for each file.
-async Task<Dictionary<string, long>> ReadServerListing()
+async Task<Dictionary<string, long>> ReadServerListingAsync()
 {
     CurlResponse response = await client.SendAsync(CreateRequest(HttpMethod.Get, "inbox/", pin), CancellationToken.None);
     await using Stream body = response.Body;
@@ -140,12 +140,12 @@ async Task<Dictionary<string, long>> ReadServerListing()
 }
 
 // Every name and size of the local batch against the listing: what matched, or what did not.
-async Task CompareWithServer()
+async Task CompareWithServerAsync()
 {
     Dictionary<string, long> remoteSizes;
     try
     {
-        remoteSizes = await ReadServerListing();
+        remoteSizes = await ReadServerListingAsync();
     }
     catch (CurlException refusal)
     {

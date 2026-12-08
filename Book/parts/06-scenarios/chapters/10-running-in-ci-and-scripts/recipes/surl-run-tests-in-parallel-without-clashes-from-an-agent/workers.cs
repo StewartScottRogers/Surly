@@ -10,12 +10,12 @@ using ModelContextProtocol.Protocol;
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 if (args is ["shared-directory"] or ["shared-port"])
 {
-    return await Clash(args[0]);
+    return await ClashAsync(args[0]);
 }
 
 int workerCount = args.Length > 0 ? int.Parse(args[0]) : 4;
@@ -24,7 +24,7 @@ int workerWithWrongPassword = args.Length > 1 ? int.Parse(args[1]) : 0;
 // All workers at once; each starts, tests and stops its own server.
 IEnumerable<Task<WorkerResult>> runningWorkers = Enumerable
     .Range(1, workerCount)
-    .Select(workerNumber => Worker(workerNumber, workerNumber == workerWithWrongPassword ? "wrong" : "s3cret"));
+    .Select(workerNumber => WorkerAsync(workerNumber, workerNumber == workerWithWrongPassword ? "wrong" : "s3cret"));
 WorkerResult[] results = await Task.WhenAll(runningWorkers);
 foreach (WorkerResult result in results)
 {
@@ -35,13 +35,13 @@ int differentPorts = results
     .Select(result => result.Url)
     .Distinct()
     .Count();
-int serversLeft = await CountServersLeft();
+int serversLeft = await CountServersLeftAsync();
 Console.WriteLine($"ports: {differentPorts} different; servers left: {serversLeft}");
 
 WorkerResult? firstFailure = results.FirstOrDefault(result => result.ExitCode != 0);
 return firstFailure?.ExitCode ?? 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -53,14 +53,14 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // A first server holds a data directory and a port; a second asks for one of them.
-async Task<int> Clash(string sharedResource)
+async Task<int> ClashAsync(string sharedResource)
 {
     Directory.CreateDirectory("shared");
-    CallToolResult firstStarted = await Start("http://127.0.0.1:0", "--directory", "shared");
+    CallToolResult firstStarted = await StartAsync("http://127.0.0.1:0", "--directory", "shared");
     string firstUrl = firstStarted.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
     CallToolResult second = sharedResource == "shared-directory"
-        ? await Start("http://127.0.0.1:0", "--directory", "shared")
-        : await Start(firstUrl);
+        ? await StartAsync("http://127.0.0.1:0", "--directory", "shared")
+        : await StartAsync(firstUrl);
     JsonElement refusal = second.StructuredContent!.Value;
     bool isToolError = second.IsError is true;
     Console.WriteLine($"{sharedResource}: tool error {isToolError}, {refusal.GetProperty("exit_code_name")} ({refusal.GetProperty("exit_code")})");
@@ -68,16 +68,16 @@ async Task<int> Clash(string sharedResource)
 }
 
 // One worker: its own server, its own tests, its own stop.
-async Task<WorkerResult> Worker(int workerNumber, string password)
+async Task<WorkerResult> WorkerAsync(int workerNumber, string password)
 {
     var files = new Dictionary<string, string> { ["whoami.txt"] = $"worker {workerNumber}\n" };
-    CallToolResult started = await StartWith("http://127.0.0.1:0", files, "--user", "tester:s3cret", "--allow-uploads");
+    CallToolResult started = await StartWithAsync("http://127.0.0.1:0", files, "--user", "tester:s3cret", "--allow-uploads");
     JsonElement server = started.StructuredContent!.Value;
     string serverId = server.GetProperty("server_id").GetString()!;
     string url = server.GetProperty("bound_urls")[0].GetString()!;
     try
     {
-        return await RunWorkerTests(workerNumber, password, serverId, url);
+        return await RunWorkerTestsAsync(workerNumber, password, serverId, url);
     }
     finally
     {
@@ -86,24 +86,24 @@ async Task<WorkerResult> Worker(int workerNumber, string password)
 }
 
 // The tests: upload a result under the name every worker uses, then read it and whoami.txt back.
-async Task<WorkerResult> RunWorkerTests(int workerNumber, string password, string serverId, string url)
+async Task<WorkerResult> RunWorkerTestsAsync(int workerNumber, string password, string serverId, string url)
 {
     File.WriteAllText($"result-{workerNumber}.txt", $"result of worker {workerNumber}\n");
     string[] login = ["-fsS", "--digest", "-u", $"tester:{password}"];
-    CurlAnswer upload = await Curl([.. login, "-T", $"result-{workerNumber}.txt", url + "result.txt"]);
+    CurlAnswer upload = await CurlAsync([.. login, "-T", $"result-{workerNumber}.txt", url + "result.txt"]);
     if (upload.ExitCode != 0)
     {
         return new WorkerResult(url, upload.ExitCode, $"worker {workerNumber} failed: {upload.Error.TrimEnd()}");
     }
 
-    string result = (await Curl([.. login, url + "result.txt"])).Output.TrimEnd();
-    string whoami = (await Curl([.. login, url + "whoami.txt"])).Output.TrimEnd();
-    string storedText = await ReadStoredResult(serverId);
+    string result = (await CurlAsync([.. login, url + "result.txt"])).Output.TrimEnd();
+    string whoami = (await CurlAsync([.. login, url + "whoami.txt"])).Output.TrimEnd();
+    string storedText = await ReadStoredResultAsync(serverId);
     return new WorkerResult(url, 0, $"worker {workerNumber}: {whoami}, {result}; stored {storedText}");
 }
 
 // What this worker's server recorded, read from its own store.
-async Task<string> ReadStoredResult(string serverId)
+async Task<string> ReadStoredResultAsync(string serverId)
 {
     CallToolResult stored = await surl.CallToolAsync("read_file", new Dictionary<string, object?>
     {
@@ -113,19 +113,19 @@ async Task<string> ReadStoredResult(string serverId)
     return stored.StructuredContent!.Value.GetProperty("text").GetString()!.TrimEnd();
 }
 
-async Task<int> CountServersLeft()
+async Task<int> CountServersLeftAsync()
 {
     CallToolResult listed = await surl.CallToolAsync("list_servers", new Dictionary<string, object?>());
     return listed.StructuredContent!.Value.GetProperty("servers").GetArrayLength();
 }
 
 // start_server on one listen URL with surl's options as its words, and files for its in-memory store.
-async Task<CallToolResult> Start(string listenUrl, params string[] serverArguments)
+async Task<CallToolResult> StartAsync(string listenUrl, params string[] serverArguments)
 {
-    return await StartWith(listenUrl, [], serverArguments);
+    return await StartWithAsync(listenUrl, [], serverArguments);
 }
 
-async Task<CallToolResult> StartWith(string listenUrl, Dictionary<string, string> files, params string[] serverArguments)
+async Task<CallToolResult> StartWithAsync(string listenUrl, Dictionary<string, string> files, params string[] serverArguments)
 {
     return await surl.CallToolAsync("start_server", new Dictionary<string, object?>
     {
@@ -136,7 +136,7 @@ async Task<CallToolResult> StartWith(string listenUrl, Dictionary<string, string
 }
 
 // The curl tool with these arguments: curl's exit code, standard output and standard error.
-async Task<CurlAnswer> Curl(params string[] curlArguments)
+async Task<CurlAnswer> CurlAsync(params string[] curlArguments)
 {
     CallToolResult answer = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
     JsonElement root = JsonDocument.Parse(answer.Content.OfType<TextContentBlock>().Single().Text).RootElement;

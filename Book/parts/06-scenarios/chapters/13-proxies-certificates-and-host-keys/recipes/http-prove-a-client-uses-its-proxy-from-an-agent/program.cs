@@ -13,8 +13,8 @@ using ModelContextProtocol.Protocol;
 string scenario = args[0];
 
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // surl-mcp: the origin is the listen URL, and --proxy in arguments adds the proxy listener.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -35,18 +35,18 @@ string proxy = boundUrls[1].GetString()!;
 
 if (scenario == "proxied")
 {
-    await Fetch("hello.txt", shouldUseProxy: true);
-    await Fetch("prices.json", shouldUseProxy: true);
+    await FetchAsync("hello.txt", shouldUseProxy: true);
+    await FetchAsync("prices.json", shouldUseProxy: true);
 }
 else
 {
-    await Fetch("hello.txt", shouldUseProxy: true);
-    await Fetch("hello.txt", shouldUseProxy: false);
+    await FetchAsync("hello.txt", shouldUseProxy: true);
+    await FetchAsync("hello.txt", shouldUseProxy: false);
 }
 
-List<string> headsAtProxy = await RequestHeadsReceivedBy(proxy);
+List<string> headsAtProxy = await RequestHeadsReceivedByAsync(proxy);
 int requestsForwardedByProxy = headsAtProxy.Count(head => head.StartsWith($"GET {origin}"));
-List<string> headsAtOrigin = await RequestHeadsReceivedBy(origin);
+List<string> headsAtOrigin = await RequestHeadsReceivedByAsync(origin);
 int headsViaProxy = headsAtOrigin.Count(head => head.Contains("\r\nVia: 1.1 surl"));
 int headsDirect = headsAtOrigin.Count - headsViaProxy;
 
@@ -57,7 +57,7 @@ bool didEveryRequestUseProxy = headsDirect == 0;
 return didEveryRequestUseProxy ? 0 : 1;
 
 // Each host is confined to this folder by its root variable.
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -69,7 +69,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // curl-mcp's transfer tool is the client; its proxy field is curl -x.
-async Task Fetch(string path, bool shouldUseProxy)
+async Task FetchAsync(string path, bool shouldUseProxy)
 {
     var fields = new Dictionary<string, object?> { ["url"] = origin + path };
     if (shouldUseProxy)
@@ -98,7 +98,7 @@ string ViaHeaderOf(JsonElement answer)
 
 // The test: every request head a listener received, from get_exchanges with listen_url. Text chunks
 // that were received are joined, then split at the blank line that ends each head (GET has no body).
-async Task<List<string>> RequestHeadsReceivedBy(string listener)
+async Task<List<string>> RequestHeadsReceivedByAsync(string listener)
 {
     CallToolResult recorded = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
     {

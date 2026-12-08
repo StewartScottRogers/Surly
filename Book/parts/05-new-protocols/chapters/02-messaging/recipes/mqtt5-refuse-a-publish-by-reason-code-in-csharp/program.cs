@@ -32,32 +32,32 @@ long lastEventSequence = 0;
 switch (scenario)
 {
     case "outside":
-        await Subscribe("ann", "annpw", "office/desk");
+        await SubscribeAsync("ann", "annpw", "office/desk");
         break;
     case "pub-only":
-        await Subscribe("dan", "danpw", Topic);
+        await SubscribeAsync("dan", "danpw", Topic);
         break;
     case "no-grant":
-        await Subscribe("cy", "cypw", Topic);
+        await SubscribeAsync("cy", "cypw", Topic);
         break;
     case "sub-only":
-        await ShowUngrantedPublishDropped("bob", "bobpw", "99");
+        await ShowUngrantedPublishDroppedAsync("bob", "bobpw", "99");
         break;
     case "no-grant-pub":
-        await ShowUngrantedPublishDropped("cy", "cypw", "77");
+        await ShowUngrantedPublishDroppedAsync("cy", "cypw", "77");
         break;
     case "wrong-password":
-        await Subscribe("ann", "wrong", Topic);
+        await SubscribeAsync("ann", "wrong", Topic);
         break;
     case "no-login":
-        await Subscribe(null, null, Topic);
+        await SubscribeAsync(null, null, Topic);
         break;
     case "clear":
-        await Subscribe("ann", "annpw", Topic);
+        await SubscribeAsync("ann", "annpw", Topic);
         break;
     default:
-        await Publish("ann", "annpw", "21");
-        await Subscribe("bob", "bobpw", Topic);
+        await PublishAsync("ann", "annpw", "21");
+        await SubscribeAsync("bob", "bobpw", Topic);
         break;
 }
 
@@ -86,11 +86,11 @@ SurlServerOptions CreateBrokerOptions()
 }
 
 // ann publishes 21 first, then an account without the pub right publishes over it; a read afterwards shows 21 survived.
-async Task ShowUngrantedPublishDropped(string ungrantedUser, string ungrantedPassword, string payload)
+async Task ShowUngrantedPublishDroppedAsync(string ungrantedUser, string ungrantedPassword, string payload)
 {
-    await Publish("ann", "annpw", "21");
-    await Publish(ungrantedUser, ungrantedPassword, payload);
-    await Subscribe("ann", "annpw", Topic);
+    await PublishAsync("ann", "annpw", "21");
+    await PublishAsync(ungrantedUser, ungrantedPassword, payload);
+    await SubscribeAsync("ann", "annpw", Topic);
 }
 
 CurlRequest CreateRequest(HttpMethod method, string url, string? user, string? password)
@@ -103,7 +103,7 @@ CurlRequest CreateRequest(HttpMethod method, string url, string? user, string? p
 
 // A publish at quality of service 0 is not answered, so the call can return before the broker has applied it or dropped
 // it. The end of the client's exchange is recorded after, and that is what the program waits for, with a bound.
-async Task Publish(string user, string password, string payload)
+async Task PublishAsync(string user, string password, string payload)
 {
     CurlRequest request = CreateRequest(HttpMethod.Post, publisherUrl + Topic, user, password) with
     {
@@ -117,12 +117,12 @@ async Task Publish(string user, string password, string payload)
 }
 
 // A subscription over mqtt5://: what comes back is the retained message, the payload alone. A refusal is a CurlException.
-async Task Subscribe(string? user, string? password, string topic)
+async Task SubscribeAsync(string? user, string? password, string topic)
 {
     string accountName = user ?? "anonymous";
     try
     {
-        string payload = await ReadRetainedPayload(user, password, topic);
+        string payload = await ReadRetainedPayloadAsync(user, password, topic);
         string shownPayload = payload.Length == 0 ? "nothing" : payload;
         Console.WriteLine($"{accountName} reads {shownPayload}");
     }
@@ -132,7 +132,7 @@ async Task Subscribe(string? user, string? password, string topic)
     }
 }
 
-async Task<string> ReadRetainedPayload(string? user, string? password, string topic)
+async Task<string> ReadRetainedPayloadAsync(string? user, string? password, string topic)
 {
     CurlRequest request = CreateRequest(HttpMethod.Get, subscriberUrl + topic, user, password);
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);

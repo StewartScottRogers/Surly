@@ -35,7 +35,7 @@ bool hasNoCertificate = caseName == "no-cert";
 SurlServerOptions options = ServerOptions();
 if (hasNoCertificate)
 {
-    await TryToStartWithoutACertificate(options);
+    await TryToStartWithoutACertificateAsync(options);
     return 0;
 }
 
@@ -49,37 +49,37 @@ switch (caseName)
 {
     case "offered":
     case "plain-offered":
-        await PrintOfferedFeatures(xmpp);
+        await PrintOfferedFeaturesAsync(xmpp);
         break;
     case "early":
-        await PrintAnswerToAnEarlyLogin(xmpp, "</failure>");
+        await PrintAnswerToAnEarlyLoginAsync(xmpp, "</failure>");
         break;
     case "plain-login":
-        await PrintAnswerToAnEarlyLogin(xmpp, "<success");
+        await PrintAnswerToAnEarlyLoginAsync(xmpp, "<success");
         break;
     case "manual":
-        await UpgradeByHandThenLogIn(xmpp);
+        await UpgradeByHandThenLogInAsync(xmpp);
         break;
     case "xmpps":
-        await AskDiscoveryInfo(trustingClient, server.BoundUrls[1], "alice", "s3cret");
+        await AskDiscoveryInfoAsync(trustingClient, server.BoundUrls[1], "alice", "s3cret");
         break;
     case "untrusted":
-        await AskDiscoveryInfo(bareClient, xmpp, "alice", "s3cret");
+        await AskDiscoveryInfoAsync(bareClient, xmpp, "alice", "s3cret");
         break;
     case "wrong":
-        await AskDiscoveryInfo(trustingClient, xmpp, "alice", "wrong");
+        await AskDiscoveryInfoAsync(trustingClient, xmpp, "alice", "wrong");
         break;
     case "no-login":
-        await AskDiscoveryInfo(trustingClient, xmpp, null, null);
+        await AskDiscoveryInfoAsync(trustingClient, xmpp, null, null);
         break;
     case "plain-curl":
-        await AskDiscoveryInfo(bareClient, xmpp, "alice", "s3cret");
+        await AskDiscoveryInfoAsync(bareClient, xmpp, "alice", "s3cret");
         break;
     case "plain-wrong":
-        await AskDiscoveryInfo(bareClient, xmpp, "alice", "wrong");
+        await AskDiscoveryInfoAsync(bareClient, xmpp, "alice", "wrong");
         break;
     default:
-        await AskDiscoveryInfo(trustingClient, xmpp, "alice", "s3cret");
+        await AskDiscoveryInfoAsync(trustingClient, xmpp, "alice", "s3cret");
         break;
 }
 
@@ -109,7 +109,7 @@ SurlServerOptions ServerOptions()
     return serverOptions;
 }
 
-static async Task TryToStartWithoutACertificate(SurlServerOptions serverOptions)
+static async Task TryToStartWithoutACertificateAsync(SurlServerOptions serverOptions)
 {
     try
     {
@@ -136,7 +136,7 @@ static string Between(string text, string from, string to)
     return text[start..end];
 }
 
-static async Task PrintOfferedFeatures(Uri xmpp)
+static async Task PrintOfferedFeaturesAsync(Uri xmpp)
 {
     using var rawClient = new RawClient(xmpp);
     await rawClient.SendAsync(StreamHeader);
@@ -144,7 +144,7 @@ static async Task PrintOfferedFeatures(Uri xmpp)
     Console.WriteLine(Between(received, "<stream:features>", "</stream:features>"));
 }
 
-static async Task PrintAnswerToAnEarlyLogin(Uri xmpp, string expectedMarker)
+static async Task PrintAnswerToAnEarlyLoginAsync(Uri xmpp, string expectedMarker)
 {
     using var rawClient = new RawClient(xmpp);
     await rawClient.SendAsync(StreamHeader + PlainLoginStanza());
@@ -153,7 +153,7 @@ static async Task PrintAnswerToAnEarlyLogin(Uri xmpp, string expectedMarker)
 }
 
 // Curl.Api upgrades with STARTTLS itself when the server asks, logs in, and asks the server's domain what it is.
-static async Task AskDiscoveryInfo(CurlClient client, Uri server, string? user, string? password)
+static async Task AskDiscoveryInfoAsync(CurlClient client, Uri server, string? user, string? password)
 {
     var request = new CurlRequest(HttpMethod.Get, server + "127.0.0.1")
     {
@@ -186,7 +186,7 @@ static string RefusalMessage(CurlException failure)
 
 // What curl does for a client, by hand: ask for STARTTLS, run the handshake on the same connection, start the stream
 // again, and only then log in.
-static async Task UpgradeByHandThenLogIn(Uri xmpp)
+static async Task UpgradeByHandThenLogInAsync(Uri xmpp)
 {
     using var rawClient = new RawClient(xmpp);
     await rawClient.SendAsync(StreamHeader);
@@ -195,7 +195,7 @@ static async Task UpgradeByHandThenLogIn(Uri xmpp)
     string proceedAnswer = await rawClient.ReadUntilAsync("<proceed");
     Console.WriteLine(Regex.Match(proceedAnswer, "<proceed[^>]*>").Value);
 
-    rawClient.Stream = await UpgradeToTls(rawClient.Stream);
+    rawClient.Stream = await UpgradeToTlsAsync(rawClient.Stream);
 
     await rawClient.SendAsync(StreamHeader);
     string features = await rawClient.ReadUntilAsync("</stream:features>");
@@ -207,7 +207,7 @@ static async Task UpgradeByHandThenLogIn(Uri xmpp)
 }
 
 // The client trusts exactly the server's own certificate, by its hash.
-static async Task<Stream> UpgradeToTls(Stream plainStream)
+static async Task<Stream> UpgradeToTlsAsync(Stream plainStream)
 {
     using var handshakeTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
     X509Certificate2 serverCertificate = X509Certificate2.CreateFromPemFile("server.pem", "server.key");

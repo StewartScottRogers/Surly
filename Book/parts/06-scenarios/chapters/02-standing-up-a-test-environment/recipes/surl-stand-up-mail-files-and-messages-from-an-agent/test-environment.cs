@@ -16,8 +16,8 @@ string scenario = args.Length > 0 ? args[0] : "right";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // One server, four listeners on free ports, one account the app uses on SMTP, HTTP and MQTT.
 var serverArguments = new List<string>
@@ -50,13 +50,13 @@ string smtpUrl = boundUrls[0];
 string httpUrl = boundUrls[2];
 string mqttUrl = boundUrls[3];
 
-await RunTheApp();
-await WaitForTheBrokerToEndTheConnection();
+await RunTheAppAsync();
+await WaitForTheBrokerToEndTheConnectionAsync();
 
 // The test: each store read back through surl-mcp, with no client.
-string subject = await ReadTheSubjectOfAnnsMail();
-JsonElement file = await Surl("read_file", new() { ["path"] = "/invoice-7.txt" });
-JsonElement retained = await Surl("read_retained_message", new() { ["topic"] = "orders/7" });
+string subject = await ReadTheSubjectOfAnnsMailAsync();
+JsonElement file = await SurlAsync("read_file", new() { ["path"] = "/invoice-7.txt" });
+JsonElement retained = await SurlAsync("read_retained_message", new() { ["topic"] = "orders/7" });
 Console.WriteLine($"read_retained_message: {retained.GetRawText()}");
 
 var checks = new (string Store, string Actual, string Expected)[]
@@ -75,27 +75,27 @@ bool didEveryCheckPass = checks.All(check => check.Actual == check.Expected);
 return didEveryCheckPass ? 0 : 1;
 
 // The app: a mail to ann, the invoice uploaded, an event published.
-async Task RunTheApp()
+async Task RunTheAppAsync()
 {
-    int mailExitCode = await Curl(
+    int mailExitCode = await CurlAsync(
         "--crlf", "-u", "app@example.com:apppass",
         "--mail-from", "app@example.com", "--mail-rcpt", "ann@example.com",
         "-T", "shipped.eml", smtpUrl + "example.com");
     Console.WriteLine($"app mailed ann: curl exit {mailExitCode}");
 
-    int uploadExitCode = await Curl("--digest", "-u", "app@example.com:apppass", "-T", "invoice-7.txt", httpUrl + "invoice-7.txt");
+    int uploadExitCode = await CurlAsync("--digest", "-u", "app@example.com:apppass", "-T", "invoice-7.txt", httpUrl + "invoice-7.txt");
     Console.WriteLine($"app uploaded the invoice: curl exit {uploadExitCode}");
 
     string topic = scenario == "wrong-topic" ? "invoices/7" : "orders/7";
-    int publishExitCode = await Curl("-u", "app@example.com:apppass", "-d", "shipped", mqttUrl + topic);
+    int publishExitCode = await CurlAsync("-u", "app@example.com:apppass", "-d", "shipped", mqttUrl + topic);
     Console.WriteLine($"app published on {topic}: curl exit {publishExitCode}");
 }
 
 // A QoS 0 publish is not acknowledged, so curl can return before the broker keeps it. The broker's
 // record of the MQTT connection ending comes after what it sent is applied, refused or not: wait for it.
-async Task WaitForTheBrokerToEndTheConnection()
+async Task WaitForTheBrokerToEndTheConnectionAsync()
 {
-    JsonElement waitAnswer = await Surl("wait_for_event", new()
+    JsonElement waitAnswer = await SurlAsync("wait_for_event", new()
     {
         ["kinds"] = new[] { "exchange_ended" },
         ["scheme"] = "mqtt",
@@ -109,16 +109,16 @@ async Task WaitForTheBrokerToEndTheConnection()
     }
 }
 
-async Task<string> ReadTheSubjectOfAnnsMail()
+async Task<string> ReadTheSubjectOfAnnsMailAsync()
 {
-    JsonElement listed = await Surl("list_messages", new() { ["owner"] = "ann@example.com", ["mailbox"] = "INBOX" });
+    JsonElement listed = await SurlAsync("list_messages", new() { ["owner"] = "ann@example.com", ["mailbox"] = "INBOX" });
     JsonElement messages = listed.GetProperty("messages");
     if (messages.GetArrayLength() == 0)
     {
         return "(none)";
     }
 
-    JsonElement mail = await Surl("read_message", new()
+    JsonElement mail = await SurlAsync("read_message", new()
     {
         ["owner"] = "ann@example.com",
         ["mailbox"] = "INBOX",
@@ -136,7 +136,7 @@ static string TextOrNone(JsonElement readAnswer)
     return hasText ? text.GetString()! : "(none)";
 }
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -148,7 +148,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // A surl-mcp tool on this server, answering in structured content.
-async Task<JsonElement> Surl(string toolName, Dictionary<string, object?> toolArguments)
+async Task<JsonElement> SurlAsync(string toolName, Dictionary<string, object?> toolArguments)
 {
     toolArguments["server_id"] = serverId;
     CallToolResult result = await surl.CallToolAsync(toolName, toolArguments);
@@ -156,7 +156,7 @@ async Task<JsonElement> Surl(string toolName, Dictionary<string, object?> toolAr
 }
 
 // The curl tool runs curl's own arguments; its exit code is what the app would see. -s keeps the meter out.
-async Task<int> Curl(params string[] curlArguments)
+async Task<int> CurlAsync(params string[] curlArguments)
 {
     string[] quietArguments = curlArguments.Prepend("-s").ToArray();
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = quietArguments });

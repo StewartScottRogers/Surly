@@ -16,8 +16,8 @@ string scenario = args.Length > 0 ? args[0] : "solution";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // surl --throwaway-hostkey --user alice:s3cret --allow-uploads --fault "refuse-login;times=N" sftp://127.0.0.1:0
 string refusalCount = scenario == "one-attempt" ? "1" : "2";
@@ -34,13 +34,13 @@ JsonElement startedServer = started.StructuredContent!.Value;
 string serverId = startedServer.GetProperty("server_id").GetString()!;
 string serverUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 
-await UploadTheRelease();
-await PrintWhatTheServerStored();
-await PrintEveryLoginJudged();
-await PrintWhatIsLeftOfTheRule();
+await UploadTheReleaseAsync();
+await PrintWhatTheServerStoredAsync();
+await PrintEveryLoginJudgedAsync();
+await PrintWhatIsLeftOfTheRuleAsync();
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -52,7 +52,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // The deploy step: curl's own arguments; release.txt is a file in this folder.
-async Task UploadTheRelease()
+async Task UploadTheReleaseAsync()
 {
     string[] retryArguments = scenario switch
     {
@@ -80,7 +80,7 @@ async Task UploadTheRelease()
 }
 
 // read_file: what the server stored.
-async Task PrintWhatTheServerStored()
+async Task PrintWhatTheServerStoredAsync()
 {
     CallToolResult read = await surl.CallToolAsync("read_file", new Dictionary<string, object?>
     {
@@ -98,7 +98,7 @@ async Task PrintWhatTheServerStored()
 }
 
 // get_events: every login the server judged, in order.
-async Task PrintEveryLoginJudged()
+async Task PrintEveryLoginJudgedAsync()
 {
     CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
@@ -114,7 +114,7 @@ async Task PrintEveryLoginJudged()
 }
 
 // list_faults: what is left of the rule.
-async Task PrintWhatIsLeftOfTheRule()
+async Task PrintWhatIsLeftOfTheRuleAsync()
 {
     CallToolResult faults = await surl.CallToolAsync("list_faults", new Dictionary<string, object?> { ["server_id"] = serverId });
     JsonElement rule = faults.StructuredContent!.Value.GetProperty("faults")[0];

@@ -37,43 +37,43 @@ Uri amqp1Url = server.BoundUrls[1];
 switch (scenario)
 {
     case "solution":
-        await PutOnOrders("hello");
-        Console.WriteLine($"over 1.0: {await Receive("1.0", "orders")}");
-        Console.WriteLine($"over 0-9-1 after: [{await Receive("0-9-1", "orders")}]");
+        await PutOnOrdersAsync("hello");
+        Console.WriteLine($"over 1.0: {await ReceiveAsync("1.0", "orders")}");
+        Console.WriteLine($"over 0-9-1 after: [{await ReceiveAsync("0-9-1", "orders")}]");
         break;
     case "reverse":
-        await PutOnOrders("back");
-        Console.WriteLine($"over 0-9-1: {await Receive("0-9-1", "orders")}");
+        await PutOnOrdersAsync("back");
+        Console.WriteLine($"over 0-9-1: {await ReceiveAsync("0-9-1", "orders")}");
         break;
     case "order":
-        await PutOnOrders("one");
-        await PutOnOrders("two");
-        string firstOver1 = await Receive("1.0", "orders");
-        string secondOver091 = await Receive("0-9-1", "orders");
+        await PutOnOrdersAsync("one");
+        await PutOnOrdersAsync("two");
+        string firstOver1 = await ReceiveAsync("1.0", "orders");
+        string secondOver091 = await ReceiveAsync("0-9-1", "orders");
         Console.WriteLine($"over 1.0: {firstOver1}, then over 0-9-1: {secondOver091}");
         break;
     case "address":
-        await PutOnOrders("only-orders");
-        await ReceiveFromRefundsForTwoSeconds();
-        Console.WriteLine($"orders over 1.0: {await Receive("1.0", "orders")}");
+        await PutOnOrdersAsync("only-orders");
+        await ReceiveFromRefundsForTwoSecondsAsync();
+        Console.WriteLine($"orders over 1.0: {await ReceiveAsync("1.0", "orders")}");
         break;
     case "wrong":
-        Console.WriteLine($"1.0: {await Receive("1.0", "orders", password: "wrong")}");
-        Console.WriteLine($"0-9-1: {await Receive("0-9-1", "orders", password: "wrong")}");
+        Console.WriteLine($"1.0: {await ReceiveAsync("1.0", "orders", password: "wrong")}");
+        Console.WriteLine($"0-9-1: {await ReceiveAsync("0-9-1", "orders", password: "wrong")}");
         break;
     case "locked":
-        Console.WriteLine($"1.0: {await Receive("1.0", "orders")}");
-        Console.WriteLine($"0-9-1: {await Receive("0-9-1", "orders")}");
+        Console.WriteLine($"1.0: {await ReceiveAsync("1.0", "orders")}");
+        Console.WriteLine($"0-9-1: {await ReceiveAsync("0-9-1", "orders")}");
         break;
 }
 
 return 0;
 
 // An AMQP 1.0 receive from an address with nothing on it waits, so give it two seconds.
-async Task ReceiveFromRefundsForTwoSeconds()
+async Task ReceiveFromRefundsForTwoSecondsAsync()
 {
     using var twoSecondLimit = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-    string received = await Receive("1.0", "refunds", twoSecondLimit.Token);
+    string received = await ReceiveAsync("1.0", "refunds", twoSecondLimit.Token);
     Console.WriteLine($"refunds over 1.0: {received}");
 }
 
@@ -96,10 +96,10 @@ CurlRequest ReceiveRequest(string version, string queue, string password) =>
 
 // The publisher, from the server's side: Curl.Api does not publish over AMQP, so the message is put on the
 // queue directly, as a producer of either version would leave it.
-Task PutOnOrders(string text) => server.Messages.EnqueueAsync("orders", Encoding.UTF8.GetBytes(text));
+Task PutOnOrdersAsync(string text) => server.Messages.EnqueueAsync("orders", Encoding.UTF8.GetBytes(text));
 
 // A GET takes one message and answers its body; an empty 0-9-1 queue answers nothing.
-async Task<string> Receive(string version, string queue, CancellationToken cancellationToken = default, string password = "s3cret")
+async Task<string> ReceiveAsync(string version, string queue, CancellationToken cancellationToken = default, string password = "s3cret")
 {
     try
     {

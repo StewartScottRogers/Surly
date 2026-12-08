@@ -1,0 +1,12 @@
+<!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
+# Reflow review: reflow-async-names-06-03-seeding-and-resetting-between-tests
+
+Verdict: accept
+
+Method: each changed program was tokenised at HEAD and in the working tree and the two token streams compared. Every difference in all fifteen recipes is one identifier `X` becoming `XAsync`, at its declaration and at every call; string literals, comments, `#:package` lines, `using` lines, Surl and Curl API names (`SendAsync`, `BrowseQueueAsync`, `ResetAsync`, `HttpMethod.Put`, `Curl.Api`, MCP tool names) and control flow are unchanged. No recipe uses MSTest, and none was added. No reviewer fixes were made.
+
+1. All fifteen recipes, every `*.cs`: each renamed local function returns `Task` or `Task<T>`, and no `async` or `Task`-returning local function is left without the `Async` suffix. This is the skill's naming rule (name for intent, standard .NET suffix for awaitables).
+2. All fifteen recipes: no new name collides with an existing local function or with a member it calls. `SendAsync` (http-restore-a-snapshot-before-each-test/restore-before-each.cs) calls `client.SendAsync`, a member access, so it does not recurse. `WaitForAcknowledgedAsync` (amqp-check-what-a-queue-still-holds/check-queue.cs) already had the suffix and is unchanged.
+3. Output is unchanged. The only edits inside interpolated strings are the call inside a hole, for example `{await Kept(topic)}` to `{await KeptAsync(topic)}` in both mqtt-change-retained-config-mid-test recipes' program.cs and `{await IsAtTheBaseline()}` in surl-reset-keys-directory-and-zones/program.cs. The text printed, and so every recipe.yml expectation, is the same. The test names printed by http-restore-a-snapshot-before-each-test (`Price_change_rewrites_one_item` and the others) are string literals and did not change.
+4. surl-reset-keys-directory-and-zones/recipe.adoc: the one prose reference to a renamed function, `Show`, now reads `ShowAsync`, which is correct. No other recipe.adoc in the chapter names a renamed local function in code markup (checked against every old name).
+5. Leftover old-looking words are not missed renames: `Put` and `Get` in http-seed-a-site-from-fixture-files-in-csharp/seed-from-fixtures.cs are `HttpMethod.Put` and `HttpMethod.Get`. `Curl` in redis-seed-a-cache-for-a-test-in-csharp/program.cs is the `Curl.Api` namespace and comment text. `Redis` and `Entries` in surl-reset-keys-directory-and-zones/program.cs appear only in comments.

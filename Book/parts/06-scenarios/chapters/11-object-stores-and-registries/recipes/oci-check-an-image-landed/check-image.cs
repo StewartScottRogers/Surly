@@ -29,10 +29,10 @@ const string BlobFolder = "/demo/app/blobs/sha256";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string thisFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
-(string serverId, int port) = await StartTheRegistry();
+(string serverId, int port) = await StartTheRegistryAsync();
 string repository = $"oci://127.0.0.1:{port}/demo/app";
 string[] trustAndLogIn = ["-sS", "--cacert", "server.pem", "-u", "alice:s3cret"];
 
@@ -51,46 +51,46 @@ ImageBlob[] imageBlobs =
 switch (scenario)
 {
     case "layout":
-        await ShowTheRepositoryLayout();
+        await ShowTheRepositoryLayoutAsync();
         break;
     case "tag":
-        await ShowTheTag();
+        await ShowTheTagAsync();
         break;
     case "pull":
-        await PullTheManifestByTag();
+        await PullTheManifestByTagAsync();
         break;
     case "no-manifest":
-        await Push(imageBlobs, manifestFile: null);
-        await Audit();
+        await PushAsync(imageBlobs, manifestFile: null);
+        await AuditAsync();
         break;
     case "missing-layer":
-        await PushAManifestWithAMissingLayer();
+        await PushAManifestWithAMissingLayerAsync();
         break;
     case "lost-layer":
-        await LoseALayerAfterThePush();
+        await LoseALayerAfterThePushAsync();
         break;
     case "corrupt-layer":
-        await CorruptALayerAfterThePush();
+        await CorruptALayerAfterThePushAsync();
         break;
     case "digest-checked":
         // layer1.txt pushed under the digest of layer2.txt: curl hashes the file first and refuses it.
-        await PushOneBlob([.. trustAndLogIn, "-T", "layer1.txt", $"{repository}@{secondLayerDigest}"]);
+        await PushOneBlobAsync([.. trustAndLogIn, "-T", "layer1.txt", $"{repository}@{secondLayerDigest}"]);
         break;
     case "uploads-off":
-        await PushOneBlob([.. trustAndLogIn, "-T", "empty.json", $"{repository}@{configDigest}"]);
+        await PushOneBlobAsync([.. trustAndLogIn, "-T", "empty.json", $"{repository}@{configDigest}"]);
         break;
     case "wrong-password":
-        await PushOneBlob(["-sS", "--cacert", "server.pem", "-u", "alice:wrong", "-T", "empty.json", $"{repository}@{configDigest}"]);
+        await PushOneBlobAsync(["-sS", "--cacert", "server.pem", "-u", "alice:wrong", "-T", "empty.json", $"{repository}@{configDigest}"]);
         break;
     default:
-        await Push(imageBlobs, "manifest.json");
-        await Audit();
+        await PushAsync(imageBlobs, "manifest.json");
+        await AuditAsync();
         break;
 }
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -102,7 +102,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // surl-mcp: an empty registry with one account.
-async Task<(string ServerId, int Port)> StartTheRegistry()
+async Task<(string ServerId, int Port)> StartTheRegistryAsync()
 {
     var serverArguments = new List<string> { "--cert", "server.pem", "--key", "server.key", "--user", "alice:s3cret" };
     if (scenario != "uploads-off")
@@ -121,76 +121,76 @@ async Task<(string ServerId, int Port)> StartTheRegistry()
     return (id, boundUrl.Port);
 }
 
-async Task ShowTheRepositoryLayout()
+async Task ShowTheRepositoryLayoutAsync()
 {
-    await Push(imageBlobs, "manifest.json");
-    List<StoredEntry> repositoryFolder = await List("/demo/app");
+    await PushAsync(imageBlobs, "manifest.json");
+    List<StoredEntry> repositoryFolder = await ListAsync("/demo/app");
     IEnumerable<string> entries = repositoryFolder.Select(e => $"{e.Name}({e.Kind})");
     Console.WriteLine($"demo/app: {string.Join(" ", entries)}");
-    Console.WriteLine($"blobs: {(await List(BlobFolder)).Count}");
+    Console.WriteLine($"blobs: {(await ListAsync(BlobFolder)).Count}");
 }
 
-async Task ShowTheTag()
+async Task ShowTheTagAsync()
 {
-    await Push(imageBlobs, "manifest.json");
-    JsonElement entry = (await FindTheTag())!.Value;
+    await PushAsync(imageBlobs, "manifest.json");
+    JsonElement entry = (await FindTheTagAsync())!.Value;
     string taggedDigest = entry.GetProperty("digest").GetString()!;
     Console.WriteLine($"index.json: tag 1.0 -> {taggedDigest}, {entry.GetProperty("size")} bytes");
     Console.WriteLine($"manifest.json hashes to that digest: {taggedDigest == manifestDigest}");
 }
 
-async Task PullTheManifestByTag()
+async Task PullTheManifestByTagAsync()
 {
-    await Push(imageBlobs, "manifest.json");
-    CurlCall pull = await Curl([.. trustAndLogIn, $"{repository}:1.0"]);
+    await PushAsync(imageBlobs, "manifest.json");
+    CurlCall pull = await CurlAsync([.. trustAndLogIn, $"{repository}:1.0"]);
     bool isThePushedManifest = pull.Text == File.ReadAllText("manifest.json");
     Console.WriteLine($"pulled manifest identical to the pushed one: {isThePushedManifest}");
 }
 
-async Task PushAManifestWithAMissingLayer()
+async Task PushAManifestWithAMissingLayerAsync()
 {
     // broken.json names a layer, sha256:b8fe6f0d..., that nobody pushed.
     ImageBlob[] configAndFirstLayer = imageBlobs.Take(2).ToArray();
-    CurlCall refused = await Push(configAndFirstLayer, "broken.json");
+    CurlCall refused = await PushAsync(configAndFirstLayer, "broken.json");
     Console.WriteLine($"push: {Reason(refused)}");
-    await Audit();
+    await AuditAsync();
 }
 
-async Task LoseALayerAfterThePush()
+async Task LoseALayerAfterThePushAsync()
 {
-    await Push(imageBlobs, "manifest.json");
+    await PushAsync(imageBlobs, "manifest.json");
     await surl.CallToolAsync("delete_file", new Dictionary<string, object?>
     {
         ["server_id"] = serverId,
         ["path"] = BlobPath(secondLayerDigest),
     });
-    await Audit();
+    await AuditAsync();
 }
 
-async Task CorruptALayerAfterThePush()
+async Task CorruptALayerAfterThePushAsync()
 {
     // The same length as layer1.txt, other bytes: a size check passes it, a hash check does not.
-    await Push(imageBlobs, "manifest.json");
+    await PushAsync(imageBlobs, "manifest.json");
     await surl.CallToolAsync("put_file", new Dictionary<string, object?>
     {
         ["server_id"] = serverId,
         ["path"] = BlobPath(firstLayerDigest),
         ["text"] = "layer one bytez\n",
     });
-    await Audit();
+    await AuditAsync();
 }
 
 // A single blob push that is expected to be refused, and what the store holds afterwards.
-async Task PushOneBlob(string[] curlArguments)
+async Task PushOneBlobAsync(string[] curlArguments)
 {
-    CurlCall push = await Curl(curlArguments);
+    CurlCall push = await CurlAsync(curlArguments);
     Console.WriteLine($"push: {Reason(push)}");
-    Console.WriteLine($"blobs stored: {(await List(BlobFolder)).Count}");
+    Console.WriteLine($"blobs stored: {(await ListAsync(BlobFolder)).Count}");
 }
 
 // The push: the blobs by digest, then the manifest under the tag 1.0, in one curl-mcp call, as the image's
 // registry client would do it.
-async Task<CurlCall> Push(ImageBlob[] blobsToPush, string? manifestFile)
+async Task<CurlCall> PushAsync(ImageBlob[] blobsToPush, string? manifestFile)
 {
     var curlArguments = new List<string>(trustAndLogIn);
     foreach (ImageBlob blob in blobsToPush)
@@ -203,25 +203,25 @@ async Task<CurlCall> Push(ImageBlob[] blobsToPush, string? manifestFile)
         curlArguments.AddRange(["-T", manifestFile, $"{repository}:1.0"]);
     }
 
-    return await Curl(curlArguments);
+    return await CurlAsync(curlArguments);
 }
 
 // The check an agent makes after a push: the tag, the manifest it points at, and each blob the manifest names.
-async Task Audit()
+async Task AuditAsync()
 {
-    JsonElement? tagEntry = await FindTheTag();
+    JsonElement? tagEntry = await FindTheTagAsync();
     if (tagEntry is null)
     {
         Console.WriteLine("index.json: none, so no tag points at a manifest");
-        Console.WriteLine($"blobs in the store: {(await List(BlobFolder)).Count}");
+        Console.WriteLine($"blobs in the store: {(await ListAsync(BlobFolder)).Count}");
         Console.WriteLine("image 1.0 landed: no");
         return;
     }
 
     string taggedDigest = tagEntry.Value.GetProperty("digest").GetString()!;
     Console.WriteLine($"tag 1.0 -> {ShortDigest(taggedDigest)}");
-    Dictionary<string, long> storedSizes = (await List(BlobFolder)).ToDictionary(e => e.Name, e => e.Size);
-    string manifestText = (await Read(BlobPath(taggedDigest)))!;
+    Dictionary<string, long> storedSizes = (await ListAsync(BlobFolder)).ToDictionary(e => e.Name, e => e.Size);
+    string manifestText = (await ReadAsync(BlobPath(taggedDigest)))!;
     JsonElement manifest = JsonDocument.Parse(manifestText).RootElement;
 
     // The manifest names a config and the layers; each is checked for being there, its size and its hash.
@@ -232,7 +232,7 @@ async Task Audit()
     {
         string digest = descriptor.GetProperty("digest").GetString()!;
         long size = descriptor.GetProperty("size").GetInt64();
-        string? problem = await FindAProblem(digest, size, storedSizes);
+        string? problem = await FindAProblemAsync(digest, size, storedSizes);
         string verdict = problem ?? $"present, {size} bytes, hash ok";
         Console.WriteLine($"{role} {ShortDigest(digest)}: {verdict}");
         if (problem is not null)
@@ -252,7 +252,7 @@ async Task Audit()
 }
 
 // What is wrong with one blob the manifest names, or null when it is there, the right size, and hashes to its name.
-async Task<string?> FindAProblem(string digest, long expectedSize, Dictionary<string, long> storedSizes)
+async Task<string?> FindAProblemAsync(string digest, long expectedSize, Dictionary<string, long> storedSizes)
 {
     if (!storedSizes.TryGetValue(HexHash(digest), out long sizeOnDisk))
     {
@@ -264,7 +264,7 @@ async Task<string?> FindAProblem(string digest, long expectedSize, Dictionary<st
         return $"{sizeOnDisk} bytes, the manifest says {expectedSize}";
     }
 
-    string content = (await Read(BlobPath(digest)))!;
+    string content = (await ReadAsync(BlobPath(digest)))!;
     string contentHash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(content)));
     if (contentHash != HexHash(digest))
     {
@@ -275,9 +275,9 @@ async Task<string?> FindAProblem(string digest, long expectedSize, Dictionary<st
 }
 
 // The manifest descriptor that index.json records under the tag 1.0, or null when there is no index.json.
-async Task<JsonElement?> FindTheTag()
+async Task<JsonElement?> FindTheTagAsync()
 {
-    string? index = await Read("/demo/app/index.json");
+    string? index = await ReadAsync("/demo/app/index.json");
     if (index is null)
     {
         return null;
@@ -291,7 +291,7 @@ async Task<JsonElement?> FindTheTag()
 }
 
 // A file of the registry's store through surl-mcp's read_file, or null when it is not there (a tool error).
-async Task<string?> Read(string path)
+async Task<string?> ReadAsync(string path)
 {
     CallToolResult result = await surl.CallToolAsync("read_file", new Dictionary<string, object?>
     {
@@ -307,7 +307,7 @@ async Task<string?> Read(string path)
 }
 
 // A folder of the store through list_files: name, kind and size of each child; empty when there is no such folder.
-async Task<List<StoredEntry>> List(string path)
+async Task<List<StoredEntry>> ListAsync(string path)
 {
     CallToolResult result = await surl.CallToolAsync("list_files", new Dictionary<string, object?>
     {
@@ -336,7 +336,7 @@ long ByteCount(JsonElement entry)
 
 // One curl-mcp call: curl's exit code, whether the tool called it an error, and standard output on success or
 // standard error otherwise.
-async Task<CurlCall> Curl(IEnumerable<string> curlArguments)
+async Task<CurlCall> CurlAsync(IEnumerable<string> curlArguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {

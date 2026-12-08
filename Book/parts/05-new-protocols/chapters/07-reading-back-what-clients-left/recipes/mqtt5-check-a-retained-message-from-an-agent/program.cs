@@ -18,8 +18,8 @@ string scenario = args.Length > 0 ? args[0] : "device";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // An MQTT 5 broker that keeps what is published under devices/ and ends a subscription once it has sent what it keeps.
 string topicFilter = scenario == "qos" ? "devices/#;retain;qos=1" : "devices/#;retain";
@@ -44,44 +44,44 @@ switch (scenario)
 {
     case "seeded":
         // The agent's own publish sets RETAIN, so the broker keeps it with no filter to name the topic.
-        await SeedRetainedText("lab/lamp/state", "on");
-        await ReadRetained("lab/lamp/state");
-        await RunCurl("-d", "off", brokerUrl + "lab/pump/state");
-        await ReadRetained("lab/pump/state");
+        await SeedRetainedTextAsync("lab/lamp/state", "on");
+        await ReadRetainedAsync("lab/lamp/state");
+        await RunCurlAsync("-d", "off", brokerUrl + "lab/pump/state");
+        await ReadRetainedAsync("lab/pump/state");
         break;
     case "clear":
-        await RunCurl("-d", "on", brokerUrl + "devices/lamp/state");
-        await RunCurl("-d", "", brokerUrl + "devices/lamp/state");
-        await ReadRetained("devices/lamp/state");
+        await RunCurlAsync("-d", "on", brokerUrl + "devices/lamp/state");
+        await RunCurlAsync("-d", "", brokerUrl + "devices/lamp/state");
+        await ReadRetainedAsync("devices/lamp/state");
         break;
     case "binary":
-        await SeedRetainedBytes("devices/lamp/state", "AP8B");
-        await ReadRetained("devices/lamp/state");
+        await SeedRetainedBytesAsync("devices/lamp/state", "AP8B");
+        await ReadRetainedAsync("devices/lamp/state");
         break;
     case "nothing":
-        await ReadRetained("devices/lamp/state");
-        await RunCurl("-d", "on", brokerUrl + "lab/lamp/state");
-        await ReadRetained("lab/lamp/state");
+        await ReadRetainedAsync("devices/lamp/state");
+        await RunCurlAsync("-d", "on", brokerUrl + "lab/lamp/state");
+        await ReadRetainedAsync("lab/lamp/state");
         break;
     case "closed":
-        await RunCurl("-d", "on", brokerUrl + "devices/lamp/state");
-        await ReadRetained("devices/lamp/state");
+        await RunCurlAsync("-d", "on", brokerUrl + "devices/lamp/state");
+        await ReadRetainedAsync("devices/lamp/state");
         break;
     default:
         // The device: curl publishes at QoS 0, twice; the broker keeps the last.
-        await RunCurl("-d", "on", brokerUrl + "devices/lamp/state");
-        await RunCurl("-d", "off", brokerUrl + "devices/lamp/state");
-        await ReadRetained("devices/lamp/state");
+        await RunCurlAsync("-d", "on", brokerUrl + "devices/lamp/state");
+        await RunCurlAsync("-d", "off", brokerUrl + "devices/lamp/state");
+        await ReadRetainedAsync("devices/lamp/state");
         // Reading does not drop it: a second read answers the same.
-        await ReadRetained("devices/lamp/state");
+        await ReadRetainedAsync("devices/lamp/state");
         // And a client that subscribes later is sent the same message.
-        await RunCurl(brokerUrl + "devices/lamp/state");
+        await RunCurlAsync(brokerUrl + "devices/lamp/state");
         break;
 }
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -92,12 +92,12 @@ async Task<McpClient> StartHost(string command, string rootVariable)
     return await McpClient.CreateAsync(transport);
 }
 
-Task SeedRetainedText(string topic, string text) => PublishRetained(topic, "payload", text);
+Task SeedRetainedTextAsync(string topic, string text) => PublishRetainedAsync(topic, "payload", text);
 
-Task SeedRetainedBytes(string topic, string payloadBase64) => PublishRetained(topic, "payload_base64", payloadBase64);
+Task SeedRetainedBytesAsync(string topic, string payloadBase64) => PublishRetainedAsync(topic, "payload_base64", payloadBase64);
 
 // publish_message publishes as a client would, with no client and no login; retain keeps it as the topic's message.
-async Task PublishRetained(string topic, string payloadParameter, string payload)
+async Task PublishRetainedAsync(string topic, string payloadParameter, string payload)
 {
     await surl.CallToolAsync("publish_message", new Dictionary<string, object?>
     {
@@ -109,7 +109,7 @@ async Task PublishRetained(string topic, string payloadParameter, string payload
 }
 
 // read_retained_message answers topic, qos and text (or base64 when the payload is not text), or retained false, which is not an error.
-async Task ReadRetained(string topic)
+async Task ReadRetainedAsync(string topic)
 {
     CallToolResult result = await surl.CallToolAsync("read_retained_message", new Dictionary<string, object?>
     {
@@ -131,7 +131,7 @@ async Task ReadRetained(string topic)
 }
 
 // The curl tool runs curl's own arguments; -s keeps the progress meter out and -S puts an error message back.
-async Task RunCurl(params string[] curlArguments)
+async Task RunCurlAsync(params string[] curlArguments)
 {
     string[] allArguments = ["-s", "-S", .. curlArguments];
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
@@ -145,7 +145,7 @@ async Task RunCurl(params string[] curlArguments)
     string errorShown = error == "" ? "" : $" ({error})";
     Console.WriteLine($"curl {DescribeCurlAction(curlArguments)}: exit {answer.GetProperty("exitCode")}{outputShown}{errorShown}");
 
-    await WaitForConnectionToEnd();
+    await WaitForConnectionToEndAsync();
 }
 
 static string DescribeCurlAction(string[] curlArguments)
@@ -163,7 +163,7 @@ static string DescribeCurlAction(string[] curlArguments)
 
 // A QoS 0 publish is not acknowledged, so curl can return before the broker has kept it. The broker
 // records the end of each client's connection, after what it sent is applied: wait for that, not a sleep.
-async Task WaitForConnectionToEnd()
+async Task WaitForConnectionToEndAsync()
 {
     CallToolResult waited = await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
     {

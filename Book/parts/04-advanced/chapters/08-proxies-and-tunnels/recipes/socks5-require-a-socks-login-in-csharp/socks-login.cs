@@ -46,7 +46,7 @@ await using CurlClient client = CurlClient.Create(new CurlClientOptions
     Authentication = proxyLogin,
     Timeout = TimeSpan.FromSeconds(20),
 });
-Console.WriteLine(await Fetch($"{originUrl}hello.txt"));
+Console.WriteLine(await FetchAsync($"{originUrl}hello.txt"));
 
 // How the server judged it: the warning at start, and its SOCKS5 and login event lines.
 await server.StopAsync();
@@ -64,7 +64,7 @@ bool isPasswordInLog = logLines.Any(line => line.Contains("socks-pw"));
 Console.WriteLine($"socks-pw in the log: {(isPasswordInLog ? "yes" : "no")}");
 return 0;
 
-async Task<string> Fetch(string url)
+async Task<string> FetchAsync(string url)
 {
     try
     {

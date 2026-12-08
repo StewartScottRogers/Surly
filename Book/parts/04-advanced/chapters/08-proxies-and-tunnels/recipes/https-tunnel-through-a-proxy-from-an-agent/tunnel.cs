@@ -17,8 +17,8 @@ string scenario = args.Length > 0 ? args[0] : "fetch";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // One server: the TLS origin on the listen URL, an http and an https proxy listener from arguments.
 List<string> surlArguments =
@@ -49,25 +49,25 @@ string fileUrl = originUrl + "hello.txt";
 switch (scenario)
 {
     case "fetch":
-        await Transfer(httpProxyUrl, "server.pem");
-        await ShowWhatEachListenerSaw();
+        await TransferAsync(httpProxyUrl, "server.pem");
+        await ShowWhatEachListenerSawAsync();
         break;
     case "untrusted":
-        await Transfer(httpProxyUrl, null);
+        await TransferAsync(httpProxyUrl, null);
         break;
     case "https-proxy":
         // transfer's caFile is the origin's; it has no field for the proxy's certificate.
-        await Transfer(httpsProxyUrl, "server.pem");
-        await FetchWithCurlToolThroughHttpsProxy();
+        await TransferAsync(httpsProxyUrl, "server.pem");
+        await FetchWithCurlToolThroughHttpsProxyAsync();
         break;
     case "refused":
-        await Transfer(httpProxyUrl, "server.pem");
+        await TransferAsync(httpProxyUrl, "server.pem");
         break;
 }
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -79,7 +79,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // curl-mcp transfer: an https:// URL through a proxy goes in a CONNECT tunnel.
-async Task Transfer(string proxyUrl, string? caFile)
+async Task TransferAsync(string proxyUrl, string? caFile)
 {
     CallToolResult fetched = await curl.CallToolAsync("transfer", new Dictionary<string, object?>
     {
@@ -102,7 +102,7 @@ async Task Transfer(string proxyUrl, string? caFile)
     Console.WriteLine($"statusCode: {answer.GetProperty("statusCode")}, {body}");
 }
 
-async Task FetchWithCurlToolThroughHttpsProxy()
+async Task FetchWithCurlToolThroughHttpsProxyAsync()
 {
     CallToolResult ran = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
@@ -114,9 +114,9 @@ async Task FetchWithCurlToolThroughHttpsProxy()
 }
 
 // surl-mcp get_exchanges: each chunk is text, or base64 when it is not.
-async Task ShowWhatEachListenerSaw()
+async Task ShowWhatEachListenerSawAsync()
 {
-    JsonElement recordedExchanges = await WaitForBothListenersToAnswer();
+    JsonElement recordedExchanges = await WaitForBothListenersToAnswerAsync();
     foreach (JsonElement exchange in recordedExchanges.EnumerateArray())
     {
         DescribeExchange(exchange);
@@ -125,7 +125,7 @@ async Task ShowWhatEachListenerSaw()
 
 // The record can trail curl's answer by a moment: ask again until the proxy and the origin have each
 // sent something, for at most 10 s.
-async Task<JsonElement> WaitForBothListenersToAnswer()
+async Task<JsonElement> WaitForBothListenersToAnswerAsync()
 {
     DateTime deadline = DateTime.UtcNow.AddSeconds(10);
     while (true)

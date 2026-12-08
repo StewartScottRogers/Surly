@@ -40,7 +40,7 @@ foreach ((string testName, Func<Task> runTest) in testsToRun)
     }
 
     serverAddressesSeen.Add($"{fixture.Http} {fixture.Smtp}");
-    bool hasPassed = await RunOneTest(testName, runTest);
+    bool hasPassed = await RunOneTestAsync(testName, runTest);
     if (!hasPassed)
     {
         failedCount++;
@@ -50,7 +50,7 @@ foreach ((string testName, Func<Task> runTest) in testsToRun)
 Console.WriteLine($"server addresses the tests saw: {serverAddressesSeen.Count}");
 return failedCount == 0 ? 0 : 1;
 
-static async Task<bool> RunOneTest(string testName, Func<Task> runTest)
+static async Task<bool> RunOneTestAsync(string testName, Func<Task> runTest)
 {
     try
     {
@@ -159,7 +159,7 @@ sealed class ShopApp(Uri httpUrl, Uri smtpUrl) : IAsyncDisposable
             Authentication = login with { HttpAuthentication = HttpAuthenticationMethods.Digest },
             Body = Encoding.UTF8.GetBytes(text),
         };
-        return Send(upload);
+        return SendAsync(upload);
     }
 
     public Task SignUpAsync(string address)
@@ -171,10 +171,10 @@ sealed class ShopApp(Uri httpUrl, Uri smtpUrl) : IAsyncDisposable
             Mail = new CurlMailOptions { MailFrom = "app@example.com", MailRecipients = [address] },
             Body = CurlContent.FromStream(new MemoryStream(Encoding.UTF8.GetBytes(welcomeMessage))),
         };
-        return Send(welcomeMail);
+        return SendAsync(welcomeMail);
     }
 
-    private async Task Send(CurlRequest request)
+    private async Task SendAsync(CurlRequest request)
     {
         CurlResponse response = await client.SendAsync(request, CancellationToken.None);
         await response.Body.DisposeAsync();

@@ -18,8 +18,8 @@ int imageSize = isExactlyTwoBlocks ? 1024 : 1300;
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // surl-mcp: one server, two listeners, one store. Binary content goes in as base64.
 byte[] image = RandomNumberGenerator.GetBytes(imageSize);
@@ -39,20 +39,20 @@ bool wasAnyToolError = false;
 switch (scenario)
 {
     case "missing":
-        await AskBothForAMissingImage();
+        await AskBothForAMissingImageAsync();
         break;
     case "write":
-        await SendAFileToBoth();
+        await SendAFileToBothAsync();
         break;
     default:
-        await FetchOverBothAndCompare();
+        await FetchOverBothAndCompareAsync();
         break;
 }
 
 Console.WriteLine($"tool error: {(wasAnyToolError ? "yes" : "no")}");
 return wasAnyToolError ? 1 : 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -64,7 +64,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // curl-mcp answers in text, as JSON; a binary body comes back as base64.
-async Task<JsonElement> CallCurlTool(string tool, Dictionary<string, object?> arguments)
+async Task<JsonElement> CallCurlToolAsync(string tool, Dictionary<string, object?> arguments)
 {
     CallToolResult result = await curl.CallToolAsync(tool, arguments);
     wasAnyToolError |= result.IsError == true;
@@ -72,25 +72,25 @@ async Task<JsonElement> CallCurlTool(string tool, Dictionary<string, object?> ar
     return JsonDocument.Parse(answerText).RootElement;
 }
 
-Task<JsonElement> Transfer(string url) =>
-    CallCurlTool("transfer", new Dictionary<string, object?> { ["url"] = url });
+Task<JsonElement> TransferAsync(string url) =>
+    CallCurlToolAsync("transfer", new Dictionary<string, object?> { ["url"] = url });
 
-async Task AskBothForAMissingImage()
+async Task AskBothForAMissingImageAsync()
 {
-    JsonElement overTftp = await Transfer(tftpRoot + "nope.bin");
+    JsonElement overTftp = await TransferAsync(tftpRoot + "nope.bin");
     JsonElement tftpFailure = overTftp.GetProperty("failure");
     Console.WriteLine($"tftp: {tftpFailure.GetProperty("kind")}, {tftpFailure.GetProperty("text")}");
 
-    JsonElement overHttp = await Transfer(httpRoot + "nope.bin");
+    JsonElement overHttp = await TransferAsync(httpRoot + "nope.bin");
     Console.WriteLine($"http: {overHttp.GetProperty("statusCode")} failure {overHttp.GetProperty("failure").GetRawText()}");
 }
 
 // The curl tool takes a command line; a file to send has to be inside CURL_MCP_ROOT.
-async Task SendAFileToBoth()
+async Task SendAFileToBothAsync()
 {
     foreach (string url in new[] { tftpRoot + "up.txt", httpRoot + "up.txt" })
     {
-        JsonElement answer = await CallCurlTool("curl", new Dictionary<string, object?>
+        JsonElement answer = await CallCurlToolAsync("curl", new Dictionary<string, object?>
         {
             ["args"] = new[] { "-s", "-f", "-T", "up.txt", url },
         });
@@ -98,10 +98,10 @@ async Task SendAFileToBoth()
     }
 }
 
-async Task FetchOverBothAndCompare()
+async Task FetchOverBothAndCompareAsync()
 {
-    JsonElement overTftp = await Transfer(tftpRoot + "firmware.bin");
-    JsonElement overHttp = await Transfer(httpRoot + "firmware.bin");
+    JsonElement overTftp = await TransferAsync(tftpRoot + "firmware.bin");
+    JsonElement overHttp = await TransferAsync(httpRoot + "firmware.bin");
     ReportTransfer("tftp", overTftp);
     ReportTransfer("http", overHttp);
 

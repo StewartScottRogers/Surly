@@ -27,17 +27,17 @@ await using CurlClient client = CurlClient.Create();
 
 return scenario switch
 {
-    "wrong-digest" => await FetchVerified("tool-1.0.bin", OtherDigest, "other.bin"),
-    "changed" => await FetchAgainAfterTheServedFileChanges(),
-    "missing" => await FetchAFileTheServerDoesNotHave(),
-    _ => await FetchVerified("tool-1.0.bin", PublishedDigest, "tool-1.0.bin"),
+    "wrong-digest" => await FetchVerifiedAsync("tool-1.0.bin", OtherDigest, "other.bin"),
+    "changed" => await FetchAgainAfterTheServedFileChangesAsync(),
+    "missing" => await FetchAFileTheServerDoesNotHaveAsync(),
+    _ => await FetchVerifiedAsync("tool-1.0.bin", PublishedDigest, "tool-1.0.bin"),
 };
 
-async Task<int> FetchAgainAfterTheServedFileChanges()
+async Task<int> FetchAgainAfterTheServedFileChangesAsync()
 {
-    await FetchVerified("tool-1.0.bin", PublishedDigest, "tool-1.0.bin");
+    await FetchVerifiedAsync("tool-1.0.bin", PublishedDigest, "tool-1.0.bin");
     await server.Files.PutAsync("/tool-1.0.bin", "installer for tool 1.0, with something added\n"u8.ToArray());
-    int exitCode = await FetchVerified("tool-1.0.bin", PublishedDigest, "tool-1.0.bin");
+    int exitCode = await FetchVerifiedAsync("tool-1.0.bin", PublishedDigest, "tool-1.0.bin");
 
     string keptContent = File.Exists("tool-1.0.bin") ? File.ReadAllText("tool-1.0.bin").TrimEnd() : "missing";
     string partFileState = File.Exists("tool-1.0.bin.part") ? "left" : "gone";
@@ -45,16 +45,16 @@ async Task<int> FetchAgainAfterTheServedFileChanges()
     return exitCode;
 }
 
-async Task<int> FetchAFileTheServerDoesNotHave()
+async Task<int> FetchAFileTheServerDoesNotHaveAsync()
 {
-    int exitCode = await FetchVerified("tool-2.0.bin", PublishedDigest, "tool-2.0.bin");
+    int exitCode = await FetchVerifiedAsync("tool-2.0.bin", PublishedDigest, "tool-2.0.bin");
     string fileState = File.Exists("tool-2.0.bin") ? "written" : "missing";
     Console.WriteLine($"on disk: tool-2.0.bin {fileState}");
     return exitCode;
 }
 
 // Downloads path to file.part, hashing as it writes; renames it to file only if the digest matches.
-async Task<int> FetchVerified(string path, string expectedDigest, string file)
+async Task<int> FetchVerifiedAsync(string path, string expectedDigest, string file)
 {
     var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{path}");
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);
@@ -66,7 +66,7 @@ async Task<int> FetchVerified(string path, string expectedDigest, string file)
     }
 
     string partFile = file + ".part";
-    string actualDigest = await SaveWhileHashing(body, partFile);
+    string actualDigest = await SaveWhileHashingAsync(body, partFile);
     if (actualDigest != expectedDigest)
     {
         File.Delete(partFile);
@@ -80,7 +80,7 @@ async Task<int> FetchVerified(string path, string expectedDigest, string file)
 }
 
 // Hashing each piece as it is written means the file is read once, however large it is.
-static async Task<string> SaveWhileHashing(Stream body, string partFile)
+static async Task<string> SaveWhileHashingAsync(Stream body, string partFile)
 {
     await using FileStream part = File.Create(partFile);
     using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);

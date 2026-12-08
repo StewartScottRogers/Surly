@@ -18,8 +18,8 @@ string scenario = args.Length > 0 ? args[0] : "refused";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // One server: the origin over http and https with the certificate openssl wrote, a proxy listener,
 // and two fault rules: CONNECT on the proxy is answered 503, and so is the origin's /busy.txt.
@@ -43,7 +43,7 @@ string proxyUrl = boundUrls[2].GetString()!;
 
 if (scenario is "codes" or "forced")
 {
-    await RunCurlTool();
+    await RunCurlToolAsync();
     return 0;
 }
 
@@ -65,13 +65,13 @@ Console.WriteLine(DescribeTransfer(fetched));
 
 if (scenario == "seen")
 {
-    await ShowFaultEventsAtTheProxy();
-    await ShowExchangeCountAtTheSecureOrigin();
+    await ShowFaultEventsAtTheProxyAsync();
+    await ShowExchangeCountAtTheSecureOriginAsync();
 }
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -83,7 +83,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // The curl tool takes curl's own words: -w for the two codes, -p to force a tunnel.
-async Task RunCurlTool()
+async Task RunCurlToolAsync()
 {
     bool isAskingForCodes = scenario == "codes";
     string[] curlWords = isAskingForCodes
@@ -124,7 +124,7 @@ string DescribeTransfer(CallToolResult transferResult)
 }
 
 // surl-mcp get_events: the fault_applied event the proxy listener kept for the refused CONNECT.
-async Task ShowFaultEventsAtTheProxy()
+async Task ShowFaultEventsAtTheProxyAsync()
 {
     CallToolResult events = await surl.CallToolAsync("get_events", new Dictionary<string, object?>
     {
@@ -140,7 +140,7 @@ async Task ShowFaultEventsAtTheProxy()
 }
 
 // surl-mcp get_exchanges for the https origin: nothing ever reached it.
-async Task ShowExchangeCountAtTheSecureOrigin()
+async Task ShowExchangeCountAtTheSecureOriginAsync()
 {
     CallToolResult exchanges = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
     {

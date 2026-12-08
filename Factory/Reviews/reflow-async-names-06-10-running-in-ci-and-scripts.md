@@ -1,0 +1,13 @@
+<!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
+# Reflow review: reflow-async-names-06-10-running-in-ci-and-scripts
+
+Verdict: accept
+
+No fixes were made.
+
+1. All 14 recipes, every changed `*.cs` file: each diff is only an `Async` suffix added to the recipe's own `async` local functions and their call sites. I checked this mechanically: removing each new `Async` suffix from the working copy gives back the committed file byte for byte. There are 15 changed files: the 14 programs plus `surl-smoke-test-every-listener-in-csharp/recipe.adoc`. The one exception the script reported was `surl-stop-servers-cleanly-in-teardown/teardown.cs`. It was flagged only because `SurlServer.StartAsync` was already in the file, and reading the diff by hand shows only renames there too. No statement, string literal, output line or exit code changed, so the expectations in recipe.yml still hold.
+2. All 14 recipes: every `async` local function now ends in `Async`. A search for `async` declarations without the suffix finds none. No program uses `nameof` or `CallerMemberName`, so no printed output depends on a renamed name.
+3. Surl, Curl and MCP API names are untouched. `SurlServer.StartAsync`, `SendAsync`, `CurlClient.Create` and the MCP client calls read as before. The local functions renamed to `StartAsync`, `GetAsync` and `UploadAsync` are the recipes' own. They do not stand for an API method in `surl-stop-servers-cleanly-in-teardown/teardown.cs`, `surl-run-tests-in-parallel-without-clashes-in-csharp/workers.cs` or the from-an-agent programs. No `#:package` line or `using` line changed, and no program uses a test framework, so the MSTest rule does not apply.
+4. surl-smoke-test-every-listener-in-csharp, recipe.adoc: both prose references to `Smoke` now say `SmokeAsync`, matching smoke.cs. In the other 13 recipes, no recipe.adoc or recipe.yml refers to any renamed function by its old name. The only remaining matches for "Smoke" are the words in the recipe titles.
+5. Seven from-an-agent and Curl recipes have a changed `mcp.json`: curl-build-test-urls-safely, curl-check-what-a-build-supports, and the from-an-agent folders for keep-the-server-log, repeat-a-failure, run-a-test-server-in-ci, run-tests-in-parallel and smoke-test-every-listener. These files differ from HEAD in line endings only: `git diff --numstat` reports no content change. That is outside this reflow, and I left those files as they are.
+6. Not blocking, and older than this change: a few local function names are nouns or bare verbs rather than domain actions, such as `CurlAsync`, `ClashAsync`, `WorkerAsync`, `TestAsync` and `SmokeAsync`. The rename kept them that way, which is correct, since this reflow is limited to the `Async` suffix.

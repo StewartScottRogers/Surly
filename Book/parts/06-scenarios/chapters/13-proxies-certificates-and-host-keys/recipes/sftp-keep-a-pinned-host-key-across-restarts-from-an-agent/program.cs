@@ -18,20 +18,20 @@ string scenario = args[0];
 
 // Both hosts are confined to this folder, which holds the keys ssh-keygen made.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 string pin = PinFromPublicKeyFile("host_key.pub");
 
 return scenario switch
 {
-    "kept" => await RestartWithKeptKey(),
-    "rekeyed" => await StartWithChangedKey(),
-    "throwaway" => await RestartWithThrowawayKeys(),
-    _ => await StartWithNoHostKey(),
+    "kept" => await RestartWithKeptKeyAsync(),
+    "rekeyed" => await StartWithChangedKeyAsync(),
+    "throwaway" => await RestartWithThrowawayKeysAsync(),
+    _ => await StartWithNoHostKeyAsync(),
 };
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -51,16 +51,16 @@ string PinFromPublicKeyFile(string publicKeyFile)
     return Convert.ToBase64String(fingerprint).TrimEnd('=');
 }
 
-async Task<int> RestartWithKeptKey()
+async Task<int> RestartWithKeptKeyAsync()
 {
     var servedFingerprints = new List<string>();
     for (int start = 1; start <= 3; start++)
     {
-        JsonElement server = await StartServer("--hostkey", "host_key");
-        string fetched = await FetchWithPin(server);
+        JsonElement server = await StartServerAsync("--hostkey", "host_key");
+        string fetched = await FetchWithPinAsync(server);
         Console.WriteLine($"start {start}: {fetched}");
         servedFingerprints.Add(ServedFingerprint(server));
-        await StopServer(server);
+        await StopServerAsync(server);
     }
 
     bool wasOneKeyServed = servedFingerprints.Distinct().Count() == 1;
@@ -69,10 +69,10 @@ async Task<int> RestartWithKeptKey()
 }
 
 // What the server judged: the connection ended, and no login was ever judged on it.
-async Task<int> StartWithChangedKey()
+async Task<int> StartWithChangedKeyAsync()
 {
-    JsonElement server = await StartServer("--hostkey", "other_key");
-    Console.WriteLine(await FetchWithPin(server));
+    JsonElement server = await StartServerAsync("--hostkey", "other_key");
+    Console.WriteLine(await FetchWithPinAsync(server));
     string serverId = server.GetProperty("server_id").GetString()!;
     await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
     {
@@ -90,20 +90,20 @@ async Task<int> StartWithChangedKey()
     return 1;
 }
 
-async Task<int> RestartWithThrowawayKeys()
+async Task<int> RestartWithThrowawayKeysAsync()
 {
-    JsonElement firstServer = await StartServer("--throwaway-hostkey");
-    await StopServer(firstServer);
-    JsonElement secondServer = await StartServer("--throwaway-hostkey");
+    JsonElement firstServer = await StartServerAsync("--throwaway-hostkey");
+    await StopServerAsync(firstServer);
+    JsonElement secondServer = await StartServerAsync("--throwaway-hostkey");
     Console.WriteLine(firstServer.GetProperty("log_lines")[0].GetString());
     bool isSameKey = ServedFingerprint(firstServer) == ServedFingerprint(secondServer);
     Console.WriteLine(isSameKey ? "same key" : "a different key after the restart");
     return 0;
 }
 
-async Task<int> StartWithNoHostKey()
+async Task<int> StartWithNoHostKeyAsync()
 {
-    JsonElement refusal = await StartServer();
+    JsonElement refusal = await StartServerAsync();
     JsonElement exitCode = refusal.GetProperty("exit_code");
     Console.WriteLine($"exit_code: {exitCode} ({refusal.GetProperty("exit_code_name")})");
     Console.WriteLine(refusal.GetProperty("lines")[0].GetString());
@@ -111,7 +111,7 @@ async Task<int> StartWithNoHostKey()
 }
 
 // One start: the key option, -v so the log names the key served, one account and one file.
-async Task<JsonElement> StartServer(params string[] keyOption)
+async Task<JsonElement> StartServerAsync(params string[] keyOption)
 {
     string[] serverArguments = [.. keyOption, "-v", "--user", "alice:s3cret"];
     CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -123,7 +123,7 @@ async Task<JsonElement> StartServer(params string[] keyOption)
     return started.StructuredContent!.Value;
 }
 
-async Task StopServer(JsonElement server)
+async Task StopServerAsync(JsonElement server)
 {
     string? serverId = server.GetProperty("server_id").GetString();
     await surl.CallToolAsync("stop_server", new Dictionary<string, object?> { ["server_id"] = serverId });
@@ -141,7 +141,7 @@ string ServedFingerprint(JsonElement server)
 }
 
 // A fetch with the pin through curl-mcp's curl tool: the file, or the exit code and first error line.
-async Task<string> FetchWithPin(JsonElement server)
+async Task<string> FetchWithPinAsync(JsonElement server)
 {
     string url = server.GetProperty("bound_urls")[0].GetString()!;
     CallToolResult fetched = await curl.CallToolAsync("curl", new Dictionary<string, object?>

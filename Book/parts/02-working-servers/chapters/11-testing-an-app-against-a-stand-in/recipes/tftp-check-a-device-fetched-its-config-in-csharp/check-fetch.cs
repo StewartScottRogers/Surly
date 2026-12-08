@@ -49,33 +49,33 @@ string tftpUrl = server.BoundUrl.ToString();
 switch (scenario)
 {
     case "solution":
-        await Fetch("r1.cfg", new CurlTftpOptions { BlockSize = 1024 });
-        return await Check("r1.cfg");
+        await FetchAsync("r1.cfg", new CurlTftpOptions { BlockSize = 1024 });
+        return await CheckAsync("r1.cfg");
     case "got-the-file":
-        byte[] fetched = await Fetch("r1.cfg", new CurlTftpOptions { BlockSize = 1024 });
+        byte[] fetched = await FetchAsync("r1.cfg", new CurlTftpOptions { BlockSize = 1024 });
         bool isIdentical = fetched.AsSpan().SequenceEqual(options.Files["r1.cfg"]);
         Console.WriteLine(isIdentical ? "identical" : "different");
         return 0;
     case "default":
-        await Fetch("r2.cfg", null);
-        return await Check("r2.cfg");
+        await FetchAsync("r2.cfg", null);
+        return await CheckAsync("r2.cfg");
     case "no-options":
-        await Fetch("r3.cfg", new CurlTftpOptions { NoOptions = true });
-        return await Check("r3.cfg");
+        await FetchAsync("r3.cfg", new CurlTftpOptions { NoOptions = true });
+        return await CheckAsync("r3.cfg");
     case "missing":
-        await FetchIgnoringRefusal("r9.cfg");
-        return await Check("r9.cfg");
+        await FetchIgnoringRefusalAsync("r9.cfg");
+        return await CheckAsync("r9.cfg");
     case "device-missing":
-        return await FetchAsTheDeviceSeesIt("r9.cfg");
+        return await FetchAsTheDeviceSeesItAsync("r9.cfg");
     case "late-ack":
-        await FetchAcknowledgingLate("r1.cfg");
-        return await Check("r1.cfg");
+        await FetchAcknowledgingLateAsync("r1.cfg");
+        return await CheckAsync("r1.cfg");
     default:
-        return await Check("r5.cfg");
+        return await CheckAsync("r5.cfg");
 }
 
 // The device: reads one file over TFTP, as its boot loader would, at the block size it asks for.
-async Task<byte[]> Fetch(string fileName, CurlTftpOptions? tftpOptions)
+async Task<byte[]> FetchAsync(string fileName, CurlTftpOptions? tftpOptions)
 {
     var request = new CurlRequest(HttpMethod.Get, tftpUrl + fileName) { Tftp = tftpOptions };
     using var ceiling = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -89,22 +89,22 @@ async Task<byte[]> Fetch(string fileName, CurlTftpOptions? tftpOptions)
 }
 
 // The check judges what the server recorded, so the device's own failure is not the test's concern here.
-async Task FetchIgnoringRefusal(string fileName)
+async Task FetchIgnoringRefusalAsync(string fileName)
 {
     try
     {
-        await Fetch(fileName, null);
+        await FetchAsync(fileName, null);
     }
     catch (CurlException)
     {
     }
 }
 
-async Task<int> FetchAsTheDeviceSeesIt(string fileName)
+async Task<int> FetchAsTheDeviceSeesItAsync(string fileName)
 {
     try
     {
-        await Fetch(fileName, null);
+        await FetchAsync(fileName, null);
         return 0;
     }
     catch (CurlException failure)
@@ -116,7 +116,7 @@ async Task<int> FetchAsTheDeviceSeesIt(string fileName)
 
 // A hand-made device on a bare socket: a read request, silence until the data comes again, then the
 // acknowledgement of block 1.
-async Task FetchAcknowledgingLate(string fileName)
+async Task FetchAcknowledgingLateAsync(string fileName)
 {
     using var device = new UdpClient(0, AddressFamily.InterNetwork);
     byte[] readRequest = [0, ReadRequestOpcode, .. Encoding.ASCII.GetBytes(fileName), 0, .. "octet"u8, 0];
@@ -131,7 +131,7 @@ async Task FetchAcknowledgingLate(string fileName)
 
 // The check: waits, at most ten seconds, for a finished TFTP exchange whose read request names the file, then reads
 // the packets the server recorded for it.
-async Task<int> Check(string fileName)
+async Task<int> CheckAsync(string fileName)
 {
     Stopwatch waited = Stopwatch.StartNew();
     while (waited.Elapsed < TimeSpan.FromSeconds(10))

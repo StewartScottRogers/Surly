@@ -26,8 +26,8 @@ bool isLoginAccepted = caseName is "tls" or "plain";
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it. It holds server.pem and
 // server.key, which openssl wrote.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
@@ -41,16 +41,16 @@ List<string> loginArguments = LoginArguments();
 
 if (!isLoginAccepted)
 {
-    await RunCurl("consume", [.. loginArguments, topicUrl]);
+    await RunCurlAsync("consume", [.. loginArguments, topicUrl]);
     return 0;
 }
 
-await RunCurl("produce", [.. loginArguments, "-d", "first", topicUrl]);
-await RunCurl("consume", [.. loginArguments, topicUrl]);
-await PrintBrokerLog();
+await RunCurlAsync("produce", [.. loginArguments, "-d", "first", topicUrl]);
+await RunCurlAsync("consume", [.. loginArguments, topicUrl]);
+await PrintBrokerLogAsync();
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -105,7 +105,7 @@ List<string> LoginArguments()
 }
 
 // surl-mcp: the broker's own record of what the login let through.
-async Task PrintBrokerLog()
+async Task PrintBrokerLogAsync()
 {
     CallToolResult log = await surl.CallToolAsync("read_log", new Dictionary<string, object?>
     {
@@ -123,7 +123,7 @@ async Task PrintBrokerLog()
 
 // A refusal is a result of the tool, not a failure of the call: exitCode and the text of standardError. A login
 // refusal's text is the broker's and is printed; a failed handshake's is the TLS library's and differs by platform.
-async Task RunCurl(string action, string[] curlArguments)
+async Task RunCurlAsync(string action, string[] curlArguments)
 {
     string[] quietArguments = ["-sS", .. curlArguments];
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = quietArguments });

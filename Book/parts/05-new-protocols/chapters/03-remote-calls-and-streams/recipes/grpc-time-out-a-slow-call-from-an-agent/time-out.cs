@@ -22,8 +22,8 @@ string mode = args.Length > 0 ? args[0] : "gives-up";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // A gRPC server on a free port. It serves surl.test.Echo, and takes anonymous callers.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -47,22 +47,22 @@ string slowEchoRequest = """{"message":"x","delayMilliseconds":3000}""";
 switch (mode)
 {
     case "gives-up":
-        await PrintTheCall("Echo", slowEchoRequest, ["-m", "1", .. keepTheLimitOnTheClient]);
+        await PrintTheCallAsync("Echo", slowEchoRequest, ["-m", "1", .. keepTheLimitOnTheClient]);
         break;
     case "within-limit":
-        await PrintTheCall("Echo", """{"message":"x","delayMilliseconds":200}""", ["-m", "10"]);
+        await PrintTheCallAsync("Echo", """{"message":"x","delayMilliseconds":200}""", ["-m", "10"]);
         break;
     case "how-long":
-        await TimeTheToolCall();
+        await TimeTheToolCallAsync();
         break;
     case "server-deadline":
-        await PrintTheCall("Echo", slowEchoRequest, ["-m", "10", "-H", "grpc-timeout: 300m"]);
+        await PrintTheCallAsync("Echo", slowEchoRequest, ["-m", "10", "-H", "grpc-timeout: 300m"]);
         break;
     case "stream-deadline":
-        await CutAStreamWithTheServerDeadline();
+        await CutAStreamWithTheServerDeadlineAsync();
         break;
     case "either":
-        await LetTheTwoTimersRace();
+        await LetTheTwoTimersRaceAsync();
         break;
     default:
         Console.Error.WriteLine($"unknown mode {mode}");
@@ -71,7 +71,7 @@ switch (mode)
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -82,18 +82,18 @@ async Task<McpClient> StartHost(string command, string rootVariable)
     return await McpClient.CreateAsync(transport);
 }
 
-async Task PrintTheCall(string method, string request, string[] extraArguments)
+async Task PrintTheCallAsync(string method, string request, string[] extraArguments)
 {
-    GrpcCallOutcome outcome = await CallWithCurl(method, request, extraArguments);
+    GrpcCallOutcome outcome = await CallWithCurlAsync(method, request, extraArguments);
     Console.WriteLine(outcome.Summary);
 }
 
-async Task TimeTheToolCall()
+async Task TimeTheToolCallAsync()
 {
     // The first call in a process is not a fair measure of anything; make one before timing.
-    await CallWithCurl("Echo", """{"message":"warm-up"}""", []);
+    await CallWithCurlAsync("Echo", """{"message":"warm-up"}""", []);
     Stopwatch clock = Stopwatch.StartNew();
-    await CallWithCurl("Echo", slowEchoRequest, ["-m", "1", .. keepTheLimitOnTheClient]);
+    await CallWithCurlAsync("Echo", slowEchoRequest, ["-m", "1", .. keepTheLimitOnTheClient]);
     double secondsTaken = clock.Elapsed.TotalSeconds;
     bool endedAtTheLimit = secondsTaken is >= 1 and < 3;
     if (endedAtTheLimit)
@@ -105,9 +105,9 @@ async Task TimeTheToolCall()
     Console.WriteLine($"the tool call took {secondsTaken:F1} s");
 }
 
-async Task CutAStreamWithTheServerDeadline()
+async Task CutAStreamWithTheServerDeadlineAsync()
 {
-    GrpcCallOutcome outcome = await CallWithCurl("Expand", """{"message":"s","count":10,"delayMilliseconds":300}""", ["-m", "10", "-H", "grpc-timeout: 1S"]);
+    GrpcCallOutcome outcome = await CallWithCurlAsync("Expand", """{"message":"s","count":10,"delayMilliseconds":300}""", ["-m", "10", "-H", "grpc-timeout: 1S"]);
     bool wasCutPartWay = outcome.ReplyCount is > 0 and < 10;
     string replyCountShown = wasCutPartWay ? "some" : outcome.ReplyCount.ToString();
     string grpcStatus = Regex.Match(outcome.Summary, "grpc-status.*").Value;
@@ -116,9 +116,9 @@ async Task CutAStreamWithTheServerDeadline()
 
 // curl also sends -m to the server as grpc-timeout, so the two timers race: curl gives up, exit 28, or the
 // server ends the call DEADLINE_EXCEEDED, exit 22. Which comes first is not for a test to depend on.
-async Task LetTheTwoTimersRace()
+async Task LetTheTwoTimersRaceAsync()
 {
-    GrpcCallOutcome outcome = await CallWithCurl("Echo", slowEchoRequest, ["-m", "1"]);
+    GrpcCallOutcome outcome = await CallWithCurlAsync("Echo", slowEchoRequest, ["-m", "1"]);
     bool didTheServerDeadlinePass = outcome.ExitCode == CurlHttpReturnedError
         && outcome.Summary.Contains("DEADLINE_EXCEEDED");
     if (outcome.ExitCode == CurlTimedOut)
@@ -139,7 +139,7 @@ async Task LetTheTwoTimersRace()
 // The curl tool runs curl's own arguments, as the console would; the request is JSON given with -d, and the
 // types come from the server's reflection. A call curl gives up on, or that ends in a status other than OK, is a
 // tool error with curl's exit code; the answer carries the output and the error text.
-async Task<GrpcCallOutcome> CallWithCurl(string method, string request, string[] extraArguments)
+async Task<GrpcCallOutcome> CallWithCurlAsync(string method, string request, string[] extraArguments)
 {
     string[] curlArguments = ["-sS", .. extraArguments, "-d", request, echoServiceUrl + method];
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>

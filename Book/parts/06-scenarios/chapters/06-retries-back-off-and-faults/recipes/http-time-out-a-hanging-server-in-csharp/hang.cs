@@ -52,7 +52,7 @@ bool wasServed = false;
 int lastAttempt = allowedRetries + 1;
 for (int attempt = 1; attempt <= lastAttempt && !wasServed; attempt++)
 {
-    wasServed = await TryAttempt(attempt);
+    wasServed = await TryAttemptAsync(attempt);
 }
 
 // What the server counted: the times the rule held a request.
@@ -63,7 +63,7 @@ Console.WriteLine($"fault applied: {holdCount}");
 return wasServed ? 0 : 28;
 
 // One timed attempt at hello.txt, printed; whether the file arrived.
-async Task<bool> TryAttempt(int attempt)
+async Task<bool> TryAttemptAsync(int attempt)
 {
     using var cancellation = new CancellationTokenSource();
     if (limit == "cancel")
@@ -72,13 +72,13 @@ async Task<bool> TryAttempt(int attempt)
     }
 
     var clock = Stopwatch.StartNew();
-    (string outcome, bool isServed) = await FetchHello(cancellation.Token);
+    (string outcome, bool isServed) = await FetchHelloAsync(cancellation.Token);
     string timing = clock.Elapsed.TotalSeconds < 10 ? "within" : "after";
     Console.WriteLine($"attempt {attempt}: {outcome}, {timing} 10 s");
     return isServed;
 }
 
-async Task<(string Outcome, bool IsServed)> FetchHello(CancellationToken cancellationToken)
+async Task<(string Outcome, bool IsServed)> FetchHelloAsync(CancellationToken cancellationToken)
 {
     try
     {

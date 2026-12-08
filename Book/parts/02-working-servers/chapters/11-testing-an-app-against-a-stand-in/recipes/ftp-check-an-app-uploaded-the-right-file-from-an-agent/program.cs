@@ -22,8 +22,8 @@ string scenario = args[0];
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it. The app writes nightly.csv here.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // surl-mcp: the stand-in, one in-memory store written over FTP and served over HTTP, each on a free port of its own.
 var serverArguments = new List<string>();
@@ -51,33 +51,33 @@ string httpUrl = boundUrls[1].GetString()!;
 switch (scenario)
 {
     case "matches":
-        await Export(shouldLeaveOutLastRow: false);
-        await Check("/exports/nightly.csv");
+        await ExportAsync(shouldLeaveOutLastRow: false);
+        await CheckAsync("/exports/nightly.csv");
         break;
     case "over-http":
-        await Export(shouldLeaveOutLastRow: false);
-        CurlAnswer fetched = await RunCurl(["-s", httpUrl + "exports/nightly.csv"]);
+        await ExportAsync(shouldLeaveOutLastRow: false);
+        CurlAnswer fetched = await RunCurlAsync(["-s", httpUrl + "exports/nightly.csv"]);
         Console.Write(fetched.StandardOutput);
         break;
     case "broken-app":
-        await Export(shouldLeaveOutLastRow: true);
+        await ExportAsync(shouldLeaveOutLastRow: true);
         break;
     case "mismatch":
-        await Export(shouldLeaveOutLastRow: true);
-        await Check("/exports/nightly.csv");
+        await ExportAsync(shouldLeaveOutLastRow: true);
+        await CheckAsync("/exports/nightly.csv");
         break;
     case "missing":
-        await Export(shouldLeaveOutLastRow: false);
-        await Check("/exports/nightly-2.csv");
+        await ExportAsync(shouldLeaveOutLastRow: false);
+        await CheckAsync("/exports/nightly-2.csv");
         break;
     default:
-        await Export(shouldLeaveOutLastRow: false);
+        await ExportAsync(shouldLeaveOutLastRow: false);
         break;
 }
 
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -90,12 +90,12 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 
 // The app: writes tonight's export and uploads it with -T, making the exports folder if need be with
 // --ftp-create-dirs. Told to leave out the last row, it does, as a bug would.
-async Task Export(bool shouldLeaveOutLastRow)
+async Task ExportAsync(bool shouldLeaveOutLastRow)
 {
     string export = shouldLeaveOutLastRow ? ExportWithoutLastRow : ExpectedExport;
     File.WriteAllText("nightly.csv", export);
 
-    CurlAnswer upload = await RunCurl(["-sS", "--ftp-create-dirs", "-T", "nightly.csv", ftpUrl + "exports/nightly.csv"]);
+    CurlAnswer upload = await RunCurlAsync(["-sS", "--ftp-create-dirs", "-T", "nightly.csv", ftpUrl + "exports/nightly.csv"]);
     if (upload.StandardError == "")
     {
         Console.WriteLine($"app: exit {upload.ExitCode}");
@@ -106,7 +106,7 @@ async Task Export(bool shouldLeaveOutLastRow)
 }
 
 // The check: read_file reads the file from the server's store, with no client and no login.
-async Task Check(string path)
+async Task CheckAsync(string path)
 {
     CallToolResult read = await surl.CallToolAsync("read_file", new Dictionary<string, object?>
     {
@@ -134,7 +134,7 @@ async Task Check(string path)
 
 // The curl tool runs curl's own arguments, one list item each, with no shell. A refusal is an answer with a
 // non-zero exitCode, not a failure of the call.
-async Task<CurlAnswer> RunCurl(string[] curlArguments)
+async Task<CurlAnswer> RunCurlAsync(string[] curlArguments)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
     string answerText = result.Content.OfType<TextContentBlock>().Single().Text;

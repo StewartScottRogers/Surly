@@ -44,32 +44,32 @@ var trustTheServerCertificate = new CurlTlsOptions
 
 if (testCase is "inside" or "behind" or "message")
 {
-    await PutWithOneOffset();
+    await PutWithOneOffsetAsync();
     return 0;
 }
 
 if (testCase == "window")
 {
-    await PutAtTheEdgesOfTheWindow();
+    await PutAtTheEdgesOfTheWindowAsync();
     return 0;
 }
 
 serverClock.Offset = TimeSpan.FromMinutes(20);
-Console.WriteLine($"server 20 min ahead: {await Put("2026-q3.csv")}");
-Console.WriteLine($"store: {await ListTheStore()}");
+Console.WriteLine($"server 20 min ahead: {await PutAsync("2026-q3.csv")}");
+Console.WriteLine($"store: {await ListTheStoreAsync()}");
 
 if (testCase == "record")
 {
-    await PrintWhatTheServerRecorded();
+    await PrintWhatTheServerRecordedAsync();
     return 0;
 }
 
 serverClock.Offset = TimeSpan.Zero;
-Console.WriteLine($"clock put back: {await Put("2026-q3.csv")}");
-Console.WriteLine($"store: {await ListTheStore()}");
+Console.WriteLine($"clock put back: {await PutAsync("2026-q3.csv")}");
+Console.WriteLine($"store: {await ListTheStoreAsync()}");
 return 0;
 
-async Task PutWithOneOffset()
+async Task PutWithOneOffsetAsync()
 {
     int offsetMinutes = testCase switch
     {
@@ -78,22 +78,22 @@ async Task PutWithOneOffset()
         _ => 20,
     };
     serverClock.Offset = TimeSpan.FromMinutes(offsetMinutes);
-    Console.WriteLine($"server {serverClock.Offset.TotalMinutes:+0;-0} min: {await Put("x.csv")}");
-    Console.WriteLine($"store: {await ListTheStore()}");
+    Console.WriteLine($"server {serverClock.Offset.TotalMinutes:+0;-0} min: {await PutAsync("x.csv")}");
+    Console.WriteLine($"store: {await ListTheStoreAsync()}");
 }
 
-async Task PutAtTheEdgesOfTheWindow()
+async Task PutAtTheEdgesOfTheWindowAsync()
 {
     int[] offsetsInMinutes = [14, 16, -14, -16];
     foreach (int minutes in offsetsInMinutes)
     {
         serverClock.Offset = TimeSpan.FromMinutes(minutes);
-        Console.WriteLine($"server {minutes:+0;-0} min: {await Put($"m{minutes + 20}.csv")}");
+        Console.WriteLine($"server {minutes:+0;-0} min: {await PutAsync($"m{minutes + 20}.csv")}");
     }
 }
 
 // The refused request was recorded as an exchange; wait, bounded, for the one that ended.
-async Task PrintWhatTheServerRecorded()
+async Task PrintWhatTheServerRecordedAsync()
 {
     var exchangeEnded = new SurlEventQuery { Scheme = "s3", Kind = SurlEventKind.ExchangeEnded };
     await server.WaitForEventAsync(exchangeEnded, TimeSpan.FromSeconds(30));
@@ -109,7 +109,7 @@ async Task PrintWhatTheServerRecorded()
 }
 
 // One signed put. An S3 refusal is a CurlException whose message carries the code.
-async Task<string> Put(string key)
+async Task<string> PutAsync(string key)
 {
     var put = new CurlRequest(HttpMethod.Put, $"s3://reports/{key}")
     {
@@ -132,7 +132,7 @@ async Task<string> Put(string key)
 }
 
 // What the server holds, read from its store rather than over S3.
-async Task<string> ListTheStore()
+async Task<string> ListTheStoreAsync()
 {
     SurlFolderPage page = await server.Files.ListAsync("/reports");
     IEnumerable<string> objectNames = page.Entries.Select(entry => entry.Name);

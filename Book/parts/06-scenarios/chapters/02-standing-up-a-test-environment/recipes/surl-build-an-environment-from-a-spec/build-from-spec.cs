@@ -13,19 +13,19 @@ string specFile = args.Length > 0 ? args[0] : "environment.json";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // 1. Start each server the spec names, in order. Its fields are passed as start_server's arguments.
 using JsonDocument spec = JsonDocument.Parse(File.ReadAllText(specFile));
 var startedServers = new Dictionary<string, (string Id, string[] Urls)>();
 foreach (JsonProperty serverSpec in spec.RootElement.GetProperty("servers").EnumerateObject())
 {
-    CallToolResult result = await StartServer(serverSpec.Value);
+    CallToolResult result = await StartServerAsync(serverSpec.Value);
     if (result.IsError == true)
     {
         Console.WriteLine($"{serverSpec.Name}: {result.Content.OfType<TextContentBlock>().Single().Text}");
-        await StopEveryStartedServer();
+        await StopEveryStartedServerAsync();
         return 1;
     }
 
@@ -46,12 +46,12 @@ foreach ((string name, (_, string[] urls)) in startedServers)
 }
 
 // 3. A smoke check per server: fetch the web server's health file, mail ann, publish an event.
-await CheckTheWebServer(startedServers["web"].Urls[0]);
-await CheckTheMailServer(startedServers["mail"].Id, startedServers["mail"].Urls[0]);
-await CheckTheEventsServer(startedServers["events"].Id, startedServers["events"].Urls[0]);
+await CheckTheWebServerAsync(startedServers["web"].Urls[0]);
+await CheckTheMailServerAsync(startedServers["mail"].Id, startedServers["mail"].Urls[0]);
+await CheckTheEventsServerAsync(startedServers["events"].Id, startedServers["events"].Urls[0]);
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -62,7 +62,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
     return await McpClient.CreateAsync(transport);
 }
 
-async Task<CallToolResult> StartServer(JsonElement serverFields)
+async Task<CallToolResult> StartServerAsync(JsonElement serverFields)
 {
     Dictionary<string, object?> startArguments = serverFields
         .EnumerateObject()
@@ -71,7 +71,7 @@ async Task<CallToolResult> StartServer(JsonElement serverFields)
 }
 
 // All or nothing: stop what this spec started so far, and show that nothing is left running.
-async Task StopEveryStartedServer()
+async Task StopEveryStartedServerAsync()
 {
     foreach ((string name, (string serverId, _)) in startedServers)
     {
@@ -84,16 +84,16 @@ async Task StopEveryStartedServer()
     Console.WriteLine($"left running: {runningCount}");
 }
 
-async Task CheckTheWebServer(string webUrl)
+async Task CheckTheWebServerAsync(string webUrl)
 {
-    JsonElement health = await Curl("transfer", new() { ["url"] = webUrl + "health.txt" });
+    JsonElement health = await CurlAsync("transfer", new() { ["url"] = webUrl + "health.txt" });
     string healthText = health.GetProperty("body").GetProperty("content").GetString()!.Trim();
     Console.WriteLine($"web health.txt: {health.GetProperty("statusCode")} {healthText}");
 }
 
-async Task CheckTheMailServer(string mailServerId, string smtpUrl)
+async Task CheckTheMailServerAsync(string mailServerId, string smtpUrl)
 {
-    await Curl("curl", new()
+    await CurlAsync("curl", new()
     {
         ["args"] = new[]
         {
@@ -112,9 +112,9 @@ async Task CheckTheMailServer(string mailServerId, string smtpUrl)
     Console.WriteLine($"mail to ann: {messageCount} in INBOX");
 }
 
-async Task CheckTheEventsServer(string eventsServerId, string mqttUrl)
+async Task CheckTheEventsServerAsync(string eventsServerId, string mqttUrl)
 {
-    await Curl("curl", new() { ["args"] = new[] { "-s", "-u", "app:apppass", "-d", "ready", mqttUrl + "env/status" } });
+    await CurlAsync("curl", new() { ["args"] = new[] { "-s", "-u", "app:apppass", "-d", "ready", mqttUrl + "env/status" } });
 
     // An MQTT publish at QoS 0 is never acknowledged, so curl is done before the broker has kept it: wait for that.
     await surl.CallToolAsync("wait_for_event", new Dictionary<string, object?>
@@ -134,7 +134,7 @@ async Task CheckTheEventsServer(string eventsServerId, string mqttUrl)
 }
 
 // A curl-mcp tool; it answers in text, as JSON.
-async Task<JsonElement> Curl(string tool, Dictionary<string, object?> arguments)
+async Task<JsonElement> CurlAsync(string tool, Dictionary<string, object?> arguments)
 {
     CallToolResult result = await curl.CallToolAsync(tool, arguments);
     string answerText = result.Content.OfType<TextContentBlock>().Single().Text;

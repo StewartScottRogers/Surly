@@ -54,7 +54,7 @@ int failedPathCount = 0;
 await using CurlClient client = CurlClient.Create();
 foreach (string path in paths)
 {
-    (int status, int retries) = await GetWithRetries(path, maxRetries: 2);
+    (int status, int retries) = await GetWithRetriesAsync(path, maxRetries: 2);
     Console.WriteLine($"{path}: {status}, retries {retries}");
     if (status >= 400)
     {
@@ -76,7 +76,7 @@ Console.WriteLine($"rules applied: {string.Join(", ", ruleCounts)}");
 return failedPathCount == 0 ? 0 : 22;
 
 // One GET, retried one second apart while the policy says so; the last status and the retries made.
-async Task<(int Status, int Retries)> GetWithRetries(string path, int maxRetries)
+async Task<(int Status, int Retries)> GetWithRetriesAsync(string path, int maxRetries)
 {
     for (int retries = 0; ; retries++)
     {

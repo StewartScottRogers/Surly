@@ -11,8 +11,8 @@ using Curl.Api.Errors;
 using Curl.Api.Options.Authentication;
 using Surl.Api;
 
-await using SurlServer readOnlyServer = await StartStorageServer(allowsUploads: false);
-await using SurlServer writableServer = await StartStorageServer(allowsUploads: true);
+await using SurlServer readOnlyServer = await StartStorageServerAsync(allowsUploads: false);
+await using SurlServer writableServer = await StartStorageServerAsync(allowsUploads: true);
 
 await using CurlClient client = CurlClient.Create();
 var trustTheServerCertificate = new CurlTlsOptions
@@ -21,30 +21,30 @@ var trustTheServerCertificate = new CurlTlsOptions
 };
 
 const string HelloObject = "gs://photos/hello.txt";
-await Send("hmac", readOnlyServer, HelloObject, HmacKey("GOOGTESTKEY", "s3cret"));
-await Send("bearer", readOnlyServer, HelloObject, OAuthToken("ya29.t0ken"));
-await Send("wrong secret", readOnlyServer, HelloObject, HmacKey("GOOGTESTKEY", "wrong"));
-await Send("unknown key", readOnlyServer, HelloObject, HmacKey("GOOGOTHERKEY", "s3cret"));
-await Send("unknown token", readOnlyServer, HelloObject, OAuthToken("ya29.other"));
-await Send("no login", readOnlyServer, HelloObject, new CurlAuthenticationOptions());
+await SendAsync("hmac", readOnlyServer, HelloObject, HmacKey("GOOGTESTKEY", "s3cret"));
+await SendAsync("bearer", readOnlyServer, HelloObject, OAuthToken("ya29.t0ken"));
+await SendAsync("wrong secret", readOnlyServer, HelloObject, HmacKey("GOOGTESTKEY", "wrong"));
+await SendAsync("unknown key", readOnlyServer, HelloObject, HmacKey("GOOGOTHERKEY", "s3cret"));
+await SendAsync("unknown token", readOnlyServer, HelloObject, OAuthToken("ya29.other"));
+await SendAsync("no login", readOnlyServer, HelloObject, new CurlAuthenticationOptions());
 
 // A put goes over https:// to Google's host, as any HTTP client sends it, with the token. Over https:// a
 // refusal is an ordinary response, not an exception.
 const string PhotosOnGooglesHost = "https://storage.googleapis.com/photos/";
-await Send("uploads off bearer", readOnlyServer, PhotosOnGooglesHost + "note.txt", OAuthToken("ya29.t0ken"), "a note");
-await Send("uploads on bearer", writableServer, PhotosOnGooglesHost + "note.txt", OAuthToken("ya29.t0ken"), "a note");
-await Send("uploads on unknown token", writableServer, PhotosOnGooglesHost + "other.txt", OAuthToken("ya29.other"), "a note");
+await SendAsync("uploads off bearer", readOnlyServer, PhotosOnGooglesHost + "note.txt", OAuthToken("ya29.t0ken"), "a note");
+await SendAsync("uploads on bearer", writableServer, PhotosOnGooglesHost + "note.txt", OAuthToken("ya29.t0ken"), "a note");
+await SendAsync("uploads on unknown token", writableServer, PhotosOnGooglesHost + "other.txt", OAuthToken("ya29.other"), "a note");
 
 // The accepted put is an object in the writable server's store; the refused ones left nothing.
-await ShowWhatIsStored("writable", writableServer, "note.txt");
-await ShowWhatIsStored("main", readOnlyServer, "note.txt");
-await ShowWhatIsStored("writable", writableServer, "other.txt");
+await ShowWhatIsStoredAsync("writable", writableServer, "note.txt");
+await ShowWhatIsStoredAsync("main", readOnlyServer, "note.txt");
+await ShowWhatIsStoredAsync("writable", writableServer, "other.txt");
 return 0;
 
 // Two servers on the same object, in memory. Both hold two accounts: an HMAC key pair, and an empty name
 // whose password is an OAuth token. The writable one also allows uploads. server.pem and server.key are in
 // the folder.
-Task<SurlServer> StartStorageServer(bool allowsUploads)
+Task<SurlServer> StartStorageServerAsync(bool allowsUploads)
 {
     var options = new SurlServerOptions
     {
@@ -76,7 +76,7 @@ CurlAuthenticationOptions OAuthToken(string token)
 
 // One request, a get, or a put when there is a body. An answer prints its status and body, or the error code
 // in an error body; a gs:// refusal throws CurlException, named from the status and error code in the message.
-async Task Send(string label, SurlServer server, string url, CurlAuthenticationOptions login, string? upload = null)
+async Task SendAsync(string label, SurlServer server, string url, CurlAuthenticationOptions login, string? upload = null)
 {
     bool isUpload = upload is not null;
     var request = new CurlRequest(isUpload ? HttpMethod.Put : HttpMethod.Get, url)
@@ -104,7 +104,7 @@ async Task Send(string label, SurlServer server, string url, CurlAuthenticationO
     }
 }
 
-async Task ShowWhatIsStored(string label, SurlServer server, string objectName)
+async Task ShowWhatIsStoredAsync(string label, SurlServer server, string objectName)
 {
     try
     {

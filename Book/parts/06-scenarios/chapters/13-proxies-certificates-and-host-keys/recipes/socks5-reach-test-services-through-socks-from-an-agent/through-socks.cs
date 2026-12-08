@@ -16,8 +16,8 @@ string mode = args.Length > 0 ? args[0] : "calls";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHost("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHost("curl-mcp", "CURL_MCP_ROOT");
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // The test network: HTTP and FTP on localhost, and the SOCKS5 proxy, in one server.
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
@@ -38,7 +38,7 @@ string socksUrl = boundUrls[2];
 int httpPort = new Uri(boundUrls[0]).Port;
 int ftpPort = new Uri(ftpUrl).Port;
 
-int lockedPort = await StartLockedFtpService();
+int lockedPort = await StartLockedFtpServiceAsync();
 
 string[] targets = mode == "locked"
     ? [$"ftp://localhost:{lockedPort}/hello.txt"]
@@ -46,15 +46,15 @@ string[] targets = mode == "locked"
 foreach (string target in targets)
 {
     string scheme = target[..target.IndexOf(':')];
-    string outcome = await FetchThroughProxy(target);
+    string outcome = await FetchThroughProxyAsync(target);
     Console.WriteLine($"{scheme}: {outcome}");
 }
 
-int passivePort = await PassivePortFromFtpRecord();
-await PrintProxyExchanges();
+int passivePort = await PassivePortFromFtpRecordAsync();
+await PrintProxyExchangesAsync();
 return 0;
 
-async Task<McpClient> StartHost(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
@@ -66,7 +66,7 @@ async Task<McpClient> StartHost(string command, string rootVariable)
 }
 
 // An FTP service as surl starts by default: no anonymous login.
-async Task<int> StartLockedFtpService()
+async Task<int> StartLockedFtpServiceAsync()
 {
     CallToolResult lockedStarted = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
     {
@@ -77,7 +77,7 @@ async Task<int> StartLockedFtpService()
 }
 
 // Every call goes through the proxy, which resolves localhost (socks5h).
-async Task<string> FetchThroughProxy(string target)
+async Task<string> FetchThroughProxyAsync(string target)
 {
     CallToolResult result = await curl.CallToolAsync("transfer", new Dictionary<string, object?>
     {
@@ -97,7 +97,7 @@ async Task<string> FetchThroughProxy(string target)
 }
 
 // The FTP passive port: the one in the FTP service's 229 reply, from its own record.
-async Task<int> PassivePortFromFtpRecord()
+async Task<int> PassivePortFromFtpRecordAsync()
 {
     CallToolResult ftpRecord = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
     {
@@ -115,7 +115,7 @@ async Task<int> PassivePortFromFtpRecord()
 }
 
 // The proxy's record: each exchange on its listen URL.
-async Task PrintProxyExchanges()
+async Task PrintProxyExchangesAsync()
 {
     CallToolResult proxyRecord = await surl.CallToolAsync("get_exchanges", new Dictionary<string, object?>
     {

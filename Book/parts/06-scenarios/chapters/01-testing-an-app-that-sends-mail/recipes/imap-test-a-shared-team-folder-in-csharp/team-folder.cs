@@ -29,34 +29,34 @@ await using CurlClient client = CurlClient.Create();
 
 if (scenario == "deliver")
 {
-    await TryDeliveringToTheTeamAddress();
+    await TryDeliveringToTheTeamAddressAsync();
     return 1;
 }
 
 // Ann puts the notice in the folder: a PUT with a body of known length is an IMAP APPEND, which answers no body.
-string appendAnswer = await Fetch("ann", "Shared/team", notice);
+string appendAnswer = await FetchAsync("ann", "Shared/team", notice);
 string appendOutcome = appendAnswer == "" ? "done" : appendAnswer;
 Console.WriteLine($"ann appends: {appendOutcome}");
 
 if (scenario == "non-member")
 {
-    await ShowCarolIsKeptOut();
+    await ShowCarolIsKeptOutAsync();
     return 1;
 }
 
 // Both members read it with Curl.Api.
 foreach (string member in new[] { "bob", "ann" })
 {
-    string subjectLine = await Fetch(member, "Shared/team;UID=1;SECTION=HEADER.FIELDS%20(SUBJECT)");
+    string subjectLine = await FetchAsync(member, "Shared/team;UID=1;SECTION=HEADER.FIELDS%20(SUBJECT)");
     Console.WriteLine($"{member} reads: {subjectLine}");
 }
 
 // Bob flags it: CustomRequest sends the IMAP command STORE unchanged, on message number 1.
-string storeAnswer = await Fetch("bob", "Shared/team", command: @"STORE 1 +FLAGS (\Flagged)");
+string storeAnswer = await FetchAsync("bob", "Shared/team", command: @"STORE 1 +FLAGS (\Flagged)");
 Console.WriteLine($"bob flags: {storeAnswer}");
 
 // Ann sees the flag, by search and in the store.
-string searchResult = await Fetch("ann", "Shared/team?FLAGGED");
+string searchResult = await FetchAsync("ann", "Shared/team?FLAGGED");
 Console.WriteLine($"ann searches: {searchResult}");
 SurlMessagePage listed = await server.Mail.ListMessagesAsync("ann@example.com", "Shared/team");
 SurlMessageSummary teamNotice = listed.Messages[0];
@@ -66,7 +66,7 @@ bool didAnnFindTheFlaggedNotice = searchResult == "* SEARCH 1";
 return didAnnFindTheFlaggedNotice ? 0 : 1;
 
 // The folder has no address, so the store will not deliver to one.
-async Task TryDeliveringToTheTeamAddress()
+async Task TryDeliveringToTheTeamAddressAsync()
 {
     try
     {
@@ -78,9 +78,9 @@ async Task TryDeliveringToTheTeamAddress()
     }
 }
 
-async Task ShowCarolIsKeptOut()
+async Task ShowCarolIsKeptOutAsync()
 {
-    string carolRead = await Fetch("carol", "Shared/team;UID=1");
+    string carolRead = await FetchAsync("carol", "Shared/team;UID=1");
     Console.WriteLine($"carol reads: {carolRead}");
 
     foreach (string owner in new[] { "ann@example.com", "carol@example.com" })
@@ -93,7 +93,7 @@ async Task ShowCarolIsKeptOut()
 
 // One Curl.Api request as a member: a GET, with a body a PUT, with a command a custom IMAP command.
 // Answers the body's first line, or the error.
-async Task<string> Fetch(string member, string path, byte[]? body = null, string? command = null)
+async Task<string> FetchAsync(string member, string path, byte[]? body = null, string? command = null)
 {
     bool isUpload = body is not null;
     HttpMethod method = isUpload ? HttpMethod.Put : HttpMethod.Get;

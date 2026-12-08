@@ -34,46 +34,46 @@ int pingsSent = 0;
 switch (chosenCase)
 {
     case "notify":
-        await ReceiveOneNotification();
+        await ReceiveOneNotificationAsync();
         break;
     case "order":
-        await ReceiveThreeInOrder();
+        await ReceiveThreeInOrderAsync();
         break;
     case "copy":
-        await ShowTheSendersCopy();
+        await ShowTheSendersCopyAsync();
         break;
     case "two":
-        await ReceiveOnTwoClients();
+        await ReceiveOnTwoClientsAsync();
         break;
     case "missed":
-        await MissTheNotificationSentBeforeConnecting();
+        await MissTheNotificationSentBeforeConnectingAsync();
         break;
     case "silent":
-        await ReceiveNothing();
+        await ReceiveNothingAsync();
         break;
     case "refused":
-        await BeRefusedWithoutAnonymousAccess();
+        await BeRefusedWithoutAnonymousAccessAsync();
         break;
 }
 
 return 0;
 
-async Task ReceiveOneNotification()
+async Task ReceiveOneNotificationAsync()
 {
     await using NotificationClient client = await NotificationClient.ConnectAsync(hubUrl);
-    await WaitUntilListening(client);
-    await SendBroadcast("order 1042 has shipped");
+    await WaitUntilListeningAsync(client);
+    await SendBroadcastAsync("order 1042 has shipped");
     Console.WriteLine($"received: {await client.NextAsync(notificationWait)}");
 }
 
-async Task ReceiveThreeInOrder()
+async Task ReceiveThreeInOrderAsync()
 {
     await using NotificationClient client = await NotificationClient.ConnectAsync(hubUrl);
-    await WaitUntilListening(client);
+    await WaitUntilListeningAsync(client);
     string[] texts = ["first", "second", "third"];
     foreach (string text in texts)
     {
-        await SendBroadcast(text);
+        await SendBroadcastAsync(text);
     }
 
     foreach (string _ in texts)
@@ -82,35 +82,35 @@ async Task ReceiveThreeInOrder()
     }
 }
 
-async Task ShowTheSendersCopy()
+async Task ShowTheSendersCopyAsync()
 {
-    Console.WriteLine($"sender got: {await SendBroadcast("order 1042 has shipped")}");
+    Console.WriteLine($"sender got: {await SendBroadcastAsync("order 1042 has shipped")}");
 }
 
-async Task ReceiveOnTwoClients()
+async Task ReceiveOnTwoClientsAsync()
 {
     await using NotificationClient one = await NotificationClient.ConnectAsync(hubUrl);
     await using NotificationClient two = await NotificationClient.ConnectAsync(hubUrl);
-    await WaitUntilListening(one);
-    await WaitUntilListening(two);
+    await WaitUntilListeningAsync(one);
+    await WaitUntilListeningAsync(two);
 
     // The pings sent to make two ready reached one as well, so one reads past them first.
-    await ReadUpToLastPing(one, lastRead: null);
-    await SendBroadcast("order 1042 has shipped");
+    await ReadUpToLastPingAsync(one, lastRead: null);
+    await SendBroadcastAsync("order 1042 has shipped");
     Console.WriteLine($"one received: {await one.NextAsync(notificationWait)}");
     Console.WriteLine($"two received: {await two.NextAsync(notificationWait)}");
 }
 
-async Task MissTheNotificationSentBeforeConnecting()
+async Task MissTheNotificationSentBeforeConnectingAsync()
 {
-    await SendBroadcast("sent before anyone listened");
+    await SendBroadcastAsync("sent before anyone listened");
     await using NotificationClient client = await NotificationClient.ConnectAsync(hubUrl);
-    await WaitUntilListening(client);
-    await SendBroadcast("sent after");
+    await WaitUntilListeningAsync(client);
+    await SendBroadcastAsync("sent after");
     Console.WriteLine($"received: {await client.NextAsync(notificationWait)}");
 }
 
-async Task ReceiveNothing()
+async Task ReceiveNothingAsync()
 {
     await using NotificationClient client = await NotificationClient.ConnectAsync(hubUrl);
     string? notification = await client.NextAsync(TimeSpan.FromMilliseconds(1500));
@@ -118,7 +118,7 @@ async Task ReceiveNothing()
     Console.WriteLine($"received: {description}");
 }
 
-async Task BeRefusedWithoutAnonymousAccess()
+async Task BeRefusedWithoutAnonymousAccessAsync()
 {
     try
     {
@@ -134,7 +134,7 @@ async Task BeRefusedWithoutAnonymousAccess()
 
 // The hub keeps no history, so a notification sent before the client is registered is lost. The test
 // sends numbered pings until the client has one, then reads up to the last, so what follows starts clean.
-async Task WaitUntilListening(NotificationClient client)
+async Task WaitUntilListeningAsync(NotificationClient client)
 {
     DateTime deadline = DateTime.UtcNow.AddSeconds(30);
     string? firstPingReceived = null;
@@ -146,14 +146,14 @@ async Task WaitUntilListening(NotificationClient client)
         }
 
         pingsSent++;
-        await SendBroadcast($"ping {pingsSent}");
+        await SendBroadcastAsync($"ping {pingsSent}");
         firstPingReceived = await client.NextAsync(TimeSpan.FromMilliseconds(500));
     }
 
-    await ReadUpToLastPing(client, firstPingReceived);
+    await ReadUpToLastPingAsync(client, firstPingReceived);
 }
 
-async Task ReadUpToLastPing(NotificationClient client, string? lastRead)
+async Task ReadUpToLastPingAsync(NotificationClient client, string? lastRead)
 {
     string lastPing = $"Broadcast: ping {pingsSent}";
     while (lastRead != lastPing)
@@ -162,7 +162,7 @@ async Task ReadUpToLastPing(NotificationClient client, string? lastRead)
     }
 }
 
-async Task<string> SendBroadcast(string text)
+async Task<string> SendBroadcastAsync(string text)
 {
     // Invocation message type 1; the texts here need no escaping.
     string call = $$"""{"type":1,"target":"Broadcast","arguments":["{{text}}"]}""";
@@ -199,7 +199,7 @@ class NotificationClient : IAsyncDisposable
         timeout.CancelAfter(wait);
         try
         {
-            return await ReadNextNotification(timeout.Token);
+            return await ReadNextNotificationAsync(timeout.Token);
         }
         catch (OperationCanceledException)
         {
@@ -207,7 +207,7 @@ class NotificationClient : IAsyncDisposable
         }
     }
 
-    private async Task<string?> ReadNextNotification(CancellationToken cancellation)
+    private async Task<string?> ReadNextNotificationAsync(CancellationToken cancellation)
     {
         CurlResponse response = await connecting!.WaitAsync(cancellation);
         lines ??= new StreamReader(response.Body);
