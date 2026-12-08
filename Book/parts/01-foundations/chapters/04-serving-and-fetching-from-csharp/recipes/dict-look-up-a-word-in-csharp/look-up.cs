@@ -3,7 +3,7 @@
 // the path of one DICT URL, and each reply is printed whole.
 // Run: dotnet run look-up.cs -- d:surly m:surl show:db
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.13
+#:package Surly.Curl.Api@0.4.0-preview.15
 
 using System.Text.RegularExpressions;
 using Curl.Api;

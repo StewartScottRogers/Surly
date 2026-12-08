@@ -8,7 +8,7 @@
 //   forced    the http:// URL again, with HttpProxyTunnel asking for a tunnel
 //   seen      what the server logged and recorded of a refused tunnel
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.13
+#:package Surly.Curl.Api@0.4.0-preview.15
 
 using Curl.Api;
 using Curl.Api.Errors;
