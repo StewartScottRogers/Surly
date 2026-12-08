@@ -25,7 +25,7 @@ public sealed class SignupMailTests
 
     // Once for the class: start the server.
     [ClassInitialize]
-    public static async Task StartServer(TestContext context)
+    public static async Task StartServerAsync(TestContext context)
     {
         bool wasModeGiven = context.Properties.TryGetValue("mode", out object? givenMode);
         mode = wasModeGiven ? (string)givenMode! : "right";
@@ -35,14 +35,14 @@ public sealed class SignupMailTests
 
     // Once after the last test: stop it.
     [ClassCleanup]
-    public static async Task StopServer()
+    public static async Task StopServerAsync()
     {
         await fixture.DisposeAsync();
     }
 
     // Before each test: every mailbox empty again (unless the case turns the reset off).
     [TestInitialize]
-    public async Task ResetStore()
+    public async Task ResetStoreAsync()
     {
         if (mode == "no-reset")
         {
@@ -108,7 +108,7 @@ public sealed class MailFixture : IAsyncDisposable
         var mailInTheStore = new List<string>();
         foreach (string owner in Owners)
         {
-            mailInTheStore.AddRange(await MailOf(owner));
+            mailInTheStore.AddRange(await MailOfAsync(owner));
         }
 
         if (mailInTheStore.SequenceEqual(expectedMail))
@@ -120,7 +120,7 @@ public sealed class MailFixture : IAsyncDisposable
     }
 
     // One owner's INBOX, page by page: each page starts after the last UID read.
-    private async Task<List<string>> MailOf(string owner)
+    private async Task<List<string>> MailOfAsync(string owner)
     {
         var mail = new List<string>();
         long afterUid = 0;
