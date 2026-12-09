@@ -673,9 +673,34 @@ No new images were pulled. Images already listed were used for these new reasons
   `--delegation policy` (STD-332). Docker is not reachable from inside WSL: start the KDC from Windows, publish it on
   `127.0.0.1`, run `kinit` inside the KDC container and copy the ccache out.
 
+## New uses in the 2026-12-08 review
+
+No new images were pulled. Images already listed were used for these new reasons:
+
+- 🔵 `curlreview/debian-curl:1` (curl 8.24.0-rc2) and 🔵 `curlreview/curl-fedora:1` (curl 8.21) as extra RTSP
+  references: curl 8.23.0 changed how the tool's `OPTIONS *` handles a reply body and a short reply, so 8.21/8.22
+  and 8.23+ differ (System32 curl has RTSP turned off at runtime, so byo-curl 8.23.0 is the RTSP reference).
+- 🟢 `eclipse-mosquitto:2.1.2-alpine` with a password listener beside the anonymous one: needs
+  `per_listener_settings true`, otherwise the anonymous listener refuses every client with CONNACK code 5.
+- 🔵 `curlreview/apache-gssapi:1` with `GssapiDelegCcacheDir /tmp/deleg` in `<Location /negotiate>` (then
+  `apache2ctl graceful`): stores each client's delegated TGT, so `klist -f`, `kinit -R` and `kvno` inside the container
+  prove `--delegation` end to end.
+- 🔵 `curlreview/krb5-kdc:1` with a KEYRING ccache (`KEYRING:session:<name>`, filled from a FILE ccache with
+  `krb5_cc_copy_creds`, as WSL has no `kinit`): `--delegation policy` per ccache type.
+- 🟢 `ubuntu/squid:6.6-24.04_edge`: CONNECT now smoke-tested with Basic, Digest and anyauth 407 retries and a 2 MB upload
+  through the tunnel (NTLM still untested).
+- 🟢 `rabbitmq:4.4.0-alpine` with a `max-length 1` / `overflow reject-publish` policy (`rabbitmqctl set_policy lim '^lim$'
+  '{"max-length":1,"overflow":"reject-publish"}' --apply-to queues`) and the STOMP plugin: proves whether amqp, amqp1
+  and stomp report a publish the broker refuses.
+- 🟢 `mcr.microsoft.com/azure-storage/azurite:3.38.0` (started with `--cert`/`--key`) and 🟢 `andrewgaul/s3proxy:4.3.0`:
+  listing pagination with `maxresults=2`/`max-keys=2` and keys holding `+ & = % ~ é`.
+- Windows host mocks for UDP: run asyncio servers and loss proxies on `SelectorEventLoop` and turn off
+  `SIO_UDP_CONNRESET`, or an ICMP port-unreachable silently stops the proxy. A container reference client cannot show
+  "nothing listening on UDP" (Docker's NAT swallows the ICMP): run it against the container's own `127.0.0.1`.
+
 ## Open follow-ups
 
-- Smoke-test still-untested pairings: gophers and smbs behind HAProxy, squid NTLM and CONNECT,
+- Smoke-test still-untested pairings: gophers and smbs behind HAProxy, squid NTLM,
   MQTT over WebSocket on EMQX, STOMP over TLS, Kerberos from the Windows host, Kafka with SCRAM users and TLS.
 - A real MASQUE (CONNECT-UDP) proxy to replace the mocks.
 - Decide whether to run IIS in a Windows-containers session (now also covers FTP MS-DOS LIST).
