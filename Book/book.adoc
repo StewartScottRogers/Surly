@@ -21,4 +21,6 @@ include::generated/spine.adoc[]
 
 include::generated/by-protocol.adoc[]
 
+include::generated/candidate-protocols.adoc[]
+
 include::references/bibliography.adoc[]

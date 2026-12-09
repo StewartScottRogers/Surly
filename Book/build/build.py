@@ -375,6 +375,73 @@ def protocols_appendix(by_proto):
             + "\n:sectnums!:\n" + "".join(sections) + "\n:sectnums:\n")
 
 
+SCORE_WEIGHTS = {"use": 0.4, "stand-in": 0.3, "open": 0.15, "ease": 0.15}
+
+
+def candidate_rows():
+    """references/candidate-protocols.yml (ADR-0024), each with its score and anchor id: candidates
+    ranked by score, highest first, then the rejected ones, also by score. Ties go by name."""
+    data = yaml.safe_load((BOOK / "references" / "candidate-protocols.yml").read_text(encoding="utf-8"))["candidates"]
+    rows = []
+    for c in data:
+        if set(c["scores"]) != set(SCORE_WEIGHTS) or c["status"] not in ("candidate", "rejected"):
+            sys.exit(f"candidate-protocols.yml: {c['name']} needs scores {sorted(SCORE_WEIGHTS)} "
+                     "and status candidate or rejected")
+        score = round(sum(c["scores"][k] * w for k, w in SCORE_WEIGHTS.items()), 2)
+        slug = re.sub(r"[^a-z0-9]+", "-", c["name"].lower()).strip("-")
+        rows.append({**c, "score": score, "id": "candidate-" + slug})
+    rows.sort(key=lambda c: (c["status"] != "candidate", -c["score"], c["name"].lower()))
+    rank = 0
+    for c in rows:
+        if c["status"] == "candidate":
+            rank += 1
+            c["rank"] = rank
+    return rows
+
+
+def candidates_appendix():
+    """Protocols to Come: the protocols and oddities Surl and Curl might add, ranked (ADR-0024)."""
+    rows = candidate_rows()
+    chosen = [c for c in rows if c["status"] == "candidate"]
+    rejected = [c for c in rows if c["status"] == "rejected"]
+    cell = lambda t: str(t).replace("|", "\\|")
+    schemes = lambda c: ", ".join(f"`{s}`" for s in c["schemes"]) or "none of its own"
+    serves = {"surl": "Surl (a stand-in server)", "curl": "Curl (a client)", "both": "Surl and Curl"}
+    table = lambda items, first: "\n".join(
+        f"| {first(c)} | <<{c['id']},{cell(c['name'])}>> | {schemes(c)} | {c['kind']} | {c['for']} | {c['score']:.2f}"
+        for c in items)
+
+    def section(c, heading):
+        s = c["scores"]
+        return (f"\n[[{c['id']}]]\n=== {heading}\n\n"
+                f"What it is:: {c['what']}\n"
+                f"{'Why it was rejected' if c['status'] == 'rejected' else 'Why it was chosen'}:: {c['why'].removeprefix('Rejected. ')}\n"
+                f"URL schemes:: {schemes(c)}\n"
+                f"Standard:: {c['standard']}\n"
+                f"For:: {serves[c['for']]}; {c['kind']}\n"
+                f"Score:: {c['score']:.2f} (use {s['use']}, stand-in {s['stand-in']}, open {s['open']}, ease {s['ease']})\n"
+                f"Researched:: {c['researched']}\n")
+
+    header = "[cols=\"1,6,4,2,2,1\",options=\"header\"]\n|===\n| {} | Protocol | Schemes | Kind | For | Score\n"
+    return ("[appendix]\n== Protocols to Come\n\n"
+            "Protocols and oddities that Surl, Curl and this book do not have yet: a list to pick from when adding "
+            "new ones. An oddity is a feature, format or way of working rather than a plain new protocol. "
+            "The list grows with each round of research, and an entry leaves it when Surl or Curl adopts it, "
+            "for The Protocols appendix and recipes of its own.\n\n"
+            "Each entry is scored from 1 to 10 on four questions, and ranked by their weighted sum: "
+            "how many people use it (use, 40%); how much a test wants a stand-in server for it (stand-in, 30%); "
+            "how open and stable its standard is (open, 15%); and how little work it is to build (ease, 15%). "
+            f"{len(chosen)} candidates are ranked below, from the most appropriate to the least, "
+            f"then {len(rejected)} rejected entries with the reason, so that later rounds do not propose them again.\n\n"
+            + header.format("Rank") + table(chosen, lambda c: c["rank"]) + "\n|===\n"
+            + "\n:sectnums!:\n"
+            + "".join(section(c, f"{c['rank']}. {c['name']}") for c in chosen)
+            + "\n=== Rejected\n\n" + header.format("No.")
+            + table(rejected, lambda c: rejected.index(c) + 1) + "\n|===\n"
+            + "".join(section(c, f"Rejected: {c['name']}") for c in rejected)
+            + "\n:sectnums:\n")
+
+
 def protocol_rows(by_proto):
     """references/protocols.yml, numbered, each with its anchor id and the recipes of all its schemes,
     in book order. build.py's appendix and site.py's contents both read it from here."""
@@ -463,6 +530,7 @@ def main():
     (GEN / "spine.adoc").write_text("".join(spine), encoding="utf-8")
     (GEN / "index.json").write_text(json.dumps({"book": ident, "recipes": index}, indent=2), encoding="utf-8")
     (GEN / "by-protocol.adoc").write_text("// Generated. Do not edit.\n" + protocols_appendix(by_proto), encoding="utf-8")
+    (GEN / "candidate-protocols.adoc").write_text("// Generated. Do not edit.\n" + candidates_appendix(), encoding="utf-8")
     run(["asciidoctor", "-o", str(OUT / "surly.html"), str(BOOK / "book.adoc")])
     print(f"{len(index)} recipe(s); book at {OUT / 'surly.html'}; index at {GEN / 'index.json'}")
 

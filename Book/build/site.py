@@ -242,6 +242,25 @@ def write_book_pages(values, index, titles):
         body += [f'<li><a href="recipes/{k}.html">{html.escape(title_of[k])}</a></li>' for k in in_protocol]
         body.append("</ol></details>")
     body.append("</details>")
+    # Protocols to Come, as in the book's appendix (ADR-0024): ranked candidates, then the rejected.
+    from build import candidate_rows
+    candidates = candidate_rows()
+    ranked = [c for c in candidates if c["status"] == "candidate"]
+    body.append(f'<details class="fold part" id="protocols-to-come"><summary><h2>Protocols to Come</h2>'
+                f'<span class="count">{len(ranked)} candidates</span></summary>'
+                '<p>Protocols and oddities Surl and Curl might add, ranked from the most appropriate to the least by '
+                'use (40%), the need for a stand-in server (30%), an open standard (15%) and ease of building (15%).</p>')
+    for c in candidates:
+        label = f'{c["rank"]}.' if c["status"] == "candidate" else "Rejected:"
+        reason = "Why it was rejected" if c["status"] == "rejected" else "Why it was chosen"
+        schemes = ", ".join(f"<code>{html.escape(s)}</code>" for s in c["schemes"]) or "No scheme of its own"
+        body.append(f'<details class="fold chapter" id="{html.escape(c["id"])}">'
+                    f'<summary><h3>{label} {html.escape(c["name"])}</h3><span class="count">{c["score"]:.2f}</span></summary>'
+                    f'<p>{html.escape(c["what"])}</p>'
+                    f'<p><strong>{reason}:</strong> {html.escape(c["why"].removeprefix("Rejected. "))}</p>'
+                    f'<p>{schemes}. Standard: {html.escape(c["standard"])}. For {html.escape(c["for"])}; {html.escape(c["kind"])}.</p>'
+                    '</details>')
+    body.append("</details>")
     (OUT / "contents.html").write_text(
         page(values, "Contents", "Every recipe in the book, by part and chapter, with a search.",
              '<div class="contents">' + "\n".join(body) + "</div>", current="contents", path="contents.html"),
@@ -293,7 +312,7 @@ def write_book_pages(values, index, titles):
     whole = rendered_content(BOOK / "out" / "surly.html")
     first_part = whole.find('class="sect0"')
     front = whole[:whole.rfind("<h1", 0, first_part)] if first_part >= 0 else ""
-    tail_at = whole.find('id="_recipes_by_protocol"')
+    tail_at = whole.find('id="_the_protocols"')
     tail = whole[whole.rfind('<div class="sect1">', 0, tail_at):] if tail_at >= 0 else ""
     book = ["<h1>The whole book</h1>", FOLDBAR.format(extra=""), front]
     for part in parts:
@@ -321,7 +340,7 @@ def write_book_pages(values, index, titles):
             book.append("</details>")
         book.append("</details>")
     if tail:
-        book.append('<details class="fold part" id="appendix"><summary><h2>Recipes by protocol, and references</h2></summary>'
+        book.append('<details class="fold part" id="appendix"><summary><h2>Appendices and references</h2></summary>'
                     + tail + "</details>")
     (OUT / "book.html").write_text(
         page(values, "The whole book", values["pitch_one_line"], "\n".join(book), current="book", path="book.html"),

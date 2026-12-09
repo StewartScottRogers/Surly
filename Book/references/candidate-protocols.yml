@@ -1,0 +1,1127 @@
+# Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; see ../LICENSE.txt.
+# Protocols to Come (ADR-0024): protocols and oddities that Surl, Curl and the book do not have yet,
+# to pick from when adding new ones. build.py makes the appendix from this file, ranked by score.
+#
+# Each entry: name; schemes (the URL schemes it would use; "proposed" in the standard field when
+# none is registered); kind (protocol | oddity: a feature, format or way of working rather than a
+# plain new protocol); for (surl: a stand-in server; curl: a client; both); standard; what (what it
+# is); why (why it was chosen, or for a rejected entry why it was rejected); scores (1 to 10 each:
+# use = how many people use it, stand-in = how much a test wants a stand-in server for it,
+# open = how open and stable its standard is, ease = how little work it is to build, 10 = least);
+# status (candidate | rejected); researched (the date of the research round that last checked it).
+# The score is 0.4 use + 0.3 stand-in + 0.15 open + 0.15 ease; build.py computes it, never edit it in.
+# An entry adopted by Surl or Curl moves to protocols.yml and ADR-0023 plans its recipes.
+candidates:
+
+  # ---- Identity, certificates and security ----
+  - name: Automatic Certificate Management Environment (ACME)
+    schemes: []
+    kind: protocol
+    for: both
+    standard: RFC 8555
+    what: How a client gets a TLS certificate without a person. It asks a certificate authority for one, proves it controls the name by an HTTP-01, DNS-01 or TLS-ALPN-01 challenge, and downloads the certificate.
+    why: Every TLS test needs certificates, and certificates expire. A Surl ACME authority, like Let's Encrypt's Pebble test server, would let a test rehearse issuing and renewing offline, and Surl already serves the HTTP and DNS that the challenges use.
+    scores: {use: 9, stand-in: 9, open: 10, ease: 5}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: OpenID Connect provider
+    schemes: []
+    kind: protocol
+    for: surl
+    standard: OpenID Connect Core 1.0 and Discovery 1.0; RFC 6749 (OAuth 2.0); RFC 7517 (JSON Web Key)
+    what: The identity layer on OAuth 2.0. A provider publishes its discovery document and signing keys, logs users in, and issues ID tokens and access tokens.
+    why: Almost every service a test drives wants a token. Curl already gets tokens by three OAuth flows, but there is no stand-in issuer to get them from. A Surl provider with fixed users, keys and expiry would make those tests offline and repeatable.
+    scores: {use: 9, stand-in: 10, open: 9, ease: 6}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: Online Certificate Status Protocol (OCSP) responder
+    schemes: []
+    kind: protocol
+    for: surl
+    standard: RFC 6960; RFC 6066 section 8 (stapling)
+    what: A server that answers whether a certificate is revoked, signed by the issuing authority, and that a TLS server can staple to its handshake.
+    why: Revocation is hard to test, because real responders cannot be told to say "revoked". The fitness reviews of Curl already rehearse OCSP by hand. A Surl responder answering good, revoked or unknown on demand would make those tests recipes.
+    scores: {use: 5, stand-in: 9, open: 10, ease: 6}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: Kerberos key distribution center
+    schemes: []
+    kind: protocol
+    for: surl
+    standard: RFC 4120; RFC 4559 (SPNEGO over HTTP)
+    what: The ticket server behind Windows domain and many Unix logins. A client gets a ticket-granting ticket and then service tickets that prove who it is.
+    why: Curl's --negotiate cannot be tested without a domain, and the fitness reviews list it as untested. A Surl KDC with a fixed realm and accounts, paired with Surl's HTTP, IMAP and SMB, would make single sign-on testable on any machine.
+    scores: {use: 7, stand-in: 9, open: 10, ease: 3}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: Remote Authentication Dial-In User Service (RADIUS)
+    schemes: [radius, radsec]
+    kind: protocol
+    for: both
+    standard: RFC 2865; RFC 2866 (accounting); RFC 6614 (RADIUS over TLS); schemes proposed
+    what: The login and accounting protocol for Wi-Fi, VPN and network gear. Requests and answers are small UDP datagrams protected by a shared secret, or carried over TLS as RadSec.
+    why: Network appliances and VPN servers are tested against a RADIUS server, and the stand-ins in use are heavy. A Surl RADIUS server with a user file would fit, and Curl could send a test Access-Request.
+    scores: {use: 6, stand-in: 7, open: 10, ease: 7}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: TACACS+
+    schemes: [tacacs]
+    kind: protocol
+    for: both
+    standard: RFC 8907; scheme proposed
+    what: Cisco's device administration protocol, which separates login, authorization of each command, and accounting, over TCP.
+    why: Network automation tools log in to switches through TACACS+, and testing them needs a server. It is smaller than RADIUS in use, so it ranks lower.
+    scores: {use: 4, stand-in: 6, open: 9, ease: 6}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: System for Cross-domain Identity Management (SCIM)
+    schemes: []
+    kind: protocol
+    for: surl
+    standard: RFC 7643 (schema); RFC 7644 (protocol)
+    what: A REST protocol for creating, changing and removing users and groups, which identity providers use to provision accounts in applications.
+    why: Every SaaS application that sells to companies must accept SCIM, and testing it means a stand-in identity provider or a stand-in application. Surl could be the application, recording every change.
+    scores: {use: 5, stand-in: 8, open: 10, ease: 6}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: Enrollment over Secure Transport (EST)
+    schemes: []
+    kind: protocol
+    for: both
+    standard: RFC 7030
+    what: Certificate enrollment over HTTPS. A device fetches the authority's certificates, sends a signing request, and gets its certificate back.
+    why: IoT and enterprise devices enroll this way, and a stand-in authority makes their tests repeatable. Narrower than ACME.
+    scores: {use: 3, stand-in: 6, open: 10, ease: 5}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: Simple Certificate Enrollment Protocol (SCEP)
+    schemes: []
+    kind: protocol
+    for: both
+    standard: RFC 8894
+    what: The older certificate enrollment protocol, with PKCS#7 messages over HTTP, still used by mobile device management.
+    why: Device management products still speak SCEP to phones and laptops. Ranks below EST because it is older and narrower.
+    scores: {use: 3, stand-in: 5, open: 10, ease: 5}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: Time-Stamp Protocol (TSA)
+    schemes: []
+    kind: protocol
+    for: both
+    standard: RFC 3161
+    what: A trusted server signs a hash with the current time, so a document or a code signature can be shown to have existed then.
+    why: Code signing and long-term signatures call a timestamp authority, and a test cannot control the real ones. Curl could ask for a timestamp; Surl could give one at a fixed time.
+    scores: {use: 4, stand-in: 6, open: 10, ease: 6}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: HTTP Message Signatures
+    schemes: []
+    kind: oddity
+    for: both
+    standard: RFC 9421
+    what: Signs chosen parts of an HTTP request or response (method, path, headers, a digest of the body) and puts the signature in Signature and Signature-Input headers.
+    why: Payment, open banking and webhook APIs now require signed requests. Curl could sign with --sign-key, and Surl could check signatures and say why one fails. Curl already has content-digest, which this builds on.
+    scores: {use: 5, stand-in: 7, open: 10, ease: 6}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: SPIFFE Workload API
+    schemes: [spiffe]
+    kind: protocol
+    for: both
+    standard: SPIFFE Workload API and SPIFFE ID specifications (spiffe.io)
+    what: A local gRPC API over a Unix socket that hands a workload its identity as short-lived X.509 or JWT documents, named by spiffe:// IDs.
+    why: Service meshes and zero-trust platforms use it, and testing a workload means faking the agent. Surl could be the agent, and Curl could fetch its own certificate from it before a mutual-TLS call.
+    scores: {use: 4, stand-in: 7, open: 8, ease: 5}
+    status: candidate
+    researched: 2026-12-09
+
+  # ---- Observability ----
+  - name: OpenTelemetry Protocol (OTLP) receiver
+    schemes: []
+    kind: protocol
+    for: surl
+    standard: OpenTelemetry Protocol specification 1.x
+    what: How traces, metrics and logs are sent to a collector, as protobuf or JSON over HTTP or gRPC.
+    why: Curl already exports its own traces with --otel-endpoint, but nothing in Surly receives them. A Surl collector that records what arrived would let a test check an application's telemetry, which many teams now require.
+    scores: {use: 8, stand-in: 9, open: 9, ease: 7}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: Syslog
+    schemes: [syslog, syslogs]
+    kind: protocol
+    for: both
+    standard: RFC 5424; RFC 5426 (UDP); RFC 6587 (TCP); RFC 5425 (TLS); schemes proposed
+    what: The standard log message format and its transports. Each message has a priority, a timestamp, a host, an application and structured data.
+    why: Nearly every server, appliance and container platform sends syslog, and testing that it does is awkward. A Surl collector that records messages, and Curl sending one, would be quick to build and widely useful.
+    scores: {use: 8, stand-in: 9, open: 10, ease: 8}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: Prometheus scrape and remote write
+    schemes: []
+    kind: protocol
+    for: both
+    standard: Prometheus exposition format; Prometheus Remote-Write 2.0 specification
+    what: Prometheus pulls metrics from a text page that each service serves, and pushes them on to long-term stores by remote write, as snappy-compressed protobuf over HTTP.
+    why: Metrics are part of every service's contract. Surl could serve a metrics page or receive remote writes; Curl could scrape and check a page. It rides on HTTP, so the work is in the formats.
+    scores: {use: 8, stand-in: 8, open: 8, ease: 7}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: StatsD
+    schemes: [statsd]
+    kind: protocol
+    for: both
+    standard: StatsD metric types (the etsy/statsd documentation); scheme proposed
+    what: One line of text per metric (name, value and type, such as counter, gauge or timer), usually sent in UDP datagrams.
+    why: Many applications still send StatsD, and a test wants to see what they sent. It is the easiest entry on this list to build.
+    scores: {use: 6, stand-in: 8, open: 5, ease: 10}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: Graylog Extended Log Format (GELF)
+    schemes: [gelf]
+    kind: protocol
+    for: both
+    standard: GELF specification (Graylog documentation); scheme proposed
+    what: JSON log messages sent over UDP (chunked and compressed when large) or TCP to a Graylog server.
+    why: Docker can send container logs in GELF, so a stand-in receiver helps test logging. Narrower than syslog and OTLP.
+    scores: {use: 4, stand-in: 6, open: 6, ease: 8}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: Fluent Forward protocol
+    schemes: [fluent]
+    kind: protocol
+    for: both
+    standard: Fluentd Forward Protocol Specification v1; scheme proposed
+    what: MessagePack-encoded log events sent over TCP to Fluentd or Fluent Bit, with acknowledgements and optional shared-key login.
+    why: The logging path in many Kubernetes clusters. A Surl receiver would let a test see exactly what a log shipper sent.
+    scores: {use: 4, stand-in: 6, open: 7, ease: 7}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: InfluxDB line protocol
+    schemes: [influx]
+    kind: protocol
+    for: both
+    standard: InfluxDB line protocol reference; scheme proposed
+    what: One text line per point (measurement, tags, fields and a timestamp), written over HTTP or UDP to a time-series database.
+    why: Telegraf, IoT gateways and many dashboards write this format. Easy to receive and check.
+    scores: {use: 5, stand-in: 6, open: 6, ease: 8}
+    status: candidate
+    researched: 2026-12-09
+
+  # ---- Messaging, events and push ----
+  - name: Web Push
+    schemes: []
+    kind: protocol
+    for: both
+    standard: RFC 8030; RFC 8291 (message encryption); RFC 8292 (VAPID)
+    what: How an application server sends a notification to a browser through the browser's push service, encrypted for the browser and signed by the application.
+    why: Push is hard to test, because the push services belong to the browser makers. A Surl push service that decrypts and records each message, and Curl sending one, would close that gap.
+    scores: {use: 7, stand-in: 8, open: 10, ease: 6}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: Standard Webhooks
+    schemes: []
+    kind: oddity
+    for: both
+    standard: Standard Webhooks specification (standardwebhooks.com)
+    what: "A common shape for webhooks: an id, a timestamp and an HMAC signature in headers, with retries on failure."
+    why: Almost every application sends or receives webhooks. Surl could receive them and check signatures and retries; Curl could send a correctly signed one. Little work, as it is HTTP.
+    scores: {use: 6, stand-in: 8, open: 6, ease: 8}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: CloudEvents
+    schemes: []
+    kind: oddity
+    for: both
+    standard: CloudEvents 1.0.2 (CNCF), with its HTTP, Kafka, MQTT and AMQP bindings
+    what: A common envelope for events (id, source, type and time) that is carried in the same way over HTTP and the message brokers.
+    why: Event-driven systems use it to stay portable, and Surl already serves the brokers it binds to. Recipes could show one event crossing several protocols.
+    scores: {use: 5, stand-in: 7, open: 8, ease: 8}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: Amazon Simple Queue Service (SQS)
+    schemes: [sqs]
+    kind: protocol
+    for: both
+    standard: Amazon SQS API Reference; scheme proposed
+    what: Amazon's hosted queue. Messages are sent, received with a visibility timeout and deleted through a signed JSON API over HTTPS.
+    why: One of the most used queues in the world, and a test cannot use the real one offline. Surl already signs and checks AWS requests for s3, so SQS would reuse that.
+    scores: {use: 8, stand-in: 8, open: 5, ease: 7}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: Amazon DynamoDB
+    schemes: [dynamodb]
+    kind: protocol
+    for: both
+    standard: Amazon DynamoDB API Reference; scheme proposed
+    what: Amazon's key-value and document database, reached through a signed JSON API over HTTPS.
+    why: Widely used, and tests usually stand it up with a local emulator. Its query language makes it more work than SQS.
+    scores: {use: 7, stand-in: 7, open: 5, ease: 5}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: Azure Queue Storage
+    schemes: [azq]
+    kind: protocol
+    for: both
+    standard: Azure Queue service REST API; scheme proposed
+    what: Azure's simple queue inside a storage account, reached through the same signed REST API style as Blob Storage.
+    why: Surl already serves the az and abfs storage schemes, so the account, keys and signatures exist. Azure Functions and many .NET applications use these queues.
+    scores: {use: 5, stand-in: 7, open: 5, ease: 7}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: Google Cloud Pub/Sub
+    schemes: [pubsub]
+    kind: protocol
+    for: both
+    standard: Google Cloud Pub/Sub API (gRPC and REST); scheme proposed
+    what: Google's global message service. Publishers send to topics, and subscribers pull from or are pushed from subscriptions.
+    why: The main messaging service on Google Cloud, and Surl already has gs. Testing needs Google's emulator today.
+    scores: {use: 6, stand-in: 7, open: 5, ease: 5}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: Apache Pulsar
+    schemes: [pulsar, pulsar+ssl]
+    kind: protocol
+    for: both
+    standard: Pulsar binary protocol (Apache Pulsar documentation)
+    what: A message broker with topics, subscriptions of several types and tiered storage, spoken as protobuf frames over TCP.
+    why: The main alternative to Kafka for multi-tenant messaging. It would round out Surl's brokers, at more cost than the text protocols.
+    scores: {use: 5, stand-in: 6, open: 7, ease: 4}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: ZeroMQ Message Transport Protocol (ZMTP)
+    schemes: [zmq]
+    kind: protocol
+    for: both
+    standard: 37/ZMTP 3.1 (rfc.zeromq.org); scheme proposed
+    what: The wire protocol of ZeroMQ sockets, with patterns such as request-reply, publish-subscribe and push-pull.
+    why: Used in finance, science and Jupyter's kernels. A stand-in peer helps test either end of a ZeroMQ pattern.
+    scores: {use: 5, stand-in: 5, open: 8, ease: 5}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: MQTT for Sensor Networks (MQTT-SN)
+    schemes: [mqtt-sn]
+    kind: protocol
+    for: both
+    standard: MQTT-SN 1.2 specification; OASIS MQTT-SN 2.0 in progress; scheme proposed
+    what: A version of MQTT for small devices over UDP and radio links, with short topic ids instead of topic names.
+    why: Battery and radio devices use it where MQTT is too heavy. Surl's MQTT broker could gain a gateway for it.
+    scores: {use: 3, stand-in: 5, open: 7, ease: 6}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: Short Message Peer-to-Peer (SMPP)
+    schemes: [smpp]
+    kind: protocol
+    for: both
+    standard: SMPP 3.4 and 5.0 (SMS Forum); scheme proposed
+    what: How applications send and receive SMS through a mobile operator's message centre, as binary PDUs over TCP.
+    why: Every application that sends one-time codes by SMS goes through SMPP somewhere, and the real gateways cost money per message. A Surl stand-in that records messages would mirror what Surl does for mail.
+    scores: {use: 4, stand-in: 7, open: 6, ease: 6}
+    status: candidate
+    researched: 2026-12-09
+
+  # ---- Databases and caches ----
+  - name: PostgreSQL frontend/backend protocol
+    schemes: [postgres, postgresql]
+    kind: protocol
+    for: both
+    standard: PostgreSQL Frontend/Backend Protocol version 3 (PostgreSQL documentation); URI form from libpq
+    what: How clients talk to PostgreSQL. A start-up message, password or SCRAM login, then simple or extended queries with typed rows back.
+    why: The most used open-source database. A Surl stand-in that answers set queries with set rows would test a client's connection, login and error handling without a database; Curl could run one query and write the rows.
+    scores: {use: 10, stand-in: 7, open: 8, ease: 3}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: MySQL client/server protocol
+    schemes: [mysql]
+    kind: protocol
+    for: both
+    standard: MySQL Client/Server Protocol (MySQL source documentation)
+    what: How clients talk to MySQL and MariaDB. A handshake, authentication plugins, then text or binary-protocol queries.
+    why: As widely used as PostgreSQL, with the same case for a stand-in. Ranks lower because its documentation is a vendor's, not an open standard.
+    scores: {use: 9, stand-in: 7, open: 6, ease: 3}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: MongoDB wire protocol
+    schemes: [mongodb, mongodb+srv]
+    kind: protocol
+    for: both
+    standard: MongoDB Wire Protocol, OP_MSG (MongoDB documentation)
+    what: BSON documents in OP_MSG frames over TCP, carrying commands such as find, insert and aggregate.
+    why: The most used document database. A stand-in could answer set commands; mongodb+srv also exercises DNS SRV lookups, which Surl's DNS already serves.
+    scores: {use: 8, stand-in: 7, open: 6, ease: 3}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: Memcached
+    schemes: [memcached]
+    kind: protocol
+    for: both
+    standard: Memcached protocol.txt (text and meta commands); scheme proposed
+    what: A cache spoken in short text commands (get, set, delete and the newer meta commands) over TCP.
+    why: Still the cache behind many large sites. Its text protocol is close to Redis in shape, so it would be quick to add next to Surl's redis.
+    scores: {use: 8, stand-in: 8, open: 7, ease: 9}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: Apache Cassandra native protocol
+    schemes: [cql]
+    kind: protocol
+    for: both
+    standard: Cassandra native protocol v5 specification; scheme proposed
+    what: The binary protocol of Cassandra and ScyllaDB, carrying CQL queries, prepared statements and paged results.
+    why: Used for high-volume data stores; a stand-in would test drivers' paging and retries. Lower use than the SQL databases.
+    scores: {use: 6, stand-in: 5, open: 7, ease: 3}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: Redis Cluster and Sentinel
+    schemes: []
+    kind: oddity
+    for: surl
+    standard: Redis Cluster specification; Redis Sentinel documentation
+    what: The ways Redis spreads keys across nodes (MOVED and ASK redirections) and fails over to a replica (Sentinel names the current primary).
+    why: Surl already serves redis, but clients break most often on redirection and failover. Surl acting as a cluster or Sentinel would test exactly that.
+    scores: {use: 5, stand-in: 6, open: 7, ease: 5}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: etcd v3 API
+    schemes: [etcd]
+    kind: protocol
+    for: both
+    standard: etcd v3 API (gRPC, with a JSON gateway); scheme proposed
+    what: A consistent key-value store reached over gRPC, with watches, leases and transactions. Kubernetes keeps its state in it.
+    why: Tools that read or watch etcd need a stand-in; Surl already serves grpc, so the transport exists.
+    scores: {use: 5, stand-in: 6, open: 7, ease: 5}
+    status: candidate
+    researched: 2026-12-09
+
+  # ---- Voice, video and real time ----
+  - name: Session Initiation Protocol (SIP)
+    schemes: [sip, sips]
+    kind: protocol
+    for: both
+    standard: RFC 3261
+    what: How voice and video calls are set up, changed and ended. Text requests like HTTP's (INVITE, REGISTER, BYE) over UDP, TCP or TLS, carrying SDP offers.
+    why: Every phone system, contact centre and video bridge speaks SIP, and testing one means a stand-in registrar or phone. Surl could register and answer calls; Curl could send an OPTIONS or a MESSAGE.
+    scores: {use: 7, stand-in: 7, open: 10, ease: 4}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: STUN and TURN
+    schemes: [stun, stuns, turn, turns]
+    kind: protocol
+    for: both
+    standard: RFC 8489 (STUN); RFC 8656 (TURN); RFC 7064 and RFC 7065 (URIs)
+    what: STUN tells a client its public address through a NAT; TURN relays its traffic when no direct path works. Both are how WebRTC connects.
+    why: WebRTC applications fail in the field on NAT, and testing that needs a STUN or TURN server with set answers. Curl could check a server's binding answer.
+    scores: {use: 7, stand-in: 7, open: 10, ease: 5}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: WebRTC-HTTP Ingestion and Egress (WHIP and WHEP)
+    schemes: []
+    kind: protocol
+    for: both
+    standard: RFC 9725 (WHIP); draft-ietf-wish-whep (WHEP)
+    what: One HTTP POST that carries a WebRTC offer and gets the answer back, to publish a stream to a media server (WHIP) or to watch one (WHEP).
+    why: The new standard way to send live video to streaming services. The signalling is HTTP, which Surly does well; the media side is the work.
+    scores: {use: 6, stand-in: 7, open: 9, ease: 5}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: Real-time Transport Protocol (RTP and RTCP)
+    schemes: []
+    kind: protocol
+    for: both
+    standard: RFC 3550
+    what: How audio and video packets are carried in real time, with sequence numbers, timestamps and RTCP reports on loss and jitter.
+    why: Surl already serves RTSP, which sets RTP sessions up but does not carry them. Adding RTP would let a recipe play a stream end to end.
+    scores: {use: 4, stand-in: 6, open: 10, ease: 5}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: Secure Reliable Transport (SRT)
+    schemes: [srt]
+    kind: protocol
+    for: both
+    standard: draft-sharabayko-srt (Internet-Draft); SRT Alliance
+    what: A UDP video transport with retransmission, a fixed latency and optional encryption, used to contribute live video over the internet.
+    why: Broadcasters now send live feeds over SRT, and its test tools are few. Its standard is only a draft.
+    scores: {use: 4, stand-in: 5, open: 7, ease: 4}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: Real-Time Messaging Protocol (RTMP)
+    schemes: [rtmp, rtmps]
+    kind: protocol
+    for: both
+    standard: Adobe RTMP specification 1.0
+    what: Adobe's streaming protocol over TCP, still the most common way encoders send live video to streaming platforms.
+    why: C curl once supported rtmp through librtmp, so readers know the scheme. A Surl ingest that records the stream would help test encoders.
+    scores: {use: 5, stand-in: 6, open: 6, ease: 5}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: HTTP Live Streaming (HLS)
+    schemes: []
+    kind: oddity
+    for: both
+    standard: RFC 8216
+    what: Video cut into short files listed in a playlist that the player keeps reloading, all over plain HTTP.
+    why: The most common way video reaches phones. Curl could fetch a whole stream (playlist and segments) into one file and check it; Surl could serve a live playlist that moves on. It is HTTP, so the work is small.
+    scores: {use: 6, stand-in: 7, open: 10, ease: 7}
+    status: candidate
+    researched: 2026-12-09
+
+  # ---- Networks and devices ----
+  - name: Simple Network Management Protocol (SNMP)
+    schemes: [snmp]
+    kind: protocol
+    for: both
+    standard: RFC 3411 to RFC 3418 (SNMPv3); RFC 4088 (URI)
+    what: "How network devices are read and changed: GET, SET and WALK on numbered object ids over UDP, and traps sent when something happens."
+    why: Every monitoring system polls SNMP, and testing it needs a device. A Surl agent with a set tree, and Curl walking one, would replace a rack of hardware.
+    scores: {use: 7, stand-in: 8, open: 10, ease: 5}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: Network Time Protocol (NTP) and Network Time Security (NTS)
+    schemes: [ntp]
+    kind: protocol
+    for: both
+    standard: RFC 5905; RFC 8915 (NTS); scheme proposed
+    what: How computers set their clocks from a server over UDP; NTS adds authenticated time with a TLS key exchange.
+    why: Clock skew breaks TLS, tokens and logs, and a test cannot move the real time. A Surl time server that gives any time asked for would let a test rehearse expiry and skew.
+    scores: {use: 7, stand-in: 7, open: 10, ease: 7}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: Multicast DNS and DNS Service Discovery (mDNS and DNS-SD)
+    schemes: []
+    kind: protocol
+    for: both
+    standard: RFC 6762; RFC 6763
+    what: How devices on a local network announce and find services (printers, speakers, cameras) without a DNS server.
+    why: Every smart-home and printing stack uses it. Surl already serves DNS; announcing services over multicast would let a test find a stand-in printer or device.
+    scores: {use: 6, stand-in: 7, open: 10, ease: 6}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: Internet Printing Protocol (IPP)
+    schemes: [ipp, ipps]
+    kind: protocol
+    for: both
+    standard: RFC 8011; RFC 3510 (ipp URI); RFC 7472 (ipps URI)
+    what: How computers find out what a printer can do and send it jobs, as binary messages over HTTP. Every modern printer speaks it.
+    why: A Surl printer that keeps each job as a file would let applications be tested printing without paper; Curl could query a printer's attributes.
+    scores: {use: 6, stand-in: 8, open: 10, ease: 5}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: Simple Service Discovery Protocol (SSDP) and UPnP
+    schemes: []
+    kind: protocol
+    for: both
+    standard: UPnP Device Architecture 2.0 (Open Connectivity Foundation)
+    what: Devices announce themselves by multicast HTTP over UDP and describe their services in XML that controllers call with SOAP.
+    why: Media servers, TVs and routers still use it. A stand-in device is useful, but use is falling.
+    scores: {use: 3, stand-in: 5, open: 7, ease: 6}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: NETCONF and RESTCONF
+    schemes: []
+    kind: protocol
+    for: both
+    standard: RFC 6241 (NETCONF); RFC 8040 (RESTCONF); RFC 7950 (YANG)
+    what: "How network devices are configured by modelled data: XML RPCs over SSH (NETCONF) or JSON and XML over HTTPS (RESTCONF)."
+    why: Network automation is tested against simulators; Surl already serves SSH and HTTPS. A stand-in that holds a configuration and records changes would help.
+    scores: {use: 4, stand-in: 6, open: 10, ease: 5}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: Proxy auto-config (PAC) and WPAD
+    schemes: []
+    kind: oddity
+    for: curl
+    standard: PAC file format (Netscape, 1996); WPAD (expired Internet-Draft)
+    what: A JavaScript file that tells a client which proxy to use for each URL, found through a DNS name or a DHCP option.
+    why: Corporate networks still give proxies this way, and C curl has no support. Curl could take --proxy-pac and run it. It ranks lower because the standard was never finished.
+    scores: {use: 4, stand-in: 6, open: 5, ease: 6}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: Internet Content Adaptation Protocol (ICAP)
+    schemes: [icap]
+    kind: protocol
+    for: both
+    standard: RFC 3507
+    what: A proxy hands an HTTP request or response to an ICAP server, which scans or changes it (antivirus and data-loss checks).
+    why: Web proxies and file upload services call antivirus over ICAP. A Surl stand-in that flags a test file would let those paths be tested.
+    scores: {use: 3, stand-in: 6, open: 9, ease: 6}
+    status: candidate
+    researched: 2026-12-09
+
+  # ---- Mail, calendars and contacts ----
+  - name: Local Mail Transfer Protocol (LMTP)
+    schemes: [lmtp]
+    kind: protocol
+    for: both
+    standard: RFC 2033; scheme proposed
+    what: SMTP's sibling for the last hop, from a mail server into the mailbox store, with an answer for each recipient.
+    why: Mail servers hand messages to Dovecot and Cyrus by LMTP. It is close to SMTP, which Surl already serves, so it is little work.
+    scores: {use: 4, stand-in: 7, open: 10, ease: 9}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: ManageSieve
+    schemes: [sieve]
+    kind: protocol
+    for: both
+    standard: RFC 5804 (protocol and URI); RFC 5228 (Sieve)
+    what: How mail clients upload, check and choose the Sieve scripts that filter mail on the server.
+    why: Mail filtering settings are tested against a server. Surl's IMAP server could run Sieve scripts on delivery, and Curl could upload one.
+    scores: {use: 4, stand-in: 6, open: 10, ease: 7}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: JSON Meta Application Protocol (JMAP)
+    schemes: []
+    kind: protocol
+    for: both
+    standard: RFC 8620 (core); RFC 8621 (mail); RFC 8887 (WebSocket)
+    what: "A modern replacement for IMAP: JSON requests over HTTPS that read, search and change mail, with push for changes."
+    why: Fastmail and new mail servers offer JMAP. Surl already keeps mailboxes for IMAP and POP3, so JMAP could be one more view of them.
+    scores: {use: 5, stand-in: 8, open: 10, ease: 5}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: CalDAV
+    schemes: []
+    kind: protocol
+    for: both
+    standard: RFC 4791; RFC 5545 (iCalendar)
+    what: "Calendars on a WebDAV server: events in iCalendar format, read, written and searched by time range."
+    why: Calendar sync is in every office suite and phone, and is hard to test without a server. A Surl calendar server with fixed events would help.
+    scores: {use: 6, stand-in: 8, open: 10, ease: 5}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: CardDAV
+    schemes: []
+    kind: protocol
+    for: both
+    standard: RFC 6352; RFC 6350 (vCard)
+    what: Address books on a WebDAV server, each contact a vCard.
+    why: The contacts half of CalDAV, built on the same WebDAV server, so little extra work once CalDAV exists.
+    scores: {use: 5, stand-in: 8, open: 10, ease: 6}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: WebDAV server in Surl
+    schemes: [dav, davs]
+    kind: protocol
+    for: surl
+    standard: RFC 4918; schemes proposed (used by GNOME and KDE)
+    what: "HTTP with folders: PROPFIND lists properties, MKCOL makes folders, COPY, MOVE and LOCK manage files."
+    why: Curl already lists and syncs WebDAV folders, but Surl cannot serve one, so those recipes need another server. It is also the base CalDAV and CardDAV need.
+    scores: {use: 7, stand-in: 8, open: 10, ease: 6}
+    status: candidate
+    researched: 2026-12-09
+
+  # ---- Chat, news and the small internet ----
+  - name: Network News Transfer Protocol (NNTP)
+    schemes: [nntp, news, nntps]
+    kind: protocol
+    for: both
+    standard: RFC 3977; RFC 4642 (TLS); RFC 5538 (URIs)
+    what: Usenet's protocol for reading and posting articles in newsgroups.
+    why: C curl does not support it, and Usenet is still used for discussion and archives. A small text protocol, but its use is small.
+    scores: {use: 3, stand-in: 5, open: 10, ease: 7}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: Internet Relay Chat (IRC)
+    schemes: [irc, ircs]
+    kind: protocol
+    for: both
+    standard: RFC 1459; RFC 2812; IRCv3 specifications
+    what: Text chat in channels on a network of servers, with simple line-based commands.
+    why: Still used by open-source projects and many bots. Curl could post one message as it does for xmpp; Surl could be a test server for bots.
+    scores: {use: 4, stand-in: 6, open: 8, ease: 8}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: Matrix
+    schemes: [matrix]
+    kind: protocol
+    for: both
+    standard: Matrix Client-Server API specification (spec.matrix.org)
+    what: Open, federated chat and messaging, as JSON over HTTPS, with end-to-end encryption.
+    why: Used by governments and open-source projects. Curl could post to a room; Surl could be a home server for bots.
+    scores: {use: 4, stand-in: 6, open: 8, ease: 5}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: ActivityPub
+    schemes: []
+    kind: protocol
+    for: both
+    standard: W3C ActivityPub Recommendation (2018); W3C Activity Streams 2.0
+    what: How federated social networks such as Mastodon send posts, follows and likes between servers, as signed JSON over HTTPS.
+    why: A stand-in instance would let applications test following and posting without the public network.
+    scores: {use: 4, stand-in: 6, open: 9, ease: 5}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: AT Protocol
+    schemes: [at]
+    kind: protocol
+    for: both
+    standard: AT Protocol specification (atproto.com)
+    what: Bluesky's federated social protocol. Signed repositories of records addressed by at:// URIs, and XRPC calls over HTTPS.
+    why: Growing fast, and its at:// scheme fits Curl's model of fetching by URL. The specification is still changing.
+    scores: {use: 4, stand-in: 5, open: 7, ease: 4}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: Gemini
+    schemes: [gemini]
+    kind: protocol
+    for: both
+    standard: Gemini protocol specification (geminiprotocol.net)
+    what: A small web protocol between Gopher and HTTP. One request line over TLS, one status line and a document back.
+    why: An active small-web community, and very little work; it sits next to Surl's gopher and gophers.
+    scores: {use: 3, stand-in: 4, open: 7, ease: 9}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: WHOIS
+    schemes: [whois]
+    kind: protocol
+    for: both
+    standard: RFC 3912; scheme proposed
+    what: One line of text in, one block of text out, over TCP port 43, saying who holds a domain or an address block.
+    why: Still asked by security and domain tools. The least work of the lookup protocols, and next to dict in kind.
+    scores: {use: 5, stand-in: 5, open: 10, ease: 10}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: Registration Data Access Protocol (RDAP)
+    schemes: []
+    kind: protocol
+    for: both
+    standard: RFC 7480; RFC 9082; RFC 9083; RFC 9224 (bootstrap)
+    what: WHOIS's replacement. Domain, address and number registration data as JSON over HTTPS, with a bootstrap list that says which registry to ask.
+    why: Registries now must offer RDAP, and tools are moving to it. A Surl registry would test the bootstrap and the redirects.
+    scores: {use: 5, stand-in: 6, open: 10, ease: 7}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: Finger
+    schemes: [finger]
+    kind: protocol
+    for: both
+    standard: RFC 1288; scheme proposed
+    what: Asks a host about a user and gets a block of text back, over TCP port 79.
+    why: A historical oddity that is still alive in the small-web community, and almost no work. Kept for completeness rather than need.
+    scores: {use: 1, stand-in: 3, open: 10, ease: 10}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: The simple services (discard, daytime, quote of the day, chargen, time)
+    schemes: [discard, daytime, qotd, chargen, time]
+    kind: oddity
+    for: surl
+    standard: RFC 863; RFC 867; RFC 865; RFC 864; RFC 868; schemes proposed
+    what: The tiny test services of early TCP/IP. Each answers with nothing, the time, a quote or a stream of characters.
+    why: Surl already serves echo. The others are as small, and are useful to test a client's timeouts and its handling of a stream that never ends (chargen).
+    scores: {use: 2, stand-in: 5, open: 10, ease: 10}
+    status: candidate
+    researched: 2026-12-09
+
+  # ---- Files, storage and code ----
+  - name: Git transfer protocols
+    schemes: [git]
+    kind: protocol
+    for: both
+    standard: Git protocol v2, gitprotocol-http and gitprotocol-pack (Git documentation)
+    what: "How git clones and pushes: the native git:// protocol and the smart HTTP protocol, both carrying pack files."
+    why: Every CI system clones repositories, and testing against a host is slow and needs accounts. A Surl git server with set repositories would help, and Curl could check what a server advertises.
+    scores: {use: 8, stand-in: 7, open: 7, ease: 4}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: rsync
+    schemes: [rsync]
+    kind: protocol
+    for: both
+    standard: rsync daemon protocol (no formal specification; the rsync source and its documentation)
+    what: Copies only the changed parts of files, comparing rolling checksums, from an rsync daemon or over SSH.
+    why: The standard way to mirror and back up files on Unix. Its protocol is defined only by the program, so the work is high.
+    scores: {use: 7, stand-in: 6, open: 4, ease: 3}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: Network File System (NFS)
+    schemes: [nfs]
+    kind: protocol
+    for: both
+    standard: RFC 7530 (NFSv4.0); RFC 8881 (NFSv4.1); RFC 2224 (URL)
+    what: Unix's network file system. Files on a server mounted and used as if local, by remote procedure calls.
+    why: Many applications read from NFS shares; Curl could fetch one file from an export as it does from SMB. A full server is a large piece of work.
+    scores: {use: 5, stand-in: 5, open: 10, ease: 2}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: iSCSI
+    schemes: [iscsi]
+    kind: protocol
+    for: surl
+    standard: RFC 7143; RFC 4173 (iSCSI URI form)
+    what: Block storage over TCP. A remote disk that an operating system mounts as its own.
+    why: A stand-in target would test storage clients, but a disk is not a file to fetch, so it fits Surly poorly.
+    scores: {use: 3, stand-in: 3, open: 10, ease: 2}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: WebHDFS
+    schemes: [webhdfs, swebhdfs]
+    kind: protocol
+    for: both
+    standard: Apache Hadoop WebHDFS REST API
+    what: Hadoop's file system over HTTP, with redirects from the name node to the data node that holds the blocks.
+    why: Data lakes on Hadoop are still common. It is HTTP with redirects, so it is little work, and sits next to abfs.
+    scores: {use: 4, stand-in: 6, open: 6, ease: 7}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: OpenStack Swift object storage
+    schemes: [swift]
+    kind: protocol
+    for: both
+    standard: OpenStack Object Storage API v1; scheme proposed
+    what: "OpenStack's object store: accounts, containers and objects over HTTP, with token login from Keystone."
+    why: Private clouds use Swift. It would complete Surl's object stores (s3, gs, az), with little work.
+    scores: {use: 4, stand-in: 6, open: 7, ease: 7}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: BitTorrent
+    schemes: [magnet]
+    kind: protocol
+    for: both
+    standard: BEP 3 (protocol); BEP 9 (magnet links); BEP 52 (v2)
+    what: Downloads a file in pieces from many peers at once, each piece checked against its hash, found by a tracker or the distributed hash table.
+    why: Linux images and large data sets are shared this way. Curl could fetch one file by magnet link from a Surl seed. A large piece of work.
+    scores: {use: 5, stand-in: 4, open: 7, ease: 3}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: SSH command execution
+    schemes: [ssh]
+    kind: protocol
+    for: both
+    standard: RFC 4254 section 6.5 (exec); draft-ietf-secsh-scp-sftp-ssh-uri (ssh URI)
+    what: Running one command on a remote host over SSH and reading its output and exit status.
+    why: Curl already speaks SSH for sftp and scp, and a test often needs to run a command on a host. A Surl SSH server with set commands would let deployment scripts be tested.
+    scores: {use: 6, stand-in: 6, open: 8, ease: 6}
+    status: candidate
+    researched: 2026-12-09
+
+  # ---- Industry and devices ----
+  - name: Modbus TCP
+    schemes: [modbus]
+    kind: protocol
+    for: both
+    standard: Modbus Application Protocol 1.1b3; Modbus Messaging on TCP/IP Implementation Guide; scheme proposed
+    what: Reads and writes numbered registers and coils in industrial controllers, as small binary requests over TCP port 502.
+    why: The most common industrial protocol, and testing it means a controller. A Surl stand-in with set registers is simple to build and widely wanted.
+    scores: {use: 6, stand-in: 8, open: 8, ease: 8}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: OPC Unified Architecture (OPC UA)
+    schemes: [opc.tcp]
+    kind: protocol
+    for: both
+    standard: IEC 62541 (OPC UA)
+    what: Industry 4.0's data protocol. A browsable model of a machine's variables and methods, with subscriptions and built-in security.
+    why: Factories are moving to OPC UA, and its test servers are few and heavy. Large and complex to build.
+    scores: {use: 5, stand-in: 7, open: 7, ease: 2}
+    status: candidate
+    researched: 2026-12-09
+
+  # ---- Remote calls and APIs ----
+  - name: SOAP
+    schemes: []
+    kind: oddity
+    for: both
+    standard: W3C SOAP 1.2; W3C WSDL 1.1 and 2.0
+    what: XML remote calls over HTTP, described by a WSDL file.
+    why: Banks, governments and older enterprise systems still serve SOAP, and testing clients is painful. Surl could stand in for a service from its WSDL, and Curl could call an operation by name, as --openapi does for REST.
+    scores: {use: 6, stand-in: 8, open: 9, ease: 5}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: Apache Thrift
+    schemes: [thrift]
+    kind: protocol
+    for: both
+    standard: Apache Thrift binary and compact protocol specifications; scheme proposed
+    what: Remote calls with binary or compact encoding from an interface file, over raw TCP or HTTP.
+    why: Still used inside large services and by tools such as Hive and Cassandra's older drivers. A stand-in would test clients, like grpc does.
+    scores: {use: 5, stand-in: 6, open: 7, ease: 5}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: OData
+    schemes: []
+    kind: oddity
+    for: both
+    standard: OASIS OData 4.01
+    what: REST with a query language in the URL ($filter, $select, $expand) and a metadata document describing the data.
+    why: Microsoft Dynamics, SharePoint and SAP expose OData. Surl could serve a data set with queries; Curl could build them. It is HTTP, so the work is in the query language.
+    scores: {use: 4, stand-in: 6, open: 9, ease: 5}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: AsyncAPI
+    schemes: []
+    kind: oddity
+    for: both
+    standard: AsyncAPI 3.0 specification
+    what: OpenAPI's counterpart for message-driven APIs. It describes channels, messages and the brokers they run on.
+    why: Curl already builds requests from OpenAPI. AsyncAPI would do the same for the brokers Surl serves (Kafka, MQTT, AMQP), and Surl could stand in from a description.
+    scores: {use: 4, stand-in: 6, open: 8, ease: 5}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: Language Server Protocol (LSP)
+    schemes: [lsp+stdio]
+    kind: oddity
+    for: curl
+    standard: Language Server Protocol 3.17 (Microsoft); scheme proposed
+    what: JSON-RPC messages, framed by Content-Length headers, between an editor and a language server, usually over standard input and output.
+    why: It is shaped like mcp+stdio, which Curl already speaks. Curl could ask a language server one question (a definition or the diagnostics) from a script.
+    scores: {use: 5, stand-in: 5, open: 8, ease: 6}
+    status: candidate
+    researched: 2026-12-09
+
+  # ---- Business, finance and health ----
+  - name: FIX protocol
+    schemes: [fix]
+    kind: protocol
+    for: both
+    standard: FIX Protocol (FIX Trading Community), tag=value encoding and FIXT session layer; scheme proposed
+    what: How trading systems send orders and executions, as tag=value messages in a logged-on session with sequence numbers.
+    why: Every trading system is tested against a stand-in exchange. A Surl acceptor with set fills, and Curl sending one order, would help; the market is narrow.
+    scores: {use: 3, stand-in: 6, open: 7, ease: 5}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: HL7 version 2 over MLLP
+    schemes: [mllp]
+    kind: protocol
+    for: both
+    standard: HL7 v2.x messaging; Minimal Lower Layer Protocol (HL7); scheme proposed
+    what: Hospital messages (admissions, orders, results) as pipe-delimited segments, framed by start and end bytes over TCP, each acknowledged.
+    why: "Most hospital systems still exchange HL7 v2, and the interfaces are tested against stand-ins. Little work: framing and acknowledgements."
+    scores: {use: 4, stand-in: 7, open: 6, ease: 8}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: HL7 FHIR
+    schemes: []
+    kind: oddity
+    for: both
+    standard: HL7 FHIR R5 RESTful API
+    what: Health records as JSON or XML resources (Patient, Observation, Encounter) over a REST API, with search parameters.
+    why: Required by health regulators for patient access, so many applications must be tested against a FHIR server. It is HTTP; the work is in search.
+    scores: {use: 5, stand-in: 7, open: 8, ease: 5}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: DICOM networking (DIMSE and DICOMweb)
+    schemes: []
+    kind: protocol
+    for: both
+    standard: DICOM PS3.8 (network communication); DICOM PS3.18 (DICOMweb)
+    what: "How medical images move between scanners, archives and viewers: binary DIMSE services over TCP, and DICOMweb over HTTP."
+    why: Imaging software is tested against stand-in archives. DICOMweb is HTTP and easy; DIMSE is large.
+    scores: {use: 3, stand-in: 6, open: 8, ease: 3}
+    status: candidate
+    researched: 2026-12-09
+
+  - name: Applicability Statement 2 (AS2)
+    schemes: []
+    kind: protocol
+    for: both
+    standard: RFC 4130
+    what: Business documents (EDI orders and invoices) sent over HTTP, signed and encrypted with S/MIME, with a signed receipt.
+    why: Retail and logistics trading partners exchange documents this way, and onboarding a partner means testing against a stand-in. It is HTTP; the work is the S/MIME.
+    scores: {use: 3, stand-in: 6, open: 10, ease: 5}
+    status: candidate
+    researched: 2026-12-09
+
+  # ---- Rejected: kept so that later research rounds do not propose them again ----
+  - name: rlogin and rsh
+    schemes: [rlogin, rsh]
+    kind: protocol
+    for: both
+    standard: RFC 1282 (rlogin)
+    what: Remote login and remote commands on Unix before SSH, trusting the client's host and user name.
+    why: Rejected. Unsafe by design (no encryption, trust by address), replaced by SSH, and Surly already has telnet for the historical case.
+    scores: {use: 1, stand-in: 2, open: 8, ease: 8}
+    status: rejected
+    researched: 2026-12-09
+
+  - name: Kermit
+    schemes: []
+    kind: protocol
+    for: both
+    standard: Kermit Protocol (Columbia University)
+    what: A file transfer protocol for serial lines and terminal sessions from 1981.
+    why: Rejected. It runs over a terminal session, not a URL a client fetches, and its users today are very few.
+    scores: {use: 1, stand-in: 1, open: 7, ease: 4}
+    status: rejected
+    researched: 2026-12-09
+
+  - name: Unix-to-Unix Copy (UUCP)
+    schemes: []
+    kind: protocol
+    for: both
+    standard: Taylor UUCP documentation (no standard)
+    what: Store-and-forward copying of files and mail between Unix machines over dial-up lines.
+    why: Rejected. No longer in use, and no standard to build against.
+    scores: {use: 1, stand-in: 1, open: 3, ease: 3}
+    status: rejected
+    researched: 2026-12-09
+
+  - name: X.400
+    schemes: []
+    kind: protocol
+    for: both
+    standard: ITU-T X.400 series
+    what: The ITU's message handling system, the rival to internet mail in the 1980s.
+    why: Rejected. Left in a few military and aviation networks only, and very large to build.
+    scores: {use: 1, stand-in: 2, open: 6, ease: 1}
+    status: rejected
+    researched: 2026-12-09
+
+  - name: SPDY
+    schemes: []
+    kind: protocol
+    for: both
+    standard: Google SPDY drafts (withdrawn)
+    what: Google's experimental multiplexed web protocol, the starting point of HTTP/2.
+    why: Rejected. Withdrawn in favour of HTTP/2, which Surly already covers; no browser or server speaks it now.
+    scores: {use: 1, stand-in: 1, open: 3, ease: 4}
+    status: rejected
+    researched: 2026-12-09
+
+  - name: Line Printer Daemon (LPD)
+    schemes: [lpd]
+    kind: protocol
+    for: both
+    standard: RFC 1179
+    what: The old Unix printing protocol, sending a control file and a data file to a print queue.
+    why: Rejected. Replaced by IPP, which is a candidate above; printers that still accept LPD also accept IPP.
+    scores: {use: 2, stand-in: 3, open: 7, ease: 8}
+    status: rejected
+    researched: 2026-12-09
+
+  - name: Dynamic Host Configuration Protocol (DHCP)
+    schemes: []
+    kind: protocol
+    for: surl
+    standard: RFC 2131; RFC 8415 (DHCPv6)
+    what: How a machine joining a network gets its address, gateway and DNS servers.
+    why: Rejected. A stand-in DHCP server needs administrator rights for port 67 and can hand addresses to real machines on the same network, which a test tool must never do.
+    scores: {use: 6, stand-in: 4, open: 10, ease: 5}
+    status: rejected
+    researched: 2026-12-09
+
+  - name: Docker Engine API
+    schemes: []
+    kind: oddity
+    for: curl
+    standard: Docker Engine API (Docker documentation)
+    what: The REST API of the Docker daemon, usually on a Unix socket or a Windows named pipe.
+    why: Rejected. Curl already reaches it with --unix-socket and --npipe and plain HTTP, so a scheme of its own adds nothing.
+    scores: {use: 7, stand-in: 3, open: 6, ease: 7}
+    status: rejected
+    researched: 2026-12-09
+
+  - name: Kubernetes API watch
+    schemes: []
+    kind: oddity
+    for: curl
+    standard: Kubernetes API concepts (watch and chunked JSON lines)
+    what: A long HTTP response that streams one JSON change event per line for a set of resources.
+    why: Rejected. Curl already reads a streamed HTTP response line by line; nothing new is needed.
+    scores: {use: 7, stand-in: 3, open: 7, ease: 8}
+    status: rejected
+    researched: 2026-12-09
+
+  - name: HashiCorp Consul API
+    schemes: []
+    kind: oddity
+    for: curl
+    standard: Consul HTTP API (HashiCorp documentation)
+    what: Service discovery, health checks and key-value data over a JSON HTTP API, and over DNS.
+    why: Rejected. Its API is plain HTTP and DNS, which Surly already covers; a stand-in is just a set of HTTP answers.
+    scores: {use: 5, stand-in: 4, open: 5, ease: 8}
+    status: rejected
+    researched: 2026-12-09
+
+  - name: Spartan
+    schemes: [spartan]
+    kind: protocol
+    for: both
+    standard: Spartan protocol specification (spartan.mozz.us)
+    what: A small-web protocol like Gemini but without TLS, with a simple upload.
+    why: Rejected. Its community is very small, and Gemini, a candidate above, covers the same ground.
+    scores: {use: 1, stand-in: 2, open: 4, ease: 9}
+    status: rejected
+    researched: 2026-12-09
+
+  - name: Gopher+
+    schemes: []
+    kind: protocol
+    for: both
+    standard: Gopher+ (University of Minnesota, 1993)
+    what: An extension of Gopher that added attributes and alternative views to menu items.
+    why: Rejected. Few servers ever used it, and Surly already serves gopher and gophers.
+    scores: {use: 1, stand-in: 1, open: 4, ease: 7}
+    status: rejected
+    researched: 2026-12-09
