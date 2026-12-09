@@ -24,7 +24,7 @@ Needs:  python3 with PyYAML; asciidoctor on PATH (npm install -g asciidoctor)
 import json, re, shlex, shutil, subprocess, sys
 from pathlib import Path
 import yaml
-from recipes import (BOOK, recipes, book_values, server_commands, solution_servers, setup_commands, seed_commands, solution_case, case_command,
+from recipes import (BOOK, PS_DIR, recipes, book_values, server_commands, solution_servers, setup_commands, seed_commands, solution_case, case_command,
                      programs, versions_text, mcp_hosts)
 
 GEN, OUT = BOOK / "generated", BOOK / "out"
@@ -303,20 +303,24 @@ def write_recipe_files(recipe, spec):
     (recipe / "run.sh").write_text("\n".join(sh) + "\n", encoding="utf-8")
     (recipe / "run.sh").chmod(0o755)
     # Setup lines run through cmd, so a redirect writes bytes, not Windows PowerShell 5.1's UTF-16.
-    ps = [head.rstrip(), "Set-Location $PSScriptRoot"] + fixture_lines_ps(files) + [
-        "cmd /c '" + c.replace("'", "''") + "'" for c in setup_commands(spec, {**values, "null": "NUL"})]
+    ps_values = {**values, "null": "NUL", "dir": PS_DIR}
+    # {{dir}} (ADR-0025): the script's folder as a file:// URL path, computed where the script runs.
+    uses_dir = "{{dir}}" in (recipe / "recipe.yml").read_text(encoding="utf-8")
+    ps_dir = ["$surlyDir = '/' + ((Get-Location).Path.Replace([char]92, [char]47).Replace(' ', '%20'))"] if uses_dir else []
+    ps = [head.rstrip(), "Set-Location $PSScriptRoot"] + ps_dir + fixture_lines_ps(files) + [
+        "cmd /c '" + c.replace("'", "''") + "'" for c in setup_commands(spec, ps_values)]
     for i, s in enumerate(servers):
         exe, *args = s.replace("{{null}}", "NUL").split()
         ps.append(f"$server{i} = Start-Process {exe} -ArgumentList {', '.join(repr(a) for a in args)} -PassThru -NoNewWindow")
-    ps_cmd = case_command(sol, {**values, "null": "NUL"})
+    ps_cmd = case_command(sol, ps_values)
     if ps_cmd.startswith("curl "):
         ps_cmd = "curl.exe " + ps_cmd[len("curl "):]
     ps += [c.replace("curl ", "curl.exe ", 1) if c.startswith("curl ") else c
-           for c in seed_commands(spec, {**values, "null": "NUL"})] if not servers else []
+           for c in seed_commands(spec, ps_values)] if not servers else []
     if servers:
         ps.append("Start-Sleep 1")
         ps += [c.replace("curl ", "curl.exe ", 1) if c.startswith("curl ") else c
-               for c in seed_commands(spec, {**values, "null": "NUL"})]
+               for c in seed_commands(spec, ps_values)]
         ps.append("try { " + ps_cmd + " } finally { "
                   + "; ".join(f"Stop-Process $server{i}" for i in range(len(servers))) + " }")
     else:

@@ -317,7 +317,7 @@ def run_lines(lines, what, root, values, bins):
 def verify_recipe(recipe, spec, bins):
     root = Path(tempfile.mkdtemp(prefix=f"surly-{spec['key']}-"))
     ports = {name: free_port() for name in PORT_NAMES}
-    values = windows_values(ports) if WINDOWS else posix_values(ports)
+    values = windows_values(ports, root) if WINDOWS else posix_values(ports, root)
     write_fixtures(root, spec.get("fixtures"))
     servers = spec.get("servers") or {}
     procs, results, failures, built = {}, {}, [], {}

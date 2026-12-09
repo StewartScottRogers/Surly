@@ -16,6 +16,11 @@ BOOK = Path(__file__).resolve().parent.parent
 BOOK_PORT = "8080"                      # the port the book shows; verify allocates a real one
 # {{port}} and {{port2}} to {{port9}}: one free port each, shown in the book as 8080 to 8088.
 PORT_NAMES = ["port"] + [f"port{i}" for i in range(2, 10)]
+# {{dir}}: the absolute path of the folder a case runs in, in the form a file:// URL takes after
+# "file://" (ADR-0025): file://{{dir}}/data/hello.txt. The book and run.sh show it as $PWD, run.ps1
+# computes it as $surlyDir, and verify.py gives the real working folder, percent-encoded.
+BOOK_DIR = "$PWD"
+PS_DIR = "$surlyDir"
 PLACEHOLDER = re.compile(r"\{\{([a-z0-9-]+)\}\}")
 REQUIRED = ["schema", "key", "title", "protocols", "tier", "cases"]
 TIERS = ["foundations", "working-servers", "secure-servers", "advanced", "new-protocols", "scenarios"]
@@ -125,16 +130,25 @@ def book_values(spec=None):
     """Placeholder values as the book shows them (POSIX form)."""
     values = {name: str(int(BOOK_PORT) + i) for i, name in enumerate(PORT_NAMES)}
     values["null"] = "/dev/null"
+    values["dir"] = BOOK_DIR
     return values
 
 
-def windows_values(ports):
-    """ports: {placeholder name: free port number}, one for each of PORT_NAMES."""
-    return {**ports, "null": "NUL"}
+def dir_url_path(folder):
+    """A folder as the path part of a file:// URL: absolute, forward slashes, a leading slash
+    before a Windows drive (/C:/Users/...), and spaces and other reserved characters percent-encoded."""
+    from urllib.parse import quote
+    path = Path(folder).resolve().as_posix()
+    return quote(path if path.startswith("/") else "/" + path, safe="/:")
 
 
-def posix_values(ports):
-    return {**ports, "null": "/dev/null"}
+def windows_values(ports, root=None):
+    """ports: {placeholder name: free port number}, one for each of PORT_NAMES; root: the case's folder."""
+    return {**ports, "null": "NUL", **({"dir": dir_url_path(root)} if root else {})}
+
+
+def posix_values(ports, root=None):
+    return {**ports, "null": "/dev/null", **({"dir": dir_url_path(root)} if root else {})}
 
 
 def solution_servers(spec, values):

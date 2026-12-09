@@ -3,7 +3,7 @@ key: write-file-read-a-local-file-with-curl
 kind: recipe
 recipe: file-read-a-local-file-with-curl
 depends: []
-status: parked
+status: ready
 ## Why
 ADR-0023: every protocol has at least one triplet of recipes. `file` had none, so `Book/editorial/plan.yml` plans this row in batch-17 (triplet `file-read-a-local-file-with-curl`). The surface is the console (surl and curl).
 
@@ -24,4 +24,5 @@ Task, from the reader's side: Your script fetches its inputs with curl, and in a
   - Default taken: schema cannot express it, so do not improvise in the prose or with shell tricks (`$PWD`, `%CD%` differ per shell). Parked; wrote factory task 0381 proposing a `{{dir}}` placeholder. When it ships, put 0342 back in Backlog. Scaffold folder removed and plan row restored to `planned` (the scaffold had set `drafted`). `lint`, `verify` and `build` not run: no recipe exists.
 
 - 2026-12-09 09:43 lane-1: verify file-read-a-local-file-with-curl: exit 0: (no output)
-- 2026-12-09 09:43 lane-1: failed: gate build_one: python3 Book/build/build.py --only file-read-a-local-file-with-curl exited 1 --only: no recipe named file-read-a-local-file-with-curl 
+- 2026-12-09 09:43 lane-1: failed (before ADR-0025): gate build_one: python3 Book/build/build.py --only file-read-a-local-file-with-curl exited 1 --only: no recipe named file-read-a-local-file-with-curl 
+- 2026-12-09 11:09 planner (interactive): ready again. Task 0381 added `{{dir}}` (ADR-0025): write `curl "file://{{dir}}/data/hello.txt"`, quoted. The two failures above were from before it existed; the try count starts again.

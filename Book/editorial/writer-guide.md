@@ -38,7 +38,7 @@ Do not read the Surl or Curl READMEs or `--aihelp` end to end; look up one thing
 - Every file a command uses is a `fixtures:` entry; the build shows the reader each one being made
   (`mkdir`, `printf`, a heredoc), so prose never assumes a file is already there.
 - Certificates and keys come from `setup:` (openssl, ssh-keygen), never fixtures. Seed stores
-  with `seed:`; test a restart with `restart:`. Ports are `{{port}}`..`{{port9}}`; null is `{{null}}`.
+  with `seed:`; test a restart with `restart:`. Ports are `{{port}}`..`{{port9}}`; null is `{{null}}`. A `file://` URL to the case's own folder is `"file://{{dir}}/..."`, quoted (ADR-0025).
 - C# and MCP programs: one short file, `#:package` lines exactly as scaffolded (the versions in
   build/packages.yml, the nuget.org packages a reader installs: ADR-0010); MCP programs start
   hosts by name with `StdioClientTransport` and roots in `SURL_MCP_ROOT` / `CURL_MCP_ROOT`.

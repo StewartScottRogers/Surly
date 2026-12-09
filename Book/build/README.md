@@ -34,7 +34,7 @@ python3 build/site.py     # the website into out/site/: cover, a searchable fold
 
 `restart:` on a case (schema 2) names one or more servers under `servers:`; verify stops each and starts it again, same command and same ports, before that case runs, so what a server keeps across a restart is a claim with a case. The claims table says "after restarting `main`".
 
-Placeholders: `{{port}}` and `{{port2}}` to `{{port9}}` are each a free port at run time, shown in the book as 8080 to 8088, so one recipe can run several listeners, or two servers side by side (a default one and a loosened one). A server with `ready: port` is waited for on every port its command names; `ready: none` for a UDP listener such as TFTP. `{{null}}` is `/dev/null`, or `NUL` on Windows.
+Placeholders: `{{port}}` and `{{port2}}` to `{{port9}}` are each a free port at run time, shown in the book as 8080 to 8088, so one recipe can run several listeners, or two servers side by side (a default one and a loosened one). A server with `ready: port` is waited for on every port its command names; `ready: none` for a UDP listener such as TFTP. `{{null}}` is `/dev/null`, or `NUL` on Windows. `{{dir}}` is the absolute path of the folder the case runs in, in the form a `file://` URL takes after `file://`, so `curl "file://{{dir}}/data/hello.txt"` reads a fixture (ADR-0025): `verify.py` gives the real folder, percent-encoded, with a leading slash before a Windows drive; the book and `run.sh` show `$PWD`; `run.ps1` computes `$surlyDir`. Quote the URL. It is for case and seed commands; `setup:` lines in `run.ps1` run through `cmd`, where `$surlyDir` is not expanded.
 
 ## C# programs (schema 2, ADR-0008)
 
