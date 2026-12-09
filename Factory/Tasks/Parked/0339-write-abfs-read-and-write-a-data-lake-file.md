@@ -33,3 +33,4 @@ Task, from the reader's side: Your job reads and writes Azure Data Lake Storage 
 - 2026-12-09 09:40 lane-1: verify abfs-read-and-write-a-data-lake-file: exit 0: (no output)
 - 2026-12-09 09:40 lane-1: failed: gate build_one: python3 Book/build/build.py --only abfs-read-and-write-a-data-lake-file exited 1 --only: no recipe named abfs-read-and-write-a-data-lake-file 
 - 2026-12-09 09:40 lane-1: parked after 2 failed tries; the next lane takes the next ready task
+- 2026-12-09 12:24 planner (interactive): **Answered 2026-12-09 by the author: (a), file a Curl bug.** Filed as item 3 of `Documentation/Bug-Reports/2026-12-09T1223-Curl-bug-report.md`, sent to the curl session. 0339, 0353 and 0354 stay parked until a Curl release fixes it.
