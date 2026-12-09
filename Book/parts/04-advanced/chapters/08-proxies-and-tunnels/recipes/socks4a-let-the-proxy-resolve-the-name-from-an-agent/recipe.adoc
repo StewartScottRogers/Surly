@@ -1,0 +1,39 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[socks4a-let-the-proxy-resolve-the-name-from-an-agent]]
+=== Letting a SOCKS4a Proxy Resolve the Host Name from an Agent
+
+==== Problem
+
+You want an artificial intelligence (AI) agent to fetch through a SOCKS4a (Socket Secure, version 4a) proxy that `surl-mcp` runs, with `curl-mcp`, and to confirm from the proxy's record that the host name was resolved there, not by the client. It does this with Model Context Protocol (MCP) tool calls and no shell.
+
+==== Solution
+
+Write the agent's side as a C# program on the official MCP software development kit (SDK): it calls `start_server` with an origin on `localhost` and a `socks4a://` listen URL, `transfer` through the SOCKS server, then `get_exchanges` to read the request the proxy received and its reply:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+The program starts `surl-mcp` and `curl-mcp` by name with `StdioClientTransport`, each confined to the folder it runs in by `SURL_MCP_ROOT` and `CURL_MCP_ROOT`. The argument after `--` picks the scenario.
+
+SOCKS is a proxy protocol below the Hypertext Transfer Protocol (HTTP): the client asks the server to open a connection to a host and port, and the server then relays bytes both ways. SOCKS4 can name the destination only as an Internet Protocol (IP) version 4 address; SOCKS4a is the extension that lets the client send a name. `start_server` takes a `socks4a://` listen URL in `listen_urls` like any other, so one server holds the origin, `http://localhost:0` with its file from `files`, and the SOCKS4a server, `socks4a://127.0.0.1:0`. `bound_urls` gives each its port.
+
+`transfer`{apos}s `proxy` field takes the scheme. With `socks4a://` the client does not look the name up: it sends the server the port, the marker address `0.0.0.x` that says "no real address; a name follows", and then the name, `localhost`. `get_exchanges` with the SOCKS server's `listen_url` shows it. Its chunks are `base64` until the relay starts, and the program reads the name out of the request chunk, which starts `04 01`; the reply is `00 5A`, request granted. After the reply the server only relays, and the plain HTTP request it carried, `GET /hello.txt`, is in the exchange as text (<<surl-readme>>). That exchange is the agent's proof of where the name was resolved: the proxy was handed a name, so the proxy did the lookup.
+
+With a `socks4://` proxy URL the client resolves the name itself and sends the address. The same `socks4a://` listener serves a `socks4://` client too, and the exchange shows `127.0.0.1` where the first showed `localhost`. The choice between the two is the client's.
+
+A name only the client could know shows the difference. `origin.test` resolves nowhere, so with `socks4a://` the name goes to the proxy, which cannot resolve it and replies `00 5B`, request rejected. `transfer` fails with `exitCode` 97, `curl`{apos}s code for a SOCKS failure, with `(91), request rejected or failed.` (91 is `5B` in decimal), and the answer is a tool error. Nothing was relayed. The exchange still records the name the proxy was asked for, `origin.test`. Pick `socks4a://` when the proxy, not the client, can see the names (<<curl-readme>>).
+
+`-x`, `-s`, `-S` and `--max-time` are the console options behind `proxy`, the silent progress meter, the kept error line and `timeoutSeconds`.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<socks4a-let-the-proxy-resolve-the-name>> for the same task on the console.
+* <<socks4a-let-the-proxy-resolve-the-name-in-csharp>> for the same task from a C# test.
+* <<socks4-reach-a-server-through-a-socks4-proxy-from-an-agent>> for SOCKS4 with an address.
+* <<surl-readme>>, <<curl-readme>>.

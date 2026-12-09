@@ -1,0 +1,42 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[abfss-use-a-data-lake-over-tls]]
+=== Using an Azure Data Lake over abfss://
+
+==== Problem
+
+Your job addresses its storage with `abfss://` Uniform Resource Locators (URLs), as it does in production. You want a local Azure Data Lake Storage Gen2 account that speaks Transport Layer Security (TLS) with a certificate of your own, a file written into it and the file read back.
+
+==== Solution
+
+Make a certificate, give `surl` a folder, a Bearer token and permission to take uploads on an `abfss` listen URL, and write the file with `curl -T`, reading it with a second URL:
+
+include::.generated/solution.adoc[]
+
+The other two servers in the checked claims, one without `--allow-uploads` and one without `--list-directories`, are there to show the refusals. Stop each with kbd:[Ctrl+C].
+
+==== Discussion
+
+Azure Data Lake Storage Gen2 keeps files and folders in a hierarchical namespace, inside a file system, inside a storage account, and its Representational State Transfer (REST) application programming interface (API) speaks Hypertext Transfer Protocol (HTTP) (<<azure-datalake-api>>). `surl` on an `abfss` listen URL is one of its extended servers, judged by that API and not by upstream curl, which has no `abfss` scheme (<<surl-readme>>, <<curl-protocols>>). `--directory store` is its store: each top-level folder is a file system and the path under it the path in the Data Lake, so `store/data/reports/note.txt` is `reports/note.txt` in the file system `data`. `surl` never makes a file system: a name with no folder is answered `404 FilesystemNotFound`, so the folder `store/data` has to exist before the first write, and here the fixture `hello.txt` makes it.
+
+In `curl`, the file system comes before an `@`: `abfss://data@127.0.0.1:8080/reports/note.txt`. A URL with no file system there is refused by `curl` itself, exit `3`, before any request. `-T note.txt` writes the local file to the path, and a URL with no `-T` of its own reads it to standard output, so one command writes the file and reads it back. A second write to the same path replaces the file; it does not add to it. A file `surl` was already serving is a path in the Data Lake like any other, and a URL ending in a slash lists the paths under it when `surl` was started with `--list-directories`, each written from the file system's root. Without that option the listing is answered `403 AuthorizationPermissionMismatch`.
+
+`curl` sends only a whole-file read, or a write with `-T`, to `abfss`. `-X DELETE` and `-r` each stop it before any request, exit `4`.
+
+The Solution logs in with a Bearer token, as an Entra ID access token is sent, so no account key goes into a script (<<rfc6750>>). `--user :t0ken-abc` is an account with an empty user name, whose password `surl` reads as a Bearer token, and `--oauth2-bearer t0ken-abc` makes `curl` send `Authorization: Bearer t0ken-abc`. The other way in is the account key: `-u lake:c2VjcmV0` makes `curl` sign each request with Shared Key, the key in base64 as Azure gives it, and `--user lake:c2VjcmV0` is the account `surl` holds. A request with no token is `401 NoAuthenticationInformation` and one with a token `surl` does not hold is `401 InvalidAuthenticationInfo`; a path with no file is `404 PathNotFound`. For every error status `curl` writes nothing to standard output, names the Azure error on standard error, and exits `22`.
+
+The token is a password by another name, so it travels only inside TLS (<<rfc8446>>), and `surl`{apos}s `abfss` listener is TLS from the first byte. Started with no certificate, it exits `58` and says it needs one. The `openssl` line makes a certificate for `127.0.0.1` and its key; `--cert server.pem` and `--key server.key` serve them, and `--cacert server.pem` makes `curl` trust that certificate, which no authority signed.
+
+`--allow-uploads` lets a request with the token write. Without it, the `readonly` server refuses a write with `403` and still serves a read. Writing and listing are each off until asked for: `--allow-uploads` loosens the first and `--list-directories` the second.
+
+In the checked claims, `-s` silences `curl`{apos}s progress meter and messages, and `-S` puts the error message back.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<az-put-and-get-a-blob>> for Azure Blob Storage on the same account store.
+* <<s3-put-and-get-an-object>> for Amazon S3.
+* <<surl-readme>>, <<curl-protocols>>, <<azure-datalake-api>>, <<rfc6750>>, <<rfc8446>>.

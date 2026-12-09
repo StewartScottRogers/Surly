@@ -1,0 +1,38 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[gophers-serve-a-gopher-menu-over-tls]]
+=== Serving a Gopher Menu over TLS
+
+==== Problem
+
+You test a Gopher client that supports `gophers://`, and you want a menu and a text file served over Transport Layer Security (TLS) with a certificate you made, and `curl` to check them.
+
+==== Solution
+
+Make a certificate for `127.0.0.1`, serve a directory over `gophers://` with it and with directory listings on, and fetch the menu with `curl`, trusting only that certificate:
+
+include::.generated/solution.adoc[]
+
+Stop `surl` with kbd:[Ctrl+C].
+
+==== Discussion
+
+`gophers://` is Gopher (<<rfc1436>>) inside a TLS connection (<<rfc8446>>): the client connects, completes the handshake, and then sends its one-line selector and reads the menu or file as it would over plain Transmission Control Protocol. Nothing about the menu changes. The menu line for `hello.txt` is a type `0` item that still carries the selector, host and port to connect to.
+
+`--cert` and `--key` give `surl` the certificate and its private key. The `openssl` command at the head of the Solution makes both: a certificate for the address `127.0.0.1`, signed by its own key and good for thirty days. `--directory site` serves the folder `site`, and `--list-directories` makes the empty selector answer with a menu of it, which is the menu the Solution fetches.
+
+`curl --cacert server.pem` tells `curl` to trust that one certificate and nothing else, which is what makes the check mean something (<<rfc5280>>). The `-s` only silences the progress meter; the refusals below add `-S` so `curl` still prints its error line. A character after the first slash of the URL is the item type and is not sent: `gophers://127.0.0.1:PORT/0/hello.txt` sends the selector `/hello.txt` and prints the file.
+
+`curl` refuses a certificate it does not trust. Without `--cacert` it exits `60`, because a certificate signed by its own key is not signed by any authority it knows, and it prints nothing from the server. It exits `60` again when the name in the URL is not one the certificate holds: this certificate names the address `127.0.0.1` only, so `localhost` is refused even though it reaches the same listener. `-k` skips the check and the fetch works, which is why a test of a certificate never uses it.
+
+`surl` refuses to start a `gophers://` listener with no certificate: give `--cert` and `--key`, or `--self-signed` for a throwaway one. It exits `58` and says so; it is refused because a TLS listener with no certificate cannot complete a handshake.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<gopher-fetch-a-menu>> for the same menu without encryption.
+* <<https-serve-with-your-own-certificate>> for the same certificate over Hypertext Transfer Protocol.
+* <<surl-readme>>, <<curl-readme>>, <<rfc1436>>, <<rfc8446>>, <<rfc5280>>.

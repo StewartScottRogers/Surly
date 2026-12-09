@@ -1,0 +1,36 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[socks4a-let-the-proxy-resolve-the-name]]
+=== Letting a SOCKS4a Proxy Resolve the Host Name
+
+==== Problem
+
+Your client must not look up host names itself. You want `surl` as a SOCKS4a proxy that resolves them, and to see that `curl` sends the name, not an address.
+
+==== Solution
+
+Start one `surl` that is the origin, on `localhost`, and a SOCKS4a server beside it that logs to `socks.log`; then fetch from the origin by name through the proxy:
+
+include::.generated/solution.adoc[]
+
+Stop `surl` with kbd:[Ctrl+C].
+
+==== Discussion
+
+SOCKS is a proxy protocol below the Hypertext Transfer Protocol (HTTP): the client asks the server to open a connection to a host and port, and from then on the server relays bytes both ways without reading them. SOCKS4 can name the destination only as an Internet Protocol (IP) version 4 address. SOCKS4a is the extension that lets it send a host name instead. A `socks4a://` listen URL, given like any other, makes that listener a SOCKS4a server; beside it `http://localhost:8080/` stays an ordinary origin serving `--directory site`. `-v` logs every event and `--log-file socks.log` sends the log to a file the checks read with `grep`.
+
+`-x` with a `socks4a://` proxy URL makes `curl` hand the server the name in the URL. The request is a few bytes: the version `04`, the command `01` (connect), the port, then the address `0.0.0.1`, a marker that says "no real address; a name follows", and after it the name `localhost` ending in a zero byte. The server's log shows those bytes, then `Connected to localhost:<port>; answered 5A`, where `5A` is the SOCKS4 answer for request granted.
+
+With `socks4://` `curl` resolves the name first and sends only an address. The difference shows with a name only the client knows: `--resolve origin.test:<port>:127.0.0.1` teaches `curl` that name, so `socks4://` reaches the origin, and the log says `Connected to 127.0.0.1`. With `socks4a://` the name `origin.test` goes to the server, which cannot resolve it. It answers `5B`, request rejected, and logs `HostNotFound` beside the name; `curl` exits 97, its code for a SOCKS failure, and says `(91), request rejected or failed`, where 91 is `5B` in decimal. Pick `socks4a://` when the proxy, not the client, can see the names, as on a network reached only through it. (The `a` is the client's choice: the one `socks4a://` listener here served both the `socks4a://` and the `socks4://` request.)
+
+The server connects only to loopback origins, so the name has to resolve to one (<<surl-readme>>). The relayed request is plain HTTP between `curl` and the origin; SOCKS only carried it. `-s` and `-S` in the checks silence the progress meter and keep the error line, and `--max-time` bounds the case that waits on a refusal.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<socks4-reach-a-server-through-a-socks4-proxy>> for SOCKS4 with an address.
+* <<socks5-relay-through-a-socks-proxy>> for SOCKS5, which can also carry a name.
+* <<surl-readme>>, <<curl-manual>>.

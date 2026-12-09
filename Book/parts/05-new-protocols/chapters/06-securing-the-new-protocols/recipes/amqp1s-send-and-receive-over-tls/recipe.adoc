@@ -1,0 +1,38 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[amqp1s-send-and-receive-over-tls]]
+=== Sending and Receiving AMQP 1.0 Messages over TLS
+
+==== Problem
+
+Your service sends Advanced Message Queuing Protocol (AMQP) 1.0 messages over Transport Layer Security (TLS), as to Azure Service Bus. You want a `surl` broker on `amqp1s://` and `curl` to send a message and receive it.
+
+==== Solution
+
+Make a certificate with `openssl`, start `surl` with one account and an `amqp1s` listener, and send with `curl`, trusting the certificate with `--cacert`. After `--next`, a second transfer receives the message:
+
+include::.generated/solution.adoc[]
+
+Stop `surl` with kbd:[Ctrl+C].
+
+==== Discussion
+
+`curl` logs in over AMQP 1.0 with `-u`, using the Simple Authentication and Security Layer (SASL) mechanism PLAIN, which carries the password unprotected (<<rfc4616>>, <<amqp10>>, <<curl-readme>>). `surl` is surly about that. On plain `amqp1://` with an account it does not offer PLAIN, so `curl` stops before it sends the password and exits `67`. On `amqp1s://` the connection is encrypted before the login, so `surl` offers PLAIN (<<surl-readme>>, <<rfc8446>>).
+
+`--user alice:s3cret` is the one account. `--cert` and `--key` give the `amqp1s` listener its certificate, made by the setup step as a self-signed one valid for `127.0.0.1`. A listener of that scheme without one does not start: `surl` exits `58` and says it needs a certificate. The `--cacert server.pem` option tells `curl` to trust that file; a self-signed certificate is its own authority. Without it `curl` exits `60` on the untrusted certificate and no login is sent. `--next` starts a second transfer with its own options, so the second half repeats `--cacert` and `-u`. `-s` keeps the progress meter out of the output, `-S` keeps the error message in, and `-m 10` bounds each transfer to ten seconds.
+
+The address `orders` is where the message goes: what a transfer with `-d` sends to `orders`, a transfer with no `-d` receives from `orders`. A receive at an address nothing was sent to waits, and `-m` ends the wait with exit `28` and nothing written.
+
+The refusals over TLS are two. A wrong password is answered with SASL outcome code 1 and `curl` exits `67`. No `-u` at all makes `curl` ask for the ANONYMOUS mechanism, which a server with accounts does not offer, and `curl` exits `67` and names it.
+
+Two options loosen those defaults, and both are for a test whose network nobody can watch. `--allow-plaintext-auth` makes `surl` offer PLAIN over plain `amqp1://` too. The `plaintext` server in the claims shows it: the same login sends and receives over `amqp1://`, exit `0`. It does not turn off the check, and a wrong password there is still outcome code 1. The password crosses the network in clear, which is why the default is to refuse. `--allow-anonymous` makes `surl` offer ANONYMOUS although it has an account. The `anonymous` server shows `curl` with no `-u` sending and receiving, exit `0`. Nobody is asked who they are, so `surl` cannot tell one client from another.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<amqps-log-in-over-tls>> for the same two locks on AMQP 0-9-1.
+* <<amqp-bridge-to-amqp-1-0>> for AMQP 1.0 without TLS.
+* <<amqp10>>, <<rfc4616>>, <<rfc8446>>, <<surl-readme>>, <<curl-readme>>.

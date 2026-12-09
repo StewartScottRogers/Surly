@@ -1,0 +1,37 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[wss-send-and-receive-messages-over-tls-from-an-agent]]
+=== Sending and Receiving WebSocket Messages over TLS from an Agent
+
+==== Problem
+
+You want an artificial intelligence (AI) agent to open a `wss://` connection with Model Context Protocol (MCP) tool calls and no shell, send one message to a server of yours on Transport Layer Security (TLS), and report the reply.
+
+==== Solution
+
+The program is the agent{apos}s side: it starts `surl-mcp` and `curl-mcp`, calls `start_server` with a `wss://` listen URL and `--ws-echo` and the certificate named in `arguments`, then sends `message.txt` with `curl-mcp`{apos}s `curl` tool. The `openssl` line makes the certificate and its key:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`wss://` is WebSocket (<<rfc6455>>) inside a TLS connection (<<rfc8446>>). `StdioClientTransport` starts each host by name from `PATH`, and `SURL_MCP_ROOT` and `CURL_MCP_ROOT` confine both to the folder the program runs in, which is where `message.txt`, `server.pem` and `server.key` are. The argument after `--` picks the scenario.
+
+`start_server` starts a server that behaves as `surl` with the same options. `listen_urls` is `wss://127.0.0.1:0`, port 0 for a free one, and `bound_urls` in the structured answer holds the real address. `arguments` takes any other `surl` option in `surl`{apos}s own words, one list item each, so `["--ws-echo", "--cert", "server.pem", "--key", "server.key"]` is the command line `--ws-echo --cert server.pem --key server.key` (<<surl-readme>>). `--ws-echo` makes the server send the message it receives straight back.
+
+The `curl` tool runs `curl` with the `args` list as its command line and answers in text as JavaScript Object Notation (JSON). `-T` sends `message.txt` as one message, `-s` keeps the progress meter off, and `--cacert server.pem` names the one certificate to trust, because the certificate signed itself (<<curl-readme>>). The reply is `standardOutput.content`, `hello surl`.
+
+`curl` does not know the conversation is over: after the echo the connection stays open and `curl` keeps listening. `-m 2` ends the wait after two seconds, and `curl` reports that as `exitCode` `28`, the timeout code. Here `28` is the normal end and the reply is already in `standardOutput`, so an agent should read the content as well as the code.
+
+Without `--cacert` the certificate is not signed by any authority `curl` knows: `exitCode` is `60`, `standardOutput` is empty, so no reply came back. `-k` skips the check and the exchange runs as before, which is why a test of the certificate should not use it (<<https-serve-with-your-own-certificate>>).
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<wss-send-and-receive-messages-over-tls>> for the same task on the console.
+* <<wss-send-and-receive-messages-over-tls-in-csharp>> for the same task from C#.
+* <<https-serve-with-your-own-certificate>> for making and trusting the certificate.
+* <<surl-readme>>, <<curl-readme>>, <<rfc6455>>, <<rfc8446>>.

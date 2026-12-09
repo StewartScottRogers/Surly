@@ -1,0 +1,99 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+schema: 2
+key: amqp1s-send-and-receive-over-tls-in-csharp
+title: Sending and Receiving AMQP 1.0 Messages over TLS in C#
+protocols: [amqp1s, amqp1]
+tier: new-protocols
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, SurlAccount, SurlServerStartException, CurlClient, CurlClientOptions, CurlTlsOptions, CurlTlsPeerOptions, CurlRequest, CurlContent, CurlAuthenticationOptions, CurlResponse, CurlException]
+exit-codes: [0, 1]
+references: [surl-readme, curl-readme, amqp10, rfc4616, rfc8446]
+triplet: amqp1s-send-and-receive-over-tls
+
+setup:
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: Over amqp1s, with the certificate trusted through CertificateAuthorityFile, a login as alice with PLAIN sends hello to the address orders and then receives it, on a server with one account and no loosening option.
+    program: program.cs
+    args: []
+    expect:
+      exit: 0
+      stdout: "received: hello\n"
+
+  - id: plain-refused
+    claim: The same login over plain amqp1 on the same server throws a CurlException, code 67 LoginDenied, because that listener does not offer the SASL PLAIN mechanism, so the password is never sent.
+    program: program.cs
+    args: [plain-refused]
+    expect:
+      exit: 0
+      stdout: "refused: 67 LoginDenied: AMQP 1.0 server does not offer the SASL PLAIN mechanism\n"
+
+  - id: plaintext-allowed
+    claim: A server given AllowPlaintextAuthentication offers PLAIN over plain amqp1, and the same login sends and receives hello.
+    program: program.cs
+    args: [plaintext-allowed]
+    expect:
+      exit: 0
+      stdout: "received: hello\n"
+
+  - id: plaintext-wrong-password
+    claim: With AllowPlaintextAuthentication the password is checked, not just accepted; a wrong one is still SASL outcome code 1, code 67.
+    program: program.cs
+    args: [plaintext-wrong-password]
+    expect:
+      exit: 0
+      stdout: "refused: 67 LoginDenied: AMQP 1.0 SASL authentication failed with outcome code 1\n"
+
+  - id: anonymous-allowed
+    claim: A server given AllowAnonymous offers SASL ANONYMOUS although it has an account, and a request with no Authentication sends and receives hello.
+    program: program.cs
+    args: [anonymous-allowed]
+    expect:
+      exit: 0
+      stdout: "received: hello\n"
+
+  - id: wrong-password
+    claim: A wrong password over amqp1s is refused with SASL outcome code 1 and surfaces as a CurlException with code 67.
+    program: program.cs
+    args: [wrong-password]
+    expect:
+      exit: 0
+      stdout: "refused: 67 LoginDenied: AMQP 1.0 SASL authentication failed with outcome code 1\n"
+
+  - id: no-login
+    claim: A request with no Authentication asks for SASL ANONYMOUS, which a server with accounts does not offer, and the call throws a CurlException with code 67.
+    program: program.cs
+    args: [no-login]
+    expect:
+      exit: 0
+      stdout: "refused: 67 LoginDenied: AMQP 1.0 server does not offer the SASL ANONYMOUS mechanism\n"
+
+  - id: untrusted-certificate
+    claim: A client given no certificate to trust does not trust the self-signed one, and the call throws a CurlException with code 60, PeerFailedVerification, before any login.
+    program: program.cs
+    args: [untrusted-certificate]
+    expect:
+      exit: 0
+      stdout: "refused: 60 PeerFailedVerification\n"
+
+  - id: nothing-waiting
+    claim: A receive at an address nothing was sent to waits until the caller's CancellationToken ends it, and nothing is received.
+    program: program.cs
+    args: [nothing-waiting]
+    expect:
+      exit: 0
+      stdout: "cancelled after 2 seconds, nothing received\n"
+
+  - id: needs-a-certificate
+    claim: A server asked to listen on amqp1s with no CertificateFile and KeyFile does not start; StartAsync throws SurlServerStartException with exit code 58, CertificateProblem, as surl exits, and the program exits 1.
+    program: program.cs
+    args: [needs-a-certificate]
+    expect:
+      exit: 1
+      stdout: "start refused: 58 CertificateProblem\n"

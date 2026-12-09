@@ -1,0 +1,117 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+schema: 2
+key: abfss-use-a-data-lake-over-tls-in-csharp
+title: Using an Azure Data Lake over abfss:// in C#
+protocols: [abfss]
+tier: new-protocols
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, SurlAccount, SurlServerFiles, SurlFileContents, SurlServerStartException, CurlClient, CurlRequest, CurlResponse, CurlContent, CurlAuthenticationOptions, CurlTlsOptions, CurlTlsPeerOptions, CurlException]
+exit-codes: [0]
+references: [surl-readme, curl-readme, azure-datalake-api, rfc6750, rfc8446]
+
+fixtures: {}
+
+# A certificate for 127.0.0.1, good for 30 days, signed by its own key; never committed.
+setup:
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
+
+# No servers: block. The program hosts its own servers through Surl.Api.
+
+cases:
+  - id: solution
+    role: solution
+    claim: With the Bearer token, Curl.Api's put to abfss://data@host/reports/note.txt is answered 200 and a get of the same URL reads the file back; the server's store holds it as data/reports/note.txt.
+    program: program.cs
+    args: []
+    expect:
+      exit: 0
+      stdout-matches: '^put: 200 \[\]\nget: 200 \[uploaded over abfss\]\nstore holds: \[uploaded over abfss\]\n'
+
+  - id: put-replaces
+    claim: A second put to the same path replaces the file; a get reads only the new content.
+    program: program.cs
+    args: []
+    expect:
+      exit: 0
+      stdout-matches: '\nafter replace: 200 \[a newer file\]\n'
+
+  - id: list-a-folder
+    claim: A path ending in a slash lists the paths under it, one to a line, each written from the file system's root, when ListDirectories is on.
+    program: program.cs
+    args: []
+    expect:
+      exit: 0
+      stdout-matches: '\nlisting: 200 \[reports/note\.txt\]\n'
+
+  - id: shared-key
+    claim: A get signed with the account's Shared Key, from UserName and Password, is served like one with the Bearer token.
+    program: program.cs
+    args: []
+    expect:
+      exit: 0
+      stdout-matches: '\nshared key: 200 \[hello from surl\]\n'
+
+  - id: no-token
+    claim: A request with no credentials throws CurlException with code 22, HttpReturnedError, and a message that names 401 NoAuthenticationInformation.
+    program: program.cs
+    args: []
+    expect:
+      exit: 0
+      stdout-matches: '\nno token: CurlException 22 HttpReturnedError: Azure Storage returned error 401: NoAuthenticationInformation'
+
+  - id: wrong-token
+    claim: A token the server does not hold throws CurlException 22 and a message that names 401 InvalidAuthenticationInfo.
+    program: program.cs
+    args: []
+    expect:
+      exit: 0
+      stdout-matches: '\nwrong token: CurlException 22 HttpReturnedError: Azure Storage returned error 401: InvalidAuthenticationInfo'
+
+  - id: missing-path
+    claim: A path with no file throws CurlException 22 and a message that names 404 PathNotFound.
+    program: program.cs
+    args: []
+    expect:
+      exit: 0
+      stdout-matches: '\nmissing path: CurlException 22 HttpReturnedError: Azure Storage returned error 404: PathNotFound'
+
+  - id: missing-file-system
+    claim: A file system with no folder in the store throws CurlException 22 and a message that names 404 FilesystemNotFound.
+    program: program.cs
+    args: []
+    expect:
+      exit: 0
+      stdout-matches: '\nmissing file system: CurlException 22 HttpReturnedError: Azure Storage returned error 404: FilesystemNotFound'
+
+  - id: uploads-off
+    claim: On a server without AllowUploads, a put with the token throws CurlException 22 and a message that names 403.
+    program: program.cs
+    args: []
+    expect:
+      exit: 0
+      stdout-matches: '\nread only put: CurlException 22 HttpReturnedError: Azure Storage returned error 403'
+
+  - id: uploads-off-reads
+    claim: On a server without AllowUploads, a get with the token is still served, status 200.
+    program: program.cs
+    args: []
+    expect:
+      exit: 0
+      stdout-matches: '\nread only get: 200 \[hello from surl\]\n'
+
+  - id: listing-off
+    claim: On a server without ListDirectories, a listing throws CurlException 22 and a message that names 403 AuthorizationPermissionMismatch.
+    program: program.cs
+    args: []
+    expect:
+      exit: 0
+      stdout-matches: '\nlisting off: CurlException 22 HttpReturnedError: Azure Storage returned error 403: AuthorizationPermissionMismatch'
+
+  - id: needs-a-certificate
+    claim: A start with an abfss listen URL and no certificate throws SurlServerStartException with exit code 58, whose first line says it needs a certificate.
+    program: program.cs
+    args: []
+    expect:
+      exit: 0
+      stdout-matches: '\nno certificate: SurlServerStartException 58: \(58\) abfss://127\.0\.0\.1:0/ needs a certificate'

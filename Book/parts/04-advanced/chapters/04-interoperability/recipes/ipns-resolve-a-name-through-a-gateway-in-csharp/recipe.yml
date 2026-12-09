@@ -1,0 +1,31 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# The recipe's executable specification. Edit this, never the generated files.
+schema: 2
+key: ipns-resolve-a-name-through-a-gateway-in-csharp
+title: Fetching an ipns:// Name through a Gateway in C#
+protocols: [ipns]
+tier: advanced
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, CurlClient, CurlRequest, CurlResponse, CurlException]
+exit-codes: [0]
+references: [surl-readme, curl-readme]
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: Curl.Api refuses the ipns:// address with UnsupportedProtocol, and building the gateway address by hand gets the first edition from one Surl.Api gateway and the second edition from another, both with status 200.
+    program: program.cs
+    args: ["k51name"]
+    expect:
+      exit: 0
+      stdout: "refused: UnsupportedProtocol: Protocol \"ipns\" not supported\nfirst: 200 first edition\nsecond: 200 second edition\n"
+
+  - id: unknown-name
+    claim: A name the gateway does not hold is a 404 response, not an exception, so the program has to look at the status.
+    program: program.cs
+    args: ["k51other"]
+    expect:
+      exit: 0
+      stdout-matches: "(?s)refused: UnsupportedProtocol.*first: 404 .*second: 404 "

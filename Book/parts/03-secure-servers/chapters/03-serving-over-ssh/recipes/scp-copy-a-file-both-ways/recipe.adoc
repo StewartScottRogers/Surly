@@ -1,0 +1,36 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[scp-copy-a-file-both-ways]]
+=== Copying a File Both Ways with SCP
+
+==== Problem
+
+Your deployment script copies files with Secure Copy (SCP), and you want a `surl` Secure Shell server to receive an upload and give it back, so the script can be tested on one machine.
+
+==== Solution
+
+Serve a directory with uploads on, then upload with `curl -T`:
+
+include::.generated/solution.adoc[]
+
+Download it again with `curl -o got.txt scp://...`, as the claims below show. Stop `surl` with kbd:[Ctrl+C].
+
+==== Discussion
+
+SCP copies whole files inside a Secure Shell (SSH) connection (<<rfc4251>>). `curl` takes the direction from its options: `-T deploy.txt` uploads the local file to the path the Uniform Resource Locator (URL) names, and a plain `scp://` URL downloads, to standard output or to the name `-o` gives (<<curl-readme>>). The server is the same listener for both.
+
+Uploading is off by default. `--allow-uploads` turns it on (<<surl-readme>>); without it the upload is refused and `curl` exits `25`, upload failed. Downloads work either way. It is off because anyone who can log in could otherwise write into everything `surl` serves.
+
+A wrong password is refused at login and `curl` exits `67`, login denied.
+
+The rest is the usual SSH setup. `--throwaway-hostkey` makes a host key at start, for tests only, and `-k` skips checking it; see <<scp-pin-the-host-key>> for checking it properly. `--user alice:s3cret` adds the account and `-u alice:s3cret` logs in as it. `--directory site` serves the files under `site` and takes the uploads. In the claims, `-s` hides the progress meter and `-S` still shows an error.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<scp-pin-the-host-key>> for pinning the host key instead of `-k`.
+* <<sftp-upload-and-rename>> for uploads and renames over the SSH File Transfer Protocol (SFTP).
+* <<surl-readme>>, <<curl-readme>>, <<rfc4251>>.

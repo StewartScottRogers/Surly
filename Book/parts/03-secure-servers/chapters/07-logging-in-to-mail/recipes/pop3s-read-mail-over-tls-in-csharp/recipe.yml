@@ -1,0 +1,53 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+# key MUST equal the folder name and never changes once published.
+schema: 2
+key: pop3s-read-mail-over-tls-in-csharp
+title: Reading Mail over POP3S in C#
+protocols: [pop3s]
+tier: secure-servers
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, CurlClient, CurlClientOptions, CurlTlsOptions, CurlTlsPeerOptions, CurlRequest, CurlAuthenticationOptions, CurlResponse, CurlException]
+exit-codes: [0, 60, 67]
+references: [surl-readme, curl-readme, rfc1939, rfc8314, rfc8446, rfc5280]
+
+fixtures: {}
+
+# The certificate and its key are made here, never committed: a certificate for 127.0.0.1, good for
+# 30 days, signed by its own key.
+setup:
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
+
+cases:
+  - id: solution
+    role: solution
+    claim: "With the certificate named as the one to trust, Curl.Api logs in over pop3s://, lists the maildrop as one message and its size in bytes, and fetches that message, which begins with the From line it was delivered with."
+    program: program.cs
+    args: ["trusted"]
+    expect:
+      exit: 0
+      stdout-matches: 'maildrop: 1 \d+\nmessage 1 first line: From: app@example\.com\nmessage 1 subject: Subject: Hello\n'
+
+  - id: untrusted
+    claim: "With no certificate named, a certificate signed by its own key is refused before the password is sent: SendAsync throws CurlException with code 60 and nothing is listed."
+    program: program.cs
+    args: ["untrusted"]
+    expect:
+      exit: 60
+      stdout: "refused: curl code 60 PeerFailedVerification\n"
+
+  - id: wrong-name
+    claim: "Trusted but reached as localhost, a name the certificate does not hold, the certificate is refused too, code 60."
+    program: program.cs
+    args: ["wrong-name"]
+    expect:
+      exit: 60
+      stdout: "refused: curl code 60 PeerFailedVerification\n"
+
+  - id: wrong-password
+    claim: "A wrong password is refused once TLS is up: CurlException with code 67."
+    program: program.cs
+    args: ["wrong-password"]
+    expect:
+      exit: 67
+      stdout-matches: '\Arefused: curl code 67 \w+\n\Z'

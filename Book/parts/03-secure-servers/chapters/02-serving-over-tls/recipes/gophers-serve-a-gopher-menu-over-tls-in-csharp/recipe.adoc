@@ -1,0 +1,36 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[gophers-serve-a-gopher-menu-over-tls-in-csharp]]
+=== Serving a Gopher Menu over TLS in C#
+
+==== Problem
+
+Your C# test starts a `gophers://` server, a Gopher menu inside Transport Layer Security (TLS), and you want it to check that a menu item arrives only when the certificate verifies.
+
+==== Solution
+
+The program starts `SurlServer` in process with a certificate and a directory listing, then fetches the menu with a `CurlClient` that trusts that one certificate. The certificate and key come from the `openssl` line, run first:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`SurlServerOptions` is `surl`{apos}s command line as an object. `ListenUrls` holds `gophers://127.0.0.1:0`, port `0` for a free one that `server.BoundUrl` reports. `CertificateFile` and `KeyFile` are `--cert` and `--key`. `Files` holds `hello.txt` in memory, and `ListDirectories` is `--list-directories`, which makes the empty selector answer with a menu. `await using` stops the server when the program ends.
+
+`gophers://` is Gopher (<<rfc1436>>) inside a TLS connection (<<rfc8446>>), so the menu is the one plain Gopher sends: a type `0` line for `hello.txt` with its selector, host and port. The port changes on every run, so the program prints the line with it replaced by `PORT`.
+
+The client is a `CurlClient`. `CurlClientOptions.Tls` is a `CurlTlsOptions`, and the settings for the server being reached sit in its `Origin`, a `CurlTlsPeerOptions`. `CertificateAuthorityFile` is `curl --cacert`, naming the certificate to trust, which is what makes the check mean something (<<rfc5280>>). A `CurlRequest` is the `GET` of `gophers://127.0.0.1:PORT/`, and the `CurlResponse` it returns holds the menu in its `Body`. The menu arrives in the Solution because the certificate verifies.
+
+A certificate that does not verify returns no menu: `SendAsync` throws `CurlException`, and its `Code` is `PeerFailedVerification`, number 60, the code `curl` exits with (<<curl-readme>>). This happens twice. With no `CertificateAuthorityFile`, a certificate signed by its own key is not signed by any authority the client knows. And with the certificate trusted but the URL naming `localhost`, the refusal is the same, because the certificate names only the address `127.0.0.1`. The program prints the code and returns `60`.
+
+`VerifyPeer = false` is `curl -k`. The menu then arrives from the untrusted certificate, which is why a test of a certificate should not use it: here it passed with a certificate no authority signed, so it would not tell a good certificate from a bad one.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<gophers-serve-a-gopher-menu-over-tls>> for the same task on the console.
+* <<gopher-walk-menus-into-subfolders-in-csharp>> for walking Gopher menus without encryption.
+* <<surl-readme>>, <<curl-readme>>, <<rfc1436>>, <<rfc8446>>, <<rfc5280>>.

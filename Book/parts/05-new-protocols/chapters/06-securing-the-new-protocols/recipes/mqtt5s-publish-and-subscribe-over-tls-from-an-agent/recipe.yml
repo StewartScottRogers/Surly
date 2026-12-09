@@ -1,0 +1,72 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008).
+# Each case runs program.cs, a C# program on the official MCP SDK that starts both hosts from PATH.
+schema: 2
+key: mqtt5s-publish-and-subscribe-over-tls-from-an-agent
+title: Publishing and Subscribing with MQTT 5 over TLS from an Agent
+protocols: [mqtt5s]
+tier: new-protocols
+surface: mcp
+mcp-tools: [start_server, curl, wait_for_event]
+curl-options: [--cacert, -d, -sS, -m]
+exit-codes: [0, 1]
+references: [surl-readme, curl-readme, mqtt5, mcp-spec, rfc8446]
+triplet: mqtt5s-publish-and-subscribe-over-tls
+
+setup:
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: Over mqtt5s, with --cacert, the curl tool publishes 71 to devices/boiler/temp and subscribes to the same topic and receives 71, curl exit 0 each time, on a broker that has a certificate.
+    program: program.cs
+    args: [publish-and-subscribe]
+    timeout: 90
+    expect:
+      exit: 0
+      stdout: "curl publish exit 0\ncurl subscribe exit 0: received [71]\ntool error: no\n"
+
+  - id: later-subscriber
+    claim: Under --topic "devices/#;retain" the message stays on the topic; a second subscriber over TLS, connecting after the first, receives it too.
+    program: program.cs
+    args: [later-subscriber]
+    timeout: 90
+    expect:
+      exit: 0
+      stdout: "curl publish exit 0\ncurl subscribe exit 0: received [71]\ncurl subscribe exit 0: received [71]\ntool error: no\n"
+
+  - id: untrusted-certificate
+    claim: Without --cacert curl does not trust the self-signed certificate, receives nothing and exits 60.
+    program: program.cs
+    args: [untrusted-certificate]
+    expect:
+      exit: 1
+      stdout: "curl subscribe exit 60\ntool error: yes\n"
+
+  - id: wrong-name
+    claim: The certificate names 127.0.0.1 and nothing else, so a subscribe to localhost is refused even with --cacert, curl exit 60.
+    program: program.cs
+    args: [wrong-name]
+    expect:
+      exit: 1
+      stdout: "curl subscribe exit 60\ntool error: yes\n"
+
+  - id: plain-client
+    claim: A subscribe over plain mqtt5 to the TLS port gets nothing curl can read and exits 56.
+    program: program.cs
+    args: [plain-client]
+    timeout: 60
+    expect:
+      exit: 1
+      stdout: "curl subscribe exit 56\ntool error: yes\n"
+
+  - id: needs-a-certificate
+    claim: start_server with an mqtt5s listener and no --cert is a tool error carrying surl's exit code 58, CertificateProblem.
+    program: program.cs
+    args: [needs-a-certificate]
+    expect:
+      exit: 1
+      stdout: "exit_code: 58 (CertificateProblem)\ntool error: yes\n"

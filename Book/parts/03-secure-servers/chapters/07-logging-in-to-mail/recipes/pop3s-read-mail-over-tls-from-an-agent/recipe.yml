@@ -1,0 +1,56 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008).
+# Each case runs program.cs, a C# program on the official MCP SDK that starts both hosts from PATH.
+schema: 2
+key: pop3s-read-mail-over-tls-from-an-agent
+title: Reading Mail over POP3S from an Agent
+protocols: [pop3s, smtp]
+tier: secure-servers
+surface: mcp
+mcp-tools: [start_server, get_events, curl]
+curl-options: [--cacert, --crlf, -u, --mail-from, --mail-rcpt, -T, -s]
+exit-codes: [0, 60, 67]
+references: [surl-readme, curl-readme, rfc1939, rfc8314, rfc8446, rfc5280]
+
+fixtures:
+  hi.eml: "From: app@example.com\r\nTo: ann@example.com\r\nSubject: Hello\r\n\r\nA test message.\r\n"
+
+# The certificate and its key are made here, never committed: a certificate for 127.0.0.1, good for
+# 30 days, signed by its own key.
+setup:
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
+
+cases:
+  - id: solution
+    role: solution
+    claim: "An agent starts pop3s and smtp listeners with start_server and --cert and --key, delivers a message over smtp with the curl tool, then lists the maildrop and fetches the message over pop3s, trusting server.pem with --cacert; every curl exit is 0."
+    program: program.cs
+    args: ["trusted"]
+    expect:
+      exit: 0
+      stdout-matches: "\\Adelivered:\\ exit\\ 0\\nmaildrop:\\ exit\\ 0,\\ 1\\ \\d+\\nmessage\\ 1:\\ exit\\ 0,\\ Subject:\\ Hello\\n"
+
+  - id: login-judged-after-tls
+    claim: "get_events shows the login over pop3s judged and accepted for ann, by the mechanism curl chose, CRAM-MD5, which TLS carried."
+    program: program.cs
+    args: ["trusted"]
+    expect:
+      exit: 0
+      stdout-matches: "login_judged:\\ CRAM\\-MD5\\ ann@example\\.com\\ is_accepted\\ true\\n"
+
+  - id: untrusted
+    claim: "Without --cacert the curl tool exits 60 on a certificate signed by its own key, and get_events holds no login judged: the password was never sent."
+    program: program.cs
+    args: ["untrusted"]
+    expect:
+      exit: 0
+      stdout: "delivered: exit 0\nuntrusted: exit 60\nlogins judged: 0\n"
+
+  - id: wrong-password
+    claim: "A wrong password is refused once TLS is up: the curl tool exits 67, and get_events shows the login judged, not accepted."
+    program: program.cs
+    args: ["wrong-password"]
+    expect:
+      exit: 0
+      stdout-matches: "\\Adelivered:\\ exit\\ 0\\nwrong\\ password:\\ exit\\ 67\\nlogin_judged:\\ CRAM\\-MD5\\ ann@example\\.com\\ is_accepted\\ false\\n"
+

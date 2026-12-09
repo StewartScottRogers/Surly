@@ -1,0 +1,40 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[abfss-use-a-data-lake-over-tls-in-csharp]]
+=== Using an Azure Data Lake over abfss:// in C#
+
+==== Problem
+
+Your job addresses its storage with `abfss://` Uniform Resource Locators (URLs), and your test, in C#, needs a local Azure Data Lake Storage Gen2 account over Transport Layer Security (TLS) that takes a file and gives it back. You want it from your own .NET code, not a shell.
+
+==== Solution
+
+Start two Surl.Api servers on an `abfss` listen URL, one that takes uploads and lists and one that is read only, write a file with Curl.Api and read it back:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+Azure Data Lake Storage Gen2 keeps files and folders in a hierarchical namespace, inside a file system, inside a storage account, and its Representational State Transfer (REST) application programming interface (API) speaks Hypertext Transfer Protocol (HTTP) (<<azure-datalake-api>>). The recipe <<abfss-use-a-data-lake-over-tls>> does the same with the two programs on a console; this one does it in one C# process.
+
+`SurlServerOptions` is `surl`{apos}s command line as properties, and `SurlServer.StartAsync` starts what it describes. `ListenUrls` holds `abfss://127.0.0.1:0`, where port `0` takes a free port. `CertificateFile` and `KeyFile` are `--cert` and `--key`: the `abfss` listener is TLS from the first byte (<<rfc8446>>), so it needs a certificate, which the `openssl` line makes. `Files` is the content in memory, with no `--directory`: each top-level folder is a file system and the path under it the path in the Data Lake, so `data/hello.txt` is `hello.txt` in the file system `data`, and `data/reports/note.txt` is `reports/note.txt`. `AllowUploads` is `--allow-uploads` and `ListDirectories` is `--list-directories`; each is off until asked for (<<surl-readme>>). `Accounts` holds two `SurlAccount` values, the pairs `--user lake:c2VjcmV0` and `--user :t0ken-abc` make: the account and its base64 key, and an empty name whose password `surl` reads as a Bearer token (<<rfc6750>>).
+
+`CurlClient.Create()` makes the client and `SendAsync` sends one `CurlRequest` (<<curl-readme>>). In the URL the file system comes before an `@`: `abfss://data@127.0.0.1:<port>/reports/note.txt`. The program takes the port from `BoundUrls[0]`. `Authentication`, a `CurlAuthenticationOptions`, holds the credentials: `XOAuth2Bearer` is `--oauth2-bearer`, and `UserName` with `Password` is `-u`, which signs the request with the account key as Shared Key. `Tls`, a `CurlTlsOptions` whose `Origin` is a `CurlTlsPeerOptions`, holds the certificate as `CertificateAuthorityBlob`, which is `--cacert`, so the client trusts a certificate no authority signed. The `CurlResponse` has the `StatusCode` and a `Body` stream.
+
+A put is a `CurlRequest` with `HttpMethod.Put` and a `CurlContent` as its `Body`, the length given with the stream. The put is answered `200`, and the file is in the store: `server.Files`, a `SurlServerFiles`, reads the store back: `ReadAsync` returns a `SurlFileContents` whose `Bytes` hold what the put wrote, and the program prints it. A get of the same path reads it back. A second put to the same path replaces the file; it does not add to it. A path that ends in a slash lists the paths under it, one to a line, each written from the file system{apos}s root.
+
+A refusal is not a response. Where `curl` exits `22`, `SendAsync` throws `CurlException`, whose `Code` is `HttpReturnedError`, the number `22`, and whose `Message` names the Azure error; the program prints the first line of it. A request with no credentials is `401 NoAuthenticationInformation`, and a token the server does not hold is `401 InvalidAuthenticationInfo`. A path with no file is `404 PathNotFound`. A file system with no folder is `404 FilesystemNotFound`: the program makes the file system `data` by keeping a file under it, and `nowhere` has none. On the read-only server a put is a `403` and a get is still served, and with `ListDirectories` off a listing is `403 AuthorizationPermissionMismatch`: writing and listing are each off until asked for.
+
+A listener with no certificate does not start. `SurlServer.StartAsync` throws `SurlServerStartException`, whose `ExitCode` is `58`, the exit code `surl` itself gives, and whose first line in `Lines` says the listen URL needs a certificate.
+
+The program prints one line for each, and the claims below read what it printed. The servers run in the program{apos}s own process; it disposes them with `await using`.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<abfss-use-a-data-lake-over-tls>> for the same task on the console.
+* <<az-list-a-container-in-csharp>> for Azure Blob Storage in C#.
+* <<surl-readme>>, <<curl-readme>>, <<azure-datalake-api>>, <<rfc6750>>, <<rfc8446>>.

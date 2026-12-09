@@ -1,0 +1,34 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[gophers-serve-a-gopher-menu-over-tls-from-an-agent]]
+=== Serving a Gopher Menu over TLS from an Agent
+
+==== Problem
+
+You want an artificial intelligence (AI) agent to stand up a `gophers://` server with Model Context Protocol (MCP) tool calls and no shell, and to fetch its menu over Transport Layer Security (TLS), trusting only a certificate you made.
+
+==== Solution
+
+The program is the agent{apos}s side: it starts `surl-mcp` and `curl-mcp`, calls `start_server` with a `gophers://` listen URL and the certificate named in `arguments`, then fetches the menu with `curl-mcp`{apos}s `transfer` tool. The `openssl` line makes the certificate and its key:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`gophers://` is Gopher (<<rfc1436>>) inside a TLS connection (<<rfc8446>>). `StdioClientTransport` starts each host by name from `PATH`, and `SURL_MCP_ROOT` and `CURL_MCP_ROOT` confine both to the folder the program runs in, which is where `server.pem` and `server.key` are. The argument after `--` picks the scenario.
+
+`start_server` starts a server that behaves as `surl` with the same options. `listen_urls` is `gophers://127.0.0.1:0`, port 0 for a free one, and `bound_urls` in the structured answer holds the real address. The certificate options have no arguments of their own: `arguments` takes any other `surl` option in `surl`{apos}s own words, one list item each, so `["--cert", "server.pem", "--key", "server.key", "--list-directories"]` is the command line `--cert server.pem --key server.key --list-directories` (<<surl-readme>>). `--list-directories` makes the empty selector answer with a menu, and `files` puts `hello.txt` in the server in memory, so the menu holds one type `0` line for it, with its selector, host and port, then a line holding a dot. The port changes on every run, so the program prints the menu with it replaced by `PORT`.
+
+`curl-mcp`{apos}s `transfer` tool fetches the menu. Its `caFile` is `curl --cacert`: it names `server.pem` as the one certificate to trust, because the certificate signed itself (<<curl-readme>>, <<rfc5280>>). The answer is text holding JavaScript Object Notation (JSON); the program reads `body.content`.
+
+`transfer` refuses a certificate it does not trust. With no `caFile` the certificate signed by its own key is not signed by any authority `curl` knows, and the call is a tool error with no menu. It is refused again when the name in the URL is not one the certificate holds: this certificate names the address `127.0.0.1` only, so `localhost` is refused even though it reaches the same listener. `insecure` is `curl -k`: it skips the check and the menu arrives, which is why a test of a certificate must not set it.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<gophers-serve-a-gopher-menu-over-tls>> for the same task on the console.
+* <<gophers-serve-a-gopher-menu-over-tls-in-csharp>> for the same task from C#.
+* <<surl-readme>>, <<curl-readme>>, <<rfc1436>>, <<rfc8446>>, <<rfc5280>>.

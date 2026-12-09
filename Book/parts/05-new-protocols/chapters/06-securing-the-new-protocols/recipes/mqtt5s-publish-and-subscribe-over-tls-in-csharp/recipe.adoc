@@ -1,0 +1,35 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[mqtt5s-publish-and-subscribe-over-tls-in-csharp]]
+=== Publishing and Subscribing with MQTT 5 over TLS in C#
+
+==== Problem
+
+Your C# test must publish a Message Queuing Telemetry Transport (MQTT) 5 message over Transport Layer Security (TLS) and check that a subscriber receives it, with a broker you start in the test and a certificate you made yourself.
+
+==== Solution
+
+The program hosts a broker on `mqtt5s://` with `Surl.Api`, publishes a message with `Curl.Api`, and subscribes to the same topic. The `openssl` line, run first, makes the certificate and key:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`SurlServerOptions` takes the choices of the `surl` command line. `ListenUrls` holds `mqtt5s://127.0.0.1:0`; port 0 takes a free port and `BoundUrl` is the real address. `CertificateFile` and `KeyFile` are `--cert` and `--key`, the certificate the broker presents (<<surl-readme>>). `AllowAnonymous` is `--allow-anonymous`, so no login is needed. `Topics` is `--topic`: `devices/#;retain` keeps every message published under `devices/`, so a subscriber that connects later still receives it. `AdditionalArguments` carries `--mqtt5-disconnect-after-retained`, which ends a subscription once the kept messages are sent. The solution relies on it: the program reads the response to its end and prints, and it does.
+
+The client is a `CurlClient`. Its `CurlClientOptions` has a `Tls` property, a `CurlTlsOptions`, and the settings for the broker itself are in its `Origin`, a `CurlTlsPeerOptions`: `CertificateAuthorityFile` is `--cacert` and `VerifyPeer` is the check that `-k` turns off (<<curl-readme>>). A `CurlRequest` with the method `POST` and a `CurlContent` body publishes the payload to the topic in the path; a `GET` subscribes, and the `CurlResponse` body is the payload of each message, with nothing around it. The same `CurlClient` does both over `mqtt5s://` (<<curl-protocols>>), so the test needs no second protocol for the publish.
+
+`mqtt5s://` is MQTT 5 (<<mqtt5>>) wrapped in TLS from the first byte (<<rfc8446>>), as `https://` wraps HTTP. The certificate is where this goes wrong, and each failure is an exception, not a response: `SendAsync` throws `CurlException`, whose `Code` is the curl error. The certificate made here signs itself. With no `CertificateAuthorityFile` the client does not trust it and the publish throws code `60`, `PeerFailedVerification`. Setting `VerifyPeer` to false makes the same publish and subscribe work, which proves the check was the only obstacle; it also removes the protection TLS exists to give, so keep it out of anything real. The check compares names too: the certificate names `127.0.0.1` and nothing else, so reaching the same broker as `localhost` is code `60` even with the certificate trusted. A client that speaks plain `mqtt5://` to the TLS port gets nothing it can read, and the exception is code `56`, `RecvError`.
+
+The test checks the publish with a subscriber: the subscribe returning the payload is the proof that the broker took it.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<mqtt5s-publish-and-subscribe-over-tls>> for the same task on the console.
+* <<mqtt5s-publish-and-subscribe-over-tls-from-an-agent>> for the same task from an agent.
+* <<mqtt5-subscribe-over-websocket-in-csharp>> for MQTT in C# with a second listener.
+* <<surl-readme>>, <<curl-readme>>, <<curl-protocols>>, <<mqtt5>>, <<rfc8446>>.

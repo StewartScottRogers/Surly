@@ -1,0 +1,33 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[mqtt5s-publish-and-subscribe-over-tls-from-an-agent]]
+=== Publishing and Subscribing with MQTT 5 over TLS from an Agent
+
+==== Problem
+
+Your devices use Message Queuing Telemetry Transport (MQTT) 5 over Transport Layer Security (TLS). You want an artificial intelligence (AI) agent to start a test broker on `mqtt5s://` with your own certificate, publish a message and subscribe to it, with Model Context Protocol (MCP) tool calls and no shell, trusting only that certificate.
+
+==== Solution
+
+Make a certificate with `openssl`, then write the agent{apos}s side as a C# program on the official MCP software development kit (SDK): it starts `surl-mcp` and `curl-mcp`, starts a broker with an `mqtt5s` listener through `start_server`, publishes with the `curl` tool, and subscribes to the same topic:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+The program starts `surl-mcp` and `curl-mcp` by name from the path, over standard input and output, each confined to the program{apos}s folder by `SURL_MCP_ROOT` and `CURL_MCP_ROOT`, which is also where the certificate is (<<mcp-spec>>). The argument picks the scenario. `start_server` takes `listen_urls`, here one `mqtt5s` URL on port 0, and answers the `server_id` and `bound_urls`. Its `arguments` are other `surl` options in `surl`{apos}s own words: `--cert` and `--key` give the listener its certificate, `--allow-anonymous` lets a client connect with no user name, `--topic "devices/#;retain"` makes the broker keep what is published under `devices/`, and `--mqtt5-disconnect-after-retained` ends a subscription once the kept messages are sent, so each `curl` call returns by itself (<<surl-readme>>).
+
+The `curl` tool runs `curl`{apos}s own arguments (<<curl-readme>>). `-d 71` publishes the payload to the topic in the URL path, and no `-d` subscribes to it and writes the payload, nothing else. `--cacert server.pem` makes `curl` trust the self-signed certificate, which is its own authority, and nothing else; `-sS` keeps the progress meter out and the error message in, and `-m` bounds the call. The answer is text that is JavaScript Object Notation (JSON), with `exitCode`, `standardOutput.content` and `standardError.content`. A publish at quality of service 0 is not acknowledged (<<mqtt5>>), so `curl` can return before the broker has kept the message. The agent waits with `wait_for_event` for `exchange_ended`, the broker{apos}s record that the client{apos}s connection is over after what it sent was applied, before it subscribes. Because the broker keeps the message, a second subscriber that connects later receives it too.
+
+`mqtt5s://` is MQTT 5 (<<mqtt5>>) wrapped in TLS from the first byte (<<rfc8446>>). Trust is the part that goes wrong, and each failure is a non-zero exit, which makes the call a tool error: the agent reads `exitCode`, and the program exits `1`, a choice of the program. Without `--cacert`, `curl` does not trust the certificate and exits `60`. The certificate names `127.0.0.1` and nothing else, so reaching the same broker as `localhost` is refused too, exit `60`, even with `--cacert`. A client that speaks plain `mqtt5://` to the TLS port gets nothing `curl` can read and exits `56`. A listener of the `mqtt5s` scheme with no certificate does not start: `start_server` is a tool error whose structured content carries `surl`{apos}s own exit code, `exit_code` `58` with `exit_code_name` `CertificateProblem`.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<mqtt5s-publish-and-subscribe-over-tls>> for the same task on the console.
+* <<mqtt5-check-a-retained-message-from-an-agent>> for reading back what the broker kept, without TLS.
+* <<amqp1s-send-and-receive-over-tls-from-an-agent>> for the same two locks on another messaging protocol.
+* <<mqtt5>>, <<rfc8446>>, <<surl-readme>>, <<curl-readme>>, <<mcp-spec>>.

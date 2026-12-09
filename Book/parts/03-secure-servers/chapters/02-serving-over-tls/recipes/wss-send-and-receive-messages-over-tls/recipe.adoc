@@ -1,0 +1,39 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[wss-send-and-receive-messages-over-tls]]
+=== Sending and Receiving WebSocket Messages over TLS
+
+==== Problem
+
+Your web app talks to its server over `wss://`, and you want a server of your own on Transport Layer Security (TLS) that answers, and a command line that sends one message and shows the reply.
+
+==== Solution
+
+Start `surl` with `--ws-echo`, your certificate and key, and a `wss` listen URL. Send a file as a message with `curl -T`, trusting the certificate with `--cacert`:
+
+include::.generated/solution.adoc[]
+
+The checked claims below also run a second `surl` on port `8081`, without `--ws-echo`, to show the other thing a WebSocket listener does. You do not need it. Stop `surl` with kbd:[Ctrl+C].
+
+==== Discussion
+
+A WebSocket connection starts as a Hypertext Transfer Protocol (HTTP) request that asks to be upgraded; `surl` answers `101 Switching Protocols` and the two sides then swap messages (<<rfc6455>>). `wss://` is the same inside TLS from the first byte (<<rfc8446>>).
+
+`-T` (`--upload-file`) sends the file as one message. `--ws-echo` makes `surl` send each message it receives straight back, so the reply is `hello surl`. `-s` keeps the progress meter off, so only the reply reaches your terminal.
+
+`curl` does not know the conversation is over: a WebSocket stays open until someone closes it, and `curl` keeps listening for more messages. `-m 2` ends it after two seconds, and `curl` reports that as exit `28`, the timeout code (<<curl-readme>>). Here exit `28` is the normal end, and the reply is already on standard output.
+
+The certificate and key are the ones the `openssl` line in setup made, passed to `surl` as `--cert` and `--key`. `curl` does not trust a certificate it cannot trace to an authority, so without `--cacert server.pem` it exits `60` and prints nothing. `-k` skips the check and the exchange runs, but then nothing proves the server is the one you meant, so keep it for tests (<<https-serve-with-your-own-certificate>>).
+
+Without `--ws-echo`, `surl` does not echo. It reads the request path as a file in `--directory` and sends that file as the one message, whatever `curl` sent, and closes, so `curl` exits `0` at once. That is what <<ws-receive-a-file-as-a-message>> shows without TLS.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<ws-receive-a-file-as-a-message>> for the same listener with no TLS.
+* <<wss-log-in-over-tls>> for adding a login to the same listener.
+* <<https-serve-with-your-own-certificate>> for making and trusting the certificate.
+* <<surl-readme>>, <<curl-readme>>, <<rfc6455>>, <<rfc8446>>.

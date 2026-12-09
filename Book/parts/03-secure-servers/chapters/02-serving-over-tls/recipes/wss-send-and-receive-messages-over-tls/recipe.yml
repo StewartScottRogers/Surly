@@ -1,0 +1,61 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# The recipe's executable specification. The build generates run.sh, run.ps1 and
+# the listings in recipe.adoc from it; verify.py runs every case against the
+# pinned surl and curl and writes verified.yml. Edit this, never the generated files.
+schema: 2
+key: wss-send-and-receive-messages-over-tls
+title: Sending and Receiving WebSocket Messages over TLS
+protocols: [wss]
+tier: secure-servers
+surl-options: [--ws-echo, --cert, --key, --directory]
+curl-options: [-T, --cacert, -k, -m, -s]
+exit-codes: [0, 28, 60]
+references: [surl-readme, curl-readme, rfc6455, rfc8446]
+
+fixtures:
+  message.txt: "hello surl\n"
+  site/hello.txt: "hello from surl\n"
+
+# The certificate and its key are made here, never committed.
+setup:
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
+
+# main echoes what the client sends. files serves a file at the request path instead,
+# which is what surl does with no --ws-echo.
+servers:
+  main:
+    command: surl --ws-echo --cert server.pem --key server.key wss://127.0.0.1:{{port}}/
+    ready: port
+  files:
+    command: surl --directory site --cert server.pem --key server.key wss://127.0.0.1:{{port2}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: curl sends the contents of message.txt as one message over wss, trusting the certificate with --cacert, and prints the echo of it; curl then waits for more until -m ends it, so it exits 28.
+    run: curl -s -m 2 --cacert server.pem -T message.txt wss://127.0.0.1:{{port}}/
+    expect:
+      exit: 28
+      stdout: "hello surl\n"
+
+  - id: untrusted-certificate
+    claim: Without --cacert curl does not trust the self-made certificate and exits 60 with no message sent and nothing printed.
+    run: curl -s -m 2 -T message.txt wss://127.0.0.1:{{port}}/
+    expect:
+      exit: 60
+      stdout: ""
+
+  - id: insecure
+    claim: With -k curl skips the certificate check and the exchange is the same, exit 28 and the echo.
+    run: curl -s -m 2 -k -T message.txt wss://127.0.0.1:{{port}}/
+    expect:
+      exit: 28
+      stdout: "hello surl\n"
+
+  - id: no-echo-sends-the-file
+    claim: Without --ws-echo surl ignores what curl sends and answers with the file at the request path as one message, so the reply is hello.txt, and it then closes, so curl exits 0 without waiting.
+    run: curl -s -m 2 --cacert server.pem -T message.txt wss://127.0.0.1:{{port2}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"

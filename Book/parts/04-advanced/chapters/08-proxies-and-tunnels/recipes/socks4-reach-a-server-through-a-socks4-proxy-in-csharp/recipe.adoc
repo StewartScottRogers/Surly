@@ -1,0 +1,39 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[socks4-reach-a-server-through-a-socks4-proxy-in-csharp]]
+=== Going through a SOCKS4 Proxy in C#
+
+==== Problem
+
+Your C# test must send a request through a proxy that speaks only SOCKS4 (Socket Secure, version 4). You want the proxy and an origin in process, a `CurlClient` going through one to the other, and a check that the proxy saw the connection.
+
+==== Solution
+
+Start one `SurlServer` with an origin on `localhost` and a `socks4://` listen URL, fetch through the SOCKS4 server with a `CurlClient`, and read what the server logged:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+SOCKS is a proxy protocol below the Hypertext Transfer Protocol (HTTP): the client asks the server to open a connection to a host and port, and from then on the server relays bytes both ways. `SurlServerOptions.ListenUrls` takes a SOCKS listen URL like any other, so one server holds the origin, `http://localhost:0` with its file from `Files`, and the SOCKS4 server, `socks4://127.0.0.1:0`; `BoundUrls` gives each its port. `Log` with `LogLevel.Verbose` is `surl -v`, and the program prints the SOCKS server's `Connected to` and `Answered` lines after `StopAsync`, when the log is complete.
+
+`CurlProxyOptions.Proxy` takes the proxy URL, and its scheme says who resolves names. With `socks4://` the client resolves `localhost` itself and sends an address and port; the log says `Connected to 127.0.0.1:<port>; answered 5A`, where `5A` is the SOCKS4 answer "request granted". With `socks4a://` the client sends the name and the server resolves it: the log says `Connected to localhost:<port>`. Pick `socks4a://` when only the proxy can see the names (<<curl-readme>>).
+
+The server is surly about what it will connect to. `192.0.2.1`, outside loopback, is answered `5B`, request rejected, and `SendAsync` throws `CurlException` with `Code` `Proxy` (97), the code the client gave a SOCKS failure here; the message ends `(91), request rejected or failed.` (91 is `5B` in decimal). The log says `NotAllowed`. An origin that is allowed but not listening gets the same `5B` and the same exception, with `Refused` in the log, so the answer alone does not tell a client which it was; the server's log does.
+
+A SOCKS5 client on this listener is not left waiting. A `socks5://` proxy opens with a SOCKS5 greeting, the server answers `05 FF`, no acceptable method, and the exception message is `No authentication method was acceptable.`
+
+The program sets `Timeout` on `CurlClientOptions` to 20 seconds, a ceiling for each fetch; no case here reaches it (<<surl-readme>>).
+
+The program sends one `CurlRequest` and prints the `CurlResponse`{apos}s status and body; between client and origin the request is plain HTTP (<<rfc9110>>), which SOCKS only carried.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<socks4-reach-a-server-through-a-socks4-proxy>> for the same relay on the console.
+* <<socks5-relay-through-a-socks-proxy-in-csharp>> for SOCKS5, which can resolve names and take a login.
+* <<http-run-a-test-proxy-in-csharp>> for an HTTP proxy instead of SOCKS.
+* <<surl-readme>>, <<curl-readme>>, <<rfc9110>>.

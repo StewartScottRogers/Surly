@@ -1,0 +1,40 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[ipfs-fetch-content-through-a-gateway]]
+=== Fetching ipfs:// Content through a Gateway
+
+==== Problem
+
+Your tool fetches `ipfs://` addresses through `curl`, and in a test you want a local Hypertext Transfer Protocol (HTTP) gateway made with `surl` to answer them, so no test reaches the public InterPlanetary File System (IPFS) network.
+
+==== Solution
+
+Serve a folder with `surl`, put the content under `ipfs/` in it, and give `curl` the gateway with `--ipfs-gateway`:
+
+include::.generated/solution.adoc[]
+
+Stop `surl` with kbd:[Ctrl+C].
+
+==== Discussion
+
+`curl` does not speak IPFS. An address such as `ipfs://bafyexamplecontent` names content by its identifier, and `curl` rewrites it into an ordinary HTTP request to a gateway, a server that fetches the content from the network and hands it back over HTTP. The rewrite is the gateway address, then `/ipfs/`, then everything after `ipfs://`. `--ipfs-gateway` names the gateway, so the test never needs the network: `surl` is the gateway, and the folder it serves holds whatever content the test wants answered.
+
+The claims show the rewrite instead of asking you to trust it. `-w "%{url_effective}"` prints the address `curl` finally used, and `-o` with the null device throws the body away, so the output is `http://127.0.0.1:` and the port, then `/ipfs/bafyexamplecontent`. A path after the identifier is kept: `ipfs://bafyexamplefolder/note.txt` fetches `ipfs/bafyexamplefolder/note.txt` from the served folder, which is how a gateway serves a file inside a directory of content. A slash at the end of the gateway address makes no difference.
+
+Only the gateway is real. `surl` does not check that the folder names are content identifiers, so `bafyexamplecontent` is a name picked for the test, and the bytes served are not checked against it.
+
+Content the gateway does not hold is an HTTP 404. Without `-f`, `curl` treats a 404 as an answer: it prints the body and exits `0`, so a test that only checks the exit code would pass on missing content. With `-f` the 404 becomes exit `22` and a message naming the status. Use `-f` in a test that expects the content to be there.
+
+With no `--ipfs-gateway`, `curl` looks for a gateway on the machine and, when it finds none, refuses the address before sending a request, with `IPFS automatic gateway detection failed` and exit `37`. That is the failure to expect from a tool that was never told which gateway to use, and it is a reason to pass the option explicitly. The case depends on the machine having no gateway configured for `curl` to find.
+
+The other options are the usual ones. `-s` hides the progress meter and `-S` still shows an error. On the `surl` side, `--directory site` is the folder served, and the address `http://127.0.0.1:{port}/` is where the gateway listens.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<ipfs-fetch-content-through-a-gateway-in-csharp>> and <<ipfs-fetch-content-through-a-gateway-from-an-agent>> for the same task from a C# program and from an agent.
+* <<ipns-resolve-a-name-through-a-gateway>> for names that change over time.
+* <<surl-readme>>, <<curl-readme>>.

@@ -1,0 +1,45 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+schema: 2
+key: wss-send-and-receive-messages-over-tls-in-csharp
+title: Sending and Receiving WebSocket Messages over TLS in C#
+protocols: [wss]
+tier: secure-servers
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, CurlClient, CurlClientOptions, CurlTlsOptions, CurlTlsPeerOptions, CurlWebSocket, CurlWebSocketMessage, CurlException]
+exit-codes: [0, 1]
+references: [surl-readme, curl-readme, rfc6455, rfc8446]
+
+fixtures: {}
+
+# The certificate and its key are made here, never committed.
+setup:
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
+
+# No servers: block. The program hosts its own server through Surl.Api.
+
+cases:
+  - id: solution
+    role: solution
+    claim: A CurlClient that trusts server.pem opens a wss connection to a SurlServer with --ws-echo, sends one text message, and ReceiveAsync gives the same text back as a Text message.
+    program: program.cs
+    args: [trusted]
+    expect:
+      exit: 0
+      stdout: "reply: Text \"hello surl\"\nscheme: wss\n"
+
+  - id: untrusted-certificate
+    claim: A CurlClient with no trust for the self-made certificate fails ConnectWebSocketAsync with a CurlException whose Code is PeerFailedVerification, 60, before any message is sent.
+    program: program.cs
+    args: [untrusted]
+    expect:
+      exit: 1
+      stdout: "refused: PeerFailedVerification (60)\n"
+
+  - id: insecure
+    claim: With VerifyPeer and VerifyHost off the client skips the certificate check and the exchange is the same, the echo.
+    program: program.cs
+    args: [insecure]
+    expect:
+      exit: 0
+      stdout: "reply: Text \"hello surl\"\nscheme: wss\n"

@@ -1,0 +1,74 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+schema: 2
+key: mqtt5s-publish-and-subscribe-over-tls-in-csharp
+title: Publishing and Subscribing with MQTT 5 over TLS in C#
+protocols: [mqtt5s]
+tier: new-protocols
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, CurlClient, CurlClientOptions, CurlTlsOptions, CurlTlsPeerOptions, CurlRequest, CurlResponse, CurlContent, CurlException]
+exit-codes: [0, 56, 60]
+references: [surl-readme, curl-readme, curl-protocols, mqtt5, rfc8446]
+triplet: mqtt5s-publish-and-subscribe-over-tls
+
+# The certificate and its key are made here, never committed.
+setup:
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: Curl.Api trusts the certificate, publishes 71 to devices/boiler/temp over mqtt5s:// and a subscription over mqtt5s:// to the same topic reads it, the payload alone.
+    program: program.cs
+    args: [solution]
+    timeout: 90
+    expect:
+      exit: 0
+      stdout: "subscriber reads 71\n"
+
+  - id: later-subscriber
+    claim: Under Topics "devices/#;retain" the message stays on the topic, so a second client that subscribes over TLS later reads it too.
+    program: program.cs
+    args: [later]
+    timeout: 90
+    expect:
+      exit: 0
+      stdout: "first reads 71\nsecond reads 71\n"
+
+  - id: untrusted-certificate
+    claim: With no certificate authority file the client does not trust the certificate that signed itself, and the publish throws a CurlException of code 60, PeerFailedVerification.
+    program: program.cs
+    args: [untrusted]
+    timeout: 90
+    expect:
+      exit: 60
+      stdout: "refused: curl code 60 PeerFailedVerification\n"
+
+  - id: insecure
+    claim: With VerifyPeer false the check is skipped and the publish and the subscribe work, which shows the check is the only thing the certificate was refused for.
+    program: program.cs
+    args: [insecure]
+    timeout: 90
+    expect:
+      exit: 0
+      stdout: "subscriber reads 71\n"
+
+  - id: wrong-name
+    claim: The certificate names 127.0.0.1 and nothing else, so a subscription to the same broker as localhost throws code 60 even with the certificate trusted.
+    program: program.cs
+    args: [wrong-name]
+    timeout: 90
+    expect:
+      exit: 60
+      stdout: "refused: curl code 60 PeerFailedVerification\n"
+
+  - id: plain-client
+    claim: A subscription over plain mqtt5:// to the TLS port throws a CurlException of code 56, RecvError, because the broker answers a plain CONNECT with nothing the client can read.
+    program: program.cs
+    args: [plain]
+    timeout: 90
+    expect:
+      exit: 56
+      stdout: "refused: curl code 56 RecvError\n"

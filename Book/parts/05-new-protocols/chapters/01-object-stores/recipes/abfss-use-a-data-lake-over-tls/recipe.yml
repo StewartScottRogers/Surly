@@ -1,0 +1,163 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# The recipe's executable specification. Edit this, never the generated files.
+schema: 2
+key: abfss-use-a-data-lake-over-tls
+title: Using an Azure Data Lake over abfss://
+protocols: [abfss]
+tier: new-protocols
+surl-options: [--directory, --cert, --key, --user, --allow-uploads, --list-directories]
+curl-options: [--cacert, --oauth2-bearer, -u, -T, -X, -r, -s, -S]
+exit-codes: [0, 3, 4, 22, 58]
+references: [surl-readme, curl-protocols, azure-datalake-api, rfc6750, rfc8446]
+
+fixtures:
+  note.txt: "uploaded over abfss\n"
+  newer.txt: "a newer file\n"
+  store/data/hello.txt: "hello from surl\n"
+  readonly/data/hello.txt: "hello, read only\n"
+  nolist/data/hello.txt: "hello, no listing\n"
+
+# A certificate for 127.0.0.1, good for 30 days, signed by its own key; never committed.
+setup:
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
+
+# main is the recipe. readonly has no --allow-uploads; nolist has no --list-directories.
+# Each serves its own folder: one surl holds a folder at a time.
+servers:
+  main:
+    command: surl --directory store --cert server.pem --key server.key --user lake:c2VjcmV0 --user :t0ken-abc --allow-uploads --list-directories abfss://127.0.0.1:{{port}}/
+    ready: port
+  readonly:
+    command: surl --directory readonly --cert server.pem --key server.key --user :t0ken-abc abfss://127.0.0.1:{{port2}}/
+    ready: port
+  nolist:
+    command: surl --directory nolist --cert server.pem --key server.key --user :t0ken-abc --allow-uploads abfss://127.0.0.1:{{port3}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: curl -T with the Bearer token writes note.txt as the file reports/note.txt in the file system data, and the second URL, with no -T, reads it back, exit 0; the file is store/data/reports/note.txt.
+    run: curl --cacert server.pem --oauth2-bearer t0ken-abc -T note.txt abfss://data@127.0.0.1:{{port}}/reports/note.txt abfss://data@127.0.0.1:{{port}}/reports/note.txt
+    expect:
+      exit: 0
+      stdout: "uploaded over abfss\n"
+      files:
+        store/data/reports/note.txt: "uploaded over abfss\n"
+
+  - id: file-is-a-path
+    claim: A file already in the file system's folder is a path in the Data Lake, and is read like one.
+    run: curl -s --cacert server.pem --oauth2-bearer t0ken-abc abfss://data@127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+
+  - id: put-replaces
+    claim: A second put to the same path replaces the file; it does not add to it.
+    run: curl -s --cacert server.pem --oauth2-bearer t0ken-abc -T newer.txt abfss://data@127.0.0.1:{{port}}/replace/f.txt abfss://data@127.0.0.1:{{port}}/replace/f.txt
+    expect:
+      exit: 0
+      stdout: "a newer file\n"
+      files:
+        store/data/replace/f.txt: "a newer file\n"
+
+  - id: list-a-folder
+    claim: A URL ending in a slash lists the paths under it, one to a line, each written from the file system's root, when surl was started with --list-directories.
+    run: curl -s --cacert server.pem --oauth2-bearer t0ken-abc -T note.txt abfss://data@127.0.0.1:{{port}}/listed/note.txt abfss://data@127.0.0.1:{{port}}/listed/
+    expect:
+      exit: 0
+      stdout: "listed/note.txt\n"
+
+  - id: listing-off
+    claim: Without --list-directories, a listing is refused 403 AuthorizationPermissionMismatch, exit 22.
+    run: curl -sS --cacert server.pem --oauth2-bearer t0ken-abc abfss://data@127.0.0.1:{{port3}}/
+    expect:
+      exit: 22
+      stdout: ""
+      stderr-contains: "Azure Storage returned error 403: AuthorizationPermissionMismatch"
+
+  - id: shared-key
+    claim: With -u and the account's name and base64 key, curl signs the request with Shared Key, and surl serves it, exit 0.
+    run: curl -s --cacert server.pem -u lake:c2VjcmV0 abfss://data@127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+
+  - id: no-token
+    claim: A request with no token is answered 401 NoAuthenticationInformation; curl writes nothing and exits 22.
+    run: curl -sS --cacert server.pem abfss://data@127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 22
+      stdout: ""
+      stderr-contains: "Azure Storage returned error 401: NoAuthenticationInformation"
+
+  - id: wrong-token
+    claim: A token surl does not hold is answered 401 InvalidAuthenticationInfo, exit 22.
+    run: curl -sS --cacert server.pem --oauth2-bearer t0ken-xyz abfss://data@127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 22
+      stdout: ""
+      stderr-contains: "Azure Storage returned error 401: InvalidAuthenticationInfo"
+
+  - id: missing-path
+    claim: A path with no file is answered 404 PathNotFound, exit 22.
+    run: curl -sS --cacert server.pem --oauth2-bearer t0ken-abc abfss://data@127.0.0.1:{{port}}/missing.txt
+    expect:
+      exit: 22
+      stdout: ""
+      stderr-contains: "Azure Storage returned error 404: PathNotFound"
+
+  - id: missing-file-system
+    claim: A file system with no folder in the store is answered 404 FilesystemNotFound, exit 22; surl does not make one.
+    run: curl -sS --cacert server.pem --oauth2-bearer t0ken-abc -T note.txt abfss://nowhere@127.0.0.1:{{port}}/note.txt
+    expect:
+      exit: 22
+      stdout: ""
+      stderr-contains: "Azure Storage returned error 404: FilesystemNotFound"
+
+  - id: no-file-system
+    claim: A URL with no file system before the @ is refused by curl before any request, exit 3.
+    run: curl -sS --cacert server.pem --oauth2-bearer t0ken-abc abfss://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 3
+      stdout: ""
+      stderr-contains: "names no file system before the @"
+
+  - id: uploads-off
+    claim: Without --allow-uploads, a put with the token is refused 403, exit 22.
+    run: curl -sS --cacert server.pem --oauth2-bearer t0ken-abc -T note.txt abfss://data@127.0.0.1:{{port2}}/note.txt
+    expect:
+      exit: 22
+      stdout: ""
+      stderr-contains: "Azure Storage returned error 403"
+
+  - id: uploads-off-reads
+    claim: Without --allow-uploads, a read with the token is still served.
+    run: curl -s --cacert server.pem --oauth2-bearer t0ken-abc abfss://data@127.0.0.1:{{port2}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello, read only\n"
+
+  - id: no-delete
+    claim: curl sends only GET, or PUT with -T, to abfss, so -X DELETE stops it before any request, exit 4.
+    run: curl -sS --cacert server.pem --oauth2-bearer t0ken-abc -X DELETE abfss://data@127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 4
+      stdout: ""
+      stderr-contains: "does not support -X DELETE"
+
+  - id: no-range
+    claim: curl transfers only whole files over abfss, so -r stops it before any request, exit 4.
+    run: curl -sS --cacert server.pem --oauth2-bearer t0ken-abc -r 0-3 abfss://data@127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 4
+      stdout: ""
+      stderr-contains: "transfers only whole files"
+
+  - id: needs-a-certificate
+    claim: An abfss listen URL with no certificate stops the start with exit 58 and a message that says so.
+    run: surl --user :t0ken-abc abfss://127.0.0.1:0/ 2>&1
+    timeout: 10
+    expect:
+      exit: 58
+      stdout-matches: '^surl: \(58\) abfss://127\.0\.0\.1:0/ needs a certificate'

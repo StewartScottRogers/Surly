@@ -12948,7 +12948,7 @@ recipes:
   task: You test a Gopher client that supports gophers://, and you want a menu and a text file served over TLS with a certificate
     you made, and curl to check them.
   triplet: gophers-serve-a-gopher-menu-over-tls
-  status: planned
+  status: drafted
   batch: batch-17
 - key: gophers-serve-a-gopher-menu-over-tls-in-csharp
   title: Serving a Gopher Menu over TLS in C#
@@ -12960,7 +12960,7 @@ recipes:
   task: Your C# test starts a gophers:// server with Surl.Api and checks with Curl.Api that a menu item arrives only when
     the certificate verifies.
   triplet: gophers-serve-a-gopher-menu-over-tls
-  status: planned
+  status: drafted
   batch: batch-17
 - key: gophers-serve-a-gopher-menu-over-tls-from-an-agent
   title: Serving a Gopher Menu over TLS from an Agent
@@ -12972,7 +12972,7 @@ recipes:
   task: Your agent stands up a gophers:// server through surl-mcp and fetches a menu over TLS through curl-mcp, trusting only
     the certificate you made.
   triplet: gophers-serve-a-gopher-menu-over-tls
-  status: planned
+  status: drafted
   batch: batch-17
 - key: ipfs-fetch-content-through-a-gateway
   title: Fetching ipfs:// Content through a Gateway
@@ -12985,7 +12985,7 @@ recipes:
   task: Your tool fetches ipfs:// addresses through curl, and in a test you want a local HTTP gateway made with surl to answer
     them, so no test reaches the public IPFS network.
   triplet: ipfs-fetch-content-through-a-gateway
-  status: planned
+  status: drafted
   batch: batch-17
 - key: ipfs-fetch-content-through-a-gateway-in-csharp
   title: Fetching ipfs:// Content through a Gateway in C#
@@ -12997,7 +12997,7 @@ recipes:
   task: Your C# code fetches ipfs:// content with Curl.Api; in its test you serve the content from a Surl.Api gateway and
     point curl at it.
   triplet: ipfs-fetch-content-through-a-gateway
-  status: planned
+  status: drafted
   batch: batch-17
 - key: ipfs-fetch-content-through-a-gateway-from-an-agent
   title: Fetching ipfs:// Content through a Gateway from an Agent
@@ -13009,7 +13009,7 @@ recipes:
   task: Your agent fetches ipfs:// content through curl-mcp; you want it to use a gateway that surl-mcp serves, and to see
     the gateway URL curl really asked for.
   triplet: ipfs-fetch-content-through-a-gateway
-  status: planned
+  status: drafted
   batch: batch-17
 - key: ipns-resolve-a-name-through-a-gateway
   title: Fetching an ipns:// Name through a Gateway
@@ -13022,7 +13022,7 @@ recipes:
   task: Your tool follows ipns:// names, which can point at new content over time; you want a local gateway made with surl
     to answer one name, then a changed one, in a test.
   triplet: ipns-resolve-a-name-through-a-gateway
-  status: planned
+  status: drafted
   batch: batch-17
 - key: ipns-resolve-a-name-through-a-gateway-in-csharp
   title: Fetching an ipns:// Name through a Gateway in C#
@@ -13034,7 +13034,7 @@ recipes:
   task: Your C# test checks that code using Curl.Api picks up new content behind an ipns:// name, with a Surl.Api gateway
     standing in for IPFS.
   triplet: ipns-resolve-a-name-through-a-gateway
-  status: planned
+  status: drafted
   batch: batch-17
 - key: ipns-resolve-a-name-through-a-gateway-from-an-agent
   title: Fetching an ipns:// Name through a Gateway from an Agent
@@ -13046,7 +13046,7 @@ recipes:
   task: Your agent fetches an ipns:// name through curl-mcp from a gateway that surl-mcp serves, then fetches it again after
     the content behind the name changes.
   triplet: ipns-resolve-a-name-through-a-gateway
-  status: planned
+  status: drafted
   batch: batch-17
 - key: pop3s-read-mail-over-tls
   title: Reading Mail over POP3S
@@ -13059,7 +13059,7 @@ recipes:
   task: Your mail client reads over pop3s:// on port 995; you want a surl mailbox served over TLS with your own certificate,
     and curl to list and fetch its messages.
   triplet: pop3s-read-mail-over-tls
-  status: planned
+  status: drafted
   batch: batch-17
 - key: pop3s-read-mail-over-tls-in-csharp
   title: Reading Mail over POP3S in C#
@@ -13071,7 +13071,7 @@ recipes:
   task: Your C# test seeds a mailbox with Surl.Api, serves it over pop3s://, and reads it back with Curl.Api, failing if the
     certificate does not verify.
   triplet: pop3s-read-mail-over-tls
-  status: planned
+  status: drafted
   batch: batch-17
 - key: pop3s-read-mail-over-tls-from-an-agent
   title: Reading Mail over POP3S from an Agent
@@ -13083,7 +13083,7 @@ recipes:
   task: Your agent reads a test mailbox over pop3s:// through curl-mcp from a server surl-mcp started, logging in only after
     TLS is up.
   triplet: pop3s-read-mail-over-tls
-  status: planned
+  status: drafted
   batch: batch-17
 - key: rtsp-describe-and-set-up-a-stream
   title: Describing and Setting Up an RTSP Stream
@@ -13130,7 +13130,7 @@ recipes:
   task: Your deployment script copies files with scp; you want a surl SSH server to receive an upload and give it back, so
     the script can be tested on one machine.
   triplet: scp-copy-a-file-both-ways
-  status: planned
+  status: drafted
   batch: batch-17
 - key: scp-copy-a-file-both-ways-in-csharp
   title: Copying a File Both Ways with SCP in C#
@@ -13142,7 +13142,7 @@ recipes:
   task: Your C# test uploads a file over scp:// with Curl.Api to a Surl.Api server and downloads it again, checking the host
     key and the bytes.
   triplet: scp-copy-a-file-both-ways
-  status: planned
+  status: drafted
   batch: batch-17
 - key: scp-copy-a-file-both-ways-from-an-agent
   title: Copying a File Both Ways with SCP from an Agent
@@ -13154,7 +13154,7 @@ recipes:
   task: Your agent copies a file to an scp:// server that surl-mcp started and back again through curl-mcp, checking the host
     key first.
   triplet: scp-copy-a-file-both-ways
-  status: planned
+  status: drafted
   batch: batch-17
 - key: socks4-reach-a-server-through-a-socks4-proxy
   title: Going through a SOCKS4 Proxy
@@ -13167,7 +13167,7 @@ recipes:
   task: An older client in your test only speaks SOCKS4; you want surl to be the SOCKS4 proxy and see that curl reaches a
     server only through it.
   triplet: socks4-reach-a-server-through-a-socks4-proxy
-  status: planned
+  status: drafted
   batch: batch-17
 - key: socks4-reach-a-server-through-a-socks4-proxy-in-csharp
   title: Going through a SOCKS4 Proxy in C#
@@ -13178,7 +13178,7 @@ recipes:
   protocols: *id011
   task: Your C# test sends Curl.Api through a SOCKS4 proxy that Surl.Api runs, and checks the proxy saw the connection.
   triplet: socks4-reach-a-server-through-a-socks4-proxy
-  status: planned
+  status: drafted
   batch: batch-17
 - key: socks4-reach-a-server-through-a-socks4-proxy-from-an-agent
   title: Going through a SOCKS4 Proxy from an Agent
@@ -13190,7 +13190,7 @@ recipes:
   task: Your agent fetches a page through a SOCKS4 proxy that surl-mcp runs, using curl-mcp, and reports which address the
     proxy connected to.
   triplet: socks4-reach-a-server-through-a-socks4-proxy
-  status: planned
+  status: drafted
   batch: batch-17
 - key: socks4a-let-the-proxy-resolve-the-name
   title: Letting a SOCKS4a Proxy Resolve the Host Name
@@ -13203,7 +13203,7 @@ recipes:
   task: Your client must not look up host names itself; you want surl as a SOCKS4a proxy that resolves them, and to see that
     curl sends the name, not an address.
   triplet: socks4a-let-the-proxy-resolve-the-name
-  status: planned
+  status: drafted
   batch: batch-17
 - key: socks4a-let-the-proxy-resolve-the-name-in-csharp
   title: Letting a SOCKS4a Proxy Resolve the Host Name in C#
@@ -13214,7 +13214,7 @@ recipes:
   protocols: *id012
   task: Your C# test shows that Curl.Api through a Surl.Api SOCKS4a proxy reaches a name only the proxy can resolve.
   triplet: socks4a-let-the-proxy-resolve-the-name
-  status: planned
+  status: drafted
   batch: batch-17
 - key: socks4a-let-the-proxy-resolve-the-name-from-an-agent
   title: Letting a SOCKS4a Proxy Resolve the Host Name from an Agent
@@ -13226,7 +13226,7 @@ recipes:
   task: Your agent fetches through a SOCKS4a proxy that surl-mcp runs, with curl-mcp, and confirms from the proxy's log that
     the name was resolved there.
   triplet: socks4a-let-the-proxy-resolve-the-name
-  status: planned
+  status: drafted
   batch: batch-17
 - key: wss-send-and-receive-messages-over-tls
   title: Sending and Receiving WebSocket Messages over TLS
@@ -13239,7 +13239,7 @@ recipes:
   task: Your web app talks to its server over wss://; you want a surl WebSocket server on TLS with your own certificate, and
     curl to send a message and read the reply.
   triplet: wss-send-and-receive-messages-over-tls
-  status: planned
+  status: drafted
   batch: batch-17
 - key: wss-send-and-receive-messages-over-tls-in-csharp
   title: Sending and Receiving WebSocket Messages over TLS in C#
@@ -13251,7 +13251,7 @@ recipes:
   task: Your C# test opens a wss:// connection with Curl.Api to a Surl.Api server, sends a message and checks the reply, failing
     on an untrusted certificate.
   triplet: wss-send-and-receive-messages-over-tls
-  status: planned
+  status: drafted
   batch: batch-17
 - key: wss-send-and-receive-messages-over-tls-from-an-agent
   title: Sending and Receiving WebSocket Messages over TLS from an Agent
@@ -13263,7 +13263,7 @@ recipes:
   task: Your agent opens a wss:// connection through curl-mcp to a server surl-mcp started, sends one message and reports
     the reply.
   triplet: wss-send-and-receive-messages-over-tls
-  status: planned
+  status: drafted
   batch: batch-17
 - key: abfs-read-and-write-a-data-lake-file
   title: Reading and Writing an Azure Data Lake File over abfs://
@@ -13311,7 +13311,7 @@ recipes:
   task: Your job uses abfss:// as it does in production; you want surl to serve the Data Lake account over TLS with your own
     certificate, and curl to append to a file and read it.
   triplet: abfss-use-a-data-lake-over-tls
-  status: planned
+  status: drafted
   batch: batch-17
 - key: abfss-use-a-data-lake-over-tls-in-csharp
   title: Using an Azure Data Lake over abfss:// in C#
@@ -13323,7 +13323,7 @@ recipes:
   task: Your C# test appends to a file on an abfss:// filesystem that Surl.Api serves over TLS and reads the whole file back
     with Curl.Api.
   triplet: abfss-use-a-data-lake-over-tls
-  status: planned
+  status: drafted
   batch: batch-17
 - key: abfss-use-a-data-lake-over-tls-from-an-agent
   title: Using an Azure Data Lake over abfss:// from an Agent
@@ -13334,7 +13334,7 @@ recipes:
   protocols: *id015
   task: Your agent writes to an abfss:// filesystem that surl-mcp serves over TLS, through curl-mcp, trusting only your certificate.
   triplet: abfss-use-a-data-lake-over-tls
-  status: planned
+  status: drafted
   batch: batch-17
 - key: amqp1s-send-and-receive-over-tls
   title: Sending and Receiving AMQP 1.0 Messages over TLS
@@ -13347,7 +13347,7 @@ recipes:
   task: Your service sends AMQP 1.0 messages over TLS, as to Azure Service Bus; you want a surl broker on amqp1s:// and curl
     to send a message and receive it.
   triplet: amqp1s-send-and-receive-over-tls
-  status: planned
+  status: drafted
   batch: batch-17
 - key: amqp1s-send-and-receive-over-tls-in-csharp
   title: Sending and Receiving AMQP 1.0 Messages over TLS in C#
@@ -13359,7 +13359,7 @@ recipes:
   task: Your C# test sends a message over amqp1s:// with Curl.Api to a Surl.Api broker and receives it, failing if the certificate
     does not verify.
   triplet: amqp1s-send-and-receive-over-tls
-  status: planned
+  status: drafted
   batch: batch-17
 - key: amqp1s-send-and-receive-over-tls-from-an-agent
   title: Sending and Receiving AMQP 1.0 Messages over TLS from an Agent
@@ -13370,7 +13370,7 @@ recipes:
   protocols: *id016
   task: Your agent sends and receives one AMQP 1.0 message over amqp1s:// through curl-mcp, on a broker surl-mcp started.
   triplet: amqp1s-send-and-receive-over-tls
-  status: planned
+  status: drafted
   batch: batch-17
 - key: mqtt5s-publish-and-subscribe-over-tls
   title: Publishing and Subscribing with MQTT 5 over TLS
@@ -13383,7 +13383,7 @@ recipes:
   task: Your devices use MQTT 5 over TLS on port 8883; you want a surl broker on mqtt5s:// with your own certificate, and
     curl to subscribe and publish.
   triplet: mqtt5s-publish-and-subscribe-over-tls
-  status: planned
+  status: drafted
   batch: batch-17
 - key: mqtt5s-publish-and-subscribe-over-tls-in-csharp
   title: Publishing and Subscribing with MQTT 5 over TLS in C#
@@ -13394,7 +13394,7 @@ recipes:
   protocols: *id017
   task: Your C# test publishes over mqtt5s:// with Curl.Api to a Surl.Api broker and checks a subscriber receives the message.
   triplet: mqtt5s-publish-and-subscribe-over-tls
-  status: planned
+  status: drafted
   batch: batch-17
 - key: mqtt5s-publish-and-subscribe-over-tls-from-an-agent
   title: Publishing and Subscribing with MQTT 5 over TLS from an Agent
@@ -13406,5 +13406,5 @@ recipes:
   task: Your agent subscribes and publishes over mqtt5s:// through curl-mcp on a broker surl-mcp started, trusting only your
     certificate.
   triplet: mqtt5s-publish-and-subscribe-over-tls
-  status: planned
+  status: drafted
   batch: batch-17

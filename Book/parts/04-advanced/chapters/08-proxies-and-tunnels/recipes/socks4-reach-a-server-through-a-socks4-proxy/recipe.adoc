@@ -1,0 +1,38 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[socks4-reach-a-server-through-a-socks4-proxy]]
+=== Going through a SOCKS4 Proxy
+
+==== Problem
+
+An older client in your test speaks only SOCKS4 (Socket Secure, version 4). You want `surl` to be the SOCKS4 proxy, and to see in its log that `curl` reached a server through it.
+
+==== Solution
+
+Start one `surl` that is the origin, on `localhost` port 8080, and a SOCKS4 server on 8081 that logs to `socks.log`; then fetch from the origin through the server:
+
+include::.generated/solution.adoc[]
+
+Stop `surl` with kbd:[Ctrl+C].
+
+==== Discussion
+
+SOCKS is a proxy protocol below the Hypertext Transfer Protocol (HTTP): the client asks the server to open a connection to a host and port, and from then on the server relays bytes both ways without reading them. A `socks4://` listen URL, given like any other, makes that listener a SOCKS4 server; beside it `http://localhost:8080/` stays an ordinary origin serving `--directory site`. `-v` logs the events this recipe reads and `--log-file socks.log` sends the log to a file the checks read with `grep`.
+
+`-x` with a `socks4://` proxy URL makes `curl` resolve the origin's name itself and send the server an address and port. The server's log shows the request, `Connected to 127.0.0.1:<port>; answered 5A`, where `5A` is the SOCKS4 answer "request granted". With `socks4a://` `curl` sends the name instead, and the server resolves it: the log shows `Connected to localhost:<port>`. That is the whole difference between the two, and pick `socks4a://` when only the proxy can see the names (<<curl-manual>>).
+
+The server is surly about what it will connect to. It connected to loopback origins in these checks, and `192.0.2.1` is answered `5B`, request rejected, and `curl` exits 97, its code for a SOCKS failure, with `(91), request rejected or failed` (91 is `5B` in decimal). The log says `NotAllowed`. An origin that is allowed but not listening gets the same `5B`, with `Refused` in the log, so the answer alone does not tell a client which it was; the server's log does.
+
+A SOCKS5 client on this listener is not left waiting. `curl -x socks5://` opens with a SOCKS5 greeting, the server answers `05 FF`, no acceptable method, and `curl` exits 97 with `No authentication method was acceptable.` `-s` and `-S` in the checks silence the progress meter and keep the error line, and `--max-time` bounds the cases that wait on a refusal (<<surl-readme>>).
+
+The relayed request itself is plain HTTP between `curl` and the origin (<<rfc9110>>); SOCKS only carried it.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<socks5-relay-through-a-socks-proxy>> for SOCKS5, which can resolve names and take a login.
+* <<http-run-a-test-proxy>> for an HTTP proxy instead of SOCKS.
+* <<surl-readme>>, <<curl-manual>>, <<rfc9110>>.

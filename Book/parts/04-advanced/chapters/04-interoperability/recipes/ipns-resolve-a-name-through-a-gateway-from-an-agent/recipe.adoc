@@ -1,0 +1,42 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[ipns-resolve-a-name-through-a-gateway-from-an-agent]]
+=== Fetching an ipns:// Name through a Gateway from an Agent
+
+==== Problem
+
+Your agent fetches `ipns://` names through `curl-mcp`, the Model Context Protocol (MCP) host for `curl`. An InterPlanetary Name System (IPNS) name keeps its address while the content behind it changes, and you want the agent to fetch the name from a Hypertext Transfer Protocol (HTTP) gateway that `surl-mcp` serves, then fetch it again after the content has changed, without reaching the public network.
+
+==== Solution
+
+The program starts both hosts and asks `surl-mcp` for two gateways with `start_server`, each holding `ipns/k51name/note.txt`: the first edition in one, the second in the other. It then calls the `curl` tool of `curl-mcp` with the same `ipns://` address and `--ipfs-gateway` set to one gateway or the other:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`curl` does not speak IPNS. It rewrites `ipns://k51name/note.txt` into an ordinary HTTP request to a gateway: the gateway address, then `/ipns/`, then the name and path. `--ipfs-gateway` names the gateway, and the option, named for the InterPlanetary File System (IPFS), serves `ipns://` as well as `ipfs://` addresses.
+
+`start_server` is the `surl-mcp` tool that starts a server. Its `files` argument holds `ipns/k51name/note.txt`, and `listen_urls` asks for a free port with `http://127.0.0.1:0`. The answer's `bound_urls` gives the address to pass on to `curl`. The names are picked for the test; the recipe does not show that `surl-mcp` checks them.
+
+A real name keeps its address while the content behind it moves on. The cases imitate that with two gateways: the address given to `curl` is the same each time, and only the gateway differs. The first gateway answers with the first edition and the second with the second edition.
+
+`curl` is the `curl-mcp` tool that runs `curl` with the arguments in `args`. It answers in JavaScript Object Notation (JSON): `exitCode`, `standardOutput` and `standardError`, each with its text in `content`, and `isError` set when `curl` failed. An agent should read `exitCode` and `standardError` before it reads the body.
+
+The address `curl` really requested is there for the asking. `-w "%{url_effective}"` prints the address `curl` finally used, and `-o` sends the body to a file, so `standardOutput` holds only that address: the gateway, then `/ipns/k51name/note.txt`.
+
+A name the gateway does not hold is an HTTP 404. Without `-f`, `curl` treats a 404 as an answer: `exitCode` is `0`, there is no tool error, and the body says `404 Not Found`. With `-f` the 404 becomes exit code `22`, `isError` is true and `standardError` says `The requested URL returned error: 404`. Use `-f` when the agent expects the name to resolve.
+
+With no `--ipfs-gateway`, `curl` looks for a gateway on the machine and, when it finds none, refuses the address before sending a request: exit code `37` and `IPFS automatic gateway detection failed`. The case depends on the machine having no gateway configured for `curl` to find. Passing the option every time avoids it.
+
+Every case passes `-s`, which hides the progress meter, and `-S`, which still shows an error, so `standardError` holds only a failure. The `-o` in the address case writes the body to `gateway-body.txt` in the working folder.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<ipns-resolve-a-name-through-a-gateway>> and <<ipns-resolve-a-name-through-a-gateway-in-csharp>> for the same task on the console and from a C# program.
+* <<ipfs-fetch-content-through-a-gateway-from-an-agent>> for ipfs:// addresses.
+* <<surl-readme>>, <<curl-readme>>.

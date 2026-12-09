@@ -1,0 +1,35 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[socks4a-let-the-proxy-resolve-the-name-in-csharp]]
+=== Letting a SOCKS4a Proxy Resolve the Host Name in C#
+
+==== Problem
+
+Your C# test must show that a client does not look up host names itself, and that a name only the proxy can resolve still works. You want a SOCKS4a (Socket Secure, version 4a) proxy and an origin in process, and a `CurlClient` going through one to the other.
+
+==== Solution
+
+Start one `SurlServer` with an origin on `localhost` and a `socks4a://` listen URL, fetch from the origin by name through the proxy with a `CurlClient`, and read what the server logged:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+SOCKS is a proxy protocol below the Hypertext Transfer Protocol (HTTP): the client asks the server to open a connection to a host and port, and from then on the server relays bytes both ways. SOCKS4 can name the destination only as an Internet Protocol (IP) version 4 address; SOCKS4a lets the client send a host name instead. `SurlServerOptions.ListenUrls` takes a SOCKS listen URL like any other, so one server holds the origin, `http://localhost:0` with its file from `Files`, and the SOCKS4a server, `socks4a://127.0.0.1:0`; `BoundUrls` gives each its port. `Log` with `LogLevel.Verbose` is `surl -v`, and the program prints the SOCKS server's `Connected to` and `Answered` lines after `StopAsync`, when the log is complete.
+
+`CurlProxyOptions.Proxy` takes the proxy URL, and its scheme says who resolves names. With `socks4a://` the client sends the name from the request URL, `localhost`, and the server resolves it: the log says `Connected to localhost:<port>; answered 5A`, where `5A` is the SOCKS4 answer "request granted". With `socks4://` the client resolves the name first and sends an address. The difference shows with a name only the client knows: `CurlNetworkOptions.Resolve`, the spelling of `curl --resolve`, teaches the client that `origin.test` is `127.0.0.1`, so a `socks4://` proxy reaches the origin and the log says `Connected to 127.0.0.1` (<<curl-readme>>).
+
+With `socks4a://` the same name `origin.test` goes to the server, which cannot resolve it. It answers `5B`, request rejected, and logs `HostNotFound` beside the name. `SendAsync` throws `CurlException` with `Code` `Proxy` (97), the code the client gave a SOCKS failure here; the message ends `(91), request rejected or failed.` (91 is `5B` in decimal). Pick `socks4a://` when the proxy, not the client, can see the names, as on a network reached only through it.
+
+The SOCKS server here is documented to connect only to loopback origins, so the name has to resolve to one (<<surl-readme>>); no case here tries a name that resolves elsewhere. The program sets `Timeout` on `CurlClientOptions` to 20 seconds, a ceiling for each fetch; no case here reaches it. It sends one `CurlRequest` and prints the `CurlResponse`{apos}s status and body; the request itself is an HTTP request (<<rfc9110>>), which SOCKS carries.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<socks4a-let-the-proxy-resolve-the-name>> for the same task on the console.
+* <<socks4-reach-a-server-through-a-socks4-proxy-in-csharp>> for SOCKS4 with an address.
+* <<socks5-relay-through-a-socks-proxy-in-csharp>> for SOCKS5, which can also carry a name.
+* <<surl-readme>>, <<curl-readme>>, <<rfc9110>>.

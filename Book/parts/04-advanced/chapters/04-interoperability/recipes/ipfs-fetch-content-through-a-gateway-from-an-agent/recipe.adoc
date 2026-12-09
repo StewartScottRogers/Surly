@@ -1,0 +1,39 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[ipfs-fetch-content-through-a-gateway-from-an-agent]]
+=== Fetching ipfs:// Content through a Gateway from an Agent
+
+==== Problem
+
+Your agent fetches `ipfs://` addresses through `curl-mcp`, the Model Context Protocol (MCP) host for `curl`. You want it to use a Hypertext Transfer Protocol (HTTP) gateway that `surl-mcp` serves, so nothing reaches the public InterPlanetary File System (IPFS) network, and you want it to see the gateway address `curl` really asked for.
+
+==== Solution
+
+The program starts both hosts, asks `surl-mcp` to serve content under `ipfs/` with `start_server`, and calls the `curl` tool of `curl-mcp` with `--ipfs-gateway` set to the address the server bound:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`curl` does not speak IPFS. It rewrites `ipfs://bafyexamplecontent` into an ordinary HTTP request to a gateway: the gateway address, then `/ipfs/`, then everything after `ipfs://`. `--ipfs-gateway` names the gateway, so the agent never needs the network.
+
+`start_server` is the `surl-mcp` tool that starts a server. Its `files` argument holds `ipfs/bafyexamplecontent` and `ipfs/bafyexamplefolder/note.txt`, and `listen_urls` asks for a free port with `http://127.0.0.1:0`. The answer's `bound_urls` gives the address to pass on to `curl` as the gateway. The names are picked for the test; the recipe does not show that `surl-mcp` checks them.
+
+`curl` is the `curl-mcp` tool that runs `curl` with the arguments in `args`. It answers in JavaScript Object Notation (JSON): `exitCode`, `standardOutput` and `standardError`, each with its text in `content`, and `isError` set when `curl` failed. An agent should read `exitCode` and `standardError` before it reads the body.
+
+The address `curl` really requested is there for the asking. `-w "%{url_effective}"` prints the address `curl` finally used, and `-o` sends the body to a file, so `standardOutput` holds only that address: the gateway, then `/ipfs/bafyexamplecontent`. A path after the identifier is kept, which is how a gateway serves a file inside a directory of content.
+
+Content the gateway does not hold is an HTTP 404. Without `-f`, `curl` treats a 404 as an answer: `exitCode` is `0`, there is no tool error, and the body says `404 Not Found`, so an agent that checks only `isError` takes missing content for success. With `-f` the 404 becomes exit code `22`, `isError` is true and `standardError` says `The requested URL returned error: 404`. Use `-f` when the agent expects the content to be there.
+
+With no `--ipfs-gateway`, `curl` looks for a gateway on the machine and, when it finds none, refuses the address before sending a request: exit code `37` and `IPFS automatic gateway detection failed`. The case depends on the machine having no gateway configured for `curl` to find. Passing the option every time avoids it.
+
+Every case passes `-s`, which hides the progress meter, and `-S`, which still shows an error, so `standardError` holds only a failure. The `-o` in the address case writes the body to `gateway-body.txt` in the working folder.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<ipfs-fetch-content-through-a-gateway>> and <<ipfs-fetch-content-through-a-gateway-in-csharp>> for the same task on the console and from a C# program.
+* <<surl-readme>>, <<curl-readme>>.

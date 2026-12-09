@@ -1,0 +1,51 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+schema: 2
+key: gophers-serve-a-gopher-menu-over-tls-in-csharp
+title: Serving a Gopher Menu over TLS in C#
+protocols: [gophers]
+tier: secure-servers
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, CurlClient, CurlClientOptions, CurlTlsOptions, CurlTlsPeerOptions, CurlRequest, CurlResponse, CurlException]
+exit-codes: [0, 60]
+references: [surl-readme, curl-readme, rfc1436, rfc8446, rfc5280]
+
+fixtures: {}
+
+# The certificate and its key are made here, never committed: a certificate for
+# 127.0.0.1, good for 30 days, signed by its own key.
+setup:
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
+
+cases:
+  - id: solution
+    role: solution
+    claim: "With the certificate named as the one to trust, the menu arrives over gophers:// as one type 0 line for hello.txt, with its selector, host and port."
+    program: program.cs
+    args: ["trusted"]
+    expect:
+      exit: 0
+      stdout: "0hello.txt\t/hello.txt\t127.0.0.1\tPORT\n"
+
+  - id: untrusted
+    claim: "With no certificate named, a certificate signed by its own key is refused: SendAsync throws CurlException with code 60 and no menu arrives."
+    program: program.cs
+    args: ["untrusted"]
+    expect:
+      exit: 60
+      stdout: "refused: curl code 60 PeerFailedVerification\n"
+
+  - id: wrong-name
+    claim: "Trusted but reached as localhost, a name the certificate does not hold, the certificate is refused too, code 60."
+    program: program.cs
+    args: ["wrong-name"]
+    expect:
+      exit: 60
+      stdout: "refused: curl code 60 PeerFailedVerification\n"
+
+  - id: skip-verification
+    claim: "With VerifyPeer off the menu arrives from the untrusted certificate, which is what a test of a certificate must not do."
+    program: program.cs
+    args: ["skip"]
+    expect:
+      exit: 0
+      stdout: "0hello.txt\t/hello.txt\t127.0.0.1\tPORT\n"

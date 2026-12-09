@@ -1,0 +1,37 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[pop3s-read-mail-over-tls-in-csharp]]
+=== Reading Mail over POP3S in C#
+
+==== Problem
+
+Your mail client reads over `pop3s://`, Post Office Protocol version 3 (POP3) inside Transport Layer Security (TLS). From a C# test with `Surl.Api` and `Curl.Api`, you want a mailbox seeded and served that way, read back, and the test to fail if the certificate does not verify.
+
+==== Solution
+
+Make a certificate, give it to a `SurlServer` as `CertificateFile` and `KeyFile`, and serve a mailbox on a `pop3s://` listener. Put a message in the store, then read it with a `CurlClient` that is told which certificate to trust:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+POP3 (<<rfc1939>>) over TLS starts the encryption before the first byte of POP3, so the greeting, the login and the messages are all encrypted (<<rfc8314>>). In the handshake the server shows a certificate, and the client checks that someone it trusts signed it and that it names the host asked for (<<rfc8446>>, <<rfc5280>>).
+
+The `openssl req -x509` line makes `server.key` and a certificate for the address `127.0.0.1` that the key signed itself, `server.pem`, good for 30 days. The book makes them on every run rather than shipping a key. `SurlServerOptions` is the server{apos}s settings: `ListenUrls` holds the `pop3s://` address with port `0`, so the system picks a free port, `CertificateFile` and `KeyFile` are `--cert` and `--key`, and `MailDomains` and `Mailboxes` are `--mail-domain` and `--mailbox` (<<surl-readme>>). `SurlServer` is the running server; `BoundUrl` tells the program its port. The program puts the message straight into Ann{apos}s mailbox with `server.Mail.DeliverAsync`, so no second listener is needed to seed it.
+
+`CurlClient` sends a `CurlRequest`, a `GET` of the `pop3s://` address, with a `CurlAuthenticationOptions` holding the user name and password. The address with no path lists the maildrop, and the program prints one message and its size in bytes; the address ending in `/1` fetches message 1, which begins with the `From` line it was delivered with. `CurlResponse` carries the body. The trust is set on the client: `CurlClientOptions` holds a `CurlTlsOptions`, whose `Origin` is a `CurlTlsPeerOptions` with `CertificateAuthorityFile` set to `server.pem`, the spelling of `--cacert`. Because the certificate signed itself, it is its own authority (<<curl-readme>>).
+
+The refusals are cases too. With no `CertificateAuthorityFile`, `Curl.Api` finds nobody it trusts behind the certificate, refuses before it sends the password, and `SendAsync` throws `CurlException` with code `60`, `PeerFailedVerification`. Trusting the certificate is not enough if the name is wrong: reached as `localhost`, which the certificate does not hold, it is refused the same way. A wrong password is refused once TLS is up, and `CurlException` carries code `67`. The program returns the code as its exit code, so a test that expects the refusal can read it. The client refuses by default because a certificate nobody trusts could belong to anyone. The option that would loosen it is `VerifyPeer = false` on `CurlTlsPeerOptions`, the spelling of `curl -k`; there is no case that sets it, and a test that did would no longer test the certificate.
+
+For a server other machines reach, use a certificate from an authority their clients already trust, given to `SurlServer` the same way; those clients then need no `CertificateAuthorityFile`.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<pop3s-read-mail-over-tls>> for the same task on the console.
+* <<gophers-serve-a-gopher-menu-over-tls-in-csharp>> for the same certificate handling on gophers.
+* <<pop3-log-in-with-apop-in-csharp>> for a POP3 login that needs no TLS.
+* <<surl-readme>>, <<curl-readme>>, <<rfc1939>>, <<rfc8314>>.

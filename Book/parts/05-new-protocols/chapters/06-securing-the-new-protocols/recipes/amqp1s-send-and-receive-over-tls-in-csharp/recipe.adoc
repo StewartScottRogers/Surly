@@ -1,0 +1,39 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[amqp1s-send-and-receive-over-tls-in-csharp]]
+=== Sending and Receiving AMQP 1.0 Messages over TLS in C#
+
+==== Problem
+
+Your service sends Advanced Message Queuing Protocol (AMQP) 1.0 messages over Transport Layer Security (TLS). You want a C# test to send a message over `amqp1s://` with `Curl.Api` to a `Surl.Api` broker and receive it, and to fail if the certificate does not verify.
+
+==== Solution
+
+Make a certificate with `openssl`, start a `SurlServer` with one account and both an `amqp1s` and an `amqp1` listener, and send and receive with a `CurlClient` that trusts the certificate:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`SurlServerOptions` is `surl`{apos}s command line as properties. `ListenUrls` holds an `amqp1s` and an `amqp1` URL on port 0, so each gets a free port, and `BoundUrls` names them in that order. `CertificateFile` and `KeyFile` are `--cert` and `--key`, the certificate the `setup` step made, self-signed and valid for `127.0.0.1`. `Accounts` is `--user`: one `SurlAccount`, alice. `AllowPlaintextAuthentication` is `--allow-plaintext-auth` and `AllowAnonymous` is `--allow-anonymous`; both are off unless a case turns one on (<<surl-readme>>).
+
+`CurlRequest` is the method and the URL. AMQP 1.0 has only the address, so the URL path `orders` is the whole destination. A `POST` whose `Body` is a `CurlContent` sends one message to the address, and a `GET` to the same address receives one, and the `CurlResponse` body is its text. `Authentication` is a `CurlAuthenticationOptions` with the user name and password, which `curl` would take with `-u`, and it logs in with the Simple Authentication and Security Layer (SASL) mechanism PLAIN (<<rfc4616>>, <<amqp10>>, <<curl-readme>>). A `CurlClient` made with `CurlClientOptions` whose `Tls` is a `CurlTlsOptions` whose `Origin` is a `CurlTlsPeerOptions` with `CertificateAuthorityFile` set trusts that file, as `--cacert` does; a self-signed certificate is its own authority.
+
+PLAIN carries the password unprotected, and `surl` is surly about that. Over plain `amqp1://` with an account the server does not offer PLAIN, so the call throws a `CurlException` with code 67, `LoginDenied`, before the password is sent. Over `amqp1s://` the connection is encrypted before the login, so the server offers PLAIN and the send and the receive succeed (<<rfc8446>>). `AllowPlaintextAuthentication` loosens the default: it makes the server offer PLAIN over plain `amqp1://` too, and the same login then succeeds. It does not turn off the check, and a wrong password there is still outcome code 1, code 67.
+
+The refusals over TLS are two. A wrong password is answered with SASL outcome code 1 and surfaces as a `CurlException` with code 67. A request with no `Authentication` asks for the ANONYMOUS mechanism, which a server with accounts does not offer, and the code is 67 again. `AllowAnonymous` makes the server offer ANONYMOUS although it has an account, and a request with no `Authentication` then sends and receives. The request carries no user name, so the server is not told who is sending. A client that was not told to trust the certificate throws code 60, `PeerFailedVerification`, before any login; its message is the TLS library{apos}s, so the program prints the code alone.
+
+A receive at an address nothing was sent to waits. The program gives it a `CancellationToken` that cancels after two seconds, as `curl -m` would, and nothing is received.
+
+A listener of the `amqp1s` scheme without a certificate does not start. `SurlServer.StartAsync` throws a `SurlServerStartException` whose `ExitCode` is `CertificateProblem`, 58, the exit code `surl` would give. The program prints it and exits `1`; that exit code is the program{apos}s choice.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<amqp1s-send-and-receive-over-tls>> for the same task on the console.
+* <<amqp1s-send-and-receive-over-tls-from-an-agent>> for an agent that drives it.
+* <<amqps-log-in-over-tls-in-csharp>> for the same two locks on AMQP 0-9-1.
+* <<amqp10>>, <<rfc4616>>, <<rfc8446>>, <<surl-readme>>, <<curl-readme>>.

@@ -1,0 +1,67 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008).
+# Each case runs socks.cs, a C# program on the official MCP SDK that starts both hosts
+# from PATH; its argument picks the scenario.
+schema: 2
+key: socks4-reach-a-server-through-a-socks4-proxy-from-an-agent
+title: Going through a SOCKS4 Proxy from an Agent
+protocols: [socks4, http]
+tier: advanced
+surface: mcp
+mcp-tools: [start_server, transfer, get_exchanges]
+surl-options: []
+curl-options: [-x, -s, -S, --max-time]
+exit-codes: [0]
+references: [surl-readme, curl-readme, rfc9110]
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: transfer with a socks4:// proxy fetches from the origin, and get_exchanges shows the SOCKS4 request carried the origin's address, 127.0.0.1, answered 00 5A.
+    program: socks.cs
+    args: [fetch]
+    expect:
+      exit: 0
+      stdout: "transfer: statusCode 200, hello from surl\nasked to connect to 127.0.0.1, the origin's port; replied 00 5A\nrelayed in clear: GET /hello.txt\n"
+
+  - id: relayed-in-clear
+    claim: After the reply the SOCKS server only relays, and the plain HTTP request it carried, GET /hello.txt, is in its exchange as text.
+    program: socks.cs
+    args: [fetch]
+    expect:
+      exit: 0
+      stdout-matches: '\nrelayed in clear: GET /hello\.txt\n$'
+
+  - id: socks4a-sends-the-name
+    claim: With a socks4a:// proxy the request carries the origin's name, localhost, and the server resolves it and replies 00 5A.
+    program: socks.cs
+    args: [name]
+    expect:
+      exit: 0
+      stdout: "transfer: statusCode 200, hello from surl\nasked to connect to the name localhost, the origin's port; replied 00 5A\nrelayed in clear: GET /hello.txt\n"
+
+  - id: outside-loopback-refused
+    claim: An origin outside loopback, 192.0.2.1, is replied 00 5B, request rejected, and transfer fails with exitCode 97, a tool error.
+    program: socks.cs
+    args: [outside]
+    expect:
+      exit: 0
+      stdout-matches: '^transfer: exitCode 97, \[SOCKS\] cannot complete SOCKS4 connection to [^\n]*\(91\), request rejected or failed\., tool error: yes\nasked to connect to 192\.0\.2\.1, port 80; replied 00 5B\nrelayed in clear: nothing\n$'
+
+  - id: refused-origin
+    claim: An origin that is allowed but not listening is also replied 00 5B, and transfer fails with the same exitCode 97.
+    program: socks.cs
+    args: [refused]
+    expect:
+      exit: 0
+      stdout-matches: '^transfer: exitCode 97, \[SOCKS\] cannot complete SOCKS4 connection to [^\n]*\(91\), request rejected or failed\., tool error: yes\nasked to connect to 127\.0\.0\.1, port 1; replied 00 5B\nrelayed in clear: nothing\n$'
+
+  - id: socks5-client-turned-away
+    claim: A socks5:// proxy URL makes transfer open with a SOCKS5 greeting, which the SOCKS4 server answers 05 FF, no acceptable method; transfer fails with exitCode 97 and no SOCKS4 request is recorded.
+    program: socks.cs
+    args: [socks5]
+    expect:
+      exit: 0
+      stdout: "transfer: exitCode 97, No authentication method was acceptable., tool error: yes\nno SOCKS4 request; the server's last reply: 05FF\n"

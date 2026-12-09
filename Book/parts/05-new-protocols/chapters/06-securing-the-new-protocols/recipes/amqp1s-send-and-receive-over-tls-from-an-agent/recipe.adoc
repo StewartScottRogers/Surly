@@ -1,0 +1,35 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[amqp1s-send-and-receive-over-tls-from-an-agent]]
+=== Sending and Receiving AMQP 1.0 Messages over TLS from an Agent
+
+==== Problem
+
+Your service sends Advanced Message Queuing Protocol (AMQP) 1.0 messages over Transport Layer Security (TLS), as to Azure Service Bus. You want an artificial intelligence (AI) agent to start a test broker on `amqp1s://`, send one message and receive it, with Model Context Protocol (MCP) tool calls and no shell.
+
+==== Solution
+
+Make a certificate with `openssl`, then write the agent{apos}s side as a C# program on the official MCP software development kit (SDK): it starts `surl-mcp` and `curl-mcp`, starts a broker with an `amqp1s` and an `amqp1` listener and one account through `start_server`, and sends a message with the `curl` tool over `amqp1s`, then receives it:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+The program starts `surl-mcp` and `curl-mcp` by name from the path, over standard input and output, each confined to the program{apos}s folder by `SURL_MCP_ROOT` and `CURL_MCP_ROOT`, which is also where the certificate is (<<mcp-spec>>). The argument picks the scenario. `start_server` takes `listen_urls`, here an `amqp1s` and an `amqp1` URL on port 0, and answers the `server_id` and `bound_urls` in the same order. Its `arguments` are other `surl` options in `surl`{apos}s own words: `--user alice:s3cret` is the one account, and `--cert` and `--key` give the `amqp1s` listener its certificate (<<surl-readme>>).
+
+The `curl` tool runs `curl`{apos}s own arguments. `-u` logs in with the Simple Authentication and Security Layer (SASL) mechanism PLAIN, which carries the password unprotected (<<rfc4616>>, <<amqp10>>, <<curl-readme>>). `-d` sends to the address `orders`, which is the path of the URL, and no `-d` receives from it. `--cacert server.pem` trusts the self-signed certificate, which is its own authority; `-sS` keeps the progress meter out and the error message in, and `-m 10` bounds the call to ten seconds. The answer is text that is JavaScript Object Notation (JSON), with `exitCode`, `standardOutput.content` and `standardError.content`. A send is not answered, so the agent waits with `wait_for_event` for the bus to report the message on the queue before it receives: `kinds` of `store_changed`, `store` of `bus` and `name` of `$queue/orders` pick that one event, and `timeout_ms` is the bound.
+
+Over plain `amqp1://` with an account the server does not offer PLAIN, so `curl` stops before it sends the password and exits `67`. Over `amqp1s://` the connection is encrypted before the login, so the server offers PLAIN and the login succeeds (<<rfc8446>>). `--allow-plaintext-auth` loosens the default: it makes the server offer PLAIN over plain `amqp1://` too, and the same login then sends and receives. It does not turn off the check, and over plain `amqp1://` the PLAIN password is not encrypted.
+
+The refusals over TLS are two. A wrong password is answered with SASL outcome code 1 and `curl` exits `67`. No `-u` at all makes `curl` ask for the ANONYMOUS mechanism, which a server with accounts does not offer, and `curl` exits `67` and names it. Without `--cacert`, `curl` exits `60` on the untrusted certificate before any login. A receive at an address nothing was sent to waits, and `-m` ends the wait with exit `28` and nothing written (the case uses `-m 2`). Each non-zero exit shown here, `67`, `60` and `28`, makes the call a tool error, so the agent reads `exitCode` and `standardError` and the program exits `1`; that exit code is the program{apos}s choice. A listener of the `amqp1s` scheme with no certificate does not start: `start_server` is a tool error whose structured content carries `surl`{apos}s own exit code, `exit_code` `58` with `exit_code_name` `CertificateProblem`.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<amqp1s-send-and-receive-over-tls>> for the same task on the console.
+* <<amqp1s-send-and-receive-over-tls-in-csharp>> for the same task from a C# test.
+* <<amqps-log-in-over-tls-from-an-agent>> for the same two locks on AMQP 0-9-1.
+* <<amqp10>>, <<rfc4616>>, <<rfc8446>>, <<surl-readme>>, <<curl-readme>>, <<mcp-spec>>.

@@ -1,0 +1,71 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+schema: 1
+key: socks4a-let-the-proxy-resolve-the-name
+title: Letting a SOCKS4a Proxy Resolve the Host Name
+protocols: [socks4a, socks4, http]
+tier: advanced
+surl-options: [--directory, -v, --log-file]
+curl-options: [-x, --resolve, -s, -S, --max-time]
+exit-codes: [0, 97]
+references: [surl-readme, curl-manual]
+
+fixtures:
+  site/hello.txt: "hello from surl\n"
+
+servers:
+  # One surl: the origin on localhost, and a SOCKS4a server beside it, logging every event to socks.log.
+  main:
+    command: surl --directory site http://localhost:{{port}}/ socks4a://127.0.0.1:{{port2}}/ -v --log-file socks.log
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: curl -x socks4a:// sends the origin's name, localhost, to the SOCKS4a server, which resolves it, connects and relays the request and answer.
+    run: curl -s -x socks4a://127.0.0.1:{{port2}} http://localhost:{{port}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+
+  - id: request-carries-the-name
+    claim: The request curl sent has the marker address 0.0.0.1, then the name localhost, and no real address.
+    run: grep -m1 "x01.x00localhost" socks.log
+    expect:
+      exit: 0
+      stdout-matches: '^#\d+ < \\x04\\x01.*\\x00\\x00\\x00\\x01\\x00localhost\\x00\n$'
+
+  - id: proxy-connected-to-the-name
+    claim: The server's log shows it connected to the name it was given, localhost, and answered 5A, request granted.
+    run: grep -m1 "Connected to localhost:" socks.log
+    expect:
+      exit: 0
+      stdout-matches: '^#\d+ \* Connected to localhost:\d+; answered 5A\.\n$'
+
+  - id: socks4-sends-an-address
+    claim: With socks4:// curl resolves the name itself, here through --resolve, and sends the address, so a name only the client knows works.
+    run: curl -s --resolve origin.test:{{port}}:127.0.0.1 -x socks4://127.0.0.1:{{port2}} http://origin.test:{{port}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+
+  - id: log-shows-the-address
+    claim: For that request the server's log shows it connected to 127.0.0.1, an address, where the first showed a name.
+    run: grep -m1 "Connected to 127.0.0.1:" socks.log
+    expect:
+      exit: 0
+      stdout-matches: '^#\d+ \* Connected to 127\.0\.0\.1:\d+; answered 5A\.\n$'
+
+  - id: socks4a-cannot-use-the-clients-name
+    claim: With socks4a:// the same name goes to the server, which cannot resolve origin.test, answers 5B, and curl exits 97.
+    run: curl -sS --max-time 20 --resolve origin.test:{{port}}:127.0.0.1 -x socks4a://127.0.0.1:{{port2}} http://origin.test:{{port}}/hello.txt
+    expect:
+      exit: 97
+      stderr-contains: "(91), request rejected or failed."
+
+  - id: log-names-host-not-found
+    claim: The server's log says why, naming the origin it was asked for, origin.test, and HostNotFound.
+    run: grep -m1 "Answered 5B" socks.log
+    expect:
+      exit: 0
+      stdout-matches: '^#\d+ \* Answered 5B: the origin origin\.test:\d+ could not be used \(HostNotFound\)\.\n$'

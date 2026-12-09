@@ -1,0 +1,73 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# The recipe's executable specification. Edit this, never the generated files.
+schema: 2
+key: scp-copy-a-file-both-ways
+title: Copying a File Both Ways with SCP
+protocols: [scp]
+tier: secure-servers
+surl-options: [--directory, --throwaway-hostkey, --user, --allow-uploads]
+curl-options: [-k, -u, -T, -o, -s, -S]
+exit-codes: [0, 25, 67]
+references: [surl-readme, curl-readme, rfc4251]
+
+fixtures:
+  site/hello.txt: "hello from surl\n"
+  deploy.txt: "release 42\n"
+  other/readme.txt: "read me\n"
+
+# main: uploads on. read-only: uploads left off, on another directory.
+servers:
+  main:
+    command: surl --directory site --throwaway-hostkey --user alice:s3cret --allow-uploads scp://127.0.0.1:{{port}}/
+    ready: port
+  read-only:
+    command: surl --directory other --throwaway-hostkey --user alice:s3cret scp://127.0.0.1:{{port2}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: curl uploads deploy.txt to the server over SCP, exit 0, and the file lands in site byte for byte.
+    run: curl -k -u alice:s3cret -T deploy.txt scp://127.0.0.1:{{port}}/deploy.txt
+    expect:
+      exit: 0
+      stdout: ""
+      files:
+        site/deploy.txt: "release 42\n"
+
+  - id: download
+    claim: curl downloads a file from the same server over SCP and writes it to the local name given with -o, exit 0.
+    run: curl -s -S -k -u alice:s3cret -o got.txt scp://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 0
+      stdout: ""
+      files:
+        got.txt: "hello from surl\n"
+
+  - id: round-trip
+    claim: A file uploaded to the server is downloaded again unchanged.
+    run: curl -s -S -k -u alice:s3cret -o back.txt scp://127.0.0.1:{{port}}/deploy.txt
+    expect:
+      exit: 0
+      stdout: ""
+      files:
+        back.txt: "release 42\n"
+
+  - id: uploads-off
+    claim: Without --allow-uploads, the upload is refused and curl exits 25, upload failed; the folder is unchanged.
+    run: curl -s -S -k -u alice:s3cret -T deploy.txt scp://127.0.0.1:{{port2}}/deploy.txt
+    expect:
+      exit: 25
+
+  - id: downloads-still-work
+    claim: With uploads off, a file is still downloaded.
+    run: curl -s -S -k -u alice:s3cret scp://127.0.0.1:{{port2}}/readme.txt
+    expect:
+      exit: 0
+      stdout: "read me\n"
+
+  - id: wrong-password
+    claim: A wrong password is refused at login and curl exits 67, login denied.
+    run: curl -s -S -k -u alice:wrong -o never.txt scp://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 67

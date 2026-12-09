@@ -1,0 +1,64 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp or curl-mcp, the two programs as an
+# AI agent drives them (ADR-0008). Each case runs a C# program on the official MCP SDK that starts
+# both hosts from PATH and calls their tools. key MUST equal the folder name and never changes.
+schema: 2
+key: scp-copy-a-file-both-ways-from-an-agent
+title: Copying a File Both Ways with SCP from an Agent
+protocols: [scp]
+tier: secure-servers
+surface: mcp
+mcp-tools: [start_server, curl, list_files]
+curl-options: [-s, -S, -u, -T, --hostpubsha256]
+surl-options: [--hostkey, --user, --allow-uploads]
+exit-codes: [0, 25, 60, 67]
+references: [surl-readme, curl-readme, rfc4251]
+
+fixtures:
+  deploy.txt: "release 42\n"
+
+# The host key, made here so the agent can pin it.
+setup:
+  - ssh-keygen -q -t rsa -b 3072 -N "" -f host_key
+
+cases:
+  - id: solution
+    role: solution
+    claim: An agent starts an scp:// server with uploads on, uploads deploy.txt with curl-mcp while pinning the host key, exit 0, and the server's own store then lists it at 11 bytes.
+    program: program.cs
+    args: []
+    expect:
+      exit: 0
+      stdout-matches: '^upload: \[\] exit 0\nserver holds: \{"entries":\[\{"name":"deploy\.txt","kind":"file","byte_count":11\},\{"name":"hello\.txt","kind":"file","byte_count":16\}\],"has_more":false\}\n'
+
+  - id: round-trip
+    claim: Downloading the uploaded file through curl-mcp returns the same bytes, exit 0.
+    program: program.cs
+    args: []
+    expect:
+      exit: 0
+      stdout-matches: '\ndownload: \[release 42\] exit 0\n'
+
+  - id: wrong-pin
+    claim: A pin that does not match the server's host key makes curl refuse the server before logging in, and exit 60.
+    program: program.cs
+    args: []
+    expect:
+      exit: 0
+      stdout-matches: '\nwrong pin: \[\] exit 60 curl: \(60\)'
+
+  - id: uploads-off
+    claim: Without --allow-uploads the upload is refused and curl exits 25, while a download from the same server still works.
+    program: program.cs
+    args: []
+    expect:
+      exit: 0
+      stdout-matches: '\nuploads off: \[\] exit 25 curl: \(25\)[^\n]*\nuploads off, download: \[hello from surl\] exit 0\n'
+
+  - id: wrong-password
+    claim: A wrong password is refused at login and curl exits 67.
+    program: program.cs
+    args: []
+    expect:
+      exit: 0
+      stdout-matches: '\nwrong password: \[\] exit 67 curl: \(67\)'

@@ -1,0 +1,39 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[abfss-use-a-data-lake-over-tls-from-an-agent]]
+=== Using an Azure Data Lake over abfss:// from an Agent
+
+==== Problem
+
+Your job addresses its storage with `abfss://` Uniform Resource Locators (URLs), and an agent tests that for you. You want a local Azure Data Lake Storage Gen2 account that speaks Transport Layer Security (TLS) with a certificate of your own, a file written into it and read back, by an agent driving `surl-mcp` and `curl-mcp`, the two programs as Model Context Protocol (MCP) servers.
+
+==== Solution
+
+An agent starts three Data Lake servers with `surl-mcp`, one that takes uploads and lists, one that is read only and one that takes uploads but does not list, then writes and reads through `curl-mcp`, trusting only the certificate:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+Azure Data Lake Storage Gen2 keeps files and folders in a hierarchical namespace, inside a file system, inside a storage account, and its Representational State Transfer (REST) application programming interface (API) speaks Hypertext Transfer Protocol (HTTP) (<<azure-datalake-api>>). In `curl` the file system comes before an `@`: `abfss://data@127.0.0.1:8080/reports/note.txt`. A URL with no file system there is refused by `curl` itself, exit `3`, before any request. The recipe <<abfss-use-a-data-lake-over-tls>> does the same with the two programs on a console.
+
+`start_server` of `surl-mcp` starts a server. `listen_urls` is `abfss://127.0.0.1:0`, where port `0` takes a free port that `bound_urls` reports, and `arguments` are `surl`{apos}s own options: `--cert server.pem` and `--key server.key`, since the `abfss` listener is TLS from the first byte (<<rfc8446>>), which the `openssl` line made in the folder `SURL_MCP_ROOT` names; `--user lake:c2VjcmV0`, the account and its base64 key; `--user :t0ken-abc`, an empty name whose password `surl` reads as a Bearer token (<<rfc6750>>); `--allow-uploads`, which lets a request with the token write; and `--list-directories`, which turns listings on (<<surl-readme>>). `files` is the content in memory, where `data/hello.txt` is the path `hello.txt` in the file system `data`. `surl` never makes a file system: a name with no folder is answered `404 FilesystemNotFound`, so the first file in `files` is also what makes `data` exist.
+
+`curl` of `curl-mcp` runs `curl`{apos}s own arguments, in the folder `CURL_MCP_ROOT` names, and answers in text as JavaScript Object Notation (JSON): `exitCode`, and `standardOutput` and `standardError`, each an object whose `content` is the text. `--cacert server.pem` trusts the certificate and no other, which no authority signed; `--oauth2-bearer t0ken-abc` sends `Authorization: Bearer t0ken-abc`, so no account key goes into the agent{apos}s script (<<curl-readme>>). `-T note.txt` writes the local file to the path, and a URL with no `-T` of its own reads it to standard output, so one command with the URL twice writes the file and reads it back. A second write to the same path replaces the file; it does not add to it. A URL ending in a slash lists the paths under it, each written from the file system{apos}s root.
+
+The other way in is the account key: `-u lake:c2VjcmV0` makes `curl` sign each request with Shared Key, and `surl` serves it. A request with no token is `401 NoAuthenticationInformation` and one with a token `surl` does not hold is `401 InvalidAuthenticationInfo`; a path with no file is `404 PathNotFound`. For every error status `curl` writes nothing to `standardOutput`, names the Azure error in `standardError`, and exits `22`.
+
+Writing and listing are each off until asked for. The server without `--allow-uploads` refuses a write with `403` and still serves a read; the server without `--list-directories` answers a listing `403 AuthorizationPermissionMismatch` even with the token. `curl` sends only a whole-file read, or a write with `-T`, to `abfss`, so `-X DELETE` stops it before any request, exit `4`.
+
+`list_files` of `surl-mcp` lists a folder of the store directly, by its path, `/data/reports`, and asks no client for permission. It finds `note.txt`, so an agent can check what a write should have left against what the server holds.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<abfss-use-a-data-lake-over-tls>> for the same task on the console.
+* <<abfss-use-a-data-lake-over-tls-in-csharp>> for the same task from a C# test.
+* <<az-list-a-container-from-an-agent>> for listing an Azure Blob container with an agent.
+* <<surl-readme>>, <<curl-readme>>, <<azure-datalake-api>>, <<rfc6750>>, <<rfc8446>>.

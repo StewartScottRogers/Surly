@@ -1,0 +1,34 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[ipns-resolve-a-name-through-a-gateway]]
+=== Fetching an ipns:// Name through a Gateway
+
+==== Problem
+
+Your tool follows ipns:// names (InterPlanetary Name System), which can point at new content over time. In a test you want a local gateway made with surl to answer one name, then answer it again after the content has changed, without reaching the public network.
+
+==== Solution
+
+Serve a folder named `ipns/<name>/` with `surl --directory`, and give `curl` that server as the gateway with `--ipfs-gateway`. A second `surl` over the changed folder stands in for the name pointing somewhere new.
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`curl` does not speak the InterPlanetary File System itself. It rewrites `ipns://k51name/note.txt` into an ordinary HTTP (Hypertext Transfer Protocol) request for `/ipns/k51name/note.txt` on the gateway you name, and the surl server answers it as it answers any file. `--directory` tells surl to serve the files under that folder, which is where the `ipns/k51name/note.txt` file lives. The folder layout is the whole contract: the first path part is `ipns`, the second is the name.
+
+A real name keeps its address while the content behind it moves on. The cases here imitate that in two steps: one gateway holds the first edition, another holds the second, and the address `curl` is given stays the same. Only the gateway differs.
+
+A name the gateway does not hold is an ordinary missing file. surl answers 404 with a short body, and `curl` prints that body and exits 0 unless you add `--fail`, which turns the 404 into exit 22.
+
+With no `--ipfs-gateway` and no gateway configured on the test machine, `curl` refuses the address and exits 37 instead of choosing a public gateway for you.
+
+Every claim here has a case in recipe.yml; the build prints them below.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<ipfs-fetch-content-through-a-gateway>> for the same arrangement with ipfs:// addresses.

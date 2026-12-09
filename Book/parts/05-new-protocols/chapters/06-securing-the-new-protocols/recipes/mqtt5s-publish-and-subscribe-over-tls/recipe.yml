@@ -1,0 +1,92 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+schema: 2
+key: mqtt5s-publish-and-subscribe-over-tls
+title: Publishing and Subscribing with MQTT 5 over TLS
+protocols: [mqtt5s]
+tier: new-protocols
+surl-options: [--cert, --key, --allow-anonymous, --topic, --mqtt5-disconnect-after-retained]
+curl-options: [--cacert, -k, -d, --next, -s, -S, -m]
+exit-codes: [0, 3, 28, 56, 60]
+references: [surl-readme, curl-readme, curl-protocols, mqtt5, rfc8446]
+
+# The certificate and its key are made here, never committed.
+setup:
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
+
+# main: the recipe, a TLS broker that ends a subscribe once it has sent what it keeps.
+# live: the same without --mqtt5-disconnect-after-retained, so a subscribe stays open.
+servers:
+  main:
+    command: surl --allow-anonymous --cert server.pem --key server.key --mqtt5-disconnect-after-retained --topic "devices/#;retain" mqtt5s://127.0.0.1:{{port}}/
+    ready: port
+  live:
+    command: surl --allow-anonymous --cert server.pem --key server.key --topic "devices/#;retain" mqtt5s://127.0.0.1:{{port2}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: curl trusts the certificate with --cacert, publishes 71 to a topic with -d and, after --next, subscribes to the same topic and writes the message, the payload alone, exit 0.
+    run: curl -s --cacert server.pem -d 71 mqtt5s://127.0.0.1:{{port}}/devices/boiler/temp --next -s --cacert server.pem mqtt5s://127.0.0.1:{{port}}/devices/boiler/temp
+    expect:
+      exit: 0
+      stdout: "71"
+
+  - id: later-subscriber
+    claim: Under --topic "devices/#;retain" the message stays on the topic; a subscriber that connects later over TLS receives it too.
+    run: curl -s --cacert server.pem mqtt5s://127.0.0.1:{{port}}/devices/boiler/temp
+    expect:
+      exit: 0
+      stdout: "71"
+
+  - id: wildcard
+    claim: "A topic filter with the multi-level wildcard #, written %23 in the URL, receives the message of every topic below it, over TLS as over plain MQTT."
+    run: curl -s --cacert server.pem mqtt5s://127.0.0.1:{{port}}/devices/%23
+    expect:
+      exit: 0
+      stdout: "71"
+
+  - id: broker-stays-open
+    claim: Without --mqtt5-disconnect-after-retained the subscription stays open; curl writes the retained message and waits, until -m 2 stops it with exit 28.
+    run: curl -s --cacert server.pem -d 71 mqtt5s://127.0.0.1:{{port2}}/devices/boiler/temp --next -s -m 2 --cacert server.pem mqtt5s://127.0.0.1:{{port2}}/devices/boiler/temp
+    timeout: 30
+    expect:
+      exit: 28
+      stdout: "71"
+
+  - id: untrusted-certificate
+    claim: Without --cacert, curl does not trust a certificate that signed itself, sends nothing and exits 60.
+    run: curl -sS mqtt5s://127.0.0.1:{{port}}/devices/boiler/temp
+    expect:
+      exit: 60
+      stdout: ""
+
+  - id: insecure
+    claim: With -k curl skips the check and the subscribe works, which shows that the check is the only thing the certificate was refused for.
+    run: curl -s -k mqtt5s://127.0.0.1:{{port}}/devices/boiler/temp
+    expect:
+      exit: 0
+      stdout: "71"
+
+  - id: wrong-name
+    claim: The certificate names 127.0.0.1 and nothing else, so a connection to localhost is refused even with --cacert, exit 60.
+    run: curl -sS --cacert server.pem mqtt5s://localhost:{{port}}/devices/boiler/temp
+    expect:
+      exit: 60
+      stdout: ""
+
+  - id: plain-client
+    claim: A client that speaks plain mqtt5:// to the TLS port does not get the message, because surl answers a plain CONNECT with nothing curl can read, and curl exits 56.
+    run: curl -sS -m 5 mqtt5://127.0.0.1:{{port}}/devices/boiler/temp
+    timeout: 30
+    expect:
+      exit: 56
+      stdout: ""
+
+  - id: no-topic
+    claim: A URL with no topic is refused by curl before it connects, exit 3.
+    run: curl -sS --cacert server.pem mqtt5s://127.0.0.1:{{port}}/
+    expect:
+      exit: 3
+      stdout: ""
+      stderr-contains: "No MQTT topic found"

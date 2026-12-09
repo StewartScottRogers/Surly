@@ -1,0 +1,37 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[scp-copy-a-file-both-ways-from-an-agent]]
+=== Copying a File Both Ways with SCP from an Agent
+
+==== Problem
+
+Your agent copies files with Secure Copy (SCP), and you want it to send one to an `scp://` server and get it back, checking the server's host key first, with the agent driving `surl-mcp` and `curl-mcp`.
+
+==== Solution
+
+The program is the agent's side of the conversation, over the official Model Context Protocol (MCP) software development kit (SDK). It starts two servers with `surl-mcp`, copies `deploy.txt` to one and back with `curl-mcp`, and reads the server's store to check:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+The program starts `surl-mcp` and `curl-mcp` by name, each confined to the working folder through `SURL_MCP_ROOT` and `CURL_MCP_ROOT`. `start_server` takes `listen_urls`, here one `scp://` address on port `0`, and `arguments`, the other `surl` options in `surl`{apos}s own words: `--hostkey host_key` for the Secure Shell (SSH) host key made beforehand, `--user alice:s3cret`, and for the first server `--allow-uploads`, which is off by default (<<surl-readme>>). `files` holds `hello.txt` in memory. The answer carries the `server_id` and the `bound_urls`.
+
+The `curl` tool of `curl-mcp` runs `curl` with the arguments the agent gives, and answers in text, as JavaScript Object Notation (JSON), with the standard output and error and the exit code (<<curl-readme>>). `-T deploy.txt` uploads the local file to the address given, and the same address without it downloads, to the standard output. `-u` logs in, and `-s` and `-S` quiet the progress meter and keep the error message.
+
+The host key is checked, not skipped. The program computes the Secure Hash Algorithm 256-bit (SHA-256) hash of the public key in `host_key.pub`, in base64 without padding, as `ssh-keygen -l` writes it, and gives it as `--hostpubsha256`. The key is the server's identity in SSH (<<rfc4251>>); a pin that does not match makes `curl` refuse the server before logging in, and exit `60`.
+
+After the upload the program calls `list_files` of `surl-mcp`, which reads the server's own store and bypasses the protocol: `deploy.txt` is there at 11 bytes beside `hello.txt`. The download then returns the same text.
+
+Refusals are `curl`{apos}s answer, not tool errors: the tool reports the exit code and the message, and the program prints them. Without `--allow-uploads` the upload is refused and `curl` exits `25`, upload failed, while a download from the same server still works. A wrong password is refused at login and `curl` exits `67`, login denied.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<scp-copy-a-file-both-ways>> for the same on the command line.
+* <<scp-copy-a-file-both-ways-in-csharp>> for the same, in a C# test.
+* <<scp-pin-the-host-key>> for the pin on the command line.
+* <<surl-readme>>, <<curl-readme>>, <<rfc4251>>.

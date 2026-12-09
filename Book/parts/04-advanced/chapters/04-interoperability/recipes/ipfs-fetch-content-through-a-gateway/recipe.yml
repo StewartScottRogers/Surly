@@ -1,0 +1,71 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# The recipe's executable specification. Edit this, never the generated files.
+schema: 1
+key: ipfs-fetch-content-through-a-gateway
+title: Fetching ipfs:// Content through a Gateway
+protocols: [ipfs]
+tier: advanced
+surl-options: [--directory]
+curl-options: [--ipfs-gateway, -f, -s, -S, -o, -w]
+exit-codes: [0, 22, 37]
+references: [surl-readme, curl-readme]
+
+fixtures:
+  site/ipfs/bafyexamplecontent: "hello from the gateway\n"
+  site/ipfs/bafyexamplefolder/note.txt: "a file in a folder\n"
+
+servers:
+  gateway:
+    command: surl --directory site http://127.0.0.1:{{port}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: curl turns ipfs://bafyexamplecontent into a request to the gateway given with --ipfs-gateway and prints what surl serves at /ipfs/bafyexamplecontent, exit 0.
+    run: curl -s -S --ipfs-gateway http://127.0.0.1:{{port}} ipfs://bafyexamplecontent
+    expect:
+      exit: 0
+      stdout: "hello from the gateway\n"
+
+  - id: address-curl-asked-for
+    claim: The address curl really requested is the gateway, then /ipfs/, then the content identifier; -w %{url_effective} prints it.
+    run: curl -s -S -o {{null}} -w "%{url_effective}" --ipfs-gateway http://127.0.0.1:{{port}} ipfs://bafyexamplecontent
+    expect:
+      exit: 0
+      stdout-matches: '^http://127.0.0.1:[0-9]+/ipfs/bafyexamplecontent$'
+
+  - id: path-after-the-identifier
+    claim: A path after the content identifier is kept, so ipfs://bafyexamplefolder/note.txt reaches /ipfs/bafyexamplefolder/note.txt.
+    run: curl -s -S --ipfs-gateway http://127.0.0.1:{{port}} ipfs://bafyexamplefolder/note.txt
+    expect:
+      exit: 0
+      stdout: "a file in a folder\n"
+
+  - id: trailing-slash
+    claim: A slash at the end of the gateway address makes no difference.
+    run: curl -s -S --ipfs-gateway http://127.0.0.1:{{port}}/ ipfs://bafyexamplecontent
+    expect:
+      exit: 0
+      stdout: "hello from the gateway\n"
+
+  - id: missing-content-with-f
+    claim: Content the gateway does not hold is a 404, and -f turns that into exit 22.
+    run: curl -s -S -f --ipfs-gateway http://127.0.0.1:{{port}} ipfs://bafymissing
+    expect:
+      exit: 22
+      stderr-contains: "The requested URL returned error: 404"
+
+  - id: missing-content-without-f
+    claim: Without -f the same 404 is not a failure to curl; the exit code is 0 and only the body says 404.
+    run: curl -s -S --ipfs-gateway http://127.0.0.1:{{port}} ipfs://bafymissing
+    expect:
+      exit: 0
+      stdout-matches: "404"
+
+  - id: no-gateway
+    claim: With no --ipfs-gateway and no gateway curl can find on the machine, an ipfs:// address is refused before any request, exit 37.
+    run: curl -s -S ipfs://bafyexamplecontent
+    expect:
+      exit: 37
+      stderr-contains: "IPFS automatic gateway detection failed"

@@ -1,0 +1,39 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[pop3s-read-mail-over-tls-from-an-agent]]
+=== Reading Mail over POP3S from an Agent
+
+==== Problem
+
+You want an artificial intelligence (AI) agent to read a test mailbox over `pop3s://`, Post Office Protocol version 3 (POP3) inside Transport Layer Security (TLS), with Model Context Protocol (MCP) tool calls and no shell, and to know the login was sent only once TLS was up.
+
+==== Solution
+
+The program is the agent{apos}s side. It starts `surl-mcp` and `curl-mcp`, calls `start_server` with a `pop3s://` and an `smtp://` listen URL and the certificate named in `arguments`, delivers a message with the `curl` tool, and reads the mailbox over `pop3s://` with the same tool, trusting only the certificate you made. The `openssl` line makes the certificate and its key:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+POP3 (<<rfc1939>>) over TLS is the form mail clients are told to prefer: TLS starts before the first byte of POP3, so the login and the messages are encrypted from the start (<<rfc8314>>, <<rfc8446>>). `StdioClientTransport` starts each host by name from `PATH`, and `SURL_MCP_ROOT` and `CURL_MCP_ROOT` confine both to the folder the program runs in, which holds `server.pem`, `server.key` and `hi.eml`. The argument after `--` picks the scenario.
+
+`start_server` starts a server that behaves as `surl` with the same options. `listen_urls` holds two URLs on port 0, a free port each, and `bound_urls` in the structured answer holds the real addresses. `arguments` takes any other `surl` option in `surl`{apos}s own words, one list item each: `--mail-domain` serves mail for a domain, each `--mailbox` adds a mailbox and the account that logs in to it by its whole address, and `--cert` and `--key` give the certificate to the `pop3s` listener (<<surl-readme>>). The mailbox starts empty, so the `smtp://` listener (Simple Mail Transfer Protocol, in clear) takes one message from `app` before the reading starts.
+
+The `curl` tool runs `curl`{apos}s own arguments and answers in text that is JavaScript Object Notation (JSON), with an `exitCode` and the output. The delivery uses `--mail-from`, `--mail-rcpt` and `-T`, with `--crlf` ending each line of `hi.eml` as mail does. The reading uses `-u` for the login and `--cacert server.pem` to name the one certificate `curl` trusts, because the certificate signed itself (<<curl-readme>>, <<rfc5280>>). A URL with no path lists the maildrop, one message and its size in bytes; a message number on the end fetches that message. `-s` keeps the progress meter out of the answer.
+
+`get_events` with `kinds` `login_judged` returns an event for each login the server decided. The server judged `ann@example.com` accepted, by CRAM-MD5 (Challenge-Response Authentication Mechanism with MD5), the method `curl` chose; TLS carried it.
+
+Without `--cacert`, `curl` finds nobody it trusts behind a certificate that signed itself and the tool answers exit `60` before it sends the password. The proof is the events: the server judged no login for `ann`. A wrong password is refused once TLS is up, so `curl` exits `67` and `get_events` shows the login judged and not accepted.
+
+For a server other machines reach, use a certificate from an authority their clients already trust; those clients then need no `--cacert`.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<pop3s-read-mail-over-tls>> for the same task on the console.
+* <<pop3s-read-mail-over-tls-in-csharp>> for the same task from C#.
+* <<pop3-log-in-with-apop-from-an-agent>> for POP3 logins from an agent without TLS.
+* <<surl-readme>>, <<curl-readme>>, <<rfc1939>>, <<rfc8314>>.

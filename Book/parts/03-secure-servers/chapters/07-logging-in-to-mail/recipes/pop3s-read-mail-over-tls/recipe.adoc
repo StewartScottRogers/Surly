@@ -1,0 +1,39 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[pop3s-read-mail-over-tls]]
+=== Reading Mail over POP3S
+
+==== Problem
+
+Your mail client reads over `pop3s://`, Post Office Protocol version 3 (POP3) inside Transport Layer Security (TLS), on port 995. You want a `surl` mailbox served that way with your own certificate, and `curl` to list and fetch its messages.
+
+==== Solution
+
+Make a certificate, give it to `surl` with `--cert` and `--key`, and serve the mailbox on a `pop3s://` URL. Give the certificate to `curl` with `--cacert`. A URL with no path lists the maildrop; a message number fetches that message:
+
+include::.generated/solution.adoc[]
+
+Stop `surl` with kbd:[Ctrl+C].
+
+==== Discussion
+
+POP3 (<<rfc1939>>) over TLS is the form mail clients are told to prefer: TLS starts before the first byte of POP3, so the greeting, the login and the messages are all encrypted, and port 995 is the one assigned to it (<<rfc8314>>). The other form, `pop3://` with an upgrade to TLS by the `STLS` command, starts in clear. In the TLS handshake the server shows a certificate, and the client checks that someone it trusts signed it and that it names the host asked for (<<rfc8446>>, <<rfc5280>>).
+
+The `openssl req -x509` line makes a key, `server.key`, and a certificate for the address `127.0.0.1` that the key signed itself, `server.pem`, good for 30 days. The key is a secret; the book makes it on every run rather than shipping one. `--cert` and `--key` give them to `surl`. A `pop3s` listen URL needs a certificate: with neither `--cert` nor `--self-signed` it is refused at start, exit `58` (<<surl-readme>>).
+
+`--mail-domain` serves mail for a domain, and each `--mailbox` adds a mailbox and the account that logs in to it by its whole address. A mailbox starts empty, so the same `surl` also listens for Simple Mail Transfer Protocol (SMTP) on a second URL, and one `curl` upload from `app` puts a message in `ann`{apos}s mailbox before the reading starts. `--mail-from` and `--mail-rcpt` name the sender and recipient, `-T` uploads the file, and `--crlf` ends each line of it as mail does. That delivery is in clear, which is fine on a loopback test; for a server other machines use, put TLS on SMTP as well.
+
+On the reading side, `-s` keeps the progress meter out, `-S` keeps error messages in, `-u` is the login and `--cacert server.pem` names the certificates `curl` trusts for this transfer. Because the certificate signed itself, it is its own authority (<<curl-readme>>). Without `--cacert`, `curl` finds nobody it trusts behind the certificate and exits `60` before it sends the password; the wording of the `curl: (60)` line depends on the TLS library `curl` was built with, the exit code does not. A wrong password is refused once TLS is up, and `curl` exits `67`.
+
+For a server other machines reach, use a certificate from an authority their clients already trust, given to `surl` the same way; those clients then need no `--cacert`.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<pop3-log-in-with-apop>> for a POP3 login that needs no TLS.
+* <<https-serve-with-your-own-certificate>> for the same certificate on HTTPS.
+* <<imap-keep-a-mailbox-off-smtp>> for keeping an account to one protocol.
+* <<surl-readme>>, <<curl-readme>>, <<rfc1939>>, <<rfc8314>>.

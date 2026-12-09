@@ -1,0 +1,35 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[wss-send-and-receive-messages-over-tls-in-csharp]]
+=== Sending and Receiving WebSocket Messages over TLS in C#
+
+==== Problem
+
+Your C# test needs to talk to a WebSocket server over Transport Layer Security (TLS), `wss://`, send it a message and check the reply, and it must fail when the server's certificate is not one it trusts.
+
+==== Solution
+
+Start a `SurlServer` on a `wss` URL with your certificate and key, and `--ws-echo`. Open the connection with a `CurlClient` that trusts the certificate, send a text message and receive the reply:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+The server is `surl` in-process. `SurlServerOptions.ListenUrls` holds `wss://127.0.0.1:0`, a WebSocket listener on TLS on a free port; `CertificateFile` and `KeyFile` are `--cert` and `--key`, the files the `openssl` line in setup made. `--ws-echo` has no property, so it goes in `AdditionalArguments` as `surl`{apos}s own option, and `surl` then sends each message it receives straight back (<<surl-readme>>).
+
+A WebSocket connection starts as a Hypertext Transfer Protocol (HTTP) request that asks to be upgraded, and `wss://` is the same inside TLS from the first byte (<<rfc6455>>, <<rfc8446>>). `CurlClient.ConnectWebSocketAsync` makes that request and returns a `CurlWebSocket` once the server has answered `101 Switching Protocols`. `SendTextAsync` sends one text message; `ReceiveAsync` returns the next whole message as a `CurlWebSocketMessage`, here `Type` `Text` and `Text` `hello surl`. `CloseAsync(1000, "done")` ends the conversation with status `1000`, a normal closure. The program prints the scheme of `server.BoundUrl`, `wss`, so the exchange is the secure one.
+
+The client chooses what to trust through `CurlClientOptions.Tls`, a `CurlTlsOptions` whose `Origin` is a `CurlTlsPeerOptions`: `CertificateAuthorityFile` is `curl --cacert`. A client with no trust for the self-made certificate fails at `ConnectWebSocketAsync`, before any message is sent, with a `CurlException` whose `Code` is `PeerFailedVerification`, `60`, the exit code `curl` gives for the same refusal (<<curl-readme>>). The program turns that into exit `1`.
+
+The client refuses by default because a certificate that no trusted authority vouches for could belong to anyone, and a self-made one is exactly that. Two things loosen the refusal: trusting the certificate with `CertificateAuthorityFile`, as the solution does, or setting `VerifyPeer` and `VerifyHost` to `false`, `curl -k`, which skips the check and lets the exchange run. The second proves nothing about who the server is, so keep it for tests (<<https-serve-with-your-own-certificate>>). Every call takes one `CancellationToken` cancelled after 20 seconds, the program's own time limit; the test did not exercise it.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<wss-send-and-receive-messages-over-tls>> for the same task on the console.
+* <<ws-receive-a-message-with-curl-api>> for receiving a message from C# with no TLS.
+* <<https-serve-a-pfx-certificate-in-csharp>> for the same client trust setting on HTTPS.
+* <<surl-readme>>, <<curl-readme>>, <<rfc6455>>, <<rfc8446>>.

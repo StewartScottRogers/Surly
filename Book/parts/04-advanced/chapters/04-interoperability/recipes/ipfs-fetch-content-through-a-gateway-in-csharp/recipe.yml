@@ -1,0 +1,31 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# The recipe's executable specification. Edit this, never the generated files.
+schema: 2
+key: ipfs-fetch-content-through-a-gateway-in-csharp
+title: Fetching ipfs:// Content through a Gateway in C#
+protocols: [ipfs]
+tier: advanced
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, CurlClient, CurlRequest, CurlResponse, CurlException]
+exit-codes: [0]
+references: [surl-readme, curl-readme]
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: Curl.Api refuses the ipfs:// address with UnsupportedProtocol, and the same content is fetched by building the gateway address by hand, which a Surl.Api gateway answers with status 200.
+    program: program.cs
+    args: ["bafyexamplecontent"]
+    expect:
+      exit: 0
+      stdout: "refused: UnsupportedProtocol: Protocol \"ipfs\" not supported\nstatus: 200\nhello from the gateway\n"
+
+  - id: missing-content
+    claim: Content the gateway does not hold is a 404 response, not an exception, so the program has to look at the status.
+    program: program.cs
+    args: ["bafymissing"]
+    expect:
+      exit: 0
+      stdout-matches: "(?s)refused: UnsupportedProtocol.*status: 404\n"

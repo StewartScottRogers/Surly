@@ -1,0 +1,43 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008).
+# Each case runs name.cs, a C# program on the official MCP SDK that starts both hosts
+# from PATH; its argument picks the scenario.
+schema: 2
+key: socks4a-let-the-proxy-resolve-the-name-from-an-agent
+title: Letting a SOCKS4a Proxy Resolve the Host Name from an Agent
+protocols: [socks4a, socks4, http]
+tier: advanced
+surface: mcp
+mcp-tools: [start_server, transfer, get_exchanges]
+surl-options: []
+curl-options: [-x, -s, -S, --max-time]
+exit-codes: [0, 97]
+references: [surl-readme, curl-readme]
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: transfer with a socks4a:// proxy fetches from the origin by name, and get_exchanges shows the SOCKS4a request carried the name localhost, not an address, answered 00 5A.
+    program: name.cs
+    args: [name]
+    expect:
+      exit: 0
+      stdout: "transfer: statusCode 200, hello from surl\nasked to connect to the name localhost, the origin's port; replied 00 5A\nrelayed in clear: GET /hello.txt\n"
+
+  - id: socks4-sends-an-address
+    claim: With a socks4:// proxy URL the same transfer sends the address, 127.0.0.1, so the exchange shows an address where the first showed a name.
+    program: name.cs
+    args: [address]
+    expect:
+      exit: 0
+      stdout: "transfer: statusCode 200, hello from surl\nasked to connect to 127.0.0.1, the origin's port; replied 00 5A\nrelayed in clear: GET /hello.txt\n"
+
+  - id: unknown-name-is-the-proxys-to-resolve
+    claim: A name only the client could know, origin.test, goes to the proxy as a name, which cannot resolve it and replies 00 5B; transfer fails with exitCode 97, a tool error, and nothing is relayed.
+    program: name.cs
+    args: [unknown]
+    expect:
+      exit: 0
+      stdout-matches: '^transfer: exitCode 97, \[SOCKS\] cannot complete SOCKS4 connection to [^\n]*\(91\), request rejected or failed\., tool error: yes\nasked to connect to the name origin\.test, the origin''s port; replied 00 5B\nrelayed in clear: nothing\n$'

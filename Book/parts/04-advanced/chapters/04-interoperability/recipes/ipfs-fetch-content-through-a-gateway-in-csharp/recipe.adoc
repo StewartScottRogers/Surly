@@ -1,0 +1,33 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[ipfs-fetch-content-through-a-gateway-in-csharp]]
+=== Fetching ipfs:// Content through a Gateway in C#
+
+==== Problem
+
+Your C# code has an `ipfs://` address, and in its test you want a local Hypertext Transfer Protocol (HTTP) gateway made with `Surl.Api` to answer it, so no test reaches the public InterPlanetary File System (IPFS) network.
+
+==== Solution
+
+Do not hand the `ipfs://` address to `Curl.Api`. Build the gateway address yourself, the gateway then `/ipfs/` then the content identifier, and fetch that:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+The console `curl` rewrites `ipfs://` addresses for you when given `--ipfs-gateway` (see <<ipfs-fetch-content-through-a-gateway>>). `Curl.Api` does not. The first request in the program, for `ipfs://bafyexamplecontent` through a `CurlClient`, throws a `CurlException` whose code is `UnsupportedProtocol`, with the message `Protocol "ipfs" not supported`. The program catches it and prints it so the refusal is visible rather than assumed.
+
+The program then does the rewrite itself. `SurlServerOptions` has one listener on port `0`, so `SurlServer.StartAsync` takes a free port, and `BoundUrl` says which. The server's `Files` entry `ipfs/bafyexamplecontent` is served at `/ipfs/bafyexamplecontent`, the path shape the program builds. A `CurlRequest` for that address returns a `CurlResponse` whose `Body` is read as a stream.
+
+Content the gateway does not hold is a `404` status on the `CurlResponse`; no exception is thrown. A test that expects the content must check the status.
+
+Only the gateway is stand-in. `bafyexamplecontent` is a name chosen for the test, not a real content identifier, and the program does not check it. The program exits `0` in both cases because it reports what happened rather than failing on it.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<ipfs-fetch-content-through-a-gateway>> for the console, where `curl --ipfs-gateway` does the rewrite, and <<ipfs-fetch-content-through-a-gateway-from-an-agent>> for an agent.
+* <<surl-readme>>, <<curl-readme>>.

@@ -1,0 +1,36 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[mqtt5s-publish-and-subscribe-over-tls]]
+=== Publishing and Subscribing with MQTT 5 over TLS
+
+==== Problem
+
+Your devices use Message Queuing Telemetry Transport (MQTT) 5 over Transport Layer Security (TLS) on port 8883. You want a `surl` broker on `mqtt5s://` with your own certificate, and `curl` to subscribe and publish.
+
+==== Solution
+
+Serve the broker with a certificate and its key (`--cert`, `--key`), then have `curl` trust that certificate (`--cacert`), publish a message and, after `--next`, subscribe to the same topic; the `openssl` line makes the certificate and key:
+
+include::.generated/solution.adoc[]
+
+Stop `surl` with kbd:[Ctrl+C]. The recipe uses a free port from the pool; on your own devices, put `:8883` in the URL, the port MQTT over TLS is registered on.
+
+==== Discussion
+
+`mqtt5s://` is MQTT 5 (<<mqtt5>>) wrapped in TLS from the first byte (<<rfc8446>>), as `https://` wraps HTTP. The packets are the ones `mqtt5://` carries; only the wrapping differs. `surl` takes the certificate and key it presents from `--cert` and `--key` (<<surl-readme>>). `--allow-anonymous` lets a client connect with no user name, and `--topic "devices/#;retain"` names the topics the broker keeps: a message published under `devices/` stays on its topic, so a subscriber that connects later still receives it. `--mqtt5-disconnect-after-retained` ends a subscription once the kept messages are sent, which is what lets a `curl` command in a test or a script finish by itself.
+
+On the `curl` side, `-d 71` publishes the payload `71` to the topic in the URL path, `devices/boiler/temp`. A URL with no `-d` subscribes to that topic and writes each message payload, with nothing else around it. `--next` starts a second transfer on the same command line, so its options are given again, `--cacert` included. A topic filter may use the wildcards `+` and `#`, written `%2B` and `%23` in a URL, and they work over TLS as over plain MQTT (<<curl-protocols>>). A URL with no topic is refused by `curl` before it connects, exit `3`.
+
+A real broker keeps a subscription open. Without `--mqtt5-disconnect-after-retained`, as on the second server below, `curl` writes the kept message and waits, so `-m 2` is what stops it: exit `28`, with the message already written. `-s` hides the progress meter, and the refusals in the table add `-S` so that the error is still printed (<<curl-readme>>).
+
+The certificate is the part that goes wrong. The one made here signs itself, so no store of trusted authorities knows it, and `curl` must be told to trust it with `--cacert server.pem`. Without that, `curl` stops during the handshake, sends no MQTT packet at all and exits `60`. `-k` skips the check; the table shows it working only to prove the certificate was the sole thing in the way, and it removes the protection TLS exists to give, so keep it out of anything real. The check also compares names: this certificate names `127.0.0.1` and nothing else, so reaching the same broker as `localhost` is refused even with `--cacert`, exit `60`. Give a certificate for a real device the name or address its clients will use. A client that speaks plain `mqtt5://` to this port sends MQTT where `surl` expects a TLS handshake, gets nothing it can read and exits `56`.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<mqtt5-publish-and-subscribe>> for the broker without TLS, and for logging in over `mqtt5s://`.
+* <<stomps-log-in-over-tls>> for the same wrapping on another messaging protocol.
+* <<surl-readme>>, <<curl-readme>>, <<curl-protocols>>, <<mqtt5>>, <<rfc8446>>.

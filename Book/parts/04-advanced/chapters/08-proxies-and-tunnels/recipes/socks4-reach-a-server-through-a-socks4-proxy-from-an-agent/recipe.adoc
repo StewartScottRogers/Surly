@@ -1,0 +1,41 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[socks4-reach-a-server-through-a-socks4-proxy-from-an-agent]]
+=== Going through a SOCKS4 Proxy from an Agent
+
+==== Problem
+
+You want an artificial intelligence (AI) agent to stand up a SOCKS4 (Socket Secure, version 4) proxy, fetch a page through it, and report which address the proxy connected to, with Model Context Protocol (MCP) tool calls and no shell.
+
+==== Solution
+
+Write the agent's side as a C# program on the official MCP software development kit (SDK): it calls `start_server` with an origin on `localhost` and a `socks4://` listen URL, `transfer` through the SOCKS server, then `get_exchanges` to read the SOCKS request and reply:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+The program starts `surl-mcp` and `curl-mcp` by name with `StdioClientTransport`, each confined to the folder it runs in by `SURL_MCP_ROOT` and `CURL_MCP_ROOT`. The argument after `--` picks the scenario.
+
+SOCKS is a proxy protocol below the Hypertext Transfer Protocol (HTTP): the client asks the server for a connection to a host and port, and the server then relays bytes both ways. `start_server` takes a SOCKS listen URL in `listen_urls` like any other, so one server holds the origin, `http://localhost:0` with its file from `files`, and the SOCKS4 server, `socks4://127.0.0.1:0`. `bound_urls` gives each its port.
+
+`transfer`{apos}s `proxy` field takes the scheme. With `socks4://` the client resolves the origin's name itself and sends the server an address and a port. `get_exchanges` with the SOCKS server's `listen_url` shows it: its chunks are `base64` until the relay starts, and the request chunk, `04 01`, carries the port and the address, `127.0.0.1`, the origin's; the reply is `00 5A`, request granted. The program reads the address out of those bytes, which is how an agent can say where the proxy connected. After the reply the server only relays, and the plain HTTP request it carried, `GET /hello.txt`, is in the exchange as text (<<rfc9110>>): here the server's exchange holds the whole request.
+
+With `socks4a://` the client sends the name instead, marked by an address of the form `0.0.0.x`, and the server resolves it: the request names `localhost` and the reply is again `00 5A`. Pick `socks4a://` when only the proxy can see the names.
+
+The server is surly about what it will connect to. It connected to loopback origins in these cases, and `192.0.2.1` is replied `00 5B`, request rejected, and `transfer` fails with `exitCode` 97, `curl`{apos}s code for a SOCKS failure, with `(91), request rejected or failed.` (91 is `5B` in decimal); the answer is a tool error. An origin that is allowed but not listening, `127.0.0.1` port 1, gets the same `00 5B`, so the reply alone does not tell a client which it was.
+
+A `socks5://` proxy URL makes `transfer` open with a SOCKS5 greeting. The SOCKS4 server answers `05 FF`, no acceptable method, and `transfer` fails with `No authentication method was acceptable.` No SOCKS4 request is recorded.
+
+`-x`, `-s`, `-S` and `--max-time` are the console options behind `proxy`, the silent progress meter, the kept error line and `timeoutSeconds` (<<curl-readme>>, <<surl-readme>>).
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<socks4-reach-a-server-through-a-socks4-proxy>> for the same task on the console.
+* <<socks4-reach-a-server-through-a-socks4-proxy-in-csharp>> for the same task from a C# test.
+* <<socks5-relay-through-a-socks-proxy-from-an-agent>> for SOCKS5, which can take a login.
+* <<surl-readme>>, <<curl-readme>>, <<rfc9110>>.
