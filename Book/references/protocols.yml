@@ -46,9 +46,9 @@ protocols:
     summary: Looks words up in dictionary databases and matches them by prefix or pattern.
     cites: [rfc2229]
   - name: Gopher
-    schemes: [gopher]
+    schemes: [gopher, gophers]
     standard: RFC 1436
-    summary: Menus of documents and folders, the web's predecessor.
+    summary: Menus of documents and folders, the web's predecessor; gophers is Gopher inside Transport Layer Security (TLS).
     cites: [rfc1436]
   - name: Simple Mail Transfer Protocol (SMTP)
     schemes: [smtp, smtps]
@@ -76,10 +76,10 @@ protocols:
     summary: Windows file sharing, reading and writing files on a share.
     cites: [ms-smb, ms-nlmp]
   - name: SOCKS
-    schemes: [socks5, socks5h]
-    standard: RFC 1928; RFC 1929 (user name and password)
-    summary: A proxy that relays any TCP connection, with the name resolved by the client (socks5) or the proxy (socks5h).
-    cites: [rfc1928, rfc1929]
+    schemes: [socks4, socks4a, socks5, socks5h]
+    standard: SOCKS 4 and its 4A extension (no RFC); RFC 1928; RFC 1929 (user name and password)
+    summary: A proxy that relays any TCP connection, with the name resolved by the client (socks4, socks5) or the proxy (socks4a, socks5h).
+    cites: [socks4, socks4a, rfc1928, rfc1929]
   - name: Real Time Streaming Protocol (RTSP)
     schemes: [rtsp]
     standard: RFC 2326
@@ -170,11 +170,21 @@ protocols:
     standard: Azure Blob service REST API
     summary: Blobs in containers over HTTPS, Microsoft's object store.
     cites: [azure-blob-api]
+  - name: Azure Data Lake Storage Gen2
+    schemes: [abfs, abfss]
+    standard: Azure Data Lake Storage Gen2 REST API
+    summary: Files and folders in a hierarchical namespace over HTTP (abfs) or HTTPS (abfss), on an Azure storage account.
+    cites: [azure-datalake-api]
   - name: Google Cloud Storage
     schemes: [gs]
     standard: Cloud Storage XML API
     summary: Objects in buckets over HTTPS, Google's object store.
     cites: [gcs-xml-api]
+  - name: InterPlanetary File System (IPFS)
+    schemes: [ipfs, ipns]
+    standard: IPFS HTTP Gateway specifications (path gateway)
+    summary: Content addressed by its hash (ipfs) or by a name that can point at new content (ipns); curl fetches both through an HTTP gateway.
+    cites: [ipfs-path-gateway]
   - name: OCI Distribution
     schemes: [oci]
     standard: Open Container Initiative Distribution Specification

@@ -14,6 +14,8 @@ Every off-site source the recipes lean on, under a stable key. A recipe cites th
 * [[[rfc9110]]] Fielding, R., Nottingham, M., Reschke, J. _HTTP Semantics_, RFC 9110, June 2022. https://www.rfc-editor.org/rfc/rfc9110
 * [[[rfc1928]]] Leech, M., Ganis, M., Lee, Y., Kuris, R., Koblas, D., Jones, L. _SOCKS Protocol Version 5_, RFC 1928, March 1996. https://www.rfc-editor.org/rfc/rfc1928
 * [[[rfc1929]]] Leech, M. _Username/Password Authentication for SOCKS V5_, RFC 1929, March 1996. https://www.rfc-editor.org/rfc/rfc1929
+* [[[socks4]]] Lee, Y. _SOCKS: A protocol for TCP proxy across firewalls_ (SOCKS 4). https://www.openssh.com/txt/socks4.protocol
+* [[[socks4a]]] Lee, Y. _SOCKS 4A: A Simple Extension to SOCKS 4 Protocol_. https://www.openssh.com/txt/socks4a.protocol
 * [[[rfc6585]]] Nottingham, M., Fielding, R. _Additional HTTP Status Codes_, RFC 6585, April 2012. https://www.rfc-editor.org/rfc/rfc6585
 * [[[rfc9113]]] Thomson, M., Benfield, C. _HTTP/2_, RFC 9113, June 2022. https://www.rfc-editor.org/rfc/rfc9113
 * [[[rfc959]]] Postel, J., Reynolds, J. _File Transfer Protocol (FTP)_, RFC 959, October 1985. https://www.rfc-editor.org/rfc/rfc959
@@ -62,6 +64,8 @@ Every off-site source the recipes lean on, under a stable key. A recipe cites th
 * [[[curl-protocols]]] _Protocols_: every URL scheme the Curl port serves, original and extended, with its specification. https://github.com/StewartScottRogers/Curl/blob/master/Documentation/Protocols.md
 * [[[aws-s3-api]]] Amazon Web Services. _Amazon S3 API Reference_. https://docs.aws.amazon.com/AmazonS3/latest/API/
 * [[[azure-blob-api]]] Microsoft. _Blob service REST API_. https://learn.microsoft.com/rest/api/storageservices/blob-service-rest-api
+* [[[azure-datalake-api]]] Microsoft. _Azure Data Lake Storage Gen2 REST API_. https://learn.microsoft.com/rest/api/storageservices/data-lake-storage-gen2
+* [[[ipfs-path-gateway]]] IPFS. _Path Gateway Specification_. https://specs.ipfs.tech/http-gateways/path-gateway/
 * [[[gcs-xml-api]]] Google. _Cloud Storage XML API overview_. https://cloud.google.com/storage/docs/xml-api/overview
 * [[[oci-distribution]]] Open Container Initiative. _OCI Distribution Specification v1.1.0_. https://github.com/opencontainers/distribution-spec/blob/v1.1.0/spec.md
 * [[[oci-image-spec]]] Open Container Initiative. _OCI Image Format Specification v1.1.0_. https://github.com/opencontainers/image-spec/blob/v1.1.0/spec.md
