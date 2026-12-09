@@ -27,6 +27,7 @@ Architecture decision records for the Surly monorepo. One file per decision, num
 - [ADR-0020](ADR-0020-every-recipe-as-data-for-agents.md) - Every recipe is published as data for agents (recipes/<key>.json, index.jsonl, a JSON Schema), with derived side effects and the build's source commit and pins.
 - [ADR-0021](ADR-0021-code-on-the-website-is-coloured-at-build-time.md) - Code on the website is coloured when the site is built (Pygments), in the book's palette.
 - [ADR-0022](ADR-0022-the-books-csharp-is-reflowed-for-readability.md) - The book's 666 C# programs are rewritten under the human-readable-csharp skill, behaviour unchanged, by 58 reflow tasks whose verify gate must pass.
+- [ADR-0023](ADR-0023-every-protocol-has-a-triplet-of-recipes.md) - Every protocol (each scheme, each secure variant, each feature with no scheme) has at least one triplet of recipes; every re-pin plans rows for the protocols below that minimum, and the factory writes them right away.
 
 ## Open
 
