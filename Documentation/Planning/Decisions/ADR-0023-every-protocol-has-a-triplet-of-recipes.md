@@ -25,4 +25,5 @@ On 2026-12-09 the pinned programs (Surl v0.1.18, Curl v0.4.0-preview.15) listed 
 
 - `Factory/Policy/Gates.md` adds a coverage check to the verify gate: a re-pin is not done until every protocol has its triplet, or planned rows for it in `plan.yml`.
 - When this decision was made, 6 protocols had no recipes, 3 had one, and the features without a scheme had few or none. Each of them needs rows.
-- A script that lists the protocols below the minimum would make the check repeatable. Until one exists, the check is done by hand, by comparing the programs' lists with the recipe folders and `plan.yml`.
+- `Book/build/coverage.py` lists the protocols below the minimum and exits 1 while there are any. Its first run, on 2026-12-09, found 113 protocols, 55 with a triplet, and 58 below the minimum: 10 original schemes, 4 extended schemes, and 44 features with no scheme.
+- A feature with no scheme, such as graphql, is named in a recipe's `protocols` like a scheme, so `references/protocols.yml` (which lint checks) needs an entry for each one before its recipes are written.
