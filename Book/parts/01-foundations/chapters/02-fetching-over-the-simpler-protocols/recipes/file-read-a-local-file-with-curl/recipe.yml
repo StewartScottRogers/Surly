@@ -1,0 +1,54 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# The recipe's executable specification. The build generates run.sh, run.ps1 and
+# the listings in recipe.adoc from it; verify.py runs every case against the
+# pinned curl and writes verified.yml. Edit this, never the generated files.
+schema: 1
+key: file-read-a-local-file-with-curl
+title: Reading a Local File with a file:// URL
+protocols: [file]
+tier: foundations
+surl-options: []
+curl-options: [-s, -o]
+exit-codes: [0, 37]
+references: [curl-readme]
+
+fixtures:
+  data/hello.txt: "hello from a file\n"
+
+# file:// is client-only: surl has no listener for it, so there is no server to start.
+cases:
+  - id: solution
+    role: solution
+    claim: A file URL names a file on disk and curl writes its contents to standard output, exit 0.
+    run: curl "file://{{dir}}/data/hello.txt"
+    expect:
+      exit: 0
+      stdout: "hello from a file\n"
+
+  - id: save-to-file
+    claim: With -o, the contents are written to the named local file byte for byte.
+    run: curl -s -o copy.txt "file://{{dir}}/data/hello.txt"
+    expect:
+      exit: 0
+      files:
+        copy.txt: "hello from a file\n"
+
+  - id: localhost-host
+    claim: The host part may be empty or localhost; both name this machine.
+    run: curl "file://localhost{{dir}}/data/hello.txt"
+    expect:
+      exit: 0
+      stdout: "hello from a file\n"
+
+  - id: missing-file
+    claim: A file that is not there makes curl exit 37, could not read the file, and write nothing.
+    run: curl -s "file://{{dir}}/data/missing.txt"
+    expect:
+      exit: 37
+      stdout: ""
+
+  - id: relative-refused
+    claim: A relative path is refused as a malformed URL, exit 3; the path after file:// must be absolute.
+    run: curl -s "file://data/hello.txt"
+    expect:
+      exit: 3

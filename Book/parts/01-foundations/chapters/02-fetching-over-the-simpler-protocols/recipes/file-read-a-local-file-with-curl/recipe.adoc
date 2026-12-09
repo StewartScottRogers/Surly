@@ -1,0 +1,33 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[file-read-a-local-file-with-curl]]
+=== Reading a Local File with a file:// URL
+
+==== Problem
+
+Your script fetches its inputs with curl, and in a test you want one of them to come from a file on disk instead of a server, without changing the script's shape.
+
+==== Solution
+
+Give `curl` a `file://` address in place of the `http://` one:
+
+include::.generated/solution.adoc[]
+
+No `surl` runs here. The `file` scheme is read by `curl` alone, so there is nothing to listen.
+
+==== Discussion
+
+A `file://` address names a file on the machine `curl` runs on. `curl` opens it and writes it to standard output, or with `-o copy.txt` to that file, byte for byte. `-s` keeps the progress meter and error messages quiet, so a failure shows only as the exit code. The script that calls `curl` does not change; only the address does, which is the point of a test that swaps a server for a fixture.
+
+The path after `file://` must be absolute. `file://` followed by `/home/you/data/hello.txt` works; `file://data/hello.txt` does not, because `data` would be read as a host name, and `curl` refuses it as a malformed address with exit `3`. The host may be empty or `localhost`; both name this machine. Quote the address.
+
+A file that is not there makes `curl` exit `37`, and nothing reaches standard output. Exit `0` means the whole file was read (<<curl-readme>>).
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<tftp-download-a-file>> for fetching a file from a server that needs no login.
+* <<curl-readme>>.

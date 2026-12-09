@@ -24,6 +24,7 @@ Every off-site source the recipes lean on, under a stable key. A recipe cites th
 * [[[rfc1350]]] Sollins, K. _The TFTP Protocol (Revision 2)_, RFC 1350, July 1992. https://www.rfc-editor.org/rfc/rfc1350
 * [[[rfc2347]]] Malkin, G., Harkin, A. _TFTP Option Extension_, RFC 2347, May 1998. https://www.rfc-editor.org/rfc/rfc2347
 * [[[rfc2348]]] Malkin, G., Harkin, A. _TFTP Blocksize Option_, RFC 2348, May 1998. https://www.rfc-editor.org/rfc/rfc2348
+* [[[rfc8089]]] Kerwin, M. _The "file" URI Scheme_, RFC 8089, February 2017. https://www.rfc-editor.org/rfc/rfc8089
 * [[[rfc854]]] Postel, J., Reynolds, J. _Telnet Protocol Specification_, RFC 854, May 1983. https://www.rfc-editor.org/rfc/rfc854
 * [[[rfc2229]]] Faith, R., Martin, B. _A Dictionary Server Protocol_, RFC 2229, October 1997. https://www.rfc-editor.org/rfc/rfc2229
 * [[[rfc1436]]] Anklesaria, F., et al. _The Internet Gopher Protocol_, RFC 1436, March 1993. https://www.rfc-editor.org/rfc/rfc1436

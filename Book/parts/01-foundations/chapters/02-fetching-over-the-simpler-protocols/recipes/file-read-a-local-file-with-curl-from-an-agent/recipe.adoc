@@ -1,0 +1,36 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[file-read-a-local-file-with-curl-from-an-agent]]
+=== Reading a Local File with a file:// URL from an Agent
+
+==== Problem
+
+Your artificial intelligence (AI) agent fetches its inputs through `curl-mcp`, and you want it to read a local file with a `file://` address and to see how `curl` reports a file that is not there.
+
+==== Solution
+
+Write the agent{apos}s side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK): it starts `curl-mcp` and calls `curl` with a `file://` address:
+
+include::.generated/solution.adoc[]
+
+No `surl-mcp` starts here. The `file` scheme is read by `curl` alone, so there is nothing to listen.
+
+==== Discussion
+
+`curl-mcp` is the program{apos}s MCP server; the program is the agent{apos}s MCP client, and `StdioClientTransport` starts the server by name from `PATH`. `CURL_MCP_ROOT` confines `curl-mcp` to the folder the program runs in, as an environment variable. The argument after `--` picks the scenario; with none, the program runs the solution. Before it starts the host the program writes `data/hello.txt`.
+
+`curl` runs `curl` with `args` as its command line. The answer is text in JavaScript Object Notation (JSON), with `exitCode`, a `content` for each of `standardOutput` and `standardError`, and `failure`. `-s` keeps the progress meter and the error message out of the answer, so a failure shows only as the exit code and the failure kind. The program builds the address from the folder{apos}s absolute path with `Uri.AbsoluteUri`, which writes it as `file:///` followed by the path, with a space as `%20`; that is the form `curl` read in these cases. With `-o copy.txt` the contents go to a file in the folder `curl-mcp` is confined to, byte for byte, which the program reads back.
+
+A file that is not there makes `curl` exit `37`, could not read the file. The answer carries `exitCode` `37` and the failure kind `CurlExit`: `curl` ran and failed. Exit `0` means the whole file was read (<<curl-readme>>).
+
+`curl-mcp` refuses some addresses before it runs `curl`. A `file://` address whose path is not absolute, such as `file://data/hello.txt`, is refused by `curl-mcp` before it runs `curl`: the answer carries the failure kind `PathRefused` and no exit code. A file in some other folder than `CURL_MCP_ROOT` is refused the same way. Read the answer{apos}s `failure.kind`: `CurlExit` means `curl` ran, and `exitCode` says how it ended; `PathRefused` means it did not run.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<file-read-a-local-file-with-curl>> for the same task on the console.
+* <<file-read-a-local-file-with-curl-in-csharp>> for the same task from C#.
+* <<curl-readme>>.

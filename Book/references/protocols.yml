@@ -35,6 +35,11 @@ protocols:
     standard: RFC 1350; RFC 2347 and RFC 2348 (options and block size)
     summary: Files over UDP in numbered blocks, with no login; network devices fetch their configuration with it.
     cites: [rfc1350, rfc2347, rfc2348]
+  - name: File URI
+    schemes: [file]
+    standard: RFC 8089
+    summary: Not a network protocol but a URL for a file on the local machine; curl reads it directly, with no server.
+    cites: [rfc8089]
   - name: Telnet
     schemes: [telnet]
     standard: RFC 854
