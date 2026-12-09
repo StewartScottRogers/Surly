@@ -32,6 +32,5 @@ include::.generated/claims.adoc[]
 ==== See Also
 
 * <<scp-copy-a-file-both-ways>> for the same on the command line.
-* <<scp-copy-a-file-both-ways-in-csharp>> for the same, in a C# test.
 * <<scp-pin-the-host-key>> for the pin on the command line.
 * <<surl-readme>>, <<curl-readme>>, <<rfc4251>>.
