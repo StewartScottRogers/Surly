@@ -1,0 +1,33 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[scp-copy-a-file-both-ways-in-csharp]]
+=== Copying a File Both Ways with SCP in C#
+
+==== Problem
+
+Your C# test uploads a file with Secure Copy (SCP) to a server and downloads it again, and it must check the server's Secure Shell (SSH) host key and the bytes, with `Surl.Api` and `Curl.Api`.
+
+==== Solution
+
+One program starts an SCP server in-process, uploads `deploy.txt` with a `PUT`, reads it back from the server's store, then downloads it with a `GET` and compares the bytes:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`StartServerAsync` builds a `SurlServerOptions` for an `scp://` listener on a free port of the loopback address and starts a `SurlServer`. `HostKeyFiles` names `host_key`, the key the `setup` step made, and `Accounts` holds a `SurlAccount`, Alice's login. `AllowUploads` is the option `--allow-uploads`, which lets a client write files to the server; it is off by default, so a server shares its store read-only until told otherwise (<<surl-readme>>).
+
+`BuildRequest` makes the `CurlRequest` that a `CurlClient` sends; the answer is a `CurlResponse`, whose body is the downloaded file. `PUT` and `GET` are the Hypertext Transfer Protocol (HTTP) method names that `CurlRequest` uses for every scheme: a `PUT` uploads the bytes in `Body` and a `GET` downloads, as `curl -T` (upload this file) and a plain Uniform Resource Locator (URL) does on the command line (<<curl-readme>>). SCP announces the file's length before the data; a byte array as `Body` has a known length, so `Curl.Api` can send it. The login is in `CurlAuthenticationOptions`. The host key is checked, not skipped: `PinFromPublicKeyFile` hashes the key blob in `host_key.pub` with Secure Hash Algorithm 256 (SHA-256) and writes it in base64 (a text form of bytes) without padding, as `ssh-keygen -l` does, and `HostPublicKeySha256` in `CurlSshOptions` hands that pin to `Curl.Api`, which is `curl --hostpubsha256` (<<rfc4251>>). The `download` case shows that the pinned fetch returns the file's bytes.
+
+A pin that is not the server's key makes `SendAsync` throw `CurlException` with code `60`, `PeerFailedVerification`, the code `curl` exits with in <<scp-pin-the-host-key>>. A wrong password throws `CurlException` with code `67`, `LoginDenied`. A server started without `AllowUploads` refuses the upload, and `SendAsync` throws `CurlException` with code `25`, `UploadFailed`.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<scp-copy-a-file-both-ways>> for the same on the command line.
+* <<scp-copy-a-file-both-ways-from-an-agent>> for the same, driven by an agent.
+* <<scp-pin-the-host-key>> for pinning the host key.
+* <<surl-readme>>, <<curl-readme>>, <<rfc4251>>.

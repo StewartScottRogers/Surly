@@ -13114,9 +13114,10 @@ recipes:
   chapter: 03-protocols-for-programs
   surface: mcp
   protocols: *id009
-  task: Your agent asks curl-mcp for DESCRIBE or SETUP on an RTSP server that surl-mcp started; you want to see what really reaches the server, and where to go for DESCRIBE and SETUP.
+  task: Your agent asks curl-mcp for DESCRIBE or SETUP on an RTSP server that surl-mcp started; you want to see what really
+    reaches the server, and where to go for DESCRIBE and SETUP.
   triplet: rtsp-describe-and-set-up-a-stream
-  status: planned
+  status: drafted
   batch: batch-17
 - key: scp-copy-a-file-both-ways
   title: Copying a File Both Ways with SCP
@@ -13275,7 +13276,7 @@ recipes:
   task: Your job reads and writes Azure Data Lake Storage Gen2 files; you want surl to stand in for the account over plain
     abfs://, and curl to upload a file and read it back.
   triplet: abfs-read-and-write-a-data-lake-file
-  status: planned
+  status: drafted
   batch: batch-17
 - key: abfs-read-and-write-a-data-lake-file-in-csharp
   title: Reading and Writing an Azure Data Lake File over abfs:// in C#
@@ -13286,7 +13287,7 @@ recipes:
   protocols: *id014
   task: Your C# test writes a file to an abfs:// filesystem that Surl.Api serves and reads it back with Curl.Api.
   triplet: abfs-read-and-write-a-data-lake-file
-  status: planned
+  status: drafted
   batch: batch-17
 - key: abfs-read-and-write-a-data-lake-file-from-an-agent
   title: Reading and Writing an Azure Data Lake File over abfs:// from an Agent
@@ -13297,7 +13298,7 @@ recipes:
   protocols: *id014
   task: Your agent uploads a file to an abfs:// filesystem that surl-mcp serves and lists the folder through curl-mcp.
   triplet: abfs-read-and-write-a-data-lake-file
-  status: planned
+  status: drafted
   batch: batch-17
 - key: abfss-use-a-data-lake-over-tls
   title: Using an Azure Data Lake over abfss://

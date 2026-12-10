@@ -1,0 +1,61 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+schema: 2
+key: scp-copy-a-file-both-ways-in-csharp
+title: Copying a File Both Ways with SCP in C#
+protocols: [scp]
+tier: secure-servers
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, SurlAccount, CurlClient, CurlRequest, CurlResponse, CurlAuthenticationOptions, CurlSshOptions, CurlException]
+exit-codes: [0]
+references: [surl-readme, curl-readme, rfc4251]
+
+fixtures: {}
+
+# The host key is made here, so the program can pin it.
+setup:
+  - ssh-keygen -t rsa -b 3072 -N "" -f host_key
+
+# No servers: block. The program hosts its own servers through Surl.Api.
+
+cases:
+  - id: solution
+    role: solution
+    claim: A Surl.Api server with AllowUploads takes deploy.txt over scp:// from Curl.Api, which pins the host key; the server holds the file, and downloading it returns the same bytes.
+    program: program.cs
+    args: ["copy"]
+    expect:
+      exit: 0
+      stdout-matches: '^server holds: release 42\ndownload: release 42\nsame bytes: True\n$'
+
+  - id: download
+    claim: Curl.Api downloads a file over scp:// from the server, with the host key pinned and the login given, and the bytes are the file's.
+    program: program.cs
+    args: ["download"]
+    expect:
+      exit: 0
+      stdout-matches: '^download: release 42\n$'
+
+  - id: wrong-pin
+    claim: A pin that does not match the server's host key makes SendAsync throw CurlException with code 60, PeerFailedVerification.
+    program: program.cs
+    args: ["wrong-pin"]
+    expect:
+      exit: 0
+      stdout-matches: '^wrong pin: CurlException 60 PeerFailedVerification\n$'
+
+  - id: wrong-password
+    claim: A wrong password throws CurlException with code 67, LoginDenied.
+    program: program.cs
+    args: ["wrong-password"]
+    expect:
+      exit: 0
+      stdout-matches: '^wrong password: CurlException 67 LoginDenied\n$'
+
+  - id: uploads-off
+    claim: A server started without AllowUploads refuses the upload, and SendAsync throws CurlException with code 25, UploadFailed.
+    program: program.cs
+    args: ["uploads-off"]
+    expect:
+      exit: 0
+      stdout-matches: '^uploads off: CurlException 25 UploadFailed\n$'

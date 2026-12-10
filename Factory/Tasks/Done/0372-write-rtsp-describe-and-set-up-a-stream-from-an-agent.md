@@ -3,7 +3,7 @@ key: write-rtsp-describe-and-set-up-a-stream-from-an-agent
 kind: recipe
 recipe: rtsp-describe-and-set-up-a-stream-from-an-agent
 depends: [write-rtsp-describe-and-set-up-a-stream]
-status: ready
+status: done
 ## Why
 ADR-0023: every protocol has at least one triplet of recipes. `rtsp` had none, so `Book/editorial/plan.yml` plans this row in batch-17 (triplet `rtsp-describe-and-set-up-a-stream`). The surface is an agent (C# on the MCP SDK driving surl-mcp and curl-mcp). It is the mcp twin of `rtsp-describe-and-set-up-a-stream` (written first): the same task and the same server setup where they fit, linked from See Also both ways.
 
@@ -12,12 +12,12 @@ Place: `Book/parts/04-advanced/chapters/03-protocols-for-programs/recipes/rtsp-d
 Task, from the reader's side: Your agent asks curl-mcp for DESCRIBE or SETUP on an RTSP server that surl-mcp started; you want to see what really reaches the server, and where to go for DESCRIBE and SETUP.
 Shape (the author's answer (b), 2026-12-10): surl-mcp `start_server` on `rtsp://`; curl-mcp `transfer` with `method` `DESCRIBE` answers 200 with `info.effectiveMethod` `OPTIONS`, and surl-mcp's `get_exchanges` shows `OPTIONS * RTSP/1.0`; say plainly the tool reports no error, that this is filed with Curl (Documentation/Bug-Reports/2026-12-10T0235-Curl-bug-report.md), and send the reader to the C# twin for DESCRIBE and SETUP. Mirror the console twin `rtsp-describe-and-set-up-a-stream`; link it from See Also.
 ## Acceptance
-- [ ] `python3 Book/build/plan.py scaffold rtsp-describe-and-set-up-a-stream-from-an-agent` made the folder; the recipe is written in it as `Book/AI.md` and the writer guide say
-- [ ] The recipe names `rtsp` in `protocols`, and its steps use that scheme for real (ADR-0023 item 4)
-- [ ] Every claim is a case in `recipe.yml`; `verify.py rtsp-describe-and-set-up-a-stream-from-an-agent` was run against the pinned programs (source `.rel/p31/env.sh`) and its result recorded here, whatever it is
+- [x] `python3 Book/build/plan.py scaffold rtsp-describe-and-set-up-a-stream-from-an-agent` made the folder; the recipe is written in it as `Book/AI.md` and the writer guide say
+- [x] The recipe names `rtsp` in `protocols`, and its steps use that scheme for real (ADR-0023 item 4)
+- [x] Every claim is a case in `recipe.yml`; `verify.py rtsp-describe-and-set-up-a-stream-from-an-agent` was run against the pinned programs (source `.rel/p31/env.sh`) and its result recorded here, whatever it is
 - [x] If the programs do not do what the task needs, the recipe is not bent to fit: the Log says what was found, and the question is in `Factory/Decisions-Inbox.md`
-- [ ] `lint.py rtsp-describe-and-set-up-a-stream-from-an-agent` and `build.py --only rtsp-describe-and-set-up-a-stream-from-an-agent` clean; the plan row's status is `drafted`
-- [ ] Its line is in `Factory/Decisions-Inbox.md` for the author's accept (Policy/Done.md)
+- [x] `lint.py rtsp-describe-and-set-up-a-stream-from-an-agent` and `build.py --only rtsp-describe-and-set-up-a-stream-from-an-agent` clean; the plan row's status is `drafted`
+- [x] Its line is in `Factory/Decisions-Inbox.md` for the author's accept (Policy/Done.md)
 ## Log
 - 2026-12-09 planner (interactive, at the author's "start a factory shift"): written from plan.yml batch-17.
 - 2026-12-09 planner (interactive): first probe whether curl-mcp's `transfer` tool sends a real DESCRIBE and SETUP for an `rtsp://` URL with `method`; its `curl` tool sends only `OPTIONS *`, as curl does. If neither can, park with the finding (do not bend the recipe).
@@ -27,3 +27,11 @@ Shape (the author's answer (b), 2026-12-10): surl-mcp `start_server` on `rtsp://
 - 2026-12-09 22:05 lane-2: failed: gate build_one: python3 Book/build/build.py --only rtsp-describe-and-set-up-a-stream-from-an-agent exited 1 --only: no recipe named rtsp-describe-and-set-up-a-stream-from-an-agent 
 - 2026-12-10 planner (interactive): the author answered (b) and (a); retitled and made ready, moved Parked to Backlog; Curl bug filed in Documentation/Bug-Reports/2026-12-10T0235-Curl-bug-report.md.
 - 2026-12-10 planner (interactive): Curl filed the bug as BL-6611 (transfer will send RTSP requests through CURLOPT_RTSP_REQUEST and refuse other methods), due in v0.4.0-preview.17. The author chose to keep (b): write the OPTIONS-only recipe now against preview.16; it gets a revision task at the preview.17 re-pin.
+- 2026-12-10 03:48 lane-2: started as author
+- 2026-12-10 lane-2 (author): **written, proposed.** Scaffolded; the scaffold's `program.cs` replaced by `ask-for-describe.cs` (C# on ModelContextProtocol.Core 2.4.0), 5 cases: `solution` (transfer DESCRIBE: 200, effectiveMethod OPTIONS, no tool error; get_exchanges: `OPTIONS * RTSP/1.0`, `CSeq: 1`, `Accept: application/sdp`), `answer` (the OPTIONS answer: Public lists DESCRIBE and SETUP, empty body), `setup` (transfer SETUP, same, with `Transport` on the OPTIONS), `curl-tool` (`-s -X DESCRIBE -w %{http_code}`: exit 0, "200", OPTIONS * with curl's User-Agent), `schema` (tools/list: transfer's `method` is "The request method, sent as given; GET when omitted."). Results: `lint.py rtsp-describe-and-set-up-a-stream-from-an-agent` 0 findings; `verify.py rtsp-describe-and-set-up-a-stream-from-an-agent` against `.rel/p32` (surl-mcp 0.1.18, curl-mcp 0.4.0-preview.16, dotnet 11.0.100, windows): **verified**, all 5 pass; `build.py --only rtsp-describe-and-set-up-a-stream-from-an-agent` exit 0. Plan row `drafted`. Defaults taken: `.rel/p32`, not `.rel/p31` (the Shape names preview.16, the newest pin wins); `protocols: [rtsp]`; server files from memory; the sentence that this is reported to Curl as BL-6611 has no case (the author's instruction); See Also back-links from the console and C# twins not added (another recipe, not an author lane's to edit), noted in the inbox. Inbox line written. Review lane still to run.
+- 2026-12-10 03:51 lane-2: verify rtsp-describe-and-set-up-a-stream-from-an-agent: exit 0: rtsp-describe-and-set-up-a-stream-from-an-agent: verified
+- 2026-12-10 03:51 lane-2: review of rtsp-describe-and-set-up-a-stream-from-an-agent: a separate reviewer run started
+- 2026-12-10 03:53 lane-2: review of rtsp-describe-and-set-up-a-stream-from-an-agent: the reviewer run ended after 2 min, exit 0
+- 2026-12-10 03:53 lane-2: the reviewer changed recipe.adoc; lint, verify and build again
+- 2026-12-10 03:53 lane-2: verify rtsp-describe-and-set-up-a-stream-from-an-agent: exit 0: rtsp-describe-and-set-up-a-stream-from-an-agent: verified
+- 2026-12-10 03:53 lane-2: gates passed; done

@@ -1,0 +1,58 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008).
+# Each case runs ask-for-describe.cs, a C# program on the official MCP SDK that starts both hosts
+# from PATH; its argument picks the scenario. The server listens on port 0, a free port.
+schema: 2
+key: rtsp-describe-and-set-up-a-stream-from-an-agent
+title: Seeing That curl-mcp Sends Only OPTIONS to an RTSP Server
+protocols: [rtsp]
+tier: advanced
+surface: mcp
+mcp-tools: [start_server, transfer, curl, get_exchanges]
+curl-options: [-s, -X, -w]
+exit-codes: [0]
+references: [surl-readme, curl-readme, libcurl-api, rfc2326]
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: transfer with method DESCRIBE answers status 200, effectiveMethod OPTIONS and no tool error, and get_exchanges shows that the one request that reached the server was OPTIONS * RTSP/1.0, carrying the Accept header the agent gave.
+    program: ask-for-describe.cs
+    args: [describe]
+    expect:
+      exit: 0
+      stdout: "transfer DESCRIBE: statusCode 200, effectiveMethod OPTIONS, tool error no\nexchange 1 received: \"OPTIONS * RTSP/1.0\\r\\nCSeq: 1\\r\\nAccept: application/sdp\\r\\n\\r\\n\"\n"
+
+  - id: answer
+    claim: What transfer hands back for DESCRIBE is the answer to OPTIONS, status 200 with a Public header that names DESCRIBE and SETUP, and an empty body, not a stream description.
+    program: ask-for-describe.cs
+    args: [answer]
+    expect:
+      exit: 0
+      stdout-matches: '\AstatusCode: 200\nCSeq: 1\nDate: [^\n]+\nServer: surl\nPublic: OPTIONS, DESCRIBE, ANNOUNCE, SETUP, PLAY, PAUSE, TEARDOWN, GET_PARAMETER, SET_PARAMETER, RECORD\nbody: ""\n\Z'
+
+  - id: setup
+    claim: transfer with method SETUP is no different, since it too answers 200 with effectiveMethod OPTIONS, and the server receives OPTIONS * with the Transport header on it.
+    program: ask-for-describe.cs
+    args: [setup]
+    expect:
+      exit: 0
+      stdout: "transfer SETUP: statusCode 200, effectiveMethod OPTIONS, tool error no\nexchange 1 received: \"OPTIONS * RTSP/1.0\\r\\nCSeq: 1\\r\\nTransport: RTP/AVP;unicast;client_port=5000-5001\\r\\n\\r\\n\"\n"
+
+  - id: curl-tool
+    claim: The curl tool with -X DESCRIBE does as curl does on the console, exit code 0, status 200, and OPTIONS * on the wire with curl's User-Agent.
+    program: ask-for-describe.cs
+    args: [curl-tool]
+    expect:
+      exit: 0
+      stdout-matches: '\Acurl -X DESCRIBE: exitCode 0, standardOutput "200", tool error no\nexchange 1 received: "OPTIONS \* RTSP/1\.0\\r\\nCSeq: 1\\r\\nUser-Agent: curl/[0-9.]+\\r\\n\\r\\n"\n\Z'
+
+  - id: schema
+    claim: transfer's own description of its method argument says the method is sent as given, so the OPTIONS on the wire goes against what the tool promises.
+    program: ask-for-describe.cs
+    args: [schema]
+    expect:
+      exit: 0
+      stdout: "method: The request method, sent as given; GET when omitted.\n"

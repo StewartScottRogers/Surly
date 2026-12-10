@@ -1,0 +1,124 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp or curl-mcp, the two programs as an
+# AI agent drives them (ADR-0008). Each case runs a C# program on the official MCP SDK that starts
+# both hosts from PATH and calls their tools. key MUST equal the folder name and never changes.
+schema: 2
+key: abfs-read-and-write-a-data-lake-file-from-an-agent
+title: Reading and Writing an Azure Data Lake File over abfs:// from an Agent
+protocols: [abfs]
+tier: new-protocols
+surface: mcp
+mcp-tools: [start_server, curl, list_files]
+exit-codes: [0, 3, 22]
+references: [surl-readme, curl-readme, azure-datalake-api, rfc6750]
+
+fixtures:
+  note.txt: "uploaded over abfs\n"
+
+# Both hosts are confined to this folder. The program starts its three servers through surl-mcp.
+
+cases:
+  - id: solution
+    role: solution
+    claim: An agent starts an abfs server with an account key, --allow-uploads and --list-directories through surl-mcp, and curl-mcp's curl tool, given -u, -T note.txt, the file's URL and then the folder's, answers exit code 0 and the folder's listing, reports/note.txt, in standard output.
+    program: program.cs
+    args: []
+    expect:
+      exit: 0
+      stdout-matches: '^put and list: exit 0 \[reports/note\.txt\]\n'
+
+  - id: store-holds-it
+    claim: surl-mcp's list_files, which asks no permission of any client, finds the written file at /data/reports in the server's store.
+    program: program.cs
+    args: []
+    expect:
+      exit: 0
+      stdout-matches: '\nlist_files: \[note\.txt\]\n'
+
+  - id: read-back
+    claim: A read of the file's URL with the same key answers the uploaded text.
+    program: program.cs
+    args: []
+    expect:
+      exit: 0
+      stdout-matches: '\nread back: exit 0 \[uploaded over abfs\]\n'
+
+  - id: file-is-a-path
+    claim: A file the server was started with is a path in the Data Lake, and is read like one.
+    program: program.cs
+    args: []
+    expect:
+      exit: 0
+      stdout-matches: '\nseeded: exit 0 \[hello from surl\]\n'
+
+  - id: in-clear
+    claim: abfs:// is plain HTTP; with -v, a listing's request line is GET on the file system, the first segment of the path, with resource=filesystem and the folder in directory=, and the Authorization header carries a Shared Key signature after the account name, not the key.
+    program: program.cs
+    args: []
+    expect:
+      exit: 0
+      stdout-matches: '\nin clear: exit 0 \[> GET /data\?resource=filesystem&recursive=false&directory=reports HTTP/1\.1\] \[> Authorization: SharedKey lake:\]\n'
+
+  - id: listing-off
+    claim: Without --list-directories, a listing with the account key is refused 403 AuthorizationPermissionMismatch, exit 22.
+    program: program.cs
+    args: []
+    expect:
+      exit: 0
+      stdout-matches: '\nlisting off: exit 22 \[\] Azure Storage returned error 403: AuthorizationPermissionMismatch'
+
+  - id: uploads-off
+    claim: Without --allow-uploads, a write with the account key is refused 403 AuthorizationPermissionMismatch, exit 22.
+    program: program.cs
+    args: []
+    expect:
+      exit: 0
+      stdout-matches: '\nuploads off: exit 22 \[\] Azure Storage returned error 403: AuthorizationPermissionMismatch'
+
+  - id: wrong-key
+    claim: A key the server does not hold is answered 403 AuthenticationFailed, exit 22.
+    program: program.cs
+    args: []
+    expect:
+      exit: 0
+      stdout-matches: '\nwrong key: exit 22 \[\] Azure Storage returned error 403: AuthenticationFailed'
+
+  - id: no-credentials
+    claim: A request with no credentials is answered 401 NoAuthenticationInformation, exit 22, and nothing is in standard output.
+    program: program.cs
+    args: []
+    expect:
+      exit: 0
+      stdout-matches: '\nno credentials: exit 22 \[\] Azure Storage returned error 401: NoAuthenticationInformation'
+
+  - id: token-in-clear-refused
+    claim: Over plain abfs://, a Bearer token the server holds is refused 401 InvalidAuthenticationInfo, exit 22.
+    program: program.cs
+    args: []
+    expect:
+      exit: 0
+      stdout-matches: '\ntoken in clear: exit 22 \[\] Azure Storage returned error 401: InvalidAuthenticationInfo'
+
+  - id: token-in-clear-allowed
+    claim: A server started with --allow-plaintext-auth checks a Bearer token sent in clear and serves the file, exit 0.
+    program: program.cs
+    args: []
+    expect:
+      exit: 0
+      stdout-matches: '\ntoken in clear, allowed: exit 0 \[hello from surl\]\n'
+
+  - id: missing-file-system
+    claim: A file system the store has no folder for is answered 404 FilesystemNotFound, exit 22; the server does not make one.
+    program: program.cs
+    args: []
+    expect:
+      exit: 0
+      stdout-matches: '\nmissing file system: exit 22 \[\] Azure Storage returned error 404: FilesystemNotFound'
+
+  - id: no-file-system
+    claim: A URL with no file system before the @ is refused by curl before any request, exit 3.
+    program: program.cs
+    args: []
+    expect:
+      exit: 0
+      stdout-matches: '\nno file system: exit 3 \[\] .*names no file system before the @'

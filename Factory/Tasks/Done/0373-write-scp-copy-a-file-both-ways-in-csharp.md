@@ -3,7 +3,7 @@ key: write-scp-copy-a-file-both-ways-in-csharp
 kind: recipe
 recipe: scp-copy-a-file-both-ways-in-csharp
 depends: [write-scp-copy-a-file-both-ways]
-status: ready
+status: done
 ## Why
 ADR-0023: every protocol has at least one triplet of recipes. `scp` had none, so `Book/editorial/plan.yml` plans this row in batch-17 (triplet `scp-copy-a-file-both-ways`). The surface is C# (Surl.Api, Curl.Api or Libcurl, as a file-based app with MSTest where it tests). It is the csharp twin of `scp-copy-a-file-both-ways` (written first): the same task and the same server setup where they fit, linked from See Also both ways.
 
@@ -40,3 +40,13 @@ Task, from the reader's side: Your C# test uploads a file over scp:// with Curl.
 - 2026-12-09 planner (interactive): the See Also line to this recipe was taken out of `scp-copy-a-file-both-ways-from-an-agent`, because this parked recipe is not committed and the link broke the website build. When this recipe is accepted, put the line back: `* <<scp-copy-a-file-both-ways-in-csharp>> for the same, in a C# test.`
 - 2026-12-09 12:24 planner (interactive): **Answered 2026-12-09 by the author: file a Curl bug and keep the recipe as written.** Filed as item 2 of `Documentation/Bug-Reports/2026-12-09T1223-Curl-bug-report.md`; the re-run also found item 1 (an ed25519 host key fails the key exchange). 0373 stays parked until a Curl.Api release passes it.
 - 2026-12-10 planner (interactive): Curl v0.4.0-preview.16 fixes item 2 (BL-6605, Curl.Api scp upload size) and item 1 (BL-6604, Ed25519-only host keys). `verify.py scp-copy-a-file-both-ways-in-csharp` against .rel/p32: verified (all 4 cases); CI passed it on all three platforms. Ready again: finish the gates (review lane), and put back the See Also links from its twins that were taken out while it was parked.
+- 2026-12-10 03:53 lane-1: started as author
+- 2026-12-10 lane-1 (author, third run, on Curl v0.4.0-preview.16): applied the open review findings. Added case `uploads-off` (server without `AllowUploads`; `SendAsync` throws `CurlException` 25 `UploadFailed`, run by hand first) and the Discussion sentence for it and for the read-only default (findings 2 to 4). Removed the "stays broken" status text from the Discussion (finding 2). Spelled out HTTP for `PUT`/`GET` and glossed `curl -T` (findings 5, 6). Dropped "before any login" from the `wrong-pin` claim and prose, since no case shows it (finding 7). `lint.py` 0 findings; `verify.py scp-copy-a-file-both-ways-in-csharp` with `.rel/p32` (Surl.Api 0.1.18, Curl.Api 0.4.0-preview.16): VERIFIED, 5 of 5 cases pass on Windows; `build.py --only` clean. Plan row stays `drafted`. Inbox line added for the author's accept. The old `review.md` (send back, p31) is stale; the review lane rewrites it.
+  - Default taken: Policy over task (Defaults: conflicting instructions). The planner's note asks to put back the See Also links in the twins, but Policy/Lanes.md forbids an author changing another recipe, so they were not touched; recorded in the Decisions-Inbox for a planner or revision task.
+  - Default taken: task said `.rel/p31`; verified against `.rel/p32`, the current pin, since p31 carries the Curl.Api fault this recipe waited on.
+- 2026-12-10 03:55 lane-1: verify scp-copy-a-file-both-ways-in-csharp: exit 0: scp-copy-a-file-both-ways-in-csharp: verified
+- 2026-12-10 03:55 lane-1: review of scp-copy-a-file-both-ways-in-csharp: a separate reviewer run started
+- 2026-12-10 03:57 lane-1: review of scp-copy-a-file-both-ways-in-csharp: the reviewer run ended after 2 min, exit 0
+- 2026-12-10 03:57 lane-1: the reviewer changed program.cs, recipe.adoc; lint, verify and build again
+- 2026-12-10 03:57 lane-1: verify scp-copy-a-file-both-ways-in-csharp: exit 0: scp-copy-a-file-both-ways-in-csharp: verified
+- 2026-12-10 03:57 lane-1: gates passed; done

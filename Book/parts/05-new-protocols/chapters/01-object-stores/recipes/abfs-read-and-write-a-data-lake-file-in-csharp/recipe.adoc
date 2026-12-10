@@ -1,0 +1,40 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[abfs-read-and-write-a-data-lake-file-in-csharp]]
+=== Reading and Writing an Azure Data Lake File over abfs:// in C#
+
+==== Problem
+
+Your job reads and writes Azure Data Lake Storage Gen2 files through `abfs://` Uniform Resource Locators (URLs), and your test, in C#, needs a local account over plain Hypertext Transfer Protocol (HTTP) that takes a file and gives it back. You want it from your own .NET code, not a shell.
+
+==== Solution
+
+Start a Surl.Api server on an `abfs` listen URL with an account key and uploads on, write a file with Curl.Api signed with that key, and read it back; a second server, read only, shows what a Bearer token needs over plain HTTP:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+Azure Data Lake Storage Gen2 keeps files and folders in a hierarchical namespace, inside a file system, inside a storage account, and its Representational State Transfer (REST) application programming interface (API) speaks HTTP (<<azure-datalake-api>>). `abfs://` is its plain-HTTP scheme. The recipe <<abfs-read-and-write-a-data-lake-file>> does the same with the two programs on a console; this one does it in one C# process.
+
+`SurlServerOptions` is `surl`{apos}s command line as properties, and `SurlServer.StartAsync` starts what it describes. `ListenUrls` holds `abfs://127.0.0.1:0`, where port `0` takes a free port. `Files` is the content in memory, with no `--directory`: each top-level folder is a file system and the path under it the path in the Data Lake, so `data/hello.txt` is `hello.txt` in the file system `data`, read like any other path. `AllowUploads` is `--allow-uploads`, off until asked for (<<surl-readme>>). `Accounts` holds `SurlAccount` values, the pairs `--user lake:c2VjcmV0` and `--user :t0ken-abc` make: the account and its key in base64 as Azure gives it, and an empty name whose password `surl` reads as a Bearer token (<<rfc6750>>).
+
+`CurlClient.Create()` makes the client and `SendAsync` sends one `CurlRequest` (<<curl-readme>>). In the URL the file system comes before an `@`: `abfs://data@127.0.0.1:<port>/reports/note.txt`. The program takes the port from `BoundUrls[0]`. `Authentication`, a `CurlAuthenticationOptions`, holds the credentials: `UserName` with `Password` is `-u`, which signs each request with the account key as Shared Key (<<azure-datalake-api>>); `XOAuth2Bearer` is `--oauth2-bearer`. A put is a `CurlRequest` with `HttpMethod.Put` and a `CurlContent` as its `Body`, the length given with the stream. The `CurlResponse` has the `StatusCode` and a `Body` stream.
+
+The put is answered `200`, and the file is in the store: `lake.Files`, a `SurlServerFiles`, reads the store back, and `ReadAsync` returns a `SurlFileContents` whose `Bytes` hold what the put wrote. A get of the same URL reads it back.
+
+A refusal is not a response. Where `curl` exits `22`, `SendAsync` throws `CurlException`, whose `Code` is `HttpReturnedError`, the number `22`, and whose `Message` names the Azure error; the program prints the first line of it. A key the server does not hold makes a signature that does not match, `403 AuthenticationFailed`. A request with no credentials is `401 NoAuthenticationInformation`, and a path with no file is `404 PathNotFound`. A put to a file system with no folder is `404 FilesystemNotFound`: the program makes the file system `data` by keeping a file under it, and `nowhere` has none. A URL with no file system and no `@` never reaches the server: `CurlException` has the code `UrlMalformat`, the number `3` that `curl` exits with, and says the URL names no file system.
+
+A Bearer token is the secret itself, sent whole in the header (<<rfc6750>>). Over plain `abfs://` the first server refuses the token it holds, `401 InvalidAuthenticationInfo`. The second has `AllowPlaintextAuthentication`, which is `--allow-plaintext-auth`: it checks a token sent in clear and serves its own `hello.txt` to the same token. It has no `AllowUploads`, so a put with that token is a `403`. For a token, use `abfss://`.
+
+The program prints one line for each, and the claims below read what it printed. The servers run in the program{apos}s own process; it disposes them with `await using`.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<abfs-read-and-write-a-data-lake-file>> for the same task on the console.
+* <<abfss-use-a-data-lake-over-tls-in-csharp>> for the same Data Lake over Transport Layer Security (TLS), with a Bearer token.
+* <<surl-readme>>, <<curl-readme>>, <<azure-datalake-api>>, <<rfc6750>>.

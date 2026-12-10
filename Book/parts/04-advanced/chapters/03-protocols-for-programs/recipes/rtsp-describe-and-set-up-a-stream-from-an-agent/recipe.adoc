@@ -1,0 +1,37 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[rtsp-describe-and-set-up-a-stream-from-an-agent]]
+=== Seeing That curl-mcp Sends Only OPTIONS to an RTSP Server
+
+==== Problem
+
+Your artificial intelligence (AI) agent asks `curl-mcp` for a Real Time Streaming Protocol (RTSP) `DESCRIBE` or `SETUP` on a server that `surl-mcp` started. You want to see what really reaches the server, and where to go for `DESCRIBE` and `SETUP`.
+
+==== Solution
+
+Write the agent's side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK): it starts an RTSP server with `surl-mcp`{apos}s `start_server`, calls `curl-mcp`{apos}s `transfer` with `method` `DESCRIBE`, then reads with `get_exchanges` the request that arrived:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+The program starts `surl-mcp` and `curl-mcp`, the two programs' MCP servers, by name from `PATH` with `StdioClientTransport`, and confines each to the folder it runs in with `SURL_MCP_ROOT` and `CURL_MCP_ROOT`. `start_server` starts a server on `rtsp://127.0.0.1:0`, port 0 being a free port, with `hello.txt` in memory, and answers its `server_id` and `bound_urls`. The argument after `--` picks the scenario; with none, the program runs the solution.
+
+`transfer` takes the request as fields: `url` names `hello.txt` on the server, `method` is `DESCRIBE`, and `headers` adds `Accept: application/sdp`, the Session Description Protocol (SDP) a `DESCRIBE` asks for (<<rfc2326>>). Its answer, the text of the tool result, is JavaScript Object Notation (JSON) with `statusCode` `200`, and `info.effectiveMethod`, the method `curl-mcp` reports it used, is `OPTIONS`. `IsError` on the result is false, so as far as the tool says, nothing went wrong.
+
+`get_exchanges` says otherwise. It answers what each client sent the server and what the server sent back, byte for byte, and the program prints the first chunk the server `received` in each exchange, as JSON spells it, so each carriage return and line feed shows as `+\r\n+`. There is one exchange, and its request is `+OPTIONS * RTSP/1.0+` with `CSeq: 1`: not `DESCRIBE`, and not for `/hello.txt`. The `Accept` header rode along on the `OPTIONS`. The answer `transfer` hands back is the answer to `OPTIONS`: `200` with a `Public` header that lists `DESCRIBE` and `SETUP` among the requests `surl` serves, and an empty body where a stream description would be. `method` `SETUP`, with a `Transport` header, is no different: `200`, `effectiveMethod` `OPTIONS`, and `+OPTIONS *+` on the wire with the `Transport` header on it.
+
+The `curl` tool runs `curl` with the arguments the agent gives, and `-X DESCRIBE` does what it does on the console, as <<rtsp-describe-and-set-up-a-stream>> shows: exit code `0`, `-s` hides the progress meter and `-w "%{http_code}"` prints `200`, and the wire carries `+OPTIONS *+` with `curl`{apos}s own `User-Agent`. There `-X` is upstream `curl`{apos}s behaviour, since its command line has no option that chooses the RTSP request (<<libcurl-api>>). `transfer` is another matter. Its own description of `method`, as `tools/list` answers it, is "The request method, sent as given; GET when omitted", and the `schema` case prints it. A method the tool promises to send and silently replaces is a fault in `curl-mcp`, not in the agent, and it has been reported to the Curl project, which has it on its backlog as BL-6611.
+
+For those requests, go below the tools. In C#, `Curl.Api`{apos}s `CurlRtspOptions` chooses the RTSP request, and `Libcurl`{apos}s `CURLOPT_RTSP_REQUEST` does the same in <<rtsp-play-a-stream-with-libcurl>> (<<libcurl-api>>). Until `transfer` sends what `method` names, an agent that sees `effectiveMethod` differ from the `method` it asked for should treat the answer as one to a different request.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<rtsp-describe-and-set-up-a-stream>> for the same finding with `curl -X` on the console.
+* <<rtsp-play-a-stream-with-libcurl>> for `DESCRIBE`, `SETUP` and `PLAY` through `Libcurl`.
+* <<http-see-what-the-client-sent-from-an-agent>> for `get_exchanges` on its own.
+* <<surl-readme>>, <<curl-readme>>, <<libcurl-api>>, <<rfc2326>>.

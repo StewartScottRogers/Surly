@@ -1,0 +1,124 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# The recipe's executable specification. Edit this, never the generated files.
+schema: 2
+key: abfs-read-and-write-a-data-lake-file
+title: Reading and Writing an Azure Data Lake File over abfs://
+protocols: [abfs]
+tier: new-protocols
+surl-options: [--directory, --user, --allow-uploads, --allow-plaintext-auth]
+curl-options: [-u, --oauth2-bearer, -T, -v, -s, -S]
+exit-codes: [0, 3, 22]
+references: [surl-readme, curl-protocols, azure-datalake-api, rfc6750]
+
+fixtures:
+  note.txt: "uploaded over abfs\n"
+  store/data/hello.txt: "hello from surl\n"
+  loose/data/hello.txt: "hello, token in clear\n"
+
+# main is the recipe: plain HTTP, Shared Key or a token, uploads on.
+# loose adds --allow-plaintext-auth, so a Bearer token sent in clear is checked.
+# Each serves its own folder: one surl holds a folder at a time.
+servers:
+  main:
+    command: surl --directory store --user lake:c2VjcmV0 --user :t0ken-abc --allow-uploads abfs://127.0.0.1:{{port}}/
+    ready: port
+  loose:
+    command: surl --directory loose --user :t0ken-abc --allow-plaintext-auth abfs://127.0.0.1:{{port2}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: curl -u with the account name and key writes note.txt as the file reports/note.txt in the file system data, and the second URL, with no -T, reads it back, exit 0; the file is store/data/reports/note.txt.
+    run: curl -u lake:c2VjcmV0 -T note.txt abfs://data@127.0.0.1:{{port}}/reports/note.txt abfs://data@127.0.0.1:{{port}}/reports/note.txt
+    expect:
+      exit: 0
+      stdout: "uploaded over abfs\n"
+      files:
+        store/data/reports/note.txt: "uploaded over abfs\n"
+
+  - id: plain-http
+    claim: abfs:// is plain HTTP; the request line names the file system as the first segment of the path.
+    run: curl -s -v -u lake:c2VjcmV0 abfs://data@127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+      stderr-contains: "> GET /data/hello.txt HTTP/1.1"
+
+  - id: signed-not-sent
+    claim: With -u, curl sends a Shared Key signature in the Authorization header, not the key.
+    run: curl -s -v -u lake:c2VjcmV0 abfs://data@127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+      stderr-contains: "> Authorization: SharedKey lake:"
+
+  - id: file-is-a-path
+    claim: A file already in the file system's folder is a path in the Data Lake, and is read like one.
+    run: curl -s -u lake:c2VjcmV0 abfs://data@127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+
+  - id: wrong-key
+    claim: A key surl does not hold is answered 403 AuthenticationFailed, exit 22.
+    run: curl -sS -u lake:d3Jvbmc= abfs://data@127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 22
+      stdout: ""
+      stderr-contains: "Azure Storage returned error 403: AuthenticationFailed"
+
+  - id: no-credentials
+    claim: A request with no credentials is answered 401 NoAuthenticationInformation; curl writes nothing and exits 22.
+    run: curl -sS abfs://data@127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 22
+      stdout: ""
+      stderr-contains: "Azure Storage returned error 401: NoAuthenticationInformation"
+
+  - id: token-in-clear-refused
+    claim: Over plain abfs://, a Bearer token surl holds is refused, 401 InvalidAuthenticationInfo, exit 22.
+    run: curl -sS --oauth2-bearer t0ken-abc abfs://data@127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 22
+      stdout: ""
+      stderr-contains: "Azure Storage returned error 401: InvalidAuthenticationInfo"
+
+  - id: token-in-clear-allowed
+    claim: With --allow-plaintext-auth, surl checks a Bearer token sent in clear and serves the file, exit 0.
+    run: curl -s --oauth2-bearer t0ken-abc abfs://data@127.0.0.1:{{port2}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello, token in clear\n"
+
+  - id: missing-path
+    claim: A path with no file is answered 404 PathNotFound, exit 22.
+    run: curl -sS -u lake:c2VjcmV0 abfs://data@127.0.0.1:{{port}}/missing.txt
+    expect:
+      exit: 22
+      stdout: ""
+      stderr-contains: "Azure Storage returned error 404: PathNotFound"
+
+  - id: missing-file-system
+    claim: A file system with no folder in the store is answered 404 FilesystemNotFound, exit 22; surl does not make one.
+    run: curl -sS -u lake:c2VjcmV0 -T note.txt abfs://nowhere@127.0.0.1:{{port}}/note.txt
+    expect:
+      exit: 22
+      stdout: ""
+      stderr-contains: "Azure Storage returned error 404: FilesystemNotFound"
+
+  - id: no-file-system
+    claim: A URL with no file system before the @ is refused by curl before any request, exit 3.
+    run: curl -sS -u lake:c2VjcmV0 abfs://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 3
+      stdout: ""
+      stderr-contains: "names no file system before the @"
+
+  - id: uploads-off
+    claim: Without --allow-uploads, a write is refused 403, exit 22.
+    run: curl -sS --oauth2-bearer t0ken-abc -T note.txt abfs://data@127.0.0.1:{{port2}}/note.txt
+    expect:
+      exit: 22
+      stdout: ""
+      stderr-contains: "Azure Storage returned error 403"

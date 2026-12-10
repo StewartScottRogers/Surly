@@ -1,0 +1,38 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[abfs-read-and-write-a-data-lake-file]]
+=== Reading and Writing an Azure Data Lake File over abfs://
+
+==== Problem
+
+Your job reads and writes Azure Data Lake Storage Gen2 files through `abfs://` Uniform Resource Locators (URLs). You want a local account in place of the real one, over plain Hypertext Transfer Protocol (HTTP), with a file written into it and read back.
+
+==== Solution
+
+Give `surl` a folder, an account key and permission to take uploads on an `abfs` listen URL, and write the file with `curl -T`, reading it with a second URL:
+
+include::.generated/solution.adoc[]
+
+The second server in the checked claims, `loose`, is there to show what a Bearer token needs over plain HTTP. Stop `surl` with kbd:[Ctrl+C].
+
+==== Discussion
+
+Azure Data Lake Storage Gen2 keeps files and folders in a hierarchical namespace, inside a file system, inside a storage account, and its Representational State Transfer (REST) application programming interface (API) speaks HTTP (<<azure-datalake-api>>). `surl` on an `abfs` listen URL is one of its extended servers, judged by that API and not by upstream curl, which has no `abfs` scheme (<<surl-readme>>, <<curl-protocols>>). `--directory store` is its store: each top-level folder is a file system and the path under it the path in the Data Lake, so `store/data/reports/note.txt` is `reports/note.txt` in the file system `data`. `surl` never makes a file system: a name with no folder is answered `404 FilesystemNotFound`, so the folder `store/data` has to exist before the first write, and here the fixture `hello.txt` makes it. That file is a path in the Data Lake like any other, and is read like one.
+
+`abfs://` is the plain-HTTP scheme; `abfss://` is the one with Transport Layer Security (TLS). With `-v`, `curl` shows each request line it sends, and here it is `GET /data/hello.txt HTTP/1.1` in clear text: the file system from before the `@` becomes the first segment of the path. A URL with no file system there is refused by `curl` itself, exit `3`, before any request. `-T note.txt` writes the local file to the path, and a URL with no `-T` of its own reads it to standard output, so one command writes the file and reads it back. `surl` takes no writes unless told to, and `--allow-uploads` is what lets it take this one; the `loose` server has none, and refuses a write with `403`.
+
+Over plain HTTP the way in is the account key. `--user lake:c2VjcmV0` is the account `surl` holds, the key in base64 as Azure gives it, and `-u lake:c2VjcmV0` makes `curl` sign each request with Shared Key: the `-v` output shows `Authorization: SharedKey lake:` followed by a signature in place of the key, which Shared Key computes from the key and the request and never sends (<<azure-datalake-api>>). A key `surl` does not hold makes a signature that does not match, answered `403 AuthenticationFailed`. A request with no credentials is `401 NoAuthenticationInformation`, and a path with no file is `404 PathNotFound`.
+
+A Bearer token is different: it is the secret itself, sent whole in the header (<<rfc6750>>). `--user :t0ken-abc` is an account with an empty user name, whose password `surl` reads as a Bearer token, and `--oauth2-bearer t0ken-abc` makes `curl` send `Authorization: Bearer t0ken-abc`. Over plain `abfs://`, `surl` refuses that token even though it holds it, `401 InvalidAuthenticationInfo`. `--allow-plaintext-auth` is the loosening option that tells it to check a token sent in clear; the `loose` server has it and serves the file to the same token. For a token, use `abfss://`.
+
+For each of these error statuses `curl` writes nothing to standard output, names the Azure error on standard error, and exits `22`. In the checked claims, `-s` silences `curl`{apos}s progress meter and messages, and `-S` puts the error message back.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<abfss-use-a-data-lake-over-tls>> for the same Data Lake over TLS, with a Bearer token.
+* <<az-put-and-get-a-blob>> for Azure Blob Storage on the same account store.
+* <<surl-readme>>, <<curl-protocols>>, <<azure-datalake-api>>, <<rfc6750>>.

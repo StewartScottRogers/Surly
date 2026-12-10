@@ -1,0 +1,41 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[abfs-read-and-write-a-data-lake-file-from-an-agent]]
+=== Reading and Writing an Azure Data Lake File over abfs:// from an Agent
+
+==== Problem
+
+Your job reads and writes Azure Data Lake Storage Gen2 files through `abfs://` Uniform Resource Locators (URLs), and an agent tests that for you. You want a local account over plain Hypertext Transfer Protocol (HTTP), a file written into it and the folder listed, by an agent driving `surl-mcp` and `curl-mcp`, the two programs as Model Context Protocol (MCP) servers.
+
+==== Solution
+
+An agent starts three Data Lake servers with `surl-mcp`, one that takes uploads and lists, one that does neither and one that checks a Bearer token sent in clear, then writes and lists through `curl-mcp` with the account key:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+Azure Data Lake Storage Gen2 keeps files and folders in a hierarchical namespace, inside a file system, inside a storage account, and its Representational State Transfer (REST) application programming interface (API) speaks HTTP (<<azure-datalake-api>>). In `curl` the file system comes before an `@`: `abfs://data@127.0.0.1:8080/reports/note.txt`. A URL with no file system there is refused by `curl` itself, exit `3`, before any request. The recipe <<abfs-read-and-write-a-data-lake-file>> does the same with the two programs on a console.
+
+`start_server` of `surl-mcp` starts a server. `listen_urls` is `abfs://127.0.0.1:0`, where port `0` takes a free port that `bound_urls` reports, and `arguments` are `surl`{apos}s own options: `--user lake:c2VjcmV0`, the account and its key in base64 as Azure gives it; `--allow-uploads`, which lets a signed request write; and `--list-directories`, which turns listings on (<<surl-readme>>). `files` is the content in memory, where `data/hello.txt` is the path `hello.txt` in the file system `data`. `surl` does not make a file system: a name with no folder is answered `404 FilesystemNotFound`, so the first file in `files` is also what makes `data` exist.
+
+`curl` of `curl-mcp` runs `curl`{apos}s own arguments, in the folder `CURL_MCP_ROOT` names, and answers in text as JavaScript Object Notation (JSON): `exitCode`, and `standardOutput` and `standardError`, each an object whose `content` is the text (<<curl-readme>>). `-T note.txt` writes the local file to the first URL, and the second URL, which ends in a slash and has no `-T` of its own, lists the folder: one command writes the file and shows that it is there. Each path in the listing is written from the file system{apos}s root, so the file is `reports/note.txt`. A read of the file{apos}s own URL answers its text.
+
+Over plain HTTP the way in is the account key. `-u lake:c2VjcmV0` makes `curl` sign each request with Shared Key. With `-v`, `curl` writes each line it sends to `standardError` after `> `, and two of them show what the wire carries. The request line of the listing is `GET /data?resource=filesystem&recursive=false&directory=reports`, the Data Lake{apos}s own call for listing paths: the file system from before the `@` is the first segment, and the folder moves into the query. The `Authorization` header is `SharedKey lake:` and a signature, which Shared Key computes from the key and the request; the key itself is never sent (<<azure-datalake-api>>). A key the server does not hold makes a signature that does not match, `403 AuthenticationFailed`, and a request with no credentials is `401 NoAuthenticationInformation`.
+
+A Bearer token is the secret itself, sent whole in the header (<<rfc6750>>). `--user :t0ken-abc` is an account with an empty name, whose password `surl` reads as a Bearer token, and `--oauth2-bearer t0ken-abc` makes `curl` send it. Over plain `abfs://` the first server refuses that token although it holds it, `401 InvalidAuthenticationInfo`. The third server has `--allow-plaintext-auth`, the loosening option that tells `surl` to check a token sent in clear, and serves the file to the same token. For a token, use `abfss://`, the scheme with Transport Layer Security (TLS).
+
+Writing and listing are each off until asked for. The second server has the account and neither option: it refuses a listing and a write alike with `403 AuthorizationPermissionMismatch`. For each of these error statuses `curl` writes nothing to `standardOutput`, names the Azure error in `standardError`, and exits `22`. The program passes `-sS` with every call: `-s` silences `curl`{apos}s progress meter and messages, and `-S` puts the error message back, so `standardError` holds the one line that names the error.
+
+`list_files` of `surl-mcp` lists a folder of the store directly, by its path, `/data/reports`, and asks no client for permission. It finds `note.txt`, so an agent can check what the listing said against what the server holds.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<abfs-read-and-write-a-data-lake-file>> for the same task on the console.
+* <<abfs-read-and-write-a-data-lake-file-in-csharp>> for the same task from a C# test.
+* <<abfss-use-a-data-lake-over-tls-from-an-agent>> for the same Data Lake over TLS from an agent, with a Bearer token.
+* <<surl-readme>>, <<curl-readme>>, <<azure-datalake-api>>, <<rfc6750>>.
