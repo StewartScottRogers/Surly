@@ -32,5 +32,6 @@ include::.generated/claims.adoc[]
 ==== See Also
 
 * <<scp-pin-the-host-key>> for pinning the host key instead of `-k`.
+* <<scp-copy-a-file-both-ways-in-csharp>> for the same from C# with `Surl.Api` and `Curl.Api`.
 * <<sftp-upload-and-rename>> for uploads and renames over the SSH File Transfer Protocol (SFTP).
 * <<surl-readme>>, <<curl-readme>>, <<rfc4251>>.
