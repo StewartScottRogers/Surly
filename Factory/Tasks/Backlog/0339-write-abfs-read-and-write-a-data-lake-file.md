@@ -3,7 +3,7 @@ key: write-abfs-read-and-write-a-data-lake-file
 kind: recipe
 recipe: abfs-read-and-write-a-data-lake-file
 depends: []
-status: parked
+status: ready
 ## Why
 ADR-0023: every protocol has at least one triplet of recipes. `abfs` had none, so `Book/editorial/plan.yml` plans this row in batch-17 (triplet `abfs-read-and-write-a-data-lake-file`). The surface is the console (surl and curl).
 
@@ -34,3 +34,4 @@ Task, from the reader's side: Your job reads and writes Azure Data Lake Storage 
 - 2026-12-09 09:40 lane-1: failed: gate build_one: python3 Book/build/build.py --only abfs-read-and-write-a-data-lake-file exited 1 --only: no recipe named abfs-read-and-write-a-data-lake-file 
 - 2026-12-09 09:40 lane-1: parked after 2 failed tries; the next lane takes the next ready task
 - 2026-12-09 12:24 planner (interactive): **Answered 2026-12-09 by the author: (a), file a Curl bug.** Filed as item 3 of `Documentation/Bug-Reports/2026-12-09T1223-Curl-bug-report.md`, sent to the curl session. 0339, 0353 and 0354 stay parked until a Curl release fixes it.
+- 2026-12-10 planner (interactive): Curl v0.4.0-preview.16 fixes item 3 (BL-6606: abfs:// is plain HTTP, port 80 by default; abfss:// is TLS). Probed with .rel/p32: `curl --oauth2-bearer ... abfs://data@127.0.0.1:<port>/hello.txt` reaches `surl abfs://` over HTTP and gets its Data Lake answer (preview.15 exited 35). Ready again; the author's answer (a) stands, write the recipe as planned. 0353 and 0354 follow it.

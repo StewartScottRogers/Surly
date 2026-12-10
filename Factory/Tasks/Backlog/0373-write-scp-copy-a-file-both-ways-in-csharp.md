@@ -3,7 +3,7 @@ key: write-scp-copy-a-file-both-ways-in-csharp
 kind: recipe
 recipe: scp-copy-a-file-both-ways-in-csharp
 depends: [write-scp-copy-a-file-both-ways]
-status: parked
+status: ready
 ## Why
 ADR-0023: every protocol has at least one triplet of recipes. `scp` had none, so `Book/editorial/plan.yml` plans this row in batch-17 (triplet `scp-copy-a-file-both-ways`). The surface is C# (Surl.Api, Curl.Api or Libcurl, as a file-based app with MSTest where it tests). It is the csharp twin of `scp-copy-a-file-both-ways` (written first): the same task and the same server setup where they fit, linked from See Also both ways.
 
@@ -39,3 +39,4 @@ Task, from the reader's side: Your C# test uploads a file over scp:// with Curl.
 - 2026-12-09 10:29 lane-1: parked after 2 failed tries; the next lane takes the next ready task
 - 2026-12-09 planner (interactive): the See Also line to this recipe was taken out of `scp-copy-a-file-both-ways-from-an-agent`, because this parked recipe is not committed and the link broke the website build. When this recipe is accepted, put the line back: `* <<scp-copy-a-file-both-ways-in-csharp>> for the same, in a C# test.`
 - 2026-12-09 12:24 planner (interactive): **Answered 2026-12-09 by the author: file a Curl bug and keep the recipe as written.** Filed as item 2 of `Documentation/Bug-Reports/2026-12-09T1223-Curl-bug-report.md`; the re-run also found item 1 (an ed25519 host key fails the key exchange). 0373 stays parked until a Curl.Api release passes it.
+- 2026-12-10 planner (interactive): Curl v0.4.0-preview.16 fixes item 2 (BL-6605, Curl.Api scp upload size) and item 1 (BL-6604, Ed25519-only host keys). `verify.py scp-copy-a-file-both-ways-in-csharp` against .rel/p32: verified (all 4 cases); CI passed it on all three platforms. Ready again: finish the gates (review lane), and put back the See Also links from its twins that were taken out while it was parked.

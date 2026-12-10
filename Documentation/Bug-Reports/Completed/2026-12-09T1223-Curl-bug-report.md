@@ -70,3 +70,8 @@ curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:47811/data/hello.txt
 - **Observed:** both `abfs://` commands end with `curl: (35) schannel: next InitializeSecurityContext failed: SEC_E_INVALID_TOKEN`, exit 35: curl starts TLS against a plain listener. The last command gets `401` over `http://`, so the listener answers plain HTTP.
 - **Expected:** `abfs://` speaks plain HTTP and `abfss://` speaks TLS, as in Hadoop's ABFS driver, where the two schemes differ only in that. Surl's `abfs://` listener is plain HTTP by its own design (Surl ADR-0109 decision 6). Its conformance row AzureStorage:Surl-Tls-2 notes that the port's client cannot be tested live against it.
 - **Also:** `curl --extended-help` (azure-storage) does not say that `abfs://` uses TLS. If TLS for `abfs://` is intended, the help should say so and point to a way to reach a plain endpoint.
+
+## Closed 2026-12-10
+
+All three items are fixed in Curl v0.4.0-preview.16 (71898cc1a4), and the book is pinned to it:
+item 1 BL-6604, item 2 BL-6605, item 3 BL-6606. Re-pin CI run 48489894002 passed on Windows, Linux and macOS.
