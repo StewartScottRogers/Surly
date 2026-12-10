@@ -4,6 +4,8 @@
 
 **Read the book online: [stewartscottrogers.github.io/Surly](https://stewartscottrogers.github.io/Surly/)**, every recipe with its checked claims, searchable, free.
 
+Published by [Oh Really Media](https://www.ohreallymedia.com/books/surly.html), coding cookbooks for people and AI agents.
+
 Surly is the monorepo for two matched programs and the book that describes them:
 
 - **Curl** - a drop-in replacement for the curl command-line tool, in C# on .NET 10. Today at [StewartScottRogers/Curl](https://github.com/StewartScottRogers/Curl).
