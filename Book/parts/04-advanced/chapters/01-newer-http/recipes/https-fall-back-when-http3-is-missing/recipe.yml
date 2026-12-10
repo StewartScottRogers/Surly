@@ -9,7 +9,7 @@ protocols: [https]
 tier: advanced
 surl-options: [--directory, --cert, --key, --http3, --trace-ascii]
 curl-options: [--http3, --http3-only, --cacert, --connect-timeout, --happy-eyeballs-timeout-ms, -v, -s, -o, -w]
-exit-codes: [0, 28, 56]
+exit-codes: [0, 7, 28, 56]
 references: [surl-readme, curl-readme, rfc9114, rfc9000]
 
 fixtures:
@@ -54,10 +54,19 @@ cases:
       stderr-contains: "ALPN: server accepted h2"
 
   - id: insisting-fails
-    claim: With --http3-only, curl has no TCP to fall back to and fails receiving, exit 56, nothing on stdout.
+    claim: On Windows, with --http3-only, curl has no TCP to fall back to and fails receiving, exit 56, nothing on stdout.
+    platforms: [windows]
     run: curl --http3-only --cacert server.pem -s https://127.0.0.1:{{port}}/hello.txt
     expect:
       exit: 56
+      stdout: ""
+
+  - id: insisting-fails-on-linux-and-macos
+    claim: On Linux and macOS the same curl fails to connect instead, exit 7, nothing on stdout.
+    platforms: [linux, macos]
+    run: curl --http3-only --cacert server.pem -s https://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 7
       stdout: ""
 
   - id: swallowed-falls-back

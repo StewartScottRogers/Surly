@@ -9,7 +9,7 @@ protocols: [https]
 tier: advanced
 surl-options: [--directory, --cert, --key, --http3, --tls-max]
 curl-options: [--http3-only, --http3, --cacert, -V, -s, -o, -w, -I]
-exit-codes: [0, 2, 56, 60]
+exit-codes: [0, 2, 7, 56, 60]
 references: [surl-readme, curl-readme, rfc9114, rfc9000, rfc8446]
 
 fixtures:
@@ -76,10 +76,19 @@ cases:
       stdout: ""
 
   - id: off-by-default
-    claim: Without --http3, surl does not answer QUIC, and curl --http3-only fails with nothing on stdout.
+    claim: Without --http3, surl does not answer QUIC, and on Windows curl --http3-only fails receiving, exit 56, with nothing on stdout.
+    platforms: [windows]
     run: curl --http3-only --cacert server.pem -s https://127.0.0.1:{{port2}}/hello.txt
     expect:
       exit: 56
+      stdout: ""
+
+  - id: off-by-default-on-linux-and-macos
+    claim: On Linux and macOS the same curl --http3-only fails to connect instead, exit 7, with nothing on stdout.
+    platforms: [linux, macos]
+    run: curl --http3-only --cacert server.pem -s https://127.0.0.1:{{port2}}/hello.txt
+    expect:
+      exit: 7
       stdout: ""
 
   - id: off-falls-back

@@ -8,7 +8,7 @@ protocols: [https]
 tier: advanced
 surface: csharp
 api-types: [SurlServer, SurlServerOptions, CurlClient, CurlClientOptions, CurlRequest, CurlResponse, CurlHttpOptions, CurlNetworkOptions, CurlTlsOptions, CurlTlsPeerOptions, CurlException]
-exit-codes: [0, 28, 56]
+exit-codes: [0, 7, 28, 56]
 references: [surl-readme, curl-readme, rfc9114, rfc9000]
 
 fixtures: {}
@@ -30,12 +30,22 @@ cases:
       stdout: "HTTP/2.0 200\nhello from surl\n"
 
   - id: insisting-fails
-    claim: HttpVersion.Http3Only has no TCP to fall back to, and SendAsync throws a CurlException with Code RecvError, curl's exit code 56.
+    claim: On Windows, HttpVersion.Http3Only has no TCP to fall back to, and SendAsync throws a CurlException with Code RecvError, curl's exit code 56.
+    platforms: [windows]
     program: fallback.cs
     args: [only]
     expect:
       exit: 56
       stdout: "CurlException: RecvError (56)\n"
+
+  - id: insisting-fails-on-linux-and-macos
+    claim: On Linux and macOS the same request throws a CurlException with Code CouldntConnect, curl's exit code 7.
+    platforms: [linux, macos]
+    program: fallback.cs
+    args: [only]
+    expect:
+      exit: 7
+      stdout: "CurlException: CouldntConnect (7)\n"
 
   - id: swallowed-falls-back
     claim: When the QUIC packets reach a TFTP listener on the same port number, which takes them as exchanges and never answers as QUIC, Http3 still falls back and gets HTTP/2.
