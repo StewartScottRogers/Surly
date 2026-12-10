@@ -21,7 +21,7 @@ No `surl` runs here. The `file` scheme is read by `curl` alone, so there is noth
 
 A `file://` address names a file on the machine `curl` runs on. `curl` opens it and writes it to standard output, or with `-o copy.txt` to that file, byte for byte. `-s` keeps the progress meter and error messages quiet, so a failure shows only as the exit code. The script that calls `curl` does not change; only the address does, which is the point of a test that swaps a server for a fixture.
 
-The path after `file://` must be absolute. `file://` followed by `/home/you/data/hello.txt` works; `file://data/hello.txt` does not, because `data` would be read as a host name, and `curl` refuses it as a malformed address with exit `3`. The host may be empty or `localhost`; both name this machine. Quote the address.
+The path after `file://` must be absolute. `file://` followed by `/home/you/data/hello.txt` works; `file://data/hello.txt` does not: it is not a relative path, since the part after `file://` up to the next `/` is the host (<<rfc8089>>), so `data` is a host and the path is `/hello.txt`. `curl` refuses a host other than this machine as a malformed address, exit `3`. The host may be empty or `localhost`; both name this machine. Quote the address.
 
 A file that is not there makes `curl` exit `37`, and nothing reaches standard output. Exit `0` means the whole file was read (<<curl-readme>>).
 

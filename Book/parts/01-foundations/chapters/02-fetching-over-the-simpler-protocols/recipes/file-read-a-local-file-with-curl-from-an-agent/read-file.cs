@@ -1,10 +1,10 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 // An agent reads a local file with a file:// URL through curl-mcp, over the official MCP SDK.
-// Run: dotnet run read-file.cs [-- save|missing|relative|outside]
+// Run: dotnet run read-file.cs [-- save|missing|host|outside]
 //   (no argument) read data/hello.txt and print it
 //   save          read it with -o and print the saved copy
 //   missing       read a file that is not there
-//   relative      read a file:// URL whose path is not absolute (curl-mcp refuses it)
+//   host          read a file:// URL that names a host (curl-mcp refuses it)
 //   outside       read a file in a folder beside the one curl-mcp is confined to
 #:package ModelContextProtocol.Core@2.4.0
 
@@ -45,7 +45,7 @@ switch (scenario)
         string missingUrl = new Uri(Path.Combine(workingFolder, "data", "missing.txt")).AbsoluteUri;
         await ReportFailureAsync(curl, missingUrl);
         break;
-    case "relative":
+    case "host":
         await ReportFailureAsync(curl, "file://data/hello.txt");
         break;
     case "outside":

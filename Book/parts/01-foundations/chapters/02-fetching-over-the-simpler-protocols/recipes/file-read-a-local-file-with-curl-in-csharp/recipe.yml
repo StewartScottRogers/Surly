@@ -41,10 +41,10 @@ cases:
       exit: 0
       stdout: "missing: CurlException 37 FileCouldntReadFile\n"
 
-  - id: relative-refused
-    claim: A file:// URL whose path is not absolute throws a CurlException with code UrlMalformat, 3.
+  - id: host-refused
+    claim: A file:// URL that names a host other than localhost, as data does in file://data/hello.txt, throws a CurlException with code UrlMalformat, 3.
     program: program.cs
-    args: [relative]
+    args: [host]
     expect:
       exit: 0
-      stdout: "relative: CurlException 3 UrlMalformat\n"
+      stdout: "host: CurlException 3 UrlMalformat\n"

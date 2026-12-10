@@ -21,7 +21,7 @@ No `surl` listens for the first run. The `file` scheme is read by `curl` alone, 
 
 `FixtureReader` is the code under test. It builds a `CurlRequest` with `HttpMethod.Get`, sends it with `CurlClient.SendAsync` and reads the `Body` of the `CurlResponse` to the end. It does not know whether the URL points at a server or a file. In the default scenario the program writes `hello.txt` into a temporary folder and passes `new Uri(path).AbsoluteUri`, which gives the absolute `file://` form. In the `server` scenario a `SurlServerOptions` holds the same bytes in its `Files` and `SurlServer.StartAsync` binds a free port; `BoundUrl` names it. Both scenarios print the same text, which is the claim: the reader does not change, only the URL does.
 
-The path after `file://` must be absolute. A relative form such as `file://data/hello.txt` is refused as a malformed URL, so `SendAsync` throws a `CurlException` whose `Code` is `UrlMalformat`, `3`. A file that is not there throws one with `FileCouldntReadFile`, `37`. These are the codes the `curl` command exits with (<<curl-readme>>); the test program catches the exception and prints them.
+The path after `file://` must be absolute. `file://data/hello.txt` is not a relative path: `data` is its host. A host other than this machine is refused as a malformed URL, so `SendAsync` throws a `CurlException` whose `Code` is `UrlMalformat`, `3`. A file that is not there throws one with `FileCouldntReadFile`, `37`. These are the codes the `curl` command exits with (<<curl-readme>>); the test program catches the exception and prints them.
 
 include::.generated/claims.adoc[]
 

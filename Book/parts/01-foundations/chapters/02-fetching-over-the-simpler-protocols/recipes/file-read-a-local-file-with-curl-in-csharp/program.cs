@@ -1,11 +1,11 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 // Reads a fixture through Curl.Api. The reading code takes only a URL, so a test hands it a file://
 // URL and production hands it an http:// one.
-// Run: dotnet run program.cs [-- server|missing|relative]
+// Run: dotnet run program.cs [-- server|missing|host]
 //   (no argument) read the fixture from a file:// URL
 //   server        read the same bytes from an http:// URL served by Surl.Api
 //   missing       read a file that is not there
-//   relative      read a file:// URL whose path is not absolute
+//   host          read a file:// URL that names a host other than localhost
 #:package Surly.Surl.Api@0.1.18
 #:package Surly.Curl.Api@0.4.0-preview.15
 
@@ -39,8 +39,8 @@ try
             string missingUrl = new Uri(Path.Combine(fixtureFolder.FullName, "missing.txt")).AbsoluteUri;
             await PrintFailureAsync("missing", () => fixtureReader.ReadTextAsync(missingUrl));
             break;
-        case "relative":
-            await PrintFailureAsync("relative", () => fixtureReader.ReadTextAsync("file://data/hello.txt"));
+        case "host":
+            await PrintFailureAsync("host", () => fixtureReader.ReadTextAsync("file://data/hello.txt"));
             break;
     }
 

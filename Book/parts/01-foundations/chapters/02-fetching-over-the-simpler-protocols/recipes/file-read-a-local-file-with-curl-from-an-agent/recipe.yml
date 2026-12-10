@@ -40,10 +40,10 @@ cases:
       exit: 0
       stdout: "CurlExit: exit 37\n"
 
-  - id: relative-refused
-    claim: A relative path is refused by curl-mcp itself, failure kind PathRefused, before curl runs; the path after file:// must be absolute.
+  - id: host-refused
+    claim: A file:// URL that names a host, as data does in file://data/hello.txt, is refused by curl-mcp itself, failure kind PathRefused, before curl runs.
     program: read-file.cs
-    args: [relative]
+    args: [host]
     expect:
       exit: 0
       stdout: "PathRefused: curl did not run\n"

@@ -25,7 +25,7 @@ No `surl-mcp` starts here. The `file` scheme is read by `curl` alone, so there i
 
 A file that is not there makes `curl` exit `37`, could not read the file. The answer carries `exitCode` `37` and the failure kind `CurlExit`: `curl` ran and failed. Exit `0` means the whole file was read (<<curl-readme>>).
 
-`curl-mcp` refuses some addresses before it runs `curl`. A `file://` address whose path is not absolute, such as `file://data/hello.txt`, is refused by `curl-mcp` before it runs `curl`: the answer carries the failure kind `PathRefused` and no exit code. A file in some other folder than `CURL_MCP_ROOT` is refused the same way. Read the answer{apos}s `failure.kind`: `CurlExit` means `curl` ran, and `exitCode` says how it ended; `PathRefused` means it did not run.
+`curl-mcp` refuses some addresses before it runs `curl`. A `file://` address that names a host, such as `file://data/hello.txt`, where `data` is the host and not a folder, is refused by `curl-mcp` before it runs `curl`: the answer carries the failure kind `PathRefused` and no exit code. A file in some other folder than `CURL_MCP_ROOT` is refused the same way. Read the answer{apos}s `failure.kind`: `CurlExit` means `curl` ran, and `exitCode` says how it ended; `PathRefused` means it did not run.
 
 include::.generated/claims.adoc[]
 

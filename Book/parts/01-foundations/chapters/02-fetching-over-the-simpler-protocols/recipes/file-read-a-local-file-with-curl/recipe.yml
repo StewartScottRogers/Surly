@@ -9,8 +9,8 @@ protocols: [file]
 tier: foundations
 surl-options: []
 curl-options: [-s, -o]
-exit-codes: [0, 37]
-references: [curl-readme]
+exit-codes: [0, 3, 37]
+references: [curl-readme, rfc8089]
 
 fixtures:
   data/hello.txt: "hello from a file\n"
@@ -47,8 +47,8 @@ cases:
       exit: 37
       stdout: ""
 
-  - id: relative-refused
-    claim: A relative path is refused as a malformed URL, exit 3; the path after file:// must be absolute.
+  - id: host-refused
+    claim: A file:// URL that names a host other than localhost, as data does in file://data/hello.txt, is refused as a malformed URL, exit 3.
     run: curl -s "file://data/hello.txt"
     expect:
       exit: 3
