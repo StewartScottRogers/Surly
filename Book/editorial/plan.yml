@@ -13086,14 +13086,13 @@ recipes:
   status: drafted
   batch: batch-17
 - key: rtsp-describe-and-set-up-a-stream
-  title: Describing and Setting Up an RTSP Stream
+  title: Seeing That curl Sends Only OPTIONS to an RTSP Server
   part: 04-advanced
   chapter: 03-protocols-for-programs
   surface: console
   protocols: &id009
   - rtsp
-  task: You test a media client that speaks RTSP; you want a surl server to answer OPTIONS, DESCRIBE and SETUP for a stream,
-    and curl to send each request in order.
+  task: You test a media client that speaks RTSP and reach for curl -X DESCRIBE or -X SETUP; you want to see what curl really sends a surl server, and where to go for DESCRIBE and SETUP.
   triplet: rtsp-describe-and-set-up-a-stream
   status: planned
   batch: batch-17

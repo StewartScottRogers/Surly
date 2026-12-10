@@ -19,3 +19,4 @@ Task, from the reader's side: Your agent walks an RTSP server that surl-mcp star
 - [ ] Its line is in `Factory/Decisions-Inbox.md` for the author's accept (Policy/Done.md)
 ## Log
 - 2026-12-09 planner (interactive, at the author's "start a factory shift"): written from plan.yml batch-17.
+- 2026-12-09 planner (interactive): first probe whether curl-mcp's `transfer` tool sends a real DESCRIBE and SETUP for an `rtsp://` URL with `method`; its `curl` tool sends only `OPTIONS *`, as curl does. If neither can, park with the finding (do not bend the recipe).
