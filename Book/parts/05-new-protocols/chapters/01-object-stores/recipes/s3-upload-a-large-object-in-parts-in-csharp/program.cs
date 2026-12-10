@@ -8,7 +8,7 @@
 //   single   13,000,000 bytes in one put
 //   small    11,000,000 bytes in 1,000,000-byte parts
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.15
+#:package Surly.Curl.Api@0.4.0-preview.16
 
 using System.Security.Cryptography;
 using System.Text;

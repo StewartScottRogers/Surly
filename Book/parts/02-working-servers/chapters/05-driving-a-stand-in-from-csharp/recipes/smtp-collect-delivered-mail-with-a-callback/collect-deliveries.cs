@@ -9,7 +9,7 @@
 //   unknown        one order to an address with no mailbox
 //   replies        the three orders and one to the address with no mailbox; each send's reply
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.15
+#:package Surly.Curl.Api@0.4.0-preview.16
 
 using System.Collections.Concurrent;
 using System.Text;

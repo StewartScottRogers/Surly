@@ -12,7 +12,7 @@
 //   no-login       a server that accepts no anonymous login
 //   listings-off   a server that answers no FTP listings
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.15
+#:package Surly.Curl.Api@0.4.0-preview.16
 
 using System.Text;
 using Curl.Api;

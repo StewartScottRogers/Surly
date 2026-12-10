@@ -6,7 +6,7 @@
 //   s3-delete        a DELETE on an s3:// URL, with the wrong secret and the right one
 //   read-only        the run against a server with uploads off
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.15
+#:package Surly.Curl.Api@0.4.0-preview.16
 
 using System.Text;
 using System.Text.RegularExpressions;

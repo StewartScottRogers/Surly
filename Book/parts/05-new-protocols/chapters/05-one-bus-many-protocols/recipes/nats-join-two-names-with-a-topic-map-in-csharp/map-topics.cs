@@ -10,7 +10,7 @@
 //   locked         the map without AllowAnonymous: a NATS publish with no login
 //   late           an MQTT publish first, then a NATS subscriber that waits two seconds for it
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.15
+#:package Surly.Curl.Api@0.4.0-preview.16
 
 using System.Text;
 using Curl.Api;
