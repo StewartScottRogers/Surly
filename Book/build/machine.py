@@ -20,6 +20,7 @@ import html, json, re
 from html.parser import HTMLParser
 
 from agent import SCHEMA_PATH, build_identity, write_agent_files
+from recipes import pinned_packages, version_label, versions_text
 from xml.sax.saxutils import escape as xml_escape
 
 VOID = {"br", "col", "img", "hr", "input", "meta", "link", "wbr"}
@@ -285,7 +286,7 @@ def recipe_markdown(r, body, ctx):
     status = r.get("status", "draft")
     facts = [f"- Key: `{r['key']}`", f"- Status: {STATUS.get(status, status)}"]
     if v.get("versions"):
-        versions = ", ".join(f"{k} {val}" for k, val in v["versions"].items())
+        versions = versions_text(v)
         facts.append(f"- Last verified: {versions}, on {', '.join(v.get('platforms', []))}, {v.get('date', '')}")
         if v.get("evidence"):
             facts.append(f"- Verify run (the evidence): {v['evidence']}")
@@ -314,9 +315,14 @@ def status_sentence(index):
         return f"This build has no verify results, so all {total} recipes show as drafts."
     runs = [r["verified"] for r in index if r.get("status") == "verified" and r.get("verified")]
     latest = max(runs, key=lambda v: v.get("date", ""))
-    versions = ", ".join(f"{k} {v}" for k, v in latest.get("versions", {}).items() if k in ("surl", "curl"))
+    recorded = latest.get("versions", {})
+    port = pinned_packages().get("Surly.Curl")
+    labels = [version_label("surl", recorded["surl"])] if "surl" in recorded else []
+    if "curl" in recorded:  # the pinned port by its own version, then the curl release it reports
+        labels.append(f"Curl {port} (the .NET port of curl {recorded['curl']})" if port else version_label("curl", recorded["curl"]))
+    versions = " and ".join(labels)
     said = (f"{verified} of {total} recipes are verified: every claim passed against the pinned releases"
-            + (f" ({versions})" if versions else "") + f" on {', '.join(latest.get('platforms', []))}, {latest.get('date')}.")
+            + (f", {versions}," if versions else "") + f" on {', '.join(latest.get('platforms', []))}, {latest.get('date')}.")
     if broken:
         said += f" {plural(broken, 'recipe')} failed: do not rely on {'it' if broken == 1 else 'them'}."
     if draft:

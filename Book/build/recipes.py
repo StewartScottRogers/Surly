@@ -231,6 +231,16 @@ def pinned_packages():
     return yaml.safe_load(PACKAGES_FILE.read_text(encoding="utf-8")) or {}
 
 
+def version_label(tool, version):
+    """How one recorded tool version reads in the book. verify.py records the version a program prints
+    for --version. The book verifies the .NET Curl port, a drop-in replacement that prints the curl release
+    it follows ('curl 8.23.0 ...'), so a bare 'curl 8.23.0' would read as the original curl, written in C.
+    verified.yml and the JSON for agents keep the raw value; only the text for readers names the port."""
+    if tool == "curl":
+        return f"Curl (the .NET port of curl {version})"
+    return f"{tool} {version}"
+
+
 def versions_text(v):
-    """'surl 1.0, curl 1.0, dotnet 11.0.100, Surl.Api 0.1.0' from a verified.yml record."""
-    return ", ".join(f"{k} {ver}" for k, ver in (v.get("versions") or {}).items())
+    """'surl 1.0, Curl (the .NET port of curl 8.23.0), dotnet 11.0.100, Surl.Api 0.1.0' from a verified.yml record."""
+    return ", ".join(version_label(k, ver) for k, ver in (v.get("versions") or {}).items())
