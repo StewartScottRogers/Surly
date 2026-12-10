@@ -13092,9 +13092,10 @@ recipes:
   surface: console
   protocols: &id009
   - rtsp
-  task: You test a media client that speaks RTSP and reach for curl -X DESCRIBE or -X SETUP; you want to see what curl really sends a surl server, and where to go for DESCRIBE and SETUP.
+  task: You test a media client that speaks RTSP and reach for curl -X DESCRIBE or -X SETUP; you want to see what curl really
+    sends a surl server, and where to go for DESCRIBE and SETUP.
   triplet: rtsp-describe-and-set-up-a-stream
-  status: planned
+  status: drafted
   batch: batch-17
 - key: rtsp-describe-and-set-up-a-stream-in-csharp
   title: Describing and Setting Up an RTSP Stream in C#
@@ -13105,7 +13106,7 @@ recipes:
   task: Your C# test drives an RTSP session with Curl.Api against a Surl.Api server and checks the session id that SETUP returns
     is reused by PLAY.
   triplet: rtsp-describe-and-set-up-a-stream
-  status: planned
+  status: drafted
   batch: batch-17
 - key: rtsp-describe-and-set-up-a-stream-from-an-agent
   title: Describing and Setting Up an RTSP Stream from an Agent

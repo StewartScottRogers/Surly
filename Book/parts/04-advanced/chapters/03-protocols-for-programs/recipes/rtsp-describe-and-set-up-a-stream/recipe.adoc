@@ -1,0 +1,36 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[rtsp-describe-and-set-up-a-stream]]
+=== Seeing That curl Sends Only OPTIONS to an RTSP Server
+
+==== Problem
+
+You test a media client that speaks Real Time Streaming Protocol (RTSP) and reach for `curl -X DESCRIBE` or `curl -X SETUP`. You want to see what `curl` really sends a `surl` server, and where to go for `DESCRIBE` and `SETUP`.
+
+==== Solution
+
+Serve a folder over RTSP with `-v` and a log file, ask with `-X DESCRIBE`, and read the requests `surl` logged. A second `surl` serves the log over Hypertext Transfer Protocol (HTTP) so that the command can read it:
+
+include::.generated/solution.adoc[]
+
+Stop both `surl` processes with kbd:[Ctrl+C].
+
+==== Discussion
+
+`-X` is the option that, for HTTP, names the request. For RTSP it does not: `curl` exits `0` and the one request it sends is `+OPTIONS * RTSP/1.0+` with `CSeq: 1`, whether `-X` says `DESCRIBE` or `SETUP`, and although the URL names `/hello.txt`. The log of `surl` shows it, since `-v` logs every exchange and `--log-file` keeps the log. The answer `curl -i` prints is that of `OPTIONS`, `200 OK` with a `Public` field that lists `DESCRIBE` and `SETUP` among the requests `surl` serves, and no stream description. `-X SETUP` also gets status `200`, and the last claim sends `-X DESCRIBE`, `-X SETUP` and no `-X` at all and finds three identical requests in the log.
+
+This is how the command line of upstream `curl` behaves too, not a limit of `surl`. The command line has no option that chooses the RTSP request. The library under it does: `CURLOPT_RTSP_REQUEST` sets `DESCRIBE`, `SETUP`, `PLAY`, `TEARDOWN` and the others (<<libcurl-api>>, <<rfc2326>>). So a test that needs those requests is a program, and <<rtsp-play-a-stream-with-libcurl>> is one: it describes, sets up, plays and tears down a stream through `Libcurl`.
+
+The log is the record `surl` keeps itself: each line starts with the exchange number, `<` marks what the client sent and `>` what `surl` answered (<<surl-readme>>). At a terminal you can open `logs/surl.log` in any editor. Here a second `surl` serves the folder that holds it, so that each claim reads the log with `curl` over HTTP, in the same command as the request, and keeps its request lines with `grep`. The log grows as the claims run, so the last claim keeps only its final six lines, the `OPTIONS` line and the `CSeq` line of each of its three requests.
+
+`--directory site` serves the files under `site`; `OPTIONS` names no file, so none is read. In the claims, `-s` hides the progress meter, `-o` throws the body away, `-i` puts the status line and headers on standard output, and `-w "%{http_code}"` prints the final status.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<rtsp-ask-what-a-server-offers>> for the `OPTIONS` request itself, and logins.
+* <<rtsp-play-a-stream-with-libcurl>> for `DESCRIBE`, `SETUP` and `PLAY` from C#.
+* <<surl-readme>>, <<curl-manual>>, <<libcurl-api>>, <<rfc2326>>.
