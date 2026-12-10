@@ -26,3 +26,4 @@ Shape (the author's answer (b), 2026-12-10): surl-mcp `start_server` on `rtsp://
 - 2026-12-09 22:05 lane-2: verify rtsp-describe-and-set-up-a-stream-from-an-agent: exit 0: (no output)
 - 2026-12-09 22:05 lane-2: failed: gate build_one: python3 Book/build/build.py --only rtsp-describe-and-set-up-a-stream-from-an-agent exited 1 --only: no recipe named rtsp-describe-and-set-up-a-stream-from-an-agent 
 - 2026-12-10 planner (interactive): the author answered (b) and (a); retitled and made ready, moved Parked to Backlog; Curl bug filed in Documentation/Bug-Reports/2026-12-10T0235-Curl-bug-report.md.
+- 2026-12-10 planner (interactive): Curl filed the bug as BL-6611 (transfer will send RTSP requests through CURLOPT_RTSP_REQUEST and refuse other methods), due in v0.4.0-preview.17. The author chose to keep (b): write the OPTIONS-only recipe now against preview.16; it gets a revision task at the preview.17 re-pin.
