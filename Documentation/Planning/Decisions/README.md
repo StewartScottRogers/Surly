@@ -30,6 +30,7 @@ Architecture decision records for the Surly monorepo. One file per decision, num
 - [ADR-0023](ADR-0023-every-protocol-has-a-triplet-of-recipes.md) - Every protocol (each scheme, each secure variant, each feature with no scheme) has at least one triplet of recipes; every re-pin plans rows for the protocols below that minimum, and the factory writes them right away.
 - [ADR-0024](ADR-0024-protocols-to-come-a-ranked-appendix.md) - A public appendix, Protocols to Come, made from `references/candidate-protocols.yml`: protocols and oddities to add, each explained and justified, ranked by a weighted score (use 40%, stand-in 30%, open 15%, ease 15%); rejected entries stay with their reason.
 - [ADR-0025](ADR-0025-a-dir-placeholder-for-file-urls.md) - `{{dir}}` is the case's folder as a `file://` URL path: the real folder, percent-encoded, in verify; `$PWD` in the book and `run.sh`; `$surlyDir` in `run.ps1`.
+- [ADR-0026](ADR-0026-third-party-review-folder-renamed-docker-server-tests.md) - The ThirdPartyReview folder is renamed DockerServerTests, with its placeholder project and every current path that names it; history keeps the old names.
 
 ## Open
 

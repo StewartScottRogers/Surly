@@ -12,7 +12,7 @@ certificate that kresd makes at every start (nothing stored here).
 Run (Git Bash):
 
     MSYS_NO_PATHCONV=1 docker run -d --name <id>-kres \
-      -v "Z:\repos\Surly\ThirdPartyReview\docker\knot-resolver\config.yaml:/etc/knot-resolver/config.yaml:ro" \
+      -v "Z:\repos\Surly\DockerServerTests\docker\knot-resolver\config.yaml:/etc/knot-resolver/config.yaml:ro" \
       -p 127.0.0.1:<P>:53/udp -p 127.0.0.1:<P>:53/tcp -p 127.0.0.1:<P+1>:853 -p 127.0.0.1:<P+2>:443 \
       -p 127.0.0.1:<P+3>:4443 cznic/knot-resolver:v6.5.1
 

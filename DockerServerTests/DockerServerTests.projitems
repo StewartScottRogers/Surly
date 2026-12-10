@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Copyright (c) 2026 Stewart Rogers. Every file under ThirdPartyReview/ appears in Solution Explorer by wildcard. -->
+<!-- Copyright (c) 2026 Stewart Rogers. Every file under DockerServerTests/ appears in Solution Explorer by wildcard. -->
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <PropertyGroup>
     <MSBuildAllProjects Condition="'$(MSBuildVersion)' == '' Or '$(MSBuildVersion)' &lt; '16.0'">$(MSBuildAllProjects);$(MSBuildThisFileFullPath)</MSBuildAllProjects>
@@ -7,7 +7,7 @@
     <SharedGUID>4b9b2220-f95c-4367-9b5b-86256069ac5b</SharedGUID>
   </PropertyGroup>
   <PropertyGroup Label="Configuration">
-    <Import_RootNamespace>ThirdPartyReview</Import_RootNamespace>
+    <Import_RootNamespace>DockerServerTests</Import_RootNamespace>
   </PropertyGroup>
   <ItemGroup>
     <None Include="$(MSBuildThisFileDirectory)**\*" Exclude="$(MSBuildThisFileDirectory)*.shproj;$(MSBuildThisFileDirectory)*.projitems;$(MSBuildThisFileDirectory)**\out\**;$(MSBuildThisFileDirectory)**\__pycache__\**;$(MSBuildThisFileDirectory)**\bin\**;$(MSBuildThisFileDirectory)**\obj\**" />

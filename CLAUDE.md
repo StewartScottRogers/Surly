@@ -1,8 +1,8 @@
 # Surly
 
-Monorepo for the Curl port, the Surl server, and the *Surly* cookbook. `Book/` and `ThirdPartyReview/` (the outside fitness reviews of Curl, migrated with their history, ADR-0015, renamed by ADR-0017) are active; `Curl/` and `Surl/` are placeholders until the two programs are migrated here.
+Monorepo for the Curl port, the Surl server, and the *Surly* cookbook. `Book/` and `DockerServerTests/` (the outside fitness reviews of Curl and their Docker test servers, migrated with their history, ADR-0015, renamed by ADR-0017 and ADR-0026) are active; `Curl/` and `Surl/` are placeholders until the two programs are migrated here.
 
-- Working on the fitness reviews: `ThirdPartyReview/CLAUDE.md`.
+- Working on the fitness reviews: `DockerServerTests/CLAUDE.md`.
 
 - Working on the book: read `Book/AI.md` first. It is the whole method.
 - Running or working as the factory: `Factory/README.md` and `Factory/Policy/`.

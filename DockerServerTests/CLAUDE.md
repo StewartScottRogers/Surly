@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working in this
 
 ## What this folder is
 
-This workspace is the `ThirdPartyReview/` folder of the Surly monorepo. It was its own repository, `Curl.ThirdPartyReview`, until 2026-12-05 (ADR-0015), and the folder kept that name until ADR-0017. Commit to Surly, and touch nothing outside the folder. The Surly repository is public, so a report or a file here is public once pushed.
+This workspace is the `DockerServerTests/` folder of the Surly monorepo. It was its own repository, `Curl.ThirdPartyReview`, until 2026-12-05 (ADR-0015); the folder was then `Curl.ThirdPartyReview/`, `ThirdPartyReview/` from ADR-0017, and `DockerServerTests/` from ADR-0026. Commit to Surly, and touch nothing outside the folder. The Surly repository is public, so a report or a file here is public once pushed.
 
 A fitness-review workspace, not a codebase. It tests https://github.com/StewartScottRogers/Curl
 (a C# / .NET 10 drop-in port of curl) against the original C curl. Reviews run repeatedly over
@@ -20,7 +20,7 @@ There is no build, lint, or test in this folder.
 
 ## Scope: the review, and only this folder
 
-1. Write only inside `ThirdPartyReview/`. Never change, commit or push anything elsewhere in Surly (Book, Factory, CI workflows, root files).
+1. Write only inside `DockerServerTests/`. Never change, commit or push anything elsewhere in Surly (Book, Factory, CI workflows, root files).
 2. The job is the review: test Curl, write one report in `reports/`, plus `TestServers.md` and `docker/` when a run needs them; commit only those paths.
 3. Reading is not changing: cloning Curl into the scratchpad and running its binaries and Docker servers is fine. Never push to the Curl repo.
 4. No side work: something broken outside the folder gets one line at most. Do not investigate it, offer to fix it, or start CI runs.
