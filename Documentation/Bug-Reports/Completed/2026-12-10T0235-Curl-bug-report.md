@@ -35,3 +35,7 @@ grep -E 'OPTIONS|DESCRIBE' surl.log
   - `transfer` sends the RTSP request `method` names (libcurl chooses it with `CURLOPT_RTSP_REQUEST`, not the custom method string), so `DESCRIBE rtsp://127.0.0.1:18556/hello.txt RTSP/1.0` reaches the server; or
   - `transfer` refuses a `method` it cannot send for `rtsp://` with a tool error, rather than sending OPTIONS and reporting success.
 - **Book impact:** the book now documents the current behaviour ("curl-mcp sends only OPTIONS to an RTSP server", task 0372, the author's answer b), and will revise that recipe when a release changes it.
+
+## Closed 2026-12-10
+
+Fixed as BL-6611 (Curl ADR-1592) in Curl v0.4.0-preview.17 (3e981616e1); the book is pinned to it, re-pin CI run 48548209384 passed on Windows, Linux and macOS.
