@@ -13109,13 +13109,13 @@ recipes:
   status: drafted
   batch: batch-17
 - key: rtsp-describe-and-set-up-a-stream-from-an-agent
-  title: Seeing That curl-mcp Sends Only OPTIONS to an RTSP Server
+  title: Describing and Setting Up an RTSP Stream from an Agent
   part: 04-advanced
   chapter: 03-protocols-for-programs
   surface: mcp
   protocols: *id009
-  task: Your agent asks curl-mcp for DESCRIBE or SETUP on an RTSP server that surl-mcp started; you want to see what really
-    reaches the server, and where to go for DESCRIBE and SETUP.
+  task: Your agent walks an RTSP server that surl-mcp started through OPTIONS, DESCRIBE and SETUP with curl-mcp, and reports
+    what the stream offers.
   triplet: rtsp-describe-and-set-up-a-stream
   status: drafted
   batch: batch-17

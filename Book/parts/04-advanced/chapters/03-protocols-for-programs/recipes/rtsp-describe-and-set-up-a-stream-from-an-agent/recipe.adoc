@@ -3,15 +3,15 @@
 include::.generated/attributes.adoc[]
 
 [[rtsp-describe-and-set-up-a-stream-from-an-agent]]
-=== Seeing That curl-mcp Sends Only OPTIONS to an RTSP Server
+=== Describing and Setting Up an RTSP Stream from an Agent
 
 ==== Problem
 
-Your artificial intelligence (AI) agent asks `curl-mcp` for a Real Time Streaming Protocol (RTSP) `DESCRIBE` or `SETUP` on a server that `surl-mcp` started. You want to see what really reaches the server, and where to go for `DESCRIBE` and `SETUP`.
+Your artificial intelligence (AI) agent should walk a Real Time Streaming Protocol (RTSP) server that `surl-mcp` started through `OPTIONS`, `DESCRIBE` and `SETUP` with `curl-mcp`, and report what the stream offers.
 
 ==== Solution
 
-Write the agent's side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK): it starts an RTSP server with `surl-mcp`{apos}s `start_server`, calls `curl-mcp`{apos}s `transfer` with `method` `DESCRIBE`, then reads with `get_exchanges` the request that arrived:
+Write the agent's side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK): it starts an RTSP server with `surl-mcp`{apos}s `start_server`, calls `curl-mcp`{apos}s `transfer` once for each request, then reads with `get_exchanges` the request line each one sent:
 
 include::.generated/solution.adoc[]
 
@@ -19,19 +19,26 @@ include::.generated/solution.adoc[]
 
 The program starts `surl-mcp` and `curl-mcp`, the two programs' MCP servers, by name from `PATH` with `StdioClientTransport`, and confines each to the folder it runs in with `SURL_MCP_ROOT` and `CURL_MCP_ROOT`. `start_server` starts a server on `rtsp://127.0.0.1:0`, port 0 being a free port, with `hello.txt` in memory, and answers its `server_id` and `bound_urls`. The argument after `--` picks the scenario; with none, the program runs the solution.
 
-`transfer` takes the request as fields: `url` names `hello.txt` on the server, `method` is `DESCRIBE`, and `headers` adds `Accept: application/sdp`, the Session Description Protocol (SDP) a `DESCRIBE` asks for (<<rfc2326>>). Its answer, the text of the tool result, is JavaScript Object Notation (JSON) with `statusCode` `200`, and `info.effectiveMethod`, the method `curl-mcp` reports it used, is `OPTIONS`. `IsError` on the result is false, so as far as the tool says, nothing went wrong.
+`transfer` takes the request as fields. `url` names `hello.txt` on the server, and for an `rtsp://` Uniform Resource Locator (URL) `method` names the RTSP request, which `curl-mcp` sets as libcurl's `CURLOPT_RTSP_REQUEST` with the URL as the stream's Uniform Resource Identifier (URI) (<<libcurl-api>>). `headers` adds what each request needs: `Accept: application/sdp` on `DESCRIBE`, asking for the Session Description Protocol (SDP), and a `Transport` header on `SETUP` (<<rfc2326>>). The answer, the text of the tool result, is JavaScript Object Notation (JSON) with `statusCode` and `info.effectiveMethod`, the method `curl-mcp` reports it used, which here is the method the agent gave each time.
 
-`get_exchanges` says otherwise. It answers what each client sent the server and what the server sent back, byte for byte, and the program prints the first chunk the server `received` in each exchange, as JSON spells it, so each carriage return and line feed shows as `+\r\n+`. There is one exchange, and its request is `+OPTIONS * RTSP/1.0+` with `CSeq: 1`: not `DESCRIBE`, and not for `/hello.txt`. The `Accept` header rode along on the `OPTIONS`. The answer `transfer` hands back is the answer to `OPTIONS`: `200` with a `Public` header that lists `DESCRIBE` and `SETUP` among the requests `surl` serves, and an empty body where a stream description would be. `method` `SETUP`, with a `Transport` header, is no different: `200`, `effectiveMethod` `OPTIONS`, and `+OPTIONS *+` on the wire with the `Transport` header on it.
+`get_exchanges` answers what each client sent the server and what the server sent back, one exchange to a connection, and the program prints the first line each client sent. There are three: `+OPTIONS * RTSP/1.0+`, the URL replaced by `*`, the request URI that names the server as a whole (<<rfc2326>>), then `DESCRIBE` and `SETUP`, each for `rtsp://127.0.0.1:<port>/hello.txt`. Each `transfer` call is its own connection.
 
-The `curl` tool runs `curl` with the arguments the agent gives, and `-X DESCRIBE` does what it does on the console, as <<rtsp-describe-and-set-up-a-stream>> shows: exit code `0`, `-s` hides the progress meter and `-w "%{http_code}"` prints `200`, and the wire carries `+OPTIONS *+` with `curl`{apos}s own `User-Agent`. There `-X` is upstream `curl`{apos}s behaviour, since its command line has no option that chooses the RTSP request (<<libcurl-api>>). `transfer` is another matter. Its own description of `method`, as `tools/list` answers it, is "The request method, sent as given; GET when omitted", and the `schema` case prints it. A method the tool promises to send and silently replaces is a fault in `curl-mcp`, not in the agent, and it has been reported to the Curl project, which has it on its backlog as BL-6611.
+`OPTIONS` answers `200`. `DESCRIBE` answers `200` with `Content-Type: application/sdp` and a session description in the body, which the `description` case prints: `surl` serves each file as a presentation of one stream, `m=application 0 RTP/AVP 96`, whose Real-time Transport Protocol (RTP) payloads are the file's bytes (<<surl-readme>>). That is what the stream offers. The agent reports it from the body of the `DESCRIBE` answer, as the `description` case does; the `walk` run in the Solution prints only each answer's status and request line.
 
-For those requests, go below the tools. In C#, `Curl.Api`{apos}s `CurlRtspOptions` chooses the RTSP request, and `Libcurl`{apos}s `CURLOPT_RTSP_REQUEST` does the same in <<rtsp-play-a-stream-with-libcurl>> (<<libcurl-api>>). Until `transfer` sends what `method` names, an agent that sees `effectiveMethod` differ from the `method` it asked for should treat the answer as one to a different request.
+`SETUP` asks for `RTP/AVP/TCP;unicast;interleaved=0-1`: RTP on channels 0 and 1 inside the RTSP connection itself, the only transport `surl` serves (<<surl-adr-0074>>). It answers `200`, and the stream is set up. The `interleaved` case prints what the answer carries: a `Session` header of the session ID and `;timeout=60`, and a `Transport` header of the transport taken with an `ssrc`, the synchronization source the server will stamp on its RTP packets (<<rfc2326>>).
+
+The `udp-refused` case asks instead for RTP over the User Datagram Protocol (UDP), `RTP/AVP;unicast;client_port=5000-5001`. `transfer` sends it, the server records the `SETUP` request line, and the answer is `461 Unsupported Transport`, the status Request for Comments (RFC) 2326 gives a `Transport` the server cannot serve (<<rfc2326>>). `surl` refuses UDP and multicast whatever it is started with. None of the options its RTSP server reads turns UDP on, so no `start_server` argument can either; UDP was left out because libcurl reads RTP only interleaved, so no curl client could take it (<<surl-adr-0074>>). The `461` is the server's answer, not a fault of the tool, so the call is no tool error, and the agent reads the status.
+
+The agent can go no further with `transfer`. `PLAY` needs that session ID, and each call is a new connection that holds nothing from the last, so `transfer` refuses it: the `refused` case shows a tool error, `IsError` true, with `failure.kind` `InvalidRequest` and a text that says why, and `get_exchanges` shows the server saw no exchange at all. The refusal's text names `PAUSE`, `TEARDOWN` and `RECORD` with `PLAY` as requests that are not sent, and `transfer`{apos}s own description of `method`, as `tools/list` answers it, says those four and any method that is not RTSP's are refused with a tool error; the `schema` case prints it. Of the four, only `PLAY` is tried here.
+
+For a whole session, go below the tools: in C#, `Curl.Api`{apos}s `CurlRtspOptions` carries the session ID from `SETUP` to `PLAY`, as <<rtsp-describe-and-set-up-a-stream-in-csharp>> shows, and one `Libcurl` handle keeps it by itself in <<rtsp-play-a-stream-with-libcurl>>.
 
 include::.generated/claims.adoc[]
 
 ==== See Also
 
-* <<rtsp-describe-and-set-up-a-stream>> for the same finding with `curl -X` on the console.
-* <<rtsp-play-a-stream-with-libcurl>> for `DESCRIBE`, `SETUP` and `PLAY` through `Libcurl`.
+* <<rtsp-describe-and-set-up-a-stream>> for what the `curl` program sends when asked for `DESCRIBE` or `SETUP` on the console.
+* <<rtsp-describe-and-set-up-a-stream-in-csharp>> for `DESCRIBE`, `SETUP`, `PLAY` and `TEARDOWN` with `Curl.Api`, the session ID carried by hand.
+* <<rtsp-play-a-stream-with-libcurl>> for the same session through `Libcurl`, with the stream received.
 * <<http-see-what-the-client-sent-from-an-agent>> for `get_exchanges` on its own.
-* <<surl-readme>>, <<curl-readme>>, <<libcurl-api>>, <<rfc2326>>.
+* <<surl-readme>>, <<surl-adr-0074>>, <<curl-readme>>, <<libcurl-api>>, <<rfc2326>>.

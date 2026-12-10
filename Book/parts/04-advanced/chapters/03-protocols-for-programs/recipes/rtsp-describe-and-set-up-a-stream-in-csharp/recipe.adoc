@@ -1,0 +1,41 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[rtsp-describe-and-set-up-a-stream-in-csharp]]
+=== Describing and Setting Up an RTSP Stream in C#
+
+==== Problem
+
+Your C# test drives a Real Time Streaming Protocol (RTSP) session with `Curl.Api` against a `Surl.Api` server, and you want it to check that the session ID `SETUP` returns is the one `PLAY` sends.
+
+==== Solution
+
+Run an MSTest class that hosts the server, sends `DESCRIBE`, `SETUP`, `PLAY` and `TEARDOWN` as four requests, passes the session ID from the answer to `SETUP` into `PLAY`, and reads the `Session` header of `PLAY` back from what the server recorded:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+The server is in the test process. `SurlServerOptions` lists one listen URL, `rtsp://127.0.0.1:0`, where port 0 takes a free port, serves `hello.txt` from memory through `Files`, and turns on `RecordExchanges`. `SurlServer.StartAsync` starts it in `[ClassInitialize]`, and `BoundUrl` names the port it took; `[ClassCleanup]` stops it (<<mstest-documentation>>). `surl` serves every file as a presentation of one stream, so `DESCRIBE` returns a Session Description Protocol (SDP) description whose media line is `m=application 0 RTP/AVP 96` (<<surl-readme>>).
+
+The client is a `CurlClient`, and each RTSP request is a `CurlRequest` whose `Rtsp` property is a `CurlRtspOptions`. Its members are libcurl's RTSP options by other names (<<libcurl-api>>, <<curl-readme>>): `Request`, an `RtspRequest` such as `RtspRequest.Setup`, is `CURLOPT_RTSP_REQUEST` and chooses the method; `StreamUri` is `CURLOPT_RTSP_STREAM_URI`, the URL on the request line; `Transport` is `CURLOPT_RTSP_TRANSPORT`, which `SETUP` needs, here `RTP/AVP/TCP;unicast;interleaved=0-1` for Real-time Transport Protocol (RTP) packets inside the RTSP connection; and `SessionId` is `CURLOPT_RTSP_SESSION_ID`. A `CurlRequest` is built with a Hypertext Transfer Protocol (HTTP) method, but for an `rtsp://` URL the request line carries the method `Request` names, and the HTTP one is not sent.
+
+The answer is a `CurlResponse`. To `SETUP`, `surl` answers `200` with a `Session` header that holds the session ID and `;timeout=60`, the seconds the session lives without a request (<<rfc2326>>). The ID alone is in `Info.RtspSessionId`, libcurl's `CURLINFO_RTSP_SESSION_ID`, and that is what the test passes as `SessionId` to `PLAY`. `PLAY` answers `200` with the same ID in its `Session` header, and `TEARDOWN`, given it too, answers `200`.
+
+The test does not rely on what the client says it sent. With `RecordExchanges` on, `SurlServer.Exchanges` holds a `SurlExchangeRecord` for each connection, whose `Received` property holds the bytes the client sent. The test joins them, splits them at the blank line that ends each request head, takes the last head that starts with `PLAY`, and compares its `Session` header with the ID from `SETUP`.
+
+The test has to pass the ID along because `CurlClient` makes a new easy handle for each request. With one libcurl handle, the ID from `SETUP` stays on the handle and goes out on every later request by itself, as in <<rtsp-play-a-stream-with-libcurl>>. A new handle holds none, so a `PLAY` whose `CurlRtspOptions` has no `SessionId` goes out with no `Session` header at all, and `surl` answers `454 Session Not Found`, the status RFC 2326 gives a request whose session the server does not know (<<rfc2326>>). A session ID the server never gave gets the same answer. No `SurlServerOptions` member loosens that check: none of the members the Surl README lists concerns RTSP sessions (<<surl-readme>>).
+
+The answer to `DESCRIBE` has `Content-Type: application/sdp`, and its status, `200`, is in `CurlResponse.StatusCode` as it is for the other three.
+
+Each case runs one test method, chosen with MSTest's `--filter Name=<method>`, and `--no-ansi` keeps colour codes out of the output.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<rtsp-describe-and-set-up-a-stream>> for what the `curl` program sends when asked for `DESCRIBE` or `SETUP`.
+* <<rtsp-play-a-stream-with-libcurl>> for the same session on one libcurl handle, with the stream received.
+* <<http-check-headers-reach-the-server-in-csharp>> for reading request headers back from the server's record.
+* <<surl-readme>>, <<curl-readme>>, <<libcurl-api>>, <<rfc2326>>, <<mstest-documentation>>.

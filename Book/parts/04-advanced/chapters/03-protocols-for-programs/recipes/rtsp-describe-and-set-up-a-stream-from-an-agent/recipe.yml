@@ -1,58 +1,65 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008).
-# Each case runs ask-for-describe.cs, a C# program on the official MCP SDK that starts both hosts
+# Each case runs describe-and-set-up.cs, a C# program on the official MCP SDK that starts both hosts
 # from PATH; its argument picks the scenario. The server listens on port 0, a free port.
 schema: 2
 key: rtsp-describe-and-set-up-a-stream-from-an-agent
-title: Seeing That curl-mcp Sends Only OPTIONS to an RTSP Server
+title: Describing and Setting Up an RTSP Stream from an Agent
 protocols: [rtsp]
 tier: advanced
 surface: mcp
-mcp-tools: [start_server, transfer, curl, get_exchanges]
-curl-options: [-s, -X, -w]
+mcp-tools: [start_server, transfer, get_exchanges]
 exit-codes: [0]
-references: [surl-readme, curl-readme, libcurl-api, rfc2326]
+references: [surl-readme, surl-adr-0074, curl-readme, libcurl-api, rfc2326]
 
 fixtures: {}
 
 cases:
   - id: solution
     role: solution
-    claim: transfer with method DESCRIBE answers status 200, effectiveMethod OPTIONS and no tool error, and get_exchanges shows that the one request that reached the server was OPTIONS * RTSP/1.0, carrying the Accept header the agent gave.
-    program: ask-for-describe.cs
-    args: [describe]
+    claim: transfer with method OPTIONS, then DESCRIBE, then SETUP with Transport RTP/AVP/TCP;unicast;interleaved=0-1, each without a tool error and with effectiveMethod the method given, answers 200, 200 and 200; get_exchanges shows three exchanges whose request lines are OPTIONS * RTSP/1.0, then DESCRIBE and SETUP each for the stream's URL.
+    program: describe-and-set-up.cs
+    args: [walk]
     expect:
       exit: 0
-      stdout: "transfer DESCRIBE: statusCode 200, effectiveMethod OPTIONS, tool error no\nexchange 1 received: \"OPTIONS * RTSP/1.0\\r\\nCSeq: 1\\r\\nAccept: application/sdp\\r\\n\\r\\n\"\n"
+      stdout-matches: '\Atransfer OPTIONS: statusCode 200, effectiveMethod OPTIONS, tool error no\ntransfer DESCRIBE: statusCode 200, effectiveMethod DESCRIBE, tool error no\ntransfer SETUP: statusCode 200, effectiveMethod SETUP, tool error no\nexchange 1 received: OPTIONS \* RTSP/1\.0\nexchange 2 received: DESCRIBE rtsp://127\.0\.0\.1:[0-9]+/hello\.txt RTSP/1\.0\nexchange 3 received: SETUP rtsp://127\.0\.0\.1:[0-9]+/hello\.txt RTSP/1\.0\n\Z'
 
-  - id: answer
-    claim: What transfer hands back for DESCRIBE is the answer to OPTIONS, status 200 with a Public header that names DESCRIBE and SETUP, and an empty body, not a stream description.
-    program: ask-for-describe.cs
-    args: [answer]
+  - id: udp-refused
+    claim: transfer with method SETUP and Transport RTP/AVP;unicast;client_port=5000-5001, RTP over UDP, is sent as SETUP for the stream's URL and answers 461, without a tool error.
+    program: describe-and-set-up.cs
+    args: [udp-refused]
     expect:
       exit: 0
-      stdout-matches: '\AstatusCode: 200\nCSeq: 1\nDate: [^\n]+\nServer: surl\nPublic: OPTIONS, DESCRIBE, ANNOUNCE, SETUP, PLAY, PAUSE, TEARDOWN, GET_PARAMETER, SET_PARAMETER, RECORD\nbody: ""\n\Z'
+      stdout-matches: '\Atransfer SETUP: statusCode 461, effectiveMethod SETUP, tool error no\nexchange 1 received: SETUP rtsp://127\.0\.0\.1:[0-9]+/hello\.txt RTSP/1\.0\n\Z'
 
-  - id: setup
-    claim: transfer with method SETUP is no different, since it too answers 200 with effectiveMethod OPTIONS, and the server receives OPTIONS * with the Transport header on it.
-    program: ask-for-describe.cs
-    args: [setup]
+  - id: description
+    claim: The answer to DESCRIBE is 200 with Content-Type application/sdp, and its body is a session description of one stream, media line m=application 0 RTP/AVP 96 with payload type 96 mapped to octet-stream/90000.
+    program: describe-and-set-up.cs
+    args: [description]
     expect:
       exit: 0
-      stdout: "transfer SETUP: statusCode 200, effectiveMethod OPTIONS, tool error no\nexchange 1 received: \"OPTIONS * RTSP/1.0\\r\\nCSeq: 1\\r\\nTransport: RTP/AVP;unicast;client_port=5000-5001\\r\\n\\r\\n\"\n"
+      stdout: "statusCode: 200\nContent-Type: application/sdp\nv=0\no=- 0 0 IN IP4 127.0.0.1\ns=hello.txt\nc=IN IP4 0.0.0.0\nt=0 0\na=control:*\na=range:npt=0-\nm=application 0 RTP/AVP 96\na=rtpmap:96 octet-stream/90000\na=control:*\n"
 
-  - id: curl-tool
-    claim: The curl tool with -X DESCRIBE does as curl does on the console, exit code 0, status 200, and OPTIONS * on the wire with curl's User-Agent.
-    program: ask-for-describe.cs
-    args: [curl-tool]
+  - id: interleaved
+    claim: SETUP with Transport RTP/AVP/TCP;unicast;interleaved=0-1, RTP inside the RTSP connection, answers 200 with a Session header of 16 upper-case hexadecimal digits and ";timeout=60", and a Transport header of the transport taken with an ssrc added.
+    program: describe-and-set-up.cs
+    args: [interleaved]
     expect:
       exit: 0
-      stdout-matches: '\Acurl -X DESCRIBE: exitCode 0, standardOutput "200", tool error no\nexchange 1 received: "OPTIONS \* RTSP/1\.0\\r\\nCSeq: 1\\r\\nUser-Agent: curl/[0-9.]+\\r\\n\\r\\n"\n\Z'
+      stdout-matches: '\Atransfer SETUP: statusCode 200, tool error no\nSession: [0-9A-F]{16};timeout=60\nTransport: RTP/AVP/TCP;unicast;interleaved=0-1;ssrc=[0-9A-F]+\n\Z'
+
+  - id: refused
+    claim: transfer with method PLAY is a tool error of kind InvalidRequest, whose text says PLAY needs the session ID a reply to SETUP gave, which a single call cannot carry, and that PLAY, PAUSE, TEARDOWN and RECORD are not sent; the server records no exchange.
+    program: describe-and-set-up.cs
+    args: [refused]
+    expect:
+      exit: 0
+      stdout: "transfer PLAY: tool error yes, failure InvalidRequest\nInvalid method: 'PLAY' needs the session ID a reply to SETUP gave, which a single transfer call cannot carry; PLAY, PAUSE, TEARDOWN and RECORD are not sent.\nexchanges: 0\n"
 
   - id: schema
-    claim: transfer's own description of its method argument says the method is sent as given, so the OPTIONS on the wire goes against what the tool promises.
-    program: ask-for-describe.cs
+    claim: transfer's own description of its method argument says that for an rtsp:// URL the method names the RTSP request, set as CURLOPT_RTSP_REQUEST; that OPTIONS, GET, DESCRIBE, ANNOUNCE, SETUP, GET_PARAMETER and SET_PARAMETER are sent; and that PLAY, PAUSE, TEARDOWN, RECORD and any other method are refused with a tool error, nothing sent.
+    program: describe-and-set-up.cs
     args: [schema]
     expect:
       exit: 0
-      stdout: "method: The request method, sent as given; GET when omitted.\n"
+      stdout: "method: The request method, sent as given; GET when omitted. For an rtsp:// URL it names the RTSP request instead, set as CURLOPT_RTSP_REQUEST with the URL as the stream URI: OPTIONS (also GET, the default), DESCRIBE, ANNOUNCE, SETUP (with a Transport header), GET_PARAMETER or SET_PARAMETER; PLAY, PAUSE, TEARDOWN and RECORD need a session ID a single call cannot carry, and any other method is refused with a tool error, nothing sent.\n"

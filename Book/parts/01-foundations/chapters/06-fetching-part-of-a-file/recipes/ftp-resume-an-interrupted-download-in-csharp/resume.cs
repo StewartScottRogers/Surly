@@ -9,7 +9,7 @@
 //   wrong         a partial copy of 65,536 zeros
 //   checked       the resume without IgnoreContentLength
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.16
+#:package Surly.Curl.Api@0.4.0-preview.17
 
 using System.Diagnostics;
 using System.Text;

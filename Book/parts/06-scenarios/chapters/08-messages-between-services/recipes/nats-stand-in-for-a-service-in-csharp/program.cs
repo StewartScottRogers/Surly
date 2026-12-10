@@ -7,7 +7,7 @@
 //   none       no stand-in is subscribed
 //   silent     the stand-in receives the request and never answers
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.16
+#:package Surly.Curl.Api@0.4.0-preview.17
 
 using System.Diagnostics;
 using System.Net.Sockets;

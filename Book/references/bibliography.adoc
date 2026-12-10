@@ -5,6 +5,7 @@
 Every off-site source the recipes lean on, under a stable key. A recipe cites the key; the address lives only here. Where the licence allows, a copy is kept in `archive/` beside this file.
 
 * [[[surl-readme]]] Surl README. https://github.com/StewartScottRogers/Surl
+* [[[surl-adr-0074]]] _ADR-0074: How the RTSP server answers upstream curl_, Surl v0.1.18, decision 5: which `SETUP` transports surl takes. https://github.com/StewartScottRogers/Surl/blob/v0.1.18/Documentation/Planning/Decisions/ADR-0074-how-the-rtsp-server-answers-upstream-curl.md
 * [[[curl-readme]]] Curl README. https://github.com/StewartScottRogers/Curl
 * [[[curl-manual]]] _curl.1 the man page_, the curl project. https://curl.se/docs/manpage.html
 * [[[pester]]] _Pester_, the testing framework for PowerShell. https://pester.dev

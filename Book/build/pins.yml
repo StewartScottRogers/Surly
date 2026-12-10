@@ -2,4 +2,4 @@
 # The Surl and Curl commits the book is verified against, on Windows and in CI (.github/workflows/verify.yml).
 # Full 40-character commits (actions/checkout needs them). Change both together, after a full verify on the new builds (a "re-pin").
 surl: 5d6d81c425bbabfb0064fa734c9ee5445e0e82da   # Surl v0.1.18, 2026-12-07
-curl: 71898cc1a49b7c8b93edd50fb25fa46cbade85bb   # Curl v0.4.0-preview.16, 2026-12-09
+curl: 3e981616e147306dd4fb420e37917438abfa49d6   # Curl v0.4.0-preview.17, 2026-12-10

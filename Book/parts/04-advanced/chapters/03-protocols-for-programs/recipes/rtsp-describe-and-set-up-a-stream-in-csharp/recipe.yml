@@ -1,0 +1,51 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+# key MUST equal the folder name and never changes once published.
+schema: 2
+key: rtsp-describe-and-set-up-a-stream-in-csharp
+title: Describing and Setting Up an RTSP Stream in C#
+protocols: [rtsp]
+tier: advanced
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, SurlExchangeRecord, CurlClient, CurlRequest, CurlResponse, CurlRtspOptions, RtspRequest]
+exit-codes: [0]
+references: [surl-readme, curl-readme, libcurl-api, rfc2326, mstest-documentation]
+
+fixtures: {}
+
+# No servers: block. The test class hosts its own server through Surl.Api.
+# Each case runs one test method of the class, chosen with MSTest's --filter.
+
+cases:
+  - id: solution
+    role: solution
+    claim: DESCRIBE returns a session description naming one stream of payload type 96; SETUP answers 200 with a Session header of the session ID and ";timeout=60", and RtspSessionId holds the ID alone; PLAY given that ID answers 200 with the same ID, and the server recorded it in PLAY's Session header; TEARDOWN answers 200; so the MSTest test passes.
+    program: rtsp-session.cs
+    args: [--no-ansi, --filter, Name=Play_reuses_the_session_that_setup_returned]
+    expect:
+      exit: 0
+      stdout-matches: '(?s)Test run summary: Passed!.*total: 1\s+failed: 0\s+succeeded: 1'
+
+  - id: unknown-session
+    claim: PLAY with a session ID the server never gave is answered 454 Session Not Found.
+    program: rtsp-session.cs
+    args: [--no-ansi, --filter, Name=Play_with_a_session_the_server_never_gave_is_refused]
+    expect:
+      exit: 0
+      stdout-matches: '(?s)Test run summary: Passed!.*total: 1\s+failed: 0\s+succeeded: 1'
+
+  - id: forgotten-session
+    claim: A PLAY request whose CurlRtspOptions has no SessionId goes out with no Session header at all, since each CurlRequest is a new easy handle that holds no ID from SETUP, and it is answered 454 Session Not Found.
+    program: rtsp-session.cs
+    args: [--no-ansi, --filter, Name=Play_that_forgets_the_session_is_refused]
+    expect:
+      exit: 0
+      stdout-matches: '(?s)Test run summary: Passed!.*total: 1\s+failed: 0\s+succeeded: 1'
+
+  - id: describe-status
+    claim: The answer to DESCRIBE has Content-Type application/sdp, and CurlResponse.StatusCode reports its status, 200.
+    program: rtsp-session.cs
+    args: [--no-ansi, --filter, Name=Describe_answers_200_with_a_session_description]
+    expect:
+      exit: 0
+      stdout-matches: '(?s)Test run summary: Passed!.*total: 1\s+failed: 0\s+succeeded: 1'

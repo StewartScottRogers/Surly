@@ -9,7 +9,7 @@
 //   dotted          the old service sends to /topic/orders.created
 //   queue           the old service sends to /queue/orders/created
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.16
+#:package Surly.Curl.Api@0.4.0-preview.17
 
 using System.Diagnostics;
 using System.Text;

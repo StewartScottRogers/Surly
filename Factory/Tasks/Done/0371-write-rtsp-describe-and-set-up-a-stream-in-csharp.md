@@ -3,7 +3,7 @@ key: write-rtsp-describe-and-set-up-a-stream-in-csharp
 kind: recipe
 recipe: rtsp-describe-and-set-up-a-stream-in-csharp
 depends: [write-rtsp-describe-and-set-up-a-stream]
-status: parked
+status: done
 ## Why
 ADR-0023: every protocol has at least one triplet of recipes. `rtsp` had none, so `Book/editorial/plan.yml` plans this row in batch-17 (triplet `rtsp-describe-and-set-up-a-stream`). The surface is C# (Surl.Api, Curl.Api or Libcurl, as a file-based app with MSTest where it tests). It is the csharp twin of `rtsp-describe-and-set-up-a-stream` (written first): the same task and the same server setup where they fit, linked from See Also both ways.
 
@@ -45,3 +45,13 @@ Task, from the reader's side: Your C# test drives an RTSP session with Curl.Api 
 - 2026-12-09 22:03 lane-1: failed: gate review_accepted: Book/parts/04-advanced/chapters/03-protocols-for-programs/recipes/rtsp-describe-and-set-up-a-stream-in-csharp/review.md: verdict is 'send back', not accept. Findings: Checked against Book/REVIEW.md (items 1 to 12) and Book/AI.md. Files read: `recipe.yml`, `recipe.adoc`, `rtsp-session.cs` and `verified.yml` (verify run of 2026-12-09, Windows, Surly.Surl.Api 0.1.18 and Surly.Curl.Api 0.4.0-preview.15 from `.rel/p31`). I did not re-run verify, because `rtsp-session.cs` and `recipe.yml` have not changed since that run. The Discussion's citations to <<surl-readme>> were checked against the Surl README and the Surl.Api README in `.rel/p31`. `lint.py` is clean after the fix in item 2. No case was added or changed.  1. **The recipe is broken, and the fault is in Curl.Api (Truth, items 4 and 5; a recipe cannot be published until verify passes).** Three cases pass: `solution`, `unknown-session` and `forgotten-session`. `describe-status` fails at `rtsp-session.cs:97`: `CurlResponse.StatusCode` is 0 for the answer to `DESCRIBE`, although `surl` answered `200` with a Session Description Protocol (SDP) body. The claim is right to stay as it is. Libcurl reports 200 for the same answer when it runs on one handle (`rtsp-play-a-stream-with-libcurl`), and Curl.Api's documentation says a status of 0 means no response was received. The Problem's task works: `SETUP`'
 - 2026-12-09 22:03 lane-1: parked after 2 failed tries; the next lane takes the next ready task
 - 2026-12-10 planner (interactive): links to this recipe were taken out of `rtsp-describe-and-set-up-a-stream-from-an-agent` (Discussion, "as <<...>> shows", and its See Also line) while it is parked; put them back when it is accepted. Curl v0.4.0-preview.17 fixes BL-6609/BL-6610.
+- 2026-12-10 planner (interactive): ready again at the Curl v0.4.0-preview.17 re-pin. `verify.py --no-write rtsp-describe-and-set-up-a-stream-in-csharp` against `.rel/p33`: verified (BL-6609/BL-6610 fixed). Finish the gates; the folder is already written.
+- 2026-12-10 05:22 lane-1: started as author
+- 2026-12-10 05:30 lane-1 (author, third run, at the Curl v0.4.0-preview.17 re-pin): one prose change in `recipe.adoc`: the Discussion's "its status, `200`, should be in `CurlResponse.StatusCode`" now says "is in", as the review's item 1 asked once the case passed. No historical "before preview.17" sentence added (no case can prove it). Nothing else changed; `rtsp-session.cs` was already at `Surly.Curl.Api@0.4.0-preview.17`.
+  - lint.py: 0 findings. verify.py (pinned `.rel/p33`, Surl.Api 0.1.18, Curl.Api 0.4.0-preview.17, Windows): **verified**, all 4 cases pass (solution, unknown-session, forgotten-session, describe-status). build.py --only: rendered. Plan row `drafted`. Free memory before verify: 89 GB.
+  - Defaults taken: title kept as planned (The recipe's title; the retitle question stays in the inbox); the See Also links back from the console and agent twins not made (Conflicting instructions: Policy/Lanes.md over the task's "both ways").
+  - Inbox: accept line appended to `Factory/Decisions-Inbox.md`. Review lane still to run (the runner's).
+- 2026-12-10 05:23 lane-1: verify rtsp-describe-and-set-up-a-stream-in-csharp: exit 0: rtsp-describe-and-set-up-a-stream-in-csharp: verified
+- 2026-12-10 05:23 lane-1: review of rtsp-describe-and-set-up-a-stream-in-csharp: a separate reviewer run started
+- 2026-12-10 05:25 lane-1: review of rtsp-describe-and-set-up-a-stream-in-csharp: the reviewer run ended after 1 min, exit 0
+- 2026-12-10 05:25 lane-1: gates passed; done

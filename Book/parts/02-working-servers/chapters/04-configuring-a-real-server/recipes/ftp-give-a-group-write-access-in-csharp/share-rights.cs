@@ -12,7 +12,7 @@
 //   unchecked      a server with AllowAnonymous: Ed's login with a wrong password
 //   no-uploads     a server without AllowUploads: Ed's upload
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.16
+#:package Surly.Curl.Api@0.4.0-preview.17
 
 using System.Text;
 using Curl.Api;

@@ -8,7 +8,7 @@
 //   real      a server with no fault rule and no AllowUploads: one run, then the failed sessions
 //   locked    a server with no anonymous login: one run
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.16
+#:package Surly.Curl.Api@0.4.0-preview.17
 
 using System.Text;
 using System.Text.RegularExpressions;

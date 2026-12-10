@@ -6,7 +6,7 @@
 //   twice          a folders= list that names Sent twice
 //   empty          folders= with nothing after it
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.16
+#:package Surly.Curl.Api@0.4.0-preview.17
 
 using System.Text;
 using Curl.Api;
