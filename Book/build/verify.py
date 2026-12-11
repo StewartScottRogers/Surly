@@ -288,7 +288,13 @@ def start_server(name, server, root, values, ports, bins):
     waits = [ports[n] for n in PORT_NAMES if "{{" + n + "}}" in server["command"]]
     missed = [port for port in waits if not wait_port(port)] if server.get("ready", "port") == "port" else []
     if missed:
-        return p, f"server {name} never listened on {', '.join(map(str, missed))}"
+        # Say what the server printed (its last lines) and whether it is still running, so a
+        # failure on a CI machine nobody can log in to says why.
+        log.seek(0)
+        said = log.read().decode("utf-8", "replace").strip().splitlines()[-5:]
+        state = "still running" if p.poll() is None else f"exited {p.returncode}"
+        printed = "; it printed: " + " | ".join(said) if said else "; it printed nothing"
+        return p, f"server {name} never listened on {', '.join(map(str, missed))} ({state}{printed})"
     # A UDP listener (TFTP, DNS, CoAP, QUIC) cannot be probed from outside, and a surl run as a .NET
     # tool takes longer to start than a native one: wait for surl's own "Listening on" lines, one per
     # listen URL on its command line, before the first case (up to 10 s). A command that is not surl,
