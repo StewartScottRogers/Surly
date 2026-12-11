@@ -397,7 +397,29 @@ def status_and_parts(index, titles):
         chapters = len({r["chapter"] for r in in_part})
         parts.append(f'<li><a class="part" href="contents.html#part-{n}">Part {n}. {html.escape(title)}</a>'
                      f'<div class="meta">{len(in_part)} recipes in {chapters} chapters</div><p>{inline(about)}</p></li>')
+    parts += appendix_entries()
     return status, '<ul class="parts">' + "".join(parts) + "</ul>"
+
+
+def appendix_entries():
+    """The two appendices after the parts on the front page, so a reader finds them without opening
+    the contents: The Protocols, and the ranked Protocols to Come (ADR-0024). Each opens its folded
+    section of the contents page; the counts come from the same files the appendices are made from."""
+    protocols = yaml.safe_load((BOOK / "references" / "protocols.yml").read_text(encoding="utf-8"))["protocols"]
+    from build import candidate_rows
+    ranked = [c for c in candidate_rows() if c["status"] == "candidate"]
+    entries = [
+        ("protocols", "The Protocols", f"{len(protocols)} protocols",
+         "Every protocol and curl feature the recipes use, numbered, with the standard that defines it and the "
+         "recipes that use it."),
+        ("protocols-to-come", "Protocols to Come", f"{len(ranked)} candidates, ranked",
+         "The protocols and oddities Surl and Curl do not have yet, ranked by how many people use them, how much "
+         "a test wants a stand-in, how open their standard is and how little work they are: the list new "
+         "protocols are picked from."),
+    ]
+    return [f'<li><a class="part" href="contents.html#{anchor}">Appendix. {html.escape(title)}</a>'
+            f'<div class="meta">{html.escape(meta)}</div><p>{html.escape(about)}</p></li>'
+            for anchor, title, meta, about in entries]
 
 
 def check_links(out):
