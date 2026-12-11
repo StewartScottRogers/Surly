@@ -12,7 +12,7 @@ book page), generated/index.json and the pages build.py rendered, and writes:
 Run build.py first. The cover PNG and the pitch PDF need Node with playwright; without
 it they are skipped with a warning, and the site is complete without them.
 """
-import datetime, html, json, re, shutil, subprocess, sys
+import datetime, functools, html, json, re, shutil, subprocess, sys
 from pathlib import Path
 import yaml
 from recipes import BOOK, recipes
@@ -46,6 +46,27 @@ def unlink_examples(body):
         local = re.match(r"[a-z][a-z0-9+.-]*://(127\.0\.0\.1|localhost|\[::1\])", href)
         return m.group(0) if web and not local else m.group(2)
     return re.sub(r'<a href="([^"]+)"[^>]*>(.*?)</a>', plain, body, flags=re.S)
+
+
+@functools.cache
+def planned_titles():
+    """Every recipe key in editorial/plan.yml, written or not, with its title."""
+    plan = yaml.safe_load((BOOK / "editorial" / "plan.yml").read_text(encoding="utf-8"))["recipes"]
+    return {r["key"]: r["title"] for r in plan}
+
+
+def recipes_to_come(content, keys):
+    """A cross-reference to a recipe the plan has but nobody has written yet (a twin still to come, or
+    a parked one) renders as a dead `[key]` link. Show the planned title, marked as to come, with no
+    link; once the recipe is written its key is in `keys` and the link is made as usual."""
+    titles = {key: title for key, title in planned_titles().items() if key not in keys}
+
+    def to_come(match):
+        key = match.group(1)
+        if key not in titles:
+            return match.group(0)
+        return f'<em>{html.escape(titles[key])}</em> (to come)'
+    return re.sub(r'<a href="#([a-z0-9-]+)">\[\1\]</a>', to_come, content)
 
 
 def rendered_content(path):
@@ -277,6 +298,7 @@ def write_book_pages(values, index, titles):
         bodies[r["key"]] = content
         content = cited[r["key"]] = cited_references_only(content)
         content = colour(content)               # the web page's code in colour; machines get it plain
+        content = recipes_to_come(content, keys)
         content = re.sub(r'href="#([a-z0-9-]+)"',
                          lambda m: f'href="{m.group(1)}.html"' if m.group(1) in keys else m.group(0), content)
         content = fold_claims_and_references(content)
