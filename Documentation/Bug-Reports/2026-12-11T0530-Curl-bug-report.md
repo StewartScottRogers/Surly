@@ -38,3 +38,7 @@ Expected, one of:
 And `CurlClient.Create` wiring the connection hooks, as the console's `CurlComposition` does.
 
 Book tasks that wait on this: the 44 C# recipes of batch-18 (tasks 0427 to 0470), parked until a Curl.Api release has it. Once it ships, the book re-pins and writes them.
+
+## Filed
+
+2026-12-11, by the Curl session: item 1 as BL-6724 (High), being worked. Planned shape: one generic `CurlRequest` member taking extension options by their command-line name and value, run through the console's own validation (same exit codes, `CURL_EXTENSIONS=0` honoured), and `CurlClient.Create` wiring the connection hooks as `CurlComposition` does; an ADR will record it. It ships in the next v0.4.0-preview tag, together with BL-6716 to BL-6718 (done on work/dark-factory); the book then re-pins and moves the 43 parked C# twins back to the backlog.
