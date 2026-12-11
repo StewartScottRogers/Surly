@@ -1,0 +1,4 @@
+block 1 is same
+block 2 is same
+block 3 changed
+block 4 is same

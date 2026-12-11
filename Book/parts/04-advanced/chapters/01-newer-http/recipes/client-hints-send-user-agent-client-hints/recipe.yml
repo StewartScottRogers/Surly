@@ -1,0 +1,105 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+# surl 0.1.18 has no option that answers by the client hints, and sends no Accept-CH; what it
+# does give is --trace-ascii, which records every request head as it arrived. So this recipe
+# shows the hints arriving, and leaves the server's choice to the reader's own server.
+# Only the case outputs on Windows have been run.
+schema: 2
+key: client-hints-send-user-agent-client-hints
+title: Sending User-Agent Client Hints
+protocols: [client-hints]
+tier: advanced
+surl-options: [--directory, --trace-ascii, --cert, --key]
+curl-options: [--client-hints, --no-client-hints, -A, -H, --resolve, --cacert, --http1.1, -s, -o, -D, --extended-help]
+exit-codes: [0]
+references: [rfc8942, ua-client-hints, rfc9110, surl-readme, curl-manual]
+
+fixtures:
+  site/hello.txt: "hello from surl\n"
+
+# The certificate names shop.example, the name the https case reaches surl by with --resolve.
+# It is made here, never committed.
+setup:
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=shop.example" -addext "subjectAltName=DNS:shop.example"
+
+# One surl serves site over http and https and traces both into site/trace.txt, so the cases
+# can fetch the trace and read what arrived; in real use, keep a trace outside the served
+# folder. Each case that reads the trace asks for hello.txt with a query of its own, such as
+# ?off, so its regular expression finds that request's head and no other.
+servers:
+  main:
+    command: surl --directory site --trace-ascii site/trace.txt --cert server.pem --key server.key http://127.0.0.1:{{port}}/ https://127.0.0.1:{{port2}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: With --client-hints, curl asks surl for the file as usual and writes it, exit 0.
+    run: curl --client-hints http://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+
+  - id: what-arrives
+    claim: The request carries three hints after curl's own headers, Sec-CH-UA naming curl and its major version beside a made-up brand, Sec-CH-UA-Mobile ?0, and Sec-CH-UA-Platform naming the operating system, as surl's trace shows.
+    run: curl -s http://127.0.0.1:{{port}}/trace.txt
+    expect:
+      exit: 0
+      stdout-matches: '0000: GET /hello\.txt HTTP/1\.1\n[0-9a-f]{4}: Host: 127\.0\.0\.1:\d+\n[0-9a-f]{4}: User-Agent: curl/[^\n]+\n[0-9a-f]{4}: Accept: \*/\*\n[0-9a-f]{4}: Sec-CH-UA: "curl";v="\d+", "Not_A Brand";v="99"\n[0-9a-f]{4}: Sec-CH-UA-Mobile: \?0\n[0-9a-f]{4}: Sec-CH-UA-Platform: "[^"\n]+"\n[0-9a-f]{4}: \n'
+
+  - id: off-by-default
+    claim: Without --client-hints, curl sends none of the three.
+    run: curl -s -o {{null}} "http://127.0.0.1:{{port}}/hello.txt?off" http://127.0.0.1:{{port}}/trace.txt
+    expect:
+      exit: 0
+      stdout-matches: '0000: GET /hello\.txt\?off HTTP/1\.1\n(?:[0-9a-f]{4}: (?!Sec-CH)[^\n]*\n)*?[0-9a-f]{4}: \n#'
+
+  - id: no-client-hints
+    claim: --no-client-hints after --client-hints turns them off again; the last one given wins.
+    run: curl -s -o {{null}} --client-hints --no-client-hints "http://127.0.0.1:{{port}}/hello.txt?last" http://127.0.0.1:{{port}}/trace.txt
+    expect:
+      exit: 0
+      stdout-matches: '0000: GET /hello\.txt\?last HTTP/1\.1\n(?:[0-9a-f]{4}: (?!Sec-CH)[^\n]*\n)*?[0-9a-f]{4}: \n#'
+
+  - id: not-over-plain-http-to-a-name
+    claim: To a host name that is not loopback over plain http, curl sends no hints, even when --resolve points that name at 127.0.0.1.
+    run: curl -s -o {{null}} --client-hints --resolve shop.example:{{port}}:127.0.0.1 "http://shop.example:{{port}}/hello.txt?named" http://127.0.0.1:{{port}}/trace.txt
+    expect:
+      exit: 0
+      stdout-matches: '0000: GET /hello\.txt\?named HTTP/1\.1\n[0-9a-f]{4}: Host: shop\.example:\d+\n(?:[0-9a-f]{4}: (?!Sec-CH)[^\n]*\n)*?[0-9a-f]{4}: \n#'
+
+  - id: over-https-to-a-name
+    claim: Over https the same name gets all three hints; --http1.1 keeps the request readable in the trace, which would otherwise hold compressed HTTP/2 headers.
+    run: curl -s -o {{null}} --client-hints --http1.1 --cacert server.pem --resolve shop.example:{{port2}}:127.0.0.1 "https://shop.example:{{port2}}/hello.txt?tls" http://127.0.0.1:{{port}}/trace.txt
+    expect:
+      exit: 0
+      stdout-matches: '0000: GET /hello\.txt\?tls HTTP/1\.1\n[0-9a-f]{4}: Host: shop\.example:\d+\n(?:[0-9a-f]{4}: [^\n]*\n)*?[0-9a-f]{4}: Sec-CH-UA: "curl";v="\d+", "Not_A Brand";v="99"\n[0-9a-f]{4}: Sec-CH-UA-Mobile: \?0\n[0-9a-f]{4}: Sec-CH-UA-Platform: "[^"\n]+"\n[0-9a-f]{4}: \n'
+
+  - id: user-agent-leaves-the-brand
+    claim: -A changes the User-Agent header but not Sec-CH-UA, which still names curl.
+    run: curl -s -o {{null}} --client-hints -A "billing/2.1" "http://127.0.0.1:{{port}}/hello.txt?agent" http://127.0.0.1:{{port}}/trace.txt
+    expect:
+      exit: 0
+      stdout-matches: '0000: GET /hello\.txt\?agent HTTP/1\.1\n[0-9a-f]{4}: Host: [^\n]+\n[0-9a-f]{4}: User-Agent: billing/2\.1\n[0-9a-f]{4}: Accept: \*/\*\n[0-9a-f]{4}: Sec-CH-UA: "curl";v="\d+", "Not_A Brand";v="99"\n'
+
+  - id: header-replaces-or-drops-a-hint
+    claim: -H with a hint's name replaces that hint, and the name with a colon and no value drops it, so the request carries the platform given and no Sec-CH-UA-Mobile.
+    run: 'curl -s -o {{null}} --client-hints -H "Sec-CH-UA-Platform: \"Linux\"" -H "Sec-CH-UA-Mobile:" "http://127.0.0.1:{{port}}/hello.txt?override" http://127.0.0.1:{{port}}/trace.txt'
+    expect:
+      exit: 0
+      stdout-matches: '0000: GET /hello\.txt\?override HTTP/1\.1\n(?:[0-9a-f]{4}: (?!Sec-CH-UA-(?:Mobile|Platform))[^\n]*\n)*?[0-9a-f]{4}: Sec-CH-UA-Platform: "Linux"\n(?:[0-9a-f]{4}: (?!Sec-CH-UA-(?:Mobile|Platform))[^\n]*\n)*?[0-9a-f]{4}: \n#'
+
+  - id: curl-describes-client-hints
+    claim: curl --extended-help lists client-hints as a feature with no URL scheme and two options.
+    run: curl --extended-help
+    expect:
+      exit: 0
+      stdout-matches: '(?m)^client-hints: Sends the browser low-entropy User-Agent Client Hints \(Sec-CH-UA, Sec-CH-UA-Mobile, Sec-CH-UA-Platform\) to https and loopback URLs \(RFC 8942, WICG UA-CH\)\..* Schemes: none\. Options: --client-hints, --no-client-hints\.$'
+
+  # Added by the reviewer: the Discussion says surl sends no Accept-CH, which no case showed.
+  - id: surl-asks-for-no-hints
+    claim: surl answers a request carrying the hints with 200 and sends no Accept-CH header asking for more.
+    run: curl -s -D - -o {{null}} --client-hints "http://127.0.0.1:{{port}}/hello.txt?accept-ch"
+    expect:
+      exit: 0
+      stdout-matches: '(?i)\AHTTP/1\.1 200\b(?!.*\baccept-ch:)'

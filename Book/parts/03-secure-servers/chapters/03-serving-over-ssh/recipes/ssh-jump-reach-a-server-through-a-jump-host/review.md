@@ -1,0 +1,15 @@
+<!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
+# Review: ssh-jump-reach-a-server-through-a-jump-host
+
+Verdict: accept with fixes
+
+Checked against `Book/REVIEW.md` items 1 to 14, with `recipe.yml`, `recipe.adoc` and `verified.yml` read, `lint.py` at 0 findings, and `verify.py ssh-jump-reach-a-server-through-a-jump-host` run on Windows against the p33 pins (Surl 0.1.18, Curl 0.4.0-preview.17, reporting `curl 8.23.0`): verified, 10 of 10 cases pass.
+
+1. **Item 3, simplest solution: case added.** `as-home.sh` looks like machinery for the test's sake, since `curl` has `--knownhosts <file>` and a reader would reach for it first. Tried by hand: `--knownhosts` and `--hostpubsha256` are both ignored for the jump host, which is still refused with exit 60. Only `HOME` counts, so the wrapper is the simplest route. Added the case `knownhosts-does-not-reach-jump` (exit 60 with `--knownhosts jumper/.ssh/known_hosts` and an empty `HOME`), added `--knownhosts` to `curl-options`, and said so in the Discussion. No existing case was changed.
+2. **Item 14, paragraph length: fixed.** Four Discussion paragraphs ran about 100 to 130 words. Split them into one idea each: the option and its value, the key check, why the key check cannot be loosened, the known-hosts setup, the refusal, the other schemes, the options of the two servers, and the client options.
+3. **Item 13, when not to use it: fixed.** Nothing named a nearby case. Added a paragraph and a See Also line: if the gateway is an HTTP proxy, not an SSH bastion, use `--proxy` and see `http-run-a-test-proxy`.
+4. **Item 7, the refusal's default: left for the author.** The Discussion says `surl` refuses every `direct-tcpip` channel and that "the fix is on the jump host", but not whether any `surl` option allows forwarding. `surl --help` in 0.1.18 lists none, but the reviewer did not read `surl-adr-0051` to confirm that this is a deliberate default. One sentence from that ADR, saying refusal is the only behaviour or naming the option that changes it, would settle it.
+5. **Items 4 and 5, claims with no case: minor, left as is.** "As OpenSSH's `ssh -J` does", "the port 22 when left out" and "`curl` reads no SSH configuration file" have no case. They are cited to `curl-adr-1167`. The port-22 default showed up in a hand run (`SSH jump host alice@127.0.0.1:22`), but a case would depend on what listens on port 22, so it is left as a citation.
+6. **Item 2 and 11, the title and the key: note only.** The key says "reach a server through a jump host", but the recipe cannot show that, because the pinned `surl` will not forward. The title ("Finding Why a Secure Shell Jump Fails") and the Problem say this honestly, and a key never changes once published. When `surl` forwards, the solution case should become the successful fetch, and the current solution should become a claim.
+
+Items 1, 6, 8, 9, 10 and 12 pass. Every option used is explained for this recipe. Every acronym (SSH, RFC, HTTP, TCP, SFTP) is spelled out on first use. The voice has no "just", "simply" or exclamation marks. The case ids and claims name the exit codes and stderr text exactly.

@@ -1,0 +1,100 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+# surl 0.1.18 serves no STOMP, WAMP or graphql-transport-ws over WebSocket (its stomp:// server is
+# STOMP over TCP), and it does not answer Sec-WebSocket-Protocol. So surl --ws-echo is the server:
+# it sends back every message curl sends, which shows the opening messages exactly as a real
+# subprotocol server would receive them. curl sends them and then waits for the server's answers,
+# which never come here, so -m 2 ends each transfer, exit 28. Only the case outputs on Windows
+# have been run.
+schema: 1
+key: ws-subprotocol-speak-a-subprotocol-over-websocket
+title: Speaking STOMP, WAMP or GraphQL Subscriptions over WebSocket
+protocols: [ws-subprotocol]
+tier: advanced
+surl-options: [--ws-echo]
+curl-options: [--ws-subprotocol, -m, -s, -S, -v, -d, --extended-help]
+exit-codes: [0, 2, 28]
+references: [rfc6455, stomp12, wamp-spec, graphql-ws-protocol, curl-adr-1085, surl-readme]
+
+fixtures: {}
+
+# main sends each WebSocket message it receives back to the client.
+servers:
+  main:
+    command: surl --ws-echo ws://127.0.0.1:{{port}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: With --ws-subprotocol "graphql-transport-ws subscription { tick }", curl sends connection_init and then one subscribe message with id 1 whose payload's query is the operation, as JSON; surl echoes both, and -m 2 ends the wait for more, exit 28.
+    run: curl -s -m 2 --ws-subprotocol "graphql-transport-ws subscription { tick }" ws://127.0.0.1:{{port}}/
+    expect:
+      exit: 28
+      stdout: '{"type":"connection_init"}{"id":"1","type":"subscribe","payload":{"query":"subscription { tick }"}}'
+
+  - id: stomp-connect-and-subscribe
+    claim: With --ws-subprotocol "v12.stomp /topic/ticks", curl sends a STOMP 1.2 CONNECT frame naming the URL's host and then a SUBSCRIBE frame to /topic/ticks, each ending with a NUL byte.
+    run: curl -s -m 2 --ws-subprotocol "v12.stomp /topic/ticks" ws://127.0.0.1:{{port}}/
+    expect:
+      exit: 28
+      stdout-matches: '\ACONNECT\naccept-version:1\.2\nhost:127\.0\.0\.1\n\n\x00SUBSCRIBE\nid:0\ndestination:/topic/ticks\n\n\x00\Z'
+
+  - id: names-the-subprotocol
+    claim: curl names the subprotocol in the upgrade request's Sec-WebSocket-Protocol header, as -v shows.
+    run: curl -s -v -m 2 --ws-subprotocol "v12.stomp /topic/ticks" ws://127.0.0.1:{{port}}/
+    expect:
+      exit: 28
+      stderr-contains: "> Sec-WebSocket-Protocol: v12.stomp"
+
+  - id: stomp-connect-only
+    claim: With v12.stomp and no destination, curl sends the CONNECT frame alone.
+    run: curl -s -m 2 --ws-subprotocol "v12.stomp" ws://127.0.0.1:{{port}}/
+    expect:
+      exit: 28
+      stdout-matches: '\ACONNECT\naccept-version:1\.2\nhost:127\.0\.0\.1\n\n\x00\Z'
+
+  - id: wamp-hello-and-subscribe
+    claim: With wamp.2.json, a realm and a topic, curl sends HELLO to join the realm as a subscriber and then SUBSCRIBE to the topic with request id 1.
+    run: curl -s -m 2 --ws-subprotocol "wamp.2.json realm1 com.example.tick" ws://127.0.0.1:{{port}}/
+    expect:
+      exit: 28
+      stdout: '[1,"realm1",{"roles":{"subscriber":{}}}][32,1,{},"com.example.tick"]'
+
+  - id: messages-replace-data
+    claim: The opening messages replace any -d data; here curl sends the WAMP HELLO alone and not hello.
+    run: curl -s -m 2 -d hello --ws-subprotocol "wamp.2.json realm1" ws://127.0.0.1:{{port}}/
+    expect:
+      exit: 28
+      stdout: '[1,"realm1",{"roles":{"subscriber":{}}}]'
+
+  - id: unknown-subprotocol
+    claim: A name other than graphql-transport-ws, wamp.2.json or v12.stomp is refused before anything is sent, exit 2.
+    run: curl -sS -m 2 --ws-subprotocol "mqtt" ws://127.0.0.1:{{port}}/
+    expect:
+      exit: 2
+      stdout: ""
+      stderr-contains: "curl: (2) --ws-subprotocol: 'mqtt' is not a subprotocol this extension speaks; use graphql-transport-ws, wamp.2.json or v12.stomp"
+
+  - id: graphql-needs-an-operation
+    claim: graphql-transport-ws with no operation after it is refused, exit 2.
+    run: curl -sS -m 2 --ws-subprotocol "graphql-transport-ws" ws://127.0.0.1:{{port}}/
+    expect:
+      exit: 2
+      stdout: ""
+      stderr-contains: "curl: (2) --ws-subprotocol: graphql-transport-ws needs a GraphQL operation after its name"
+
+  - id: wamp-needs-a-realm
+    claim: wamp.2.json with no realm after it is refused, exit 2.
+    run: curl -sS -m 2 --ws-subprotocol "wamp.2.json" ws://127.0.0.1:{{port}}/
+    expect:
+      exit: 2
+      stdout: ""
+      stderr-contains: "curl: (2) --ws-subprotocol: wamp.2.json needs a realm after its name, and may name one topic after the realm"
+
+  - id: curl-describes-ws-subprotocol
+    claim: curl --extended-help lists ws-subprotocol as a feature with no URL scheme and one option.
+    run: curl --extended-help
+    expect:
+      exit: 0
+      stdout-matches: '(?m)^ws-subprotocol: Speaks graphql-transport-ws, WAMP or STOMP 1\.2 over WebSocket: names the subprotocol and sends its opening messages, one text frame each\. Schemes: none\. Options: --ws-subprotocol <value>\.$'

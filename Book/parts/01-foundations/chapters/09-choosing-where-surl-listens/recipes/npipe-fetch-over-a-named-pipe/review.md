@@ -1,0 +1,13 @@
+<!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
+# Review: npipe-fetch-over-a-named-pipe
+
+Verdict: accept with fixes
+
+Checked against `Book/REVIEW.md` items 1 to 14, reading `recipe.yml`, `recipe.adoc` and `verified.yml` (verified 2026-12-10 on Windows, surl 0.1.18, all seven cases pass), and `build/lint.py`, which reported two findings before the fixes and none after. `verify.py` was not re-run: the fixes touch prose only, and no case was changed or added.
+
+1. Item 14, fixed. Four Discussion paragraphs held two or three ideas each and ran past 60 words (the `--npipe` paragraph, the URL-and-options paragraph, the relay paragraph and the refusals paragraph). Split into one idea each; the TLS paragraph's closing note on Windows-only cases is now its own paragraph. No wording was changed except as in finding 3.
+2. Item 13, fixed. The Discussion named `--unix-socket` as the counterpart but did not say when this recipe is the wrong one. Added to that paragraph: a service on a socket file, or on Linux or macOS, wants `http-listen-on-a-unix-socket` instead, and a service on a TCP port needs no `--npipe`, only its port in the URL.
+3. Item 10, fixed. "is refused before anything is opened as a bad command line" read as if the command line were opened; reordered to "is refused as a bad command line, exit `2`, before anything is opened".
+4. Lint, fixed. See Also linked `npipe-fetch-over-a-named-pipe-in-csharp` and `npipe-fetch-over-a-named-pipe-from-an-agent`, which do not exist yet (backlog tasks 0427 and 0471), so lint reported two dangling cross-references and the site would show broken links. Removed both lines; the author of each triplet recipe should add its line back to this See Also when it lands.
+5. Item 4, no change. "Upstream curl has no such option; this is one of the features the Curl port adds" has no case, and none can be written against the pinned programs. It is a statement about upstream, which the book treats as a yardstick only, and it is true of upstream curl's option list; left as it is, noted for the author, who may want it cited (`curl-adr-1021` is the likely source) or cut.
+6. Items 1 to 3, 5 to 9, 11 and 12 pass. The Problem is the reader's, names `--npipe` and the Windows service, and mirrors the `--unix-socket` recipe. Every option used (`--npipe`, `--unix-socket`, `-s`, `-S`, `-o`, `-w`, `--directory`) is explained as it is used here. The refusals are `curl`'s command-line checks, not a server default, so item 7 has no loosening option to name. Acronyms (HTTP, TCP, TLS) are spelled out on first use. Case ids and claims are specific enough to port: the exact refusal messages and exit codes (0, 2, 7, 35) are in the cases.

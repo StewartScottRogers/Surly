@@ -1,0 +1,254 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+# surl 0.1.18 has no gRPC-Web server: its gRPC server answers a gRPC-Web call with grpc-status 12,
+# and its HTTP server takes the POST as a write and refuses it with 401. So the service is
+# grpc-web-server.py, a stand-in written with Python's standard library alone, with one unary
+# method; the recipe claims nothing about gRPC-Web servers, only what curl sends and how it reads
+# the replies. surl appears in two cases, refusing. Only the case outputs on Windows have been run.
+# schema 2 for setup:, which makes the request message, whose bytes a text fixture cannot hold.
+schema: 2
+key: grpc-web-call-a-grpc-web-service
+title: Calling a gRPC-Web Service
+protocols: [grpc-web]
+tier: new-protocols
+surl-options: []
+curl-options: [--grpc-web, --no-grpc-web, --data-binary, -d, -F, -f, -i, -s, -S, --http2-prior-knowledge, --connect-rpc, --extended-help]
+exit-codes: [0, 2, 8, 22, 61]
+references: [grpc-web-protocol, grpc-http2, protobuf-encoding, curl-adr-1132, surl-readme, curl-manual]
+
+fixtures:
+  grpc-web-server.py: |
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # A stand-in gRPC-Web service in Python's standard library alone, speaking the binary form of
+    # gRPC-Web (github.com/grpc/grpc, doc/PROTOCOL-WEB.md) over HTTP/1.1. greet.v1.Greeter has one
+    # unary method, SayHello: its request has the name in field 1, its reply the greeting in field 1.
+    # Any other Greeter method gets a trailers-only answer, grpc-status 12, unimplemented.
+    # /echo/Request answers with what it was sent, as JSON text in the reply message, to show what
+    # curl sends; a request that is not gRPC-Web gets the same JSON as a plain answer.
+    # /broken/NoStatus answers with a message and no grpc-status anywhere; /broken/Compressed with a
+    # frame marked compressed. /text/SayHello answers SayHello in the base64 text form of gRPC-Web.
+    # Usage: python3 grpc-web-server.py <port>
+    import base64
+    import json
+    import struct
+    import sys
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    GRPC_WEB = "application/grpc-web+proto"
+    TRAILERS = 0x80
+
+
+    def frame(payload, flags=0):
+        return struct.pack(">BI", flags, len(payload)) + payload
+
+
+    def trailers(status, message=None):
+        block = "grpc-status: %d\r\n" % status
+        if message:
+            block += "grpc-message: %s\r\n" % message
+        return frame(block.encode(), TRAILERS)
+
+
+    def unframe(body):
+        """The message in a request's one frame, or None when the body is not one frame."""
+        if len(body) < 5:
+            return None
+        flags, length = struct.unpack(">BI", body[:5])
+        if flags != 0 or length != len(body) - 5:
+            return None
+        return body[5:]
+
+
+    def string_field_1(message):
+        """Field 1 of a protobuf message, read as a string (tag 0x0A, then a one-byte length)."""
+        if len(message) >= 2 and message[0] == 0x0A and message[1] == len(message) - 2:
+            return message[2:].decode()
+        return ""
+
+
+    def greeting(name):
+        text = ("Hello, " + name + ".").encode()
+        return bytes([0x0A, len(text)]) + text
+
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, format, *args):
+            pass
+
+        def answer(self, content_type, body, extra=()):
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            for name, value in extra:
+                self.send_header(name, value)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_POST(self):
+            raw = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            if self.path == "/echo/Request":
+                seen = json.dumps(self.seen(raw), separators=(",", ":")).encode() + b"\n"
+                if self.headers.get("Content-Type") == GRPC_WEB:
+                    self.answer(GRPC_WEB, frame(seen) + trailers(0))
+                else:
+                    self.answer("application/json", seen)
+            elif self.path == "/greet.v1.Greeter/SayHello":
+                name = string_field_1(unframe(raw) or b"")
+                if name:
+                    self.answer(GRPC_WEB, frame(greeting(name)) + trailers(0))
+                else:
+                    self.answer(GRPC_WEB, trailers(3, "name%20is%20required"))
+            elif self.path.startswith("/greet.v1.Greeter/"):
+                self.answer(GRPC_WEB, b"", [("grpc-status", "12"), ("grpc-message", "unknown%20method")])
+            elif self.path == "/broken/NoStatus":
+                self.answer(GRPC_WEB, frame(greeting("nobody")))
+            elif self.path == "/broken/Compressed":
+                self.answer(GRPC_WEB, frame(greeting("Ada"), 0x01) + trailers(0))
+            elif self.path == "/text/SayHello":
+                reply = frame(greeting(string_field_1(unframe(raw) or b""))) + trailers(0)
+                self.answer("application/grpc-web-text+proto", base64.b64encode(reply) + b"\n")
+            else:
+                self.send_error(404)
+
+        def seen(self, raw):
+            return {
+                "content-type": self.headers.get("Content-Type"),
+                "accept": self.headers.get("Accept"),
+                "x-grpc-web": self.headers.get("X-Grpc-Web"),
+                "body": raw.hex(" "),
+            }
+
+
+    ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
+
+# The request message of SayHello for the name Ada, in protobuf's binary encoding: 0A (field 1,
+# length-delimited), 03 (three bytes), then Ada.
+setup:
+  - python3 -c "open('ada.bin','wb').write(bytes([10,3])+b'Ada')"
+
+# main is the stand-in service; surl's HTTP server is on the second port, its gRPC server on the third.
+servers:
+  main:
+    command: python3 grpc-web-server.py {{port}}
+    ready: port
+  surl:
+    command: surl http://127.0.0.1:{{port2}}/
+    ready: port
+  surlgrpc:
+    command: surl grpc://127.0.0.1:{{port3}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: --grpc-web with --data-binary @ada.bin calls greet.v1.Greeter/SayHello at the URL's path, writes the reply message without its frame, bytes 0A 0B and then Hello, Ada., and exits 0 because the reply's grpc-status is 0.
+    run: curl -s --grpc-web --data-binary @ada.bin http://127.0.0.1:{{port}}/greet.v1.Greeter/SayHello
+    expect:
+      exit: 0
+      stdout: "\n\x0bHello, Ada."
+
+  - id: what-is-sent
+    claim: The call is a POST with Content-Type and Accept application/grpc-web+proto and X-Grpc-Web 1, whose body is the message in one frame, flags 00 and a four-byte length 00 00 00 05 before the five bytes of the message.
+    run: curl -s --grpc-web --data-binary @ada.bin http://127.0.0.1:{{port}}/echo/Request
+    expect:
+      exit: 0
+      stdout: "{\"content-type\":\"application/grpc-web+proto\",\"accept\":\"application/grpc-web+proto\",\"x-grpc-web\":\"1\",\"body\":\"00 00 00 00 05 0a 03 41 64 61\"}\n"
+
+  - id: d-strips-line-feeds
+    claim: -d @ada.bin instead removes the file's line feeds, and the message's first byte, 0A, is one, so the service gets four bytes that are no longer the message.
+    run: curl -s --grpc-web -d @ada.bin http://127.0.0.1:{{port}}/echo/Request
+    expect:
+      exit: 0
+      stdout: "{\"content-type\":\"application/grpc-web+proto\",\"accept\":\"application/grpc-web+proto\",\"x-grpc-web\":\"1\",\"body\":\"00 00 00 00 04 03 41 64 61\"}\n"
+
+  - id: no-data-is-empty-message
+    claim: With no data the request is the empty message, a frame of length 0.
+    run: curl -s --grpc-web http://127.0.0.1:{{port}}/echo/Request
+    expect:
+      exit: 0
+      stdout: "{\"content-type\":\"application/grpc-web+proto\",\"accept\":\"application/grpc-web+proto\",\"x-grpc-web\":\"1\",\"body\":\"00 00 00 00 00\"}\n"
+
+  - id: status-in-trailers-fails
+    claim: A reply whose trailers frame carries grpc-status 3 fails with exit 22, naming the status and the percent-decoded grpc-message, though the HTTP status was 200.
+    run: curl -sS --grpc-web http://127.0.0.1:{{port}}/greet.v1.Greeter/SayHello
+    expect:
+      exit: 22
+      stdout: ""
+      stderr-contains: "curl: (22) --grpc-web: the call failed with grpc-status 3: name is required"
+
+  - id: trailers-only-fails
+    claim: A trailers-only reply, with no frames and grpc-status 12 in its response header fields, fails the same way, exit 22.
+    run: curl -sS --grpc-web http://127.0.0.1:{{port}}/greet.v1.Greeter/Wave
+    expect:
+      exit: 22
+      stdout: ""
+      stderr-contains: "curl: (22) --grpc-web: the call failed with grpc-status 12: unknown method"
+
+  - id: no-status-is-weird
+    claim: A gRPC-Web reply with no grpc-status anywhere fails with exit 8, a weird server reply, after its message has been written.
+    run: curl -sS --grpc-web http://127.0.0.1:{{port}}/broken/NoStatus
+    expect:
+      exit: 8
+      stdout: "\n\x0eHello, nobody."
+      stderr-contains: "curl: (8) --grpc-web: the reply has no grpc-status"
+
+  - id: compressed-is-refused
+    claim: A frame marked compressed, which curl never asked for, fails with exit 61 and writes nothing.
+    run: curl -sS --grpc-web --data-binary @ada.bin http://127.0.0.1:{{port}}/broken/Compressed
+    expect:
+      exit: 61
+      stdout: ""
+      stderr-contains: "curl: (61) --grpc-web: the reply has a compressed message, and none was asked for"
+
+  - id: text-form-as-received
+    claim: A reply in the base64 text form, application/grpc-web-text+proto, is not read; curl writes it as it came and exits 0.
+    run: curl -s --grpc-web --data-binary @ada.bin http://127.0.0.1:{{port}}/text/SayHello
+    expect:
+      exit: 0
+      stdout: "AAAAAA0KC0hlbGxvLCBBZGEugAAAABBncnBjLXN0YXR1czogMA0K\n"
+
+  - id: no-grpc-web-turns-it-off
+    claim: --no-grpc-web after --grpc-web turns it off; the data goes as an ordinary POST, unframed, as application/x-www-form-urlencoded with no X-Grpc-Web.
+    run: curl -s --grpc-web --no-grpc-web --data-binary @ada.bin http://127.0.0.1:{{port}}/echo/Request
+    expect:
+      exit: 0
+      stdout: "{\"content-type\":\"application/x-www-form-urlencoded\",\"accept\":\"*/*\",\"x-grpc-web\":null,\"body\":\"0a 03 41 64 61\"}\n"
+
+  - id: form-is-refused
+    claim: A -F form is not a message; curl exits 2 before anything is sent.
+    run: curl -sS --grpc-web -F name=Ada http://127.0.0.1:{{port}}/echo/Request
+    expect:
+      exit: 2
+      stdout: ""
+      stderr-contains: "curl: (2) --grpc-web: the request message comes from -d or --data-binary, not -F"
+
+  - id: one-body-only
+    claim: --grpc-web cannot be combined with --connect-rpc, which also replaces the request body; curl exits 2 and sends nothing.
+    run: curl -sS --grpc-web --connect-rpc unary http://127.0.0.1:{{port}}/echo/Request
+    expect:
+      exit: 2
+      stdout: ""
+      stderr-contains: "curl: (2) --connect-rpc and --grpc-web cannot be used together"
+
+  - id: surl-http-refuses
+    claim: surl's HTTP server has no gRPC-Web service; it takes the POST as a write and refuses it with 401 Unauthorized, so with -f curl exits 22.
+    run: curl -sS -f --grpc-web --data-binary @ada.bin http://127.0.0.1:{{port2}}/greet.v1.Greeter/SayHello
+    expect:
+      exit: 22
+      stderr-contains: "The requested URL returned error: 401"
+
+  - id: surl-grpc-refuses-grpc-web
+    claim: surl's gRPC server, reached over HTTP/2 with --http2-prior-knowledge, refuses the gRPC-Web content type with a trailers-only application/grpc reply, grpc-status 12; that is not a gRPC-Web reply, so curl writes it as received, an empty body, and exits 0, and only -i shows the status.
+    run: curl -s -i --http2-prior-knowledge --grpc-web --data-binary @ada.bin http://127.0.0.1:{{port3}}/greet.v1.Greeter/SayHello
+    expect:
+      exit: 0
+      stdout-matches: '(?m)^HTTP/2 200\s*$.*^content-type: application/grpc\s*$.*^grpc-status: 12\s*$.*^grpc-message: content-type not served\s*$'
+
+  - id: curl-describes-the-feature
+    claim: curl --extended-help lists grpc-web as a feature with no URL scheme and its two options.
+    run: curl --extended-help
+    expect:
+      exit: 0
+      stdout-matches: '(?m)^grpc-web: Calls gRPC-Web services over HTTP/1\.1 or HTTP/2, framing the request message and checking the reply''s grpc-status\. Schemes: none\. Options: --grpc-web, --no-grpc-web\.$'

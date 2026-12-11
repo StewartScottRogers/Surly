@@ -1,0 +1,178 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+# surl 0.1.18 sends no Structured Field in any response it serves (no Cache-Status, no Priority,
+# no Content-Digest), and has no option to add a response header. So the server that sends them
+# is sf-server.py, a fixture written with Python's standard library alone, and surl serves the
+# same page in one case, to show a server that sends none. Only the case outputs on Windows have
+# been run.
+schema: 1
+key: structured-fields-read-typed-response-fields
+title: Reading Structured Response Fields
+protocols: [structured-fields]
+tier: advanced
+surl-options: [--directory]
+curl-options: [--structured-fields, --no-structured-fields, -w, -v, -s, -o, --extended-help]
+exit-codes: [0]
+references: [rfc9651, rfc9211, rfc9218, rfc9530, rfc9110, curl-adr-1152, surl-readme, curl-manual]
+
+fixtures:
+  site/page.txt: |
+    The page you asked for. Do not ask again.
+  sf-server.py: |
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # A server that sends Structured Fields (RFC 9651) on its responses, in Python's standard
+    # library alone. Every path answers 200 with site/page.txt and the fields listed for it
+    # below; any other path answers 404.
+    # Usage: python3 sf-server.py <port>
+    import base64
+    import hashlib
+    import sys
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from pathlib import Path
+
+    BODY = Path("site/page.txt").read_bytes()
+    DIGEST = base64.b64encode(hashlib.sha256(BODY).digest()).decode()
+
+    FIELDS = {
+        # A cache hit with 30 seconds to live, sent at urgency 1, incrementally.
+        "/page.txt": [
+            ("Cache-Status", "ExampleCache; hit; ttl=30"),
+            ("Priority", "u=1, i"),
+        ],
+        # Two caches on the path, each adding its own line: one forwarded and stored, one hit.
+        "/two-caches": [
+            ("Cache-Status", "ExampleCache; fwd=uri-miss; stored"),
+            ("Cache-Status", "OriginShield; hit; ttl=-5"),
+        ],
+        # The SHA-256 digest of the body, a Byte Sequence.
+        "/digest": [
+            ("Content-Digest", "sha-256=:" + DIGEST + ":"),
+        ],
+        # A Priority that is not a valid Dictionary, beside a Cache-Status that is.
+        "/broken": [
+            ("Priority", "u=1.5.5"),
+            ("Cache-Status", "ExampleCache; hit"),
+        ],
+        # Cache-Control is not a Structured Field, so it is not parsed.
+        "/unstructured": [
+            ("Cache-Control", "max-age=30"),
+        ],
+    }
+
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            pass
+
+        def do_GET(self):
+            if self.path not in FIELDS:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Length", str(len(BODY)))
+            for name, value in FIELDS[self.path]:
+                self.send_header(name, value)
+            self.end_headers()
+            self.wfile.write(BODY)
+
+
+    ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
+
+# main is surl, which sends no Structured Field; fields is the fixture that does.
+servers:
+  main:
+    command: surl --directory site http://127.0.0.1:{{port}}/
+    ready: port
+  fields:
+    command: python3 sf-server.py {{port2}}
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: With --structured-fields, -w "%{structured_fields}" prints each known Structured Field of the response on a line of its own, typed, Cache-Status as a List and Priority as a Dictionary, exit 0.
+    run: curl --structured-fields -s -o {{null}} -w "%{structured_fields}\n" http://127.0.0.1:{{port2}}/page.txt
+    expect:
+      exit: 0
+      stdout: "Cache-Status: List of 1: Token ExampleCache [hit=Boolean true, ttl=Integer 30]\nPriority: Dictionary of 2: u=Integer 1; i=Boolean true\n"
+
+  - id: one-field
+    claim: '%{structured_field.<name>} prints one field''s typed value alone, the name in any case, and the rest of the -w format goes on after it.'
+    run: curl --structured-fields -s -o {{null}} -w "urgency [%{structured_field.priority}]\ncache [%{structured_field.Cache-Status}]\n" http://127.0.0.1:{{port2}}/page.txt
+    expect:
+      exit: 0
+      stdout: "urgency [Dictionary of 2: u=Integer 1; i=Boolean true]\ncache [List of 1: Token ExampleCache [hit=Boolean true, ttl=Integer 30]]\n"
+
+  - id: verbose
+    claim: Under -v, curl writes each known field as an info line, "* Structured field" and the name as the server wrote it, after the transfer.
+    run: curl --structured-fields -v -s -o {{null}} http://127.0.0.1:{{port2}}/page.txt 2>&1 | grep "^\* Structured field"
+    expect:
+      exit: 0
+      stdout: "* Structured field Cache-Status: List of 1: Token ExampleCache [hit=Boolean true, ttl=Integer 30]\n* Structured field Priority: Dictionary of 2: u=Integer 1; i=Boolean true\n"
+
+  - id: lines-are-joined
+    claim: Two Cache-Status lines, one from each cache on the path, are read as one List of 2, in the order the server sent them.
+    run: curl --structured-fields -s -o {{null}} -w "%{structured_field.cache-status}\n" http://127.0.0.1:{{port2}}/two-caches
+    expect:
+      exit: 0
+      stdout: "List of 2: Token ExampleCache [fwd=Token uri-miss, stored=Boolean true]; Token OriginShield [hit=Boolean true, ttl=Integer -5]\n"
+
+  - id: byte-sequence
+    claim: A Content-Digest is a Dictionary whose sha-256 member is a Byte Sequence, which curl shows in hexadecimal with its length, 32 bytes.
+    run: curl --structured-fields -s -o {{null}} -w "%{structured_field.content-digest}\n" http://127.0.0.1:{{port2}}/digest
+    expect:
+      exit: 0
+      stdout-matches: '\ADictionary of 1: sha-256=Byte Sequence 0x[0-9a-f]{64} \(32 bytes\)\n\Z'
+
+  - id: invalid-field
+    claim: A field that does not parse is reported as not valid, with the reason, and ignored; the other fields of the same response are still read, and the exit code is 0.
+    run: curl --structured-fields -s -o {{null}} -w "%{structured_fields}\n" http://127.0.0.1:{{port2}}/broken
+    expect:
+      exit: 0
+      stdout: "Priority: not a valid Dictionary (unexpected '.' at offset 5), ignored\nCache-Status: List of 1: Token ExampleCache [hit=Boolean true]\n"
+
+  - id: only-known-fields
+    claim: A field that is not a Structured Field, such as Cache-Control, is not parsed, so %{structured_fields} is empty.
+    run: curl --structured-fields -s -o {{null}} -w "[%{structured_fields}]\n" http://127.0.0.1:{{port2}}/unstructured
+    expect:
+      exit: 0
+      stdout: "[]\n"
+
+  - id: field-not-present
+    claim: '%{structured_field.<name>} for a field the response did not carry prints nothing, and curl warns that the variable is unknown; the exit code is still 0.'
+    run: curl --structured-fields -s -o {{null}} -w "[%{structured_field.priority}]\n" http://127.0.0.1:{{port2}}/unstructured
+    expect:
+      exit: 0
+      stdout: "[]\n"
+      stderr-contains: "curl: unknown --write-out variable: 'structured_field.priority'"
+
+  - id: without-the-option
+    claim: Without --structured-fields curl parses nothing, so %{structured_fields} is an unknown variable, empty with a warning, exit 0.
+    run: curl -s -o {{null}} -w "[%{structured_fields}]\n" http://127.0.0.1:{{port2}}/page.txt
+    expect:
+      exit: 0
+      stdout: "[]\n"
+      stderr-contains: "curl: unknown --write-out variable: 'structured_fields'"
+
+  - id: no-form
+    claim: --no-structured-fields after --structured-fields turns it off again, the later option winning.
+    run: curl --structured-fields --no-structured-fields -s -o {{null}} -w "[%{structured_fields}]\n" http://127.0.0.1:{{port2}}/page.txt
+    expect:
+      exit: 0
+      stdout: "[]\n"
+      stderr-contains: "curl: unknown --write-out variable: 'structured_fields'"
+
+  - id: surl-sends-none
+    claim: surl sends no Structured Field with the page it serves, so from surl %{structured_fields} is empty.
+    run: curl --structured-fields -s -o {{null}} -w "[%{structured_fields}]\n" http://127.0.0.1:{{port}}/page.txt
+    expect:
+      exit: 0
+      stdout: "[]\n"
+
+  - id: curl-describes-the-feature
+    claim: curl --extended-help lists structured-fields as a feature with no URL scheme and its two options.
+    run: curl --extended-help
+    expect:
+      exit: 0
+      stdout-matches: '(?m)^structured-fields: Parses the response''s known Structured Fields \(Cache-Status, Priority, Content-Digest and others\) and shows each typed and readable in verbose output and -w variables \(RFC 9651\)\. Schemes: none\. Options: --structured-fields, --no-structured-fields\.$'

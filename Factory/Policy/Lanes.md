@@ -12,6 +12,14 @@ A lane is one agent run on one task. The runner tells it its role; the role says
 
 Every role reads `Book/AI.md` and `Policy/` first and writes its Log entry last. A reviewer is always a fresh run that has not seen the author's run. Roles may propose changes to their own instructions as factory tasks; they may not change them in the same run.
 
+## Processes: stop only your own, by PID
+
+The runner (`factory.py`) is a `python.exe`, and other lanes and other sessions run `surl`, `curl`, `python`, `pwsh` and `dotnet` on the same machine. Never stop a process by its name: no `taskkill /IM`, `Stop-Process -Name`, `pkill`, `killall`, `Get-Process <name> | Stop-Process`. On 2026-12-10 and 2026-12-11, lanes that did so stopped other lanes' servers and twice stopped the runner mid-shift, which left a half-written recipe and an orphaned lane behind.
+
+- Note the PID of every server, stand-in or probe you start (`$!` in sh, `-PassThru` in PowerShell), and stop only those PIDs, with their child processes (`taskkill /PID <pid> /T /F`).
+- Prefer letting `verify.py` start and stop servers: it already stops exactly its own.
+- A port held by a process you did not start is not yours: pick another port.
+
 ## Memory: 64 GB for the whole factory
 
 Everything the factory runs at once uses at most 64 GB of memory in total (ADR-0013). That includes the runner, every lane and reviewer run, and everything they start: builds, `verify.py`, test servers, Docker containers and any subagents. Each lane's share is 64 GB divided by `lanes` in `factory.yml`.

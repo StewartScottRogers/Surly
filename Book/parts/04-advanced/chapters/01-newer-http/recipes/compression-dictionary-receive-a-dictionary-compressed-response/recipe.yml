@@ -1,0 +1,246 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+# surl 0.1.18 sends no Use-As-Dictionary and no dcb or dcz response, so the site that does is
+# dict-server.py, a fixture written with Python's standard library alone. The standard library
+# has no Brotli and, before Python 3.14, no Zstandard, so the fixture cannot compress: it sends
+# two streams made once from site/app.v1.js and site/app.v2.js, and its comment says how. curl
+# decoding them back to app.v2.js is the proof that it used the stored dictionary. surl serves
+# the same file in one case, to show a server that offers no dictionary. Only the case outputs
+# on Windows have been run.
+schema: 1
+key: compression-dictionary-receive-a-dictionary-compressed-response
+title: Receiving Responses Compressed with a Shared Dictionary
+protocols: [compression-dictionary]
+tier: advanced
+surl-options: [--directory]
+curl-options: [--compression-dictionary, --compressed, -H, -s, -S, -o, -w, -D, --extended-help]
+exit-codes: [0, 61]
+references: [rfc9842, rfc7932, rfc8878, rfc9110, curl-adr-1154, surl-readme, curl-manual]
+
+fixtures:
+  site/app.v1.js: |
+    // app.js, version 1
+    export function greet(name) {
+      return "Hello, " + name + ". The server is not pleased to see you.";
+    }
+    export function farewell(name) {
+      return "Goodbye, " + name + ". Close the door on your way out.";
+    }
+    export const version = 1;
+  site/app.v2.js: |
+    // app.js, version 2
+    export function greet(name) {
+      return "Hello, " + name + ". The server is not pleased to see you.";
+    }
+    export function farewell(name) {
+      return "Goodbye, " + name + ". Close the door on your way out.";
+    }
+    export const version = 2;
+  dict-server.py: |
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # A site that offers a shared dictionary and answers with responses compressed against it
+    # (RFC 9842), in Python's standard library alone. It serves site/app.v1.js with
+    # Use-As-Dictionary, and site/app.v2.js as dcb (Brotli), or with ?coding=dcz as dcz
+    # (Zstandard), to a client whose Available-Dictionary names app.v1.js; to any other client,
+    # as it is. ?coding=wrong-hash sends dcb under a header that names another dictionary.
+    # Python's standard library has no Brotli and, before 3.14, no Zstandard, so the two
+    # streams below were made once from the two files, and are sent as they are:
+    #   brotli -q 11 -D site/app.v1.js -c site/app.v2.js           (Brotli 1.2.0)
+    #   compression.zstd.compress(v2, level=19,
+    #       zstd_dict=compression.zstd.ZstdDict(v1, is_raw=True))  (Python 3.14)
+    # Every request is written to dict.log with the three headers that matter here.
+    # Usage: python3 dict-server.py <port>
+    import base64
+    import hashlib
+    import sys
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from pathlib import Path
+
+    DICTIONARY = Path("site/app.v1.js").read_bytes()
+    PLAIN = Path("site/app.v2.js").read_bytes()
+    HASH = hashlib.sha256(DICTIONARY).digest()
+    BROTLI = base64.b64decode("odgHwC8po7CTmgyzWAGwSuUfOA==")
+    ZSTANDARD = base64.b64decode("KLUv/SD8dQAAKC8yMjsKAgBioOTvmSs=")
+    DCB_MAGIC = b"\xff\x44\x43\x42"                      # RFC 9842 section 4
+    DCZ_MAGIC = b"\x5e\x2a\x4d\x18\x20\x00\x00\x00"      # RFC 9842 section 5
+
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            pass
+
+        def answer(self, body, headers):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/javascript")
+            self.send_header("Content-Length", str(len(body)))
+            for name, value in headers:
+                self.send_header(name, value)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            path, _, query = self.path.partition("?")
+            offered = self.headers.get("Available-Dictionary", "")
+            accepted = [coding.strip() for coding in self.headers.get("Accept-Encoding", "").split(",")]
+            with open("dict.log", "a", encoding="utf-8") as log:
+                log.write(f"GET {self.path} Available-Dictionary: {offered or '-'}"
+                          f" Dictionary-ID: {self.headers.get('Dictionary-ID', '-')}"
+                          f" Accept-Encoding: {self.headers.get('Accept-Encoding', '-')}\n")
+            if path == "/app.v1.js":
+                self.answer(DICTIONARY, [("Use-As-Dictionary", 'match="/app.*.js", id="app"')])
+                return
+            if path != "/app.v2.js":
+                self.send_error(404)
+                return
+            vary = ("Vary", "Accept-Encoding, Available-Dictionary")
+            names_ours = offered == ":" + base64.b64encode(HASH).decode() + ":"
+            if names_ours and query == "coding=dcz" and "dcz" in accepted:
+                self.answer(DCZ_MAGIC + HASH + ZSTANDARD, [("Content-Encoding", "dcz"), vary])
+            elif names_ours and query == "coding=wrong-hash" and "dcb" in accepted:
+                self.answer(DCB_MAGIC + bytes(32) + BROTLI, [("Content-Encoding", "dcb"), vary])
+            elif names_ours and "dcb" in accepted:
+                self.answer(DCB_MAGIC + HASH + BROTLI, [("Content-Encoding", "dcb"), vary])
+            else:
+                self.answer(PLAIN, [vary])
+
+
+    ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
+
+# main is surl, which offers no dictionary; site is the fixture that does. Each case that reads
+# dict.log asks with a query of its own, such as ?header, so grep finds that request alone.
+servers:
+  main:
+    command: surl --directory site http://127.0.0.1:{{port}}/
+    ready: port
+  site:
+    command: python3 dict-server.py {{port2}}
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: curl stores the dictionary app.v1.js offers, then gets app.v2.js as 55 bytes of dcb instead of 252 and writes it decoded, exit 0.
+    run: curl --compression-dictionary dicts -s -o app.v1.js http://127.0.0.1:{{port2}}/app.v1.js && curl --compression-dictionary dicts -s -o app.v2.js -w "%{size_download} bytes\n" http://127.0.0.1:{{port2}}/app.v2.js
+    expect:
+      exit: 0
+      stdout: "55 bytes\n"
+      files:
+        app.v2.js: |
+          // app.js, version 2
+          export function greet(name) {
+            return "Hello, " + name + ". The server is not pleased to see you.";
+          }
+          export function farewell(name) {
+            return "Goodbye, " + name + ". Close the door on your way out.";
+          }
+          export const version = 2;
+
+  - id: the-store-is-a-folder
+    claim: The store is the folder named, holding each dictionary as its bytes under the hex of their SHA-256 hash with .dictionary after it, beside a .metadata file of the same name.
+    run: curl --compression-dictionary dicts -s -o {{null}} http://127.0.0.1:{{port2}}/app.v1.js
+    expect:
+      exit: 0
+      stdout: ""
+      files:
+        dicts/f801256a9da47b95dc3191481d172a702c5fc32d5ae1bced011251ec1f406847.metadata: null
+        dicts/f801256a9da47b95dc3191481d172a702c5fc32d5ae1bced011251ec1f406847.dictionary: |
+          // app.js, version 1
+          export function greet(name) {
+            return "Hello, " + name + ". The server is not pleased to see you.";
+          }
+          export function farewell(name) {
+            return "Goodbye, " + name + ". Close the door on your way out.";
+          }
+          export const version = 1;
+
+  - id: what-curl-sent
+    claim: For a URL the stored dictionary's match pattern covers, curl sent the dictionary's hash in Available-Dictionary, its id in Dictionary-ID, and Accept-Encoding dcb, dcz; it sent none of them before it held the dictionary, and sent them when it fetched app.v1.js again, which the pattern covers too.
+    run: grep -e "GET /app.v1.js " -e "GET /app.v2.js " dict.log
+    expect:
+      exit: 0
+      stdout: "GET /app.v1.js Available-Dictionary: - Dictionary-ID: - Accept-Encoding: -\nGET /app.v2.js Available-Dictionary: :+AElap2ke5XcMZFIHRcqcCxfwy1a4bztARJR7B9AaEc=: Dictionary-ID: \"app\" Accept-Encoding: dcb, dcz\nGET /app.v1.js Available-Dictionary: :+AElap2ke5XcMZFIHRcqcCxfwy1a4bztARJR7B9AaEc=: Dictionary-ID: \"app\" Accept-Encoding: dcb, dcz\n"
+
+  - id: zstandard
+    claim: curl decodes dcz, the Zstandard form, against the same dictionary, here 63 bytes on the wire, exit 0.
+    run: curl --compression-dictionary dicts -s -o dcz.js -w "%{size_download} bytes\n" "http://127.0.0.1:{{port2}}/app.v2.js?coding=dcz"
+    expect:
+      exit: 0
+      stdout: "63 bytes\n"
+      files:
+        dcz.js: |
+          // app.js, version 2
+          export function greet(name) {
+            return "Hello, " + name + ". The server is not pleased to see you.";
+          }
+          export function farewell(name) {
+            return "Goodbye, " + name + ". Close the door on your way out.";
+          }
+          export const version = 2;
+
+  - id: without-the-option
+    claim: Without --compression-dictionary curl names no dictionary, so the site sends all 252 bytes.
+    run: curl -s -o plain.js -w "%{size_download} bytes\n" "http://127.0.0.1:{{port2}}/app.v2.js?plain" && grep "?plain " dict.log
+    expect:
+      exit: 0
+      stdout: "252 bytes\nGET /app.v2.js?plain Available-Dictionary: - Dictionary-ID: - Accept-Encoding: -\n"
+
+  - id: outside-the-match
+    claim: A URL the match pattern does not cover gets no Available-Dictionary, even from the same site.
+    run: curl --compression-dictionary dicts -s -o {{null}} -w "%{http_code}\n" http://127.0.0.1:{{port2}}/lib.js && grep "GET /lib.js " dict.log
+    expect:
+      exit: 0
+      stdout: "404\nGET /lib.js Available-Dictionary: - Dictionary-ID: - Accept-Encoding: -\n"
+
+  - id: header-wins
+    claim: When -H sets Accept-Encoding, curl advertises no dictionary at all, since the codings are then the user's choice.
+    run: 'curl --compression-dictionary dicts -H "Accept-Encoding: gzip" -s -o {{null}} "http://127.0.0.1:{{port2}}/app.v2.js?header" && grep "?header " dict.log'
+    expect:
+      exit: 0
+      stdout: "GET /app.v2.js?header Available-Dictionary: - Dictionary-ID: - Accept-Encoding: gzip\n"
+
+  - id: with-compressed
+    claim: With --compressed, curl offers its usual codings with dcb and dcz after them, and still decodes the dcb answer.
+    run: curl --compression-dictionary dicts --compressed -s -o compressed.js -w "%{size_download} bytes\n" "http://127.0.0.1:{{port2}}/app.v2.js?compressed" && grep "?compressed " dict.log
+    expect:
+      exit: 0
+      stdout: "55 bytes\nGET /app.v2.js?compressed Available-Dictionary: :+AElap2ke5XcMZFIHRcqcCxfwy1a4bztARJR7B9AaEc=: Dictionary-ID: \"app\" Accept-Encoding: deflate, gzip, br, zstd, dcb, dcz\n"
+      files:
+        compressed.js: |
+          // app.js, version 2
+          export function greet(name) {
+            return "Hello, " + name + ". The server is not pleased to see you.";
+          }
+          export function farewell(name) {
+            return "Goodbye, " + name + ". Close the door on your way out.";
+          }
+          export const version = 2;
+
+  - id: wrong-dictionary
+    claim: A dcb answer whose header names a dictionary other than the one curl offered fails the transfer, exit 61, the code for a body curl cannot decode.
+    run: curl --compression-dictionary dicts -sS -o wrong.js "http://127.0.0.1:{{port2}}/app.v2.js?coding=wrong-hash"
+    expect:
+      exit: 61
+      stderr-contains: "curl: (61) Failed to decode the dcb body: the stream header is WrongDictionary"
+
+  - id: surl-offers-none
+    claim: surl sends no Use-As-Dictionary, so from surl the option changes nothing and the file arrives whole, exit 0.
+    run: curl --compression-dictionary surl-dicts -s -o from-surl.js -w "%{size_download} bytes\n" http://127.0.0.1:{{port}}/app.v2.js
+    expect:
+      exit: 0
+      stdout: "252 bytes\n"
+
+  # Added by the reviewer: surl-offers-none fetches app.v2.js alone, which would be 252 bytes
+  # whether or not surl offered a dictionary; this case looks at surl's headers for app.v1.js.
+  - id: surl-sends-no-use-as-dictionary
+    claim: surl's response for app.v1.js carries no Use-As-Dictionary header, so grep counts none and exits 1.
+    run: curl -s -D - -o {{null}} http://127.0.0.1:{{port}}/app.v1.js | grep -ci "use-as-dictionary"
+    expect:
+      exit: 1
+      stdout: "0\n"
+
+  - id: curl-describes-the-feature
+    claim: curl --extended-help lists compression-dictionary as a feature with no URL scheme and one option.
+    run: curl --extended-help
+    expect:
+      exit: 0
+      stdout-matches: '(?m)^compression-dictionary: Stores shared dictionaries a server offers with Use-As-Dictionary and uses them to receive dcb \(Brotli\) and dcz \(Zstandard\) responses \(RFC 9842\)\. Schemes: none\. Options: --compression-dictionary <value>\.$'

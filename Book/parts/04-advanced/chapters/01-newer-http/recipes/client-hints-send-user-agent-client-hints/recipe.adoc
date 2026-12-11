@@ -1,0 +1,53 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[client-hints-send-user-agent-client-hints]]
+=== Sending User-Agent Client Hints
+
+==== Problem
+
+Your server decides what to send by the `Sec-CH-UA` client hints a browser sends. You want `curl` to send the same hints with `--client-hints`, and to see them arrive at a `surl` server.
+
+==== Solution
+
+Start `surl` with a trace file, fetch a file with `curl --client-hints`, and read the hints that arrived in the trace:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+User-Agent Client Hints are request headers that tell a server about the browser in small, named pieces instead of one `User-Agent` string (<<rfc8942>>, <<ua-client-hints>>). A browser sends the low-entropy three of its own accord: `Sec-CH-UA`, the brands and major versions; `Sec-CH-UA-Mobile`, `?0` (not mobile) or `?1` (mobile); and `Sec-CH-UA-Platform`, the operating system.
+
+A server that picks a page, a script bundle or an error message by them gives `curl` its fallback unless `curl` sends them too.
+
+`--client-hints` makes `curl` send those three, after `Host`, `User-Agent` and `Accept`, and no other hint. `Sec-CH-UA` names `curl` and its major version beside a made-up brand, `"Not_A Brand";v="99"`, the way browsers send one so that servers do not match the list exactly (<<ua-client-hints>>).
+
+`Sec-CH-UA-Mobile` is `?0`, and `Sec-CH-UA-Platform` names the operating system `curl` runs on. `--no-client-hints` turns them off again, and the last of the two on the command line wins; sending none is the default.
+
+`curl` sends the hints only where a browser would: to an `https` URL, or to a loopback address such as `127.0.0.1`. The check is on the URL's host name, not on where it connects.
+
+`--resolve shop.example:8080:127.0.0.1` points `shop.example` at this machine without a hosts file. Over plain `http` that name gets no hints at all, although the connection still lands on loopback; over `https` it gets all three. `--cacert server.pem` trusts the certificate the setup line makes for `shop.example`, so nothing is checked less than usual.
+
+`surl` has no option that answers by the hints. It serves the file whatever the request carries, and `-D -`, which makes `curl` print the response headers, shows it sends no `Accept-CH` header asking for more. To test the server's choice itself, point `curl --client-hints` at your own server; this recipe proves what that server will be given.
+
+`--trace-ascii site/trace.txt` makes `surl` write every byte it receives and sends to that file, each request head line by line. `--directory site` serves the files under `site`; the trace is in the served folder here only so that the cases can fetch it, and in real use belongs outside. `--cert server.pem` and `--key server.key` serve the `https` listener with that certificate.
+
+Each case that reads the trace fetches `hello.txt` with a query of its own, such as `?off`, then `trace.txt`, in one quiet (`-s`) `curl` command. `-o` sends the first answer to nowhere, and the trace comes out on standard output, by then holding the request just made, which the query picks out.
+
+Over `https`, `curl` would use HTTP/2, whose headers reach the trace compressed; `--http1.1` keeps them readable there.
+
+The hints are ordinary headers to `curl`, so `-H` overrides them like any other it adds (<<rfc9110>>). `-H` with a hint's name replaces that hint, here `Sec-CH-UA-Platform: "Linux"` on any system, and the name with a colon and nothing after it, `-H "Sec-CH-UA-Mobile:"`, drops it.
+
+`-A`, which sets `User-Agent`, leaves `Sec-CH-UA` naming `curl`: a server that trusts the hints over the user agent string still sees `curl`. To pretend to be a particular browser, or to send a hint beyond the three, such as `Sec-CH-UA-Full-Version-List`, set the header with `-H`; `--client-hints` sends nothing more.
+
+Every case here exits 0: the hints change only what the server is told, not whether the transfer succeeds. `curl` with `--extended-help` lists `client-hints` among the features with no URL scheme, with its two options (<<curl-manual>> for the options that are upstream `curl`{apos}s, <<surl-readme>> for `surl`{apos}s).
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<client-hints-send-user-agent-client-hints-in-csharp>> for the same hints sent from a C# test.
+* <<client-hints-send-user-agent-client-hints-from-an-agent>> for the same hints sent from an agent.
+* <<http-check-headers-reach-the-server>> for reading any header in the trace.
+* <<rfc8942>>, <<ua-client-hints>>, <<rfc9110>>, <<surl-readme>>, <<curl-manual>>.

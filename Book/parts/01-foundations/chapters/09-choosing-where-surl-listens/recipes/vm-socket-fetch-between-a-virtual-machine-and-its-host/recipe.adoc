@@ -1,0 +1,72 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[vm-socket-fetch-between-a-virtual-machine-and-its-host]]
+=== Fetching between a Virtual Machine and Its Host
+
+==== Problem
+
+A service inside a virtual machine answers Hypertext Transfer Protocol (HTTP) on a vsock (virtual socket) or Hyper-V socket, with no network configured, and you want `curl` on the host to reach it with `--vm-socket`.
+
+==== Solution
+
+Give `curl --vm-socket` the socket's address, the virtual machine (VM) and the service, and an ordinary `http://` URL. `surl` has no vsock or Hyper-V listener and this machine runs no virtual machine, so a short PowerShell relay plays the guest's service: it listens on a Hyper-V socket in this machine{apos}s own loopback partition and carries each connection to `surl`{apos}s Transmission Control Protocol (TCP) port.
+
+[source,powershell]
+----
+include::hv-relay.ps1[]
+----
+
+The script below starts the relay, waits until it listens, runs `curl --vm-socket` with the arguments it is given, and stops the relay afterwards. It needs Windows, a Portable Operating System Interface (POSIX) shell (Git Bash) and PowerShell 7 (`pwsh`):
+
+[source,sh]
+----
+include::through-a-vm-socket.sh[]
+----
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+A vsock and a Hyper-V socket are the sockets between a virtual machine and its host: no network card, no address, no route, only the hypervisor carrying the bytes (<<vsock-man>>, <<hyperv-sockets>>). `--vm-socket` makes every connection of the transfer open one of them instead of a TCP connection, and the request goes through it unchanged (<<curl-adr-1109>>).
+
+One option names either kind, and the value says which. A Hyper-V socket is the VM and the service, two Globally Unique Identifiers (GUIDs) joined by a colon. A vsock is a context id (CID), the number that names a machine to the hypervisor, and a port.
+
+Each has well-known names for the machines that need no GUID or number (<<curl-adr-1109>>); this recipe uses two of them.
+
+Here the VM is `loopback`, this machine{apos}s own partition, which stands in for the guest. From the host, a real guest is named by its VM GUID (<<hyperv-sockets>>).
+
+The service GUID is the one the service was registered under; this recipe builds it from the port number in the template Microsoft gives for services that a Linux guest offers over vsock, the port in hexadecimal followed by `-facb-11e6-bd58-64006a7986d3` (<<hyperv-sockets>>).
+
+The URL still says what to ask for, but not where to connect. Its host and port are never looked up or connected to: they only go into the request, so `+http://guest.example:1/hello.txt+` is answered `200` like any other name. Whoever answers on the socket decides what those names mean.
+
+`-s` keeps `curl` quiet, `-S` still shows an error, `-o` sends the body to nowhere, and `-w` prints the status code.
+
+`surl` 0.1.18 listens on TCP ports and Unix socket files, never on a vsock or a Hyper-V socket (<<surl-readme>>), so the socket in this recipe belongs to `hv-relay.ps1`, which relays it to a `surl` on a local port; `--directory site` has that `surl` serve the files under `site`.
+
+A real service in a guest listens on its own socket and needs no relay: `curl --vm-socket` with that guest{apos}s VM and service is the whole recipe.
+
+A service that nothing listens on is a connection that failed: `curl` exits `7`, `Failed to connect to the Hyper-V socket`, and writes `loopback` out as the GUID it stands for.
+
+Windows gives a program Hyper-V sockets but no vsock. A context id and port, such as `host:` and a port, is a vsock, and `host` is context id `2`, so on Windows the connection fails with exit `7`, `Failed to connect to the vsock 2:` and the port.
+
+This recipe proves nothing about vsock on Linux, where a guest reaches its host that way: no case here runs inside a virtual machine.
+
+A value that is neither a context id and port nor a VM and service, such as `guest`, is refused as a bad command line, exit `2`, before anything is opened. So is the all-zero GUID: it is the wildcard, which only a listener takes.
+
+`--vm-socket` and `--unix-socket` each say what the transfer runs over, so the two together are refused as a bad command line too, exit `2`.
+
+An `https://` URL runs its Transport Layer Security (TLS) handshake over the socket itself (<<curl-adr-1109>>). The relay here leads to a plain-HTTP `surl`, so the handshake fails and `curl` exits `35`.
+
+If the guest does have a network, this is the wrong recipe: reach the service at its address and port with no option at all. A service on a socket file in the same machine wants <<http-listen-on-a-unix-socket>>, and one on a Windows named pipe wants <<npipe-fetch-over-a-named-pipe>>.
+
+Upstream curl has no `--vm-socket`; it is one of the features the Curl port adds (<<curl-adr-1109>>).
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<npipe-fetch-over-a-named-pipe>> for the same relay idea with a Windows named pipe.
+* <<http-listen-on-a-unix-socket>> for a Unix socket file, which `surl` serves itself.
+* <<hyperv-sockets>>, <<vsock-man>>, <<curl-adr-1109>>.

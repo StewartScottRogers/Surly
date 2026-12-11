@@ -1,0 +1,5 @@
+hello
+/binary abc
+/ping are you there
+/close
+never sent

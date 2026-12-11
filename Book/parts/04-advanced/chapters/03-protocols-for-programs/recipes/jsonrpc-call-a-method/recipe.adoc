@@ -1,0 +1,75 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[jsonrpc-call-a-method]]
+=== Calling a JSON-RPC 2.0 Method over HTTP
+
+==== Problem
+
+Your service speaks JSON-RPC 2.0, the JavaScript Object Notation (JSON) remote procedure call protocol, over Hypertext Transfer Protocol (HTTP), and you want to call one method, and then a batch, from the shell, with each reply paired to its call.
+
+==== Solution
+
+Name the method and its params in one value of `--jsonrpc`, and give `curl` the service's address:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+JSON-RPC 2.0 is a small protocol for calling a method on a server: the client sends a Request object naming the method, its params and an id, and the server answers with a Response object carrying the same id and either a `result` or an `error` (<<jsonrpc2>>).
+
+The specification does not care how the objects travel; `--jsonrpc` sends them over HTTP.
+
+There is no Uniform Resource Locator (URL) scheme for it. The request is an ordinary `http` one, to whatever address the service listens on, here `/rpc`.
+
+`--jsonrpc "subtract [42,23]"` is one call: the method name, then its params as one JSON array, passed by position. A JSON object passes them by name instead, as in `subtract {"minuend":42,"subtrahend":23}`. A method named alone is sent with no `params` member at all.
+
+`curl` builds the Request object for you, with `"jsonrpc": "2.0"` and the id `1`, and sends it as a `POST` with `Content-Type: application/json`. The service's `/echo` address sends back what it was given, which is how the cases show the body.
+
+`-s` keeps `curl` quiet about progress, and `-S` puts its own error message back for the cases that fail.
+
+The reply reaches standard output one Response object to a line, as the service wrote it. `curl` does not pick the result out; pipe the line to a JSON tool for that.
+
+Calls separated by `;` in the same value are one batch, sent as one JSON array (<<jsonrpc2>>, section 6). The calls are numbered `1`, `2`, `3` in order. A `;` inside the params' JSON belongs to the JSON.
+
+A `!` before a method name makes that call a notification: it carries no id, and the service sends no reply to it. In the batch here, `!log ["hello"]` is one, so the three other calls get the ids `1` to `3`.
+
+The specification lets a server answer a batch in any order (<<jsonrpc2>>, section 6), and the stand-in service here answers last call first. `curl` reads the whole answer and writes each reply on its own line in the order of the call whose id it carries.
+
+Post the same kind of batch with `-d` and no `--jsonrpc`, and the array comes back in the service's order; the pairing is `curl`{apos}s.
+
+A JSON-RPC error is a reply like any other. A method the service does not know gets `-32601 Method not found`; params it cannot use get `-32602 Invalid params`. `curl` writes the error on its line, and the exit code stays `0`, because the transfer worked.
+
+An HTTP failure is different: it is the transfer's. With `-f`, a `404` from the wrong address ends with exit `22`, as for any HTTP request.
+
+A batch of notifications alone gets no replies, so the service answers with an empty body and `curl` writes nothing.
+
+`--jsonrpc` replaces the request body. Data given with `-d` beside it is not sent. Given twice, the last `--jsonrpc` wins, so a batch has to be one value, separated by `;`, not several options (<<curl-adr-1028>>).
+
+`curl` refuses before it sends anything when it cannot build the calls, and exits `2`, naming the call. Params that are not valid JSON are one such mistake. Params that are valid JSON but not an array or an object, such as `sum 7`, are another, as is an empty value that names no method.
+
+`--graphql` also replaces the request body. Given together with `--jsonrpc`, the two cannot both win, so `curl` exits `2` and sends nothing (<<curl-adr-1262>>).
+
+Quote the whole value, since it holds spaces and `;`. Inside double quotes the quotes of the JSON are written `\"`, as the params-by-name case shows; a params array of numbers needs none.
+
+`surl` has no JSON-RPC server: no `jsonrpc` subject in its help, and no option to answer a `POST` with a body of its own. To it the `POST` is a write to a file, and it wants a login for that, so it answers `401 Unauthorized`; with `-f`, `curl` exits `22`.
+
+So the service in this recipe is `rpc-server.py`, a stand-in written with Python's standard library alone, which the recipe makes and starts on its own port. It knows three methods, `subtract`, `sum` and `log`, and answers a batch last call first so that the pairing shows.
+
+Nothing here claims how a real JSON-RPC service behaves, only what `curl` sends and how it prints the replies.
+
+Use this recipe to try a method, check its params or call several at once from the shell. `curl` numbers the ids itself, so for a service that needs ids of its own choosing, post the JSON with `-d` and `-H "Content-Type: application/json"` instead, as the case that shows the service's own order does, and pair the replies yourself.
+
+For an application programming interface (API) that takes a query language rather than method calls, see <<graphql-query-an-api>>.
+
+`curl` with `--extended-help` lists `jsonrpc` among the features with no URL scheme, with its one option; <<curl-adr-1028>> is the decision that defines it (<<curl-manual>> for the options that are upstream `curl`{apos}s, <<surl-readme>> for `surl`{apos}s).
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<jsonrpc-call-a-method-in-csharp>> for a batch sent from a C# test.
+* <<jsonrpc-call-a-method-from-an-agent>> for the same service called from an agent.
+* <<graphql-query-an-api>> for a query to a GraphQL API.
+* <<jsonrpc2>>, <<curl-adr-1028>>, <<curl-adr-1262>>, <<surl-readme>>, <<curl-manual>>.

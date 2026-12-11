@@ -1,0 +1,2 @@
+//close is only text
+/shout is not a command

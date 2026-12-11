@@ -1,0 +1,117 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# The recipe's executable specification. The build generates run.sh, run.ps1 and
+# the listings in recipe.adoc from it; verify.py runs every case against the
+# pinned surl and curl and writes verified.yml. Edit this, never the generated files.
+#
+# What is not here: the move itself. Curl ADR-1150 moves a QUIC transfer only when a send
+# or receive fails with a local path loss (address not available, network down or
+# unreachable, network reset, host unreachable). On 127.0.0.1 that needs an interface or
+# address taken away under a running transfer, which needs administrator rights the book's
+# test machines do not give a recipe, and surl has no option that makes it happen. So the
+# cases prove what the pins do around the move: the option is there, a held path carries
+# the transfer as before, TCP ignores it, and a failure the server causes is not moved.
+schema: 2
+key: quic-migrate-keep-a-download-going-across-networks
+title: Keeping an HTTP/3 Download Going When the Network Changes
+protocols: [quic-migrate]
+tier: advanced
+surl-options: [--directory, --cert, --key, --http3]
+curl-options: [--quic-migrate, --no-quic-migrate, --http3-only, --http3, --cacert, --extended-help, -s, -o, -w]
+exit-codes: [0, 7, 56]
+references: [curl-adr-1150, rfc9000, rfc9114, surl-readme]
+
+fixtures:
+  site/hello.txt: "hello from surl\n"
+  plain/hello.txt: "hello from surl\n"
+
+# The certificate and its key are made here, never committed.
+setup:
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
+
+# main serves HTTP/3; ready: port waits for its TCP listener, and surl opens the UDP one
+# before it. tcp-only is the same server without --http3, so a QUIC transfer to it fails
+# because of the server, not the network; it serves its own directory, since two surl
+# processes cannot share one.
+servers:
+  main:
+    command: surl --directory site --cert server.pem --key server.key --http3 https://127.0.0.1:{{port}}/
+    ready: port
+  tcp-only:
+    command: surl --directory plain --cert server.pem --key server.key https://127.0.0.1:{{port2}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: With --quic-migrate and --http3-only, hello.txt comes back whole over HTTP/3, exit 0.
+    run: curl --quic-migrate --http3-only --cacert server.pem -w "HTTP/%{http_version}\n" https://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello from surl\nHTTP/3\n"
+
+  - id: listed
+    claim: curl --extended-help lists quic-migrate as a feature with no URL scheme, its two options, and RFC 9000 section 9.
+    run: curl --extended-help
+    expect:
+      exit: 0
+      stdout-matches: '(?m)^quic-migrate: Moves a QUIC transfer to a new local address when its network path is lost after the handshake, as RFC 9000 section 9 connection migration\. Schemes: none\. Options: --quic-migrate, --no-quic-migrate\.$'
+
+  - id: off-the-same
+    claim: With --no-quic-migrate, the default, the same download gives the same answer; on a path that holds, the option changes nothing a reader can see.
+    run: curl --no-quic-migrate --http3-only --cacert server.pem -w "HTTP/%{http_version}\n" https://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello from surl\nHTTP/3\n"
+
+  - id: tcp-ignores-it
+    claim: Without --http3 or --http3-only the transfer goes over TCP, HTTP/2 here, and --quic-migrate has nothing to move.
+    run: curl --quic-migrate --cacert server.pem -s -o {{null}} -w "%{http_version}\n" https://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "2\n"
+
+  - id: server-failure-not-moved
+    claim: On Windows, against a surl with no QUIC listener, --quic-migrate --http3-only still fails receiving, exit 56, as it does without the option; the server's silence is not a lost network path.
+    platforms: [windows]
+    run: curl --quic-migrate --http3-only --cacert server.pem -s https://127.0.0.1:{{port2}}/hello.txt
+    expect:
+      exit: 56
+      stdout: ""
+
+  - id: server-failure-without-the-option
+    claim: On Windows, the same request without --quic-migrate is the same exit 56.
+    platforms: [windows]
+    run: curl --http3-only --cacert server.pem -s https://127.0.0.1:{{port2}}/hello.txt
+    expect:
+      exit: 56
+      stdout: ""
+
+  - id: server-failure-on-linux-and-macos
+    claim: On Linux and macOS the same request with --quic-migrate fails to connect instead, exit 7, as curl --http3-only does there without it.
+    platforms: [linux, macos]
+    run: curl --quic-migrate --http3-only --cacert server.pem -s https://127.0.0.1:{{port2}}/hello.txt
+    expect:
+      exit: 7
+      stdout: ""
+
+  - id: server-failure-without-the-option-on-linux-and-macos
+    claim: On Linux and macOS the same request without --quic-migrate is the same exit 7.
+    platforms: [linux, macos]
+    run: curl --http3-only --cacert server.pem -s https://127.0.0.1:{{port2}}/hello.txt
+    expect:
+      exit: 7
+      stdout: ""
+
+  - id: falls-back-as-before
+    claim: With --http3 rather than --http3-only, the same request falls back to TCP and gets HTTP/2, exit 0, as it does without --quic-migrate.
+    run: curl --quic-migrate --http3 --cacert server.pem -s -o {{null}} -w "%{http_version}\n" https://127.0.0.1:{{port2}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "2\n"
+
+  - id: falls-back-without-the-option
+    claim: The same request with --http3 and without --quic-migrate also falls back to TCP and gets HTTP/2, exit 0.
+    run: curl --http3 --cacert server.pem -s -o {{null}} -w "%{http_version}\n" https://127.0.0.1:{{port2}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "2\n"

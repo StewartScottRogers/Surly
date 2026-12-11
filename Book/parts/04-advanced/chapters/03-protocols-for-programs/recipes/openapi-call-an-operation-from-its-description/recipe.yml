@@ -1,0 +1,256 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+# --openapi is a curl option with no URL scheme and no server of its own: it turns one operation of
+# an OpenAPI 3 description into an ordinary HTTP request. surl 0.1.18 has no OpenAPI server; it
+# serves the GET operation's file from a folder, and refuses the POST with 401. What curl sends for
+# the other operations is shown by echo-server.py, a stand-in written with Python's standard library
+# alone that answers every request with a description of it. The recipe claims nothing about real
+# APIs, only the request curl builds. Only the case outputs on Windows have been run.
+# Left out: an unreadable description exits 2 with the pinned curl, where ADR-1083 says 26; the
+# question is in Factory/Decisions-Inbox.md, and the recipe makes no claim either way.
+schema: 1
+key: openapi-call-an-operation-from-its-description
+title: Calling an API Operation from Its OpenAPI Description
+protocols: [openapi]
+tier: advanced
+surl-options: [--directory]
+curl-options: [--openapi, --operation, --openapi-server, -K, -f, -s, -S, --extended-help]
+exit-codes: [0, 2, 22]
+references: [openapi-spec, curl-adr-1083, surl-readme, curl-manual]
+
+fixtures:
+  library.yaml: |
+    openapi: 3.0.3
+    info:
+      title: Library
+      version: "1.0"
+    servers:
+      - url: /v1
+    paths:
+      /books/{id}.json:
+        get:
+          operationId: getBook
+          parameters:
+            - name: id
+              in: path
+              required: true
+              schema:
+                type: integer
+      /books:
+        get:
+          operationId: findBooks
+          parameters:
+            - name: author
+              in: query
+              required: true
+              schema:
+                type: string
+            - name: tag
+              in: query
+              schema:
+                type: array
+                items:
+                  type: string
+            - name: X-Request-Id
+              in: header
+              schema:
+                type: string
+            - name: session
+              in: cookie
+              schema:
+                type: string
+        post:
+          operationId: addBook
+          requestBody:
+            content:
+              application/json:
+                schema:
+                  type: object
+                  properties:
+                    title:
+                      type: string
+                    year:
+                      type: integer
+                    inPrint:
+                      type: boolean
+      /books/{id}:
+        delete:
+          operationId: deleteBook
+          parameters:
+            - name: id
+              in: path
+              required: true
+              schema:
+                type: integer
+  openapi.cfg: |
+    --openapi library.yaml
+  site/v1/books/1.json: |
+    {"id": 1, "title": "Surly Servers", "year": 2026}
+  echo-server.py: |
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # A stand-in API in Python's standard library alone. It answers every request with one JSON
+    # line describing the request it was sent: the method, the path with its query, the
+    # X-Request-Id, Cookie and Content-Type headers, and the body as text, so a case can show
+    # exactly what curl built from the OpenAPI description.
+    # Usage: python3 echo-server.py <port>
+    import json
+    import sys
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            pass
+
+        def echo(self):
+            length = int(self.headers.get("Content-Length", 0))
+            request = {
+                "method": self.command,
+                "path": self.path,
+                "x-request-id": self.headers.get("X-Request-Id"),
+                "cookie": self.headers.get("Cookie"),
+                "content-type": self.headers.get("Content-Type"),
+                "body": self.rfile.read(length).decode() if length else None,
+            }
+            body = (json.dumps(request) + "\n").encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        do_GET = do_POST = do_PUT = do_DELETE = do_PATCH = echo
+
+
+    ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
+
+# main is surl serving the folder site; echo is the stand-in that shows what curl sends.
+servers:
+  main:
+    command: surl --directory site http://127.0.0.1:{{port}}/
+    ready: port
+  echo:
+    command: python3 echo-server.py {{port2}}
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: --openapi library.yaml --operation getBook id=1 builds GET /v1/books/1.json on the server --openapi-server names, and surl answers with the file, exit 0.
+    run: curl -s --openapi library.yaml --operation getBook id=1 --openapi-server http://127.0.0.1:{{port}}/v1
+    expect:
+      exit: 0
+      stdout: "{\"id\": 1, \"title\": \"Surly Servers\", \"year\": 2026}\n"
+
+  - id: path-parameter
+    claim: The id is put into the path template in place of {id}, and with no body the method stays GET.
+    run: curl -s --openapi library.yaml --operation getBook id=1 --openapi-server http://127.0.0.1:{{port2}}/v1
+    expect:
+      exit: 0
+      stdout: "{\"method\": \"GET\", \"path\": \"/v1/books/1.json\", \"x-request-id\": null, \"cookie\": null, \"content-type\": null, \"body\": null}\n"
+
+  - id: trailing-slash
+    claim: A trailing / on the --openapi-server URL is dropped before the path is added.
+    run: curl -s --openapi library.yaml --operation getBook id=1 --openapi-server http://127.0.0.1:{{port2}}/v1/
+    expect:
+      exit: 0
+      stdout: "{\"method\": \"GET\", \"path\": \"/v1/books/1.json\", \"x-request-id\": null, \"cookie\": null, \"content-type\": null, \"body\": null}\n"
+
+  - id: query-header-cookie
+    claim: Each name=value goes where the description puts that parameter, percent-encoded in the query, a name given twice as an array (tag=net&tag=http), the header as X-Request-Id and the cookie in Cookie.
+    run: curl -s --openapi library.yaml --operation findBooks --openapi-server http://127.0.0.1:{{port2}}/v1 "author=Ann Lee" tag=net tag=http X-Request-Id=7 session=abc
+    expect:
+      exit: 0
+      stdout: "{\"method\": \"GET\", \"path\": \"/v1/books?author=Ann%20Lee&tag=net&tag=http\", \"x-request-id\": \"7\", \"cookie\": \"session=abc\", \"content-type\": null, \"body\": null}\n"
+
+  - id: json-body
+    claim: For an operation with a JSON request body, every name=value that names no parameter is a property of the body, written as its schema type, sent as a POST with Content-Type application/json.
+    run: curl -s --openapi library.yaml --operation addBook --openapi-server http://127.0.0.1:{{port2}}/v1 "title=Surly Servers" year=2026 inPrint=true
+    expect:
+      exit: 0
+      stdout: "{\"method\": \"POST\", \"path\": \"/v1/books\", \"x-request-id\": null, \"cookie\": null, \"content-type\": \"application/json\", \"body\": \"{\\\"title\\\":\\\"Surly Servers\\\",\\\"year\\\":2026,\\\"inPrint\\\":true}\"}\n"
+
+  - id: value-not-of-its-type
+    claim: A value that is not a literal of its property's type is sent as a JSON string, not refused; a string property keeps digits as a string.
+    run: curl -s --openapi library.yaml --operation addBook --openapi-server http://127.0.0.1:{{port2}}/v1 title=2026 year=soon
+    expect:
+      exit: 0
+      stdout: "{\"method\": \"POST\", \"path\": \"/v1/books\", \"x-request-id\": null, \"cookie\": null, \"content-type\": \"application/json\", \"body\": \"{\\\"title\\\":\\\"2026\\\",\\\"year\\\":\\\"soon\\\"}\"}\n"
+
+  - id: other-methods
+    claim: An operation under delete is sent with the DELETE method.
+    run: curl -s --openapi library.yaml --operation deleteBook --openapi-server http://127.0.0.1:{{port2}}/v1 id=3
+    expect:
+      exit: 0
+      stdout: "{\"method\": \"DELETE\", \"path\": \"/v1/books/3\", \"x-request-id\": null, \"cookie\": null, \"content-type\": null, \"body\": null}\n"
+
+  - id: relative-server
+    claim: The description's server URL /v1 is relative, so without --openapi-server curl cannot tell where to send it and exits 2, asking for the option.
+    run: curl -sS --openapi library.yaml --operation getBook id=1
+    expect:
+      exit: 2
+      stdout: ""
+      stderr-contains: "curl: openapi: server URL /v1 is relative; give --openapi-server <url>"
+
+  - id: missing-required
+    claim: A required parameter left out fails with exit 2, naming it, before anything is sent.
+    run: curl -sS --openapi library.yaml --operation findBooks --openapi-server http://127.0.0.1:{{port2}}/v1
+    expect:
+      exit: 2
+      stdout: ""
+      stderr-contains: "curl: openapi: operation findBooks needs parameter author"
+
+  - id: unknown-name
+    claim: A name=value that is neither a parameter nor, for an operation with no body, a body property fails with exit 2.
+    run: curl -sS --openapi library.yaml --operation deleteBook --openapi-server http://127.0.0.1:{{port2}}/v1 id=3 colour=red
+    expect:
+      exit: 2
+      stdout: ""
+      stderr-contains: "curl: openapi: operation deleteBook has no parameter or request body for colour"
+
+  - id: unknown-operation
+    claim: An operation id the description does not have fails with exit 2.
+    run: curl -sS --openapi library.yaml --operation nope --openapi-server http://127.0.0.1:{{port2}}/v1
+    expect:
+      exit: 2
+      stdout: ""
+      stderr-contains: "curl: openapi: no operation nope in the description"
+
+  - id: no-operation
+    claim: --openapi without --operation fails with exit 2.
+    run: curl -sS --openapi library.yaml --openapi-server http://127.0.0.1:{{port2}}/v1
+    expect:
+      exit: 2
+      stdout: ""
+      stderr-contains: "curl: openapi: --operation <id> names the operation to call"
+
+  - id: one-operation
+    claim: Exactly one --operation goes with each --openapi; two fail with exit 2.
+    run: curl -sS --openapi library.yaml --operation getBook --operation deleteBook id=1 --openapi-server http://127.0.0.1:{{port2}}/v1
+    expect:
+      exit: 2
+      stdout: ""
+      stderr-contains: "curl: openapi: one --operation per --openapi"
+
+  - id: not-in-a-config-file
+    claim: --openapi is for the command line only; a -K config file that holds it is refused with exit 2.
+    run: curl -sS -K openapi.cfg --operation getBook id=1
+    expect:
+      exit: 2
+      stdout: ""
+      stderr-contains: "config file option '--openapi' cannot be used in a config"
+
+  - id: surl-refuses-the-post
+    claim: surl has no API to add a book; it takes the POST as a write and refuses it with 401 Unauthorized, so with -f curl exits 22.
+    run: curl -sS -f --openapi library.yaml --operation addBook --openapi-server http://127.0.0.1:{{port}}/v1 "title=Surly Servers"
+    expect:
+      exit: 22
+      stdout: ""
+      stderr-contains: "The requested URL returned error: 401"
+
+  - id: curl-describes-the-feature
+    claim: curl --extended-help lists openapi as a feature with no URL scheme and its three options.
+    run: curl --extended-help
+    expect:
+      exit: 0
+      stdout-matches: '(?m)^openapi: Builds a request from an OpenAPI 3 description: .* Schemes: none\. Options: --openapi <value>, --operation <value>, --openapi-server <value>\.$'

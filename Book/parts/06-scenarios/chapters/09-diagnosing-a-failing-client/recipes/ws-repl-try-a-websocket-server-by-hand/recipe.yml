@@ -1,0 +1,105 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+schema: 1
+key: ws-repl-try-a-websocket-server-by-hand
+title: Trying a WebSocket Server by Hand
+protocols: [ws-repl]
+tier: scenarios
+surl-options: [-v, --log-file, --ws-echo, --max-message]
+curl-options: [-s, -S, -m, --ws-repl, --no-ws-repl, --ws-subprotocol]
+exit-codes: [0, 2, 8, 28]
+references: [surl-readme, curl-readme, rfc6455]
+
+# The lines a person would type at the console, kept in files so every case types the same.
+fixtures:
+  session.txt: "hello\n/binary abc\n/ping are you there\n/close\nnever sent\n"
+  slashes.txt: "//close is only text\n/shout is not a command\n"
+  no-close.txt: "one\ntwo\n"
+  long.txt: "short\nthis one is far too long\nnever sent\n"
+
+servers:
+  main:
+    command: surl -v --log-file surl.log --ws-echo ws://127.0.0.1:{{port}}/
+    ready: port
+  small:
+    command: surl -v --log-file small.log --ws-echo --max-message 10 ws://127.0.0.1:{{port2}}/
+    ready: port
+  files:
+    command: surl ws://127.0.0.1:{{port3}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: Each typed line goes to the echo server and its reply is shown one per line, text as it is and binary as hexadecimal; the ping's answer is not shown, /close ends the session, the line after it is never sent, and curl exits 0.
+    run: cat session.txt | curl -sS -m 10 --ws-repl ws://127.0.0.1:{{port}}/chat
+    expect:
+      exit: 0
+      stdout: "hello\n616263\n"
+
+  - id: ping-answered
+    claim: The ping did reach the server, which answered it with a pong carrying the same 13 bytes, as its log says.
+    run: cat session.txt | curl -sS -m 10 --ws-repl ws://127.0.0.1:{{port}}/chat && grep -a -o "Answered PING with PONG, 13 bytes" surl.log | tail -n 1
+    expect:
+      exit: 0
+      stdout: "hello\n616263\nAnswered PING with PONG, 13 bytes\n"
+
+  - id: close-1000
+    claim: /close sends a close frame with code 1000, normal closure, as the server's log records.
+    run: cat session.txt | curl -sS -m 10 --ws-repl ws://127.0.0.1:{{port}}/chat && grep -a -o "Client closed with 1000" surl.log | tail -n 1
+    expect:
+      exit: 0
+      stdout: "hello\n616263\nClient closed with 1000\n"
+
+  - id: slashes
+    claim: A line starting with // is sent as text without its first slash, and an unknown slash command is sent as it is typed.
+    run: cat slashes.txt | curl -sS -m 10 --ws-repl ws://127.0.0.1:{{port}}/chat
+    expect:
+      exit: 0
+      stdout: "/close is only text\n/shout is not a command\n"
+
+  - id: end-of-input
+    claim: The end of input closes the session as /close does, so a session with no /close still ends with exit 0.
+    run: cat no-close.txt | curl -sS -m 10 --ws-repl ws://127.0.0.1:{{port}}/chat
+    expect:
+      exit: 0
+      stdout: "one\ntwo\n"
+
+  - id: too-big
+    claim: A line past the server's --max-message of 10 bytes is not echoed; the server closes with 1009, curl answers the close and exits 0, and the lines after it are never sent.
+    run: 'cat long.txt | curl -sS -m 10 --ws-repl ws://127.0.0.1:{{port2}}/chat && grep -a -o "Closing with 1009: a client frame is past --max-message 10" small.log | tail -n 1'
+    expect:
+      exit: 0
+      stdout: "short\nClosing with 1009: a client frame is past --max-message 10\n"
+
+  - id: refused-upgrade
+    claim: Without --ws-echo the server looks /chat up as a file, finds none and answers 404, so curl refuses the session with exit 8.
+    run: cat session.txt | curl -sS -m 10 --ws-repl ws://127.0.0.1:{{port3}}/chat
+    expect:
+      exit: 8
+      stdout: ""
+      stderr-contains: 'Refused WebSocket upgrade: the server answered "HTTP/1.1 404 Not Found", not 101 Switching Protocols'
+
+  - id: no-subprotocol
+    claim: --ws-repl cannot be combined with --ws-subprotocol, and curl says so with exit 2 before it connects.
+    run: cat session.txt | curl -sS -m 10 --ws-repl --ws-subprotocol chat ws://127.0.0.1:{{port}}/chat
+    expect:
+      exit: 2
+      stdout: ""
+      stderr-contains: "--ws-repl and --ws-subprotocol cannot be used together"
+
+  - id: no-ws-repl
+    claim: --no-ws-repl later on the line turns the session off; curl's own WebSocket transfer runs instead, sends none of the typed lines, and waits until -m stops it with exit 28.
+    run: cat session.txt | curl -sS -m 3 --ws-repl --no-ws-repl ws://127.0.0.1:{{port}}/chat
+    expect:
+      exit: 28
+      stdout: ""
+      stderr-contains: "Operation timed out"
+
+  # Added by the reviewer (2026-12-11): the Discussion says binary echoes are lowercase hexadecimal, and 616263 has no letters to show it.
+  - id: hex-lowercase
+    claim: A binary echo whose bytes include letters in hexadecimal is printed in lowercase; JZ comes back as 4a5a.
+    run: printf '/binary JZ\n/close\n' | curl -sS -m 10 --ws-repl ws://127.0.0.1:{{port}}/chat
+    expect:
+      exit: 0
+      stdout: "4a5a\n"

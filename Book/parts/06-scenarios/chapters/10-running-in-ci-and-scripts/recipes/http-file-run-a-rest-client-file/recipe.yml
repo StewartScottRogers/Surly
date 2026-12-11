@@ -1,0 +1,136 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+schema: 1
+key: http-file-run-a-rest-client-file
+title: Running a .http File from the Command Line
+protocols: [http-file]
+tier: scenarios
+surl-options: [--directory, --allow-uploads, --user, --allow-plaintext-auth]
+curl-options: [--http-file, --http-env, -s, -S, -f, --fail-early, -K]
+exit-codes: [0, 2, 22]
+references: [vs-http-files, vscode-restclient, curl-adr-1073, curl-manual, surl-readme, rfc6750]
+
+fixtures:
+  api/ci/orders.json: "[{\"id\":1},{\"id\":2}]\n"
+  api/demo/orders.json: "[{\"id\":1}]\n"
+  requests.http: |
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # The API checks the team keeps beside its code. The host and tenant come from the
+    # environment chosen with --http-env; the port and the token from the process environment.
+    @baseUrl = http://{{host}}:{{$processEnv SURL_PORT}}/{{tenant}}
+    @auth = Bearer {{$processEnv API_TOKEN}}
+
+    ### List the orders
+    GET {{baseUrl}}/orders.json
+    Authorization: {{auth}}
+
+    ### Leave a note
+    PUT {{baseUrl}}/note.txt
+    Authorization: {{auth}}
+    Content-Type: text/plain
+
+    written by CI
+
+    ### Read the note back
+    GET {{baseUrl}}/note.txt
+    Authorization: {{auth}}
+  http-client.env.json: |
+    {
+      "$shared": { "host": "127.0.0.1" },
+      "dev": { "tenant": "demo" },
+      "ci": { "tenant": "ci" }
+    }
+  request-id.http: |
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    GET http://127.0.0.1:{{$processEnv SURL_PORT}}/ci/orders.json
+    X-Request-Id: {{$guid}}
+  request-chain.http: |
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    @base = http://127.0.0.1:{{$processEnv SURL_PORT}}/ci
+    # @name orders
+    GET {{base}}/orders.json
+
+    ###
+    GET {{base}}/{{orders.response.body.$[0].id}}.json
+  suite.conf: |
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    http-file = requests.http
+
+# One server: a folder per tenant, uploads allowed, and one bearer token.
+servers:
+  api:
+    command: surl --directory api --allow-uploads --user :t0ken-123 --allow-plaintext-auth http://127.0.0.1:{{port}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: With the ci environment, the port and the token, curl runs the file's three requests in order, the PUT's note is read back by the last GET, and curl exits 0.
+    run: env SURL_PORT={{port}} API_TOKEN=t0ken-123 curl -sS --http-file requests.http --http-env ci
+    expect:
+      exit: 0
+      stdout: "[{\"id\":1},{\"id\":2}]\nwritten by CI"
+
+  - id: another-environment
+    claim: The same file with --http-env dev takes the dev environment's tenant, so every request goes to the demo folder instead.
+    run: env SURL_PORT={{port}} API_TOKEN=t0ken-123 curl -sS --http-file requests.http --http-env dev
+    expect:
+      exit: 0
+      stdout: "[{\"id\":1}]\nwritten by CI"
+
+  - id: no-environment
+    claim: Without --http-env no environment is read, so a variable only an environment defines stops curl before it sends anything, exit 2, naming the variable.
+    run: env SURL_PORT={{port}} API_TOKEN=t0ken-123 curl -sS --http-file requests.http
+    expect:
+      exit: 2
+      stdout: ""
+      stderr-contains: "curl: http-file: variable 'host' is not defined"
+
+  - id: unknown-environment
+    claim: An environment the file http-client.env.json does not hold stops curl before it sends anything, exit 2.
+    run: env SURL_PORT={{port}} API_TOKEN=t0ken-123 curl -sS --http-file requests.http --http-env prod
+    expect:
+      exit: 2
+      stdout: ""
+      stderr-contains: "curl: http-file: environment 'prod' is not in http-client.env.json"
+
+  - id: fail-reaches-first-only
+    claim: With a wrong token, -f given before --http-file fails the first request only; the other two print the server's 401 body, and curl exits 0, the last request's result.
+    run: env SURL_PORT={{port}} API_TOKEN=wrong-token curl -sS -f --http-file requests.http --http-env ci
+    expect:
+      exit: 0
+      stdout: "401 Unauthorized\n401 Unauthorized\n"
+      stderr-contains: "curl: (22) The requested URL returned error: 401"
+
+  - id: fail-early
+    claim: Adding --fail-early stops at the first request's failure, so the wrong token ends the run with exit 22 and nothing on standard output.
+    run: env SURL_PORT={{port}} API_TOKEN=wrong-token curl -sS -f --fail-early --http-file requests.http --http-env ci
+    expect:
+      exit: 22
+      stdout: ""
+      stderr-contains: "curl: (22) The requested URL returned error: 401"
+
+  - id: not-in-a-config-file
+    claim: A -K config file refuses http-file, exit 2, so the .http file is named on the command line.
+    run: curl -K suite.conf
+    expect:
+      exit: 2
+      stdout: ""
+      stderr-contains: "config file option 'http-file' cannot be used"
+
+  - id: generated-value
+    claim: A generated value such as {{$guid}} is not supported, so curl names it as undefined and exits 2 before it sends anything.
+    run: env SURL_PORT={{port}} curl -sS --http-file request-id.http
+    expect:
+      exit: 2
+      stdout: ""
+      stderr-contains: "curl: http-file: variable '$guid' is not defined"
+
+  # Added by the reviewer: the Discussion's claim about request variables had no case.
+  - id: request-variable
+    claim: A request variable such as {{orders.response.body.$[0].id}}, which would carry one response into a later request, is not supported, so curl names it as undefined and exits 2 before it sends anything.
+    run: env SURL_PORT={{port}} curl -sS --http-file request-chain.http
+    expect:
+      exit: 2
+      stdout: ""
+      stderr-contains: "curl: http-file: variable 'orders.response.body.$[0].id' is not defined"

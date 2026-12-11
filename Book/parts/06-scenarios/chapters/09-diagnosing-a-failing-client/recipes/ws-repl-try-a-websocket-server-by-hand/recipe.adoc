@@ -1,0 +1,53 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[ws-repl-try-a-websocket-server-by-hand]]
+=== Trying a WebSocket Server by Hand
+
+==== Problem
+
+You want to try a WebSocket server by hand: type messages, send a ping, and see each reply, before you trust a client to do it.
+
+==== Solution
+
+Serve WebSocket with `surl --ws-echo`, and start `curl --ws-repl` against it; each line you type is a message, and each reply is printed on a line of its own. The lines are in a file here so the session can be checked; at the console, leave out `cat session.txt |` and type them:
+
+include::.generated/solution.adoc[]
+
+Stop `surl` with kbd:[Ctrl+C].
+
+==== Discussion
+
+WebSocket (<<rfc6455>>) turns one Hypertext Transfer Protocol (HTTP) request into a connection that carries messages both ways. `surl ws://127.0.0.1:8080/` accepts the upgrade, and `--ws-echo` makes it an echo server: it looks no path up and sends every whole message straight back, until the client closes (<<surl-readme>>).
+
+An echo is a server whose answer you can predict, which is the point when the thing under suspicion is the client.
+
+`--ws-repl` turns `curl` into a read-evaluate-print loop for WebSocket: it makes the upgrade request itself, then reads standard input a line at a time and sends each line as one text message (<<curl-readme>>). What the server sends comes back on standard output, one message per line: a text message as it is, a binary one as lowercase hexadecimal.
+
+A line that starts with a slash is a command. `/binary abc` sends the bytes of `abc` as a binary message, which is why the echo reads `616263`. `/ping are you there` sends a ping with that text. Pings, pongs and closes are never shown, so the session prints nothing for it.
+
+The server{apos}s log shows it: `-v` logs every exchange event, `--log-file` writes them to `surl.log`, and there the ping is answered with a pong of the same 13 bytes. `/close` sends a close frame with code 1000, normal closure, and nothing typed after it is sent.
+
+To send text that starts with a slash, double it: `//close is only text` goes out as `/close is only text`. A slash word `curl` does not know is sent as typed, so a typing mistake reaches the server rather than vanishing.
+
+The end of input closes the session as `/close` does, so kbd:[Ctrl+Z] then kbd:[Enter] on Windows, or kbd:[Ctrl+D] elsewhere, is a clean way out. A session that closes, from either side, exits `0`.
+
+That holds when the server is the one to close: started with `--max-message 10`, it refuses a longer message with a close frame, code 1009, message too big, and `curl` answers it and stops. Nothing on standard output says why the echo stopped; the server{apos}s log does, and so does the missing echo of the long line.
+
+Two failures stop the session before it starts. Without `--ws-echo` the server serves files, looks `/chat` up, finds nothing and answers `404`; `curl` refuses anything but `101 Switching Protocols` and exits `8`, with the server{apos}s answer in its message (`-S` shows it in spite of `-s`).
+
+`--ws-repl` speaks only plain WebSocket, so it cannot be combined with `--ws-subprotocol`, and `curl` exits `2` without connecting. The `-m 10` here is a guard for the checked runs; a session typed by hand wants none.
+
+`--no-ws-repl` undoes `--ws-repl` given earlier on the line, as a `--no-` option does for any switch. `curl` then makes its own WebSocket transfer, which sends nothing typed and only writes what the server sends; an echo server sends nothing unprompted, so it waits until `-m` stops it with exit `28`.
+
+When the messages are known in advance and a test, not a person, is the client, this recipe is the wrong one: use `curl` without `--ws-repl` or `Curl.Api`, as the See Also recipes do.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<ws-test-a-chat-round-trip>> for the same echo checked from a test in C#.
+* <<ws-list-a-folder-over-websocket>> for a WebSocket server that answers with files.
+* <<telnet-hold-a-line-session>> for a line session over Telnet.
+* <<surl-readme>>, <<curl-readme>>, <<rfc6455>>.

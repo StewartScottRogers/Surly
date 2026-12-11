@@ -1,0 +1,61 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[npipe-fetch-over-a-named-pipe]]
+=== Fetching over a Windows Named Pipe
+
+==== Problem
+
+Your Windows service answers Hypertext Transfer Protocol (HTTP) on a named pipe, not a port, and you want `curl` to reach it with `--npipe`, the way `--unix-socket` reaches a socket file.
+
+==== Solution
+
+Give `curl --npipe` the pipe's full name, `\\.\pipe\` and then the name, and an ordinary `http://` URL. `surl` has no named-pipe listener, so a short PowerShell relay plays the service here: it creates the pipe and carries each connection to `surl`{apos}s Transmission Control Protocol (TCP) port.
+
+[source,powershell]
+----
+include::pipe-relay.ps1[]
+----
+
+The script below starts the relay, waits until the pipe exists, runs `curl --npipe` with the arguments it is given, and stops the relay afterwards. It needs Windows, a POSIX shell (Git Bash) and PowerShell 7 (`pwsh`):
+
+[source,sh]
+----
+include::through-a-pipe.sh[]
+----
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`--npipe` takes the name of a Windows named pipe as Windows writes it: two backslashes, the server (`.` for this machine), `pipe`, and the pipe{apos}s own name (<<ms-named-pipes>>). Every connection of the transfer opens that pipe instead of a TCP connection, and the bytes go through it unchanged (<<curl-adr-1021>>).
+
+It is the Windows counterpart of `--unix-socket`, which does the same with a socket file (<<http-listen-on-a-unix-socket>>); a service on a socket file, or on Linux or macOS, wants that recipe instead, and a service on a TCP port needs no `--npipe` at all, only its port in the URL. Upstream curl has no such option; this is one of the features the Curl port adds.
+
+The URL still says what to ask for, but not where to connect. Its host and port are never looked up or connected to: they only go into the request, so `+http://files.example:1/hello.txt+` is answered `200` like any other name. Whoever answers on the pipe decides what those names mean.
+
+`-s` keeps `curl` quiet, `-S` still shows an error, `-o` sends the body to nowhere, and `-w` prints the status code.
+
+`surl` 0.1.18 listens on TCP ports and Unix socket files, never on a named pipe (<<surl-readme>>), so the pipe in this recipe belongs to `pipe-relay.ps1`, which relays it to a `surl` on a local port; `--directory site` has that `surl` serve the files under `site`.
+
+A real service that creates its own pipe needs no relay: `curl --npipe` with that service{apos}s pipe name is the whole recipe.
+
+The script, not the command line, writes the `\\.\pipe\` part, because no one way of quoting those backslashes survives Command Prompt, Git Bash and PowerShell alike.
+
+A pipe name that nothing has created is a connection that failed: `curl` exits `7`, `Failed to connect to the named pipe`, with the pipe{apos}s name.
+
+A bare name such as `surly-1234`, without the `\\.\pipe\` prefix, is refused as a bad command line, exit `2`, before anything is opened; so is the same name written with forward slashes, `//./pipe/surly-1234`.
+
+`--npipe` and `--unix-socket` each say what the transfer runs over, so the two together are refused as a bad command line too, exit `2`.
+
+An `https://` URL runs its Transport Layer Security (TLS) handshake over the pipe itself (<<curl-adr-1055>>). The relay here leads to a plain-HTTP `surl`, so the handshake fails and `curl` exits `35`.
+
+Every case in this recipe runs on Windows only; named pipes are a Windows facility, and what `--npipe` does elsewhere is not proved here.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<http-listen-on-a-unix-socket>> for the same idea with a Unix socket file, which `surl` serves itself.
+* <<ms-named-pipes>>, <<curl-adr-1021>>, <<curl-adr-1055>>.

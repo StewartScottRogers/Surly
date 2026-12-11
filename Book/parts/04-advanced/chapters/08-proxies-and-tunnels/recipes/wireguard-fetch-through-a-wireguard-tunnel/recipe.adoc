@@ -1,0 +1,72 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[wireguard-fetch-through-a-wireguard-tunnel]]
+=== Fetching through a WireGuard Tunnel without Admin Rights
+
+==== Problem
+
+The service you need is reachable only over your team's WireGuard network, and you want `curl` to fetch through it with the wg-quick file the team gave you, without installing WireGuard or being an administrator.
+
+==== Solution
+
+Give `curl --wireguard` the wg-quick file the team handed you, `wg0.conf`, and an ordinary URL with the service's address on the team network. `surl` has no WireGuard listener and this machine is on no WireGuard network, so a short Python program plays the team's side of the tunnel: it answers the WireGuard handshake on a User Datagram Protocol (UDP) port and hands each Transmission Control Protocol (TCP) connection that comes through the tunnel to `surl`{apos}s TCP port. It uses Python's standard library alone:
+
+[source,python]
+----
+include::wg-peer.py[]
+----
+
+The script below points the file's `Endpoint` at the port the peer listens on, starts the peer with its own file, `peer.conf`, waits until it listens, runs `curl` with the arguments it is given, and stops the peer afterwards. It needs a Portable Operating System Interface (POSIX) shell and Python 3:
+
+[source,sh]
+----
+include::through-the-tunnel.sh[]
+----
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+WireGuard is a tunnel of encrypted UDP datagrams between peers, each named by a public key (<<wireguard-paper>>). The usual way onto a WireGuard network is `wg-quick`, which reads a file like `wg0.conf` and makes a network interface from it, and that takes an administrator (<<wg-quick-man>>). `--wireguard` reads the same file and keeps the whole tunnel inside `curl`: its own handshake, its own UDP socket and its own small TCP and Internet Protocol (TCP/IP) stack, for this one transfer and no other program (<<curl-adr-1159>>).
+
+Nothing is installed and no interface appears. `--extended-help` lists the features this `curl` adds, one line each, and the line for `wireguard` says so: no system interface, no administrator rights, and no URL scheme of its own.
+
+The file has two sections. `[Interface]` is you: `PrivateKey` is your key, and `Address` is your address on the team network, the source of every packet.
+
+`[Peer]` is the team's side: `PublicKey` is its key, `Endpoint` is the UDP address `curl` sends the tunnel to, and `AllowedIPs` is the part of the team network that peer carries. A key in a real file is a secret; the ones here are made for this recipe and guard nothing.
+
+`curl` picks the peer by the URL's address, as WireGuard's cryptokey routing does (<<wireguard-paper>>). Every address inside `10.8.0.0/24` goes to this peer, and the peer decides where it leads.
+
+The peer in this recipe hands every connection, whatever its address and port, to the same `surl`, so `+http://10.8.0.77:1/hello.txt+` is answered `200` too. A real team network has a real host at each address.
+
+An address no peer carries is refused with exit `7` before a packet is sent, and the message says no `AllowedIPs` cover it. That holds even for `127.0.0.1`, where `surl` is listening: with `--wireguard` every connection goes through the tunnel or nowhere.
+
+Names follow the same rule. `curl` never asks the system{apos}s resolver, whose question would leave outside the tunnel, so with this file even `localhost` cannot be resolved: exit `6`, `Could not resolve host`.
+
+Curl{apos}s design has names asked of the Domain Name System (DNS) servers on the file{apos}s `DNS` line, through the tunnel (<<curl-adr-1161>>); this file has no `DNS` line and the peer here plays no DNS server, so this recipe does not prove that part and uses addresses.
+
+WireGuard says nothing to a stranger. A peer whose key is not the one in your file, or that does not know your key, drops the handshake without an answer (<<wireguard-paper>>). `curl` keeps waiting for an answer, so `--connect-timeout 3` is what ends the wait here, with exit `28`. A timeout through a tunnel that should work is the first sign that the keys do not match.
+
+When nothing listens on the `Endpoint` at all, Windows reports the closed UDP port at once and `curl` exits `7`, `through the WireGuard tunnel`. That case runs only on Windows: elsewhere the report may not come back, and `curl` then waits as it does for a stranger.
+
+An `https://` URL runs its Transport Layer Security (TLS) handshake over the tunnel's TCP connection, so the service is encrypted twice. The service behind this peer is a `surl` speaking plain Hypertext Transfer Protocol (HTTP), so the handshake fails with exit `35`.
+
+A file that cannot be read is a bad command line, exit `2`, before anything is sent. So is a file with a bad value: the message names the file and the line, as with the public key cut short in `cut-short.conf` (<<curl-adr-1117>>).
+
+`--wireguard` supplies the connection a transfer runs over, as `--vm-socket` and `--unix-socket` do, so it is refused with either of them, exit `2`.
+
+`-s` keeps `curl` quiet, `-S` still shows an error, `-o` sends the body to nowhere and `-w` prints the status code. `--directory site` has `surl` serve the files under `site` (<<surl-readme>>).
+
+If WireGuard is already up on the machine, as an interface `wg-quick` made, this is the wrong recipe: `curl` with no option reaches the team's addresses through the system's routes. A network reached through a proxy rather than a tunnel wants <<socks5-relay-through-a-socks-proxy>> or <<https-tunnel-through-a-proxy>>.
+
+Upstream curl has no `--wireguard`; it is one of the features the Curl port adds (<<curl-adr-1159>>).
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<socks5-relay-through-a-socks-proxy>> for a proxy instead of a tunnel.
+* <<vm-socket-fetch-between-a-virtual-machine-and-its-host>> for another connection `curl` makes itself.
+* <<wireguard-paper>>, <<wg-quick-man>>, <<curl-adr-1159>>, <<curl-adr-1161>>.

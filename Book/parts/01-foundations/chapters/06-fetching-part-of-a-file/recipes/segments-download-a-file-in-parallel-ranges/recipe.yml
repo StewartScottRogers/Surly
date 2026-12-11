@@ -1,0 +1,159 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+schema: 1
+key: segments-download-a-file-in-parallel-ranges
+title: Downloading One Large File in Parallel Ranges
+protocols: [segments]
+tier: foundations
+surl-options: [--directory]
+curl-options: [--segments, -o, -s, -w, -r, -f, --compressed]
+exit-codes: [0, 2, 22]
+references: [surl-readme, curl-manual, rfc9110]
+
+# records.txt is 300 bytes: thirty lines of ten bytes each, so four segments are 75 bytes each.
+fixtures:
+  site/records.txt: |
+    record 00
+    record 01
+    record 02
+    record 03
+    record 04
+    record 05
+    record 06
+    record 07
+    record 08
+    record 09
+    record 10
+    record 11
+    record 12
+    record 13
+    record 14
+    record 15
+    record 16
+    record 17
+    record 18
+    record 19
+    record 20
+    record 21
+    record 22
+    record 23
+    record 24
+    record 25
+    record 26
+    record 27
+    record 28
+    record 29
+
+servers:
+  main:
+    command: surl --directory site http://127.0.0.1:{{port}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: --segments 4 downloads the file as four byte ranges and writes them joined in order, byte for byte the file surl serves.
+    run: curl --segments 4 -o copy.txt http://127.0.0.1:{{port}}/records.txt
+    expect:
+      exit: 0
+      files:
+        copy.txt: |
+          record 00
+          record 01
+          record 02
+          record 03
+          record 04
+          record 05
+          record 06
+          record 07
+          record 08
+          record 09
+          record 10
+          record 11
+          record 12
+          record 13
+          record 14
+          record 15
+          record 16
+          record 17
+          record 18
+          record 19
+          record 20
+          record 21
+          record 22
+          record 23
+          record 24
+          record 25
+          record 26
+          record 27
+          record 28
+          record 29
+
+  - id: strong-etag
+    claim: surl answers a range of the file with a strong entity tag, a quoted ETag with no W/ in front.
+    run: curl -s -o {{null}} -r 0-0 -w "%{http_code} %header{etag}\n" http://127.0.0.1:{{port}}/records.txt
+    expect:
+      exit: 0
+      stdout-matches: '^206 "[^"]+"\n$'
+
+  - id: first-segment
+    claim: The status and headers curl reports are those of the first segment, 206 with Content-Range bytes 0-74/300, a quarter of the file, while the size downloaded is the whole 300 bytes.
+    run: curl -s -o {{null}} --segments 4 -w "%{http_code} %header{content-range} %{size_download}\n" http://127.0.0.1:{{port}}/records.txt
+    expect:
+      exit: 0
+      stdout: "206 bytes 0-74/300 300\n"
+
+  - id: uneven-split
+    claim: When the length does not divide evenly the earlier segments are one byte longer, so 64 segments of 300 bytes start with a 5-byte segment, bytes 0-4.
+    run: curl -s -o {{null}} --segments 64 -w "%{http_code} %header{content-range} %{size_download}\n" http://127.0.0.1:{{port}}/records.txt
+    expect:
+      exit: 0
+      stdout: "206 bytes 0-4/300 300\n"
+
+  - id: one-segment
+    claim: --segments 1 is an ordinary download, one request answered 200.
+    run: curl -s -o {{null}} --segments 1 -w "%{http_code} %{size_download}\n" http://127.0.0.1:{{port}}/records.txt
+    expect:
+      exit: 0
+      stdout: "200 300\n"
+
+  - id: with-a-range
+    claim: With -r the request is a range of the user's own, so --segments leaves it alone and curl fetches that range as one request.
+    run: curl -s --segments 4 -r 0-9 -w "%{http_code}\n" http://127.0.0.1:{{port}}/records.txt
+    expect:
+      exit: 0
+      stdout: "record 00\n206\n"
+
+  - id: with-compressed
+    claim: With --compressed the transfer is not split either, and the whole file comes back as one 200.
+    run: curl -s -o {{null}} --segments 4 --compressed -w "%{http_code} %{size_download}\n" http://127.0.0.1:{{port}}/records.txt
+    expect:
+      exit: 0
+      stdout: "200 300\n"
+
+  - id: missing-file
+    claim: A file surl does not have is answered 404 with --segments as without it, and curl exits 0.
+    run: curl -s -o {{null}} --segments 4 -w "%{http_code}\n" http://127.0.0.1:{{port}}/missing.txt
+    expect:
+      exit: 0
+      stdout: "404\n"
+
+  - id: missing-file-fail
+    claim: With -f that 404 makes curl exit 22, as for any download.
+    run: curl -s -f --segments 4 http://127.0.0.1:{{port}}/missing.txt
+    expect:
+      exit: 22
+
+  - id: zero-segments
+    claim: A count of 0 is refused with exit 2 and the message that the count is a whole number from 1 to 64.
+    run: curl --segments 0 http://127.0.0.1:{{port}}/records.txt
+    expect:
+      exit: 2
+      stderr-contains: "--segments expects a whole number from 1 to 64"
+
+  - id: too-many-segments
+    claim: A count above 64 is refused the same way.
+    run: curl --segments 65 http://127.0.0.1:{{port}}/records.txt
+    expect:
+      exit: 2
+      stderr-contains: "--segments expects a whole number from 1 to 64"

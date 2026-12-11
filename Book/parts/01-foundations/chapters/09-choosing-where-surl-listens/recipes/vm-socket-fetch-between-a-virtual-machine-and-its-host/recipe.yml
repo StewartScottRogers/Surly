@@ -1,0 +1,197 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+# surl 0.1.18 listens on TCP (or a Unix socket) only, never on a vsock or Hyper-V socket, and the
+# book's test machines run no virtual machine. So the guest's service is played by
+# hv-relay.ps1, a fixture that listens on a Hyper-V socket in the loopback partition
+# (HV_GUID_LOOPBACK, which curl's --vm-socket names "loopback") and relays each connection to
+# surl's TCP port. through-a-vm-socket.sh starts the relay, waits until it listens, and runs
+# curl --vm-socket. The service GUID is built from {{port}} in the vsock template
+# <port in hex>-facb-11e6-bd58-64006a7986d3, so two runs never share one.
+# The cases that open a socket are Windows-only: Hyper-V sockets are a Windows facility, and
+# vsock between a Linux guest and its host is not proved here (no virtual machine to run it in).
+# The refusals of a bad value are made before any socket is opened, so they run everywhere.
+schema: 1
+key: vm-socket-fetch-between-a-virtual-machine-and-its-host
+title: Fetching between a Virtual Machine and Its Host
+protocols: [vm-socket]
+tier: foundations
+surl-options: [--directory]
+curl-options: [--vm-socket, --unix-socket, -s, -S, -o, -w]
+exit-codes: [0, 2, 7, 35]
+references: [curl-adr-1109, hyperv-sockets, vsock-man, surl-readme]
+
+fixtures:
+  site/hello.txt: "hello from the guest\n"
+  hv-relay.ps1: |
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # Listens on a Hyper-V socket in this machine's loopback partition, under the given service
+    # GUID, and relays each connection to a TCP port on 127.0.0.1, one at a time, until it is
+    # stopped. It plays the service inside the virtual machine.
+    # Usage: pwsh -NoProfile -File hv-relay.ps1 <service GUID> <port>
+    param([string]$Service, [int]$Port)
+    $ErrorActionPreference = 'Stop'
+
+    # .NET knows no Hyper-V socket address, so this one writes SOCKADDR_HV itself: the family
+    # (34, AF_HYPERV), two reserved bytes, the VM ID and the service ID.
+    Add-Type -TypeDefinition @'
+    using System;
+    using System.Net;
+    using System.Net.Sockets;
+
+    public sealed class HyperVSocketEndPoint : EndPoint
+    {
+        public const AddressFamily HyperV = (AddressFamily)34;
+        public const ProtocolType Raw = (ProtocolType)1;
+        public static readonly Guid Loopback = new Guid("e0e16197-dd56-4a10-9195-5ee7a155a838");
+
+        public HyperVSocketEndPoint(Guid vmId, Guid serviceId)
+        {
+            VmId = vmId;
+            ServiceId = serviceId;
+        }
+
+        public Guid VmId { get; }
+        public Guid ServiceId { get; }
+        public override AddressFamily AddressFamily => HyperV;
+
+        public override SocketAddress Serialize()
+        {
+            var address = new SocketAddress(HyperV, 36);
+            byte[] vmBytes = VmId.ToByteArray();
+            byte[] serviceBytes = ServiceId.ToByteArray();
+            for (int index = 0; index < 16; index++)
+            {
+                address[4 + index] = vmBytes[index];
+                address[20 + index] = serviceBytes[index];
+            }
+            return address;
+        }
+
+        public override EndPoint Create(SocketAddress address) => this;
+    }
+    '@
+
+    $listener = [Net.Sockets.Socket]::new([HyperVSocketEndPoint]::HyperV, 'Stream', [HyperVSocketEndPoint]::Raw)
+    $listener.Bind([HyperVSocketEndPoint]::new([HyperVSocketEndPoint]::Loopback, [Guid]$Service))
+    $listener.Listen(4)
+    # The socket listens from here on: say so, for the script that waits on this line.
+    [Console]::Out.WriteLine("Relaying Hyper-V socket loopback:$Service to 127.0.0.1:$Port")
+    [Console]::Out.Flush()
+
+    while ($true) {
+        $guest = $listener.Accept()
+        $tcp = [Net.Sockets.TcpClient]::new('127.0.0.1', $Port)
+        $toServer = [Net.Sockets.NetworkStream]::new($guest, $true).CopyToAsync($tcp.GetStream())
+        $toClient = $tcp.GetStream().CopyToAsync([Net.Sockets.NetworkStream]::new($guest, $false))
+        $finished = [Threading.Tasks.Task]::WaitAny([Threading.Tasks.Task[]]@($toServer, $toClient))
+        # The server finished first: send the rest of its answer, then end the guest's side.
+        if ($finished -eq 1) { try { $toClient.Wait(); $guest.Shutdown('Send') } catch { } }
+        $tcp.Dispose()
+        $guest.Dispose()
+    }
+  through-a-vm-socket.sh: |
+    #!/bin/sh
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # Starts hv-relay.ps1 on the Hyper-V socket loopback:<service>, relaying to the server on
+    # <port>, waits until it listens, runs curl --vm-socket loopback:<service> with the rest of
+    # the arguments, then stops the relay. The service GUID is <port> in the vsock template,
+    # <port in hex>-facb-11e6-bd58-64006a7986d3. A relay of none starts no relay.
+    # Exits with curl's exit code.
+    # Usage: sh through-a-vm-socket.sh <port> relay|none [<curl argument>...]
+    port=$1; mode=$2; shift 2
+    service=$(printf '%08x' "$port")-facb-11e6-bd58-64006a7986d3
+    relay=
+    if [ "$mode" = relay ]; then
+      pwsh -NoProfile -File hv-relay.ps1 "$service" "$port" > relay.out 2>&1 &
+      relay=$!
+
+      # The relay writes "Relaying" once it listens. If it exits first, show why and fail.
+      tries=0
+      until grep -q '^Relaying ' relay.out 2>/dev/null; do
+        if ! kill -0 "$relay" 2>/dev/null; then cat relay.out >&2; exit 1; fi
+        tries=$((tries + 1))
+        if [ "$tries" -ge 300 ]; then echo "the relay wrote no Relaying line" >&2; exit 1; fi
+        sleep 0.1
+      done
+      cat relay.out
+    fi
+
+    curl --vm-socket "loopback:$service" "$@"
+    status=$?
+    if [ -n "$relay" ]; then
+      kill "$relay" 2>/dev/null
+      wait "$relay"
+    fi
+    exit "$status"
+
+servers:
+  main:
+    command: surl --directory site http://127.0.0.1:{{port}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    platforms: [windows]
+    claim: curl --vm-socket fetches a file through a Hyper-V socket, which carries the request to the service behind it and its answer back.
+    run: sh through-a-vm-socket.sh {{port}} relay -sS http://localhost/hello.txt
+    timeout: 60
+    expect:
+      exit: 0
+      stdout-matches: '^Relaying Hyper-V socket loopback:[0-9a-f]{8}-facb-11e6-bd58-64006a7986d3 to 127\.0\.0\.1:\d+\nhello from the guest\n$'
+
+  - id: host-and-port-are-only-names
+    platforms: [windows]
+    claim: Through the socket the URL's host and port are never looked up or connected to; they only name the server in the request, so a host that does not exist, on port 1, is answered 200.
+    run: sh through-a-vm-socket.sh {{port}} relay -s -o {{null}} -w "%{http_code}\n" http://guest.example:1/hello.txt
+    timeout: 60
+    expect:
+      exit: 0
+      stdout-matches: '\n200\n$'
+
+  - id: nothing-listening
+    platforms: [windows]
+    claim: A Hyper-V service that nothing listens on is a connection that failed, exit 7, with a message that writes loopback out as its VM ID.
+    run: sh through-a-vm-socket.sh {{port}} none -sS http://localhost/hello.txt
+    timeout: 60
+    expect:
+      exit: 7
+      stderr-contains: 'curl: (7) Failed to connect to the Hyper-V socket e0e16197-dd56-4a10-9195-5ee7a155a838:'
+
+  - id: no-vsock-on-windows
+    platforms: [windows]
+    claim: A context id and port name a vsock, and host is context id 2; Windows gives a program no vsock, so the connection fails with exit 7.
+    run: curl -sS --vm-socket host:{{port}} http://localhost/hello.txt
+    expect:
+      exit: 7
+      stderr-contains: 'curl: (7) Failed to connect to the vsock 2:'
+
+  - id: not-an-address
+    claim: A value that is neither a context id and port nor a VM and service GUID is refused as a bad command line, exit 2, before anything is connected.
+    run: curl -sS --vm-socket guest http://localhost/hello.txt
+    expect:
+      exit: 2
+      stderr-contains: "curl: --vm-socket needs a vsock CID:port or a Hyper-V VM:service GUID pair, not 'guest'"
+
+  - id: no-wildcard
+    claim: The all-zero GUID, the wildcard only a listener takes, is refused as a bad command line, exit 2.
+    run: curl -sS --vm-socket 00000000-0000-0000-0000-000000000000:00000050-facb-11e6-bd58-64006a7986d3 http://localhost/hello.txt
+    expect:
+      exit: 2
+      stderr-contains: "curl: --vm-socket needs a vsock CID:port or a Hyper-V VM:service GUID pair, not '00000000-"
+
+  - id: not-with-unix-socket
+    claim: --vm-socket and --unix-socket each say what the transfer runs over, so the two together are refused as a bad command line, exit 2.
+    run: curl -sS --vm-socket host:{{port}} --unix-socket surl.sock http://localhost/hello.txt
+    expect:
+      exit: 2
+      stderr-contains: 'curl: the options --vm-socket and --unix-socket each supply the connection a transfer runs over; give only one of them'
+
+  - id: tls-runs-over-the-socket
+    platforms: [windows]
+    claim: An https URL runs its Transport Layer Security handshake over the socket itself; the service behind this socket speaks plain HTTP, so the handshake fails with exit 35.
+    run: sh through-a-vm-socket.sh {{port}} relay -sS https://localhost/hello.txt
+    timeout: 60
+    expect:
+      exit: 35
+      stderr-contains: 'curl: (35) '

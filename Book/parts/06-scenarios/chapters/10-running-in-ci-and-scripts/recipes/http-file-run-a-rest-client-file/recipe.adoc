@@ -1,0 +1,75 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[http-file-run-a-rest-client-file]]
+=== Running a .http File from the Command Line
+
+==== Problem
+
+Your team keeps its application programming interface (API) requests in a .http file that Visual Studio and VS Code run, and you want a continuous integration (CI) job to run the same file, with a named environment, against a test server.
+
+==== Solution
+
+Name the file with `--http-file` and the environment with `--http-env`, and give the port and the token in the process environment. The file holds three requests:
+
+[source]
+----
+include::requests.http[]
+----
+
+The environments are in `http-client.env.json` beside it:
+
+[source,json]
+----
+include::http-client.env.json[]
+----
+
+Run it against the server:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`--http-file` reads a .http file in the format Visual Studio (<<vs-http-files>>) and the VS Code REST Client (<<vscode-restclient>>) share, and turns each request into a transfer of its own, as if the requests were written on one command line joined by `--next` (<<curl-adr-1073>>).
+
+Requests are separated by lines that start with `###`, and the rest of such a line is a comment. Each request is its method and URL, then its headers, then a blank line and its body. `curl` runs them in file order, so the `GET` at the end reads the note the `PUT` before it wrote.
+
+`-s` (silent) and `-S` (show error) keep `curl` quiet but for errors, as a CI log wants.
+
+`@name = value` lines define file variables, and `{{name}}` uses one.
+
+`{{$processEnv NAME}}` takes a variable from the process environment, which is how a CI job passes what it knows only at run time: here the server{apos}s port and the bearer token (<<rfc6750>>). The token never sits in a file the repository keeps.
+
+`env NAME=value ... curl` sets them for one command, from a Portable Operating System Interface (POSIX) shell and from Windows with Git{apos}s `env` on the path.
+
+`--http-env ci` reads the environment named `ci` from `http-client.env.json` in the .http file{apos}s folder. `$shared` is read as well, so `host` comes from `$shared` and `tenant` from `ci`. The same file with `--http-env dev` sends every request to the `demo` folder instead.
+
+Without `--http-env` no environment is read, and a variable only an environment defines stops `curl` before it sends anything: it names the variable and exits 2. An environment the file lacks is exit 2 the same way. Both fail before the first request, so a CI job with a mistyped environment name sends nothing.
+
+The body ends at the next `###`, with the blank lines before it dropped, so the note is `written by CI` with no newline after it, and the output ends without one.
+
+Options written before `--http-file` apply to the first request only, the way options before a `--next` do.
+
+With a wrong token, `-f` fails the first request with exit 22, but the other two print the server{apos}s `401 Unauthorized` body, and `curl` exits 0, because its exit code is the last transfer{apos}s (<<curl-manual>>). A CI step that trusts the exit code alone would pass.
+
+`--fail-early` makes the first failure end the run: the wrong token then ends it with exit 22 and nothing on standard output. Because `-f` never reaches the second or third request, a 401 there is not a failure to `curl` at all; a CI job should also compare the output with what it expects.
+
+`--http-file` and `--http-env` are command-line options only: a `-K` config file that names `http-file` is refused with exit 2. To share other options between runs, keep them in the config and name the .http file on the command line.
+
+The server serves one folder per tenant with `--directory`, takes the `PUT` because of `--allow-uploads`, and holds the token as an account with an empty name, `--user :t0ken-123`.
+
+`surl` refuses a token sent over plain Hypertext Transfer Protocol (HTTP) unless `--allow-plaintext-auth` loosens that (<<surl-readme>>); against a real deployment the environment would name an `https://` address and the option would stay off.
+
+This is the wrong recipe when one request depends on another{apos}s response, such as a token the first request logs in for: `curl` does not support the request variables that would carry it (`# @name` and `{{name.response.body...}}`), nor generated values such as `{{$guid}}`. A file that uses one fails with exit 2, naming it as undefined, before anything is sent.
+
+Write such a suite as a curl config with variables instead (<<curl-parameterise-a-suite-with-variables>>).
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<curl-parameterise-a-suite-with-variables>> for one curl config run against any server with variables from the environment.
+* <<curl-write-a-test-report-with-write-out>> for a report line per request.
+* <<surl-run-a-test-server-in-ci>> for starting and stopping the server in the job.
+* <<vs-http-files>>, <<vscode-restclient>>, <<curl-adr-1073>>.

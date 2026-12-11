@@ -1,0 +1,78 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[grpc-web-call-a-grpc-web-service]]
+=== Calling a gRPC-Web Service
+
+==== Problem
+
+Your browser app calls its backend by gRPC-Web, and you want to call the same method from the shell and see the status it ends with.
+
+==== Solution
+
+Make the request message as bytes, give it to `--grpc-web` with `--data-binary`, and point `curl` at the method's path:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+gRPC is a remote procedure call (RPC) framework whose calls run over Hypertext Transfer Protocol version 2 (HTTP/2) and end with a status in HTTP trailers (<<grpc-http2>>). A browser cannot read trailers, so gRPC-Web moves the status into the body, in a last frame of its own, and runs over any version of HTTP (<<grpc-web-protocol>>).
+
+`--grpc-web` makes `curl` the client side of that. There is no Uniform Resource Locator (URL) scheme for it: the request is an `http` or `https` one, to the method's path, `/<package>.<Service>/<Method>`, here `/greet.v1.Greeter/SayHello`.
+
+The messages are Protocol Buffers, a binary encoding, and `curl` neither makes nor reads them: it has no schema to do it with (<<curl-adr-1132>>). You give it the request's bytes, and it gives you the reply's.
+
+The first `python3` line makes `ada.bin`, the request message for the name `Ada`: the byte `0A`, which says field 1 holds bytes of a length to follow, then `03`, the length, then `Ada` (<<protobuf-encoding>>). In your own project the code that the browser app is built from can write these bytes for you.
+
+`--data-binary @ada.bin` sends the file exactly. `-d @ada.bin` would not: it removes line feeds from a file, and `0A` is a line feed, so the service would get four bytes that are no longer the message. With no data at all the request is the empty message.
+
+`curl` puts the message in one frame: a flags byte of `00`, its length in four bytes, then the message. It sends it as a `POST` with `Content-Type` and `Accept` both `application/grpc-web+proto`, and `X-Grpc-Web: 1`, the field proxies look for (<<curl-adr-1132>>).
+
+The service's `/echo/Request` address answers with what it was sent, which is how the cases show the fields and the frame's bytes.
+
+The reply comes back as frames too. `curl` writes each message without its frame, so the Solution's output is the reply message's bytes: `0A`, `0B` (eleven bytes to follow), then `Hello, Ada.`. The first is a line feed, which is why the greeting starts on a line of its own.
+
+`-s` keeps `curl` quiet about progress, and `-S` puts its own error message back for the cases that fail.
+
+The status is the point of the last frame, the trailers frame, which holds `grpc-status` and, on a failure, `grpc-message`. Status `0` means the call worked, and `curl` exits `0`.
+
+Any other status fails with exit `22`, the code `curl` uses for an HTTP error, though the HTTP status was `200`. `curl` names the status and the message, percent-decoded: `the call failed with grpc-status 3: name is required`.
+
+A service with nothing to send but a failure may answer trailers-only: no frames at all, and the status in the response header fields instead (<<grpc-web-protocol>>). `curl` reads it there, and `grpc-status 12`, unimplemented, fails with exit `22` the same way.
+
+A gRPC-Web reply with no `grpc-status` anywhere is broken, and `curl` fails with exit `8`, a weird server reply. It has written the reply's messages by then, so do not take output as success; take the exit code.
+
+`--no-grpc-web` turns the option off again, which is of use when a config file turned it on. The same data then goes as an ordinary `POST`, unframed, with the form content type `curl` gives `-d` data.
+
+The message must come from `-d` or `--data-binary`. A form from `-F` is not a message, and `curl` exits `2` before anything is sent. Nor can `--grpc-web` be combined with `--connect-rpc`, which also replaces the request body; `curl` exits `2`, naming the two options.
+
+A reply that is not gRPC-Web is written as it came, and `curl` exits as it would without the option. Add `-f` to make an HTTP error status, such as a proxy's refusal, fail with exit `22`.
+
+`surl` has no gRPC-Web service. Its HTTP server takes the `POST` as a write to a file and wants a login for that, so it answers `401 Unauthorized`; with `-f`, `curl` exits `22`.
+
+Its gRPC server, reached over HTTP/2 with `--http2-prior-knowledge`, is no better. It refuses the gRPC-Web content type with a trailers-only reply of type `application/grpc`, `grpc-status 12`, `content-type not served`.
+
+That reply is gRPC's, not gRPC-Web's, so `curl` writes it as it came: an empty body, and exit `0`. Only `-i`, which writes the response header fields, shows the status. When a call prints nothing and exits `0`, look at the fields.
+
+So the service in this recipe is `grpc-web-server.py`, a stand-in written with Python's standard library alone, which the recipe makes and starts on its own port. Its `greet.v1.Greeter` has one method, `SayHello`, which refuses a request with no name; any other method gets the trailers-only `12`.
+
+Its `/broken/NoStatus` address answers with no status, `/broken/Compressed` with a frame marked compressed, and `/text/SayHello` in the text form.
+
+Nothing here claims how a real gRPC-Web service behaves, only what `curl` sends and how it reads the replies.
+
+`curl` asks for no compression, and a frame marked compressed fails with exit `61`. It reads only the binary form of gRPC-Web: a reply in the base64 text form, `application/grpc-web-text`, which exists for browsers that cannot read binary, is written as it came, and the exit is `0` (<<curl-adr-1132>>).
+
+Use this recipe to try a method behind a gRPC-Web proxy from the shell or a script. For a service that speaks gRPC itself, with messages written as JavaScript Object Notation (JSON) and a `.proto` file, see <<grpc-call-a-method>>; for one built with Connect, see <<connect-rpc-call-a-connect-service>>.
+
+`curl` with `--extended-help` lists `grpc-web` among the features with no URL scheme, with its two options; <<curl-adr-1132>> is the decision that defines it (<<curl-manual>> for the options that are upstream `curl`{apos}s, <<surl-readme>> for `surl`{apos}s).
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<grpc-web-call-a-grpc-web-service-in-csharp>> for the same call from a C# test.
+* <<grpc-web-call-a-grpc-web-service-from-an-agent>> for the same service called from an agent.
+* <<grpc-call-a-method>> for a call to a gRPC service over HTTP/2.
+* <<connect-rpc-call-a-connect-service>> for a call to a Connect service.
+* <<grpc-web-protocol>>, <<grpc-http2>>, <<protobuf-encoding>>, <<curl-adr-1132>>, <<surl-readme>>, <<curl-manual>>.

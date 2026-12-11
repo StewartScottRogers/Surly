@@ -1,0 +1,238 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+# surl 0.1.18 has no Connect server (no connect subject in surl -V or surl --help) and has no
+# option to answer a POST with a body of its own. So the service is connect-server.py, a stand-in
+# written with Python's standard library alone, with one unary and one server-streaming
+# procedure; the recipe claims nothing about Connect servers, only what curl sends and how it
+# writes the replies. surl appears in one case, refusing the POST. Only the case outputs on
+# Windows have been run.
+schema: 1
+key: connect-rpc-call-a-connect-service
+title: Calling a Connect RPC Service
+protocols: [connect-rpc]
+tier: new-protocols
+surl-options: []
+curl-options: [--connect-rpc, --jsonrpc, -d, -m, -f, -s, -S, --extended-help]
+exit-codes: [0, 2, 8, 22]
+references: [connect-protocol, curl-adr-1139, curl-adr-1262, surl-readme, curl-manual]
+
+fixtures:
+  names.json: |
+    {"name":"Ada"}
+    {"name":"Bob"}
+  connect-server.py: |
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # A stand-in Connect service in Python's standard library alone, speaking the JSON codec of the
+    # Connect protocol (connectrpc.com/docs/protocol). greet.v1.GreetService has two procedures:
+    # Greet, unary, and GreetMany, server-streaming. /echo/Unary and /echo/Stream answer with what
+    # they were sent, to show what curl sends. A unary answer ends with a line feed, so the shell
+    # prompt starts on a line of its own. /broken/Stream ends its stream with no end-of-stream
+    # message.
+    # Usage: python3 connect-server.py <port>
+    import json
+    import struct
+    import sys
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    END_STREAM = 0x02
+
+
+    def compact(message):
+        return json.dumps(message, separators=(",", ":")).encode()
+
+
+    def envelope(message, flags=0):
+        payload = compact(message)
+        return struct.pack(">BI", flags, len(payload)) + payload
+
+
+    def unwrap(body):
+        """The (flags, length, message) of each enveloped message in a streaming request."""
+        messages = []
+        while body:
+            flags, length = struct.unpack(">BI", body[:5])
+            messages.append((flags, length, json.loads(body[5:5 + length])))
+            body = body[5 + length:]
+        return messages
+
+
+    def greet(request):
+        if not request.get("name"):
+            return None, {"code": "invalid_argument", "message": "name is required"}
+        return {"greeting": "Hello, " + request["name"] + "."}, None
+
+
+    def greet_many(request):
+        if not request.get("name"):
+            return [], {"code": "invalid_argument", "message": "name is required"}
+        count = request.get("count", 1)
+        replies = [{"greeting": "Hello, %s (%d of %d)." % (request["name"], n, count)} for n in range(1, count + 1)]
+        return replies, None
+
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, format, *args):
+            pass
+
+        def send_body(self, status, content_type, body):
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def send_unary(self, message, error):
+            if error:
+                self.send_body(400, "application/json", compact(error) + b"\n")
+            else:
+                self.send_body(200, "application/json", compact(message) + b"\n")
+
+        def send_stream(self, messages, error, end=True):
+            body = b"".join(envelope(message) for message in messages)
+            if end:
+                body += envelope({"error": error} if error else {}, END_STREAM)
+            self.send_body(200, "application/connect+json", body)
+
+        def do_POST(self):
+            raw = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            if self.path == "/greet.v1.GreetService/Greet":
+                self.send_unary(*greet(json.loads(raw)))
+            elif self.path == "/greet.v1.GreetService/GreetMany":
+                self.send_stream(*greet_many(unwrap(raw)[0][2]))
+            elif self.path == "/echo/Unary":
+                self.send_unary(self.seen(json.loads(raw)), None)
+            elif self.path == "/echo/Stream":
+                sent = [{"flags": f, "length": n, "message": m} for f, n, m in unwrap(raw)]
+                self.send_stream([self.seen(sent)], None)
+            elif self.path == "/broken/Stream":
+                self.send_stream([{"greeting": "Hello."}], None, end=False)
+            else:
+                self.send_error(404)
+
+        def seen(self, body):
+            return {
+                "method": self.command,
+                "content-type": self.headers.get("Content-Type"),
+                "connect-protocol-version": self.headers.get("Connect-Protocol-Version"),
+                "connect-timeout-ms": self.headers.get("Connect-Timeout-Ms"),
+                "body": body,
+            }
+
+
+    ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
+
+# main is the stand-in service; surl, which has no Connect server, is on the second port.
+servers:
+  main:
+    command: python3 connect-server.py {{port}}
+    ready: port
+  surl:
+    command: surl http://127.0.0.1:{{port2}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: --connect-rpc unary with -d '{"name":"Ada"}' calls the unary procedure at the URL's path and writes its reply message as the service sent it, exit 0; --connect-rpc stream calls the server-streaming procedure and writes each of its three reply messages on a line of its own, exit 0.
+    run: 'curl -s --connect-rpc unary -d "{\"name\":\"Ada\"}" http://127.0.0.1:{{port}}/greet.v1.GreetService/Greet && curl -s --connect-rpc stream -d "{\"name\":\"Ada\",\"count\":3}" http://127.0.0.1:{{port}}/greet.v1.GreetService/GreetMany'
+    expect:
+      exit: 0
+      stdout: "{\"greeting\":\"Hello, Ada.\"}\n{\"greeting\":\"Hello, Ada (1 of 3).\"}\n{\"greeting\":\"Hello, Ada (2 of 3).\"}\n{\"greeting\":\"Hello, Ada (3 of 3).\"}\n"
+
+  - id: unary-what-is-sent
+    claim: A unary call is a POST with Content-Type application/json and Connect-Protocol-Version 1, whose body is the -d message as it is.
+    run: 'curl -s --connect-rpc unary -d "{\"name\":\"Ada\"}" http://127.0.0.1:{{port}}/echo/Unary'
+    expect:
+      exit: 0
+      stdout: "{\"method\":\"POST\",\"content-type\":\"application/json\",\"connect-protocol-version\":\"1\",\"connect-timeout-ms\":null,\"body\":{\"name\":\"Ada\"}}\n"
+
+  - id: stream-what-is-sent
+    claim: A streaming call is a POST with Content-Type application/connect+json and Connect-Protocol-Version 1; each JSON value in the -d data, here two read from a file one to a line, is sent in its own envelope with flags 0 and its length.
+    run: curl -s --connect-rpc stream -d @names.json http://127.0.0.1:{{port}}/echo/Stream
+    expect:
+      exit: 0
+      stdout: "{\"method\":\"POST\",\"content-type\":\"application/connect+json\",\"connect-protocol-version\":\"1\",\"connect-timeout-ms\":null,\"body\":[{\"flags\":0,\"length\":14,\"message\":{\"name\":\"Ada\"}},{\"flags\":0,\"length\":14,\"message\":{\"name\":\"Bob\"}}]}\n"
+
+  - id: no-data-is-empty-message
+    claim: With no -d the request message is the empty JSON object {}.
+    run: curl -s --connect-rpc unary http://127.0.0.1:{{port}}/echo/Unary
+    expect:
+      exit: 0
+      stdout: "{\"method\":\"POST\",\"content-type\":\"application/json\",\"connect-protocol-version\":\"1\",\"connect-timeout-ms\":null,\"body\":{}}\n"
+
+  - id: timeout-is-sent
+    claim: -m 2.5 is sent to the service as Connect-Timeout-Ms 2500, so the service knows how long curl will wait.
+    run: curl -s -m 2.5 --connect-rpc unary http://127.0.0.1:{{port}}/echo/Unary
+    expect:
+      exit: 0
+      stdout: "{\"method\":\"POST\",\"content-type\":\"application/json\",\"connect-protocol-version\":\"1\",\"connect-timeout-ms\":\"2500\",\"body\":{}}\n"
+
+  - id: unary-error-is-output
+    claim: A unary call's Connect error comes back as an HTTP error status with the error JSON as the body; curl writes the body unchanged and exits 0, as for any HTTP transfer.
+    run: curl -s --connect-rpc unary -d "{}" http://127.0.0.1:{{port}}/greet.v1.GreetService/Greet
+    expect:
+      exit: 0
+      stdout: "{\"code\":\"invalid_argument\",\"message\":\"name is required\"}\n"
+
+  - id: unary-error-with-f
+    claim: With -f the same unary error ends with exit 22 on its HTTP status, 400 here, and writes nothing.
+    run: curl -sS -f --connect-rpc unary -d "{}" http://127.0.0.1:{{port}}/greet.v1.GreetService/Greet
+    expect:
+      exit: 22
+      stdout: ""
+      stderr-contains: "The requested URL returned error: 400"
+
+  - id: stream-error-fails
+    claim: A streaming call whose end-of-stream message carries an error fails with exit 22 and names the Connect error code and message, though the HTTP status was 200.
+    run: 'curl -sS --connect-rpc stream -d "{\"count\":2}" http://127.0.0.1:{{port}}/greet.v1.GreetService/GreetMany'
+    expect:
+      exit: 22
+      stdout: ""
+      stderr-contains: "curl: (22) Connect error invalid_argument: name is required"
+
+  - id: stream-without-end
+    claim: A streaming reply that stops without an end-of-stream message is not a Connect stream; curl fails with exit 8, a weird server reply.
+    run: curl -sS --connect-rpc stream http://127.0.0.1:{{port}}/broken/Stream
+    expect:
+      exit: 8
+      stderr-contains: "curl: (8) Connect: the response ends without an end-of-stream message"
+
+  - id: bad-call-type
+    claim: A call type other than unary or stream fails with exit 2 before anything is sent.
+    run: curl -sS --connect-rpc bidi http://127.0.0.1:{{port}}/echo/Unary
+    expect:
+      exit: 2
+      stdout: ""
+      stderr-contains: "curl: (2) --connect-rpc: 'bidi' is not a call type, give unary or stream"
+
+  - id: bad-stream-message
+    claim: Streaming -d data that is not JSON values one after another fails with exit 2 before anything is sent.
+    run: 'curl -sS --connect-rpc stream -d "{\"name\":" http://127.0.0.1:{{port}}/echo/Stream'
+    expect:
+      exit: 2
+      stdout: ""
+      stderr-contains: "curl: (2) --connect-rpc: the request messages are not JSON values one after another"
+
+  - id: one-body-only
+    claim: --connect-rpc cannot be combined with --jsonrpc, which also replaces the request body; curl exits 2 and sends nothing.
+    run: curl -sS --connect-rpc unary --jsonrpc ping http://127.0.0.1:{{port}}/echo/Unary
+    expect:
+      exit: 2
+      stdout: ""
+      stderr-contains: "curl: (2) --jsonrpc and --connect-rpc cannot be used together"
+
+  - id: surl-has-no-connect
+    claim: surl has no Connect server; it takes the POST as a write and refuses it with 401 Unauthorized, so with -f curl exits 22.
+    run: 'curl -sS -f --connect-rpc unary -d "{\"name\":\"Ada\"}" http://127.0.0.1:{{port2}}/greet.v1.GreetService/Greet'
+    expect:
+      exit: 22
+      stderr-contains: "The requested URL returned error: 401"
+
+  - id: curl-describes-the-feature
+    claim: curl --extended-help lists connect-rpc as a feature with no URL scheme and its one option.
+    run: curl --extended-help
+    expect:
+      exit: 0
+      stdout-matches: '(?m)^connect-rpc: Sends a Connect protocol unary or streaming call with JSON messages and writes the reply messages one per line\. Schemes: none\. Options: --connect-rpc <value>\.$'

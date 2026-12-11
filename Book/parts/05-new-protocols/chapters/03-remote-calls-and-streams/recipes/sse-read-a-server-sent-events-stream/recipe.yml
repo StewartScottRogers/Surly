@@ -1,0 +1,187 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+# surl 0.1.18 has no Server-Sent Events server (no sse subject in surl -V or surl --help, and no
+# option to answer with a content type or a body of its own). So the stream comes from
+# sse-server.py, a stand-in written with Python's standard library alone; the recipe claims
+# nothing about event servers, only what curl sends, how it writes the events and when it
+# reconnects. surl appears in one case, serving a file of event text as text/plain. Only the
+# case outputs on Windows have been run.
+schema: 1
+key: sse-read-a-server-sent-events-stream
+title: Reading a Server-Sent Events Stream
+protocols: [sse]
+tier: new-protocols
+surl-options: [--directory, -V]
+curl-options: [--sse, --no-sse, -s, -S, -v, -f, -m, --extended-help]
+exit-codes: [0, 7, 22, 28]
+references: [whatwg-sse, curl-adr-1067, curl-adr-1011, surl-readme, curl-manual]
+
+fixtures:
+  sse-server.py: |
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # A stand-in Server-Sent Events server in Python's standard library alone.
+    # /ticks: the first connection sets the retry time to 100 ms, sends events 1 and 2 (with a
+    #   comment and an unknown field among them) and the start of an event it never finishes,
+    #   then closes. A reconnection with Last-Event-ID 2 gets event 3 and closes. Any other
+    #   reconnection gets 204 No Content, which tells the client to stop.
+    # /no-retry: sends event 1 with no retry field and closes; a reconnection gets 204.
+    # /headers: answers once, as plain text, with the request fields a stream server reads.
+    # Usage: python3 sse-server.py <port>
+    import sys
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    TICKS_FIRST = (
+        "retry: 100\n"
+        ": a comment, which the client drops\n"
+        "id: 1\n"
+        "event: tick\n"
+        "data: one\n"
+        "\n"
+        "id: 2\n"
+        "colour: blue\n"
+        "data: two\n"
+        "data: lines\n"
+        "\n"
+        "id: 9\n"
+        "data: cut off\n"
+    )
+    TICKS_AFTER_2 = "id: 3\nevent: tick\ndata: three\n\n"
+    NO_RETRY = "id: 1\ndata: one\n\n"
+    FIELDS = ["Accept", "Cache-Control", "Pragma", "Last-Event-ID"]
+
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, *args):
+            pass
+
+        def answer(self, status, content_type, text):
+            body = text.encode()
+            self.send_response(status)
+            if content_type:
+                self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            last_event_id = self.headers.get("Last-Event-ID")
+            if self.path == "/headers":
+                text = "".join(f"{name}: {self.headers.get(name)}\n" for name in FIELDS)
+                self.answer(200, "text/plain", text)
+            elif self.path == "/ticks" and last_event_id is None:
+                self.answer(200, "text/event-stream", TICKS_FIRST)
+            elif self.path == "/ticks" and last_event_id == "2":
+                self.answer(200, "text/event-stream; charset=utf-8", TICKS_AFTER_2)
+            elif self.path == "/no-retry" and last_event_id is None:
+                self.answer(200, "text/event-stream", NO_RETRY)
+            elif self.path in ("/ticks", "/no-retry"):
+                self.answer(204, None, "")
+            else:
+                self.answer(404, "text/plain", "no such stream\n")
+
+
+    ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
+  site/events.txt: |
+    id: 1
+    data: one
+
+# main is the stand-in event server; surl, which has no event server, serves site/ on the second port.
+servers:
+  main:
+    command: python3 sse-server.py {{port}}
+    ready: port
+  surl:
+    command: surl --directory site http://127.0.0.1:{{port2}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: --sse writes each event of the stream as event, id and data lines and an empty line, reconnects with Last-Event-ID 2 when the first connection closes and writes event 3 from the second, and ends with exit 0 when the third connection is answered 204 No Content.
+    run: curl -s --sse http://127.0.0.1:{{port}}/ticks
+    expect:
+      exit: 0
+      stdout: "event: tick\nid: 1\ndata: one\n\nevent: message\nid: 2\ndata: two\ndata: lines\n\nevent: tick\nid: 3\ndata: three\n\n"
+
+  - id: raw-stream-without-sse
+    claim: Without --sse (here --no-sse) curl writes the first response's body as the server sent it, the retry field, comment, unknown field and cut-off event included, and does not reconnect.
+    run: curl -s -m 20 --no-sse http://127.0.0.1:{{port}}/ticks
+    expect:
+      exit: 0
+      stdout: "retry: 100\n: a comment, which the client drops\nid: 1\nevent: tick\ndata: one\n\nid: 2\ncolour: blue\ndata: two\ndata: lines\n\nid: 9\ndata: cut off\n"
+
+  - id: request-fields
+    claim: --sse sends Accept text/event-stream, Cache-Control no-cache and Pragma no-cache, and no Last-Event-ID on the first request; a text/plain answer is written as it is and not repeated.
+    run: curl -s -m 20 --sse http://127.0.0.1:{{port}}/headers
+    expect:
+      exit: 0
+      stdout: "Accept: text/event-stream\nCache-Control: no-cache\nPragma: no-cache\nLast-Event-ID: None\n"
+
+  - id: reconnect-sends-last-event-id
+    claim: The reconnection carries Last-Event-ID 2, the id of the last event dispatched, not the 9 of the event the closed connection cut off.
+    run: curl -s -v -m 20 --sse http://127.0.0.1:{{port}}/ticks
+    expect:
+      exit: 0
+      stderr-contains: "> Last-Event-ID: 2"
+
+  - id: retry-sets-the-wait
+    claim: The stream's retry 100 sets the reconnection time to 100 ms, so all three connections finish inside -m 2, exit 0.
+    run: curl -sS -m 2 --sse http://127.0.0.1:{{port}}/ticks
+    expect:
+      exit: 0
+      stdout: "event: tick\nid: 1\ndata: one\n\nevent: message\nid: 2\ndata: two\ndata: lines\n\nevent: tick\nid: 3\ndata: three\n\n"
+
+  - id: default-wait-is-three-seconds
+    claim: A stream with no retry field is not reconnected within 2 seconds (the default reconnection time is 3 seconds), so -m 2 ends the run first with exit 28, after event 1 has been written.
+    run: curl -sS -m 2 --sse http://127.0.0.1:{{port}}/no-retry
+    expect:
+      exit: 28
+      stdout: "event: message\nid: 1\ndata: one\n\n"
+      stderr-contains: "curl: (28)"
+
+  - id: error-status-not-repeated
+    claim: An error status is not an event stream; it is not repeated, and curl writes its body and exits 0 as for any HTTP transfer.
+    run: curl -s -m 20 --sse http://127.0.0.1:{{port}}/missing
+    expect:
+      exit: 0
+      stdout: "no such stream\n"
+
+  - id: error-status-with-f
+    claim: With -f the same error status ends the run with exit 22 and writes nothing.
+    run: curl -sS -f -m 20 --sse http://127.0.0.1:{{port}}/missing
+    expect:
+      exit: 22
+      stdout: ""
+      stderr-contains: "The requested URL returned error: 404"
+
+  - id: network-error-not-retried
+    claim: A connection refused on a port where nothing listens is not retried; curl exits 7 at once rather than waiting to reconnect until -m 10 runs out with exit 28.
+    run: curl -sS -m 10 --sse http://127.0.0.1:{{port3}}/ticks
+    expect:
+      exit: 7
+      stdout: ""
+      stderr-contains: "curl: (7)"
+
+  - id: surl-has-no-event-server
+    claim: surl has no event server; a file of event text it serves comes as text/plain, so curl --sse writes it as it is, once, and exits 0.
+    run: curl -s -m 20 --sse http://127.0.0.1:{{port2}}/events.txt
+    expect:
+      exit: 0
+      stdout: "id: 1\ndata: one\n"
+
+  - id: surl-lists-no-sse
+    claim: surl -V lists no sse among its protocols or extended protocols.
+    run: surl -V
+    expect:
+      exit: 0
+      stdout-matches: '(?m)\A(?!.*\bsse\b).*^Extended: '
+
+  - id: curl-describes-the-feature
+    claim: curl --extended-help lists sse as a feature with no URL scheme and its two options.
+    run: curl --extended-help
+    expect:
+      exit: 0
+      stdout-matches: '(?m)^sse: Reads Server-Sent Events streams, writing each event and reconnecting with Last-Event-ID after the stream.s retry time\. Schemes: none\. Options: --sse, --no-sse\.$'

@@ -1,0 +1,67 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[openapi-call-an-operation-from-its-description]]
+=== Calling an API Operation from Its OpenAPI Description
+
+==== Problem
+
+You have an application programming interface's (API's) OpenAPI 3 description and want to call one of its operations by its operation id, without working out the path, query and body by hand.
+
+==== Solution
+
+Give `curl` the description, the operation id, the server to send it to and each parameter as `name=value`:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+An OpenAPI description lists an API's operations: for each, the method, the path, the parameters and where each one goes, and the request body (<<openapi-spec>>). Each operation can carry an `operationId`, a name for it that is unique in the description.
+
+`--openapi` reads the description, here `library.yaml`, written in YAML (YAML Ain't Markup Language). `--operation` names the operation to call. From the two, `curl` builds an ordinary Hypertext Transfer Protocol (HTTP) request and sends it. There is no Uniform Resource Locator (URL) scheme for it, and no URL on the command line (<<curl-adr-1083>>).
+
+The description's server is `/v1`, a relative URL, as many descriptions have, meant to be read against wherever the description was served from. `--openapi-server` gives the server to use instead; without it `curl` cannot tell where to send the request, and exits `2` asking for the option.
+
+A trailing `/` on the server URL is dropped before the operation's path is added.
+
+Every argument of the form `name=value` is a parameter or, for an operation with a body, a body property. `curl` puts each parameter where the description says. `getBook`{apos}s path is `/books/{id}.json`, so `id=1` makes it `/v1/books/1.json`.
+
+`surl` has no OpenAPI server of its own. Here `--directory site` makes it serve the files in the folder `site`, so the `GET` that `getBook` builds is a request for the file `site/v1/books/1.json`, which `surl` sends back.
+
+For the other operations the recipe makes `echo-server.py`, a stand-in written with Python's standard library alone, and starts it on a second port. It answers every request with one line saying what it was sent: the method, the path with its query, two headers, the cookie and the body. The cases call it to show the request `curl` built.
+
+`findBooks` takes two query parameters, a header and a cookie. `"author=Ann Lee"` goes in the query, percent-encoded as `Ann%20Lee`. `tag` is an array, so it is given twice and sent as `tag=net&tag=http`, the default `form` style. `X-Request-Id=7` is sent as the header `X-Request-Id: 7`, and `session=abc` as the cookie `session=abc`.
+
+A parameter the description marks as required must be given. Leave out `author` and `curl` exits `2`, naming it, before anything is sent.
+
+`addBook` has a JavaScript Object Notation (JSON) request body. Every `name=value` that names no parameter becomes a property of that body, so `"title=Surly Servers" year=2026 inPrint=true` is sent as `{"title":"Surly Servers","year":2026,"inPrint":true}`, in a `POST` with `Content-Type: application/json`.
+
+Each value is written as the type its property has in the description's schema: `year` as a number, `inPrint` as `true`.
+
+A value that is not a literal of that type is sent as a string and not refused, so `year=soon` goes as `"soon"`; the description's `title` is a string, so `title=2026` goes as `"2026"`. Checking the values is the API's job.
+
+The method is the operation's own. `curl` leaves it alone where its default is the same, `GET` without a body and `POST` with one, so `deleteBook` is sent as `DELETE`.
+
+A `name=value` that is not a parameter of an operation with no body has nowhere to go, so `curl` exits `2`, naming it. So does an operation id the description does not have, `--openapi` with no `--operation`, and two `--operation` options for one `--openapi`.
+
+`-s` keeps `curl` quiet about progress, and `-S` puts its error messages back for the cases that fail.
+
+`--openapi` works on the command line only. A configuration file given with `-K` that holds it is refused with exit `2`.
+
+What the operation does is the API's business. `surl` takes the `POST` of `addBook` as a write to a file, and it wants a login for that, so it answers `401 Unauthorized`; with `-f` that is exit `22`, as for any HTTP request. Letting a client store something on `surl` is a separate recipe (<<http-accept-uploads>>).
+
+Nothing here claims how a real API behaves, only what request `curl` builds from the description.
+
+Use this recipe when the description is at hand and you want one call right without reading the path, styles and body schema yourself. For an API that takes JSON-RPC (JSON Remote Procedure Call) calls instead, see <<jsonrpc-call-a-method>>; for one that takes GraphQL queries, see <<graphql-query-an-api>>.
+
+`curl` with `--extended-help` lists `openapi` among the features with no URL scheme, with its three options (<<curl-manual>> for the options that are upstream `curl`{apos}s, <<surl-readme>> for `surl`{apos}s).
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<openapi-call-an-operation-from-its-description-in-csharp>> for the same requests built in a C# test.
+* <<openapi-call-an-operation-from-its-description-from-an-agent>> for an agent calling an operation by name.
+* <<jsonrpc-call-a-method>> and <<graphql-query-an-api>> for two other ways an API takes calls.
+* <<openapi-spec>>, <<curl-adr-1083>>, <<surl-readme>>, <<curl-manual>>.

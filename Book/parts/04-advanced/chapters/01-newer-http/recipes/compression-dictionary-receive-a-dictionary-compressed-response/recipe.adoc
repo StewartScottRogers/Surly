@@ -1,0 +1,65 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[compression-dictionary-receive-a-dictionary-compressed-response]]
+=== Receiving Responses Compressed with a Shared Dictionary
+
+==== Problem
+
+Your site serves dictionary-compressed responses (`dcb`, `dcz`). You want `curl` to store the dictionary the server offers and use it on the next request, with `--compression-dictionary`.
+
+==== Solution
+
+Fetch the file that is the dictionary, then the file compressed against it, both with the same `--compression-dictionary` folder:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+Compression Dictionary Transport lets a server compress a response against a file the client already holds, usually the previous version of the same script (<<rfc9842>>). Version 2 of a script that differs from version 1 by one character then crosses the network as a few dozen bytes. Here `app.v2.js` is 252 bytes, and arrives as 55.
+
+The server offers a dictionary with a `Use-As-Dictionary` header on an ordinary response. Its `match` is a pattern of the Uniform Resource Locators (URLs) the dictionary is good for, here `/app.*.js` on the same site, and its `id` is a name the server chooses, here `app`.
+
+`--compression-dictionary dicts` names a folder that `curl` keeps the dictionaries in, made if it is missing. When a response carries `Use-As-Dictionary`, `curl` stores the body there under the hexadecimal form of its Secure Hash Algorithm 256 (SHA-256) hash, with `.dictionary` after it, beside a `.metadata` file of what it needs to match it later (<<curl-adr-1154>>).
+
+The folder outlives the command, so the dictionary serves every later `curl` that names it.
+
+On a later request to a URL the pattern covers, `curl` sends three headers. `Available-Dictionary` is the stored dictionary's SHA-256 hash, `Dictionary-ID` its `id`, and `Accept-Encoding: dcb, dcz` says it can take either coding.
+
+A request to a URL outside the pattern, such as `/lib.js`, carries none of them; nor did the first request, made before `curl` held anything. The dictionary's own URL is covered by `/app.*.js` too, so fetching `app.v1.js` again offers the stored copy.
+
+`dcb` is Brotli (<<rfc7932>>) and `dcz` is Zstandard (<<rfc8878>>), each primed with the dictionary. Either body starts with a short header that repeats the dictionary's hash. `curl` checks that hash against the dictionary it offered, decodes the body, and writes the 252 bytes of `app.v2.js`.
+
+The 55 bytes that `-w "%{size_download} bytes\n"` prints are what crossed the network, and the 63 of the `dcz` case likewise.
+
+`-o` writes each body to a file instead of the terminal, `-o` with the null device throws it away, and `-s` keeps `curl` quiet but for what `-w` asks. `-S` puts the error message back under `-s`.
+
+`surl` has no server for this: it sends no `Use-As-Dictionary` and never answers `dcb` or `dcz`. So the site in this recipe is `dict-server.py`, a small server written with Python's standard library alone, which the recipe makes beside the fixtures and starts on its own port.
+
+The fixture serves `app.v1.js` with `Use-As-Dictionary: match="/app.*.js", id="app"`, and writes each request's three headers to `dict.log`, which the cases read with `grep`.
+
+The standard library cannot compress Brotli at all, nor Zstandard before Python 3.14. So the server does not compress anything: it sends two streams made once from the two files, and its comment gives the commands that made them.
+
+That `curl` turns those few bytes back into `app.v2.js` is the proof that it used the stored dictionary, since neither stream decodes without it. A real server compresses each response itself, and still only for a client that named a dictionary it knows (<<rfc9842>>).
+
+`surl`, with `--directory site` to serve the files under `site`, shows a server that offers no dictionary. `-D -` writes `surl`{apos}s response headers to standard output, and `grep -ci` counts no `Use-As-Dictionary` among them. From `surl` the option changes nothing: the same file arrives whole, 252 bytes.
+
+Without `--compression-dictionary`, `curl` names no dictionary, and the site sends `app.v2.js` as it is. The option costs nothing on the network when no dictionary matches.
+
+`-H "Accept-Encoding: gzip"` sets the codings by hand, and then `curl` advertises no dictionary at all, since the codings are the user's choice (<<rfc9110>>). `--compressed` keeps the dictionary: `curl` offers its usual codings, `deflate, gzip, br, zstd`, with `dcb, dcz` after them, and still decodes the `dcb` answer.
+
+A `dcb` or `dcz` body whose header names some other dictionary fails the transfer with exit 61, the code `curl` gives a body it cannot decode. The cause is a server that compressed against a dictionary the client did not offer. The fixture does it on purpose for `?coding=wrong-hash`.
+
+Use this recipe for a site that already serves dictionary-compressed responses, to check what it sends a client that kept the dictionary. To ask for ordinary compression, with no dictionary, `--compressed` alone is enough.
+
+`curl` with `--extended-help` lists `compression-dictionary` among the features with no URL scheme, with its one option (<<curl-manual>> for the options that are upstream `curl`{apos}s, <<surl-readme>> for `surl`{apos}s).
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<compression-dictionary-receive-a-dictionary-compressed-response-in-csharp>> for the same dictionary used from a C# test.
+* <<compression-dictionary-receive-a-dictionary-compressed-response-from-an-agent>> for the same dictionary used from an agent.
+* <<client-hints-send-user-agent-client-hints>> for another header-level feature of newer HTTP.
+* <<rfc9842>>, <<rfc7932>>, <<rfc8878>>, <<rfc9110>>, <<curl-adr-1154>>, <<surl-readme>>, <<curl-manual>>.

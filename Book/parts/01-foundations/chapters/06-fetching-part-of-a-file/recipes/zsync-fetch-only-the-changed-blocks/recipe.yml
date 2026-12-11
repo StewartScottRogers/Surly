@@ -1,0 +1,162 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+schema: 2
+key: zsync-fetch-only-the-changed-blocks
+title: Fetching Only the Changed Blocks of a File
+protocols: [zsync]
+tier: foundations
+surl-options: [--directory]
+curl-options: [--zsync, --zsync-seed, -o, -s, -S, -v, -w]
+exit-codes: [0, 26, 61]
+references: [surl-readme, curl-adr-1092, curl-adr-1349, zsync-paper, rfc9110]
+
+# The new notes.txt is 64 bytes, four 16-byte blocks; the old copy differs from it in block 3 only.
+# notes.txt.zsync is the control file zsyncmake would write for the new version: the header here,
+# then (the setup line) a newline and, for each block, 2 bytes of weak checksum and 4 of MD4.
+fixtures:
+  site/notes.txt: |
+    block 1 is same
+    block 2 is same
+    block 3 changed
+    block 4 is same
+  notes.txt: |
+    block 1 is same
+    block 2 is same
+    block 3 was old
+    block 4 is same
+  notes.txt.zsync: |
+    zsync: 0.6.2
+    Filename: notes.txt
+    Blocksize: 16
+    Length: 64
+    Hash-Lengths: 1,2,4
+    SHA-1: e7aeb7794262ecb221007c8152c2c6cb02426378
+
+setup:
+  - printf "\n\056\006\236\022\312\253\056\020\135\302\101\351\057\010\145\233\374\311\056\044\352\305\145\265" >> notes.txt.zsync
+
+servers:
+  main:
+    command: surl --directory site http://127.0.0.1:{{port}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: --zsync with the control file builds the new notes.txt from the old copy and the server, byte for byte the file surl serves.
+    run: curl --zsync notes.txt.zsync -o notes-new.txt http://127.0.0.1:{{port}}/notes.txt
+    expect:
+      exit: 0
+      files:
+        notes-new.txt: |
+          block 1 is same
+          block 2 is same
+          block 3 changed
+          block 4 is same
+
+  - id: one-range
+    claim: curl asks only for the block the old copy lacks, bytes 32 to 47, and surl answers 206 with those 16 bytes, all that crosses the network.
+    run: curl -s -o {{null}} --zsync notes.txt.zsync -w "%{http_code} %header{content-range} %{size_download}\n" http://127.0.0.1:{{port}}/notes.txt
+    expect:
+      exit: 0
+      stdout: "206 bytes 32-47/64 16\n"
+
+  - id: range-header
+    claim: The request carries the header Range bytes=32-47.
+    run: curl -s -v -o {{null}} --zsync notes.txt.zsync http://127.0.0.1:{{port}}/notes.txt
+    expect:
+      exit: 0
+      stderr-contains: "> Range: bytes=32-47"
+
+  - id: seed-up-to-date
+    claim: With --zsync-seed naming a copy that already holds every block, curl writes the file without contacting the server, and the status is 000.
+    fixtures:
+      current.txt: |
+        block 1 is same
+        block 2 is same
+        block 3 changed
+        block 4 is same
+    run: curl -s -o current-new.txt --zsync notes.txt.zsync --zsync-seed current.txt -w "%{http_code}\n" http://127.0.0.1:{{port}}/notes.txt
+    expect:
+      exit: 0
+      stdout: "000\n"
+      files:
+        current-new.txt: |
+          block 1 is same
+          block 2 is same
+          block 3 changed
+          block 4 is same
+
+  - id: shifted-seed
+    claim: Blocks are found wherever they sit in the seed, so a seed with a line inserted at the top still needs only bytes 32 to 47.
+    fixtures:
+      shifted.txt: |
+        top.
+        block 1 is same
+        block 2 is same
+        block 3 was old
+        block 4 is same
+    run: curl -s -o shifted-new.txt --zsync notes.txt.zsync --zsync-seed shifted.txt -w "%{http_code} %header{content-range} %{size_download}\n" http://127.0.0.1:{{port}}/notes.txt
+    expect:
+      exit: 0
+      stdout: "206 bytes 32-47/64 16\n"
+      files:
+        shifted-new.txt: |
+          block 1 is same
+          block 2 is same
+          block 3 changed
+          block 4 is same
+
+  - id: no-seed
+    claim: With --zsync-seed naming a file that is not there, every block is missing, and curl fetches the whole file as one range, bytes 0 to 63.
+    run: curl -s -o whole.txt --zsync notes.txt.zsync --zsync-seed absent.txt -w "%{http_code} %header{content-range} %{size_download}\n" http://127.0.0.1:{{port}}/notes.txt
+    expect:
+      exit: 0
+      stdout: "206 bytes 0-63/64 64\n"
+
+  - id: not-a-control-file
+    claim: A file that is not a zsync control file, here one with no zsync header, is refused with exit 26, before the server is asked.
+    run: curl -s -o {{null}} --zsync site/notes.txt http://127.0.0.1:{{port}}/notes.txt
+    expect:
+      exit: 26
+
+  - id: no-control-file
+    claim: A control file that is not there is refused with exit 26 too.
+    run: curl -s -o {{null}} --zsync missing.zsync http://127.0.0.1:{{port}}/notes.txt
+    expect:
+      exit: 26
+
+  - id: other-version
+    claim: When the URL serves a version the control file does not describe, the joined file fails the SHA-1 check, curl fetches the whole file again, it fails too, and curl exits 61 naming the mismatch.
+    fixtures:
+      site/notes-v3.txt: |
+        block 1 is same
+        block 2 is same
+        block 3 redone.
+        block 4 is same
+    run: curl -s -S -o notes-v3.txt --zsync notes.txt.zsync -w "%{http_code}\n" http://127.0.0.1:{{port}}/notes-v3.txt
+    expect:
+      exit: 61
+      stdout: "200\n"
+      stderr-contains: "--zsync: SHA-1 mismatch: expected e7aeb7794262ecb221007c8152c2c6cb02426378"
+
+  - id: other-version-nothing-written
+    claim: After that failure there is no notes-v3.txt; curl writes no file that is not the one the control file describes.
+    run: sh -c "test -e notes-v3.txt || echo no notes-v3.txt"
+    expect:
+      exit: 0
+      stdout: "no notes-v3.txt\n"
+
+  - id: missing-file
+    claim: A file surl does not have is answered 404, which is not the file the control file describes either, so curl exits 61.
+    run: curl -s -o {{null}} --zsync notes.txt.zsync -w "%{http_code}\n" http://127.0.0.1:{{port}}/missing.txt
+    expect:
+      exit: 61
+      stdout: "404\n"
+
+  - id: seed-without-zsync
+    claim: --zsync-seed without --zsync does nothing, and the download is an ordinary one answered 200.
+    run: curl -s -o {{null}} --zsync-seed notes.txt -w "%{http_code} %{size_download}\n" http://127.0.0.1:{{port}}/notes.txt
+    expect:
+      exit: 0
+      stdout: "200 64\n"

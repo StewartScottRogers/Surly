@@ -1,0 +1,50 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[segments-download-a-file-in-parallel-ranges]]
+=== Downloading One Large File in Parallel Ranges
+
+==== Problem
+
+A large file downloads slowly over one connection, and you want `curl` to fetch it as several byte ranges at once and join them into one file, against a `surl` Hypertext Transfer Protocol (HTTP) server.
+
+==== Solution
+
+Give `curl` the number of ranges with `--segments`; it asks for them in parallel and writes them out in order as one file:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`--segments 4` splits one HTTP GET into four range requests (<<rfc9110>>), each with its own `Range: bytes=first-last` header, and writes the four bodies out in order, so `copy.txt` is the file `surl` serves, byte for byte.
+
+`records.txt` here is 300 bytes, thirty lines of ten, so each segment is 75 bytes and the joins fall in the middle of a line, which is where a mistake would show.
+
+`surl` needs no option for this. It serves ranges of any file it serves from `--directory`, the same ranges <<http-download-a-byte-range>> asks for one at a time, and each answer carries a strong entity tag, a quoted `ETag` with no `W/` in front.
+
+Ranges may be joined only when a strong validator says they are of the same version of the file (<<rfc9110>>).
+
+What `curl` reports afterwards is a little of each. The status and headers are the first segment's: with the body sent to nowhere by `-o` and `curl` kept quiet by `-s`, `-w` prints `206` and `Content-Range: bytes 0-74/300`, a quarter of the file.
+
+The size downloaded, `%{size_download}`, is the whole 300 bytes. A script that checks for `200` after a segmented download will think it failed; check the size, or the file, instead.
+
+The count is split as evenly as it goes. When the length does not divide by it the earlier segments take one byte more, so `--segments 64` on 300 bytes starts with a segment of bytes `0-4`. `--segments 1` is an ordinary download, one request answered `200`.
+
+There are no more than 64 segments; a count of 0 or above 64 is refused with exit `2` and the message `--segments expects a whole number from 1 to 64`.
+
+`--segments` splits only a plain GET of the whole file. With `-r` the request is already a range of your own, and `curl` sends that range as one request, answered `206`. With `--compressed` the ranges would be of the compressed bytes, which cannot be taken apart and decoded one by one, so the file comes back whole as one `200`.
+
+A file `surl` does not have is a `404` with or without `--segments`; `curl` exits `0` for it, and `22` with `-f`, as for any download.
+
+This recipe is the wrong choice when the server is the slow part rather than the connection: four requests to a busy server are three more than it needed. To fetch one part of a file, use <<http-download-a-byte-range>>; to finish a download that broke off, <<http-resume-an-interrupted-download>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<segments-download-a-file-in-parallel-ranges-in-csharp>> for the same download from C#.
+* <<segments-download-a-file-in-parallel-ranges-from-an-agent>> for the same download from an agent.
+* <<http-download-a-byte-range>> for one range at a time, and what `surl` answers to it.
+* <<http-download-in-parallel-segments>> for the same split done by hand with `-r`, one `curl` per range, and what `surl` sees of it.
+* <<surl-readme>>, <<curl-manual>>, <<rfc9110>>.

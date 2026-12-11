@@ -1,0 +1,61 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[structured-fields-read-typed-response-fields]]
+=== Reading Structured Response Fields
+
+==== Problem
+
+Your server, or a cache in front of it, sends Structured Fields such as `Cache-Status` and `Priority`, and you want to read their values as typed data without writing a parser for each header.
+
+==== Solution
+
+Ask for the page with `--structured-fields`, and print every field it found with `-w "%{structured_fields}\n"`:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+A Structured Field is a header whose value follows one grammar, the one in <<rfc9651>>: a List, a Dictionary or a single Item, each item a typed value (Integer, Decimal, String, Token, Byte Sequence, Boolean, Date or Display String) with parameters after it. A header defined that way can be parsed without a parser of its own.
+
+`Cache-Status` is one (<<rfc9211>>). Each cache on the path adds a member to its List, a Token naming the cache, with parameters saying what it did: `hit` for an answer from the cache, `ttl` for the seconds the answer has left to live.
+
+`Priority` is another (<<rfc9218>>): a Dictionary in which `u` is the urgency, 0 to 7, and `i` says the response may be used as it arrives.
+
+`--structured-fields` makes `curl` parse every field of the response it knows to be structured, and nothing else. A value written `ExampleCache; hit; ttl=30` comes back as `List of 1: Token ExampleCache [hit=Boolean true, ttl=Integer 30]`, each value named with its type. The list of known fields is in <<curl-adr-1152>>.
+
+`-w "%{structured_fields}\n"` prints them, one per line, after the transfer. `-o` with the null device throws the body away and `-s` keeps `curl` quiet, so only what `-w` asks for reaches the terminal.
+
+`%{structured_field.priority}` is one field alone, the name after the dot. Field names have no case (<<rfc9110>>), and the variable has none either: `Cache-Status` and `cache-status` are the same field. The rest of the `-w` format goes on after it, so a script can wrap the value in text of its own.
+
+Under `-v`, `curl` adds an information line for each field, `* Structured field`, then the name as the server wrote it and the typed value. It is one of the lines that start with `*`.
+
+A field can arrive on several lines, here one per cache. `curl` joins them with a comma before parsing, as the grammar says to, so two `Cache-Status` lines read as one List of 2, in the order the server sent them (<<rfc9651>>).
+
+A Byte Sequence is sent in base64 between colons. `curl` shows it in hexadecimal with its length, so the `sha-256` member of a `Content-Digest` (<<rfc9530>>) reads as 64 hexadecimal digits and `(32 bytes)`.
+
+A value that breaks the grammar, such as a `Priority` of `u=1.5.5`, is reported as `not a valid Dictionary`, with where it went wrong, and `ignored`. That is what the grammar asks of a recipient: the whole field is thrown away, not guessed at (<<rfc9651>>), and no option loosens it. The other fields of the same response are still read, and the transfer still exits 0.
+
+`Cache-Control` is not a Structured Field, so `curl` leaves it alone. For a response with no known field `%{structured_fields}` is empty, and a variable for a field that was not sent is unknown: `curl` prints nothing for it and warns on standard error, and the exit code is still 0.
+
+Without `--structured-fields` `curl` parses nothing and both variables are unknown. `--no-structured-fields` after `--structured-fields` turns it off again; the later of the two wins.
+
+`surl` has no server for this: it sends no Structured Field with what it serves, and has no option to add a header to its responses.
+
+So the server in this recipe is `sf-server.py`, a small server written with Python's standard library alone, which the recipe makes beside the page and starts on its own port. It answers each path with the same page and the fields its comments name.
+
+`surl`, with `--directory site` to serve the files under `site`, shows a server that sends none: from it `%{structured_fields}` is empty.
+
+Use this recipe to see what a cache or a server says in its structured headers, typed, without writing a parser. To check that a body matches its `Content-Digest`, rather than read the digest, use <<content-digest-check-a-body-with-digest-fields>> instead.
+
+`curl` with `--extended-help` lists `structured-fields` among the features with no URL scheme, with its two options (<<curl-manual>> for the options that are upstream `curl`{apos}s, <<surl-readme>> for `surl`{apos}s).
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<structured-fields-read-typed-response-fields-in-csharp>> for the same fields read from a C# test.
+* <<structured-fields-read-typed-response-fields-from-an-agent>> for the same fields read from an agent.
+* <<compression-dictionary-receive-a-dictionary-compressed-response>> for another header-level feature of newer HTTP.
+* <<rfc9651>>, <<rfc9211>>, <<rfc9218>>, <<rfc9530>>, <<rfc9110>>, <<curl-adr-1152>>, <<surl-readme>>, <<curl-manual>>.

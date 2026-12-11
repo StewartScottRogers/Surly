@@ -1,0 +1,60 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[zsync-fetch-only-the-changed-blocks]]
+=== Fetching Only the Changed Blocks of a File
+
+==== Problem
+
+You have an old copy of a large file, a new version is on a `surl` Hypertext Transfer Protocol (HTTP) server, and you want `curl` to fetch only the blocks that changed, guided by a `.zsync` control file.
+
+==== Solution
+
+Give `curl` the control file with `--zsync`; it takes the unchanged blocks from your old copy and asks the server for the rest:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+A zsync control file describes one version of a file: a short header, then a pair of checksums for each fixed-size block (<<zsync-paper>>).
+
+Whoever publishes the file writes the control file beside it, usually with the `zsyncmake` program. `curl` reads it, looks through your old copy for blocks with the same checksums, and fetches only the blocks it did not find (<<curl-adr-1092>>).
+
+`notes.txt` here is 64 bytes in four blocks of 16, small enough to read; a real file is megabytes in blocks of a few thousand bytes. The header says so with `Blocksize: 16` and `Length: 64`, and `SHA-1` is the Secure Hash Algorithm 1 (SHA-1) digest of the whole new file.
+
+The checksums that follow are bytes, not text, so the `printf` line appends them in octal after the empty line that ends the header.
+
+`Hash-Lengths: 1,2,4` says how much of each checksum is kept: 2 bytes of the weak, rolling checksum and 4 of the Message Digest 4 (MD4) one.
+
+The rolling checksum lets `curl` slide along the old copy a byte at a time, so a block is found even if text was inserted before it, as a seed with an extra line at the top shows; MD4 confirms what the rolling checksum suggests.
+
+The old copy is `notes.txt` because the control file's `Filename` header says so and `curl` looks for that name in the current folder. `--zsync-seed` names another file instead.
+
+Only block 3 changed, so `curl` sends one request with the header `Range: bytes=32-47` (<<rfc9110>>), and `surl` answers `206` with those 16 bytes. That is the only part of the file that crosses the network; `%{size_download}` says `16`. `curl` joins the blocks, checks the joined file against the control file's `SHA-1`, and only then writes `notes-new.txt`.
+
+The claims below look at the transfer from the outside. `-o` names the file to write, or sends the body nowhere; `-s` keeps `curl` quiet and `-S` lets its error message through anyway; `-w` prints the status, the `Content-Range` header and the bytes downloaded after the transfer; `-v` shows the request headers `curl` sent.
+
+`surl` needs no option for this. It serves ranges of any file it serves from `--directory`, as <<http-download-a-byte-range>> shows. The URL `curl` fetches is the one on the command line.
+
+A seed that already holds every block needs nothing from the server: `curl` writes the file without connecting, and `%{http_code}` is `000`. A seed that is not there holds no blocks, and `curl` asks for the whole file as one range, bytes `0-63`.
+
+A control file that is not one, such as a file with no `zsync` header, or one that is not there at all, ends the transfer with exit `26` before the server is asked.
+
+The control file, not the server, decides what is written (<<curl-adr-1349>>). When the URL serves a version the control file does not describe, the joined file fails the `SHA-1` check; `curl` then fetches the whole file without ranges, which fails the same check, and exits `61` with `--zsync: SHA-1 mismatch`, writing nothing.
+
+A `404` for a missing file is not the described file either, so it also ends in exit `61`, not `0`.
+
+`--zsync-seed` without `--zsync` does nothing; the download is an ordinary one, answered `200`.
+
+This recipe is the wrong choice when you have no old copy, or no one publishes a control file: an ordinary download is simpler. To finish a download that broke off, use <<http-resume-an-interrupted-download>>; to fetch one part of a file you already know the offsets of, <<http-download-a-byte-range>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<zsync-fetch-only-the-changed-blocks-in-csharp>> for the same update from C#.
+* <<zsync-fetch-only-the-changed-blocks-from-an-agent>> for the same update from an agent.
+* <<http-download-a-byte-range>> for one range at a time, and what `surl` answers to it.
+* <<segments-download-a-file-in-parallel-ranges>> for fetching a whole file as several ranges at once.
+* <<surl-readme>>, <<curl-adr-1092>>, <<curl-adr-1349>>, <<zsync-paper>>, <<rfc9110>>.

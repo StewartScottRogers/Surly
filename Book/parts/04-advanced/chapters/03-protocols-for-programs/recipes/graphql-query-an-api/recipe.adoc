@@ -1,0 +1,65 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[graphql-query-an-api]]
+=== Querying a GraphQL API
+
+==== Problem
+
+Your app talks to a GraphQL API, and you want to send a query with variables from the shell, see the errors the response lists, and ask the API to describe its schema.
+
+==== Solution
+
+Put the query in a file, the variables in another, and hand both to `curl` with `--graphql` and `--graphql-variables`:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+GraphQL is a query language for an application programming interface (API): the client names the fields it wants, and the server answers with those and no others (<<graphql-spec>>). Over the Hypertext Transfer Protocol (HTTP) a query travels as a JavaScript Object Notation (JSON) object in the body of a `POST` (<<graphql-over-http>>).
+
+`--graphql book.graphql` reads the query from the file and builds that object for you. The query goes in the `query` member, as the file holds it, line ends and all, so there is no JSON escaping to do by hand. There is no Uniform Resource Locator (URL) scheme for it: the request is an ordinary `http` one, to whatever address the API listens on.
+
+`--graphql-variables` gives the values of the query's variables, here `$id`. It takes a JSON object, or `@` and a file holding one, as `@book-1.json` does. A variables file keeps the JSON's quotes away from the shell, which matters on Windows, where PowerShell and `cmd` quote differently.
+
+`--graphql-operation` names the operation to run, the `operationName` member, for a file that holds more than one. Leave out either option and its member is left out too.
+
+`curl` sends the body with `Content-Type: application/json` and asks for `application/graphql-response+json` first, plain JSON second, as the GraphQL over HTTP draft has clients do. An `Accept` header of your own, given with `-H`, replaces that one.
+
+`-s` keeps `curl` quiet about progress, and `-S` puts its own error message back for the cases that fail; `-o` with the null device throws the answer away where only standard error or the exit code matters. None of the three hides a `GraphQL error:` line.
+
+The answer reaches standard output byte for byte. `curl` does not reformat it or pick fields from it; pipe it to a JSON tool for that.
+
+A GraphQL server reports what went wrong in an `errors` list inside the answer, usually with status `200`. For each one, `curl` writes a line to standard error: `GraphQL error:`, the message, the line and column of the query it points at, and, when the error has one, `at path` and the path of the field that failed.
+
+An answer can carry data and errors at once, as `"book": null` with the reason beside it does here. `curl` writes the data to standard output and the reason to standard error.
+
+The exit code stays `0` for such an answer, because the transfer worked. `-f` does not help either: it fails on a status of 400 or above, and the API said `200`. A script that must stop on a GraphQL error counts the `GraphQL error:` lines on standard error, as the `grep -c` case below does.
+
+`--graphql-introspect` sends the standard introspection query in place of a file, `IntrospectionQuery` on `__schema`, which asks the API to describe its own types and fields (<<graphql-spec>>). It ignores `--graphql-operation`. The API here answers with its two types, `Query` and `Book`; a real one answers with many more.
+
+`curl` refuses before it sends anything when it cannot build the request. A query file it cannot read, or variables that are not a JSON object (a list, here), end the transfer with exit `26`, `curl`{apos}s read error.
+
+`--graphql` replaces the request body, and so does `--jsonrpc`. Given together, the two cannot both win, so `curl` exits `2` and sends nothing (<<curl-adr-1262>>).
+
+`surl` has no GraphQL server: no `graphql` subject in its help, and no option to answer a `POST` with a body of its own. To it the `POST` is a write to a file, and it wants a login for that, so it answers `401 Unauthorized`; with `-f`, `curl` exits `22`.
+
+No option loosens that into an answer. Started with an account (`--user alice:s3cret`), uploads allowed (`--allow-uploads`) and the recipe's folder to serve (`--directory .`), `surl` still refuses the `POST` once `curl` has logged in with `-u`, answering `403 Forbidden`: a `POST` is not an upload to it.
+
+So the API in this recipe is `gql-server.py`, a stand-in written with Python's standard library alone, which the recipe makes beside the queries and starts on its own port. It is not a GraphQL engine. It knows one field, `book(id:)`, answers introspection with a fixed schema, and at `/echo` sends back the request it was given, which is how the cases show what `curl` sends.
+
+Nothing here claims how a real GraphQL server behaves, only what `curl` sends and how it reads the answer.
+
+Use this recipe to try a query, check its variables or read a schema from the shell. A subscription, which keeps the connection open for results as they come (<<graphql-spec>>), is not what `--graphql` sends; for a long-lived connection see <<ws-subprotocol-speak-a-subprotocol-over-websocket>>. For an API that speaks JavaScript Object Notation remote procedure call (JSON-RPC) 2.0 instead, use <<jsonrpc-call-a-method>>.
+
+`curl` with `--extended-help` lists `graphql` among the features with no URL scheme, with its options; <<curl-adr-1026>> is the decision that defines them (<<curl-manual>> for the options that are upstream `curl`{apos}s, <<surl-readme>> for `surl`{apos}s).
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<graphql-query-an-api-in-csharp>> for the same query sent from a C# test.
+* <<graphql-query-an-api-from-an-agent>> for the same API read from an agent.
+* <<jsonrpc-call-a-method>> for a remote call in JSON-RPC 2.0.
+* <<graphql-spec>>, <<graphql-over-http>>, <<curl-adr-1026>>, <<curl-adr-1262>>, <<surl-readme>>, <<curl-manual>>.

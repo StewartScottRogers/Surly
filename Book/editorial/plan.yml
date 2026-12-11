@@ -13419,7 +13419,7 @@ recipes:
   task: Your Windows service answers HTTP on a named pipe, not a port, and you want curl to reach it with --npipe, the way
     --unix-socket reaches a socket file.
   triplet: npipe-fetch-over-a-named-pipe
-  status: planned
+  status: drafted
   batch: batch-18
 - key: npipe-fetch-over-a-named-pipe-in-csharp
   title: Fetching over a Windows Named Pipe in C#
@@ -13455,7 +13455,7 @@ recipes:
   task: A service inside a virtual machine listens on a vsock or Hyper-V socket with no network configured, and you want curl
     on the host to reach it with --vm-socket.
   triplet: vm-socket-fetch-between-a-virtual-machine-and-its-host
-  status: planned
+  status: drafted
   batch: batch-18
 - key: vm-socket-fetch-between-a-virtual-machine-and-its-host-in-csharp
   title: Fetching between a Virtual Machine and Its Host in C#
@@ -13482,7 +13482,7 @@ recipes:
   status: planned
   batch: batch-18
 - key: ssh-jump-reach-a-server-through-a-jump-host
-  title: Reaching a Server through an SSH Jump Host
+  title: Finding Why a Secure Shell Jump Fails
   part: 03-secure-servers
   chapter: 03-serving-over-ssh
   chapter_title: Serving over SSH
@@ -13492,7 +13492,7 @@ recipes:
   task: The server you need sits behind a bastion host that only lets SSH in, and you want curl to fetch from it through the
     bastion with --ssh-jump, with a surl SSH server standing in for the bastion.
   triplet: ssh-jump-reach-a-server-through-a-jump-host
-  status: planned
+  status: drafted
   batch: batch-18
 - key: ssh-jump-reach-a-server-through-a-jump-host-in-csharp
   title: Reaching a Server through an SSH Jump Host in C#
@@ -13529,7 +13529,7 @@ recipes:
   task: The service you need is reachable only over your team's WireGuard network, and you want curl to fetch through it from
     a wg-quick file with --wireguard, without installing WireGuard or being an administrator.
   triplet: wireguard-fetch-through-a-wireguard-tunnel
-  status: planned
+  status: drafted
   batch: batch-18
 - key: wireguard-fetch-through-a-wireguard-tunnel-in-csharp
   title: Fetching through a WireGuard Tunnel without Admin Rights in C#
@@ -13566,7 +13566,7 @@ recipes:
   task: Your network lets traffic out only through an HTTP proxy, and you want curl to send QUIC and HTTP/3 through it with
     CONNECT-UDP (or IP with CONNECT-IP) using --masque.
   triplet: masque-run-http3-through-a-masque-proxy
-  status: planned
+  status: drafted
   batch: batch-18
 - key: masque-run-http3-through-a-masque-proxy-in-csharp
   title: Running HTTP/3 through a MASQUE Proxy in C#
@@ -13602,7 +13602,7 @@ recipes:
   task: You want a server to get your request without learning your address, and curl to send it as Oblivious HTTP through
     a relay with --ohttp-relay and --ohttp-keys.
   triplet: ohttp-relay-send-a-request-through-oblivious-http
-  status: planned
+  status: drafted
   batch: batch-18
 - key: ohttp-relay-send-a-request-through-oblivious-http-in-csharp
   title: Sending a Request through an Oblivious HTTP Relay in C#
@@ -13638,7 +13638,7 @@ recipes:
   task: Your client downloads over HTTP/3 on a laptop that moves between networks, and you want to see curl move a QUIC transfer
     to a new address with --quic-migrate instead of starting again, against a surl HTTP/3 server.
   triplet: quic-migrate-keep-a-download-going-across-networks
-  status: planned
+  status: drafted
   batch: batch-18
 - key: quic-migrate-keep-a-download-going-across-networks-in-csharp
   title: Keeping an HTTP/3 Download Going When the Network Changes in C#
@@ -13675,7 +13675,7 @@ recipes:
   task: Your server takes WebSockets over HTTP/2 or HTTP/3 with extended CONNECT, not the HTTP/1.1 upgrade, and you want curl
     to open one with --ws-extended-connect.
   triplet: ws-extended-connect-open-a-websocket-over-http2
-  status: planned
+  status: drafted
   batch: batch-18
 - key: ws-extended-connect-open-a-websocket-over-http2-in-csharp
   title: Opening a WebSocket over HTTP/2 or HTTP/3 in C#
@@ -13710,7 +13710,7 @@ recipes:
   task: Your server decides what to send by the Sec-CH-UA client hints, and you want curl to send them with --client-hints
     and see them arrive at a surl server.
   triplet: client-hints-send-user-agent-client-hints
-  status: planned
+  status: drafted
   batch: batch-18
 - key: client-hints-send-user-agent-client-hints-in-csharp
   title: Sending User-Agent Client Hints in C#
@@ -13745,7 +13745,7 @@ recipes:
   task: Your site serves dictionary-compressed responses (dcb, dcz), and you want curl to store the dictionary a server offers
     and use it on the next request with --compression-dictionary.
   triplet: compression-dictionary-receive-a-dictionary-compressed-response
-  status: planned
+  status: drafted
   batch: batch-18
 - key: compression-dictionary-receive-a-dictionary-compressed-response-in-csharp
   title: Receiving Responses Compressed with a Shared Dictionary in C#
@@ -13781,7 +13781,7 @@ recipes:
   task: Your server sends Structured Fields such as Cache-Status and Priority, and you want curl to parse them and show them
     typed with --structured-fields and -w.
   triplet: structured-fields-read-typed-response-fields
-  status: planned
+  status: drafted
   batch: batch-18
 - key: structured-fields-read-typed-response-fields-in-csharp
   title: Reading Structured Response Fields in C#
@@ -13815,7 +13815,7 @@ recipes:
   task: Your app talks to a GraphQL API, and you want to send a query with variables from the shell, see the errors the response
     lists, and ask for the schema by introspection, with --graphql.
   triplet: graphql-query-an-api
-  status: planned
+  status: drafted
   batch: batch-18
 - key: graphql-query-an-api-in-csharp
   title: Querying a GraphQL API in C#
@@ -13848,7 +13848,7 @@ recipes:
   task: Your service speaks JSON-RPC 2.0 over HTTP, and you want to call one method, and then a batch, from the shell with
     --jsonrpc, with each reply paired to its call.
   triplet: jsonrpc-call-a-method
-  status: planned
+  status: drafted
   batch: batch-18
 - key: jsonrpc-call-a-method-in-csharp
   title: Calling a JSON-RPC 2.0 Method over HTTP in C#
@@ -13881,7 +13881,7 @@ recipes:
   task: You have an API's OpenAPI 3 description and want to call one operation by its operation id with --openapi and --operation,
     without working out the path, query and body by hand.
   triplet: openapi-call-an-operation-from-its-description
-  status: planned
+  status: drafted
   batch: batch-18
 - key: openapi-call-an-operation-from-its-description-in-csharp
   title: Calling an API Operation from Its OpenAPI Description in C#
@@ -13915,7 +13915,7 @@ recipes:
   task: Your server speaks STOMP 1.2, WAMP or graphql-transport-ws over WebSocket, and you want curl to name the subprotocol
     and send its opening messages with --ws-subprotocol.
   triplet: ws-subprotocol-speak-a-subprotocol-over-websocket
-  status: planned
+  status: drafted
   batch: batch-18
 - key: ws-subprotocol-speak-a-subprotocol-over-websocket-in-csharp
   title: Speaking STOMP, WAMP or GraphQL Subscriptions over WebSocket in C#
@@ -13950,7 +13950,7 @@ recipes:
   task: Your backend is built with Connect, and you want to call a unary method and a server-streaming method from the shell
     with JSON messages, with --connect-rpc and no generated client code.
   triplet: connect-rpc-call-a-connect-service
-  status: planned
+  status: drafted
   batch: batch-18
 - key: connect-rpc-call-a-connect-service-in-csharp
   title: Calling a Connect RPC Service in C#
@@ -13985,7 +13985,7 @@ recipes:
   task: Your browser app calls its backend by gRPC-Web, and you want to call the same method from the shell with --grpc-web
     and see its grpc-status.
   triplet: grpc-web-call-a-grpc-web-service
-  status: planned
+  status: drafted
   batch: batch-18
 - key: grpc-web-call-a-grpc-web-service-in-csharp
   title: Calling a gRPC-Web Service in C#
@@ -14020,7 +14020,7 @@ recipes:
   task: Your app pushes updates as Server-Sent Events, and you want to watch the stream from the shell with --sse and see
     curl reconnect with Last-Event-ID when it drops.
   triplet: sse-read-a-server-sent-events-stream
-  status: planned
+  status: drafted
   batch: batch-18
 - key: sse-read-a-server-sent-events-stream-in-csharp
   title: Reading a Server-Sent Events Stream in C#
@@ -14056,7 +14056,7 @@ recipes:
   task: Your team keeps API requests in a Visual Studio or VS Code .http file, and you want CI to run the same file against
     a surl server with --http-file and a named environment.
   triplet: http-file-run-a-rest-client-file
-  status: planned
+  status: drafted
   batch: batch-18
 - key: http-file-run-a-rest-client-file-in-csharp
   title: Running a .http File from the Command Line in C#
@@ -14092,7 +14092,7 @@ recipes:
   task: 'You want to try a WebSocket server by hand: type messages, send a ping, and see each reply, with curl --ws-repl against
     a surl ws server.'
   triplet: ws-repl-try-a-websocket-server-by-hand
-  status: planned
+  status: drafted
   batch: batch-18
 - key: ws-repl-try-a-websocket-server-by-hand-in-csharp
   title: Trying a WebSocket Server by Hand in C#
@@ -14129,7 +14129,7 @@ recipes:
   task: A large file downloads slowly over one connection, and you want curl to fetch it as several byte ranges at once with
     --segments and join them, against a surl HTTP server.
   triplet: segments-download-a-file-in-parallel-ranges
-  status: planned
+  status: drafted
   batch: batch-18
 - key: segments-download-a-file-in-parallel-ranges-in-csharp
   title: Downloading One Large File in Parallel Ranges in C#
@@ -14165,7 +14165,7 @@ recipes:
   task: You download a new version of a large file you already have an old copy of, and you want curl to fetch only the changed
     blocks with --zsync and a .zsync control file.
   triplet: zsync-fetch-only-the-changed-blocks
-  status: planned
+  status: drafted
   batch: batch-18
 - key: zsync-fetch-only-the-changed-blocks-in-csharp
   title: Fetching Only the Changed Blocks of a File in C#

@@ -1,0 +1,60 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[ws-subprotocol-speak-a-subprotocol-over-websocket]]
+=== Speaking STOMP, WAMP or GraphQL Subscriptions over WebSocket
+
+==== Problem
+
+Your server speaks the Simple Text Oriented Messaging Protocol (STOMP) 1.2, the Web Application Messaging Protocol (WAMP) or graphql-transport-ws over WebSocket, and you want to connect, subscribe and watch what it sends from the command line.
+
+==== Solution
+
+Give `curl --ws-subprotocol` the subprotocol's name and what it needs, and a `ws://` URL. `surl` speaks none of the three subprotocols over WebSocket, so here it echoes each message back, which shows what your server would receive:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+A WebSocket carries messages and says nothing about what they mean. A subprotocol does: the client names one in the upgrade request's `Sec-WebSocket-Protocol` header, and both sides then exchange that subprotocol's messages (<<rfc6455>>, section 1.9).
+
+`--ws-subprotocol` takes one value in quotes: the subprotocol's registered name, then its argument (<<curl-adr-1085>>). `curl` sends the name as `Sec-WebSocket-Protocol`, which `-v` shows in the request, and sends the opening messages once the server accepts the upgrade, one text message each.
+
+`v12.stomp` is the Simple Text Oriented Messaging Protocol (STOMP) 1.2 (<<stomp12>>). `curl` sends a `CONNECT` frame with `accept-version:1.2` and `host:` the URL's host, then, when a destination follows the name, a `SUBSCRIBE` frame with `id:0` to that destination. Each frame ends with a NUL byte, as STOMP requires; a terminal shows nothing for it.
+
+With no destination, `curl` sends the `CONNECT` frame alone.
+
+`wamp.2.json` is the Web Application Messaging Protocol (WAMP) in its JavaScript Object Notation (JSON) serialization (<<wamp-spec>>). It needs a realm, and may take a topic after it. `curl` sends `HELLO` (message type `1`), joining the realm as a subscriber, then `SUBSCRIBE` (type `32`) to the topic with request id `1`.
+
+`graphql-transport-ws` is the GraphQL subscriptions protocol of the graphql-ws project (<<graphql-ws-protocol>>). It needs an operation. `curl` sends `connection_init`, then one `subscribe` message with id `1` whose payload's `query` is the operation, written as a JSON string.
+
+The messages go out back to back. `curl` does not wait for STOMP's `CONNECTED`, WAMP's `WELCOME` or graphql-transport-ws's `connection_ack` before it subscribes (<<curl-adr-1085>>). A server that will not take a subscription before its own answer replies with an error or closes the session; graphql-transport-ws asks a server to close with `4401` when `subscribe` comes before its `connection_ack` (<<graphql-ws-protocol>>).
+
+After the opening messages, `curl` writes every message the server sends, unchanged, until the server closes (<<curl-adr-1085>>).
+
+Here those are the echoes: `surl` with `--ws-echo` sends each message back and nothing of its own, and does not close, so `-m 2` ends each transfer after two seconds, exit `28` (<<surl-readme>>). Against your server, the output is its answers instead, such as STOMP's `CONNECTED` and `MESSAGE` frames.
+
+`curl` does not reply to the server. It sends no graphql-transport-ws `pong`, no WAMP `GOODBYE`, no STOMP `ACK` or `DISCONNECT` (<<curl-adr-1085>>). A server that expects them will close the session sooner or later; `-m` or the server closing ends the transfer.
+
+The opening messages replace any `-d` or `-T` data (<<curl-adr-1085>>). With `-d hello`, `curl` still sends the WAMP `HELLO` alone.
+
+A name other than these three, a `graphql-transport-ws` value with no operation, and a `wamp.2.json` value with no realm are refused before anything is sent, exit `2`, with a message saying what is missing.
+
+`curl` does not check which subprotocol the server picks in its answer (<<curl-adr-1085>>). A server that did not pick the one you named answers the messages with an error or a close, and that answer is what `curl` writes.
+
+If your server needs a lasting conversation, with replies, publishing or calls, this is the wrong recipe: `--ws-subprotocol` sends one opening flow and listens. For STOMP over plain TCP, use the `stomp://` recipe in See Also, where `curl` both sends and subscribes. For GraphQL queries and mutations over HTTP, use the GraphQL recipe.
+
+`--extended-help` lists the features this `curl` adds. The line for `ws-subprotocol` says it has no URL scheme and one option.
+
+`-s` keeps `curl` quiet and `-S` still shows an error.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<ws-receive-a-file-as-a-message>> for a plain WebSocket with no subprotocol.
+* <<wss-send-and-receive-messages-over-tls>> for messages both ways over Transport Layer Security (TLS).
+* <<stomp-send-to-a-queue>> for STOMP over TCP, sending and subscribing.
+* <<graphql-query-an-api>> for GraphQL queries over HTTP.
+* <<rfc6455>>, <<stomp12>>, <<wamp-spec>>, <<graphql-ws-protocol>>, <<curl-adr-1085>>.

@@ -1,0 +1,14 @@
+<!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
+# Review: jsonrpc-call-a-method
+
+Verdict: accept with fixes
+
+Checked against `Book/REVIEW.md` (items 1 to 14), with `recipe.yml`, `recipe.adoc` and `verified.yml` read, and `verify.py jsonrpc-call-a-method` re-run on Windows with surl 0.1.18 and curl 0.4.0-preview.17 (`.rel/p33`): all 19 cases pass, status `verified`. `lint.py` reports no errors for the recipe. No cases were changed or added.
+
+1. **Acronyms in the Problem (rubric 9, 11).** The Problem used JSON-RPC and HTTP before the Discussion spelled them out, and JSON itself was never spelled out. Fixed: the Problem now reads "JSON-RPC 2.0, the JavaScript Object Notation (JSON) remote procedure call protocol, over Hypertext Transfer Protocol (HTTP)". The Discussion's first paragraph no longer repeats the spelling. "API" in the when-not-to-use paragraph is now "application programming interface (API)".
+2. **Three paragraphs over 60 words (rubric 14).** The opening paragraph (71 words), the batch-order paragraph (67) and the when-not-to-use paragraph (73) each held two ideas. Fixed: each is split in two at the idea boundary. The wording is unchanged.
+3. **Uncited "any order" claim (rubric 5).** "The specification lets a server answer a batch in any order" had no case and no citation. Fixed: it now cites `<<jsonrpc2>>, section 6`, the section already cited for batches.
+4. **Two See Also links point at recipes not written yet (rubric 8; not fixed).** `<<jsonrpc-call-a-method-in-csharp>>` and `<<jsonrpc-call-a-method-from-an-agent>>` are planned in `editorial/plan.yml` but do not exist, and `lint.py` warns about both. They resolve when those recipes land. If this recipe is published first, remove the two lines until they do.
+5. **The surl paragraph says a little more than its case (rubric 4; not fixed, minor).** The `surl-has-no-jsonrpc` case proves the `401 Unauthorized` and exit 22. It does not prove "no `jsonrpc` subject in its help" or "no option to answer a `POST` with a body of its own". Both are true of surl 0.1.18 and are why the stand-in exists. A case running `surl --help` and checking the subject list would close the gap. No case was added, because the schema's expectations for "does not contain" were not checked in this run.
+
+Items passing as written: 1 to 3 (the Solution is one `curl` call; the batch the Problem mentions is covered by cases, and every option used has a case), 6 (`-s`, `-S`, `-f`, `-d`, `-H`, `--graphql` and `--extended-help` are each explained as used here), 7 (the exit-2 refusals are curl's own checks, and surl's 401 is explained as a write that needs a login), 10 (no exclamation marks outside the `!` notification syntax, no "simply" or "just"), 12 (case ids and claims carry the exact JSON, error messages and exit codes 0, 2 and 22) and 13 (the Discussion names `-d` with `-H` for ids the caller chooses, and `graphql-query-an-api` for query languages).

@@ -1,0 +1,68 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[masque-run-http3-through-a-masque-proxy]]
+=== Running HTTP/3 through a MASQUE Proxy
+
+==== Problem
+
+Your network lets traffic out only through a Hypertext Transfer Protocol (HTTP) proxy, and you want `curl` to send QUIC and HTTP/3 through it with CONNECT-UDP (or IP with CONNECT-IP) using `--masque`.
+
+==== Solution
+
+Give `curl --masque` the proxy's Uniform Resource Identifier (URI) template, and ask for HTTP/3 with `--http3-only`. `surl` serves HTTP/3; it has no MASQUE (Multiplexed Application Substrate over QUIC Encryption) proxy, so a short Python program plays the proxy your network gives you. It uses Python's standard library alone:
+
+[source,python]
+----
+include::masque-proxy.py[]
+----
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+HTTP/3 runs over QUIC, and QUIC runs over the User Datagram Protocol (UDP) (<<rfc9114>>). An ordinary HTTP proxy relays Transmission Control Protocol (TCP) connections and nothing else, so on a network where the proxy is the only way out, HTTP/3 has no road.
+
+MASQUE is the set of standards that lets an HTTP proxy carry UDP (CONNECT-UDP, <<rfc9298>>) or whole Internet Protocol (IP) packets (CONNECT-IP, <<rfc9484>>) as well.
+
+`--masque` takes the proxy's URI template, which the proxy's operator publishes. The variables in it decide the tunnel: `{target_host}` and `{target_port}` ask for CONNECT-UDP, `{target}` and `{ipproto}` for CONNECT-IP (<<curl-adr-1153>>). `curl` fills them in for each transfer, connects to the proxy and asks it to open the tunnel.
+
+`curl` reaches the proxy with an HTTP/1.1 upgrade: a `GET` with `Upgrade: connect-udp` or `connect-ip`, which the proxy accepts with `101 Switching Protocols` (<<curl-adr-1115>>). After that the connection carries capsules, and each UDP datagram travels in one of them as an HTTP Datagram (<<rfc9297>>). The proxy in this recipe does no more than that, and sends each datagram on to the target over real UDP.
+
+With CONNECT-UDP, the name in the URL goes to the proxy in the template, and the proxy looks it up; this machine's resolver is never asked. `surl.test` is a name only this proxy knows (its `--host`), so the Solution working is the proof that the transfer went through the proxy. Without `--masque` the same URL fails at once with exit `6`, `Could not resolve host`.
+
+With a CONNECT-IP template the proxy assigns `curl` an address, and `curl` sends each datagram inside an IP packet of its own making. The answer comes back the same way, and HTTP/3 still works.
+
+Those packets carry the target's address, so the target must be an address; a host name is exit `6` before the proxy is asked, since the tunnel has no resolver of its own (<<curl-adr-1122>>).
+
+The proxy decides what it will carry. Any answer to the upgrade other than `101` is exit `7`, and the message names the status. This proxy answers `403` for a name it cannot resolve and `404` for a path it does not serve, the usual sign that the template was copied wrong. A proxy that nobody answers at is exit `7` too, `Failed to connect`.
+
+`--masque` replaces only the connections `curl` makes over UDP. A transfer over TCP, with no `--http3` at all, goes straight to the server, here over HTTP/2, even when no proxy is listening.
+
+`--http3-only` means HTTP/3 or nothing. `--http3` means HTTP/3 if it works: when the proxy cannot be reached, `curl` falls back to TCP, straight to the server, and the transfer still succeeds over HTTP/2. With a proxy that answers, `--http3` goes through it over HTTP/3.
+
+On a network that lets nothing out but the proxy, there is no direct road for that fallback to take. Use `--http3-only` when HTTP/3 through the proxy is the point.
+
+A template `curl` cannot use is a bad command line, exit `2`, before anything is sent: one that names neither pair of variables, one that names `{target_host}` without `{target_port}`, or one whose scheme is not `http` or `https`.
+
+An `https` template reaches the proxy over Transport Layer Security (TLS), and `--cacert` and the other TLS options apply to it as to the server (<<curl-adr-1153>>). This recipe's proxy speaks plain `http` only, so that is not tested here.
+
+`--extended-help` lists the features this `curl` adds. The line for `masque` says it has no URL scheme, one option, and that CONNECT-UDP leaves the name to the proxy.
+
+On the `surl` side, `--directory site` serves the files under `site`, `--cert` and `--key` name the certificate and its key, and `--http3` serves HTTP/3 over QUIC beside HTTP/2 over TCP on the same port (<<surl-readme>>). The certificate names both `surl.test` and `127.0.0.1`, and `--cacert server.pem` has `curl` trust it.
+
+`-s` keeps `curl` quiet, `-S` still shows an error, `-o` sends the body to nowhere, and `-w` prints the HTTP version used.
+
+If your proxy relays only TCP, this is the wrong recipe: ask for HTTP/2 over a CONNECT tunnel, as <<https-tunnel-through-a-proxy>> does. If the server is reachable without a proxy, <<https-serve-http3>> is all you need.
+
+Upstream curl has no `--masque`; it is one of the features the Curl port adds (<<curl-adr-1153>>).
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<https-serve-http3>> for the HTTP/3 server on its own.
+* <<https-tunnel-through-a-proxy>> for a proxy that carries TCP only.
+* <<wireguard-fetch-through-a-wireguard-tunnel>> for a tunnel `curl` makes itself.
+* <<rfc9298>>, <<rfc9484>>, <<rfc9297>>, <<curl-adr-1153>>.

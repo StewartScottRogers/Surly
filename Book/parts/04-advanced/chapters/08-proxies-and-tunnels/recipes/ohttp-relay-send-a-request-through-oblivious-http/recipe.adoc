@@ -1,0 +1,73 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[ohttp-relay-send-a-request-through-oblivious-http]]
+=== Sending a Request through an Oblivious HTTP Relay
+
+==== Problem
+
+You want a server to get your request without learning your address, and `curl` to send it as Oblivious HTTP through a relay with `--ohttp-relay` and `--ohttp-keys`.
+
+==== Solution
+
+Give `curl --ohttp-relay` the relay's address and `--ohttp-keys` the gateway's key configuration, and ask for the target's URL as usual. `surl` is the target; it has no Oblivious HTTP relay or gateway, so a short Python program plays both, started once as each. It uses Python's standard library alone:
+
+[source,python]
+----
+include::ohttp.py[]
+----
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+Oblivious HTTP (Hypertext Transfer Protocol) splits one request between two servers that do not share what they know (<<rfc9458>>). The relay sees your address and a sealed body. The gateway opens the body and sees the request, but its connection comes from the relay, not from you.
+
+Neither alone can tie the request to you, as long as the two are run by different people.
+
+`curl` writes the request as a Binary HTTP message (<<rfc9292>>), seals it to the gateway's public key with Hybrid Public Key Encryption (HPKE, <<rfc9180>>), and posts it to the relay as `message/ohttp-req` (<<curl-adr-1157>>).
+
+The relay passes the bytes on. The gateway opens them, makes the request to the target, and seals the answer as `message/ohttp-res`, which only this `curl` can open. `curl` writes the response inside it as if it had made the request itself.
+
+`--ohttp-relay` takes the relay's URL and turns the feature on. `--ohttp-keys` names where the gateway's key configuration comes from: a value starting `http://` or `https://` is fetched as `application/ohttp-keys`, anything else is read as a file.
+
+The target here is `surl.test`, a name only this gateway knows (its `--host`). The Solution working is the proof the request went the long way round. Without `--ohttp-relay` the same URL fails at once with exit `6`, `Could not resolve host`.
+
+The two servers in this recipe each write one line to `ohttp.log` for every request they see. With `-A my-agent` and `-H "X-Secret: s3cret"`, the relay's line names your address and only the headers `curl` puts on its own post: `Accept`, `Content-Length`, `Content-Type`, `Host` and `curl`{apos}s default `User-Agent`.
+
+The gateway's line names the request, `GET http://surl.test/hello.txt`, with `X-Secret` and `my-agent`{apos}s `User-Agent`, and the relay's address. The `-H` and `-A` headers travel only inside the sealed message.
+
+On one machine both addresses are `127.0.0.1`, so the log shows the split in the headers, not in the addresses. On a real network the gateway would see the relay's address and never yours.
+
+`--ohttp-keys` can be a file. Fetch the configuration once and keep it, and the transfer itself contacts only the relay.
+
+Without `--ohttp-keys`, `curl` fetches the keys from the target's own `/.well-known/ohttp-gateway`, where <<rfc9540>> puts a target that is its own gateway. That fetch goes straight to the target, outside the relay. Here it means looking up `surl.test`, so it fails with exit `6` before the relay is asked.
+
+What `curl` reports is the sealed response, not the relay's answer. `-w` prints its status and type: a missing file is `404` and exit `0`, as it would be without a relay. `-f` turns that `404` into exit `22`.
+
+`-i` shows the response's head. Binary HTTP carries no reason phrase, so the status line reads `HTTP/1.1 200` with nothing after the number.
+
+The relay's own answer counts too. A relay that answers anything but `200` is exit `22`, and the message names the relay and its status; this relay serves only `/relay`, so a wrong path is `404`. A relay nobody answers at is exit `7`, as for any server.
+
+The keys are checked before the relay is asked. A key URL that answers with any type but `application/ohttp-keys` is exit `8`; here `surl`{apos}s text file is `text/plain`. Pointed at a relay nobody answers at, a bad keys file is still exit `8`, not `7`.
+
+A file whose bytes are not a key configuration list is exit `8` too (<<curl-adr-1113>>), and one that cannot be read is exit `26`. A relay that is not a URL is exit `3`.
+
+Some requests cannot be sent this way. A `HEAD` request (`-I`) and an upload (`-T`) are refused as a bad command line, exit `2`, because their options would reach the relay's post as well as the sealed request, and the relay would see them (<<curl-adr-1157>>).
+
+`--extended-help` lists the features this `curl` adds. The line for `ohttp-relay` says it has no URL scheme and names its two options.
+
+On the `surl` side, `--directory site` serves the files under `site` (<<surl-readme>>). `-s` keeps `curl` quiet, `-S` still shows an error, `-o` sends the body to a file or to nowhere, and `-w` prints what it is asked for after the transfer.
+
+This recipe is the wrong choice when hiding your address is not the point: a relay and a gateway add a round trip and two servers to trust. To reach a server your network does not route to, use a proxy, as <<http-run-a-test-proxy>> does. To carry QUIC through a proxy, see <<masque-run-http3-through-a-masque-proxy>>.
+
+Upstream curl has no Oblivious HTTP; it is one of the features the Curl port adds (<<curl-adr-1157>>).
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<http-run-a-test-proxy>> for an ordinary forwarding proxy.
+* <<masque-run-http3-through-a-masque-proxy>> for HTTP/3 through a proxy.
+* <<rfc9458>>, <<rfc9292>>, <<rfc9540>>, <<curl-adr-1157>>.

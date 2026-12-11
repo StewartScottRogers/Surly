@@ -1,0 +1,62 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[sse-read-a-server-sent-events-stream]]
+=== Reading a Server-Sent Events Stream
+
+==== Problem
+
+Your app pushes updates as Server-Sent Events, and you want to watch the stream from the shell and see `curl` reconnect, with the id of the last event it saw, when the stream drops.
+
+==== Solution
+
+Add `--sse` to an ordinary `curl` request for the stream's address; it writes each event as it arrives and reconnects when the connection closes:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+Server-Sent Events is a one-way stream over the Hypertext Transfer Protocol (HTTP): the server answers a `GET` with the content type `text/event-stream` and keeps writing events, each a few `field: value` lines ended by an empty line (<<whatwg-sse>>).
+
+`--sse` has no Uniform Resource Locator (URL) scheme of its own. It works on any `http` or `https` address, here `/ticks` on the stand-in server (<<curl-adr-1067>>).
+
+With `--sse`, `curl` reads the stream as events rather than bytes. Each event is written as an `event:` line, an `id:` line and one `data:` line per line of data, then an empty line, as soon as its own empty line arrives.
+
+An event that names no type is written as `event: message`, the type the standard gives it (<<whatwg-sse>>, "Interpreting an event stream"). Event 2 here is one.
+
+What the server sent is messier, as `--no-sse`, which turns the option off, shows: a `retry:` line, a comment line starting with a colon, an unknown `colour:` field and, at the end, an event the closed connection cut off. `--sse` writes none of these (<<curl-adr-1011>>), so the output stays one clean stream a script can read.
+
+The first request `--sse` makes asks for `Accept: text/event-stream`, with `Cache-Control: no-cache` and `Pragma: no-cache`, so no cache between the two keeps an old copy of the stream. The stand-in's `/headers` address writes back what it received.
+
+When a `200` answer of type `text/event-stream` ends, `curl` connects again. It sends `Last-Event-ID: 2`, the id of the last event it wrote, so the server can carry on from there; the `-v` case shows the field. The cut-off event's `id: 9` does not count, because that event was never finished.
+
+The stand-in answers that second request with event 3, then answers a third with `204 No Content`. Anything other than a `200` event stream is not repeated, so `curl` stops there with exit `0`.
+
+How long `curl` waits before reconnecting is the stream's to say. Its `retry: 100` sets 100 milliseconds, so all three connections finish well inside a two-second limit, `-m 2`.
+
+A stream that sends no `retry:` line gets the default wait of 3 seconds (<<curl-adr-1067>>). The stand-in's `/no-retry` stream is such a one: under `-m 2` the time runs out first, after event 1 is written, and `curl` exits `28`.
+
+So `-m` limits the whole run, every reconnection included, not each connection. Use it to watch a stream for a fixed time; without it `curl` follows the stream until the server stops it or you press Ctrl+C (<<curl-adr-1067>>).
+
+A server error is not an event stream, so it is not repeated either. A `404` here is written as it came, with exit `0`, as for any HTTP transfer; with `-f` it ends with exit `22` and writes nothing. `-s` keeps progress off the screen, and `-S` puts error messages back.
+
+`curl` does not reconnect after a network error either. A refused connection, on a port where nothing listens, ends with exit `7` at once, so a script sees the failure instead of a silent retry loop (<<curl-adr-1067>>).
+
+`surl` has no event server: `-V`, which lists its protocols, names no `sse`, and it has no option to send a content type or a body of its own. Started with `--directory site`, it serves the files in `site/`; a file of event text among them comes as `text/plain`, so `curl --sse` writes it as it is, once, and stops.
+
+So the stream in this recipe comes from `sse-server.py`, a stand-in written with Python's standard library alone, which the recipe makes and starts on its own port. Nothing here claims how a real event server behaves, only what `curl` sends, what it writes and when it reconnects.
+
+Use this recipe to watch or capture a stream from a shell or a script. When messages must go both ways, a WebSocket is the protocol for it, as in <<wss-send-and-receive-messages-over-tls>>; for a stream of replies to one remote call, see <<grpc-read-a-server-stream>>; for an ASP.NET Core SignalR hub, see <<signalr-stream-items-from-a-hub>>.
+
+`curl` with `--extended-help` lists `sse` among the features with no URL scheme, with its two options, `--sse` and `--no-sse` (<<curl-manual>> for the options that are upstream `curl`{apos}s, <<surl-readme>> for `surl`{apos}s).
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<sse-read-a-server-sent-events-stream-in-csharp>> for the same stream read from a C# test.
+* <<sse-read-a-server-sent-events-stream-from-an-agent>> for the same stream watched by an agent.
+* <<grpc-read-a-server-stream>> for a server stream of replies to a remote call.
+* <<signalr-stream-items-from-a-hub>> for a stream of items from a SignalR hub.
+* <<whatwg-sse>>, <<curl-adr-1067>>, <<curl-adr-1011>>, <<surl-readme>>, <<curl-manual>>.

@@ -1,0 +1,148 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+# surl 0.1.18 listens on TCP (or a Unix socket) only, never on a Windows named pipe, so the pipe
+# is made by pipe-relay.ps1, a fixture that relays it to surl's TCP port: it stands in for the
+# Windows service. through-a-pipe.sh starts the relay, waits until the pipe exists, and runs
+# curl --npipe. The script, not the case, writes \\.\pipe\<name>: no quoting of those backslashes
+# survives verify's cmd, run.sh's sh and run.ps1's PowerShell alike (msys sh, started from cmd,
+# halves \\ inside quotes). Every case is Windows-only: named pipes are a Windows facility, and
+# what curl --npipe does elsewhere is not proved here.
+schema: 1
+key: npipe-fetch-over-a-named-pipe
+title: Fetching over a Windows Named Pipe
+protocols: [npipe]
+tier: foundations
+surl-options: [--directory]
+curl-options: [--npipe, --unix-socket, -s, -S, -o, -w]
+exit-codes: [0, 2, 7, 35]
+references: [curl-adr-1021, curl-adr-1055, ms-named-pipes, surl-readme]
+
+fixtures:
+  site/hello.txt: "hello over a pipe\n"
+  pipe-relay.ps1: |
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # Relays the Windows named pipe \\.\pipe\<name> to a TCP port on 127.0.0.1, one connection at
+    # a time, until it is stopped. It plays the Windows service that answers on a pipe.
+    # Usage: pwsh -NoProfile -File pipe-relay.ps1 <name> <port>
+    param([string]$Name, [int]$Port)
+    $ErrorActionPreference = 'Stop'
+    $announced = $false
+    while ($true) {
+        $pipe = [IO.Pipes.NamedPipeServerStream]::new($Name, 'InOut', 1, 'Byte', 'Asynchronous')
+        if (-not $announced) {
+            # The pipe exists from here on: say so, for the script that waits on this line.
+            [Console]::Out.WriteLine("Relaying \\.\pipe\$Name to 127.0.0.1:$Port")
+            [Console]::Out.Flush()
+            $announced = $true
+        }
+        $pipe.WaitForConnection()
+        $tcp = [Net.Sockets.TcpClient]::new('127.0.0.1', $Port)
+        $socket = $tcp.GetStream()
+        $toServer = $pipe.CopyToAsync($socket)
+        $toClient = $socket.CopyToAsync($pipe)
+        $finished = [Threading.Tasks.Task]::WaitAny([Threading.Tasks.Task[]]@($toServer, $toClient))
+        # The server finished first: let the client read the rest before the pipe closes.
+        if ($finished -eq 1) { try { $pipe.WaitForPipeDrain() } catch { } }
+        $tcp.Dispose()
+        $pipe.Dispose()
+    }
+  through-a-pipe.sh: |
+    #!/bin/sh
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # Starts pipe-relay.ps1 on \\.\pipe\<name>, relaying to the server on <port>, waits until the
+    # pipe exists, runs curl --npipe \\.\pipe\<name> with the rest of the arguments, then stops
+    # the relay. A port of none starts no relay. Exits with curl's exit code.
+    # Usage: sh through-a-pipe.sh <name> <port> [<curl argument>...]
+    name=$1; port=$2; shift 2
+    pipe='\\.\pipe\'"$name"
+    relay=
+    if [ "$port" != none ]; then
+      pwsh -NoProfile -File pipe-relay.ps1 "$name" "$port" > relay.out &
+      relay=$!
+
+      # The relay writes "Relaying" once the pipe exists. If it exits first, show why and fail.
+      tries=0
+      until grep -q '^Relaying ' relay.out 2>/dev/null; do
+        if ! kill -0 "$relay" 2>/dev/null; then cat relay.out >&2; exit 1; fi
+        tries=$((tries + 1))
+        if [ "$tries" -ge 300 ]; then echo "the relay wrote no Relaying line" >&2; exit 1; fi
+        sleep 0.1
+      done
+      cat relay.out
+    fi
+
+    curl --npipe "$pipe" "$@"
+    status=$?
+    if [ -n "$relay" ]; then
+      kill "$relay" 2>/dev/null
+      wait "$relay"
+    fi
+    exit "$status"
+
+servers:
+  main:
+    command: surl --directory site http://127.0.0.1:{{port}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    platforms: [windows]
+    claim: curl --npipe fetches a file through the named pipe, which carries the request to surl and its answer back.
+    run: sh through-a-pipe.sh surly-{{port}} {{port}} -sS http://localhost/hello.txt
+    timeout: 60
+    expect:
+      exit: 0
+      stdout-matches: '^Relaying \\\\\.\\pipe\\surly-\d+ to 127\.0\.0\.1:\d+\nhello over a pipe\n$'
+
+  - id: host-and-port-are-only-names
+    platforms: [windows]
+    claim: Through the pipe the URL's host and port are never looked up or connected to; they only name the server in the request, so a host that does not exist, on port 1, is answered 200.
+    run: sh through-a-pipe.sh surly-{{port}} {{port}} -s -o {{null}} -w "%{http_code}\n" http://files.example:1/hello.txt
+    timeout: 60
+    expect:
+      exit: 0
+      stdout-matches: '\n200\n$'
+
+  - id: no-such-pipe
+    platforms: [windows]
+    claim: A pipe that nothing has created is a connection that failed, exit 7, with a message naming the pipe.
+    run: sh through-a-pipe.sh surly-{{port}} none -sS http://localhost/hello.txt
+    timeout: 60
+    expect:
+      exit: 7
+      stderr-contains: 'curl: (7) Failed to connect to the named pipe \\.\pipe\surly-'
+
+  - id: not-a-pipe-path
+    platforms: [windows]
+    claim: A bare name without the \\.\pipe\ prefix is refused as a bad command line, exit 2, before anything is connected.
+    run: curl -sS --npipe surly-{{port}} http://localhost/hello.txt
+    expect:
+      exit: 2
+      stderr-contains: 'curl: --npipe needs a named pipe such as \\.\pipe\name, not '
+
+  - id: no-forward-slashes
+    platforms: [windows]
+    claim: The same pipe name written with forward slashes is refused as a bad command line, exit 2.
+    run: curl -sS --npipe //./pipe/surly-{{port}} http://localhost/hello.txt
+    expect:
+      exit: 2
+      stderr-contains: 'curl: --npipe needs a named pipe such as \\.\pipe\name, not '
+
+  - id: not-with-unix-socket
+    platforms: [windows]
+    claim: --npipe and --unix-socket each say what the transfer runs over, so the two together are refused as a bad command line, exit 2.
+    run: sh through-a-pipe.sh surly-{{port}} none -sS --unix-socket surl.sock http://localhost/hello.txt
+    timeout: 60
+    expect:
+      exit: 2
+      stderr-contains: 'curl: the options --npipe and --unix-socket each supply the connection a transfer runs over; give only one of them'
+
+  - id: tls-runs-over-the-pipe
+    platforms: [windows]
+    claim: An https URL runs its Transport Layer Security handshake over the pipe itself; the server behind this pipe speaks plain HTTP, so the handshake fails with exit 35.
+    run: sh through-a-pipe.sh surly-{{port}} {{port}} -sS https://localhost/hello.txt
+    timeout: 60
+    expect:
+      exit: 35
+      stderr-contains: 'curl: (35) '
