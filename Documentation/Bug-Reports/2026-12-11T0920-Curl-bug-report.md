@@ -30,3 +30,7 @@ exit 7
 Expected: the `curl` tool passes `--npipe` to curl as the command line does (exit 7 here, since no pipe is listening, and a transfer when one is). `--npipe` names a pipe, not a file to read or write, so it should not go through the CURL_MCP_ROOT path check; `--unix-socket` and `--abstract-unix-socket` may need the same look.
 
 Book task that waits on this: `npipe-fetch-over-a-named-pipe-from-an-agent` (task 0471), parked until a curl-mcp release has it.
+
+## Filed
+
+2026-12-11, by the Curl session: item 1 as BL-6729, being worked. Curl will not simply pass pipe names through, since a local pipe or socket can reach privileged services (the Docker engine's pipe, for one): an ADR will set one rule for `--npipe`, `--unix-socket` and `--abstract-unix-socket`, likely refused by default and allowed when named in an opt-in environment variable, with a clear refusal for a bad CURL_MCP_ROOT. It goes in the preview after v0.4.0-preview.18. The npipe agent recipe (0471) will then show the opt-in.
