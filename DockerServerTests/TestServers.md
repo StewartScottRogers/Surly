@@ -705,6 +705,25 @@ No new images were pulled. Images already listed were used for these new reasons
   `SIO_UDP_CONNRESET`, or an ICMP port-unreachable silently stops the proxy. A container reference client cannot show
   "nothing listening on UDP" (Docker's NAT swallows the ICMP): run it against the container's own `127.0.0.1`.
 
+## New uses in the 2026-12-10T2143 review
+
+No new images were pulled. Images already listed were used for these new reasons:
+
+- 🟢 `rabbitmq:4.4.0-alpine` and 🟢 `apache/activemq-artemis:2.44.0-alpine` restarted with `docker restart` mid-test:
+  `rabbitmqctl list_queues name messages messages_persistent` before and after proves which amqp, amqp1 and stomp
+  messages survive a broker restart. Writing a received message to an unwritable `-o` path (or `/dev/full`) and listing
+  the queue again proves whether a failed write consumed it.
+- 🟢 `ghostunnel/ghostunnel:v1.11.5-alpine` as the TLS front of 🟢 `apache/kafka:4.4.0` (advertised listener set to the
+  ghostunnel address): a working `kafkas://` target. Also in front of samba, signalr, socketio and mcp for their TLS variants.
+- 🟢 `eclipse-mosquitto:2.1.2-alpine` with `max_packet_size`: an mqtt5 publish the client must refuse before sending.
+- 🟢 `nats:2.15.3-alpine` with per-user publish/subscribe permissions: a refused publish and `%{size_upload}`.
+- 🟢 `prosodyim/prosody:13.0` with `c2s_direct_tls_ports = { 5223 }` and a mounted localhost certificate: `xmpps://`
+  (direct TLS); a message to `unreachable.invalid` shows the asynchronous bounce in the Prosody log.
+- 🟢 `i81b4u/byo-curl:8.23.0-2026120101` as the `openssl s_server` 4.1.1 host for the Linux TLS trace comparisons, with
+  its ports published to the host (results equal WSL OpenSSL 3.5.5 servers).
+- Docker Desktop's engine stopped once during this run (it takes every container down with exit 255): reviewers had to
+  restart it and re-run interrupted batches. Check `docker ps` before trusting a "connection refused".
+
 ## Open follow-ups
 
 - Smoke-test still-untested pairings: gophers and smbs behind HAProxy, squid NTLM,
