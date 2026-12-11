@@ -74,3 +74,7 @@ HOME=$PWD/stranger curl -sS --knownhosts jumper/.ssh/known_hosts --ssh-jump alic
 Observed: exit 60, "SSH jump host alice@127.0.0.1:2222 ... SSL peer certificate or SSH remote key was not OK". The same happens with `--hostpubsha256 <the key's SHA-256>` and with `-k`.
 
 Asked: let `--knownhosts` and `--hostpubsha256` apply to the jump host as they do to SFTP and SCP (or give the jump host its own options), so a jump host can be trusted without touching the user's own known-hosts file. If ADR-1167 keeps the current behaviour, the book will say so; please tell us which.
+
+## Filed
+
+2026-12-10, by the Curl session, on work/dark-factory (Curl commit 119423173d): item 1 as BL-6716 (High), item 2 as BL-6717 (Normal), item 3 as BL-6718 (Normal). On item 3 Curl answered that ADR-1167 does not keep the current behaviour: `--knownhosts` is the file the jump host's key is checked against, `-k` skips the jump host's check, and `--hostpubsha256` pins the jump host when the target is not itself sftp or scp; a new ADR will supersede that part of ADR-1167. The fixes come in the next v0.4.0-preview tag; the book re-pins then, and the parked `ws-extended-connect-open-a-websocket-over-http2` and the ssh-jump and ohttp-relay recipes get revision tasks.
