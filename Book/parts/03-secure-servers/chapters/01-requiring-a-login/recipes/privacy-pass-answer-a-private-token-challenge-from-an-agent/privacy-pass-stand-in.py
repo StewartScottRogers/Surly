@@ -23,6 +23,10 @@ import threading
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import socketserver
+# HTTPServer looks up this machine's full host name between binding and listening, which can take
+# longer than a client waits (on macOS); nothing here uses that name, so bind as plain TCP.
+ThreadingHTTPServer.server_bind = socketserver.TCPServer.server_bind
 
 FRONT_PORT, ISSUER_PORT = int(sys.argv[1]), int(sys.argv[2])
 TOKEN_TYPE = 2

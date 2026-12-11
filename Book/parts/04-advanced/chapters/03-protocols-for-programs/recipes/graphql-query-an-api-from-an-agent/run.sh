@@ -30,6 +30,10 @@ import json
 import re
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import socketserver
+# HTTPServer looks up this machine's full host name between binding and listening, which can take
+# longer than a client waits (on macOS); nothing here uses that name, so bind as plain TCP.
+ThreadingHTTPServer.server_bind = socketserver.TCPServer.server_bind
 
 BOOKS = {
     "1": {"title": "The Surly Server", "author": "A. Grump", "year": 2026},

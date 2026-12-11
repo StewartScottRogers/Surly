@@ -47,6 +47,10 @@ fixtures:
     import urllib.request
     from pathlib import Path
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    import socketserver
+    # HTTPServer looks up this machine's full host name between binding and listening, which can take
+    # longer than a client waits (on macOS); nothing here uses that name, so bind as plain TCP.
+    ThreadingHTTPServer.server_bind = socketserver.TCPServer.server_bind
 
     PORT, CERTIFICATE, KEY = int(sys.argv[1]), sys.argv[2], sys.argv[3]
 
