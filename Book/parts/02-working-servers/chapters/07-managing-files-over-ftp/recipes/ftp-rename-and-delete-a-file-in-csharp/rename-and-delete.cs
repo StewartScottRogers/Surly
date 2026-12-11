@@ -9,7 +9,7 @@
 //   uploads-off   a server that accepts no uploads
 //   no-login      a server that accepts no anonymous login
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.17
+#:package Surly.Curl.Api@0.4.0-preview.19
 
 using System.Text;
 using Curl.Api;

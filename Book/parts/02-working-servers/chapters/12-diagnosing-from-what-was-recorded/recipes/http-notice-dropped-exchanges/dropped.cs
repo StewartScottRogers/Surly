@@ -9,7 +9,7 @@
 //   no-session     room for 2,000; the app never opens its session
 //   kept-open      room for 2,000; the app keeps its connections open
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.17
+#:package Surly.Curl.Api@0.4.0-preview.19
 
 using System.Collections.Concurrent;
 using System.Text;

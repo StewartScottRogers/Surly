@@ -8,7 +8,7 @@
 //   refused  an origin that is allowed but not listening, 127.0.0.1:1
 //   socks5   a SOCKS5 client on the SOCKS4 listener
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.17
+#:package Surly.Curl.Api@0.4.0-preview.19
 
 using Curl.Api;
 using Curl.Api.Errors;

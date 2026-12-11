@@ -7,7 +7,7 @@
 //   permanent      every RCPT is answered 550; the sender retries temporary refusals only
 //   no-plaintext   the first case, with the server's default: no password in clear without TLS
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.17
+#:package Surly.Curl.Api@0.4.0-preview.19
 
 using System.Net;
 using System.Net.Mail;

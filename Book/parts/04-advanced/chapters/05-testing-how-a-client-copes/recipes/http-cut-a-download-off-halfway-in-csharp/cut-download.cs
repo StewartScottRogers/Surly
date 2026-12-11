@@ -6,7 +6,7 @@
 //   restart  download three times from the start, as a client that does not resume would
 //   short    a short file through the same rule
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.17
+#:package Surly.Curl.Api@0.4.0-preview.19
 
 using System.Security.Cryptography;
 using System.Text;

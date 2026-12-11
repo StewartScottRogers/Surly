@@ -9,7 +9,7 @@
 //   test-put    a file the test puts itself
 //   dispose     an upload after the callback is disposed
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.17
+#:package Surly.Curl.Api@0.4.0-preview.19
 
 using System.Collections.Concurrent;
 using System.Text;

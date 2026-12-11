@@ -5,7 +5,7 @@
 //   untrusted  the client has no trust for the server's certificate
 //   insecure   the client skips the certificate check
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.17
+#:package Surly.Curl.Api@0.4.0-preview.19
 
 using Curl.Api;
 using Curl.Api.Errors;

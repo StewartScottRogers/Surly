@@ -8,7 +8,7 @@
 //   error          the failing test, with the log at LogLevel.Error
 //   strict         the failing test, without AllowAnonymous
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.17
+#:package Surly.Curl.Api@0.4.0-preview.19
 
 using Curl.Api;
 using Surl.Api;
