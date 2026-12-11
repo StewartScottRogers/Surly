@@ -1,0 +1,236 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+# surl 0.1.18 has no resumable upload server (no tus, no draft-ietf-httpbis-resumable-upload:
+# its OPTIONS answers 405 and a creation PUT is stored as an empty file with no Location). So the
+# server that takes the upload is upload-server.py, a stand-in written with Python's standard
+# library alone; the recipe claims nothing about upload servers, only what curl sends and how it
+# resumes. surl appears in one case, which shows what --resumable-upload does against it. The
+# stand-in closes the connection after every answer: on a kept-alive connection curl's own
+# retry resends a broken PATCH with its old offset (see the task Log). Only the case outputs on
+# Windows have been run.
+schema: 1
+key: resumable-upload-resume-a-broken-upload
+title: Resuming an Upload after the Connection Breaks
+protocols: [resumable-upload]
+tier: working-servers
+surl-options: [--directory, --allow-uploads, --allow-anonymous]
+curl-options: [--resumable-upload, --no-resumable-upload, -T, -s, -S, -v, -w, --extended-help]
+exit-codes: [0, 22, 56]
+references: [tus-protocol, resumable-upload-draft, curl-adr-1103, curl-adr-1151, curl-adr-1398, surl-readme, curl-manual]
+
+fixtures:
+  report.txt: |
+    Quarterly report, part one: sales rose in the north.
+    Part two: the south held steady.
+    Part three: costs fell.
+  store/earlier.txt: "an upload surl already holds\n"
+  upload-server.py: |
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # A stand-in resumable upload server in Python's standard library alone.
+    # /tus/<name>: OPTIONS offers tus 1.0.0 with the creation extension; POST creates /uploads/<name>.
+    # /draft/<name>: OPTIONS offers nothing, so a client uses the IETF draft; a PUT with
+    #   Upload-Complete ?0 creates /uploads/<name>.
+    # /no-location/<name>: as /draft/, but the creation is answered 201 with no Location.
+    # /uploads/<name>: HEAD gives the offset; the first PATCH keeps 40 bytes and drops the
+    #   connection without an answer, a later PATCH appends from the offset. An upload whose
+    #   name starts with "always-" drops every PATCH.
+    # /files/<name>: GET gives a finished upload's bytes.
+    # Any other PUT or POST keeps 40 bytes and drops the connection, as for a plain upload.
+    # Every answer closes the connection.
+    # Usage: python3 upload-server.py <port>
+    import socket
+    import struct
+    import sys
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    KEEP = 40
+    uploads = {}
+
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, *args):
+            pass
+
+        def answer(self, status, fields=(), body=b""):
+            self.send_response(status)
+            for name, value in fields:
+                self.send_header(name, value)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def drop(self):
+            # Close with a reset and no answer: the connection broke.
+            self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+            self.close_connection = True
+            self.connection.close()
+
+        def keep_some_then_drop(self, upload):
+            length = int(self.headers.get("Content-Length", "0"))
+            part = self.rfile.read(min(KEEP, length))
+            if upload is not None:
+                upload["data"] += part
+            self.drop()
+
+        def name(self, prefix):
+            return self.path[len(prefix):]
+
+        def do_OPTIONS(self):
+            if self.path.startswith("/tus/"):
+                self.answer(204, [("Tus-Resumable", "1.0.0"), ("Tus-Version", "1.0.0"), ("Tus-Extension", "creation")])
+            else:
+                self.answer(204, [("Allow", "OPTIONS, GET, HEAD, PUT, POST, PATCH")])
+
+        def create(self, name, with_location=True):
+            uploads[name] = {"length": int(self.headers["Upload-Length"]), "data": b"", "patches": 0}
+            self.answer(201, [("Location", "/uploads/" + name)] if with_location else [])
+
+        def do_POST(self):
+            if self.path.startswith("/tus/") and self.headers.get("Tus-Resumable") == "1.0.0":
+                self.create(self.name("/tus/"))
+            else:
+                self.keep_some_then_drop(None)
+
+        def do_PUT(self):
+            creation = self.headers.get("Upload-Complete") == "?0"
+            if creation and self.path.startswith("/draft/"):
+                self.create(self.name("/draft/"))
+            elif creation and self.path.startswith("/no-location/"):
+                self.create(self.name("/no-location/"), with_location=False)
+            else:
+                self.keep_some_then_drop(None)
+
+        def do_HEAD(self):
+            upload = uploads.get(self.name("/uploads/"))
+            if upload is None:
+                self.answer(404)
+                return
+            self.answer(204, [("Upload-Offset", str(len(upload["data"]))), ("Upload-Length", str(upload["length"])),
+                              ("Cache-Control", "no-store")])
+
+        def do_PATCH(self):
+            name = self.name("/uploads/")
+            upload = uploads.get(name)
+            if upload is None:
+                self.answer(404)
+                return
+            if int(self.headers.get("Upload-Offset", "-1")) != len(upload["data"]):
+                self.answer(409, body=b"offset does not match\n")
+                return
+            upload["patches"] += 1
+            if upload["patches"] == 1 or name.startswith("always-"):
+                self.keep_some_then_drop(upload)
+                return
+            length = int(self.headers.get("Content-Length", "0"))
+            upload["data"] += self.rfile.read(length)
+            self.answer(204, [("Upload-Offset", str(len(upload["data"])))])
+
+        def do_GET(self):
+            upload = uploads.get(self.name("/files/"))
+            if upload is None or len(upload["data"]) != upload["length"]:
+                self.answer(404, body=b"no such file\n")
+                return
+            self.answer(200, [("Content-Type", "application/octet-stream")], upload["data"])
+
+
+    ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
+
+# main is the stand-in upload server; surl, which has no resumable upload server, takes plain uploads on the second port.
+servers:
+  main:
+    command: python3 upload-server.py {{port}}
+    ready: port
+  surl:
+    command: surl --directory store --allow-uploads --allow-anonymous http://127.0.0.1:{{port2}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: --resumable-upload sends report.txt by tus, survives the stand-in dropping the connection after 40 bytes, ends with the server's 204 and exit 0, and the server then holds the whole file.
+    run: curl -sS --resumable-upload -T report.txt -w "%{http_code}\n" http://127.0.0.1:{{port}}/tus/report.txt && curl -s http://127.0.0.1:{{port}}/files/report.txt
+    expect:
+      exit: 0
+      stdout: "204\nQuarterly report, part one: sales rose in the north.\nPart two: the south held steady.\nPart three: costs fell.\n"
+
+  - id: tus-requests
+    claim: With tus offered in the OPTIONS answer, curl creates the upload with POST and Upload-Length 110, sends a PATCH from offset 0, and after the reset asks with HEAD, is told offset 40, and sends a PATCH from offset 40 that the server answers with offset 110.
+    run: curl -sS -v --resumable-upload -T report.txt http://127.0.0.1:{{port}}/tus/second.txt 2>&1 | grep -E "^(> (OPTIONS|POST|HEAD|PATCH) |> Upload-(Length|Offset):|< Upload-Offset:|< Tus-Version:|\* Recv failure)"
+    expect:
+      exit: 0
+      stdout: "> OPTIONS /tus/second.txt HTTP/1.1\n< Tus-Version: 1.0.0\n> POST /tus/second.txt HTTP/1.1\n> Upload-Length: 110\n> PATCH /uploads/second.txt HTTP/1.1\n> Upload-Offset: 0\n* Recv failure: Connection was reset\n> HEAD /uploads/second.txt HTTP/1.1\n< Upload-Offset: 40\n> PATCH /uploads/second.txt HTTP/1.1\n> Upload-Offset: 40\n< Upload-Offset: 110\n"
+
+  - id: draft-when-tus-not-offered
+    claim: When the OPTIONS answer offers no tus, curl uses the IETF draft instead and the file still arrives whole after the same break.
+    run: curl -sS --resumable-upload -T report.txt -w "%{http_code}\n" http://127.0.0.1:{{port}}/draft/report.txt && curl -s http://127.0.0.1:{{port}}/files/report.txt
+    expect:
+      exit: 0
+      stdout: "204\nQuarterly report, part one: sales rose in the north.\nPart two: the south held steady.\nPart three: costs fell.\n"
+
+  - id: draft-requests
+    claim: By the draft, curl creates the upload with a PUT carrying Upload-Draft-Interop-Version 6, Upload-Complete ?0 and Upload-Length, and appends with PATCH, Content-Type application/partial-upload and Upload-Complete ?1, from the offset HEAD reports.
+    run: curl -sS -v --resumable-upload -T report.txt http://127.0.0.1:{{port}}/draft/second.txt 2>&1 | grep -E "^(> (OPTIONS|PUT|HEAD|PATCH) |> Upload-|> Content-Type:|< Upload-Offset:)"
+    expect:
+      exit: 0
+      stdout: "> OPTIONS /draft/second.txt HTTP/1.1\n> PUT /draft/second.txt HTTP/1.1\n> Upload-Draft-Interop-Version: 6\n> Upload-Complete: ?0\n> Upload-Length: 110\n> PATCH /uploads/second.txt HTTP/1.1\n> Upload-Draft-Interop-Version: 6\n> Upload-Complete: ?1\n> Upload-Offset: 0\n> Content-Type: application/partial-upload\n> HEAD /uploads/second.txt HTTP/1.1\n> Upload-Draft-Interop-Version: 6\n< Upload-Offset: 40\n> PATCH /uploads/second.txt HTTP/1.1\n> Upload-Draft-Interop-Version: 6\n> Upload-Complete: ?1\n> Upload-Offset: 40\n> Content-Type: application/partial-upload\n< Upload-Offset: 110\n"
+
+  - id: plain-upload-fails
+    claim: Without --resumable-upload, -T is one plain PUT; the same dropped connection ends it with exit 56 and nothing is resumed.
+    run: curl -sS -T report.txt http://127.0.0.1:{{port}}/tus/plain.txt
+    expect:
+      exit: 56
+      stderr-contains: "curl: (56)"
+
+  - id: no-resumable-upload
+    claim: --no-resumable-upload later on the line turns the option off again, so the upload is a plain PUT and fails the same way.
+    run: curl -sS --resumable-upload --no-resumable-upload -T report.txt http://127.0.0.1:{{port}}/tus/plain.txt
+    expect:
+      exit: 56
+      stderr-contains: "curl: (56)"
+
+  - id: three-resumptions
+    claim: A server that drops every PATCH gets four of them, the first and three resumptions, and no more.
+    run: curl -s -v --resumable-upload -T report.txt http://127.0.0.1:{{port}}/tus/always-a.txt 2>&1 | grep -c "^> PATCH "
+    expect:
+      exit: 0
+      stdout: "4\n"
+
+  - id: gives-up-with-56
+    claim: When the third resumption breaks too, curl gives up with the broken connection's own exit code, 56.
+    run: curl -sS --resumable-upload -T report.txt http://127.0.0.1:{{port}}/tus/always-b.txt
+    expect:
+      exit: 56
+      stderr-contains: "curl: (56) Recv failure"
+
+  - id: no-location
+    claim: A creation answered 201 with no Location made no upload resource, so curl sends no bytes and exits 22.
+    run: curl -sS --resumable-upload -T report.txt http://127.0.0.1:{{port}}/no-location/report.txt
+    expect:
+      exit: 22
+      stderr-contains: "curl: (22) The server did not create an upload resource"
+
+  - id: surl-speaks-neither
+    claim: surl answers the OPTIONS request 405 and the draft's creation PUT 201 with no Location.
+    run: curl -sS -v --resumable-upload -T report.txt http://127.0.0.1:{{port2}}/probe.txt 2>&1 | grep -E "^(> (OPTIONS|PUT) |< HTTP/)"
+    expect:
+      exit: 0
+      stdout: "> OPTIONS /probe.txt HTTP/1.1\n< HTTP/1.1 405 Method Not Allowed\n> PUT /probe.txt HTTP/1.1\n< HTTP/1.1 201 Created\n"
+
+  - id: surl-keeps-an-empty-file
+    claim: Against surl, --resumable-upload therefore ends with exit 22, and surl has stored the empty creation request as an empty report.txt.
+    run: curl -sS --resumable-upload -T report.txt http://127.0.0.1:{{port2}}/report.txt
+    expect:
+      exit: 22
+      stderr-contains: "no upload bytes were sent"
+      files:
+        store/report.txt: ""
+
+  - id: curl-describes-the-feature
+    claim: curl --extended-help lists resumable-upload as a feature with no URL scheme and its two options.
+    run: curl --extended-help
+    expect:
+      exit: 0
+      stdout-matches: '(?m)^resumable-upload: Uploads an HTTP -T body resumably, by tus 1\.0 when the server.s OPTIONS offers it and otherwise by draft-ietf-httpbis-resumable-upload, resuming from the server.s offset after a broken connection\. Schemes: none\. Options: --resumable-upload, --no-resumable-upload\.$'

@@ -1,0 +1,61 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[dpop-bind-a-token-to-a-key]]
+=== Binding an Access Token to a Key with DPoP
+
+==== Problem
+
+Your application programming interface (API) accepts only access tokens bound to a key by Demonstrating Proof of Possession (DPoP), and you want `curl` to sign a proof for each request with `--dpop` and answer the server's `DPoP-Nonce` challenge.
+
+==== Solution
+
+Give `--dpop` the private key the token is bound to and `--oauth2-bearer` the token; `curl` signs a proof for every request and sends the token as DPoP:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+A Bearer token is good for whoever holds it: copy it out of a log and it works for you too (<<rfc6750>>). DPoP binds the token to a key pair, so a request must also carry a proof signed with the private key, and a copied token alone is refused (<<rfc9449>>).
+
+`--dpop dpop.pem` names that private key, a Privacy-Enhanced Mail (PEM) file. The second `openssl` line makes one on the P-256 curve; `curl` signs with ES256, the Elliptic Curve Digital Signature Algorithm on that curve with the Secure Hash Algorithm SHA-256 (<<curl-adr-1145>>). The key is kept: the token is bound to it, not to one command.
+
+`--oauth2-bearer t0ken-bound-to-a-key` is the token. With `--dpop` it goes as `Authorization: DPoP`, not `Bearer`, and beside it a `DPoP` field holds the proof. `-v` shows both in full, so a verbose log is as secret as the token, though no longer enough to use it.
+
+The proof is a JSON Web Token (JWT) of type `dpop+jwt`. Its header carries the public half of the key, never the private member. Its body names the request's method, `GET`, and its Uniform Resource Locator (URL) without the query, a hash of the token, a fresh random identifier and the time.
+
+The server here wants a nonce of its own in every proof. The first request has none, so it answers `401 Unauthorized` with `WWW-Authenticate: DPoP error="use_dpop_nonce"` and a `DPoP-Nonce` field. `curl` sends the request once more, with that nonce in a new proof, and is let through.
+
+`-v` shows both tries, the 401 included. The output does not: `curl` holds each try's answer until it decides, so `-i` writes only the 200 it kept, and an answer is written when the transfer ends rather than as it arrives (<<curl-adr-1145>>).
+
+`curl` keeps the last nonce each origin sent for the rest of the run, so a second URL to the same server is let through at the first try. It does not keep it between runs: each new command is challenged once.
+
+Without `--dpop` the same token goes as `Bearer`, and the front refuses it, 401; `-f` makes that exit `22`. A good proof does not make a wrong token good either: the front lets the request through, and `surl` refuses the token, 401 again.
+
+A key file that cannot be read, or holds only a public key, stops the run before anything is sent, exit `26`, with `Failed to read a DPoP private key from` and the file's name.
+
+`surl` has no DPoP resource server: no `dpop` subject in its help, and a token sent as `Authorization: DPoP` is refused, 401. So the API's front is `dpop-gate.py`, a stand-in in Python's standard library alone, on port 8081.
+
+The stand-in checks each proof's type, its ES256 signature against the key in its header, its method and URL, the token's hash, the time, that its identifier is new and that its nonce is current. A request it takes goes on to `surl` with the token as `Bearer`.
+
+Its `/gate/log` and `/gate/proof` addresses show what it decided and what the last proof held, which is how the cases see what `curl` sent.
+
+Nothing here claims how a real DPoP server behaves, only what `curl` sends and how it answers the challenge.
+
+`surl` behind it serves `--directory site` over Hypertext Transfer Protocol Secure (HTTPS), with `--cert` and `--key` from the first `openssl` line. `--user :t0ken-bound-to-a-key` is an account with an empty user name, whose password `surl` reads as the one Bearer token it accepts (<<surl-readme>>).
+
+Both listen on HTTPS, where Transport Layer Security (TLS) hides the token on its way (<<rfc8446>>), and `--cacert server.pem` makes `curl` trust their certificate. `-s` hides the progress meter, `-S` puts error messages back, and `-o` with the null device throws the answer away where only the front's side matters.
+
+Use this recipe when you already hold a DPoP-bound token. Getting one is a separate step, from an OAuth 2.0 authorization server; see <<oauth2-get-a-token-and-call-an-api>> for the flows `curl` runs. When the API takes plain Bearer tokens, <<http-accept-a-bearer-token>> is the simpler choice.
+
+`curl` with `--extended-help` lists `dpop` among the features with no URL scheme, with its one option, `--dpop`.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<dpop-bind-a-token-to-a-key-in-csharp>> for the same call from a C# test.
+* <<dpop-bind-a-token-to-a-key-from-an-agent>> for the same call made from an agent.
+* <<http-accept-a-bearer-token>> for an API that takes the token alone.
+* <<rfc9449>>, <<rfc6750>>, <<rfc8446>>, <<curl-adr-1145>>, <<surl-readme>>.

@@ -1,0 +1,69 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[oauth2-get-a-token-and-call-an-api]]
+=== Getting an OAuth 2.0 Token and Calling an API with It
+
+==== Problem
+
+Your application programming interface (API) wants a Bearer token from an OAuth 2.0 server, and you want `curl` to get one by the client credentials flow, cache it and send it, with no script around it.
+
+==== Solution
+
+Name the token endpoint with `--oauth2-client-credentials`, give the client's identifier and secret, and call the API as usual; `curl` gets the token first:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+An API protected by OAuth 2.0 does not take a password. It takes an access token, which a separate authorization server hands out at its token endpoint (<<rfc6749>>).
+
+The client credentials grant is the one for a program acting for itself, with no person signing in: it posts its own client identifier (ID) and secret, and gets a token back (<<rfc6749>>, section 4.4).
+
+`--oauth2-client-credentials` names the token endpoint and turns the flow on. `--oauth2-client-id app` and `--oauth2-client-secret s3cret` are the client's credentials; `curl` sends them in a Hypertext Transfer Protocol (HTTP) Basic `Authorization` field, with `grant_type=client_credentials` as the body of a `POST`. The identifier is required: without it `curl` exits `2` before connecting.
+
+The token comes back in a JavaScript Object Notation (JSON) answer. `curl` then sends the request you asked for, `https://127.0.0.1:8080/hello.txt`, with `Authorization: Bearer` and the token added (<<rfc6750>>). The API's answer is written to standard output, as for any request. `-v` shows that field, token and all, so a verbose log is as secret as the token.
+
+`--oauth2-token-cache tokens` keeps the token in `tokens/curl-oauth2-tokens.json`, in clear. The next run with the same endpoint, client and scope finds it there and calls the API at once: two runs, one token handed out.
+
+Without the option the cache is the same file in the folder `curl` keeps its per-user files in, found as it finds its own `.curlrc` (<<curl-adr-1034>>); an empty value, `--oauth2-token-cache ""`, turns it off, and every run asks for a token of its own.
+
+The cache is keyed by the scope asked for. `--oauth2-scope read` adds `scope=read` to the token request, and a token cached with no scope is not reused for it, so a second token is asked for.
+
+A token counts as expired 30 seconds before its `expires_in` says (<<curl-adr-1034>>). The stand-in here gives tokens an hour, so no case waits for one to run out.
+
+A token endpoint that refuses the client, here for a wrong secret, answers with an OAuth 2.0 error. `curl` prints its `error` and `error_description` and exits `67`, its code for a refused login (<<curl-adr-1045>>). The API is never called.
+
+An API that refuses the token is another matter. The recipe's second API, `other`, is `surl` holding a different token, on port 8082; it answers `401 Unauthorized`, and with `-f` that is exit `22`.
+
+`curl` keeps the refused token in the cache all the same and sends it again on the next run, until it expires. When an API stops taking a cached token, delete the cache file.
+
+The client secret is a password, and `curl` sends it only where it cannot be read on the way: to an `https` token endpoint, or to a loopback Internet Protocol (IP) address such as `127.0.0.1`, where the request never leaves the machine (<<curl-adr-1563>>). That exception is why the stand-in here can be plain `http`.
+
+The name `localhost` is not excepted, since a resolver can send it anywhere: with a secret, `http://localhost` is refused before connecting, exit `2`. A real token endpoint is `https`.
+
+The API is `surl` over Hypertext Transfer Protocol Secure (HTTPS), where Transport Layer Security (TLS) (<<rfc8446>>) hides the token on its way. The `openssl` line makes its certificate for `127.0.0.1`, served with `--cert` and `--key`, and `--cacert server.pem` makes `curl` trust it.
+
+`--directory site` is the folder it serves, and `--user :t0ken-from-the-server` gives it one account with an empty user name, whose password `surl` reads as the one Bearer token it accepts (<<surl-readme>>).
+
+`surl` has no OAuth 2.0 authorization server: no `oauth2` subject in its help, and no option to answer a `POST` with a body of its own. So the token endpoint is `token-server.py`, a stand-in in Python's standard library alone, on port 8081.
+
+It knows one client, `app` with secret `s3cret`, and one grant, and hands out the token `surl` holds. Its `/grants` and `/last` addresses count the tokens it has given and show the last request, which is how the cases see what `curl` sent. Nothing here claims how a real authorization server behaves.
+
+`-s` hides the progress meter and `-S` puts error messages back; `-o` with the null device throws the API's answer away where only the token endpoint's side matters.
+
+Use this recipe when the program calling the API holds its own credentials, as a service or a scheduled job does.
+
+When a person must sign in, the client credentials grant is the wrong choice: `curl` also has the device flow (`--oauth2-device`, <<rfc8628>>) and the authorization code flow with Proof Key for Code Exchange (PKCE) (`--oauth2-pkce`, <<rfc7636>>). When you already have a token, send it with `--oauth2-bearer`, as <<http-accept-a-bearer-token>> does.
+
+`curl` with `--extended-help` lists `oauth2` among the features with no URL scheme, with its ten options; <<curl-adr-1075>> is the decision that defines them.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<oauth2-get-a-token-and-call-an-api-in-csharp>> for the same token got from a C# service.
+* <<oauth2-get-a-token-and-call-an-api-from-an-agent>> for the same call made from an agent.
+* <<http-accept-a-bearer-token>> for the API's side: one token accepted, the rest refused.
+* <<rfc6749>>, <<rfc6750>>, <<rfc8446>>, <<rfc8628>>, <<rfc7636>>, <<curl-adr-1075>>, <<curl-adr-1034>>, <<curl-adr-1045>>, <<curl-adr-1563>>, <<surl-readme>>.

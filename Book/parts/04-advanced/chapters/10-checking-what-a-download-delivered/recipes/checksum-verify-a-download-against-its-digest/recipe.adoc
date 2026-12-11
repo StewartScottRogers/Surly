@@ -1,0 +1,52 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[checksum-verify-a-download-against-its-digest]]
+=== Verifying a Download against Its SHA-256
+
+==== Problem
+
+You download a release with a published SHA-256 (Secure Hash Algorithm, 256-bit) digest, and you want `curl` itself to fail the transfer when the file differs, not a separate step after it.
+
+==== Solution
+
+Serve the release, then download it with `--checksum` set to the published digest and `--remove-on-error` so a refused file is not kept:
+
+include::.generated/solution.adoc[]
+
+Stop `surl` with kbd:[Ctrl+C].
+
+==== Discussion
+
+`--directory site` makes `surl` serve the folder from disk, so changing `site/tool-2.4.1.bin` changes what the next request gets, with no restart. That is how the later cases stand in for a mirror that started serving something other than the release (<<surl-readme>>).
+
+`--checksum sha256:<digest>` makes `curl` hash the body as it arrives and compare the result with the digest when the transfer ends. The value is the algorithm, a colon and the digest in hexadecimal.
+
+The algorithms are the Secure Hash Algorithms of the Secure Hash Standard: `sha1`, `sha224`, `sha256`, `sha384`, `sha512`, `sha512-224` and `sha512-256` (<<fips180-4>>). The algorithm name and the digest may be in either case, so a digest copied from a page that prints it in capitals works as it is.
+
+A digest given without its algorithm, or of the wrong length for it, is a usage error, exit 2, and the message lists the algorithms.
+
+When the digests differ `curl` fails the transfer with exit 61 and prints both on standard error: the one expected and the one received. That line is what a script logs, and 61 is the code it tests for.
+
+`--checksum` decides only the exit code. The bytes are written as they arrive, before the last of them can be hashed, as `curl` leaves the output of any transfer that fails part way (<<curl-adr-1096>>).
+
+So without `--remove-on-error` the changed file is left on disk under the name `-o` gave it, and without `-o` it has already gone to standard output by the time `curl` says no.
+
+`--remove-on-error` deletes the output file when the transfer fails, so a refused release leaves nothing behind. It deletes whatever `-o` named, even a good copy saved there earlier, so download to a new name and move it into place after exit 0.
+
+`-f` makes `curl` treat a `404` or any other error status as a failure, exit 22, before any digest is taken; without it the error page is hashed instead and refused as a mismatch, exit 61, which is true but misleading. `-s` hides the progress meter and `-S` keeps the error line (<<curl-manual>>).
+
+A digest only helps if it comes from somewhere the attacker cannot also change: the release page over Hypertext Transfer Protocol Secure (HTTPS), a signed announcement, the project's own repository. A digest fetched from the same mirror as the file proves only that the mirror is consistent.
+
+When the publisher signs releases rather than printing digests, <<sigstore-verify-a-signed-download>> checks who signed it as well as what it contains. When the check must run in a script with a shell that `curl` does not control, or with a hash tool you choose, <<http-verify-a-download-checksum>> does it as a separate step.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<checksum-verify-a-download-against-its-digest-in-csharp>> for the same check from a C# test.
+* <<checksum-verify-a-download-against-its-digest-from-an-agent>> for the same check driven by an agent.
+* <<http-verify-a-download-checksum>> for the digest compared by a script after the download.
+* <<sigstore-verify-a-signed-download>> for a download checked against its signature.
+* <<fips180-4>>, <<curl-adr-1096>>, <<surl-readme>>, <<curl-manual>>.

@@ -1,0 +1,226 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+# surl needs nothing special for this: --csharp and --powershell are all curl's, and any HTTP
+# server will do. surl gives the generated code something to run against, the same answers curl
+# got, and, with an account, a server that refuses a password sent in clear.
+# Each case runs one program (verify maps only a leading curl to the pinned program), so a case
+# that writes a file is followed by one that reads it back with a file:// URL, or runs it with
+# dotnet run (a C# file-based app, .NET 10 or later) or pwsh (PowerShell 7). The cases run in
+# order in one folder. Needs dotnet and pwsh on PATH, as every GitHub runner image has.
+# Only the case outputs on Windows have been run.
+schema: 2
+key: code-generation-turn-a-command-into-csharp
+title: Turning a curl Command into C# or PowerShell
+protocols: [code-generation]
+tier: advanced
+surl-options: [--directory, --user]
+curl-options: [--csharp, --powershell, -H, -d, -T, -b, -u, --digest, -L, --compressed, -f, -o, -s, --extended-help]
+exit-codes: [0, 2, 7, 22]
+references: [curl-adr-1138, dotnet-httpclient, pwsh-invoke-restmethod, surl-readme, rfc9110, rfc7617, rfc7616, curl-manual]
+
+fixtures:
+  site/hello.txt: "hello from surl\n"
+  locked/hello.txt: "hello from surl\n"
+
+# main serves site to anyone. locked serves its own folder (two surl servers cannot share one) to
+# the one account ann, who must log in.
+servers:
+  main:
+    command: surl --directory site http://127.0.0.1:{{port}}/
+    ready: port
+  locked:
+    command: surl --directory locked --user ann:secret http://127.0.0.1:{{port2}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: With --csharp get.cs and --powershell get.ps1, curl fetches the file and writes it to standard output as usual, exit 0, and writes both files beside it.
+    run: curl --csharp get.cs --powershell get.ps1 http://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+      files:
+        get.cs: null
+        get.ps1: null
+
+  - id: what-the-csharp-holds
+    claim: get.cs is a C# program with one HttpClientHandler that follows no redirects and decompresses nothing, and one HttpRequestMessage for the GET, whose response body it copies to standard output.
+    run: curl -s "file://{{dir}}/get.cs"
+    expect:
+      exit: 0
+      stdout-matches: '\A// Written by curl --csharp: the requests this command line sends, with HttpClient\.\r?\n.*?new HttpClientHandler\s*\{\s*AllowAutoRedirect = false,\s*AutomaticDecompression = DecompressionMethods\.None,\s*\};\s*using var client = new HttpClient\(handler\);.*?new HttpRequestMessage\(new HttpMethod\("GET"\), "http://127\.0\.0\.1:\d+/hello\.txt"\)\)\s*\{\s*using var response = await client\.SendAsync\(request\);\s*await response\.Content\.CopyToAsync\(output\);\s*\}\s*\Z'
+
+  - id: csharp-runs
+    claim: dotnet run get.cs builds and runs the program, which fetches the same file from surl and prints it, exit 0.
+    run: dotnet run get.cs
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+
+  - id: what-the-powershell-holds
+    claim: get.ps1 is one Invoke-RestMethod line with the URL, the method, no redirects, and the switches that skip header validation and the error-status check.
+    run: curl -s "file://{{dir}}/get.ps1"
+    expect:
+      exit: 0
+      stdout-matches: '\A# Written by curl --powershell: the requests this command line sends, with Invoke-RestMethod\.\s*Invoke-RestMethod -Uri ''http://127\.0\.0\.1:\d+/hello\.txt'' -Method Get -MaximumRedirection 0 -SkipHeaderValidation -SkipHttpErrorCheck\s*\Z'
+
+  - id: powershell-runs
+    claim: pwsh -File get.ps1 fetches the same file and prints it, exit 0.
+    run: pwsh -NoProfile -File get.ps1
+    timeout: 60
+    expect:
+      exit: 0
+      stdout-matches: '\Ahello from surl\n\s*\Z'
+
+  - id: post-with-a-header
+    claim: A POST with -d and a header given with -H is refused by surl, which wants a login for a POST, with 401 Unauthorized, and curl exits 0.
+    run: 'curl -s --csharp post.cs --powershell post.ps1 -H "X-Trace: run-42" -d "name=surly&size=16" http://127.0.0.1:{{port}}/hello.txt'
+    expect:
+      exit: 0
+      stdout: "401 Unauthorized\n"
+
+  - id: post-csharp-holds
+    claim: post.cs sends a POST with the X-Trace header, the body as UTF-8 bytes, and the body's Content-Type, application/x-www-form-urlencoded, on the content's headers.
+    run: curl -s "file://{{dir}}/post.cs"
+    expect:
+      exit: 0
+      stdout-matches: 'new HttpMethod\("POST"\), "http://127\.0\.0\.1:\d+/hello\.txt"\)\)\s*\{\s*request\.Headers\.TryAddWithoutValidation\("X-Trace", "run-42"\);\s*request\.Content = new ByteArrayContent\(Encoding\.UTF8\.GetBytes\("name=surly&size=16"\)\);\s*request\.Content!\.Headers\.TryAddWithoutValidation\("Content-Type", "application/x-www-form-urlencoded"\);'
+
+  - id: post-csharp-runs
+    claim: Run, post.cs gets the answer curl got, 401 Unauthorized, and exits 0.
+    run: dotnet run post.cs
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "401 Unauthorized\n"
+
+  - id: post-powershell-holds
+    claim: post.ps1 gives the same request as -Method Post, -Headers, -ContentType and -Body.
+    run: curl -s "file://{{dir}}/post.ps1"
+    expect:
+      exit: 0
+      stdout-matches: '-Method Post -Headers @\{ ''X-Trace'' = ''run-42'' \} -ContentType ''application/x-www-form-urlencoded'' -Body \(\[System\.Text\.Encoding\]::UTF8\.GetBytes\(''name=surly&size=16''\)\)'
+
+  - id: several-urls
+    claim: One command with two URLs, -L and --compressed gives exit 0, and one file of each kind for both requests.
+    run: curl -s -o {{null}} -o {{null}} -L --compressed --csharp two.cs --powershell two.ps1 http://127.0.0.1:{{port}}/hello.txt http://127.0.0.1:{{port}}/missing.txt
+    expect:
+      exit: 0
+      files:
+        two.cs: null
+        two.ps1: null
+
+  - id: several-in-order
+    claim: two.cs follows up to 50 redirects for -L, decompresses every encoding for --compressed, and sends the two requests in the order of the URLs.
+    run: curl -s "file://{{dir}}/two.cs"
+    expect:
+      exit: 0
+      stdout-matches: 'AllowAutoRedirect = true,\s*MaxAutomaticRedirections = 50,\s*AutomaticDecompression = DecompressionMethods\.All,.*?"http://127\.0\.0\.1:\d+/hello\.txt".*?"http://127\.0\.0\.1:\d+/missing\.txt"'
+
+  - id: several-powershell
+    claim: two.ps1 is two Invoke-RestMethod lines in the same order, each allowing 50 redirects.
+    run: curl -s "file://{{dir}}/two.ps1"
+    expect:
+      exit: 0
+      stdout-matches: 'Invoke-RestMethod -Uri ''http://127\.0\.0\.1:\d+/hello\.txt'' -Method Get -MaximumRedirection 50 .*?\n\s*Invoke-RestMethod -Uri ''http://127\.0\.0\.1:\d+/missing\.txt'' -Method Get -MaximumRedirection 50 '
+
+  - id: fail-flag
+    claim: With -f a missing file makes curl exit 22, HTTP error, and both files are still written.
+    run: curl -s -f --csharp fail.cs --powershell fail.ps1 http://127.0.0.1:{{port}}/missing.txt
+    expect:
+      exit: 22
+      files:
+        fail.cs: null
+        fail.ps1: null
+
+  - id: fail-csharp-does-not-fail
+    claim: The generated C# does not carry -f; it prints surl's 404 text and exits 0.
+    run: dotnet run fail.cs
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "404 Not Found\n"
+
+  - id: fail-powershell-does-not-fail
+    claim: The generated PowerShell does not carry -f either; it prints the same text and exits 0.
+    run: pwsh -NoProfile -File fail.ps1
+    timeout: 60
+    expect:
+      exit: 0
+      stdout-matches: '\A404 Not Found\n\s*\Z'
+
+  - id: upload
+    claim: An upload with -T gives exit 0 (surl refuses an anonymous PUT with 401) and writes put.cs.
+    run: curl -s -o {{null}} -T site/hello.txt --csharp put.cs http://127.0.0.1:{{port}}/up.txt
+    expect:
+      exit: 0
+      files:
+        put.cs: null
+
+  - id: upload-has-no-body
+    claim: put.cs keeps the method, PUT, but sends no body, since curl reads an upload only while it sends it.
+    run: curl -s "file://{{dir}}/put.cs"
+    expect:
+      exit: 0
+      stdout-matches: '\A(?![\s\S]*ByteArrayContent)[\s\S]*new HttpMethod\("PUT"\), "http://127\.0\.0\.1:\d+/up\.txt"\)'
+
+  - id: cookie
+    claim: A request with a cookie given with -b gives exit 0 and writes cookie.cs.
+    run: curl -s -o {{null}} -b session=abc --csharp cookie.cs http://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 0
+      files:
+        cookie.cs: null
+
+  - id: cookie-left-out
+    claim: cookie.cs has no Cookie field; cookie options are not carried into the generated code.
+    run: curl -s "file://{{dir}}/cookie.cs"
+    expect:
+      exit: 0
+      stdout-matches: '\A(?![\s\S]*Cookie)[\s\S]*new HttpMethod\("GET"\)'
+
+  - id: digest-login
+    claim: With --digest -u ann:secret curl logs in to the server with an account and gets the file, exit 0.
+    run: curl -s --digest -u ann:secret --csharp login.cs --powershell login.ps1 http://127.0.0.1:{{port2}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+
+  - id: login-written-as-basic
+    claim: login.ps1 sends the account as a Basic Authorization field, the user name and password in base64, not as a Digest login.
+    run: curl -s "file://{{dir}}/login.ps1"
+    expect:
+      exit: 0
+      stdout-matches: '-Headers @\{ ''Authorization'' = ''Basic YW5uOnNlY3JldA=='' \}'
+
+  - id: basic-forbidden
+    claim: Run, login.ps1 is answered 403 Forbidden, since surl forbids a password sent in clear over http, and exits 0.
+    run: pwsh -NoProfile -File login.ps1
+    timeout: 60
+    expect:
+      exit: 0
+      stdout-matches: '\A403 Forbidden\n\s*\Z'
+
+  - id: no-standard-output
+    claim: A dash for standard output is refused with exit 2 and a message naming the option.
+    run: curl --csharp - http://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 2
+      stderr-contains: "--csharp expects a file path; - (standard output) is not accepted"
+
+  - id: refused
+    claim: When nothing listens, curl exits 7, could not connect, and still writes the file, since it is written before the transfer.
+    run: curl -s --csharp refused.cs http://127.0.0.1:{{port3}}/hello.txt
+    expect:
+      exit: 7
+      files:
+        refused.cs: null
+
+  - id: curl-describes-code-generation
+    claim: curl --extended-help lists code-generation as a feature with no URL scheme and two options, --csharp and --powershell.
+    run: curl --extended-help
+    expect:
+      exit: 0
+      stdout-matches: '(?m)^code-generation: Writes the HTTP requests of a command line as C# using HttpClient \(--csharp\) or as a PowerShell script using Invoke-RestMethod \(--powershell\), the way --libcurl writes C\. Schemes: none\. Options: --csharp <value>, --powershell <value>\.$'

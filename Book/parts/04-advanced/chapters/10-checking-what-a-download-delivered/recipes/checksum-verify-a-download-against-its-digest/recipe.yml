@@ -1,0 +1,135 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+schema: 1
+key: checksum-verify-a-download-against-its-digest
+title: Verifying a Download against Its SHA-256
+protocols: [checksum]
+tier: advanced
+surl-options: [--directory]
+curl-options: [--checksum, --remove-on-error, -f, -s, -S, -o]
+exit-codes: [0, 2, 22, 61]
+references: [surl-readme, curl-manual, fips180-4, curl-adr-1096]
+
+fixtures:
+  site/tool-2.4.1.bin: "tool 2.4.1, as released\n"
+
+servers:
+  main:
+    command: surl --directory site http://127.0.0.1:{{port}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: The download whose SHA-256 is the published one passes --checksum; curl exits 0 and the file is saved under its name.
+    run: curl -fsS --remove-on-error --checksum sha256:ab3f7d2c7316ef056455fcc628fcb3670ece0d9636a0bf89e72089a8ae362a08 -o tool-2.4.1.bin http://127.0.0.1:{{port}}/tool-2.4.1.bin
+    expect:
+      exit: 0
+      stdout: ""
+      files:
+        tool-2.4.1.bin: "tool 2.4.1, as released\n"
+
+  - id: upper-case-digest
+    claim: The algorithm name and the digest may be written in upper case; SHA256 with the digest in capitals passes the same file.
+    run: curl -fsS --remove-on-error --checksum SHA256:AB3F7D2C7316EF056455FCC628FCB3670ECE0D9636A0BF89E72089A8AE362A08 -o upper.bin http://127.0.0.1:{{port}}/tool-2.4.1.bin
+    expect:
+      exit: 0
+      files:
+        upper.bin: "tool 2.4.1, as released\n"
+
+  - id: other-algorithm
+    claim: Other SHA-2 digests are taken the same way; sha512 with the file's SHA-512 passes it.
+    run: curl -fsS --remove-on-error --checksum sha512:82e5759bdc24409bfb9d20c1a0bce2b6f3c8f1cffb4f6708bcf290033bc6757fe22f7651af53d43c33457c5d4387254bce04feb7b5996255982676af9da0de64 -o sha512.bin http://127.0.0.1:{{port}}/tool-2.4.1.bin
+    expect:
+      exit: 0
+      files:
+        sha512.bin: "tool 2.4.1, as released\n"
+
+  - id: no-algorithm-refused
+    claim: A digest given without its algorithm is refused as a usage error, exit 2, with the accepted algorithms named.
+    run: curl -fsS --remove-on-error --checksum ab3f7d2c7316ef056455fcc628fcb3670ece0d9636a0bf89e72089a8ae362a08 -o bare.bin http://127.0.0.1:{{port}}/tool-2.4.1.bin
+    expect:
+      exit: 2
+      stderr-contains: "--checksum expects <alg>:<hex>: sha1, sha224, sha256, sha384, sha512, sha512-224 or sha512-256 and a digest of its length"
+
+  - id: no-algorithm-writes-nothing
+    claim: The refused option leaves no file behind.
+    run: cat bare.bin
+    expect:
+      exit: 1
+      stderr-contains: "bare.bin: No such file or directory"
+
+  - id: wrong-length-refused
+    claim: A digest of the wrong length for its algorithm, here a SHA-1 digest named sha256, is the same usage error, exit 2.
+    run: curl -fsS --remove-on-error --checksum sha256:4e1243bd22c66e76c2ba9eddc1f91394e57f9f83 -o short.bin http://127.0.0.1:{{port}}/tool-2.4.1.bin
+    expect:
+      exit: 2
+      stderr-contains: "--checksum expects <alg>:<hex>"
+
+  - id: wrong-length-names-algorithms
+    claim: The wrong-length refusal names the accepted algorithms too, in the same message as a digest with no algorithm.
+    run: curl -fsS --remove-on-error --checksum sha256:4e1243bd22c66e76c2ba9eddc1f91394e57f9f83 -o short.bin http://127.0.0.1:{{port}}/tool-2.4.1.bin
+    expect:
+      exit: 2
+      stderr-contains: "--checksum expects <alg>:<hex>: sha1, sha224, sha256, sha384, sha512, sha512-224 or sha512-256 and a digest of its length"
+
+  - id: missing-file
+    claim: With -f a 404 fails first, exit 22, before any digest is taken.
+    run: curl -fsS --remove-on-error --checksum sha256:ab3f7d2c7316ef056455fcc628fcb3670ece0d9636a0bf89e72089a8ae362a08 -o tool-2.5.0.bin http://127.0.0.1:{{port}}/tool-2.5.0.bin
+    expect:
+      exit: 22
+      stderr-contains: "curl: (22) The requested URL returned error: 404"
+
+  - id: missing-file-without-f
+    claim: Without -f the 404 page is what gets hashed, and the transfer is refused as a mismatch, exit 61.
+    run: curl -sS --remove-on-error --checksum sha256:ab3f7d2c7316ef056455fcc628fcb3670ece0d9636a0bf89e72089a8ae362a08 -o tool-2.5.0.bin http://127.0.0.1:{{port}}/tool-2.5.0.bin
+    expect:
+      exit: 61
+      stderr-contains: "checksum mismatch: expected sha256:ab3f7d2c7316ef056455fcc628fcb3670ece0d9636a0bf89e72089a8ae362a08"
+
+  - id: changed-file-refused
+    claim: When the served file has changed, curl fails the transfer, exit 61, and names the expected and the received digest on standard error.
+    fixtures:
+      site/tool-2.4.1.bin: "tool 2.4.1, as released, and something added\n"
+    run: curl -fsS --remove-on-error --checksum sha256:ab3f7d2c7316ef056455fcc628fcb3670ece0d9636a0bf89e72089a8ae362a08 -o changed.bin http://127.0.0.1:{{port}}/tool-2.4.1.bin
+    expect:
+      exit: 61
+      stderr-contains: "curl: (61) checksum mismatch: expected sha256:ab3f7d2c7316ef056455fcc628fcb3670ece0d9636a0bf89e72089a8ae362a08, got sha256:f1c824321ab6e4b1a5ff729584be465ed1bbc6b2fa06c1feaf9962b5494bb5c5"
+
+  - id: changed-file-removed
+    claim: With --remove-on-error the refused download is not left on disk.
+    run: cat changed.bin
+    expect:
+      exit: 1
+      stderr-contains: "changed.bin: No such file or directory"
+
+  - id: changed-file-kept-without-remove
+    claim: Without --remove-on-error curl still exits 61, but the changed file stays on disk under the name -o gave it.
+    run: curl -fsS --checksum sha256:ab3f7d2c7316ef056455fcc628fcb3670ece0d9636a0bf89e72089a8ae362a08 -o kept.bin http://127.0.0.1:{{port}}/tool-2.4.1.bin
+    expect:
+      exit: 61
+      stderr-contains: "checksum mismatch"
+      files:
+        kept.bin: "tool 2.4.1, as released, and something added\n"
+
+  - id: changed-file-to-stdout
+    claim: Without -o the changed bytes reach standard output before the digest is compared; curl exits 61, but what it printed stays printed.
+    run: curl -fsS --checksum sha256:ab3f7d2c7316ef056455fcc628fcb3670ece0d9636a0bf89e72089a8ae362a08 http://127.0.0.1:{{port}}/tool-2.4.1.bin
+    expect:
+      exit: 61
+      stdout: "tool 2.4.1, as released, and something added\n"
+      stderr-contains: "checksum mismatch"
+
+  - id: good-copy-overwritten
+    claim: Pointed at the name of the good copy saved earlier, the refused download replaces it and --remove-on-error then deletes it; curl exits 61.
+    run: curl -fsS --remove-on-error --checksum sha256:ab3f7d2c7316ef056455fcc628fcb3670ece0d9636a0bf89e72089a8ae362a08 -o tool-2.4.1.bin http://127.0.0.1:{{port}}/tool-2.4.1.bin
+    expect:
+      exit: 61
+      stderr-contains: "checksum mismatch"
+
+  - id: good-copy-gone
+    claim: After that refusal the good copy is gone.
+    run: cat tool-2.4.1.bin
+    expect:
+      exit: 1
+      stderr-contains: "tool-2.4.1.bin: No such file or directory"

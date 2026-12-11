@@ -1,0 +1,15 @@
+<!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
+# Review: diagnostic-log-write-curls-own-log
+
+Verdict: accept with fixes
+
+Checked against `Book/REVIEW.md` items 1 to 14, `Book/AI.md`, and a fresh run of `verify.py diagnostic-log-write-curls-own-log` on Windows with the p33 pins (surl 0.1.18, curl 8.23.0): 13 of 13 cases pass, the 11 the author wrote and the 2 added below. `lint.py` reports only the two See Also links described in finding 7.
+
+1. Case added (items 5, 12). `line-shape` counts the lines that match the pattern and expects at least one. That does not prove the claim, or the Discussion's "Each line starts with a time stamp". I added `no-line-out-of-shape`, which runs `grep -v -c` with the same pattern and expects `0` lines out of shape (exit 1). It passes. `line-shape` is unchanged.
+2. Case added (items 4, 5). The `solution` claim and the Discussion say standard error carries only the one-line error, but the case checks only `stderr-contains`. I added `stderr-one-line`, which sends standard error into `grep -c .` and expects `1`. It passes. `solution` is unchanged.
+3. Minor fix (item 5). The Discussion said the levels are "each including the ones before it". No case shows that `info` includes `warning` or that `verbose` includes `info`; only `warning` ⊇ `error` is shown, by `warning-level` against `error-level`. I changed the wording to "from quietest to loudest", which the cases support.
+4. Minor fix (item 14). I split four Discussion paragraphs that each held two ideas or ran past 60 words: the `--directory`/`-f` paragraph from the `-s -S -o` one, the `-v` contrast from what the Solution's log says, the level list from `verbose`, and the unknown level from the unopenable file. No wording changed in these splits. Every paragraph is now 52 words or fewer.
+5. Left for the author (item 3). The Solution passes `--log-level info`, and `info-is-the-default` shows that `info` is already the default. The option is not needed. I kept it because the Problem and the Solution sentence teach both options together, and the Discussion says the default. Dropping it would mean changing the `solution` case, which a reviewer may not do.
+6. Noted, no change (item 4). The Problem and the Discussion contrast the log with `-v` ("what went over the wire"). No case in this recipe runs `-v`, so that statement rests on the `<<curl-readme>>` citation. That is acceptable, but a case showing that `-v` output lacks the `[runner]` lines would make it a claim instead of a citation.
+7. Noted, no change (item 8). The See Also list links `diagnostic-log-write-curls-own-log-in-csharp` and `-from-an-agent`, which are not written yet. `lint.py` flags both, and `site.py` shows them as "to come". Nothing in the Discussion depends on them.
+8. Items 1, 2, 9, 10, 11 and 13 pass. The Problem is in the reader's words and can be found by a search for a curl log file. The recipe uses no acronyms. It has no exclamation marks and no "simply" or "just". The last paragraph names `-v` and links `http-tell-a-dead-server-from-a-missing-file` as the alternatives.

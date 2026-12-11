@@ -1,0 +1,70 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[oblivious-doh-hide-lookups-from-the-resolver]]
+=== Looking Up Names over Oblivious DoH
+
+==== Problem
+
+You want no single server to learn both who you are and which host names you look up. You want `curl` to resolve every name over Oblivious DNS over HTTPS (ODoH): Domain Name System (DNS) questions sealed for a target and relayed to it by a proxy over Hypertext Transfer Protocol Secure (HTTPS).
+
+==== Solution
+
+Serve a test zone, a master file at `site/.surl/dns/example.test.zone`, over DNS, with the service beside it:
+
+[source,text]
+----
+include::site/.surl/dns/example.test.zone[]
+----
+
+`surl` has no ODoH proxy or target, so a short Python program plays both, using Python{apos}s standard library alone. The target opens each query and asks `surl`{apos}s DNS listener; the proxy passes sealed queries on:
+
+[source,python]
+----
+include::odoh.py[]
+----
+
+Then give `curl` the proxy with `--odoh-proxy` and the target with `--odoh-target`, and ask for the service by name:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+Oblivious DoH splits one DNS lookup between two servers (<<rfc9230>>). The proxy sees your address and a sealed body. The target opens the body and reads the question, but the question reaches it from the proxy, not from you. Neither alone ties the name to you, as long as different people run the two.
+
+`curl` seals each question to the target{apos}s public key with Hybrid Public Key Encryption (HPKE, <<rfc9180>>), posts it to the proxy as `application/oblivious-dns-message`, and adds the target{apos}s host and path to the proxy URL as `targethost` and `targetpath` (<<curl-adr-1127>>). A proxy URL ending in the template `{?targethost,targetpath}` is accepted too; `curl` fills it in.
+
+The log both stand-ins write shows the split. The proxy{apos}s lines name who asked and which target, never the name. The target{apos}s lines name each question, an Internet Protocol version 6 (IPv6) address (AAAA) query and then an address (A) query for `api.example.test`, and each comes only after the proxy has passed it on. To read the log, the case sends the fetched file to nowhere with `-o`.
+
+`surl` reads the zone from `--directory`, named for its apex (<<surl-readme>>, <<rfc1035>>). The zone gives `api` and `docs` the loopback address. The `http://` listener on the second port serves `status.txt` and `docs.txt` from the same folder.
+
+`--odoh-proxy` and `--odoh-target` replace `curl`{apos}s resolver for the whole call.
+
+Given two URLs, both names are looked up through the pair and both files are printed. Without the two options, `curl`{apos}s own resolver does not know `api.example.test` and the call ends with exit `6`, could not resolve host; so the Solution{apos}s answer came through the pair.
+
+A name the zone does not hold, `old-api.example.test`, is exit `6` as well. A URL with an address in place of a name is not looked up at all, so it is fetched even when nothing answers at the proxy or the target.
+
+The target{apos}s public key comes from its configs, which `curl` fetches from `/.well-known/odohconfigs` on the target itself (<<curl-adr-1127>>). So the target sees your address when it hands out the configs, though not with a question. That is also why a target nobody answers at fails the lookup even when the proxy is up.
+
+When the proxy or the target cannot be reached, the lookup ends in exit `6`, and the message names which in brackets: `Oblivious DoH proxy unreachable` or `Oblivious DoH target unreachable`. A target that answers but serves no configs gives exit `6` with nothing named; `surl`{apos}s own Hypertext Transfer Protocol (HTTP) listener is no ODoH target.
+
+Over HTTPS, which is HTTP over Transport Layer Security (TLS), `curl` checks the target{apos}s certificate with the call{apos}s own trust options.
+
+`--cacert server.pem` trusts the self-made certificate `openssl` wrote before the servers started; `-k` skips the check instead, and is for a test only. With neither, the lookup is exit `6`, `Oblivious DoH target certificate not trusted`.
+
+The two options go together: either one alone is a bad command line, exit `2`, as is a proxy that is not an `http` or `https` URL. The pair replaces the resolver, so `--doh-url` beside it is refused too, exit `2` (<<curl-adr-1012>>).
+
+`-s` keeps the progress meter out, `-S` keeps an error in, and `--max-time 10` bounds each call. `--extended-help` makes `curl` list `oblivious-doh` among the features with no URL scheme, with its two options.
+
+This recipe hides who looks up what from the resolver. To hide the lookups from the network alone, with one encrypted resolver that sees both, see <<encrypted-dns-look-up-names-over-tls-or-quic>>. To query a DNS server directly and read its answers, see <<dns-look-up-a-name>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<oblivious-doh-hide-lookups-from-the-resolver-in-csharp>> for the same task in C#.
+* <<oblivious-doh-hide-lookups-from-the-resolver-from-an-agent>> for the same task run by an agent.
+* <<encrypted-dns-look-up-names-over-tls-or-quic>> for one encrypted resolver over DNS over TLS.
+* <<ohttp-relay-send-a-request-through-oblivious-http>> for the same split applied to a whole HTTP request.
+* <<rfc9230>>, <<rfc9180>>, <<curl-adr-1127>>, <<curl-adr-1012>>, <<surl-readme>>, <<rfc1035>>.

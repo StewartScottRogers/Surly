@@ -1,0 +1,59 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[plugin-protocol-teach-curl-a-new-scheme]]
+=== Teaching curl a New URL Scheme with a Helper Program
+
+==== Problem
+
+Your tools use an in-house uniform resource locator (URL) scheme, and you want curl to fetch and upload with it by handing those URLs to a helper program of your own.
+
+==== Solution
+
+Put a program named `curl-proto-vault` in a folder on `PATH`, and `curl` hands every `vault://` URL to it; here the vault is a Hypertext Transfer Protocol (HTTP) file store played by `surl`, and the helper turns each `vault://` URL into the store{apos}s `http://` one:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`curl` has no option for this. At start-up it lists every `PATH` folder{apos}s `curl-proto-*` files, and a file serves the scheme after the prefix, lowercased, when that is a scheme as Request for Comments (RFC) 3986 spells one (<<curl-adr-1142>>, <<rfc3986>>).
+
+On Windows the name must end in one of `PATHEXT`{apos}s extensions, which is dropped: a file with no extension is not a program there, so the recipe gives the helper a one-line `curl-proto-vault.cmd` that runs the sh script beside it. Elsewhere the sh script is the helper itself; `with-vault.sh` marks it executable.
+
+`with-vault.sh` puts `helpers/` first on `PATH` for the one command it runs, so the reader{apos}s own `PATH` is left alone.
+
+Without it the scheme is unknown, and `curl` refuses it as it refuses any unknown scheme: exit 1, `Protocol "vault" not supported`. `CURL_EXTENSIONS=0` turns the extended protocols off, and with them the search for helpers, so the same refusal comes back with the helper on `PATH`.
+
+The conversation is modelled on Git{apos}s remote helpers (<<gitremote-helpers>>). `curl` starts the helper with the URL as typed as its one argument, writes `capabilities`, and reads one capability a line up to an empty line; this helper offers `get` and `put`.
+
+A transfer with no upload then writes `get` and the URL, and closes the helper{apos}s input. The helper answers `ok` on a line of its own, and everything it writes after that line is the body `curl` prints.
+
+An upload writes `put` and the URL, then the upload itself, then closes the input. `-T` sends a file; `-d` sends its data as given, with no line ending added, so `summary.txt` holds `on budget` and nothing more.
+
+This helper reads the upload to the end, stores it with an HTTP `PUT`, and answers `ok` and one line saying what it stored. `surl` serves `--directory vault`, accepts the `PUT` because of `--allow-uploads`, and asks for no login because of `--allow-anonymous`, which is fine for a store on the loopback address and nowhere else (<<surl-readme>>).
+
+A helper that cannot do what was asked answers `error` and a message. `curl` fails the transfer with exit 56 and prints the message after the helper{apos}s file name, which on Windows ends in `.cmd`. A missing file in the store becomes `the vault has no reports/q4.txt`.
+
+The helper calls `curl -sf` against the store, and `-f` turns the store{apos}s error status into a failing exit code the script tests, rather than a page it would pass on as the body. The helper decides the wording: `curl` only passes it on.
+
+The helper is handed the URL and nothing else. Two options it cannot hand over, `curl` refuses rather than drop quietly (<<curl-adr-1552>>). `-u` credentials are refused with exit 4 before the helper starts; a user name written in the URL, as in `vault://alice@127.0.0.1:{port}/`, is not refused and reaches the helper with the rest of the URL.
+
+A proxy given with `-x` is refused with exit 97, because the helper would connect directly all the same. `--noproxy` with `*` says you mean that, and the transfer runs.
+
+Other options are not refused: a header given with `-H` is dropped quietly, and the transfer runs without it. `-s` and `-S` keep the progress meter quiet and still show the errors above.
+
+On Windows a `.cmd` or `.bat` helper runs through `cmd.exe`, which reads its own command line, and a URL holding `&`, `|`, `<`, `>`, `^`, `"` or `%` could run the rest as another command.
+
+`curl` refuses such a URL with exit 7 before the helper starts (<<curl-adr-1248>>). A query string such as `?year=2026&quarter=3` is enough, so a helper that must take such URLs on Windows has to be an `.exe`.
+
+This is the wrong recipe when the transfer needs more of `curl` than the URL: the helper is handed only the URL and the upload, so headers, credentials and a proxy cannot reach it. To change what a `surl` server answers from your own code instead, see <<surl-serve-your-own-protocol-in-process>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<plugin-protocol-teach-curl-a-new-scheme-in-csharp>> for the same helper used from C# through `Curl.Api`.
+* <<plugin-protocol-teach-curl-a-new-scheme-from-an-agent>> for an agent using it through `curl-mcp`.
+* <<surl-serve-your-own-protocol-in-process>> for a protocol served by your own code inside `surl`.
+* <<curl-adr-1142>>, <<curl-adr-1248>>, <<curl-adr-1552>>, <<gitremote-helpers>>, <<rfc3986>>, <<surl-readme>>.

@@ -1,0 +1,12 @@
+<!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
+# Review: certificate-transparency-require-a-logged-certificate
+
+Verdict: accept with fixes
+
+Checked against Book/REVIEW.md (items 1 to 14) and Book/AI.md, reading recipe.yml, recipe.adoc and verified.yml; lint.py passes and `verify.py certificate-transparency-require-a-logged-certificate` was run on Windows with the p33 pins (surl 0.1.18, curl 8.23.0): verified, all 10 cases pass, the added one included.
+
+1. Item 5 (fixed, case added). The Discussion says a refusal prints "nothing of the file", but the refusal cases only anchor the error line at the start of the merged output (`\A...`, matched with `re.search`), so a body after it would still pass. Added case `unlogged-prints-nothing`: `curl -s` with `--require-sct` against the server without an SCT, expecting exit 60 and empty standard output. It passes. The existing cases are unchanged.
+2. Item 4 and 5 (fixed). "Publicly trusted certificates embed their SCTs, so for public servers the embedded kind is the one that matters" had no case and no citation. Replaced it with what follows from the cited behaviour: a server that sends its SCTs only in the TLS extension or a stapled status answer is refused (curl-adr-1129).
+3. Item 14 (fixed). Two Discussion paragraphs ran past 60 words (73 and 75). Split "No public log will log..." after the sentence about `ct-log.py`, so `list` and `embed` are a paragraph of their own; split "`curl` looks only for SCTs embedded..." so the browser rules and log `state` are a paragraph of their own. No wording changed beyond the sentence in finding 2 and the joining word "Nor".
+4. Item 4 (no change needed). "Its time is not in the future" and "`curl` ignores the list's `log_id`" have no case: the fixture writes a correct `log_id` and a timestamp a minute in the past. Both are cited to curl-adr-1129, which item 5 accepts. A later revision could add cases with a future timestamp and a wrong `log_id` if `ct-log.py` grows options for them.
+5. Items 1 to 3, 6 to 13 (no finding). The Solution fetches the file with one `curl` line; every option (`--require-sct`, `--cacert`, `--ssl-no-revoke`, `-k`, `-s`, `-S`, `--cert`, `--key`, `--directory`) is explained as used here; CT, SCT, JSON, SHA-256, TLS and P-256 are spelled out; the fail-closed default and the `-k` case cover item 7; the private-authority paragraph names `https-serve-with-your-own-certificate` for item 13; the voice is dry, with no exclamation marks, "simply" or "just". The recipe has been run on Windows only, as recipe.yml says.

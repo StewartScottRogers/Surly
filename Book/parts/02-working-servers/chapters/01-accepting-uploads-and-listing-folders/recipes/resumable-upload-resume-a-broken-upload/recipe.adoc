@@ -1,0 +1,67 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[resumable-upload-resume-a-broken-upload]]
+=== Resuming an Upload after the Connection Breaks
+
+==== Problem
+
+Large uploads to your server fail when the connection drops, and you want `curl` to carry on from where the server got to instead of starting again.
+
+==== Solution
+
+Add `--resumable-upload` to an ordinary `-T` upload; when the connection breaks, `curl` asks the server how much it kept and sends the rest:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+A plain `-T` upload over the Hypertext Transfer Protocol (HTTP) is one `PUT` request. If the connection drops half way, the server holds a fragment that no request can add to, and the next try sends the whole file again.
+
+A resumable upload splits the work. The client first creates an upload resource on the server, then appends bytes to it. After a break it asks the resource for its offset, the number of bytes kept, and appends from there. Two protocols do this: tus 1.0 (<<tus-protocol>>) and the Internet Engineering Task Force (IETF) draft, Resumable Uploads for HTTP (<<resumable-upload-draft>>).
+
+`--resumable-upload` has no Uniform Resource Locator (URL) scheme of its own. It takes over an `http` or `https` transfer that has a `-T` body, and leaves every other transfer to `curl` as before (<<curl-adr-1151>>).
+
+`surl` has no resumable upload server, so the uploads here go to `upload-server.py`, a stand-in written with Python's standard library alone, which the recipe makes and starts on its own port. Nothing here claims how a real upload server behaves, only what `curl` sends and how it resumes.
+
+The stand-in breaks every upload on purpose. On the first append it keeps 40 of the file's 110 bytes and resets the connection without an answer. It closes the connection after every answer it does give, so each request goes on a fresh one.
+
+The protocol is the server's to choose. `curl` starts with an `OPTIONS` request; an answer whose `Tus-Version` names `1.0.0` and whose `Tus-Extension` names `creation` selects tus, and anything else selects the IETF draft (<<curl-adr-1103>>). The stand-in offers tus under `/tus/` and nothing under `/draft/`.
+
+By tus, `curl` creates the upload with a bodyless `POST` that announces `Upload-Length: 110`. The answer's `Location` names the upload resource, here `/uploads/second.txt`. `curl` then sends a `PATCH` to it from `Upload-Offset: 0`.
+
+When the stand-in resets that connection, `-v` shows the recovery: a `HEAD` to the upload resource, answered `Upload-Offset: 40`, then a second `PATCH` from offset 40 carrying the other 70 bytes.
+
+The server answers `204 No Content` with `Upload-Offset: 110`, and that answer is the transfer's, so `-w "%{http_code}"` writes `204`. A `GET` of the finished file afterwards gives back all three lines.
+
+By the draft the shape is the same with other fields. The creation is a `PUT`, the method `-T` uses, with `Upload-Draft-Interop-Version: 6`, `Upload-Complete: ?0` and `Upload-Length`. Each append is a `PATCH` with `Content-Type: application/partial-upload` and `Upload-Complete: ?1`, again from the offset `HEAD` reports.
+
+Without the option, `-T` sends one plain `PUT`, and the same reset ends it with exit `56`, a failure receiving the answer; nothing is resumed. `--no-resumable-upload` turns the option off again, so a later one on the line wins over an earlier `--resumable-upload` in a script or a config file.
+
+`curl` does not try for ever. It resumes at most three times (<<curl-adr-1151>>): a server that drops every append gets four `PATCH` requests, the first and three resumptions, and the upload then ends with the broken connection's own exit code, `56` here.
+
+Over HTTP/2 or HTTP/3 a broken stream can end with `16`, `18`, `92` or `95` instead, and those are resumed as well (<<curl-adr-1398>>).
+
+A creation answered with a success but no `Location` made no upload resource, so there is nowhere to send the bytes. `curl` sends none and exits `22`, saying so, rather than reporting an upload that never happened (<<curl-adr-1103>>).
+
+That is what happens against `surl`. Started with `--allow-uploads`, which accepts uploads, `--allow-anonymous`, which skips the login, and `--directory store`, which keeps files in `store/`, it answers the `OPTIONS` request `405 Method Not Allowed` and so is sent the draft.
+
+`surl` takes the creation `PUT` as an ordinary upload of no bytes, answers `201 Created` with no `Location`, and `curl` exits `22`.
+
+`surl` has by then stored an empty `report.txt`. Clean such a file up, or point `--resumable-upload` only at a server that speaks tus or the draft.
+
+`-s` keeps the progress meter off the screen, and `-S` puts error messages back. `-v` writes each request and answer to standard error, which `2>&1` and `grep` pick the upload's lines from.
+
+Use this recipe when a large upload crosses an unreliable link to a server that supports resumable uploads. For a plain upload to `surl` itself, see <<http-accept-uploads>>; to replace a file already there, see <<http-create-and-replace-a-file>>.
+
+`curl` with `--extended-help` lists `resumable-upload` among the features with no URL scheme, with its two options, `--resumable-upload` and `--no-resumable-upload` (<<curl-manual>> for the options that are upstream `curl`{apos}s, <<surl-readme>> for `surl`{apos}s).
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<resumable-upload-resume-a-broken-upload-in-csharp>> for the same broken upload resumed from a C# test.
+* <<resumable-upload-resume-a-broken-upload-from-an-agent>> for the same upload resumed by an agent.
+* <<http-accept-uploads>> for plain uploads that `surl` stores.
+* <<tus-protocol>>, <<resumable-upload-draft>>, <<curl-adr-1103>>, <<curl-adr-1151>>, <<curl-adr-1398>>, <<surl-readme>>, <<curl-manual>>.

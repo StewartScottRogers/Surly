@@ -1,0 +1,16 @@
+<!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
+# Review: content-digest-check-a-body-with-digest-fields
+
+Verdict: accept with fixes
+
+Checked against `Book/REVIEW.md` (items 1 to 14), reading `recipe.yml`, `recipe.adoc` and `verified.yml`, after `lint.py` and a fresh `verify.py content-digest-check-a-body-with-digest-fields` on Windows with the `.rel/p33` pins (surl 0.1.18, curl 8.23.0): verified, all 24 cases pass, including the one added below.
+
+1. Fixed (item 9). "API" and "URL" were not spelled out. The Problem now reads "Your API (application programming interface)". The last Discussion paragraph now reads "no URL (Uniform Resource Locator) scheme". SHA-256 was already spelled out.
+2. Fixed (item 14). Three Discussion paragraphs ran over 60 words: the opening one (64), the one on `digest-server.py` (80) and the one on `surl` not checking (65). Each is now split at its change of idea. The last of them now starts "In the two uploads to `surl`, `-w ...`" instead of "In those cases", so it can stand alone.
+3. Added a missing case (item 4): `changed-body-kept-without-remove`. The Discussion said that with `-o` but without `--remove-on-error` a refused body stays on disk, and no case covered that. The new case runs `curl -fsS --content-digest -o kept.json .../report-changed.json` and expects exit 56, the "does not match" error and `kept.json` holding the body. It passes. No existing case was changed.
+4. Note, not changed (item 4). "A body given with `--data-binary`, or any of the `-d` options" is cased only for `--data-binary`. The other `-d` forms rest on the `--extended-help` text ("with -d data"), which `curl-describes-the-feature` checks. That is enough as a restatement. A case with plain `-d` would make it exact.
+5. Note, not changed (item 4). The case for `surl` uses `--data-binary @file -X PUT`, and the Discussion offers it as the way to send an upload with its digest. No case shows the digest fields on a `PUT`, because `request-fields` checks a `POST`. A `-v` case on the `PUT` would close this. The reason given for `-T` and `-F` sending no digest ("would have to read them twice") explains the result but is not itself tested. The result is tested.
+6. Note for the author (items 1 and 3). The Solution starts `surl`, but only the API is used. `surl` appears only in side cases, because surl 0.1.18 can neither send nor check digest fields (Surl request of 2026-12-10, item 3, recorded in the `recipe.yml` header). When `surl` gains digest fields, the recipe should be rewritten around it.
+7. Note (item 13). This is handled well. The last paragraph points to the checksum, sigstore and structured-fields recipes, all present. The See Also links to the C# and agent versions point to recipes that are planned and not yet written (backlog tasks 0455 and 0499), so lint reports them as not found. Per `site.py`, the site shows each of them as its planned title, marked "to come".
+
+Items 1–3, 5–8, 10–12: no finding. The Problem, the claims and the case ids are specific and match. The voice is dry. There is no "just", no "simply" and no exclamation mark. Each refusal (exit 56, exit 22, `surl` not checking) is explained, along with the option that turns the check off.

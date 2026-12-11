@@ -14032,7 +14032,7 @@ recipes:
   task: Your C# test reads a Server-Sent Events stream through Curl.Api and checks no event is lost when the connection drops
     and reconnects.
   triplet: sse-read-a-server-sent-events-stream
-  status: planned
+  status: drafted
   batch: batch-18
 - key: sse-read-a-server-sent-events-stream-from-an-agent
   title: Reading a Server-Sent Events Stream from an Agent
@@ -14201,7 +14201,7 @@ recipes:
   task: Large uploads to your server fail when the connection drops, and you want curl to resume from the server's offset
     with --resumable-upload instead of starting again.
   triplet: resumable-upload-resume-a-broken-upload
-  status: planned
+  status: drafted
   batch: batch-18
 - key: resumable-upload-resume-a-broken-upload-in-csharp
   title: Resuming an Upload after the Connection Breaks in C#
@@ -14237,7 +14237,7 @@ recipes:
   task: Your files live on a WebDAV server, and you want to list a folder with --webdav-list and mirror its tree into a local
     folder with --webdav-sync.
   triplet: webdav-tools-list-and-sync-a-collection
-  status: planned
+  status: drafted
   batch: batch-18
 - key: webdav-tools-list-and-sync-a-collection-in-csharp
   title: Listing and Syncing a WebDAV Folder in C#
@@ -14272,7 +14272,7 @@ recipes:
   task: Your script fetches the same files on every run, and you want curl to keep them in a cache with --cache-dir and revalidate
     them with ETag and Last-Modified instead of downloading them again.
   triplet: cache-dir-reuse-downloads-from-a-disk-cache
-  status: planned
+  status: drafted
   batch: batch-18
 - key: cache-dir-reuse-downloads-from-a-disk-cache-in-csharp
   title: Reusing Downloads from a Disk Cache in C#
@@ -14309,7 +14309,7 @@ recipes:
   task: Your API sends RateLimit fields, and you want curl to wait until the quota resets before the next or a parallel request
     with --ratelimit-pace, rather than be refused with 429.
   triplet: ratelimit-pace-wait-for-a-rate-limit-to-reset
-  status: planned
+  status: drafted
   batch: batch-18
 - key: ratelimit-pace-wait-for-a-rate-limit-to-reset-in-csharp
   title: Pacing Requests by the Server's RateLimit Fields in C#
@@ -14344,7 +14344,7 @@ recipes:
   task: You download a release with a published SHA-256, and you want curl itself to fail the transfer with --checksum when
     the file differs, not a separate step.
   triplet: checksum-verify-a-download-against-its-digest
-  status: planned
+  status: drafted
   batch: batch-18
 - key: checksum-verify-a-download-against-its-digest-in-csharp
   title: Verifying a Download against Its SHA-256 in C#
@@ -14380,7 +14380,7 @@ recipes:
   task: Your project signs its releases with Sigstore, and you want curl to check the bundle's signature, certificate chain
     and signer identity with --sigstore-bundle before it writes the file.
   triplet: sigstore-verify-a-signed-download
-  status: planned
+  status: drafted
   batch: batch-18
 - key: sigstore-verify-a-signed-download-in-csharp
   title: Verifying a Download Signed with Sigstore in C#
@@ -14416,7 +14416,7 @@ recipes:
   task: Your API sends Content-Digest and Repr-Digest fields, and you want curl to send them with its own uploads and check
     the server's with --content-digest.
   triplet: content-digest-check-a-body-with-digest-fields
-  status: planned
+  status: drafted
   batch: batch-18
 - key: content-digest-check-a-body-with-digest-fields-in-csharp
   title: Checking a Body with Content-Digest Fields in C#
@@ -14451,7 +14451,7 @@ recipes:
   task: Your network blocks plain DNS, and you want every host name curl looks up to go to a DNS-over-TLS or DNS-over-QUIC
     server, a surl DNS server here, with --dns-over-tls or --dns-over-quic.
   triplet: encrypted-dns-look-up-names-over-tls-or-quic
-  status: planned
+  status: drafted
   batch: batch-18
 - key: encrypted-dns-look-up-names-over-tls-or-quic-in-csharp
   title: Looking Up Host Names over DNS-over-TLS or DNS-over-QUIC in C#
@@ -14487,7 +14487,7 @@ recipes:
   task: You want neither your DNS resolver nor the network to see both who you are and what you look up, and curl to resolve
     over Oblivious DoH through a proxy and a target with --odoh-proxy and --odoh-target.
   triplet: oblivious-doh-hide-lookups-from-the-resolver
-  status: planned
+  status: drafted
   batch: batch-18
 - key: oblivious-doh-hide-lookups-from-the-resolver-in-csharp
   title: Looking Up Names over Oblivious DoH in C#
@@ -14524,7 +14524,7 @@ recipes:
   task: Your API wants a Bearer token from an OAuth 2.0 server, and you want curl to get one by the client credentials flow
     with --oauth2-client-credentials, cache it and send it, with no script around it.
   triplet: oauth2-get-a-token-and-call-an-api
-  status: planned
+  status: drafted
   batch: batch-18
 - key: oauth2-get-a-token-and-call-an-api-in-csharp
   title: Getting an OAuth 2.0 Token and Calling an API with It in C#
@@ -14561,7 +14561,7 @@ recipes:
   task: Your API accepts only DPoP-bound tokens, and you want curl to sign a proof for each request with --dpop and answer
     the server's DPoP-Nonce challenge.
   triplet: dpop-bind-a-token-to-a-key
-  status: planned
+  status: drafted
   batch: batch-18
 - key: dpop-bind-a-token-to-a-key-in-csharp
   title: Binding an Access Token to a Key with DPoP in C#
@@ -14596,7 +14596,7 @@ recipes:
   task: A site answers 401 with a PrivateToken challenge, and you want curl to get a token from an issuer with --privacy-pass
     and send the request again with it.
   triplet: privacy-pass-answer-a-private-token-challenge
-  status: planned
+  status: drafted
   batch: batch-18
 - key: privacy-pass-answer-a-private-token-challenge-in-csharp
   title: Answering a Privacy Pass Challenge in C#
@@ -14631,7 +14631,7 @@ recipes:
   task: You don't want a password on the command line or in a script, and you want curl to take it from Windows Credential
     Manager, the macOS keychain or libsecret with --user-from-keychain.
   triplet: os-credential-store-log-in-with-a-saved-password
-  status: planned
+  status: drafted
   batch: batch-18
 - key: os-credential-store-log-in-with-a-saved-password-in-csharp
   title: Logging In with a Password from the System Credential Store in C#
@@ -14668,7 +14668,7 @@ recipes:
   task: Your domain publishes TLSA records signed with DNSSEC, and you want curl to refuse a certificate they do not match,
     with --dane.
   triplet: dane-check-a-certificate-against-tlsa-records
-  status: planned
+  status: drafted
   batch: batch-18
 - key: dane-check-a-certificate-against-tlsa-records-in-csharp
   title: Checking a Server Certificate against DANE TLSA Records in C#
@@ -14704,7 +14704,7 @@ recipes:
   task: You want curl to refuse any server certificate that was not logged in Certificate Transparency, with --require-sct
     and a log list.
   triplet: certificate-transparency-require-a-logged-certificate
-  status: planned
+  status: drafted
   batch: batch-18
 - key: certificate-transparency-require-a-logged-certificate-in-csharp
   title: Requiring a Certificate Logged in Certificate Transparency in C#
@@ -14738,7 +14738,7 @@ recipes:
   - mldsa-verify
   task: You are moving to post-quantum certificates, and you want curl to accept only a chain signed with ML-DSA, with --mldsa-verify.
   triplet: mldsa-verify-require-a-post-quantum-certificate
-  status: planned
+  status: drafted
   batch: batch-18
 - key: mldsa-verify-require-a-post-quantum-certificate-in-csharp
   title: Requiring a Post-Quantum ML-DSA Certificate in C#
@@ -14772,7 +14772,7 @@ recipes:
   - diagnostic-log
   task: A fetch fails and -v does not show why, and you want curl's own diagnostic log with --log-level and --log-file.
   triplet: diagnostic-log-write-curls-own-log
-  status: planned
+  status: drafted
   batch: batch-18
 - key: diagnostic-log-write-curls-own-log-in-csharp
   title: Writing Curl's Own Diagnostic Log in C#
@@ -14807,7 +14807,7 @@ recipes:
   task: You want to open curl's requests in a browser's network panel or a HAR viewer, and record them with headers, bodies
     and timings to a HAR file with --har.
   triplet: har-record-transfers-to-a-har-file
-  status: planned
+  status: drafted
   batch: batch-18
 - key: har-record-transfers-to-a-har-file-in-csharp
   title: Recording Transfers to a HAR File in C#
@@ -14842,7 +14842,7 @@ recipes:
   task: You want to record a run against a surl server with --record and replay it later with --replay, with no server and
     no network.
   triplet: record-replay-record-and-replay-exchanges
-  status: planned
+  status: drafted
   batch: batch-18
 - key: record-replay-record-and-replay-exchanges-in-csharp
   title: Recording Exchanges and Replaying Them Offline in C#
@@ -14878,7 +14878,7 @@ recipes:
   task: Your services are traced with OpenTelemetry, and you want curl's requests to carry a traceparent and export their
     spans to an OTLP/HTTP collector with --otel-endpoint.
   triplet: otel-trace-transfers-with-opentelemetry
-  status: planned
+  status: drafted
   batch: batch-18
 - key: otel-trace-transfers-with-opentelemetry-in-csharp
   title: Tracing Transfers with OpenTelemetry in C#
@@ -14914,7 +14914,7 @@ recipes:
   task: You have a working curl command and want the same requests as C# HttpClient code with --csharp, or as a PowerShell
     script with --powershell.
   triplet: code-generation-turn-a-command-into-csharp
-  status: planned
+  status: drafted
   batch: batch-18
 - key: code-generation-turn-a-command-into-csharp-in-csharp
   title: Turning a curl Command into C# or PowerShell in C#
@@ -14950,7 +14950,7 @@ recipes:
   task: Your tools use an in-house URL scheme, and you want curl to fetch and upload with it through a curl-proto-<scheme>
     helper program on PATH.
   triplet: plugin-protocol-teach-curl-a-new-scheme
-  status: planned
+  status: drafted
   batch: batch-18
 - key: plugin-protocol-teach-curl-a-new-scheme-in-csharp
   title: Teaching curl a New URL Scheme with a Helper Program in C#

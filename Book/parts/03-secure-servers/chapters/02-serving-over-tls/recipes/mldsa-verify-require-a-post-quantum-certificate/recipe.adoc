@@ -1,0 +1,60 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[mldsa-verify-require-a-post-quantum-certificate]]
+=== Requiring a Post-Quantum ML-DSA Certificate
+
+==== Problem
+
+You are moving to post-quantum certificates, and you want `curl` to accept only a chain signed with the Module-Lattice-Based Digital Signature Algorithm (ML-DSA), with `--mldsa-verify`.
+
+==== Solution
+
+Add `--mldsa-verify` to a `curl` command that already trusts the chain. Here `surl` serves a certificate an ML-DSA intermediate signed, and `curl` checks that signature before it takes the file:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+ML-DSA is the signature scheme the United States National Institute of Standards and Technology standardized in Federal Information Processing Standard (FIPS) 204 for a world with quantum computers, in three strengths: ML-DSA-44, ML-DSA-65 and ML-DSA-87 (<<fips204>>). Request for Comments (RFC) 9881 says how an X.509 certificate names it and carries its signature (<<rfc9881>>).
+
+`--mldsa-verify` does two things. It refuses the connection unless the server's own certificate is signed with ML-DSA. And it verifies every ML-DSA signature in the chain the server sent against the public key of the certificate after it (<<curl-adr-1126>>).
+
+The check runs after `curl` has accepted the chain the usual way, against `--cacert`, so it can only add a refusal. A refusal is exit `60`, the exit for a certificate that was not accepted.
+
+What is signed with ML-DSA here is the certificates, not the connection. The leaf for `127.0.0.1` has a Rivest-Shamir-Adleman (RSA) key, so the Transport Layer Security (TLS) handshake is signed with RSA; only the signature the intermediate put on the leaf is ML-DSA-65. `--mldsa-verify` asks about that signature, which is all it asks about.
+
+`surl` has no ML-DSA of its own and needs none: it serves `pq.pem`, the leaf and the ML-DSA intermediate after it, as it would serve any chain. `--cert` names that file, `--key` the leaf's private key, and `--directory` the folder of files (<<surl-readme>>).
+
+The intermediate matters. `curl` verifies an ML-DSA signature only against an issuer the server sent, never one it finds in `--cacert` (<<curl-adr-1126>>).
+
+So the topmost certificate the server sends here is the ML-DSA intermediate, and the root above it, which `curl` trusts through `--cacert root.pem`, signed it with RSA. A signature that is not ML-DSA is left to `curl`{apos}s usual check.
+
+The second server sends the same leaf signed by an RSA intermediate. Against it, `--mldsa-verify` refuses the chain that `curl` otherwise trusts: without the option the same command fetches the file. So the refusal is the ML-DSA check's, not the certificate's. `--no-mldsa-verify` after it turns the check off again.
+
+`-k` turns off `curl`{apos}s own certificate check, not this one: with `-k`, the RSA chain is still refused.
+
+The third server sends a forged leaf. Its issuer field names the ML-DSA intermediate, but a different ML-DSA key signed it, and the server sends the real intermediate after it.
+
+The signature does not verify against the intermediate's key, so `curl` refuses it with exit `60` and names the certificate, position `0`, even with `-k`.
+
+With `-k` and no `--mldsa-verify`, the same forged leaf is fetched from: `-k` alone checks no signature at all.
+
+`--no-sessionid` is on every `curl` here for Windows. There `curl` uses the system's TLS library by default, which cannot read an ML-DSA signature: the handshake fails with exit `35` before `--mldsa-verify` ever runs.
+
+`--no-sessionid` is one of the options that send a connection through `curl`{apos}s own TLS client instead, which can (<<curl-adr-0140>>). Its other effect, no reuse of a TLS session, costs nothing for one request.
+
+`--ssl-no-revoke` is there for Windows too, whose TLS library wants a revocation check once there is a chain, and test certificates carry no revocation address. `-s` hides the progress meter and `-S` still shows the error, so the `curl: (60)` line comes first in the output (<<curl-readme>>).
+
+The openssl lines make an RSA root, an ML-DSA-65 intermediate it signs, and a leaf for `127.0.0.1` the intermediate signs (<<rfc5280>>). Then the same leaf signed by an RSA intermediate, and by the forger: a self-signed ML-DSA-65 authority with the intermediate's name and a key of its own. `openssl` must be version 3.5 or later to make ML-DSA keys.
+
+This is the wrong recipe while your servers still have classically signed certificates: `--mldsa-verify` refuses them all. To trust a private authority of any kind, use <<https-serve-a-certificate-chain>> and `--cacert` alone.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<https-serve-a-certificate-chain>> for a chain with an intermediate, signed with RSA.
+* <<certificate-transparency-require-a-logged-certificate>> for another check that runs after the chain is accepted.
+* <<fips204>>, <<rfc9881>>, <<curl-adr-1126>>, <<curl-adr-0140>>, <<rfc5280>>, <<surl-readme>>, <<curl-readme>>.

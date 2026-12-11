@@ -1,0 +1,20 @@
+{
+  "mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json",
+  "verificationMaterial": {
+    "certificate": {
+      "rawBytes": "MIIB2DCCAX6gAwIBAgIUMu5mAuTGbSThOOiSgMjSu+xEkDswCgYIKoZIzj0EAwIwPTEUMBIGA1UECgwLZXhhbXBsZS5vcmcxJTAjBgNVBAMMHEV4YW1wbGUgUmVsZWFzZSBTaWduaW5nIFJvb3QwHhcNMjYxMTAyMTAwMDAwWhcNMjYxMTAyMTAxMDAwWjAAMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEiJkZpMoSbwpATgFzcdQsqrdSpAFrTJuqN0poCoh11X6p7LRm5/nz77Kuvfzy2fMC5EO6i71Bvmh4MbokQR4Kw6OBmDCBlTAOBgNVHQ8BAf8EBAMCB4AwEwYDVR0lBAwwCgYIKwYBBQUHAwMwIQYDVR0RAQH/BBcwFYETcmVsZWFzZUBleGFtcGxlLm9yZzAqBgorBgEEAYO/MAEIBBwMGmh0dHBzOi8vaXNzdWVyLmV4YW1wbGUub3JnMB8GA1UdIwQYMBaAFJ1dJxNELmuM5X2lq3AuyOwbbxhxMAoGCCqGSM49BAMCA0gAMEUCIQDv/aQDvQMWcJ4tN7f0uDrNwN/s7oTnCF1WTk6JHrV+HQIgZ24Z9rdgyOZUDPVP9uJxpuR2hg/tZudybI3I0AeQzIQ="
+    },
+    "tlogEntries": [
+      {
+        "integratedTime": "1793613900"
+      }
+    ]
+  },
+  "messageSignature": {
+    "messageDigest": {
+      "algorithm": "SHA2_256",
+      "digest": "qz99LHMW7wVkVfzGKPyzZw7ODZY2oL+J5yCJqK42Kgg="
+    },
+    "signature": "MEUCIQDv/bd75SDesVw/VbxwA9wey06L2R7PyHdrWMJpLIGMfQIgYbbbYMP2meDloGpg5+mJ8Hjj0np/HOWF+Lnmw8ZvFEE="
+  }
+}

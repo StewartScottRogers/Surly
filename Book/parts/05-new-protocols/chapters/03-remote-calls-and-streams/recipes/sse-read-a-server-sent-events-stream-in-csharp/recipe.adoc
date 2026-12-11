@@ -1,0 +1,59 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[sse-read-a-server-sent-events-stream-in-csharp]]
+=== Reading a Server-Sent Events Stream in C#
+
+==== Problem
+
+Your app reads a Server-Sent Events stream through `Curl.Api`, and you want a C# test that checks no event is lost when the connection drops and the app reconnects.
+
+==== Solution
+
+Host a stand-in event server in the test class, read its stream with a `CurlClient`, reconnect with the id of the last event read, and assert the events arrive once each:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+Server-Sent Events is a one-way stream over the Hypertext Transfer Protocol (HTTP): the server answers a `GET` with the content type `text/event-stream` and writes events, each a few `field: value` lines ended by an empty line (<<whatwg-sse>>). When the connection closes, the client waits and asks again, sending `Last-Event-ID` with the id of the last event it read, so the server can carry on after it.
+
+On the console, `curl --sse` does that reading and reconnecting (<<curl-adr-1067>>). `Curl.Api` has no setting for it: `CurlRequest` carries no Server-Sent Events option, and its only record for one of `curl`{apos}s extended protocols is for the Domain Name System (DNS) (<<curl-readme>>). So the test does the reading itself, in `EventStreamReader`, a class in the test file, and uses `Curl.Api` for each connection.
+
+`CurlClient.SendAsync` sends a `CurlRequest` and returns a `CurlResponse`, whose body the reader reads from `CurlResponse.Body` until the server closes the connection. The reader asks with `Accept: text/event-stream` and `Cache-Control: no-cache`, and with `Last-Event-ID` once it has read an event with an id.
+
+The reader goes on only while the answer is `200` of type `text/event-stream`. It reads that body line by line to its end.
+
+`event:`, `data:`, `id:` and `retry:` lines fill in the event, a line starting with a colon is a comment, and an unknown field such as `colour:` is dropped. At each empty line the reader dispatches the event, typed `message` when no `event:` line named one, the type the standard gives it. Then it waits the stream's retry time and asks again.
+
+The stand-in sends `retry: 100`, events 1 and 2, and the start of event 9, then closes the connection, which is the drop.
+
+Event 9 has no empty line after it, so it is never dispatched, and its `id: 9` does not count: the reconnection carries `Last-Event-ID: 2`, after 100 milliseconds.
+
+The stand-in answers with event 3 and closes again; the third request carries `Last-Event-ID: 3` and is answered `204 No Content`, which stops the reader. The test asserts events 1, 2 and 3, once each in order, and the three `Last-Event-ID` values the server received.
+
+Without the reader, `Curl.Api` hands back the first connection's body as it was sent, the `retry:` line, the comment, the unknown field and the cut-off event included, and makes no second request. Reconnecting is not something it does for you.
+
+The `curl` program with `-s --sse`, started by the test with `Process` and a `ProcessStartInfo` against the same stand-in, writes the same three events and sends the same `Last-Event-ID` fields, so the reader behaves as `curl` does on the console. `-s` keeps `curl`{apos}s progress meter and messages off the test's console; the test compares only what `curl` writes to standard output.
+
+The test looks `curl` up on the `PATH` itself: on Windows, `Process.Start("curl")` looks in `System32` first and finds the `curl` Windows ships, which knows no `--sse`.
+
+An error status is not an event stream. A `404 Not Found` stops the reader after one request, with no events.
+
+`surl` has no event server: it cannot answer with `text/event-stream` (<<surl-readme>>). So the stream comes from `StandInEventServer`, a class in the same file on a `TcpListener`, that the test class starts once and stops at the end.
+
+A `SurlServer` started with `SurlServerOptions` holding the same event text as an in-memory file answers it `200` as `text/plain`, and the reader dispatches nothing and does not ask again. Nothing here claims how a real event server behaves, only what the reader and `curl` do with the stream they are given.
+
+Each case runs one `[TestMethod]` of the class, picked with MSTest's `--filter` (<<mstest-documentation>>); the stand-in is started in `[ClassInitialize]` and its record of requests is cleared before each test.
+
+Use this recipe when your own C# code reads the stream. To watch a stream from the shell, see <<sse-read-a-server-sent-events-stream>>; for a stream of replies to one remote call, see <<grpc-read-a-server-stream-in-csharp>>; for an ASP.NET Core SignalR hub, see <<signalr-stream-items-from-a-hub-in-csharp>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<sse-read-a-server-sent-events-stream>> for the same stream read from the shell with `curl --sse`.
+* <<sse-read-a-server-sent-events-stream-from-an-agent>> for the same stream watched by an agent.
+* <<grpc-read-a-server-stream-in-csharp>> for a server stream of replies read in C#.
+* <<whatwg-sse>>, <<curl-adr-1067>>, <<curl-readme>>, <<surl-readme>>, <<mstest-documentation>>.

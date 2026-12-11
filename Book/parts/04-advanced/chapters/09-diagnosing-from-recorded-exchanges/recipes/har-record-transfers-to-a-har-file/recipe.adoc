@@ -1,0 +1,62 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[har-record-transfers-to-a-har-file]]
+=== Recording Transfers to a HAR File
+
+==== Problem
+
+You want to look at what `curl` sent and got back in a browser's network panel or a HAR viewer, with the headers, the bodies and the timings, instead of reading `-v` output in a terminal.
+
+==== Solution
+
+Give `curl` `--har` and a file name; it fetches as usual and writes every transfer to that file:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+A Hypertext Transfer Protocol (HTTP) Archive file, HAR for short, is JavaScript Object Notation (JSON) in the shape browsers use when they save a network panel (<<har-spec>>). Browsers and HAR viewers open one, which makes it a way to hand a run to someone who does not use `curl`.
+
+`--har transfers.har` writes the file and changes nothing else: the body still goes to standard output, and the exit code is the transfer's. The file says it is HAR 1.2, made by `curl`, and holds one entry for each transfer.
+
+An entry has the request (method, Uniform Resource Locator (URL), HTTP version, headers, query string and any body), the response (status, headers and body, here `hello from surl` as text) and when it started. Opening the file with a `file://` URL, as the cases do, is one way to read it; any text editor is another.
+
+The entry's `timings` split its total time into milliseconds: `blocked` waiting to start, `dns` looking up the name, `connect` opening the connection, `ssl` the Transport Layer Security (TLS) handshake, `send` writing the request, `wait` until the first byte of the answer, and `receive` reading the rest.
+
+A time that does not apply is `-1`, as the specification says, so `ssl` is `-1` over plain `http`.
+
+`wait` is the one that shows a slow server. The second `surl` here is started with `--fault "delay;ms=700;stage=command"`, which makes it hold every request 700 milliseconds before it answers; its entry's `wait` is 700 or more.
+
+Over `https` the entry records the version `curl` agreed with `surl`, `HTTP/2`, and `ssl` holds the handshake time. `--cacert server.pem` trusts the certificate the setup line makes for `127.0.0.1`, which `surl` serves with `--cert server.pem` and `--key server.key`, so the transfer is checked as usual.
+
+One command with several URLs writes one file with an entry for each, in the order given. A header given with `-H` is in every request's headers, and the query string is split into name and value pairs.
+
+The second request goes on the connection the first one opened, so it spent no time blocked, looking up the name or connecting; its `blocked`, `dns` and `connect` are `-1`. That is how to tell a reused connection from a new one in a viewer.
+
+A body sent with `-d` is in the request's `postData`, with its media type, `application/x-www-form-urlencoded`, and its text. A `&` in a URL or a body is written as the JSON escape `\u0026`, which any JSON reader turns back into `&`.
+
+`surl` refuses the anonymous `POST` with 401 Unauthorized and a Digest login challenge in `WWW-Authenticate` (<<rfc9110>>): it judges the login before the method, as <<http-see-both-sides-of-a-request>> shows for a `PUT`, with what it takes to have one accepted.
+
+The 401 is recorded like any other answer, and `curl` exits 0, as it does for a 404, which the file records with `surl`{apos}s error text as the body. With `-f` the same 404 makes `curl` exit 22, and the file is written either way.
+
+The file is replaced on each run, not added to: the run that fetches `missing.txt` leaves one entry, the 404. Give each run its own file name to keep them all.
+
+When nothing listens on the port, `curl` exits 7, could not connect, and still writes the file. The entry has response status 0, no response headers and `connect` `-1`, so a run that failed is recorded with what it tried.
+
+`surl` serves the files under `site` with `--directory site`. In the cases after the Solution, `-s` keeps `curl` quiet, and `-o` with the null device, once for each URL, throws the bodies away, since the file holds them.
+
+`--har` records `curl`{apos}s side of HTTP. To see the bytes as they arrived at the server instead, use `surl`{apos}s `--trace-ascii`, as in <<http-check-headers-reach-the-server>>. To replay a run without the server, use <<record-replay-record-and-replay-exchanges>>; to send the timings to a tracing system, <<otel-trace-transfers-with-opentelemetry>>.
+
+`curl` with `--extended-help` lists `har` among the features with no URL scheme, with its one option (<<curl-manual>> for the options that are upstream `curl`{apos}s, <<surl-readme>> for `surl`{apos}s).
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<har-record-transfers-to-a-har-file-in-csharp>> for the same file written from a C# test.
+* <<har-record-transfers-to-a-har-file-from-an-agent>> for the same file written from an agent.
+* <<http-check-headers-reach-the-server>> for the request as the server saw it.
+* <<record-replay-record-and-replay-exchanges>> for replaying a recorded run.
+* <<har-spec>>, <<rfc9110>>, <<surl-readme>>, <<curl-manual>>.

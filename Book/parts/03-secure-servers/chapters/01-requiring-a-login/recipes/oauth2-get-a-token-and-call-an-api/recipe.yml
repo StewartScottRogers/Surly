@@ -1,0 +1,203 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+# surl 0.1.18 has no OAuth 2.0 authorization server (no oauth2 subject in surl --help, and no
+# option to answer a POST with a body of its own). So the token endpoint is token-server.py, a
+# stand-in written with Python's standard library alone that knows one client and one grant; the
+# recipe claims nothing about OAuth 2.0 servers, only what curl sends, caches and refuses. surl is
+# the API: it holds one Bearer token, the one the stand-in hands out. Only the case outputs on
+# Windows have been run.
+schema: 2
+key: oauth2-get-a-token-and-call-an-api
+title: Getting an OAuth 2.0 Token and Calling an API with It
+protocols: [oauth2]
+tier: secure-servers
+surl-options: [--directory, --cert, --key, --user]
+curl-options: [--oauth2-client-credentials, --oauth2-client-id, --oauth2-client-secret, --oauth2-scope, --oauth2-token-cache, --cacert, -s, -S, -v, -f, -o, --extended-help]
+exit-codes: [0, 2, 22, 67]
+references: [rfc6749, rfc6750, rfc8446, rfc8628, rfc7636, curl-adr-1075, curl-adr-1034, curl-adr-1045, curl-adr-1563, surl-readme]
+
+fixtures:
+  site/hello.txt: "hello from the API\n"
+  other/hello.txt: "hello from another API\n"
+  token-server.py: |
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # A stand-in OAuth 2.0 token endpoint in Python's standard library alone. It knows one
+    # client, app with the secret s3cret, and one grant, client_credentials (RFC 6749 4.4).
+    # POST /token answers with the one access token it was started with, good for an hour.
+    # GET /grants answers how many tokens it has handed out since the last GET /grants.
+    # GET /last answers the last token request's Authorization scheme and its body.
+    # Usage: python3 token-server.py <port> <access token>
+    import base64
+    import json
+    import sys
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from urllib.parse import parse_qs
+
+    CLIENT = ("app", "s3cret")
+    ACCESS_TOKEN = sys.argv[2]
+    grants = 0
+    last_request = ""
+
+
+    def client_from(authorization):
+        """The client ID and secret an HTTP Basic Authorization field carries, or None."""
+        scheme, _, credentials = authorization.partition(" ")
+        if scheme != "Basic":
+            return None
+        client_id, _, secret = base64.b64decode(credentials).decode().partition(":")
+        return client_id, secret
+
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            pass
+
+        def send(self, status, content_type, text):
+            body = text.encode()
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            global grants
+            if self.path == "/grants":
+                self.send(200, "text/plain", str(grants) + "\n")
+                grants = 0
+            elif self.path == "/last":
+                self.send(200, "text/plain", last_request)
+            else:
+                self.send_error(404)
+
+        def do_POST(self):
+            global grants, last_request
+            body = self.rfile.read(int(self.headers.get("Content-Length", 0))).decode()
+            authorization = self.headers.get("Authorization") or ""
+            last_request = authorization.partition(" ")[0] + "\n" + body + "\n"
+            form = parse_qs(body)
+            if self.path != "/token":
+                self.send_error(404)
+            elif client_from(authorization) != CLIENT:
+                self.send(401, "application/json", json.dumps(
+                    {"error": "invalid_client", "error_description": "unknown client or wrong secret"}))
+            elif form.get("grant_type") != ["client_credentials"]:
+                self.send(400, "application/json", json.dumps({"error": "unsupported_grant_type"}))
+            else:
+                grants += 1
+                answer = {"access_token": ACCESS_TOKEN, "token_type": "Bearer", "expires_in": 3600}
+                if "scope" in form:
+                    answer["scope"] = form["scope"][0]
+                self.send(200, "application/json", json.dumps(answer))
+
+
+    ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
+
+# A certificate for 127.0.0.1, good for 30 days, signed by its own key; never committed.
+setup:
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
+
+# main is the API, surl over HTTPS holding the one token the stand-in hands out; token is the
+# stand-in token endpoint; other is a second API that holds a different token. Each surl serves its
+# own folder, as one folder is served by one surl at a time.
+servers:
+  main:
+    command: surl --directory site --cert server.pem --key server.key --user :t0ken-from-the-server https://127.0.0.1:{{port}}/
+    ready: port
+  token:
+    command: python3 token-server.py {{port2}} t0ken-from-the-server
+    ready: port
+  other:
+    command: surl --directory other --cert server.pem --key server.key --user :another-token https://127.0.0.1:{{port3}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: With --oauth2-client-credentials naming the token endpoint, and the client's ID and secret, curl gets a token, sends it to the API and writes the API's answer, exit 0.
+    run: curl -sS --oauth2-client-credentials http://127.0.0.1:{{port2}}/token --oauth2-client-id app --oauth2-client-secret s3cret --oauth2-token-cache tokens --cacert server.pem https://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello from the API\n"
+
+  - id: token-request
+    claim: The token request is a POST of grant_type=client_credentials, with the client ID and secret in an HTTP Basic Authorization field.
+    run: curl -sS --oauth2-client-credentials http://127.0.0.1:{{port2}}/token --oauth2-client-id app --oauth2-client-secret s3cret --oauth2-token-cache "" -o {{null}} --cacert server.pem https://127.0.0.1:{{port}}/hello.txt && curl -s http://127.0.0.1:{{port2}}/last
+    expect:
+      exit: 0
+      stdout: "Basic\ngrant_type=client_credentials\n"
+
+  - id: bearer-is-sent
+    claim: The token goes to the API as Authorization Bearer, and -v shows it in full.
+    run: curl -sS -v --oauth2-client-credentials http://127.0.0.1:{{port2}}/token --oauth2-client-id app --oauth2-client-secret s3cret --oauth2-token-cache "" -o {{null}} --cacert server.pem https://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 0
+      stderr-contains: "> Authorization: Bearer t0ken-from-the-server"
+
+  - id: cached
+    claim: With --oauth2-token-cache, a second run reuses the token the first one got, so the token endpoint hands out one token for two calls.
+    run: curl -s -o {{null}} http://127.0.0.1:{{port2}}/grants && curl -sS --oauth2-client-credentials http://127.0.0.1:{{port2}}/token --oauth2-client-id app --oauth2-client-secret s3cret --oauth2-token-cache kept --cacert server.pem https://127.0.0.1:{{port}}/hello.txt && curl -sS --oauth2-client-credentials http://127.0.0.1:{{port2}}/token --oauth2-client-id app --oauth2-client-secret s3cret --oauth2-token-cache kept --cacert server.pem https://127.0.0.1:{{port}}/hello.txt && curl -s http://127.0.0.1:{{port2}}/grants
+    expect:
+      exit: 0
+      stdout: "hello from the API\nhello from the API\n1\n"
+
+  - id: cache-file
+    claim: The cache is a file, curl-oauth2-tokens.json, in the folder --oauth2-token-cache names, and it holds the access token in clear.
+    run: curl -sS --oauth2-client-credentials http://127.0.0.1:{{port2}}/token --oauth2-client-id app --oauth2-client-secret s3cret --oauth2-token-cache cache-file -o {{null}} --cacert server.pem https://127.0.0.1:{{port}}/hello.txt && grep -o t0ken-from-the-server cache-file/curl-oauth2-tokens.json
+    expect:
+      exit: 0
+      stdout: "t0ken-from-the-server\n"
+
+  - id: no-cache
+    claim: An empty --oauth2-token-cache turns the cache off, so each run asks for a token of its own.
+    run: curl -s -o {{null}} http://127.0.0.1:{{port2}}/grants && curl -sS --oauth2-client-credentials http://127.0.0.1:{{port2}}/token --oauth2-client-id app --oauth2-client-secret s3cret --oauth2-token-cache "" -o {{null}} --cacert server.pem https://127.0.0.1:{{port}}/hello.txt && curl -sS --oauth2-client-credentials http://127.0.0.1:{{port2}}/token --oauth2-client-id app --oauth2-client-secret s3cret --oauth2-token-cache "" -o {{null}} --cacert server.pem https://127.0.0.1:{{port}}/hello.txt && curl -s http://127.0.0.1:{{port2}}/grants
+    expect:
+      exit: 0
+      stdout: "2\n"
+
+  - id: scope
+    claim: --oauth2-scope sends a scope with the token request, and a token cached for no scope is not reused for one, so a second token is asked for.
+    run: curl -s -o {{null}} http://127.0.0.1:{{port2}}/grants && curl -sS --oauth2-client-credentials http://127.0.0.1:{{port2}}/token --oauth2-client-id app --oauth2-client-secret s3cret --oauth2-token-cache scoped -o {{null}} --cacert server.pem https://127.0.0.1:{{port}}/hello.txt && curl -sS --oauth2-client-credentials http://127.0.0.1:{{port2}}/token --oauth2-client-id app --oauth2-client-secret s3cret --oauth2-scope read --oauth2-token-cache scoped -o {{null}} --cacert server.pem https://127.0.0.1:{{port}}/hello.txt && curl -s http://127.0.0.1:{{port2}}/grants && curl -s http://127.0.0.1:{{port2}}/last
+    expect:
+      exit: 0
+      stdout: "2\nBasic\ngrant_type=client_credentials&scope=read\n"
+
+  - id: wrong-secret
+    claim: A token endpoint that refuses the client fails the run with exit 67, its error and description in the message, and the API is never called.
+    run: curl -sS --oauth2-client-credentials http://127.0.0.1:{{port2}}/token --oauth2-client-id app --oauth2-client-secret wrong --oauth2-token-cache "" --cacert server.pem https://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 67
+      stdout: ""
+      stderr-contains: "curl: (67) The token endpoint refused the request: invalid_client (unknown client or wrong secret)."
+
+  - id: secret-needs-https
+    claim: A client secret goes only to an https token endpoint or a loopback IP address; to http://localhost curl refuses before connecting, exit 2.
+    run: curl -sS --oauth2-client-credentials http://localhost:{{port2}}/token --oauth2-client-id app --oauth2-client-secret s3cret --oauth2-token-cache "" --cacert server.pem https://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 2
+      stdout: ""
+      stderr-contains: "curl: --oauth2-client-credentials needs an https URL when a client secret is sent, not \"http://localhost:"
+
+  - id: client-id-needed
+    claim: --oauth2-client-credentials without --oauth2-client-id is refused with exit 2.
+    run: curl -sS --oauth2-client-credentials http://127.0.0.1:{{port2}}/token --oauth2-client-secret s3cret --oauth2-token-cache "" --cacert server.pem https://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 2
+      stdout: ""
+      stderr-contains: "curl: --oauth2-client-credentials needs --oauth2-client-id"
+
+  - id: refused-token-stays-cached
+    claim: When the API refuses the token (401, exit 22 with -f), curl keeps it in the cache and sends it again on the next run, so the token endpoint hands out one token for two refusals.
+    run: curl -s -o {{null}} http://127.0.0.1:{{port2}}/grants && curl -sS -f --oauth2-client-credentials http://127.0.0.1:{{port2}}/token --oauth2-client-id app --oauth2-client-secret s3cret --oauth2-token-cache refused --cacert server.pem https://127.0.0.1:{{port3}}/hello.txt ; curl -sS -f --oauth2-client-credentials http://127.0.0.1:{{port2}}/token --oauth2-client-id app --oauth2-client-secret s3cret --oauth2-token-cache refused --cacert server.pem https://127.0.0.1:{{port3}}/hello.txt ; curl -s http://127.0.0.1:{{port2}}/grants
+    expect:
+      exit: 0
+      stdout: "1\n"
+      stderr-contains: "curl: (22) The requested URL returned error: 401"
+
+  - id: curl-describes-the-feature
+    claim: curl --extended-help lists oauth2 as a feature with no URL scheme, with its ten options.
+    run: curl --extended-help
+    expect:
+      exit: 0
+      stdout-matches: '(?m)^oauth2: Gets OAuth 2\.0 tokens by the client credentials, device and PKCE flows, caches and refreshes them, and sends them as Bearer tokens\. Schemes: none\. Options: --oauth2-client-credentials <value>, --oauth2-device <value>, --oauth2-pkce <value>, --oauth2-client-id <value>, --oauth2-client-secret <value>, --oauth2-scope <value>, --oauth2-device-url <value>, --oauth2-authorize-url <value>, --oauth2-redirect-port <value>, --oauth2-token-cache <value>\.$'

@@ -1,0 +1,114 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+# curl --dane <resolver> (Curl ADR-1156) looks up _<port>._tcp.<host>'s TLSA records through the
+# resolver it names and validates them itself from the IANA root trust anchors built into curl.
+# No local server can sign a zone from the real root, so this recipe proves the refusing side
+# only: surl's DNS listener (dns://) plays the resolver and serves an unsigned TLSA record, and
+# curl refuses the certificate it would otherwise accept. The accepting side (a secure, matching
+# record) needs a zone signed from the root and is not shown; the task's Log and the
+# Decisions-Inbox have it. surl 0.1.18 refuses TLSA by name in a zone file, so the record is
+# written in the RFC 3597 generic form, TYPE52; the growing Surl request has the row.
+# A wildcard owner, *._tcp.www, answers for whatever port verify gives the HTTPS listener.
+# Only the case outputs on Windows have been run.
+schema: 2
+key: dane-check-a-certificate-against-tlsa-records
+title: Checking a Server Certificate against DANE TLSA Records
+protocols: [dane]
+tier: secure-servers
+surl-options: [--directory, --cert, --key]
+curl-options: [--dane, --cacert, --resolve, -k, -s, -S]
+exit-codes: [0, 37, 60]
+references: [rfc6698, rfc7671, rfc4033, rfc3597, curl-adr-1156, surl-readme, curl-readme]
+
+fixtures:
+  site/hello.txt: "hello from surl\n"
+  zones/.surl/dns/example.test.zone: |
+    $ORIGIN example.test.
+    $TTL 3600
+    @                IN SOA    ns1.example.test. admin.example.test. 1 7200 3600 1209600 300
+    @                IN NS     ns1.example.test.
+    ns1              IN A      127.0.0.1
+    www              IN A      127.0.0.1
+    *._tcp.www       IN TYPE52 \# 35 0301010000000000000000000000000000000000000000000000000000000000000000
+  by-name/.surl/dns/example.test.zone: |
+    $ORIGIN example.test.
+    $TTL 3600
+    @                IN SOA    ns1.example.test. admin.example.test. 1 7200 3600 1209600 300
+    @                IN NS     ns1.example.test.
+    _443._tcp.www    IN TLSA   3 1 1 0000000000000000000000000000000000000000000000000000000000000000
+
+# A certificate for the name www.example.test and the address 127.0.0.1, good for 30 days,
+# signed by its own key, made here and never committed.
+setup:
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=www.example.test" -addext "subjectAltName=DNS:www.example.test,IP:127.0.0.1"
+
+# main is the HTTPS server; dns is the resolver --dane names. A dns listen URL serves UDP and
+# TCP on one port, so ready: port finds it ready.
+servers:
+  main:
+    command: surl --directory site --cert server.pem --key server.key https://127.0.0.1:{{port}}/
+    ready: port
+  dns:
+    command: surl --directory zones dns://127.0.0.1:{{port2}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: With --dane naming surl's DNS listener as the resolver, curl looks up the TLSA records of _<port>._tcp.www.example.test, cannot validate the unsigned answer from the root, and refuses the certificate it trusts with --cacert, printing nothing and exiting 60.
+    run: curl -sS --cacert server.pem --resolve www.example.test:{{port}}:127.0.0.1 --dane 127.0.0.1:{{port2}} https://www.example.test:{{port}}/hello.txt 2>&1
+    expect:
+      exit: 60
+      stdout-matches: "\\Acurl: \\(60\\) DANE: the resolver 127\\.0\\.0\\.1:\\d+ gave no usable answer for _\\d+\\._tcp\\.www\\.example\\.test's TLSA records\n"
+
+  - id: without-dane
+    claim: The same command without --dane fetches hello.txt, exit 0, so the refusal is the DANE check's, not the certificate's.
+    run: curl -sS --cacert server.pem --resolve www.example.test:{{port}}:127.0.0.1 https://www.example.test:{{port}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+
+  - id: record-served
+    claim: surl does answer the TLSA question (type 52) for _<port>._tcp.www.example.test from the wildcard, as a record of usage 3, selector 1, matching type 1, with no signature beside it.
+    run: curl -sS "dns://127.0.0.1:{{port2}}/_{{port}}._tcp.www.example.test?type=TYPE52"
+    expect:
+      exit: 0
+      stdout-matches: ";; ANSWER SECTION:\n_\\d+\\._tcp\\.www\\.example\\.test\\.\t3600\tIN\tTYPE52\t\\\\# 35 030101(00){32}\n\n"
+
+  - id: insecure-does-not-skip-dane
+    claim: -k turns off curl's own certificate check but not --dane, which still refuses, exit 60.
+    run: curl -sS -k --resolve www.example.test:{{port}}:127.0.0.1 --dane 127.0.0.1:{{port2}} https://www.example.test:{{port}}/hello.txt 2>&1
+    expect:
+      exit: 60
+      stdout-matches: "\\Acurl: \\(60\\) DANE: the resolver 127\\.0\\.0\\.1:\\d+ gave no usable answer"
+
+  - id: no-resolver-there
+    claim: A resolver that is not there (here the HTTPS port, where nothing answers DNS) is no usable answer too, and curl fails closed, exit 60.
+    run: curl -sS --cacert server.pem --resolve www.example.test:{{port}}:127.0.0.1 --dane 127.0.0.1:{{port}} https://www.example.test:{{port}}/hello.txt 2>&1
+    timeout: 30
+    expect:
+      exit: 60
+      stdout-matches: "\\Acurl: \\(60\\) DANE: the resolver 127\\.0\\.0\\.1:\\d+ gave no usable answer for _\\d+\\._tcp\\.www\\.example\\.test's TLSA records\n"
+
+  - id: address-has-no-tlsa-name
+    claim: A server reached by its IP address has no TLSA name, so --dane looks nothing up, even through a resolver that is not there, and the certificate stands on --cacert alone, exit 0.
+    run: curl -sS --cacert server.pem --dane 127.0.0.1:{{port}} https://127.0.0.1:{{port}}/hello.txt
+    timeout: 30
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+
+  - id: resolver-not-an-address
+    claim: A --dane value that is not host, host:port or [IPv6]:port refuses the connection, exit 60, naming the value.
+    run: curl -sS --cacert server.pem --resolve www.example.test:{{port}}:127.0.0.1 --dane "not a resolver" https://www.example.test:{{port}}/hello.txt 2>&1
+    expect:
+      exit: 60
+      stdout-matches: "\\Acurl: \\(60\\) DANE: the resolver not a resolver is not a host, host:port or \\[IPv6\\]:port\n"
+
+  - id: surl-tlsa-by-name
+    claim: surl 0.1.18 does not know TLSA by name in a zone file and refuses to start, exit 37, which is why the zone writes it as TYPE52.
+    run: surl --directory by-name dns://127.0.0.1:0/ 2>&1
+    timeout: 10
+    expect:
+      exit: 37
+      stdout-matches: "^surl: \\(37\\) Could not read .*example\\.test\\.zone: line 5: an unknown type TLSA\n$"

@@ -1,0 +1,16 @@
+<!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
+# Review: otel-trace-transfers-with-opentelemetry
+
+Verdict: accept with fixes
+
+Checked against `Book/REVIEW.md` items 1 to 14 and against `recipe.yml`, `recipe.adoc` and `verified.yml`. Re-ran `verify.py otel-trace-transfers-with-opentelemetry` on Windows with surl 0.1.18 and curl 8.23.0 (the newest `.rel/p*`) after the fixes: verified, all 25 cases pass. `lint.py` reports nothing for this recipe.
+
+1. Item 9 (acronyms), fixed. The Problem used "HTTP" without spelling it out. It now reads "Hypertext Transfer Protocol (HTTP)".
+2. Item 5 (claims without a case), case added. `nothing-listens-span` claims the span has "no status code", but its pattern does not test for that. I added the case `nothing-listens-no-status-code` after it. It matches from the span's `url.full` to `CouldntConnect` with no `http.response.status_code` between them, and it passes. No existing case was changed.
+3. Item 5 ("every", "never"), fixed. "marks every one sampled" became "marks it sampled", and "The collector's answer never changes the transfer" became "does not change". The cases show two collector failures (401, could not connect), not every possible answer.
+4. Item 6 (every option explained), fixed. The `-v` in `off-without-the-option` was not mentioned. The sentence now says that `-v` writes the request `curl` sends to standard error, and that this is how the missing `traceparent` is shown.
+5. Item 14 (paragraph length), fixed. Three paragraphs ran past 60 words: the stand-in-collector paragraph (74), the collector's-answer paragraph (62) and the join-a-trace paragraph (60, now longer, see 6). Each is split into two.
+6. Items 1 and 5 (joining a trace), fixed in the prose; this one needs the author. `given-span` shows that `curl` reuses the given parent-id as its own span-id and makes no new one. The old text told the reader to pass on "the one it was called with", the way a service does. Under W3C Trace Context that parent-id is the calling service's span. Following the advice gives two spans with the same span-id in one trace, and `curl`'s span has no parent. The paragraph now says that `curl` makes no new span-id, so the reader should pass a parent-id meant for `curl`'s span. Whether `curl` should instead make a new span-id and record the given one as `parentSpanId` (and send the new one on) is a question for Curl. It may be a fault worth filing (Faults.yml, through the verifier).
+7. Item 7 (refusals), no change. The 401 is explained as surl's refusal of any anonymous `POST`. The recipe says plainly that surl cannot be loosened into accepting the span, and that a collector which accepts it is not shown. The exit 2 refusal of a non-HTTP endpoint is stated with its case.
+8. Items 2, 11 and 13, no change. The Problem names the reader's setup and the option, and is enough to pick the recipe from the index. The Discussion names the HTTP Archive (HAR) and surl-log recipes for the nearby problems and links both.
+9. Item 12, no change. Case ids and claims are specific enough to port: the span JSON is pinned field by field, and the error.type names (`HttpReturnedError`, `CouldntConnect`) and exit codes are exact.

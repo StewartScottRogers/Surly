@@ -1,0 +1,179 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+# The in-house scheme is vault://, and the vault behind it is an HTTP file store, played by surl
+# (uploads on, no login). curl-proto-vault, a sh script, is the helper: it turns vault://<host>:<port>/<path>
+# into http://<host>:<port>/<path> and fetches or stores it with curl. Windows looks for a helper
+# with a PATHEXT extension, so curl-proto-vault.cmd is a one-line shim that runs the sh script;
+# elsewhere the sh script is the helper and the .cmd file is not used. with-vault.sh puts helpers/ first on PATH
+# and runs the rest of its arguments, so no case changes the reader's PATH for good.
+schema: 1
+key: plugin-protocol-teach-curl-a-new-scheme
+title: Teaching curl a New URL Scheme with a Helper Program
+protocols: [plugin-protocol]
+tier: advanced
+surl-options: [--directory, --allow-uploads, --allow-anonymous]
+curl-options: [-s, -S, -T, -d, -u, -x, --noproxy, -H]
+exit-codes: [0, 1, 4, 7, 56, 97]
+references: [curl-adr-1142, curl-adr-1248, curl-adr-1552, gitremote-helpers, rfc3986, surl-readme]
+
+fixtures:
+  vault/reports/q3.txt: "quarterly figures\n"
+  note.txt: "draft note\n"
+  helpers/curl-proto-vault: |
+    #!/bin/sh
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # The helper program for vault:// URLs. The vault is an HTTP file store, so
+    # vault://<host>:<port>/<path> is http://<host>:<port>/<path>. curl runs this program with the
+    # URL as its one argument and talks to it over standard input and output.
+    url=$1
+    store="http://${url#vault://}"
+    name=${url#vault://*/}
+    body=$(mktemp)
+    trap 'rm -f "$body"' EXIT
+
+    while IFS= read -r line; do
+      case $line in
+        capabilities)
+          # One capability a line, then an empty line.
+          printf 'get\nput\n\n' ;;
+        "get "*)
+          # Fetch first, so the answer is known before the reply line is written.
+          if curl -sf -o "$body" "$store"; then
+            printf 'ok\n'
+            cat "$body"
+          else
+            printf 'error the vault has no %s\n' "$name"
+          fi
+          exit 0 ;;
+        "put "*)
+          # Everything after the put line, up to the end of the input, is the upload.
+          cat > "$body"
+          if curl -sf -T "$body" "$store"; then
+            printf 'ok\nstored %s\n' "$name"
+          else
+            printf 'error the vault would not store %s\n' "$name"
+          fi
+          exit 0 ;;
+      esac
+    done
+  helpers/curl-proto-vault.cmd: |
+    @rem Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    @sh "%~dp0curl-proto-vault" %1
+  with-vault.sh: |
+    #!/bin/sh
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # Runs its arguments with helpers/ first on PATH, where curl looks for curl-proto-vault.
+    # Usage: sh with-vault.sh <command> [<argument>...]
+    chmod +x helpers/curl-proto-vault
+    PATH="$PWD/helpers:$PATH"
+    export PATH
+    exec "$@"
+
+servers:
+  main:
+    command: surl --directory vault --allow-uploads --allow-anonymous http://127.0.0.1:{{port}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: With curl-proto-vault on PATH, curl fetches a vault:// URL through the helper, which reads the file from the store and hands it back as the body.
+    run: sh with-vault.sh curl -sS vault://127.0.0.1:{{port}}/reports/q3.txt
+    timeout: 60
+    expect:
+      exit: 0
+      stdout: "quarterly figures\n"
+
+  - id: upload-a-file
+    claim: An upload with -T reaches the helper as a put command followed by the file, and the helper's answer after ok is what curl prints; the file is then in the store.
+    run: sh with-vault.sh curl -sS -T note.txt vault://127.0.0.1:{{port}}/reports/note.txt
+    timeout: 60
+    expect:
+      exit: 0
+      stdout: "stored reports/note.txt\n"
+      files:
+        vault/reports/note.txt: "draft note\n"
+
+  - id: upload-data
+    claim: Data given with -d is an upload too, sent to the helper after the put command as it stands.
+    run: sh with-vault.sh curl -sS -d "on budget" vault://127.0.0.1:{{port}}/reports/summary.txt
+    timeout: 60
+    expect:
+      exit: 0
+      stdout: "stored reports/summary.txt\n"
+      files:
+        vault/reports/summary.txt: "on budget"
+
+  - id: helper-says-error
+    claim: A helper that replies with an error line fails the transfer with exit 56, and curl prints the helper's message after its name.
+    run: sh with-vault.sh curl -sS vault://127.0.0.1:{{port}}/reports/q4.txt
+    timeout: 60
+    expect:
+      exit: 56
+      stderr-contains: ': the vault has no reports/q4.txt'
+
+  - id: no-helper-on-path
+    claim: Without the helper on PATH the scheme is unknown, and curl refuses it as any unknown scheme, exit 1.
+    run: curl -sS vault://127.0.0.1:{{port}}/reports/q3.txt
+    expect:
+      exit: 1
+      stderr-contains: 'curl: (1) Protocol "vault" not supported'
+
+  - id: extensions-off
+    claim: With CURL_EXTENSIONS=0 no helper runs, even one on PATH, and the scheme is refused with exit 1.
+    run: sh with-vault.sh env CURL_EXTENSIONS=0 curl -sS vault://127.0.0.1:{{port}}/reports/q3.txt
+    timeout: 60
+    expect:
+      exit: 1
+      stderr-contains: 'curl: (1) Protocol "vault" not supported'
+
+  - id: no-credentials-for-a-helper
+    claim: A helper cannot be handed -u credentials, so curl refuses them with exit 4 before the helper starts.
+    run: sh with-vault.sh curl -sS -u alice:s3cret vault://127.0.0.1:{{port}}/reports/q3.txt
+    timeout: 60
+    expect:
+      exit: 4
+      stderr-contains: 'curl: (4) vault:// cannot take -u credentials: a curl-proto helper cannot be handed them'
+
+  - id: no-proxy-for-a-helper
+    claim: A helper cannot be handed a proxy either, so a transfer with -x is refused with exit 97 rather than let the helper connect directly.
+    run: sh with-vault.sh curl -sS -x http://127.0.0.1:1 vault://127.0.0.1:{{port}}/reports/q3.txt
+    timeout: 60
+    expect:
+      exit: 97
+      stderr-contains: 'curl: (97) vault:// cannot go through the proxy 127.0.0.1:1'
+
+  - id: noproxy-lets-the-helper-run
+    claim: With --noproxy "*" the proxy is not selected, and the helper runs and fetches the file as before.
+    run: sh with-vault.sh curl -sS -x http://127.0.0.1:1 --noproxy "*" vault://127.0.0.1:{{port}}/reports/q3.txt
+    timeout: 60
+    expect:
+      exit: 0
+      stdout: "quarterly figures\n"
+
+  # Added by the reviewer, 2026-12-11: the Discussion says a helper wanting a user name reads it from the URL.
+  - id: user-name-in-the-url-reaches-the-helper
+    claim: A user name written in the URL is not refused; it reaches the helper as part of the URL, and the fetch succeeds.
+    run: sh with-vault.sh curl -sS vault://alice@127.0.0.1:{{port}}/reports/q3.txt
+    timeout: 60
+    expect:
+      exit: 0
+      stdout: "quarterly figures\n"
+
+  # Added by the reviewer, 2026-12-11: the Discussion says headers cannot reach the helper.
+  - id: headers-are-dropped-quietly
+    claim: A header given with -H is not refused and does not reach the helper; the transfer runs and succeeds without it.
+    run: 'sh with-vault.sh curl -sS -H "X-Vault-Tag: q3" vault://127.0.0.1:{{port}}/reports/q3.txt'
+    timeout: 60
+    expect:
+      exit: 0
+      stdout: "quarterly figures\n"
+
+  - id: no-cmd-metacharacters
+    platforms: [windows]
+    claim: On Windows a URL holding a character cmd.exe would run as a command, such as an ampersand, is never passed to a .cmd helper; the transfer fails with exit 7 before the helper starts.
+    run: sh with-vault.sh curl -sS "vault://127.0.0.1:{{port}}/reports/q3.txt?year=2026&quarter=3"
+    timeout: 60
+    expect:
+      exit: 7
+      stderr-contains: 'the URL holds a character cmd.exe would run as a command'

@@ -1,0 +1,121 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+schema: 1
+key: diagnostic-log-write-curls-own-log
+title: Writing Curl's Own Diagnostic Log
+protocols: [diagnostic-log]
+tier: foundations
+surl-options: [--directory]
+curl-options: [--log-level, --log-file, -f, -s, -S, -o]
+exit-codes: [0, 2, 7, 22]
+references: [curl-readme, surl-readme]
+
+fixtures:
+  site/report.txt: "the report\n"
+
+# The server answers on {{port}}. Nothing is started on {{port2}}: it is a port no one listens on.
+servers:
+  main:
+    command: surl --directory site http://127.0.0.1:{{port}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: With --log-file, a fetch that fails on a 404 leaves curl's own account in the file, the reply it got and the exit it chose, while standard error carries only the one-line error.
+    run: 'curl -f -sS -o report.txt --log-level info --log-file curl.log http://127.0.0.1:{{port}}/missing.txt || grep -o -e "reply 404 Not Found" -e "transfer 0 failed: exit 22 HttpReturnedError" curl.log'
+    expect:
+      exit: 0
+      stdout: "reply 404 Not Found\ntransfer 0 failed: exit 22 HttpReturnedError\n"
+      stderr-contains: "curl: (22) The requested URL returned error: 404"
+
+  - id: line-shape
+    claim: Every line starts with a time stamp, then the level and the part of curl that wrote it, in square brackets.
+    run: curl -f -s -o report.txt --log-level info --log-file curl.log http://127.0.0.1:{{port}}/missing.txt || grep -c -E "^\[[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z\] \[(info|warning|error)\] \[[a-z]+\] " curl.log
+    expect:
+      exit: 0
+      stdout-matches: "^[1-9][0-9]*\n$"
+
+  # Added by the reviewer: line-shape counts lines that match, which does not prove that every line does.
+  - id: no-line-out-of-shape
+    claim: No line of the log is out of that shape; grep finds none that lacks the time stamp, level and part.
+    run: curl -f -s -o report.txt --log-level info --log-file curl.log http://127.0.0.1:{{port}}/missing.txt || grep -v -c -E "^\[[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z\] \[(info|warning|error)\] \[[a-z]+\] " curl.log
+    expect:
+      exit: 1
+      stdout: "0\n"
+
+  # Added by the reviewer: the solution's stderr-contains does not prove standard error carries only the one line.
+  - id: stderr-one-line
+    claim: With --log-file, -sS and a 404, standard error is one line, the error message.
+    run: curl -f -sS -o report.txt --log-level info --log-file curl.log http://127.0.0.1:{{port}}/missing.txt 2>&1 | grep -c .
+    expect:
+      exit: 0
+      stdout: "1\n"
+
+  - id: info-is-the-default
+    claim: --log-file without --log-level logs at info, a line for each step of a good fetch, from reading the command line to the end of the transfer.
+    run: curl -s -o report.txt --log-file curl.log http://127.0.0.1:{{port}}/report.txt && grep -o -E "\[[a-z]+\] \[[a-z]+\]" curl.log
+    expect:
+      exit: 0
+      stdout: "[info] [cli]\n[info] [runner]\n[info] [dns]\n[info] [connect]\n[info] [http]\n[info] [http]\n[info] [http]\n[info] [http]\n[info] [runner]\n"
+      files:
+        report.txt: "the report\n"
+
+  - id: warning-level
+    claim: At warning a refused connection logs the refusal as a warning and the failure as two errors, and nothing at info.
+    run: curl -s --log-level warning --log-file curl.log http://127.0.0.1:{{port2}}/report.txt || grep -o -E "\[[a-z]+\] \[[a-z]+\]" curl.log
+    expect:
+      exit: 0
+      stdout: "[warning] [connect]\n[error] [connect]\n[error] [runner]\n"
+
+  - id: refused-in-the-log
+    claim: The warning names what the operating system said, ConnectionRefused, and the error names the exit, 7 CouldntConnect.
+    run: 'curl -s --log-level warning --log-file curl.log http://127.0.0.1:{{port2}}/report.txt || grep -o -e "failed with ConnectionRefused" -e "transfer 0 failed: exit 7 CouldntConnect" curl.log'
+    expect:
+      exit: 0
+      stdout: "failed with ConnectionRefused\ntransfer 0 failed: exit 7 CouldntConnect\n"
+
+  - id: error-level
+    claim: At error only the two error lines are written.
+    run: curl -s --log-level error --log-file curl.log http://127.0.0.1:{{port2}}/report.txt || grep -o -E "\[[a-z]+\] \[[a-z]+\]" curl.log
+    expect:
+      exit: 0
+      stdout: "[error] [connect]\n[error] [runner]\n"
+
+  - id: verbose-level
+    claim: At verbose curl also logs the decisions it made on the way, such as going to the server directly because no proxy is set.
+    run: curl -s -o report.txt --log-level verbose --log-file curl.log http://127.0.0.1:{{port}}/report.txt && grep -o "\[verbose\] \[proxy\] no proxy set for http://127.0.0.1; connecting directly" curl.log
+    expect:
+      exit: 0
+      stdout: "[verbose] [proxy] no proxy set for http://127.0.0.1; connecting directly\n"
+
+  - id: to-standard-error
+    claim: Without --log-file the log goes to standard error, and curl's exit code is the transfer's, 7 here.
+    run: curl -s --log-level error http://127.0.0.1:{{port2}}/report.txt
+    expect:
+      exit: 7
+      stdout: ""
+      stderr-contains: "[error] [runner] transfer 0 failed: exit 7 CouldntConnect"
+
+  - id: none-level
+    claim: At none nothing is logged and no file is made.
+    run: curl -s -o report.txt --log-level none --log-file none.log http://127.0.0.1:{{port}}/report.txt && grep -s -c . none.log || echo no log file
+    expect:
+      exit: 0
+      stdout: "no log file\n"
+
+  - id: unknown-level
+    claim: A level curl does not know, such as debug, is refused before any transfer, with exit 2.
+    run: curl -s --log-level debug --log-file curl.log http://127.0.0.1:{{port}}/report.txt
+    expect:
+      exit: 2
+      stdout: ""
+      stderr-contains: "option --log-level: is badly used here"
+
+  - id: unopenable-file
+    claim: A log file curl cannot open costs a warning, not the fetch, which still exits 0.
+    run: curl -s --log-file no-such-folder/curl.log http://127.0.0.1:{{port}}/report.txt
+    expect:
+      exit: 0
+      stdout: "the report\n"
+      stderr-contains: "Warning: Failed to open the --log-file no-such-folder/curl.log"

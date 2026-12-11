@@ -1,0 +1,213 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+# surl has no OpenTelemetry collector (Surl request 2026-12-10T2320, item 2: an answer of the
+# test's own to a POST). A second surl with -v stands in for one: it refuses the export POST with
+# 401, as it refuses any anonymous POST, but its log holds the whole request, the span JSON
+# included, on one line. curl treats the 401 as a failed export, which the cases show changes
+# nothing about the transfer. Each case runs one curl, so a case that makes a log is followed by
+# one that reads it back with a file:// URL; the cases run in order in one folder, and each
+# request has a query of its own so the case that reads the log finds its own span.
+# Only the case outputs on Windows have been run.
+schema: 1
+key: otel-trace-transfers-with-opentelemetry
+title: Tracing Transfers with OpenTelemetry
+protocols: [otel]
+tier: advanced
+surl-options: [-v, --directory, --log-file]
+curl-options: [--otel-endpoint, -H, -s, -f, -o, -v, --log-file, --extended-help]
+exit-codes: [0, 2, 7, 22]
+references: [otlp-spec, w3c-trace-context, surl-readme, curl-manual]
+
+fixtures:
+  site/hello.txt: "hello from surl\n"
+
+# main serves site and logs every request it gets to server.log; collector serves nothing and
+# logs every request it gets, the export POSTs among them, to collector.log.
+servers:
+  main:
+    command: surl -v --directory site --log-file server.log http://127.0.0.1:{{port}}/
+    ready: port
+  collector:
+    command: surl -v --log-file collector.log http://127.0.0.1:{{port2}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: With --otel-endpoint naming the collector, curl fetches the file as usual and exits 0; the collector here refuses the span with 401, which curl reports as a warning on standard error and nothing more.
+    run: curl --otel-endpoint http://127.0.0.1:{{port2}}/v1/traces http://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+      stderr-matches: 'Warning: OTLP export to http://127\.0\.0\.1:\d+/v1/traces failed: the collector answered HTTP/1\.1 401 Unauthorized'
+
+  - id: server-sees-traceparent
+    claim: The request reached the server with a traceparent header of version 00, a 32-digit hexadecimal trace-id, a 16-digit parent-id and the flags 01, sampled.
+    run: curl -s "file://{{dir}}/server.log"
+    expect:
+      exit: 0
+      stdout-matches: '#(\d+) < GET /hello\.txt HTTP/1\.1\\r\\n\n(?:#\1 < [^\n]*\n)*?#\1 < traceparent: 00-[0-9a-f]{32}-[0-9a-f]{16}-01\\r\\n'
+
+  - id: span-posted
+    claim: After the transfer curl POSTed one span to /v1/traces as application/json, OTLP JSON naming curl as the service and the scope, with hexadecimal trace-id and span-id, the name GET, kind 3 (client), start and end times in nanoseconds, the method, the full URL, the server's address and port, the status code 200, and no status, which means unset.
+    run: curl -s "file://{{dir}}/collector.log"
+    expect:
+      exit: 0
+      stdout-matches: '#(\d+) < POST /v1/traces HTTP/1\.1\\r\\n\n(?:#\1 < [^\n]*\n)*?#\1 < Content-Type: application/json\\r\\n\n(?:#\1 < [^\n]*\n)*?#\1 < \{"resourceSpans":\[\{"resource":\{"attributes":\[\{"key":"service\.name","value":\{"stringValue":"curl"\}\}\]\},"scopeSpans":\[\{"scope":\{"name":"curl"\},"spans":\[\{"traceId":"[0-9a-f]{32}","spanId":"[0-9a-f]{16}","name":"GET","kind":3,"startTimeUnixNano":"\d+","endTimeUnixNano":"\d+","attributes":\[\{"key":"http\.request\.method","value":\{"stringValue":"GET"\}\},\{"key":"url\.full","value":\{"stringValue":"http://127\.0\.0\.1:\d+/hello\.txt"\}\},\{"key":"server\.address","value":\{"stringValue":"127\.0\.0\.1"\}\},\{"key":"server\.port","value":\{"intValue":"\d+"\}\},\{"key":"http\.response\.status_code","value":\{"intValue":"200"\}\}\]\}\]\}\]\}\]\}\n'
+
+  - id: surl-is-no-collector
+    claim: surl has no collector to give, so it answers the anonymous POST with 401 Unauthorized, as it answers any, after logging what was sent.
+    run: curl -s "file://{{dir}}/collector.log"
+    expect:
+      exit: 0
+      stdout-matches: '#\d+ \* POST /v1/traces: a login is needed, and the body announced was not read; answered 401 and closed\.'
+
+  - id: quiet-and-logged
+    claim: With -s the warning is not written, and with --log-file curl writes it to its own log instead; the exit code is still 0.
+    run: curl -s --log-file curl.log --otel-endpoint http://127.0.0.1:{{port2}}/v1/traces "http://127.0.0.1:{{port}}/hello.txt?step=quiet"
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+      stderr-matches: '\A\Z'
+      files:
+        curl.log: null
+
+  - id: warning-in-the-log
+    claim: The log line is a warning from the otel component naming the endpoint and the collector's answer.
+    run: curl -s "file://{{dir}}/curl.log"
+    expect:
+      exit: 0
+      stdout-matches: '\[warning\] \[otel\] OTLP export to http://127\.0\.0\.1:\d+/v1/traces failed: the collector answered HTTP/1\.1 401 Unauthorized'
+
+  - id: given-traceparent
+    claim: A traceparent given with -H, as a service passes its own on, is used instead of a new one; the fetch exits 0.
+    run: 'curl -s -H "traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01" --otel-endpoint http://127.0.0.1:{{port2}}/v1/traces "http://127.0.0.1:{{port}}/hello.txt?step=given"'
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+
+  - id: given-reaches-server
+    claim: The server gets the traceparent exactly as given.
+    run: curl -s "file://{{dir}}/server.log"
+    expect:
+      exit: 0
+      stdout-matches: '#(\d+) < GET /hello\.txt\?step=given HTTP/1\.1\\r\\n\n(?:#\1 < [^\n]*\n)*?#\1 < traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01\\r\\n'
+
+  - id: given-span
+    claim: The exported span takes the given trace-id as its trace-id and the given parent-id as its span-id, so it is the span the server sees as its parent.
+    run: curl -s "file://{{dir}}/collector.log"
+    expect:
+      exit: 0
+      stdout-matches: '"traceId":"4bf92f3577b34da6a3ce929d0e0e4736","spanId":"00f067aa0ba902b7","name":"GET",[^\n]*"stringValue":"http://127\.0\.0\.1:\d+/hello\.txt\?step=given"'
+
+  - id: not-a-traceparent
+    claim: A traceparent that is not valid is sent as given, and the fetch exits 0.
+    run: 'curl -s -H "traceparent: nonsense" --otel-endpoint http://127.0.0.1:{{port2}}/v1/traces "http://127.0.0.1:{{port}}/hello.txt?step=nonsense"'
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+
+  - id: not-a-traceparent-server
+    claim: The server gets traceparent nonsense, unchanged.
+    run: curl -s "file://{{dir}}/server.log"
+    expect:
+      exit: 0
+      stdout-matches: '#(\d+) < GET /hello\.txt\?step=nonsense HTTP/1\.1\\r\\n\n(?:#\1 < [^\n]*\n)*?#\1 < traceparent: nonsense\\r\\n'
+
+  - id: not-a-traceparent-span
+    claim: The span for it gets a trace-id and span-id of its own.
+    run: curl -s "file://{{dir}}/collector.log"
+    expect:
+      exit: 0
+      stdout-matches: '"traceId":"[0-9a-f]{32}","spanId":"[0-9a-f]{16}","name":"GET",[^\n]*"stringValue":"http://127\.0\.0\.1:\d+/hello\.txt\?step=nonsense"'
+
+  - id: two-urls
+    claim: One command with two URLs exits 0 and exports two spans.
+    run: curl -s -o {{null}} -o {{null}} --otel-endpoint http://127.0.0.1:{{port2}}/v1/traces "http://127.0.0.1:{{port}}/hello.txt?step=one" "http://127.0.0.1:{{port}}/hello.txt?step=two"
+    expect:
+      exit: 0
+
+  - id: a-trace-each
+    claim: Each transfer is a trace of its own, with a trace-id different from the other's.
+    run: curl -s "file://{{dir}}/collector.log"
+    expect:
+      exit: 0
+      stdout-matches: '"traceId":"([0-9a-f]{32})"[^\n]*hello\.txt\?step=one".*"traceId":"(?!\1)[0-9a-f]{32}"[^\n]*hello\.txt\?step=two"'
+
+  - id: not-found
+    claim: A 404 is still exit 0 without -f, and its span is exported too.
+    run: curl -s --otel-endpoint http://127.0.0.1:{{port2}}/v1/traces "http://127.0.0.1:{{port}}/missing.txt?step=404"
+    expect:
+      exit: 0
+      stdout: "404 Not Found\n"
+
+  - id: not-found-span
+    claim: The span records status code 404, error.type 404 and the status code 2, error.
+    run: curl -s "file://{{dir}}/collector.log"
+    expect:
+      exit: 0
+      stdout-matches: 'missing\.txt\?step=404"\}\},[^\n]*\{"key":"http\.response\.status_code","value":\{"intValue":"404"\}\},\{"key":"error\.type","value":\{"stringValue":"404"\}\}\],"status":\{"code":2\}\}'
+
+  - id: fail
+    claim: With -f the same 404 makes curl exit 22, HTTP error, and the span is still exported.
+    run: curl -s -f --otel-endpoint http://127.0.0.1:{{port2}}/v1/traces "http://127.0.0.1:{{port}}/missing.txt?step=fail"
+    expect:
+      exit: 22
+
+  - id: fail-span
+    claim: That span's error.type is curl's name for the failure, HttpReturnedError, and its status carries curl's error message.
+    run: curl -s "file://{{dir}}/collector.log"
+    expect:
+      exit: 0
+      stdout-matches: 'missing\.txt\?step=fail"\}\},[^\n]*\{"key":"error\.type","value":\{"stringValue":"HttpReturnedError"\}\}\],"status":\{"message":"The requested URL returned error: 404","code":2\}\}'
+
+  - id: nothing-listens
+    claim: When nothing listens at the URL, curl exits 7, could not connect, and still exports a span.
+    run: curl -s --otel-endpoint http://127.0.0.1:{{port2}}/v1/traces http://127.0.0.1:{{port3}}/hello.txt
+    expect:
+      exit: 7
+
+  - id: nothing-listens-span
+    claim: That span has no status code, error.type CouldntConnect and status code 2, error.
+    run: curl -s "file://{{dir}}/collector.log"
+    expect:
+      exit: 0
+      stdout-matches: '\{"key":"error\.type","value":\{"stringValue":"CouldntConnect"\}\}\],"status":\{"message":"[^"]+","code":2\}\}'
+
+  # Added by the reviewer: nothing-listens-span claims no status code but its pattern does not
+  # look for one. From a span's URL to CouldntConnect with no status code between them.
+  - id: nothing-listens-no-status-code
+    claim: The span for the transfer that could not connect carries no http.response.status_code attribute.
+    run: curl -s "file://{{dir}}/collector.log"
+    expect:
+      exit: 0
+      stdout-matches: '"url\.full","value":\{"stringValue":"http://127\.0\.0\.1:\d+/hello\.txt"\}\}(?:(?!http\.response\.status_code)[^\n])*"stringValue":"CouldntConnect"'
+
+  - id: collector-down
+    claim: When no collector listens at the endpoint, the fetch still succeeds, exit 0, and the warning says the export could not connect.
+    run: curl --otel-endpoint http://127.0.0.1:{{port4}}/v1/traces http://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+      stderr-matches: 'Warning: OTLP export to http://127\.0\.0\.1:\d+/v1/traces failed: could not connect to 127\.0\.0\.1'
+
+  - id: off-without-the-option
+    claim: Without --otel-endpoint curl sends no traceparent.
+    run: curl -s -v -o {{null}} http://127.0.0.1:{{port}}/hello.txt 2>&1
+    expect:
+      exit: 0
+      stdout-matches: '\A(?!.*traceparent).*> GET /hello\.txt HTTP/1\.1'
+
+  - id: endpoint-must-be-http
+    claim: An endpoint that is not an http or https URL is refused before anything is sent, exit 2.
+    run: curl --otel-endpoint collector.example http://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 2
+      stderr-contains: 'curl: --otel-endpoint needs an http or https URL, not "collector.example"'
+
+  - id: curl-describes-otel
+    claim: curl --extended-help lists otel as a feature with no URL scheme and one option, --otel-endpoint.
+    run: curl --extended-help
+    expect:
+      exit: 0
+      stdout-matches: '(?m)^otel: Traces HTTP transfers with OpenTelemetry: sends a W3C Trace Context traceparent and exports each transfer''s client span over OTLP/HTTP JSON\..* Schemes: none\. Options: --otel-endpoint <value>\.$'

@@ -1,0 +1,14 @@
+<!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
+# Review: sse-read-a-server-sent-events-stream-in-csharp
+
+Verdict: accept with fixes
+
+Checked against Book/REVIEW.md items 1 to 14, Book/AI.md, recipe.yml, recipe.adoc, read-the-stream.cs and verified.yml (all five cases pass on Windows with Surl.Api 0.1.18 and Curl.Api 0.4.0-preview.17, 2026-12-11). verify.py was not re-run: the fixes below change prose only. lint.py has one finding for this recipe: the link to `sse-read-a-server-sent-events-stream-from-an-agent`. That recipe is planned (Backlog task 0488), so the site shows it as to come.
+
+1. Item 4 and item 5, fixed. "returns a `CurlResponse` as soon as the body starts, and the body streams ... while the connection is open" had no case. Every test reads a body that the stand-in has already closed, so a `Curl.Api` that buffered the whole body would pass them too. Reworded to what the test shows: the reader reads `CurlResponse.Body` until the server closes the connection. The cases are unchanged. Not fixed, for the author: a reader of an endless stream needs events before the connection closes. A future case that holds the connection open and asserts event 1 arrives first would prove that. I did not add it, because it needs a new test method, not only a new case.
+2. Item 4, fixed. "A `404 Not Found` stops the reader ..., as `curl --sse` stops" compared the reader with `curl`, but no case runs `curl --sse` against a 404. Removed "as `curl --sse` stops".
+3. Item 4, fixed. "the `curl` Windows ships, which knows no `--sse` and exits `2`": no case shows the exit code. Removed "and exits `2`". The reason for `CurlOnPath` stays, since it explains code the reader can see.
+4. Item 6, fixed. `-s` appeared with no reason given. Added a sentence: it keeps `curl`'s progress meter and messages off the test's console, and the test compares only standard output. `-s` is not needed for the comparison to pass, and the new sentence says so (item 3).
+5. Item 14, fixed. Four Discussion paragraphs ran from 75 to 95 words: the reader's parsing, the stand-in's drop and reconnects, `curl --sse` with the `PATH` lookup, and the Surl stand-in. Each is now split at its idea boundary. No paragraph is over 66 words now. The first paragraph (66 words, defining Server-Sent Events and reconnection) is left as one idea.
+
+Items with no finding: 1 and 2 (the Problem is the reader's, and the title and first sentence name Server-Sent Events, C#, `Curl.Api` and reconnection), 3, 7 (Surl's plain-text answer is explained by its having no event server, and no option changes that), 8, 9 (HTTP and DNS are spelled out; no other acronym in the prose), 10, 11, 12 (the case ids and claims give the ids, the retry time, the `Last-Event-ID` values and the statuses), and 13 (the last Discussion paragraph points to the shell, gRPC and SignalR recipes).

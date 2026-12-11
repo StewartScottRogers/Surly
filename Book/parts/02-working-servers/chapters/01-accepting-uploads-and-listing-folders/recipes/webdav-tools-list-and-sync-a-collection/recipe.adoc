@@ -1,0 +1,73 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[webdav-tools-list-and-sync-a-collection]]
+=== Listing and Syncing a WebDAV Folder
+
+==== Problem
+
+Your files live on a Web Distributed Authoring and Versioning (WebDAV) server, and you want to see what a folder holds and keep a local copy of its whole tree.
+
+==== Solution
+
+Give `curl` the folder's address with `--webdav-sync` and the name of a local folder; it lists the server's folder, walks every sub-folder and downloads each file:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+WebDAV extends the Hypertext Transfer Protocol (HTTP) with methods for treating a server as a file system (<<rfc4918>>). A folder is a collection, and the `PROPFIND` method asks a collection for its members and their properties. The answer is `207 Multi-Status`, an Extensible Markup Language (XML) document with one `response` for each member.
+
+`--webdav-list` and `--webdav-sync` have no Uniform Resource Locator (URL) scheme of their own. They ride on an ordinary `http` or `https` transfer, so a login, a proxy or Transport Layer Security (TLS) apply to them as to any other request (<<curl-adr-1164>>).
+
+`surl` has no WebDAV server, so the folder here is served by `dav-server.py`, a stand-in written with Python's standard library alone, which the recipe makes and starts on its own port. It serves the files under `share/`. Nothing here claims how a real WebDAV server behaves, only what `curl` sends and what it does with the answers.
+
+The stand-in gives every entry the same last-modified time, 1 December 2025 at 09:00 Greenwich Mean Time (GMT), so the output reads the same on every run. A real server reports each file's own.
+
+`--webdav-list` sends one `PROPFIND` to the URL with `Depth: 1`, which asks for the collection and its direct members, and an XML body naming the properties it wants. `-v` shows the request and the `207` answer.
+
+The listing is one line per `response`, in the server's order, the collection itself first. Each line has four fields separated by tabs: `collection` or `file`, the length in bytes (`-` for a collection, which has none), the last-modified date, and the path. Tabs make the lines easy to cut apart in a script.
+
+The listing goes one level down only. Listing `/photos/` shows its two files but nothing of the folder above. The server sends a name with a space as `my%20trip.txt`; the path is written decoded, `my trip.txt`.
+
+`--webdav-sync mirror` takes the same listing and acts on it. It creates `mirror` if it is missing, downloads each file with a `GET`, and lists and syncs each sub-collection into a folder of the same name, after the files.
+
+The sync writes one line per file: `downloaded` and the local path. The separator in that path is the platform's, `\` on Windows and `/` elsewhere.
+
+Each downloaded file gets the server's last-modified time as its own. That is how the next sync judges it: a local file with the server's length and time is `current` and is not fetched again. A second sync into the same folder therefore downloads nothing.
+
+A local file whose length differs is downloaded again and replaced. So is one of the right length that is older than the server's copy; here `touch -d` sets `rome.txt` back to 2020.
+
+A file of the right length that is newer than the server's copy counts as current and is kept. Edit `rome.txt` to read `day two` instead of `day one`, which keeps its length, and the next sync leaves your edit alone. Do not count on a sync to undo local changes.
+
+A file `curl` downloads is written under a temporary name first and renamed over the old copy only when the `GET` succeeds (<<curl-adr-1164>>).
+
+The sync goes one way and never deletes. A local file the server does not list, such as `extra.txt` here, is left where it is, and nothing is ever uploaded (<<curl-adr-1164>>). Use a different tool if the folder must match the server exactly.
+
+A server's listing can name a path outside the collection, such as `/escape/../outside.txt`. `curl` refuses to follow it, writes `refused` and the path, and carries on; the sync still exits `0`. The refusal is the default so a listing cannot make `curl` write outside the folder you named, and no option loosens it. A name Windows cannot hold is refused the same way on every platform (<<curl-adr-1164>>).
+
+A `PROPFIND` answered with anything but `207` ends the transfer with exit `22`, as `--fail` would, and the message gives the status. The stand-in answers `403 Forbidden` under `/locked/`.
+
+A `207` whose body is not a multistatus document ends it with exit `8`, a reply `curl` cannot read. The stand-in sends plain text under `/garbled/`. In a sync, the first failure ends the run, and the files already downloaded stay (<<curl-adr-1164>>).
+
+`surl` answers `PROPFIND` with `501 Not Implemented`, so `--webdav-list` against it also ends with exit `22`. It is started here with `--directory site`, which serves a copy of `notes.txt` from its own folder, and `--allow-anonymous`, which skips the login. For a folder listing from `surl` itself, see <<http-list-a-directory>>.
+
+The two options cannot be used together, and `--webdav-sync` needs a folder name; either mistake is refused with exit `2` before anything is sent. On a URL that is not `http` or `https`, such as `ftp`, either option fails with exit `1` without contacting the server (<<curl-adr-1164>>).
+
+`--no-webdav-list` turns the listing off again, so a later one on the line wins over an earlier `--webdav-list` in a script or a config file; the transfer is then a plain `GET`.
+
+`-s` keeps the progress meter off the screen, and `-S` puts error messages back. `-v` writes each request and answer to standard error, which `2>&1` and `grep` pick the lines from.
+
+Use this recipe to read from a WebDAV share. To send files to a server, see <<http-accept-uploads>>; for a single file, a plain `GET` is enough.
+
+`curl` with `--extended-help` lists `webdav-tools` among the features with no URL scheme, with its three options, `--webdav-list`, `--no-webdav-list` and `--webdav-sync` (<<curl-manual>> for the options that are upstream `curl`{apos}s, <<surl-readme>> for `surl`{apos}s).
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<webdav-tools-list-and-sync-a-collection-in-csharp>> for the same folder listed and synced from a C# test.
+* <<webdav-tools-list-and-sync-a-collection-from-an-agent>> for the same folder listed and synced by an agent.
+* <<http-list-a-directory>> for the folder listing `surl` does give.
+* <<rfc4918>>, <<curl-adr-1164>>, <<surl-readme>>, <<curl-manual>>.

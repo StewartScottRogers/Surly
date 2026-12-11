@@ -1,0 +1,68 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[dane-check-a-certificate-against-tlsa-records]]
+=== Checking a Server Certificate against DANE TLSA Records
+
+==== Problem
+
+Your domain publishes TLSA records signed with the Domain Name System Security Extensions (DNSSEC), and you want `curl` to refuse a certificate they do not match, with `--dane`.
+
+==== Solution
+
+Give `curl --dane` the address of a recursive resolver. Here `surl` plays both ends: one `surl` serves the file over Hypertext Transfer Protocol Secure (HTTPS), a second serves a zone with a TLSA record as a Domain Name System (DNS) server, and `curl`, told to check that record, refuses a certificate it otherwise trusts:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+DNS-Based Authentication of Named Entities (DANE) lets a domain say in the DNS which certificate its servers use. The statement is a TLSA record at `_<port>._tcp.<host>`: here `_8080._tcp.www.example.test`, for HTTPS on port `8080` (<<rfc6698>>).
+
+The record counts only when DNSSEC signs it, in a chain of signatures that runs up from the zone to the root of the DNS (<<rfc4033>>).
+
+`--dane 127.0.0.1:8081` names the resolver `curl` asks. After `curl` has checked the certificate the usual way, against `--cacert`, it asks that resolver for the TLSA records and checks every signature itself, from the root's keys built into `curl`. It does not take the resolver's word that the answer is signed (<<curl-adr-1156>>).
+
+The `--dane` value is a host, `host:port`, or an Internet Protocol version 6 (IPv6) address, bare or as `[IPv6]:port`; port `53` is the default (<<curl-adr-1156>>).
+
+This recipe shows the refusing side only. `surl` answers the TLSA question from its zone file, but nothing it serves is signed, and no server on your machine can sign a zone from the real root.
+
+So `curl` gets no answer it can validate, refuses the certificate, prints nothing of the file and exits `60`, the exit for a certificate that was not accepted.
+
+Without `--dane` the same command fetches the file, so the refusal is the DANE check's.
+
+What this recipe cannot show is the other side, a signed record that matches and lets the transfer through. That needs a zone of your own, signed and delegated from the root, and a resolver that passes the signatures on.
+
+Curl's decision record says a signed, matching record lets the certificate stand, and a signed record that does not match refuses it with exit `60` (<<curl-adr-1156>>). This book has run neither.
+
+If your zone is not signed, `--dane` is the wrong tool: through a real resolver that proves the zone unsigned, the certificate stands on `--cacert` alone, so the option adds no check (<<curl-adr-1156>>). Sign the zone first. The refusal here comes from `surl`, which is not a recursive resolver, giving no usable answer at all.
+
+`--dane` fails closed. A resolver that is not there, or that answers with nothing usable, is a refusal with exit `60`, not a pass. A `--dane` value that is not a host, `host:port` or `[IPv6]:port` is exit `60` too, naming the value.
+
+`-k` turns off `curl`{apos}s own certificate check, not the DANE check, which still refuses.
+
+The reverse does not hold either: a record that names a certificate no authority signed does not make `curl` accept it. `--dane` can only refuse a certificate `curl` already accepted, so such a server still needs `--cacert` or `-k` (<<curl-adr-1156>>).
+
+A server reached by its address, not a name, has no name to look up, so `--dane` checks nothing there. With `https://127.0.0.1:8080/` the transfer succeeds even with a `--dane` resolver that is not there.
+
+In the zone, `*._tcp.www` is a wildcard, so the record answers for whatever port the server listens on.
+
+The record itself is written in the generic form for a record type, `TYPE52` followed by its length and bytes in hexadecimal (<<rfc3597>>). `surl` 0.1.18 does not know TLSA by name and refuses to start on such a zone with exit `37`.
+
+The bytes are usage `3` (the server's own certificate), selector `1` (its public key), matching type `1` (a Secure Hash Algorithm 256, SHA-256, digest), and a digest of zeros as a placeholder, since the record cannot be validated anyway (<<rfc6698>>, <<rfc7671>>). `curl dns://127.0.0.1:8081/_8080._tcp.www.example.test?type=TYPE52` shows it.
+
+On the `surl` side, `--cert server.pem` and `--key server.key` are the certificate the HTTPS listener serves and its private key, and `--directory site` the folder it serves files from.
+
+For the DNS listener, `--directory zones` is the folder whose `.surl/dns/` holds the zone file, named for its apex, `example.test` (<<surl-readme>>).
+
+On the `curl` side, `-s` hides the progress meter and `-S` still shows the error, so the `curl: (60)` line is the whole output (<<curl-readme>>).
+
+`--resolve` sends `www.example.test` to `127.0.0.1`, so the certificate's name and the TLSA name agree without a real domain (<<curl-readme>>). The `openssl` line makes a certificate for both the name and the address, as in <<https-serve-with-your-own-certificate>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<https-serve-with-your-own-certificate>> for the certificate and `--cacert` this check builds on.
+* <<dns-look-up-a-name>> for `surl` as a DNS server and its zone files.
+* <<rfc6698>>, <<rfc7671>>, <<rfc4033>>, <<rfc3597>>, <<curl-adr-1156>>, <<surl-readme>>, <<curl-readme>>.

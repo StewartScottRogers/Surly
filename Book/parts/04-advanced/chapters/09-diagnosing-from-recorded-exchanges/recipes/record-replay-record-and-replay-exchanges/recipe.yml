@@ -1,0 +1,167 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+# surl needs nothing special for this: --record and --replay are all curl's (Curl ADR-1135), and
+# any HTTP server will do. verify keeps surl running through every case and cannot stop it
+# between them, so the cases that prove a replay touches no server record a URL whose host,
+# surl.test, does not exist (RFC 6761 reserves .test): --connect-to sends the recording run to
+# surl, and the replay of that same URL has nothing to reach. The key of such a recording names
+# no port, so its file name is fixed and the cases can read it back with a file:// URL.
+# Only the case outputs on Windows have been run.
+schema: 2
+key: record-replay-record-and-replay-exchanges
+title: Recording Exchanges and Replaying Them Offline
+protocols: [record-replay]
+tier: advanced
+surl-options: [--directory]
+curl-options: [--record, --replay, --connect-to, -s, -S, -i, -I, -f, -H, -A, --extended-help]
+exit-codes: [0, 6, 7, 22, 37]
+references: [curl-adr-1135, rfc6761, rfc9110, surl-readme, curl-manual]
+
+fixtures:
+  site/hello.txt: "hello from surl\n"
+  site/second.txt: "second file\n"
+
+servers:
+  main:
+    command: surl --directory site http://127.0.0.1:{{port}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: With --record rec, curl fetches the file from surl and writes it to standard output as usual, exit 0, and records the exchange in the folder rec, which it creates.
+    run: curl --record rec http://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+
+  - id: one-file-per-request
+    claim: The folder holds one file for the request, named by 64 lowercase hexadecimal digits (the SHA-256 of the request's method and URL) and .exchange.
+    run: curl -s "file://{{dir}}/rec/"
+    expect:
+      exit: 0
+      stdout-matches: '\A[0-9a-f]{64}\.exchange\r?\n\Z'
+
+  - id: replay-the-file
+    claim: With --replay rec and the same URL, curl writes the recorded body to standard output, exit 0.
+    run: curl --replay rec http://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+
+  - id: record-through-connect-to
+    claim: With --connect-to surl.test:80:127.0.0.1:port, a request for http://surl.test/hello.txt goes to surl, exit 0, and --record offline records it under that URL, in the file named by the SHA-256 of the line "GET http://surl.test/hello.txt" and a line feed.
+    run: curl -s --record offline --connect-to surl.test:80:127.0.0.1:{{port}} http://surl.test/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+      files:
+        offline/c247f5df393064eb7f36f586ab7673e2cd8258fdf701d3271b4b1320d29b41ca.exchange: null
+
+  - id: no-such-host
+    claim: Without --connect-to or --replay, the same URL fails with exit 6, could not resolve host, since surl.test does not exist.
+    run: curl -sS http://surl.test/hello.txt
+    expect:
+      exit: 6
+      stderr-contains: "Could not resolve host: surl.test"
+
+  - id: replay-offline
+    claim: With --replay offline, the same URL gives the recorded body, exit 0, with no host to resolve and no server to reach.
+    run: curl --replay offline http://surl.test/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+
+  - id: what-the-file-holds
+    claim: The file is three text lines, CURL-EXCHANGE 1, the method and URL, and the status with the lengths of head and body, then surl's response head as curl received it (status line, Server surl, a blank line) and the 16-byte body.
+    run: curl -s "file://{{dir}}/offline/c247f5df393064eb7f36f586ab7673e2cd8258fdf701d3271b4b1320d29b41ca.exchange"
+    expect:
+      exit: 0
+      stdout-matches: '\ACURL-EXCHANGE 1\r?\nGET http://surl\.test/hello\.txt\r?\n200 \d+ 16\r?\nHTTP/1\.1 200 OK\r?\n.*?Server: surl\r?\n.*?\r?\n\r?\nhello from surl\r?\n\Z'
+
+  - id: replay-the-head
+    claim: With -i, the replay prints the recorded head before the body, status line and Server surl included, exit 0.
+    run: curl -s -i --replay offline http://surl.test/hello.txt
+    expect:
+      exit: 0
+      stdout-matches: '\AHTTP/1\.1 200 OK\r?\n.*?Server: surl\r?\n.*?\r?\n\r?\nhello from surl\n\Z'
+
+  - id: headers-not-in-key
+    claim: Request headers are not part of the key, so the replay with a different -H header and -A user agent still finds the recording, exit 0.
+    run: 'curl -s --replay offline -H "X-Run: 2" -A other-agent http://surl.test/hello.txt'
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+
+  - id: not-recorded
+    claim: A URL with no recording fails with exit 7, as could not connect does, and the message names the method, the URL and the folder.
+    run: curl -sS --replay offline http://surl.test/second.txt
+    expect:
+      exit: 7
+      stderr-contains: "No recorded exchange for GET http://surl.test/second.txt in offline"
+
+  - id: method-in-key
+    claim: The method is part of the key, so -I, a HEAD request, for the recorded URL finds no recording, exit 7.
+    run: curl -sS -I --replay offline http://surl.test/hello.txt
+    expect:
+      exit: 7
+      stderr-contains: "No recorded exchange for HEAD http://surl.test/hello.txt in offline"
+
+  - id: fill-in
+    claim: With --replay and --record on the same folder, a URL with no recording goes to the server and is recorded, exit 0.
+    run: curl -s --replay offline --record offline --connect-to surl.test:80:127.0.0.1:{{port}} http://surl.test/second.txt
+    expect:
+      exit: 0
+      stdout: "second file\n"
+      files:
+        offline/e2be2b63e01988ed29e847d89474e8ca06a10bf16bddd41ab15967a58d1cc28e.exchange: null
+
+  - id: fill-in-replays
+    claim: After that, --replay alone answers the second URL too, exit 0.
+    run: curl --replay offline http://surl.test/second.txt
+    expect:
+      exit: 0
+      stdout: "second file\n"
+
+  - id: record-a-404
+    claim: A 404 is a response, so without -f curl exits 0 and records it with surl's error text as the body.
+    run: curl -s --record offline --connect-to surl.test:80:127.0.0.1:{{port}} http://surl.test/missing.txt
+    expect:
+      exit: 0
+      stdout: "404 Not Found\n"
+      files:
+        offline/7e20ab9eb1114779b53da5c57e7fb81c7dd885cee4c862607b14a80753d0e313.exchange: null
+
+  - id: replay-a-404
+    claim: The replay gives the recorded 404 back the same way, its body and exit 0.
+    run: curl -s --replay offline http://surl.test/missing.txt
+    expect:
+      exit: 0
+      stdout: "404 Not Found\n"
+
+  - id: replay-fails-with-f
+    claim: With -f the replayed 404 makes curl exit 22, HTTP error, with no body, as a live 404 would.
+    run: curl -sS -f --replay offline http://surl.test/missing.txt
+    expect:
+      exit: 22
+      stdout: ""
+      stderr-contains: "The requested URL returned error: 404"
+
+  - id: failed-transfer-records-nothing
+    claim: A transfer that fails records nothing; with -f the 404 exits 22, and the folder given to --record is not even created.
+    run: curl -s -f --record failed --connect-to surl.test:80:127.0.0.1:{{port}} http://surl.test/missing.txt
+    expect:
+      exit: 22
+
+  - id: no-failed-folder
+    claim: Reading the folder failed then ends with exit 37, could not read the file, since it does not exist.
+    run: curl -s "file://{{dir}}/failed/"
+    expect:
+      exit: 37
+
+  - id: curl-describes-record-replay
+    claim: curl --extended-help lists record-replay as a feature with no URL scheme and two options, --record and --replay.
+    run: curl --extended-help
+    expect:
+      exit: 0
+      stdout-matches: '(?m)^record-replay: Records HTTP exchanges to a directory and replays them later without the network \(Curl exchange record format 1, ADR-1135\)\. Schemes: none\. Options: --record <value>, --replay <value>\.\r?$'

@@ -1,0 +1,57 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[sigstore-verify-a-signed-download]]
+=== Verifying a Download Signed with Sigstore
+
+==== Problem
+
+Your project signs its releases with Sigstore, and you want `curl` to check the bundle's signature, certificate chain and signer identity before it writes the file.
+
+==== Solution
+
+Serve the release, then download it with `--sigstore-bundle` naming the release's bundle, `--sigstore-identity` and `--sigstore-issuer` naming who must have signed it, and `--sigstore-root` naming the certificate authority you trust:
+
+include::.generated/solution.adoc[]
+
+Stop `surl` with kbd:[Ctrl+C].
+
+==== Discussion
+
+A Sigstore bundle is one JavaScript Object Notation (JSON) file that travels beside a release: the SHA-256 (Secure Hash Algorithm, 256-bit) digest of the file, a signature over it, the short-lived certificate whose key made the signature, and the transparency log entry that recorded when it was made (<<sigstore-bundle>>). The convention is to name it after the file with `.sigstore.json` added.
+
+The certificate is issued by Fulcio, Sigstore's certificate authority, to whoever proved an identity to an OpenID Connect (OIDC) issuer: an e-mail address, or the Uniform Resource Identifier (URI) of a build workflow. Fulcio writes the identity into the certificate's subject alternative name and the issuer into an extension of its own (<<curl-adr-1101>>, <<rfc5280>>).
+
+This recipe's files stand in for that service. `fulcio-root.pem` is a test root made for the recipe, and the certificate inside `tool-2.4.1.bin.sigstore.json` was issued by it to `release@example.org` for the issuer `https://issuer.example.org`. A real release is checked the same way, with the root from Sigstore's trusted root file and the identity its project publishes.
+
+`--directory site` makes `surl` serve the folder from disk, so changing `site/tool-2.4.1.bin` changes what the next request gets. That is how the later cases stand in for a mirror serving something other than the release (<<surl-readme>>).
+
+`curl` holds the body back while the transfer runs and checks it in the order `cosign verify-blob` does: the digest of what arrived against the bundle's digest, the certificate's chain to a root in `--sigstore-root`, the signature with the certificate's key, then the identity and the issuer (<<curl-adr-1101>>). Only when every check passes does it write the file.
+
+`--sigstore-identity` is compared exactly with the names in the certificate; there is no pattern. `--sigstore-issuer` is optional, and without it any issuer passes. Give it anyway: an identity is only as good as the issuer that vouched for it.
+
+The chain is checked at the time the transparency log entry records, not now. Signing certificates are short-lived, so a release signed last month carries one long expired; what matters is that it was valid when the signature was logged.
+
+The recipe's certificate was valid for ten minutes on 2 November 2026 and still verifies; the same signature in a bundle logged twenty minutes after it expired does not.
+
+`curl` reads only that time from the log entry. It does not check the entry's inclusion proof or its signed timestamp against the transparency log's key, and it has no built-in root: it trusts the file you give it (<<curl-adr-1101>>). Keep `--sigstore-root` somewhere a mirror cannot change.
+
+Every failed check is exit 60, the code `curl` uses for a peer it could not verify, with a line saying which check failed. The advice that follows it about a server's legitimacy is written for Transport Layer Security (TLS) failures and does not apply here; the line before it is the one to read.
+
+A refused body is never written. `-o` leaves no file, a good copy already at that name is left alone, and without `-o` nothing reaches standard output. That is unlike `--checksum` (<<checksum-verify-a-download-against-its-digest>>), which writes as the bytes arrive and decides only the exit code.
+
+`--sigstore-bundle` without both `--sigstore-identity` and `--sigstore-root`, or either of those without the bundle, is a usage error, exit 2, and nothing is downloaded. A bundle file that is not a Sigstore bundle, or a root file with no Privacy-Enhanced Mail (PEM) certificate in it, is exit 26.
+
+`-f` makes a `404` fail first, exit 22. Without it the error page is what gets checked, and it is refused as a digest mismatch, exit 60, which is true but misleading. `-s` hides the progress meter and `-S` keeps the error line (<<curl-manual>>).
+
+When the publisher prints a digest and does not sign, <<checksum-verify-a-download-against-its-digest>> checks that instead. It says what the file should contain, not who made it.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<sigstore-verify-a-signed-download-in-csharp>> for the same check from a C# installer through `Curl.Api`.
+* <<sigstore-verify-a-signed-download-from-an-agent>> for the same check driven by an agent.
+* <<checksum-verify-a-download-against-its-digest>> for a download checked against a published digest.
+* <<sigstore-bundle>>, <<curl-adr-1101>>, <<rfc5280>>, <<surl-readme>>, <<curl-manual>>.

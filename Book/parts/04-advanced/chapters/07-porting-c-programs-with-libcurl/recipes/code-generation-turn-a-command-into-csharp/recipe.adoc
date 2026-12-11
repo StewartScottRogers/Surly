@@ -1,0 +1,68 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[code-generation-turn-a-command-into-csharp]]
+=== Turning a curl Command into C# or PowerShell
+
+==== Problem
+
+You have a `curl` command that works and want the same requests in a C# program or a PowerShell script, without translating each option by hand.
+
+==== Solution
+
+Give `curl` `--csharp` and `--powershell`, each with a file name; it runs the command as usual and writes the requests it sends to both files:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`--libcurl` writes a command line as a C program. `--csharp` and `--powershell` are this project's counterparts for .NET: the first writes a C# program on `HttpClient` (<<dotnet-httpclient>>), the second a PowerShell script on `Invoke-RestMethod` (<<pwsh-invoke-restmethod>>). Either may be given alone. Upstream `curl` has neither (<<curl-adr-1138>>).
+
+Neither option changes what `curl` does: the body still goes to standard output and the exit code is the transfer's. The files are written before the transfer, so they appear even when it fails; when nothing listens on the port, `curl` exits 7, could not connect, and the file is there.
+
+`get.cs` is a C# file-based program. It makes one `HttpClientHandler`, which follows no redirects and decompresses nothing, because the command asked for neither, and one `HttpRequestMessage` for the `GET`. It copies the response body to standard output, as `curl` does.
+
+`dotnet run get.cs` builds and runs it with .NET 10 or later; it fetches the same file from `surl` and prints it.
+
+`get.ps1` is one `Invoke-RestMethod` line with the Uniform Resource Locator (URL), the method and `-MaximumRedirection 0`. It always adds `-SkipHeaderValidation`, since `curl` sends fields as given, and `-SkipHttpErrorCheck`, since `curl` does not fail on an error status. `pwsh -File get.ps1` runs it with PowerShell 7 and prints the same file.
+
+A header given with `-H` becomes a `TryAddWithoutValidation` call in the C# and an entry in `-Headers` in the PowerShell. A body given with `-d` becomes a `ByteArrayContent` of its UTF-8 bytes, or `-Body` with the same bytes, and the method becomes `POST`.
+
+The body's `Content-Type`, `application/x-www-form-urlencoded`, goes on the content's headers in the C#, where `HttpClient` keeps it, and in `-ContentType` in the PowerShell.
+
+`surl` refuses that `POST` with 401 Unauthorized: it wants a login before it takes a `POST` (<<rfc9110>>). Run, `post.cs` gets the same 401 that `curl` got, which is the point: the generated code sends the request `curl` sent, refusal and all.
+
+One command with several URLs gives one program that sends them in the order given. `-L` sets `AllowAutoRedirect` and allows 50 redirects, `curl`{apos}s limit (<<curl-manual>>); `--compressed` sets `AutomaticDecompression` to every encoding. In the PowerShell each URL is its own `Invoke-RestMethod` line, with `-MaximumRedirection 50`.
+
+The code is the request, not the whole command, and some options do not survive the trip.
+
+`-f` makes `curl` exit 22, Hypertext Transfer Protocol (HTTP) error, for the missing file, but the generated code has no such check: the C# prints `surl`{apos}s `404 Not Found` and exits 0, and so does the PowerShell. Check `response.StatusCode` yourself, or leave out `-SkipHttpErrorCheck`, if a failure should stop the program.
+
+`-T` keeps its method, `PUT`, but not its body. `curl` reads an upload only while it sends it, so there is nothing to write into the code; `put.cs` sends an empty `PUT`. Add the file's content yourself.
+
+Cookies given with `-b` are left out; so are the Transport Layer Security (TLS), proxy and timeout options, which `HttpClient` and `Invoke-RestMethod` set in ways too different for a partial mapping to be safe (<<curl-adr-1138>>).
+
+A login is written as a `Basic` `Authorization` field, the user name and password in base64 (<<rfc7617>>), whatever `curl` did.
+
+Here `curl` logs in to the server with an account: `-u ann:secret` gives the user name and password, and `--digest` makes it log in with Digest, which never sends the password (<<rfc7616>>), so it gets the file. The script it writes sends `Basic YW5uOnNlY3JldA==`, which is `ann:secret` for anyone who reads it.
+
+`surl` forbids a password sent in clear over `http` (<<surl-readme>>) and answers the script 403 Forbidden. Read the generated code before you run it against a real server, and do not keep it where a password in it would leak.
+
+`-` for standard output is refused with exit 2 and a message naming the option: the code would be mixed with the response body on the same stream. Give a file name.
+
+`surl` serves `site` to anyone with `--directory site`; the second `surl` serves `locked` only to the account `--user ann:secret` adds. In the cases after the Solution, `-s` keeps `curl` quiet and `-o` with the null device throws a body away. The cases read each file back with a `file://` URL; any text editor does as well.
+
+This recipe turns a command into code once, at the console; to do it from a C# test, see <<code-generation-turn-a-command-into-csharp-in-csharp>>. To keep a record of what `curl` sent rather than code that sends it again, use <<har-record-transfers-to-a-har-file>>.
+
+`curl` with `--extended-help` lists `code-generation` among the features with no URL scheme, with its two options (<<curl-manual>> for the options that are upstream `curl`{apos}s, <<curl-adr-1138>> for these two).
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<code-generation-turn-a-command-into-csharp-in-csharp>> for the same feature from a C# test.
+* <<code-generation-turn-a-command-into-csharp-from-an-agent>> for the same feature from an agent.
+* <<har-record-transfers-to-a-har-file>> for a record of the requests instead of code.
+* <<http-see-both-sides-of-a-request>> for a Digest login that `surl` accepts.
+* <<curl-adr-1138>>, <<dotnet-httpclient>>, <<pwsh-invoke-restmethod>>, <<rfc9110>>, <<rfc7617>>, <<surl-readme>>, <<curl-manual>>.

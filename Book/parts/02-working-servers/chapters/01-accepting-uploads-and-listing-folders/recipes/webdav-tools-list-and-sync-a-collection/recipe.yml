@@ -1,0 +1,257 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+# surl 0.1.18 has no WebDAV server: it answers PROPFIND 501 Not Implemented. So the collection
+# is served by dav-server.py, a stand-in written with Python's standard library alone; the recipe
+# claims nothing about WebDAV servers, only what curl sends and what it does with the answers.
+# surl appears in one case, which shows what --webdav-list gets from it. The stand-in reports one
+# fixed last-modified time for every entry, so the listing reads the same on every run. Sync
+# output names local paths with the platform's separator, so those cases match either. Only the
+# case outputs on Windows have been run.
+schema: 1
+key: webdav-tools-list-and-sync-a-collection
+title: Listing and Syncing a WebDAV Folder
+protocols: [webdav-tools]
+tier: working-servers
+surl-options: [--directory, --allow-anonymous]
+curl-options: [--webdav-list, --no-webdav-list, --webdav-sync, -s, -S, -v, --extended-help]
+exit-codes: [0, 1, 2, 8, 22]
+references: [rfc4918, curl-adr-1164, surl-readme, curl-manual]
+
+fixtures:
+  share/notes.txt: |
+    Buy milk.
+    Call the plumber.
+  share/photos/rome.txt: |
+    Rome, day one.
+  share/photos/my trip.txt: |
+    two words
+  site/notes.txt: |
+    Buy milk.
+    Call the plumber.
+  dav-server.py: |
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # A stand-in WebDAV server in Python's standard library alone, serving the folder share/.
+    # PROPFIND with Depth 1 answers 207 Multistatus: the collection itself, then each entry,
+    #   with resourcetype, getcontentlength, getlastmodified and getetag (RFC 4918).
+    #   Every file reports the same last-modified time, so a listing reads the same on every run.
+    # GET gives a file's bytes. Any other method is answered 405.
+    # /locked/ answers PROPFIND 403; /garbled/ answers 207 with a body that is not XML;
+    # /escape/ lists an entry whose href climbs out of the collection.
+    # Usage: python3 dav-server.py <port>
+    import os
+    import sys
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from urllib.parse import quote, unquote
+
+    ROOT = "share"
+    MODIFIED = "Mon, 01 Dec 2025 09:00:00 GMT"
+
+
+    def entry(href, path):
+        if os.path.isdir(path):
+            kind, length = "<D:resourcetype><D:collection/></D:resourcetype>", ""
+        else:
+            size = os.path.getsize(path)
+            kind = "<D:resourcetype/>"
+            length = "<D:getcontentlength>%d</D:getcontentlength><D:getetag>\"%d\"</D:getetag>" % (size, size)
+        return ("<D:response><D:href>%s</D:href><D:propstat><D:prop>%s%s"
+                "<D:getlastmodified>%s</D:getlastmodified></D:prop>"
+                "<D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>") % (quote(href), kind, length, MODIFIED)
+
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, *args):
+            pass
+
+        def answer(self, status, body=b"", content_type="text/plain"):
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def local(self):
+            return os.path.join(ROOT, unquote(self.path).lstrip("/"))
+
+        def do_PROPFIND(self):
+            self.rfile.read(int(self.headers.get("Content-Length", "0")))
+            if self.path == "/locked/":
+                self.answer(403, b"no listing here\n")
+                return
+            if self.path == "/garbled/":
+                self.answer(207, b"this is not a multistatus body\n", "application/xml")
+                return
+            if self.path == "/escape/":
+                responses = entry("/escape/", ROOT) + entry("/escape/../outside.txt", os.path.join(ROOT, "notes.txt"))
+            else:
+                path = self.local()
+                if not os.path.exists(path):
+                    self.answer(404, b"no such collection\n")
+                    return
+                responses = entry(self.path, path)
+                if os.path.isdir(path) and self.headers.get("Depth") == "1":
+                    for name in sorted(os.listdir(path)):
+                        child = os.path.join(path, name)
+                        href = self.path + name + ("/" if os.path.isdir(child) else "")
+                        responses += entry(href, child)
+            body = ('<?xml version="1.0" encoding="utf-8"?><D:multistatus xmlns:D="DAV:">%s</D:multistatus>'
+                    % responses).encode()
+            self.answer(207, body, 'application/xml; charset="utf-8"')
+
+        def do_GET(self):
+            path = self.local()
+            if not os.path.isfile(path):
+                self.answer(404, b"no such file\n")
+                return
+            with open(path, "rb") as file:
+                self.answer(200, file.read(), "application/octet-stream")
+
+        def do_HEAD(self):
+            self.answer(405)
+
+        do_PUT = do_POST = do_DELETE = do_HEAD
+
+
+    ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
+
+# main is the stand-in WebDAV server; surl, which has no WebDAV server, serves its own folder, site/, on the second port
+# (surl keeps its state in the folder it serves, so it cannot share share/ with the stand-in).
+servers:
+  main:
+    command: python3 dav-server.py {{port}}
+    ready: port
+  surl:
+    command: surl --directory site --allow-anonymous http://127.0.0.1:{{port2}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: --webdav-sync mirror copies the collection's tree into a new local folder mirror, sub-folder and all, writing one downloaded line per file and exiting 0.
+    run: curl -sS --webdav-sync mirror http://127.0.0.1:{{port}}/
+    expect:
+      exit: 0
+      stdout-matches: '\Adownloaded\tmirror[\\/]notes\.txt\ndownloaded\tmirror[\\/]photos[\\/]my trip\.txt\ndownloaded\tmirror[\\/]photos[\\/]rome\.txt\n\Z'
+      files:
+        mirror/notes.txt: "Buy milk.\nCall the plumber.\n"
+        mirror/photos/rome.txt: "Rome, day one.\n"
+        mirror/photos/my trip.txt: "two words\n"
+
+  - id: list
+    claim: --webdav-list writes one tab-separated line per entry of the collection, itself first, giving the kind, the length (- for a folder), the last-modified date and the path.
+    run: curl -sS --webdav-list http://127.0.0.1:{{port}}/
+    expect:
+      exit: 0
+      stdout: "collection\t-\tMon, 01 Dec 2025 09:00:00 GMT\t/\nfile\t28\tMon, 01 Dec 2025 09:00:00 GMT\t/notes.txt\ncollection\t-\tMon, 01 Dec 2025 09:00:00 GMT\t/photos/\n"
+
+  - id: list-a-sub-folder
+    claim: Listing a sub-folder goes one level only, and a path the server percent-encodes is written decoded.
+    run: curl -sS --webdav-list http://127.0.0.1:{{port}}/photos/
+    expect:
+      exit: 0
+      stdout: "collection\t-\tMon, 01 Dec 2025 09:00:00 GMT\t/photos/\nfile\t10\tMon, 01 Dec 2025 09:00:00 GMT\t/photos/my trip.txt\nfile\t15\tMon, 01 Dec 2025 09:00:00 GMT\t/photos/rome.txt\n"
+
+  - id: the-request
+    claim: The listing is one PROPFIND request with Depth 1 and an XML body, answered 207 Multi-Status.
+    run: curl -s -v --webdav-list http://127.0.0.1:{{port}}/ 2>&1 | grep -E "^(> PROPFIND |> Depth:|> Content-Type:|< HTTP/)"
+    expect:
+      exit: 0
+      stdout: "> PROPFIND / HTTP/1.1\n> Depth: 1\n> Content-Type: application/xml; charset=utf-8\n< HTTP/1.1 207 Multi-Status\n"
+
+  - id: second-sync-is-current
+    claim: A second sync into the same folder, after the first has downloaded all three files, downloads nothing and writes current for each file, because each local copy has the server's length and last-modified time.
+    run: curl -sS --webdav-sync again http://127.0.0.1:{{port}}/ && curl -sS --webdav-sync again http://127.0.0.1:{{port}}/
+    expect:
+      exit: 0
+      stdout-matches: '\Adownloaded\tagain[\\/]notes\.txt\ndownloaded\tagain[\\/]photos[\\/]my trip\.txt\ndownloaded\tagain[\\/]photos[\\/]rome\.txt\ncurrent\tagain[\\/]notes\.txt\ncurrent\tagain[\\/]photos[\\/]my trip\.txt\ncurrent\tagain[\\/]photos[\\/]rome\.txt\n\Z'
+
+  - id: changed-file-is-replaced
+    claim: A local copy whose length differs is downloaded again and replaced, and a local file the server does not list is left alone.
+    run: curl -sS --webdav-sync changed http://127.0.0.1:{{port}}/ && printf 'Buy milk and eggs.\n' > changed/notes.txt && printf 'mine\n' > changed/extra.txt && curl -sS --webdav-sync changed http://127.0.0.1:{{port}}/
+    expect:
+      exit: 0
+      stdout-matches: '\Adownloaded\tchanged[\\/]notes\.txt\ndownloaded\tchanged[\\/]photos[\\/]my trip\.txt\ndownloaded\tchanged[\\/]photos[\\/]rome\.txt\ndownloaded\tchanged[\\/]notes\.txt\ncurrent\tchanged[\\/]photos[\\/]my trip\.txt\ncurrent\tchanged[\\/]photos[\\/]rome\.txt\n\Z'
+      files:
+        changed/notes.txt: "Buy milk.\nCall the plumber.\n"
+        changed/extra.txt: "mine\n"
+
+  - id: older-file-is-replaced
+    claim: A local copy of the right length but older than the server's last-modified time is downloaded again.
+    run: curl -sS --webdav-sync older http://127.0.0.1:{{port}}/ && touch -d 2020-01-01T00:00:00 older/photos/rome.txt && curl -sS --webdav-sync older http://127.0.0.1:{{port}}/
+    expect:
+      exit: 0
+      stdout-matches: '\Adownloaded\tolder[\\/]notes\.txt\ndownloaded\tolder[\\/]photos[\\/]my trip\.txt\ndownloaded\tolder[\\/]photos[\\/]rome\.txt\ncurrent\tolder[\\/]notes\.txt\ncurrent\tolder[\\/]photos[\\/]my trip\.txt\ndownloaded\tolder[\\/]photos[\\/]rome\.txt\n\Z'
+
+  - id: newer-file-is-kept
+    claim: A local copy of the right length but newer than the server's last-modified time counts as current and is kept, so an edit that keeps the length survives a sync.
+    run: curl -sS --webdav-sync newer http://127.0.0.1:{{port}}/ && printf 'Rome, day two.\n' > newer/photos/rome.txt && curl -sS --webdav-sync newer http://127.0.0.1:{{port}}/
+    expect:
+      exit: 0
+      stdout-matches: '\Adownloaded\tnewer[\\/]notes\.txt\ndownloaded\tnewer[\\/]photos[\\/]my trip\.txt\ndownloaded\tnewer[\\/]photos[\\/]rome\.txt\ncurrent\tnewer[\\/]notes\.txt\ncurrent\tnewer[\\/]photos[\\/]my trip\.txt\ncurrent\tnewer[\\/]photos[\\/]rome\.txt\n\Z'
+      files:
+        newer/photos/rome.txt: "Rome, day two.\n"
+
+  - id: escaping-path-refused
+    claim: An entry whose path climbs out of the collection is refused, not followed; the sync writes a refused line and still exits 0.
+    run: curl -sS --webdav-sync safe http://127.0.0.1:{{port}}/escape/
+    expect:
+      exit: 0
+      stdout: "refused\t/escape/../outside.txt\n"
+
+  - id: not-207-is-22
+    claim: A PROPFIND answered with anything but 207, here 403, ends the transfer with exit 22 and says which status came back.
+    run: curl -sS --webdav-list http://127.0.0.1:{{port}}/locked/
+    expect:
+      exit: 22
+      stderr-contains: "curl: (22) The server answered PROPFIND with 403, not 207 Multistatus"
+
+  - id: garbled-207-is-8
+    claim: A 207 answer whose body is not a multistatus document ends the transfer with exit 8, a reply curl cannot read.
+    run: curl -sS --webdav-list http://127.0.0.1:{{port}}/garbled/
+    expect:
+      exit: 8
+      stderr-contains: "curl: (8) The 207 Multistatus body was refused"
+
+  - id: both-options-are-2
+    claim: --webdav-list and --webdav-sync together are refused with exit 2 before anything is sent.
+    run: curl -sS --webdav-list --webdav-sync mirror http://127.0.0.1:{{port}}/
+    expect:
+      exit: 2
+      stderr-contains: "curl: (2) --webdav-list and --webdav-sync cannot be used together"
+
+  - id: empty-folder-name-is-2
+    claim: --webdav-sync with an empty folder name is refused with exit 2.
+    run: curl -sS --webdav-sync "" http://127.0.0.1:{{port}}/
+    expect:
+      exit: 2
+      stderr-contains: "curl: (2) --webdav-sync expects a local folder"
+
+  - id: http-only
+    claim: Either option on a URL that is not HTTP or HTTPS fails with exit 1.
+    run: curl -sS --webdav-list ftp://127.0.0.1:{{port}}/
+    expect:
+      exit: 1
+      stderr-contains: "curl: (1) --webdav-list and --webdav-sync need an HTTP or HTTPS URL"
+
+  - id: no-webdav-list
+    claim: --no-webdav-list later on the line turns the listing off again, so the transfer is a plain GET of the file.
+    run: curl -sS --webdav-list --no-webdav-list http://127.0.0.1:{{port}}/notes.txt
+    expect:
+      exit: 0
+      stdout: "Buy milk.\nCall the plumber.\n"
+
+  - id: surl-has-no-webdav
+    claim: surl answers PROPFIND 501 Not Implemented, so --webdav-list against it ends with exit 22.
+    run: curl -sS --webdav-list http://127.0.0.1:{{port2}}/
+    expect:
+      exit: 22
+      stderr-contains: "curl: (22) The server answered PROPFIND with 501, not 207 Multistatus"
+
+  - id: curl-describes-the-feature
+    claim: curl --extended-help lists webdav-tools as a feature with no URL scheme and its three options.
+    run: curl --extended-help
+    expect:
+      exit: 0
+      stdout-matches: '(?m)^webdav-tools: Lists a WebDAV collection from a PROPFIND and syncs a collection tree into a local folder \(RFC 4918\)\. Schemes: none\. Options: --webdav-list, --no-webdav-list, --webdav-sync <value>\.$'

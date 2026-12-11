@@ -1,0 +1,136 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+# curl --mldsa-verify (Curl ADR-1126) requires the server's certificate to be signed with ML-DSA
+# and verifies every ML-DSA signature in the chain the server sent against the next certificate.
+# surl has no ML-DSA of its own: it serves the chain as it would any other, and the leaf's own key
+# is RSA, so the handshake signature is RSA too; only the certificates' signatures are ML-DSA.
+# The root is RSA and is never sent: the hook checks an ML-DSA signature only against an issuer
+# the server sent (ADR-1126), so the topmost certificate sent is the ML-DSA intermediate, which
+# the RSA root signed. Windows' own TLS library, curl's default there, cannot read an ML-DSA
+# signature and fails the handshake with exit 35 (case system-tls-on-windows); --no-sessionid is
+# a row of ADR-0140 that sends the connection through Curl's own TLS client, which can.
+# openssl must be 3.5 or later to make ML-DSA keys. Only the case outputs on Windows have been run.
+# The authorities' names are this recipe's own: surl on Windows leaves each intermediate it serves
+# in the user's CA store (row 20 of the growing Surl request).
+schema: 2
+key: mldsa-verify-require-a-post-quantum-certificate
+title: Requiring a Post-Quantum ML-DSA Certificate
+protocols: [mldsa-verify]
+tier: secure-servers
+surl-options: [--directory, --cert, --key]
+curl-options: [--mldsa-verify, --no-mldsa-verify, --no-sessionid, --cacert, --ssl-no-revoke, -k, -s, -S]
+exit-codes: [0, 35, 60]
+references: [fips204, rfc9881, curl-adr-1126, curl-adr-0140, rfc5280, surl-readme, curl-readme]
+
+fixtures:
+  pq/hello.txt: "hello from surl\n"
+  classic/hello.txt: "hello from surl\n"
+  forged/hello.txt: "hello from surl\n"
+
+# An RSA root; an ML-DSA-65 intermediate the root signed; an RSA key for 127.0.0.1 whose certificate
+# the intermediate signed with ML-DSA-65. Then the same leaf signed by an RSA intermediate, and once
+# more by a forger: a self-signed ML-DSA-65 authority that takes the intermediate's name but not its
+# key. Made here, never committed.
+setup:
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout root.key -out root.pem -days 30 -subj "/CN=ML-DSA Recipe Root" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign"
+  - printf "basicConstraints=critical,CA:TRUE,pathlen:0\nkeyUsage=critical,keyCertSign,cRLSign\n" > ca.ext
+  - openssl req -newkey ML-DSA-65 -nodes -keyout pq-inter.key -out pq-inter.csr -subj "/CN=ML-DSA Recipe Intermediate"
+  - openssl x509 -req -in pq-inter.csr -CA root.pem -CAkey root.key -CAcreateserial -out pq-inter.pem -days 30 -extfile ca.ext
+  - openssl req -newkey rsa:2048 -nodes -keyout rsa-inter.key -out rsa-inter.csr -subj "/CN=ML-DSA Recipe RSA Intermediate"
+  - openssl x509 -req -in rsa-inter.csr -CA root.pem -CAkey root.key -CAcreateserial -out rsa-inter.pem -days 30 -extfile ca.ext
+  - openssl req -newkey rsa:2048 -nodes -keyout leaf.key -out leaf.csr -subj "/CN=127.0.0.1"
+  - printf "subjectAltName=IP:127.0.0.1\nbasicConstraints=CA:FALSE\n" > leaf.ext
+  - openssl x509 -req -in leaf.csr -CA pq-inter.pem -CAkey pq-inter.key -CAcreateserial -out pq-leaf.pem -days 30 -extfile leaf.ext
+  - openssl x509 -req -in leaf.csr -CA rsa-inter.pem -CAkey rsa-inter.key -CAcreateserial -out rsa-leaf.pem -days 30 -extfile leaf.ext
+  - openssl req -x509 -newkey ML-DSA-65 -nodes -keyout forger.key -out forger.pem -days 30 -subj "/CN=ML-DSA Recipe Intermediate" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign"
+  - openssl x509 -req -in leaf.csr -CA forger.pem -CAkey forger.key -CAcreateserial -out forged-leaf.pem -days 30 -extfile leaf.ext
+  - cat pq-leaf.pem pq-inter.pem > pq.pem
+  - cat rsa-leaf.pem rsa-inter.pem > classic.pem
+  - cat forged-leaf.pem pq-inter.pem > forged.pem
+
+# main sends the ML-DSA chain; classic the RSA one; forged the forger's leaf with the real intermediate.
+servers:
+  main:
+    command: surl --directory pq --cert pq.pem --key leaf.key https://127.0.0.1:{{port}}/
+    ready: port
+  classic:
+    command: surl --directory classic --cert classic.pem --key leaf.key https://127.0.0.1:{{port2}}/
+    ready: port
+  forged:
+    command: surl --directory forged --cert forged.pem --key leaf.key https://127.0.0.1:{{port3}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: With --mldsa-verify, curl accepts the chain against the root in --cacert, finds the server's certificate signed with ML-DSA, verifies that signature against the intermediate the server sent, and fetches the file, exit 0.
+    run: curl -s --no-sessionid --ssl-no-revoke --cacert root.pem --mldsa-verify https://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+
+  - id: leaf-is-signed-with-mldsa
+    claim: The served certificate's own key is RSA; only the signature its issuer put on it is ML-DSA-65.
+    run: openssl x509 -in pq-leaf.pem -noout -text
+    expect:
+      exit: 0
+      stdout-matches: "Signature Algorithm: ML-DSA-65\n.*?Public Key Algorithm: rsaEncryption\n"
+
+  - id: classic-chain-refused
+    claim: The same command against the server whose chain is signed with RSA refuses a chain curl otherwise trusts, because the server's certificate is not signed with ML-DSA, exit 60.
+    run: curl -sS --no-sessionid --ssl-no-revoke --cacert root.pem --mldsa-verify https://127.0.0.1:{{port2}}/hello.txt 2>&1
+    expect:
+      exit: 60
+      stdout-matches: "\\Acurl: \\(60\\) --mldsa-verify: the server's certificate is not signed with ML-DSA \\(RFC 9881\\)\n"
+
+  - id: classic-chain-without-option
+    claim: Without --mldsa-verify the RSA chain is accepted, exit 0, so the refusal is the ML-DSA check's.
+    run: curl -s --no-sessionid --ssl-no-revoke --cacert root.pem https://127.0.0.1:{{port2}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+
+  - id: no-mldsa-verify-turns-it-off
+    claim: --no-mldsa-verify after --mldsa-verify turns the check off again, so the RSA chain is accepted, exit 0.
+    run: curl -s --no-sessionid --ssl-no-revoke --cacert root.pem --mldsa-verify --no-mldsa-verify https://127.0.0.1:{{port2}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+
+  - id: insecure-still-checks
+    claim: -k turns off curl's own certificate check but not --mldsa-verify, which still refuses the RSA chain, exit 60.
+    run: curl -sS -k --no-sessionid --mldsa-verify https://127.0.0.1:{{port2}}/hello.txt 2>&1
+    expect:
+      exit: 60
+      stdout-matches: "\\Acurl: \\(60\\) --mldsa-verify: the server's certificate is not signed with ML-DSA \\(RFC 9881\\)\n"
+
+  - id: forged-signature-refused
+    claim: A leaf signed with ML-DSA by a key that is not the intermediate's, though it names the intermediate as its issuer, fails the signature check against the intermediate the server sent, exit 60, even with -k.
+    run: curl -sS -k --no-sessionid --mldsa-verify https://127.0.0.1:{{port3}}/hello.txt 2>&1
+    expect:
+      exit: 60
+      stdout-matches: "\\Acurl: \\(60\\) --mldsa-verify: the ML-DSA-65 signature of certificate 0 does not verify \\(FIPS 204 algorithm 3\\)\n"
+
+  - id: forged-without-option
+    claim: With -k and without --mldsa-verify the forged leaf is fetched from, exit 0, so -k alone checks no signature at all.
+    run: curl -s -k --no-sessionid https://127.0.0.1:{{port3}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+
+  - id: system-tls-on-windows
+    platforms: [windows]
+    claim: On Windows, without --no-sessionid, curl uses the system's TLS library, which cannot read the ML-DSA signature and fails the handshake, exit 35, before --mldsa-verify runs.
+    run: curl -sS --ssl-no-revoke --cacert root.pem --mldsa-verify https://127.0.0.1:{{port}}/hello.txt 2>&1
+    expect:
+      exit: 35
+      stdout-matches: "\\Acurl: \\(35\\) schannel: next InitializeSecurityContext failed: SEC_E_INVALID_TOKEN"
+
+  # Added by the reviewer (2026-12-11): the Discussion's reason for --ssl-no-revoke had no case.
+  - id: revocation-check-on-windows
+    platforms: [windows]
+    claim: On Windows, without --ssl-no-revoke, the chain is refused because its revocation status cannot be found (the test certificates carry no revocation address), exit 60, even with --no-sessionid.
+    run: curl -sS --no-sessionid --cacert root.pem --mldsa-verify https://127.0.0.1:{{port}}/hello.txt 2>&1
+    expect:
+      exit: 60
+      stdout-matches: "\\Acurl: \\(60\\) schannel: the revocation status is unknown\n"

@@ -1,0 +1,62 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[record-replay-record-and-replay-exchanges]]
+=== Recording Exchanges and Replaying Them Offline
+
+==== Problem
+
+You want to record a run of `curl` against a `surl` server once, then repeat that run later with no server and no network, and get the same answers.
+
+==== Solution
+
+Give `curl` `--record` and a folder; it fetches as usual and saves each exchange there. Later, `--replay` with the same folder and the same Uniform Resource Locator (URL) answers from the recording, as the Discussion shows:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`--record rec` changes nothing about the transfer: the body still goes to standard output and the exit code is the transfer's. It also writes the exchange to the folder `rec`, which the first recording creates.
+
+The folder holds one file per request. Its name is the Secure Hash Algorithm (SHA-256) hash, in 64 lowercase hexadecimal digits, of the request's method and URL on one line ended by a line feed, followed by `.exchange`. That hash is the key: a replay looks for the file with the key of the request it is asked for (<<curl-adr-1135>>).
+
+`--replay rec` with the same URL writes the recorded body to standard output and exits 0. In the cases `surl` stays up the whole time, so a replay of the Solution's URL alone does not show that nothing was contacted.
+
+The cases show it with a host that does not exist. `surl.test` is a name no resolver answers, since `.test` is reserved for testing (<<rfc6761>>); asked for `http://surl.test/hello.txt` with no other option, `curl` exits 6, could not resolve host.
+
+`--connect-to surl.test:80:127.0.0.1:port` sends the recording run to `surl` anyway, while the request, and so the key, keeps the URL `http://surl.test/hello.txt`. `--replay offline` for that URL then gives `hello from surl` back, exit 0, with no name to look up and no server to reach.
+
+A recording is a small text header and the response. The first line is `CURL-EXCHANGE 1`, the second the method and URL, the third the status, the length of the head and the length of the body; then the head as `curl` received it and the body.
+
+With `-i` the replay prints that head before the body: the status line, `surl`{apos}s `Server: surl` and the rest, as `curl` received them when the exchange was recorded.
+
+Request headers are not part of the key. A replay with another header given with `-H`, or another user agent with `-A`, still finds the recording; headers carry dates and tokens that change between runs, so matching on them would make most replays miss (<<curl-adr-1135>>).
+
+The method is part of the key. `-I` asks with `HEAD`, a different request from the `GET` that was recorded, and finds nothing.
+
+A request with no recording fails with exit 7, the code for could not connect, and the message `No recorded exchange for` with the method, the URL and the folder. `-S` keeps that message on standard error when `-s` silences the rest.
+
+Given `--replay` and `--record` on the same folder, `curl` answers what is recorded and sends what is not to the server, recording it. That fills in a folder; afterwards `--replay` alone answers the new URL too.
+
+A 404 Not Found is a response like any other (<<rfc9110>>): without `-f`, `curl` exits 0 and records it, with `surl`{apos}s error text as the body, and the replay gives the same text and exit 0.
+
+With `-f` the replayed 404 makes `curl` exit 22, Hypertext Transfer Protocol (HTTP) error, with no body, as a live 404 would.
+
+A transfer that fails is not recorded. With `-f` a live 404 exits 22 and leaves nothing: the folder `failed` is not even created, and reading it with a `file://` URL exits 37, could not read the file.
+
+`surl` serves the folder `site` with `--directory site` and needs nothing else for this (<<surl-readme>>): `--record` and `--replay` are `curl`{apos}s alone (<<curl-adr-1135>>). The `file://` URLs in the cases read the folder and a recording; any file viewer does the same.
+
+A replay reports no timings, since there was no connection (<<curl-adr-1135>>). To see where a run spent its time, record it with `--har` instead (<<har-record-transfers-to-a-har-file>>); for the request as the server saw it, use `surl`{apos}s `--trace-ascii`, as in <<http-check-headers-reach-the-server>>.
+
+`curl` with `--extended-help` lists `record-replay` among the features with no URL scheme, with its two options (<<curl-manual>> for the options that are upstream `curl`{apos}s).
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<record-replay-record-and-replay-exchanges-in-csharp>> for the same recordings made and replayed from C# tests.
+* <<record-replay-record-and-replay-exchanges-from-an-agent>> for the same from an agent.
+* <<har-record-transfers-to-a-har-file>> for a recording with timings, to read rather than replay.
+* <<http-check-headers-reach-the-server>> for the request as the server saw it.
+* <<curl-adr-1135>>, <<rfc6761>>, <<rfc9110>>, <<surl-readme>>, <<curl-manual>>.

@@ -1,0 +1,61 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[ratelimit-pace-wait-for-a-rate-limit-to-reset]]
+=== Pacing Requests by the Server's RateLimit Fields
+
+==== Problem
+
+Your application programming interface (API) tells you its quota in `RateLimit` fields, and you want `curl` to wait until the quota resets before the next request, rather than send it anyway and be refused with `429`.
+
+==== Solution
+
+Give `curl` the option `--ratelimit-pace`, and it holds the third request until the quota the first two used up has reset:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+The API here allows two requests in each window of three seconds. Its answer says so in two HyperText Transfer Protocol (HTTP) response fields, from the RateLimit draft (<<ratelimit-headers-draft>>): `RateLimit-Policy: "default";q=2;w=3` is the policy, a quota `q` of 2 in a window `w` of 3 seconds, and `RateLimit: "default";r=1;t=3` is the state, `r` requests remaining for the next `t` seconds.
+
+Both are Structured Fields Lists (<<rfc9651>>). Each member is a policy, named by a String in quotes, with its numbers as parameters; the `RateLimit` member says which policy it reports on by using the same name.
+
+`--ratelimit-pace` makes `curl` read them after each response. When a member's `r` is 0, the quota is used up, and `curl` holds that origin (the scheme, host and port) for `t` seconds. Before the next request to the same origin it waits out the hold (<<curl-adr-1106>>).
+
+So the third request is sent three seconds later, in the next window, and the server counts it as the first request of window 2.
+
+A quota with requests left holds nothing. After the first answer, `r=1`, `curl` sends the second at once. It does not spread requests over a window to be polite; it only stops sending into a quota the server says is empty.
+
+When `RateLimit` gives no `t`, `curl` takes the window `w` of the `RateLimit-Policy` member with the same name. The `/no-t` path of this server sends its state without `t`, and the third request still waits for the next window.
+
+Without the option, `curl` sends the third request at once, into the empty quota, and the server answers `429 Too Many Requests` (<<rfc6585>>). Nothing in `curl` objects to a `429` by itself: the body is written, and the exit code is 0.
+
+`-f` (`--fail`) makes an HTTP error a failure: the `429` answer's body is not written, and `curl` exits 22. With `--ratelimit-pace` the same command exits 0, because no request is refused. In a script, `-f` is what makes the difference visible.
+
+`-Z` (`--parallel`) starts the transfers together. The hold is set only when an answer arrives, and all three requests are sent before any answer does, so there is nothing to hold yet and one of them is refused.
+
+`--parallel-max 1` lets only one run at a time; then each waits on the hold the last answer set, and none is refused.
+
+`--no-ratelimit-pace` after `--ratelimit-pace` turns pacing off again; the later of the two wins.
+
+`-s` (`--silent`) keeps `curl` quiet, so only the bodies reach the terminal. `-D -` writes the response fields to standard output, and `-o` with the null device throws the body away, which is how the fields themselves are shown.
+
+`surl` has no server for this: it keeps no quota, sends no `RateLimit` or `RateLimit-Policy` field, and has no option to add a field to its responses (<<surl-readme>>).
+
+So the API in this recipe is `quota-server.py`, a small server written with Python's standard library alone, which the recipe makes and starts on its own port. It counts each query string apart, so every command here starts with a fresh quota.
+
+`surl`, with `--directory site` to serve the files under `site`, shows a server that keeps no quota: with `--ratelimit-pace` both requests are served, and `curl` has nothing to wait for.
+
+Use this recipe when the server tells you its quota. When it only refuses, with `429` or `503` and perhaps a `Retry-After`, use `--retry` instead, as in <<http-retry-a-flaky-endpoint>>. To keep to a rate you choose yourself, whatever the server says, `--rate` paces by count and `--limit-rate` by bytes (<<curl-manual>>).
+
+`curl` with `--extended-help` lists `ratelimit-pace` among the features with no Uniform Resource Locator (URL) scheme, with its two options.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<ratelimit-pace-wait-for-a-rate-limit-to-reset-in-csharp>> for the same pacing checked from a C# test.
+* <<ratelimit-pace-wait-for-a-rate-limit-to-reset-from-an-agent>> for an agent keeping to the same quota.
+* <<http-retry-a-flaky-endpoint>> for a server that refuses without saying its quota.
+* <<ratelimit-headers-draft>>, <<curl-adr-1106>>, <<rfc6585>>, <<rfc9651>>, <<surl-readme>>, <<curl-manual>>.

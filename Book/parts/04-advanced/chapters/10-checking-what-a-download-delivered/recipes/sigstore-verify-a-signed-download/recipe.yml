@@ -1,0 +1,278 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+schema: 1
+key: sigstore-verify-a-signed-download
+title: Verifying a Download Signed with Sigstore
+protocols: [sigstore]
+tier: advanced
+surl-options: [--directory]
+curl-options: [--sigstore-bundle, --sigstore-identity, --sigstore-issuer, --sigstore-root, -f, -s, -S, -o]
+exit-codes: [0, 2, 22, 26, 60]
+references: [sigstore-bundle, curl-adr-1101, rfc5280, surl-readme, curl-manual]
+
+# The root, the signing certificate inside the bundle and the signature were made for this recipe by a test
+# certificate authority standing in for Fulcio; the bundle's transparency log entry carries only the time it was logged.
+fixtures:
+  site/tool-2.4.1.bin: "tool 2.4.1, as released\n"
+  fulcio-root.pem: |
+    -----BEGIN CERTIFICATE-----
+    MIIBwTCCAWegAwIBAgIUfQzD8zWff8N+BlJ9EKgqd4cvPFAwCgYIKoZIzj0EAwIw
+    PTEUMBIGA1UECgwLZXhhbXBsZS5vcmcxJTAjBgNVBAMMHEV4YW1wbGUgUmVsZWFz
+    ZSBTaWduaW5nIFJvb3QwHhcNMjYwMTAxMDAwMDAwWhcNMzYwMTAxMDAwMDAwWjA9
+    MRQwEgYDVQQKDAtleGFtcGxlLm9yZzElMCMGA1UEAwwcRXhhbXBsZSBSZWxlYXNl
+    IFNpZ25pbmcgUm9vdDBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABEiTZ3skiZ3Z
+    QuBQXBPIqQtuB5PP50McitWFmPncRWQ1e1A9oICaeaDYGUNVFtwcsvR61B862862
+    BRsJH519FeWjRTBDMBIGA1UdEwEB/wQIMAYBAf8CAQEwDgYDVR0PAQH/BAQDAgEG
+    MB0GA1UdDgQWBBSdXScTRC5rjOV9patwLsjsG28YcTAKBggqhkjOPQQDAgNIADBF
+    AiEA5do5QP3/ohKLLkYeLxhSgvQ/hCGzAvuR0iWWwUiZ7eoCIH5JNWJS03Pzt534
+    3dwO5lpsBtzorelVY/WPm2rD8zF7
+    -----END CERTIFICATE-----
+  tool-2.4.1.bin.sigstore.json: |
+    {
+      "mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json",
+      "verificationMaterial": {
+        "certificate": {
+          "rawBytes": "MIIB2DCCAX6gAwIBAgIUMu5mAuTGbSThOOiSgMjSu+xEkDswCgYIKoZIzj0EAwIwPTEUMBIGA1UECgwLZXhhbXBsZS5vcmcxJTAjBgNVBAMMHEV4YW1wbGUgUmVsZWFzZSBTaWduaW5nIFJvb3QwHhcNMjYxMTAyMTAwMDAwWhcNMjYxMTAyMTAxMDAwWjAAMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEiJkZpMoSbwpATgFzcdQsqrdSpAFrTJuqN0poCoh11X6p7LRm5/nz77Kuvfzy2fMC5EO6i71Bvmh4MbokQR4Kw6OBmDCBlTAOBgNVHQ8BAf8EBAMCB4AwEwYDVR0lBAwwCgYIKwYBBQUHAwMwIQYDVR0RAQH/BBcwFYETcmVsZWFzZUBleGFtcGxlLm9yZzAqBgorBgEEAYO/MAEIBBwMGmh0dHBzOi8vaXNzdWVyLmV4YW1wbGUub3JnMB8GA1UdIwQYMBaAFJ1dJxNELmuM5X2lq3AuyOwbbxhxMAoGCCqGSM49BAMCA0gAMEUCIQDv/aQDvQMWcJ4tN7f0uDrNwN/s7oTnCF1WTk6JHrV+HQIgZ24Z9rdgyOZUDPVP9uJxpuR2hg/tZudybI3I0AeQzIQ="
+        },
+        "tlogEntries": [
+          {
+            "integratedTime": "1793613900"
+          }
+        ]
+      },
+      "messageSignature": {
+        "messageDigest": {
+          "algorithm": "SHA2_256",
+          "digest": "qz99LHMW7wVkVfzGKPyzZw7ODZY2oL+J5yCJqK42Kgg="
+        },
+        "signature": "MEUCIQDv/bd75SDesVw/VbxwA9wey06L2R7PyHdrWMJpLIGMfQIgYbbbYMP2meDloGpg5+mJ8Hjj0np/HOWF+Lnmw8ZvFEE="
+      }
+    }
+
+servers:
+  main:
+    command: surl --directory site http://127.0.0.1:{{port}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: The release whose digest, signature, certificate chain, identity and issuer all match the bundle is written under its name, and curl exits 0, although the signing certificate expired ten minutes after it was issued in November 2026.
+    run: curl -fsS --sigstore-bundle tool-2.4.1.bin.sigstore.json --sigstore-identity release@example.org --sigstore-issuer https://issuer.example.org --sigstore-root fulcio-root.pem -o tool-2.4.1.bin http://127.0.0.1:{{port}}/tool-2.4.1.bin
+    expect:
+      exit: 0
+      stdout: ""
+      files:
+        tool-2.4.1.bin: "tool 2.4.1, as released\n"
+
+  - id: any-issuer
+    claim: Without --sigstore-issuer any issuer is accepted, and without -o the verified file goes to standard output.
+    run: curl -fsS --sigstore-bundle tool-2.4.1.bin.sigstore.json --sigstore-identity release@example.org --sigstore-root fulcio-root.pem http://127.0.0.1:{{port}}/tool-2.4.1.bin
+    expect:
+      exit: 0
+      stdout: "tool 2.4.1, as released\n"
+
+  - id: wrong-identity
+    claim: A certificate that does not name the expected identity fails the transfer with exit 60, and curl names the identity it looked for.
+    run: curl -fsS --sigstore-bundle tool-2.4.1.bin.sigstore.json --sigstore-identity someone@example.org --sigstore-root fulcio-root.pem -o someone.bin http://127.0.0.1:{{port}}/tool-2.4.1.bin
+    expect:
+      exit: 60
+      stderr-contains: "curl: (60) --sigstore-bundle: the bundle's certificate does not name the identity someone@example.org"
+
+  - id: identity-is-not-a-pattern
+    claim: The identity is compared exactly, not as a pattern; a wildcard that would match the certificate's name fails with exit 60.
+    run: curl -fsS --sigstore-bundle tool-2.4.1.bin.sigstore.json --sigstore-identity "*@example.org" --sigstore-root fulcio-root.pem http://127.0.0.1:{{port}}/tool-2.4.1.bin
+    expect:
+      exit: 60
+      stdout: ""
+      stderr-contains: "curl: (60) --sigstore-bundle: the bundle's certificate does not name the identity *@example.org"
+
+  - id: wrong-identity-writes-nothing
+    claim: A refused download is not written at all; -o leaves no file behind.
+    run: cat someone.bin
+    expect:
+      exit: 1
+      stderr-contains: "someone.bin: No such file or directory"
+
+  - id: exit-60-advice
+    claim: After the exit-60 line curl prints its usual advice about a server it could not verify, which is about Transport Layer Security and does not apply here.
+    run: curl -fsS --sigstore-bundle tool-2.4.1.bin.sigstore.json --sigstore-identity someone@example.org --sigstore-root fulcio-root.pem -o someone.bin http://127.0.0.1:{{port}}/tool-2.4.1.bin
+    expect:
+      exit: 60
+      stderr-contains: "curl failed to verify the legitimacy of the server"
+
+  - id: wrong-issuer
+    claim: With --sigstore-issuer, a certificate that names another OpenID Connect issuer fails with exit 60, and curl names the issuer it looked for.
+    run: curl -fsS --sigstore-bundle tool-2.4.1.bin.sigstore.json --sigstore-identity release@example.org --sigstore-issuer https://accounts.example.com --sigstore-root fulcio-root.pem http://127.0.0.1:{{port}}/tool-2.4.1.bin
+    expect:
+      exit: 60
+      stdout: ""
+      stderr-contains: "curl: (60) --sigstore-bundle: the bundle's certificate does not name the issuer https://accounts.example.com"
+
+  - id: other-root
+    claim: Trusting a different root, the certificate does not chain to it and the transfer fails with exit 60.
+    fixtures:
+      other-root.pem: |
+        -----BEGIN CERTIFICATE-----
+        MIIBtzCCAV2gAwIBAgIUX0xApcA9+Y+1FMcOZ2N8IyDbJG0wCgYIKoZIzj0EAwIw
+        ODEUMBIGA1UECgwLZXhhbXBsZS5vcmcxIDAeBgNVBAMMF1NvbWUgT3RoZXIgU2ln
+        bmluZyBSb290MB4XDTI2MDEwMTAwMDAwMFoXDTM2MDEwMTAwMDAwMFowODEUMBIG
+        A1UECgwLZXhhbXBsZS5vcmcxIDAeBgNVBAMMF1NvbWUgT3RoZXIgU2lnbmluZyBS
+        b290MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE0CzKsfyioo6GDBblfeXnunJp
+        75ZcWqxI8UBY3vDwMK8MIdoMnOnu2DBIt1zzLPmJuSOsyIkujMffypP0foDYKaNF
+        MEMwEgYDVR0TAQH/BAgwBgEB/wIBATAOBgNVHQ8BAf8EBAMCAQYwHQYDVR0OBBYE
+        FOAH8d3DYM4vUqubXseaUd3tFns5MAoGCCqGSM49BAMCA0gAMEUCIFlliuoQLhVv
+        dZau+2FbaeeGCUSn97P3XhBFHYszJXd9AiEAn8Rspi4rxZGo3jmqMdpUW64DQ+Zz
+        kmwTeilkPhmHldc=
+        -----END CERTIFICATE-----
+    run: curl -fsS --sigstore-bundle tool-2.4.1.bin.sigstore.json --sigstore-identity release@example.org --sigstore-root other-root.pem http://127.0.0.1:{{port}}/tool-2.4.1.bin
+    expect:
+      exit: 60
+      stdout: ""
+      stderr-contains: "curl: (60) --sigstore-bundle: the bundle's certificate does not chain to a trusted Fulcio root for code signing when it was logged"
+
+  - id: logged-after-expiry
+    claim: The chain is checked at the time the transparency log entry gives; the same signature with an entry logged twenty minutes after the certificate expired fails with exit 60.
+    fixtures:
+      late.sigstore.json: |
+        {
+          "mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json",
+          "verificationMaterial": {
+            "certificate": {
+              "rawBytes": "MIIB2DCCAX6gAwIBAgIUMu5mAuTGbSThOOiSgMjSu+xEkDswCgYIKoZIzj0EAwIwPTEUMBIGA1UECgwLZXhhbXBsZS5vcmcxJTAjBgNVBAMMHEV4YW1wbGUgUmVsZWFzZSBTaWduaW5nIFJvb3QwHhcNMjYxMTAyMTAwMDAwWhcNMjYxMTAyMTAxMDAwWjAAMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEiJkZpMoSbwpATgFzcdQsqrdSpAFrTJuqN0poCoh11X6p7LRm5/nz77Kuvfzy2fMC5EO6i71Bvmh4MbokQR4Kw6OBmDCBlTAOBgNVHQ8BAf8EBAMCB4AwEwYDVR0lBAwwCgYIKwYBBQUHAwMwIQYDVR0RAQH/BBcwFYETcmVsZWFzZUBleGFtcGxlLm9yZzAqBgorBgEEAYO/MAEIBBwMGmh0dHBzOi8vaXNzdWVyLmV4YW1wbGUub3JnMB8GA1UdIwQYMBaAFJ1dJxNELmuM5X2lq3AuyOwbbxhxMAoGCCqGSM49BAMCA0gAMEUCIQDv/aQDvQMWcJ4tN7f0uDrNwN/s7oTnCF1WTk6JHrV+HQIgZ24Z9rdgyOZUDPVP9uJxpuR2hg/tZudybI3I0AeQzIQ="
+            },
+            "tlogEntries": [
+              {
+                "integratedTime": "1793615400"
+              }
+            ]
+          },
+          "messageSignature": {
+            "messageDigest": {
+              "algorithm": "SHA2_256",
+              "digest": "qz99LHMW7wVkVfzGKPyzZw7ODZY2oL+J5yCJqK42Kgg="
+            },
+            "signature": "MEUCIQDv/bd75SDesVw/VbxwA9wey06L2R7PyHdrWMJpLIGMfQIgYbbbYMP2meDloGpg5+mJ8Hjj0np/HOWF+Lnmw8ZvFEE="
+          }
+        }
+    run: curl -fsS --sigstore-bundle late.sigstore.json --sigstore-identity release@example.org --sigstore-root fulcio-root.pem http://127.0.0.1:{{port}}/tool-2.4.1.bin
+    expect:
+      exit: 60
+      stdout: ""
+      stderr-contains: "curl: (60) --sigstore-bundle: the bundle's certificate does not chain to a trusted Fulcio root for code signing when it was logged"
+
+  - id: forged-signature
+    claim: A bundle with the right digest and certificate but a signature made by another key fails with exit 60.
+    fixtures:
+      forged.sigstore.json: |
+        {
+          "mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json",
+          "verificationMaterial": {
+            "certificate": {
+              "rawBytes": "MIIB2DCCAX6gAwIBAgIUMu5mAuTGbSThOOiSgMjSu+xEkDswCgYIKoZIzj0EAwIwPTEUMBIGA1UECgwLZXhhbXBsZS5vcmcxJTAjBgNVBAMMHEV4YW1wbGUgUmVsZWFzZSBTaWduaW5nIFJvb3QwHhcNMjYxMTAyMTAwMDAwWhcNMjYxMTAyMTAxMDAwWjAAMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEiJkZpMoSbwpATgFzcdQsqrdSpAFrTJuqN0poCoh11X6p7LRm5/nz77Kuvfzy2fMC5EO6i71Bvmh4MbokQR4Kw6OBmDCBlTAOBgNVHQ8BAf8EBAMCB4AwEwYDVR0lBAwwCgYIKwYBBQUHAwMwIQYDVR0RAQH/BBcwFYETcmVsZWFzZUBleGFtcGxlLm9yZzAqBgorBgEEAYO/MAEIBBwMGmh0dHBzOi8vaXNzdWVyLmV4YW1wbGUub3JnMB8GA1UdIwQYMBaAFJ1dJxNELmuM5X2lq3AuyOwbbxhxMAoGCCqGSM49BAMCA0gAMEUCIQDv/aQDvQMWcJ4tN7f0uDrNwN/s7oTnCF1WTk6JHrV+HQIgZ24Z9rdgyOZUDPVP9uJxpuR2hg/tZudybI3I0AeQzIQ="
+            },
+            "tlogEntries": [
+              {
+                "integratedTime": "1793613900"
+              }
+            ]
+          },
+          "messageSignature": {
+            "messageDigest": {
+              "algorithm": "SHA2_256",
+              "digest": "qz99LHMW7wVkVfzGKPyzZw7ODZY2oL+J5yCJqK42Kgg="
+            },
+            "signature": "MEUCIQDgqSfgW18HcRALUEUBv0Wp7UooVk2qSbv5yugOEzqAjwIgPYQvHDx1ARSPrFO6KfnYFqwsRl77MKYE9hDPjHbLiJU="
+          }
+        }
+    run: curl -fsS --sigstore-bundle forged.sigstore.json --sigstore-identity release@example.org --sigstore-root fulcio-root.pem http://127.0.0.1:{{port}}/tool-2.4.1.bin
+    expect:
+      exit: 60
+      stdout: ""
+      stderr-contains: "curl: (60) --sigstore-bundle: the bundle's signature does not verify with its certificate's key"
+
+  - id: bundle-needs-identity-and-root
+    claim: --sigstore-bundle without --sigstore-identity and --sigstore-root is a usage error, exit 2, and nothing is downloaded.
+    run: curl -fsS --sigstore-bundle tool-2.4.1.bin.sigstore.json --sigstore-identity release@example.org -o unchecked.bin http://127.0.0.1:{{port}}/tool-2.4.1.bin
+    expect:
+      exit: 2
+      stderr-contains: "curl: --sigstore-bundle needs --sigstore-identity and --sigstore-root"
+
+  - id: bundle-needs-identity-and-root-writes-nothing
+    claim: The usage error leaves no file behind.
+    run: cat unchecked.bin
+    expect:
+      exit: 1
+      stderr-contains: "unchecked.bin: No such file or directory"
+
+  - id: companions-need-bundle
+    claim: --sigstore-identity and --sigstore-root without --sigstore-bundle are a usage error too, exit 2, rather than a download nobody checked.
+    run: curl -fsS --sigstore-identity release@example.org --sigstore-root fulcio-root.pem http://127.0.0.1:{{port}}/tool-2.4.1.bin
+    expect:
+      exit: 2
+      stdout: ""
+      stderr-contains: "curl: --sigstore-identity, --sigstore-root needs --sigstore-bundle"
+
+  - id: not-a-bundle
+    claim: A --sigstore-bundle file that is not a Sigstore bundle fails with exit 26.
+    run: curl -fsS --sigstore-bundle fulcio-root.pem --sigstore-identity release@example.org --sigstore-root fulcio-root.pem http://127.0.0.1:{{port}}/tool-2.4.1.bin
+    expect:
+      exit: 26
+      stdout: ""
+      stderr-contains: "curl: (26) --sigstore-bundle: fulcio-root.pem is not a readable Sigstore bundle"
+
+  - id: root-not-pem
+    claim: A --sigstore-root file with no PEM certificate in it fails with exit 26.
+    run: curl -fsS --sigstore-bundle tool-2.4.1.bin.sigstore.json --sigstore-identity release@example.org --sigstore-root tool-2.4.1.bin.sigstore.json http://127.0.0.1:{{port}}/tool-2.4.1.bin
+    expect:
+      exit: 26
+      stdout: ""
+      stderr-contains: "curl: (26) --sigstore-root: tool-2.4.1.bin.sigstore.json holds no readable PEM certificate"
+
+  - id: missing-file
+    claim: With -f a 404 fails first, exit 22, before the bundle is consulted.
+    run: curl -fsS --sigstore-bundle tool-2.4.1.bin.sigstore.json --sigstore-identity release@example.org --sigstore-root fulcio-root.pem http://127.0.0.1:{{port}}/tool-2.5.0.bin
+    expect:
+      exit: 22
+      stderr-contains: "curl: (22) The requested URL returned error: 404"
+
+  - id: missing-file-without-f
+    claim: Without -f the 404 page is what gets checked, and it is refused because its digest is not the bundle's, exit 60.
+    run: curl -sS --sigstore-bundle tool-2.4.1.bin.sigstore.json --sigstore-identity release@example.org --sigstore-root fulcio-root.pem http://127.0.0.1:{{port}}/tool-2.5.0.bin
+    expect:
+      exit: 60
+      stdout: ""
+      stderr-contains: "curl: (60) --sigstore-bundle: the download's SHA-256 is not the bundle's message digest"
+
+  - id: changed-file-refused
+    claim: When the served file has changed, its SHA-256 is not the bundle's message digest and curl fails the transfer, exit 60.
+    fixtures:
+      site/tool-2.4.1.bin: "tool 2.4.1, as released, and something added\n"
+    run: curl -fsS --sigstore-bundle tool-2.4.1.bin.sigstore.json --sigstore-identity release@example.org --sigstore-root fulcio-root.pem -o changed.bin http://127.0.0.1:{{port}}/tool-2.4.1.bin
+    expect:
+      exit: 60
+      stderr-contains: "curl: (60) --sigstore-bundle: the download's SHA-256 is not the bundle's message digest"
+
+  - id: changed-file-not-written
+    claim: The changed file is not written to the name -o gave it.
+    run: cat changed.bin
+    expect:
+      exit: 1
+      stderr-contains: "changed.bin: No such file or directory"
+
+  - id: changed-file-not-on-stdout
+    claim: Without -o none of the changed bytes reach standard output either; curl holds the body back until it has verified it.
+    run: curl -fsS --sigstore-bundle tool-2.4.1.bin.sigstore.json --sigstore-identity release@example.org --sigstore-root fulcio-root.pem http://127.0.0.1:{{port}}/tool-2.4.1.bin
+    expect:
+      exit: 60
+      stdout: ""
+      stderr-contains: "the download's SHA-256 is not the bundle's message digest"
+
+  - id: good-copy-kept
+    claim: Pointed at the name of the good copy saved earlier, the refused download fails with exit 60 and leaves the good copy as it was.
+    run: curl -fsS --sigstore-bundle tool-2.4.1.bin.sigstore.json --sigstore-identity release@example.org --sigstore-root fulcio-root.pem -o tool-2.4.1.bin http://127.0.0.1:{{port}}/tool-2.4.1.bin
+    expect:
+      exit: 60
+      stderr-contains: "the download's SHA-256 is not the bundle's message digest"
+      files:
+        tool-2.4.1.bin: "tool 2.4.1, as released\n"

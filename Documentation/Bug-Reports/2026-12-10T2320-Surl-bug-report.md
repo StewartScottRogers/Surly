@@ -4,18 +4,27 @@ These are requests, not bugs. Build: Surl v0.1.18 (5d6d81c42), win-x64. The book
 
 | # | Request | Book recipe that waits | Found |
 |---|---|---|---|
-| 1 | Opt-in `direct-tcpip` forwarding on the SSH server (for example `--allow-tcp-forwarding`) | `ssh-jump-reach-a-server-through-a-jump-host` | 2026-12-10 |
-| 2 | An HTTP answer with a body of the test's choosing to a POST (a canned response per path) | `graphql-query-an-api`, `jsonrpc-call-a-method`, `connect-rpc-call-a-connect-service` (a Connect stream's body is binary envelopes, so the canned body must be sent byte for byte, with its content type) | 2026-12-10 |
-| 3 | Extra response header fields per path (for example `--add-header <path>=<field>`) | `structured-fields-read-typed-response-fields` | 2026-12-10 |
-| 4 | Compression dictionary transport: `Use-As-Dictionary` on chosen files, `dcb`/`dcz` answers (RFC 9842) | `compression-dictionary-receive-a-dictionary-compressed-response` | 2026-12-10 |
-| 5 | An Oblivious HTTP relay and gateway (RFC 9458) | `ohttp-relay-send-a-request-through-oblivious-http` | 2026-12-10 |
-| 6 | A MASQUE proxy: CONNECT-UDP (RFC 9298) and CONNECT-IP (RFC 9484) | `masque-run-http3-through-a-masque-proxy` | 2026-12-10 |
+| 1 | Opt-in `direct-tcpip` forwarding on the SSH server (for example `--allow-tcp-forwarding`), in surl and as a `SurlServerOptions` property in Surl.Api | `ssh-jump-reach-a-server-through-a-jump-host`; `ssh-jump-reach-a-server-through-a-jump-host-in-csharp` (an in-process Surl.Api SSH server as the bastion; added 2026-12-11) | 2026-12-10 |
+| 2 | An HTTP answer with a body of the test's choosing to a POST (a canned response per path) | `graphql-query-an-api`, `jsonrpc-call-a-method`, `connect-rpc-call-a-connect-service` (a Connect stream's body is binary envelopes, so the canned body must be sent byte for byte, with its content type); `otel-trace-transfers-with-opentelemetry` (a `200` to an OTLP/HTTP `POST /v1/traces`, so curl's export can succeed; today surl answers it 401, or 405 with `--allow-anonymous`; added 2026-12-11) | 2026-12-10 |
+| 3 | Extra response header fields per path (for example `--add-header <path>=<field>`) | `structured-fields-read-typed-response-fields`; `ratelimit-pace-wait-for-a-rate-limit-to-reset` (`RateLimit` and `RateLimit-Policy`, and a request quota answered with `429` past it; added 2026-12-11); `content-digest-check-a-body-with-digest-fields` (`Content-Digest` and `Repr-Digest` on served files, right or wrong on purpose; added 2026-12-11); `structured-fields-read-typed-response-fields-in-csharp` (the same fields from Surl.Api, as a `SurlServerOptions` setting; added 2026-12-11) | 2026-12-10 |
+| 4 | Compression dictionary transport: `Use-As-Dictionary` on chosen files, `dcb`/`dcz` answers (RFC 9842) | `compression-dictionary-receive-a-dictionary-compressed-response`; `compression-dictionary-receive-a-dictionary-compressed-response-in-csharp` (`Use-As-Dictionary` and `dcb`/`dcz` answers as `SurlServerOptions` settings in Surl.Api, in process; added 2026-12-11) | 2026-12-10 |
+| 5 | An Oblivious HTTP relay and gateway (RFC 9458) | `ohttp-relay-send-a-request-through-oblivious-http`; `ohttp-relay-send-a-request-through-oblivious-http-in-csharp` (the relay and gateway as Surl.Api listeners in process, in front of the Surl.Api target; added 2026-12-11) | 2026-12-10 |
+| 6 | A MASQUE proxy: CONNECT-UDP (RFC 9298) and CONNECT-IP (RFC 9484) | `masque-run-http3-through-a-masque-proxy`; `masque-run-http3-through-a-masque-proxy-in-csharp` (the proxy as a Surl.Api listener in process, in front of the Surl.Api HTTP/3 server; added 2026-12-11) | 2026-12-10 |
 | 7 | WebSocket by extended CONNECT over HTTP/2 (RFC 8441) and HTTP/3 (RFC 9220) | `ws-extended-connect-open-a-websocket-over-http2` | 2026-12-10 |
-| 8 | Listening on a Windows named pipe (the counterpart of `--unix-socket`) | `npipe-fetch-over-a-named-pipe` | 2026-12-10 |
-| 9 | Listening on a vsock or Hyper-V socket | `vm-socket-fetch-between-a-virtual-machine-and-its-host` | 2026-12-10 |
-| 10 | A WireGuard peer listener (user space, as curl's `--wireguard` is) | `wireguard-fetch-through-a-wireguard-tunnel` | 2026-12-10 |
+| 8 | Listening on a Windows named pipe (the counterpart of `--unix-socket`), in surl and as a `SurlServerOptions` property in Surl.Api | `npipe-fetch-over-a-named-pipe`; `npipe-fetch-over-a-named-pipe-in-csharp` (an in-process Surl.Api server on a pipe; added 2026-12-11) | 2026-12-10 |
+| 9 | Listening on a vsock or Hyper-V socket, in surl and as a `SurlServerOptions` property in Surl.Api | `vm-socket-fetch-between-a-virtual-machine-and-its-host`; `vm-socket-fetch-between-a-virtual-machine-and-its-host-in-csharp` (an in-process Surl.Api server on a Hyper-V socket; added 2026-12-11) | 2026-12-10 |
+| 10 | A WireGuard peer listener (user space, as curl's `--wireguard` is) | `wireguard-fetch-through-a-wireguard-tunnel`; `wireguard-fetch-through-a-wireguard-tunnel-in-csharp` (the peer as a `SurlServerOptions` listener in Surl.Api, in process; added 2026-12-11) | 2026-12-10 |
 | 11 | gRPC-Web on the gRPC server: answer `application/grpc-web+proto` calls in gRPC-Web framing, trailers in the body | `grpc-web-call-a-grpc-web-service` | 2026-12-10 |
-| 12 | A Server-Sent Events stream: answer a path with `text/event-stream` events (with `id` and `retry`), take `Last-Event-ID` on reconnection, and end the stream on cue (WHATWG HTML §9.2) | `sse-read-a-server-sent-events-stream` | 2026-12-11 |
+| 12 | A Server-Sent Events stream: answer a path with `text/event-stream` events (with `id` and `retry`), take `Last-Event-ID` on reconnection, and end the stream on cue (WHATWG HTML §9.2) | `sse-read-a-server-sent-events-stream`; `sse-read-a-server-sent-events-stream-in-csharp` (the same stream as a `SurlServerOptions` setting in Surl.Api, so a test can host it in process; added 2026-12-11) | 2026-12-11 |
+| 13 | A resumable upload server: tus 1.0 (Core Protocol and Creation) and draft-ietf-httpbis-resumable-upload (interop version 6) on the HTTP server, with `HEAD` offsets and `PATCH` appends | `resumable-upload-resume-a-broken-upload` (and its C# and agent twins, which the planned fault-driven break needs) | 2026-12-11 |
+| 14 | A read-only WebDAV view of the HTTP server: answer `PROPFIND` (`Depth: 0` and `1`) with `207 Multi-Status` listing `resourcetype`, `getcontentlength`, `getlastmodified` and `getetag` for the served folder (RFC 4918) | `webdav-tools-list-and-sync-a-collection` (and its C# and agent twins) | 2026-12-11 |
+| 15 | An Oblivious DoH proxy and target (RFC 9230): configs at `/.well-known/odohconfigs`, sealed queries answered from surl's own zones | `oblivious-doh-hide-lookups-from-the-resolver` (and its C# and agent twins) | 2026-12-11 |
+| 16 | An OAuth 2.0 token endpoint: the client credentials grant (RFC 6749 section 4.4) handing out a token surl's own `--user :<token>` accepts, and for the twins the device grant (RFC 8628) and the authorization code grant with PKCE (RFC 7636) | `oauth2-get-a-token-and-call-an-api` (and its C# and agent twins) | 2026-12-11 |
+| 17 | A DPoP resource server (RFC 9449): with an opt-in, take a token held by `--user :<token>` only as `Authorization: DPoP` with a valid proof, and challenge with `DPoP-Nonce` | `dpop-bind-a-token-to-a-key` (and its C# and agent twins) | 2026-12-11 |
+| 18 | A Privacy Pass origin and issuer (RFC 9577, RFC 9578, token type 2): answer chosen paths with `401` and a `PrivateToken` challenge, serve an issuer directory and sign Blind RSA token requests | `privacy-pass-answer-a-private-token-challenge` (and its C# and agent twins) | 2026-12-11 |
+| 19 | TLSA records (type 52, RFC 6698) by name in the DNS server's zone files: `_443._tcp.www IN TLSA 3 1 1 <hex>` is refused at start, exit 37 `an unknown type TLSA`, though the RFC 3597 form `TYPE52 \# 35 <hex>` is served | `dane-check-a-certificate-against-tlsa-records` (and its C# and agent twins) | 2026-12-11 |
+| 20 | Not a server but a crash found writing one: on Windows, `surl` starting HTTPS with a chain file leaves its intermediate in the user's `CA` store each time, and once dozens there share the intermediate's name (37 `CN=Test Intermediate` on the book's machine), every later start with a new intermediate of that name throws an unhandled `CryptographicException` from `SslStreamCertificateContext.Create` (exit 0xE0434352) instead of serving or exiting with a code. `https-serve-a-certificate-chain` is broken by it on that machine | `certificate-transparency-require-a-logged-certificate` (works round it with names of its own); `https-serve-a-certificate-chain` | 2026-12-11 |
+| 21 | A WebSocket subprotocol server: pick `graphql-transport-ws`, `wamp.2.json` or `v12.stomp` from the client's `Sec-WebSocket-Protocol` and name it in the 101 answer, then answer the opening messages (`connection_ack` and one `next` event per `subscribe`; WAMP `WELCOME`/`SUBSCRIBED`/`EVENT`; STOMP `CONNECTED`/`MESSAGE`), in surl and as a `SurlServerOptions` property in Surl.Api. Today `--ws-echo` only echoes, does not answer `Sec-WebSocket-Protocol`, and Surl.Api 0.1.18 has no WebSocket member | `ws-subprotocol-speak-a-subprotocol-over-websocket-in-csharp` (the console twin echoes instead) | 2026-12-11 |
 
 Ranked by how many recipes they would unblock, items 2 and 3 come first: an answer of the test's own to a POST, and extra response fields, would let surl stand in for GraphQL, JSON-RPC, Connect, OpenAPI, Structured Fields, RateLimit and OpenTelemetry collectors in the shifts still to run.
 
@@ -30,7 +39,7 @@ surl --directory site http://127.0.0.1:8080/ &
 curl -sS --ssh-jump alice:s3cret@127.0.0.1:2222 http://127.0.0.1:8080/hello.txt   # with the jump host's key in ~/.ssh/known_hosts
 ```
 
-Observed: curl passes the key check and the login, then exits 7: the jump host refused to connect to 127.0.0.1 port 8080 (RFC 4254 reason code 1). Asked: with an opt-in option, open the channel to the requested host and port (limited to loopback or a list, as `--proxy-allow-origin` does for the proxy).
+Observed: curl passes the key check and the login, then exits 7: the jump host refused to connect to 127.0.0.1 port 8080 (RFC 4254 reason code 1). Asked: with an opt-in option, open the channel to the requested host and port (limited to loopback or a list, as `--proxy-allow-origin` does for the proxy). The C# twin needs the same opt-in on `SurlServerOptions`, so a test can host the bastion in process.
 
 ## 2. An answer of the test's choosing to a POST
 
@@ -66,3 +75,74 @@ curl -s -i --sse http://127.0.0.1:8080/events.txt
 ```
 
 Observed: `200`, `Content-Type: text/plain`, the file as it is; curl writes it once and exits 0, because only a `text/event-stream` answer is a stream it follows and reconnects to. surl has no event server and no way to choose a content type. Asked: a stream source, for example `--sse <path>=<file>` serving the file's events as `text/event-stream` with a chosen `retry`, closing after them, resuming after the event a `Last-Event-ID` names, and answering `204` once the file is used up (the stand-in `sse-server.py` in the recipe's folder behaves so).
+
+## 13. A resumable upload server
+
+```
+surl --directory store --allow-uploads --allow-anonymous http://127.0.0.1:8080/ &
+curl -sS -v --resumable-upload -T report.txt http://127.0.0.1:8080/report.txt
+```
+
+Observed: `OPTIONS` is answered `405 Method Not Allowed`, so curl uses the IETF draft; its creation `PUT` (`Upload-Complete: ?0`, `Upload-Length: 110`, no body) is stored as an empty `store/report.txt` and answered `201 Created` with no `Location`, and curl exits 22 (`The server did not create an upload resource`). Asked: with `--allow-uploads`, answer `OPTIONS` with `Tus-Version: 1.0.0` and `Tus-Extension: creation`, take a tus `POST` creation and a draft creation `PUT` (never storing it as a file), answer `HEAD` with `Upload-Offset`, append `PATCH` bodies at the offset (409 on a mismatch), and store the file when the upload is complete. With `--fault drop;after-bytes=<n>;command=PATCH` (or a path scope) a test could then break the first append and watch curl resume, which is what the C# and agent twins of this recipe plan to do. The book's stand-in, `upload-server.py`, is in the recipe's folder.
+
+## 14. A read-only WebDAV view
+
+```
+surl --directory site --allow-anonymous http://127.0.0.1:8080/ &
+curl -sS --webdav-list http://127.0.0.1:8080/
+```
+
+Observed: `PROPFIND` is answered `501 Not Implemented`, and curl exits 22 (`The server answered PROPFIND with 501, not 207 Multistatus`). Asked: with an opt-in (for example `--webdav`), answer `PROPFIND` on a served folder with `207 Multi-Status` (RFC 4918 sections 9.1 and 13), the folder itself and, with `Depth: 1`, each direct member, giving `resourcetype` (`collection` for a folder), `getcontentlength`, `getlastmodified` and `getetag`; `Depth: infinity` may be refused with 403 as the RFC allows. Reading is enough for curl's `--webdav-list` and `--webdav-sync`, which never write. The book's stand-in, `dav-server.py`, is in the recipe's folder.
+
+## 15. An Oblivious DoH proxy and target
+
+```
+surl --directory site dns://127.0.0.1:5353/ http://127.0.0.1:8080/ &
+curl -sS --odoh-proxy http://127.0.0.1:8080/proxy --odoh-target http://127.0.0.1:8080/dns-query http://api.example.test:8080/status.txt
+```
+
+Observed: surl's HTTP listener serves no `/.well-known/odohconfigs`, so curl gets no config and exits 6 (`Could not resolve host: api.example.test`). Asked: with an opt-in, an ODoH target on the HTTP or HTTPS listener (RFC 9230 sections 5 to 6.4: one `ObliviousDoHConfig` at `/.well-known/odohconfigs`, `POST` of `application/oblivious-dns-message` opened and answered from the zones surl already serves) and an ODoH proxy (`POST` with `targethost` and `targetpath`, passed on to the target without the client's headers), as Curl ADR-1127 expects them. The book's stand-in, `odoh.py`, is in the recipe's folder.
+
+## 16. An OAuth 2.0 token endpoint
+
+```
+surl --directory site --cert server.pem --key server.key --user :t0ken-from-the-server https://127.0.0.1:8080/ &
+curl -sS --oauth2-client-credentials https://127.0.0.1:8080/token --oauth2-client-id app --oauth2-client-secret s3cret --cacert server.pem https://127.0.0.1:8080/hello.txt
+```
+
+Observed: surl has no token endpoint (no `oauth2` subject in `surl --help all`), and a `POST` to `/token` is a write it refuses with `401` and no OAuth 2.0 error body, so curl exits 8 (`The token endpoint gave an answer curl cannot use: 401 Unauthorized`) and never calls the API. Asked: with an opt-in (for example `--oauth2-client app:s3cret`), a token endpoint at a path of the test's choosing that takes the client credentials grant with the client authenticated by HTTP Basic or in the body (RFC 6749 sections 2.3.1, 4.4 and 5.1, `invalid_client` per 5.2 when wrong), and hands out a Bearer token that the same surl then accepts as it accepts `--user :<token>` today, with a lifetime the test chooses, so a test can see a token expire and be fetched again. The device grant (RFC 8628) and the authorization code grant with PKCE (RFC 7636) would serve the C# and agent twins. The book's stand-in, `token-server.py`, is in the recipe's folder.
+
+## 17. A DPoP resource server
+
+```
+openssl ecparam -genkey -name prime256v1 -noout -out dpop.pem
+surl --directory site --cert server.pem --key server.key --user :t0ken-bound-to-a-key https://127.0.0.1:8080/ &
+curl -sS -f --dpop dpop.pem --oauth2-bearer t0ken-bound-to-a-key --cacert server.pem https://127.0.0.1:8080/hello.txt
+```
+
+Observed: surl has no `dpop` subject in `surl --help all`, and takes the token only as `Authorization: Bearer`, so curl's `Authorization: DPoP t0ken-bound-to-a-key` with its `DPoP` proof is answered `401` and curl exits 22. Asked: with an opt-in (for example `--dpop-required`), a resource server per RFC 9449 sections 4.3, 7.1, 8 and 9: take the token only as `Authorization: DPoP` with one `DPoP` proof whose `typ`, signature (ES256 at least, RS256 too), `htm`, `htu`, `ath`, `iat` and unused `jti` hold, refuse a Bearer token or a bad proof with `401` and `WWW-Authenticate: DPoP error="invalid_token"` or `"invalid_dpop_proof"`, and, when the test asks, demand a server nonce with `401`, `error="use_dpop_nonce"` and a fresh `DPoP-Nonce`. A replayed proof refused would serve the C# twin. The book's stand-in, `dpop-gate.py`, is in the recipe's folder.
+
+## 18. A Privacy Pass origin and issuer
+
+```
+surl --directory site http://127.0.0.1:8080/ &
+curl -sS --privacy-pass http://127.0.0.1:8082/token-request http://127.0.0.1:8080/hello.txt
+```
+
+Observed: surl has no `privacy-pass` subject in `surl --help all` and never answers with a `PrivateToken` challenge, so curl gets the file at once and never asks an issuer; there is nothing for `--privacy-pass` to answer. Asked: with an opt-in (for example `--privacy-pass-issuer` and `--require-private-token <path>`), an issuer on the HTTP listener (`/.well-known/private-token-issuer-directory`, and a `TokenRequest` of type 2 answered with a blind RSASSA-PSS SHA-384 signature, RFC 9578 section 6), and an origin that answers the chosen paths with `401` and `WWW-Authenticate: PrivateToken challenge=..., token-key=...` until a token for one of its challenges, signed by the issuer's key, comes with the request (RFC 9577). The book's stand-in, `privacy-pass-stand-in.py` in the recipe's folder, behaves so.
+
+## 20. A crash on a chain whose intermediate's name is crowded in the Windows CA store
+
+```
+openssl req -x509 -newkey rsa:2048 -nodes -keyout root.key -out root.pem -days 30 -subj "/CN=Test Root" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign"
+openssl req -newkey rsa:2048 -nodes -keyout inter.key -out inter.csr -subj "/CN=Test Intermediate"
+printf "basicConstraints=critical,CA:TRUE,pathlen:0\nkeyUsage=critical,keyCertSign,cRLSign\n" > inter.ext
+openssl x509 -req -in inter.csr -CA root.pem -CAkey root.key -CAcreateserial -out inter.pem -days 30 -extfile inter.ext
+openssl req -newkey rsa:2048 -nodes -keyout leaf.key -out leaf.csr -subj "/CN=127.0.0.1"
+printf "subjectAltName=IP:127.0.0.1\nbasicConstraints=CA:FALSE\n" > leaf.ext
+openssl x509 -req -in leaf.csr -CA inter.pem -CAkey inter.key -CAcreateserial -out leaf.pem -days 30 -extfile leaf.ext
+cat leaf.pem inter.pem > chain.pem
+surl --directory site --cert chain.pem --key leaf.key https://127.0.0.1:8443/
+```
+
+Observed (Windows 11, 2026-12-11, `Cert:\CurrentUser\CA` holding 37 certificates named `CN=Test Intermediate` and 36 `CN=Test Root`, left by earlier runs of the book's recipes): `Unhandled exception. System.Security.Cryptography.CryptographicException: An unknown chain building error occurred.` at `X509Chain.Build`, from `SslStreamCertificateContext.Create` in `Surl.Networking.ServerTlsSettings..ctor`; the process ends with 0xE0434352. The same commands with names never used before (`CN=CT Lane Root`, `CN=CT Lane Intermediate`) start and serve, three times running; each of those runs added one more certificate to the store. Asked: catch the chain-building failure and exit with a code and a message naming the certificate file, as for a certificate it cannot load (58); and consider not leaving served intermediates in the user's store, or building the context so a crowded store does not stop it.

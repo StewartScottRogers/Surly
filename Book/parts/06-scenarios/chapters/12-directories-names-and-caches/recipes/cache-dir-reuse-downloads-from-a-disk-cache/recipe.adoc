@@ -1,0 +1,55 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[cache-dir-reuse-downloads-from-a-disk-cache]]
+=== Reusing Downloads from a Disk Cache
+
+==== Problem
+
+Your script fetches the same files on every run, and you want `curl` to keep them in a cache and check them with the server's `ETag` and `Last-Modified` instead of downloading them again.
+
+==== Solution
+
+Give every fetch the same `--cache-dir`; `curl` stores each response there and answers later fetches from it:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`--cache-dir` turns `curl` into a private Hypertext Transfer Protocol (HTTP) cache under Request for Comments (RFC) 9111 (<<rfc9111>>, <<curl-adr-1069>>). Private means one user's: the folder is yours, not a proxy's shared by many clients.
+
+`surl` needs no option for it. It serves `report.txt` from `--directory` with an `ETag` and a `Last-Modified` field, and it answers a conditional request with `304 Not Modified`, which is all a cache needs from a server.
+
+The first fetch finds nothing stored, so `curl` downloads the file and writes it, as it would without the option. It also creates the folder `cache` and stores the response there as one file, named by 64 hexadecimal digits and ending in `.entry`: a Secure Hash Algorithm 256 (SHA-256) digest of the request, so the name is safe on every platform (<<curl-adr-1020>>).
+
+The second fetch is answered from the folder. `%{num_connects}` is `0`: `curl` did not connect to `surl` at all. `%{http_code}` and `%{size_download}` report the stored `200` and the stored 31 bytes.
+
+Why was the stored copy good enough? `surl` sends no `Cache-Control` field, so `curl` works out how long the copy stays fresh by RFC 9111's heuristic: a tenth of the time between the file's `Last-Modified` and the answer's `Date` (<<curl-adr-1020>>). The `touch` line dates `report.txt` to 1 January 2026, months before any answer, so a stored copy stays fresh for weeks.
+
+That is also the trap. When the file on the server changes and a fetch comes before the copy goes stale, `curl` serves the old copy without asking.
+
+To make `curl` check with the server, send `-H "Cache-Control: no-cache"`. That request header forbids answering from the cache without validating first. `curl` sends the request with `If-None-Match` carrying the stored `ETag` and `If-Modified-Since` carrying the stored `Last-Modified`.
+
+When nothing changed, `surl` answers `304 Not Modified`. `curl` writes the stored response in its place, so the script still sees `200` and the whole file, after one connection.
+
+When the file did change, the `ETag` no longer matches, and `surl` answers `200` with the new file. `curl` writes it and stores it over the old entry, so the next fetch serves the new file from disk.
+
+Only a plain `GET` of a whole file is answered from the cache (<<curl-adr-1069>>). A `HEAD` request (`-I`), for one, goes to the server every time.
+
+Not every response comes back from disk. `surl`{apos}s `404` for a missing file carries no `Last-Modified`, so the heuristic gives it no lifetime and it is never fresh; `curl` asks `surl` again each time.
+
+A cache folder `curl` can never create, such as one under an existing file, is refused with exit `2` and `--cache-dir cannot use`, before any transfer (<<curl-adr-1427>>). A folder that is merely missing is created on the first write.
+
+The other options here look at the transfer from the outside: `-o` names the file to write, or sends the body nowhere; `-s` keeps `curl` quiet and `-S` lets its error message through; `-v` shows the request and status lines; `-w` prints the status code, the number of connections and the bytes written.
+
+This recipe is the wrong choice when the script keeps its own copies of the files and only wants to skip unchanged ones: <<http-skip-unchanged-files-with-etags>> does that with `--etag-save` and `--etag-compare`, and no cache folder. It is also wrong when a stale copy is never acceptable; then send `Cache-Control: no-cache` on every fetch, or do without the cache.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<cache-dir-reuse-downloads-from-a-disk-cache-in-csharp>> for the same cache from C#.
+* <<cache-dir-reuse-downloads-from-a-disk-cache-from-an-agent>> for the same cache from an agent.
+* <<http-skip-unchanged-files-with-etags>> for skipping unchanged files you keep yourself.
+* <<surl-readme>>, <<curl-adr-1069>>, <<curl-adr-1020>>, <<curl-adr-1427>>, <<rfc9111>>.

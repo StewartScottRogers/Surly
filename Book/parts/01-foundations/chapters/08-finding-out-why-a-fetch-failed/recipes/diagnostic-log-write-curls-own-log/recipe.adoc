@@ -1,0 +1,54 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[diagnostic-log-write-curls-own-log]]
+=== Writing Curl's Own Diagnostic Log
+
+==== Problem
+
+A fetch fails, `-v` shows the conversation with the server but not what `curl` itself decided, and you want `curl`{apos}s own diagnostic log in a file you can keep.
+
+==== Solution
+
+Give `curl` `--log-level` and `--log-file`; the failed fetch leaves its account in `curl.log`, and `grep` picks out the reply and the exit:
+
+include::.generated/solution.adoc[]
+
+Stop `surl` with kbd:[Ctrl+C].
+
+==== Discussion
+
+`--directory site` makes `surl` serve the files under `site`; `site/report.txt` is there and `missing.txt` is not, so `surl` answers `404 Not Found` (<<surl-readme>>). With `-f`, `curl` turns that into exit `22`.
+
+`-s` quiets the progress meter and `-S` keeps the one-line error message, so standard error carries only that, and `-o report.txt` sends any body to a file, so standard output carries only what `grep` finds. The `|| grep` runs because `curl` failed.
+
+`-v` and the diagnostic log are two different things. `-v` shows what went over the wire, request and reply. The diagnostic log is `curl` writing down its own steps: reading the command line, starting the transfer, looking up the name, connecting, sending, the reply, and the exit it chose and why (<<curl-readme>>).
+
+In the Solution the log says `reply 404 Not Found` and then `transfer 0 failed: exit 22 HttpReturnedError`, the name of the error behind the number.
+
+Each line starts with a time stamp, then the level and the part of `curl` that wrote it, each in square brackets: `[info] [http]`, `[error] [runner]`. The time stamps show where the time went; the second bracket tells you which part to suspect.
+
+`--log-level` takes `none`, `error`, `warning`, `info` or `verbose`, from quietest to loudest. `--log-file` without `--log-level` logs at `info`, one line for each step of a good fetch.
+
+`verbose` adds the decisions `curl` made on the way, such as going to the server directly because no proxy is set; that is the level to use when a fetch fails for a reason you cannot see.
+
+`warning` and `error` keep the file short: a refused connection at `warning` is one warning, naming what the operating system said, `ConnectionRefused`, and two errors, the last naming the exit, `7 CouldntConnect`. At `none` nothing is logged and no file is made.
+
+Without `--log-file` the log goes to standard error, which is enough at a terminal. The exit code is still the transfer's: `7` for the refused connection.
+
+A level `curl` does not know, such as `debug`, is a mistake in the command, and `curl` refuses it with exit `2` before any transfer.
+
+A log file `curl` cannot open, here one in a folder that does not exist, costs only a warning, `Warning: Failed to open the --log-file`; the fetch still runs and exits `0`, so check that the file is there before you count on it.
+
+This recipe is the wrong choice when what you need is the bytes on the wire: use `-v`. When a failure is a missing file or a server that is not running, the exit code alone tells you which (<<http-tell-a-dead-server-from-a-missing-file>>).
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<diagnostic-log-write-curls-own-log-in-csharp>> for the same log from a .NET program.
+* <<diagnostic-log-write-curls-own-log-from-an-agent>> for the same log from an agent.
+* <<http-tell-a-dead-server-from-a-missing-file>> for telling the two common failures apart by exit code.
+* <<http-fail-a-script-on-a-missing-file>> for `-f` and exit `22`.
+* <<curl-readme>>, <<surl-readme>>.

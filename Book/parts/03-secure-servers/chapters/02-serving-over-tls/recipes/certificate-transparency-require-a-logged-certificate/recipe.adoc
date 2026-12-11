@@ -1,0 +1,60 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[certificate-transparency-require-a-logged-certificate]]
+=== Requiring a Certificate Logged in Certificate Transparency
+
+==== Problem
+
+You want `curl` to refuse any server certificate that was not logged in Certificate Transparency, with `--require-sct` and a log list.
+
+==== Solution
+
+Give `curl --require-sct` a log list naming the logs you trust. Here a short Python script plays a log of your own, `surl` serves a certificate that log signed, and `curl` checks the signature before it takes the file:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+Certificate Transparency (CT) is a set of public, append-only logs of the certificates authorities issue. A log that takes a certificate hands back a Signed Certificate Timestamp (SCT): its promise, signed with its key, to publish the certificate. The authority puts the SCT inside the certificate it issues (<<rfc6962>>, <<rfc9162>>).
+
+`--require-sct log-list.json` makes `curl` refuse a certificate unless it carries at least one valid SCT. Valid means three things: the SCT's log is in the list, its time is not in the future, and the log's key in the list verifies its signature (<<curl-adr-1129>>).
+
+The check runs after `curl` has accepted the chain the usual way, against `--cacert`, so it can only add a refusal. A refusal is exit `60`, the exit for a certificate that was not accepted, and nothing of the file is printed.
+
+The log list is a file in the version 3 JavaScript Object Notation (JSON) format that browser makers publish for the real logs. `curl` reads only `operators[].logs[].key` from it: each log's public key, base64 encoded. It works out each log's ID from the key itself, the Secure Hash Algorithm 256 (SHA-256) digest of it, and ignores the list's `log_id` (<<curl-adr-1129>>).
+
+No public log will log a certificate made for a test, so this recipe runs a log of its own. `ct-log.py` uses Python's standard library, with `openssl` doing every signature.
+
+`list` writes a log list naming the key in `log.key`. `embed` has that key sign the leaf certificate the way a log signs (<<rfc6962>>, section 3.2), puts the SCT into the leaf's extension for it, and has the intermediate sign the leaf again.
+
+`surl` has no Certificate Transparency of its own and needs none: it serves `logged.pem`, the leaf with its SCT and the intermediate after it, as it would serve any chain. `--cert` names that file, `--key` the leaf's private key, and `--directory` the folder of files (<<surl-readme>>).
+
+The intermediate matters. The log signs a hash of the issuer's public key along with the certificate, so `curl` needs the issuer the server sent, the certificate after the leaf (<<curl-adr-1129>>). The leaf is signed by an intermediate here, as in <<https-serve-a-certificate-chain>>, and `--cacert root.pem` trusts the root alone.
+
+The second server sends the same leaf without an SCT. Against it, `--require-sct` refuses the chain that `curl` otherwise trusts: without the option the same command fetches the file. So the refusal is the CT check's, not the certificate's.
+
+An SCT from a log the list does not name counts for nothing. Given `other-log-list.json`, which names another log, `curl` refuses the logged certificate too. The list is the whole of your trust: put in it only the logs you would accept.
+
+`-k` turns off `curl`{apos}s own certificate check, not this one: with `-k`, a certificate without an SCT is still refused.
+
+`--require-sct` fails closed. A list it cannot read, or a file that is not a list, refuses the connection with exit `60` and names the file, so a missing list never lets a chain through. With no value at all the option is a command-line error, exit `2`, before anything is sent.
+
+`curl` looks only for SCTs embedded in the certificate. The two other ways a server can hand over SCTs, in a Transport Layer Security (TLS) extension or a stapled certificate status answer, are not checked, so a server that sends its SCTs only those ways is refused (<<curl-adr-1129>>).
+
+Nor does `curl` apply a browser's rules about how many SCTs from how many log operators, or the list's `state` of each log (<<curl-adr-1129>>).
+
+This is the wrong recipe for a private server whose certificate comes from your own authority: no public log has its certificates, so `--require-sct` with the real list refuses them all. Use <<https-serve-with-your-own-certificate>> and `--cacert` there.
+
+The openssl lines make the root, the intermediate and the leaf for `127.0.0.1` as in <<https-serve-a-certificate-chain>>, and two Elliptic Curve keys on the P-256 curve for the two logs (<<rfc5280>>).
+
+`--ssl-no-revoke` is on every `curl` here for Windows, whose TLS library wants a revocation check once there is a chain, and test certificates carry no revocation address. `-s` hides the progress meter and `-S` still shows the error, so the `curl: (60)` line comes first in the output (<<curl-readme>>).
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<https-serve-a-certificate-chain>> for the chain this check reads the issuer from.
+* <<dane-check-a-certificate-against-tlsa-records>> for the other extra certificate check, from the Domain Name System.
+* <<rfc6962>>, <<rfc9162>>, <<curl-adr-1129>>, <<rfc5280>>, <<surl-readme>>, <<curl-readme>>.

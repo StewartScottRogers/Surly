@@ -1,0 +1,108 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+# --user-from-keychain reads the running platform's store (ADR-1144): Windows Credential Manager,
+# the macOS keychain or libsecret. Only Windows runs locally, and a CI runner's keychain or Secret
+# Service cannot be counted on, so every case that reads a store is Windows-only. Each one stores
+# its credential with cmdkey under a name made from its own port, through with-a-saved-password.sh,
+# and deletes it when curl has finished, so the store is left as it was.
+schema: 1
+key: os-credential-store-log-in-with-a-saved-password
+title: Logging In with a Password from the System Credential Store
+protocols: [os-credential-store]
+tier: secure-servers
+surl-options: [--directory, --user]
+curl-options: [--user-from-keychain, --digest, -u, -s, -S, -o, -w]
+exit-codes: [0, 2, 67]
+references: [curl-adr-1144, ms-cmdkey, rfc7616]
+
+fixtures:
+  site/hello.txt: "hello from surl\n"
+  with-a-saved-password.sh: |
+    #!/bin/sh
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # Saves <user> and <password> in Windows Credential Manager as the generic credential <name>,
+    # runs curl with the rest of the arguments, then deletes the credential again, so the store
+    # is left as it was. Exits with curl's exit code.
+    # Usage: sh with-a-saved-password.sh <name> <user> <password> [<curl argument>...]
+    name=$1; user=$2; password=$3; shift 3
+
+    # Git Bash would otherwise rewrite cmdkey's /generic: and /delete: switches as paths.
+    export MSYS2_ARG_CONV_EXCL='*'
+    cmdkey /generic:"$name" /user:"$user" /pass:"$password" > /dev/null || exit 1
+    trap 'cmdkey /delete:"$name" > /dev/null' EXIT
+
+    curl "$@"
+
+servers:
+  main:
+    command: surl --directory site --user alice:s3cret http://127.0.0.1:{{port}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    platforms: [windows]
+    claim: With alice and her password saved in Windows Credential Manager under one name, curl --user-from-keychain with that name logs in with HTTP Digest and fetches hello.txt.
+    run: sh with-a-saved-password.sh surly-{{port}} alice s3cret -sS --digest --user-from-keychain surly-{{port}} http://127.0.0.1:{{port}}/hello.txt
+    timeout: 60
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+
+  - id: no-login
+    claim: The server needs a login; a request with none is answered 401 Unauthorized.
+    run: curl -s -o {{null}} -w "%{http_code}" http://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "401"
+
+  - id: saved-password-is-sent
+    platforms: [windows]
+    claim: The password curl sends is the saved one; a credential saved with the wrong password is answered 401, and curl still exits 0.
+    run: sh with-a-saved-password.sh surly-{{port}} alice wrong -s --digest --user-from-keychain surly-{{port}} -o {{null}} -w "%{http_code}" http://127.0.0.1:{{port}}/hello.txt
+    timeout: 60
+    expect:
+      exit: 0
+      stdout: "401"
+
+  - id: replaces-u-given-before
+    platforms: [windows]
+    claim: The saved credential replaces the user and password -u gives; with -u bob:wrong before --user-from-keychain, alice still logs in.
+    run: sh with-a-saved-password.sh surly-{{port}} alice s3cret -sS --digest -u bob:wrong --user-from-keychain surly-{{port}} http://127.0.0.1:{{port}}/hello.txt
+    timeout: 60
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+
+  - id: replaces-u-given-after
+    platforms: [windows]
+    claim: The order does not matter; with -u bob:wrong after --user-from-keychain, alice still logs in.
+    run: sh with-a-saved-password.sh surly-{{port}} alice s3cret -sS --digest --user-from-keychain surly-{{port}} -u bob:wrong http://127.0.0.1:{{port}}/hello.txt
+    timeout: 60
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+
+  - id: no-such-credential
+    platforms: [windows]
+    claim: A name with no credential saved under it fails with exit 67 and a message naming it and the store, before curl connects; port 1, where nothing listens, would otherwise fail with exit 7.
+    run: curl -sS --digest --user-from-keychain surly-unsaved-{{port}} http://127.0.0.1:1/hello.txt
+    expect:
+      exit: 67
+      stderr-contains: "curl: (67) No credential named surly-unsaved-"
+
+  - id: basic-in-clear-refused
+    platforms: [windows]
+    claim: Without --digest, curl sends the saved password with Basic, in clear over plain HTTP, and surl refuses it with 403 Forbidden wherever the password came from.
+    run: sh with-a-saved-password.sh surly-{{port}} alice s3cret -s --user-from-keychain surly-{{port}} -o {{null}} -w "%{http_code}" http://127.0.0.1:{{port}}/hello.txt
+    timeout: 60
+    expect:
+      exit: 0
+      stdout: "403"
+
+  - id: extensions-off
+    claim: --user-from-keychain is a Curl extension; with CURL_EXTENSIONS=0 it is an unknown option, exit 2.
+    run: sh -c "CURL_EXTENSIONS=0 curl -sS --user-from-keychain surly-{{port}} http://127.0.0.1:{{port}}/hello.txt"
+    expect:
+      exit: 2
+      stderr-contains: "curl: option --user-from-keychain: is unknown"

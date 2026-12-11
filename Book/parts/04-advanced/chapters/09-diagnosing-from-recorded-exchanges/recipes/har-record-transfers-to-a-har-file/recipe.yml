@@ -1,0 +1,164 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+# surl needs nothing special for this: --har is all curl's, and any server will do. surl gives
+# the two things the recipe wants to see in the file: an answer to record, and, with --fault, a
+# slow answer whose wait the timings show. Each case runs one curl (verify maps only a leading
+# curl to the pinned program), so a case that records a file is followed by one that reads it
+# back with a file:// URL; the cases run in order in one folder.
+# Only the case outputs on Windows have been run.
+schema: 2
+key: har-record-transfers-to-a-har-file
+title: Recording Transfers to a HAR File
+protocols: [har]
+tier: advanced
+surl-options: [--directory, --cert, --key, --fault]
+curl-options: [--har, -H, -d, -o, -s, -f, --cacert, --extended-help]
+exit-codes: [0, 7, 22]
+references: [har-spec, rfc9110, surl-readme, curl-manual]
+
+fixtures:
+  site/hello.txt: "hello from surl\n"
+  slow/hello.txt: "hello from surl\n"
+
+# The certificate names 127.0.0.1, the address the https case reaches surl at, so --cacert can
+# check it. It is made here, never committed.
+setup:
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
+
+# main serves site over http and https. slow serves its own folder (two surl servers cannot
+# share one) and waits 700 milliseconds before it answers each request.
+servers:
+  main:
+    command: surl --directory site --cert server.pem --key server.key http://127.0.0.1:{{port}}/ https://127.0.0.1:{{port2}}/
+    ready: port
+  slow:
+    command: surl --directory slow --fault "delay;ms=700;stage=command" http://127.0.0.1:{{port3}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: With --har transfers.har, curl fetches the file and writes it to standard output as usual, exit 0, and writes transfers.har beside it.
+    run: curl --har transfers.har http://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+      files:
+        transfers.har: null
+
+  - id: what-the-file-holds
+    claim: The file is HAR 1.2 JSON naming curl as its creator, with one entry for the transfer, holding the request's method, URL and User-Agent header, the response's status 200, its headers, among them surl's Server header, and the body as text.
+    run: curl -s "file://{{dir}}/transfers.har"
+    expect:
+      exit: 0
+      stdout-matches: '\A\{\s*"log": \{\s*"version": "1\.2",\s*"creator": \{\s*"name": "curl",.*?"entries": \[\s*\{\s*"startedDateTime": "\d{4}-\d\d-\d\dT[^"]+Z",\s*"time": [\d.]+,\s*"request": \{\s*"method": "GET",\s*"url": "http://127\.0\.0\.1:\d+/hello\.txt",\s*"httpVersion": "HTTP/1\.1",.*?"name": "User-Agent",\s*"value": "curl/[^"]+".*?"response": \{\s*"status": 200,.*?"name": "Server",\s*"value": "surl".*?"content": \{\s*"size": 16,\s*"mimeType": "text/plain",\s*"text": "hello from surl\\n"\s*\}'
+
+  - id: timings-split-the-time
+    claim: Each entry's timings split its time into blocked, dns, connect, ssl, send, wait and receive milliseconds, with ssl -1 over plain http, which has no TLS handshake.
+    run: curl -s "file://{{dir}}/transfers.har"
+    expect:
+      exit: 0
+      stdout-matches: '"timings": \{\s*"blocked": [\d.]+,\s*"dns": [\d.]+,\s*"connect": [\d.]+,\s*"ssl": -1,\s*"send": [\d.]+,\s*"wait": [\d.]+,\s*"receive": [\d.]+\s*\}'
+
+  - id: record-again
+    claim: A second run with the same --har file and a missing file exits 0, as a 404 does without -f.
+    run: curl -s -o {{null}} --har transfers.har http://127.0.0.1:{{port}}/missing.txt
+    expect:
+      exit: 0
+
+  - id: replaces-the-file
+    claim: The second run replaces the file rather than adding to it, so it holds one entry, the 404, with surl's error text as the body.
+    run: curl -s "file://{{dir}}/transfers.har"
+    expect:
+      exit: 0
+      stdout-matches: '\A(?!.*hello\.txt).*"entries": \[\s*\{.*?"url": "http://127\.0\.0\.1:\d+/missing\.txt".*?"status": 404,.*?"text": "404 Not Found\\n".*?\}\s*\]\s*\}\s*\}\s*\Z'
+
+  - id: fail-still-records
+    claim: With -f the same 404 makes curl exit 22, HTTP error, and the file is still written.
+    run: curl -s -f --har failed.har http://127.0.0.1:{{port}}/missing.txt
+    expect:
+      exit: 22
+      files:
+        failed.har: null
+
+  - id: several-transfers
+    claim: One command with two URLs, a header given with -H and a query string records both transfers in one file, exit 0.
+    run: 'curl -s -o {{null}} -o {{null}} --har several.har -H "X-Trace: run-42" "http://127.0.0.1:{{port}}/hello.txt?step=1&user=ann" http://127.0.0.1:{{port}}/hello.txt'
+    expect:
+      exit: 0
+      files:
+        several.har: null
+
+  - id: entries-in-order
+    claim: The entries come in the order of the URLs; each request lists the -H header, the first writes the & in its URL as the JSON escape \u0026 and lists its query string as name and value pairs, and the second, sent on the same connection, has blocked, dns and connect -1, the value HAR gives a time that does not apply.
+    run: curl -s "file://{{dir}}/several.har"
+    expect:
+      exit: 0
+      stdout-matches: '"url": "http://127\.0\.0\.1:\d+/hello\.txt\?step=1\\u0026user=ann",.*?"name": "X-Trace",\s*"value": "run-42".*?"queryString": \[\s*\{\s*"name": "step",\s*"value": "1"\s*\},\s*\{\s*"name": "user",\s*"value": "ann"\s*\}\s*\].*?"url": "http://127\.0\.0\.1:\d+/hello\.txt",.*?"name": "X-Trace",\s*"value": "run-42".*?"timings": \{\s*"blocked": -1,\s*"dns": -1,\s*"connect": -1,'
+
+  - id: request-body
+    claim: A POST with -d is recorded with its body; surl refuses an anonymous POST with 401, and curl exits 0.
+    run: curl -s -o {{null}} --har post.har -d "name=surly&size=16" http://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 0
+      files:
+        post.har: null
+
+  - id: post-data
+    claim: The request's postData holds the body's media type, application/x-www-form-urlencoded, and its text, with the & written as \u0026, and the response its status, 401, with a Digest login challenge in WWW-Authenticate.
+    run: curl -s "file://{{dir}}/post.har"
+    expect:
+      exit: 0
+      stdout-matches: '"method": "POST",.*?"postData": \{\s*"mimeType": "application/x-www-form-urlencoded",\s*"text": "name=surly\\u0026size=16"\s*\},\s*"headersSize": -?\d+,\s*"bodySize": 18\s*\},\s*"response": \{\s*"status": 401,.*?"name": "WWW-Authenticate",\s*"value": "Digest '
+
+  - id: slow-answer
+    claim: A server that waits 700 milliseconds before answering still gives exit 0.
+    run: curl -s -o {{null}} --har slow.har http://127.0.0.1:{{port3}}/hello.txt
+    expect:
+      exit: 0
+      files:
+        slow.har: null
+
+  - id: wait-shows-the-delay
+    claim: The 700 milliseconds land in wait, the time from the request sent to the first byte of the answer.
+    run: curl -s "file://{{dir}}/slow.har"
+    expect:
+      exit: 0
+      stdout-matches: '"wait": (?:[7-9]\d\d|\d{4,})(?:\.\d+)?,'
+
+  - id: over-https
+    claim: Over https, checked against the certificate the setup line made, curl exits 0 and records the transfer.
+    run: curl -s -o {{null}} --cacert server.pem --har secure.har https://127.0.0.1:{{port2}}/hello.txt
+    expect:
+      exit: 0
+      files:
+        secure.har: null
+
+  - id: ssl-timed
+    claim: The https entry records HTTP/2 as the version of both request and response, and a TLS handshake time in ssl instead of -1.
+    run: curl -s "file://{{dir}}/secure.har"
+    expect:
+      exit: 0
+      stdout-matches: '"request": \{\s*"method": "GET",\s*"url": "https://[^"]+",\s*"httpVersion": "HTTP/2",.*?"response": \{\s*"status": 200,\s*"statusText": "[^"]*",\s*"httpVersion": "HTTP/2",.*?"ssl": \d+(?:\.\d+)?,'
+
+  - id: refused
+    claim: When nothing listens, curl exits 7, could not connect, and still writes the file.
+    run: curl -s --har refused.har http://127.0.0.1:{{port4}}/hello.txt
+    expect:
+      exit: 7
+      files:
+        refused.har: null
+
+  - id: refused-entry
+    claim: The failed transfer is an entry with response status 0, no response headers and connect -1.
+    run: curl -s "file://{{dir}}/refused.har"
+    expect:
+      exit: 0
+      stdout-matches: '"response": \{\s*"status": 0,\s*"statusText": "",\s*"httpVersion": "",\s*"cookies": \[\],\s*"headers": \[\],.*?"connect": -1,'
+
+  - id: curl-describes-har
+    claim: curl --extended-help lists har as a feature with no URL scheme and one option, --har.
+    run: curl --extended-help
+    expect:
+      exit: 0
+      stdout-matches: '(?m)^har: Records each HTTP request and response, with headers, bodies and timings, to a HAR 1\.2 HTTP Archive file\. Schemes: none\. Options: --har <value>\.$'

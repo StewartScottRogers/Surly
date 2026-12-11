@@ -1,0 +1,65 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+# key MUST equal the folder name and never changes once published.
+# Curl.Api 0.4.0-preview.17 has no setting for curl's --sse (its one extension record is CurlDnsOptions), so the
+# test's reader parses the events and reconnects itself; one case runs the curl program with --sse against the
+# same stream. Surl 0.1.18 has no event server (Surl request row 12), so the stream comes from a stand-in the
+# test hosts in process; one case shows what Surl.Api serves in its place. Only Windows has been run.
+schema: 2
+key: sse-read-a-server-sent-events-stream-in-csharp
+title: Reading a Server-Sent Events Stream in C#
+protocols: [sse]
+tier: new-protocols
+surface: csharp
+api-types: [CurlClient, CurlRequest, CurlResponse, SurlServer, SurlServerOptions, TcpListener, Process, ProcessStartInfo]
+curl-options: [-s, --sse]
+exit-codes: [0]
+references: [whatwg-sse, curl-adr-1067, curl-readme, surl-readme, mstest-documentation]
+triplet: sse-read-a-server-sent-events-stream
+
+fixtures: {}
+
+# No servers: block. The test class hosts its stand-in event server, and in one test a Surl.Api server, itself.
+# Each case runs one test method of the class, chosen with MSTest's --filter.
+
+cases:
+  - id: solution
+    role: solution
+    claim: The test's reader, on Curl.Api, reads events 1 and 2 from the first connection, which closes part-way through event 9; it waits the stream's retry of 100 ms, reconnects with Last-Event-ID 2, reads event 3, reconnects with Last-Event-ID 3 and stops at the 204 No Content answer, so it has events 1, 2 and 3 once each and not 9, and the MSTest test passes.
+    program: read-the-stream.cs
+    args: [--no-ansi, --filter, Name=No_event_is_lost_when_the_stream_drops_and_reconnects]
+    expect:
+      exit: 0
+      stdout-matches: '(?s)Test run summary: Passed!.*total: 1\s+failed: 0\s+succeeded: 1'
+
+  - id: curl-api-alone
+    claim: Curl.Api on its own hands back the first connection's body exactly as sent, the retry line, comment, unknown field and cut-off event included, and makes no second request.
+    program: read-the-stream.cs
+    args: [--no-ansi, --filter, Name=Curl_Api_alone_hands_back_the_stream_as_sent_and_once]
+    expect:
+      exit: 0
+      stdout-matches: '(?s)Test run summary: Passed!.*total: 1\s+failed: 0\s+succeeded: 1'
+
+  - id: curl-with-sse
+    claim: The curl program with --sse, started by the test against the same stand-in, writes the same three events and sends the same Last-Event-ID fields, 2 and then 3, and exits 0.
+    program: read-the-stream.cs
+    args: [--no-ansi, --filter, Name=Curl_with_sse_writes_the_same_three_events]
+    expect:
+      exit: 0
+      stdout-matches: '(?s)Test run summary: Passed!.*total: 1\s+failed: 0\s+succeeded: 1'
+
+  - id: error-status-not-reconnected
+    claim: A 404 Not Found answer is no event stream; the reader stops after that one request, with no events.
+    program: read-the-stream.cs
+    args: [--no-ansi, --filter, Name=An_error_status_is_not_reconnected]
+    expect:
+      exit: 0
+      stdout-matches: '(?s)Test run summary: Passed!.*total: 1\s+failed: 0\s+succeeded: 1'
+
+  - id: surl-serves-plain-text
+    claim: A Surl.Api server with event text in an in-memory file answers it 200 as text/plain, so the reader dispatches no event and makes one request only.
+    program: read-the-stream.cs
+    args: [--no-ansi, --filter, Name=Surl_serves_event_text_as_plain_text_which_is_no_stream]
+    expect:
+      exit: 0
+      stdout-matches: '(?s)Test run summary: Passed!.*total: 1\s+failed: 0\s+succeeded: 1'

@@ -1,0 +1,70 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[content-digest-check-a-body-with-digest-fields]]
+=== Checking a Body with Content-Digest Fields
+
+==== Problem
+
+Your API (application programming interface) sends `Content-Digest` and `Repr-Digest` fields, and you want `curl` to send them with its own uploads and to fail when the API's answer does not match its digest.
+
+==== Solution
+
+Start the API, then send the order with `--content-digest`, which adds the digest fields to the request and checks the ones on the answer:
+
+include::.generated/solution.adoc[]
+
+Stop both servers with kbd:[Ctrl+C].
+
+==== Discussion
+
+A digest field carries a hash of a message body, so the receiver can tell whether the bytes it got are the bytes that were sent (<<rfc9530>>). `Content-Digest` covers the body as it travels; `Repr-Digest` covers the whole representation, before any range or content coding is applied.
+
+For a plain body sent whole the two are the same bytes and carry the same value.
+
+Each field is a Structured Fields Dictionary (<<rfc9651>>): an algorithm name, then the hash as a Byte Sequence, base64 between colons, such as `sha-256=:NX9y...:`.
+
+`surl` has no server for this. It sends no digest field with anything it serves, does not check one it is sent, and has no option to add a header to its answers.
+
+So the API in this recipe is `digest-server.py`, a small server written with Python's standard library alone, which the recipe makes beside the order and starts on its own port.
+
+To a `POST` or `PUT` it answers one line for each field of the request, `matches`, `does not match` or `not sent`, and puts a correct `Content-Digest` on that answer. To a `GET` it answers a small report with the digest fields its comments name, right or wrong on purpose.
+
+`surl`, with `--directory store` to keep files under `store`, `--allow-uploads` to take a `PUT` and `--allow-anonymous` to take it without an account, is the server that takes an upload and sends no digest.
+
+`--content-digest` does three things. Every request asks for the server's digests with `Want-Content-Digest` and `Want-Repr-Digest`, preferring SHA-256 (Secure Hash Algorithm, 256-bit) to SHA-512.
+
+A body given with `--data-binary`, or any of the `-d` options, gets its SHA-256 in both `Content-Digest` and `Repr-Digest`. `-v` shows them among the request lines that start with `>`.
+
+And the answer's body is hashed as it arrives and compared with the answer's `Content-Digest` and `Repr-Digest`, SHA-256 or SHA-512 (<<curl-adr-1094>>).
+
+A file sent with `-T`, and a form sent with `-F`, go out as a stream, and `curl` would have to read them twice to hash them first. So they get no digest field, even with `--content-digest`; to send an upload with its digest, send the file with `--data-binary @file` and `-X PUT`, as the case for `surl` does.
+
+A `Content-Digest` you give yourself with `-H` is sent as you wrote it, right or wrong, and `curl` adds only the field you did not give. That is how a test sends a wrong digest on purpose, to see whether the server notices.
+
+`surl` does not: it stores the order under a `Content-Digest` that does not match, `201 Created`. A digest you send is only worth something if the server checks it.
+
+In the two uploads to `surl`, `-w "%{http_code}\n"` prints the status after the transfer, and in the case that asks `surl` for a file, `-D -` writes the answer's header lines to standard output, where no digest field appears.
+
+When an answer's body does not match its digest, `curl` fails the transfer with exit 56 and names the field and the algorithm: `Content-Digest sha-256 does not match the response body`. 56 is `curl`{apos}s code for data received wrongly; there is no code of its own for a failed integrity check.
+
+The body is written as it arrives, before the last byte can be hashed. So without `-o` the wrong body is already on standard output when `curl` says no, and with `-o` but without `--remove-on-error` it stays on disk. `--remove-on-error` deletes the file when the transfer fails.
+
+A digest in an algorithm `curl` does not check, such as `md5`, is ignored, as <<rfc9530>> lets a recipient do, and so is a field that does not parse. A body with such a digest, or with none, passes; `--content-digest` only refuses what it could check and found wrong.
+
+`-f` fails an error status, exit 22, before any body is checked; `-s` hides the progress meter and `-S` keeps the error line. Without `--content-digest` nothing is checked and a wrong digest passes; `--no-content-digest` after it turns it off again, the later of the two winning (<<curl-manual>> for the options that are upstream `curl`{apos}s, <<surl-readme>> for `surl`{apos}s).
+
+A digest proves the body was not changed on the way, not who sent it: anyone who can change the body can change the field beside it. To check a download against a digest published somewhere else, use <<checksum-verify-a-download-against-its-digest>>; to check who signed it, <<sigstore-verify-a-signed-download>>. To read a digest field as typed data without checking it, use <<structured-fields-read-typed-response-fields>>.
+
+`curl` with `--extended-help` lists `content-digest` among the features with no URL (Uniform Resource Locator) scheme, with its two options.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<content-digest-check-a-body-with-digest-fields-in-csharp>> for the same check from a C# test.
+* <<content-digest-check-a-body-with-digest-fields-from-an-agent>> for the same check driven by an agent.
+* <<checksum-verify-a-download-against-its-digest>> for a download checked against a published digest.
+* <<structured-fields-read-typed-response-fields>> for the digest fields read, not checked.
+* <<rfc9530>>, <<rfc9651>>, <<curl-adr-1094>>, <<surl-readme>>, <<curl-manual>>.

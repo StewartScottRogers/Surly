@@ -1,0 +1,61 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[os-credential-store-log-in-with-a-saved-password]]
+=== Logging In with a Password from the System Credential Store
+
+==== Problem
+
+You don't want a password on `curl`{apos}s command line or in a script; you want `curl` to log in with a user name and password saved in the system's credential store: Windows Credential Manager, the macOS keychain or libsecret on Linux.
+
+==== Solution
+
+Save the user name and password in the credential store once, under a name, and give `curl` that name with `--user-from-keychain`:
+
+include::.generated/solution.adoc[]
+
+The script `with-a-saved-password.sh` needs Windows and a Portable Operating System Interface (POSIX) shell, such as Git Bash. It saves the credential with `cmdkey`, runs `curl`, and deletes the credential afterwards, so each run leaves the store as it found it:
+
+[source,sh]
+----
+include::with-a-saved-password.sh[]
+----
+
+==== Discussion
+
+`surl` serves the folder `site`, named with `--directory`, to the one account `--user alice:s3cret` gives; a request with no login is answered `401 Unauthorized`. The password on `surl`{apos}s command line is a test's throwaway; <<http-keep-passwords-out-of-the-process-list>> moves it into a file.
+
+`--user-from-keychain surly-...` tells `curl` to look up the credential saved under that name and log in with its user name and password (<<curl-adr-1144>>). Neither appears in `curl`{apos}s command line, its shell history or the process list.
+
+The name is any text you choose; here it carries the port so that runs side by side do not share one.
+
+`-sS` keeps `curl` quiet but for errors (`-s` silences the progress meter, `-S` shows errors again), and `-o` with `-w "%{http_code}"` throws the body away and prints only the status code.
+
+The store is the running system's own. On Windows it is Credential Manager, where `curl` reads the generic credential whose target name is the one given.
+
+On macOS it is the keychain's generic password whose service is the name, and on Linux the Secret Service item, read through libsecret, whose `service` attribute is the name (<<curl-adr-1144>>). This recipe's cases read Credential Manager and run on Windows only.
+
+`cmdkey /generic:<name> /user:<user> /pass:<password>` saves a generic credential, and `cmdkey /delete:<name>` removes it (<<ms-cmdkey>>).
+
+The script passes the password on `cmdkey`{apos}s command line, which puts it in the process list for the moment `cmdkey` runs; that is acceptable for a throwaway test password. For a real one, run `cmdkey /generic:<name> /user:<user> /pass` once by hand: with no value after `/pass`, `cmdkey` asks for the password (<<ms-cmdkey>>).
+
+The password `curl` sends is the saved one. A credential saved with the wrong password is answered `401`, and `curl` exits `0`, as for any response it received. The saved credential also replaces what `-u` gives, before or after `--user-from-keychain` on the line, so a stray `-u` on the same line cannot override it.
+
+A name with nothing saved under it fails with exit `67`, login denied, and a message naming the name and the store. `curl` fails before it connects: the case aims at port 1, where nothing listens, and still gets `67`, not the `7` of a failed connection.
+
+`--digest` logs in with Hypertext Transfer Protocol (HTTP) Digest (<<rfc7616>>), which sends a hash of the password, never the password. Without it `curl` uses Basic, which sends the password in clear, and `surl` refuses Basic over plain HTTP with `403 Forbidden` whatever the password, saved or typed (<<http-refuse-a-password-in-clear>>).
+
+`--user-from-keychain` is a Curl extension, not an option of upstream curl (<<curl-adr-1144>>). With `CURL_EXTENSIONS=0` it is an unknown option, and `curl` stops with exit `2`.
+
+This is the wrong recipe when the server takes a token, not a user name and password: <<http-accept-a-bearer-token>> sends a fixed one, and <<oauth2-get-a-token-and-call-an-api>> fetches one first. It is also the wrong one on a machine with no credential store it can count on, such as a build runner; that is why these cases run on Windows only.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<http-keep-passwords-out-of-the-process-list>> for keeping the server's passwords off its command line.
+* <<http-refuse-a-password-in-clear>> for why `surl` refuses Basic over plain HTTP.
+* <<http-log-in-with-digest>> for HTTP Digest on its own.
+* <<http-accept-a-bearer-token>> and <<oauth2-get-a-token-and-call-an-api>> for a server that takes a token instead.
+* <<curl-adr-1144>>, <<ms-cmdkey>>, <<rfc7616>>.

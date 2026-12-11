@@ -1,0 +1,66 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[otel-trace-transfers-with-opentelemetry]]
+=== Tracing Transfers with OpenTelemetry
+
+==== Problem
+
+Your services are traced with OpenTelemetry, and you want `curl`{apos}s requests to carry a `traceparent` and send their spans to an OpenTelemetry Protocol (OTLP) collector over Hypertext Transfer Protocol (HTTP) with `--otel-endpoint`.
+
+==== Solution
+
+Give `curl` `--otel-endpoint` and the collector's traces Uniform Resource Locator (URL); it fetches as usual, sends a `traceparent` with the request, and posts the transfer's span to the collector afterwards:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+OpenTelemetry follows one piece of work across services as a trace, made of spans. Each service passes the trace on in a `traceparent` request header, defined by the World Wide Web Consortium (W3C) Trace Context recommendation (<<w3c-trace-context>>), and sends its spans to a collector in OTLP (<<otlp-spec>>).
+
+`--otel-endpoint` is the whole switch. Its value is the collector's traces URL, used as given, so a local collector on OTLP's default port is `http://localhost:4318/v1/traces` (<<otlp-spec>>). Without the option `curl` sends no `traceparent`, as `-v`, which writes the request `curl` sends to standard error, shows.
+
+`surl` has no OpenTelemetry collector. The second `surl` here stands in for one: started with `-v` and `--log-file collector.log`, it logs every request it gets, the span `curl` posts included, and refuses it, as it refuses any anonymous `POST`, with 401 Unauthorized.
+
+The first `surl` serves the files under `site` with `--directory site` and logs its requests to `server.log` the same way, so the cases can read both logs back with a `file://` URL.
+
+The request `surl` serves carries `traceparent: 00-` and then three fields: a trace-id of 32 hexadecimal digits, a parent-id of 16, and the flags `01`, which mean sampled. `curl` makes new ids for each transfer and marks it sampled.
+
+After the transfer `curl` sends one `POST` to the endpoint, with `Content-Type: application/json`. The body is OTLP's JavaScript Object Notation (JSON) encoding: a resource whose `service.name` is `curl`, one span with a hexadecimal trace-id and span-id, named for the method, `GET`, of kind 3, client, with its start and end in nanoseconds.
+
+The span's attributes are the method, the full URL, the server's address and port, and the status code, 200. A span with no `status` is unset, which is OpenTelemetry's way of saying nothing went wrong.
+
+The collector's answer does not change the transfer. Here `surl` answers 401, and `curl` writes `Warning: OTLP export to ... failed: the collector answered HTTP/1.1 401 Unauthorized` to standard error, still exits 0 and still prints the file.
+
+What `curl` does with a collector that accepts the span this recipe cannot show, since `surl` has no way to answer the `POST` with 200.
+
+`-s` drops the warning. `--log-file curl.log` keeps it, as a `warning` line from the `otel` component that names the endpoint and the answer. When no collector listens at all, the warning says `could not connect` and the exit code is still the transfer's.
+
+To join a trace that is already running, give `curl` a `traceparent` with `-H`. `curl` sends it unchanged.
+
+Its span takes the given trace-id, and the given parent-id as its own span-id, so the span the collector gets is the one the server sees as its parent. `curl` makes no new span-id here, so pass a parent-id meant for `curl`{apos}s span, not the one your own service was called with.
+
+A `traceparent` that is not valid, here `nonsense`, is still sent as given, and the span gets ids of its own.
+
+Each transfer is a trace of its own: one command with two URLs, each body thrown away with its own `-o` and the null device, exports two spans with different trace-ids.
+
+A 404 is exit 0 without `-f`, and its span records status code 404, `error.type` 404 and status code 2, error. With `-f` the same 404 is exit 22, and the span's `error.type` is `curl`{apos}s name for the failure, `HttpReturnedError`, with its error message in the status.
+
+When nothing listens at the URL, `curl` exits 7, could not connect, and still sends a span: no status code, `error.type` `CouldntConnect`, status error. A failed transfer is in the trace too, which is the point of tracing it.
+
+The endpoint must be an `http` or `https` URL. Anything else is refused before any transfer, exit 2.
+
+The span holds the full URL, so the query goes to the collector. Keep secrets out of URLs you trace, as you would keep them out of any log.
+
+`--otel-endpoint` sends `curl`{apos}s side to a tracing system as it happens. To keep the whole exchange in a file instead, with headers, bodies and timings, use <<har-record-transfers-to-a-har-file>>; to see a request as the server got it, `surl`{apos}s log, as in <<http-log-every-exchange>>.
+
+`curl` with `--extended-help` lists `otel` among the features with no URL scheme, with its one option (<<curl-manual>> for the options that are upstream `curl`{apos}s, <<surl-readme>> for `surl`{apos}s).
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<har-record-transfers-to-a-har-file>> for recording the transfers to a file.
+* <<http-log-every-exchange>> for `surl`{apos}s log of what it was sent.
+* <<w3c-trace-context>>, <<otlp-spec>>, <<surl-readme>>, <<curl-manual>>.
