@@ -158,3 +158,36 @@ The author asked (2026-12-11) for these three because batch-18's recipes had to 
 - **23, OTLP receiver:** curl's `--otel-endpoint` exports each transfer's client span as OTLP/HTTP JSON. Today the recipe's collector is a surl that logs the `POST` and refuses it with `401`, so it can show only that a span left curl; with a receiver it can show what the span says (trace id, the `traceparent` sent, timings).
 - **24, OpenID Connect provider:** item 16 asks for the client credentials grant alone. The provider would serve every flow curl's `--oauth2-*` options use (client credentials, device, PKCE), plus the discovery document and keys that DPoP and ID-token checks need.
 - **25, writable WebDAV:** item 14 asks for `PROPFIND` only, which is enough for `--webdav-list` and `--webdav-sync`. Writes and locks would let a recipe show a sync both ways, and they are what CalDAV and CardDAV are built on.
+
+## Filed
+
+2026-12-11, by the Surl session: all 25 items as BL-2608 to BL-2783 (176 tasks, Surl commit 1814ecb1f on factory/phase-1), in this order of work. Each chain ends with the feature in surl, as a `SurlServerOptions` member in Surl.Api, and in surl-mcp's `start_server`.
+
+| Item | Surl tasks |
+|---|---|
+| 20, the Windows CA-store chain crash (High) | BL-2608 |
+| 2, a canned answer to a POST (High) | BL-2609 to BL-2615 |
+| 3, extra response header fields (High) | BL-2616 to BL-2621 |
+| An umbrella decision on serving what only the Curl port's client options ask for (Surl ADR-0210) | BL-2622 |
+| 24 and 16, OpenID Connect provider, client credentials token endpoint first | BL-2623 to BL-2640 |
+| 23, OTLP/HTTP receiver | BL-2641 to BL-2649 |
+| 25 and 14, WebDAV, read-only `PROPFIND` first | BL-2650 to BL-2662 |
+| 1, SSH `direct-tcpip` opt-in | BL-2663 to BL-2667 |
+| 4, compression dictionaries | BL-2668 to BL-2674 |
+| 5, OHTTP relay and gateway | BL-2675 to BL-2683 |
+| 6, MASQUE | BL-2684 to BL-2691 |
+| 8, named pipe | BL-2692 to BL-2696 |
+| 9, Hyper-V socket and vsock | BL-2697 to BL-2702 |
+| 10, WireGuard peer | BL-2703 to BL-2714 |
+| 12, Server-Sent Events | BL-2715 to BL-2722 |
+| 13, resumable uploads | BL-2723 to BL-2729 |
+| 15, ODoH | BL-2730 to BL-2737 |
+| 17, DPoP | BL-2738 to BL-2744 |
+| 18, Privacy Pass | BL-2745 to BL-2753 |
+| 19, TLSA by name | BL-2754 to BL-2756 |
+| 11, gRPC-Web | BL-2757 to BL-2762 |
+| 21, WebSocket subprotocols | BL-2763 to BL-2771 |
+| 22, client hints | BL-2772 to BL-2777 |
+| 7, WebSocket over HTTP/2 and HTTP/3 extended CONNECT | BL-2778 to BL-2783 |
+
+The client options these servers answer (`--sse`, `--dpop`, `--wireguard`, `--webdav-list` and others) are not in upstream curl 8.21.0, so Surl judges each server by its RFC, not by the Curl port's output (Surl ADR-0003, ADR-0083). The Surl session will message the tag and commit of each release that carries any of these; the book re-pins on it.
