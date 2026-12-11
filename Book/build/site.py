@@ -236,6 +236,10 @@ def write_book_pages(values, index, titles):
         # Not "keys": that name holds every recipe's key, which the recipe pages below need for their links.
         in_protocol = [r["key"] for r in index if set(r.get("protocols") or []) & set(p["schemes"])]
         schemes = ", ".join(f"<code>{html.escape(s)}</code>" for s in p["schemes"])
+        if "options" in p:
+            # A curl feature with no URL scheme (ADR-0023): its name, then its options.
+            options = ", ".join(f"<code>{html.escape(o)}</code>" for o in p["options"]) or "no options of its own"
+            schemes = f"Curl feature {schemes}, with no URL scheme; {options}"
         body.append(f'<details class="fold chapter" id="protocol-{html.escape(p["schemes"][0].replace("+", "-"))}">'
                     f'<summary><h3>{n}. {html.escape(p["name"])}</h3><span class="count">{len(in_protocol)}</span></summary>'
                     f'<p>{html.escape(p["summary"])}</p><p>{schemes}. Standard: {html.escape(p["standard"])}.</p><ol>')

@@ -350,6 +350,14 @@ def run(cmd):
         print(r.stderr.strip(), file=sys.stderr)
 
 
+def feature_options(protocol):
+    """The options of a curl feature with no URL scheme (ADR-0023), as protocols.yml lists them."""
+    options = protocol.get("options") or []
+    if not options:
+        return "no options of its own"
+    return ("option " if len(options) == 1 else "options ") + ", ".join(f"`{o}`" for o in options)
+
+
 def protocols_appendix(by_proto):
     """The Protocols: every protocol the recipes use, numbered, with its URL schemes, the standard
     that defines it, a summary, its sources and how many recipes use it (references/protocols.yml)."""
@@ -363,15 +371,17 @@ def protocols_appendix(by_proto):
         sections.append(
             f"\n[[{p['id']}]]\n=== {p['number']}. {p['name']}\n\n"
             f"{p['summary']}\n\n"
-            f"URL schemes:: {', '.join(f'`{s}`' for s in p['schemes'])}\n"
-            f"Standard:: {p['standard']}\n"
+            + (f"Curl feature:: `{p['schemes'][0]}`, with no URL scheme; {feature_options(p)}\n" if "options" in p
+               else f"URL schemes:: {', '.join(f'`{s}`' for s in p['schemes'])}\n")
+            + f"Standard:: {p['standard']}\n"
             f"Sources:: {', '.join(f'<<{c}>>' for c in p['cites'])}\n\n"
             f".The {len(p['recipes'])} recipe{'s' if len(p['recipes']) != 1 else ''} that use it\n"
             + "".join(f"* <<{k}>>\n" for k in p["recipes"]))
     return ("[appendix]\n== The Protocols\n\n"
             f"The {len(data)} protocols the recipes use, with the URL schemes `surl` and `curl` give each, the standard that "
-            "defines it, and its sources in the bibliography. Each has a section of its own below, with the recipes that "
-            "use any of its schemes.\n\n"
+            "defines it, and its sources in the bibliography. A curl feature with no URL scheme of its own, such as "
+            "`graphql`, is listed by its name and options (ADR-0023). Each has a section of its own below, with the "
+            "recipes that use it.\n\n"
             "[cols=\"1,4,4,6,3,1\",options=\"header\"]\n|===\n| No. | Protocol | Standard | Summary | Sources | Recipes\n"
             + "\n".join(rows) + "\n|===\n"
             # Each section carries the protocol's own number, as the table does, so AsciiDoc's

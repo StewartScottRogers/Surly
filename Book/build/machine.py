@@ -467,8 +467,11 @@ def write_machine_files(out, values, index, titles, bodies, protocols, part_numb
             continue
         slug = p["schemes"][0].replace("+", "-")
         schemes = ", ".join(f"`{s}`" for s in p["schemes"])
+        # A curl feature with no URL scheme (ADR-0023) lists its options instead.
+        where = (f"Curl feature, no URL scheme: {schemes}; options: {', '.join(f'`{o}`' for o in p['options']) or 'none'}"
+                 if "options" in p else f"URL schemes: {schemes}")
         lines = [f"# {p['name']}", f"> {' '.join(p['summary'].split())}",
-                 f"URL schemes: {schemes}. Standard: {p['standard']}."]
+                 f"{where}. Standard: {p['standard']}."]
         if len(in_protocol) <= PROTOCOL_LIST_MAX:
             lines += [f"{plural(len(in_protocol), 'recipe')} use it. Each link is the recipe as Markdown.",
                       "## Recipes", "\n".join(recipe_line(r, urls) for r in in_protocol)]

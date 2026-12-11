@@ -99,3 +99,59 @@ Every off-site source the recipes lean on, under a stable key. A recipe cites th
 * [[[rfc7677]]] Hansen, T. _SCRAM-SHA-256 and SCRAM-SHA-256-PLUS Simple Authentication and Security Layer (SASL) Mechanisms_, RFC 7677, November 2015. https://www.rfc-editor.org/rfc/rfc7677
 * [[[rfc7541]]] Peon, R., Ruellan, H. _HPACK: Header Compression for HTTP/2_, RFC 7541, May 2015. https://www.rfc-editor.org/rfc/rfc7541
 * [[[mstest-documentation]]] _Write tests with MSTest_, Microsoft: the `[TestClass]`, `[TestMethod]`, `[ClassInitialize]`, `[ClassCleanup]`, `[TestInitialize]` and `[TestCleanup]` attributes, and the `TestContext`. https://learn.microsoft.com/en-us/dotnet/core/testing/unit-testing-mstest-writing-tests
+* [[[rfc4033]]] Arends, R., Austein, R., Larson, M., Massey, D., Rose, S. _DNS Security Introduction and Requirements_, RFC 4033, March 2005. https://www.rfc-editor.org/rfc/rfc4033
+* [[[rfc4254]]] Ylonen, T., Lonvick, C. _The Secure Shell (SSH) Connection Protocol_, RFC 4254, January 2006. https://www.rfc-editor.org/rfc/rfc4254
+* [[[rfc4918]]] Dusseault, L. _HTTP Extensions for Web Distributed Authoring and Versioning (WebDAV)_, RFC 4918, June 2007. https://www.rfc-editor.org/rfc/rfc4918
+* [[[rfc6698]]] Hoffman, P., Schlyter, J. _The DNS-Based Authentication of Named Entities (DANE) Transport Layer Security (TLS) Protocol: TLSA_, RFC 6698, August 2012. https://www.rfc-editor.org/rfc/rfc6698
+* [[[rfc6749]]] Hardt, D. _The OAuth 2.0 Authorization Framework_, RFC 6749, October 2012. https://www.rfc-editor.org/rfc/rfc6749
+* [[[rfc6962]]] Laurie, B., Langley, A., Kasper, E. _Certificate Transparency_, RFC 6962, June 2013. https://www.rfc-editor.org/rfc/rfc6962
+* [[[rfc7636]]] Sakimura, N., Bradley, J., Agarwal, N. _Proof Key for Code Exchange by OAuth Public Clients_, RFC 7636, September 2015. https://www.rfc-editor.org/rfc/rfc7636
+* [[[rfc7671]]] Dukhovni, V., Hardaker, W. _The DNS-Based Authentication of Named Entities (DANE) Protocol: Updates and Operational Guidance_, RFC 7671, October 2015. https://www.rfc-editor.org/rfc/rfc7671
+* [[[rfc8441]]] McManus, P. _Bootstrapping WebSockets with HTTP/2_, RFC 8441, September 2018. https://www.rfc-editor.org/rfc/rfc8441
+* [[[rfc8628]]] Denniss, W., Bradley, J., Jones, M., Tschofenig, H. _OAuth 2.0 Device Authorization Grant_, RFC 8628, August 2019. https://www.rfc-editor.org/rfc/rfc8628
+* [[[rfc8942]]] Grigorik, I., Weiss, Y. _HTTP Client Hints_, RFC 8942, February 2021. https://www.rfc-editor.org/rfc/rfc8942
+* [[[rfc9111]]] Fielding, R., Nottingham, M., Reschke, J. _HTTP Caching_, RFC 9111, June 2022. https://www.rfc-editor.org/rfc/rfc9111
+* [[[rfc9162]]] Laurie, B., Messeri, E., Stradling, R. _Certificate Transparency Version 2.0_, RFC 9162, December 2021. https://www.rfc-editor.org/rfc/rfc9162
+* [[[rfc9220]]] Hamilton, R. _Bootstrapping WebSockets with HTTP/3_, RFC 9220, June 2022. https://www.rfc-editor.org/rfc/rfc9220
+* [[[rfc9230]]] Kinnear, E., McManus, P., Pauly, T., Verma, T., Wood, C. A. _Oblivious DNS over HTTPS_, RFC 9230, June 2022. https://www.rfc-editor.org/rfc/rfc9230
+* [[[rfc9250]]] Huitema, C., Dickinson, S., Mankin, A. _DNS over Dedicated QUIC Connections_, RFC 9250, May 2022. https://www.rfc-editor.org/rfc/rfc9250
+* [[[rfc9298]]] Schinazi, D. _Proxying UDP in HTTP_, RFC 9298, August 2022. https://www.rfc-editor.org/rfc/rfc9298
+* [[[rfc9449]]] Fett, D., Campbell, B., Bradley, J., Lodderstedt, T., Jones, M., Waite, D. _OAuth 2.0 Demonstrating Proof of Possession (DPoP)_, RFC 9449, September 2023. https://www.rfc-editor.org/rfc/rfc9449
+* [[[rfc9458]]] Thomson, M., Wood, C. A. _Oblivious HTTP_, RFC 9458, January 2024. https://www.rfc-editor.org/rfc/rfc9458
+* [[[rfc9484]]] Pauly, T., Schinazi, D., Chernyakhovsky, A., Kühlewind, M., Westerlund, M. _Proxying IP in HTTP_, RFC 9484, October 2023. https://www.rfc-editor.org/rfc/rfc9484
+* [[[rfc9530]]] Polli, R., Pardue, L. _Digest Fields_, RFC 9530, February 2024. https://www.rfc-editor.org/rfc/rfc9530
+* [[[rfc9540]]] Pauly, T., Reddy.K, T. _Discovery of Oblivious Services via Service Binding Records_, RFC 9540, February 2024. https://www.rfc-editor.org/rfc/rfc9540
+* [[[rfc9576]]] Davidson, A., Iyengar, J., Wood, C. A. _The Privacy Pass Architecture_, RFC 9576, June 2024. https://www.rfc-editor.org/rfc/rfc9576
+* [[[rfc9577]]] Pauly, T., Valdez, S., Wood, C. A. _The Privacy Pass HTTP Authentication Scheme_, RFC 9577, June 2024. https://www.rfc-editor.org/rfc/rfc9577
+* [[[rfc9578]]] Celi, S., Davidson, A., Valdez, S., Wood, C. A. _Privacy Pass Issuance Protocols_, RFC 9578, June 2024. https://www.rfc-editor.org/rfc/rfc9578
+* [[[rfc9651]]] Nottingham, M., Kamp, P-H. _Structured Field Values for HTTP_, RFC 9651, September 2024. https://www.rfc-editor.org/rfc/rfc9651
+* [[[rfc9842]]] Meenan, P., Weiss, Y. _Compression Dictionary Transport_, RFC 9842, September 2025. https://www.rfc-editor.org/rfc/rfc9842
+* [[[rfc9881]]] Massimo, J., Kampanakis, P., Turner, S., Westerbaan, B. E. _Internet X.509 Public Key Infrastructure -- Algorithm Identifiers for the Module-Lattice-Based Digital Signature Algorithm (ML-DSA)_, RFC 9881, October 2025. https://www.rfc-editor.org/rfc/rfc9881
+* [[[ms-named-pipes]]] _Named Pipes_, Microsoft: Win32 interprocess communication. https://learn.microsoft.com/en-us/windows/win32/ipc/named-pipes
+* [[[vsock-man]]] _vsock(7)_, Linux manual page: the VM socket address family. https://man7.org/linux/man-pages/man7/vsock.7.html
+* [[[hyperv-sockets]]] _Make your own integration services_, Microsoft: Hyper-V sockets. https://learn.microsoft.com/en-us/virtualization/hyper-v-on-windows/user-guide/make-integration-service
+* [[[wireguard-paper]]] Donenfeld, J. A. _WireGuard: Next Generation Kernel Network Tunnel_, NDSS 2017. https://www.wireguard.com/papers/wireguard.pdf
+* [[[graphql-spec]]] _GraphQL_, October 2021 edition, the GraphQL Foundation. https://spec.graphql.org/October2021/
+* [[[jsonrpc2]]] _JSON-RPC 2.0 Specification_, the JSON-RPC Working Group. https://www.jsonrpc.org/specification
+* [[[openapi-spec]]] _OpenAPI Specification_, the OpenAPI Initiative. https://spec.openapis.org/oas/latest.html
+* [[[wamp-spec]]] _The Web Application Messaging Protocol_, the WAMP project. https://wamp-proto.org/spec.html
+* [[[graphql-ws-protocol]]] _GraphQL over WebSocket Protocol_ (graphql-transport-ws), the graphql-ws project. https://github.com/enisdenjo/graphql-ws/blob/master/PROTOCOL.md
+* [[[connect-protocol]]] _Connect Protocol Reference_, the Connect project. https://connectrpc.com/docs/protocol/
+* [[[grpc-web-protocol]]] _gRPC Web_ (PROTOCOL-WEB.md), the gRPC project. https://github.com/grpc/grpc/blob/master/doc/PROTOCOL-WEB.md
+* [[[whatwg-sse]]] _HTML Living Standard_, section 9.2, _Server-sent events_, WHATWG. https://html.spec.whatwg.org/multipage/server-sent-events.html
+* [[[vs-http-files]]] _Use .http files in Visual Studio_, Microsoft. https://learn.microsoft.com/en-us/aspnet/core/test/http-files
+* [[[vscode-restclient]]] _REST Client_ for Visual Studio Code, Huachao Mao. https://github.com/Huachao/vscode-restclient
+* [[[tus-protocol]]] _tus resumable upload protocol_, version 1.0, the tus project. https://tus.io/protocols/resumable-upload
+* [[[resumable-upload-draft]]] _Resumable Uploads for HTTP_, Internet-Draft draft-ietf-httpbis-resumable-upload, IETF HTTP working group. https://datatracker.ietf.org/doc/draft-ietf-httpbis-resumable-upload/
+* [[[zsync-paper]]] Phipps, C. _zsync: Optimised rsync over HTTP_, technical paper. http://zsync.moria.org.uk/paper/
+* [[[fips180-4]]] National Institute of Standards and Technology. _Secure Hash Standard (SHS)_, FIPS PUB 180-4, August 2015. https://doi.org/10.6028/NIST.FIPS.180-4
+* [[[fips204]]] National Institute of Standards and Technology. _Module-Lattice-Based Digital Signature Standard_, FIPS 204, August 2024. https://doi.org/10.6028/NIST.FIPS.204
+* [[[sigstore-bundle]]] _Sigstore bundle format_, the Sigstore project. https://docs.sigstore.dev/about/bundle/
+* [[[ratelimit-headers-draft]]] _RateLimit header fields for HTTP_, Internet-Draft draft-ietf-httpapi-ratelimit-headers, IETF HTTPAPI working group. https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/
+* [[[ua-client-hints]]] _User-Agent Client Hints_, WICG Draft Community Group Report. https://wicg.github.io/ua-client-hints/
+* [[[har-spec]]] _HTTP Archive (HAR) format_, W3C Web Performance Working Group draft. https://w3c.github.io/web-performance/specs/HAR/Overview.html
+* [[[otlp-spec]]] _OpenTelemetry Protocol Specification_, OpenTelemetry. https://opentelemetry.io/docs/specs/otlp/
+* [[[w3c-trace-context]]] _Trace Context_, W3C Recommendation. https://www.w3.org/TR/trace-context/
+* [[[gitremote-helpers]]] _gitremote-helpers_, Git documentation: helper programs for remote transports. https://git-scm.com/docs/gitremote-helpers
+* [[[curl-adr-1135]]] _ADR-1135: Record and replay store exchanges in Curl exchange record format 1_, Curl v0.4.0-preview.17. https://github.com/StewartScottRogers/Curl/blob/v0.4.0-preview.17/Documentation/Planning/Decisions/ADR-1135-record-and-replay-store-exchanges-in-curl-exchange-record-format-1.md
+* [[[curl-adr-1144]]] _ADR-1144: --user-from-keychain reads the platform's credential store_, Curl v0.4.0-preview.17. https://github.com/StewartScottRogers/Curl/blob/v0.4.0-preview.17/Documentation/Planning/Decisions/ADR-1144-user-from-keychain-reads-the-platform-credential-store.md

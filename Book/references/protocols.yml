@@ -205,3 +205,267 @@ protocols:
     standard: RFC 862
     summary: A server that sends back whatever it is sent; the recipes use it as the simplest protocol of one's own.
     cites: [rfc862]
+  - name: Windows named pipes
+    schemes: [npipe]
+    options: ['--npipe']
+    standard: Windows named pipes (Win32 interprocess communication)
+    summary: 'Runs every transfer over a Windows named pipe instead of a TCP connection, the Windows counterpart of a Unix domain socket.'
+    cites: [ms-named-pipes]
+  - name: Virtual machine sockets (vsock and Hyper-V sockets)
+    schemes: [vm-socket]
+    options: ['--vm-socket']
+    standard: Linux vsock(7) (AF_VSOCK); Hyper-V sockets (AF_HYPERV)
+    summary: 'Runs every transfer over a socket between a virtual machine and its host, addressed by context id and port (vsock) or by VM and service GUID (Hyper-V), with no network configured.'
+    cites: [vsock-man, hyperv-sockets]
+  - name: SSH jump hosts
+    schemes: [ssh-jump]
+    options: ['--ssh-jump']
+    standard: 'RFC 4254 section 7.2 (direct-tcpip channels), over SSH (RFC 4251)'
+    summary: 'Reaches every server through an SSH jump host: SFTP and SCP run their own session over the jump host''s direct-tcpip channel, and every other scheme is tunnelled through it.'
+    cites: [rfc4254, rfc4251]
+  - name: WireGuard tunnels
+    schemes: [wireguard]
+    options: ['--wireguard']
+    standard: 'WireGuard (Donenfeld, NDSS 2017); the wg-quick configuration file'
+    summary: 'Runs every transfer through a user-space WireGuard tunnel and TCP/IP stack set up from a wg-quick configuration file, with no system interface and no administrator rights.'
+    cites: [wireguard-paper]
+  - name: MASQUE proxying (CONNECT-UDP and CONNECT-IP)
+    schemes: [masque]
+    options: ['--masque']
+    standard: RFC 9298 (CONNECT-UDP); RFC 9484 (CONNECT-IP)
+    summary: 'Proxies UDP or IP through an HTTP proxy, so QUIC and HTTP/3 can run through it; with CONNECT-UDP the proxy, not the local resolver, looks up the target''s name.'
+    cites: [rfc9298, rfc9484]
+  - name: Oblivious HTTP
+    schemes: [ohttp-relay]
+    options: ['--ohttp-relay', '--ohttp-keys']
+    standard: 'RFC 9458; RFC 9540 (discovering the gateway''s keys)'
+    summary: 'Sends HTTP requests encapsulated to a gateway''s key and passed through a relay, so the relay sees who is asking but not what, and the gateway sees what but not who.'
+    cites: [rfc9458, rfc9540]
+  - name: QUIC connection migration
+    schemes: [quic-migrate]
+    options: ['--quic-migrate', '--no-quic-migrate']
+    standard: RFC 9000 section 9 (connection migration)
+    summary: 'Moves a QUIC transfer to a new local address when its network path is lost after the handshake, instead of failing it.'
+    cites: [rfc9000]
+  - name: WebSocket over HTTP/2 and HTTP/3
+    schemes: [ws-extended-connect]
+    options: ['--ws-extended-connect']
+    standard: RFC 8441 (HTTP/2); RFC 9220 (HTTP/3)
+    summary: 'Opens a WebSocket with extended CONNECT over HTTP/2 or HTTP/3, instead of the HTTP/1.1 upgrade.'
+    cites: [rfc8441, rfc9220, rfc6455]
+  - name: User-Agent Client Hints
+    schemes: [client-hints]
+    options: ['--client-hints', '--no-client-hints']
+    standard: RFC 8942; WICG User-Agent Client Hints
+    summary: 'Sends the browser''s low-entropy User-Agent Client Hints (Sec-CH-UA, Sec-CH-UA-Mobile, Sec-CH-UA-Platform) to https and loopback URLs.'
+    cites: [rfc8942, ua-client-hints]
+  - name: Compression dictionary transport
+    schemes: [compression-dictionary]
+    options: ['--compression-dictionary']
+    standard: RFC 9842
+    summary: 'Stores a dictionary a server offers with Use-As-Dictionary and uses it to receive later responses compressed against it, as dcb (Brotli) or dcz (Zstandard).'
+    cites: [rfc9842]
+  - name: Structured Field Values
+    schemes: [structured-fields]
+    options: ['--structured-fields', '--no-structured-fields']
+    standard: RFC 9651
+    summary: 'Parses the response''s known Structured Fields, such as Cache-Status, Priority and Content-Digest, and shows each typed in verbose output and in -w variables.'
+    cites: [rfc9651]
+  - name: GraphQL
+    schemes: [graphql]
+    options: ['--graphql', '--graphql-variables', '--graphql-operation', '--graphql-introspect']
+    standard: 'GraphQL specification, October 2021 edition'
+    summary: 'Sends GraphQL queries over HTTP, with variables, operation names and introspection, and lists the errors a response reports.'
+    cites: [graphql-spec]
+  - name: JSON-RPC 2.0
+    schemes: [jsonrpc]
+    options: ['--jsonrpc']
+    standard: JSON-RPC 2.0 Specification
+    summary: 'Sends JSON-RPC 2.0 calls over HTTP, one at a time or as a batch, with ids, and pairs each reply with its call.'
+    cites: [jsonrpc2]
+  - name: OpenAPI
+    schemes: [openapi]
+    options: ['--openapi', '--operation', '--openapi-server']
+    standard: 'OpenAPI Specification, version 3'
+    summary: 'Builds a request from an OpenAPI 3 description and an operation id: the method, server URL, path, query, header and cookie parameters, and a JSON, form or multipart body.'
+    cites: [openapi-spec]
+  - name: 'WebSocket subprotocols (STOMP, WAMP, graphql-transport-ws)'
+    schemes: [ws-subprotocol]
+    options: ['--ws-subprotocol']
+    standard: 'RFC 6455 subprotocols: STOMP 1.2, WAMP, graphql-transport-ws'
+    summary: 'Speaks a named subprotocol over WebSocket: names it in the handshake and sends its opening messages, one text frame each.'
+    cites: [rfc6455, stomp12, wamp-spec, graphql-ws-protocol]
+  - name: Connect RPC
+    schemes: [connect-rpc]
+    options: ['--connect-rpc']
+    standard: Connect Protocol Reference
+    summary: Sends a Connect protocol unary or streaming call with JSON messages over HTTP and writes the reply messages one per line.
+    cites: [connect-protocol]
+  - name: gRPC-Web
+    schemes: [grpc-web]
+    options: ['--grpc-web', '--no-grpc-web']
+    standard: gRPC-Web protocol (PROTOCOL-WEB.md)
+    summary: 'Calls gRPC-Web services over HTTP/1.1 or HTTP/2, framing the request message and checking the reply''s grpc-status.'
+    cites: [grpc-web-protocol, grpc-http2]
+  - name: Server-Sent Events
+    schemes: [sse]
+    options: ['--sse', '--no-sse']
+    standard: 'WHATWG HTML Living Standard, Server-sent events'
+    summary: 'Reads a Server-Sent Events stream, writing each event and reconnecting with Last-Event-ID after the stream''s retry time.'
+    cites: [whatwg-sse]
+  - name: REST Client .http files
+    schemes: [http-file]
+    options: ['--http-file', '--http-env']
+    standard: 'No published standard: the .http file format of Visual Studio and the VS Code REST Client'
+    summary: 'Runs the requests in a .http file, with file variables, {{$processEnv}} and named environments from http-client.env.json.'
+    cites: [vs-http-files, vscode-restclient]
+  - name: Interactive WebSocket sessions
+    schemes: [ws-repl]
+    options: ['--ws-repl', '--no-ws-repl']
+    standard: RFC 6455
+    summary: 'Holds an interactive WebSocket session: sends each typed line as text, binary or a ping, shows each reply, and answers pings and closes.'
+    cites: [rfc6455]
+  - name: Segmented downloads
+    schemes: [segments]
+    options: ['--segments']
+    standard: RFC 9110 section 14 (range requests)
+    summary: Downloads one HTTP resource as several byte ranges fetched in parallel and joins them in order.
+    cites: [rfc9110]
+  - name: zsync
+    schemes: [zsync]
+    options: ['--zsync', '--zsync-seed']
+    standard: zsync 0.6 control file format
+    summary: 'Fetches only the changed blocks of a file over HTTP ranges, taking the rest from a local copy, guided by a .zsync control file.'
+    cites: [zsync-paper, rfc9110]
+  - name: Resumable uploads (tus and the IETF draft)
+    schemes: [resumable-upload]
+    options: ['--resumable-upload', '--no-resumable-upload']
+    standard: tus 1.0; Internet-Draft draft-ietf-httpbis-resumable-upload
+    summary: 'Uploads a body resumably, by tus 1.0 when the server offers it and otherwise by the IETF draft, resuming from the server''s offset after a broken connection.'
+    cites: [tus-protocol, resumable-upload-draft]
+  - name: WebDAV listing and sync
+    schemes: [webdav-tools]
+    options: ['--webdav-list', '--no-webdav-list', '--webdav-sync']
+    standard: RFC 4918
+    summary: 'Lists a WebDAV collection from a PROPFIND, and syncs a collection tree into a local folder.'
+    cites: [rfc4918]
+  - name: HTTP disk cache
+    schemes: [cache-dir]
+    options: ['--cache-dir']
+    standard: RFC 9111
+    summary: 'Caches HTTP GET responses on disk, reusing fresh ones and revalidating stale ones with ETag and Last-Modified.'
+    cites: [rfc9111]
+  - name: RateLimit pacing
+    schemes: [ratelimit-pace]
+    options: ['--ratelimit-pace', '--no-ratelimit-pace']
+    standard: Internet-Draft draft-ietf-httpapi-ratelimit-headers-11
+    summary: 'Reads the RateLimit and RateLimit-Policy response fields and waits, before retries and later or parallel transfers to the same origin, until a used-up quota resets.'
+    cites: [ratelimit-headers-draft]
+  - name: Download checksums
+    schemes: [checksum]
+    options: ['--checksum']
+    standard: FIPS 180-4 (SHA-1 and SHA-2)
+    summary: Verifies a download against an expected SHA-1 or SHA-2 digest and fails the transfer when it differs.
+    cites: [fips180-4]
+  - name: Sigstore verification
+    schemes: [sigstore]
+    options: ['--sigstore-bundle', '--sigstore-identity', '--sigstore-issuer', '--sigstore-root']
+    standard: Sigstore bundle format
+    summary: 'Verifies a download against a Sigstore bundle, its digest, signature, Fulcio certificate chain and signer identity, before writing it.'
+    cites: [sigstore-bundle]
+  - name: Digest fields
+    schemes: [content-digest]
+    options: ['--content-digest', '--no-content-digest']
+    standard: RFC 9530
+    summary: 'Sends SHA-256 Content-Digest and Repr-Digest fields with uploaded data and checks the server''s digest fields against the response body.'
+    cites: [rfc9530]
+  - name: Encrypted DNS (DNS over TLS and DNS over QUIC)
+    schemes: [encrypted-dns]
+    options: ['--dns-over-tls', '--dns-over-quic']
+    standard: RFC 7858 (DNS over TLS); RFC 9250 (DNS over QUIC)
+    summary: 'Looks up every transfer''s host names on a DNS-over-TLS or DNS-over-QUIC server instead of the system resolver.'
+    cites: [rfc7858, rfc9250]
+  - name: Oblivious DNS over HTTPS
+    schemes: [oblivious-doh]
+    options: ['--odoh-proxy', '--odoh-target']
+    standard: RFC 9230
+    summary: 'Looks up every transfer''s host names over Oblivious DoH: each query is encrypted to a target and relayed by a proxy, so neither sees both who asked and what.'
+    cites: [rfc9230]
+  - name: OAuth 2.0 token flows
+    schemes: [oauth2]
+    options: ['--oauth2-client-credentials', '--oauth2-device', '--oauth2-pkce', '--oauth2-client-id', '--oauth2-client-secret', '--oauth2-scope', '--oauth2-device-url', '--oauth2-authorize-url', '--oauth2-redirect-port', '--oauth2-token-cache']
+    standard: RFC 6749; RFC 8628 (device flow); RFC 7636 (PKCE); RFC 6750 (Bearer tokens)
+    summary: 'Gets OAuth 2.0 access tokens by the client credentials, device and PKCE flows, caches and refreshes them, and sends them as Bearer tokens.'
+    cites: [rfc6749, rfc8628, rfc7636, rfc6750]
+  - name: DPoP (proof of possession)
+    schemes: [dpop]
+    options: ['--dpop']
+    standard: RFC 9449
+    summary: 'Binds OAuth 2.0 access tokens to a key: signs a DPoP proof for every request, sends the token as Authorization: DPoP, and answers DPoP-Nonce challenges.'
+    cites: [rfc9449]
+  - name: Privacy Pass
+    schemes: [privacy-pass]
+    options: ['--privacy-pass']
+    standard: RFC 9576 (architecture); RFC 9577 (HTTP authentication scheme); RFC 9578 (issuance)
+    summary: 'Answers an HTTP 401 PrivateToken challenge with a publicly verifiable token from an issuer, and sends the request again with it.'
+    cites: [rfc9576, rfc9577, rfc9578]
+  - name: System credential stores
+    schemes: [os-credential-store]
+    options: ['--user-from-keychain']
+    standard: 'No published standard: Windows Credential Manager, the macOS keychain and libsecret'
+    summary: 'Takes the user name and password for a login from the platform''s credential store, so neither is on the command line.'
+    cites: [curl-adr-1144]
+  - name: DANE (TLSA records)
+    schemes: [dane]
+    options: ['--dane']
+    standard: RFC 6698; RFC 7671; DNSSEC (RFC 4033 to RFC 4035)
+    summary: 'Validates the server''s TLSA records with DNSSEC from the root trust anchors, and refuses a certificate chain they do not match.'
+    cites: [rfc6698, rfc7671, rfc4033]
+  - name: Certificate Transparency
+    schemes: [certificate-transparency]
+    options: ['--require-sct']
+    standard: RFC 6962; RFC 9162
+    summary: Refuses a server certificate unless it carries a valid embedded Signed Certificate Timestamp from a log in a given log list.
+    cites: [rfc6962, rfc9162]
+  - name: ML-DSA certificate verification
+    schemes: [mldsa-verify]
+    options: ['--mldsa-verify', '--no-mldsa-verify']
+    standard: FIPS 204; RFC 9881
+    summary: 'Requires the server''s certificate to be signed with ML-DSA-44, ML-DSA-65 or ML-DSA-87, and verifies every ML-DSA signature in the chain against its issuer''s key.'
+    cites: [fips204, rfc9881]
+  - name: 'Curl''s diagnostic log'
+    schemes: [diagnostic-log]
+    options: ['--log-level', '--log-file']
+    standard: 'No published standard: Curl''s own log'
+    summary: 'Curl''s own diagnostic log, apart from -v: --log-level sets how much is logged and --log-file where.'
+    cites: [curl-readme]
+  - name: HTTP Archive (HAR)
+    schemes: [har]
+    options: ['--har']
+    standard: HAR 1.2 (W3C Web Performance Working Group draft)
+    summary: 'Records each HTTP request and response, with headers, bodies and timings, to a HAR 1.2 file that browsers and HAR viewers open.'
+    cites: [har-spec]
+  - name: Record and replay
+    schemes: [record-replay]
+    options: ['--record', '--replay']
+    standard: Curl exchange record format 1 (Curl ADR-1135)
+    summary: Records HTTP exchanges to a folder and replays them later without the network.
+    cites: [curl-adr-1135]
+  - name: OpenTelemetry tracing
+    schemes: [otel]
+    options: ['--otel-endpoint']
+    standard: OTLP/HTTP (OpenTelemetry Protocol); W3C Trace Context
+    summary: 'Traces HTTP transfers: sends a W3C traceparent with each request and exports each transfer''s client span to an OTLP/HTTP collector as JSON.'
+    cites: [otlp-spec, w3c-trace-context]
+  - name: 'Code generation (C# and PowerShell)'
+    schemes: [code-generation]
+    options: ['--csharp', '--powershell']
+    standard: 'No published standard: the counterpart of curl''s --libcurl'
+    summary: 'Writes the HTTP requests of a command line as C# using HttpClient, or as a PowerShell script using Invoke-RestMethod, the way --libcurl writes C.'
+    cites: [curl-manual]
+  - name: Protocol helper programs
+    schemes: [plugin-protocol]
+    options: []
+    standard: 'No published standard: modelled on Git''s remote helpers'
+    summary: 'Hands a URL whose scheme curl does not serve to a curl-proto-<scheme> program on PATH, which lists its capabilities and answers get and put.'
+    cites: [gitremote-helpers]
