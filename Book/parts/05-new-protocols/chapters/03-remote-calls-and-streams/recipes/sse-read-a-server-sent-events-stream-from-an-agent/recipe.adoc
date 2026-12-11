@@ -1,0 +1,64 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[sse-read-a-server-sent-events-stream-from-an-agent]]
+=== Reading a Server-Sent Events Stream from an Agent
+
+==== Problem
+
+Your artificial intelligence (AI) agent watches a Server-Sent Events stream through `curl-mcp` and must report each event until the one it is waiting for arrives.
+
+==== Solution
+
+Write the agent's side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK). It calls `curl-mcp`{apos}s `curl` tool with `--sse` and a time limit, then reads the events out of `standardOutput` and reports them up to the awaited one:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+Server-Sent Events is a one-way stream over the Hypertext Transfer Protocol (HTTP): the server answers a `GET` with the content type `text/event-stream` and keeps writing events, each a few `field: value` lines ended by an empty line (<<whatwg-sse>>).
+
+The program starts `curl-mcp`, the Curl port's MCP server, by name from `PATH` with `StdioClientTransport`. It confines `curl-mcp` to the folder the program runs in with `CURL_MCP_ROOT`. The argument after `--` picks the scenario, and the second argument is the stream's port.
+
+`curl` is the tool that runs `curl` in the same process, as the command line would (<<curl-readme>>). Its `args` are the command line without the program name. It answers JavaScript Object Notation (JSON) with `exitCode`, `standardOutput` and `standardError`, and a nonzero exit code makes the call a tool error.
+
+`--sse` has no Uniform Resource Locator (URL) scheme of its own; it works on any `http` or `https` address (<<curl-adr-1067>>).
+
+With it, `curl` writes each event as an `event:` line, an `id:` line and one `data:` line per line of data, then an empty line. The agent splits `standardOutput` on the empty lines and reads each event's fields, as the program's `ParseEvents` does.
+
+An event that names no type comes out as `event: message`, the type the standard gives it. Event 2 is one, and its two `data:` lines are both kept.
+
+The `curl` tool answers once `curl` has ended, not event by event. So the agent cannot stop the stream when the awaited event arrives; it bounds the watch instead, with `-m`, and reports the events in order up to the one it waits for. Here the stand-in ends the stream itself, so `-m 20` is only a guard.
+
+What ends it: when the first connection closes, `curl` connects again, as on the console. The `-v` case reads `standardError`, where `-v` writes each request's header lines, and shows three requests for `/ticks`.
+
+The second carries `Last-Event-ID: 2`, the id of the last event written, so the server can carry on from there; the event the closed connection cut off, `id: 9`, does not count. The third carries `Last-Event-ID: 3`, and the stand-in answers it `204 No Content`, which tells `curl` to stop, with exit code `0`.
+
+The first request asks for `Accept: text/event-stream`, with `Cache-Control: no-cache` and `Pragma: no-cache`, the same as on the console. The stand-in's `/headers` address writes back what it received, as `text/plain`, which `curl` writes once and does not follow.
+
+How long `curl` waits to reconnect is the stream's to say, with a `retry:` field; with none it waits 3 seconds (<<curl-adr-1067>>). The `/no-retry` stream sends none, so under `-m 2` the time runs out first: exit code `28`, a tool error.
+
+A tool error does not mean nothing came. `standardOutput` still holds event 1, which the agent reports, and then it says that event 2 did not arrive. An agent that dropped the answer on a tool error would lose the events it was sent.
+
+A server error is not an event stream, so it is not repeated. With `-f` a `404` ends with exit code `22`, a tool error, and no events; `-S` puts the reason in `standardError`, and `-s` keeps progress out of it.
+
+`curl-mcp`{apos}s `transfer` tool, which takes a request as fields, has no field for `--sse`. Given `/ticks` it answers `statusCode` `200` with the first connection's body as the server sent it: the `retry:` line, a comment, an unknown `colour:` field and the cut-off event, all for the agent to sort out, and no reconnection. For a stream, use `curl`.
+
+`surl` has no event server, and `surl-mcp`{apos}s `start_server` has no argument that answers with a content type of its own. The `surl` case starts a server with `start_server`, holding a file of event text, and reads the address it bound from `bound_urls`.
+
+The file comes as `text/plain`, so the `curl` tool with `--sse` answers it as it is, exit code `0`. `get_exchanges`, which answers what each client sent the server, shows one exchange: `curl` did not reconnect (<<surl-readme>>).
+
+So the stream in this recipe is `sse-server.py`, the same stand-in as the console recipe's, written with Python's standard library alone. The recipe makes it and starts it on its own port. Nothing here claims how a real event server behaves, only what `curl-mcp` sends and answers.
+
+This recipe suits a watch with an end: a stream that stops, or a time limit the agent can afford to wait. To watch a stream by hand, or to see the raw stream with `--no-sse`, use <<sse-read-a-server-sent-events-stream>> on the console; to parse the events and reconnect in a test of your own, see <<sse-read-a-server-sent-events-stream-in-csharp>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<sse-read-a-server-sent-events-stream>> for the same stream watched on the console.
+* <<sse-read-a-server-sent-events-stream-in-csharp>> for the same stream read from a C# test.
+* <<grpc-read-a-server-stream-from-an-agent>> for a gRPC server stream read from an agent.
+* <<connect-rpc-call-a-connect-service-from-an-agent>> for another option reached through the `curl` tool.
+* <<whatwg-sse>>, <<curl-adr-1067>>, <<surl-readme>>, <<curl-readme>>.

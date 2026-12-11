@@ -1,0 +1,64 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[connect-rpc-call-a-connect-service-from-an-agent]]
+=== Calling a Connect RPC Service from an Agent
+
+==== Problem
+
+Your artificial intelligence (AI) agent calls a Connect remote procedure call (RPC) service through `curl-mcp`, one unary method and one server-streaming method, and it must read the streamed replies one per line and tell a reply from an error.
+
+==== Solution
+
+Write the agent's side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK). It calls `curl-mcp`{apos}s `curl` tool with `--connect-rpc`, the kind of call and the message, then reads `standardOutput` a line at a time:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+Connect is an RPC protocol over ordinary Hypertext Transfer Protocol (HTTP) `POST` requests. Each procedure has its own path, `/<package>.<Service>/<Method>`, and its messages travel as JavaScript Object Notation (JSON) or as Protocol Buffers (<<connect-protocol>>).
+
+The program starts `curl-mcp`, the Curl port's MCP server, by name from `PATH` with `StdioClientTransport`. It confines `curl-mcp` to the folder the program runs in with `CURL_MCP_ROOT`. The argument after `--` picks the scenario, and the second argument is the service's port.
+
+`curl` is the tool that runs `curl` in the same process, exactly as the command line would (<<curl-readme>>). Its `args` are the command line without the program name. It answers JSON with `exitCode`, `standardOutput` and `standardError`, and a nonzero exit code makes the call a tool error.
+
+`curl-mcp`{apos}s `transfer` tool, which takes a request as fields, has no field for `--connect-rpc`, so this recipe uses `curl` throughout.
+
+`--connect-rpc` takes the kind of call: `unary` sends one message and reads one reply, and `stream` sends its messages in envelopes and reads the replies the same way. `GreetMany` takes `stream` though the agent sends one message, because its reply is a stream (<<curl-adr-1139>>).
+
+`-d` gives the request message. On the console the JSON needs quoting against the shell. Here there is no shell: `{"name":"Ada"}` is one element of `args`, and `curl` gets it as it is.
+
+`-s` keeps progress out of `standardError`. The unary reply is one line of `standardOutput`; the streaming replies are one message to a line, in the order they came. The agent splits on line breaks and parses each line as JSON, as the program's `DescribeReply` does.
+
+The `what-is-sent` case sends the stream to `/echo/Stream`, which answers with what it was given. `-d @names.json` reads a file, which must lie in the folder `curl-mcp` is confined to; the recipe makes it there.
+
+What arrives is what the console sends: a `POST` with `Content-Type: application/connect+json` and `Connect-Protocol-Version: 1`. Each JSON value of the data is in an envelope of its own, a flags byte of `0` and the message's length before it (<<connect-protocol>>).
+
+The two kinds of call report a failure differently, because Connect does (<<connect-protocol>>, "Error Codes"), and an agent has to read each its own way.
+
+A unary error comes back with an HTTP error status, `400` here, and the error's JSON as the body. The tool answers exit code `0`, no tool error, and the error in `standardOutput`. Only its `code` member tells the agent the call failed, so the agent checks each line for one.
+
+A failed stream comes back with the status `200`, and its end-of-stream message carries the error. `curl` reads it and fails with exit code `22`, a tool error. `standardOutput` is empty, and with `-S` `standardError` names the code and message: `Connect error invalid_argument: name is required`.
+
+A stream that stops without an end-of-stream message is not a Connect stream at all. The tool answers exit code `8`, a weird server reply, and a tool error, so the agent does not take the cut-off stream for a whole one (<<curl-adr-1139>>).
+
+`surl` has no Connect server, and `surl-mcp`{apos}s `start_server` has no argument that answers a `POST` with a body of its own. The `surl-has-no-connect` case starts a server with `start_server`, which answers the address it bound in `bound_urls`, and sends it the call.
+
+To `surl` the `POST` is a write, and it wants a login for a write, so it refuses with `401 Unauthorized`. `-f` turns that into exit code `22`, a tool error. `-o refused.txt` writes the refusal page to a file in the folder, so `standardOutput` is empty.
+
+`get_exchanges`, which answers what each client sent the server, shows that `POST /greet.v1.GreetService/Greet` arrived (<<surl-readme>>).
+
+So the service in this recipe is `connect-server.py`, the same stand-in as the console recipe's, written with Python's standard library alone. The recipe makes it and starts it on its own port. Nothing here claims how a real Connect service behaves, only what `curl-mcp` sends and answers.
+
+`curl` speaks only the JSON codec, with no compression. For a service that speaks gRPC rather than Connect, see <<grpc-read-a-server-stream-from-an-agent>>. To try a call by hand, use <<connect-rpc-call-a-connect-service>> on the console.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<connect-rpc-call-a-connect-service>> for the same service called on the console, with the calls `curl` refuses to send.
+* <<connect-rpc-call-a-connect-service-in-csharp>> for the same calls from a C# test.
+* <<grpc-read-a-server-stream-from-an-agent>> for a gRPC server stream read from an agent.
+* <<jsonrpc-call-a-method-from-an-agent>> for another body-building option reached through the `curl` tool.
+* <<connect-protocol>>, <<curl-adr-1139>>, <<surl-readme>>, <<curl-readme>>.

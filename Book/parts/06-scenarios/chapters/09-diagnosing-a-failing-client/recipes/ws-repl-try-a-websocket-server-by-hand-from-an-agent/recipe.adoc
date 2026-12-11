@@ -1,0 +1,59 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[ws-repl-try-a-websocket-server-by-hand-from-an-agent]]
+=== Trying a WebSocket Server by Hand from an Agent
+
+==== Problem
+
+You want an artificial intelligence (AI) agent to explore a WebSocket server it does not know: send one message, read the reply, and decide what to send next.
+
+==== Solution
+
+Write the agent's side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK): it starts `surl-mcp` and `curl-mcp`, starts an echo server with `start_server`, sends each message as its own call of the `curl` tool with `--ws-repl` and the message as `stdin`, and reads the frames both sides sent from `get_exchanges`:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`start_server` of `surl-mcp` starts a server. `listen_urls` is `ws://127.0.0.1:0`, where port `0` takes a free port that `bound_urls` reports, and `arguments` passes `surl`{apos}s own options: `--ws-echo` sends every whole message back and looks no path up (<<surl-readme>>). An echo is a server whose answer you can predict, which is the point when the client is the thing on trial.
+
+`curl` of `curl-mcp` runs `curl` with the arguments the agent gives, and answers JavaScript Object Notation (JSON) with `exitCode`, `standardOutput`, `standardError` and `isError`. Its `stdin` field is the text `curl` reads as standard input (<<curl-readme>>).
+
+`--ws-repl` makes `curl` a read-evaluate-print loop for WebSocket (<<rfc6455>>): it makes the upgrade request, then reads standard input a line at a time and sends each line as one text message. What the server sends comes back one message per line, text as it is and binary as hexadecimal.
+
+A tool call cannot wait for the agent{apos}s next thought, so each call is one session: the agent puts the lines it wants to try in `stdin`, and the end of `stdin` closes the session with a close frame.
+
+To go one message at a time, the agent sends one line per call, reads `standardOutput`, and picks the next. Here it sends `hello`, then `/binary abc`, which sends the bytes of `abc` as a binary message and reads back `616263`, then `/ping are you there`.
+
+The ping{apos}s answer is not shown, so that reply is empty. Pings, pongs and closes never reach `standardOutput`, and an empty reply looks the same as a server that said nothing.
+
+`get_exchanges` of `surl-mcp` settles it. Each session is an exchange of its own: the upgrade request, the `101 Switching Protocols` answer, then the frames, which the program reads from the chunks{apos} bytes. A client{apos}s frames are masked, as every client frame must be, so the program unmasks them (<<rfc6455>>, section 5.2).
+
+The third exchange holds a ping of 13 bytes from the client and a pong of 13 bytes from the server. Each exchange ends with a close frame from the client, code `1000`, normal closure, and the server{apos}s answering close.
+
+To send text that starts with a slash, double it: `//close is only text` goes out as `/close is only text`. A slash word `curl` does not know, such as `/shout`, is sent as typed, so a mistake in the agent{apos}s line reaches the server rather than vanishing.
+
+A call with no `stdin` is a session with nothing typed. `curl` upgrades, closes with `1000` at once and exits `0`, which is a cheap way to ask whether a server accepts the upgrade at all.
+
+A server can close first. Started with `--max-message 10`, it echoes `short`, then answers the long line with a close frame, code `1009`, message too big, and echoes nothing more. `exitCode` is still `0`: a session that closes, from either side, succeeds. Only the record says why the echoes stopped.
+
+Two failures stop a session before it starts. Without `--ws-echo` the server serves files, finds no `/chat` and answers `404`. `curl` refuses it because it is not `101`, so `exitCode` is `8` and `standardError` quotes the answer; `-sS` keeps `curl` quiet except for that line.
+
+`--ws-repl` does not combine with `--ws-subprotocol`: `curl` refuses with `exitCode` `2` before it connects, and the record has no exchange.
+
+`--no-ws-repl` later in `args` undoes `--ws-repl`. `curl` then makes its own WebSocket transfer, which sends nothing from `stdin`; an echo server sends nothing unprompted, so `-m 3` stops it with `exitCode` `28`.
+
+The `-m 10` on the other calls is a guard, so a server that never answers cannot hold the agent.
+
+When the agent already knows the messages and only wants to check the answers, this is the wrong recipe: one `curl` call without `--ws-repl`, as in <<ws-receive-a-file-from-an-agent>>, or a fixed opening flow with <<ws-subprotocol-speak-a-subprotocol-over-websocket-from-an-agent>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<ws-repl-try-a-websocket-server-by-hand>> for the same session typed at the console.
+* <<ws-receive-a-file-from-an-agent>> for a plain WebSocket fetch from an agent.
+* <<ws-subprotocol-speak-a-subprotocol-over-websocket-from-an-agent>> for a subprotocol{apos}s opening messages from an agent.
+* <<surl-readme>>, <<curl-readme>>, <<rfc6455>>.

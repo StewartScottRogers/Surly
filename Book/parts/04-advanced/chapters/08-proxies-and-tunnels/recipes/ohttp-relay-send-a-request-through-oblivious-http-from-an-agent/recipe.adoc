@@ -1,0 +1,66 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[ohttp-relay-send-a-request-through-oblivious-http-from-an-agent]]
+=== Sending a Request through an Oblivious HTTP Relay from an Agent
+
+==== Problem
+
+Your artificial intelligence (AI) agent must send a request to a server without the server learning the agent's address, through an Oblivious HTTP (Hypertext Transfer Protocol) relay, with Model Context Protocol (MCP) tool calls to `curl-mcp` and no shell. You have the relay's address and the gateway's key configuration.
+
+==== Solution
+
+Write the agent's side as a C# program on the official MCP software development kit (SDK): it calls `curl-mcp`{apos}s `curl` tool with `--ohttp-relay`, the relay's address, and `--ohttp-keys`, the gateway's key configuration. A `surl-mcp` server is the target. `surl` has no Oblivious HTTP relay or gateway, so `ohttp.py`, the same short Python program as in <<ohttp-relay-send-a-request-through-oblivious-http>>, plays both, started once as each. It uses Python's standard library alone:
+
+[source,python]
+----
+include::ohttp.py[]
+----
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+The program starts `surl-mcp` and `curl-mcp` by name with `StdioClientTransport`, each confined to the folder it runs in by `SURL_MCP_ROOT` and `CURL_MCP_ROOT`. The first argument after `--` picks the scenario; the second and third are free ports for the relay and the gateway.
+
+`start_server` gives the target: one listen Uniform Resource Locator (URL), `http://127.0.0.1:0`, so the system picks the port, and one file, `hello.txt`, held in memory. Its answer's `bound_urls` names the port picked (<<surl-readme>>).
+
+The program then starts `ohttp.py` twice: as the gateway, with `--host surl.test=127.0.0.1:` and the target's port, and as the relay, pointed at the gateway's `/gateway`. It waits for the line each writes once it listens, and at the end stops those two by their own process handles, and nothing else.
+
+Oblivious HTTP splits one request between two servers that do not share what they know (<<rfc9458>>). The relay sees the agent's address and a sealed body. The gateway opens the body and sees the request, but its connection comes from the relay.
+
+`curl` writes the request as a Binary HTTP message (<<rfc9292>>), seals it to the gateway's public key with Hybrid Public Key Encryption (HPKE, <<rfc9180>>), and posts it to the relay. The gateway makes the request and seals the answer, which only this `curl` can open (<<curl-adr-1157>>).
+
+`curl-mcp`{apos}s `transfer` tool has no field for Oblivious HTTP, so the program uses the `curl` tool, which takes `curl`{apos}s own words in `args` (<<curl-readme>>). `--ohttp-relay` takes the relay's URL and turns the feature on; `--ohttp-keys` takes a URL to fetch the key configuration from, or a file to read it from.
+
+`-s` silences the progress meter, `-S` keeps the error line, `-A my-agent` sets the `User-Agent` and `-H "X-Secret: s3cret"` adds a header. The answer is a JavaScript Object Notation (JSON) object: `standardOutput` holds the body, and `failure` is `null`.
+
+`surl.test` is a name only the gateway knows, so the call working is the proof the request went through the pair. Without `--ohttp-relay` the same call fails with exit `6`, `Could not resolve host`.
+
+Each of the two servers appends one line to `ohttp.log` for each request it sees, and the program prints the lines the call added.
+
+The relay names the address that asked and only the headers `curl` put on its own post. The gateway names the request, `GET http://surl.test/hello.txt`, with `user-agent` and `x-secret`: the `-A` and `-H` headers travel only inside the sealed message.
+
+On one machine both addresses are `127.0.0.1`, so the log shows the split in the headers, not in the addresses. On a real network the gateway would see the relay's address and never the agent's (<<rfc9458>>).
+
+`--ohttp-keys` can name a file in the folder. In the second scenario an earlier `curl` call saves the configuration with `-o gateway.keys`, and the transfer reads it from there.
+
+What `curl` reports is the sealed response, not the relay's answer. With `-o` and `-w "%{response_code}"`, a file the server does not have prints `404`, and the call is no tool error.
+
+When `curl` fails, the call is a tool error and `failure` holds `kind` `CurlExit` and `curl`{apos}s exit code, with `curl`{apos}s message in `standardError`. The program exits `1` then.
+
+A relay that answers anything but `200` is exit `22`, and the message names the relay and its status; this relay serves only `/relay`. A keys file whose bytes are not a key configuration list is exit `8` (<<curl-adr-1113>>).
+
+A `HEAD` request (`-I`) is exit `2`, a bad command line, before anything is sent: `-I` would apply to the post to the relay as well as to the sealed request (<<curl-adr-1157>>).
+
+This recipe is the wrong choice when hiding the agent's address is not the point: a relay and a gateway add a round trip and two servers to trust. To reach a server the network does not route to, use a proxy, as <<http-run-a-test-proxy-from-an-agent>> does. To carry QUIC through a proxy, see <<masque-run-http3-through-a-masque-proxy-from-an-agent>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<ohttp-relay-send-a-request-through-oblivious-http>> for the same relay and gateway on the console, with more of the ways the transfer fails.
+* <<http-run-a-test-proxy-from-an-agent>> for an ordinary forwarding proxy, from an agent.
+* <<masque-run-http3-through-a-masque-proxy-from-an-agent>> for HTTP/3 through a proxy, from an agent.
+* <<rfc9458>>, <<rfc9292>>, <<curl-adr-1157>>, <<surl-readme>>, <<curl-readme>>.

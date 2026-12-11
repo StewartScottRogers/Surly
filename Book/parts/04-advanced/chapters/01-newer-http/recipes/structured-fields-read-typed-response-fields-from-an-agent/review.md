@@ -1,0 +1,12 @@
+<!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
+# Review: structured-fields-read-typed-response-fields-from-an-agent
+
+Verdict: accept with fixes
+
+Checked against `Book/REVIEW.md` items 1 to 14, `Book/AI.md`, the recipe's `recipe.yml` (8 cases), `recipe.adoc`, `read-cache-status.cs`, `mcp.json` and `verified.yml` (status verified, all 8 cases pass, Windows, 2026-12-11, curl-mcp 0.4.0.0 and surl-mcp 0.1.18). verify.py was not re-run: `verified.yml` is from today against the current pins, and the one fix below touches prose only.
+
+1. Fitness (items 1 to 3): the solution case answers the Problem exactly: one `curl` tool call with `--structured-fields -s -o body.txt -w "%{structured_field.cache-status}"`, a typed List back, and a decision. `-s` and `-o` are there to keep `standardOutput` to the field alone, and the Discussion says so; neither is only for the test. No finding.
+2. Truth (items 4 to 6): every Discussion claim maps to a case (`solution`, `every-field`, `two-caches`, `broken-field`, `no-cache-status`, `without-the-option`, `transfer-is-untyped`, `surl-sends-none`) or to a cited source (RFC 9651 for discarding an invalid field, RFC 9211 for `hit` and `ttl`, RFC 9218 for `u` and `i`). Every option used is described as it acts here. No finding.
+3. Minor fix (item 4): the `two-caches` case shows `ttl=Integer -5` on the member the agent names, and the Discussion did not say what a negative `ttl` means, which a reader would stop at. Added to that paragraph: "whose `ttl=-5` says its copy went stale 5 seconds ago (<<rfc9211>>)". The paragraph stays under 60 words. No case was changed or added.
+4. Item 7: the server refuses nothing here. The nearest thing, a field that fails the grammar, is explained with its reason (a recipient discards it rather than guess) and its effect (exit code 0, no `isError`, the other field still typed). No finding.
+5. Reader, machine, when and length (items 8 to 14): reads alone; AI, MCP, SDK and HTTP are spelled out on first use; no exclamation marks, "simply" or "just". The Problem names `Cache-Status`, `curl-mcp` and the decision, enough to pick the recipe from the index. Case ids and claims are specific enough to port. When not to use it: the `transfer` tool (no typed fields) and the console twin are named and linked. Every Discussion paragraph is 60 words or fewer (longest 59, 60 after fix 3). Note, no change needed: See Also links `structured-fields-read-typed-response-fields-in-csharp`, which is parked (task 0437); `site.py` shows such a link as to come, so it does not break.

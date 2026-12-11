@@ -1,0 +1,154 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008).
+# Each case runs watch-the-stream.cs, a C# program on the official MCP SDK that starts the hosts
+# from PATH; its first argument picks the scenario, its second is the stream's port.
+# surl-mcp 0.1.18 has no Server-Sent Events server and start_server has no way to answer with a
+# content type of its own (item 12 of the Surl request, Documentation/Bug-Reports/2026-12-10T2320-Surl-bug-report.md).
+# So the stream is sse-server.py, the console twin's stand-in, with Python's standard library
+# alone; the recipe claims only what curl-mcp sends and answers. surl-mcp appears in one case,
+# serving a file of event text as text/plain. curl-mcp's transfer tool has no field for --sse, so
+# the watching goes through its curl tool. Only the outputs on Windows have been run.
+schema: 2
+key: sse-read-a-server-sent-events-stream-from-an-agent
+title: Reading a Server-Sent Events Stream from an Agent
+protocols: [sse]
+tier: new-protocols
+surface: mcp
+mcp-tools: [curl, transfer, start_server, get_exchanges]
+curl-options: [--sse, -s, -S, -v, -f, -m]
+exit-codes: [0, 22, 28]
+references: [whatwg-sse, curl-adr-1067, surl-readme, curl-readme]
+triplet: sse-read-a-server-sent-events-stream
+
+fixtures:
+  sse-server.py: |
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # A stand-in Server-Sent Events server in Python's standard library alone.
+    # /ticks: the first connection sets the retry time to 100 ms, sends events 1 and 2 (with a
+    #   comment and an unknown field among them) and the start of an event it never finishes,
+    #   then closes. A reconnection with Last-Event-ID 2 gets event 3 and closes. Any other
+    #   reconnection gets 204 No Content, which tells the client to stop.
+    # /no-retry: sends event 1 with no retry field and closes; a reconnection gets 204.
+    # /headers: answers once, as plain text, with the request fields a stream server reads.
+    # Usage: python3 sse-server.py <port>
+    import sys
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    TICKS_FIRST = (
+        "retry: 100\n"
+        ": a comment, which the client drops\n"
+        "id: 1\n"
+        "event: tick\n"
+        "data: one\n"
+        "\n"
+        "id: 2\n"
+        "colour: blue\n"
+        "data: two\n"
+        "data: lines\n"
+        "\n"
+        "id: 9\n"
+        "data: cut off\n"
+    )
+    TICKS_AFTER_2 = "id: 3\nevent: tick\ndata: three\n\n"
+    NO_RETRY = "id: 1\ndata: one\n\n"
+    FIELDS = ["Accept", "Cache-Control", "Pragma", "Last-Event-ID"]
+
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, *args):
+            pass
+
+        def answer(self, status, content_type, text):
+            body = text.encode()
+            self.send_response(status)
+            if content_type:
+                self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            last_event_id = self.headers.get("Last-Event-ID")
+            if self.path == "/headers":
+                text = "".join(f"{name}: {self.headers.get(name)}\n" for name in FIELDS)
+                self.answer(200, "text/plain", text)
+            elif self.path == "/ticks" and last_event_id is None:
+                self.answer(200, "text/event-stream", TICKS_FIRST)
+            elif self.path == "/ticks" and last_event_id == "2":
+                self.answer(200, "text/event-stream; charset=utf-8", TICKS_AFTER_2)
+            elif self.path == "/no-retry" and last_event_id is None:
+                self.answer(200, "text/event-stream", NO_RETRY)
+            elif self.path in ("/ticks", "/no-retry"):
+                self.answer(204, None, "")
+            else:
+                self.answer(404, "text/plain", "no such stream\n")
+
+
+    ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
+
+# stream is the stand-in event server; surl-mcp's server is started by the program.
+servers:
+  stream:
+    command: python3 sse-server.py {{port}}
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: Through curl-mcp's curl tool, --sse with -m 20 watches /ticks until the stream ends, answering exit code 0 and no tool error; the agent reads the events from standardOutput and reports event 1, of type tick, and event 2, of type message with two lines of data, and stops there because event 2 is the one it waits for.
+    program: watch-the-stream.cs
+    args: [watch, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "exitCode 0, tool error no\nevent tick, id 1: one\nevent message, id 2: two / lines\nevent 2 arrived\n"
+
+  - id: request-fields
+    claim: The curl tool sends what curl does on the console; the first request of --sse carries Accept text/event-stream, Cache-Control no-cache and Pragma no-cache and no Last-Event-ID, and a text/plain answer comes back once, as it is.
+    program: watch-the-stream.cs
+    args: [request-fields, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "exitCode 0, tool error no\nstandardOutput: Accept: text/event-stream\nstandardOutput: Cache-Control: no-cache\nstandardOutput: Pragma: no-cache\nstandardOutput: Last-Event-ID: None\n"
+
+  - id: last-event-id
+    claim: With -v, standardError shows three requests for /ticks, the second carrying Last-Event-ID 2, the id of the last event written, not the 9 of the event the closed connection cut off, and the third Last-Event-ID 3.
+    program: watch-the-stream.cs
+    args: [last-event-id, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "exitCode 0, tool error no\nsent: GET /ticks HTTP/1.1\nsent: GET /ticks HTTP/1.1\nsent: Last-Event-ID: 2\nsent: GET /ticks HTTP/1.1\nsent: Last-Event-ID: 3\n"
+
+  - id: time-limit
+    claim: A stream with no retry field waits the default 3 seconds to reconnect, so -m 2 ends the watch first with exit code 28 and a tool error; standardOutput still holds event 1, which the agent reports, and the awaited event 2 did not arrive.
+    program: watch-the-stream.cs
+    args: [time-limit, "{{port}}"]
+    expect:
+      exit: 0
+      stdout-matches: '^exitCode 28, tool error yes\nstandardError: curl: \(28\) [^\n]*\nevent message, id 1: one\nevent 2 did not arrive\n$'
+
+  - id: error-status
+    claim: A 404 answer is not an event stream and is not repeated; with -f the curl tool answers exit code 22 and a tool error, with no events in standardOutput.
+    program: watch-the-stream.cs
+    args: [error-status, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "exitCode 22, tool error yes\nstandardError: curl: (22) The requested URL returned error: 404\nevent 2 did not arrive\n"
+
+  - id: transfer-has-no-sse
+    claim: The transfer tool has no field for --sse; it answers statusCode 200 with the first connection's body as the server sent it, the retry field, comment, unknown field and cut-off event included, and does not reconnect.
+    program: watch-the-stream.cs
+    args: [transfer, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "statusCode 200, tool error no\nbody: retry: 100\nbody: : a comment, which the client drops\nbody: id: 1\nbody: event: tick\nbody: data: one\nbody: id: 2\nbody: colour: blue\nbody: data: two\nbody: data: lines\nbody: id: 9\nbody: data: cut off\n"
+
+  - id: surl-has-no-event-server
+    claim: surl has no event server; a file of event text a server surl-mcp started serves comes as text/plain, so the curl tool with --sse answers it as it is, exit code 0, and get_exchanges shows one exchange, with no reconnection.
+    program: watch-the-stream.cs
+    args: [surl, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "exitCode 0, tool error no\nstandardOutput: id: 1\nstandardOutput: data: one\nsurl exchanges: 1\n"

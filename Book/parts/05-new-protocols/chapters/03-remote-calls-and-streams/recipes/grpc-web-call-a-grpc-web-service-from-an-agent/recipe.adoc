@@ -1,0 +1,62 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[grpc-web-call-a-grpc-web-service-from-an-agent]]
+=== Calling a gRPC-Web Service from an Agent
+
+==== Problem
+
+Your artificial intelligence (AI) agent calls a gRPC-Web service through `curl-mcp`, and when a call fails it must report the `grpc-status` and the message, not a bare "error".
+
+==== Solution
+
+Write the agent's side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK). It calls `curl-mcp`{apos}s `curl` tool with `--grpc-web` and the request message's file, reads the reply from `standardOutput`, and on a tool error reads the status from `standardError`:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+gRPC is a remote procedure call (RPC) framework over Hypertext Transfer Protocol version 2 (HTTP/2) that ends each call with a status in HTTP trailers. gRPC-Web puts that status in a last frame of the body instead, so a browser can read it, and runs over any version of HTTP (<<grpc-web-protocol>>).
+
+The program starts `curl-mcp`, the Curl port's MCP server, by name from `PATH` with `StdioClientTransport`. `CURL_MCP_ROOT` confines it to the folder the program runs in. The argument after `--` picks the scenario, and the second argument is the service's port.
+
+`curl` is the tool that runs `curl` in the same process, as the command line would (<<curl-readme>>). Its `args` are the command line without the program name. It answers JavaScript Object Notation (JSON) with `exitCode`, `standardOutput` and `standardError`, and a nonzero exit code makes the call a tool error.
+
+`curl-mcp`{apos}s `transfer` tool, which takes a request as fields, has no field for `--grpc-web`, so this recipe uses `curl` throughout.
+
+The messages are Protocol Buffers, and `curl` neither makes nor reads them (<<curl-adr-1132>>). The recipe's `python3` line makes `ada.bin`, the request for the name `Ada`: `0A` for field 1, `03` for its length, then `Ada` (<<protobuf-encoding>>). It lies in the folder `curl-mcp` is confined to, as a file given with `@` must.
+
+`--data-binary @ada.bin` sends the file's bytes as they are; the console recipe shows why `-d` would not. `--grpc-web` frames them and sends the call as a `POST` to the method's path, `/greet.v1.Greeter/SayHello`.
+
+The `what-is-sent` case sends the call to `/echo/Request`, which answers with what it got. It is what the console sends: `Content-Type` and `Accept` both `application/grpc-web+proto`, `X-Grpc-Web: 1`, and the five bytes of the message behind a flags byte and a four-byte length.
+
+`curl` writes the reply message without its frame, so `standardOutput` holds the reply's bytes. The program decodes `content` as base64 when the tool marks `isBase64`, and as text otherwise. It then reads field 1, the greeting, as `ReadGreeting` does.
+
+`-s` keeps progress out of `standardError`, and `-S` keeps `curl`{apos}s error message in it. That message is what the agent reports from.
+
+A call whose trailers frame carries any status but `0` fails with exit code `22`, a tool error, though the HTTP status was `200`. `standardError` names the status and the percent-decoded message: `the call failed with grpc-status 3: name is required`. `DescribeFailure` takes the two out with a regular expression.
+
+A trailers-only reply, with no frames and the status in the response header fields, fails the same way. Calling `Wave`, a method the service lacks, answers exit code `22` and `grpc-status 12`, `unknown method`, and the agent reports it with the same code.
+
+A reply with no `grpc-status` anywhere answers exit code `8`, a weird server reply, and a tool error, though the reply's message is in `standardOutput` by then. So the agent decides by the tool error, never by whether there was output, and reports a failure without a status (<<curl-adr-1132>>).
+
+`surl` has no gRPC-Web service. The `surl-has-no-grpc-web` case starts its gRPC server with `surl-mcp`{apos}s `start_server` on a free port, reads the address it bound from `bound_urls`, and sends the call there over HTTP/2 with `--http2-prior-knowledge`.
+
+`surl` refuses the gRPC-Web content type with a trailers-only reply of type `application/grpc`, `grpc-status 12`, `content-type not served`. That is gRPC's reply, not gRPC-Web's, so `curl` writes it as it came: an empty body, exit code `0`, no tool error.
+
+Only `-i`, which puts the response header fields in `standardOutput`, lets the agent see the status. An agent that gets exit code `0` and an empty reply from a gRPC-Web call should look at the fields before it counts the call a success (<<surl-readme>>).
+
+So the service in this recipe is `grpc-web-server.py`, the console recipe's stand-in, written with Python's standard library alone. The recipe makes it and starts it on its own port. Nothing here claims how a real gRPC-Web service behaves, only what `curl-mcp` sends and answers.
+
+For a service that speaks gRPC itself, see <<grpc-test-a-failing-call-from-an-agent>>; for one built with Connect, <<connect-rpc-call-a-connect-service-from-an-agent>>. To try a call by hand, with the options `curl` refuses, use <<grpc-web-call-a-grpc-web-service>> on the console.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<grpc-web-call-a-grpc-web-service>> for the same service called on the console, with the replies `curl` refuses and the calls it will not send.
+* <<grpc-web-call-a-grpc-web-service-in-csharp>> for the same call from a C# test.
+* <<grpc-test-a-failing-call-from-an-agent>> for gRPC statuses read from an agent.
+* <<connect-rpc-call-a-connect-service-from-an-agent>> for a Connect call from an agent.
+* <<grpc-web-protocol>>, <<protobuf-encoding>>, <<curl-adr-1132>>, <<surl-readme>>, <<curl-readme>>.

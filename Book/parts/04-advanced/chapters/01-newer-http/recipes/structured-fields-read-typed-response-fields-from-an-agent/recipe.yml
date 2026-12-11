@@ -1,0 +1,157 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008).
+# Each case runs read-cache-status.cs, a C# program on the official MCP SDK that starts the
+# hosts from PATH; its first argument picks the scenario, its second is the site's port.
+# surl-mcp 0.1.18 sends no Structured Field in any response (no Cache-Status, no Priority) and
+# start_server has no argument to add a response header (item 3 of the Surl request,
+# Documentation/Bug-Reports/2026-12-10T2320-Surl-bug-report.md). So the site that sends them is
+# sf-server.py, the console twin's fixture, with Python's standard library alone, and surl-mcp
+# serves the same page in one case, to show a server that sends none. curl-mcp's transfer tool has
+# no field for --structured-fields, so the fields are read through its curl tool. Only the outputs
+# on Windows have been run.
+schema: 2
+key: structured-fields-read-typed-response-fields-from-an-agent
+title: Reading Structured Response Fields from an Agent
+protocols: [structured-fields]
+tier: advanced
+surface: mcp
+mcp-tools: [curl, transfer, start_server, get_exchanges]
+curl-options: [--structured-fields, -s, -o, -w]
+exit-codes: [0]
+references: [rfc9651, rfc9211, rfc9218, curl-adr-1152, surl-readme, curl-readme]
+
+fixtures:
+  site/page.txt: |
+    The page you asked for. Do not ask again.
+  sf-server.py: |
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # A server that sends Structured Fields (RFC 9651) on its responses, in Python's standard
+    # library alone. Every path answers 200 with site/page.txt and the fields listed for it
+    # below; any other path answers 404.
+    # Usage: python3 sf-server.py <port>
+    import base64
+    import hashlib
+    import sys
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from pathlib import Path
+
+    BODY = Path("site/page.txt").read_bytes()
+    DIGEST = base64.b64encode(hashlib.sha256(BODY).digest()).decode()
+
+    FIELDS = {
+        # A cache hit with 30 seconds to live, sent at urgency 1, incrementally.
+        "/page.txt": [
+            ("Cache-Status", "ExampleCache; hit; ttl=30"),
+            ("Priority", "u=1, i"),
+        ],
+        # Two caches on the path, each adding its own line: one forwarded and stored, one hit.
+        "/two-caches": [
+            ("Cache-Status", "ExampleCache; fwd=uri-miss; stored"),
+            ("Cache-Status", "OriginShield; hit; ttl=-5"),
+        ],
+        # The SHA-256 digest of the body, a Byte Sequence.
+        "/digest": [
+            ("Content-Digest", "sha-256=:" + DIGEST + ":"),
+        ],
+        # A Priority that is not a valid Dictionary, beside a Cache-Status that is.
+        "/broken": [
+            ("Priority", "u=1.5.5"),
+            ("Cache-Status", "ExampleCache; hit"),
+        ],
+        # Cache-Control is not a Structured Field, so it is not parsed.
+        "/unstructured": [
+            ("Cache-Control", "max-age=30"),
+        ],
+    }
+
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            pass
+
+        def do_GET(self):
+            if self.path not in FIELDS:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Length", str(len(BODY)))
+            for name, value in FIELDS[self.path]:
+                self.send_header(name, value)
+            self.end_headers()
+            self.wfile.write(BODY)
+
+
+    ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
+
+# site is the fixture that sends Structured Fields; surl-mcp's server is started by the program.
+servers:
+  site:
+    command: python3 sf-server.py {{port}}
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: Through the curl tool, --structured-fields with -w "%{structured_field.cache-status}" answers the field typed as standardOutput, a List whose one member is the Token ExampleCache with hit=Boolean true and ttl=Integer 30, exit code 0, and the agent decides from it that a cache answered.
+    program: read-cache-status.cs
+    args: [decide, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "exitCode 0\nCache-Status: List of 1: Token ExampleCache [hit=Boolean true, ttl=Integer 30]\nserved from a cache: yes, by ExampleCache\n"
+
+  - id: every-field
+    claim: -w "%{structured_fields}" answers every known field of the response, one per line, here Cache-Status as a List and Priority as a Dictionary.
+    program: read-cache-status.cs
+    args: [every-field, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "exitCode 0\nCache-Status: List of 1: Token ExampleCache [hit=Boolean true, ttl=Integer 30]\nPriority: Dictionary of 2: u=Integer 1; i=Boolean true\nserved from a cache: yes, by ExampleCache\n"
+
+  - id: two-caches
+    claim: Two Cache-Status lines, one from each cache on the path, come back as one List of 2 in the order sent; only the second member has hit, so the agent names OriginShield as the cache that answered.
+    program: read-cache-status.cs
+    args: [two-caches, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "exitCode 0\nCache-Status: List of 2: Token ExampleCache [fwd=Token uri-miss, stored=Boolean true]; Token OriginShield [hit=Boolean true, ttl=Integer -5]\nserved from a cache: yes, by OriginShield\n"
+
+  - id: broken-field
+    claim: A Priority that does not parse is reported as not a valid Dictionary and ignored, the Cache-Status beside it is still typed, and the curl tool answers exit code 0 with no isError.
+    program: read-cache-status.cs
+    args: [broken, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "exitCode 0\nPriority: not a valid Dictionary (unexpected '.' at offset 5), ignored\nCache-Status: List of 1: Token ExampleCache [hit=Boolean true]\nserved from a cache: yes, by ExampleCache\n"
+
+  - id: no-cache-status
+    claim: For a response with no Cache-Status the variable is unknown, so standardOutput is empty and standardError carries curl's warning, exit code 0; the agent cannot tell, and says so.
+    program: read-cache-status.cs
+    args: [no-field, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "exitCode 0\nCache-Status: (nothing)\nstandardError: curl: unknown --write-out variable: 'structured_field.cache-status'\nserved from a cache: cannot tell, no Cache-Status\n"
+
+  - id: without-the-option
+    claim: Without --structured-fields the curl tool parses nothing, so the same variable is unknown and empty even though the response carries Cache-Status.
+    program: read-cache-status.cs
+    args: [without-option, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "exitCode 0\nCache-Status: (nothing)\nstandardError: curl: unknown --write-out variable: 'structured_field.cache-status'\n"
+
+  - id: transfer-is-untyped
+    claim: curl-mcp's transfer tool answers Cache-Status as the text the server wrote, and its answer has no field of typed Structured Fields.
+    program: read-cache-status.cs
+    args: [transfer, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "transfer: statusCode 200\nCache-Status header: ExampleCache; hit; ttl=30\nfields of the answer: statusCode, headers, body, info, failure, isError, isBodyTruncated\n"
+
+  - id: surl-sends-none
+    claim: surl-mcp's start_server sends no Cache-Status, as get_exchanges shows, so %{structured_fields} is empty and the agent cannot tell.
+    program: read-cache-status.cs
+    args: [surl, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "from surl: exitCode 0, structured fields []\nsurl's responses: 1, with Cache-Status: 0\nserved from a cache: cannot tell, no Cache-Status\n"

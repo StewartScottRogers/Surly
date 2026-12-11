@@ -1,0 +1,64 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[wireguard-fetch-through-a-wireguard-tunnel-from-an-agent]]
+=== Fetching through a WireGuard Tunnel without Admin Rights from an Agent
+
+==== Problem
+
+Your artificial intelligence (AI) agent must fetch from a host on a private WireGuard network through `curl-mcp`, given only a wg-quick configuration file and no administrator rights, with Model Context Protocol (MCP) tool calls and no shell.
+
+==== Solution
+
+Write the agent's side as a C# program on the official MCP software development kit (SDK): it calls `curl-mcp`{apos}s `curl` tool with `--wireguard wg0.conf` and an ordinary Uniform Resource Locator (URL) with the host's address on the team network. `surl` has no WireGuard listener and this machine is on no WireGuard network, so a `surl-mcp` server plays the host, and `wg-peer.py`, the same short Python program as in <<wireguard-fetch-through-a-wireguard-tunnel>>, plays the team's side of the tunnel. It answers the WireGuard handshake on a User Datagram Protocol (UDP) port and hands each Transmission Control Protocol (TCP) connection in the tunnel to the server's TCP port:
+
+[source,python]
+----
+include::wg-peer.py[]
+----
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+The program starts `surl-mcp` and `curl-mcp` by name with `StdioClientTransport`, each confined to the folder it runs in by `SURL_MCP_ROOT` and `CURL_MCP_ROOT`. The first argument after `--` picks the scenario; the second is a free port.
+
+`start_server` gives the host: one listen URL on `127.0.0.1` at that port, and one file from `files`. The program then points the `Endpoint` line of `wg0.conf` at the UDP port with the same number, starts `wg-peer.py` with its own file, `peer.conf`, and waits for the line it writes once it listens.
+
+It stops that peer by its own process handle at the end, and nothing else.
+
+WireGuard is a tunnel of encrypted UDP datagrams between peers, each named by a public key (<<wireguard-paper>>).
+
+The usual way onto a WireGuard network is `wg-quick`, which makes a network interface from the file and needs an administrator (<<wg-quick-man>>). `--wireguard` reads the same file and keeps the whole tunnel inside `curl`: its own handshake, UDP socket and small TCP and Internet Protocol (TCP/IP) stack, for this one transfer (<<curl-adr-1159>>).
+
+`[Interface]` in the file is you: your `PrivateKey` and your `Address` on the team network. `[Peer]` is the team's side: its `PublicKey`, the UDP `Endpoint` the tunnel goes to, and `AllowedIPs`, the addresses that peer carries. A key in a real file is a secret; these were made for this recipe and guard nothing.
+
+The `curl` tool takes `curl`{apos}s own words in `args`, so `--wireguard` is written as on a command line. `-s` silences the progress meter, `-S` keeps the error line, and `-w` prints the status code after the body. The answer is a JavaScript Object Notation (JSON) object: `standardOutput` holds the body and `200`, and `failure` is `null`.
+
+`get_exchanges` shows the other end. The `surl-mcp` server's record holds the request that came out of the tunnel, and its `Host` header is `10.8.0.1`, the address on the team network, though the server listens on `127.0.0.1`.
+
+When `curl` fails, the call is a tool error and `failure` holds `kind` `CurlExit` and `curl`{apos}s exit code, with `curl`{apos}s message in `standardError`. The program exits `1` then.
+
+With `--wireguard` every connection goes through the tunnel or nowhere. `127.0.0.1`, where the server listens, is in no peer's `AllowedIPs`, so it fails with exit `7`, and the message says no `AllowedIPs` cover it.
+
+Names follow the same rule. `curl` never asks the system's resolver, whose question would leave outside the tunnel, so with no `DNS` line in the file even `localhost` fails with exit `6`.
+
+Curl's design asks the file's Domain Name System (DNS) servers through the tunnel (<<curl-adr-1161>>); this peer plays no DNS server, so the recipe does not prove that part and uses addresses.
+
+WireGuard says nothing to a stranger (<<wireguard-paper>>). Started with `other-peer.conf`, the peer does not know this file's key and drops the handshake unanswered. `curl` keeps asking, and `--connect-timeout 3` in `args` ends the wait with exit `28`.
+
+A timeout through a tunnel that should work is the first sign the keys do not match; an agent with no `--connect-timeout` waits as long as `curl` does.
+
+`curl-mcp` confines every file `curl` reads to its root, and `--wireguard` names one. `../wg0.conf` lies outside it, so the call is refused before `curl` runs: a tool error whose `failure` is `PathRefused`, with no exit code, and whose text names `--wireguard` (<<curl-readme>>). Put the file the team hands over inside the folder `CURL_MCP_ROOT` names.
+
+If WireGuard is already up on the machine, as an interface `wg-quick` made, this is the wrong recipe: the system's routes already lead to the team's addresses, and `curl` needs no `--wireguard`. A network reached through a proxy rather than a tunnel wants <<socks5-relay-through-a-socks-proxy-from-an-agent>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<wireguard-fetch-through-a-wireguard-tunnel>> for the same tunnel on the console.
+* <<vm-socket-fetch-between-a-virtual-machine-and-its-host-from-an-agent>> for another connection `curl` makes itself, from an agent.
+* <<socks5-relay-through-a-socks-proxy-from-an-agent>> for a proxy instead of a tunnel.
+* <<wireguard-paper>>, <<wg-quick-man>>, <<curl-adr-1159>>, <<curl-adr-1161>>, <<surl-readme>>, <<curl-readme>>.

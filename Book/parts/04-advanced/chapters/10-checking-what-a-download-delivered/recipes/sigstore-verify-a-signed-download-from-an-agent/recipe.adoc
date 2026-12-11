@@ -1,0 +1,55 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[sigstore-verify-a-signed-download-from-an-agent]]
+=== Verifying a Download Signed with Sigstore from an Agent
+
+==== Problem
+
+Your artificial intelligence (AI) agent downloads releases through `curl-mcp`, and it must accept one only when the release's Sigstore bundle shows it was signed by the expected signer.
+
+==== Solution
+
+Write the agent{apos}s side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK): it serves the release with `start_server`, then downloads it with the `curl` tool and `--sigstore-bundle`, `--sigstore-identity`, `--sigstore-issuer` and `--sigstore-root`, and keeps it only when `curl` exits 0:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+The program starts `surl-mcp` and `curl-mcp` by name with `StdioClientTransport`, each confined to the folder it runs in by `SURL_MCP_ROOT` and `CURL_MCP_ROOT`; `mcp.json` beside the recipe is the same configuration for an agent{apos}s own client. The argument after `--` picks the scenario.
+
+`start_server` serves `tool-2.4.1.bin` from memory through `files`, and `put_file` changes it in the running server, which is how a later scenario stands in for a mirror that started serving something other than the release (<<surl-readme>>).
+
+The `curl` tool runs `curl` in process with the arguments given in `args`, so it takes the same options as the console twin. It answers in JavaScript Object Notation (JSON) text: `exitCode`; `standardOutput` and `standardError`, each with its `content`; and `failure`. Every file the arguments name, the bundle and the root as well as the one `-o` writes, must lie inside `CURL_MCP_ROOT`.
+
+A Sigstore bundle travels beside a release: the SHA-256 (Secure Hash Algorithm, 256-bit) digest of the file, a signature over it, the short-lived certificate whose key made the signature, and the transparency log entry that recorded when (<<sigstore-bundle>>).
+
+The recipe{apos}s `fulcio-root.pem` and `tool-2.4.1.bin.sigstore.json` are the console twin's: a test root standing in for Fulcio, Sigstore's certificate authority, issued the certificate to `release@example.org` for the OpenID Connect issuer `https://issuer.example.org`.
+
+`curl` holds the body back, then checks the digest, the chain to a root in `--sigstore-root` at the time the log entry gives, the signature, the identity the certificate names against `--sigstore-identity`, and its OpenID Connect issuer against `--sigstore-issuer` (<<curl-adr-1101>>). The console twin has a case for each check; this recipe shows what an agent reads when one fails.
+
+A failed check is `exitCode` 60, flagged as a tool error with a `failure` of kind `CurlExit`, and the first line of `standardError` says which check failed: the identity it looked for, or that the download{apos}s SHA-256 is not the bundle{apos}s. The console twin shows the other checks exit 60 as well.
+
+The lines after it are `curl`{apos}s advice about a Transport Layer Security (TLS) server and do not apply (the console twin{apos}s case `exit-60-advice`), so the program keeps only the first.
+
+A refused body is not written. The agent can download straight to the release{apos}s own name: a refusal leaves no file there, and a good copy saved earlier stays as it was.
+
+Without `-o` the answer{apos}s `standardOutput` is empty. That is unlike `--checksum` (<<checksum-verify-a-download-against-its-digest-from-an-agent>>), whose bytes arrive before the verdict, so that agent downloads to a `.part` file first.
+
+`--sigstore-bundle` without `--sigstore-root` is a usage error, `exitCode` 2, and nothing is written. The error line names `--sigstore-identity` as needed too; the console twin{apos}s case `bundle-needs-identity-and-root` shows that one missing.
+
+`-f` makes an error page fail before the bundle is consulted (the console twin{apos}s case `missing-file`), `-s` hides the progress meter and `-S` keeps the error line (<<curl-manual>>). The program returns the exit code the tool reported, so a caller sees 0, 2 or 60 as it would from the console.
+
+`curl` trusts the root file it is given and does not check the log entry against the transparency log (<<curl-adr-1101>>). Keep `fulcio-root.pem` where the mirror cannot change it, and give the agent the identity and issuer from the publisher, not from the download page.
+
+When the publisher prints a digest and does not sign, <<checksum-verify-a-download-against-its-digest-from-an-agent>> checks that instead.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<sigstore-verify-a-signed-download>> for the same check on the console, with a case for each way a bundle fails.
+* <<sigstore-verify-a-signed-download-in-csharp>> for the same check from a C# installer through `Curl.Api`.
+* <<checksum-verify-a-download-against-its-digest-from-an-agent>> for a download checked against a published digest.
+* <<sigstore-bundle>>, <<curl-adr-1101>>, <<surl-readme>>, <<curl-manual>>.

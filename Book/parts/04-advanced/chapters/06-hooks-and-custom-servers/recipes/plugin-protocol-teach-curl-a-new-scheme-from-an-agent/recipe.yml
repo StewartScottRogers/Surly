@@ -1,0 +1,152 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp and curl-mcp, the two programs as an
+# AI agent drives them (ADR-0008). Each case runs a C# program on the official MCP SDK that starts
+# both hosts from PATH and calls their tools. key MUST equal the folder name and never changes.
+# The in-house scheme is vault://, as in the console twin: the vault is an HTTP file store that
+# surl-mcp starts (uploads on, no login), and curl-proto-vault, a sh script, turns
+# vault://<host>:<port>/<path> into http://<host>:<port>/<path> and fetches or stores it with curl.
+# On Windows curl-proto-vault.cmd is a one-line shim that runs the sh script. vault-agent.cs puts
+# helpers/ first on the PATH it starts curl-mcp with, and makes the script executable elsewhere.
+schema: 2
+key: plugin-protocol-teach-curl-a-new-scheme-from-an-agent
+title: Teaching curl a New URL Scheme with a Helper Program from an Agent
+protocols: [plugin-protocol]
+tier: advanced
+surface: mcp
+mcp-tools: [start_server, read_file, curl, transfer]
+curl-options: [-s, -S, -T, -d, -u, -x, --noproxy]
+exit-codes: [0, 1, 4, 7, 56, 97]
+references: [curl-adr-1142, curl-adr-1248, curl-adr-1552, gitremote-helpers, surl-readme]
+
+fixtures:
+  helpers/curl-proto-vault: |
+    #!/bin/sh
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # The helper program for vault:// URLs. The vault is an HTTP file store, so
+    # vault://<host>:<port>/<path> is http://<host>:<port>/<path>. curl runs this program with the
+    # URL as its one argument and talks to it over standard input and output.
+    url=$1
+    store="http://${url#vault://}"
+    name=${url#vault://*/}
+    body=$(mktemp)
+    trap 'rm -f "$body"' EXIT
+
+    while IFS= read -r line; do
+      case $line in
+        capabilities)
+          # One capability a line, then an empty line.
+          printf 'get\nput\n\n' ;;
+        "get "*)
+          # Fetch first, so the answer is known before the reply line is written.
+          if curl -sf -o "$body" "$store"; then
+            printf 'ok\n'
+            cat "$body"
+          else
+            printf 'error the vault has no %s\n' "$name"
+          fi
+          exit 0 ;;
+        "put "*)
+          # Everything after the put line, up to the end of the input, is the upload.
+          cat > "$body"
+          if curl -sf -T "$body" "$store"; then
+            printf 'ok\nstored %s\n' "$name"
+          else
+            printf 'error the vault would not store %s\n' "$name"
+          fi
+          exit 0 ;;
+      esac
+    done
+  helpers/curl-proto-vault.cmd: |
+    @rem Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    @sh "%~dp0curl-proto-vault" %1
+
+cases:
+  - id: solution
+    role: solution
+    claim: With the helper's folder first on curl-mcp's PATH, the curl tool fetches a vault:// URL through curl-proto-vault, which reads the file from the store surl-mcp started and hands it back as standardOutput, exitCode 0.
+    program: vault-agent.cs
+    args: [get]
+    expect:
+      exit: 0
+      stdout: "curl: exitCode 0, tool error no\nstandardOutput: quarterly figures\n"
+
+  - id: transfer-tool
+    claim: The transfer tool reaches the helper too; its answer has statusCode 0 and no headers, because a helper's reply has neither, and the body is the file.
+    program: vault-agent.cs
+    args: [transfer]
+    expect:
+      exit: 0
+      stdout: "transfer: statusCode 0, headers 0, tool error no\nbody: quarterly figures\n"
+
+  - id: upload-standard-input
+    claim: -T - uploads the curl tool's stdin; the helper gets it after a put command, its answer after ok is standardOutput, and read_file shows the vault now holds the file.
+    program: vault-agent.cs
+    args: [upload]
+    expect:
+      exit: 0
+      stdout: "curl: exitCode 0, tool error no\nstandardOutput: stored reports/note.txt\nread_file /reports/note.txt: \"draft note\\n\"\n"
+
+  - id: upload-data
+    claim: Data given with -d is an upload too, sent to the helper as it stands, with no line ending added.
+    program: vault-agent.cs
+    args: [upload-data]
+    expect:
+      exit: 0
+      stdout: "curl: exitCode 0, tool error no\nstandardOutput: stored reports/summary.txt\nread_file /reports/summary.txt: \"on budget\"\n"
+
+  - id: helper-says-error
+    claim: A helper that replies with an error line fails the transfer with exitCode 56, a tool error, and standardError carries the helper's message after its name.
+    program: vault-agent.cs
+    args: [missing]
+    expect:
+      exit: 1
+      stdout: "curl: exitCode 56, tool error yes\nstandardError: curl: (56) curl-proto-vault: the vault has no reports/q4.txt\n"
+
+  - id: helper-not-on-curl-mcps-path
+    claim: Without the helper's folder on the PATH curl-mcp was started with, the scheme is unknown, and curl refuses it with exitCode 1.
+    program: vault-agent.cs
+    args: [no-helper]
+    expect:
+      exit: 1
+      stdout: "curl: exitCode 1, tool error yes\nstandardError: curl: (1) Protocol \"vault\" not supported\n"
+
+  - id: extensions-off
+    claim: With CURL_EXTENSIONS=0 in curl-mcp's environment the transfer tool runs no helper, even one on curl-mcp's PATH, and refuses the scheme with failure kind CurlExit and exit code 1.
+    program: vault-agent.cs
+    args: [extensions-off]
+    expect:
+      exit: 1
+      stdout: "transfer: failure CurlExit, exitCode 1, tool error yes\nfailure: Protocol \"vault\" not supported\nfailure: curl exit code 1 (UnsupportedProtocol)\n"
+
+  - id: no-credentials-for-a-helper
+    claim: A helper cannot be handed -u credentials, so curl refuses them with exitCode 4 before the helper starts, and says to put them in the URL instead.
+    program: vault-agent.cs
+    args: [credentials]
+    expect:
+      exit: 1
+      stdout: "curl: exitCode 4, tool error yes\nstandardError: curl: (4) vault:// cannot take -u credentials: a curl-proto helper cannot be handed them; put them in the URL if the helper reads them there\n"
+
+  - id: no-proxy-for-a-helper
+    claim: A helper cannot be handed a proxy either, so a transfer with -x is refused with exitCode 97 rather than let the helper connect directly.
+    program: vault-agent.cs
+    args: [proxy]
+    expect:
+      exit: 1
+      stdout: "curl: exitCode 97, tool error yes\nstandardError: curl: (97) vault:// cannot go through the proxy 127.0.0.1:1 (-x, ALL_PROXY): a curl-proto helper cannot be handed a proxy, so it would connect directly; give --noproxy to connect directly\n"
+
+  - id: noproxy-lets-the-helper-run
+    claim: With --noproxy "*" the proxy is not selected, and the helper runs and fetches the file as before.
+    program: vault-agent.cs
+    args: [noproxy]
+    expect:
+      exit: 0
+      stdout: "curl: exitCode 0, tool error no\nstandardOutput: quarterly figures\n"
+
+  - id: no-cmd-metacharacters
+    platforms: [windows]
+    claim: On Windows a URL holding a character cmd.exe would run as a command, such as an ampersand, is never passed to a .cmd helper; the transfer fails with exitCode 7 before the helper starts.
+    program: vault-agent.cs
+    args: [cmd-metacharacters]
+    expect:
+      exit: 1
+      stdout-matches: '^curl: exitCode 7, tool error yes\nstandardError: curl: \(7\) Failed to run curl-proto-vault: the URL holds a character cmd\.exe would run as a command '

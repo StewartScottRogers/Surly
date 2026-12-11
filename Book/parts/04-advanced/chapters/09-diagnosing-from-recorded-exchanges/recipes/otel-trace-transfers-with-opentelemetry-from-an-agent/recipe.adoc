@@ -1,0 +1,65 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[otel-trace-transfers-with-opentelemetry-from-an-agent]]
+=== Tracing Transfers with OpenTelemetry from an Agent
+
+==== Problem
+
+Your artificial intelligence (AI) agent makes its fetches through `curl-mcp`, and you want each one to join a trace in OpenTelemetry, so a person can follow the agent{apos}s calls in the tracing back end next to the services they reached.
+
+==== Solution
+
+Write the agent{apos}s side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK): it serves a file and a stand-in collector with `surl-mcp`{apos}s `start_server`, fetches through `curl-mcp`{apos}s `curl` tool with `--otel-endpoint`, and reads back with `get_exchanges` what the server and the collector were sent:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`StdioClientTransport` starts each host by name from `PATH`, and `SURL_MCP_ROOT` and `CURL_MCP_ROOT` confine both to the folder the program runs in. `mcp.json` beside this recipe is the same configuration for an agent{apos}s own client. The argument after `--` picks the scenario.
+
+OpenTelemetry follows one piece of work across services as a trace, made of spans. Each service passes the trace on in a `traceparent` request header, defined by the World Wide Web Consortium (W3C) Trace Context recommendation (<<w3c-trace-context>>), and sends its spans to a collector in the OpenTelemetry Protocol (OTLP) (<<otlp-spec>>).
+
+`start_server` starts two servers, each on port `0`, so the system picks a free port and `bound_urls` reports it. The first serves `hello.txt` from memory, given in `files`. The second serves nothing and stands in for the collector.
+
+`surl` has no OpenTelemetry collector. The stand-in refuses the export, as `surl` refuses any anonymous `POST`, with 401 Unauthorized, but it records the whole request first, and that record is what the agent reads.
+
+The `curl` tool runs `curl` with the arguments it is given and answers in JavaScript Object Notation (JSON): `exitCode`, `standardOutput`, `standardError` and `failure` (<<curl-readme>>). A nonzero exit is still an answer, marked as a tool error.
+
+`--otel-endpoint` is the whole switch. Its value is the collector{apos}s traces Uniform Resource Locator (URL), used as given, so the program passes the stand-in{apos}s address with `/v1/traces`, OTLP{apos}s path over Hypertext Transfer Protocol (HTTP) (<<otlp-spec>>, <<curl-manual>>). `-s` keeps the progress meter out of the answer.
+
+`get_exchanges` answers what a server received and sent, byte for byte, exchange by exchange (<<surl-readme>>). The program waits until each exchange ends with the server{apos}s reply, since the record can trail the `curl` tool{apos}s answer by a moment.
+
+The request the file server got carries `traceparent: 00-` and three fields: a trace-id of 32 hexadecimal digits, a parent-id of 16, and the flags `01`, which mean sampled. The ids are `curl`{apos}s own, not given in advance, so the program prints their shape rather than their value.
+
+After the transfer `curl` sent the collector one `POST /v1/traces` with `Content-Type: application/json`. The body is OTLP{apos}s JSON encoding, and the program finds its spans under `resourceSpans` and `scopeSpans`: one span, named for the method, `GET`, of kind 3, client, for the URL fetched, with status code 200.
+
+The span has no `status`, which is unset: OpenTelemetry{apos}s way of saying nothing went wrong.
+
+The span{apos}s `traceId` is the trace-id the server got, and its `spanId` is the parent-id the server got. So in the back end the server{apos}s own span, if it makes one, hangs under `curl`{apos}s, and both sit in one trace.
+
+To put the transfer into the agent{apos}s own trace, give the `curl` tool `-H` with a `traceparent` the agent makes. `curl` sends it unchanged and takes its trace-id and parent-id for the span, so the span joins the agent{apos}s trace.
+
+`curl` makes no new span-id when it is given one, so the parent-id in that header is the id of `curl`{apos}s span, not the id of the agent{apos}s own step. Make a fresh parent-id for each call and record the agent{apos}s step as its parent in the agent{apos}s own spans.
+
+The collector{apos}s answer does not change the transfer. With `-s` dropped and `--no-progress-meter` in its place, which drops only the meter, `standardError` holds `Warning: OTLP export to ... failed: the collector answered HTTP/1.1 401 Unauthorized`, and the tool still answers exit 0 with no `failure`. An agent that wants to know the trace arrived reads `standardError`, not `exitCode`.
+
+What `curl` does with a collector that accepts the span this recipe cannot show, since `surl` has no way to answer the `POST` with 200.
+
+When nothing listens on the port, `curl` exits 7, could not connect, and `curl-mcp` reports a tool error of kind `CurlExit`. The collector still gets a span: no status code, `error.type` `CouldntConnect`, status 2, error. A failed call is in the trace too, which is the point of tracing it.
+
+The program finds a port nothing listens on by starting a third server and stopping it with `stop_server`.
+
+The span holds the URL in full, as `url.full`, so keep secrets out of URLs the agent traces, as out of any log.
+
+`--otel-endpoint` sends `curl`{apos}s side to a tracing system as it happens. To keep the whole exchange in a file instead, use <<har-record-transfers-to-a-har-file-from-an-agent>>; to read what the server got without tracing, <<http-see-what-the-client-sent-from-an-agent>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<otel-trace-transfers-with-opentelemetry>> for the same tracing on the console, with a 404, `-f` and an endpoint that is not a URL.
+* <<har-record-transfers-to-a-har-file-from-an-agent>> for recording an agent{apos}s transfers to a file.
+* <<http-see-what-the-client-sent-from-an-agent>> for `get_exchanges` on its own.
+* <<w3c-trace-context>>, <<otlp-spec>>, <<surl-readme>>, <<curl-readme>>, <<curl-manual>>.

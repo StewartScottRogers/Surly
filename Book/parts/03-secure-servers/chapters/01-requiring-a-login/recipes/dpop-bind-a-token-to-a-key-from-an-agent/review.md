@@ -1,0 +1,15 @@
+<!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
+# Review: dpop-bind-a-token-to-a-key-from-an-agent
+
+Verdict: accept with fixes
+
+Checked against: Book/REVIEW.md items 1 to 14 and Book/AI.md, reading recipe.yml (12 cases), recipe.adoc, the dpop-gate.py fixture and verified.yml (status verified, 2026-12-11, Windows only, curl-mcp 0.4.0.0, surl-mcp 0.1.18, all 12 cases pass; it is newer than recipe.yml and call-the-api.cs, so verify.py was not re-run). After the fixes, `build/lint.py` reports nothing for this recipe. Its one error is in another recipe, privacy-pass-answer-a-private-token-challenge-from-an-agent. No case was changed or added.
+
+1. Fixed (item 12, minor): `exit-codes` in recipe.yml was `[0]`, but cases bearer-refused, wrong-token and surl-alone-refuses-dpop assert `curl` exit code 22 and key-missing asserts 26, and the Discussion explains both. It is now `[0, 22, 26]`, which matches the console twin and the other MCP recipes that list the `curl` tool's exit codes.
+2. Fixed (items 4 and 5, minor): "That makes the agent's log as secret as the token, though no longer enough to use it." No case replays a logged proof, so "no longer enough to use it" was a claim without a case. Now: "That puts the token and its proofs in the agent's log; keep the log as secret as the token."
+3. Fixed (item 9, minor): JSON was not spelled out. Now "a JavaScript Object Notation (JSON) Web Token (JWT)".
+4. Fixed (item 14, minor): three Discussion paragraphs ran past 60 words with more than one idea. Each is now split in two: the `curl` tool and `--dpop` (64 words); the front's checks and what it passes on to `surl` (73); `start_server` and `--user` (65). Each one now has 57 words or fewer. Not split: the nonce-challenge paragraph (57 words, one idea) and the `transfer` paragraph (54 words, one idea).
+5. Note, no change (item 4): the paragraph on the front's checks names the time and a new identifier (jti) among them. No case shows a stale or replayed proof being refused. Here the paragraph describes the fixture, which the Solution block shows in full, and it says plainly that nothing here claims how a real DPoP server behaves. So it reads as a description of the stand-in, not a claim about `curl` or `surl`. If the author wants those two checks proved, a case for each would close it.
+6. Note, no change (item 8): See Also points to dpop-bind-a-token-to-a-key-in-csharp, which is not written yet; site.py shows it as "to come". The recipe does not need it.
+
+Fitness (items 1 to 3): the Solution does what the Problem asks, with `--dpop`, `--oauth2-bearer` and `--cacert`, and no option was added only to make the test pass. The Problem names the reader's task in the reader's terms and says what a machine would need to pick this recipe. Item 7 is met: the refusals are explained as the point of DPoP, and the stand-in front is disclosed and given its reason (surl has none, case surl-alone-refuses-dpop). Item 13 is met: the last paragraph sends readers who need to get a token, or who have plain Bearer tokens, to the right recipes, and both are written. The voice is plain and has no exclamation marks, "simply" or "just".

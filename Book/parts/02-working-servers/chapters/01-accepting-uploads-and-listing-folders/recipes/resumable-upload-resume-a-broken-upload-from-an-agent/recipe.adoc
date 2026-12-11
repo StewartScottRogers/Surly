@@ -1,0 +1,70 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[resumable-upload-resume-a-broken-upload-from-an-agent]]
+=== Resuming an Upload after the Connection Breaks from an Agent
+
+==== Problem
+
+Your artificial intelligence (AI) agent uploads a large file through `curl-mcp`, and when the connection drops half way you want it to finish the upload without sending the whole file again.
+
+==== Solution
+
+Write the agent{apos}s side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK): it runs `curl --resumable-upload -T` through `curl-mcp`{apos}s `curl` tool, then reads the finished file back with the `transfer` tool to check it:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`StdioClientTransport` starts each host by name from `PATH`, and `SURL_MCP_ROOT` and `CURL_MCP_ROOT` confine both to the folder the program runs in. `mcp.json` beside this recipe is the same configuration for an agent{apos}s own client. The first argument after `--` picks the scenario; the second is the stand-in{apos}s port.
+
+A plain upload over the Hypertext Transfer Protocol (HTTP) is one `PUT` request. If the connection drops half way, the server holds a fragment no request can add to, and the next try sends the whole file again.
+
+A resumable upload splits the work. The client creates an upload resource on the server, then appends bytes to it. After a break it asks the resource for its offset, the number of bytes kept, and appends from there. Two protocols do this: tus 1.0 (<<tus-protocol>>) and the Internet Engineering Task Force (IETF) draft, Resumable Uploads for HTTP (<<resumable-upload-draft>>).
+
+`surl-mcp` has no resumable upload server, so the uploads here go to `upload-server.py`, the console recipe{apos}s stand-in, written with Python{apos}s standard library alone and started on its own port. Nothing here claims how a real upload server behaves, only what `curl` sends through `curl-mcp` and how it resumes.
+
+The stand-in breaks every upload on purpose. On the first append it keeps 40 of the file{apos}s 110 bytes and resets the connection without an answer. It closes the connection after every answer it does give.
+
+The `curl` tool runs `curl` with the arguments it is given, and every file `curl` reads must lie inside `CURL_MCP_ROOT`. `-T report.txt` names the file to upload, here in the program{apos}s folder. `--resumable-upload` turns that upload into a resumable one; it has no Uniform Resource Locator (URL) scheme of its own and leaves every other transfer alone (<<curl-adr-1151>>).
+
+`-s` keeps the progress meter out of the tool{apos}s answer, and `-S` lets an error message through. `-w "%{http_code}\n"` prints the status of the last answer, which `curl-mcp` returns in `standardOutput`.
+
+The protocol is the server{apos}s to choose. `curl` starts with an `OPTIONS` request; an answer whose `Tus-Version` names `1.0.0` and whose `Tus-Extension` names `creation` selects tus, and anything else selects the IETF draft (<<curl-adr-1103>>). The stand-in offers tus under `/tus/` and nothing under `/draft/`.
+
+`-v` writes each request and answer to standard error, which `curl-mcp` returns in `standardError`; the program prints the upload{apos}s lines from it. By tus, `curl` creates the upload with a bodyless `POST` announcing `Upload-Length: 110`, and the answer{apos}s `Location` names `/uploads/second.txt`. A `PATCH` from `Upload-Offset: 0` follows.
+
+The reset ends that `PATCH`: the trace shows `Recv failure`, followed by the operating system{apos}s own words, which the program leaves out. `curl` then sends a `HEAD` to the upload resource, is told `Upload-Offset: 40`, and sends a second `PATCH` from offset 40 with the other 70 bytes. The server answers `204 No Content` with `Upload-Offset: 110`.
+
+That `204` is the transfer{apos}s answer, so `-w` prints it and the tool reports exit code `0`. The agent does not take the status on trust: `transfer` fetches the finished file from the stand-in, and the program finds it byte for byte `report.txt`.
+
+By the draft the shape is the same with other fields. The creation is a `PUT`, the method `-T` uses, with `Upload-Draft-Interop-Version: 6`, `Upload-Complete: ?0` and `Upload-Length`. Each append is a `PATCH` with `Content-Type: application/partial-upload` and `Upload-Complete: ?1`, from the offset `HEAD` reports.
+
+Without `--resumable-upload`, `-T` sends one plain `PUT`, and the same reset ends it with exit code `56`, a failure receiving the answer. `curl-mcp` reports a nonzero exit as a tool error with a `failure` of kind `CurlExit`, and nothing is resumed.
+
+The `transfer` tool is no way round that. It takes the body inline and has no field for a resumable upload, so a `PUT` through it breaks the same way, a tool error carrying exit code `56`. For an upload that must survive a break, use the `curl` tool.
+
+`curl` does not try for ever. It resumes at most three times (<<curl-adr-1151>>): a server that drops every append gets four `PATCH` requests, and the upload then ends with the broken connection{apos}s own exit code, `56`.
+
+A creation answered with a success but no `Location` made no upload resource, so there is nowhere to send the bytes. `curl` sends none and exits `22`, saying so, rather than report an upload that never happened (<<curl-adr-1103>>).
+
+That is what happens against `surl`. The program starts a server with `surl-mcp`{apos}s `start_server`, on port `0` so the system picks a free one, with `--allow-uploads`, which accepts uploads, and `--allow-anonymous`, which skips the login (<<surl-readme>>). It answers the `OPTIONS` request `405 Method Not Allowed`, so `curl` uses the draft.
+
+`surl` takes the creation `PUT` as an ordinary upload of no bytes and answers `201 Created` with no `Location`, and `curl` exits `22`. `read_file` then shows what `surl` holds in its store: a `report.txt` of 0 bytes. An agent that points `--resumable-upload` at a server without tus or the draft should clean such a file up.
+
+The program{apos}s exit code is the agent{apos}s verdict: `0` when the whole file arrived, `1` otherwise.
+
+Use this recipe when an agent uploads a large file across an unreliable link to a server that supports resumable uploads. For a plain upload to `surl`, the console recipe <<http-accept-uploads>> shows what `surl` stores.
+
+`-T`, `-s`, `-S`, `-v` and `-w` are upstream `curl`{apos}s (<<curl-manual>>); `--resumable-upload` is this project{apos}s own.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<resumable-upload-resume-a-broken-upload>> for the same broken upload resumed on the console, with `--no-resumable-upload`.
+* <<resumable-upload-resume-a-broken-upload-in-csharp>> for the same upload resumed from a C# test.
+* <<http-recover-from-a-dropped-connection-from-an-agent>> for a dropped download retried by an agent.
+* <<http-accept-uploads>> for plain uploads that `surl` stores.
+* <<tus-protocol>>, <<resumable-upload-draft>>, <<curl-adr-1103>>, <<curl-adr-1151>>, <<surl-readme>>, <<curl-manual>>.

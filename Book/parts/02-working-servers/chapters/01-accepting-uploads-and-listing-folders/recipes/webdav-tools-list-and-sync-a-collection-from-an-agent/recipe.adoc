@@ -1,0 +1,71 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[webdav-tools-list-and-sync-a-collection-from-an-agent]]
+=== Listing and Syncing a WebDAV Folder from an Agent
+
+==== Problem
+
+Your artificial intelligence (AI) agent needs the files in a shared WebDAV folder: it wants to see what is there, copy the folder into a local one to work on, and later bring the copy up to date.
+
+==== Solution
+
+Write the agent{apos}s side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK): it runs `curl --webdav-sync` through `curl-mcp`{apos}s `curl` tool, then fetches each file again with the `transfer` tool to check the copy:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`StdioClientTransport` starts each host by name from `PATH`, and `SURL_MCP_ROOT` and `CURL_MCP_ROOT` confine both to the folder the program runs in. `mcp.json` beside this recipe is the same configuration for an agent{apos}s own client. The first argument after `--` picks the scenario; the second is the stand-in{apos}s port.
+
+Web Distributed Authoring and Versioning (WebDAV) extends the Hypertext Transfer Protocol (HTTP) with methods for treating a server as a file system (<<rfc4918>>). A folder is a collection, and the `PROPFIND` method asks a collection for its members and their properties. The answer is `207 Multi-Status`, an Extensible Markup Language (XML) document with one `response` for each member.
+
+`surl-mcp` has no WebDAV server, so the folder here is served by `dav-server.py`, the console recipe{apos}s stand-in, written with Python{apos}s standard library alone and started on its own port. It serves the files under `share/`. Nothing here claims how a real WebDAV server behaves, only what `curl` does with the answers through `curl-mcp`.
+
+The stand-in gives every entry the same last-modified time, 1 December 2025 at 09:00 Greenwich Mean Time (GMT), so the output reads the same on every run. A real server reports each file{apos}s own.
+
+The `curl` tool runs `curl` with the arguments it is given and returns its exit code and both streams. `--webdav-list` and `--webdav-sync` have no Uniform Resource Locator (URL) scheme of their own; they ride on an ordinary `http` or `https` transfer (<<curl-adr-1164>>). `-s` keeps the progress meter out of the answer, and `-S` lets an error message through.
+
+`--webdav-sync mirror` lists the collection, creates `mirror`, downloads each file, and syncs each sub-collection into a folder of the same name, after the files. It writes one line per file to `standardOutput`: `downloaded`, a tab, and the local path. `curl` writes that path with the platform{apos}s separator, `\` on Windows; the program prints `/` everywhere.
+
+The agent does not take the lines on trust. For each one it asks `transfer` for the same path on the server, by an ordinary `GET`, and compares the body with the local copy. All three are identical, the file with a space in its name included.
+
+`--webdav-list` sends one `PROPFIND` with `Depth: 1`, asking for the collection and its direct members, and an XML body; with `-v` the request and the `207` answer show in `standardError`.
+
+The listing in `standardOutput` is one line per `response`, the collection itself first, each with four fields separated by tabs: `collection` or `file`, the length in bytes (`-` for a collection), the last-modified date and the path. It goes one level down only. Tabs make the lines easy for an agent to split.
+
+The next sync judges each file by its length and its last-modified time. A second sync into the same folder downloads nothing and writes `current` for each file.
+
+This matters to an agent that works on its copy. A file it changed to another length is downloaded again on the next sync, and the change is lost. A file it changed without changing the length is newer than the server{apos}s copy, counts as `current`, and is kept.
+
+Whether an edit survives depends on its length, so an agent that edits should work on a second copy, not on the synced folder.
+
+A copy of the right length but older than the server{apos}s is downloaded again; the program sets one back to 2020 to show it. A local file the server does not list, here `extra.txt`, is left alone: the sync goes one way and never deletes or uploads (<<curl-adr-1164>>).
+
+A listing can name a path outside the collection, such as `/escape/../outside.txt`. `curl` refuses to follow it, writes `refused` and the path, and carries on with exit code `0`. An agent should read `standardOutput` for `refused` lines rather than trust the exit code alone.
+
+The folder named by `--webdav-sync` is checked by `curl-mcp` itself, as it checks `-o`. `../outside` resolves outside `CURL_MCP_ROOT`, so the call is refused before `curl` runs: the `failure` is of kind `PathRefused`, there is no exit code, and no folder is made. The root is the limit: a folder inside `CURL_MCP_ROOT` is accepted.
+
+A `PROPFIND` answered with anything but `207` ends with exit code `22`, and the message gives the status; the stand-in answers `403 Forbidden` under `/locked/`.
+
+A `207` whose body is not a multistatus document ends with exit code `8`, a reply `curl` cannot read; the stand-in sends plain text under `/garbled/`. `curl-mcp` reports either as a tool error with a `failure` of kind `CurlExit`, and the program prints the last line of `standardError`. The words after `refused:` in the second are the XML reader{apos}s own.
+
+The `transfer` tool can send a `PROPFIND` too, with `method` set and a `Depth` header, and returns the `207` answer as it came. That is a multistatus document, here three entries, which the agent would have to read itself. `--webdav-list` through the `curl` tool does that reading for it.
+
+Against `surl` the listing fails. The program starts a server with `surl-mcp`{apos}s `start_server`, on port `0` so the system picks a free one, with `--allow-anonymous`, which skips the login (<<surl-readme>>). It answers `PROPFIND` with `501 Not Implemented`, and `--webdav-list` ends with exit code `22`. For a folder listing `surl` does give, see <<http-list-a-servers-files-from-an-agent>>.
+
+The program{apos}s exit code is the agent{apos}s verdict: `0` when `curl` did what was asked, `1` otherwise.
+
+Use this recipe when an agent reads from a WebDAV share. To send files to a server, see <<http-upload-several-files-at-once-from-an-agent>>.
+
+`-s`, `-S` and `-v` are upstream `curl`{apos}s (<<curl-manual>>); `--webdav-list` and `--webdav-sync` are this project{apos}s own. The console twin also shows `--no-webdav-list` and the refusals of a wrong command line.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<webdav-tools-list-and-sync-a-collection>> for the same folder listed and synced on the console.
+* <<webdav-tools-list-and-sync-a-collection-in-csharp>> for the same folder listed and synced from a C# test.
+* <<http-list-a-servers-files-from-an-agent>> for the folder listing `surl` does give an agent.
+* <<rfc4918>>, <<curl-adr-1164>>, <<surl-readme>>, <<curl-manual>>.

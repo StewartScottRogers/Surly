@@ -1,0 +1,68 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is curl-mcp, with surl-mcp as the server
+# (ADR-0008). Each case runs program.cs, a C# program on the official MCP SDK that starts both hosts
+# from PATH; its argument picks the scenario. surl needs nothing special: --record and --replay are
+# curl's (Curl ADR-1135), passed through curl-mcp's curl tool, which confines their folder to
+# CURL_MCP_ROOT (Curl ADR-1310). Unlike the console twin, the program can stop the server with
+# stop_server between recording and replaying, so the replay is proved to reach nothing.
+schema: 2
+key: record-replay-record-and-replay-exchanges-from-an-agent
+title: Recording Exchanges and Replaying Them Offline from an Agent
+protocols: [record-replay]
+tier: advanced
+surface: mcp
+mcp-tools: [start_server, stop_server, curl]
+exit-codes: [0]
+references: [curl-adr-1135, curl-adr-1310, rfc6761, surl-readme, curl-readme]
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: The agent records a fetch of http://surl.test/hello.txt through curl-mcp with --record rec and --connect-to to the server, exit 0, one file in rec; after stop_server a live fetch fails with exit 7, and --replay rec gives the recorded body back, exit 0.
+    program: program.cs
+    args: [offline]
+    expect:
+      exit: 0
+      stdout: "recorded: exit 0: hello from surl\nfiles in rec: 1\nserver stopped\nlive: exit 7, CurlExit: curl exit code 7 (CouldntConnect)\nreplayed: exit 0: hello from surl\n"
+
+  - id: file-name-is-the-key
+    claim: The recording's file name is the SHA-256 of the line "GET http://surl.test/hello.txt" and a line feed, in 64 lowercase hexadecimal digits, then .exchange, so an agent can work out which file holds which request.
+    program: program.cs
+    args: [key]
+    expect:
+      exit: 0
+      stdout: "file: c247f5df393064eb7f36f586ab7673e2cd8258fdf701d3271b4b1320d29b41ca.exchange\nnamed by GET http://surl.test/hello.txt: yes\n"
+
+  - id: not-recorded
+    claim: Replaying a URL that was never recorded fails with exit 7 and the failure kind CurlExit, and curl's message names the method, the URL and the folder.
+    program: program.cs
+    args: [missing]
+    expect:
+      exit: 0
+      stdout: "server stopped\nreplayed: exit 7, CurlExit: curl: (7) No recorded exchange for GET http://surl.test/second.txt in rec\ncurl exit code 7 (CouldntConnect)\n"
+
+  - id: fill-in
+    claim: With --replay and --record on the same folder, a URL with no recording goes to the server and is recorded, so after stop_server --replay answers both URLs, exit 0.
+    program: program.cs
+    args: [fill-in]
+    expect:
+      exit: 0
+      stdout: "filled in: exit 0: second file\nfiles in rec: 2\nserver stopped\nreplayed: exit 0: hello from surl\nreplayed: exit 0: second file\n"
+
+  - id: failed-transfer-records-nothing
+    claim: A transfer that fails is not recorded; with -f a 404 exits 22 and the folder rec is not even created.
+    program: program.cs
+    args: [failed]
+    expect:
+      exit: 0
+      stdout: "recorded: exit 22, CurlExit: curl exit code 22 (HttpReturnedError)\nrec exists: no\n"
+
+  - id: outside-the-root
+    claim: curl-mcp refuses a --record folder outside the folder it is confined to before it runs curl, so there is no exit code, with the failure kind PathRefused and a text naming the option, the path and CURL_MCP_ROOT.
+    program: program.cs
+    args: [outside]
+    expect:
+      exit: 0
+      stdout-matches: '\Arecorded: curl did not run, PathRefused: Refused --record: --record ''\.\./rec-outside'' resolves to .*, which is outside CURL_MCP_ROOT \(.*\)\.\r?\n\Z'

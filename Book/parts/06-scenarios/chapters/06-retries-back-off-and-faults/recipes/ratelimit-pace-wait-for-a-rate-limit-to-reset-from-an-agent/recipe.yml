@@ -1,0 +1,153 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008).
+# Each case runs pace-the-quota.cs, a C# program on the official MCP SDK that starts the hosts
+# from PATH; its first argument picks the scenario, its second is the API's port.
+# surl-mcp 0.1.18 keeps no request quota and sends no RateLimit or RateLimit-Policy field, and
+# start_server has no argument to add a response header (item 3 of the Surl request,
+# Documentation/Bug-Reports/2026-12-10T2320-Surl-bug-report.md). So the API with a quota is
+# quota-server.py, the console twin's fixture, with Python's standard library alone, and surl-mcp
+# serves a page in one case, to show a server that keeps none. curl-mcp's transfer tool has no
+# field for --ratelimit-pace, so the pacing is done through its curl tool, or by the agent itself.
+# Each case asks with a query string of its own, so each has a fresh quota on the same running
+# server. Only the outputs on Windows have been run.
+schema: 2
+key: ratelimit-pace-wait-for-a-rate-limit-to-reset-from-an-agent
+title: Pacing Requests by the Server's RateLimit Fields from an Agent
+protocols: [ratelimit-pace]
+tier: scenarios
+surface: mcp
+mcp-tools: [curl, transfer, start_server]
+curl-options: [--ratelimit-pace, -s, -f]
+exit-codes: [0, 22]
+references: [ratelimit-headers-draft, curl-adr-1106, rfc6585, rfc9651, surl-readme, curl-readme]
+
+fixtures:
+  quota-server.py: |
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # An API with a quota, in Python's standard library alone: two requests in each window of
+    # three seconds, counted apart for each query string, so each run has a quota of its own.
+    # Every answer carries RateLimit-Policy and RateLimit (draft-ietf-httpapi-ratelimit-headers).
+    # /api sends the seconds left in the window as t; /no-t leaves t out, so only the policy's
+    # window w says how long to wait. A request past the quota is refused with 429.
+    # Usage: python3 quota-server.py <port>
+    import math
+    import sys
+    import time
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Lock
+
+    QUOTA = 2
+    WINDOW = 3
+    windows = {}
+    lock = Lock()
+
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            pass
+
+        def do_GET(self):
+            path, _, query = self.path.partition("?")
+            if path not in ("/api", "/no-t"):
+                self.send_error(404)
+                return
+            now = time.monotonic()
+            with lock:
+                number, start, used = windows.get(query, (0, 0.0, QUOTA))
+                if now >= start + WINDOW:
+                    number, start, used = number + 1, now, 0
+                refused = used >= QUOTA
+                if not refused:
+                    used += 1
+                windows[query] = (number, start, used)
+            left = max(1, math.ceil(start + WINDOW - now))
+            state = '"default";r=' + str(QUOTA - used)
+            if path == "/api":
+                state += ";t=" + str(left)
+            if refused:
+                body = "429 quota used up\n"
+            else:
+                body = "200 window " + str(number) + ", request " + str(used) + "\n"
+            self.send_response(429 if refused else 200)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("RateLimit-Policy", '"default";q=' + str(QUOTA) + ";w=" + str(WINDOW))
+            self.send_header("RateLimit", state)
+            self.end_headers()
+            self.wfile.write(body.encode())
+
+
+    ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
+
+# quota is the fixture that keeps a quota; surl-mcp's server is started by the program.
+servers:
+  quota:
+    command: python3 quota-server.py {{port}}
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: Through the curl tool, --ratelimit-pace with three URLs in one call gets all three answered 200, exit code 0, because curl holds the third until the quota the second used up has reset, so it lands in the next window.
+    program: pace-the-quota.cs
+    args: [paced, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "curl: exitCode 0, tool error: no\n  200 window 1, request 1\n  200 window 1, request 2\n  200 window 2, request 1\n"
+
+  - id: without-the-option
+    claim: Without --ratelimit-pace the third request goes at once into the used-up quota and is refused with 429; with no -f that is still exit code 0 and no tool error.
+    program: pace-the-quota.cs
+    args: [unpaced, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "curl: exitCode 0, tool error: no\n  200 window 1, request 1\n  200 window 1, request 2\n  429 quota used up\n"
+
+  - id: refused-with-f
+    claim: With -f the refusal is exit code 22, the curl tool marks its answer a tool error, and the 429 answer's body is not written.
+    program: pace-the-quota.cs
+    args: [unpaced-fail, "{{port}}"]
+    expect:
+      exit: 1
+      stdout: "curl: exitCode 22, tool error: yes\n  200 window 1, request 1\n  200 window 1, request 2\n"
+
+  - id: separate-calls
+    claim: With --ratelimit-pace and one URL in each of three curl tool calls, the third is refused with 429, because each call is a curl command line of its own, so the hold the second answer set is gone before the third call starts.
+    program: pace-the-quota.cs
+    args: [separate-calls, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "curl: exitCode 0, tool error: no\n  200 window 1, request 1\ncurl: exitCode 0, tool error: no\n  200 window 1, request 2\ncurl: exitCode 0, tool error: no\n  429 quota used up\n"
+
+  - id: transfer-does-not-pace
+    claim: The transfer tool has no field for --ratelimit-pace, so three calls at once get the third refused with 429, a status and not a tool error, and each answer carries the RateLimit field as the server wrote it.
+    program: pace-the-quota.cs
+    args: [transfer, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "transfer 1: 200, tool error: no, RateLimit \"default\";r=1;t=3, 200 window 1, request 1\ntransfer 2: 200, tool error: no, RateLimit \"default\";r=0;t=3, 200 window 1, request 2\ntransfer 3: 429, tool error: no, RateLimit \"default\";r=0;t=3, 429 quota used up\n"
+
+  - id: agent-paces-transfer
+    claim: An agent that reads RateLimit from each transfer answer, and waits t seconds when r is 0, gets all three answered 200, the third in the next window.
+    program: pace-the-quota.cs
+    args: [transfer-paced, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "transfer 1: 200, tool error: no, RateLimit \"default\";r=1;t=3, 200 window 1, request 1\ntransfer 2: 200, tool error: no, RateLimit \"default\";r=0;t=3, 200 window 1, request 2\n  quota used up, waiting 3 s\ntransfer 3: 200, tool error: no, RateLimit \"default\";r=1;t=3, 200 window 2, request 1\n"
+
+  # Added by the reviewer (review.md, finding 1).
+  - id: policy-window-through-curl-tool
+    claim: Through the curl tool, when RateLimit gives no t, --ratelimit-pace holds the used-up quota for the window w of the RateLimit-Policy member of the same name, and the third request still lands in the next window.
+    program: pace-the-quota.cs
+    args: [paced-no-t, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "curl: exitCode 0, tool error: no\n  200 window 1, request 1\n  200 window 1, request 2\n  200 window 2, request 1\n"
+
+  - id: surl-sends-none
+    claim: From a surl-mcp server, which keeps no quota and sends no RateLimit field, --ratelimit-pace changes nothing, and both requests are served.
+    program: pace-the-quota.cs
+    args: [surl, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "curl: exitCode 0, tool error: no\n  The page you asked for. Nobody is counting.\n  The page you asked for. Nobody is counting.\n"

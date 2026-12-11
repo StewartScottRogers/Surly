@@ -1,0 +1,60 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[ws-subprotocol-speak-a-subprotocol-over-websocket-from-an-agent]]
+=== Speaking STOMP, WAMP or GraphQL Subscriptions over WebSocket from an Agent
+
+==== Problem
+
+You want an agent to subscribe over a WebSocket subprotocol, such as the Simple Text Oriented Messaging Protocol (STOMP), the Web Application Messaging Protocol (WAMP) or graphql-transport-ws, and read the messages that come back.
+
+==== Solution
+
+An agent starts a WebSocket server with `surl-mcp`, has `curl-mcp` run `curl --ws-subprotocol` against it, reads what came back, and reads from the server's record what it received. `surl` speaks none of the three subprotocols, so its server echoes each message, which shows what your server would receive:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+A WebSocket carries messages and says nothing about what they mean. A subprotocol does: the client names one in the upgrade request's `Sec-WebSocket-Protocol` header, and both sides then exchange that subprotocol's messages (<<rfc6455>>, section 1.9). The recipe <<ws-subprotocol-speak-a-subprotocol-over-websocket>> does the same on a console.
+
+`start_server` of `surl-mcp` starts a server. `listen_urls` is `ws://127.0.0.1:0`, where port `0` takes a free port that `bound_urls` reports, and `arguments` passes `surl`{apos}s own options: `--ws-echo` sends every message it receives back, and nothing of its own (<<surl-readme>>). The answer carries a `server_id`, which `get_exchanges` names later.
+
+`curl` of `curl-mcp` runs `curl` with the arguments the agent gives, and answers JavaScript Object Notation (JSON) with the `exitCode`, `standardOutput`, `standardError` and `isError` (<<curl-readme>>). `--ws-subprotocol` takes one value: the subprotocol's registered name, then its argument (<<curl-adr-1085>>). The agent passes it as one array item, so no shell splits it at the spaces.
+
+`v12.stomp` is STOMP 1.2 (<<stomp12>>). `curl` sends a `CONNECT` frame with `accept-version:1.2` and `host:` the host of the Uniform Resource Locator (URL), then, when a destination follows the name, a `SUBSCRIBE` frame with `id:0` to that destination.
+
+Each frame ends with a NUL byte, as STOMP requires. `standardOutput` keeps it, as `\u0000` in its JSON string; the program prints it as `<NUL>` so it shows. With no destination, `curl` sends the `CONNECT` frame alone.
+
+`wamp.2.json` is WAMP in its JSON serialization (<<wamp-spec>>). It needs a realm, and may take a topic after it. `curl` sends `HELLO` (message type `1`), joining the realm as a subscriber, then `SUBSCRIBE` (type `32`) to the topic with request id `1`.
+
+`graphql-transport-ws` is the GraphQL subscriptions protocol of the graphql-ws project (<<graphql-ws-protocol>>). It needs an operation. `curl` sends `connection_init`, then one `subscribe` message with id `1` whose payload's `query` is the operation, written as a JSON string.
+
+`get_exchanges` of `surl-mcp` answers what the server saw: the request head and the `101` head as text, and the WebSocket bytes as `base64` chunks. The request head carries `Sec-WebSocket-Protocol` with the name alone, without its argument.
+
+The `101` names no subprotocol, because `surl` picks none, and `curl` sends its messages anyway: it does not check the server's choice (<<curl-adr-1085>>). The bytes the server sent back are one frame per message, each a text frame (opcode `1`), which shows that `curl` sent each opening message as a text message of its own.
+
+The messages go out back to back. `curl` does not wait for STOMP's `CONNECTED`, WAMP's `WELCOME` or graphql-transport-ws's `connection_ack` before it subscribes, and it sends no reply afterwards: no `pong`, no `GOODBYE`, no `ACK` (<<curl-adr-1085>>).
+
+After the opening messages it writes every message the server sends until the server closes (<<curl-adr-1085>>). A real server's answers would be in `standardOutput` instead of the echoes.
+
+Here the echo server neither answers nor closes, so `-m 2` ends each transfer after two seconds. `exitCode` is `28` and `isError` is `true`: to `curl-mcp` a timeout is a failure, though the messages arrived. An agent that subscribes this way reads `standardOutput` whatever the exit, and chooses `-m` as how long it is willing to listen.
+
+The opening messages replace any `-d` data (<<curl-adr-1085>>). With `-d hello`, `curl` still sends the WAMP `HELLO` alone, and the server got one message.
+
+A name other than these three, a `graphql-transport-ws` value with no operation, and a `wamp.2.json` value with no realm are refused with `exitCode` `2` and a line in `standardError` saying what is missing. `get_exchanges` then shows no exchange: `curl` refused before it connected.
+
+`-sS` keeps `curl` quiet except for an error, which is why `standardError` holds the refusal and nothing else.
+
+If your agent needs a lasting conversation, with replies, publishing or calls, this is the wrong recipe: `--ws-subprotocol` sends one opening flow and listens. For STOMP over plain Transmission Control Protocol (TCP), use <<stomp-send-to-a-queue>>. For GraphQL queries over the Hypertext Transfer Protocol (HTTP) from an agent, use <<graphql-query-an-api-from-an-agent>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<ws-subprotocol-speak-a-subprotocol-over-websocket>> for the same task on the console.
+* <<ws-receive-a-file-from-an-agent>> for a plain WebSocket from an agent, with no subprotocol.
+* <<stomp-send-to-a-queue>> for STOMP over TCP, sending and subscribing.
+* <<graphql-query-an-api-from-an-agent>> for GraphQL queries over HTTP from an agent, and <<graphql-query-an-api>> on the console.
+* <<rfc6455>>, <<stomp12>>, <<wamp-spec>>, <<graphql-ws-protocol>>, <<curl-adr-1085>>, <<surl-readme>>, <<curl-readme>>.

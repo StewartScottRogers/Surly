@@ -1,0 +1,50 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp or curl-mcp, the two programs as an
+# AI agent drives them (ADR-0008). Each case runs zsync.cs, a C# program on the official MCP SDK
+# that starts both hosts from PATH; its argument picks the scenario.
+schema: 2
+key: zsync-fetch-only-the-changed-blocks-from-an-agent
+title: Fetching Only the Changed Blocks of a File from an Agent
+protocols: [zsync]
+tier: foundations
+surface: mcp
+mcp-tools: [start_server, curl, get_exchanges]
+curl-options: [--zsync, --zsync-seed, -s, -S, -o, -w]
+exit-codes: [0, 26, 61]
+references: [surl-readme, curl-adr-1092, curl-adr-1349, zsync-paper, rfc9110]
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: The agent saves notes.txt.zsync with an ordinary download, and the curl tool with --zsync then builds notes-new.txt from the old notes.txt, byte for byte the server's file, asking surl only for bytes 32 to 47, which surl answers 206 with those 16 bytes.
+    program: zsync.cs
+    args: [changed]
+    expect:
+      exit: 0
+      stdout: "control file: exit 0\nexitCode: 0\nstandardOutput: 206 bytes 32-47/64 16\nfailure: null, tool error: no\nnotes-new.txt: identical to the server's notes.txt\nserver received:\n  GET /notes.txt.zsync HTTP/1.1\n  GET /notes.txt HTTP/1.1\n  Range: bytes=32-47\n"
+
+  - id: up-to-date
+    claim: With --zsync-seed naming a copy that already holds every block, curl writes notes-new.txt without asking the server for notes.txt at all; the status is 000 and %{size_download} still reports the 64 bytes written.
+    program: zsync.cs
+    args: [up-to-date]
+    expect:
+      exit: 0
+      stdout: "control file: exit 0\nexitCode: 0\nstandardOutput: 000  64\nfailure: null, tool error: no\nnotes-new.txt: identical to the server's notes.txt\nserver received:\n  GET /notes.txt.zsync HTTP/1.1\n"
+
+  - id: other-version
+    claim: When the URL serves a version the control file does not describe, curl exits 61 with the SHA-1 mismatch after a last whole-file 200, curl-mcp reports a tool error of kind CurlExit, and no notes-v3.txt is written.
+    program: zsync.cs
+    args: [other-version]
+    expect:
+      exit: 1
+      stdout: "control file: exit 0\nexitCode: 61\nstandardOutput: 200  64\nfailure: CurlExit, tool error: yes\nstandardError: curl: (61) --zsync: SHA-1 mismatch: expected e7aeb7794262ecb221007c8152c2c6cb02426378, got 0dd7aa14b603a07dacbb0dda4ac92279c9d22c02\nno notes-v3.txt\n"
+
+  - id: not-a-control-file
+    claim: --zsync naming a file that is not a control file, here the old copy itself, makes curl exit 26 before the server is asked, status 000, a tool error of kind CurlExit.
+    program: zsync.cs
+    args: [not-control]
+    expect:
+      exit: 1
+      stdout: "control file: exit 0\nexitCode: 26\nstandardOutput: 000  0\nfailure: CurlExit, tool error: yes\nstandardError: curl: (26) --zsync: notes.txt is not a zsync control file\nno notes-new.txt\n"

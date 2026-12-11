@@ -1,0 +1,231 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008).
+# Each case runs webdav.cs, a C# program on the official MCP SDK that starts the hosts from PATH;
+# its first argument picks the scenario, its second is the stand-in's port.
+# surl-mcp 0.1.18 has no WebDAV server (row 14 of the Surl request,
+# Documentation/Bug-Reports/2026-12-10T2320-Surl-bug-report.md): it answers PROPFIND 501 Not
+# Implemented. So the collection is served by dav-server.py, the same stand-in as the console twin's,
+# with Python's standard library alone; the recipe claims nothing about WebDAV servers, only what curl
+# does through curl-mcp with the answers. surl-mcp appears in one case, which shows what --webdav-list
+# gets from it. The program writes / for the platform's path separator in curl's sync lines, so the
+# outputs read the same everywhere. Only the outputs on Windows have been run.
+schema: 2
+key: webdav-tools-list-and-sync-a-collection-from-an-agent
+title: Listing and Syncing a WebDAV Folder from an Agent
+protocols: [webdav-tools]
+tier: working-servers
+surface: mcp
+mcp-tools: [curl, transfer, start_server]
+curl-options: [--webdav-list, --webdav-sync, -s, -S, -v]
+surl-options: [--allow-anonymous]
+exit-codes: [0, 8, 22]
+references: [rfc4918, curl-adr-1164, surl-readme, curl-manual]
+
+fixtures:
+  share/notes.txt: |
+    Buy milk.
+    Call the plumber.
+  share/photos/rome.txt: |
+    Rome, day one.
+  share/photos/my trip.txt: |
+    two words
+  dav-server.py: |
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # A stand-in WebDAV server in Python's standard library alone, serving the folder share/.
+    # PROPFIND with Depth 1 answers 207 Multistatus: the collection itself, then each entry,
+    #   with resourcetype, getcontentlength, getlastmodified and getetag (RFC 4918).
+    #   Every file reports the same last-modified time, so a listing reads the same on every run.
+    # GET gives a file's bytes. Any other method is answered 405.
+    # /locked/ answers PROPFIND 403; /garbled/ answers 207 with a body that is not XML;
+    # /escape/ lists an entry whose href climbs out of the collection.
+    # Usage: python3 dav-server.py <port>
+    import os
+    import sys
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from urllib.parse import quote, unquote
+
+    ROOT = "share"
+    MODIFIED = "Mon, 01 Dec 2025 09:00:00 GMT"
+
+
+    def entry(href, path):
+        if os.path.isdir(path):
+            kind, length = "<D:resourcetype><D:collection/></D:resourcetype>", ""
+        else:
+            size = os.path.getsize(path)
+            kind = "<D:resourcetype/>"
+            length = "<D:getcontentlength>%d</D:getcontentlength><D:getetag>\"%d\"</D:getetag>" % (size, size)
+        return ("<D:response><D:href>%s</D:href><D:propstat><D:prop>%s%s"
+                "<D:getlastmodified>%s</D:getlastmodified></D:prop>"
+                "<D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>") % (quote(href), kind, length, MODIFIED)
+
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, *args):
+            pass
+
+        def answer(self, status, body=b"", content_type="text/plain"):
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def local(self):
+            return os.path.join(ROOT, unquote(self.path).lstrip("/"))
+
+        def do_PROPFIND(self):
+            self.rfile.read(int(self.headers.get("Content-Length", "0")))
+            if self.path == "/locked/":
+                self.answer(403, b"no listing here\n")
+                return
+            if self.path == "/garbled/":
+                self.answer(207, b"this is not a multistatus body\n", "application/xml")
+                return
+            if self.path == "/escape/":
+                responses = entry("/escape/", ROOT) + entry("/escape/../outside.txt", os.path.join(ROOT, "notes.txt"))
+            else:
+                path = self.local()
+                if not os.path.exists(path):
+                    self.answer(404, b"no such collection\n")
+                    return
+                responses = entry(self.path, path)
+                if os.path.isdir(path) and self.headers.get("Depth") == "1":
+                    for name in sorted(os.listdir(path)):
+                        child = os.path.join(path, name)
+                        href = self.path + name + ("/" if os.path.isdir(child) else "")
+                        responses += entry(href, child)
+            body = ('<?xml version="1.0" encoding="utf-8"?><D:multistatus xmlns:D="DAV:">%s</D:multistatus>'
+                    % responses).encode()
+            self.answer(207, body, 'application/xml; charset="utf-8"')
+
+        def do_GET(self):
+            path = self.local()
+            if not os.path.isfile(path):
+                self.answer(404, b"no such file\n")
+                return
+            with open(path, "rb") as file:
+                self.answer(200, file.read(), "application/octet-stream")
+
+        def do_HEAD(self):
+            self.answer(405)
+
+        do_PUT = do_POST = do_DELETE = do_HEAD
+
+
+    ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
+
+
+# The stand-in WebDAV server; surl-mcp, which has no WebDAV server, is started by the program.
+servers:
+  main:
+    command: python3 dav-server.py {{port}}
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: Through curl-mcp's curl tool, --webdav-sync mirror copies the collection's tree into mirror, sub-folder and all, writing one downloaded line per file with exit code 0; transfer then fetches each file from the server, and each local copy is identical to it.
+    program: webdav.cs
+    args: [sync, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "curl: exitCode 0, failure null, tool error: no\nstandardOutput:\ndownloaded\tmirror/notes.txt\ndownloaded\tmirror/photos/my trip.txt\ndownloaded\tmirror/photos/rome.txt\nmirror/notes.txt: identical to the server's\nmirror/photos/my trip.txt: identical to the server's\nmirror/photos/rome.txt: identical to the server's\n"
+
+  - id: list
+    claim: --webdav-list returns in standardOutput one tab-separated line per entry of the collection, itself first, giving the kind, the length (- for a folder), the last-modified date and the path; it goes one level deep.
+    program: webdav.cs
+    args: [list, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "curl: exitCode 0, failure null, tool error: no\nstandardOutput:\ncollection\t-\tMon, 01 Dec 2025 09:00:00 GMT\t/\nfile\t28\tMon, 01 Dec 2025 09:00:00 GMT\t/notes.txt\ncollection\t-\tMon, 01 Dec 2025 09:00:00 GMT\t/photos/\n"
+
+  - id: the-request
+    claim: With -v, standardError shows the listing is one PROPFIND request with Depth 1 and an XML body, answered 207 Multi-Status.
+    program: webdav.cs
+    args: [request, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "curl: exitCode 0, failure null, tool error: no\n> PROPFIND / HTTP/1.1\n> Depth: 1\n> Content-Type: application/xml; charset=utf-8\n< HTTP/1.1 207 Multi-Status\n"
+
+  - id: second-sync-is-current
+    claim: A second sync into the same folder downloads nothing and writes current for each file, because each local copy has the server's length and is not older than its last-modified time.
+    program: webdav.cs
+    args: [again, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "first sync: exitCode 0\nsecond sync:\ncurl: exitCode 0, failure null, tool error: no\nstandardOutput:\ncurrent\tagain/notes.txt\ncurrent\tagain/photos/my trip.txt\ncurrent\tagain/photos/rome.txt\nagain/notes.txt: Buy milk.\nCall the plumber.\n"
+
+  - id: changed-file-is-replaced
+    claim: A local copy the agent changed to another length is downloaded again and its edit is lost, and a local file the server does not list is left alone.
+    program: webdav.cs
+    args: [changed, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "first sync: exitCode 0\nsecond sync:\ncurl: exitCode 0, failure null, tool error: no\nstandardOutput:\ndownloaded\tchanged/notes.txt\ncurrent\tchanged/photos/my trip.txt\ncurrent\tchanged/photos/rome.txt\nchanged/extra.txt: mine\nchanged/notes.txt: Buy milk.\nCall the plumber.\n"
+
+  - id: older-file-is-replaced
+    claim: A local copy of the right length but last written before the server's last-modified time is downloaded again.
+    program: webdav.cs
+    args: [older, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "first sync: exitCode 0\nsecond sync:\ncurl: exitCode 0, failure null, tool error: no\nstandardOutput:\ndownloaded\tolder/notes.txt\ncurrent\tolder/photos/my trip.txt\ncurrent\tolder/photos/rome.txt\nolder/notes.txt: Buy milk.\nCall the plumber.\n"
+
+  - id: same-length-edit-is-kept
+    claim: An edit that keeps the file's length leaves a copy newer than the server's, which counts as current, so the edit survives the sync.
+    program: webdav.cs
+    args: [newer, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "first sync: exitCode 0\nsecond sync:\ncurl: exitCode 0, failure null, tool error: no\nstandardOutput:\ncurrent\tnewer/notes.txt\ncurrent\tnewer/photos/my trip.txt\ncurrent\tnewer/photos/rome.txt\nnewer/notes.txt: Buy eggs.\nCall the plumber.\n"
+
+  - id: escaping-path-refused
+    claim: An entry whose path climbs out of the collection is refused, not followed; the sync writes a refused line and still exits 0.
+    program: webdav.cs
+    args: [escape, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "curl: exitCode 0, failure null, tool error: no\nstandardOutput:\nrefused\t/escape/../outside.txt\n"
+
+  - id: not-207-is-22
+    claim: A PROPFIND answered with anything but 207, here 403, ends with exit code 22, which curl-mcp reports as a tool error of kind CurlExit, and the message says which status came back.
+    program: webdav.cs
+    args: [locked, "{{port}}"]
+    expect:
+      exit: 1
+      stdout: "curl: exitCode 22, failure CurlExit, tool error: yes\nerror: curl: (22) The server answered PROPFIND with 403, not 207 Multistatus\n"
+
+  - id: garbled-207-is-8
+    claim: A 207 answer whose body is not a multistatus document ends with exit code 8, a reply curl cannot read, also a tool error of kind CurlExit.
+    program: webdav.cs
+    args: [garbled, "{{port}}"]
+    expect:
+      exit: 1
+      stdout-matches: '\Acurl: exitCode 8, failure CurlExit, tool error: yes\nerror: curl: \(8\) The 207 Multistatus body was refused: [^\n]+\n\Z'
+
+  - id: sync-folder-outside-the-root
+    claim: A --webdav-sync folder that resolves outside CURL_MCP_ROOT is refused by curl-mcp before curl runs, as PathRefused, so there is no exit code and no folder is made.
+    program: webdav.cs
+    args: [outside-root, "{{port}}"]
+    expect:
+      exit: 1
+      stdout-matches: '\Acurl: exitCode null, failure PathRefused, tool error: yes\nerror: Refused --webdav-sync: --webdav-sync ''\.\./outside'' resolves to ''[^\n]*'', which is outside CURL_MCP_ROOT \(''[^\n]*''\)\.\n\.\./outside exists: False\n\Z'
+
+  - id: transfer-gives-raw-xml
+    claim: curl-mcp's transfer tool sends a PROPFIND with Depth 1 when told to and returns the 207 answer's multistatus document as it came, three entries for the agent to parse itself.
+    program: webdav.cs
+    args: [transfer, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "transfer PROPFIND: statusCode 207, tool error: no\nbody: a multistatus document, 3 entries, left for the agent to read\n"
+
+  - id: surl-has-no-webdav
+    claim: A server started with surl-mcp's start_server answers PROPFIND 501 Not Implemented, so --webdav-list against it ends with exit code 22.
+    program: webdav.cs
+    args: [surl, "{{port}}"]
+    expect:
+      exit: 1
+      stdout: "curl: exitCode 22, failure CurlExit, tool error: yes\nerror: curl: (22) The server answered PROPFIND with 501, not 207 Multistatus\n"

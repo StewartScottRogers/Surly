@@ -1,0 +1,130 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp or curl-mcp, the two programs as an
+# AI agent drives them (ADR-0008). Each case runs through-a-vm-socket.cs, a C# program on the official
+# MCP SDK that starts both hosts from PATH; its first argument picks the scenario, the second is a free
+# port for the surl-mcp server, from which the Hyper-V service GUID is built.
+# surl-mcp 0.1.18 starts surl, which listens on TCP (or a Unix socket) only, never on a vsock or
+# Hyper-V socket, and the book's test machines run no virtual machine. So the guest's service is a
+# surl-mcp server behind hv-relay.ps1, the same relay as the console twin's, which listens on a
+# Hyper-V socket in the loopback partition. Hyper-V sockets are a Windows facility, so every case
+# that opens one is Windows-only; the refusal of a bad value runs everywhere.
+schema: 2
+key: vm-socket-fetch-between-a-virtual-machine-and-its-host-from-an-agent
+title: Fetching between a Virtual Machine and Its Host from an Agent
+protocols: [vm-socket]
+tier: foundations
+surface: mcp
+mcp-tools: [start_server, get_exchanges, stop_server, curl]
+curl-options: [--vm-socket, -s, -S, -w]
+exit-codes: [0, 1]
+references: [curl-adr-1109, hyperv-sockets, surl-readme, curl-manual]
+
+fixtures:
+  hv-relay.ps1: |
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # Listens on a Hyper-V socket in this machine's loopback partition, under the given service
+    # GUID, and relays each connection to a TCP port on 127.0.0.1, one at a time, until it is
+    # stopped. It plays the service inside the virtual machine.
+    # Usage: pwsh -NoProfile -File hv-relay.ps1 <service GUID> <port>
+    param([string]$Service, [int]$Port)
+    $ErrorActionPreference = 'Stop'
+
+    # .NET knows no Hyper-V socket address, so this one writes SOCKADDR_HV itself: the family
+    # (34, AF_HYPERV), two reserved bytes, the VM ID and the service ID.
+    Add-Type -TypeDefinition @'
+    using System;
+    using System.Net;
+    using System.Net.Sockets;
+
+    public sealed class HyperVSocketEndPoint : EndPoint
+    {
+        public const AddressFamily HyperV = (AddressFamily)34;
+        public const ProtocolType Raw = (ProtocolType)1;
+        public static readonly Guid Loopback = new Guid("e0e16197-dd56-4a10-9195-5ee7a155a838");
+
+        public HyperVSocketEndPoint(Guid vmId, Guid serviceId)
+        {
+            VmId = vmId;
+            ServiceId = serviceId;
+        }
+
+        public Guid VmId { get; }
+        public Guid ServiceId { get; }
+        public override AddressFamily AddressFamily => HyperV;
+
+        public override SocketAddress Serialize()
+        {
+            var address = new SocketAddress(HyperV, 36);
+            byte[] vmBytes = VmId.ToByteArray();
+            byte[] serviceBytes = ServiceId.ToByteArray();
+            for (int index = 0; index < 16; index++)
+            {
+                address[4 + index] = vmBytes[index];
+                address[20 + index] = serviceBytes[index];
+            }
+            return address;
+        }
+
+        public override EndPoint Create(SocketAddress address) => this;
+    }
+    '@
+
+    $listener = [Net.Sockets.Socket]::new([HyperVSocketEndPoint]::HyperV, 'Stream', [HyperVSocketEndPoint]::Raw)
+    $listener.Bind([HyperVSocketEndPoint]::new([HyperVSocketEndPoint]::Loopback, [Guid]$Service))
+    $listener.Listen(4)
+    # The socket listens from here on: say so, for the script that waits on this line.
+    [Console]::Out.WriteLine("Relaying Hyper-V socket loopback:$Service to 127.0.0.1:$Port")
+    [Console]::Out.Flush()
+
+    while ($true) {
+        $guest = $listener.Accept()
+        $tcp = [Net.Sockets.TcpClient]::new('127.0.0.1', $Port)
+        $toServer = [Net.Sockets.NetworkStream]::new($guest, $true).CopyToAsync($tcp.GetStream())
+        $toClient = $tcp.GetStream().CopyToAsync([Net.Sockets.NetworkStream]::new($guest, $false))
+        $finished = [Threading.Tasks.Task]::WaitAny([Threading.Tasks.Task[]]@($toServer, $toClient))
+        # The server finished first: send the rest of its answer, then end the guest's side.
+        if ($finished -eq 1) { try { $toClient.Wait(); $guest.Shutdown('Send') } catch { } }
+        $tcp.Dispose()
+        $guest.Dispose()
+    }
+
+cases:
+  - id: solution
+    role: solution
+    platforms: [windows]
+    claim: curl-mcp's curl tool with --vm-socket fetches a file through a Hyper-V socket from the surl-mcp server behind it, with 200, and stop_server ends that server.
+    program: through-a-vm-socket.cs
+    args: [fetch, "{{port}}"]
+    timeout: 120
+    expect:
+      exit: 0
+      stdout-matches: '^Listening on http://127\.0\.0\.1:(\d+)/\nRelaying Hyper-V socket loopback:[0-9a-f]{8}-facb-11e6-bd58-64006a7986d3 to 127\.0\.0\.1:\1\nhello from the guest\n200\nthe server saw Host: localhost\nstopped: Ok\ntool error: no\n$'
+
+  - id: host-and-port-are-only-names
+    platforms: [windows]
+    claim: Through the socket the URL's host and port are never looked up or connected to; a host that does not exist, on port 1, is answered 200, and the server sees them only as its Host header.
+    program: through-a-vm-socket.cs
+    args: [names-only, "{{port}}"]
+    timeout: 120
+    expect:
+      exit: 0
+      stdout-matches: '\nhello from the guest\n200\nthe server saw Host: guest\.example:1\nstopped: Ok\ntool error: no\n$'
+
+  - id: nothing-listening
+    platforms: [windows]
+    claim: A Hyper-V service that nothing listens on is a tool error whose failure is curl's exit 7, with curl's message that writes loopback out as its VM ID.
+    program: through-a-vm-socket.cs
+    args: [nothing-listening, "{{port}}"]
+    timeout: 120
+    expect:
+      exit: 1
+      stdout-matches: '\nfailure: CurlExit 7\ncurl: \(7\) Failed to connect to the Hyper-V socket e0e16197-dd56-4a10-9195-5ee7a155a838:[^\n]*\ntool error: yes\n$'
+
+  - id: not-an-address
+    claim: A --vm-socket value that is neither a context id and port nor a VM and service GUID is a tool error whose failure is curl's exit 2, a bad command line.
+    program: through-a-vm-socket.cs
+    args: [not-an-address, "{{port}}"]
+    timeout: 120
+    expect:
+      exit: 1
+      stdout-matches: "\\nfailure: CurlExit 2\\ncurl: --vm-socket needs a vsock CID:port or a Hyper-V VM:service GUID pair, not 'guest'\\ncurl: try 'curl --help'[^\\n]*\\ntool error: yes\\n$"

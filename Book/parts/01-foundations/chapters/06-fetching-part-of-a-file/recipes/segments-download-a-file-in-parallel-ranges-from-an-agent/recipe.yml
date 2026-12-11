@@ -1,0 +1,50 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp or curl-mcp, the two programs as an
+# AI agent drives them (ADR-0008). Each case runs segments.cs, a C# program on the official MCP SDK
+# that starts both hosts from PATH; its argument picks the scenario.
+schema: 2
+key: segments-download-a-file-in-parallel-ranges-from-an-agent
+title: Downloading One Large File in Parallel Ranges from an Agent
+protocols: [segments]
+tier: foundations
+surface: mcp
+mcp-tools: [start_server, curl, get_exchanges]
+curl-options: [--segments, -s, -S, -o, -w, -f]
+exit-codes: [0, 2, 22]
+references: [surl-readme, curl-manual, rfc9110]
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: The curl tool with --segments 4 writes copy.bin inside CURL_MCP_ROOT, 40000 bytes with the original's SHA-256 digest; -w reports the first segment's 206 and Content-Range bytes 0-9999/40000 but the whole 40000 bytes downloaded; and get_exchanges holds curl's bytes=0-0 probe followed by the four ranges of 10000 bytes.
+    program: segments.cs
+    args: [four]
+    expect:
+      exit: 0
+      stdout: "exitCode: 0\nstandardOutput: 206 bytes 0-9999/40000 40000\nfailure: null, tool error: no\ncopy.bin: 40000 bytes, SHA-256 identical\nserver received 5 Range headers\n  Range: bytes=0-0\n  Range: bytes=0-9999\n  Range: bytes=10000-19999\n  Range: bytes=20000-29999\n  Range: bytes=30000-39999\n"
+
+  - id: one-segment
+    claim: With --segments 1 the download is an ordinary one, answered 200 with no Content-Range, the copy still 40000 bytes with the same digest, and the server receives no Range header at all, not even the probe.
+    program: segments.cs
+    args: [one]
+    expect:
+      exit: 0
+      stdout: "exitCode: 0\nstandardOutput: 200  40000\nfailure: null, tool error: no\ncopy.bin: 40000 bytes, SHA-256 identical\nserver received 0 Range headers\n"
+
+  - id: too-many
+    claim: A count of 65 is refused with curl exit 2 and the message that the count is a whole number from 1 to 64, status 000 and nothing downloaded, which curl-mcp reports as a tool error of kind CurlExit.
+    program: segments.cs
+    args: [too-many]
+    expect:
+      exit: 1
+      stdout: "exitCode: 2\nstandardOutput: 000  0\nfailure: CurlExit, tool error: yes\nstandardError: curl: (2) --segments expects a whole number from 1 to 64\n"
+
+  - id: missing-file
+    claim: With -f a file the server does not have makes curl exit 22 on the 404, nothing downloaded, a tool error of kind CurlExit, with -w still printing 404.
+    program: segments.cs
+    args: [missing]
+    expect:
+      exit: 1
+      stdout: "exitCode: 22\nstandardOutput: 404  0\nfailure: CurlExit, tool error: yes\nstandardError: curl: (22) The requested URL returned error: 404\n"

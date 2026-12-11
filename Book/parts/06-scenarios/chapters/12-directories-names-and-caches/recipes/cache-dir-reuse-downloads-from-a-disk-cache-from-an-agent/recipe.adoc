@@ -1,0 +1,65 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[cache-dir-reuse-downloads-from-a-disk-cache-from-an-agent]]
+=== Reusing Downloads from a Disk Cache from an Agent
+
+==== Problem
+
+Your agent fetches the same reference files again and again, and you want `curl-mcp` to keep them in a disk cache, reuse them while they are fresh, and check them with the server instead of downloading them again.
+
+==== Solution
+
+Write the agent{apos}s side as a C# program on the official Model Context Protocol (MCP) software development kit: it starts a server that serves a folder through `surl-mcp`{apos}s `start_server`, and gives every fetch through `curl-mcp`{apos}s `curl` tool the same `--cache-dir`:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`--cache-dir` turns `curl` into a private Hypertext Transfer Protocol (HTTP) cache under Request for Comments (RFC) 9111 (<<rfc9111>>, <<curl-adr-1069>>). Private means one user{apos}s: the folder belongs to the agent, not to a proxy shared by many clients.
+
+`start_server` takes the listen Uniform Resource Locators (URLs) and, in `arguments`, `surl`{apos}s own options (<<surl-readme>>). Port 0 gets a free port, and `--directory site` serves the folder `site`, where `report.txt` waits; the answer holds a `server_id` and the `bound_urls`.
+
+The folder, not the in-memory `files`, is deliberate: the `touch` line dates `report.txt` to 1 January 2026, and `surl` sends that date as `Last-Modified`.
+
+`surl` needs no option for the cache. It sends an `ETag` and a `Last-Modified` field and answers a conditional request with `304 Not Modified`, which is all a cache needs from a server.
+
+The `curl` tool runs a `curl` command line, given as `args`, inside the folder `CURL_MCP_ROOT` names, and answers JavaScript Object Notation (JSON) text with `exitCode`, `standardOutput` and `standardError`; a non-zero exit is a tool error.
+
+Each fetch is `-s`, `--cache-dir` with the cache folder, `-o body.txt` for the body, and `-w "%{http_code} %{num_connects}"`, which prints the status code and the number of connections `curl` made. The cache folder is a path inside `CURL_MCP_ROOT`, like every file the tool reads or writes.
+
+The first fetch finds nothing stored, so `curl` connects to `surl` and writes the file.
+
+It also creates the cache folder and stores the response there as one file, named by 64 hexadecimal digits and ending in `.entry`: a Secure Hash Algorithm 256 (SHA-256) digest of the request (<<curl-adr-1020>>).
+
+The second fetch is answered from the folder: `%{num_connects}` is `0`, and the status and the body are the stored ones.
+
+Why was the stored copy good enough? `surl` sends no `Cache-Control` field (<<cache-dir-reuse-downloads-from-a-disk-cache>> checks it), so `curl` works out how long the copy stays fresh by RFC 9111{apos}s heuristic: a tenth of the time between the file{apos}s `Last-Modified` and the answer{apos}s `Date` (<<curl-adr-1020>>). A file dated months back stays fresh for weeks.
+
+To make `curl` check with the server, add `-H "Cache-Control: no-cache"`. That request header forbids answering from the cache without validating first.
+
+With `-v` the request head shows `If-None-Match` carrying the stored `ETag` and `If-Modified-Since` carrying the stored `Last-Modified`, and `surl` answers `304 Not Modified`. `curl` writes the stored response in its place, so the agent still reads `200` and the whole file, after one connection.
+
+Freshness is also the trap. `put_file` rewrites `report.txt` on the running server; with `--directory` it writes through to the file on disk.
+
+The next plain fetch still serves the old copy, with no connection: it is fresh, and `curl` does not ask.
+
+The `no-cache` fetch gets the new file, because its `ETag` no longer matches, and `curl` stores it over the old entry. The new file was modified moments before, so the heuristic gives it almost no lifetime, and the next plain fetch connects to `surl` again.
+
+Only a plain `GET` of a whole file is answered from the cache (<<curl-adr-1069>>). A `HEAD` request (`-I`) goes to `surl` every time. `surl`{apos}s `404` for a missing file is never fresh, and `curl` asks again each time; <<cache-dir-reuse-downloads-from-a-disk-cache>> shows why: the `404` carries no `Last-Modified`.
+
+A cache folder `curl` can never create, such as one under an existing file, is refused before any transfer: exit `2`, `--cache-dir cannot use`, which the `curl` tool reports as a tool error (<<curl-adr-1427>>). `-S` keeps that message in `standardError`. A folder that is merely missing is created on the first write.
+
+An agent reads `%{num_connects}` to tell a cached answer from a fresh one; `%{http_code}` reads `200` either way.
+
+When a stale copy is never acceptable, send `Cache-Control: no-cache` on every fetch, or leave the cache out. When the agent keeps its own copies and only wants to skip unchanged ones, <<http-skip-unchanged-files-with-etags-from-an-agent>> does that with `--etag-save` and `--etag-compare`, and no cache folder.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<cache-dir-reuse-downloads-from-a-disk-cache>> for the same cache on the console.
+* <<cache-dir-reuse-downloads-from-a-disk-cache-in-csharp>> for the same cache from C#.
+* <<http-skip-unchanged-files-with-etags-from-an-agent>> for skipping unchanged files the agent keeps itself.
+* <<surl-readme>>, <<curl-adr-1069>>, <<curl-adr-1020>>, <<curl-adr-1427>>, <<rfc9111>>.

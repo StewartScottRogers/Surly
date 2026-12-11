@@ -1,0 +1,63 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[compression-dictionary-receive-a-dictionary-compressed-response-from-an-agent]]
+=== Receiving Responses Compressed with a Shared Dictionary from an Agent
+
+==== Problem
+
+Your site serves dictionary-compressed responses. You want an artificial intelligence (AI) agent to fetch a script through `curl-mcp` with a shared dictionary, and to compare the bytes that crossed the network against a plain fetch of the same file.
+
+==== Solution
+
+Write the agent's side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK): it starts `curl-mcp`, runs `curl --compression-dictionary` through the `curl` tool for the dictionary and then the file, and fetches the file once more without the option:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+Compression Dictionary Transport lets a server compress a response against a file the client already holds, usually the previous version of the same script (<<rfc9842>>). Here `app.v2.js` is 252 bytes and differs from `app.v1.js` by one character, so with the dictionary it crosses the network as 55.
+
+The program is the agent's MCP client: `StdioClientTransport` starts each host by name from `PATH`, and `CURL_MCP_ROOT` and `SURL_MCP_ROOT` confine them to the folder it runs in. `mcp.json` beside this recipe is the same configuration for an agent's own client. The first argument after `--` picks the scenario; the second is the site's port.
+
+`curl-mcp`{apos}s `curl` tool takes `curl`{apos}s own command line as `args` and answers `exitCode`, `standardOutput` and `standardError`. `--compression-dictionary` works there as on the console, and the dictionary store it names is a folder inside the one `curl-mcp` is confined to.
+
+`-o` writes each body to a file in that folder, `-s` keeps the progress meter out of the answer, and `-w "%{size_download}"` prints the bytes that crossed the network as `standardOutput`. The program compares each file it wrote with `site/app.v2.js`, so the decoded size is checked by content, not by a count.
+
+The server offers a dictionary with a `Use-As-Dictionary` header on an ordinary response, here `match="/app.*.js", id="app"` on `app.v1.js`. `curl` stores the body under the hexadecimal form of its Secure Hash Algorithm 256 (SHA-256) hash, with `.dictionary` after it, beside a `.metadata` file of what it needs to match it later (<<curl-adr-1154>>).
+
+The folder outlives the call, so a later `curl` tool call that names it uses the dictionary, as the second fetch in the Solution does. Each scenario in the program names a folder of its own, so none sees another's dictionary.
+
+On the next request to a Uniform Resource Locator (URL) the pattern covers, `curl` sends three headers: `Available-Dictionary`, the stored dictionary's SHA-256 hash; `Dictionary-ID`, its `id`; and `Accept-Encoding: dcb, dcz`. The site answers `dcb`, Brotli primed with the dictionary (<<rfc7932>>), and `curl` writes the 252 bytes decoded.
+
+Without the option `curl` names no dictionary, so the site sends `app.v2.js` as it is: 252 bytes on the network, and the same file on disk. That pair of numbers, 55 and 252, is the comparison the agent came for.
+
+`dcz` is the Zstandard form (<<rfc8878>>), here 63 bytes on the network for the same file. A URL outside the match pattern, such as `/lib.js` on the same site, gets none of the three headers, and here a 404 status, which `-w "%{http_code}"` prints.
+
+A `dcb` body whose header names a dictionary other than the one `curl` offered fails the transfer with exit code 61, the code for a body `curl` cannot decode. `-S` puts the message back under `-s`.
+
+The `curl` tool then marks its answer `isError`, with a `failure` of kind `CurlExit`, and the program exits 1. An agent reads that as a server that compressed against the wrong file, not a network fault. The fixture does it on purpose for `?coding=wrong-hash`.
+
+`surl` has no server for this: it sends no `Use-As-Dictionary`, so `curl` holds no dictionary from it to offer. So the site in this recipe is `dict-server.py`, the console recipe's fixture, written with Python's standard library alone, which the recipe makes and starts on its own port.
+
+The standard library cannot compress Brotli, nor Zstandard before Python 3.14. So the fixture sends two streams made once from the two files, and its comment gives the commands that made them. Neither decodes without the dictionary, so `curl` turning them back into `app.v2.js` is the proof that it used the one it stored.
+
+The fixture writes each request's three headers to `dict.log`, and the program prints the lines its own requests added. A real server compresses each response itself, and only for a client that named a dictionary it knows (<<rfc9842>>).
+
+`surl-mcp`{apos}s `start_server` shows a server that offers no dictionary. It starts a server on a free port with both files in memory and answers `server_id`, which names the server in later calls, and `bound_urls`, the address it listens on.
+
+`get_exchanges` answers that server's exchanges, each with its `chunks`, the bytes received and sent. The program reads the head of each reply it sent and finds no `Use-As-Dictionary`. So `curl` stores nothing, and `app.v2.js` arrives whole, 252 bytes.
+
+`curl-mcp`{apos}s `transfer` tool has no field for a dictionary store, so a `transfer` call names no dictionary and gets the full 252 bytes. For dictionary compression an agent uses the `curl` tool.
+
+Use this recipe when an agent has to check what a dictionary saves on a site that already serves dictionary-compressed responses (<<curl-readme>>, <<surl-readme>>). With no agent in the loop, <<compression-dictionary-receive-a-dictionary-compressed-response>> makes the same fetches from the console.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<compression-dictionary-receive-a-dictionary-compressed-response>> for the same dictionary used on the console.
+* <<compression-dictionary-receive-a-dictionary-compressed-response-in-csharp>> for the same dictionary used from a C# test.
+* <<client-hints-send-user-agent-client-hints-from-an-agent>> for another header-level feature, sent from an agent.
+* <<rfc9842>>, <<rfc7932>>, <<rfc8878>>, <<curl-adr-1154>>, <<curl-readme>>, <<surl-readme>>.

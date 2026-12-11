@@ -1,0 +1,57 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[har-record-transfers-to-a-har-file-from-an-agent]]
+=== Recording Transfers to a HAR File from an Agent
+
+==== Problem
+
+Your artificial intelligence (AI) agent makes its fetches through `curl-mcp`, and you want them recorded to a file a person can open in a browser{apos}s network panel or a Hypertext Transfer Protocol (HTTP) Archive (HAR) viewer later, with the headers, bodies and timings, while the agent reads the same file to say what happened.
+
+==== Solution
+
+Write the agent{apos}s side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK): it serves two files with `surl-mcp`{apos}s `start_server`, runs `curl --har transfers.har` through `curl-mcp`{apos}s `curl` tool, and reads the file back:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`StdioClientTransport` starts each host by name from `PATH`, and `SURL_MCP_ROOT` and `CURL_MCP_ROOT` confine both to the folder the program runs in. `mcp.json` beside this recipe is the same configuration for an agent{apos}s own client. The argument after `--` picks the scenario.
+
+`start_server` serves `hello.txt` and `slow.txt` from memory, given in `files`. `listen_urls` gives port `0`, so the system picks a free port, and `bound_urls` reports it. `arguments` passes `surl` an option of its own, `--fault "delay;stage=command;path=/slow.txt;ms=700"`, which holds every request for `slow.txt` 700 milliseconds before the answer (<<surl-readme>>).
+
+The `curl` tool runs `curl` with the arguments it is given and answers in JSON: `exitCode`, `standardOutput`, `standardError` and `failure` (<<curl-readme>>). A nonzero exit is still an answer, marked as a tool error.
+
+A HAR file is JavaScript Object Notation (JSON) in the shape browsers use when they save a network panel (<<har-spec>>). `--har transfers.har` writes one and changes nothing else about the transfer (<<curl-manual>>).
+
+`-s` keeps the progress meter out of the answer, and `-o` with the null device, once for each URL, drops the bodies, since the file holds them.
+
+The `curl` tool refuses a `--har` path outside `CURL_MCP_ROOT`, as the last case below shows. So `transfers.har` lands in the agent{apos}s own folder, where the program reads it with an ordinary JSON parser and a person finds it afterwards.
+
+The file says it is HAR 1.2, made by `curl`, and holds an entry for each transfer. The agent prints what a person would look at first: the method, the path, the HTTP version and the status from `request` and `response`, the `Server` header, `surl`, and the body from `content`, 16 bytes of `text/plain` kept as text.
+
+`timings` splits each entry{apos}s time into milliseconds. `connect` is the time spent opening the connection, `ssl` the Transport Layer Security (TLS) handshake, `wait` the time from the request sent to the first byte of the answer.
+
+A time that does not apply is `-1`, as the specification says, so `ssl` is `-1` over plain `http`. The program prints `wait` in bands, so its output does not depend on the machine{apos}s speed.
+
+One `curl` call with two URLs writes one file with two entries, in the order given. The second request goes on the connection the first opened, so its `connect` is `-1`. Its `wait` is 700 milliseconds or more, the server{apos}s hold, and the agent names `/slow.txt` as the longest wait from the file alone.
+
+When nothing listens on the port, `curl` exits 7, could not connect, and `curl-mcp` reports a tool error with a `failure` of kind `CurlExit`.
+
+The file is still written. Its one entry has status `0`, an empty HTTP version and `connect` `-1`, so a failed run is recorded with what it tried. The program finds a port nothing listens on by starting a second server and stopping it with `stop_server`.
+
+A `--har` path outside `CURL_MCP_ROOT`, here `../transfers.har`, is refused before `curl` runs: a tool error of kind `PathRefused`, `exitCode` `null`, and no file written anywhere. The program shows only the start of the refusal{apos}s text; the rest names this machine{apos}s folders.
+
+`curl` replaces the file on each run rather than adding to it, as <<har-record-transfers-to-a-har-file>> shows, so an agent that wants to keep several runs gives each its own file name.
+
+`--har` records `curl`{apos}s side. To read what the server received instead, use `surl-mcp`{apos}s own record, as <<http-see-what-the-client-sent-from-an-agent>> does; to find a slow path from the server{apos}s timings, <<http-find-a-slow-path-from-an-agent>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<har-record-transfers-to-a-har-file>> for the same file written on the console, over HTTPS and with a request body.
+* <<har-record-transfers-to-a-har-file-in-csharp>> for the same file written from a C# test.
+* <<http-find-a-slow-path-from-an-agent>> for a slow path found from the server{apos}s record.
+* <<har-spec>>, <<surl-readme>>, <<curl-readme>>, <<curl-manual>>.

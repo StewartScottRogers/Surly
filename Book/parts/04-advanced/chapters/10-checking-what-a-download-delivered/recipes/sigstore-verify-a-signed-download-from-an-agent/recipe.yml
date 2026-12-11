@@ -1,0 +1,93 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008).
+# Each case runs fetch-signed.cs, a C# program on the official MCP SDK that starts both hosts
+# from PATH; its argument picks the scenario.
+schema: 2
+key: sigstore-verify-a-signed-download-from-an-agent
+title: Verifying a Download Signed with Sigstore from an Agent
+protocols: [sigstore]
+tier: advanced
+surface: mcp
+mcp-tools: [start_server, put_file, curl]
+exit-codes: [0, 2, 60]
+references: [sigstore-bundle, curl-adr-1101, surl-readme, curl-manual]
+
+# The same root and bundle as the console twin: a test certificate authority standing in for Fulcio
+# issued the signing certificate inside the bundle to release@example.org for https://issuer.example.org.
+fixtures:
+  fulcio-root.pem: |
+    -----BEGIN CERTIFICATE-----
+    MIIBwTCCAWegAwIBAgIUfQzD8zWff8N+BlJ9EKgqd4cvPFAwCgYIKoZIzj0EAwIw
+    PTEUMBIGA1UECgwLZXhhbXBsZS5vcmcxJTAjBgNVBAMMHEV4YW1wbGUgUmVsZWFz
+    ZSBTaWduaW5nIFJvb3QwHhcNMjYwMTAxMDAwMDAwWhcNMzYwMTAxMDAwMDAwWjA9
+    MRQwEgYDVQQKDAtleGFtcGxlLm9yZzElMCMGA1UEAwwcRXhhbXBsZSBSZWxlYXNl
+    IFNpZ25pbmcgUm9vdDBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABEiTZ3skiZ3Z
+    QuBQXBPIqQtuB5PP50McitWFmPncRWQ1e1A9oICaeaDYGUNVFtwcsvR61B862862
+    BRsJH519FeWjRTBDMBIGA1UdEwEB/wQIMAYBAf8CAQEwDgYDVR0PAQH/BAQDAgEG
+    MB0GA1UdDgQWBBSdXScTRC5rjOV9patwLsjsG28YcTAKBggqhkjOPQQDAgNIADBF
+    AiEA5do5QP3/ohKLLkYeLxhSgvQ/hCGzAvuR0iWWwUiZ7eoCIH5JNWJS03Pzt534
+    3dwO5lpsBtzorelVY/WPm2rD8zF7
+    -----END CERTIFICATE-----
+  tool-2.4.1.bin.sigstore.json: |
+    {
+      "mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json",
+      "verificationMaterial": {
+        "certificate": {
+          "rawBytes": "MIIB2DCCAX6gAwIBAgIUMu5mAuTGbSThOOiSgMjSu+xEkDswCgYIKoZIzj0EAwIwPTEUMBIGA1UECgwLZXhhbXBsZS5vcmcxJTAjBgNVBAMMHEV4YW1wbGUgUmVsZWFzZSBTaWduaW5nIFJvb3QwHhcNMjYxMTAyMTAwMDAwWhcNMjYxMTAyMTAxMDAwWjAAMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEiJkZpMoSbwpATgFzcdQsqrdSpAFrTJuqN0poCoh11X6p7LRm5/nz77Kuvfzy2fMC5EO6i71Bvmh4MbokQR4Kw6OBmDCBlTAOBgNVHQ8BAf8EBAMCB4AwEwYDVR0lBAwwCgYIKwYBBQUHAwMwIQYDVR0RAQH/BBcwFYETcmVsZWFzZUBleGFtcGxlLm9yZzAqBgorBgEEAYO/MAEIBBwMGmh0dHBzOi8vaXNzdWVyLmV4YW1wbGUub3JnMB8GA1UdIwQYMBaAFJ1dJxNELmuM5X2lq3AuyOwbbxhxMAoGCCqGSM49BAMCA0gAMEUCIQDv/aQDvQMWcJ4tN7f0uDrNwN/s7oTnCF1WTk6JHrV+HQIgZ24Z9rdgyOZUDPVP9uJxpuR2hg/tZudybI3I0AeQzIQ="
+        },
+        "tlogEntries": [
+          {
+            "integratedTime": "1793613900"
+          }
+        ]
+      },
+      "messageSignature": {
+        "messageDigest": {
+          "algorithm": "SHA2_256",
+          "digest": "qz99LHMW7wVkVfzGKPyzZw7ODZY2oL+J5yCJqK42Kgg="
+        },
+        "signature": "MEUCIQDv/bd75SDesVw/VbxwA9wey06L2R7PyHdrWMJpLIGMfQIgYbbbYMP2meDloGpg5+mJ8Hjj0np/HOWF+Lnmw8ZvFEE="
+      }
+    }
+
+cases:
+  - id: solution
+    role: solution
+    claim: The curl tool run with --sigstore-bundle, --sigstore-identity, --sigstore-issuer and --sigstore-root exits 0 when the bundle names the expected signer, and tool-2.4.1.bin is written, 24 bytes.
+    program: fetch-signed.cs
+    args: [signed]
+    expect:
+      exit: 0
+      stdout: "kept tool-2.4.1.bin: exitCode 0, 24 bytes, signed by release@example.org\n"
+
+  - id: other-signer-refused
+    claim: When the bundle's certificate does not name the expected signer, the curl tool answers exitCode 60 as a tool error of kind CurlExit, standardError names the identity it looked for, and nothing is written under the name -o gave.
+    program: fetch-signed.cs
+    args: [other-signer]
+    expect:
+      exit: 60
+      stdout: "refused tool-2.4.1.bin: exitCode 60, failure CurlExit\ncurl: (60) --sigstore-bundle: the bundle's certificate does not name the identity someone@example.org\non disk: tool-2.4.1-other-signer.bin missing\n"
+
+  - id: changed-file-refused
+    claim: After put_file changes the served file, its SHA-256 is not the bundle's message digest, the curl tool answers exitCode 60, and the good copy written earlier under the same name is left as it was.
+    program: fetch-signed.cs
+    args: [changed]
+    expect:
+      exit: 60
+      stdout: "kept tool-2.4.1.bin: exitCode 0, 24 bytes, signed by release@example.org\nrefused tool-2.4.1.bin: exitCode 60, failure CurlExit\ncurl: (60) --sigstore-bundle: the download's SHA-256 is not the bundle's message digest\non disk: tool-2.4.1.bin tool 2.4.1, as released\n"
+
+  - id: changed-file-not-in-answer
+    claim: Without -o the refused bytes are not in the answer either; standardOutput is empty when the tool reports exitCode 60.
+    program: fetch-signed.cs
+    args: [to-stdout]
+    expect:
+      exit: 60
+      stdout: "exitCode 60, standardOutput held 0 characters\n"
+
+  - id: no-root-refused
+    claim: --sigstore-bundle without --sigstore-root is a usage error, exitCode 2, and nothing is written under the name -o gave.
+    program: fetch-signed.cs
+    args: [no-root]
+    expect:
+      exit: 2
+      stdout: "refused tool-2.4.1.bin: exitCode 2, failure CurlExit\ncurl: --sigstore-bundle needs --sigstore-identity and --sigstore-root\non disk: tool-2.4.1-no-root.bin missing\n"

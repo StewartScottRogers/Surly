@@ -1,0 +1,182 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008).
+# Each case runs call-the-service.cs, a C# program on the official MCP SDK that starts the hosts
+# from PATH; its first argument picks the scenario, its second is the service's port.
+# surl-mcp 0.1.18 has no JSON-RPC server and start_server has no way to answer a POST with a body
+# of its own (item 2 of the Surl request, Documentation/Bug-Reports/2026-12-10T2320-Surl-bug-report.md).
+# So the service is rpc-server.py, the console twin's stand-in, with Python's standard library
+# alone; the recipe claims only what curl-mcp sends and answers. surl-mcp appears in one case,
+# refusing the POST. curl-mcp's transfer tool has no field for --jsonrpc, so the calls go through
+# its curl tool. Only the outputs on Windows have been run.
+schema: 2
+key: jsonrpc-call-a-method-from-an-agent
+title: Calling a JSON-RPC 2.0 Method over HTTP from an Agent
+protocols: [jsonrpc]
+tier: advanced
+surface: mcp
+mcp-tools: [curl, start_server, get_exchanges]
+curl-options: [--jsonrpc, -s, -S, -f, -o]
+exit-codes: [0]
+references: [jsonrpc2, curl-adr-1028, surl-readme, curl-readme]
+
+fixtures:
+  rpc-server.py: |
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # A stand-in JSON-RPC 2.0 service in Python's standard library alone. It knows three methods:
+    # subtract (params by position or by name), sum (a list of numbers) and log (meant as a
+    # notification). It answers a batch last call first, which the specification allows, so the
+    # order curl prints is curl's own. POST /rpc answers the calls; POST /echo answers with the
+    # request it was sent, to show what curl sends.
+    # Usage: python3 rpc-server.py <port>
+    import json
+    import sys
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+    def error(code, message, call_id):
+        return {"jsonrpc": "2.0", "error": {"code": code, "message": message}, "id": call_id}
+
+
+    def result(value, call_id):
+        return {"jsonrpc": "2.0", "result": value, "id": call_id}
+
+
+    def subtract(params):
+        if isinstance(params, list) and len(params) == 2:
+            return params[0] - params[1]
+        if isinstance(params, dict) and {"minuend", "subtrahend"} <= params.keys():
+            return params["minuend"] - params["subtrahend"]
+        raise ValueError
+
+
+    def total(params):
+        if isinstance(params, list) and all(isinstance(n, (int, float)) for n in params):
+            return sum(params)
+        raise ValueError
+
+
+    METHODS = {"subtract": subtract, "sum": total, "log": lambda params: None}
+
+
+    def answer_one(call):
+        """The Response object for one call, or None for a notification."""
+        if not isinstance(call, dict) or call.get("jsonrpc") != "2.0" or "method" not in call:
+            return error(-32600, "Invalid Request", None)
+        is_notification = "id" not in call
+        call_id = call.get("id")
+        method = METHODS.get(call["method"])
+        if method is None:
+            reply = error(-32601, "Method not found", call_id)
+        else:
+            try:
+                reply = result(method(call.get("params")), call_id)
+            except ValueError:
+                reply = error(-32602, "Invalid params", call_id)
+        return None if is_notification else reply
+
+
+    def answer(request):
+        if isinstance(request, list):
+            if not request:
+                return error(-32600, "Invalid Request", None)
+            replies = [reply for reply in map(answer_one, request) if reply is not None]
+            return list(reversed(replies)) or None
+        return answer_one(request)
+
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            pass
+
+        def send_body(self, body, status=200):
+            self.send_response(status)
+            if body:
+                self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_POST(self):
+            raw = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            if self.path == "/echo":
+                echo = {
+                    "method": self.command,
+                    "content-type": self.headers.get("Content-Type"),
+                    "body": json.loads(raw),
+                }
+                self.send_body((json.dumps(echo) + "\n").encode())
+            elif self.path == "/rpc":
+                try:
+                    reply = answer(json.loads(raw))
+                except ValueError:
+                    reply = error(-32700, "Parse error", None)
+                self.send_body(b"" if reply is None else (json.dumps(reply) + "\n").encode())
+            else:
+                self.send_error(404)
+
+
+    ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
+
+# service is the stand-in JSON-RPC service; surl-mcp's server is started by the program.
+servers:
+  service:
+    command: python3 rpc-server.py {{port}}
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: Through curl-mcp's curl tool, --jsonrpc and the one argument 'subtract [42,23]' call the method subtract; the answer is exit code 0 and no tool error, with the service's Response object in standardOutput, which the agent reads as a result, 19, for id 1.
+    program: call-the-service.cs
+    args: [call-a-method, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "exitCode 0, tool error no\nstandardOutput: {\"jsonrpc\": \"2.0\", \"result\": 19, \"id\": 1}\nid 1: result 19\n"
+
+  - id: what-is-sent
+    claim: The curl tool sends what curl does on the console, a POST with Content-Type application/json of one Request object with jsonrpc "2.0", the method, the params and the id 1.
+    program: call-the-service.cs
+    args: [what-is-sent, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "exitCode 0, tool error no\nstandardOutput: {\"method\": \"POST\", \"content-type\": \"application/json\", \"body\": {\"jsonrpc\": \"2.0\", \"method\": \"subtract\", \"params\": [42, 23], \"id\": 1}}\n"
+
+  - id: batch
+    claim: A batch of four calls, one a notification and one an unknown method, answers exit code 0 and no tool error, with one reply per line in the order of the calls though the service sent them last call first; the agent reads two results and one JSON-RPC error, -32601 Method not found, and the notification gets no line.
+    program: call-the-service.cs
+    args: [batch, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "exitCode 0, tool error no\nstandardOutput: {\"jsonrpc\": \"2.0\", \"result\": 7, \"id\": 1}\nstandardOutput: {\"jsonrpc\": \"2.0\", \"result\": 19, \"id\": 2}\nstandardOutput: {\"jsonrpc\": \"2.0\", \"error\": {\"code\": -32601, \"message\": \"Method not found\"}, \"id\": 3}\nid 1: result 7\nid 2: result 19\nid 3: JSON-RPC error -32601 Method not found\n"
+
+  - id: invalid-params
+    claim: A JSON-RPC error reply, here -32602 Invalid params, is exit code 0 and no tool error, like a result; only the reply's error member tells the agent the call failed.
+    program: call-the-service.cs
+    args: [invalid-params, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "exitCode 0, tool error no\nstandardOutput: {\"jsonrpc\": \"2.0\", \"error\": {\"code\": -32602, \"message\": \"Invalid params\"}, \"id\": 1}\nid 1: JSON-RPC error -32602 Invalid params\n"
+
+  - id: only-notifications
+    claim: A batch of notifications alone answers exit code 0, no tool error and an empty standardOutput, so the agent has no reply to read.
+    program: call-the-service.cs
+    args: [only-notifications, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "exitCode 0, tool error no\nstandardOutput: \nreplies: none\n"
+
+  - id: bad-params
+    claim: Params that are not valid JSON are exit code 2 and a tool error, with curl's message naming the call in standardError and nothing sent.
+    program: call-the-service.cs
+    args: [bad-params, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "exitCode 2, tool error yes\nstandardOutput: \nstandardError: curl: (2) --jsonrpc: the params of subtract are not valid JSON.\n"
+
+  - id: surl-has-no-jsonrpc
+    claim: surl has no JSON-RPC server; a server surl-mcp started takes the POST as a write and refuses it with 401, so with -f the curl tool answers exit code 22 and a tool error, and get_exchanges shows it received POST /rpc.
+    program: call-the-service.cs
+    args: [surl, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "exitCode 22, tool error yes\nstandardOutput: \nstandardError: curl: (22) The requested URL returned error: 401\nsurl received: POST /rpc HTTP/1.1\n"

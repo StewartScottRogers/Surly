@@ -1,0 +1,191 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008).
+# Each case runs query-the-api.cs, a C# program on the official MCP SDK that starts the hosts
+# from PATH; its first argument picks the scenario, its second is the API's port.
+# surl-mcp 0.1.18 has no GraphQL server and start_server has no way to answer a POST with a body
+# of its own (item 2 of the Surl request, Documentation/Bug-Reports/2026-12-10T2320-Surl-bug-report.md).
+# So the API is gql-server.py, the console twin's stand-in, with Python's standard library alone;
+# it is not a GraphQL engine, and the recipe claims only what curl-mcp sends and answers. surl-mcp
+# appears in one case, refusing the POST. curl-mcp's transfer tool has no field for --graphql, so
+# the queries go through its curl tool. Only the outputs on Windows have been run.
+schema: 2
+key: graphql-query-an-api-from-an-agent
+title: Querying a GraphQL API from an Agent
+protocols: [graphql]
+tier: advanced
+surface: mcp
+mcp-tools: [curl, start_server, get_exchanges]
+curl-options: [--graphql, --graphql-variables, --graphql-operation, --graphql-introspect, -s, -S, -f, -o]
+exit-codes: [0]
+references: [graphql-spec, graphql-over-http, curl-adr-1026, surl-readme, curl-readme]
+
+fixtures:
+  book.graphql: |
+    query BookById($id: ID!) {
+      book(id: $id) {
+        title
+        author
+      }
+    }
+  isbn.graphql: |
+    query BookIsbn($id: ID!) {
+      book(id: $id) {
+        title
+        isbn
+      }
+    }
+  gql-server.py: |
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # A stand-in GraphQL API in Python's standard library alone. It is not a GraphQL engine:
+    # it knows one query field, book(id: ID!), whose Book has a title, an author and a year,
+    # and answers introspection with a schema of those two types. POST /graphql answers the
+    # query; POST /echo answers with the request it was sent, to show what curl sends.
+    # Usage: python3 gql-server.py <port>
+    import json
+    import re
+    import sys
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    BOOKS = {
+        "1": {"title": "The Surly Server", "author": "A. Grump", "year": 2026},
+        "2": {"title": "Ask Again Later", "author": "B. Terse", "year": 2025},
+    }
+    BOOK_FIELDS = ["title", "author", "year"]
+
+    SCHEMA = {
+        "queryType": {"name": "Query"},
+        "mutationType": None,
+        "subscriptionType": None,
+        "types": [
+            {"kind": "OBJECT", "name": "Query", "fields": [{"name": "book"}]},
+            {"kind": "OBJECT", "name": "Book", "fields": [{"name": f} for f in BOOK_FIELDS]},
+        ],
+    }
+
+
+    def location(query, offset):
+        """The line and column, both counted from 1, of a character in the query."""
+        before = query[:offset]
+        return {"line": before.count("\n") + 1, "column": offset - before.rfind("\n")}
+
+
+    def answer(request):
+        query = request.get("query", "")
+        if "__schema" in query:
+            return {"data": {"__schema": SCHEMA}}
+        selection = re.search(r"book\s*\([^)]*\)\s*\{([^}]*)\}", query)
+        if selection is None:
+            return {"errors": [{"message": "This API answers only book(id:)."}]}
+        unknown_fields = [
+            {
+                "message": 'Cannot query field "' + field.group(0) + '" on type "Book".',
+                "locations": [location(query, selection.start(1) + field.start())],
+            }
+            for field in re.finditer(r"\w+", selection.group(1))
+            if field.group(0) not in BOOK_FIELDS
+        ]
+        if unknown_fields:
+            return {"errors": unknown_fields}
+        book_id = str((request.get("variables") or {}).get("id"))
+        if book_id not in BOOKS:
+            return {
+                "data": {"book": None},
+                "errors": [{"message": "No book with id " + book_id + ".",
+                            "locations": [location(query, selection.start())], "path": ["book"]}],
+            }
+        wanted = re.findall(r"\w+", selection.group(1))
+        return {"data": {"book": {field: BOOKS[book_id][field] for field in wanted}}}
+
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            pass
+
+        def send_json(self, value):
+            body = (json.dumps(value) + "\n").encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/graphql-response+json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_POST(self):
+            sent = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+            if self.path == "/echo":
+                self.send_json({
+                    "method": self.command,
+                    "content-type": self.headers.get("Content-Type"),
+                    "accept": self.headers.get("Accept"),
+                    "body": sent,
+                })
+            elif self.path == "/graphql":
+                self.send_json(answer(sent))
+            else:
+                self.send_error(404)
+
+
+    ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
+
+# api is the stand-in GraphQL API; surl-mcp's server is started by the program.
+servers:
+  api:
+    command: python3 gql-server.py {{port}}
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: Through curl-mcp's curl tool, --graphql-introspect answers the API's schema, in which the type Book has the fields title, author and year; the agent writes a query for those three into agent-query.graphql and sends it with --graphql and --graphql-variables naming id 1 inline, and the answer, exit code 0 and no tool error, holds all three for book 1.
+    program: query-the-api.cs
+    args: [introspect-and-query, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "introspect: exitCode 0, Book has title, author, year\nexitCode 0, tool error no\nstandardOutput: {\"data\": {\"book\": {\"title\": \"The Surly Server\", \"author\": \"A. Grump\", \"year\": 2026}}}\n"
+
+  - id: what-is-sent
+    claim: The curl tool sends what curl does on the console, a POST with Content-Type application/json and an Accept that prefers application/graphql-response+json, of a JSON object holding the query, the operationName from --graphql-operation and the variables given inline.
+    program: query-the-api.cs
+    args: [what-is-sent, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "exitCode 0, tool error no\nstandardOutput: {\"method\": \"POST\", \"content-type\": \"application/json\", \"accept\": \"application/graphql-response+json, application/json;q=0.9\", \"body\": {\"query\": \"query BookById($id: ID!) {\\n  book(id: $id) {\\n    title\\n    author\\n  }\\n}\\n\", \"operationName\": \"BookById\", \"variables\": {\"id\": \"1\"}}}\n"
+
+  - id: unknown-field
+    claim: A query for a field Book does not have answers exit code 0 and no tool error, with the API's errors list in standardOutput and no GraphQL error line in standardError, so the agent lists the error from the JSON itself.
+    program: query-the-api.cs
+    args: [unknown-field, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "exitCode 0, tool error no\nstandardOutput: {\"errors\": [{\"message\": \"Cannot query field \\\"isbn\\\" on type \\\"Book\\\".\", \"locations\": [{\"line\": 4, \"column\": 5}]}]}\nGraphQL error: Cannot query field \"isbn\" on type \"Book\".\n"
+
+  - id: no-such-book
+    claim: An answer with data and an error at once, book null beside an error whose path is book, is exit code 0 and no tool error; the agent reads the path from the error.
+    program: query-the-api.cs
+    args: [no-such-book, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "exitCode 0, tool error no\nstandardOutput: {\"data\": {\"book\": null}, \"errors\": [{\"message\": \"No book with id 99.\", \"locations\": [{\"line\": 2, \"column\": 3}], \"path\": [\"book\"]}]}\nGraphQL error: No book with id 99. at path book\n"
+
+  - id: not-an-object
+    claim: Variables that are not a JSON object are exit code 26 and a tool error, with curl's message in standardError and nothing in standardOutput.
+    program: query-the-api.cs
+    args: [not-an-object, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "exitCode 26, tool error yes\nstandardOutput: \nstandardError: curl: (26) GraphQL variables [\"1\"] are not a JSON object\n"
+
+  - id: outside-the-folder
+    claim: A --graphql query file outside the folder CURL_MCP_ROOT names is refused before curl runs, a tool error of kind PathRefused with no exit code, whose text names the option and the folder.
+    program: query-the-api.cs
+    args: [outside-the-folder, "{{port}}"]
+    expect:
+      exit: 0
+      stdout-matches: '\Acurl not run, tool error yes, failure PathRefused\nRefused --graphql: --graphql ''\.\./book\.graphql'' resolves to ''[^'']+'', which is outside CURL_MCP_ROOT \(''[^'']+''\)\.\n\Z'
+
+  - id: surl-has-no-graphql
+    claim: surl has no GraphQL server; a server surl-mcp started takes the POST as a write and refuses it with 401, so with -f the curl tool answers exit code 22 and a tool error, and get_exchanges shows it received POST /graphql.
+    program: query-the-api.cs
+    args: [surl, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "exitCode 22, tool error yes\nstandardOutput: \nstandardError: curl: (22) The requested URL returned error: 401\nsurl received: POST /graphql HTTP/1.1\n"

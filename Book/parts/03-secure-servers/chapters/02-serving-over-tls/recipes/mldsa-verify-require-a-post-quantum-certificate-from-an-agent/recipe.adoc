@@ -1,0 +1,56 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[mldsa-verify-require-a-post-quantum-certificate-from-an-agent]]
+=== Requiring a Post-Quantum ML-DSA Certificate from an Agent
+
+==== Problem
+
+You are moving to post-quantum certificates, and you want your artificial intelligence (AI) agent to check, through `curl-mcp`, whether a server presents a chain signed with the Module-Lattice-Based Digital Signature Algorithm (ML-DSA) that verifies.
+
+==== Solution
+
+Write the agent's side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK): it starts a Hypertext Transfer Protocol Secure (HTTPS) server from the ML-DSA chain with `surl-mcp`{apos}s `start_server`, then fetches with `curl-mcp`{apos}s `curl` tool and `--mldsa-verify`. The `setup` lines in `recipe.yml` make the certificates with `openssl`:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+ML-DSA is the signature scheme the United States National Institute of Standards and Technology standardized in Federal Information Processing Standard (FIPS) 204, in three strengths: ML-DSA-44, ML-DSA-65 and ML-DSA-87 (<<fips204>>). Request for Comments (RFC) 9881 says how an X.509 certificate carries its signature (<<rfc9881>>).
+
+`start_server` takes `surl`{apos}s own options in `arguments`. `--cert pq.pem` is the leaf for `127.0.0.1` and then the ML-DSA-65 intermediate that signed it; `--key leaf.key` is the leaf's key. `surl-mcp` has no ML-DSA of its own and needs none: it serves the chain as it would any other (<<surl-readme>>). `bound_urls` holds the real port.
+
+What is signed with ML-DSA is the certificates, not the connection. The leaf has a Rivest-Shamir-Adleman (RSA) key, so the Transport Layer Security (TLS) handshake is signed with RSA; only the signature the intermediate put on the leaf is ML-DSA-65.
+
+The `curl` tool runs `curl` with the arguments given, in the folder `CURL_MCP_ROOT` names. `--mldsa-verify` refuses the connection unless the server's own certificate is signed with ML-DSA, and verifies every ML-DSA signature in the chain the server sent against the key of the certificate after it (<<curl-adr-1126>>).
+
+The check runs after `curl` has accepted the chain against `--cacert root.pem`, the RSA root that signed the intermediate, so it can only add a refusal. `curl` verifies an ML-DSA signature only against an issuer the server sent, which is why the server sends the intermediate (<<curl-adr-1126>>).
+
+The tool's answer holds `exitCode`. On `0` the agent reads the file from `standardOutput`. Any other exit makes the call a tool error, and the agent reads the first line of `standardError`, which says why. That line is what the agent reports.
+
+A second chain, `classic.pem`, holds the same leaf signed by an RSA intermediate. `--mldsa-verify` refuses it with exit code `60`, the exit for a certificate that was not accepted, and says the certificate is not signed with ML-DSA.
+
+Without the option the same call fetches the file, so the refusal is the ML-DSA check's. `--no-mldsa-verify` after it turns the check off again.
+
+`-k` turns off `curl`{apos}s own certificate check, not this one: with `-k` and `--mldsa-verify`, the RSA chain is still refused.
+
+A third chain, `forged.pem`, holds a leaf whose issuer field names the ML-DSA intermediate but which a forger's ML-DSA key signed, and the real intermediate after it. The signature does not verify against the intermediate's key, so `curl` refuses it with `60` and names certificate `0`, even with `-k`.
+
+With `-k` and no `--mldsa-verify`, the forged leaf is fetched from: `-k` alone checks no signature.
+
+`--no-sessionid` is in every call for Windows. There `curl` uses the system's TLS library by default, which cannot read an ML-DSA signature: the handshake fails with exit code `35` before `--mldsa-verify` runs. `--no-sessionid` sends the connection through `curl`{apos}s own TLS client, which can (<<curl-adr-0140>>).
+
+`--ssl-no-revoke` is there for Windows too, whose TLS library wants a revocation check once there is a chain, and test certificates carry no revocation address. `-s` hides the progress meter and `-S` still writes the error to `standardError` (<<curl-readme>>).
+
+The `openssl` lines are those of <<mldsa-verify-require-a-post-quantum-certificate>> (<<rfc5280>>); `openssl` must be version 3.5 or later to make ML-DSA keys.
+
+This is the wrong recipe while your servers still have classically signed certificates: `--mldsa-verify` refuses them all. To check any chain against a private authority, use <<https-serve-a-certificate-chain-from-an-agent>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<mldsa-verify-require-a-post-quantum-certificate>> for the same check on the console.
+* <<https-serve-a-certificate-chain-from-an-agent>> for a chain signed with RSA, from an agent.
+* <<fips204>>, <<rfc9881>>, <<curl-adr-1126>>, <<curl-adr-0140>>, <<rfc5280>>, <<surl-readme>>, <<curl-readme>>, <<mcp-spec>>.

@@ -1,0 +1,70 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[jsonrpc-call-a-method-from-an-agent]]
+=== Calling a JSON-RPC 2.0 Method over HTTP from an Agent
+
+==== Problem
+
+Your artificial intelligence (AI) agent calls methods on a JSON-RPC 2.0 (JavaScript Object Notation remote procedure call) service through `curl-mcp`, and it must tell a result from a JSON-RPC error.
+
+==== Solution
+
+Write the agent's side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK). It calls `curl-mcp`{apos}s `curl` tool with `--jsonrpc` and the call, then reads each reply line for a `result` or an `error`:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+JSON-RPC 2.0 is the JavaScript Object Notation (JSON) remote procedure call protocol. The client sends a Request object naming a method, its params and an id. The server answers with a Response object carrying the same id and either a `result` or an `error`, never both (<<jsonrpc2>>).
+
+The program starts `curl-mcp`, the Curl port's MCP server, by name from `PATH` with `StdioClientTransport`. It confines `curl-mcp` to the folder the program runs in with `CURL_MCP_ROOT`. The argument after `--` picks the scenario, and the second argument is the service's port.
+
+`curl` is the tool that runs `curl` in the same process, exactly as the command line would (<<curl-readme>>). Its `args` are the command line without the program name. It answers JSON with `exitCode`, `standardOutput` and `standardError`, and a nonzero exit code makes the call a tool error.
+
+`curl-mcp`{apos}s `transfer` tool, which takes a request as fields, has no field for `--jsonrpc`, so this recipe uses `curl` throughout.
+
+`--jsonrpc` takes the whole call as one value: the method name, then its params as a JSON array or object. `curl` builds the Request object, numbers it `1`, and sends it over the Hypertext Transfer Protocol (HTTP) to the service's address, here `/rpc` (<<curl-adr-1028>>).
+
+On the console the value needs quoting against the shell. Here there is no shell: `subtract [42,23]` is one element of `args`, and `curl` gets it as it is.
+
+`-s` keeps progress out of `standardError`. The answer is exit code `0`, with the service's Response object in `standardOutput`. The agent parses it, finds a `result` member and reads `19` for id `1`.
+
+The `what-is-sent` case sends the call to `/echo`, which answers with the request it was given. The request is what the console sends: a `POST` with `Content-Type: application/json`, holding `"jsonrpc": "2.0"`, the method, the params and the id.
+
+Calls separated by `;` in the one value are a batch, sent as one JSON array (<<jsonrpc2>>, section 6). A `!` before a method makes that call a notification, which carries no id and gets no reply.
+
+The stand-in answers a batch last call first, which the specification allows. `curl` writes each reply on its own line in the order of the calls, paired by id, so the agent reads `standardOutput` one line at a time.
+
+A JSON-RPC error is a reply like any other. In the batch, the unknown method `nope` gets `-32601 Method not found`. In the `invalid-params` case, `subtract [42]` gets `-32602 Invalid params`.
+
+Either way the transfer worked: exit code `0`, and no tool error. Only the reply's `error` member says the call failed, so the agent checks each line for it, as the program's `DescribeReply` does, and never trusts the exit code alone.
+
+A batch of notifications alone gets no replies. The service answers with an empty body, and `standardOutput` is empty with exit code `0`, so an agent that waits for a line per call must count only the calls with an id.
+
+`curl` refuses before it sends anything when it cannot build the calls. Params that are not valid JSON end with exit code `2`, so the call is a tool error. With `-S`, `standardError` carries `curl`{apos}s message, which names the call.
+
+`surl` has no JSON-RPC server, and `surl-mcp`{apos}s `start_server` has no argument that answers a `POST` with a body of its own. The `surl-has-no-jsonrpc` case starts a server with `start_server` and sends it the call.
+
+To `surl` the `POST` is a write, and it wants a login for a write, so it refuses with `401 Unauthorized`. `-f` turns that into exit code `22`, a tool error, and `-S` keeps `curl`{apos}s message in `standardError`.
+
+Writes are off by default because a server that accepts them is a decision for whoever starts it. `--allow-uploads` in `start_server`{apos}s `arguments` would accept the body as an upload into served files, not answer it as a call (<<surl-readme>>).
+
+`-o refused.txt` writes the refusal page to a file in the folder, so `standardOutput` is empty. `get_exchanges`, which answers what each client sent the server, shows that `POST /rpc` arrived (<<surl-readme>>).
+
+So the service in this recipe is `rpc-server.py`, the same stand-in as the console recipe's, written with Python's standard library alone. The recipe makes it and starts it on its own port.
+
+It knows three methods, `subtract`, `sum` and `log`, and echoes the request at `/echo`. Nothing here claims how a real JSON-RPC service behaves, only what `curl-mcp` sends and answers.
+
+`curl` numbers the ids itself. For a service that needs ids of the agent's choosing, post the JSON with `-d` instead and pair the replies in the agent. To try a call by hand, use <<jsonrpc-call-a-method>> on the console.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<jsonrpc-call-a-method>> for the same service called on the console, with the errors `curl` refuses to send.
+* <<jsonrpc-call-a-method-in-csharp>> for a batch sent from a C# test.
+* <<graphql-query-an-api-from-an-agent>> for another body-building option reached through the `curl` tool.
+* <<http-see-what-the-client-sent-from-an-agent>> for `get_exchanges` on its own.
+* <<jsonrpc2>>, <<curl-adr-1028>>, <<surl-readme>>, <<curl-readme>>.

@@ -1,0 +1,65 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[quic-migrate-keep-a-download-going-across-networks-from-an-agent]]
+=== Keeping an HTTP/3 Download Going When the Network Changes from an Agent
+
+==== Problem
+
+Your artificial intelligence (AI) agent runs long Hypertext Transfer Protocol version 3 (HTTP/3) downloads on a machine whose network changes, and you want `curl-mcp` to move the QUIC connection to the new network rather than fail, with Model Context Protocol (MCP) tool calls and no shell.
+
+==== Solution
+
+Write the agent's side as a C# program on the official MCP software development kit (SDK): it starts an HTTP/3 server with `surl-mcp`{apos}s `start_server` and downloads from it with `curl-mcp`{apos}s `curl` tool and `--quic-migrate --http3-only`:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+The program starts `surl-mcp` and `curl-mcp` by name with `StdioClientTransport`, each confined to the folder it runs in by `SURL_MCP_ROOT` and `CURL_MCP_ROOT`. Its one argument after `--` picks the scenario.
+
+`start_server` starts two servers, `s1` and `s2`, each with one listen Uniform Resource Locator (URL), `https://127.0.0.1:0`, so the system picks the port, and `hello.txt` in `files`. Its answer's `bound_urls` names the port picked.
+
+In `arguments` both get the `surl` options `--cert` and `--key`, for the certificate and key the `openssl` line in setup makes. `s1` also gets `--http3`, which serves HTTP/3 over QUIC beside HTTP/2 on the same port (<<surl-readme>>). `s2` has no `--http3`, and so no QUIC listener.
+
+HTTP/3 runs over QUIC, a transport on User Datagram Protocol (UDP) datagrams rather than a Transmission Control Protocol (TCP) connection (<<rfc9114>>, <<rfc9000>>).
+
+A QUIC connection is named by connection IDs, not by the pair of addresses it started on, so a client whose address changes can go on with the same connection from the new one. Request for Comments (RFC) 9000 calls this connection migration (<<rfc9000>>, section 9). `--quic-migrate` turns that on in `curl`.
+
+Once the handshake is done, if sending or receiving fails because the local end of the path went away (the address is withdrawn, the network is down or unreachable), `curl` opens a new UDP socket to the same host and port, lets the operating system pick the new local address, and carries on there (<<curl-adr-1150>>).
+
+Before the handshake is done, it does not move. `--no-quic-migrate` is the default, and leaves a lost path to end the transfer (<<curl-adr-1150>>).
+
+`curl-mcp`{apos}s `transfer` tool has no field for the option, so the program calls the `curl` tool, which takes `curl`{apos}s own words in `args` (<<curl-readme>>). `--http3-only` means HTTP/3 or nothing, `--cacert server.pem` trusts the certificate, `-s` silences the progress meter, `-S` keeps the error line, and `-w "HTTP/%{http_version}\n"` prints the version the answer came in, after the body.
+
+The answer is a JavaScript Object Notation (JSON) object: `standardOutput` holds the body and `HTTP/3`, and `failure` is `null`. The program prints the output and whether the call was a tool error.
+
+`get_exchanges` shows the server's end. A QUIC exchange records its bytes per stream, with a `stream_id`, and a TCP one has none; `s1`{apos}s newest exchange has one, so the download reached it over QUIC.
+
+The checked claims do not show the move. Nothing in them takes a network away under a running transfer: on `127.0.0.1` that needs an address or an interface removed, which needs administrator rights, and neither `surl` nor `surl-mcp` has an option that does it.
+
+What they show is everything around the move. The `curl` tool with `--extended-help` prints the features this `curl` adds to upstream curl's, and lists `quic-migrate` as a feature with no URL scheme. On a path that holds, the call with `--no-quic-migrate` gives the same answer as the call with `--quic-migrate`, over QUIC.
+
+Read the Solution as the call to leave in place for the day the machine's network changes, not as a demonstration of the move.
+
+The option is for QUIC alone. Without `--http3` or `--http3-only`, `curl` gets HTTP/2 over TCP, `get_exchanges` shows a TCP exchange, and `--quic-migrate` has no QUIC connection to move. A TCP connection is named by its two addresses, so it cannot follow a client to a new one.
+
+Only a lost local path is moved. A failure the server causes is not one: against `s2`, with no QUIC listener, `--quic-migrate --http3-only` is a tool error exactly as it is without the option.
+
+When `curl` fails, `failure` holds `kind` `CurlExit` and `curl`{apos}s exit code, with `curl`{apos}s message in `standardError`, and the program exits `1`. The exit code is `56` (a failure receiving network data) on Windows and `7` (a failure to connect) on Linux and macOS.
+
+With `--http3` instead, the same call falls back to TCP and gets HTTP/2, with or without `--quic-migrate`.
+
+Two limits come from where the option sits. It sees the datagrams, not the QUIC stack's connection IDs, so the new path goes on with the current connection ID rather than a fresh one: servers accept it, but an observer on the network can link the old path and the new (<<rfc9000>>, section 9.5; <<curl-adr-1150>>).
+
+And it moves to one new path at a time; it is not multipath QUIC. When a download must survive a change the option cannot ride out, resume it instead, as <<http-resume-an-interrupted-download-from-an-agent>> shows.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<quic-migrate-keep-a-download-going-across-networks>> for the same task on the console.
+* <<https-move-a-client-to-http3-from-an-agent>> for moving an agent's client from TCP to HTTP/3.
+* <<masque-run-http3-through-a-masque-proxy-from-an-agent>> for HTTP/3 through a proxy, from an agent.
+* <<curl-adr-1150>>, <<rfc9000>>, <<rfc9114>>, <<surl-readme>>, <<curl-readme>>.

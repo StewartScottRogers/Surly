@@ -1,0 +1,62 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[content-digest-check-a-body-with-digest-fields-from-an-agent]]
+=== Checking a Body with Content-Digest Fields from an Agent
+
+==== Problem
+
+Your artificial intelligence (AI) agent posts orders to an application programming interface (API) through `curl-mcp` and downloads its reports. You want each order to carry its digest fields, and the agent to refuse any answer whose body does not match its digest.
+
+==== Solution
+
+Write the agent's side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK): it runs `curl --content-digest` through the `curl` tool, posts the order with `--data-binary`, and keeps a downloaded report only when `curl` exits 0:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+A digest field carries a hash of a message body, so the receiver can tell whether the bytes it got are the bytes that were sent (<<rfc9530>>). `Content-Digest` covers the body as it travels; `Repr-Digest` covers the whole representation, before any range or content coding.
+
+Each is a Structured Fields Dictionary (<<rfc9651>>): an algorithm name, then the hash in base64 between colons.
+
+The program is the agent's MCP client: `StdioClientTransport` starts each host by name from `PATH`, and `CURL_MCP_ROOT` and `SURL_MCP_ROOT` confine them to the folder it runs in. `mcp.json` beside this recipe is the same configuration for an agent's own client. The first argument after `--` picks the scenario; the second is the API's port.
+
+`surl` has no server for this: it sends no digest field with what it serves, and `start_server` has no argument to add a header to its answers. So the API is `digest-server.py`, the console recipe's fixture, written with Python's standard library alone, which the recipe makes and starts on its own port.
+
+To a `POST` it answers one line for each digest field of the request, `matches`, `does not match` or `not sent`, with a correct `Content-Digest` on that answer. To a `GET` it answers a small report with the digest fields its comments name, right or wrong on purpose.
+
+`curl-mcp`{apos}s `curl` tool takes `curl`{apos}s own command line as `args` and answers in JavaScript Object Notation (JSON) text: `exitCode`, `standardOutput` and `standardError`, each with its `content`, and `failure` when `curl` exits nonzero. Every file `-o` writes, and every file `--data-binary @` reads, must lie inside `CURL_MCP_ROOT`.
+
+`--content-digest` does three things there, as on the console (<<curl-adr-1094>>). Every request asks for the server's digests with `Want-Content-Digest` and `Want-Repr-Digest`, preferring SHA-256 (Secure Hash Algorithm, 256-bit) to SHA-512. A body given with `--data-binary` gets its SHA-256 in both `Content-Digest` and `Repr-Digest`. And the answer's body is hashed as it arrives and compared with the answer's own fields.
+
+So in the solution the API finds both fields of the order correct, and the tool answers `exitCode` 0, which says the API's answer matched its `Content-Digest` too. `-f` fails an error status before any body is checked, as the console twin's case `missing-report` shows; `-s` hides the progress meter and `-S` keeps the error line.
+
+`-v` writes the request lines, each starting with `>`, into `standardError`, which is where the agent finds the four fields it sent. Without `--content-digest` the API reports both `not sent`.
+
+To download, the agent writes to `report.json.part` with `--remove-on-error` and moves it over `report.json` only after `exitCode` 0. A report whose `Content-Digest` does not match is refused with `exitCode` 56, flagged as a tool error with a `failure` of kind `CurlExit`.
+
+`standardError` names the field and the algorithm, `Content-Digest sha-256 does not match the response body`, or `Repr-Digest` when that is the field that failed.
+
+56 is `curl`{apos}s code for data received wrongly; there is no code of its own for a failed integrity check. `--remove-on-error` has deleted the `.part` file, and the good `report.json` kept before is as it was. That line in `standardError` is what the agent logs; the exit code is what it decides on.
+
+`curl` writes the body as it arrives, before the last byte can be hashed. Without `-o` the refused bytes come back in `standardOutput` of the same answer that reports 56, so an agent that reads the body before the exit code has already used it.
+
+`exitCode` 0 does not say that a digest was checked. A digest in an algorithm `curl` does not check, such as `md5` (Message Digest 5), is ignored, as <<rfc9530>> lets a recipient do, and an answer with no digest at all passes too. So the agent asks `-w "%header{content-digest}|%header{repr-digest}"` for the fields themselves and reports `checked` only for `sha-256` or `sha-512`.
+
+`surl-mcp`{apos}s `start_server` shows the second case: it starts a server on a free port with the report in memory and answers its address in `bound_urls`. The report it serves carries no digest field, the tool answers `exitCode` 0, and the agent says `none sent, nothing checked`.
+
+`curl-mcp`{apos}s `transfer` tool has no field for `--content-digest`; its fields run from `url` to `maxBodyBytes`. Asked for the report whose `Content-Digest` does not match, it answers `statusCode` 200 with no `isError`, the field as the server wrote it, and the body. For a checked body an agent uses the `curl` tool.
+
+A digest proves the body was not changed on the way, not who sent it: anyone who can change the body can change the field beside it (<<curl-readme>>, <<surl-readme>>). To check a download against a digest published somewhere else, use <<checksum-verify-a-download-against-its-digest-from-an-agent>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<content-digest-check-a-body-with-digest-fields>> for the same check on the console.
+* <<content-digest-check-a-body-with-digest-fields-in-csharp>> for the same check from a C# test.
+* <<checksum-verify-a-download-against-its-digest-from-an-agent>> for a download checked against a published digest, from an agent.
+* <<structured-fields-read-typed-response-fields-from-an-agent>> for digest fields read as typed values, not checked.
+* <<rfc9530>>, <<rfc9651>>, <<curl-adr-1094>>, <<curl-readme>>, <<surl-readme>>.

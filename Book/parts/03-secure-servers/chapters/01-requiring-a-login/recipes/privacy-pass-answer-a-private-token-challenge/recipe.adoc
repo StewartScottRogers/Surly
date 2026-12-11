@@ -1,0 +1,65 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[privacy-pass-answer-a-private-token-challenge]]
+=== Answering a Privacy Pass Challenge
+
+==== Problem
+
+A site answers 401 with a `PrivateToken` challenge, and you want `curl` to get a Privacy Pass token from an issuer and send the request again with it.
+
+==== Solution
+
+Give `--privacy-pass` the issuer's request address; `curl` answers the challenge with a token from it and writes the file:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+Privacy Pass lets a site ask "is this a client someone vouched for?" without learning who the client is. The site, the origin, sends a challenge; an issuer signs a token for it; the origin checks the signature and lets the request through (<<rfc9576>>).
+
+The challenge comes as `401 Unauthorized` with `WWW-Authenticate: PrivateToken`. It carries two parameters: `challenge`, which names the token type, the issuer and a random context of the origin's, and `token-key`, the issuer's public key (<<rfc9577>>).
+
+`--privacy-pass http://127.0.0.1:8081/token-request` is the issuer's request Uniform Resource Locator (URL). `curl` sends the first request as usual. When the answer is a 401 with such a challenge, it drops that answer, gets a token from the issuer and sends the request once more with `Authorization: PrivateToken token="..."` (<<curl-adr-1110>>).
+
+The token is of type 2, Blind Rivest-Shamir-Adleman (RSA): a signature by the issuer's 2048-bit RSA key (<<rfc9578>>). `curl` hides the bytes it wants signed behind a random factor before it sends them, and takes the factor out of the answer afterwards (<<rfc9474>>).
+
+So the issuer signs without seeing what it signed, and cannot match the token the origin gets to the request it answered (<<rfc9576>>). The stand-in's issuer keeps every message it was sent and every signature it sent back, and none of them is the token.
+
+Before it uses the token, `curl` checks the signature with the challenge's key, the Probabilistic Signature Scheme (PSS) with the Secure Hash Algorithm SHA-384 (<<rfc9578>>). A response that does not verify is not used: exit `8`, `The issuer's token response does not verify with the challenge's token-key.`
+
+Give `--privacy-pass` the issuer's origin instead, `http://127.0.0.1:8081/`, and `curl` reads the request address from the issuer's directory, `/.well-known/private-token-issuer-directory`, first (<<curl-adr-1119>>). An address whose path is `/` is read as an origin; one with a longer path, such as `/token-request`, is the request address itself.
+
+`-v` shows both requests to the origin, the 401 with its challenge and the second request with the token in full, so a verbose log holds the token. It does not show the exchange with the issuer.
+
+`curl` holds the first answer until it knows whether to answer it, so `-i` writes only the 200 it kept, not the 401.
+
+Each URL in a run is challenged and answered on its own, with a token of its own from the issuer.
+
+With `--privacy-pass` given, an answer that is not a 401 with a `PrivateToken` challenge is written as it came, and the issuer is not asked. Without it the challenge goes unanswered: the 401 is the answer, and `-f` makes that exit `22`.
+
+An issuer that answers the token request with anything but success, here `403 Forbidden`, gives no token: exit `67`, `The issuer answered 403 without a token.` An issuer nobody listens for is exit `7`. A value that is not an absolute URL is refused before anything is sent, exit `2`.
+
+`surl` has no Privacy Pass origin or issuer: no `privacy-pass` subject in its help, and no way to answer 401 with a `PrivateToken` challenge. So the origin and the issuer are `privacy-pass-stand-in.py`, a stand-in in Python's standard library alone, on ports 8080 and 8081.
+
+The stand-in makes a fresh RSA key each time it starts, which takes a second or two; it opens both ports first, so a `curl` sent meanwhile waits for the key and is not refused.
+
+The origin challenges every request that has no good token. A token is good when it answers a challenge the origin sent and has not taken before, names the issuer's key, and its signature holds. A request it takes is answered with the file from the folder `site`; files under `/open/` need no token.
+
+The issuer answers the directory and token requests; its `/refusing` and `/forging` addresses answer 403 and random bytes, for the failures above. The origin's `/gate/log` and `/gate/token` and the issuer's `/issuer/log` show what each decided, which is how the cases see what `curl` sent.
+
+Nothing here claims how a real origin or issuer behaves, only what `curl` does with the challenge. A real one is reached over the Hypertext Transfer Protocol Secure (HTTPS), and the issuer decides whom to vouch for, an attester's job this recipe leaves out (<<rfc9576>>).
+
+Use this recipe when a site asks for Privacy Pass tokens and you can reach an issuer it trusts. When the site wants an account, <<http-require-a-login>> is the plain way; when it wants an access token, see <<oauth2-get-a-token-and-call-an-api>>.
+
+`curl` with `--extended-help` lists `privacy-pass` among the features with no URL scheme, with its one option, `--privacy-pass`. `-s` hides the progress meter, `-S` puts error messages back, and `-o` with the null device throws the answer away where only the stand-in's side matters.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<privacy-pass-answer-a-private-token-challenge-in-csharp>> for the same request from a C# test.
+* <<privacy-pass-answer-a-private-token-challenge-from-an-agent>> for the same request made from an agent.
+* <<oauth2-get-a-token-and-call-an-api>> for a site that wants an access token instead.
+* <<rfc9576>>, <<rfc9577>>, <<rfc9578>>, <<rfc9474>>, <<curl-adr-1110>>, <<curl-adr-1119>>.

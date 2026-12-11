@@ -1,0 +1,67 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[code-generation-turn-a-command-into-csharp-from-an-agent]]
+=== Turning a curl Command into C# or PowerShell from an Agent
+
+==== Problem
+
+Your artificial intelligence (AI) agent has worked out a `curl` command that does the job, and you want it to hand you the same requests as a C# program or a PowerShell script to keep.
+
+==== Solution
+
+Write the agent's side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK): it starts `surl-mcp` and `curl-mcp`, starts a server with `start_server`, and runs the `curl` tool with `--csharp get.cs` and `--powershell get.ps1`; both files land in the folder the program and both hosts share, and the program reads them back:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+The program is the agent{apos}s MCP client: `StdioClientTransport` starts `surl-mcp` and `curl-mcp` by name from `PATH`, and `SURL_MCP_ROOT` and `CURL_MCP_ROOT` confine both to the folder it runs in. The argument after `--` picks the scenario; with none, the program runs the Solution.
+
+`start_server` starts a server on port 0 holding one file in memory, `hello.txt`; its structured answer has the `server_id` and `bound_urls`. Any Hypertext Transfer Protocol (HTTP) server would do: the two options are all `curl`{apos}s.
+
+The `curl` tool runs a command line in-process, as `curl` would at a console, and answers in JavaScript Object Notation (JSON) with `exitCode`, `standardOutput`, `standardError` and `failure`. A nonzero exit is a tool error. `-s` keeps the progress meter out of `standardError`.
+
+`--csharp` writes the requests as a C# program on `HttpClient` (<<dotnet-httpclient>>), `--powershell` as a script on `Invoke-RestMethod` (<<pwsh-invoke-restmethod>>). They are this project{apos}s counterparts of `--libcurl`; upstream `curl` has neither (<<curl-adr-1138>>).
+
+Neither option changes the transfer: the body still comes back in `standardOutput` and `exitCode` is the transfer{apos}s. The file names are paths like any other, so `curl-mcp` resolves them against `CURL_MCP_ROOT`, and the program reads them with `File.ReadAllText`.
+
+`get.cs` makes one `HttpClientHandler`, which follows no redirects and decompresses nothing, because the command asked for neither, and one `HttpRequestMessage` for the `GET`. It copies the body to standard output. `get.ps1` is one `Invoke-RestMethod` line.
+
+The program prints each file with the port shown as `PORT`, since it changes from run to run. The files themselves hold the real address. Running them is the console recipe{apos}s subject (<<code-generation-turn-a-command-into-csharp>>); here the agent writes them for a person.
+
+A header given with `-H` becomes a `TryAddWithoutValidation` call in the C# and an entry in `-Headers` in the PowerShell. A body given with `-d` becomes its bytes in UTF-8 (8-bit Unicode Transformation Format), and the method becomes `POST`.
+
+The body{apos}s `Content-Type`, `application/x-www-form-urlencoded`, goes on the content{apos}s headers in the C# and in `-ContentType` in the PowerShell.
+
+`surl` answers that `POST` with 401 Unauthorized (<<rfc9110>>): every HTTP method other than `GET` and `HEAD` needs a login by default, so that a client nobody checked cannot write to the server; `--allow-anonymous` in `start_server`{apos}s `arguments` would loosen that (<<surl-readme>>).
+
+The refusal is still an answer, so `exitCode` is 0. The file is written all the same; the code sends the request `curl` sent, refusal and all.
+
+A login is where an agent has to look before it hands a file over. For this case `start_server` is given `--user ann:secret` in its `arguments`, an account the server asks for.
+
+`-u ann:secret` gives `curl` the user name and password, and `--digest` makes it log in with Digest, which never sends the password (<<rfc7616>>), so it gets the file.
+
+`login.ps1` carries the login as a `Basic` `Authorization` field instead (<<rfc7617>>). That is base64, not a secret: the program decodes it to `ann:secret`. Have the agent check for it, and do not keep the file where a password in it would leak.
+
+When nothing listens, here after `stop_server` stopped the server, the fetch fails with `exitCode` 7, could not connect, and `refused.cs` is there anyway: `curl` writes the file before the transfer.
+
+A folder that does not exist is the quiet failure. `nosuch/get.cs` is not written, `exitCode` is 0 and the call is no tool error; only a warning in `standardError` says so, and `-s` would hide it. An agent should check the file exists.
+
+`-` for standard output is refused with `exitCode` 2 and a message naming the option, since the code would be mixed with the body in `standardOutput`. Give a file name and read it back.
+
+A file outside `CURL_MCP_ROOT`, such as `../get.cs`, is refused by `curl-mcp` before `curl` runs: a tool error with `failure` kind `PathRefused` naming `--csharp`, and `exitCode` null because nothing ran. To write elsewhere, give `curl-mcp` a root that holds that place.
+
+Through the same tool, `--extended-help` lists `code-generation` among the features with no URL scheme, with its two options (<<curl-manual>>). Cookies, Transport Layer Security (TLS), proxy and timeout options are left out of the code (<<curl-adr-1138>>).
+
+This recipe is the wrong choice when the agent should keep a record of what it sent rather than code that sends it again: use <<har-record-transfers-to-a-har-file-from-an-agent>>. When the agent only needs one request{apos}s answer, the `transfer` tool reads it without a command line (<<http-run-curl-from-an-agent>>).
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<code-generation-turn-a-command-into-csharp>> for the same task on the console, and the generated code run.
+* <<code-generation-turn-a-command-into-csharp-in-csharp>> for the same feature from a C# test.
+* <<diagnostic-log-write-curls-own-log-from-an-agent>> for another file `curl` writes into the agent{apos}s folder.
+* <<curl-adr-1138>>, <<dotnet-httpclient>>, <<pwsh-invoke-restmethod>>, <<surl-readme>>, <<rfc9110>>, <<rfc7616>>, <<rfc7617>>, <<curl-manual>>.

@@ -1,0 +1,67 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[oblivious-doh-hide-lookups-from-the-resolver-from-an-agent]]
+=== Looking Up Names over Oblivious DoH from an Agent
+
+==== Problem
+
+Your artificial intelligence (AI) agent fetches by host name with Model Context Protocol (MCP) tool calls to `curl-mcp`, and no single server may learn both who asked and which names. You want every name looked up over Oblivious Domain Name System (DNS) over Hypertext Transfer Protocol Secure (HTTPS), or ODoH, and, when a lookup fails, the agent to report which hop failed.
+
+==== Solution
+
+Write the agent{apos}s side as a C# program on the official MCP software development kit (SDK). It has `surl-mcp` serve a DNS zone and the service beside it, seeds the zone with `add_dns_zone`, and makes one `curl` tool call with `--odoh-proxy` and `--odoh-target`. `surl` has no ODoH proxy or target, so `odoh.py`, the same short Python program as in <<oblivious-doh-hide-lookups-from-the-resolver>>, plays both, using Python{apos}s standard library alone:
+
+[source,python]
+----
+include::odoh.py[]
+----
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+The program starts `surl-mcp` and `curl-mcp` by name with `StdioClientTransport`, each confined to the folder it runs in by `SURL_MCP_ROOT` and `CURL_MCP_ROOT`. The first argument after `--` picks the scenario; the next four are free ports for the proxy, the target, a second target over HTTPS, and a port nobody answers at.
+
+`start_server` takes two listen Uniform Resource Locators (URLs), `dns://127.0.0.1:0` and `http://127.0.0.1:0`, so the system picks each port, and the service{apos}s two files, `status.txt` and `docs.txt`, in `files`. Its answer{apos}s `bound_urls` names the ports picked, DNS first (<<surl-readme>>).
+
+`add_dns_zone` seeds the zone, its `apex` and its `zone_text`: a master file (<<rfc1035>>) with the start of authority (SOA) and name server (NS) records and two address (A) records, `api` and `docs`, both at `127.0.0.1`. The zone is only on this server, so a fetch from `api.example.test` that works was looked up through the pair.
+
+The program then starts `odoh.py` three times: as a target over plain Hypertext Transfer Protocol (HTTP) and as a target over HTTPS, each asking `surl`{apos}s DNS listener, and as the proxy.
+
+It waits for the line each writes once it listens, and at the end stops those three by their own process handles, and nothing else. The HTTPS target serves the certificate `openssl` made before the program ran.
+
+Oblivious DoH splits one lookup between two servers (<<rfc9230>>). The proxy sees the agent{apos}s address and a sealed body. The target opens the body and reads the question, but the question reaches it from the proxy. Neither alone ties the name to the agent, as long as different people run the two.
+
+`curl-mcp`{apos}s `transfer` tool has no field for ODoH, so the program uses the `curl` tool, which takes `curl`{apos}s own words in `args` and answers `exitCode`, `standardOutput` and `standardError` as JavaScript Object Notation (JSON) (<<curl-readme>>). The program prints the exit code, then the output, or the error when the call failed.
+
+`--odoh-proxy` names the proxy and `--odoh-target` the target; together they replace `curl`{apos}s resolver for the whole call. `curl` seals each question to the target{apos}s public key with Hybrid Public Key Encryption (HPKE, <<rfc9180>>), posts it to the proxy, and adds the target{apos}s host and path to the proxy URL (<<curl-adr-1127>>).
+
+Given two URLs, both names are looked up through the pair and both files are printed.
+
+The log both stand-ins write shows the split. The target first hands `curl` its configs. Then the proxy{apos}s lines name who asked and which target, never the name; the target{apos}s lines name each question, an Internet Protocol version 6 (IPv6) address (AAAA) query and then an A query for `api.example.test`, each after the proxy passed it on.
+
+Without the two options the same call ends with exit `6`, could not resolve host, because `curl`{apos}s own resolver does not know the zone. A name the zone does not hold, `old-api.example.test`, is exit `6` as well.
+
+To report which hop failed, the program reads the message, not the exit code: every failed lookup is exit `6`. When the proxy or the target cannot be reached, `curl` names it in brackets after the host, `Oblivious DoH proxy unreachable` or `Oblivious DoH target unreachable`, and the program prints the hop and the reason.
+
+A target nobody answers at fails even with the proxy up, since `curl` fetches the target{apos}s configs from the target itself.
+
+When both hops answered and the name is not found, no hop is named, and the program says `none named`. The same holds when no ODoH was asked for. An agent that sees `none named` should look at the name, not at the pair.
+
+Over HTTPS, `curl` checks the target{apos}s certificate with the call{apos}s own trust options. `--cacert server.pem` trusts the test certificate and the lookup works. Without it the hop named is the target, `certificate not trusted`.
+
+`--odoh-proxy` without `--odoh-target` is a bad command line, exit `2`, before any lookup; no hop is named. `-s` keeps the progress meter out, `-S` keeps an error in, and `--max-time 10` bounds each call.
+
+The program exits `0` when the `curl` call succeeded and `1` when it failed, after printing the exit code `curl` answered. This recipe hides who looks up what from the resolver; to hide the lookups from the network alone, with one encrypted resolver that sees both, see <<encrypted-dns-look-up-names-over-tls-or-quic-from-an-agent>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<oblivious-doh-hide-lookups-from-the-resolver>> for the same task on the console.
+* <<oblivious-doh-hide-lookups-from-the-resolver-in-csharp>> for the same task in C#.
+* <<encrypted-dns-look-up-names-over-tls-or-quic-from-an-agent>> for one encrypted resolver over DNS over Transport Layer Security (TLS).
+* <<ohttp-relay-send-a-request-through-oblivious-http-from-an-agent>> for the same split applied to a whole HTTP request.
+* <<rfc9230>>, <<rfc9180>>, <<curl-adr-1127>>, <<surl-readme>>, <<curl-readme>>, <<rfc1035>>.

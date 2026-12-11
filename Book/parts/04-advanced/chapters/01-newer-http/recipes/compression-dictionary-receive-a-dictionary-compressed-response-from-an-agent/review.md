@@ -1,0 +1,12 @@
+<!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
+# Review: compression-dictionary-receive-a-dictionary-compressed-response-from-an-agent
+
+Verdict: accept with fixes
+
+Checked against `Book/REVIEW.md` items 1 to 14, `recipe.yml` (7 cases), `recipe.adoc`, `fetch-with-dictionary.cs`, `mcp.json`, and `verified.yml` (status verified, 2026-12-11, Windows, curl-mcp 0.4.0.0, surl-mcp 0.1.18, all 7 cases pass). Not re-run; `lint.py` re-run after the fixes, with the one warning in finding 3.
+
+1. Fixed (item 5). "every later `curl` tool call that names it uses the dictionary" claimed more than any case shows. Now: "a later `curl` tool call that names it uses the dictionary, as the second fetch in the Solution does", which is the `solution` case.
+2. Fixed (item 4). "`surl` ... never answers `dcb` or `dcz`" had no case: in `surl-offers-none`, `curl` stores nothing, so it never offers `surl` a dictionary, and the case cannot show what `surl` would answer if it did. The source is the Surl bug report named in the `recipe.yml` comment, which the prose does not cite. Now: "it sends no `Use-As-Dictionary`, so `curl` holds no dictionary from it to offer", which the case proves.
+3. Left as is (item 8). See Also links `compression-dictionary-receive-a-dictionary-compressed-response-in-csharp`, which is not written yet (task 0436, parked). Lint warns but does not fail, and the site shows the planned title marked as to come. It is a pointer, not a prerequisite. Nothing to do until 0436 is written.
+4. No finding (items 1 to 3, 6, 9 to 14). The Solution does what the Problem asks: one dictionary fetch, then 55 bytes with it against 252 without, both decoded files checked by content. Each option (`--compression-dictionary`, `-s`, `-S`, `-o`, `-w`) and both exit codes (0, 61) are explained as used here. AI, MCP, SDK, SHA-256 and URL are spelled out on first use. Every Discussion paragraph is one idea and under 60 words (the longest is 54). The recipe names the console twin for readers with no agent, and the `curl` tool over `transfer`. The voice is right, with no "simply" or "just" and no exclamation marks.
+5. No finding (item 7). The only refusals are `curl`'s (exit 61 on a stream that names another dictionary) and the fixture's 404 for `/lib.js`, which is not the point of that case. `surl`'s missing feature is put down to `surl`, not to a default, with the reason given.

@@ -1,0 +1,62 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[http-file-run-a-rest-client-file-from-an-agent]]
+=== Running a .http File from the Command Line from an Agent
+
+==== Problem
+
+As an artificial intelligence (AI) agent: your team keeps its application programming interface (API) requests in a .http file that Visual Studio and Visual Studio Code run, and you want to run the same file against a test server, with a named environment.
+
+==== Solution
+
+Write the agent{apos}s side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK): it starts the server with `start_server`, writes the server{apos}s address and the token into `http-client.env.json`, and passes `--http-file` and `--http-env` to `curl` through `curl-mcp`{apos}s `curl` tool. The file holds three requests:
+
+[source]
+----
+include::requests.http[]
+----
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+The program starts `surl-mcp` and `curl-mcp` by name from `PATH`, each confined to the folder it runs in by `SURL_MCP_ROOT` and `CURL_MCP_ROOT`; `mcp.json` beside this recipe is the same configuration for an agent{apos}s own client (<<mcp-spec>>).
+
+`start_server` takes one `listen_urls` entry on port 0 and `arguments` in `surl`{apos}s words. `--directory api` serves one folder per tenant, `--allow-uploads` takes the `PUT`, and `--user :t0ken-123` holds the token as an account with an empty name.
+
+`surl` refuses a token sent over plain Hypertext Transfer Protocol (HTTP) unless `--allow-plaintext-auth` loosens that (<<surl-readme>>); against a real deployment the environment would name an `https://` address and the option would stay off.
+
+The answer{apos}s `bound_urls` holds the port the server took. The agent learns it only at run time, so it writes it, with the bearer token (<<rfc6750>>), into the `$shared` environment of `http-client.env.json`, which every named environment reads. `dev` and `ci` pick the tenant.
+
+The `curl` tool runs `curl`{apos}s command line in-process from an argument array, and answers its `exitCode`, `standardOutput` and `standardError` (<<curl-readme>>). The arguments here are the console{apos}s: `-sS` keeps `curl` quiet but for errors, `--http-file requests.http` names the file, and `--http-env ci` the environment.
+
+`--http-file` reads a .http file in the format Visual Studio (<<vs-http-files>>) and the VS Code REST Client (<<vscode-restclient>>) share, and turns each request into a transfer of its own, as if the requests were joined by `--next` (<<curl-adr-1073>>).
+
+Requests are separated by lines that start with `###`, and `curl` runs them in file order, so the last `GET` reads the note the `PUT` wrote.
+
+`@name = value` lines define file variables, and `{{name}}` uses one. `--http-env ci` reads the environment named `ci` from `http-client.env.json` in the .http file{apos}s folder, and `$shared` as well. The same file with `--http-env dev` sends every request to the `demo` folder instead.
+
+Without `--http-env` no environment is read, so `{{authority}}` is undefined: `curl` names it and exits 2 before it sends anything. An environment the file lacks is exit 2 the same way. An agent that reads `exitCode` 2 and an empty `standardOutput` knows nothing was sent.
+
+The body ends at the next `###`, with the blank lines before it dropped, so the note is `written by CI` with no newline after it.
+
+Options written before `--http-file` in the argument array apply to the first request only. With a wrong token, `-f` fails the first request, but the other two print the server{apos}s `401 Unauthorized` body, and the tool answers `exitCode` 0, the last transfer{apos}s. An agent that trusts the exit code alone would report a pass.
+
+`--fail-early` makes the first failure end the run: the wrong token then gives `exitCode` 22 and nothing on standard output. Because `-f` never reaches the second or third request, the agent should also compare `standardOutput` with what it expects.
+
+`curl-mcp` checks the path in `--http-file` before `curl` runs. A file outside `CURL_MCP_ROOT`, such as `../requests.http`, is refused: the answer has no `exitCode`, and its `failure` has kind `PathRefused` and names the option. The program prints the kind and returns 1. To run a file kept elsewhere, start `curl-mcp` with `CURL_MCP_ROOT` naming a folder that holds it.
+
+This is the wrong recipe when one request needs another{apos}s response, such as a token a login returns: `curl` does not support the .http request variables that would carry it (`# @name` and `{{name.response.body...}}`). A file that uses one gets `exitCode` 2, naming it as undefined, before anything is sent.
+
+Have the agent make those calls one at a time with the `curl` tool instead, reading each answer before the next.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<http-file-run-a-rest-client-file>> for the same file run on the console.
+* <<surl-run-a-test-server-in-ci-from-an-agent>> for starting and stopping the server around a suite.
+* <<surl-smoke-test-every-listener-from-an-agent>> for one quick request to each listener first.
+* <<vs-http-files>>, <<vscode-restclient>>, <<curl-adr-1073>>, <<mcp-spec>>.

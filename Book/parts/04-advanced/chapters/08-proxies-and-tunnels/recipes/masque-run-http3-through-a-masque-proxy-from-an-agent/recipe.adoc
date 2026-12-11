@@ -1,0 +1,62 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[masque-run-http3-through-a-masque-proxy-from-an-agent]]
+=== Running HTTP/3 through a MASQUE Proxy from an Agent
+
+==== Problem
+
+Your artificial intelligence (AI) agent must reach a Hypertext Transfer Protocol version 3 (HTTP/3) server through a MASQUE (Multiplexed Application Substrate over QUIC Encryption) proxy, the only way out of its network, with Model Context Protocol (MCP) tool calls to `curl-mcp` and no shell.
+
+==== Solution
+
+Write the agent's side as a C# program on the official MCP software development kit (SDK): it calls `curl-mcp`{apos}s `curl` tool with `--http3-only` and `--masque`, the proxy's Uniform Resource Identifier (URI) template. A `surl-mcp` server serves HTTP/3. `surl` has no MASQUE proxy, so `masque-proxy.py`, the same short Python program as in <<masque-run-http3-through-a-masque-proxy>>, plays the proxy your network gives you. It uses Python's standard library alone:
+
+[source,python]
+----
+include::masque-proxy.py[]
+----
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+The program starts `surl-mcp` and `curl-mcp` by name with `StdioClientTransport`, each confined to the folder it runs in by `SURL_MCP_ROOT` and `CURL_MCP_ROOT`. The first argument after `--` picks the scenario; the second is a free port for the proxy.
+
+`start_server` gives the HTTP/3 server: one listen Uniform Resource Locator (URL), `https://127.0.0.1:0`, so the system picks the port, and in `arguments` the `surl` options `--cert` and `--key` for the certificate from setup and `--http3`, which serves HTTP/3 over QUIC beside HTTP/2 over the Transmission Control Protocol (TCP) on the same port (<<surl-readme>>). Its answer's `bound_urls` names the port picked.
+
+The program then starts `masque-proxy.py` on its own port, with `--host surl.test=127.0.0.1`, and waits for the line it writes once it listens. It stops that proxy by its own process handle at the end, and nothing else.
+
+HTTP/3 runs over QUIC, and QUIC over the User Datagram Protocol (UDP) (<<rfc9114>>). An ordinary HTTP proxy relays TCP connections only. MASQUE is the set of standards that lets an HTTP proxy carry UDP (CONNECT-UDP, <<rfc9298>>) or whole Internet Protocol (IP) packets (CONNECT-IP, <<rfc9484>>) as well.
+
+The `curl` tool takes `curl`{apos}s own words in `args`, so `--masque` is written as on a command line. The template's variables decide the tunnel: `{target_host}` and `{target_port}` ask for CONNECT-UDP, `{target}` and `{ipproto}` for CONNECT-IP (<<curl-adr-1153>>).
+
+`curl` reaches the proxy with an HTTP/1.1 upgrade, which the proxy accepts with `101 Switching Protocols`; each UDP datagram then travels in a capsule as an HTTP Datagram (<<curl-adr-1115>>, <<rfc9297>>). The proxy writes one line for each tunnel it opens, and the program prints it.
+
+`--http3-only` means HTTP/3 or nothing, `--cacert server.pem` trusts the certificate, which names both `surl.test` and `127.0.0.1`, `-s` silences the progress meter, `-S` keeps the error line, and `-w` prints the HTTP version used after the body. The answer is a JavaScript Object Notation (JSON) object: `standardOutput` holds the body and `HTTP/3`, and `failure` is `null`.
+
+With CONNECT-UDP the name in the URL goes to the proxy, and the proxy looks it up. `surl.test` is a name only this proxy knows, so the call working is the proof that the transfer went through it. The proxy's line says `connect-udp surl.test` and the server's port.
+
+`get_exchanges` shows the other end. A QUIC exchange records its bytes per stream, with a `stream_id`, and the server's newest exchange has one: the request reached it over QUIC, through the tunnel.
+
+With a CONNECT-IP template the proxy assigns `curl` an address, and `curl` sends each datagram in an IP packet of its own making, protocol `17`, UDP. The target must then be an address, here `127.0.0.1`; HTTP/3 still works (<<curl-adr-1122>>).
+
+When `curl` fails, the call is a tool error and `failure` holds `kind` `CurlExit` and `curl`{apos}s exit code, with `curl`{apos}s message in `standardError`. The program exits `1` then.
+
+Without `--masque` the same call fails with exit `6`, `Could not resolve host`: this machine's resolver does not know `surl.test`.
+
+The proxy decides what it will carry. Any answer to the upgrade other than `101` is exit `7`, and the message names the status; this proxy answers `403` for a name it cannot resolve.
+
+A template that names neither pair of variables is exit `2`, a bad command line, before anything is sent. `curl`{apos}s message says the MASQUE URI template must name `target` or `ipproto`, and its last line suggests `curl --help`, which an agent can ignore.
+
+If your proxy relays only TCP, this is the wrong recipe: ask for HTTP/2 through a CONNECT tunnel, as <<https-tunnel-through-a-proxy-from-an-agent>> does. If the server is reachable without a proxy, <<https-move-a-client-to-http3-from-an-agent>> is the place to start.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<masque-run-http3-through-a-masque-proxy>> for the same proxy on the console.
+* <<https-tunnel-through-a-proxy-from-an-agent>> for a proxy that carries TCP only, from an agent.
+* <<wireguard-fetch-through-a-wireguard-tunnel-from-an-agent>> for a tunnel `curl` makes itself, from an agent.
+* <<rfc9298>>, <<rfc9484>>, <<rfc9297>>, <<curl-adr-1153>>, <<surl-readme>>, <<curl-readme>>.

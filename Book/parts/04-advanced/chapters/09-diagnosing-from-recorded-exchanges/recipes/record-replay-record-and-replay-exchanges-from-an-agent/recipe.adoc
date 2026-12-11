@@ -1,0 +1,57 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[record-replay-record-and-replay-exchanges-from-an-agent]]
+=== Recording Exchanges and Replaying Them Offline from an Agent
+
+==== Problem
+
+Your artificial intelligence (AI) agent fetches from a `surl` server through `curl-mcp`, and you want it to record that run once and repeat it later with the server gone, getting the same answers.
+
+==== Solution
+
+Write the agent as a C# program on the official Model Context Protocol (MCP) software development kit (SDK). It passes `--record` and a folder to `curl-mcp`{apos}s `curl` tool while the server is up, stops the server with `surl-mcp`{apos}s `stop_server`, and passes `--replay` and the same folder to get the answers back:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`start_server` starts the server under test with two files in `files`, `hello.txt` and `second.txt`, on a port the system picks; its answer gives the `server_id` and the bound Uniform Resource Locator (URL), from which the program takes the port.
+
+`curl` is `curl-mcp`{apos}s tool for a whole `curl` command line: its `args` are the arguments, and its answer is JavaScript Object Notation (JSON) with `exitCode`, `standardOutput`, `standardError` and, when something went wrong, a `failure` with a `kind` and a `text`. Every call here starts with `--max-time 10`, so no call can hang.
+
+`--record` and `--replay` are `curl`{apos}s own options (<<curl-adr-1135>>); `curl-mcp` passes them through as it does any other (<<curl-readme>>).
+
+Every URL names `surl.test`, a host that does not exist, since `.test` is reserved for testing (<<rfc6761>>). `--connect-to surl.test:80:127.0.0.1:port` sends the live requests to the server, while the URL, and so the recording, keeps the name. The replay is given no `--connect-to` at all.
+
+`--record rec` leaves the answer as it was: the body comes back in `standardOutput` and the exit code is 0. It also writes the exchange to the folder `rec`, one file per request, which the first recording creates.
+
+`stop_server` with the `server_id` stops the server. A live fetch of the same URL through `--connect-to` then fails with exit 7, could not connect, and the failure kind `CurlExit`: nothing is listening.
+
+`--replay rec` for the same URL still answers `hello from surl`, exit 0, from the file alone. That is the point the console recipe (<<record-replay-record-and-replay-exchanges>>) cannot make with the server up the whole time; here it is gone.
+
+The file's name is the Secure Hash Algorithm (SHA-256) hash of the method and the URL on one line ended by a line feed, in 64 lowercase hexadecimal digits, followed by `.exchange` (<<curl-adr-1135>>). The agent can work the name out itself, as the program does, and so tell which file holds which request without opening any.
+
+A URL that was never recorded fails with exit 7, as could not connect does, and the kind `CurlExit`. With `-S`, which keeps `curl`{apos}s message when `-s` silences the rest, the failure's `text` begins with `curl`{apos}s message, `curl: (7) No recorded exchange for` and the method, the URL and the folder.
+
+The dead server in the Solution, asked with `-s` alone, gave only `curl exit code 7 (CouldntConnect)`. An agent that wants to tell a missing recording from a dead server should pass `-S` and read the text.
+
+Given `--replay` and `--record` on the same folder, `curl` answers what is recorded and fetches what is not, recording it. That fills in a folder while the server is still up; after `stop_server`, `--replay` alone answers both URLs.
+
+A transfer that fails is not recorded. With `-f`, a 404 Not Found from the server makes `curl` exit 22, the failure kind `CurlExit`, and the folder `rec` is not even created. Without `-f` a 404 is a response like any other and is recorded, as the console recipe shows.
+
+`curl-mcp` confines every path an option names to the folder in `CURL_MCP_ROOT`, and the folders of `--record` and `--replay` are such paths (<<curl-adr-1310>>).
+
+`--record ../rec-outside` is refused before `curl` runs: there is no exit code, the kind is `PathRefused`, and the text names the option, where the path resolves to, and the root. Keep the recordings inside the folder the host is confined to.
+
+`surl` needs nothing for this beyond serving the files (<<surl-readme>>). To keep a log of a run to read rather than to replay, write an HTTP Archive (HAR) file, HTTP being the Hypertext Transfer Protocol, instead, as in <<har-record-transfers-to-a-har-file-from-an-agent>>; to see where a run spent its time, read the server's own record, as in <<http-find-a-slow-path-from-an-agent>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<record-replay-record-and-replay-exchanges>> for the same recordings made and replayed on the console.
+* <<har-record-transfers-to-a-har-file-from-an-agent>> for a log of transfers to read rather than replay.
+* <<http-find-a-slow-path-from-an-agent>> for timings from the server's record.
+* <<curl-adr-1135>>, <<curl-adr-1310>>, <<rfc6761>>, <<surl-readme>>, <<curl-readme>>.

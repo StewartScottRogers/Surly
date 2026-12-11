@@ -1,0 +1,95 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Each case runs log-in-from-the-store.cs, a C# program on the official MCP SDK that starts surl-mcp
+# and curl-mcp from PATH; its argument picks the scenario. --user-from-keychain reads the running
+# platform's store (ADR-1144). Only Windows runs locally, and a CI runner's keychain or Secret Service
+# cannot be counted on, so every case that reads a store is Windows-only. The program saves each
+# credential with cmdkey under a name made from the server's port and deletes it when the agent's
+# step has finished, so the store is left as it was.
+schema: 2
+key: os-credential-store-log-in-with-a-saved-password-from-an-agent
+title: Logging In with a Password from the System Credential Store from an Agent
+protocols: [os-credential-store]
+tier: secure-servers
+surface: mcp
+mcp-tools: [start_server, curl]
+exit-codes: [0, 67]
+references: [curl-adr-1144, ms-cmdkey, rfc7616, surl-readme, curl-readme]
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    platforms: [windows]
+    claim: "With alice and her password saved in Windows Credential Manager under one name, curl-mcp's curl tool with --digest and --user-from-keychain naming it logs in and fetches hello.txt with 200, and the tool's answer does not contain the password."
+    program: log-in-from-the-store.cs
+    args: ["solution"]
+    timeout: 120
+    expect:
+      exit: 0
+      stdout: "hello from surl\n200\npassword in the answer: no\n"
+
+  - id: no-login
+    claim: "The server needs a login; a request with none is answered 401 Unauthorized."
+    program: log-in-from-the-store.cs
+    args: ["no-login"]
+    expect:
+      exit: 0
+      stdout: "401\n"
+
+  - id: saved-password-is-sent
+    platforms: [windows]
+    claim: "The password curl sends is the saved one; a credential saved with the wrong password is answered 401."
+    program: log-in-from-the-store.cs
+    args: ["wrong"]
+    timeout: 120
+    expect:
+      exit: 0
+      stdout: "401\n"
+
+  - id: replaces-u-given-before
+    platforms: [windows]
+    claim: "The saved credential replaces the user and password -u gives; with -u bob:wrong before --user-from-keychain, alice still logs in."
+    program: log-in-from-the-store.cs
+    args: ["u-before"]
+    timeout: 120
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+
+  - id: replaces-u-given-after
+    platforms: [windows]
+    claim: "The order does not matter; with -u bob:wrong after --user-from-keychain, alice still logs in."
+    program: log-in-from-the-store.cs
+    args: ["u-after"]
+    timeout: 120
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+
+  - id: no-such-credential
+    platforms: [windows]
+    claim: "A name with no credential saved under it is a tool error: curl exits 67 before it connects, with a message naming the name and Windows Credential Manager; port 1, where nothing listens, would otherwise fail with exit 7."
+    program: log-in-from-the-store.cs
+    args: ["unsaved"]
+    expect:
+      exit: 0
+      stdout-matches: "^tool error: yes\nexit code: 67\ncurl: \\(67\\) No credential named surly-unsaved-[0-9]+ in the Windows Credential Manager\n$"
+
+  - id: basic-in-clear-refused
+    platforms: [windows]
+    claim: "Without --digest, curl sends the saved password with Basic, in clear over plain HTTP, and surl refuses it with 403 Forbidden."
+    program: log-in-from-the-store.cs
+    args: ["basic"]
+    timeout: 120
+    expect:
+      exit: 0
+      stdout: "403\n"
+
+  - id: extensions-off
+    claim: "--user-from-keychain is a Curl extension; with CURL_EXTENSIONS=0 in curl-mcp's environment, the curl tool refuses it as an option it does not know, a tool error whose failure kind is PathRefused, and runs nothing."
+    program: log-in-from-the-store.cs
+    args: ["extensions-off"]
+    expect:
+      exit: 0
+      stdout-matches: "^tool error: yes\nPathRefused: Refused --user-from-keychain: --user-from-keychain is not an option this server knows"

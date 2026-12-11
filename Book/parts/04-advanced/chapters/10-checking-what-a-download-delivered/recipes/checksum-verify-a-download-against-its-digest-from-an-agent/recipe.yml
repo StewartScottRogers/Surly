@@ -1,0 +1,57 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008).
+# Each case runs fetch-checked.cs, a C# program on the official MCP SDK that starts both hosts
+# from PATH; its argument picks the scenario.
+schema: 2
+key: checksum-verify-a-download-against-its-digest-from-an-agent
+title: Verifying a Download against Its SHA-256 from an Agent
+protocols: [checksum]
+tier: advanced
+surface: mcp
+mcp-tools: [start_server, put_file, curl]
+exit-codes: [0, 2, 22, 61]
+references: [surl-readme, curl-manual, fips180-4, curl-adr-1096]
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: The curl tool run with --checksum and the published SHA-256 exits 0, so the agent moves tool-2.4.1.bin.part into place as tool-2.4.1.bin, 24 bytes, and exits 0.
+    program: fetch-checked.cs
+    args: [match]
+    expect:
+      exit: 0
+      stdout: "kept tool-2.4.1.bin: exitCode 0, 24 bytes\n"
+
+  - id: changed-file-refused
+    claim: After put_file changes the served file, the curl tool answers exitCode 61 as a tool error of kind CurlExit, with both digests in standardError; --remove-on-error has deleted the .part file and the good copy kept earlier is as it was.
+    program: fetch-checked.cs
+    args: [changed]
+    expect:
+      exit: 61
+      stdout: "kept tool-2.4.1.bin: exitCode 0, 24 bytes\nrefused tool-2.4.1.bin: exitCode 61, failure CurlExit\ncurl: (61) checksum mismatch: expected sha256:ab3f7d2c7316ef056455fcc628fcb3670ece0d9636a0bf89e72089a8ae362a08, got sha256:f1c824321ab6e4b1a5ff729584be465ed1bbc6b2fa06c1feaf9962b5494bb5c5\non disk: tool-2.4.1.bin tool 2.4.1, as released; tool-2.4.1.bin.part missing\n"
+
+  - id: changed-file-to-stdout
+    claim: Without -o the changed bytes are already in the answer's standardOutput when the tool reports exitCode 61, so an agent must read exitCode before it uses them.
+    program: fetch-checked.cs
+    args: [to-stdout]
+    expect:
+      exit: 61
+      stdout: "exitCode 61, standardOutput held: tool 2.4.1, as released, and something added\n"
+
+  - id: no-algorithm-refused
+    claim: A digest given without its algorithm is refused as a usage error, exitCode 2, with the accepted algorithms named, and nothing is moved into place.
+    program: fetch-checked.cs
+    args: [no-algorithm]
+    expect:
+      exit: 2
+      stdout: "refused tool-2.4.1.bin: exitCode 2, failure CurlExit\ncurl: (2) --checksum expects <alg>:<hex>: sha1, sha224, sha256, sha384, sha512, sha512-224 or sha512-256 and a digest of its length\n"
+
+  - id: missing-file
+    claim: With -f a file the server does not have fails first, exitCode 22, before any digest is taken, and nothing is written.
+    program: fetch-checked.cs
+    args: [missing]
+    expect:
+      exit: 22
+      stdout: "refused tool-2.5.0.bin: exitCode 22, failure CurlExit\ncurl: (22) The requested URL returned error: 404\non disk: tool-2.5.0.bin missing\n"

@@ -1,0 +1,62 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[zsync-fetch-only-the-changed-blocks-from-an-agent]]
+=== Fetching Only the Changed Blocks of a File from an Agent
+
+==== Problem
+
+Your artificial intelligence (AI) agent holds an old copy of a large file, a new version is on a Hypertext Transfer Protocol (HTTP) server with a `.zsync` control file beside it, and you want the agent to update its copy through `curl-mcp`, downloading only the blocks that changed.
+
+==== Solution
+
+Write the agent{apos}s side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK): it serves the new file and its control file with `surl-mcp`{apos}s `start_server`, saves the control file and runs `curl --zsync` through `curl-mcp`{apos}s `curl` tool, checks the result against the server{apos}s file, and reads what the server received with `get_exchanges`:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`StdioClientTransport` starts each host by name from `PATH`, and `SURL_MCP_ROOT` and `CURL_MCP_ROOT` confine both to the folder the program runs in. `mcp.json` beside this recipe is the same configuration for an agent{apos}s own client. The argument after `--` picks the scenario.
+
+`start_server` takes three files in `files_base64`: the new `notes.txt`, its control file `notes.txt.zsync`, and a third version, `notes-v3.txt`. Base64 because the control file is partly bytes, not text. `listen_urls` gives port `0`, so the system picks a free port, and `bound_urls` reports it.
+
+`notes.txt` is 64 bytes in four blocks of 16, small enough to read; a real file is megabytes in blocks of a few thousand bytes. The program writes the agent{apos}s old copy beside it, which differs in block 3 only.
+
+A zsync control file describes one version of a file: a header, then a pair of checksums for each block (<<zsync-paper>>). The header gives `Blocksize: 16`, `Length: 64` and the Secure Hash Algorithm 1 (SHA-1) digest of the whole new file.
+
+`Hash-Lengths: 1,2,4` says each block keeps 2 bytes of a rolling checksum and 4 of a Message Digest 4 (MD4) one. The publisher{apos}s `zsyncmake` computes them; the program writes them out as constants rather than carry an MD4 of its own.
+
+The control file is published beside the file, so the agent{apos}s first `curl` call is an ordinary download that saves it inside `CURL_MCP_ROOT`, where the second call names it.
+
+The second call runs `curl --zsync notes.txt.zsync -o notes-new.txt` through the `curl` tool, which runs `curl` with the arguments it is given. `curl` looks for the old copy under the control file{apos}s `Filename`, `notes.txt`, in the folder it runs in (<<curl-adr-1092>>).
+
+`-o` names the file to write, here inside `CURL_MCP_ROOT`, the folder `curl-mcp` is confined to. `-s` keeps the progress meter out of the answer and `-S` lets an error message through. `-w` prints the status, the `Content-Range` and `%{size_download}` once the transfer is over.
+
+Only block 3 changed, so `curl` asks for bytes `32-47` alone (<<rfc9110>>), and `surl` answers `206` with those 16 bytes. `curl` joins them with the other three blocks from the old copy, checks the SHA-1, and only then writes `notes-new.txt`.
+
+The agent{apos}s check is the file: the program reads `notes-new.txt` and finds it byte for byte the server{apos}s `notes.txt`.
+
+`get_exchanges` is the server{apos}s side. Every chunk with `direction` `received` is a request head; the program prints its request line and any `Range` line. There are two requests: the control file, then `notes.txt` with `Range: bytes=32-47`. `surl` needs no option to serve ranges (<<surl-readme>>).
+
+`--zsync-seed` names another file to take blocks from. A seed that already holds every block needs nothing: the server never sees a request for `notes.txt`, and `-w` prints status `000`.
+
+`%{size_download}` still says `64` then, though no byte of `notes.txt` crossed the network; in the Solution it says `16`, the range alone. An agent that wants to know what the server sent should read `get_exchanges`, not `-w`.
+
+The control file, not the server, decides what is written (<<curl-adr-1349>>). When the Uniform Resource Locator (URL) serves a version the control file does not describe, the joined file fails the SHA-1 check; `curl` then fetches the whole file, `200`, which fails it too, and exits `61` with `--zsync: SHA-1 mismatch`. No `notes-v3.txt` is written.
+
+A file that is not a control file, here the old copy itself, ends the transfer with exit `26` before the server is asked: status `000`, nothing downloaded.
+
+`curl-mcp` reports a nonzero exit, `61` or `26` here, as a tool error with a `failure` of kind `CurlExit` and `curl`{apos}s message in `standardError`, so the agent can tell a wrong version from a wrong control file.
+
+This recipe is the wrong choice when there is no old copy, or no one publishes a control file: an ordinary download is simpler. To finish a download that broke off, use <<http-resume-an-interrupted-download-from-an-agent>>; to fetch a part whose offsets are known, <<http-download-a-byte-range-from-an-agent>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<zsync-fetch-only-the-changed-blocks>> for the same update on the console, with more failures.
+* <<zsync-fetch-only-the-changed-blocks-in-csharp>> for the same update from C#.
+* <<segments-download-a-file-in-parallel-ranges-from-an-agent>> for a whole file fetched as several ranges at once.
+* <<http-download-a-byte-range-from-an-agent>> for one range on its own.
+* <<surl-readme>>, <<curl-adr-1092>>, <<curl-adr-1349>>, <<zsync-paper>>, <<rfc9110>>.

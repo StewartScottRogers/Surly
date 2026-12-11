@@ -1,0 +1,90 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp and curl-mcp, the two programs as an
+# AI agent drives them (ADR-0008). Each case runs a C# program on the official MCP SDK that starts
+# both hosts from PATH and calls their tools. key MUST equal the folder name and never changes.
+schema: 2
+key: diagnostic-log-write-curls-own-log-from-an-agent
+title: Writing Curl's Own Diagnostic Log from an Agent
+protocols: [diagnostic-log]
+tier: foundations
+surface: mcp
+mcp-tools: [start_server, stop_server, curl]
+curl-options: [--log-level, --log-file, -f, -s, -S, -o]
+exit-codes: [0, 2, 7, 22]
+references: [curl-readme, surl-readme]
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: Through the curl tool, --log-level info and --log-file curl.log on a fetch that fails on a 404 leave curl's own account in curl.log in the shared folder, the reply it got and the exit it chose, while standardError carries only the one-line error.
+    program: diagnostic-log.cs
+    args: [missing]
+    expect:
+      exit: 1
+      stdout: "curl: exitCode 22, tool error yes\nstandardError: curl: (22) The requested URL returned error: 404\ncurl.log: [info] [cli]\ncurl.log: [info] [runner]\ncurl.log: [info] [dns]\ncurl.log: [info] [connect]\ncurl.log: [info] [http]\ncurl.log: [info] [http] reply 404 Not Found\ncurl.log: [error] [http] exchange failed with HttpReturnedError\ncurl.log: [error] [runner] transfer 0 failed: exit 22 HttpReturnedError\ncurl.log: [info] [runner]\n"
+
+  - id: default-level
+    claim: --log-file without --log-level logs at info, a line for each step of a good fetch, and the call is no tool error.
+    program: diagnostic-log.cs
+    args: [default-level]
+    expect:
+      exit: 0
+      stdout: "curl: exitCode 0, tool error no\ncurl.log: [info] [cli]\ncurl.log: [info] [runner]\ncurl.log: [info] [dns]\ncurl.log: [info] [connect]\ncurl.log: [info] [http]\ncurl.log: [info] [http] reply 200 OK\ncurl.log: [info] [http]\ncurl.log: [info] [http]\ncurl.log: [info] [runner]\n"
+
+  - id: verbose-level
+    claim: At verbose curl also logs the decisions it made on the way, from the parts hsts, proxy, connect, http and retry, between the info lines.
+    program: diagnostic-log.cs
+    args: [verbose]
+    expect:
+      exit: 0
+      stdout: "curl: exitCode 0, tool error no\ncurl.log: [info] [cli]\ncurl.log: [info] [runner]\ncurl.log: [verbose] [hsts]\ncurl.log: [verbose] [proxy]\ncurl.log: [verbose] [connect]\ncurl.log: [info] [dns]\ncurl.log: [verbose] [connect]\ncurl.log: [info] [connect]\ncurl.log: [verbose] [http]\ncurl.log: [info] [http]\ncurl.log: [verbose] [http]\ncurl.log: [verbose] [http]\ncurl.log: [verbose] [http]\ncurl.log: [info] [http] reply 200 OK\ncurl.log: [verbose] [http]\ncurl.log: [verbose] [http]\ncurl.log: [verbose] [http]\ncurl.log: [verbose] [http]\ncurl.log: [verbose] [http]\ncurl.log: [verbose] [http]\ncurl.log: [info] [http]\ncurl.log: [info] [http]\ncurl.log: [verbose] [retry]\ncurl.log: [info] [runner]\n"
+
+  - id: warning-level
+    claim: After stop_server, a fetch from the stopped server at warning logs the refusal as a warning naming ConnectionRefused and the failure as two errors, the last naming exit 7 CouldntConnect, and nothing at info.
+    program: diagnostic-log.cs
+    args: [warning]
+    expect:
+      exit: 1
+      stdout: "curl: exitCode 7, tool error yes\ncurl.log: [warning] [connect] dial to 127.0.0.1:PORT failed with ConnectionRefused\ncurl.log: [error] [connect] failed with CouldntConnect\ncurl.log: [error] [runner] transfer 0 failed: exit 7 CouldntConnect\n"
+
+  - id: error-level
+    claim: At error only the two error lines are written.
+    program: diagnostic-log.cs
+    args: [error]
+    expect:
+      exit: 1
+      stdout: "curl: exitCode 7, tool error yes\ncurl.log: [error] [connect] failed with CouldntConnect\ncurl.log: [error] [runner] transfer 0 failed: exit 7 CouldntConnect\n"
+
+  - id: to-standard-error
+    claim: Without --log-file the log comes back in the answer's standardError, the same lines with their time stamps, and exitCode is still the transfer's, 7.
+    program: diagnostic-log.cs
+    args: [to-stderr]
+    expect:
+      exit: 1
+      stdout: "curl: exitCode 7, tool error yes\nstandardError: [error] [connect] failed with CouldntConnect\nstandardError: [error] [runner] transfer 0 failed: exit 7 CouldntConnect\n"
+
+  - id: none-level
+    claim: At none nothing is logged and no file is made.
+    program: diagnostic-log.cs
+    args: [none]
+    expect:
+      exit: 0
+      stdout: "curl: exitCode 0, tool error no\nnone.log: no file\n"
+
+  - id: unknown-level
+    claim: A level curl does not know, such as debug, is refused with exitCode 2 before any transfer, and no log file is made.
+    program: diagnostic-log.cs
+    args: [unknown-level]
+    expect:
+      exit: 1
+      stdout: "curl: exitCode 2, tool error yes\nstandardError: curl: option --log-level: is badly used here\nstandardError: curl: try 'curl --help' or 'curl --manual' for more information\ncurl.log: no file\n"
+
+  - id: outside-root
+    claim: A --log-file outside CURL_MCP_ROOT is refused by curl-mcp before curl runs, a tool error with failure kind PathRefused naming the option, and exitCode null.
+    program: diagnostic-log.cs
+    args: [outside-root]
+    expect:
+      exit: 1
+      stdout: "curl: exitCode null, tool error yes\nfailure: PathRefused, Refused --log-file: --log-file '../curl.log'\n"

@@ -13479,7 +13479,7 @@ recipes:
   task: Your agent checks a service in a guest virtual machine that has no network, through curl-mcp over a vsock or Hyper-V
     socket.
   triplet: vm-socket-fetch-between-a-virtual-machine-and-its-host
-  status: planned
+  status: drafted
   batch: batch-18
 - key: ssh-jump-reach-a-server-through-a-jump-host
   title: Finding Why a Secure Shell Jump Fails
@@ -13516,7 +13516,7 @@ recipes:
   task: Your agent must fetch a file from a host it can reach only through an SSH bastion, using curl-mcp with a jump host
     that surl-mcp serves.
   triplet: ssh-jump-reach-a-server-through-a-jump-host
-  status: planned
+  status: drafted
   batch: batch-18
 - key: wireguard-fetch-through-a-wireguard-tunnel
   title: Fetching through a WireGuard Tunnel without Admin Rights
@@ -13553,7 +13553,7 @@ recipes:
   task: Your agent must fetch from a host on a private WireGuard network through curl-mcp, given only a wg-quick configuration
     file.
   triplet: wireguard-fetch-through-a-wireguard-tunnel
-  status: planned
+  status: drafted
   batch: batch-18
 - key: masque-run-http3-through-a-masque-proxy
   title: Running HTTP/3 through a MASQUE Proxy
@@ -13589,7 +13589,7 @@ recipes:
   protocols: *id022
   task: Your agent must reach an HTTP/3 server through a MASQUE proxy, through curl-mcp.
   triplet: masque-run-http3-through-a-masque-proxy
-  status: planned
+  status: drafted
   batch: batch-18
 - key: ohttp-relay-send-a-request-through-oblivious-http
   title: Sending a Request through an Oblivious HTTP Relay
@@ -13625,7 +13625,7 @@ recipes:
   protocols: *id023
   task: Your agent sends a request through curl-mcp by Oblivious HTTP, given a relay and the gateway's key configuration.
   triplet: ohttp-relay-send-a-request-through-oblivious-http
-  status: planned
+  status: drafted
   batch: batch-18
 - key: quic-migrate-keep-a-download-going-across-networks
   title: Keeping an HTTP/3 Download Going When the Network Changes
@@ -13662,7 +13662,7 @@ recipes:
   task: Your agent runs long HTTP/3 downloads on a machine whose network changes, and you want curl-mcp to migrate the QUIC
     connection rather than fail.
   triplet: quic-migrate-keep-a-download-going-across-networks
-  status: planned
+  status: drafted
   batch: batch-18
 - key: ws-extended-connect-open-a-websocket-over-http2
   title: Opening a WebSocket over HTTP/2 or HTTP/3
@@ -13732,7 +13732,7 @@ recipes:
   protocols: *id026
   task: Your agent fetches a page through curl-mcp with client hints, to see the version a browser would get.
   triplet: client-hints-send-user-agent-client-hints
-  status: planned
+  status: drafted
   batch: batch-18
 - key: compression-dictionary-receive-a-dictionary-compressed-response
   title: Receiving Responses Compressed with a Shared Dictionary
@@ -13768,7 +13768,7 @@ recipes:
   task: Your agent fetches repeated resources through curl-mcp with a shared dictionary, to compare the bytes sent against
     a plain fetch.
   triplet: compression-dictionary-receive-a-dictionary-compressed-response
-  status: planned
+  status: drafted
   batch: batch-18
 - key: structured-fields-read-typed-response-fields
   title: Reading Structured Response Fields
@@ -13803,7 +13803,7 @@ recipes:
   protocols: *id028
   task: Your agent reads a response's Structured Fields through curl-mcp to decide whether it was served from a cache.
   triplet: structured-fields-read-typed-response-fields
-  status: planned
+  status: drafted
   batch: batch-18
 - key: graphql-query-an-api
   title: Querying a GraphQL API
@@ -13836,7 +13836,7 @@ recipes:
   protocols: *id029
   task: 'Your agent needs data from a GraphQL API: it introspects the schema through curl-mcp, then sends a query with variables.'
   triplet: graphql-query-an-api
-  status: planned
+  status: drafted
   batch: batch-18
 - key: jsonrpc-call-a-method
   title: Calling a JSON-RPC 2.0 Method over HTTP
@@ -13869,7 +13869,7 @@ recipes:
   protocols: *id030
   task: Your agent calls methods on a JSON-RPC 2.0 service through curl-mcp and must tell a result from a JSON-RPC error.
   triplet: jsonrpc-call-a-method
-  status: planned
+  status: drafted
   batch: batch-18
 - key: openapi-call-an-operation-from-its-description
   title: Calling an API Operation from Its OpenAPI Description
@@ -13903,7 +13903,7 @@ recipes:
   task: Your agent is given an OpenAPI description and must call the right operation through curl-mcp, with its parameters
     by name.
   triplet: openapi-call-an-operation-from-its-description
-  status: planned
+  status: drafted
   batch: batch-18
 - key: ws-subprotocol-speak-a-subprotocol-over-websocket
   title: Speaking STOMP, WAMP or GraphQL Subscriptions over WebSocket
@@ -13937,7 +13937,7 @@ recipes:
   task: Your agent subscribes over a WebSocket subprotocol (STOMP, WAMP or graphql-transport-ws) through curl-mcp and reads
     the messages.
   triplet: ws-subprotocol-speak-a-subprotocol-over-websocket
-  status: planned
+  status: drafted
   batch: batch-18
 - key: connect-rpc-call-a-connect-service
   title: Calling a Connect RPC Service
@@ -13972,7 +13972,7 @@ recipes:
   protocols: *id033
   task: Your agent calls a Connect RPC service through curl-mcp and reads its streamed replies, one per line.
   triplet: connect-rpc-call-a-connect-service
-  status: planned
+  status: drafted
   batch: batch-18
 - key: grpc-web-call-a-grpc-web-service
   title: Calling a gRPC-Web Service
@@ -14007,7 +14007,7 @@ recipes:
   protocols: *id034
   task: Your agent calls a gRPC-Web endpoint through curl-mcp and reports the grpc-status and message when a call fails.
   triplet: grpc-web-call-a-grpc-web-service
-  status: planned
+  status: drafted
   batch: batch-18
 - key: sse-read-a-server-sent-events-stream
   title: Reading a Server-Sent Events Stream
@@ -14043,7 +14043,7 @@ recipes:
   protocols: *id035
   task: Your agent watches a Server-Sent Events stream through curl-mcp and reports each event until a given one arrives.
   triplet: sse-read-a-server-sent-events-stream
-  status: planned
+  status: drafted
   batch: batch-18
 - key: http-file-run-a-rest-client-file
   title: Running a .http File from the Command Line
@@ -14079,7 +14079,7 @@ recipes:
   protocols: *id036
   task: Your agent runs the requests in a .http file through curl-mcp, choosing an environment from http-client.env.json.
   triplet: http-file-run-a-rest-client-file
-  status: planned
+  status: drafted
   batch: batch-18
 - key: ws-repl-try-a-websocket-server-by-hand
   title: Trying a WebSocket Server by Hand
@@ -14116,7 +14116,7 @@ recipes:
   task: Your agent explores an unfamiliar WebSocket server through curl-mcp, sending messages one at a time and reading each
     reply.
   triplet: ws-repl-try-a-websocket-server-by-hand
-  status: planned
+  status: drafted
   batch: batch-18
 - key: segments-download-a-file-in-parallel-ranges
   title: Downloading One Large File in Parallel Ranges
@@ -14152,7 +14152,7 @@ recipes:
   protocols: *id038
   task: Your agent fetches a large file through curl-mcp in parallel segments and checks its size and digest.
   triplet: segments-download-a-file-in-parallel-ranges
-  status: planned
+  status: drafted
   batch: batch-18
 - key: zsync-fetch-only-the-changed-blocks
   title: Fetching Only the Changed Blocks of a File
@@ -14188,7 +14188,7 @@ recipes:
   protocols: *id039
   task: Your agent updates a large local file to a new version through curl-mcp by zsync, downloading only what changed.
   triplet: zsync-fetch-only-the-changed-blocks
-  status: planned
+  status: drafted
   batch: batch-18
 - key: resumable-upload-resume-a-broken-upload
   title: Resuming an Upload after the Connection Breaks
@@ -14224,7 +14224,7 @@ recipes:
   task: Your agent uploads a large file through curl-mcp and must finish it after the connection breaks, without sending it
     all again.
   triplet: resumable-upload-resume-a-broken-upload
-  status: planned
+  status: drafted
   batch: batch-18
 - key: webdav-tools-list-and-sync-a-collection
   title: Listing and Syncing a WebDAV Folder
@@ -14259,7 +14259,7 @@ recipes:
   protocols: *id041
   task: Your agent lists a WebDAV folder through curl-mcp and syncs it into a local folder to work on.
   triplet: webdav-tools-list-and-sync-a-collection
-  status: planned
+  status: drafted
   batch: batch-18
 - key: cache-dir-reuse-downloads-from-a-disk-cache
   title: Reusing Downloads from a Disk Cache
@@ -14296,7 +14296,7 @@ recipes:
   task: Your agent fetches the same reference files again and again, and you want curl-mcp to revalidate them from a disk
     cache rather than download them again.
   triplet: cache-dir-reuse-downloads-from-a-disk-cache
-  status: planned
+  status: drafted
   batch: batch-18
 - key: ratelimit-pace-wait-for-a-rate-limit-to-reset
   title: Pacing Requests by the Server's RateLimit Fields
@@ -14331,7 +14331,7 @@ recipes:
   protocols: *id043
   task: Your agent makes many calls to a rate-limited API through curl-mcp and must keep to its quota without being refused.
   triplet: ratelimit-pace-wait-for-a-rate-limit-to-reset
-  status: planned
+  status: drafted
   batch: batch-18
 - key: checksum-verify-a-download-against-its-digest
   title: Verifying a Download against Its SHA-256
@@ -14367,7 +14367,7 @@ recipes:
   protocols: *id044
   task: Your agent downloads files with known digests through curl-mcp and must refuse any that do not match.
   triplet: checksum-verify-a-download-against-its-digest
-  status: planned
+  status: drafted
   batch: batch-18
 - key: sigstore-verify-a-signed-download
   title: Verifying a Download Signed with Sigstore
@@ -14403,7 +14403,7 @@ recipes:
   protocols: *id045
   task: Your agent downloads a release through curl-mcp and accepts it only when its Sigstore bundle names the expected signer.
   triplet: sigstore-verify-a-signed-download
-  status: planned
+  status: drafted
   batch: batch-18
 - key: content-digest-check-a-body-with-digest-fields
   title: Checking a Body with Content-Digest Fields
@@ -14438,7 +14438,7 @@ recipes:
   protocols: *id046
   task: Your agent posts data through curl-mcp with digest fields and reports when a response body does not match its digest.
   triplet: content-digest-check-a-body-with-digest-fields
-  status: planned
+  status: drafted
   batch: batch-18
 - key: encrypted-dns-look-up-names-over-tls-or-quic
   title: Looking Up Host Names over DNS-over-TLS or DNS-over-QUIC
@@ -14474,7 +14474,7 @@ recipes:
   protocols: *id047
   task: Your agent fetches through curl-mcp with names looked up on an encrypted DNS server that surl-mcp runs.
   triplet: encrypted-dns-look-up-names-over-tls-or-quic
-  status: planned
+  status: drafted
   batch: batch-18
 - key: oblivious-doh-hide-lookups-from-the-resolver
   title: Looking Up Names over Oblivious DoH
@@ -14511,7 +14511,7 @@ recipes:
   task: Your agent fetches through curl-mcp with names resolved over Oblivious DoH, and reports which hop failed when one
     does.
   triplet: oblivious-doh-hide-lookups-from-the-resolver
-  status: planned
+  status: drafted
   batch: batch-18
 - key: oauth2-get-a-token-and-call-an-api
   title: Getting an OAuth 2.0 Token and Calling an API with It
@@ -14548,7 +14548,7 @@ recipes:
   task: Your agent calls a protected API through curl-mcp, which gets the token itself by the client credentials or device
     flow.
   triplet: oauth2-get-a-token-and-call-an-api
-  status: planned
+  status: drafted
   batch: batch-18
 - key: dpop-bind-a-token-to-a-key
   title: Binding an Access Token to a Key with DPoP
@@ -14583,7 +14583,7 @@ recipes:
   protocols: *id050
   task: Your agent calls a DPoP-protected API through curl-mcp with a key it is given, answering nonce challenges.
   triplet: dpop-bind-a-token-to-a-key
-  status: planned
+  status: drafted
   batch: batch-18
 - key: privacy-pass-answer-a-private-token-challenge
   title: Answering a Privacy Pass Challenge
@@ -14618,7 +14618,7 @@ recipes:
   protocols: *id051
   task: Your agent meets a Privacy Pass challenge and must get past it through curl-mcp with a token from a named issuer.
   triplet: privacy-pass-answer-a-private-token-challenge
-  status: planned
+  status: drafted
   batch: batch-18
 - key: os-credential-store-log-in-with-a-saved-password
   title: Logging In with a Password from the System Credential Store
@@ -14655,7 +14655,7 @@ recipes:
   task: Your agent must log in to a server through curl-mcp without ever seeing the password, which is kept in the system
     credential store.
   triplet: os-credential-store-log-in-with-a-saved-password
-  status: planned
+  status: drafted
   batch: batch-18
 - key: dane-check-a-certificate-against-tlsa-records
   title: Checking a Server Certificate against DANE TLSA Records
@@ -14691,7 +14691,7 @@ recipes:
   task: Your agent fetches from a DANE-protected host through curl-mcp and reports when the certificate does not match its
     TLSA records.
   triplet: dane-check-a-certificate-against-tlsa-records
-  status: planned
+  status: drafted
   batch: batch-18
 - key: certificate-transparency-require-a-logged-certificate
   title: Requiring a Certificate Logged in Certificate Transparency
@@ -14726,7 +14726,7 @@ recipes:
   protocols: *id054
   task: Your agent fetches through curl-mcp only from servers whose certificates carry a valid Signed Certificate Timestamp.
   triplet: certificate-transparency-require-a-logged-certificate
-  status: planned
+  status: drafted
   batch: batch-18
 - key: mldsa-verify-require-a-post-quantum-certificate
   title: Requiring a Post-Quantum ML-DSA Certificate
@@ -14760,7 +14760,7 @@ recipes:
   protocols: *id055
   task: Your agent checks through curl-mcp whether a server presents an ML-DSA certificate chain that verifies.
   triplet: mldsa-verify-require-a-post-quantum-certificate
-  status: planned
+  status: drafted
   batch: batch-18
 - key: diagnostic-log-write-curls-own-log
   title: Writing Curl's Own Diagnostic Log
@@ -14794,7 +14794,7 @@ recipes:
   protocols: *id056
   task: Your agent turns on curl's diagnostic log through curl-mcp and reads it to find why a fetch failed.
   triplet: diagnostic-log-write-curls-own-log
-  status: planned
+  status: drafted
   batch: batch-18
 - key: har-record-transfers-to-a-har-file
   title: Recording Transfers to a HAR File
@@ -14829,7 +14829,7 @@ recipes:
   protocols: *id057
   task: Your agent records the transfers it makes through curl-mcp to a HAR file for a person to inspect.
   triplet: har-record-transfers-to-a-har-file
-  status: planned
+  status: drafted
   batch: batch-18
 - key: record-replay-record-and-replay-exchanges
   title: Recording Exchanges and Replaying Them Offline
@@ -14865,7 +14865,7 @@ recipes:
   protocols: *id058
   task: Your agent records exchanges through curl-mcp and replays them later to repeat a run offline.
   triplet: record-replay-record-and-replay-exchanges
-  status: planned
+  status: drafted
   batch: batch-18
 - key: otel-trace-transfers-with-opentelemetry
   title: Tracing Transfers with OpenTelemetry
@@ -14901,7 +14901,7 @@ recipes:
   protocols: *id059
   task: Your agent's calls through curl-mcp join a trace, so a person can follow them in the tracing back end.
   triplet: otel-trace-transfers-with-opentelemetry
-  status: planned
+  status: drafted
   batch: batch-18
 - key: code-generation-turn-a-command-into-csharp
   title: Turning a curl Command into C# or PowerShell
@@ -14937,7 +14937,7 @@ recipes:
   protocols: *id060
   task: Your agent turns a curl command it worked out into C# or PowerShell through curl-mcp, for a person to keep.
   triplet: code-generation-turn-a-command-into-csharp
-  status: planned
+  status: drafted
   batch: batch-18
 - key: plugin-protocol-teach-curl-a-new-scheme
   title: Teaching curl a New URL Scheme with a Helper Program
@@ -14973,5 +14973,5 @@ recipes:
   protocols: *id061
   task: Your agent fetches URLs of an in-house scheme through curl-mcp, served by a curl-proto- helper program.
   triplet: plugin-protocol-teach-curl-a-new-scheme
-  status: planned
+  status: drafted
   batch: batch-18

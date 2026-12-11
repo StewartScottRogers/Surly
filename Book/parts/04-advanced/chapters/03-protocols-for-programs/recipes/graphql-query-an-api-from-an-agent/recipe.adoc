@@ -1,0 +1,68 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[graphql-query-an-api-from-an-agent]]
+=== Querying a GraphQL API from an Agent
+
+==== Problem
+
+Your artificial intelligence (AI) agent needs data from a GraphQL API. It should ask the API for its schema through `curl-mcp`, then send a query with variables.
+
+==== Solution
+
+Write the agent's side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK). It calls `curl-mcp`{apos}s `curl` tool with `--graphql-introspect`, writes a query for the fields the schema lists, then calls `curl` again with `--graphql` and `--graphql-variables`:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+GraphQL is a query language for an application programming interface (API): the client names the fields it wants, and the server answers with those fields and no others (<<graphql-spec>>). Over the Hypertext Transfer Protocol (HTTP) the query travels as a JavaScript Object Notation (JSON) object in the body of a `POST` (<<graphql-over-http>>).
+
+The program starts `curl-mcp`, the Curl port's MCP server, by name from `PATH` with `StdioClientTransport`. It confines `curl-mcp` to the folder the program runs in with `CURL_MCP_ROOT`. The argument after `--` picks the scenario, and the second argument is the API's port.
+
+`curl` is the tool that runs `curl` in the same process, as its own description says, exactly as the command line would (<<curl-readme>>). Its `args` are the command line without the program name, and it answers JSON with `exitCode`, `standardOutput` and `standardError`. A nonzero exit code makes the call a tool error.
+
+`curl-mcp`{apos}s `transfer` tool, which takes a request as fields, has no field for `--graphql`, so this recipe uses `curl` throughout.
+
+The first call is `-s`, `--graphql-introspect` and the API's address; `-s` keeps progress out of `standardError`. It sends the standard introspection query, which asks the API to describe its own types and fields (<<graphql-spec>>). `standardOutput` holds the answer as the API wrote it. The agent parses it and takes the field names of the type `Book`: `title`, `author` and `year`.
+
+The agent then writes those fields into a query, `agent-query.graphql`, in the folder `curl-mcp` may read. `--graphql` names that file, and `curl` puts its text in the `query` member of the JSON body. `--graphql-variables` gives the value of `$id`.
+
+On the console a variables file keeps the JSON away from the shell. Here there is no shell, so the agent passes the JSON object itself as one element of `args`.
+
+The answer has the three fields for book 1, with exit code `0`, and the agent reads it from `standardOutput`.
+
+The `what-is-sent` case sends the query to `/echo`, which answers with the request it was given. The request is what the console sends: a `POST`, with `Content-Type: application/json` and an `Accept` that asks for `application/graphql-response+json` first. The body holds `query`, then `operationName` from `--graphql-operation`, then `variables`.
+
+A GraphQL API reports what went wrong in an `errors` list in its answer (<<graphql-over-http>>). The stand-in sends that list with status `200`, so the transfer works: exit code `0`, and no tool error.
+
+The `unknown-field` case asks for `isbn`, which `Book` does not have. The `no-such-book` case asks for book 99 and gets `"book": null` with an error beside it, whose `path` names the field that failed.
+
+On the console, `curl` also writes a `GraphQL error:` line to standard error for each such error, as <<graphql-query-an-api>> shows. Through the `curl` tool, `standardError` holds no such line. The agent cannot count lines it never gets, so it reads the `errors` list from `standardOutput` itself, as both cases show.
+
+`curl` refuses before it sends anything when it cannot build the request. Variables that are not a JSON object, a list here, end with exit code `26`, so the call is a tool error, and with `-S` `standardError` carries `curl`{apos}s message.
+
+`curl-mcp` also refuses before `curl` runs. Every file `curl` reads must be inside the folder `CURL_MCP_ROOT` names, and `--graphql` names a file. A query file outside it, `../book.graphql` in the `outside-the-folder` case, is a tool error of kind `PathRefused`. That answer has no exit code, and its text names the option and the folder.
+
+`surl` has no GraphQL server, and `surl-mcp`{apos}s `start_server` has no argument that answers a `POST` with a body of its own. The `surl-has-no-graphql` case starts a server with `start_server` and sends it the query.
+
+To `surl` the `POST` is a write, and it wants a login for a write, so it refuses with `401 Unauthorized`. No option loosens that into an answer: <<graphql-query-an-api>> shows `surl` still refusing, with `403 Forbidden`, when it has an account and allows uploads.
+
+`-f` turns that into exit code `22`, and `-S` keeps `curl`{apos}s message in `standardError`. `-o refused.txt` writes the refusal page to a file in the folder, so `standardOutput` is empty. `get_exchanges`, which answers what each client sent the server, shows that `POST /graphql` arrived (<<surl-readme>>).
+
+So the API in this recipe is `gql-server.py`, the same stand-in as the console recipe's, written with Python's standard library alone. The recipe makes it and starts it on its own port.
+
+It is not a GraphQL engine. It knows one field, `book(id:)`, answers introspection with a fixed schema of two types, and echoes the request at `/echo`. Nothing here claims how a real GraphQL server behaves, only what `curl-mcp` sends and answers.
+
+<<curl-adr-1026>> is the decision that defines the four options. To try a query by hand, use <<graphql-query-an-api>> on the console. For a subscription, which keeps a connection open for results, see <<ws-subprotocol-speak-a-subprotocol-over-websocket>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<graphql-query-an-api>> for the same API queried on the console, with the error lines on standard error.
+* <<graphql-query-an-api-in-csharp>> for the same query sent from a C# test.
+* <<structured-fields-read-typed-response-fields-from-an-agent>> for another `curl` option reached through the `curl` tool.
+* <<http-see-what-the-client-sent-from-an-agent>> for `get_exchanges` on its own.
+* <<graphql-spec>>, <<graphql-over-http>>, <<curl-adr-1026>>, <<surl-readme>>, <<curl-readme>>.

@@ -1,0 +1,86 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008).
+# Each case runs program.cs, a C# program on the official MCP SDK that starts both hosts from PATH.
+# The mcp twin of dane-check-a-certificate-against-tlsa-records, and like it the refusing side only:
+# curl --dane validates TLSA records from the IANA root trust anchors built into curl (Curl ADR-1156),
+# and no local server can sign a zone from the real root, so the accepting side (a signed, matching
+# record) is not shown; the task's Log and the Decisions-Inbox have it. surl-mcp's add_dns_zone, like
+# surl 0.1.18's zone files, refuses TLSA by name, so the record is written in the RFC 3597 form, TYPE52.
+# Only the case outputs on Windows have been run.
+schema: 2
+key: dane-check-a-certificate-against-tlsa-records-from-an-agent
+title: Checking a Server Certificate against DANE TLSA Records from an Agent
+protocols: [dane]
+tier: secure-servers
+surface: mcp
+mcp-tools: [start_server, add_dns_zone, curl]
+curl-options: [--dane, --cacert, --resolve, -k, -s, -S]
+exit-codes: [0, 1]
+references: [rfc6698, rfc7671, rfc4033, rfc3597, curl-adr-1156, surl-readme, curl-readme, mcp-spec]
+
+fixtures: {}
+
+# A certificate for the name www.example.test and the address 127.0.0.1, good for 30 days,
+# signed by its own key, made here and never committed.
+setup:
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=www.example.test" -addext "subjectAltName=DNS:www.example.test,IP:127.0.0.1"
+
+cases:
+  - id: solution
+    role: solution
+    claim: With --dane naming surl-mcp's DNS server as the resolver, curl-mcp's curl tool cannot validate the unsigned TLSA answer for _<port>._tcp.www.example.test from the root and refuses the certificate it trusts with --cacert; the tool error carries exitCode 60 and the reason, which the agent reports.
+    program: program.cs
+    args: [dane]
+    expect:
+      exit: 1
+      stdout-matches: "\\Acurl refused: tool error, exitCode 60\ncurl: \\(60\\) DANE: the resolver 127\\.0\\.0\\.1:\\d+ gave no usable answer for _\\d+\\._tcp\\.www\\.example\\.test's TLSA records\n\\Z"
+
+  - id: without-dane
+    claim: The same call without --dane fetches hello.txt, exitCode 0, so the refusal is the DANE check's, not the certificate's.
+    program: program.cs
+    args: [without-dane]
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+
+  - id: record-served
+    claim: The DNS server seeded with add_dns_zone answers the TLSA question (TYPE52) for _<port>._tcp.www.example.test from the wildcard, as a record of usage 3, selector 1, matching type 1, with no signature beside it.
+    program: program.cs
+    args: [record]
+    expect:
+      exit: 0
+      stdout-matches: ";; ANSWER SECTION:\n_\\d+\\._tcp\\.www\\.example\\.test\\.\t3600\tIN\tTYPE52\t\\\\# 35 030101(00){32}\n\n"
+
+  - id: insecure-does-not-skip-dane
+    claim: -k turns off curl's own certificate check but not --dane, which still refuses with exitCode 60.
+    program: program.cs
+    args: [insecure]
+    expect:
+      exit: 1
+      stdout-matches: "\\Acurl refused: tool error, exitCode 60\ncurl: \\(60\\) DANE: the resolver 127\\.0\\.0\\.1:\\d+ gave no usable answer"
+
+  - id: no-resolver-there
+    claim: A resolver that is not there (here the HTTPS port, where nothing answers DNS) is no usable answer too, and the curl tool fails closed with exitCode 60.
+    program: program.cs
+    args: [no-resolver]
+    timeout: 60
+    expect:
+      exit: 1
+      stdout-matches: "\\Acurl refused: tool error, exitCode 60\ncurl: \\(60\\) DANE: the resolver 127\\.0\\.0\\.1:\\d+ gave no usable answer for _\\d+\\._tcp\\.www\\.example\\.test's TLSA records\n\\Z"
+
+  - id: address-has-no-tlsa-name
+    claim: A server reached by its IP address has no TLSA name, so --dane looks nothing up, even through a resolver that is not there, and the certificate stands on --cacert alone, exitCode 0.
+    program: program.cs
+    args: [by-address]
+    timeout: 60
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+
+  - id: zone-tlsa-by-name
+    claim: add_dns_zone refuses a zone that writes the record as TLSA by name, a tool error naming the line, which is why the zone writes it as TYPE52.
+    program: program.cs
+    args: [tlsa-by-name]
+    expect:
+      exit: 1
+      stdout: "add_dns_zone failed: Zones: The zone example.test was refused: line 7: an unknown type TLSA.\n"

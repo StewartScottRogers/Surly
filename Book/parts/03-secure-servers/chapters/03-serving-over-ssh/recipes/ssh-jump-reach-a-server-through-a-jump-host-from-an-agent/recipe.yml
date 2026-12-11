@@ -1,0 +1,79 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp or curl-mcp, the two programs as an
+# AI agent drives them (ADR-0008). Each case runs through-a-jump-host.cs, a C# program on the official
+# MCP SDK that starts both hosts from PATH; its one argument picks the scenario.
+# surl 0.1.18 refuses every direct-tcpip channel (surl ADR-0051), so no case shows a fetch that
+# succeeds through the jump host: the solution is the refusal, read from both sides, as in the
+# console twin ssh-jump-reach-a-server-through-a-jump-host.
+schema: 2
+key: ssh-jump-reach-a-server-through-a-jump-host-from-an-agent
+title: Reaching a Server through an SSH Jump Host from an Agent
+protocols: [ssh-jump, sftp, http]
+tier: secure-servers
+surface: mcp
+mcp-tools: [start_server, curl, wait_for_event, get_events, get_exchanges]
+curl-options: [--ssh-jump, -s, -S]
+exit-codes: [1, 2, 7, 60, 67]
+references: [curl-adr-1167, surl-adr-0051, rfc4254, rfc4252, rfc4251, surl-readme, curl-manual]
+
+fixtures: {}
+
+# The bastion's host key, kept in a file.
+setup:
+  - ssh-keygen -q -t rsa -b 3072 -N "" -f host_key
+
+cases:
+  - id: solution
+    role: solution
+    claim: With the bastion's key in HOME's known-hosts file and the right password, curl-mcp's curl tool with --ssh-jump gets past the key check and the login, then the surl-mcp bastion refuses the direct-tcpip channel to the inside server; the answer is a tool error whose failure is curl's exit 7, naming the host and port it was refused and RFC 4254's reason code 1.
+    program: through-a-jump-host.cs
+    args: [jump]
+    timeout: 180
+    expect:
+      exit: 1
+      stdout-matches: '\Athrough the jump host:\nfailure: CurlExit 7\ncurl: \(7\) SSH jump host alice@127\.0\.0\.1:\d+: the jump host refused to connect to 127\.0\.0\.1 port \d+ \(RFC 4254 reason code 1\)\ntool error: yes\n'
+
+  - id: bastion-accepted-the-login
+    claim: On the bastion's side, get_events finds one login_judged event for alice with is_accepted true, so the key check and the login both passed before the refusal.
+    program: through-a-jump-host.cs
+    args: [jump]
+    timeout: 180
+    expect:
+      exit: 1
+      stdout-matches: '\nbastion logins judged: 1\nlogin_judged: alice is_accepted true\n'
+
+  - id: nothing-reached-inside
+    claim: get_exchanges on the inside server finds no request from the jump, and fetched directly, without the jump host, it answers with the file, so exit 7 is the bastion's refusal and not a server that is down.
+    program: through-a-jump-host.cs
+    args: [jump]
+    timeout: 180
+    expect:
+      exit: 1
+      stdout-matches: '\ninside server requests: 0\ndirectly:\nhello from the inside\ntool error: no\n\Z'
+
+  - id: unknown-key
+    claim: With HOME set to a folder with no known-hosts file, curl refuses the bastion's key before logging in; the failure is curl's exit 60 and the bastion judges no login.
+    program: through-a-jump-host.cs
+    args: [stranger]
+    timeout: 180
+    expect:
+      exit: 1
+      stdout-matches: '\Athrough the jump host:\nfailure: CurlExit 60\ncurl: \(60\) SSH jump host alice@127\.0\.0\.1:\d+: SSL peer certificate or SSH remote key was not OK\ntool error: yes\nbastion logins judged: 0\ninside server requests: 0\n'
+
+  - id: wrong-password
+    claim: With the key trusted and a wrong password, the bastion refuses the login after the key check; the failure is curl's exit 67, Login denied, and every login_judged event on the bastion has is_accepted false.
+    program: through-a-jump-host.cs
+    args: [wrong-password]
+    timeout: 180
+    expect:
+      exit: 1
+      stdout-matches: '\Athrough the jump host:\nfailure: CurlExit 67\ncurl: \(67\) SSH jump host alice@127\.0\.0\.1:\d+: Login denied\ntool error: yes\nbastion logins judged: [1-9]\d*\n(login_judged: alice is_accepted false\n)+inside server requests: 0\n'
+
+  - id: user-required
+    claim: --ssh-jump needs a user before the host; without one the curl tool's failure is curl's exit 2, a bad command line, and the bastion sees no login.
+    program: through-a-jump-host.cs
+    args: [no-user]
+    timeout: 180
+    expect:
+      exit: 1
+      stdout-matches: "\\Athrough the jump host:\\nfailure: CurlExit 2\\ncurl: --ssh-jump needs user@host\\[:port\\], not '127\\.0\\.0\\.1:\\d+'\\ntool error: yes\\nbastion logins judged: 0\\n"

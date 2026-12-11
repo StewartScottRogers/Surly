@@ -1,0 +1,54 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008). Each case
+# runs trace-transfers.cs, a C# program on the official MCP SDK that starts both hosts from PATH; its
+# argument picks the scenario. surl has no OpenTelemetry collector (Surl request 2026-12-10T2320,
+# item 2: an answer of the test's own to a POST), so a second surl-mcp server stands in for one: it
+# refuses the export POST with 401, as it refuses any anonymous POST, and get_exchanges holds the
+# whole request, span included. curl treats the 401 as a failed export, which changes nothing about
+# the transfer. Ids are new on each run, so the program prints their shape and whether they match.
+schema: 2
+key: otel-trace-transfers-with-opentelemetry-from-an-agent
+title: Tracing Transfers with OpenTelemetry from an Agent
+protocols: [otel]
+tier: advanced
+surface: mcp
+mcp-tools: [start_server, stop_server, get_exchanges, curl]
+curl-options: [--otel-endpoint, -H, -s, --no-progress-meter]
+exit-codes: [0, 7]
+references: [otlp-spec, w3c-trace-context, surl-readme, curl-readme, curl-manual]
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: The curl tool with --otel-endpoint fetches hello.txt, exit 0; get_exchanges shows the server got a traceparent of version 00 with a 32-digit trace-id, a 16-digit parent-id and flags 01, and the collector a POST /v1/traces of application/json holding one span, GET, kind 3, for the URL fetched, status code 200, status unset, whose trace-id is the traceparent's and whose span-id is the traceparent's parent-id.
+    program: trace-transfers.cs
+    args: [one]
+    expect:
+      exit: 0
+      stdout: "curl tool: exitCode 0, failure null, tool error: no\nserver got traceparent: version 00, trace-id of 32 hex digits, parent-id of 16, flags 01\ncollector got: POST /v1/traces HTTP/1.1, application/json, 1 span\nspan: GET, kind 3, url.full <server>/hello.txt\n  http.response.status_code 200, error.type none, status unset\nspan's trace-id is the traceparent's: yes; span's span-id is the traceparent's parent-id: yes\n"
+
+  - id: join-the-agents-trace
+    claim: A traceparent the agent gives with -H is sent to the server as given, and the span curl exports takes its trace-id and its parent-id, so the transfer joins the agent's trace.
+    program: trace-transfers.cs
+    args: [join]
+    expect:
+      exit: 0
+      stdout: "curl tool: exitCode 0, failure null, tool error: no\nserver got traceparent: version 00, trace-id of 32 hex digits, parent-id of 16, flags 01\ncollector got: POST /v1/traces HTTP/1.1, application/json, 1 span\nspan: GET, kind 3, url.full <server>/hello.txt\n  http.response.status_code 200, error.type none, status unset\nspan's trace-id is the traceparent's: yes; span's span-id is the traceparent's parent-id: yes\ntraceparent sent as given: yes; span is in the agent's trace: yes\n"
+
+  - id: refused-export-is-a-warning
+    claim: Without -s but with --no-progress-meter, curl's standardError holds a warning that the export failed because the collector answered 401 Unauthorized, and the curl tool still answers exit 0 with no failure.
+    program: trace-transfers.cs
+    args: [warning]
+    expect:
+      exit: 0
+      stdout: "curl tool: exitCode 0, failure null, tool error: no\nstandardError: Warning: OTLP export to <collector>/v1/traces failed: the collector answered HTTP/1.1 401 Unauthorized\n"
+
+  - id: failed-transfer-still-traced
+    claim: When nothing listens, curl exits 7 and curl-mcp reports a tool error of kind CurlExit, yet the collector still gets one span for the URL, with no status code, error.type CouldntConnect and status 2, error.
+    program: trace-transfers.cs
+    args: [refused]
+    expect:
+      exit: 1
+      stdout: "curl tool: exitCode 7, failure CurlExit (curl exit code 7 (CouldntConnect)), tool error: yes\ncollector got: POST /v1/traces HTTP/1.1, application/json, 1 span\nspan: GET, kind 3, url.full <server>/hello.txt\n  http.response.status_code none, error.type CouldntConnect, status 2\n"

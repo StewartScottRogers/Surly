@@ -1,0 +1,225 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008).
+# Each case runs call-the-api.cs, a C# program on the official MCP SDK that starts both hosts
+# from PATH; its first argument picks the scenario, its second is the token endpoint's port.
+# surl-mcp 0.1.18 has no OAuth 2.0 authorization server, as surl has none (item 16 of the Surl
+# request, Documentation/Bug-Reports/2026-12-10T2320-Surl-bug-report.md). So the token endpoint
+# is token-server.py, the console twin's stand-in with the device grant (RFC 8628) added; the
+# recipe claims what curl-mcp sends, caches and answers, not how a real authorization server
+# behaves. The API is a surl server the program starts through surl-mcp, holding the one token
+# the stand-in hands out. curl-mcp's transfer tool has no field for an OAuth 2.0 flow, so the
+# calls go through its curl tool. Only the outputs on Windows have been run.
+schema: 2
+key: oauth2-get-a-token-and-call-an-api-from-an-agent
+title: Getting an OAuth 2.0 Token and Calling an API with It from an Agent
+protocols: [oauth2]
+tier: secure-servers
+surface: mcp
+mcp-tools: [start_server, get_events, get_exchanges, curl, transfer]
+curl-options: [--oauth2-client-credentials, --oauth2-device, --oauth2-device-url, --oauth2-client-id, --oauth2-client-secret, --oauth2-token-cache, --cacert, -s, -S]
+exit-codes: [0]
+references: [rfc6749, rfc6750, rfc8628, rfc8446, curl-adr-1075, curl-adr-1034, curl-adr-1045, surl-readme, curl-readme]
+
+fixtures:
+  token-server.py: |
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # A stand-in OAuth 2.0 authorization server in Python's standard library alone. It knows two
+    # clients and two grants. app, with the secret s3cret, gets tokens by client credentials
+    # (RFC 6749 4.4). tv, a public client with no secret, gets them by the device grant (RFC 8628):
+    # POST /device answers a device code and the user code WDJB-MJHT, and the person is taken to
+    # sign in after the first poll, so the first token request is authorization_pending and the
+    # second is answered with a token. The device code lasts the seconds given as the third
+    # argument; a person who never signs in is the client tv-nobody, whose polls stay pending.
+    # POST /token answers with the one access token the server was started with, good for an hour.
+    # GET /grants answers how many tokens it has handed out since the last GET /grants.
+    # GET /last answers the last token request's Authorization scheme and its body.
+    # Usage: python3 token-server.py <port> <access token> <device code lifetime in seconds>
+    import base64
+    import json
+    import sys
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from urllib.parse import parse_qs
+
+    CLIENT = ("app", "s3cret")
+    DEVICE_CLIENTS = {"tv", "tv-nobody"}
+    DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
+    ACCESS_TOKEN = sys.argv[2]
+    DEVICE_CODE_LIFETIME = int(sys.argv[3])
+    grants = 0
+    last_request = ""
+    polls = {}
+
+
+    def client_from(authorization):
+        """The client ID and secret an HTTP Basic Authorization field carries, or None."""
+        scheme, _, credentials = authorization.partition(" ")
+        if scheme != "Basic":
+            return None
+        client_id, _, secret = base64.b64decode(credentials).decode().partition(":")
+        return client_id, secret
+
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            pass
+
+        def send(self, status, content_type, text):
+            body = text.encode()
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def send_json(self, status, answer):
+            self.send(status, "application/json", json.dumps(answer))
+
+        def grant(self, form):
+            global grants
+            grants += 1
+            answer = {"access_token": ACCESS_TOKEN, "token_type": "Bearer", "expires_in": 3600}
+            if "scope" in form:
+                answer["scope"] = form["scope"][0]
+            self.send_json(200, answer)
+
+        def do_GET(self):
+            global grants
+            if self.path == "/grants":
+                self.send(200, "text/plain", str(grants) + "\n")
+                grants = 0
+            elif self.path == "/last":
+                self.send(200, "text/plain", last_request)
+            else:
+                self.send_error(404)
+
+        def do_POST(self):
+            global last_request
+            body = self.rfile.read(int(self.headers.get("Content-Length", 0))).decode()
+            authorization = self.headers.get("Authorization") or ""
+            last_request = authorization.partition(" ")[0] + "\n" + body + "\n"
+            form = parse_qs(body)
+            client_id = form.get("client_id", [""])[0]
+            grant_type = form.get("grant_type", [""])[0]
+            if self.path == "/device" and client_id in DEVICE_CLIENTS:
+                device_code = client_id + "-device-code"
+                polls[device_code] = 0
+                self.send_json(200, {
+                    "device_code": device_code,
+                    "user_code": "WDJB-MJHT",
+                    "verification_uri": "https://login.example/device",
+                    "expires_in": DEVICE_CODE_LIFETIME,
+                    "interval": 1})
+            elif self.path == "/device":
+                self.send_json(401, {"error": "invalid_client"})
+            elif self.path != "/token":
+                self.send_error(404)
+            elif grant_type == DEVICE_GRANT and client_id in DEVICE_CLIENTS:
+                device_code = form.get("device_code", [""])[0]
+                polls[device_code] = polls.get(device_code, 0) + 1
+                if client_id == "tv" and polls[device_code] > 1:
+                    self.grant(form)
+                else:
+                    self.send_json(400, {"error": "authorization_pending"})
+            elif client_from(authorization) != CLIENT:
+                self.send_json(401, {"error": "invalid_client",
+                                     "error_description": "unknown client or wrong secret"})
+            elif grant_type != "client_credentials":
+                self.send_json(400, {"error": "unsupported_grant_type"})
+            else:
+                self.grant(form)
+
+
+    ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
+
+# A certificate for 127.0.0.1, good for 30 days, signed by its own key; never committed.
+setup:
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
+
+# token is the stand-in token endpoint, its device codes good for 5 seconds; the API, a surl
+# server, is started by the program.
+servers:
+  token:
+    command: python3 token-server.py {{port}} t0ken-from-the-server 5
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: Through curl-mcp's curl tool, --oauth2-client-credentials naming the token endpoint, with the client's ID and secret and a token cache inside the folder, gets a token and calls the API; the answer is exitCode 0, no tool error, and the API's body in standardOutput.
+    program: call-the-api.cs
+    args: [fetch, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "exitCode 0, tool error no\nhello from the API\n"
+
+  - id: what-is-sent
+    claim: The token request is a POST of grant_type=client_credentials with the client in an HTTP Basic Authorization field, and surl-mcp's get_events shows the API judged the token it was sent as Bearer and accepted it.
+    program: call-the-api.cs
+    args: [what-is-sent, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "Basic\ngrant_type=client_credentials\nBearer: accepted\n"
+
+  - id: cached
+    claim: Two curl tool calls naming the same --oauth2-token-cache folder share one token, so the token endpoint hands out one token for two calls.
+    program: call-the-api.cs
+    args: [cached, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "exitCode 0, tool error no\nhello from the API\nexitCode 0, tool error no\nhello from the API\ntokens handed out: 1\n"
+
+  - id: cache-outside
+    claim: An --oauth2-token-cache folder outside CURL_MCP_ROOT is refused before curl runs, a tool error with failure PathRefused and no exit code.
+    program: call-the-api.cs
+    args: [cache-outside, "{{port}}"]
+    expect:
+      exit: 0
+      stdout-matches: '\Acurl not run, tool error yes, failure PathRefused\nRefused --oauth2-token-cache: --oauth2-token-cache ''\.\./tokens'' resolves to .*, which is outside CURL_MCP_ROOT .*\n\Z'
+
+  - id: wrong-secret
+    claim: A token endpoint that refuses the client is exitCode 67 and a tool error, its error and description in standardError, and get_exchanges shows the API received no request.
+    program: call-the-api.cs
+    args: [wrong-secret, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "exitCode 67, tool error yes\nstandardError: curl: (67) The token endpoint refused the request: invalid_client (unknown client or wrong secret).\nrequests the API received: 0\n"
+
+  - id: device
+    claim: --oauth2-device naming the token endpoint, with --oauth2-device-url and a public client's ID, gets a token by the device grant once the person has signed in, and calls the API; exitCode 0, no tool error.
+    program: call-the-api.cs
+    args: [device, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "exitCode 0, tool error no\nhello from the API\n"
+
+  - id: device-sign-in
+    claim: The device grant's sign-in line, the address and the code for the person, is in the curl tool's standardError, as curl writes it to standard error on the console.
+    program: call-the-api.cs
+    args: [device-sign-in, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "exitCode 0, sign-in line in standardError: yes\n"
+
+  - id: console-sign-in
+    claim: On the console, the same device grant with the pinned curl writes the sign-in line, the address to open and the code to enter, to standard error, and exits 0 once the person has signed in.
+    run: curl -sS --oauth2-device http://127.0.0.1:{{port}}/token --oauth2-device-url http://127.0.0.1:{{port}}/device --oauth2-client-id tv --oauth2-token-cache "" -o console-grants.txt http://127.0.0.1:{{port}}/grants
+    expect:
+      exit: 0
+      stderr-contains: "To sign in, open https://login.example/device and enter the code WDJB-MJHT"
+
+  - id: device-expired
+    claim: A device code that runs out before the person signs in is exitCode 28 and a tool error, after the code's lifetime, with curl's message in standardError.
+    program: call-the-api.cs
+    args: [device-expired, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "exitCode 28, tool error yes\nstandardError: curl: (28) The device code expired after 5 seconds before the user signed in.\n"
+
+  - id: transfer
+    claim: curl-mcp's transfer tool has no field for an OAuth 2.0 flow and sends no token, so the API's 401 comes back as statusCode 401, not a tool error.
+    program: call-the-api.cs
+    args: [transfer, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "401, tool error no\n"

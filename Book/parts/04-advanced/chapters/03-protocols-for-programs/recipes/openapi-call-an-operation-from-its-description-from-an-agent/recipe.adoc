@@ -1,0 +1,76 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[openapi-call-an-operation-from-its-description-from-an-agent]]
+=== Calling an API Operation from Its OpenAPI Description from an Agent
+
+==== Problem
+
+Your artificial intelligence (AI) agent is given an application programming interface's (API's) OpenAPI description and must call the right operation through `curl-mcp`, with its parameters by name.
+
+==== Solution
+
+Write the agent's side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK). It calls `curl-mcp`{apos}s `curl` tool with `--openapi`, `--operation`, `--openapi-server` and one `name=value` per parameter:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+An OpenAPI description lists an API's operations: for each, the method, the path, the parameters and where each one goes, and the request body (<<openapi-spec>>). Each operation can carry an `operationId`, a name for it that is unique in the description.
+
+The description here is `library.yaml`, the same one the console recipe uses. It has four operations: `getBook`, `findBooks`, `addBook` and `deleteBook`.
+
+The program starts `curl-mcp`, the Curl port's MCP server, by name from `PATH` with `StdioClientTransport`. It confines `curl-mcp` to the folder the program runs in with `CURL_MCP_ROOT`. The argument after `--` picks the scenario, and the second argument is the stand-in's port.
+
+`curl` is the tool that runs `curl` in the same process, exactly as the command line would (<<curl-readme>>). Its `args` are the command line without the program name. It answers JavaScript Object Notation (JSON) with `exitCode`, `standardOutput` and `standardError`, and a nonzero exit code makes the call a tool error.
+
+`curl-mcp`{apos}s `transfer` tool, which takes a request as fields, has no field for `--openapi`, so this recipe uses `curl` throughout.
+
+`--openapi` names the description and `--operation` the operation to call. From the two, `curl` builds an ordinary Hypertext Transfer Protocol (HTTP) request; there is no Uniform Resource Locator (URL) scheme for it, and no URL in `args` (<<curl-adr-1083>>).
+
+The agent holds the parameters as a dictionary, name to value. `CallOperationAsync` turns each entry into one `name=value` element of `args`, after the options.
+
+There is no shell between the agent and `curl`, so `author=Ann Lee` is one element as it stands, with nothing to quote.
+
+`surl` has no OpenAPI server of its own. The program starts one with `surl-mcp`{apos}s `start_server`, passing `--directory site` in `arguments`, so it serves the files in the folder `site` (<<surl-readme>>).
+
+The description's server is `/v1`, a relative URL. `--openapi-server` gives the server to use instead: the address `start_server` answers in `bound_urls`, with `v1` added.
+
+`getBook`{apos}s path is `/books/{id}.json`, so `id=1` makes it `/v1/books/1.json`, a request for the file `site/v1/books/1.json`. The answer is exit code `0`, no tool error, and the file in `standardOutput`.
+
+`get_exchanges` answers what each client sent the server; the program reads the first request line from it, `GET /v1/books/1.json`. `-s` keeps progress out of `standardError`.
+
+For the other operations the recipe makes `echo-server.py`, the console recipe's stand-in, written with Python's standard library alone, and starts it on its own port. It answers every request with one line saying what it was sent: the method, the path with its query, two headers, the cookie and the body.
+
+Sent to the stand-in, `getBook` with `id=1` shows the same request the console builds: a `GET` of `/v1/books/1.json`, with no body.
+
+`findBooks` takes a query parameter, a header and a cookie. `author=Ann Lee` goes in the query, percent-encoded as `Ann%20Lee`; `X-Request-Id=7` is sent as the header `X-Request-Id: 7`, and `session=abc` as the cookie `session=abc`. The agent need not know which is which; the description says.
+
+`addBook` has a JSON request body. Every `name=value` that names no parameter becomes a property of it, written as its schema type: `{"title":"Surly Servers","year":2026,"inPrint":true}`, in a `POST` with `Content-Type: application/json`.
+
+`curl` refuses before it sends anything when it cannot build the request. A required parameter left out, here `findBooks` without `author`, ends with exit code `2`, a tool error. With `-S`, `standardError` carries `curl`{apos}s message, which names the parameter, so the agent can add it and try again.
+
+Leave out `--openapi-server` and the relative `/v1` gives `curl` nowhere to send the request. It exits `2`, a tool error, and its message asks for the option.
+
+`curl-mcp` checks the paths in `args` before `curl` runs, and `--openapi` names a file. A description outside `CURL_MCP_ROOT`, here `../library.yaml`, is refused: a tool error of kind `PathRefused`, with no exit code, naming the option and the folder (<<curl-readme>>).
+
+So the description must be in the folder `curl-mcp` is confined to. An agent given one from elsewhere writes it into that folder first.
+
+What the operation does is the API's business. A server `surl-mcp` started takes `addBook`{apos}s `POST` as a write to a file, and it wants a login for that, so it answers `401 Unauthorized`. Letting a client store something on `surl` is a separate recipe (<<http-accept-uploads-from-an-agent>>).
+
+`-f` turns that into exit code `22`, a tool error, and `-S` keeps `curl`{apos}s message in `standardError`. `-o refused.txt` sends any response body to a file in the folder rather than to `standardOutput`, which is empty. `get_exchanges` shows that `POST /v1/books` arrived.
+
+Nothing here claims how a real API behaves, only what request `curl-mcp` builds from the description and what it answers.
+
+Use this recipe when the agent has the description and the operation id, and should not work out paths, query styles and body schemas itself. For an API that takes JSON-RPC (JSON Remote Procedure Call) calls instead, see <<jsonrpc-call-a-method-from-an-agent>>; to try an operation by hand, use <<openapi-call-an-operation-from-its-description>> on the console.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<openapi-call-an-operation-from-its-description>> for the same description on the console, with the errors `curl` refuses to send.
+* <<openapi-call-an-operation-from-its-description-in-csharp>> for the same requests built in a C# test.
+* <<jsonrpc-call-a-method-from-an-agent>> and <<graphql-query-an-api-from-an-agent>> for two other body-building options reached through the `curl` tool.
+* <<http-see-what-the-client-sent-from-an-agent>> for `get_exchanges` on its own.
+* <<openapi-spec>>, <<curl-adr-1083>>, <<surl-readme>>, <<curl-readme>>.

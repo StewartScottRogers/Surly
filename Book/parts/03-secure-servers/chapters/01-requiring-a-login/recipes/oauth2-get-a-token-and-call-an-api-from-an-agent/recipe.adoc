@@ -1,0 +1,55 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[oauth2-get-a-token-and-call-an-api-from-an-agent]]
+=== Getting an OAuth 2.0 Token and Calling an API with It from an Agent
+
+==== Problem
+
+Your artificial intelligence (AI) agent calls an application programming interface (API) that wants a Bearer token from an OAuth 2.0 server, and you want `curl-mcp` to get the token itself, by the client credentials or the device flow, rather than the agent handling it.
+
+==== Solution
+
+Write the agent's side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK): it starts the API through `surl-mcp`, then calls it through `curl-mcp`{apos}s `curl` tool with `--oauth2-client-credentials`, the client's identifier and secret, and a token cache inside the folder the host is confined to:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+An API protected by OAuth 2.0 takes an access token, which a separate authorization server hands out at its token endpoint (<<rfc6749>>). The flow options make `curl` fetch that token before the request and add it as `Authorization: Bearer` (<<rfc6750>>, <<curl-adr-1075>>), so the agent never handles the token.
+
+`start_server` starts the API: `surl` over Hypertext Transfer Protocol Secure (HTTPS), with the certificate and key the `openssl` line makes and `--cacert server.pem` trusts, so Transport Layer Security (TLS) (<<rfc8446>>) hides the token on its way. `--user :t0ken-from-the-server` gives it one account with an empty name, whose password `surl` takes as the one Bearer token it accepts (<<surl-readme>>). `files` puts `hello.txt` in memory.
+
+`surl` has no OAuth 2.0 authorization server, so the token endpoint is `token-server.py`, the console recipe's stand-in in Python's standard library alone, with the device flow added. It knows two clients and hands out the token `surl` holds; its `/grants` and `/last` addresses count the tokens given and show the last request. Nothing here claims how a real authorization server behaves.
+
+The `curl` tool runs `curl` in the host's own process with the arguments given and answers `exitCode`, `standardOutput` and `standardError` (<<curl-readme>>). In the client credentials flow, `--oauth2-client-credentials` names the token endpoint and `--oauth2-client-id app` and `--oauth2-client-secret s3cret` are the client's credentials. `curl` posts `grant_type=client_credentials` with them in a Hypertext Transfer Protocol (HTTP) Basic field (<<rfc6749>>, section 4.4).
+
+`get_events` with `kinds` set to `login_judged` shows how the API took the token: mechanism `Bearer`, accepted. The secret goes in plain `http` here only because the stand-in is on a loopback Internet Protocol (IP) address, which <<oauth2-get-a-token-and-call-an-api>> shows is the one exception `curl` makes; a real token endpoint is `https`.
+
+`--oauth2-token-cache tokens` keeps the token in a file in the folder `tokens` (<<curl-adr-1034>>). Each `curl` tool call is a command line of its own, so the cache is what carries a token from one call to the next: two calls naming the same folder get one token between them. An empty value turns the cache off, as <<oauth2-get-a-token-and-call-an-api>> shows.
+
+The cache is a file `curl` writes, so `curl-mcp` holds it to the folder `CURL_MCP_ROOT` names like any other: `../tokens` is refused before `curl` runs, a tool error with `failure` `PathRefused` and no exit code. Name the cache folder in every call, inside that folder.
+
+A token endpoint that refuses the client, here for a wrong secret, is `exitCode` 67 and a tool error, with the endpoint's `error` and `error_description` in `standardError` (<<curl-adr-1045>>). The API is never called: `get_exchanges`, which lists what the server received, is empty.
+
+The device flow is for a client that holds no secret and acts for a person (<<rfc8628>>). `--oauth2-device` names the token endpoint, `--oauth2-device-url` the device authorization endpoint, and `--oauth2-client-id tv` the public client. `curl` gets a user code, then polls the token endpoint until the person has signed in; the stand-in counts the person signed in after the first poll.
+
+On the console `curl` writes the sign-in line, the address to open and the code to enter, to standard error before it polls (<<curl-adr-1045>>); the `console-sign-in` case runs the same device flow with the pinned `curl` and finds the line there.
+
+The `curl` tool is meant to answer that line in `standardError`; `curl-mcp` 0.4.0-preview.17 does not, so the `device-sign-in` case, which checks for it, fails until it does. A person who never signs in, the client `tv-nobody`, ends with `exitCode` 28 and a tool error once the code's five seconds have passed.
+
+The tool answers only when `curl` ends (<<curl-readme>>), so even with the line in `standardError` the agent reads it after the polling is over, too late for the person to act on it. The device flow suits an agent only where the person signs in by some other way; a program acting for itself uses the client credentials flow.
+
+`transfer` has no field for a flow, so it sends no token: the API's `401` comes back as `statusCode` 401, not as a tool error. Use `curl` for any call that needs a token got this way. When the agent already has a token, `--oauth2-bearer` sends it, as <<http-accept-a-bearer-token>> does on the console.
+
+`-s` hides the progress meter and `-S` puts error messages back.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<oauth2-get-a-token-and-call-an-api>> for the same call on the console, with the scope and the refusals it shows.
+* <<oauth2-get-a-token-and-call-an-api-in-csharp>> for the same token got from a C# service.
+* <<dpop-bind-a-token-to-a-key-from-an-agent>> for a token bound to a key.
+* <<rfc6749>>, <<rfc6750>>, <<rfc8628>>, <<rfc8446>>, <<curl-adr-1075>>, <<curl-adr-1034>>, <<curl-adr-1045>>, <<surl-readme>>, <<curl-readme>>.

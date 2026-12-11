@@ -1,0 +1,119 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008).
+# Each case runs run-http-file.cs, a C# program on the official MCP SDK that starts both hosts
+# from PATH; its arguments pick the environment, the token, the .http file and any options.
+schema: 2
+key: http-file-run-a-rest-client-file-from-an-agent
+title: Running a .http File from the Command Line from an Agent
+protocols: [http-file]
+tier: scenarios
+surface: mcp
+mcp-tools: [start_server, curl]
+exit-codes: [0, 2, 22]
+references: [vs-http-files, vscode-restclient, curl-adr-1073, surl-readme, curl-readme, mcp-spec, rfc6750]
+
+fixtures:
+  api/ci/orders.json: "[{\"id\":1},{\"id\":2}]\n"
+  api/demo/orders.json: "[{\"id\":1}]\n"
+  requests.http: |
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # The API checks the team keeps beside its code. The server's address, the token and
+    # the tenant come from the environment chosen with --http-env.
+    @baseUrl = http://{{authority}}/{{tenant}}
+    @auth = Bearer {{token}}
+
+    ### List the orders
+    GET {{baseUrl}}/orders.json
+    Authorization: {{auth}}
+
+    ### Leave a note
+    PUT {{baseUrl}}/note.txt
+    Authorization: {{auth}}
+    Content-Type: text/plain
+
+    written by CI
+
+    ### Read the note back
+    GET {{baseUrl}}/note.txt
+    Authorization: {{auth}}
+
+  request-chain.http: |
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    @base = http://{{authority}}/ci
+    # @name orders
+    GET {{base}}/orders.json
+
+    ###
+    GET {{base}}/{{orders.response.body.$[0].id}}.json
+
+cases:
+  - id: solution
+    role: solution
+    claim: The agent starts the server through start_server, writes its address and the token into http-client.env.json, and the curl tool runs the file's three requests in order with the ci environment; the PUT's note is read back by the last GET, and curl exits 0.
+    program: run-http-file.cs
+    args: []
+    expect:
+      exit: 0
+      stdout: "curl exit 0\n[{\"id\":1},{\"id\":2}]\nwritten by CI"
+
+  - id: another-environment
+    claim: The same file with --http-env dev takes the dev environment's tenant, so every request goes to the demo folder instead.
+    program: run-http-file.cs
+    args: [dev]
+    expect:
+      exit: 0
+      stdout: "curl exit 0\n[{\"id\":1}]\nwritten by CI"
+
+  - id: no-environment
+    claim: Without --http-env no environment is read, so a variable only an environment defines stops curl before it sends anything, exit 2, naming the variable.
+    program: run-http-file.cs
+    args: [none]
+    expect:
+      exit: 2
+      stdout: "curl exit 2\n"
+      stderr-contains: "curl: http-file: variable 'authority' is not defined"
+
+  - id: unknown-environment
+    claim: An environment the file http-client.env.json does not hold stops curl before it sends anything, exit 2.
+    program: run-http-file.cs
+    args: [prod]
+    expect:
+      exit: 2
+      stdout: "curl exit 2\n"
+      stderr-contains: "curl: http-file: environment 'prod' is not in http-client.env.json"
+
+  - id: fail-reaches-first-only
+    claim: With a wrong token, -f given before --http-file fails the first request only; the other two print the server's 401 body, and the curl tool answers exit 0, the last request's result.
+    program: run-http-file.cs
+    args: [ci, wrong-token, requests.http, -f]
+    expect:
+      exit: 0
+      stdout: "curl exit 0\n401 Unauthorized\n401 Unauthorized\n"
+      stderr-contains: "curl: (22) The requested URL returned error: 401"
+
+  - id: fail-early
+    claim: Adding --fail-early stops at the first request's failure, so the wrong token ends the run with exit 22 and nothing on standard output.
+    program: run-http-file.cs
+    args: [ci, wrong-token, requests.http, -f, --fail-early]
+    expect:
+      exit: 22
+      stdout: "curl exit 22\n"
+      stderr-contains: "curl: (22) The requested URL returned error: 401"
+
+  - id: outside-the-root
+    claim: A .http file outside CURL_MCP_ROOT is refused by curl-mcp before curl runs, with no exit code and a failure of kind PathRefused naming --http-file.
+    program: run-http-file.cs
+    args: [ci, t0ken-123, ../requests.http]
+    expect:
+      exit: 1
+      stdout: "refused: PathRefused\n"
+      stderr-contains: "Refused --http-file: --http-file '../requests.http' resolves to"
+
+  - id: request-variable
+    claim: A request variable such as {{orders.response.body.$[0].id}}, which would carry one response into a later request, is not supported, so curl names it as undefined and exits 2 before it sends anything.
+    program: run-http-file.cs
+    args: [ci, t0ken-123, request-chain.http]
+    expect:
+      exit: 2
+      stdout: "curl exit 2\n"
+      stderr-contains: "curl: http-file: variable 'orders.response.body.$[0].id' is not defined"

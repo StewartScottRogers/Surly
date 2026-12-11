@@ -1,0 +1,57 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[encrypted-dns-look-up-names-over-tls-or-quic-from-an-agent]]
+=== Looking Up Host Names over DNS-over-TLS or DNS-over-QUIC from an Agent
+
+==== Problem
+
+Your network blocks plain Domain Name System (DNS) queries, and you want every host name your agent{apos}s `curl` calls look up to go to an encrypted DNS server instead: DNS over Transport Layer Security (DoT) or DNS over QUIC (DoQ).
+
+==== Solution
+
+The program starts both hosts, has `surl-mcp` serve a zone over DoT and DoQ only with the service beside it, seeds the zone with `add_dns_zone`, and makes one `curl` tool call with `--dns-over-tls` and `--cacert`, which looks the name up on the DoT listener and fetches the file:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`start_server` takes the listen Uniform Resource Locators (URLs) and, in `arguments`, `surl`{apos}s own options (<<surl-readme>>).
+
+`--dns-transport tls,quic` makes the `dns://` listener speak DoT on the Transmission Control Protocol (TCP) and DoQ on the User Datagram Protocol (UDP), and no plain DNS (<<rfc7858>>, <<rfc9250>>). `--cert server.pem` and `--key server.key` are the certificate `openssl` made before the program ran, in the folder both hosts are confined to. The `http://` listener is the service, with `status.txt` and `docs.txt` in `files`.
+
+Given port `0`, each transport gets a free port of its own, so `bound_urls` holds two `dns://` URLs with different ports before the service{apos}s: here the first is DoT and the second DoQ. The program reads each address from its URL.
+
+With a fixed port both transports share it, which is why plain UDP and QUIC, both on UDP, cannot be paired: `start_server` with `--dns-transport udp,quic` on one port is a tool error whose `exit_code` is `2`.
+
+`add_dns_zone` seeds the zone, its `apex` and its `zone_text`, a master file (<<rfc1035>>) with the start of authority (SOA) and name server (NS) records and two address (A) records, `api` and `docs`, both at `127.0.0.1`.
+
+The `curl` tool runs `curl`{apos}s own arguments and answers `exitCode`, `standardOutput` and `standardError` as JavaScript Object Notation (JSON).
+
+`--dns-over-tls host:port`, taken from the first `dns://` URL, replaces `curl`{apos}s resolver for the whole call: every host name in every URL is looked up on that server over DoT (<<curl-readme>>). Given two URLs, `api.example.test` and `docs.example.test` are both resolved from the zone and both files are printed.
+
+`-s` keeps the progress meter out, `-S` keeps an error in, and `--max-time 10` bounds the call.
+
+The DoT lookup verifies the server{apos}s certificate with the call{apos}s own trust options (<<curl-adr-1353>>). `--cacert server.pem` trusts the test certificate, which is its own authority.
+
+Without it the certificate is not trusted and the call ends with exit `6`, `Could not resolve host`: the same code and message as a name the zone does not hold, `old-api.example.test`. An agent cannot tell the two apart from the answer; <<dns-resolve-names-over-tls-from-an-agent>> asks for the DNS answer itself to do so.
+
+The second `dns://` URL answers DoQ. A `curl` call with that URL and the name as its path asks it directly: `--dns-transport quic` sends the query over DoQ, `--cacert` trusts the test certificate, and `--dns-json` prints the answer as one line of JSON, whose `status` is `NOERROR` and whose A record{apos}s `data.address` is `127.0.0.1`.
+
+`--dns-over-quic` is the other option of the pair, and only one of the two may be given: both in one call are refused before any lookup, `curl` exit `2`.
+
+Against this server `--dns-over-quic` does not work, though its listener answers: it does not take `--cacert`, and judges the certificate against the system{apos}s trust store alone (<<curl-adr-1070>>), which a test server{apos}s self-made certificate is not in. With `--cacert` the lookup of `api.example.test` still fails, exit `6`.
+
+So against a test server, use `--dns-over-tls`, as the Solution does. Use `--dns-over-quic` only for a DoQ server whose certificate the system already trusts.
+
+The program exits `0` when the `curl` call succeeded and `1` when it or `start_server` failed, after printing the exit code each answered. This recipe makes `curl` resolve through an encrypted server; to read the server{apos}s answers instead, see <<dns-resolve-names-over-tls-from-an-agent>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<encrypted-dns-look-up-names-over-tls-or-quic>> for the same task on the console.
+* <<encrypted-dns-look-up-names-over-tls-or-quic-in-csharp>> for the same task in C#.
+* <<dns-resolve-names-over-tls-from-an-agent>> for a DoT zone whose answers the agent reads.
+* <<surl-readme>>, <<curl-readme>>, <<curl-adr-1070>>, <<curl-adr-1353>>, <<rfc1035>>, <<rfc7858>>, <<rfc9250>>.

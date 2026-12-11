@@ -1,0 +1,52 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[os-credential-store-log-in-with-a-saved-password-from-an-agent]]
+=== Logging In with a Password from the System Credential Store from an Agent
+
+==== Problem
+
+Your artificial intelligence (AI) agent must log in to a server through `curl-mcp` without ever seeing the password, which is kept in the system credential store.
+
+==== Solution
+
+Write the agent's side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK): it starts a server with one account through `surl-mcp`, and calls `curl-mcp`{apos}s `curl` tool with `--user-from-keychain` and the name the credential is saved under:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`start_server` takes `surl`{apos}s own options in `arguments`: `--user alice:s3cret` adds the one account, and once an account exists every request needs a login. A request with none is answered `401 Unauthorized`. The password on the server's side is a test's throwaway; <<http-keep-passwords-out-of-the-process-list>> moves it into a file.
+
+`curl` runs `curl` with the arguments given and answers in JavaScript Object Notation (JSON): `exitCode`, `standardOutput` and `standardError`. `--user-from-keychain surly-...` tells `curl` to look up the credential saved under that name and log in with its user name and password (<<curl-adr-1144>>). The agent names the credential and nothing else: the password is in neither its arguments nor the tool's answer.
+
+Saving the credential is the test's job, not the agent's. The program runs `cmdkey /generic:<name> /user:<user> /pass:<password>` before the agent's step and `cmdkey /delete:<name>` after it (<<ms-cmdkey>>), so each run leaves the store as it found it.
+
+The name carries the server's port, so runs side by side do not share one. For a real password, run `cmdkey /generic:<name> /user:<user> /pass` once by hand: with no value after `/pass`, `cmdkey` asks for it.
+
+The store is the running system's own. On Windows it is Credential Manager, where `curl` reads the generic credential whose target name is the one given; on macOS it is the keychain, and on Linux the Secret Service, read through libsecret (<<curl-adr-1144>>). This recipe's cases read Credential Manager and run on Windows only.
+
+`--digest` logs in with Hypertext Transfer Protocol (HTTP) Digest (<<rfc7616>>), which sends a hash of the password, never the password.
+
+Without `--digest`, `curl` uses Basic, which sends the password in clear, and `surl` refuses Basic over plain HTTP with `403 Forbidden` whatever the password's source (<<http-refuse-a-password-in-clear>>). The refusal is the default because Basic puts the password on the wire; `surl`{apos}s `--allow-plaintext-auth` turns it off, for tests of a client that cannot do better.
+
+`-sS` keeps `curl` quiet but for errors, and `-w "%{http_code}"` puts the status code in `standardOutput`, after the body.
+
+The password `curl` sends is the saved one: a credential saved with the wrong password is answered `401`. The saved credential also replaces what `-u` gives, before or after `--user-from-keychain`, so a stray `-u` in the agent's arguments cannot override it.
+
+A name with nothing saved under it is a tool error. `curl` exits `67`, login denied, with a message naming the name and Windows Credential Manager, and it fails before it connects: the case aims at port 1, where nothing listens, and still gets `67`, not the `7` of a failed connection.
+
+`--user-from-keychain` is a Curl extension, not an option of upstream curl (<<curl-adr-1144>>). With `CURL_EXTENSIONS=0` in `curl-mcp`{apos}s environment, the `curl` tool does not know the option, so it cannot tell whether the option names a local path; it refuses the call with the failure kind `PathRefused` and runs nothing.
+
+This is the wrong recipe when the server takes a token, not a user name and password: <<oauth2-get-a-token-and-call-an-api-from-an-agent>> fetches one first. It is also the wrong one on a machine with no credential store it can count on, such as a build runner.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<os-credential-store-log-in-with-a-saved-password>> for the same login on the console.
+* <<http-refuse-a-password-in-clear>> for why `surl` refuses Basic over plain HTTP.
+* <<http-lock-out-one-account-from-an-agent>> for an agent refusing one account's login.
+* <<oauth2-get-a-token-and-call-an-api-from-an-agent>> for a server that takes a token instead.
+* <<curl-adr-1144>>, <<ms-cmdkey>>, <<rfc7616>>, <<surl-readme>>, <<curl-readme>>.

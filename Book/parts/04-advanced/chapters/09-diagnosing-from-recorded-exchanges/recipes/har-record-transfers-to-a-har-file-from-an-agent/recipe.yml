@@ -1,0 +1,51 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp or curl-mcp, the two programs as an
+# AI agent drives them (ADR-0008). Each case runs record-har.cs, a C# program on the official MCP SDK
+# that starts both hosts from PATH; its argument picks the scenario. surl needs nothing special for
+# --har, which is all curl's: surl-mcp gives an answer to record and, with --fault, a slow one.
+schema: 2
+key: har-record-transfers-to-a-har-file-from-an-agent
+title: Recording Transfers to a HAR File from an Agent
+protocols: [har]
+tier: advanced
+surface: mcp
+mcp-tools: [start_server, stop_server, curl]
+curl-options: [--har, -s, -o]
+exit-codes: [0, 7]
+references: [har-spec, surl-readme, curl-readme, curl-manual]
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: The curl tool with --har transfers.har fetches hello.txt, exit 0, and writes transfers.har inside CURL_MCP_ROOT; the agent reads it back as HAR 1.2 by curl with one entry, GET /hello.txt over HTTP/1.1, status 200, surl's Server header, the 16-byte text/plain body as text, a connect time, ssl -1 and a wait under 500 ms.
+    program: record-har.cs
+    args: [one]
+    expect:
+      exit: 0
+      stdout: "curl tool: exitCode 0, failure null, tool error: no\ntransfers.har: HAR 1.2 by curl, 1 entry\nentry 1: GET /hello.txt HTTP/1.1, status 200\n  Server: surl, body: 16 bytes text/plain, \"hello from surl\\n\"\n  connect: timed, ssl: -1, wait: under 500 ms\n"
+
+  - id: several-in-one-call
+    claim: One curl call with two URLs records two entries in the order given; the second, sent on the connection the first opened, has connect -1, and its wait of 700 ms to 4 s, the server's hold on /slow.txt, lets the agent name it as the longest wait.
+    program: record-har.cs
+    args: [several]
+    expect:
+      exit: 0
+      stdout: "curl tool: exitCode 0, failure null, tool error: no\ntransfers.har: HAR 1.2 by curl, 2 entries\nentry 1: GET /hello.txt HTTP/1.1, status 200\n  Server: surl, body: 16 bytes text/plain, \"hello from surl\\n\"\n  connect: timed, ssl: -1, wait: under 500 ms\nentry 2: GET /slow.txt HTTP/1.1, status 200\n  Server: surl, body: 14 bytes text/plain, \"slow but sure\\n\"\n  connect: -1, ssl: -1, wait: 700 ms to 4 s\nlongest wait: /slow.txt\n"
+
+  - id: refused-still-recorded
+    claim: When nothing listens, curl exits 7 and curl-mcp reports a tool error of kind CurlExit, yet transfers.har is written, with one entry of status 0, no HTTP version and connect -1.
+    program: record-har.cs
+    args: [refused]
+    expect:
+      exit: 1
+      stdout: "curl tool: exitCode 7, failure CurlExit (curl exit code 7 (CouldntConnect)), tool error: yes\ntransfers.har: HAR 1.2 by curl, 1 entry\nentry 1: GET /hello.txt (no version), status 0\n  connect: -1, ssl: -1, wait: under 500 ms\n"
+
+  - id: outside-the-root
+    claim: A --har path outside CURL_MCP_ROOT is refused before curl runs, a tool error of kind PathRefused with no exit code, and no file is written.
+    program: record-har.cs
+    args: [outside]
+    expect:
+      exit: 1
+      stdout: "curl tool: exitCode null, failure PathRefused (Refused --har), tool error: yes\nno ../transfers.har\n"

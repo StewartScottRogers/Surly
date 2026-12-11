@@ -1,0 +1,61 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[ratelimit-pace-wait-for-a-rate-limit-to-reset-from-an-agent]]
+=== Pacing Requests by the Server's RateLimit Fields from an Agent
+
+==== Problem
+
+Your artificial intelligence (AI) agent makes many calls to a rate-limited application programming interface (API) through `curl-mcp`, and must keep to the quota the API states without being refused.
+
+==== Solution
+
+Write the agent's side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK): it gives `curl-mcp`{apos}s `curl` tool `--ratelimit-pace` and all three requests in one call, and `curl` holds the third until the quota resets:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+The API here is the one in <<ratelimit-pace-wait-for-a-rate-limit-to-reset>>: it allows two requests in each window of three seconds, and says so in two Hypertext Transfer Protocol (HTTP) response fields from the RateLimit draft (<<ratelimit-headers-draft>>).
+
+`RateLimit-Policy: "default";q=2;w=3` is the policy, a quota `q` of 2 in a window `w` of 3 seconds. `RateLimit: "default";r=1;t=3` is the state, `r` requests remaining for the next `t` seconds. Both are Structured Fields Lists (<<rfc9651>>).
+
+The program is the agent's MCP client: `StdioClientTransport` starts each host by name from `PATH`, and `CURL_MCP_ROOT` and `SURL_MCP_ROOT` confine them to the folder it runs in. `mcp.json` beside this recipe is the same configuration for an agent's own client. The first argument after `--` picks the scenario; the second is the API's port.
+
+`curl-mcp`{apos}s `curl` tool takes `curl`{apos}s own command line as `args` and answers `exitCode`, `standardOutput` and `standardError` as JavaScript Object Notation (JSON) text; a nonzero exit code is a tool error. `-s` (`--silent`) keeps the progress meter out, so `standardOutput` holds only the three bodies.
+
+`--ratelimit-pace` makes `curl` read the two fields after each response. When a member's `r` is 0 the quota is used up, and `curl` holds that origin (the scheme, host and port) for `t` seconds; the next request to it waits out the hold (<<curl-adr-1106>>).
+
+So the third request goes three seconds after the second, and the API counts it as the first request of window 2.
+
+Without the option the third request goes at once, into the empty quota, and the API answers `429 Too Many Requests` (<<rfc6585>>). Nothing in `curl` objects to a `429` by itself: the body is written, the exit code is 0, and the tool answer is not an error. An agent that reads only `isError` would not notice.
+
+`-f` (`--fail`) makes the refusal a failure: the `429` body is not written, the exit code is 22, and the tool marks its answer a tool error. That is the signal an agent can act on without reading bodies.
+
+The hold lives inside one `curl` command line. Each `curl` tool call is a command line of its own, so a hold one call sets is gone before the next call starts.
+
+Three calls of one Uniform Resource Locator (URL) each, every one with `--ratelimit-pace`, get the third refused with `429`. An agent that wants `curl` to pace for it puts every request to the API in one call.
+
+`curl-mcp`{apos}s `transfer` tool makes one request per call and has no field for `--ratelimit-pace`. Three calls at once get the third refused; the `429` is a status in its answer, `statusCode`, not a tool error. Its answer carries the response headers as the server wrote them, `RateLimit` among them.
+
+So an agent that uses `transfer` can pace itself. This one reads `RateLimit` from each answer, and when `r` is 0 it waits `t` seconds before the next call. The third call lands in window 2 and is answered `200`.
+
+The program reads the one member this API sends with a regular expression. An agent facing an API with several policies, or one that leaves `t` out, has more of the draft to follow than that. When `t` is missing, the `curl` tool with `--ratelimit-pace` holds for the policy's window `w` instead, and the third request still lands in window 2.
+
+`surl` has no server for this: it keeps no quota, and `surl-mcp`{apos}s `start_server` has no argument to add a field to its responses (<<surl-readme>>). So the API in this recipe is `quota-server.py`, the console recipe's fixture, written with Python's standard library alone, which the recipe makes and starts on its own port.
+
+It counts each query string apart, so every scenario starts with a fresh quota.
+
+`start_server` shows a server that keeps no quota. It starts a server on a free port with a page in memory and answers `bound_urls`, the address it listens on. With `--ratelimit-pace` both requests to it are served, and `curl` has nothing to wait for.
+
+Use this recipe when the server tells its quota and an agent makes the calls (<<curl-readme>>). When the server only refuses, use `--retry`, as in <<http-retry-a-flaky-endpoint-from-an-agent>>. With no agent in the loop, <<ratelimit-pace-wait-for-a-rate-limit-to-reset>> paces the same API from the console.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<ratelimit-pace-wait-for-a-rate-limit-to-reset>> for the same pacing on the console.
+* <<ratelimit-pace-wait-for-a-rate-limit-to-reset-in-csharp>> for the same pacing checked from a C# test.
+* <<http-retry-a-flaky-endpoint-from-an-agent>> for a server that refuses without saying its quota.
+* <<ratelimit-headers-draft>>, <<curl-adr-1106>>, <<rfc6585>>, <<rfc9651>>, <<surl-readme>>, <<curl-readme>>.

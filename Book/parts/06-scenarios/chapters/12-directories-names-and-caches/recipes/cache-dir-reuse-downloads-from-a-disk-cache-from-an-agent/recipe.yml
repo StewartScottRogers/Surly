@@ -1,0 +1,83 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008).
+# Each case runs cache-fetch.cs, a C# program on the official MCP SDK that starts both hosts from PATH;
+# its argument picks the scenario. key MUST equal the folder name and never changes once published.
+schema: 2
+key: cache-dir-reuse-downloads-from-a-disk-cache-from-an-agent
+title: Reusing Downloads from a Disk Cache from an Agent
+protocols: [cache-dir]
+tier: scenarios
+surface: mcp
+mcp-tools: [start_server, put_file, curl]
+curl-options: [--cache-dir, -H, -I, -o, -s, -S, -v, -w]
+exit-codes: [0, 1, 2]
+references: [surl-readme, curl-adr-1069, curl-adr-1020, curl-adr-1427, rfc9111]
+
+# report.txt is 31 bytes. Its date is set back to 1 January 2026 so that its Last-Modified is
+# months before the Date of any answer, which makes a stored copy fresh by the heuristic.
+fixtures:
+  site/report.txt: "quarterly figures, first draft\n"
+
+setup:
+  - touch -t 202601010000 site/report.txt
+
+# The cases share one folder. Each keeps its own cache folder (cache-<case>), and the changed case,
+# which rewrites report.txt through put_file, runs last.
+cases:
+  - id: solution
+    role: solution
+    claim: The first fetch with --cache-dir connects to surl and gets report.txt; the second is answered from the cache with no connection, and the cache folder holds one entry named by 64 hexadecimal digits and .entry.
+    program: cache-fetch.cs
+    args: []
+    expect:
+      exit: 0
+      stdout: "fetch 1: 200, connections 1, body: quarterly figures, first draft\nfetch 2: 200, connections 0, body: quarterly figures, first draft\ncache: one entry, 64 hexadecimal digits and .entry\n"
+
+  - id: revalidate
+    claim: With the request header Cache-Control no-cache, curl asks surl again with the stored ETag in If-None-Match and the stored Last-Modified in If-Modified-Since; surl answers 304 Not Modified, and curl writes the stored response in its place, so -w reports 200 after one connection.
+    program: cache-fetch.cs
+    args: [revalidate]
+    expect:
+      exit: 0
+      stdout: "fetch 1: 200, connections 1, body: quarterly figures, first draft\nsent If-None-Match: yes\nsent If-Modified-Since: yes\nsurl answered: HTTP/1.1 304 Not Modified\nno-cache: 200, connections 1, body: quarterly figures, first draft\n"
+
+  - id: head-passes-through
+    claim: A HEAD request (-I) is not answered from the cache; curl connects to surl for it.
+    program: cache-fetch.cs
+    args: [head]
+    expect:
+      exit: 0
+      stdout: "fetch 1: 200, connections 1, body: quarterly figures, first draft\nhead: 200, connections 1\n"
+
+  - id: not-found-asked-again
+    claim: surl's 404 for a missing file is never fresh, so curl asks surl again for it each time.
+    program: cache-fetch.cs
+    args: [not-found]
+    expect:
+      exit: 0
+      stdout: "fetch 1: 404, connections 1, body: 404 Not Found\nfetch 2: 404, connections 1, body: 404 Not Found\n"
+
+  - id: under-a-file
+    claim: A cache folder that would sit under an existing file is refused with exit 2 before any transfer, which the curl tool reports as a tool error.
+    program: cache-fetch.cs
+    args: [under-a-file]
+    expect:
+      exit: 1
+      stdout: "curl exit 2, tool error True\ncurl: --cache-dir cannot use 'site/report.txt/cache'\ncurl: try 'curl --help' or 'curl --manual' for more information\n"
+
+  - id: changed
+    claim: After put_file rewrites report.txt, a plain fetch still serves the fresh stored copy without connecting; Cache-Control no-cache gets the new file; and because the new file was modified moments ago, the next plain fetch connects to surl again.
+    program: cache-fetch.cs
+    args: [changed]
+    expect:
+      exit: 0
+      stdout: "fetch 1: 200, connections 1, body: quarterly figures, first draft\nreport.txt rewritten\nplain: 200, connections 0, body: quarterly figures, first draft\nno-cache: 200, connections 1, body: quarterly figures, final\nplain: 200, connections 1, body: quarterly figures, final\n"
+
+  - id: written-to-disk
+    claim: put_file writes through to the folder surl serves, so site/report.txt on disk holds the new text.
+    program: cache-fetch.cs
+    args: [changed]
+    expect:
+      exit: 0
+      files:
+        site/report.txt: "quarterly figures, final\n"

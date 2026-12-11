@@ -1,0 +1,85 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp and curl-mcp, the two programs as an
+# AI agent drives them (ADR-0008). Each case runs a C# program on the official MCP SDK that starts
+# both hosts from PATH and calls their tools. key MUST equal the folder name and never changes.
+# surl needs nothing special for this: --csharp and --powershell are all curl's, and any HTTP server
+# will do. surl-mcp gives the command something to fetch, and, with an account, a Digest login.
+# The generated files are read back, not run: running them is the console twin's subject.
+schema: 2
+key: code-generation-turn-a-command-into-csharp-from-an-agent
+title: Turning a curl Command into C# or PowerShell from an Agent
+protocols: [code-generation]
+tier: advanced
+surface: mcp
+mcp-tools: [start_server, stop_server, curl]
+curl-options: [--csharp, --powershell, -s, -H, -d, -u, --digest, --extended-help]
+exit-codes: [0, 2, 7]
+references: [curl-adr-1138, dotnet-httpclient, pwsh-invoke-restmethod, surl-readme, rfc9110, rfc7617, rfc7616, curl-manual]
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: Through the curl tool, --csharp get.cs and --powershell get.ps1 on a fetch leave the body in standardOutput, exitCode 0, and write get.cs, a C# program with one HttpClientHandler that follows no redirects and decompresses nothing and one GET whose body it copies to standard output, and get.ps1, one Invoke-RestMethod line, in the folder the agent shares with curl-mcp.
+    program: code-generation.cs
+    args: [get]
+    expect:
+      exit: 0
+      stdout: "curl: exitCode 0, tool error no\nstandardOutput: hello from surl\nget.cs: // Written by curl --csharp: the requests this command line sends, with HttpClient.\nget.cs: using System.Net;\nget.cs: using System.Text;\nget.cs: using var handler = new HttpClientHandler\nget.cs: {\nget.cs:     AllowAutoRedirect = false,\nget.cs:     AutomaticDecompression = DecompressionMethods.None,\nget.cs: };\nget.cs: using var client = new HttpClient(handler);\nget.cs: using var output = Console.OpenStandardOutput();\nget.cs: using (var request = new HttpRequestMessage(new HttpMethod(\"GET\"), \"http://127.0.0.1:PORT/hello.txt\"))\nget.cs: {\nget.cs:     using var response = await client.SendAsync(request);\nget.cs:     await response.Content.CopyToAsync(output);\nget.cs: }\nget.ps1: # Written by curl --powershell: the requests this command line sends, with Invoke-RestMethod.\nget.ps1: Invoke-RestMethod -Uri 'http://127.0.0.1:PORT/hello.txt' -Method Get -MaximumRedirection 0 -SkipHeaderValidation -SkipHttpErrorCheck\n"
+
+  - id: post-with-a-header
+    claim: A POST with -H and -d is answered 401 Unauthorized by surl, which wants a login for a POST, with exitCode 0; post.cs sends the header with TryAddWithoutValidation, the body as UTF-8 bytes and its Content-Type on the content's headers, and post.ps1 the same as -Headers, -ContentType and -Body.
+    program: code-generation.cs
+    args: [post]
+    expect:
+      exit: 0
+      stdout: "curl: exitCode 0, tool error no\nstandardOutput: 401 Unauthorized\npost.cs: // Written by curl --csharp: the requests this command line sends, with HttpClient.\npost.cs: using System.Net;\npost.cs: using System.Text;\npost.cs: using var handler = new HttpClientHandler\npost.cs: {\npost.cs:     AllowAutoRedirect = false,\npost.cs:     AutomaticDecompression = DecompressionMethods.None,\npost.cs: };\npost.cs: using var client = new HttpClient(handler);\npost.cs: using var output = Console.OpenStandardOutput();\npost.cs: using (var request = new HttpRequestMessage(new HttpMethod(\"POST\"), \"http://127.0.0.1:PORT/hello.txt\"))\npost.cs: {\npost.cs:     request.Headers.TryAddWithoutValidation(\"X-Trace\", \"run-42\");\npost.cs:     request.Content = new ByteArrayContent(Encoding.UTF8.GetBytes(\"name=surly&size=16\"));\npost.cs:     request.Content!.Headers.TryAddWithoutValidation(\"Content-Type\", \"application/x-www-form-urlencoded\");\npost.cs:     using var response = await client.SendAsync(request);\npost.cs:     await response.Content.CopyToAsync(output);\npost.cs: }\npost.ps1: # Written by curl --powershell: the requests this command line sends, with Invoke-RestMethod.\npost.ps1: Invoke-RestMethod -Uri 'http://127.0.0.1:PORT/hello.txt' -Method Post -Headers @{ 'X-Trace' = 'run-42' } -ContentType 'application/x-www-form-urlencoded' -Body ([System.Text.Encoding]::UTF8.GetBytes('name=surly&size=16')) -MaximumRedirection 0 -SkipHeaderValidation -SkipHttpErrorCheck\n"
+
+  - id: login-written-as-basic
+    claim: With --digest -u ann:secret curl logs in to a server started with an account and gets the file, exitCode 0, but login.ps1 carries the login as a Basic Authorization field, which decodes to ann:secret.
+    program: code-generation.cs
+    args: [login]
+    expect:
+      exit: 0
+      stdout: "curl: exitCode 0, tool error no\nstandardOutput: hello from surl\nlogin.ps1: # Written by curl --powershell: the requests this command line sends, with Invoke-RestMethod.\nlogin.ps1: Invoke-RestMethod -Uri 'http://127.0.0.1:PORT/hello.txt' -Method Get -Headers @{ 'Authorization' = 'Basic YW5uOnNlY3JldA==' } -MaximumRedirection 0 -SkipHeaderValidation -SkipHttpErrorCheck\nlogin.ps1: password in clear once decoded, ann:secret\n"
+
+  - id: refused
+    claim: After stop_server, the fetch fails with exitCode 7, could not connect, a tool error, and refused.cs is still written, since curl writes it before the transfer.
+    program: code-generation.cs
+    args: [refused]
+    expect:
+      exit: 1
+      stdout: "curl: exitCode 7, tool error yes\nrefused.cs: // Written by curl --csharp: the requests this command line sends, with HttpClient.\nrefused.cs: using System.Net;\nrefused.cs: using System.Text;\nrefused.cs: using var handler = new HttpClientHandler\nrefused.cs: {\nrefused.cs:     AllowAutoRedirect = false,\nrefused.cs:     AutomaticDecompression = DecompressionMethods.None,\nrefused.cs: };\nrefused.cs: using var client = new HttpClient(handler);\nrefused.cs: using var output = Console.OpenStandardOutput();\nrefused.cs: using (var request = new HttpRequestMessage(new HttpMethod(\"GET\"), \"http://127.0.0.1:PORT/hello.txt\"))\nrefused.cs: {\nrefused.cs:     using var response = await client.SendAsync(request);\nrefused.cs:     await response.Content.CopyToAsync(output);\nrefused.cs: }\n"
+
+  - id: missing-folder
+    claim: A --csharp file in a folder that does not exist is not written, and only a warning in standardError says so; the fetch still succeeds with exitCode 0 and no tool error.
+    program: code-generation.cs
+    args: [missing-folder]
+    expect:
+      exit: 0
+      stdout: "curl: exitCode 0, tool error no\nstandardOutput: hello from surl\nstandardError: Warning: Failed to open nosuch/get.cs to write code\nnosuch/get.cs: no file\n"
+
+  - id: no-standard-output
+    claim: A dash for standard output is refused with exitCode 2, a tool error, and a message in standardError naming the option.
+    program: code-generation.cs
+    args: [standard-output]
+    expect:
+      exit: 1
+      stdout: "curl: exitCode 2, tool error yes\nstandardError: curl: (2) --csharp expects a file path; - (standard output) is not accepted\n"
+
+  - id: outside-root
+    claim: A --csharp file outside CURL_MCP_ROOT is refused by curl-mcp before curl runs, a tool error with failure kind PathRefused naming the option, and exitCode null.
+    program: code-generation.cs
+    args: [outside-root]
+    expect:
+      exit: 1
+      stdout: "curl: exitCode null, tool error yes\nfailure: PathRefused, Refused --csharp: --csharp '../get.cs'\n"
+
+  - id: curl-describes-code-generation
+    claim: Through the curl tool, curl --extended-help lists code-generation as a feature with no URL scheme and two options, --csharp and --powershell.
+    program: code-generation.cs
+    args: [extended-help]
+    expect:
+      exit: 0
+      stdout: "curl: exitCode 0, tool error no\nstandardOutput: code-generation: Writes the HTTP requests of a command line as C# using HttpClient (--csharp) or as a PowerShell script using Invoke-RestMethod (--powershell), the way --libcurl writes C. Schemes: none. Options: --csharp <value>, --powershell <value>.\n"

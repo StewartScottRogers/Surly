@@ -1,0 +1,60 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[segments-download-a-file-in-parallel-ranges-from-an-agent]]
+=== Downloading One Large File in Parallel Ranges from an Agent
+
+==== Problem
+
+You want an artificial intelligence (AI) agent to download a large file over Hypertext Transfer Protocol (HTTP) as several byte ranges at once, through `curl-mcp`, and to check that the file it ends up with has the right size and digest.
+
+==== Solution
+
+Write the agent{apos}s side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK): it seeds a file with `surl-mcp`{apos}s `start_server`, runs `curl --segments 4 -o copy.bin` through `curl-mcp`{apos}s `curl` tool, compares the copy{apos}s length and Secure Hash Algorithm 256 (SHA-256) digest with the original, and reads the ranges the server received with `get_exchanges`:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`StdioClientTransport` starts each host by name from `PATH`, and `SURL_MCP_ROOT` and `CURL_MCP_ROOT` confine both to the folder the program runs in. `mcp.json` beside this recipe is the same configuration for an agent{apos}s own client. The argument after `--` picks the scenario.
+
+`start_server` takes the file in `files_base64`: 40,000 bytes from a `Random` with a fixed seed, so the program knows exactly what the server holds.
+
+The file is kept that small for the server{apos}s record, not for `curl`: `get_exchanges` shows the first 64 kibibytes of each connection (<<surl-readme>>), and `curl` may send two segments over one connection, so a larger file could push a request head out of sight. The download itself does not depend on the size; this recipe tests only 40,000 bytes.
+
+`curl-mcp`{apos}s `transfer` tool has no field for segments, so the program uses the `curl` tool, which runs `curl` with the arguments it is given.
+
+`--segments 4` splits the download into four range requests (<<rfc9110>>) sent in parallel and writes the bodies out in order (<<curl-manual>>). `-o copy.bin` names the file, which must lie inside `CURL_MCP_ROOT`, where the program reads it back.
+
+`-s` keeps the progress meter out of the answer and `-S` lets an error message through. `-w` prints the status, the `Content-Range` and `%{size_download}` once the download is over.
+
+What `-w` prints is a little of each. The status and headers are the first segment{apos}s, `206` and `bytes 0-9999/40000`, a quarter of the file, while the size downloaded is the whole 40,000 bytes.
+
+An agent that reads `206` as "only part of it came" is wrong here, and one that waits for `200` will not see it here. The check that means something is the file: the program reads `copy.bin` and finds it 40,000 bytes with the same SHA-256 digest as the original.
+
+`get_exchanges` is the server{apos}s side. Every chunk with `direction` `received` is a request head, and its `Range` lines show what `curl` asked for: first `bytes=0-0`, one byte to learn the file{apos}s length, then the four ranges of 10,000 bytes each.
+
+The program sorts them by first byte; how many connections carried them depends on timing, and the program does not claim a number.
+
+`--segments 1` is an ordinary download: one request with no `Range` header at all, not even the one-byte probe, answered `200` with no `Content-Range`.
+
+A count above 64 is refused: `curl` exits `2` with `--segments expects a whole number from 1 to 64`, `-w` prints `000` and no bytes.
+
+`curl-mcp` reports a nonzero exit, here `2` and below `22`, as a tool error with a `failure` of kind `CurlExit` and `curl`{apos}s message in `standardError`, so the agent can tell a refused count from a failed download.
+
+A file the server does not have is a `404`. With `-f` that makes `curl` exit `22`, again a tool error of kind `CurlExit`, while `-w` still prints `404`. Without `-f` `curl` exits `0` for a `404`, as <<segments-download-a-file-in-parallel-ranges>> shows, and the digest check is what would catch it.
+
+This recipe is the wrong choice when the agent wants to read the bytes in its answer rather than save a file: `transfer` returns a body, and <<http-download-in-parallel-segments-from-an-agent>> joins the ranges by hand.
+
+It is also the wrong choice when the server, not the connection, is the slow part; five requests (the probe and four ranges) to a busy server are four more than it needed.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<segments-download-a-file-in-parallel-ranges>> for the same download on the console.
+* <<segments-download-a-file-in-parallel-ranges-in-csharp>> for the same download from C#.
+* <<http-download-in-parallel-segments-from-an-agent>> for the ranges asked for one `transfer` call at a time and joined by the agent.
+* <<http-download-a-byte-range-from-an-agent>> for one range on its own.
+* <<surl-readme>>, <<curl-manual>>, <<rfc9110>>.

@@ -1,0 +1,60 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[diagnostic-log-write-curls-own-log-from-an-agent]]
+=== Writing Curl's Own Diagnostic Log from an Agent
+
+==== Problem
+
+A fetch made by an artificial intelligence (AI) agent fails, the exit code says that it failed but not what `curl` did on the way, and you want the agent to turn on `curl`{apos}s own diagnostic log and read it.
+
+==== Solution
+
+Write the agent's side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK): it starts `surl-mcp` and `curl-mcp`, starts a server with `start_server`, and runs the `curl` tool with `--log-level` and `--log-file`; the failed fetch leaves its account in `curl.log`, in the folder the program and both hosts share, and the program reads it:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+The program is the agent{apos}s MCP client: `StdioClientTransport` starts `surl-mcp` and `curl-mcp` by name from `PATH`, and `SURL_MCP_ROOT` and `CURL_MCP_ROOT` confine both to the folder it runs in. The argument after `--` picks the scenario; with none, the program runs the solution.
+
+`start_server` starts a server on port 0 holding one file in memory, `report.txt`; its structured answer has the `server_id` and `bound_urls`. `missing.txt` is not there, so `surl` answers `404 Not Found` (<<surl-readme>>). `stop_server` takes the `server_id`, and stops the server; here it is the way to get a refused connection.
+
+The `curl` tool runs a command line in-process, as `curl` would at a console, and answers in JavaScript Object Notation (JSON) with `exitCode`, `standardOutput`, `standardError` and `failure`. A nonzero exit is a tool error.
+
+`-f` turns the `404` into exit `22`; `-s` quiets the progress meter and `-S` keeps the one-line error, so `standardError` carries only that; `-o report.txt` sends any body to a file.
+
+`--log-file curl.log` is a path like any other, so `curl-mcp` resolves it against `CURL_MCP_ROOT`, which is also the program's folder: the program reads the log with `File.ReadAllText`, as it would any file `curl` wrote.
+
+A log file outside that folder, such as `../curl.log`, is refused before `curl` runs: the call is a tool error with `failure` kind `PathRefused`, the text names `--log-file`, and `exitCode` is null because nothing ran. Confinement is the default; to log elsewhere, give `curl-mcp` a `CURL_MCP_ROOT` that holds that place.
+
+The diagnostic log is not `-v`. `-v` shows what went over the wire. The log is `curl` writing down its own steps: reading the command line, starting the transfer, looking up the name, connecting, sending, the reply, and the exit it chose and why (<<curl-readme>>).
+
+In the Solution it says `reply 404 Not Found` and then `transfer 0 failed: exit 22 HttpReturnedError`, the name of the error behind the number.
+
+Each line is a time stamp, then the level and the part of `curl` that wrote it, each in square brackets, then the message.
+
+The program keeps the level and the part of every line, and the message only of a warning, an error or a reply, cut at its first parenthesis. The rest, the time stamps and the port (shown as `PORT`) change from run to run and between operating systems. An agent of your own can keep more.
+
+`--log-level` takes `none`, `error`, `warning`, `info` or `verbose`, from quietest to loudest. `--log-file` without `--log-level` logs at `info`, a line for each step of a good fetch.
+
+`verbose` adds the decisions made on the way, from parts such as `hsts` (Hypertext Transfer Protocol Strict Transport Security), `proxy` and `retry`. It is the level to ask for when a failure has no reason you can see.
+
+`warning` and `error` keep the log short enough to hand back to a model whole. After `stop_server`, a fetch at `warning` logs one warning, naming what the operating system said, `ConnectionRefused`, and two errors, the last naming the exit, `7 CouldntConnect`. At `error` only the two errors are left. At `none` nothing is logged and no file is made.
+
+Without `--log-file` the log goes to standard error, so the `curl` tool returns it in `standardError`: one call, no file to read. `exitCode` is still the transfer's, `7` here.
+
+A level `curl` does not know, such as `debug`, is a mistake in the command: `exitCode` is `2`, `standardError` says `option --log-level: is badly used here`, and no transfer starts, so no log is made.
+
+This recipe is the wrong choice when what the agent needs is the bytes on the wire: give it `-v`. When all it needs is whether the server is down or the file is missing, the exit code alone says which (<<http-tell-a-dead-server-from-a-missing-file-from-an-agent>>).
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<diagnostic-log-write-curls-own-log>> for the same log on the console.
+* <<diagnostic-log-write-curls-own-log-in-csharp>> for the same log from a .NET program.
+* <<http-tell-a-dead-server-from-a-missing-file-from-an-agent>> for telling the common failures apart by exit code from an agent.
+* <<http-stop-a-server-from-an-agent>> for `stop_server` by itself.
+* <<curl-readme>>, <<surl-readme>>.

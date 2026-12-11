@@ -1,0 +1,59 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[structured-fields-read-typed-response-fields-from-an-agent]]
+=== Reading Structured Response Fields from an Agent
+
+==== Problem
+
+Your site sits behind caches that say what they did in a `Cache-Status` header. You want an artificial intelligence (AI) agent to read that header as typed values through `curl-mcp`, and decide whether the response was served from a cache, without a parser of its own.
+
+==== Solution
+
+Write the agent's side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK): it starts `curl-mcp`, runs `curl --structured-fields` through the `curl` tool with `-w` asking for `Cache-Status`, and decides from the typed answer:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+A Structured Field is a Hypertext Transfer Protocol (HTTP) header whose value follows one grammar, the one in <<rfc9651>>: a List, a Dictionary or a single Item, each item a typed value with parameters after it. `Cache-Status` is one (<<rfc9211>>): each cache on the path adds a member, a Token naming the cache, with parameters saying what it did.
+
+The program is the agent's MCP client: `StdioClientTransport` starts each host by name from `PATH`, and `CURL_MCP_ROOT` and `SURL_MCP_ROOT` confine them to the folder it runs in. `mcp.json` beside this recipe is the same configuration for an agent's own client. The first argument after `--` picks the scenario; the second is the site's port.
+
+`curl-mcp`{apos}s `curl` tool takes `curl`{apos}s own command line as `args` and answers `exitCode`, `standardOutput` and `standardError`. `--structured-fields` works there as on the console: `curl` parses every field of the response it knows to be structured, and nothing else (<<curl-adr-1152>>).
+
+`-w "%{structured_field.cache-status}"` writes that one field, typed, as the whole of `standardOutput`. `-o` sends the body to `body.txt` in the confined folder and `-s` keeps the progress meter out, so nothing else is mixed in.
+
+A value written `ExampleCache; hit; ttl=30` comes back as `List of 1: Token ExampleCache [hit=Boolean true, ttl=Integer 30]`. The parameter `hit` means that cache answered the request itself, and `ttl` is the seconds the answer has left to live (<<rfc9211>>).
+
+The agent's decision is one rule: a member whose parameters include `hit=Boolean true` names the cache that served the response. `curl` has already checked the grammar and typed every value, so the agent matches typed text, not the many ways a server may space and quote the raw header. The program prints `served from a cache: yes, by ExampleCache`.
+
+`-w "%{structured_fields}"` answers every known field instead, one per line, the name first. Here that is `Cache-Status` as a List and `Priority` as a Dictionary (<<rfc9218>>), whose `u` is the urgency and `i` says the response may be used as it arrives.
+
+Two caches on the path send two `Cache-Status` lines. `curl` joins them, as the grammar says to, and answers one List of 2 in the order sent. Here only the second member, `OriginShield`, has `hit`; the first was forwarded with `fwd=uri-miss` and `stored`. So the agent names `OriginShield`, whose `ttl=-5` says its copy went stale 5 seconds ago (<<rfc9211>>).
+
+A field that breaks the grammar, here a `Priority` of `u=1.5.5`, is reported as `not a valid Dictionary`, with where it went wrong, and `ignored`. A recipient throws the whole field away rather than guess (<<rfc9651>>). The `Cache-Status` beside it is still typed, the tool answers exit code 0 with no `isError`, and the decision stands.
+
+A response with no `Cache-Status` leaves the variable unknown. `standardOutput` is empty and `standardError` carries `curl`{apos}s warning, `unknown --write-out variable`, with exit code 0. The agent cannot tell from an empty answer, and says so rather than read it as a miss.
+
+Without `--structured-fields` `curl` parses nothing, so the same variable is unknown even though the response carries `Cache-Status`. An agent that sees that warning on a response it knows has the header has left the option out.
+
+`curl-mcp`{apos}s `transfer` tool answers the headers as the server wrote them, `ExampleCache; hit; ttl=30`, and its answer has no field of typed values: `statusCode`, `headers`, `body`, `info`, `failure`, `isError` and `isBodyTruncated`. It has no field for `--structured-fields` either. For typed fields an agent uses the `curl` tool.
+
+`surl` has no server for this: it sends no Structured Field with what it serves, and `start_server` has no argument to add a header. So the site in this recipe is `sf-server.py`, the console recipe's fixture, written with Python's standard library alone, which the recipe makes and starts on its own port.
+
+`surl-mcp`{apos}s `start_server` shows a server that sends none. It starts a server on a free port with the page in memory and answers `server_id`, which names it in later calls, and `bound_urls`, the address it listens on.
+
+`get_exchanges` answers that server's exchanges, each with its `chunks`, the bytes received and sent. The program reads the head of the reply and finds no `Cache-Status`, and `%{structured_fields}` is empty: the agent cannot tell.
+
+Use this recipe when an agent has to judge a response by what the caches on its path said (<<curl-readme>>, <<surl-readme>>). With no agent in the loop, <<structured-fields-read-typed-response-fields>> reads the same fields from the console.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<structured-fields-read-typed-response-fields>> for the same fields read on the console.
+* <<structured-fields-read-typed-response-fields-in-csharp>> for the same fields read from a C# test.
+* <<compression-dictionary-receive-a-dictionary-compressed-response-from-an-agent>> for another header-level feature of newer HTTP, from an agent.
+* <<rfc9651>>, <<rfc9211>>, <<rfc9218>>, <<curl-adr-1152>>, <<curl-readme>>, <<surl-readme>>.

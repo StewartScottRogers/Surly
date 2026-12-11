@@ -1,0 +1,103 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008).
+# Each case runs program.cs, a C# program on the official MCP SDK that starts both hosts from PATH;
+# its argument picks the --ws-subprotocol value. surl 0.1.18 serves no STOMP, WAMP or
+# graphql-transport-ws over WebSocket and does not answer Sec-WebSocket-Protocol, so surl-mcp's
+# server runs with --ws-echo: it sends back each message curl sends, which shows the opening messages
+# as a real subprotocol server would receive them. The answers a real server would send never come,
+# so -m 2 ends each transfer, exitCode 28. Only the case outputs on Windows have been run.
+schema: 2
+key: ws-subprotocol-speak-a-subprotocol-over-websocket-from-an-agent
+title: Speaking STOMP, WAMP or GraphQL Subscriptions over WebSocket from an Agent
+protocols: [ws-subprotocol]
+tier: advanced
+surface: mcp
+mcp-tools: [start_server, curl, get_exchanges]
+surl-options: [--ws-echo]
+curl-options: [--ws-subprotocol, -m, -sS, -d]
+exit-codes: [0]
+references: [rfc6455, stomp12, wamp-spec, graphql-ws-protocol, curl-adr-1085, surl-readme, curl-readme]
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: 'An agent that gives curl-mcp''s curl tool --ws-subprotocol "graphql-transport-ws subscription { tick }" gets back in standardOutput connection_init and then one subscribe message with id 1 whose payload''s query is the operation, as the echo server returned them; -m 2 ends the wait for more, exitCode 28, isError true.'
+    program: program.cs
+    args: [graphql]
+    expect:
+      exit: 0
+      stdout-matches: '\AexitCode 28, isError true\nreceived: \{"type":"connection_init"\}\{"id":"1","type":"subscribe","payload":\{"query":"subscription \{ tick \}"\}\}\n'
+
+  - id: request-names-the-subprotocol
+    claim: 'surl-mcp''s get_exchanges shows the upgrade request the server received naming graphql-transport-ws in its Sec-WebSocket-Protocol header.'
+    program: program.cs
+    args: [graphql]
+    expect:
+      exit: 0
+      stdout-matches: '\nrequest names: graphql-transport-ws\n'
+
+  - id: server-picks-none
+    claim: 'surl''s 101 answer names no subprotocol, and curl sends the opening messages regardless.'
+    program: program.cs
+    args: [graphql]
+    expect:
+      exit: 0
+      stdout-matches: '\nHTTP/1\.1 101 Switching Protocols, names: none\nmessages sent back: 2, text, text\n\Z'
+
+  - id: stomp-connect-and-subscribe
+    claim: 'With "v12.stomp /topic/ticks", the agent receives a STOMP 1.2 CONNECT frame naming the URL''s host and then a SUBSCRIBE frame to /topic/ticks, each ending with a NUL byte, and the server sent back two text messages, one per frame.'
+    program: program.cs
+    args: [stomp]
+    expect:
+      exit: 0
+      stdout: "exitCode 28, isError true\nreceived: CONNECT\naccept-version:1.2\nhost:127.0.0.1\n\n<NUL>SUBSCRIBE\nid:0\ndestination:/topic/ticks\n\n<NUL>\nrequest names: v12.stomp\nHTTP/1.1 101 Switching Protocols, names: none\nmessages sent back: 2, text, text\n"
+
+  - id: stomp-connect-only
+    claim: 'With v12.stomp and no destination, curl sends the CONNECT frame alone, one text message.'
+    program: program.cs
+    args: [stomp-connect]
+    expect:
+      exit: 0
+      stdout: "exitCode 28, isError true\nreceived: CONNECT\naccept-version:1.2\nhost:127.0.0.1\n\n<NUL>\nrequest names: v12.stomp\nHTTP/1.1 101 Switching Protocols, names: none\nmessages sent back: 1, text\n"
+
+  - id: wamp-hello-and-subscribe
+    claim: 'With wamp.2.json, a realm and a topic, curl sends HELLO to join the realm as a subscriber and then SUBSCRIBE to the topic with request id 1, two text messages.'
+    program: program.cs
+    args: [wamp]
+    expect:
+      exit: 0
+      stdout: "exitCode 28, isError true\nreceived: [1,\"realm1\",{\"roles\":{\"subscriber\":{}}}][32,1,{},\"com.example.tick\"]\nrequest names: wamp.2.json\nHTTP/1.1 101 Switching Protocols, names: none\nmessages sent back: 2, text, text\n"
+
+  - id: messages-replace-data
+    claim: 'The opening messages replace any -d data: with -d hello, curl sends the WAMP HELLO alone, one message, and not hello.'
+    program: program.cs
+    args: [wamp-with-data]
+    expect:
+      exit: 0
+      stdout: "exitCode 28, isError true\nreceived: [1,\"realm1\",{\"roles\":{\"subscriber\":{}}}]\nrequest names: wamp.2.json\nHTTP/1.1 101 Switching Protocols, names: none\nmessages sent back: 1, text\n"
+
+  - id: unknown-subprotocol
+    claim: 'A name other than graphql-transport-ws, wamp.2.json or v12.stomp is refused, exitCode 2 with standardError saying which names it speaks, and the server saw no exchange at all.'
+    program: program.cs
+    args: [mqtt]
+    expect:
+      exit: 0
+      stdout: "exitCode 2, isError true\ncurl: (2) --ws-subprotocol: 'mqtt' is not a subprotocol this extension speaks; use graphql-transport-ws, wamp.2.json or v12.stomp\nexchanges the server saw: 0\n"
+
+  - id: graphql-needs-an-operation
+    claim: 'graphql-transport-ws with no operation after it is refused, exitCode 2, before any connection.'
+    program: program.cs
+    args: [graphql-bare]
+    expect:
+      exit: 0
+      stdout: "exitCode 2, isError true\ncurl: (2) --ws-subprotocol: graphql-transport-ws needs a GraphQL operation after its name\nexchanges the server saw: 0\n"
+
+  - id: wamp-needs-a-realm
+    claim: 'wamp.2.json with no realm after it is refused, exitCode 2, before any connection.'
+    program: program.cs
+    args: [wamp-bare]
+    expect:
+      exit: 0
+      stdout: "exitCode 2, isError true\ncurl: (2) --ws-subprotocol: wamp.2.json needs a realm after its name, and may name one topic after the realm\nexchanges the server saw: 0\n"

@@ -1,0 +1,65 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[client-hints-send-user-agent-client-hints-from-an-agent]]
+=== Sending User-Agent Client Hints from an Agent
+
+==== Problem
+
+Your server picks the version of a page it sends by the `Sec-CH-UA` client hints a browser sends. You want an artificial intelligence (AI) agent to fetch through `curl-mcp` with those hints, and to see exactly which hints the server was given.
+
+==== Solution
+
+Write the agent's side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK): it starts `surl-mcp` and `curl-mcp`, calls `start_server` for a Hypertext Transfer Protocol (HTTP) server, runs `curl --client-hints` through the `curl` tool, and reads the request head back with `get_exchanges`:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+User-Agent Client Hints are request headers that tell a server about the browser in small, named pieces instead of one `User-Agent` string (<<rfc8942>>, <<ua-client-hints>>). A browser sends the low-entropy three of its own accord.
+
+Those three are `Sec-CH-UA`, the brands and major versions; `Sec-CH-UA-Mobile`, `?0` (not mobile) or `?1` (mobile); and `Sec-CH-UA-Platform`, the operating system. A server that chooses a page by them gives an agent its fallback unless the agent sends them too.
+
+The program is the agent's MCP client: `StdioClientTransport` starts each host by name from `PATH`, and `SURL_MCP_ROOT` and `CURL_MCP_ROOT` confine both to the folder it runs in. `mcp.json` beside this recipe is the same configuration for an agent's own client. The argument after `--` picks the scenario.
+
+`start_server` starts a server on a free port with one file in memory and answers `server_id`, which names the server in later calls, and `bound_urls`, whose port the program puts in each Uniform Resource Locator (URL). `surl-mcp` records every exchange of a server it started, with nothing to switch on.
+
+`curl-mcp`{apos}s `transfer` tool has no field for client hints, so the program uses the `curl` tool, whose `args` are `curl`{apos}s own command line. `--client-hints` there makes `curl` send the three hints after `Host`, `User-Agent` and `Accept`, and no other hint. `-s` keeps the progress meter out of the answer, which carries `exitCode` and the body as `standardOutput`.
+
+`Sec-CH-UA` names `curl` and its major version beside a made-up brand, `"Not_A Brand";v="99"`, the way browsers send one so that servers do not match the list exactly (<<ua-client-hints>>). `Sec-CH-UA-Mobile` is `?0`, and `Sec-CH-UA-Platform` names the operating system `curl-mcp` runs on.
+
+`get_exchanges` answers the server's exchanges, each with its `chunks`, the bytes received and sent. The first chunk with `direction` `received` holds the request, and everything before the first blank line is its head, which the program prints one header a line.
+
+The server's record can trail the answer by a moment, so the program asks again until two answers 100 milliseconds apart agree and end with the server's reply.
+
+Sending none is the default: without `--client-hints` the request carries `User-Agent` and `Accept` and nothing more. `--no-client-hints` after `--client-hints` turns them off again; the last of the two on the command line wins.
+
+`curl` sends the hints only where a browser would: to an `https` URL, or to a loopback address such as `127.0.0.1`. The check is on the URL's host name, not on where it connects.
+
+`--resolve shop.example:PORT:127.0.0.1` points `shop.example` at this machine without a hosts file. Over plain `http` that name gets no hints at all, although the connection still lands on loopback.
+
+Over Hypertext Transfer Protocol Secure (HTTPS) the same name gets all three. For that scenario `start_server` listens on `https://`, and since it has no fields for a certificate, its `arguments` carry `surl`{apos}s own `--cert server.pem --key server.key`, the pair the setup line makes for `shop.example`.
+
+`--cacert server.pem` makes `curl` trust it, so nothing is checked less than usual. `--http1.1` keeps the request in a form `get_exchanges` shows as text; HTTP/2 would send its headers compressed.
+
+The hints are ordinary headers to `curl`, so `-H` overrides them like any other it adds (<<rfc9110>>). `-H` with a hint's name replaces that hint, here `Sec-CH-UA-Platform: "Linux"` on any system, and the name with a colon and nothing after it, `-H "Sec-CH-UA-Mobile:"`, drops it. `Sec-CH-UA` is still sent.
+
+`-A`, which sets `User-Agent`, leaves `Sec-CH-UA` naming `curl`: a server that trusts the hints over the user agent string still sees `curl`.
+
+To ask for the version a particular browser would get, send that browser's hints yourself. `transfer`{apos}s `headers` field, a list of objects with `name` and `value`, sends them as given: the `by-hand` scenario sends a mobile Chromium on Android, `?1` and `"Android"`, with no `--client-hints` at all.
+
+`transfer` sent no `User-Agent` here. If the server reads both, add the browser's with `transfer`{apos}s `userAgent` field (<<http-check-headers-reach-the-server-from-an-agent>>).
+
+`surl` has no option that answers by the hints. It serves the same file whatever the request carries, so every answer here is the same `hello from surl` with exit code `0` (status `200` from `transfer`), and the hints change only what the server is told.
+
+To see the version your own server picks, point the same `curl` tool call at it; this recipe proves what that server will be given (<<curl-readme>>, <<surl-readme>>). With no agent in the loop, <<client-hints-send-user-agent-client-hints>> sends the same hints from the console in one command.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<client-hints-send-user-agent-client-hints>> for the same hints sent on the console.
+* <<client-hints-send-user-agent-client-hints-in-csharp>> for the same hints sent from a C# test.
+* <<http-check-headers-reach-the-server-from-an-agent>> for `transfer`{apos}s `headers` field and reading any header with `get_exchanges`.
+* <<rfc8942>>, <<ua-client-hints>>, <<rfc9110>>, <<curl-readme>>, <<surl-readme>>.

@@ -1,0 +1,222 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008).
+# Each case runs resume.cs, a C# program on the official MCP SDK that starts the hosts from PATH;
+# its first argument picks the scenario, its second is the stand-in's port.
+# surl-mcp 0.1.18 has no resumable upload server (row 13 of the Surl request,
+# Documentation/Bug-Reports/2026-12-10T2320-Surl-bug-report.md): its OPTIONS answers 405 and a
+# creation PUT is stored as an empty file with no Location. So the server that takes the uploads is
+# upload-server.py, the same stand-in as the console twin's, with Python's standard library alone;
+# the recipe claims nothing about upload servers, only what curl sends through curl-mcp and how it
+# resumes. surl-mcp appears in one case, which shows what --resumable-upload does against it.
+# Each scenario uploads under a name of its own. Only the outputs on Windows have been run.
+schema: 2
+key: resumable-upload-resume-a-broken-upload-from-an-agent
+title: Resuming an Upload after the Connection Breaks from an Agent
+protocols: [resumable-upload]
+tier: working-servers
+surface: mcp
+mcp-tools: [curl, transfer, start_server, read_file]
+curl-options: [--resumable-upload, -T, -s, -S, -v, -w]
+surl-options: [--allow-uploads, --allow-anonymous]
+exit-codes: [0, 22, 56]
+references: [tus-protocol, resumable-upload-draft, curl-adr-1103, curl-adr-1151, surl-readme, curl-manual]
+
+fixtures:
+  report.txt: |
+    Quarterly report, part one: sales rose in the north.
+    Part two: the south held steady.
+    Part three: costs fell.
+  store/earlier.txt: "an upload surl already holds\n"
+  upload-server.py: |
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # A stand-in resumable upload server in Python's standard library alone.
+    # /tus/<name>: OPTIONS offers tus 1.0.0 with the creation extension; POST creates /uploads/<name>.
+    # /draft/<name>: OPTIONS offers nothing, so a client uses the IETF draft; a PUT with
+    #   Upload-Complete ?0 creates /uploads/<name>.
+    # /no-location/<name>: as /draft/, but the creation is answered 201 with no Location.
+    # /uploads/<name>: HEAD gives the offset; the first PATCH keeps 40 bytes and drops the
+    #   connection without an answer, a later PATCH appends from the offset. An upload whose
+    #   name starts with "always-" drops every PATCH.
+    # /files/<name>: GET gives a finished upload's bytes.
+    # Any other PUT or POST keeps 40 bytes and drops the connection, as for a plain upload.
+    # Every answer closes the connection.
+    # Usage: python3 upload-server.py <port>
+    import socket
+    import struct
+    import sys
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    KEEP = 40
+    uploads = {}
+
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, *args):
+            pass
+
+        def answer(self, status, fields=(), body=b""):
+            self.send_response(status)
+            for name, value in fields:
+                self.send_header(name, value)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def drop(self):
+            # Close with a reset and no answer: the connection broke.
+            self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+            self.close_connection = True
+            self.connection.close()
+
+        def keep_some_then_drop(self, upload):
+            length = int(self.headers.get("Content-Length", "0"))
+            part = self.rfile.read(min(KEEP, length))
+            if upload is not None:
+                upload["data"] += part
+            self.drop()
+
+        def name(self, prefix):
+            return self.path[len(prefix):]
+
+        def do_OPTIONS(self):
+            if self.path.startswith("/tus/"):
+                self.answer(204, [("Tus-Resumable", "1.0.0"), ("Tus-Version", "1.0.0"), ("Tus-Extension", "creation")])
+            else:
+                self.answer(204, [("Allow", "OPTIONS, GET, HEAD, PUT, POST, PATCH")])
+
+        def create(self, name, with_location=True):
+            uploads[name] = {"length": int(self.headers["Upload-Length"]), "data": b"", "patches": 0}
+            self.answer(201, [("Location", "/uploads/" + name)] if with_location else [])
+
+        def do_POST(self):
+            if self.path.startswith("/tus/") and self.headers.get("Tus-Resumable") == "1.0.0":
+                self.create(self.name("/tus/"))
+            else:
+                self.keep_some_then_drop(None)
+
+        def do_PUT(self):
+            creation = self.headers.get("Upload-Complete") == "?0"
+            if creation and self.path.startswith("/draft/"):
+                self.create(self.name("/draft/"))
+            elif creation and self.path.startswith("/no-location/"):
+                self.create(self.name("/no-location/"), with_location=False)
+            else:
+                self.keep_some_then_drop(None)
+
+        def do_HEAD(self):
+            upload = uploads.get(self.name("/uploads/"))
+            if upload is None:
+                self.answer(404)
+                return
+            self.answer(204, [("Upload-Offset", str(len(upload["data"]))), ("Upload-Length", str(upload["length"])),
+                              ("Cache-Control", "no-store")])
+
+        def do_PATCH(self):
+            name = self.name("/uploads/")
+            upload = uploads.get(name)
+            if upload is None:
+                self.answer(404)
+                return
+            if int(self.headers.get("Upload-Offset", "-1")) != len(upload["data"]):
+                self.answer(409, body=b"offset does not match\n")
+                return
+            upload["patches"] += 1
+            if upload["patches"] == 1 or name.startswith("always-"):
+                self.keep_some_then_drop(upload)
+                return
+            length = int(self.headers.get("Content-Length", "0"))
+            upload["data"] += self.rfile.read(length)
+            self.answer(204, [("Upload-Offset", str(len(upload["data"])))])
+
+        def do_GET(self):
+            upload = uploads.get(self.name("/files/"))
+            if upload is None or len(upload["data"]) != upload["length"]:
+                self.answer(404, body=b"no such file\n")
+                return
+            self.answer(200, [("Content-Type", "application/octet-stream")], upload["data"])
+
+
+    ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
+
+# The stand-in upload server; surl-mcp, which has no resumable upload server, is started by the program.
+servers:
+  main:
+    command: python3 upload-server.py {{port}}
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: Through curl-mcp's curl tool, --resumable-upload -T sends report.txt by tus, survives the stand-in dropping the connection after 40 bytes, and ends with the server's 204 and exit code 0; transfer then reads the finished file back, byte for byte report.txt.
+    program: resume.cs
+    args: [tus, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "curl: exitCode 0, failure null, tool error: no\nstandardOutput: 204\ntransfer GET /files/report.txt: 200, identical to report.txt: True\n"
+
+  - id: tus-requests
+    claim: With tus offered in the OPTIONS answer, curl creates the upload with POST and Upload-Length 110, sends a PATCH from offset 0, and after the reset asks with HEAD, is told offset 40, and sends a PATCH from offset 40 that the server answers with offset 110.
+    program: resume.cs
+    args: [tus-requests, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "curl: exitCode 0, failure null, tool error: no\n> OPTIONS /tus/second.txt HTTP/1.1\n< HTTP/1.1 204 No Content\n< Tus-Version: 1.0.0\n> POST /tus/second.txt HTTP/1.1\n> Upload-Length: 110\n< HTTP/1.1 201 Created\n> PATCH /uploads/second.txt HTTP/1.1\n> Upload-Offset: 0\n> Content-Type: application/offset+octet-stream\n* Recv failure\n> HEAD /uploads/second.txt HTTP/1.1\n< HTTP/1.1 204 No Content\n< Upload-Offset: 40\n> PATCH /uploads/second.txt HTTP/1.1\n> Upload-Offset: 40\n> Content-Type: application/offset+octet-stream\n< HTTP/1.1 204 No Content\n< Upload-Offset: 110\n"
+
+  - id: draft-when-tus-not-offered
+    claim: When the OPTIONS answer offers no tus, curl uses the IETF draft instead and the file still arrives whole after the same break.
+    program: resume.cs
+    args: [draft, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "curl: exitCode 0, failure null, tool error: no\nstandardOutput: 204\ntransfer GET /files/report.txt: 200, identical to report.txt: True\n"
+
+  - id: draft-requests
+    claim: By the draft, curl creates the upload with a PUT carrying Upload-Draft-Interop-Version 6, Upload-Complete ?0 and Upload-Length, and appends with PATCH, Content-Type application/partial-upload and Upload-Complete ?1, from the offset HEAD reports.
+    program: resume.cs
+    args: [draft-requests, "{{port}}"]
+    expect:
+      exit: 0
+      stdout: "curl: exitCode 0, failure null, tool error: no\n> OPTIONS /draft/second.txt HTTP/1.1\n< HTTP/1.1 204 No Content\n> PUT /draft/second.txt HTTP/1.1\n> Upload-Draft-Interop-Version: 6\n> Upload-Complete: ?0\n> Upload-Length: 110\n< HTTP/1.1 201 Created\n> PATCH /uploads/second.txt HTTP/1.1\n> Upload-Draft-Interop-Version: 6\n> Upload-Complete: ?1\n> Upload-Offset: 0\n> Content-Type: application/partial-upload\n* Recv failure\n> HEAD /uploads/second.txt HTTP/1.1\n> Upload-Draft-Interop-Version: 6\n< HTTP/1.1 204 No Content\n< Upload-Offset: 40\n> PATCH /uploads/second.txt HTTP/1.1\n> Upload-Draft-Interop-Version: 6\n> Upload-Complete: ?1\n> Upload-Offset: 40\n> Content-Type: application/partial-upload\n< HTTP/1.1 204 No Content\n< Upload-Offset: 110\n"
+
+  - id: plain-upload-fails
+    claim: Without --resumable-upload, -T is one plain PUT; the same dropped connection ends it with exit code 56, which curl-mcp reports as a tool error of kind CurlExit, and nothing is resumed.
+    program: resume.cs
+    args: [plain, "{{port}}"]
+    expect:
+      exit: 1
+      stdout-matches: '\Acurl: exitCode 56, failure CurlExit, tool error: yes\nstandardError: curl: \(56\) Recv failure: [^\n]+\n\Z'
+
+  - id: transfer-does-not-resume
+    claim: curl-mcp's transfer tool has no field for a resumable upload; a PUT of the same body through it breaks the same way, a tool error of kind CurlExit carrying exit code 56.
+    program: resume.cs
+    args: [transfer, "{{port}}"]
+    expect:
+      exit: 1
+      stdout: "transfer PUT: failure CurlExit, exitCode 56, tool error: yes\n"
+
+  - id: gives-up-with-56
+    claim: A server that drops every PATCH gets four of them, the first and three resumptions, and curl then gives up with the broken connection's own exit code, 56.
+    program: resume.cs
+    args: [gives-up, "{{port}}"]
+    expect:
+      exit: 1
+      stdout-matches: '\Acurl: exitCode 56, failure CurlExit, tool error: yes\nstandardError: curl: \(56\) Recv failure: [^\n]+\nPATCH requests sent: 4\n\Z'
+
+  - id: no-location
+    claim: A creation answered 201 with no Location made no upload resource, so curl sends no bytes and exits 22, a tool error of kind CurlExit.
+    program: resume.cs
+    args: [no-location, "{{port}}"]
+    expect:
+      exit: 1
+      stdout: "curl: exitCode 22, failure CurlExit, tool error: yes\nstandardError: curl: (22) The server did not create an upload resource: its creation response had no Location, so no upload bytes were sent.\n> OPTIONS /no-location/report.txt HTTP/1.1\n< HTTP/1.1 204 No Content\n> PUT /no-location/report.txt HTTP/1.1\n> Upload-Draft-Interop-Version: 6\n> Upload-Complete: ?0\n> Upload-Length: 110\n< HTTP/1.1 201 Created\n"
+
+  - id: surl-speaks-neither
+    claim: A surl-mcp server started with --allow-uploads and --allow-anonymous answers the OPTIONS request 405 and the draft's creation PUT 201 with no Location, so curl exits 22, and read_file shows surl has stored an empty report.txt.
+    program: resume.cs
+    args: [surl, "{{port}}"]
+    expect:
+      exit: 1
+      stdout: "curl: exitCode 22, failure CurlExit, tool error: yes\nstandardError: curl: (22) The server did not create an upload resource: its creation response had no Location, so no upload bytes were sent.\n> OPTIONS /report.txt HTTP/1.1\n< HTTP/1.1 405 Method Not Allowed\n> PUT /report.txt HTTP/1.1\n> Upload-Draft-Interop-Version: 6\n> Upload-Complete: ?0\n> Upload-Length: 110\n< HTTP/1.1 201 Created\nread_file /report.txt: 0 bytes\n"

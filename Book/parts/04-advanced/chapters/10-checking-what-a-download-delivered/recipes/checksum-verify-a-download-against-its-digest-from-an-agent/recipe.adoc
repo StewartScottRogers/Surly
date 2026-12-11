@@ -1,0 +1,47 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[checksum-verify-a-download-against-its-digest-from-an-agent]]
+=== Verifying a Download against Its SHA-256 from an Agent
+
+==== Problem
+
+Your artificial intelligence (AI) agent downloads releases with published SHA-256 (Secure Hash Algorithm, 256-bit) digests through `curl-mcp`, and it must refuse any whose digest does not match, without ever replacing a good copy with a bad one.
+
+==== Solution
+
+Write the agent{apos}s side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK): it serves the release with `start_server`, downloads it with the `curl` tool and `--checksum` into a `.part` file, and moves the file into place only when `curl` exits 0:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+The program starts `surl-mcp` and `curl-mcp` by name with `StdioClientTransport`, each confined to the folder it runs in by `SURL_MCP_ROOT` and `CURL_MCP_ROOT`; `mcp.json` beside the recipe is the same configuration for an agent{apos}s own client. The argument after `--` picks the scenario.
+
+`start_server` serves `tool-2.4.1.bin` from memory through `files`, and `put_file` changes it in the running server, which is how the later scenarios stand in for a mirror that started serving something other than the release (<<surl-readme>>).
+
+The `curl` tool runs `curl` in process with the arguments given in `args`, so it takes the same options as the console twin. It answers in JavaScript Object Notation (JSON) text: `exitCode`, `standardOutput` and `standardError`, each with its `content`, and `failure`. Every file `-o` writes must lie inside `CURL_MCP_ROOT`.
+
+`--checksum sha256:<digest>` makes `curl` hash the body as it arrives and compare it with the digest when the transfer ends. The algorithms are the Secure Hash Algorithms of the Secure Hash Standard, `sha1` to `sha512-256` (<<fips180-4>>). A digest given without its algorithm is a usage error, `exitCode` 2, and the message names them all.
+
+When the digests differ the tool answers `exitCode` 61, flagged as a tool error with a `failure` of kind `CurlExit`, and `standardError` holds the line naming the expected and the received digest. That line is what the agent logs; the exit code is what it decides on.
+
+`--checksum` decides only the exit code. `curl` writes the bytes as they arrive, before the last of them can be hashed (<<curl-adr-1096>>). Without `-o` they come back in `standardOutput` of the same answer that reports 61, so an agent that reads the body before the exit code has already used the bad file.
+
+`--remove-on-error` deletes the output file when the transfer fails. It deletes whatever `-o` named, even a good copy saved there earlier, as the console twin's case `good-copy-overwritten` shows (<<checksum-verify-a-download-against-its-digest>>), so the agent downloads to `tool-2.4.1.bin.part` and moves it over `tool-2.4.1.bin` only after exit 0. A refused download then leaves the good copy as it was and no `.part` behind.
+
+`-f` makes a `404` fail first, `exitCode` 22, before any digest is taken; without it the error page would be hashed and refused as a mismatch, which is true but misleading (the console twin's case `missing-file-without-f`).
+
+`-s` hides the progress meter and `-S` keeps the error line (<<curl-manual>>). The program returns the exit code the tool reported, so a caller sees 0, 2, 22 or 61 as it would from the console.
+
+A digest only helps if it comes from somewhere the attacker cannot also change, such as the release page over Hypertext Transfer Protocol Secure (HTTPS). When the agent must hash the bytes itself, for a digest `--checksum` does not take or a body it already holds, <<http-verify-a-download-checksum-from-an-agent>> does that with the `transfer` tool.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<checksum-verify-a-download-against-its-digest>> for the same check on the console.
+* <<checksum-verify-a-download-against-its-digest-in-csharp>> for the same check from a C# test.
+* <<http-verify-a-download-checksum-from-an-agent>> for the digest taken by the agent itself.
+* <<fips180-4>>, <<curl-adr-1096>>, <<surl-readme>>, <<curl-manual>>.

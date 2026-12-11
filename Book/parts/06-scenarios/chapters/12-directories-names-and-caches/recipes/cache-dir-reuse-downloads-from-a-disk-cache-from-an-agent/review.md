@@ -1,0 +1,12 @@
+<!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
+# Review: cache-dir-reuse-downloads-from-a-disk-cache-from-an-agent
+
+Verdict: accept with fixes
+
+Checked against `Book/REVIEW.md` items 1 to 14, reading `recipe.yml`, `recipe.adoc`, `cache-fetch.cs` and `verified.yml` (all seven cases pass on Windows, surl-mcp 0.1.18, curl-mcp 0.4.0.0, 2026-12-11); verify was not re-run, since no case or program changed. `lint.py` reports nothing for this recipe except the link to the C# twin, which is planned (task 0451, parked) and shows on the site as to come.
+
+1. Item 14, fixed. Six Discussion paragraphs ran from 61 to 93 words (the `start_server`, `curl` tool, first fetch, `no-cache`, freshness-trap and closing paragraphs). Each was split at an idea boundary with no change of wording; every paragraph is now 52 words or fewer.
+2. Item 9, fixed. "URLs" was not spelled out; the `start_server` paragraph now says "listen Uniform Resource Locators (URLs)".
+3. Items 1 and 2, fixed. The Problem said the reader wanted files "checked with the server instead of downloading them again", but the Solution answers from the cache without asking the server; checking is the `no-cache` variant. The Problem now reads "keep them in a disk cache, reuse them while they are fresh, and check them with the server instead of downloading them again", which matches the title and both the `solution` and `revalidate` cases.
+4. Items 4 and 5, no change. Three claims rest on citations or on the console twin rather than on a case here: that `surl` sends no `Cache-Control` field and that its `404` carries no `Last-Modified` (both pointed to `cache-dir-reuse-downloads-from-a-disk-cache`), and the one-tenth heuristic and "only a plain `GET` of a whole file" (cited to `curl-adr-1020` and `curl-adr-1069`). That is acceptable under item 5. "`curl` stores it over the old entry" has no direct check, but the last `plain` line of the `changed` case (new body, one connection) is consistent with it.
+5. Items 3, 6, 7, 8, 10, 11, 12 and 13 pass. Every option listed in `curl-options` is explained where it is used (`-S` for the refusal message, `-v` for the conditional request, `-I` for `HEAD`). The refusal (exit 2, a tool error) is explained with its cause and citation. The recipe stands alone, the voice is dry, and the closing paragraph names `http-skip-unchanged-files-with-etags-from-an-agent` for the reader who keeps their own copies. No case was added or changed.

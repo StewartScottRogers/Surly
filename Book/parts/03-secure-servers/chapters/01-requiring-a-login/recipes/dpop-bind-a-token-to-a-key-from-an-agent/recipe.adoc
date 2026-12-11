@@ -1,0 +1,64 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[dpop-bind-a-token-to-a-key-from-an-agent]]
+=== Binding an Access Token to a Key with DPoP from an Agent
+
+==== Problem
+
+Your artificial intelligence (AI) agent is given a private key and an access token bound to it by Demonstrating Proof of Possession (DPoP), and must call an application programming interface (API) that takes nothing else, answering the server's nonce challenge, through `curl-mcp`.
+
+==== Solution
+
+Write the agent's side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK): it starts the API's `surl` server through `surl-mcp`, then calls `curl-mcp`{apos}s `curl` tool with `--dpop` naming the key and `--oauth2-bearer` the token:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+A Bearer token is good for whoever holds it (<<rfc6750>>). DPoP binds the token to a key pair, so each request must also carry a proof signed with the private key, and a copied token alone is refused (<<rfc9449>>).
+
+The agent is given `dpop.pem`, a Privacy-Enhanced Mail (PEM) file holding a key on the P-256 curve, which the second `openssl` line makes. Both hosts are confined to one folder, which `SURL_MCP_ROOT` and `CURL_MCP_ROOT` name, so the key, the certificate and every file `curl` reads lie inside it.
+
+The `curl` tool runs `curl` with the arguments given and answers `exitCode`, `standardOutput` and `standardError`; a nonzero exit code is a tool error.
+
+`--dpop dpop.pem` makes `curl` sign a proof for every request with ES256, the Elliptic Curve Digital Signature Algorithm on that curve with the Secure Hash Algorithm SHA-256 (<<curl-adr-1145>>). `--oauth2-bearer` is the token, which then goes as `Authorization: DPoP` rather than `Bearer`.
+
+The front wants a nonce of its own in every proof. The first request has none, so it is answered `401 Unauthorized` with `WWW-Authenticate: DPoP error="use_dpop_nonce"` and a `DPoP-Nonce` field. `curl` sends the request once more with that nonce in a new proof, inside the same tool call, and `standardOutput` holds only the body of the 200.
+
+With `-v` the tool's `standardError` shows both tries: the token as `Authorization: DPoP`, a `DPoP` field holding the proof, the 401 with its nonce, then the 200. That puts the token and its proofs in the agent's log; keep the log as secret as the token.
+
+The proof is a JavaScript Object Notation (JSON) Web Token (JWT) of type `dpop+jwt`. It carries the public half of the key and never the private member, and names the method, the Uniform Resource Locator (URL) without its query, the token's hash and the front's nonce.
+
+`curl` keeps the front's nonce for the rest of one tool call, so two URLs in one call are challenged once.
+
+Without `--dpop` the same token goes as `Bearer`, and the front refuses it, 401; `-f` makes that exit code `22`, a tool error. A good proof does not make a wrong token good: the front lets the request through and `surl` refuses the token, 401 again.
+
+A key file that is not there stops `curl` before anything is sent, exit code `26`. A key named outside the folder, `../dpop.pem`, does not reach `curl` at all: `curl-mcp` refuses the call first, with no exit code and a `failure` of kind `PathRefused` naming `--dpop`.
+
+The `transfer` tool makes one request from fields rather than a command line. It has no field for a DPoP key or a token, so its request carries neither, and the front's `401` with `error="invalid_token"` comes back as an answer, not a tool error. `caFile` is its `--cacert`. For DPoP, use the `curl` tool.
+
+`surl` has no DPoP resource server, and `surl-mcp` none either: a token sent to the `surl` server as `Authorization: DPoP` is refused, 401. So the API's front is `dpop-gate.py`, the console recipe's stand-in in Python's standard library alone.
+
+The front checks each proof's type, its signature against the key in its header, its method and URL, the token's hash, the time, that its identifier is new and that its nonce is current.
+
+A request it takes goes on to the `surl` server with the token as `Bearer`. Its `/gate/log` and `/gate/proof` addresses show what it decided and what the last proof held. Nothing here claims how a real DPoP server behaves.
+
+`start_server` starts that `surl` server. It takes `surl`{apos}s own options in `arguments`: `--cert server.pem` and `--key server.key` from the first `openssl` line serve Hypertext Transfer Protocol Secure (HTTPS).
+
+`--user :t0ken-bound-to-a-key`, an account with an empty name, makes its password the one Bearer token `surl` accepts (<<surl-readme>>). `files` puts `hello.txt` in memory. The agent writes the address it answers into `upstream.txt`, which the front reads.
+
+`get_events` with `kinds` set to `login_judged` answers one event per login. Here each is `Bearer`, the right token accepted and the wrong one refused: `surl` decides the token, the front only the proof.
+
+Everything travels over Transport Layer Security (TLS), which hides the token on its way (<<rfc8446>>); `--cacert server.pem` makes `curl` trust the certificate. `-s` hides the progress meter, `-S` puts error messages back, and `-o` sends the body to a file inside the folder where only the headers matter.
+
+Use this recipe when the agent already holds a DPoP-bound token. Getting one is a separate step, from an OAuth 2.0 authorization server; see <<oauth2-get-a-token-and-call-an-api>>. When the API takes plain Bearer tokens, <<http-accept-a-bearer-token>> is simpler.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<dpop-bind-a-token-to-a-key>> for the same call on the console.
+* <<dpop-bind-a-token-to-a-key-in-csharp>> for the same call from a C# test.
+* <<rfc9449>>, <<rfc6750>>, <<rfc8446>>, <<curl-adr-1145>>, <<surl-readme>>, <<curl-readme>>.

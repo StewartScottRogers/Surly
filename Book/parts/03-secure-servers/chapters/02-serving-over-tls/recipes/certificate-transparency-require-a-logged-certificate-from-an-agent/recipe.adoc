@@ -1,0 +1,65 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[certificate-transparency-require-a-logged-certificate-from-an-agent]]
+=== Requiring a Certificate Logged in Certificate Transparency from an Agent
+
+==== Problem
+
+You want your artificial intelligence (AI) agent to fetch through `curl-mcp` only from servers whose certificates carry a valid Signed Certificate Timestamp (SCT), the signed promise of a Certificate Transparency log to publish them, refusing every other server.
+
+==== Solution
+
+The program is the agent{apos}s side: it starts `surl-mcp` and `curl-mcp`, has `start_server` serve a certificate chain whose leaf a log of your own signed, and fetches with `curl-mcp`{apos}s `curl` tool and `--require-sct`. The `openssl` and `python3` lines make the certificates, the log and its list:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+Certificate Transparency (CT) is a set of public, append-only logs of the certificates authorities issue. A log that takes a certificate hands back an SCT: its promise, signed with its key, to publish the certificate. The authority puts the SCT inside the certificate it issues (<<rfc6962>>, <<rfc9162>>).
+
+The program talks Model Context Protocol (MCP) to both hosts (<<mcp-spec>>). `StdioClientTransport` starts each by name from `PATH`, and `SURL_MCP_ROOT` and `CURL_MCP_ROOT` confine both to the folder the program runs in, where the chains, the keys and the log lists are. The argument after `--` picks the scenario.
+
+`start_server` starts a server that behaves as `surl` with the same options. `listen_urls` is `https://127.0.0.1:0`, port 0 for a free one, and `bound_urls` in the structured answer holds the real address.
+
+`arguments` takes the certificate options in `surl`{apos}s own words: `--cert` names the chain file, leaf first, and `--key` the leaf{apos}s private key (<<surl-readme>>). `files` puts `hello.txt` in the server in memory.
+
+`surl-mcp` has no Certificate Transparency of its own and needs none. It serves `logged.pem`, the leaf with its SCT and the intermediate after it, as it would serve any chain. The second server serves `unlogged.pem`, the same leaf without the SCT.
+
+`curl-mcp`{apos}s `curl` tool runs `curl` in process with the arguments the agent gives, exactly as the command line would. Its answer is text holding JavaScript Object Notation (JSON): `exitCode`, `standardOutput` and `standardError`. A nonzero exit is a tool error, which the program prints beside the exit code.
+
+`--require-sct log-list.json` makes `curl` refuse a certificate unless it carries at least one valid SCT. Valid means the SCT{apos}s log is in the list, its time is not in the future, and the log{apos}s key in the list verifies its signature (<<curl-adr-1129>>). The `curl` tool takes the option as the console does.
+
+The log list is a file the tool reads, so it must lie inside `CURL_MCP_ROOT` like any other file `curl` reads. It is in the version 3 JSON format browser makers publish for the real logs, and `curl` reads each log{apos}s public key from it (<<curl-adr-1129>>).
+
+The check runs after `curl` has accepted the chain the usual way. `--cacert root.pem` trusts the root alone, so `curl` needs the intermediate the server sent, and the log signed a hash of that issuer{apos}s key along with the certificate (<<curl-adr-1129>>, <<rfc5280>>).
+
+No public log will log a certificate made for a test, so the recipe runs a log of your own. `ct-log.py` uses Python{apos}s standard library, with `openssl` doing every signature.
+
+`list` writes a log list for the key in `log.key`; `embed` has that key sign the leaf, puts the SCT into the leaf, and has the intermediate sign it again (<<rfc6962>>, section 3.2).
+
+Against the server without an SCT, the same call is refused: exit code 60, a tool error, and nothing of the file in `standardOutput`. The first line of `standardError` says the certificate carries no valid SCT from a known log. An agent should read that line, not retry: the server{apos}s certificate will not change.
+
+Without `--require-sct` the same call fetches the file from that server, so the refusal is the CT check{apos}s, not the certificate{apos}s.
+
+An SCT from a log the list does not name counts for nothing. Given `other-log-list.json`, `curl` refuses the logged certificate too. The list is the whole of the agent{apos}s trust: put in it only the logs you would accept.
+
+`-k` turns off `curl`{apos}s own certificate check, not this one: with `-k`, the certificate without an SCT is still refused.
+
+`--require-sct` fails closed. A list it cannot read, or a file that is not a list, refuses the connection with exit code 60, and the message names the file. A missing list never lets a chain through.
+
+`--ssl-no-revoke` is in every call that checks the chain, for Windows, whose Transport Layer Security (TLS) library wants a revocation check once there is a chain, and test certificates carry no revocation address. The call with `-k` checks no chain and leaves it out. `-s` hides the progress meter and `-S` still shows the error (<<curl-readme>>).
+
+`curl` looks only for SCTs embedded in the certificate, not those sent in a TLS extension or a stapled certificate status answer (<<curl-adr-1129>>).
+
+This is the wrong recipe for a private server whose certificate comes from your own authority: no public log has it. Use <<https-serve-a-certificate-chain-from-an-agent>> and `--cacert` there.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<certificate-transparency-require-a-logged-certificate>> for the same task on the console.
+* <<https-serve-a-certificate-chain-from-an-agent>> for the chain this check reads the issuer from.
+* <<dane-check-a-certificate-against-tlsa-records-from-an-agent>> for the other extra certificate check, from the Domain Name System.
+* <<rfc6962>>, <<rfc9162>>, <<curl-adr-1129>>, <<rfc5280>>, <<surl-readme>>, <<curl-readme>>, <<mcp-spec>>.

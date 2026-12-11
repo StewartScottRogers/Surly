@@ -1,0 +1,65 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[plugin-protocol-teach-curl-a-new-scheme-from-an-agent]]
+=== Teaching curl a New URL Scheme with a Helper Program from an Agent
+
+==== Problem
+
+Your tools use an in-house uniform resource locator (URL) scheme, a helper program of your own already serves it, and you want an artificial intelligence (AI) agent to fetch and upload with that scheme through `curl-mcp`.
+
+==== Solution
+
+Write the agent's side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK): it starts `surl-mcp`, whose `start_server` plays the vault behind the scheme, and starts `curl-mcp` with the helper's folder first on its `PATH`; the `curl` tool then hands `vault://` URLs to `curl-proto-vault`:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+The program is the agent{apos}s MCP client: `StdioClientTransport` starts `surl-mcp` and `curl-mcp` by name from `PATH`, and `SURL_MCP_ROOT` and `CURL_MCP_ROOT` confine both to the folder it runs in. The argument after `--` picks the scenario; with none, the program runs the Solution.
+
+The helper and the vault are the ones in the console recipe. `curl-proto-vault` is a sh script that turns `vault://<host>:<port>/<path>` into the store{apos}s `http://` URL and fetches or stores it with `curl`. On Windows a file with no extension is not a program, so `curl-proto-vault.cmd` beside it runs the script; elsewhere the program marks the script executable.
+
+`curl` has no option for this. It runs inside `curl-mcp`, and at start-up it looks for `curl-proto-*` programs in the folders of its own `PATH`, which is the `PATH` the host was started with, not the agent{apos}s (<<curl-adr-1142>>).
+
+So the program gives `curl-mcp` an environment of its own, with `helpers/` first on `PATH`, the way a reader would in the `env` of an MCP client{apos}s configuration. The agent{apos}s own `PATH` is left alone. Started without that folder, `curl-mcp` knows no `vault` scheme: `exitCode` is 1 and `standardError` says `Protocol "vault" not supported`.
+
+`start_server` starts the vault: a Hypertext Transfer Protocol (HTTP) server on port 0 holding `reports/q3.txt` in memory. Its `arguments` are `surl` options in `surl`{apos}s own words: `--allow-uploads` lets the helper store files with a `PUT`, and `--allow-anonymous` asks for no login, which is fine on the loopback address and nowhere else (<<surl-readme>>).
+
+The structured answer has the `server_id` and `bound_urls`. The program keeps the host and port and swaps `http://` for `vault://`.
+
+The `curl` tool runs a command line in-process, as `curl` would at a console, and answers in JavaScript Object Notation (JSON) with `exitCode`, `standardOutput`, `standardError` and `failure`. A nonzero exit is a tool error. `-s` keeps the progress meter out of `standardError`, and `-S` keeps the one-line errors in it.
+
+`curl` and the helper talk as Git{apos}s remote helpers do (<<gitremote-helpers>>). `curl` starts the helper with the URL as its one argument, asks for its `capabilities`, and for a fetch writes `get` and the URL. The helper answers `ok`, and everything after that line is the body, which comes back as `standardOutput`.
+
+The `transfer` tool reaches the same helper. Its answer has `statusCode` 0 and no `headers`, because a helper{apos}s reply has neither: there is only the body, in `body`.
+
+An upload writes `put` and the URL, then the upload itself. `-T -` uploads standard input, which the `curl` tool takes as its `stdin` argument, so the agent hands over text without writing a file first. `-d` sends its data as given, with no line ending added.
+
+The helper{apos}s line after `ok`, `stored reports/note.txt`, is what `curl` prints. To check the upload landed, the program asks `surl-mcp`{apos}s `read_file` for the path; its `text` holds what the vault now has, and the program prints it as JSON writes it, quotes and all, so the line ending, or the lack of one, can be seen.
+
+A helper that cannot do what was asked answers `error` and a message. `curl` fails the transfer with exit 56, a tool error, and `standardError` carries the message after the helper{apos}s file name. On Windows that name ends in `.cmd`; the program drops the extension so every platform prints the same line.
+
+The helper decides the wording. It calls `curl -sf` against the store, so the store{apos}s `404 Not Found` becomes a failing exit code the script tests, and it answers `the vault has no reports/q4.txt`.
+
+`CURL_EXTENSIONS=0` in `curl-mcp`{apos}s environment turns the extended protocols off, and with them the search for helpers. The `transfer` tool then refuses `vault://` even with the helper on `PATH`: `failure` kind `CurlExit`, exit code 1, `Protocol "vault" not supported`.
+
+The helper is handed the URL and nothing else, so two options it cannot hand over are refused rather than dropped quietly (<<curl-adr-1552>>). `-u` credentials are refused with exit 4 before the helper starts; the message says to put them in the URL if the helper reads them there.
+
+A proxy given with `-x` is refused with exit 97, because the helper would connect directly all the same. `--noproxy` with `*` says you mean that, and the helper runs.
+
+On Windows a `.cmd` helper runs through `cmd.exe`, which reads its own command line, and a URL holding `&`, `|`, `<`, `>`, `^`, `"` or `%` could run the rest as another command.
+
+`curl` refuses such a URL with exit 7 before the helper starts (<<curl-adr-1248>>); a query string such as `?year=2026&quarter=3` is enough. A helper that must take such URLs on Windows has to be an `.exe`.
+
+This is the wrong recipe when the agent needs more of `curl` than the URL: headers, credentials and a proxy cannot reach the helper. When the scheme is yours to serve rather than to fetch, serve it from your own code inside `surl` instead (<<surl-serve-your-own-protocol-in-process>>).
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<plugin-protocol-teach-curl-a-new-scheme>> for the same helper and vault on the console.
+* <<plugin-protocol-teach-curl-a-new-scheme-in-csharp>> for the same helper used from C# through `Curl.Api`.
+* <<surl-serve-your-own-protocol-in-process>> for a protocol served by your own code inside `surl`.
+* <<curl-adr-1142>>, <<curl-adr-1248>>, <<curl-adr-1552>>, <<gitremote-helpers>>, <<surl-readme>>.

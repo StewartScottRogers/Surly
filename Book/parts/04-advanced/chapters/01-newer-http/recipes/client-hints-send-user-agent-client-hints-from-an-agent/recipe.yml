@@ -1,0 +1,90 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008).
+# Each case runs send-hints.cs, a C# program on the official MCP SDK that starts both hosts
+# from PATH; its argument picks the scenario. The server listens on port 0, so each pattern
+# allows any port in the Host line.
+# surl-mcp 0.1.18 has no server that answers by the client hints (row in the Surl request,
+# Documentation/Bug-Reports/2026-12-10T2320-Surl-bug-report.md), so this recipe shows the hints
+# arriving in get_exchanges and leaves the server's choice to the reader's own server.
+schema: 2
+key: client-hints-send-user-agent-client-hints-from-an-agent
+title: Sending User-Agent Client Hints from an Agent
+protocols: [client-hints]
+tier: advanced
+surface: mcp
+mcp-tools: [start_server, curl, transfer, get_exchanges]
+exit-codes: [0]
+references: [rfc8942, ua-client-hints, rfc9110, surl-readme, curl-readme]
+
+fixtures: {}
+
+# The certificate names shop.example, the name the https case reaches surl by with --resolve.
+# It is made here, never committed; both hosts read it from the folder.
+setup:
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=shop.example" -addext "subjectAltName=DNS:shop.example"
+
+cases:
+  - id: solution
+    role: solution
+    claim: Through the curl tool, --client-hints fetches the file as usual, exit code 0, and the request carries three hints after curl's own headers, Sec-CH-UA naming curl and its major version beside a made-up brand, Sec-CH-UA-Mobile ?0, and Sec-CH-UA-Platform naming the operating system, as get_exchanges shows.
+    program: send-hints.cs
+    args: [hints]
+    expect:
+      exit: 0
+      stdout-matches: '^exitCode: 0\nbody: hello from surl\n> GET /hello\.txt HTTP/1\.1\n> Host: 127\.0\.0\.1:\d+\n> User-Agent: curl/[^\n]+\n> Accept: \*/\*\n> Sec-CH-UA: "curl";v="\d+", "Not_A Brand";v="99"\n> Sec-CH-UA-Mobile: \?0\n> Sec-CH-UA-Platform: "[^"\n]+"\n$'
+
+  - id: none-by-default
+    claim: Without --client-hints, the curl tool sends none of the three, and surl serves the same file.
+    program: send-hints.cs
+    args: ["off"]
+    expect:
+      exit: 0
+      stdout-matches: '^exitCode: 0\nbody: hello from surl\n> GET /hello\.txt HTTP/1\.1\n> Host: [^\n]+\n> User-Agent: curl/[^\n]+\n> Accept: \*/\*\n$'
+
+  - id: no-client-hints
+    claim: --no-client-hints after --client-hints turns them off again; the last one given wins.
+    program: send-hints.cs
+    args: [last]
+    expect:
+      exit: 0
+      stdout-matches: '^exitCode: 0\nbody: hello from surl\n> GET /hello\.txt HTTP/1\.1\n> Host: [^\n]+\n> User-Agent: curl/[^\n]+\n> Accept: \*/\*\n$'
+
+  - id: not-over-plain-http-to-a-name
+    claim: To a host name that is not loopback over plain http, curl sends no hints, even when --resolve points that name at 127.0.0.1.
+    program: send-hints.cs
+    args: [named]
+    expect:
+      exit: 0
+      stdout-matches: '^exitCode: 0\nbody: hello from surl\n> GET /hello\.txt HTTP/1\.1\n> Host: shop\.example:\d+\n> User-Agent: curl/[^\n]+\n> Accept: \*/\*\n$'
+
+  - id: over-https-to-a-name
+    claim: Over https the same name gets all three hints; --http1.1 keeps the request in a form get_exchanges shows as text.
+    program: send-hints.cs
+    args: [https]
+    expect:
+      exit: 0
+      stdout-matches: '^exitCode: 0\nbody: hello from surl\n> GET /hello\.txt HTTP/1\.1\n> Host: shop\.example:\d+\n> User-Agent: curl/[^\n]+\n> Accept: \*/\*\n> Sec-CH-UA: "curl";v="\d+", "Not_A Brand";v="99"\n> Sec-CH-UA-Mobile: \?0\n> Sec-CH-UA-Platform: "[^"\n]+"\n$'
+
+  - id: user-agent-leaves-the-brand
+    claim: -A changes the User-Agent header but not Sec-CH-UA, which still names curl.
+    program: send-hints.cs
+    args: [agent]
+    expect:
+      exit: 0
+      stdout-matches: '\n> User-Agent: billing/2\.1\n> Accept: \*/\*\n> Sec-CH-UA: "curl";v="\d+", "Not_A Brand";v="99"\n'
+
+  - id: header-replaces-or-drops-a-hint
+    claim: -H with a hint's name replaces that hint, and the name with a colon and no value drops it, so the request carries the platform given, Sec-CH-UA still, and no Sec-CH-UA-Mobile.
+    program: send-hints.cs
+    args: [override]
+    expect:
+      exit: 0
+      stdout-matches: '^(?=[\s\S]*\n> Sec-CH-UA: "curl";v="\d+", "Not_A Brand";v="99"\n)exitCode: 0\nbody: hello from surl\n(?:> (?!Sec-CH-UA-(?:Mobile|Platform))[^\n]*\n)*> Sec-CH-UA-Platform: "Linux"\n(?:> (?!Sec-CH-UA-(?:Mobile|Platform))[^\n]*\n)*$'
+
+  - id: browser-hints-by-hand
+    claim: transfer has no field for client hints, but its headers field sends a browser's three as given, here a mobile Chromium on Android, with no User-Agent.
+    program: send-hints.cs
+    args: [by-hand]
+    expect:
+      exit: 0
+      stdout-matches: '^statusCode: 200\n> GET /hello\.txt HTTP/1\.1\n> Host: [^\n]+\n> Accept: \*/\*\n> Sec-CH-UA: "Chromium";v="142", "Not_A Brand";v="99"\n> Sec-CH-UA-Mobile: \?1\n> Sec-CH-UA-Platform: "Android"\n$'
