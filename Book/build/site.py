@@ -18,6 +18,7 @@ import yaml
 from recipes import BOOK, recipes
 from machine import status_sentence
 from highlight import colour
+from verified import rows as verification_rows
 
 SITE, DIST, OUT = BOOK / "site", BOOK / "dist", BOOK / "out" / "site"
 # Past this many recipes the whole book stops inlining every recipe and fetches each one when its
@@ -417,9 +418,67 @@ def appendix_entries():
          "a test wants a stand-in, how open their standard is and how little work they are: the list new "
          "protocols are picked from."),
     ]
-    return [f'<li><a class="part" href="contents.html#{anchor}">Appendix. {html.escape(title)}</a>'
-            f'<div class="meta">{html.escape(meta)}</div><p>{html.escape(about)}</p></li>'
-            for anchor, title, meta, about in entries]
+    items = [f'<li><a class="part" href="contents.html#{anchor}">Appendix. {html.escape(title)}</a>'
+             f'<div class="meta">{html.escape(meta)}</div><p>{html.escape(about)}</p></li>'
+             for anchor, title, meta, about in entries]
+    all_rows, _ = verification_rows()
+    open_rows = [r for r in all_rows if r["reasons"]]
+    items.append('<li><a class="part" href="verification.html">Verification: what is not verified yet</a>'
+                 f'<div class="meta">{len(all_rows) - len(open_rows)} of {len(all_rows)} recipes verified on Linux, '
+                 f'macOS and Windows</div><p>Every recipe not yet proved against the current Surl and Curl on all '
+                 'three platforms, with the reason: broken or not run on a platform, not accepted yet, or not '
+                 'written yet. Filter it by part, protocol, surface or reason.</p></li>')
+    return items
+
+
+def write_verification_page(values, index):
+    """verification.html: every recipe not fully verified, and why (ADR-0028). The same list as
+    build/verified.py, from generated/verification.json (written by verify_results.py) and plan.yml."""
+    all_rows, record = verification_rows()
+    built = {r["key"] for r in index}
+    open_rows = [r for r in all_rows if r["reasons"]]
+    counts = {}
+    for r in open_rows:
+        for x in r["reasons"]:
+            counts[x] = counts.get(x, 0) + 1
+    if record and record.get("run"):
+        source = (f'From CI verify run <a href="{html.escape(record["url"])}">{record["run"]}</a> of {record["date"]}, '
+                  'the newest made with the builds the book is pinned to.')
+    else:
+        source = "No CI verify run was made with the builds the book is pinned to yet, so no written recipe counts as verified."
+    reasons = {
+        "not-written": "planned, not written yet", "not-accepted": "written, not accepted by the author yet",
+        "no-run": "no CI run with the current pins yet", "changed": "changed since the CI run",
+        "new": "newer than the CI run", "broken-here": "broken on the author's machine",
+    }
+    def meaning(x):
+        if x in reasons:
+            return reasons[x]
+        state, _, os_name = x.partition("-")
+        if state == "not":
+            return "not run on " + x.removeprefix("not-run-")
+        return {"broken": "a case failed on ", "flaky": "passed only on a retry on "}[state] + os_name
+    body = [f'<p>{len(all_rows) - len(open_rows)} of {len(all_rows)} recipes are verified: every case passed on '
+            f'Linux, macOS and Windows. The {len(open_rows)} below are not, each with its reasons. {source}</p>',
+            '<p>The same list, with filters, on the command line: <code>python3 build/verified.py --help</code>.</p>',
+            '<input class="vfilter" type="search" placeholder="Filter: a key, protocol, surface or reason" '
+            'oninput="var q=this.value.toLowerCase();document.querySelectorAll(\'#vtable tbody tr\').forEach('
+            'function(tr){tr.hidden=q&&tr.textContent.toLowerCase().indexOf(q)<0})">',
+            '<ul>' + "".join(f'<li><code>{html.escape(k)}</code> {n}: {html.escape(meaning(k))}</li>'
+                             for k, n in sorted(counts.items())) + '</ul>',
+            '<table class="audience" id="vtable"><thead><tr><th>Recipe</th><th>Surface</th><th>Protocols</th>'
+            '<th>Reasons</th></tr></thead><tbody>']
+    for r in open_rows:
+        title = html.escape(r["title"])
+        name = f'<a href="recipes/{r["key"]}.html">{title}</a>' if r["key"] in built else f'<em>{title}</em>'
+        body.append(f'<tr><td>{name}<br><code>{html.escape(r["key"])}</code></td><td>{r["surface"]}</td>'
+                    f'<td>{html.escape(", ".join(r["protocols"]))}</td>'
+                    f'<td>{html.escape(" ".join(r["reasons"]))}</td></tr>')
+    body.append("</tbody></table>")
+    (OUT / "verification.html").write_text(
+        page(values, "Verification", "Every recipe in the book not yet verified on all three platforms, and why.",
+             "<h1>Verification</h1>" + "\n".join(body), path="verification.html"),
+        encoding="utf-8")
 
 
 def check_links(out):
@@ -513,6 +572,7 @@ def main():
     (OUT / "index.html").write_text(cover, encoding="utf-8")
     (OUT / ".nojekyll").write_text("", encoding="utf-8")
     write_book_pages(values, index, titles)
+    write_verification_page(values, index)
     check_links(OUT)
     made_images = render_png_and_pdf()
 

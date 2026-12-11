@@ -14,6 +14,10 @@ a draft until the next verify run.
     python3 build/verify_results.py --into-tree    # write verified.yml into each recipe (CI)
     python3 build/verify_results.py --run 123456   # use this run, if its pins match
 
+Either way it writes generated/verification.json (ADR-0028): the run, and for every recipe what
+each platform gave (verified, flaky or broken, from each shard's verify.log) and whether the
+recipe changed since. build/verified.py and the website's Verification page list from it.
+
 Needs git with the run's commit reachable (it is fetched if missing) and the gh CLI with a
 token that can read Actions. With no matching run it writes nothing and exits 0: the book
 then shows every recipe as a draft, which is true of that build."""
@@ -27,6 +31,8 @@ PIN_FILES = ["Book/build/pins.yml", "Book/build/packages.yml"]
 # Files in a recipe folder that verify does not read: prose and what the build generates.
 NOT_INPUTS = {"recipe.adoc", "review.md", "run.sh", "run.ps1", "mcp.json", "verified.yml"}
 PLATFORMS = ["windows", "linux", "macos"]
+SUMMARY = BOOK / "generated" / "verification.json"
+ARTIFACT_OS = {"ubuntu": "linux", "macos": "macos", "windows": "windows"}
 
 
 def run(*args, check=True):
@@ -87,6 +93,22 @@ def find_run(wanted=None):
     return None
 
 
+def platform_results(tmp):
+    """{key: {platform: verified | flaky | broken}} from each shard's verify.log. verify.py prints
+    "<key>: flaky: ..." and then "<key>: verified" for a recipe that passed only on a retry: keep flaky."""
+    out = {}
+    for log in tmp.glob("verified-*/verify.log"):
+        platform = ARTIFACT_OS.get(log.parent.name.split("-")[1], log.parent.name)
+        for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
+            key, _, rest = line.partition(": ")
+            state = rest.split(":")[0].strip()
+            if state in ("verified", "flaky", "broken") and key and " " not in key:
+                cell = out.setdefault(key, {})
+                if cell.get(platform) != "flaky":
+                    cell[platform] = state
+    return out
+
+
 def merge(records):
     """One record per platform -> one record for the recipe."""
     by_platform = {}
@@ -119,6 +141,8 @@ def main():
     r = find_run(args.run)
     if not r:
         print("verify_results: no completed verify run matches these pins; every recipe stays a draft")
+        SUMMARY.parent.mkdir(exist_ok=True)
+        SUMMARY.write_text(json.dumps({"run": None, "recipes": {}}), encoding="utf-8")
         return
     print(f"verify_results: run {r['databaseId']} ({r['createdAt'][:10]}, {r['conclusion']}) at {r['headSha'][:8]}: {r['url']}")
 
@@ -132,13 +156,18 @@ def main():
         records = {}
         for f in Path(tmp).glob("verified-*/**/verified.yml"):
             records.setdefault(f.parent.name, []).append(yaml.safe_load(f.read_text(encoding="utf-8")))
+        per_platform = platform_results(Path(tmp))
 
     counts = {"verified": 0, "broken": 0, "changed": 0, "new": 0}
+    summary = {"run": r["databaseId"], "url": r["url"], "date": r["createdAt"][:10], "commit": r["headSha"],
+               "recipes": {}}
     for key, folder in sorted(folders.items()):
-        if key not in then or key not in records:
+        state = "new" if key not in then or key not in records else "changed" if then[key] != now.get(key) else "ran"
+        summary["recipes"][key] = {"state": state, "platforms": per_platform.get(key, {})}
+        if state == "new":
             counts["new"] += 1
             continue
-        if then[key] != now.get(key):
+        if state == "changed":
             counts["changed"] += 1
             continue
         rec = merge(records[key])
@@ -148,6 +177,8 @@ def main():
             (folder / "verified.yml").write_text(
                 f"# Merged by build/verify_results.py from verify run {r['databaseId']} of commit {r['headSha'][:12]}.\n"
                 "# Not committed (ADR-0012, ADR-0016).\n" + yaml.safe_dump(rec, sort_keys=False), encoding="utf-8")
+    SUMMARY.parent.mkdir(exist_ok=True)
+    SUMMARY.write_text(json.dumps(summary, indent=1, sort_keys=True), encoding="utf-8")
     print(f"verify_results: {counts['verified']} verified, {counts['broken']} broken, "
           f"{counts['changed']} changed since that run, {counts['new']} new or not run"
           + ("" if args.into_tree else " (nothing written; --into-tree writes them)"))

@@ -32,6 +32,7 @@ Architecture decision records for the Surly monorepo. One file per decision, num
 - [ADR-0025](ADR-0025-a-dir-placeholder-for-file-urls.md) - `{{dir}}` is the case's folder as a `file://` URL path: the real folder, percent-encoded, in verify; `$PWD` in the book and `run.sh`; `$surlyDir` in `run.ps1`.
 - [ADR-0026](ADR-0026-third-party-review-folder-renamed-docker-server-tests.md) - The ThirdPartyReview folder is renamed DockerServerTests, with its placeholder project and every current path that names it; history keeps the old names.
 - [ADR-0027](ADR-0027-two-audiences-compact-markdown-for-agents.md) - Two audiences: `recipes/<key>.md` is compact data for agents, generated from `recipe.yml` (facts, cases, programs; no prose but the Problem); the web page is prose for people, which now says when not to use a recipe, in short paragraphs (`REVIEW.md` items 13 and 14). Amends ADR-0014 item 3.
+- [ADR-0028](ADR-0028-list-every-recipe-not-yet-verified.md) - `build/verified.py` and the website's Verification page list every recipe not fully verified (all cases passing on Linux, macOS and Windows in the newest CI run with the current pins, unchanged since), with its reasons; `verify_results.py` writes the per-platform results, flaky included, to `generated/verification.json`. Extends ADR-0016.
 
 ## Open
 

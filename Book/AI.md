@@ -32,6 +32,8 @@ The book follows the packages a reader can download from nuget.org, not the repo
 
 Run `python3 build/verify.py` with the new binaries on each platform. Every `broken` recipe is a finding: decide whether the program regressed or the book was wrong, write it in the editorial log, and either file it against the program or fix the recipe. To file it, write the judgment in `Factory/Faults.yml` and run `python3 build/verify.py --program-tasks <Curl> <Surl> <key>`, which puts the task on that program's board and records it in `Factory/Program-Tasks.yml` (ADR-0011, ADR-0012). Rebuild so the book shows the new status. Never edit `verified.yml`.
 
+To see what is not verified, run `python3 build/verify_results.py` (it fetches the newest CI verify run made with the current pins) and then `python3 build/verified.py`: every recipe not passing on Linux, macOS and Windows, or not written or accepted yet, with its reasons and filters (`--help`). The website's Verification page shows the same list (ADR-0028).
+
 ## Rules that do not bend
 
 - No file appears unannounced. Every file a recipe's commands use is made in front of the reader: `build.py` writes the lines that create each `fixtures:` file at the head of the Solution block, `run.sh` and `run.ps1` (a file the prose shows in full with `include::` is named, not repeated). Declare every file as a fixture, never commit one beside a recipe by hand.

@@ -179,3 +179,4 @@ nav.bar form.search input { font: 15px/1 var(--sans); padding: 8px 10px; border-
 [hidden] { display: none !important; }
 @media (max-width: 760px) { nav.bar form.search input { width: 140px; } }
 @media print { .foldbar, nav.bar form.search { display: none; } details.fold > summary::before { content: none; } }
+.vfilter { width:100%; max-width:640px; font:16px var(--sans); padding:8px 12px; margin:8px 0 16px; border:1px solid var(--rule); border-radius:6px; }
