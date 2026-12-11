@@ -17,7 +17,7 @@ include::.generated/solution.adoc[]
 
 ==== Discussion
 
-Why it works, what each option does, what can go wrong, what the exit codes mean, and where the server refuses something and why. Every claim here has a case in recipe.yml; the build prints them below.
+Why it works, what each option does, what can go wrong, what the exit codes mean, and where the server refuses something and why. When this recipe is the wrong choice, say so and link the right one. Short paragraphs, one idea each. Every claim here has a case in recipe.yml; the build prints them below.
 
 include::.generated/claims.adoc[]
 

@@ -26,6 +26,13 @@ The standard an AI reviewer applies to a recipe after `lint.py` passes and `veri
 11. Is the one-sentence Problem enough for a machine to decide, from the index alone, whether this is the recipe it wants?
 12. Are the case ids and claims specific enough that a future port (to Rust, say) could implement from them without reading the prose?
 
+## When, and how long
+
+These two came after items 1 to 12 were numbered, and are added at the end so earlier reviews still point to the right item (ADR-0027).
+
+13. Does the recipe say when not to use it? Where a reader with a nearby problem is better served by another recipe, option or protocol, the Problem or the Discussion names it and links it. Leave it out only when there is no such case.
+14. Is every Discussion paragraph short: one idea, about three lines (60 words) at most? Split a longer one.
+
 ## Verdict
 
 `accept` with no findings; `accept` with minor findings the reviewer fixed itself and lists; or `send back` with the numbered findings and, for each, what would satisfy it.

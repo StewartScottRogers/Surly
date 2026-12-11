@@ -17,7 +17,7 @@ include::.generated/solution.adoc[]
 
 ==== Discussion
 
-What each type and call does, what the program would see if the server refused, which `surl` or `curl` option each property is the spelling of, and what can go wrong. Every type in recipe.yml's api-types is explained here in backticks. Every claim here has a case in recipe.yml; the build prints them below.
+What each type and call does, what the program would see if the server refused, which `surl` or `curl` option each property is the spelling of, and what can go wrong. Every type in recipe.yml's api-types is explained here in backticks. When this recipe is the wrong choice, say so and link the right one. Short paragraphs, one idea each. Every claim here has a case in recipe.yml; the build prints them below.
 
 include::.generated/claims.adoc[]
 

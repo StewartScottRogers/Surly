@@ -5,6 +5,8 @@
 
 Accepted, 2026-12-05, at the author's request ("Make Surly reliably discoverable and retrievable by AI agents"). Carries ADR-0004 items 9 and 10 from the repository onto the published website.
 
+Item 3 is amended by ADR-0027: a recipe's Markdown is now compact data generated from `recipe.yml`, not the page's prose.
+
 ## Context
 
 ADR-0004 says an AI reads the machine index and then one recipe, never the book, and that `llms.txt` maps what exists. Both were in the repository only. The website (`https://stewartscottrogers.github.io/Surly/`) published neither, and an external retrieval test showed the gap: a fetch tool given only the root address found the landing page and its links, but the deeper pages did not come back usable.

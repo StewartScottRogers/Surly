@@ -8,9 +8,10 @@ site.py calls write_machine_files() after the HTML pages. It writes, under out/s
                                    how to use it, and one line per chapter and per protocol
   chapters/<part>/<chapter>.md     one chapter's recipes: title, Problem, surface, protocols, status
   protocols/<scheme>.md            one protocol's recipes, with its standard
-  recipes/<key>.md                 one recipe as Markdown: its metadata, then Problem, Solution,
-                                   Discussion, the checked claims (claim, command, result) and the
-                                   references it cites
+  recipes/<key>.md                 one recipe, compact, for an agent to read (ADR-0027): key: value facts,
+                                   then fixtures, servers, every case (command -> expected result, claim,
+                                   verify result), the C# programs, related recipes and references; no
+                                   prose: the Discussion is on the HTML page, for people
   index.json                       the machine index, every recipe, with absolute addresses
   sitemap.xml                      every page, for crawlers (sitemaps.org)
 and, through agent.py, recipes/<key>.json, index.jsonl, schema/recipe.schema.json and robots.txt.
@@ -18,18 +19,17 @@ Every link in them is an absolute address, so a file read on its own still leads
 """
 import html, json, re
 from html.parser import HTMLParser
+from pathlib import Path
 
-from agent import SCHEMA_PATH, build_identity, write_agent_files
-from recipes import pinned_packages, version_label, versions_text
+from agent import SCHEMA_PATH, build_identity, related_keys, side_effects, write_agent_files
+from recipes import (BOOK, BOOK_PORT, book_values, case_command, load_spec, mcp_tools_used, pinned_packages,
+                     programs, substitute, version_label)
 from xml.sax.saxutils import escape as xml_escape
 
 VOID = {"br", "col", "img", "hr", "input", "meta", "link", "wbr"}
 # A protocol used by more recipes than this lists its chapters, not its recipes, to keep each file small.
 PROTOCOL_LIST_MAX = 60
 SURFACE = {"console": "the command line", "csharp": "C#", "mcp": "an AI agent (MCP)"}
-STATUS = {"verified": "verified: every claim passed against the released programs named below",
-          "draft": "draft: every claim is a test, but this build has no verify result for the recipe as it stands (it is new, or changed since the last verify run)",
-          "broken": "broken: at least one claim failed against the released programs; do not rely on it"}
 
 
 # ---- HTML to Markdown, for the HTML Asciidoctor renders ----------------------------------------
@@ -215,8 +215,6 @@ class Markdown:
                     elif c.tag in ("thead", "tbody", "tfoot"):
                         walk(c)
         walk(node)
-        if caption and "Checked claims" in caption.text():
-            return [self.claims(rows)]
         text = lambda c: " ".join(" ".join(self.blocks(c)).split()).replace("|", "\\|")
         grid = [[text(c) for c in self.cells(tr)] for tr in rows]
         if not grid:
@@ -227,23 +225,6 @@ class Markdown:
         out += ["| " + " | ".join(r) + " |" for r in grid[1:]]
         head = [f"*{self.para(caption)}*"] if caption else []
         return head + ["\n".join(out)]
-
-    def claims(self, rows):
-        """The checked-claims table as a numbered list: a table of code is hard to read as text."""
-        # build.py's marks: pass, fail, skipped, and not run (no verify result for this build).
-        mark = {"✔": "passed", "✘": "failed", "–": "skipped",
-                "·": "not recorded: this build has no verify result for it"}
-        items = []
-        for tr in rows:
-            cells = self.cells(tr)
-            if len(cells) < 4 or cells[0].tag == "th":
-                continue
-            flag = cells[0].text().strip()
-            state = mark.get(flag, flag or mark["·"])
-            claim, command, result = (" ".join(" ".join(self.blocks(c)).split()) for c in cells[1:4])
-            items.append(f"{len(items) + 1}. {claim}\n   - Checked by: {command}\n   - Result: {result} ({state})")
-        return ("## Checked claims\n\nEach claim is a test: the command checks it, and the result is what the "
-                "programs did.\n\n" + "\n".join(items))
 
 
 # ---- The files ---------------------------------------------------------------------------------
@@ -269,40 +250,145 @@ def recipe_markdown(r, body, ctx):
             return f"<{href}>" if text == href else f"[{text}]({href})"
         return text
 
-    # Drop the recipe's own heading (it is the H1 below) and the References preamble.
-    body = re.sub(r'<h2 id="' + re.escape(r["key"]) + r'">.*?</h2>', "", body, count=1, flags=re.S)
-    refs_at = body.find('<h2 id="_references">')
+    # Only the References are taken from the rendered page: the build resolves each citation key to its
+    # address there. Problem, Solution and Discussion are prose for people and stay on the HTML page.
     references = ""
+    refs_at = body.find('<h2 id="_references">')
     if refs_at >= 0:
-        section = body[refs_at:]
-        body = body[:body.rfind('<div class="sect1">', 0, refs_at)]
-        cited = re.findall(r'<li>\s*<p><a id="([a-z0-9-]+)"></a>(.*?)</p>\s*</li>', section, flags=re.S)
+        cited = re.findall(r'<li>\s*<p><a id="([a-z0-9-]+)"></a>(.*?)</p>\s*</li>', body[refs_at:], flags=re.S)
         md = Markdown(link)
         references = "\n".join("- " + md.para(parse(f"<p>{t}</p>").children[0]) for _, t in cited)
-    md = Markdown(link)
-    text = "\n\n".join(md.blocks(parse(body)))
 
-    v = r.get("verified") or {}
+    recipe_dir = BOOK / Path(r["spec"]).parent
+    spec = load_spec(recipe_dir)
+    shown = book_values(spec)
     status = r.get("status", "draft")
-    facts = [f"- Key: `{r['key']}`", f"- Status: {STATUS.get(status, status)}"]
+    v = r.get("verified") or {}
+    results = (spec.get("verified") or {}).get("cases") or {} if status != "draft" else {}
+
+    status_line = f"status: {status} ({STATUS_SHORT.get(status, status)})"
     if v.get("versions"):
-        versions = versions_text(v)
-        facts.append(f"- Last verified: {versions}, on {', '.join(v.get('platforms', []))}, {v.get('date', '')}")
-        if v.get("evidence"):
-            facts.append(f"- Verify run (the evidence): {v['evidence']}")
-    facts += [f"- Written for: {SURFACE.get(r['surface'], r['surface'])}",
-              f"- Protocols: {', '.join(r['protocols']) or 'none'}",
-              f"- In the book: {ctx['part_title'](r)} › {ctx['chapter_title'](r)} "
-              f"([chapter list]({ctx['chapter_url'](r)}))",
-              f"- Web page: {urls['html'](r['key'])}",
-              f"- As data (to run it): {ctx['site']}recipes/{r['key']}.json",
-              f"- Source: [recipe.adoc]({urls['source'](r['source'])}); every claim's test: "
-              f"[recipe.yml]({urls['source'](r['spec'])})",
-              "- Licence: text CC BY-ND 4.0, example code Apache 2.0"]
-    out = [f"# {r['title']}", "\n".join(facts), text]
+        versions = ", ".join(f"{k} {ver}" for k, ver in v["versions"].items())
+        status_line += f"; {versions}; {', '.join(v.get('platforms', []))}; {v.get('date', '')}"
+    effects = side_effects(spec, recipe_dir)
+    effect_words = [effects["networkScope"]]
+    effect_words += ["opens listener"] if effects["opensListener"] else []
+    effect_words += ["writes files in its folder"] if effects["writesFiles"] else []
+    effect_words += ["relaxes: " + ", ".join(effects["relaxesSecurity"])] if effects["relaxesSecurity"] else []
+    effect_words += ["injects faults"] if effects["injectsFaults"] else []
+    effect_words += ["needs dotnet"] if effects["needsDotnet"] else []
+    options = "; ".join(f"{tool} {' '.join(opts)}" for tool in ("surl", "curl")
+                        if (opts := spec.get(f"{tool}-options") or []))
+    facts = [f"key: {r['key']}",
+             status_line,
+             f"surface: {r['surface']}",
+             f"protocols: {', '.join(r['protocols']) or 'none'}",
+             f"problem: {' '.join(r['problem'].split())}"]
+    facts += [f"options: {options}"] if options else []
+    facts += [f"exit-codes: {', '.join(map(str, spec.get('exit-codes') or []))}"] if spec.get("exit-codes") else []
+    facts += [f"api-types: {', '.join(spec['api-types'])}"] if spec.get("api-types") else []
+    facts += [f"mcp-tools: {', '.join(mcp)}"] if (mcp := mcp_tools_used(spec, recipe_dir)) else []
+    facts += [f"side-effects: {'; '.join(effect_words)}",
+              f"ports: as shown, {BOOK_PORT} upward; any free port works (the JSON writes {{{{port}}}})"
+              if "{{port" in (recipe_dir / "recipe.yml").read_text(encoding="utf-8") else "",
+              f"evidence: {v['evidence']}" if v.get("evidence") else "",
+              f"chapter: {ctx['part_title'](r)} > {ctx['chapter_title'](r)} {ctx['chapter_url'](r)}",
+              f"prose: {urls['html'](r['key'])}",
+              f"data: {ctx['site']}recipes/{r['key']}.json",
+              f"spec: {urls['source'](r['spec'])}",
+              "licence: text CC BY-ND 4.0; code Apache 2.0"]
+    out = [f"# {r['title']}", "\n".join(f for f in facts if f)]
+
+    fixtures = dict(spec.get("fixtures") or {})
+    for c in spec["cases"]:
+        fixtures.update(c.get("fixtures") or {})
+    if fixtures:
+        lines = []
+        for path, content in fixtures.items():
+            short = literal(content)
+            lines.append(f"- {path}: {short}" if short else
+                         f"- {path}:\n" + "\n".join("  " + l for l in fenced(str(content).rstrip(chr(10)), "").split("\n")))
+        out += ["## Fixtures", "\n".join(lines)]
+    for field, heading in (("setup", "## Setup"), ("seed", "## Seed (after the servers start)")):
+        if spec.get(field):
+            out += [heading, "\n".join(f"- `{substitute(line, shown)}`" for line in spec[field])]
+    if spec.get("servers"):
+        out += ["## Servers (background)", "\n".join(
+            f"- {name}: `{substitute(s['command'], shown)}`"
+            + (" (ready: no check)" if s.get("ready", "port") != "port" else " (ready: port open)")
+            for name, s in spec["servers"].items())]
+
+    cases = []
+    for n, c in enumerate(spec["cases"], 1):
+        result = RESULT_WORD.get(results.get(c["id"]), "not run")
+        when = []
+        when += [" and ".join(c["platforms"]) + " only"] if c.get("platforms") else []
+        when += ["after restarting " + ", ".join(c["restart"])] if c.get("restart") else []
+        line, blocks = expectation(c["expect"])
+        item = (f"{n}. {c['id']} [{result}]{' (' + '; '.join(when) + ')' if when else ''}: "
+                f"`{case_command(c, shown)}` -> {line}\n   claim: {' '.join(c['claim'].split())}")
+        for name, text in blocks:
+            item += f"\n   {name}:\n" + "\n".join("   " + l for l in fenced(text, "").split("\n"))
+        cases.append(item)
+    out += ["## Cases (the first is the solution)", "\n".join(cases)]
+
+    for program in programs(spec):
+        source = (recipe_dir / program).read_text(encoding="utf-8").rstrip("\n")
+        out += [f"## Program: {program}", fenced(source, "csharp")]
+
+    related = related_keys(body, r["key"], keys)
+    if related:
+        out += ["## Related", "\n".join(f"- [{ctx['title_of'][k]}]({urls['md'](k)})" for k in related)]
     if references:
         out += ["## References", references]
     return "\n\n".join(out) + "\n"
+
+
+# How a verify result reads in a recipe's Markdown.
+RESULT_WORD = {"pass": "passed", "fail": "FAILED", "skipped": "skipped"}
+STATUS_SHORT = {"verified": "every case passed", "draft": "no verify result for this build",
+                "broken": "a case failed; do not rely on it"}
+LITERAL_MAX = 160
+
+
+def literal(text):
+    """A file's or an output's exact text as one JSON string in code, or "" when it is too long for a line."""
+    text = str(text)
+    if len(text) <= LITERAL_MAX and text.count("\n") <= 2:
+        return code_span(json.dumps(text, ensure_ascii=False))
+    return ""
+
+
+def fenced(text, lang):
+    fence = "```"
+    while fence in text:
+        fence += "`"
+    return f"{fence}{lang}\n{text}\n{fence}"
+
+
+def expectation(expect):
+    """A case's expect block as one line (exit 0; stdout "..."; stderr contains "..."), and the
+    [(name, text)] too long for that line, each shown below it as a block."""
+    parts, blocks = [f"exit {expect.get('exit', 0)}"], []
+
+    def exact(name, text):
+        short = literal(text)
+        if short:
+            return f"{name} {short}"
+        blocks.append((name, str(text).rstrip("\n")))
+        return f"{name} (below)"
+
+    if "stdout" in expect:
+        parts.append(exact("stdout", expect["stdout"]))
+    if "stdout-matches" in expect:
+        parts.append(f"stdout matches /{expect['stdout-matches']}/")
+    for field, verb in (("stderr-contains", "stderr contains"), ("stderr-matches", "stderr matches")):
+        if field in expect:
+            wanted = expect[field] if isinstance(expect[field], list) else [expect[field]]
+            parts += [f"{verb} /{w}/" if verb.endswith("matches") else exact(verb, w) for w in wanted]
+    for path, content in (expect.get("files") or {}).items():
+        parts.append(exact(f"file {path} =", content))
+    return "; ".join(parts), blocks
 
 
 def status_sentence(index):
@@ -411,9 +497,10 @@ def write_machine_files(out, values, index, titles, bodies, protocols, part_numb
             f"Context Protocol. Every claim a recipe makes is a test, and the recipe shows the command that "
             f"checks it and the result.",
             "How to use this site without reading the whole book: pick a chapter or a protocol below, read its "
-            "list (a few kilobytes), then read the one recipe you need as Markdown. Each recipe's Markdown starts "
-            "with its status and the program versions it was last verified against, and ends with its checked "
-            "claims: each claim, the command that checks it, and the result. To filter by option, exit code, "
+            "list (a few kilobytes), then read the one recipe you need as Markdown. Each recipe's Markdown is compact: "
+            "key: value facts (status, versions last verified, options, exit codes, side effects), then every "
+            "case as command -> expected result, its claim and its verify result. The explanation for people is "
+            "on the recipe's web page. To filter by option, exit code, "
             "API type or MCP tool, read index.json. Every recipe's Markdown is at "
             f"{site}recipes/<key>.md and its web page at {site}recipes/<key>.html.",
             status,
@@ -425,7 +512,8 @@ def write_machine_files(out, values, index, titles, bodies, protocols, part_numb
                 f"- `GET {site}recipes/<key>.json`: one recipe as data, to run it without reading prose: fixtures, "
                 f"setup, servers with their readiness condition, seed, and each case's command, timeout and expected "
                 f"exit code, stdout, stderr and files; then cleanup, side effects and verification",
-                f"- `GET {site}recipes/<key>.md`: the same recipe as Markdown, for reading",
+                f"- `GET {site}recipes/<key>.md`: the same recipe as compact Markdown: facts, commands, claims, results; "
+                f"no prose",
                 f"- `GET {site}{SCHEMA_PATH}`: the JSON Schema of recipes/<key>.json and of an index entry",
                 "- Keys never change; a renamed recipe's old address forwards to the new one.",
                 "- Before running a recipe, read its `sideEffects`: every recipe listens and connects on loopback "

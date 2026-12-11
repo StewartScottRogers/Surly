@@ -17,7 +17,7 @@ include::.generated/solution.adoc[]
 
 ==== Discussion
 
-What each tool does here and what it answers, which `surl` or `curl` option each argument stands for, where a host refuses something and why, and what an agent should read in the answer. Every tool in recipe.yml's mcp-tools is explained here in backticks. Every claim here has a case in recipe.yml; the build prints them below.
+What each tool does here and what it answers, which `surl` or `curl` option each argument stands for, where a host refuses something and why, and what an agent should read in the answer. Every tool in recipe.yml's mcp-tools is explained here in backticks. When this recipe is the wrong choice, say so and link the right one. Short paragraphs, one idea each. Every claim here has a case in recipe.yml; the build prints them below.
 
 include::.generated/claims.adoc[]
 
