@@ -191,3 +191,5 @@ The author asked (2026-12-11) for these three because batch-18's recipes had to 
 | 7, WebSocket over HTTP/2 and HTTP/3 extended CONNECT | BL-2778 to BL-2783 |
 
 The client options these servers answer (`--sse`, `--dpop`, `--wireguard`, `--webdav-list` and others) are not in upstream curl 8.21.0, so Surl judges each server by its RFC, not by the Curl port's output (Surl ADR-0003, ADR-0083). The Surl session will message the tag and commit of each release that carries any of these; the book re-pins on it.
+
+2026-12-11: item 20 fixed on Surl's factory/phase-1 as BL-2608 (05047c28d), not yet released. surl now removes the intermediates it adds to `Cert:\CurrentUser\CA` when it stops (a per-thumbprint count keeps one while another server in the same process serves it), a chain-building failure exits 58 instead of crashing, and certificates the user already had are left alone. Copies left by earlier runs stay until cleared (Surl ADR-0208). Limit: two separate surl processes serving the same chain share one entry, and the first to stop removes it.
