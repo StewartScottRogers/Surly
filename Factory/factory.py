@@ -495,11 +495,18 @@ def set_status(path, status):
 
 
 def work(lane, cfg):
-    task = next_ready(cfg.get("kinds"))
-    if not task:
-        return False
-    doing = TASKS / "Doing" / task.name
-    shutil.move(task, doing)
+    # Several runners may share one board: if another runner moved the task to Doing first,
+    # take the next ready one instead.
+    while True:
+        task = next_ready(cfg.get("kinds"))
+        if not task:
+            return False
+        doing = TASKS / "Doing" / task.name
+        try:
+            shutil.move(task, doing)
+            break
+        except FileNotFoundError:
+            continue
     text = doing.read_text(encoding="utf-8")
     kind = field(text, "kind") or "recipe"
     role = ROLE.get(kind, "author")
