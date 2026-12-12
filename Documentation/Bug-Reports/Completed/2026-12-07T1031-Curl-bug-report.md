@@ -81,3 +81,7 @@ A likely cause, not confirmed: the threshold is 5, which is the documented defau
 Why it matters: with `MaxConnectionsPerHost` equal to a server's per-address limit, the replacement connections can reach the server before it has counted the old ones closed, and are refused with `503 Service Unavailable`. The book now advises a cap below the server's limit and no longer describes the churn; if this is fixed, the book's case `equal-cap-fills-the-limit` will still hold, and the recipe can say the connections are reused.
 
 Book recipe: `http-download-many-files-in-parallel-in-csharp`, case `equal-cap-fills-the-limit` (Book/parts/06-scenarios/chapters/05-moving-files-through-a-pipeline/recipes/). Book decisions: Factory/Decisions-Inbox.md, items 0011 and 0306.
+
+## Resolved
+
+Fixed as BL-6543: a multi handle's connection cache keeps more than 5 idle connections, so `MaxConnectionsPerHost` above 5 reuses them (Curl d3fcea7f79, in v0.4.0-preview.14). Checked 2026-12-12; the book verifies on v0.4.0-preview.22 (CI run 48991713537).

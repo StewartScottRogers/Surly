@@ -83,3 +83,7 @@ Repro for both recipes (from `Z:\repos\Surly\Book`, `.rel/p25/env.sh` sourced):
 ```
 python3 build/verify.py --no-write ldaps-search-over-tls ldaps-search-over-tls-in-csharp
 ```
+
+## Resolved
+
+Checked 2026-12-12 against Curl's history; all three are settled in released Curl, and the book verifies on v0.4.0-preview.22 (CI run 48991713537). Item 1 is deliberate, not a regression: curl 8.23.0 dropped SMB from `-V`, and Curl follows it (BL-6429, Curl ADR-1528). Item 2 is fixed: the SIZE count is published as the download total before RETR (BL-6430, in v0.4.0-preview.11). Item 3 is answered: curl 8.23.0 with WinLDAP also exits 38 with `--cacert`, so Curl matches it (BL-6431).

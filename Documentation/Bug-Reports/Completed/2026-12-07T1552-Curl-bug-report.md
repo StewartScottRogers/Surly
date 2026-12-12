@@ -63,3 +63,7 @@ Book recipes that broke on all three platforms (13 print the message above; `oci
 az-list-a-container-in-csharp, ftp-copy-a-report-from-ftp-to-s3-in-csharp, gs-read-a-gcs-object-as-a-file-in-csharp, gs-sign-with-an-hmac-key-in-csharp, http-move-uploads-to-s3-in-csharp, oci-check-a-pushed-image-manifest, oci-push-and-pull-through-a-test-registry-in-csharp, s3-list-a-bucket-in-csharp, s3-map-a-bucket-to-a-folder-in-csharp, s3-refuse-a-request-from-a-skewed-clock, s3-serve-a-plain-http-endpoint-in-csharp, s3-sign-a-run-of-s3-requests-in-csharp, s3-sync-a-folder-to-a-bucket-in-csharp, s3-tell-the-refusals-apart-in-csharp, surl-recover-a-pipeline-from-a-midway-fault-in-csharp.
 
 The book stays pinned to preview.13 until a release fixes this. BL-6543 (connection reuse) itself is confirmed fixed in preview.14.
+
+## Resolved
+
+Fixed as BL-6547: `s3`, `gs`, `az` and `oci` requests go through without their own user agent or cookies (Curl c92693801a, Curl ADR-1557, in v0.4.0-preview.15). Checked 2026-12-12; the book verifies on v0.4.0-preview.22 (CI run 48991713537).
