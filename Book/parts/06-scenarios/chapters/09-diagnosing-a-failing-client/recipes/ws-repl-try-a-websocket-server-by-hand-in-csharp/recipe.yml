@@ -2,9 +2,8 @@
 # Executable specification for a recipe whose subject is a .NET library (ADR-0008).
 # key MUST equal the folder name and never changes once published.
 #
-# The extension option ws-repl reads its lines from the standard input of the process that runs Curl.Api,
-# and a program case has no way to pipe input in. So the program starts a second copy of itself as the
-# client, with its standard input and output redirected, and plays the person at the console.
+# The extension option ws-repl reads its lines from CurlRequest.StandardInput (Curl ADR-1636), so the program
+# gives the request one end of a pipe and plays the person at the console from the other end, in one process.
 # The server is Surl.Api's own, with --ws-echo (and --max-message) in AdditionalArguments.
 schema: 2
 key: ws-repl-try-a-websocket-server-by-hand-in-csharp

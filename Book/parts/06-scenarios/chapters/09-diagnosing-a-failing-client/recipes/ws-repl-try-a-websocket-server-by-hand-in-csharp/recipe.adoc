@@ -11,7 +11,7 @@ Your C# tool needs to drive an interactive WebSocket session through `Curl.Api`:
 
 ==== Solution
 
-One program starts a WebSocket echo server with `Surl.Api`, starts a second copy of itself as the client with `ws-repl` set, types four lines into that copy and prints each reply as it comes:
+One program starts a WebSocket echo server with `Surl.Api`, runs `Curl.Api` as the client with `ws-repl` set, types four lines into the request's `StandardInput` and prints each reply as it comes:
 
 include::.generated/solution.adoc[]
 
@@ -25,9 +25,9 @@ WebSocket (<<rfc6455>>) turns one Hypertext Transfer Protocol (HTTP) request int
 
 A `CurlClient` then sends the request, and the `CurlResponse` body is what the console would print: each message the server sends, one per line, text as it is and binary as lowercase hexadecimal (<<curl-readme>>).
 
-The session reads its lines from the standard input of the process that runs `Curl.Api`. A program case cannot pipe input into the program, and a tool of your own usually has an input it wants to keep, so the program starts a second copy of itself with `Process`, as the client, with its standard input and output redirected.
+The session reads its lines from `CurlRequest.StandardInput`, a `Stream` you supply. The program gives the request one end of an anonymous pipe and writes lines into the other end, so a tool of your own keeps its real console input and needs no second process.
 
-The first copy plays the person: it writes a line, flushes it, and reads one line of reply. That is why `typed:` and `reply:` alternate in the output. A line that gets no printed reply is not waited for.
+The program plays the person: it writes a line, flushes it, and reads one line of reply. That is why `typed:` and `reply:` alternate in the output. A line that gets no printed reply is not waited for.
 
 The lines are the ones `curl --ws-repl` takes. A plain line is sent as one text message. `/binary JZ` sends the bytes of `JZ` as a binary message, and the echo comes back as `4a5a`.
 
@@ -39,7 +39,9 @@ The end of the client's input closes the session as `/close` does; the program c
 
 A server started with `--max-message 10` refuses a longer message by closing; the client ends cleanly and nothing shows why, except that the long line is not echoed.
 
-Three failures are thrown as a `CurlException` with a `Code`, which the client prints on its error output and answers exit `1`. Without `--ws-echo` the server serves files, looks `/chat` up, finds nothing and answers `404`; the client refuses the upgrade, which should answer `101 Switching Protocols`, and throws `WeirdServerReply`, code `8`, with the server{apos}s answer in its message.
+Three failures are thrown as a `CurlException` with a `Code`. The program catches it, prints it after `client said:` and reports `client exit 1`.
+
+Without `--ws-echo` the server serves files, looks `/chat` up, finds nothing and answers `404`; the client refuses the upgrade, which should answer `101 Switching Protocols`, and throws `WeirdServerReply`, code `8`, with the server{apos}s answer in its message.
 
 `ws-repl` speaks only plain WebSocket, so with `ws-subprotocol` in the same list `Curl.Api` throws `FailedInit`, code `2`, before it connects.
 

@@ -37,9 +37,9 @@ The device flow is for a client that holds no secret and acts for a person (<<rf
 
 On the console `curl` writes the sign-in line, the address to open and the code to enter, to standard error before it polls (<<curl-adr-1045>>); the `console-sign-in` case runs the same device flow with the pinned `curl` and finds the line there.
 
-The `curl` tool is meant to answer that line in `standardError`; `curl-mcp` 0.4.0-preview.19 does not: it writes the line to its own process's standard error, the host's log, and neither `standardOutput` nor `standardError` in the answer carries it. The `device-sign-in` case, which checks for it, fails until `curl-mcp` does. A person who never signs in, the client `tv-nobody`, ends with `exitCode` 28 and a tool error once the code's five seconds have passed.
+The `curl` tool answers that line in `standardError`, as the console sends it to standard error: the agent can read it there. The `device` and `device-sign-in` cases show it beside the API's body. A person who never signs in, the client `tv-nobody`, ends with `exitCode` 28 and a tool error once the code's five seconds have passed, the sign-in line and `curl`{apos}s message both in `standardError`.
 
-The tool answers only when `curl` ends (<<curl-readme>>), so even with the line in `standardError` the agent reads it after the polling is over, too late for the person to act on it. The device flow suits an agent only where the person signs in by some other way; a program acting for itself uses the client credentials flow.
+The tool answers only when `curl` ends (<<curl-readme>>), so the agent reads the line in `standardError` after the polling is over, too late for the person to act on it. The device flow suits an agent only where the person signs in by some other way; a program acting for itself uses the client credentials flow.
 
 `transfer` has no field for a flow, so it sends no token: the API's `401` comes back as `statusCode` 401, not as a tool error. Use `curl` for any call that needs a token got this way. When the agent already has a token, `--oauth2-bearer` sends it, as <<http-accept-a-bearer-token>> does on the console.
 

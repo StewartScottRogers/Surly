@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 // Drives an interactive WebSocket session, as curl --ws-repl does at a console. The extension option ws-repl
-// reads its lines from the standard input of the process that runs Curl.Api, so this program starts a second
-// copy of itself as the client, writes each line to that copy's standard input and reads the reply it prints.
+// reads its lines from the request's StandardInput, so this program hands the request one end of a pipe,
+// writes each line into the other end and reads the reply from the response body, all in one process.
 // Run: dotnet run program.cs -- <scenario>
 //   session      a text line, a binary line, a ping and a close
 //   slashes      a line starting with // and an unknown slash command
@@ -11,72 +11,67 @@
 //   subprotocol  ws-repl together with ws-subprotocol
 //   no-ws-repl ws-repl followed by no-ws-repl, which Curl.Api does not know
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.20
+#:package Surly.Curl.Api@0.4.0-preview.22
 
-using System.Diagnostics;
+using System.IO.Pipes;
+using System.Text;
 using Curl.Api;
 using Curl.Api.Errors;
 using Surl.Api;
 
-const string ClientMode = "client";
 TimeSpan deadline = TimeSpan.FromSeconds(20);
-
-if (args.Length > 0 && args[0] == ClientMode)
-{
-    return await RunTheClientAsync(url: args[1], scenario: args[2]);
-}
-
 string scenario = args.Length > 0 ? args[0] : "session";
 await using SurlServer server = await SurlServer.StartAsync(BuildServerOptions(scenario));
 using var timeLimit = new CancellationTokenSource(deadline);
 
-using Process client = StartTheClient($"{server.BoundUrl}chat", scenario);
+// What the person types goes into the writing end; Curl.Api reads the other end as its standard input.
+await using var typing = new AnonymousPipeServerStream(PipeDirection.Out);
+await using var consoleInput = new AnonymousPipeClientStream(PipeDirection.In, typing.ClientSafePipeHandle);
+await using CurlClient curl = CurlClient.Create();
+var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}chat")
+{
+    ExtensionOptions = ExtensionOptionsFor(scenario),
+    StandardInput = consoleInput,
+};
+
+int clientExit = 0;
+string complaint = "";
+string whatIsLeft = "";
 try
 {
+    // SendAsync returns when the first reply arrives, so it is started first and awaited after the first line.
+    Task<CurlResponse> sending = curl.SendAsync(request, timeLimit.Token);
+    StreamReader? replies = null;
     foreach (TypedLine typed in LinesFor(scenario))
     {
-        await TypeAsync(client, typed, timeLimit.Token);
+        await WriteLineAsync(typing, typed.Text, timeLimit.Token);
+        Console.WriteLine($"typed: {typed.Text}");
+        replies ??= new StreamReader((await sending).Body, Encoding.UTF8);
+        if (typed.ExpectsAReply)
+        {
+            Console.WriteLine($"reply: {await replies.ReadLineAsync(timeLimit.Token)}");
+        }
     }
 
-    client.StandardInput.Close();
-    string whatIsLeft = await client.StandardOutput.ReadToEndAsync(timeLimit.Token);
-    await client.WaitForExitAsync(timeLimit.Token);
-    string complaint = (await client.StandardError.ReadToEndAsync(timeLimit.Token)).Trim();
-    Console.WriteLine($"then: {whatIsLeft.Trim()}");
-    Console.WriteLine($"client exit {client.ExitCode}");
-    if (complaint.Length > 0)
-    {
-        Console.WriteLine($"client said: {complaint}");
-    }
+    typing.Close();
+    replies ??= new StreamReader((await sending).Body, Encoding.UTF8);
+    whatIsLeft = await replies.ReadToEndAsync(timeLimit.Token);
+    replies.Dispose();
 }
-finally
+catch (CurlException failure)
 {
-    if (!client.HasExited)
-    {
-        client.Kill(entireProcessTree: true);
-    }
+    clientExit = 1;
+    complaint = $"CurlException {(int)failure.Code} {failure.Code}: {failure.Message}";
+}
+
+Console.WriteLine($"then: {whatIsLeft.Trim()}");
+Console.WriteLine($"client exit {clientExit}");
+if (complaint.Length > 0)
+{
+    Console.WriteLine($"client said: {complaint}");
 }
 
 return 0;
-
-// What the client does: the whole of Curl.Api's part. The reply comes back as the response body.
-static async Task<int> RunTheClientAsync(string url, string scenario)
-{
-    await using CurlClient curl = CurlClient.Create();
-    var request = new CurlRequest(HttpMethod.Get, url) { ExtensionOptions = ExtensionOptionsFor(scenario) };
-    try
-    {
-        CurlResponse response = await curl.SendAsync(request, CancellationToken.None);
-        await using Stream replies = response.Body;
-        await replies.CopyToAsync(Console.OpenStandardOutput());
-        return 0;
-    }
-    catch (CurlException failure)
-    {
-        Console.Error.WriteLine($"CurlException {(int)failure.Code} {failure.Code}: {failure.Message}");
-        return 1;
-    }
-}
 
 static KeyValuePair<string, string?>[] ExtensionOptionsFor(string scenario) => scenario switch
 {
@@ -103,23 +98,6 @@ static SurlServerOptions BuildServerOptions(string scenario)
     return options;
 }
 
-static Process StartTheClient(string url, string scenario)
-{
-    var start = new ProcessStartInfo(Environment.ProcessPath!)
-    {
-        RedirectStandardInput = true,
-        RedirectStandardOutput = true,
-        RedirectStandardError = true,
-        UseShellExecute = false,
-    };
-    foreach (string argument in new[] { ClientMode, url, scenario })
-    {
-        start.ArgumentList.Add(argument);
-    }
-
-    return Process.Start(start)!;
-}
-
 // A line to type, and whether the server's reply to it is printed.
 static TypedLine[] LinesFor(string scenario) => scenario switch
 {
@@ -130,15 +108,10 @@ static TypedLine[] LinesFor(string scenario) => scenario switch
     _ => [],
 };
 
-static async Task TypeAsync(Process client, TypedLine typed, CancellationToken cancellation)
+static async Task WriteLineAsync(Stream typing, string text, CancellationToken cancellation)
 {
-    await client.StandardInput.WriteLineAsync(typed.Text.AsMemory(), cancellation);
-    await client.StandardInput.FlushAsync(cancellation);
-    Console.WriteLine($"typed: {typed.Text}");
-    if (typed.ExpectsAReply)
-    {
-        Console.WriteLine($"reply: {await client.StandardOutput.ReadLineAsync(cancellation)}");
-    }
+    await typing.WriteAsync(Encoding.UTF8.GetBytes(text + "\n"), cancellation);
+    await typing.FlushAsync(cancellation);
 }
 
 record TypedLine(string Text, bool ExpectsAReply);

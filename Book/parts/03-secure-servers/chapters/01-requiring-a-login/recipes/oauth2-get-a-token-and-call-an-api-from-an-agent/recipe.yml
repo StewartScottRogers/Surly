@@ -190,12 +190,12 @@ cases:
       stdout: "exitCode 67, tool error yes\nstandardError: curl: (67) The token endpoint refused the request: invalid_client (unknown client or wrong secret).\nrequests the API received: 0\n"
 
   - id: device
-    claim: --oauth2-device naming the token endpoint, with --oauth2-device-url and a public client's ID, gets a token by the device grant once the person has signed in, and calls the API; exitCode 0, no tool error.
+    claim: --oauth2-device naming the token endpoint, with --oauth2-device-url and a public client's ID, gets a token by the device grant once the person has signed in, and calls the API; exitCode 0, no tool error, the API's body in standardOutput and the sign-in line in standardError.
     program: call-the-api.cs
     args: [device, "{{port}}"]
     expect:
       exit: 0
-      stdout: "exitCode 0, tool error no\nhello from the API\n"
+      stdout: "exitCode 0, tool error no\nhello from the API\nstandardError: To sign in, open https://login.example/device and enter the code WDJB-MJHT\n"
 
   - id: device-sign-in
     claim: The device grant's sign-in line, the address and the code for the person, is in the curl tool's standardError, as curl writes it to standard error on the console.
@@ -213,12 +213,12 @@ cases:
       stderr-contains: "To sign in, open https://login.example/device and enter the code WDJB-MJHT"
 
   - id: device-expired
-    claim: A device code that runs out before the person signs in is exitCode 28 and a tool error, after the code's lifetime, with curl's message in standardError.
+    claim: A device code that runs out before the person signs in is exitCode 28 and a tool error, after the code's lifetime, with the sign-in line and curl's message in standardError.
     program: call-the-api.cs
     args: [device-expired, "{{port}}"]
     expect:
       exit: 0
-      stdout: "exitCode 28, tool error yes\nstandardError: curl: (28) The device code expired after 5 seconds before the user signed in.\n"
+      stdout: "exitCode 28, tool error yes\nstandardError: To sign in, open https://login.example/device and enter the code WDJB-MJHT\nstandardError: curl: (28) The device code expired after 5 seconds before the user signed in.\n"
 
   - id: transfer
     claim: curl-mcp's transfer tool has no field for an OAuth 2.0 flow and sends no token, so the API's 401 comes back as statusCode 401, not a tool error.
