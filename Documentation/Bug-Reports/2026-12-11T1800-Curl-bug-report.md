@@ -24,3 +24,7 @@ Observed: the tool gives `exitCode` 28, "Connection timed out after 5005 millise
 Expected: the REPL reads the same input the other options do, the tool's `stdin` in curl-mcp (and the process's stdin on the command line), and ends the session at its end, as the console does.
 
 Book task that waits on this: 0528 (`revise-ws-repl-try-a-websocket-server-by-hand-from-an-agent-timeout`). The recipe now claims only what the tool does today (the upgrade, exit 28, no frames); its six reply cases come back when a curl-mcp release reads `stdin`.
+
+## Filed
+
+2026-12-11, by the Curl session: item 1 as BL-6735 (High), being worked. Extensions will get the transfer's own stdin through the extension contracts, so `--ws-repl` reads the `curl` tool's `stdin` in curl-mcp and the process's stdin on the command line. A sweep found no other extension reading the console's stdin. It goes in the next preview.

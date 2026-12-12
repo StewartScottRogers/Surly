@@ -66,3 +66,5 @@ Book tasks that wait on these, parked: 0449 (1), 0452 (2), 0437 (3), 0465 (4), 0
 - **BL-6732 (High, item 2):** ratelimit-pace keeps its state as long as the `CurlClient`, so later requests are held; if that cannot work, the option is refused rather than ignored.
 - **BL-6733 (items 3 and 4):** extension hooks' `-v` lines reach `CurlRequest.Debug`, a general extension-results member goes on the response, and `CurlRequest` gets members for `--log-level` and `--log-file`.
 - **BL-6734 (items 5 and 6):** `CurlRequest.FromOpenApi(...)` and `CurlRequest.FromHttpFile(...)` return the requests the console would send, with the console's refusals as `CurlException`s.
+
+Update, 2026-12-11 evening: BL-6732 (Curl ADR-1629, pacing shared per `CurlClient`) and BL-6734 (Curl ADR-1630, `FromOpenApi` and `FromHttpFile`) are done; BL-6731 and BL-6733 are in progress. All go in the next preview.
