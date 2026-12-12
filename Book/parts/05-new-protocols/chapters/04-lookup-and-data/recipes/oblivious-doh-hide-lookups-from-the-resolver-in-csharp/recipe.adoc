@@ -1,0 +1,53 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[oblivious-doh-hide-lookups-from-the-resolver-in-csharp]]
+=== Looking Up Names over Oblivious DoH in C#
+
+==== Problem
+
+Your C# test must check that `Curl.Api` resolves its host through an Oblivious Domain Name System (DNS) over Hypertext Transfer Protocol Secure (HTTPS) (ODoH) proxy and target. When the lookup fails, the test must say which of the two it could not reach.
+
+==== Solution
+
+Serve a test zone over DNS with `surl`, and the service beside it. `surl` has no ODoH proxy or target, so the same short Python program as in the console recipe plays both. Then name the two as extension options on a `CurlRequest`:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+Oblivious DoH (DNS over HTTPS, with the lookup split) splits one DNS lookup between two servers (<<rfc9230>>). The proxy sees your address and a sealed body. The target opens the body and reads the question, but receives it from the proxy, not from you. The console recipe, <<oblivious-doh-hide-lookups-from-the-resolver>>, shows the stand-in in full and explains the split; this recipe is about the .NET side.
+
+`Curl.Api` has no property for `--odoh-proxy` and `--odoh-target`. They are extension options, set in `CurlRequest.ExtensionOptions` as a list of name and value pairs, each name written as `curl --extended-help` lists it (<<curl-readme>>), without the leading dashes: `odoh-proxy` and `odoh-target` (<<curl-adr-1625>>). The pairs are checked as the command line checks them.
+
+`CurlClient` sends the request and `CurlResponse` hands back the status code and a body stream. The proxy URL and the target URL are full URLs; `curl` seals each question to the target{apos}s public key with Hybrid Public Key Encryption (HPKE, <<rfc9180>>), posts it to the proxy, and names the target to the proxy (<<curl-adr-1127>>).
+
+The log case shows the split. The program reads the lines of `odoh.log` after the fetch.
+
+The proxy{apos}s lines name who asked and which target, never the name. The target{apos}s lines name each question, an IPv6 address (AAAA) query and then an address (A) query for `api.example.test`, and each comes after the proxy passed it on.
+
+`surl` reads the zone from `--directory`, named for its apex (<<surl-readme>>, <<rfc1035>>). A client that fetches two names in turn looks up both through the pair. A name the zone does not hold, `old-api.example.test`, ends in `CurlException` with curl error `6`, could not resolve host.
+
+The test can say which part failed. When the proxy or the target cannot be reached, `CurlException.Code` is `6` and its message names the one: `Oblivious DoH proxy unreachable` or `Oblivious DoH target unreachable`. The target is named even when the proxy is up, because `curl` fetches the target{apos}s configs from the target itself.
+
+For an HTTPS target, `curl` checks the target{apos}s certificate with the request{apos}s own trust, `CurlTlsOptions` with `CurlTlsPeerOptions`. `CertificateAuthorityFile` names the self-made certificate `openssl` wrote before the servers started, and the lookup works.
+
+With no trust given the lookup fails, curl error `6`, `Oblivious DoH target certificate not trusted`. `CertificateAuthorityFile` is `--cacert` and `VerifyPeer = false` is `-k`, which skips the check instead and is for a test only.
+
+The two options go together: either one alone is refused before any lookup, curl error `2`, as the command line refuses it.
+
+`CurlNetworkOptions` with `DohUrl`, the spelling of `--doh-url`, is a second way to name a resolver, and naming it beside the pair is refused too, curl error `2`, since each replaces the resolver (<<curl-adr-1012>>).
+
+The program writes nothing the cases do not check. It exits `0` after a lookup that worked and `1` after a `CurlException`.
+
+When you want the same split for a whole HTTP request, not only the lookup, see <<ohttp-relay-send-a-request-through-oblivious-http>>. When one encrypted resolver is enough and the split is not needed, see <<encrypted-dns-look-up-names-over-tls-or-quic-in-csharp>>. For the console form of this task, see <<oblivious-doh-hide-lookups-from-the-resolver>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<oblivious-doh-hide-lookups-from-the-resolver>> for the same task on the console.
+* <<oblivious-doh-hide-lookups-from-the-resolver-from-an-agent>> for the same task run by an agent.
+* <<encrypted-dns-look-up-names-over-tls-or-quic-in-csharp>> for one encrypted resolver, in C#.
+* <<rfc9230>>, <<rfc9180>>, <<curl-adr-1127>>, <<curl-adr-1012>>, <<curl-adr-1625>>, <<surl-readme>>, <<rfc1035>>.

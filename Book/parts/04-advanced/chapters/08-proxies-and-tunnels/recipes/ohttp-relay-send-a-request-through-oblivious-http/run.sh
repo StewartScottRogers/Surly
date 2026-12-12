@@ -20,6 +20,11 @@ cat > ohttp.py <<'EOF'
 # Usage: python3 ohttp.py relay <port> <gateway URL>
 #        python3 ohttp.py gateway <port> [--host <name>=<address>:<port>]...
 import hashlib, hmac, http.client, http.server, os, struct, sys, urllib.request
+import socketserver
+
+# ThreadingHTTPServer looks up this machine's full host name between binding and listening, which
+# can take longer than a client waits (on macOS); nothing here uses that name, so bind as plain TCP.
+http.server.ThreadingHTTPServer.server_bind = socketserver.TCPServer.server_bind
 
 # --- X25519 (RFC 7748) ------------------------------------------------------------------------
 PRIME = 2**255 - 19

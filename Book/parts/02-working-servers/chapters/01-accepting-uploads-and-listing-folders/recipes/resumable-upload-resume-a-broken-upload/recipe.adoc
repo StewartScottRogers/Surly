@@ -7,7 +7,7 @@ include::.generated/attributes.adoc[]
 
 ==== Problem
 
-Large uploads to your server fail when the connection drops, and you want `curl` to carry on from where the server got to instead of starting again.
+Large uploads to a server that accepts resumable uploads fail when the connection drops, and you want `curl` to carry on from where the server got to instead of starting again.
 
 ==== Solution
 
@@ -33,6 +33,8 @@ By tus, `curl` creates the upload with a bodyless `POST` that announces `Upload-
 
 When the stand-in resets that connection, `-v` shows the recovery: a `HEAD` to the upload resource, answered `Upload-Offset: 40`, then a second `PATCH` from offset 40 carrying the other 70 bytes.
 
+The line `-v` prints for the reset itself is worded by the operating system: `* Recv failure: Connection reset by peer` on Linux and macOS, `* Recv failure: Connection was reset` on Windows, which is why the recipe checks that exchange in two cases, `tus-requests-linux-macos` and `tus-requests-windows`.
+
 The server answers `204 No Content` with `Upload-Offset: 110`, and that answer is the transfer's, so `-w "%{http_code}"` writes `204`. A `GET` of the finished file afterwards gives back all three lines.
 
 By the draft the shape is the same with other fields. The creation is a `PUT`, the method `-T` uses, with `Upload-Draft-Interop-Version: 6`, `Upload-Complete: ?0` and `Upload-Length`. Each append is a `PATCH` with `Content-Type: application/partial-upload` and `Upload-Complete: ?1`, again from the offset `HEAD` reports.
@@ -43,7 +45,7 @@ Without the option, `-T` sends one plain `PUT`, and the same reset ends it with 
 
 Over HTTP/2 or HTTP/3 a broken stream can end with `16`, `18`, `92` or `95` instead, and those are resumed as well (<<curl-adr-1398>>).
 
-A creation answered with a success but no `Location` made no upload resource, so there is nowhere to send the bytes. `curl` sends none and exits `22`, saying so, rather than reporting an upload that never happened (<<curl-adr-1103>>).
+A creation answered `201 Created` but with no `Location` made no upload resource, so there is nowhere to send the bytes. `curl` sends none and exits `22`, saying so, rather than reporting an upload that never happened (<<curl-adr-1103>>).
 
 That is what happens against `surl`. Started with `--allow-uploads`, which accepts uploads, `--allow-anonymous`, which skips the login, and `--directory store`, which keeps files in `store/`, it answers the `OPTIONS` request `405 Method Not Allowed` and so is sent the draft.
 

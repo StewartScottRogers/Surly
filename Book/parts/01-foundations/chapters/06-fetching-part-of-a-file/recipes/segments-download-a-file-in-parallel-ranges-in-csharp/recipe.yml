@@ -1,0 +1,73 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+# key MUST equal the folder name and never changes once published.
+# Curl.Api names curl's --segments as the extension option segments (CurlRequest.ExtensionOptions).
+schema: 2
+key: segments-download-a-file-in-parallel-ranges-in-csharp
+title: Downloading One Large File in Parallel Ranges in C#
+protocols: [segments]
+tier: foundations
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, CurlClient, CurlRequest, CurlResponse, CurlException]
+exit-codes: [0]
+references: [surl-readme, curl-readme, libcurl-api, rfc9110]
+
+fixtures: {}
+
+# No servers: block. The program hosts its own server through Surl.Api.
+
+cases:
+  - id: solution
+    role: solution
+    claim: The extension option segments with the value 4 downloads the 40000-byte file as four ranges, the response is 206 and its body is 40000 bytes identical to the original byte for byte.
+    program: program.cs
+    args: [four]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "206\n40000 bytes\nidentical to the original: True\nstopped: Ok\n"
+
+  - id: one-segment
+    claim: A count of 1 is an ordinary download, answered 200 with the whole file, identical to the original.
+    program: program.cs
+    args: [one]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "200\n40000 bytes\nidentical to the original: True\nstopped: Ok\n"
+
+  - id: own-range
+    claim: With a Range header of the request's own, segments leaves it alone and the request is that range as one request, answered 206 with Content-Range bytes 0-99/40000 and 100 bytes, not the file.
+    program: program.cs
+    args: [own-range]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "206\nContent-Range: bytes 0-99/40000\n100 bytes\nidentical to the original: False\nstopped: Ok\n"
+
+  - id: missing-file
+    claim: A file surl does not have is answered 404 with segments as without, as an ordinary CurlResponse and not an exception.
+    program: program.cs
+    args: [missing]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "404\n14 bytes\nidentical to the original: False\nstopped: Ok\n"
+
+  - id: zero-segments
+    claim: A count of 0 throws CurlException FailedInit, curl's exit 2, saying the count is a whole number from 1 to 64, before anything is sent.
+    program: program.cs
+    args: [zero]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "FailedInit: --segments expects a whole number from 1 to 64\nstopped: Ok\n"
+
+  - id: too-many-segments
+    claim: A count of 65 is refused the same way.
+    program: program.cs
+    args: [sixty-five]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "FailedInit: --segments expects a whole number from 1 to 64\nstopped: Ok\n"

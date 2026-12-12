@@ -1,0 +1,62 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[oauth2-get-a-token-and-call-an-api-in-csharp]]
+=== Getting an OAuth 2.0 Token and Calling an API with It in C#
+
+==== Problem
+
+Your C# service calls an application programming interface (API) that wants an OAuth 2.0 Bearer token, and you want `Curl.Api` to get the token, keep it and ask again when it has expired.
+
+==== Solution
+
+Give the `CurlRequest` the extension options for the client credentials flow, and call the API as usual; `Curl.Api` gets the token first:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+An API protected by OAuth 2.0 takes an access token, which a separate authorization server hands out at its token endpoint (<<rfc6749>>). The client credentials grant is the one for a service acting for itself, with no person signing in (<<rfc6749>>, section 4.4).
+
+`CurlRequest.ExtensionOptions` is a list of option names and values, named as `curl --extended-help` names them; `new("oauth2-client-credentials", endpoint)` is `curl --oauth2-client-credentials endpoint` for that request, and `new("oauth2-client-id", "app")` is `--oauth2-client-id app` (<<curl-adr-1075>>). `CurlClient.Create` wires in the extensions, so no setting on the client is needed.
+
+`Curl.Api` posts `grant_type=client_credentials` to the token endpoint, with the client's identifier (ID) and secret in a Hypertext Transfer Protocol (HTTP) Basic `Authorization` field.
+
+It then sends your request with `Authorization: Bearer` and the token added (<<rfc6750>>), and `CurlResponse` is the API's answer, status `200`.
+
+The client ID is required: without `oauth2-client-id`, `SendAsync` throws `CurlException` with `Code` `FailedInit` before anything is sent.
+
+`oauth2-token-cache` names a folder for the token cache. The second call finds the first call's token there and calls the API at once: two calls, one token handed out. Only that is shown here; where the cache lives without the option is in <<curl-adr-1034>>.
+
+The program names a fresh temporary folder in every other case, so the test leaves any cache of your own alone.
+
+With an empty `oauth2-token-cache`, the `no-cache` case shows two calls getting two tokens: each call asked for a token of its own.
+
+<<curl-adr-1034>> says a token counts as expired 30 seconds before its `expires_in`; the book's case does not test that margin. The stand-in hands out tokens with `expires_in` of 1 in the `expired` case, so the first token is expired when the second call looks for it. `Curl.Api` asks the token endpoint again, and both calls succeed.
+
+`oauth2-scope` adds `scope=read` to the token request. A token cached with no scope is not reused for it, and a second token is asked for.
+
+A token endpoint that refuses the client, here for a wrong secret, answers with an OAuth 2.0 error. `SendAsync` throws `CurlException` with `Code` `LoginDenied`, and the message carries the `error` and `error_description`. The API never receives a request.
+
+The stand-in here is plain `http` on the loopback address `127.0.0.1`, so the request never leaves the machine; a real token endpoint would be `https`.
+
+The program hosts the API with `SurlServer.StartAsync`, on a free port because `SurlServerOptions.ListenUrls` names port `0` (<<surl-readme>>). `SurlAccount` with an empty user name makes its password the one Bearer token the API accepts, and `RecordExchanges` keeps what the API received, which is how the refusal cases show it received nothing.
+
+The API is served over Hypertext Transfer Protocol Secure (HTTPS), so the Bearer token travels under Transport Layer Security (TLS) (<<rfc8446>>). `SelfSigned` makes the certificate.
+
+`CurlTlsOptions` with a `CurlTlsPeerOptions` for the origin makes the client trust exactly that certificate, so verification stays on.
+
+`Surl.Api` has no OAuth 2.0 authorization server. So the token endpoint is `StandInTokenServer`, an `HttpListener` in the same program.
+
+It knows one client, `app` with the secret `s3cret`, and one grant, and hands out the token the API holds. It counts the tokens it gives and keeps the last request, which is how the cases see what `Curl.Api` sent. Nothing here claims how a real authorization server behaves.
+
+Use this recipe when your service holds its own credentials. When a person must sign in, this grant does not fit; the console recipe <<oauth2-get-a-token-and-call-an-api>> names the `curl` flows for that, which this recipe has not tried through `Curl.Api`.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<oauth2-get-a-token-and-call-an-api>> for the same token got on the console.
+* <<oauth2-get-a-token-and-call-an-api-from-an-agent>> for the same call made from an agent.
+* <<rfc6749>>, <<rfc6750>>, <<rfc8446>>, <<curl-adr-1075>>, <<curl-adr-1034>>, <<surl-readme>>, <<curl-readme>>.

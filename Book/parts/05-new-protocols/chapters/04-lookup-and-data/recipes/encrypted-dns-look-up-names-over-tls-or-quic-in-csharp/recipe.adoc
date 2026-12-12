@@ -1,0 +1,51 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[encrypted-dns-look-up-names-over-tls-or-quic-in-csharp]]
+=== Looking Up Host Names over DNS-over-TLS or DNS-over-QUIC in C#
+
+==== Problem
+
+Your C# test resolves the host names `Curl.Api` fetches through an encrypted Domain Name System (DNS) server, DNS over Transport Layer Security (DoT) or DNS over QUIC (DoQ), and you want the test to control where each name points, with a `Surl.Api` server and a zone you seed.
+
+==== Solution
+
+Start a `SurlServer` that serves a zone over DoT and DoQ, then name that server on the request as the resolver, with the extension option `dns-over-tls`, and fetch a service by name:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`SurlServerOptions` is `surl`{apos}s command line as properties (<<surl-readme>>). `ListenUrls` holds a `dns://` and an `http://` Uniform Resource Locator (URL) on port 0. `AdditionalArguments` carries `--dns-transport tls,quic`, which has no property of its own: the one `dns://` entry becomes two listeners, DoT on the Transmission Control Protocol (TCP) and DoQ on the User Datagram Protocol (UDP) (<<rfc7858>>, <<rfc9250>>).
+
+With port 0 each gets a free port of its own, so `BoundUrls` lists three: DoT, DoQ, then the service. `SelfSigned` is `--self-signed`, the throwaway certificate both encrypted transports need; the program writes `SelfSignedCertificatePem` to a temporary file.
+
+`SurlServerZones.AddZoneAsync` seeds the zone as master-file text under its apex (<<rfc1035>>): the start of authority (SOA) and name server (NS) records and one address (A) record, `api`, at `127.0.0.1`. The name exists only in that zone.
+
+`CurlRequest` has no property for `curl`{apos}s `--dns-over-tls`. It is an extension option, and `ExtensionOptions` takes it by the name `curl --extended-help` gives it, with the server as its value, `127.0.0.1:<port>` (<<curl-readme>>). One `CurlClient` sends it.
+
+The request is for `+http://api.example.test:<port>/status.txt+`. The name exists only in the seeded zone, so the DoT server is what resolves it, and the `CurlResponse` is `200` with the status file.
+
+The lookup verifies the server{apos}s certificate with the request{apos}s own trust options (<<curl-adr-1353>>), the way the command line does with `--cacert` and `-k`. In C# those are the `CurlTlsPeerOptions` of `CurlTlsOptions.Origin`.
+
+The extension reads a certificate file, so `CertificateAuthorityFile` takes the file the program wrote. The file is its own authority, so verification stays on. `VerifyPeer = false` is `-k`: it also works here, and it accepts any certificate, so it is for a test only.
+
+With neither, the certificate is not trusted and the lookup fails. A self-made certificate proves nothing about who is answering, and an encrypted lookup that accepts any answerer hides nothing, so refusing it is the default; the two options above are the loosening. `SendAsync` throws `CurlException` with curl error `6`, could not resolve host, the same code a name the zone does not hold, `old-api.example.test`, gives.
+
+`dns-over-quic`, `--dns-over-quic` on the command line, is the other option of the pair, and only one of the two may be named on a request: both together are refused before any lookup, with curl error `2`, as the command line refuses them.
+
+Aimed at the DoQ listener of this server it does not work. Given the same certificate file, it still does not trust the certificate. It judges the certificate against the system{apos}s trust store alone (<<curl-adr-1070>>), and the test server{apos}s self-made certificate is not in it, so the lookup fails with curl error `6`. Against a test server, use `dns-over-tls`; use `dns-over-quic` only for a DoQ server whose certificate the system already trusts.
+
+The program exits `0` when the fetch is answered. It exits `1` when `SendAsync` throws, and the line it prints names the host and the curl error code.
+
+This recipe makes `Curl.Api` resolve through an encrypted server. To look names up in a zone yourself and read the answers, see <<dns-resolve-names-over-tls-in-csharp>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<encrypted-dns-look-up-names-over-tls-or-quic>> for the same task on the console.
+* <<encrypted-dns-look-up-names-over-tls-or-quic-from-an-agent>> for the same task run by an agent.
+* <<dns-resolve-names-over-tls-in-csharp>> for the lookup read as JavaScript Object Notation (JSON) over DoT.
+* <<surl-readme>>, <<curl-readme>>, <<curl-adr-1070>>, <<curl-adr-1353>>, <<rfc1035>>, <<rfc7858>>, <<rfc9250>>.

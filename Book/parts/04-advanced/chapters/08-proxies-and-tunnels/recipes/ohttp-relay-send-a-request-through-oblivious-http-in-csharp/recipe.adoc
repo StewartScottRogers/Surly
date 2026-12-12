@@ -1,0 +1,68 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[ohttp-relay-send-a-request-through-oblivious-http-in-csharp]]
+=== Sending a Request through an Oblivious HTTP Relay in C#
+
+==== Problem
+
+Your C# test must send a request to a server through an Oblivious HTTP (Hypertext Transfer Protocol) relay, so the server never learns the sender's address, and check that the gateway received it and answered.
+
+==== Solution
+
+Give the `CurlRequest` two extension options, `ohttp-relay` with the relay's address and `ohttp-keys` with the gateway's key configuration, and an ordinary URL for the target. `Surl.Api` has no Oblivious HTTP relay or gateway, so a short Python program plays both, started once as each, in front of a `SurlServer` that is the target. It uses Python's standard library alone:
+
+[source,python]
+----
+include::ohttp.py[]
+----
+
+The program below starts the `SurlServer`, which serves one file, then the gateway, which knows the target by the name `surl.test`, then the relay, which passes what it receives to the gateway. Each is started on a free port, the program waits until each listens, sends the request, and stops the two Python servers afterwards. It needs Python 3 on the path:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+Oblivious HTTP splits one request between two servers that do not share what they know (<<rfc9458>>). The relay sees the sender's address and a sealed body. The gateway opens the body and sees the request, but its connection comes from the relay.
+
+`Curl.Api` writes the request as a Binary HTTP message (<<rfc9292>>), seals it to the gateway's public key with Hybrid Public Key Encryption (<<rfc9180>>), and posts it to the relay (<<curl-adr-1157>>). The gateway makes the request to the target and seals the answer. The `CurlResponse` is what the target said, as if the client had asked it directly.
+
+`CurlRequest.ExtensionOptions` is how `Curl.Api` takes the feature. Each entry is an option's name as `curl --extended-help` lists it and its value, and the options are checked as the command line checks them (<<curl-adr-1625>>), which is why the failures below say `--ohttp-relay`.
+
+`ohttp-relay` is the relay's URL (Uniform Resource Locator) and turns the feature on. `ohttp-keys` is where the gateway's key configuration comes from: a value starting `http://` or `https://` is fetched, anything else is read as a file. The feature has no URL scheme, so the request's URL stays an ordinary `http://` one.
+
+The target here is `surl.test`, a name only this gateway knows. The Solution working is the proof the request went the long way round: without the two options the same request asks the system's resolver for `surl.test` and throws `CurlException` with `Code` `CouldntResolveHost` (6).
+
+The two servers each write one line to `ohttp.log` for every message they see, and the program prints those lines for the case that sends a `User-Agent` and an `X-Secret` header. The relay's line names the sender's address and only the headers `Curl.Api` puts on its own post: `Accept`, `Content-Length`, `Content-Type`, `Host` and its default `User-Agent`.
+
+The gateway's line names the request, `GET http://surl.test/hello.txt`, with `X-Secret` and the `User-Agent` the program set, and the relay's address. The headers the program set appear only in the gateway's line.
+
+On one machine both addresses are `127.0.0.1`, so the log shows the split in the headers, not in the addresses. The test does not show the addresses split; that needs a gateway on another host.
+
+`ohttp-keys` can be a file. The program fetches the key configuration once with an ordinary request, keeps the bytes in `gateway.keys`, and sends with the file.
+
+What `SendAsync` returns is the sealed response, not the relay's answer. A missing file is a `CurlResponse` with `StatusCode` 404 and no exception, as it would be without a relay.
+
+The relay's own answer counts too. A relay that answers anything but `200` throws `HttpReturnedError` (22), and the message names the relay and its status; this relay serves only `/relay`, so a wrong path is 404. A relay nobody answers at throws `CouldntConnect` (7), as for any server. The case checks the start of that message only, since it names a port and a time.
+
+The keys are checked before the relay is asked. A file whose bytes are not a key configuration list throws `WeirdServerReply` (8), and one that cannot be read throws `ReadError` (26), naming the file.
+
+Some requests cannot be sent this way. A `HEAD` request is refused before anything is sent, `FailedInit` (2), because its options would reach the relay's post as well as the sealed request, and the relay would see them (<<curl-adr-1157>>). The message says `-I`, the command line's name for it.
+
+Every failure arrives as a `CurlException`; the program catches it and prints its `Code` and `Message`.
+
+The target is an in-process `SurlServer` on port `0` with `SurlServerOptions.ListenUrls` and its one file in `Files`; `BoundUrl` says which port it took. One `CurlClient` sends every request, created with `CurlClientOptions` that set a 20 second `ConnectTimeout`. The program reads the `CurlResponse`{apos}s `StatusCode` and `Body`.
+
+This recipe is the wrong choice when hiding the sender's address is not the point: a relay and a gateway add a hop and two servers to run. To reach a server your network does not route to, use a proxy, as <<http-run-a-test-proxy-in-csharp>> does.
+
+Upstream curl has no Oblivious HTTP; it is one of the features the Curl port adds (<<curl-adr-1157>>).
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<ohttp-relay-send-a-request-through-oblivious-http>> for the same request on the console.
+* <<ohttp-relay-send-a-request-through-oblivious-http-from-an-agent>> for the same request driven by an agent.
+* <<http-run-a-test-proxy-in-csharp>> for an ordinary forwarding proxy.
+* <<surl-readme>>, <<curl-readme>>, <<rfc9458>>, <<rfc9292>>, <<rfc9540>>, <<curl-adr-1157>>, <<curl-adr-1625>>.

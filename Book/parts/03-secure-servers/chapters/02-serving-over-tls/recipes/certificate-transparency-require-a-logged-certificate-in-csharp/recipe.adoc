@@ -1,0 +1,61 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[certificate-transparency-require-a-logged-certificate-in-csharp]]
+=== Requiring a Certificate Logged in Certificate Transparency in C#
+
+==== Problem
+
+Your C# client must refuse any server certificate that was not logged in Certificate Transparency, and its test must see a certificate without a Signed Certificate Timestamp refused.
+
+==== Solution
+
+Pass `require-sct` and a log list in the request's `ExtensionOptions`. A `SurlServer` in the test process serves the certificate, and a short Python script plays a log of your own that signed it:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+Certificate Transparency (CT) is a set of public, append-only logs of the certificates authorities issue. A log that takes a certificate hands back a Signed Certificate Timestamp (SCT): its promise, signed with its key, to publish the certificate. The authority puts the SCT inside the certificate it issues (<<rfc6962>>, <<rfc9162>>).
+
+`Curl.Api` has no property for this check. It is an extended option, one of the options `curl --extended-help` lists beyond upstream curl{apos}s, and a request switches it on through `CurlRequest.ExtensionOptions`: a list of name and value pairs, named as the command line names them, without the dashes. `new("require-sct", "log-list.json")` is `curl --require-sct log-list.json`. A flag with no value takes `null`.
+
+The check is the same one the console recipe runs (<<curl-adr-1129>>). A certificate passes when it carries an SCT whose log is in the list, whose time is not in the future and whose signature the log{apos}s key in the list verifies. It runs on top of the usual chain check against the root the client trusts.
+
+A refusal is a `CurlException` whose `Code` is `PeerFailedVerification`, the same failure as `curl` exit `60`, and nothing of the file is returned. Its message is `curl`{apos}s: the program prints it, and a claim checks that it names Certificate Transparency.
+
+No public log will log a test certificate, so this recipe runs a log of its own. `ct-log.py` uses Python{apos}s standard library, with `openssl` doing every signature. 
+
+`list` writes a log list naming the key in `log.key`; `embed` has that key sign the leaf the way a log signs (<<rfc6962>>, section 3.2), puts the SCT into the leaf, and has the intermediate sign it again. The setup makes the root, the intermediate and the leaf for `127.0.0.1` as in <<https-serve-a-certificate-chain>>, and two Elliptic Curve keys on the P-256 curve for two logs (<<rfc5280>>).
+
+The intermediate matters: the log signs a hash of the issuer{apos}s key with the certificate, so the client needs the issuer the server sent, the certificate after the leaf (<<curl-adr-1129>>). The client trusts the root alone, through `CertificateAuthorityBlob`.
+
+`CurlClient.Create` takes a `CurlClientOptions`, whose `Tls` is a `CurlTlsOptions`; its `Origin` is the `CurlTlsPeerOptions` for the server being fetched from. `CurlClient.SendAsync` sends the request and returns a `CurlResponse`, whose `StatusCode` and `Body` the program prints.
+
+`Surl.Api` has no Certificate Transparency of its own and needs none. `SurlServerOptions.CertificateFile` names `logged.pem`, the leaf with its SCT and the intermediate after it, `KeyFile` the leaf{apos}s key, and the server serves it as it would any chain (<<surl-readme>>). The program starts one server per run: `logged`, or `unlogged`, which sends the same leaf without the SCT.
+
+Against `unlogged` the request is refused, and without the extended option the same request fetches the file. So the refusal is the CT check{apos}s, not the certificate{apos}s.
+
+An SCT from a log the list does not name counts for nothing. With `other-log-list.json`, which names another log, the logged certificate is refused too. The list is the whole of your trust: put in it only the logs you would accept.
+
+`VerifyPeer = false` is `curl -k`. It turns off the client{apos}s own certificate check, not this one: a certificate with no SCT is still refused.
+
+The option fails closed. A list that cannot be read, or a file that is not a list, refuses the connection and names the file, so a missing or invalid list does not let a chain through.
+
+A `require-sct` with no value is refused, as the command line refuses it. The claim checks only that the message says a value is required, since the exception type is the library{apos}s to choose.
+
+The check looks only for SCTs embedded in the certificate. The two other ways a server can hand over SCTs, in a Transport Layer Security (TLS) extension or a stapled certificate status answer, are not checked, nor is a browser{apos}s rule about how many logs must have signed (<<curl-adr-1129>>).
+
+This is the wrong recipe for a private server whose certificate comes from your own authority: no public log has its certificates, so the real list refuses them all. Use <<https-serve-with-your-own-certificate>> and a trusted root there.
+
+`SslOptions.NoRevoke` is `curl --ssl-no-revoke`, there for Windows, whose TLS library wants a revocation check once there is a chain, and test certificates carry no revocation address (<<curl-readme>>).
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<certificate-transparency-require-a-logged-certificate>> for the same task on the console.
+* <<certificate-transparency-require-a-logged-certificate-from-an-agent>> for the same task driven by an agent.
+* <<https-serve-a-certificate-chain-in-csharp>> for the chain this check reads the issuer from.
+* <<rfc6962>>, <<rfc9162>>, <<curl-adr-1129>>, <<rfc5280>>, <<surl-readme>>, <<curl-readme>>.

@@ -1,0 +1,51 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[ws-extended-connect-open-a-websocket-over-http2-in-csharp]]
+=== Opening a WebSocket over HTTP/2 or HTTP/3 in C#
+
+==== Problem
+
+Your server takes WebSockets over Hypertext Transfer Protocol version 2 (HTTP/2) by extended `CONNECT`, not the HTTP/1.1 upgrade, and you want a C# test that opens one through `Curl.Api` and reads a message.
+
+==== Solution
+
+Send a `CurlRequest` for a `ws://` URL with the extension option `ws-extended-connect` set to `h2`; the program starts an HTTP/2 server of its own to talk to:
+
+include::.generated/solution.adoc[]
+
+It has been verified on Windows only so far.
+
+==== Discussion
+
+A WebSocket normally starts as an HTTP/1.1 request with `Upgrade: websocket` (<<rfc6455>>). HTTP/2 has no upgrade, so Request for Comments (RFC) 8441 opens one with an extended `CONNECT`: a `CONNECT` request carrying the pseudo-header `:protocol` set to `websocket`. The server allows it by advertising `SETTINGS_ENABLE_CONNECT_PROTOCOL` (<<rfc8441>>, <<rfc9113>>).
+
+RFC 9220 does the same over HTTP/3, the version of HTTP that runs over QUIC (<<rfc9220>>). `curl --ws-extended-connect h2` asks for it. It is a feature with no URL scheme, listed by `curl --extended-help` (<<curl-adr-1111>>).
+
+`Curl.Api` takes such options on `CurlRequest.ExtensionOptions`, name and value pairs named as `curl --extended-help` names them, without the leading dashes (<<curl-adr-1625>>). So `--ws-extended-connect h2` is `new("ws-extended-connect", "h2")`.
+
+The `CurlClient` sends the request. Here the `CurlResponse` body is the message the server sends. The program reads it to the end and prints it.
+
+`Surl.Api` has no server for this: `SurlServer` serves a WebSocket by the HTTP/1.1 upgrade only (<<surl-readme>>). So the program starts an ASP.NET Core Kestrel server on a free loopback port, with `HttpProtocols.Http2`. It accepts the WebSocket by extended `CONNECT` and sends one message before it closes.
+
+A `SurlServer` serving `hello.txt` over `ws://`, set up with a `SurlServerOptions`, is also in the program, for the cases that need an HTTP/1.1 server.
+
+Two things the recipe does not do. It does not send a message: a `CurlRequest` has no member for message data, so the program only reads. And it does not use HTTP/3, which needs a `wss://` URL; the value `h3` with a `ws://` one is refused, as a case shows.
+
+The option is exact about the server. Against a `SurlServer`, which speaks HTTP/1.1, the request is not answered by an upgrade instead: `Curl.Api` throws a `CurlException` with code `Http2`, 16, because no HTTP/2 `SETTINGS` frame came back.
+
+Without the option, the same request against the Kestrel server makes the HTTP/1.1 upgrade. HTTP/2 has no upgrade, so the server refuses with 400, `HttpReturnedError`, 22. Against the `SurlServer` the request without the option works, and the body is the file.
+
+A value other than `h2` or `h3` is refused before anything is sent, as `FailedInit`, 2. So is a name `Curl.Api` does not know, such as a misspelt `ws-extended-connec`.
+
+`h3` with a `ws://` URL is refused as `UnsupportedProtocol`, 1, because HTTP/3 always runs over Transport Layer Security (TLS) and `ws://` does not.
+
+When your server speaks only the HTTP/1.1 upgrade, leave the option off. For HTTP/3 itself, see <<https-move-a-client-to-http3>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<ws-extended-connect-open-a-websocket-over-http2>> for the same task on the console, where `-d` sends a message.
+* <<curl-adr-1111>>, <<curl-adr-1625>>, <<rfc8441>>, <<rfc9220>>, <<surl-readme>>.

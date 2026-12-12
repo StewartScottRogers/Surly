@@ -119,12 +119,12 @@ cases:
       stdout: "transfer: failure CurlExit, exitCode 1, tool error yes\nfailure: Protocol \"vault\" not supported\nfailure: curl exit code 1 (UnsupportedProtocol)\n"
 
   - id: no-credentials-for-a-helper
-    claim: A helper cannot be handed -u credentials, so curl refuses them with exitCode 4 before the helper starts, and says to put them in the URL instead.
+    claim: The helper protocol has no channel for -u credentials, so curl refuses them with exitCode 4 before the helper starts.
     program: vault-agent.cs
     args: [credentials]
     expect:
       exit: 1
-      stdout: "curl: exitCode 4, tool error yes\nstandardError: curl: (4) vault:// cannot take -u credentials: a curl-proto helper cannot be handed them; put them in the URL if the helper reads them there\n"
+      stdout: "curl: exitCode 4, tool error yes\nstandardError: curl: (4) vault:// cannot take -u credentials: the curl-proto helper protocol has no channel for them\n"
 
   - id: no-proxy-for-a-helper
     claim: A helper cannot be handed a proxy either, so a transfer with -x is refused with exitCode 97 rather than let the helper connect directly.

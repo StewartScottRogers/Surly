@@ -21,12 +21,12 @@ fixtures: {}
 cases:
   - id: solution
     role: solution
-    claim: surl-mcp serves the resource over coaps with the certificate; curl-mcp's transfer, trusting it with caFile, returns the payload as the body, with statusCode 0 and no failure.
+    claim: surl-mcp serves the resource over coaps with the certificate; curl-mcp's transfer, trusting it with caFile, returns the payload as the body, with statusCode 205 (2.05 Content) and no failure.
     program: serve-over-dtls.cs
     args: [transfer]
     expect:
       exit: 0
-      stdout: "statusCode: 0, failure: null\nbody: {\"interval\":60}\ntool error: no\n"
+      stdout: "statusCode: 205, failure: null\nbody: {\"interval\":60}\ntool error: no\n"
 
   - id: response-code
     claim: The curl tool with -i writes the response code, 2.05, a blank line and the payload as its standard output.
@@ -60,13 +60,13 @@ cases:
       exit: 0
       stdout: "exitCode: 0\nCoAP/1.0 4.01\n\ntool error: no\n"
 
-  - id: transfer-hides-the-code
-    claim: transfer answers the same 4.01 as statusCode 0, an empty body and no failure, so an agent reads CoAP response codes with the curl tool and -i.
+  - id: transfer-reports-the-code
+    claim: transfer answers the same 4.01 as statusCode 401, an empty body and no failure; the curl tool with -i writes the code as CoAP/1.0 4.01.
     program: serve-over-dtls.cs
     args: [account-transfer]
     expect:
       exit: 0
-      stdout: "statusCode: 0, failure: null\nbody: \ntool error: no\n"
+      stdout: "statusCode: 401, failure: null\nbody: \ntool error: no\n"
 
   - id: password-not-sent
     claim: -u changes nothing over plain coap; the read is still 4.01.

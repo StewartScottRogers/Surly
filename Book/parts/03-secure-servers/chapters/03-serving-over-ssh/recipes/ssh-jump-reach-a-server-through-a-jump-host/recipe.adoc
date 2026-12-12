@@ -11,7 +11,7 @@ The server you need sits behind a bastion host that only lets Secure Shell (SSH)
 
 ==== Solution
 
-Trust the bastion's key in a known-hosts file under `HOME`, log in to it, and ask it to reach the inside server; a `surl` SSH server plays the bastion, and it refuses the last step:
+Trust the bastion's key with `--knownhosts`, log in to it, and ask it to reach the inside server; a `surl` SSH server plays the bastion, and it refuses the last step:
 
 include::.generated/solution.adoc[]
 
@@ -21,21 +21,21 @@ Stop both `surl` servers with kbd:[Ctrl+C].
 
 `--ssh-jump alice:s3cret@127.0.0.1:<port>` makes `curl` reach every server through an SSH jump host, as OpenSSH's `ssh -J` does. `curl` connects to the jump host, checks its key, logs in, and asks it to open a `direct-tcpip` channel to the address in the URL; the channel is then the transfer's connection (<<curl-adr-1167>>).
 
-The value is `user[:password]@host[:port]`, with the port 22 when left out. The user is required, since `curl` reads no SSH configuration file that could supply one; without it `curl` refuses the option and exits `2` before connecting anywhere.
+The value is `user[:password]@host[:port]`. The user is required; without it `curl` refuses the option and exits `2` before connecting anywhere.
 
 The three steps fail with three exit codes, and that is how to tell them apart.
 
-The key comes first. `curl` checks the jump host's key against the known-hosts file in `HOME`, `.ssh/known_hosts`, before it sends a password (<<curl-adr-1167>>). An unknown key is exit `60`. Run with `HOME` set to an empty folder, `stranger`, the command is refused that way.
+The key comes first. `curl` checks the jump host's key against the file named by `--knownhosts` before it sends a password (<<curl-adr-1167>>). A file with no line for the jump host's address is an unknown key, and a line with a different key is a mismatch. Both are exit `60`, and the message names the jump host.
 
-Nothing on the command line loosens that check: `-k` does not, and `--knownhosts`, which names a known-hosts file for a direct SSH connection, does not reach the jump host either. Pointed at the very file that trusts the key, with nothing in `HOME`, `curl` still exits `60`. Only `HOME` counts.
+`-k` skips that check on the jump host as it does on a direct SSH connection. With the mismatched file, `-k` lets `curl` through to the refusal below. Keep it for a throwaway server; a real jump host's key is worth checking.
 
-So the recipe keeps your own known-hosts file out of the way. The setup's `ssh-keygen` makes the bastion's key, `trust.sh` writes its public half to `jumper/.ssh/known_hosts` in OpenSSH's `[127.0.0.1]:<port>` form, and `as-home.sh` runs `curl` with `HOME` set to `jumper`. On your own machine the line goes in `~/.ssh/known_hosts`, and `as-home.sh` is not needed.
+The setup's `ssh-keygen` makes the bastion's key and a second key it does not have. `trust.sh` writes one known-hosts line per file, in OpenSSH's `[127.0.0.1]:<port>` form: `known_hosts` holds the bastion's public key, and `wrong_known_hosts` holds the other.
 
-The login comes second. With the key trusted, a wrong password is refused by the jump host and `curl` exits `67`, `Login denied`, as for any SSH login (<<rfc4252>>).
+The login comes second. With the key trusted, a wrong password is refused by the jump host and `curl` exits `67`, `Login denied` (<<rfc4252>>). With a wrong key and a wrong password together, the exit is `60`: the key is checked before the password is sent.
 
 The forward comes last, and here `surl` says no. `surl` refuses every `direct-tcpip` channel with Request for Comments (RFC) 4254's reason code 1, administratively prohibited (<<surl-adr-0051>>, <<rfc4254>>). `curl` reports a refused channel as exit `7`, couldn't connect, naming the host and port it asked for and the reason code.
 
-It is the same for every scheme behind the jump host. The Hypertext Transfer Protocol (HTTP) runs as plain Transmission Control Protocol (TCP) through the channel, and the SSH File Transfer Protocol (SFTP) runs its own session over it, so an `sftp://` address is refused the same way. The inside server is not the problem: fetched directly, without `--ssh-jump`, it answers.
+It is the same for the two schemes tried behind the jump host. The Hypertext Transfer Protocol (HTTP) runs as plain Transmission Control Protocol (TCP) through the channel, and the SSH File Transfer Protocol (SFTP) runs its own session over it, so an `sftp://` address is refused the same way. The inside server is not the problem: fetched directly, without `--ssh-jump`, it answers.
 
 So this recipe does not show a fetch that succeeds through the jump host, because the pinned `surl` will not forward. Exit `7` with a reason code means the key and the login were fine and the jump host itself declined to reach the server; the fix is on the jump host, not in `curl`.
 

@@ -1,0 +1,65 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[connect-rpc-call-a-connect-service-in-csharp]]
+=== Calling a Connect RPC Service in C#
+
+==== Problem
+
+Your C# test has to call a Connect service with a JavaScript Object Notation (JSON) message and read the reply, or each reply of a stream, without a generated client.
+
+==== Solution
+
+Put the kind of call in `--connect-rpc` as an extension option of the request, the message in its body, and read the response body:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+Connect is a remote procedure call (RPC) protocol that runs over ordinary Hypertext Transfer Protocol (HTTP) `POST` requests. Each procedure has its own path, `/<package>.<Service>/<Method>`, and its messages travel as JSON or as Protocol Buffers (<<connect-protocol>>). `--connect-rpc` is a `curl` feature with no Uniform Resource Locator (URL) scheme, so the address is an ordinary `http` one (<<curl-adr-1139>>).
+
+`Curl.Api` has no property named for it. It takes an extension option by its command-line name in `CurlRequest.ExtensionOptions`, a list of name and value pairs (<<curl-adr-1625>>). So `new("connect-rpc", "unary")` is `--connect-rpc unary`. The other value is `stream`, which a server-streaming method such as `GreetMany` takes though the program sends only one message, because its reply is a stream.
+
+`CurlClient` sends the `CurlRequest`; its `Body` is the request message, as bytes. For a unary call the body goes as it is, with `Content-Type: application/json` and `Connect-Protocol-Version: 1`.
+
+For a streaming call the body is read as JSON values one after another, here two on lines of their own, and each goes in an envelope of its own: a flags byte of `0`, the message's length in four bytes, then the message, under `Content-Type: application/connect+json`.
+
+The service's `/echo/Unary` and `/echo/Stream` procedures answer with what they were sent, which is how the cases show it.
+
+The `CurlResponse` has the status and a `Body` stream. The unary reply is the service's message as it wrote it. The streaming replies are the messages one to a line, in the order they came; the program reads the whole body, and the envelopes are already gone (<<curl-adr-1139>>).
+
+The two kinds of call report a failure differently, because Connect does (<<connect-protocol>>, "Error Codes").
+
+A unary call's error comes back with an HTTP error status, `400` here for `invalid_argument`, and the error's JSON as the body. `SendAsync` returns it as a response, as for any HTTP transfer that finished, so the test reads `StatusCode` and the body to see the Connect error.
+
+A failed streaming call here still comes back with the status `200`. Its last envelope is an end-of-stream message, which carries the error, if there is one. `SendAsync` throws a `CurlException` with code `22`, `HttpReturnedError`, whose message names the Connect code and message.
+
+A streaming reply that stops without an end-of-stream message is not a Connect stream at all, and the exception has code `8`, `WeirdServerReply`.
+
+A call type other than `unary` or `stream` throws with code `2`, `FailedInit`, before anything is sent.
+
+`Curl.Api` speaks only the JSON codec. It has no schema to build a Protocol Buffers message from, and it shows nothing of the end-of-stream message's metadata (<<curl-adr-1139>>).
+
+This recipe has no `Surl.Api` server. `surl` has no Connect server: no such subject in its help, and no option to answer a `POST` with a body of its own (<<surl-readme>>).
+
+So the service is `connect-server.py`, a stand-in written with Python's standard library alone, which the recipe makes and starts on its own port.
+
+Its `greet.v1.GreetService` has one unary procedure, `Greet`, and one server-streaming procedure, `GreetMany`; both refuse a message with no `name`. Its `/broken/Stream` address ends a stream without the end-of-stream message.
+
+Nothing here claims how a real Connect service behaves, only what `Curl.Api` sends and how it hands back the replies.
+
+Give the request a body. The console `curl` turns a missing `-d` into the empty message `{}`; no case here shows `Curl.Api` doing the same, so the program always sends a message.
+
+Use this recipe to test a procedure from C#. For the same calls from the shell, see <<connect-rpc-call-a-connect-service>>; for a gRPC service from C#, see <<grpc-read-a-server-stream-in-csharp>>.
+
+`CurlClient` and `CurlRequest` are described in <<curl-readme>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<connect-rpc-call-a-connect-service>> for the same calls on the console.
+* <<connect-rpc-call-a-connect-service-from-an-agent>> for the same service called from an agent.
+* <<grpc-read-a-server-stream-in-csharp>> for reading a gRPC server stream from C#.
+* <<connect-protocol>>, <<curl-adr-1139>>, <<curl-adr-1625>>, <<curl-readme>>, <<surl-readme>>.

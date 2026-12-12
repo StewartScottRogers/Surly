@@ -1,0 +1,51 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[sigstore-verify-a-signed-download-in-csharp]]
+=== Verifying a Download Signed with Sigstore in C#
+
+==== Problem
+
+Your C# installer downloads a release signed with Sigstore, and you want `Curl.Api` to check the bundle's signature, certificate chain and signer before the installer keeps the file, and a test that fails when another identity signed it.
+
+==== Solution
+
+Give the request the four Sigstore extension options, serve the file with `Surl.Api`, and let a test class prove that the right signer passes and the wrong one does not:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+A Sigstore bundle is one JavaScript Object Notation (JSON) file that travels beside a release: the SHA-256 (Secure Hash Algorithm, 256-bit) digest of the file, a signature over it, the short-lived certificate whose key made the signature, and the transparency log entry that recorded when it was made (<<sigstore-bundle>>). `Curl.Api` checks it the way `curl` does with `--sigstore-bundle` (<<curl-adr-1101>>).
+
+`CurlRequest.ExtensionOptions` is an ordered list of option name and value pairs, named as `curl --extended-help` names them, without the leading dashes. `sigstore-bundle` names the bundle file, `sigstore-identity` the signer you expect, `sigstore-issuer` the OpenID Connect (OIDC) issuer that vouched for the signer, and `sigstore-root` the certificate authority you trust, as a Privacy-Enhanced Mail (PEM) file.
+
+The request is validated as the command line is, so the options are checked when it is sent.
+
+`CurlClient` sends the request and `CurlResponse` hands back the body as a stream. `CurlClient.SendAsync` throws a `CurlException` when a check fails, and `CurlException.Code` is the number `curl` would have exited with. The installer therefore needs no comparison of its own; it keeps the file only when no exception came.
+
+The test class starts a `SurlServer` from `SurlServerOptions`, with the release in `SurlServerOptions.Files`. `SurlServerFiles.PutAsync` changes what is served between tests, which is how the changed-file test stands in for a mirror serving something other than the release (<<surl-readme>>). `surl` has no server of its own for Sigstore; the signature does not need one, because it travels in the bundle file and not in the Hypertext Transfer Protocol (HTTP) exchange.
+
+The root, the signing certificate in the bundle and the signature were made for this recipe by a test certificate authority standing in for Fulcio, Sigstore's own.
+
+The certificate was issued to `release@example.org` for the issuer `https://issuer.example.org` and was valid for ten minutes on 2 November 2026; the download still passes, because the chain is checked at the time the transparency log entry records, not now. A real release is checked the same way, with a root taken from Sigstore's trusted root file and the identity its project publishes.
+
+The identity and the issuer are compared exactly, with no pattern; the console recipe tests a wildcard (<<sigstore-verify-a-signed-download>>). A request that expects `someone@example.org` fails with code 60, the code `curl` uses for a peer it could not verify, and the message names the identity it looked for. The same holds for another issuer. Code 60 is also what a changed file gets: its SHA-256 is not the bundle's message digest.
+
+`curl` reads only the logged time from the transparency log entry; it does not check the entry's inclusion proof, and it has no built-in root (<<curl-adr-1101>>). Keep the root file somewhere a mirror cannot change.
+
+A bundle without `sigstore-identity` and `sigstore-root` is a usage error, code 2, which `CurlClient.SendAsync` throws before it returns a response. A bundle file that is not a Sigstore bundle is code 26.
+
+When the publisher prints a digest and does not sign, <<checksum-verify-a-download-against-its-digest-in-csharp>> checks that instead. It says what the file should contain, not who made it.
+
+The test host does not run from the folder the recipe's files are in, so the class remembers that folder when the program loads and builds the bundle and root paths from it.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<sigstore-verify-a-signed-download>> for the same check on the console with `curl --sigstore-bundle`.
+* <<sigstore-verify-a-signed-download-from-an-agent>> for the same check driven by an agent.
+* <<checksum-verify-a-download-against-its-digest-in-csharp>> for a download checked against a published digest.
+* <<sigstore-bundle>>, <<curl-adr-1101>>, <<surl-readme>>, <<curl-readme>>.

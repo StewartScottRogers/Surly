@@ -1,0 +1,64 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[dpop-bind-a-token-to-a-key-in-csharp]]
+=== Binding an Access Token to a Key with DPoP in C#
+
+==== Problem
+
+Your application programming interface (API) accepts only access tokens bound to a key by Demonstrating Proof of Possession (DPoP). Your C# test needs to call it through `Curl.Api`, and to check that a request replayed without a fresh proof is refused.
+
+==== Solution
+
+Give the request the token as `XOAuth2Bearer` and the private key's file as the `dpop` extension option; `CurlClient` signs a proof for each request and sends the token as DPoP:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+A Bearer token is good for whoever holds it (<<rfc6750>>). DPoP binds the token to a key pair, so a request must also carry a proof signed with the private key, and a copied token alone is refused (<<rfc9449>>).
+
+`CurlRequest.ExtensionOptions` is a list of name and value pairs, named as `curl --extended-help` names them. `new("dpop", "dpop.pem")` is `curl --dpop dpop.pem`: a Privacy-Enhanced Mail (PEM) file holding a private key on the P-256 curve, which the `openssl ecparam` line in the setup makes.
+
+`CurlAuthenticationOptions.XOAuth2Bearer`, set on `CurlRequest.Authentication`, is `--oauth2-bearer`. With `dpop` the token goes as `Authorization: DPoP`, not `Bearer`, and a `DPoP` field carries the proof (<<curl-adr-1145>>).
+
+The proof is a JavaScript Object Notation (JSON) Web Token (JWT) of type `dpop+jwt`, signed with ES256, the Elliptic Curve Digital Signature Algorithm on P-256 with the Secure Hash Algorithm SHA-256. Its header holds the public half of the key and no private member.
+
+Its body names the request's method and its Uniform Resource Locator (URL) without the query, a hash of the token, the server's nonce (a value the server picks and the proof must repeat), a fresh random identifier and the time.
+
+The server here wants a nonce in every proof. The first try has none and is answered `401 Unauthorized` with `WWW-Authenticate: DPoP error="use_dpop_nonce"` and a `DPoP-Nonce` field.
+
+`CurlClient` sends it once more, with that nonce in a new proof, and `SendAsync` returns the `CurlResponse` of the second try: `200`. The 401 is not shown to the program, only to the gate's log.
+
+A second `SendAsync` on the same client to the same server is challenged again, so the client does not carry the nonce from one request to the next.
+
+The replay case takes the proof the gate last accepted from `/gate/last-proof` and sends it again, by hand, in `CurlRequest.Headers` beside `Authorization: DPoP`, with no `dpop` option.
+
+The token, the key, the method, the URL and the nonce are all still right. Only the proof's identifier is spent, and the answer is `401` with `error="invalid_dpop_proof"`. A copied proof is refused once its identifier is spent.
+
+The same token with no `dpop` option goes as `Bearer`, and the gate answers `401` with `error="invalid_token"`.
+
+A good proof does not make a wrong token good: the gate lets the request through, and `surl` refuses the token, `401` again. None of these refusals throws, because a Hypertext Transfer Protocol (HTTP) status is an answer.
+
+A request `curl` refuses before it sends anything throws a `CurlException`: a key file that cannot be read or holds only a public key, `dpop` with no value, and an option name the extensions do not know. The cases check the message text, not `Code`.
+
+`surl` has no DPoP resource server: no `dpop` subject in its help, and a token sent as `Authorization: DPoP` is refused (<<surl-readme>>). The console recipe, <<dpop-bind-a-token-to-a-key>>, holds the case that shows it.
+
+So the API's front is `dpop-gate.py`, a stand-in in Python's standard library alone. It checks each proof's type, signature, method, URL, token hash, time, identifier and nonce, and passes the requests it takes on to `surl` with the token as `Bearer`.
+
+`surl` holds the token as `--user :t0ken-bound-to-a-key`, an account with an empty user name, and serves `site/hello.txt` from `--directory site`. The recipe claims what `Curl.Api` sends and how it answers the challenge, not how a real DPoP server behaves.
+
+Both listen on HTTP carried over Transport Layer Security (TLS), called HTTPS, which hides the token on its way (<<rfc8446>>). `surl` takes the certificate and key as `--cert` and `--key`; the gate loads the same pair.
+
+`CurlTlsPeerOptions.CertificateAuthorityFile`, in `CurlTlsOptions.Origin`, is `--cacert`, so verification stays on.
+
+Use this recipe when your test holds a DPoP-bound token. Getting one is a separate step; see <<oauth2-get-a-token-and-call-an-api-in-csharp>>. When the API takes plain Bearer tokens, <<http-accept-a-bearer-token>> is the simpler choice.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<dpop-bind-a-token-to-a-key>> for the same call on the console.
+* <<dpop-bind-a-token-to-a-key-from-an-agent>> for the same call made from an agent.
+* <<rfc9449>>, <<rfc6750>>, <<rfc8446>>, <<curl-adr-1145>>, <<surl-readme>>.

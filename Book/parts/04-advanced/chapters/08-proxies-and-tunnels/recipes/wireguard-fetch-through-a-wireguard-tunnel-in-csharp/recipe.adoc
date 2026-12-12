@@ -1,0 +1,72 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[wireguard-fetch-through-a-wireguard-tunnel-in-csharp]]
+=== Fetching through a WireGuard Tunnel without Admin Rights in C#
+
+==== Problem
+
+Your C# job must reach a service on a WireGuard network from a continuous-integration runner with no administrator rights, and you want `Curl.Api` to carry the tunnel itself.
+
+==== Solution
+
+Give the `CurlRequest` one extension option, `wireguard`, whose value is the wg-quick file the team handed you, `wg0.conf`, and an ordinary URL with the service's address on the team network. `Surl.Api` has no WireGuard listener and this machine is on no WireGuard network, so a short Python program plays the team's side of the tunnel: it answers the WireGuard handshake on a User Datagram Protocol (UDP) port and hands each Transmission Control Protocol (TCP) connection that comes through the tunnel to the `SurlServer`{apos}s TCP port. It uses Python's standard library alone:
+
+[source,python]
+----
+include::wg-peer.py[]
+----
+
+The program below starts a `SurlServer` that serves one file, points the file's `Endpoint` at the port the peer listens on, starts the peer with its own file, `peer.conf`, waits until it listens, sends the request, and stops the peer afterwards. It needs Python 3 on the path:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+WireGuard is a tunnel of encrypted UDP datagrams between peers, each named by a public key (<<wireguard-paper>>).
+
+The usual way onto a WireGuard network is `wg-quick`, which reads a file like `wg0.conf` and makes a network interface from it, and that takes an administrator (<<wg-quick-man>>).
+
+The `wireguard` option reads the same file and keeps the whole tunnel inside the client: its own handshake, its own UDP socket and its own small TCP and Internet Protocol (TCP/IP) stack, for this one transfer and no other program (<<curl-adr-1159>>).
+
+`CurlRequest.ExtensionOptions` is how `Curl.Api` takes it. Each entry is an option's name as `curl --extended-help` lists it, here `wireguard`, and its value, a path. The options are checked as the command line checks them (<<curl-adr-1625>>), which is why the failures below say `--wireguard`.
+
+`Curl.Api` has no property of its own for the tunnel; the option goes in this way here. The `wireguard` option has no URL scheme either, so the URL stays an ordinary `http://` one.
+
+Nothing is installed and no interface appears. The file has two sections.
+
+`[Interface]` is you: `PrivateKey` is your key, and `Address` is your address on the team network, the source of every packet. `[Peer]` is the team's side: `PublicKey` is its key, `Endpoint` is the UDP address the client sends the tunnel to, and `AllowedIPs` is the part of the team network that peer carries. A key in a real file is a secret; the ones here are made for this recipe and guard nothing.
+
+The client picks the peer by the URL's address, as WireGuard's cryptokey routing does (<<wireguard-paper>>). An address inside `10.8.0.0/24` goes to this peer, and the peer decides where it leads.
+
+The peer in this recipe hands every connection, whatever its address and port, to the same server, so `+http://10.8.0.77:1/hello.txt+` is answered `200` too. A real team network has a real host at each address.
+
+An address no peer carries is refused before a packet is sent: `SendAsync` throws `CurlException` with `Code` `CouldntConnect` (7), and the message says no `AllowedIPs` cover it. The same holds for `127.0.0.1`, where the server is listening: with the tunnel every connection goes through it or nowhere.
+
+Names follow the same rule. The client never asks the system{apos}s resolver, whose question would leave outside the tunnel, so with this file even `localhost` cannot be resolved: `CouldntResolveHost` (6).
+
+Curl{apos}s design has names asked of the Domain Name System (DNS) servers on the file{apos}s `DNS` line, through the tunnel (<<curl-adr-1161>>); this file has no `DNS` line and the peer here plays no DNS server, so this recipe does not prove that part and uses addresses.
+
+WireGuard says nothing to a stranger. A peer whose key is not the one in your file, or that does not know your key, drops the handshake without an answer (<<wireguard-paper>>). The client keeps waiting, so `CurlClientOptions.ConnectTimeout`, here three seconds, is what ends the wait, with `OperationTimedOut` (28). Set one: this recipe did not test how long the wait lasts without it.
+
+An `https://` URL runs its Transport Layer Security (TLS) handshake over the tunnel's TCP connection. The service behind this peer speaks plain Hypertext Transfer Protocol (HTTP), so the handshake fails with `SslConnectError` (35). The wording after the code comes from the platform's TLS library, so the case checks the code only.
+
+A file that cannot be read is refused before anything is sent: `FailedInit` (2), `--wireguard cannot read 'missing.conf'`. So is a file with a bad value, and the message names the file and the line, as with the public key cut short in `cut-short.conf` (<<curl-adr-1117>>).
+
+Each failure here arrives as a `CurlException`; the program catches it and prints its `Code` and `Message`.
+
+The server is an in-process `SurlServer` on port `0` with `SurlServerOptions.ListenUrls` and its one file in `Files`; `BoundUrl` says which port it took. The peer's UDP port is found separately, with a free UDP port the program asks the system for. The program reads the `CurlResponse`{apos}s `StatusCode` and `Body`.
+
+If WireGuard is already up on the machine, as an interface `wg-quick` made, this is the wrong recipe: a plain `CurlRequest` reaches the team's addresses through the system's routes. A network reached through a proxy rather than a tunnel wants <<socks5-relay-through-a-socks-proxy-in-csharp>> or <<https-tunnel-through-a-proxy-in-csharp>>.
+
+Upstream curl has no `--wireguard`; it is one of the features the Curl port adds (<<curl-adr-1159>>).
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<wireguard-fetch-through-a-wireguard-tunnel>> for the same tunnel on the console.
+* <<wireguard-fetch-through-a-wireguard-tunnel-from-an-agent>> for the same tunnel driven by an agent.
+* <<socks5-relay-through-a-socks-proxy-in-csharp>> for a proxy instead of a tunnel.
+* <<surl-readme>>, <<curl-readme>>, <<wireguard-paper>>, <<wg-quick-man>>, <<curl-adr-1159>>, <<curl-adr-1625>>.

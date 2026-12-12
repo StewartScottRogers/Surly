@@ -1,0 +1,65 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[dane-check-a-certificate-against-tlsa-records-in-csharp]]
+=== Checking a Server Certificate against DANE TLSA Records in C#
+
+==== Problem
+
+Your C# test checks that `Curl.Api` refuses a server certificate that the domain's Transport Layer Security Authentication (TLSA) records do not match.
+
+==== Solution
+
+Give the `CurlRequest` the extension option `dane`, with the address of the Domain Name System (DNS) server to ask. The program hosts both servers with `Surl.Api`, an HTTPS server and a DNS server holding a TLSA record, and `Curl.Api`, told to check that record, refuses a certificate it otherwise trusts:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+DNS-Based Authentication of Named Entities (DANE) lets a domain say in the DNS which certificate its servers use. The statement is a TLSA record at `_<port>._tcp.<host>`: here `_<port>._tcp.www.example.test`, for Hypertext Transfer Protocol Secure (HTTPS) on the port the server was given (<<rfc6698>>).
+
+The record counts only when the Domain Name System Security Extensions (DNSSEC) sign it, in a chain of signatures that runs up from the zone to the root of the DNS (<<rfc4033>>).
+
+With a resolver at `127.0.0.1:55360` (an example; the program uses a free port), `new("dane", "127.0.0.1:55360")` is `curl --dane 127.0.0.1:55360` for that request. `CurlRequest.ExtensionOptions` is a list of option names and values, named as `curl --extended-help` names them, and `CurlClient.Create` wires in the extensions, so no setting on the client is needed.
+
+After `curl` has checked the certificate the usual way, here against `CertificateAuthorityFile`, it asks the named resolver for the TLSA records and checks every signature itself, from the root's keys built into `curl`. It does not take the resolver's word that the answer is signed (<<curl-adr-1156>>).
+
+This recipe shows the refusing side only. `SurlServer` answers the TLSA question from its zone, but nothing it serves is signed, and no server on your machine can sign a zone from the real root. So `Curl.Api` gets no answer it can validate and `SendAsync` throws `CurlException` with `Code` `PeerFailedVerification`, the code for a certificate that was not accepted, and a message that names the resolver and the TLSA name.
+
+What this recipe cannot show is the other side, a signed record that matches and lets the transfer through. That needs a zone of your own, signed and delegated from the root, and a resolver that passes the signatures on. Curl's decision record says a signed, matching record lets the certificate stand, and a signed record that does not match refuses it (<<curl-adr-1156>>). This book has run neither.
+
+The refusal here comes from the answer being unsigned, not from the record failing to match. If your zone is not signed, `dane` is the wrong tool: through a real resolver that proves the zone unsigned, the certificate stands on the trust you gave it alone, so the option adds no check (<<curl-adr-1156>>). Sign the zone first.
+
+Without the option the same request fetches the file, so the refusal is the DANE check's, not the certificate's.
+
+`CurlResponse.Body` is the stream the file is read from when the check passes; on a refusal there is no response, because `SendAsync` throws first.
+
+`dane` fails closed. A resolver that is not there, or that answers with nothing usable, is a refusal, not a pass. The program points `dane` at the HTTPS port, where nothing answers DNS, and gets the same `PeerFailedVerification`.
+
+`VerifyPeer = false` is `-k`. It turns off the certificate check, not the DANE check, which still refuses.
+
+A server reached by its address, not a name, has no name to look up, so `dane` checks nothing there. With `https://127.0.0.1:<port>/` the transfer succeeds even with a resolver that is not there.
+
+`CurlClientOptions` holds the settings of the client: its `Tls` property is a `CurlTlsOptions`, whose `Origin` is the `CurlTlsPeerOptions` for the server, and its `Network` property is a `CurlNetworkOptions`.
+
+`CurlNetworkOptions.Resolve` is `--resolve`: it sends `www.example.test` to `127.0.0.1`, so the certificate's name and the TLSA name agree without a real domain. `CurlTlsPeerOptions.CertificateAuthorityFile` is `--cacert`.
+
+The `openssl` line in the setup makes a certificate for both the name and the address, as in <<https-serve-with-your-own-certificate>>.
+
+On the server side, `SurlServerOptions.CertificateFile` and `KeyFile` are the certificate the HTTPS listener serves and its private key. A `dns://` listener, on a free port because the option names port `0`, serves the zone that `server.Zones.AddZoneAsync` seeds (<<surl-readme>>).
+
+The record is written in the generic form for a record type, `TYPE52` followed by its length and bytes in hexadecimal (<<rfc3597>>). `surl` 0.1.18 does not know TLSA by name: seeding a zone that writes it so throws `SurlSeedRefusedException`, naming the line.
+
+The bytes are usage `3` (the server's own certificate), selector `1` (its public key), matching type `1` (a Secure Hash Algorithm 256, SHA-256, digest), and a digest of zeros as a placeholder, since the record cannot be validated anyway (<<rfc6698>>, <<rfc7671>>). The wildcard owner `*._tcp.www` answers for the port the server was given here, and the program asks for the record with a `dns://` request to show it.
+
+This recipe is the wrong choice when you want to run the check by hand: use <<dane-check-a-certificate-against-tlsa-records>>. Your tests need a signed zone to see the accepting side, which this book does not build.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<dane-check-a-certificate-against-tlsa-records>> for the same check on the console.
+* <<dane-check-a-certificate-against-tlsa-records-from-an-agent>> for the same check from an agent.
+* <<https-serve-a-pfx-certificate-in-csharp>> for serving a certificate and trusting it from C#.
+* <<rfc6698>>, <<rfc7671>>, <<rfc4033>>, <<rfc3597>>, <<curl-adr-1156>>, <<surl-readme>>, <<curl-readme>>, <<libcurl-api>>.

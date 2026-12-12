@@ -44,6 +44,10 @@ fixtures:
     # Usage: python3 odoh.py proxy <port> [--https <host:port> --cacert <file>]
     #        python3 odoh.py target <port> <DNS server host:port> [--tls <cert> <key>]
     import hashlib, hmac, http.client, http.server, os, socket, ssl, struct, sys, urllib.parse
+    import socketserver
+    # HTTPServer looks up this machine's full host name between binding and listening, which can take
+    # longer than a client waits (on macOS); nothing here uses that name, so bind as plain TCP.
+    http.server.ThreadingHTTPServer.server_bind = socketserver.TCPServer.server_bind
 
     # --- X25519 (RFC 7748) ------------------------------------------------------------------------
     PRIME = 2**255 - 19

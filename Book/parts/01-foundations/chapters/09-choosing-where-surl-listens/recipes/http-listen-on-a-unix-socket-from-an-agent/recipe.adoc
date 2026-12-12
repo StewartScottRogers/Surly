@@ -11,19 +11,37 @@ You want an artificial intelligence (AI) agent to start a Hypertext Transfer Pro
 
 ==== Solution
 
-Write the agent{apos}s side as a C# program on the official MCP software development kit (SDK): it calls `surl-mcp`{apos}s `start_server` with one listen URL and `--unix-socket surl.sock` in `arguments`, then `curl-mcp`{apos}s `curl` tool with `--unix-socket surl.sock` and the URL, reads the exchange back with `get_exchanges` and stops the server with `stop_server`:
+Write the agent{apos}s side as a C# program on the official MCP software development kit (SDK): it calls `surl-mcp`{apos}s `start_server` with one listen Uniform Resource Locator (URL) and `--unix-socket surl.sock` in `arguments`, then `curl-mcp`{apos}s `curl` tool, started with the socket named in `CURL_MCP_SOCKETS`, with `--unix-socket surl.sock` and the URL, reads the exchange back with `get_exchanges` and stops the server with `stop_server`:
 
 include::.generated/solution.adoc[]
 
 ==== Discussion
 
-`StdioClientTransport` starts each host by name from `PATH`, and `SURL_MCP_ROOT` and `CURL_MCP_ROOT` confine both to the folder the program runs in. The first argument after `--` picks the scenario; the second is a free port, which the listen URL names and nothing opens.
+`StdioClientTransport` starts each host by name from `PATH`, and `SURL_MCP_ROOT` and `CURL_MCP_ROOT` confine both to the folder the program runs in. A reader{apos}s own MCP client starts `curl-mcp` from its configuration instead, and the socket goes in the same place: add `"CURL_MCP_SOCKETS": "surl.sock"` to the `env` of the `curl` entry.
 
-`start_server` takes `surl`{apos}s listen URLs in `listen_urls` and any other `surl` option in `arguments`, as `surl`{apos}s own words. With `--unix-socket surl.sock` the server listens on that file, resolved inside `SURL_MCP_ROOT`, and the listen URL{apos}s host and port are only the names it expects in requests. Its answer{apos}s `log_lines` holds the `Listening on` line, which names the listen URL and then `over unix://` and the socket path; `bound_urls` is the listen URL as given. A socket path outside the root is refused before anything starts: an agent may not make files where its host was not told it could. A path where a file already exists is a tool error carrying `surl`{apos}s own `exit_code` `45`, `BindFailed`, and its line `Could not bind taken.sock: the path exists already`, and the file is left as it was, because `surl` never deletes a file it did not make (<<surl-readme>>).
+The first argument after `--` picks the scenario; the second is a free port, which the listen URL names and nothing opens.
 
-`curl-mcp` has two ways to make a request, and only one reaches a socket. The `curl` tool runs `curl`{apos}s command line, so `--unix-socket surl.sock` connects to the file and sends the request for the URL; `-s` keeps it quiet and `-w "%{http_code}\n"` adds the status after the body (<<curl-manual>>). Like `-o`, the socket path is checked against `CURL_MCP_ROOT`: `../surl.sock` is refused as `PathRefused` before `curl` runs. The `transfer` tool describes a request by fields, and none of them is a socket, so it connects over the Transmission Control Protocol (TCP) to the listen URL{apos}s port, finds nothing, and fails with `failure` `kind` `CurlExit` and `exitCode` `7`.
+`start_server` takes `surl`{apos}s listen URLs in `listen_urls` and any other `surl` option in `arguments`, as `surl`{apos}s own words. With `--unix-socket surl.sock` the server listens on that file, resolved inside `SURL_MCP_ROOT`, and the listen URL{apos}s host and port are only the names it expects in requests. Its answer{apos}s `log_lines` holds the `Listening on` line, which names the listen URL and then `over unix://` and the socket path; `bound_urls` is the listen URL as given.
 
-`get_exchanges` shows what the server saw: one exchange whose `client` is `unix peer`, since a socket file has no address and port, and whose request head carries `Host: localhost` and the port from the URL, the only place the URL{apos}s host and port go. `stop_server` answers `exit_code_name` `Ok` and the socket file is gone. The scenarios that never call `stop_server` leave their host to be ended with the program, so each has a socket file of its own, and none starts on a file another left behind.
+A socket path outside the root is refused before anything starts: an agent may not make files where its host was not told it could.
+
+A path where a file already exists is a tool error carrying `surl`{apos}s own `exit_code` `45`, `BindFailed`, and its line `Could not bind taken.sock: the path exists already`, and the file is left as it was, because `surl` never deletes a file it did not make (<<surl-readme>>).
+
+`curl-mcp` has two ways to make a request, and only one reaches a socket. The `curl` tool runs `curl`{apos}s command line, so `--unix-socket surl.sock` connects to the file and sends the request for the URL; `-s` keeps it quiet and `-w "%{http_code}\n"` adds the status after the body (<<curl-manual>>).
+
+`curl-mcp` does not let an agent reach a socket it was not told about: the operator names the sockets, not the agent.
+
+`CURL_MCP_SOCKETS` lists the sockets the agent may name, a path-style list (`;` between entries on Windows) of the socket names exactly as the request writes them, or names ending in `*`, and it is needed even for a socket inside `CURL_MCP_ROOT`. With the variable unset, or with another socket listed, the `curl` tool answers `failure` `kind` `PathRefused` and the message names the variable, before `curl` runs.
+
+The `transfer` tool describes a request by fields, and none of them is a socket, so it connects over the Transmission Control Protocol (TCP) to the listen URL{apos}s port, finds nothing, and fails with `failure` `kind` `CurlExit` and `exitCode` `7`.
+
+`get_exchanges` shows what the server saw: one exchange whose `client` is `unix peer`, since a socket file has no address and port, and whose request head carries `Host: localhost` and the port from the URL, the only place the URL{apos}s host and port go.
+
+`stop_server` answers `exit_code_name` `Ok` and the socket file is gone.
+
+The scenarios that never call `stop_server` leave their host to be ended with the program, so each has a socket file of its own, and none starts on a file another left behind.
+
+This is the recipe for an agent that holds the socket by tool calls. A person at a console, or a program that does not use the Model Context Protocol, is better served by the two recipes under See Also; a server on a port, with no socket, by the third.
 
 include::.generated/claims.adoc[]
 

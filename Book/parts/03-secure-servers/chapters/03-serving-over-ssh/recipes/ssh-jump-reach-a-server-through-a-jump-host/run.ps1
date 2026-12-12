@@ -3,11 +3,13 @@
 Set-Location $PSScriptRoot
 New-Item -ItemType Directory -Force -Path 'site' | Out-Null
 [IO.File]::WriteAllText((Join-Path $PWD 'site/hello.txt'), "hello from the inside`n")
-[IO.File]::WriteAllText((Join-Path $PWD 'trust.sh'), "#!/bin/sh`n# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.`n# Writes <home>/.ssh/known_hosts with one line: the jump host's address in OpenSSH's`n# [host]:port form, then the key type and public key from host_key.pub.`n# Usage: sh trust.sh <home> <port>`nmkdir -p `"`$1/.ssh`"`nprintf '[127.0.0.1]:%s %s\n' `"`$2`" `"`$(cut -d ' ' -f 1,2 host_key.pub)`" > `"`$1/.ssh/known_hosts`"`n")
-[IO.File]::WriteAllText((Join-Path $PWD 'as-home.sh'), "#!/bin/sh`n# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.`n# Runs curl with HOME set to the folder <home>, so curl reads the jump host's key from`n# <home>/.ssh/known_hosts and never from your own. Exits with curl's exit code.`n# Usage: sh as-home.sh <home> [<curl argument>...]`nmkdir -p `"`$1`"`nhome=`$(cd `"`$1`" && (pwd -W 2>/dev/null || pwd))`nshift`nHOME=`$home exec curl `"`$@`"`n")
+[IO.File]::WriteAllText((Join-Path $PWD 'trust.sh'), "#!/bin/sh`n# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.`n# Writes the known-hosts file <file> with one line: the jump host's address in OpenSSH's`n# [host]:port form, then the key type and public key from <key>.pub.`n# Usage: sh trust.sh <file> <port> <key>`nprintf '[127.0.0.1]:%s %s\n' `"`$2`" `"`$(cut -d ' ' -f 1,2 `"`$3.pub`")`" > `"`$1`"`n")
 cmd /c 'ssh-keygen -t rsa -b 3072 -N "" -f host_key'
-cmd /c 'sh trust.sh jumper 8080'
+cmd /c 'ssh-keygen -t rsa -b 3072 -N "" -f other_key'
+cmd /c 'sh trust.sh known_hosts 8080 host_key'
+cmd /c 'sh trust.sh wrong_known_hosts 8080 other_key'
+cmd /c 'touch empty_known_hosts'
 $server0 = Start-Process surl -ArgumentList '--hostkey', 'host_key', '--user', 'alice:s3cret', 'sftp://127.0.0.1:8080/' -PassThru -NoNewWindow
 $server1 = Start-Process surl -ArgumentList '--directory', 'site', 'http://127.0.0.1:8081/' -PassThru -NoNewWindow
 Start-Sleep 1
-try { sh as-home.sh jumper -s -S --ssh-jump alice:s3cret@127.0.0.1:8080 http://127.0.0.1:8081/hello.txt } finally { Stop-Process $server0; Stop-Process $server1 }
+try { curl.exe -s -S --knownhosts known_hosts --ssh-jump alice:s3cret@127.0.0.1:8080 http://127.0.0.1:8081/hello.txt } finally { Stop-Process $server0; Stop-Process $server1 }

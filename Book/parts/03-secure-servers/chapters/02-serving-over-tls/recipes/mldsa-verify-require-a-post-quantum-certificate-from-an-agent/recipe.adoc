@@ -25,9 +25,13 @@ What is signed with ML-DSA is the certificates, not the connection. The leaf has
 
 The `curl` tool runs `curl` with the arguments given, in the folder `CURL_MCP_ROOT` names. `--mldsa-verify` refuses the connection unless the server's own certificate is signed with ML-DSA, and verifies every ML-DSA signature in the chain the server sent against the key of the certificate after it (<<curl-adr-1126>>).
 
-The check runs after `curl` has accepted the chain against `--cacert root.pem`, the RSA root that signed the intermediate, so it can only add a refusal. `curl` verifies an ML-DSA signature only against an issuer the server sent, which is why the server sends the intermediate (<<curl-adr-1126>>).
+The check runs after `curl` has accepted the chain against `--cacert root.pem`, the RSA root that signed the intermediate, so it can only add a refusal.
 
-The tool's answer holds `exitCode`. On `0` the agent reads the file from `standardOutput`. Any other exit makes the call a tool error, and the agent reads the first line of `standardError`, which says why. That line is what the agent reports.
+On macOS it adds nothing to a chain with an ML-DSA signature in it: the OpenSSL `curl` uses there refuses that chain itself, with `60` and `unable to get local issuer certificate`, before `--mldsa-verify` runs, though it accepts the RSA chain below. The first call therefore succeeds on Windows and Linux only.
+
+`curl` verifies an ML-DSA signature only against an issuer the server sent, which is why the server sends the intermediate (<<curl-adr-1126>>).
+
+The tool's answer holds `exitCode`. On `0` the agent reads the file from `standardOutput`. Each other exit in the cases here makes the call a tool error, and the agent reads the first line of `standardError`, which says why. That line is what the agent reports.
 
 A second chain, `classic.pem`, holds the same leaf signed by an RSA intermediate. `--mldsa-verify` refuses it with exit code `60`, the exit for a certificate that was not accepted, and says the certificate is not signed with ML-DSA.
 
@@ -35,7 +39,9 @@ Without the option the same call fetches the file, so the refusal is the ML-DSA 
 
 `-k` turns off `curl`{apos}s own certificate check, not this one: with `-k` and `--mldsa-verify`, the RSA chain is still refused.
 
-A third chain, `forged.pem`, holds a leaf whose issuer field names the ML-DSA intermediate but which a forger's ML-DSA key signed, and the real intermediate after it. The signature does not verify against the intermediate's key, so `curl` refuses it with `60` and names certificate `0`, even with `-k`.
+A third chain, `forged.pem`, holds a leaf whose issuer field names the ML-DSA intermediate but which a forger's ML-DSA key signed, and the real intermediate after it. The signature does not verify against the intermediate's key, so on Windows `curl` refuses it with `60` and names certificate `0`, even with `-k`.
+
+On Linux and macOS it refuses it with `60` too, even with `-k`, but earlier: it does not take the intermediate the server sent for the forged leaf{apos}s issuer, and says the issuer of certificate `0` is not in the server{apos}s chain, so the signature cannot be verified.
 
 With `-k` and no `--mldsa-verify`, the forged leaf is fetched from: `-k` alone checks no signature.
 

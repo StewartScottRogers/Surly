@@ -128,12 +128,12 @@ cases:
       stderr-contains: 'curl: (1) Protocol "vault" not supported'
 
   - id: no-credentials-for-a-helper
-    claim: A helper cannot be handed -u credentials, so curl refuses them with exit 4 before the helper starts.
+    claim: The helper protocol has no channel for -u credentials, so curl refuses them with exit 4 before the helper starts.
     run: sh with-vault.sh curl -sS -u alice:s3cret vault://127.0.0.1:{{port}}/reports/q3.txt
     timeout: 60
     expect:
       exit: 4
-      stderr-contains: 'curl: (4) vault:// cannot take -u credentials: a curl-proto helper cannot be handed them'
+      stderr-contains: 'curl: (4) vault:// cannot take -u credentials: the curl-proto helper protocol has no channel for them'
 
   - id: no-proxy-for-a-helper
     claim: A helper cannot be handed a proxy either, so a transfer with -x is refused with exit 97 rather than let the helper connect directly.
@@ -161,9 +161,17 @@ cases:
       stdout: "quarterly figures\n"
 
   # Added by the reviewer, 2026-12-11: the Discussion says headers cannot reach the helper.
-  - id: headers-are-dropped-quietly
-    claim: A header given with -H is not refused and does not reach the helper; the transfer runs and succeeds without it.
+  - id: no-headers-for-a-helper
+    claim: A header given with -H, such as a custom X-Vault-Tag, is refused with exit 4 before the helper starts, because the helper protocol has no channel for it.
     run: 'sh with-vault.sh curl -sS -H "X-Vault-Tag: q3" vault://127.0.0.1:{{port}}/reports/q3.txt'
+    timeout: 60
+    expect:
+      exit: 4
+      stderr-contains: 'curl: (4) vault:// cannot take -H "X-Vault-Tag: ...": a curl-proto helper cannot be handed an authorization'
+
+  - id: accept-header-is-let-through
+    claim: A header that only says what the client accepts, such as Accept, is not refused; the transfer runs and succeeds without the helper seeing it.
+    run: 'sh with-vault.sh curl -sS -H "Accept: text/plain" vault://127.0.0.1:{{port}}/reports/q3.txt'
     timeout: 60
     expect:
       exit: 0

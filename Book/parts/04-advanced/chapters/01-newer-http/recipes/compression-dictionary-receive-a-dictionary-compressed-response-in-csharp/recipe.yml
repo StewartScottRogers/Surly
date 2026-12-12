@@ -1,0 +1,91 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+# key MUST equal the folder name and never changes once published.
+#
+# Surl.Api 0.1.18 sends no Use-As-Dictionary and no dcb or dcz response (row in the Surl request,
+# Documentation/Bug-Reports/2026-12-10T2320-Surl-bug-report.md), so the site that does is
+# DictionarySite in program.cs, on System.Net.HttpListener. The .NET libraries have no Brotli or
+# Zstandard encoder that takes a dictionary, so it compresses nothing: it sends two streams made once
+# from the two scripts, the same two as the console twin's dict-server.py. Curl.Api turning them back
+# into version 2 is the proof that it used the stored dictionary. A Surl.Api server serves the same
+# scripts in one case, to show a server that offers no dictionary. Only the outputs on Windows have
+# been run.
+schema: 2
+key: compression-dictionary-receive-a-dictionary-compressed-response-in-csharp
+title: Receiving Responses Compressed with a Shared Dictionary in C#
+protocols: [compression-dictionary]
+tier: advanced
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, CurlClient, CurlRequest, CurlResponse, CurlException]
+exit-codes: [0]
+references: [rfc9842, rfc7932, rfc8878, curl-adr-1154, curl-adr-1625, surl-readme]
+
+fixtures: {}
+
+# No servers: block. The program hosts its own site and, in one case, a Surl.Api server.
+
+cases:
+  - id: solution
+    role: solution
+    claim: Curl.Api stores the dictionary app.v1.js offers, then gets app.v2.js as 55 bytes of dcb instead of 252 and hands the program the decoded 252.
+    program: program.cs
+    args: []
+    expect:
+      exit: 0
+      stdout: "/app.v1.js: 200, 252 bytes decoded, 252 bytes on the wire, first line \"// app.js, version 1\"\n/app.v2.js: 200, 252 bytes decoded, 55 bytes on the wire, first line \"// app.js, version 2\"\n"
+
+  - id: the-store-is-a-folder
+    claim: The store is the folder named, holding each dictionary as its bytes under the hex of their SHA-256 hash with .dictionary after it, beside a .metadata file of the same name.
+    program: program.cs
+    args: [store]
+    expect:
+      exit: 0
+      stdout: "/app.v1.js: 200, 252 bytes decoded, 252 bytes on the wire, first line \"// app.js, version 1\"\nf801256a9da47b95dc3191481d172a702c5fc32d5ae1bced011251ec1f406847.dictionary, 252 bytes\nf801256a9da47b95dc3191481d172a702c5fc32d5ae1bced011251ec1f406847.metadata, 126 bytes\n"
+
+  - id: what-curl-sent
+    claim: For a URL the stored dictionary's match pattern covers, Curl.Api sent the dictionary's hash in Available-Dictionary, its id in Dictionary-ID, and Accept-Encoding dcb, dcz; it sent none of them before it held the dictionary, and sent them when it fetched app.v1.js again, which the pattern covers too.
+    program: program.cs
+    args: [headers]
+    expect:
+      exit: 0
+      stdout: "/app.v1.js: 200, 252 bytes decoded, 252 bytes on the wire, first line \"// app.js, version 1\"\n/app.v2.js: 200, 252 bytes decoded, 55 bytes on the wire, first line \"// app.js, version 2\"\n/app.v1.js: 200, 252 bytes decoded, 252 bytes on the wire, first line \"// app.js, version 1\"\nGET /app.v1.js Available-Dictionary: - Dictionary-ID: - Accept-Encoding: -\nGET /app.v2.js Available-Dictionary: :+AElap2ke5XcMZFIHRcqcCxfwy1a4bztARJR7B9AaEc=: Dictionary-ID: \"app\" Accept-Encoding: dcb, dcz\nGET /app.v1.js Available-Dictionary: :+AElap2ke5XcMZFIHRcqcCxfwy1a4bztARJR7B9AaEc=: Dictionary-ID: \"app\" Accept-Encoding: dcb, dcz\n"
+
+  - id: zstandard
+    claim: Curl.Api decodes dcz, the Zstandard form, against the same dictionary, here 63 bytes on the wire.
+    program: program.cs
+    args: [dcz]
+    expect:
+      exit: 0
+      stdout: "/app.v1.js: 200, 252 bytes decoded, 252 bytes on the wire, first line \"// app.js, version 1\"\n/app.v2.js?coding=dcz: 200, 252 bytes decoded, 63 bytes on the wire, first line \"// app.js, version 2\"\n"
+
+  - id: without-the-option
+    claim: Without the extension option the request names no dictionary, so the site sends all 252 bytes.
+    program: program.cs
+    args: [plain]
+    expect:
+      exit: 0
+      stdout: "/app.v2.js: 200, 252 bytes decoded, 252 bytes on the wire, first line \"// app.js, version 2\"\nGET /app.v2.js Available-Dictionary: - Dictionary-ID: - Accept-Encoding: -\n"
+
+  - id: outside-the-match
+    claim: A URL the match pattern does not cover gets no Available-Dictionary, even from the same site.
+    program: program.cs
+    args: [outside]
+    expect:
+      exit: 0
+      stdout: "/app.v1.js: 200, 252 bytes decoded, 252 bytes on the wire, first line \"// app.js, version 1\"\n/lib.js: 404, 0 bytes decoded, 0 bytes on the wire, first line \"\"\nGET /lib.js Available-Dictionary: - Dictionary-ID: - Accept-Encoding: -\n"
+
+  - id: wrong-dictionary
+    claim: A dcb answer whose header names a dictionary other than the one offered fails the transfer as CurlException 61, BadContentEncoding.
+    program: program.cs
+    args: [wrong]
+    expect:
+      exit: 0
+      stdout: "/app.v1.js: 200, 252 bytes decoded, 252 bytes on the wire, first line \"// app.js, version 1\"\nCurlException 61 BadContentEncoding\n"
+
+  - id: surl-offers-none
+    claim: A Surl.Api server sends no Use-As-Dictionary, so with the option the files arrive whole and the store folder stays empty.
+    program: program.cs
+    args: [surl]
+    expect:
+      exit: 0
+      stdout: "app.v1.js: 200, 252 bytes, Use-As-Dictionary sent: False\napp.v2.js: 200, 252 bytes, Use-As-Dictionary sent: False\nfiles in the store folder: 0\n"

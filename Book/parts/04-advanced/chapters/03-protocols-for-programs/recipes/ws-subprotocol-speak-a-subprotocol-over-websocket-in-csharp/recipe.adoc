@@ -1,0 +1,55 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[ws-subprotocol-speak-a-subprotocol-over-websocket-in-csharp]]
+=== Speaking STOMP, WAMP or GraphQL Subscriptions over WebSocket in C#
+
+==== Problem
+
+Your C# test must open a WebSocket that speaks graphql-transport-ws, the Simple Text Oriented Messaging Protocol (STOMP) 1.2 or the Web Application Messaging Protocol (WAMP), and read the events the server sends, through `Curl.Api`.
+
+==== Solution
+
+Send a `CurlRequest` to the `ws://` URL with the extension option `ws-subprotocol` set to the subprotocol's name and what it needs. `surl` and `Surl.Api` speak none of the three over WebSocket, so the program starts a small server of its own that does, and prints what each side saw:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+A WebSocket carries messages and says nothing about what they mean. A subprotocol does: the client names one in the upgrade request's `Sec-WebSocket-Protocol` header, and both sides then exchange that subprotocol's messages (<<rfc6455>>, section 1.9).
+
+`CurlRequest.ExtensionOptions` is a list of option name and value pairs, named as `curl --extended-help` names them, so `ws-subprotocol` is the spelling of `curl --ws-subprotocol` (<<curl-adr-1625>>). `CurlClient.SendAsync` sends the request and returns a `CurlResponse`.
+
+The value is one string, the subprotocol's registered name and then its argument (<<curl-adr-1085>>). The server saw the name in `Sec-WebSocket-Protocol`, and received the opening messages once the upgrade succeeded, one text message each. `StatusCode` is `101`, the upgrade itself.
+
+This is not `CurlClient.ConnectWebSocketAsync`. That call opens a `CurlWebSocket` you read and write by hand, and it takes no extension options, so it cannot turn `ws-subprotocol` on. Use `SendAsync` for this feature.
+
+The server is the program's own: an `HttpListener` on a free port that accepts the upgrade with the subprotocol the client offered.
+
+For `graphql-transport-ws` it answers `connection_init` with `connection_ack`, and answers `subscribe` with one `next` event and `complete`. For the other two it sends each message back, as `surl --ws-echo` does, which shows what a real server would receive. It is an outline, not a reference server; the claims here are about what `Curl.Api` sends and what it hands back.
+
+`v12.stomp` is STOMP 1.2 (<<stomp12>>). `Curl.Api` sends a `CONNECT` frame with `accept-version:1.2` and `host:` the URL's host, then, when a destination follows the name, a `SUBSCRIBE` frame with `id:0` to that destination. Each frame ends with a NUL byte, as STOMP requires; the program prints it as `<NUL>` and line feeds as `|`. With no destination, only `CONNECT` is sent.
+
+`wamp.2.json` is WAMP in its JavaScript Object Notation (JSON) serialization (<<wamp-spec>>). It needs a realm and may take a topic after it. `HELLO` (message type `1`) joins the realm as a subscriber, then `SUBSCRIBE` (type `32`) names the topic with request id `1`.
+
+`graphql-transport-ws` is the GraphQL subscriptions protocol of the graphql-ws project (<<graphql-ws-protocol>>). It needs an operation. `connection_init` goes first, then one `subscribe` message with id `1` whose payload's `query` is the operation.
+
+The messages go out back to back. `Curl.Api` does not wait for STOMP's `CONNECTED`, WAMP's `WELCOME` or graphql-transport-ws's `connection_ack` before it subscribes (<<curl-adr-1085>>).
+
+The response body is every message the server sends, back to back with no separator, which is why the three graphql-transport-ws messages run together in the output. The program reads the body until it sees the `complete` message, or gives up after a second and a half.
+
+Leaving the `await using` ends the transfer.
+
+A refusal is an exception. A name other than the three, a `graphql-transport-ws` value with no operation and a `wamp.2.json` value with no realm make `SendAsync` throw a `CurlException` whose `Code` is `FailedInit`, which is `curl` exit `2`, with a message that names the option.
+
+`Curl.Api` does not reply to the server: it sends no `pong`, no `GOODBYE`, no `ACK` or `DISCONNECT` (<<curl-adr-1085>>). If your server needs a lasting conversation, with replies or publishing, use `ConnectWebSocketAsync` and write the messages yourself.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<ws-subprotocol-speak-a-subprotocol-over-websocket>> for the same task on the console.
+* <<ws-subprotocol-speak-a-subprotocol-over-websocket-from-an-agent>> for the same task from an agent.
+* <<ws-list-a-folder-over-websocket-in-csharp>> for a plain WebSocket read by hand.
+* <<rfc6455>>, <<stomp12>>, <<wamp-spec>>, <<graphql-ws-protocol>>, <<curl-adr-1085>>, <<curl-adr-1625>>, <<curl-readme>>.

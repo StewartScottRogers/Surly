@@ -1,0 +1,63 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[grpc-web-call-a-grpc-web-service-in-csharp]]
+=== Calling a gRPC-Web Service in C#
+
+==== Problem
+
+Your C# test calls a gRPC-Web endpoint through `Curl.Api` and must fail when the reply's `grpc-status` is not `0`.
+
+==== Solution
+
+Give `CurlRequest.ExtensionOptions` the `grpc-web` option, put the request message in the body, send it, and let the `CurlException` fail the test:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+gRPC is a remote procedure call (RPC) framework whose calls run over Hypertext Transfer Protocol (HTTP) version 2 (HTTP/2) and end with a status in HTTP trailers (<<grpc-http2>>).
+
+A browser cannot read trailers, so gRPC-Web moves the status into the body, in a last frame of its own, and runs over any version of HTTP (<<grpc-web-protocol>>). There is no Uniform Resource Locator (URL) scheme for it: the request is an ordinary `http` or `https` one, to the method's path, `/<package>.<Service>/<Method>`.
+
+`CurlClient` sends the request.
+
+`CurlRequest` carries the method, the URL, the body and `ExtensionOptions`, an ordered list of pairs: an option's name as `curl --extended-help` gives it, without the dashes, and its value, or `null` for an option that is a flag (<<curl-adr-1625>>). `grpc-web` is `--grpc-web`, a flag, so its pair has `null`.
+
+The body is the request message, and `Curl.Api` neither makes nor reads Protocol Buffers, the binary encoding of the messages: it has no schema to do it with (<<curl-adr-1132>>).
+
+The program writes the bytes for the name `Ada` itself: `0A`, which says field 1 holds bytes of a length to follow, then `03`, the length, then `Ada` (<<protobuf-encoding>>). In your own project the code the service is built from can make these bytes for you.
+
+The feature puts the message in one frame: a flags byte of `00`, its length in four bytes, then the message. It sends a `POST` with `Content-Type` and `Accept` both `application/grpc-web+proto`, and `X-Grpc-Web: 1`, the field proxies look for. A request with no body is the empty message, a frame of length `0`.
+
+`CurlResponse` carries the status and the body, which the program reads as a stream. The reply's messages arrive without their frames, so the Solution's bytes are the reply message: `0A`, `0B` (eleven bytes to follow), then `Hello, Ada.`. The program reads the greeting past those two bytes.
+
+The status is the point of the last frame, the trailers frame, which holds `grpc-status` and, on a failure, `grpc-message`. Status `0` means the call worked, and `SendAsync` returns as it would for any request.
+
+Any other status makes `SendAsync` throw `CurlException`, whose `Code` is `HttpReturnedError`, `22`, the code for an HTTP error, though the HTTP status was `200`.
+
+The message names the status and the percent-decoded `grpc-message`: `the call failed with grpc-status 3: name is required`. The program catches it and exits `1`, which is what a test runner reads as a failure. A test that does not catch it fails on the throw.
+
+A service with nothing to send but a failure may answer trailers-only: no frames, and the status in the response header fields instead (<<grpc-web-protocol>>). The feature reads it there, and `grpc-status 12`, unimplemented, fails the same way.
+
+A gRPC-Web reply with no `grpc-status` anywhere is broken, and the exception's code is `WeirdServerReply`, `8`. The feature asks for no compression, and a frame marked compressed throws with `BadContentEncoding`, `61`.
+
+Without the extension option nothing is framed or checked. The same body goes as an ordinary `POST` with the form content type, and the reply, status frame and all, comes back as bytes with no exception. When a gRPC-Web call never fails, check that the option is in the list.
+
+`surl` and `Surl.Api` have no gRPC-Web service, so they are not in this recipe.
+
+The service here is a small `HttpListener` inside `program.cs`, on a free port, with one method, `SayHello`, which refuses a request with no name; any other method gets the trailers-only `12`. Its `/broken/NoStatus` and `/broken/Compressed` addresses answer as their names say.
+
+Nothing here claims how a real gRPC-Web service behaves, only what `Curl.Api` sends and how it reports the replies.
+
+Use this recipe to make a C# test fail on a gRPC-Web error. For the same call from the shell, use <<grpc-web-call-a-grpc-web-service>>; for a service that speaks gRPC itself, <<grpc-call-with-a-proto-file-in-csharp>>. <<curl-readme>> describes `Curl.Api`.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<grpc-web-call-a-grpc-web-service>> for the same call from the shell.
+* <<grpc-web-call-a-grpc-web-service-from-an-agent>> for the same service called from an agent.
+* <<grpc-call-with-a-proto-file-in-csharp>> for a call to a gRPC service from C#.
+* <<grpc-web-protocol>>, <<grpc-http2>>, <<protobuf-encoding>>, <<curl-adr-1132>>, <<curl-adr-1625>>, <<curl-readme>>.

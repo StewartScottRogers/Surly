@@ -1,0 +1,88 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+# key MUST equal the folder name and never changes once published.
+# surl 0.1.18 and Surl.Api 0.1.18 serve no STOMP, WAMP or graphql-transport-ws over WebSocket, so the
+# program starts a small server of its own, on System.Net.HttpListener, that speaks
+# graphql-transport-ws in outline and echoes any other subprotocol. Only the case outputs on Windows
+# have been run.
+schema: 2
+key: ws-subprotocol-speak-a-subprotocol-over-websocket-in-csharp
+title: Speaking STOMP, WAMP or GraphQL Subscriptions over WebSocket in C#
+protocols: [ws-subprotocol]
+tier: advanced
+surface: csharp
+api-types: [CurlClient, CurlRequest, CurlResponse, CurlException]
+exit-codes: [0, 2]
+references: [rfc6455, stomp12, wamp-spec, graphql-ws-protocol, curl-adr-1085, curl-adr-1625, curl-readme]
+
+fixtures: {}
+
+# No servers: block. The program hosts its own server in process.
+
+cases:
+  - id: solution
+    role: solution
+    claim: With the extension option ws-subprotocol set to "graphql-transport-ws subscription { tick }", CurlClient.SendAsync to a ws:// URL gets status 101; the server sees the subprotocol in Sec-WebSocket-Protocol, receives connection_init and then one subscribe message with id 1 whose payload's query is the operation, and the response body is the connection_ack, one next event and the complete message, back to back.
+    program: program.cs
+    args: []
+    expect:
+      exit: 0
+      stdout: |
+        status: 101
+        server saw Sec-WebSocket-Protocol: graphql-transport-ws
+        server received: {"type":"connection_init"}
+        server received: {"id":"1","type":"subscribe","payload":{"query":"subscription { tick }"}}
+        client received: {"type":"connection_ack"}{"id":"1","type":"next","payload":{"data":{"tick":1}}}{"id":"1","type":"complete"}
+
+  - id: stomp-connect-and-subscribe
+    claim: With "v12.stomp /topic/ticks", the server sees v12.stomp and receives a STOMP 1.2 CONNECT frame naming the URL's host and then a SUBSCRIBE frame to /topic/ticks, each ending with a NUL byte.
+    program: program.cs
+    args: ["v12.stomp /topic/ticks"]
+    expect:
+      exit: 0
+      stdout-matches: '(?m)^status: 101\nserver saw Sec-WebSocket-Protocol: v12\.stomp\nserver received: CONNECT\|accept-version:1\.2\|host:127\.0\.0\.1\|\|<NUL>\nserver received: SUBSCRIBE\|id:0\|destination:/topic/ticks\|\|<NUL>\n'
+
+  - id: stomp-connect-only
+    claim: With v12.stomp and no destination, the server receives the CONNECT frame alone.
+    program: program.cs
+    args: ["v12.stomp"]
+    expect:
+      exit: 0
+      stdout-matches: '(?m)^server received: CONNECT\|accept-version:1\.2\|host:127\.0\.0\.1\|\|<NUL>\nclient received: CONNECT\|accept-version:1\.2\|host:127\.0\.0\.1\|\|<NUL>\s*$'
+
+  - id: wamp-hello-and-subscribe
+    claim: With "wamp.2.json realm1 com.example.tick", the server receives HELLO joining the realm as a subscriber and then SUBSCRIBE to the topic with request id 1, and this server's echo of both is the response body.
+    program: program.cs
+    args: ["wamp.2.json realm1 com.example.tick"]
+    expect:
+      exit: 0
+      stdout: |
+        status: 101
+        server saw Sec-WebSocket-Protocol: wamp.2.json
+        server received: [1,"realm1",{"roles":{"subscriber":{}}}]
+        server received: [32,1,{},"com.example.tick"]
+        client received: [1,"realm1",{"roles":{"subscriber":{}}}][32,1,{},"com.example.tick"]
+
+  - id: unknown-subprotocol
+    claim: A name other than graphql-transport-ws, wamp.2.json or v12.stomp makes SendAsync throw a CurlException whose Code is FailedInit, 2, before any connection is made.
+    program: program.cs
+    args: ["mqtt"]
+    expect:
+      exit: 0
+      stdout: "refused: FailedInit (2): --ws-subprotocol: 'mqtt' is not a subprotocol this extension speaks; use graphql-transport-ws, wamp.2.json or v12.stomp\n"
+
+  - id: graphql-needs-an-operation
+    claim: graphql-transport-ws with no operation after it makes SendAsync throw a CurlException with Code FailedInit, 2.
+    program: program.cs
+    args: ["graphql-transport-ws"]
+    expect:
+      exit: 0
+      stdout: "refused: FailedInit (2): --ws-subprotocol: graphql-transport-ws needs a GraphQL operation after its name\n"
+
+  - id: wamp-needs-a-realm
+    claim: wamp.2.json with no realm after it makes SendAsync throw a CurlException with Code FailedInit, 2.
+    program: program.cs
+    args: ["wamp.2.json"]
+    expect:
+      exit: 0
+      stdout: "refused: FailedInit (2): --ws-subprotocol: wamp.2.json needs a realm after its name, and may name one topic after the realm\n"

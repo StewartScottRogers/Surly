@@ -1,0 +1,65 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+# key MUST equal the folder name and never changes once published.
+# Curl.Api names curl's --otel-endpoint as the extension option otel-endpoint (CurlRequest.ExtensionOptions).
+# Surl has no OpenTelemetry collector (Surl request 2026-12-11T1520, item 23), so the program hosts its own
+# with HttpListener, which keeps each export and answers 200, as a real collector does. The file server is
+# Surl.Api's SurlServer. Only the case outputs on Windows have been run.
+schema: 2
+key: otel-trace-transfers-with-opentelemetry-in-csharp
+title: Tracing Transfers with OpenTelemetry in C#
+protocols: [otel]
+tier: advanced
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, CurlClient, CurlRequest, CurlResponse, CurlException]
+exit-codes: [0]
+references: [otlp-spec, w3c-trace-context, surl-readme, curl-readme, libcurl-api, curl-manual]
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: A request with the extension option otel-endpoint naming the collector gets the file with status 200 and carries a traceparent of version 00 with a 32-digit trace-id, a 16-digit parent-id and the flags 01; the collector gets one POST to /v1/traces as application/json, holding one span named GET, kind 3 (client), with the same trace-id and span-id, the method GET and the status code 200, and no status, which means unset.
+    program: program.cs
+    args: [traced]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "fetch: status 200\nserver got traceparent: version 00, 32-digit trace-id, 16-digit parent-id, flags 01\ncollector got: POST /v1/traces, application/json, 1 span\nspan: GET, kind 3, 32-digit trace-id, 16-digit span-id\nspan belongs to the request: trace-id same, span-id same\n  http.request.method: GET\n  http.response.status_code: 200\n  status code: unset\nstopped: Ok\n"
+
+  - id: join
+    claim: A traceparent given as a request header, as a test passes on the trace it is part of, is sent unchanged, and the span takes its trace-id and its parent-id as its own span-id.
+    program: program.cs
+    args: [join]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "fetch: status 200\nserver got traceparent: version 00, 32-digit trace-id, 16-digit parent-id, flags 01, the one the test gave\ncollector got: POST /v1/traces, application/json, 1 span\nspan: GET, kind 3, 32-digit trace-id, 16-digit span-id\nspan belongs to the request: trace-id same, span-id same\n  http.request.method: GET\n  http.response.status_code: 200\n  status code: unset\nstopped: Ok\n"
+
+  - id: not-found
+    claim: A 404 is a response, not an exception, and its span is exported too, with status code 404, error.type 404 and the status code 2, error.
+    program: program.cs
+    args: [not-found]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "fetch: status 404\nserver got traceparent: version 00, 32-digit trace-id, 16-digit parent-id, flags 01\ncollector got: POST /v1/traces, application/json, 1 span\nspan: GET, kind 3, 32-digit trace-id, 16-digit span-id\nspan belongs to the request: trace-id same, span-id same\n  http.request.method: GET\n  http.response.status_code: 404\n  error.type: 404\n  status code: 2\nstopped: Ok\n"
+
+  - id: refused
+    claim: When nothing listens, SendAsync throws CurlException with Code CouldntConnect, and the span is exported all the same, with no status code, error.type CouldntConnect and the status code 2.
+    program: program.cs
+    args: [refused]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "fetch: CouldntConnect\ncollector got: POST /v1/traces, application/json, 1 span\nspan: GET, kind 3, 32-digit trace-id, 16-digit span-id\n  http.request.method: GET\n  error.type: CouldntConnect\n  status code: 2\nstopped: Ok\n"
+
+  - id: untraced
+    claim: Without the extension option the request carries no traceparent and the collector gets nothing.
+    program: program.cs
+    args: [untraced]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "fetch: status 200\nserver got traceparent: none\ncollector got: 0 exports\nstopped: Ok\n"

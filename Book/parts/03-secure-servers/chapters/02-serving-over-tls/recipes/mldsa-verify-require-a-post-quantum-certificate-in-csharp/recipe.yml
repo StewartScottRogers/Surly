@@ -1,0 +1,117 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# The C# twin of mldsa-verify-require-a-post-quantum-certificate: the same three chains, but the
+# client is Curl.Api, which switches the check on through CurlRequest.ExtensionOptions with the
+# option name `curl --extended-help` gives: mldsa-verify (a flag, so the value is null).
+# CurlTlsOptions.SessionIdCache = false is curl --no-sessionid: on Windows it sends the
+# connection through Curl's own TLS client, which can read an ML-DSA signature (Curl ADR-0140);
+# Windows' own TLS library cannot (case system-tls-on-windows). Surl.Api serves the chains in
+# process; Surl has no ML-DSA of its own and needs none. openssl must be 3.5 or later.
+# The authorities' names are this recipe's own: surl on Windows leaves each intermediate it serves
+# in the user's CA store (row 20 of the growing Surl request).
+schema: 2
+key: mldsa-verify-require-a-post-quantum-certificate-in-csharp
+title: Requiring a Post-Quantum ML-DSA Certificate in C#
+protocols: [mldsa-verify]
+tier: secure-servers
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, CurlClient, CurlClientOptions, CurlTlsOptions, CurlTlsPeerOptions, CurlRequest, CurlResponse, CurlException]
+exit-codes: [0, 1]
+references: [fips204, rfc9881, curl-adr-1126, curl-adr-0140, rfc5280, surl-readme, curl-readme]
+
+fixtures: {}
+
+# An RSA root; an ML-DSA-65 intermediate the root signed; an RSA key for 127.0.0.1 whose certificate
+# the intermediate signed with ML-DSA-65. Then the same leaf signed by an RSA intermediate, and once
+# more by a forger: a self-signed ML-DSA-65 authority that takes the intermediate's name but not its
+# key. Made here, never committed.
+setup:
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout root.key -out root.pem -days 30 -subj "/CN=ML-DSA Recipe Root" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign"
+  - printf "basicConstraints=critical,CA:TRUE,pathlen:0\nkeyUsage=critical,keyCertSign,cRLSign\n" > ca.ext
+  - openssl req -newkey ML-DSA-65 -nodes -keyout pq-inter.key -out pq-inter.csr -subj "/CN=ML-DSA Recipe Intermediate"
+  - openssl x509 -req -in pq-inter.csr -CA root.pem -CAkey root.key -CAcreateserial -out pq-inter.pem -days 30 -extfile ca.ext
+  - openssl req -newkey rsa:2048 -nodes -keyout rsa-inter.key -out rsa-inter.csr -subj "/CN=ML-DSA Recipe RSA Intermediate"
+  - openssl x509 -req -in rsa-inter.csr -CA root.pem -CAkey root.key -CAcreateserial -out rsa-inter.pem -days 30 -extfile ca.ext
+  - openssl req -newkey rsa:2048 -nodes -keyout leaf.key -out leaf.csr -subj "/CN=127.0.0.1"
+  - printf "subjectAltName=IP:127.0.0.1\nbasicConstraints=CA:FALSE\n" > leaf.ext
+  - openssl x509 -req -in leaf.csr -CA pq-inter.pem -CAkey pq-inter.key -CAcreateserial -out pq-leaf.pem -days 30 -extfile leaf.ext
+  - openssl x509 -req -in leaf.csr -CA rsa-inter.pem -CAkey rsa-inter.key -CAcreateserial -out rsa-leaf.pem -days 30 -extfile leaf.ext
+  - openssl req -x509 -newkey ML-DSA-65 -nodes -keyout forger.key -out forger.pem -days 30 -subj "/CN=ML-DSA Recipe Intermediate" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign"
+  - openssl x509 -req -in leaf.csr -CA forger.pem -CAkey forger.key -CAcreateserial -out forged-leaf.pem -days 30 -extfile leaf.ext
+  - cat pq-leaf.pem pq-inter.pem > pq.pem
+  - cat rsa-leaf.pem rsa-inter.pem > classic.pem
+  - cat forged-leaf.pem pq-inter.pem > forged.pem
+
+
+cases:
+  - id: solution
+    role: solution
+    claim: With mldsa-verify in ExtensionOptions, Curl.Api accepts the chain against the root it trusts, finds the server's certificate signed with ML-DSA, verifies that signature against the intermediate the server sent, and returns 200 and the file.
+    program: program.cs
+    args: ["pq", "verify"]
+    expect:
+      exit: 0
+      stdout: "200\nhello from surl\n"
+
+  - id: leaf-is-signed-with-mldsa
+    claim: The served certificate's own key is RSA; only the signature its issuer put on it is ML-DSA-65.
+    run: openssl x509 -in pq-leaf.pem -noout -text
+    expect:
+      exit: 0
+      stdout-matches: "Signature Algorithm: ML-DSA-65\n.*?Public Key Algorithm: rsaEncryption\n"
+
+  - id: classic-chain-refused
+    claim: The same request against the server whose chain is signed with RSA throws CurlException, with the code for a certificate that was not accepted.
+    program: program.cs
+    args: ["classic", "verify"]
+    expect:
+      exit: 1
+      stdout-matches: '\Arefused: PeerFailedVerification\n'
+
+  - id: classic-chain-says-why
+    claim: The exception's message is curl's, saying the server's certificate is not signed with ML-DSA.
+    program: program.cs
+    args: ["classic", "verify"]
+    expect:
+      exit: 1
+      stdout-matches: "the server's certificate is not signed with ML-DSA \\(RFC 9881\\)"
+
+  - id: classic-chain-without-option
+    claim: Without the extension option the RSA chain is accepted, 200, so the refusal is the ML-DSA check's.
+    program: program.cs
+    args: ["classic", "plain"]
+    expect:
+      exit: 0
+      stdout: "200\nhello from surl\n"
+
+  - id: insecure-still-checks
+    claim: VerifyPeer off, as curl -k, turns off the certificate check but not mldsa-verify, which still refuses the RSA chain.
+    program: program.cs
+    args: ["classic", "verify", "insecure"]
+    expect:
+      exit: 1
+      stdout-matches: '\Arefused: PeerFailedVerification\n'
+
+  - id: forged-signature-refused
+    claim: A leaf signed with ML-DSA by a key that is not the intermediate's, though it names the intermediate as its issuer, fails the signature check against the intermediate the server sent, even with VerifyPeer off.
+    program: program.cs
+    args: ["forged", "verify", "insecure"]
+    expect:
+      exit: 1
+      stdout-matches: "the ML-DSA-65 signature of certificate 0 does not verify"
+
+  - id: forged-without-option
+    claim: With VerifyPeer off and no mldsa-verify the forged leaf is fetched from, 200, so turning the certificate check off alone checks no signature at all.
+    program: program.cs
+    args: ["forged", "plain", "insecure"]
+    expect:
+      exit: 0
+      stdout: "200\nhello from surl\n"
+
+  - id: system-tls-on-windows
+    platforms: [windows]
+    claim: On Windows, with session ids left on, curl uses the system's TLS library, which cannot read the ML-DSA signature and fails the handshake before mldsa-verify runs.
+    program: program.cs
+    args: ["pq", "verify", "system-tls"]
+    expect:
+      exit: 1
+      stdout-matches: "SEC_E_INVALID_TOKEN"

@@ -45,7 +45,7 @@ The helper decides the wording. It calls `curl -sf` against the store, so the st
 
 `CURL_EXTENSIONS=0` in `curl-mcp`{apos}s environment turns the extended protocols off, and with them the search for helpers. The `transfer` tool then refuses `vault://` even with the helper on `PATH`: `failure` kind `CurlExit`, exit code 1, `Protocol "vault" not supported`.
 
-The helper is handed the URL and nothing else, so two options it cannot hand over are refused rather than dropped quietly (<<curl-adr-1552>>). `-u` credentials are refused with exit 4 before the helper starts; the message says to put them in the URL if the helper reads them there.
+The helper is handed the URL and nothing else, so two options it cannot hand over are refused rather than dropped quietly (<<curl-adr-1552>>). `-u` credentials are refused with exit 4 before the helper starts, because the helper protocol has no channel for them.
 
 A proxy given with `-x` is refused with exit 97, because the helper would connect directly all the same. `--noproxy` with `*` says you mean that, and the helper runs.
 

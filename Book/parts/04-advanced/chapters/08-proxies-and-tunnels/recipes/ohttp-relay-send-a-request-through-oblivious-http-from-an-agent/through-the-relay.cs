@@ -9,6 +9,7 @@
 //   relay-refuses  a relay path the relay does not serve
 //   not-keys       a keys file whose bytes are not a key configuration
 //   head           a HEAD request (-I)
+//   body           a -d body sent with PUT, then read back through the same pair
 #:package ModelContextProtocol.Core@2.4.0
 
 using System.Diagnostics;
@@ -49,9 +50,21 @@ try
         return ReportToolError(result);
     }
 
+    if (scenario == "body")
+    {
+        // The body went in with the first call; a second call through the same pair reads it back.
+        PrintWhatTheServersSaw(logLinesBefore);
+        result = await CallCurlAsync(curl, ArgumentsFor("body-readback", relayUrl, keysUrl));
+        answer = ReadJsonAnswer(result);
+    }
+
     string standardOutput = answer.GetProperty("standardOutput").GetProperty("content").GetString()!;
     Console.Write(standardOutput.Replace("\r\n", "\n"));
-    PrintWhatTheServersSaw(logLinesBefore);
+    if (scenario != "body")
+    {
+        PrintWhatTheServersSaw(logLinesBefore);
+    }
+
     return ReportToolError(result);
 }
 finally
@@ -78,6 +91,7 @@ static async Task<string> StartTargetServerAsync(McpClient surl)
     CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
     {
         ["listen_urls"] = new[] { "http://127.0.0.1:0" },
+        ["arguments"] = new[] { "--allow-uploads", "--allow-anonymous" },
         ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" },
     });
     string boundUrl = started.StructuredContent!.Value.GetProperty("bound_urls")[0].GetString()!;
@@ -112,7 +126,12 @@ static List<string> ArgumentsFor(string scenario, string relayUrl, string keysUr
         "not-keys" => "not-keys.txt",
         _ => keysUrl,
     };
-    string file = scenario == "inner-status" ? "missing.txt" : "hello.txt";
+    string file = scenario switch
+    {
+        "inner-status" => "missing.txt",
+        "body" or "body-readback" => "note.txt",
+        _ => "hello.txt",
+    };
 
     List<string> curlArguments = ["-sS", "-A", "my-agent", "-H", "X-Secret: s3cret"];
     switch (scenario)
@@ -122,6 +141,9 @@ static List<string> ArgumentsFor(string scenario, string relayUrl, string keysUr
             break;
         case "head":
             curlArguments.Add("-I");
+            break;
+        case "body":
+            curlArguments.AddRange(["-o", "response.txt", "-X", "PUT", "-d", "name=ada"]);
             break;
     }
 

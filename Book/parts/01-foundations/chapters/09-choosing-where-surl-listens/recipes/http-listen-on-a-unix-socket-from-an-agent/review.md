@@ -1,11 +1,16 @@
 <!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
 # Review: http-listen-on-a-unix-socket-from-an-agent
-Verdict: accept
-Checked against local builds on 2026-11-21 (not releases): surl 1.0.0 (Surl commit 9ad60d80c), Curl port (Curl commit 7d167fa10a), surl-mcp 1.0.0, curl-mcp 0.1.0.0, ModelContextProtocol.Core 2.2.0, dotnet 11.0.100: 5 of 5 cases pass on windows.
-## Findings
-1. transfer has no socket field; the curl tool is the only way to a socket from curl-mcp. Both hosts confine the socket path to their root (surl-mcp: `refused: ... not inside the root`; curl-mcp: PathRefused).
-2. Each scenario has its own socket file: a scenario that ends without stop_server left its file, and the next start on it got 45 (seen while writing).
-3. CI run 44906624868: on macOS the curl tool's fetch through the socket failed CurlExit (the surl macOS Unix-socket defect, reported); solution is [windows, linux]. 5 of 5 pass on windows.
-Re-pinned to Surl a423807a5d / Curl 0680b97577: surl now words a taken socket path `Could not bind <path>: the path exists already`; file-exists restated. BL-1565 (the macOS accept crash) is not fixed in a423807a5d, so the solution stays [windows, linux].
-Re-pinned to Surl 5da5b3eaf / Curl c84035f797: Surl fixes the macOS crash on the first Unix-socket accept (BL-1565, BL-1568), so the fetch cases run on all three platforms and the macOS-only failure text is gone; macOS is confirmed only by CI.
-4. Bounded wait before reading the server's record (CI race sweep).
+
+Verdict: accept with fixes
+
+Checked against Book/REVIEW.md items 1 to 14, using recipe.yml, recipe.adoc, on-a-socket.cs and verified.yml (status verified 2026-12-11, windows only: surl-mcp 0.1.18, curl-mcp 0.4.0.0, ModelContextProtocol.Core 2.4.0, dotnet 11.0.101; all 6 cases pass). I did not re-run verify.py; the recorded result is current for the pins.
+
+1. Fitness (1 to 3): the Problem and Solution match. The solution case covers start, fetch through the socket, the exchange record and the stop. The `transfer` tool is shown only as the thing that does not work, which is a case, not an extra option. No option exists only to pass the test.
+2. Truth (4 to 7): every Discussion claim maps to a case. `log_lines` and `bound_urls` are exercised by `solution`, `exit_code_name` by `solution` and `file-exists`. Both refusals (outside the root; socket not in `CURL_MCP_SOCKETS`) give a reason and name the option that loosens them. One wording is not tested: "`surl` never deletes a file it did not make" is a general claim; the case shows only that this file was left as it was. It is cited to `surl-readme`, so I left it.
+3. Fix, item 9: "URL" was used in the Solution before any expansion. Spelled out as Uniform Resource Locator (URL) at its first use.
+4. Fix, item 14: three Discussion paragraphs ran 100 to 200 words, several ideas each. Split into nine paragraphs, one idea each, with no change of wording.
+5. Fix, item 13: the recipe did not say when not to use it. I added a closing Discussion paragraph pointing a console reader to the two console and C# recipes in See Also, and a reader who needs a port rather than a socket to the TCP recipe. It restates scope and adds no claim, so it needs no case.
+6. Reader and machine (8, 10 to 12): the recipe reads alone (cross-references are See Also pointers only), the voice is dry with no exclamation marks, "simply" or "just", and the case claims name the tool, the option, the failure kind and the exit code, so a port could implement from them.
+7. Note, not a fix: the macOS and Linux status is "not yet verified" (verified.yml lists windows only). That is for the verifier and CI, not a defect in the prose.
+
+No case was changed or added.

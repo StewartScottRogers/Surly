@@ -1,0 +1,75 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+# key MUST equal the folder name and never changes once published.
+# Surl.Api has no JSON-RPC server and no way to answer a POST with a body of its own (item 2 of the
+# Surl request, Documentation/Bug-Reports/2026-12-11T1520-Surl-bug-report.md), so the service is a
+# small HttpListener inside program.cs, which answers a batch last call first. The recipe claims
+# only what Curl.Api sends and how it hands back the replies. Curl.Api has no property for
+# --jsonrpc: it is an extension option, named in CurlRequest.ExtensionOptions. Only the case
+# outputs on Windows have been run.
+schema: 2
+key: jsonrpc-call-a-method-in-csharp
+title: Calling a JSON-RPC 2.0 Method over HTTP in C#
+protocols: [jsonrpc]
+tier: advanced
+surface: csharp
+api-types: [CurlClient, CurlRequest, CurlResponse, CurlException]
+curl-options: [--jsonrpc]
+exit-codes: [0]
+references: [jsonrpc2, curl-adr-1028, curl-readme]
+
+fixtures: {}
+
+# No servers: block. The program hosts its own service.
+
+cases:
+  - id: solution
+    role: solution
+    claim: A request carrying the extension option jsonrpc with four calls, one of them a notification and one to an unknown method, sends one batch numbered 1 to 3, and Curl.Api returns one reply per line in the order of the calls though the service answered last call first; each reply matches its call by id, and the unknown method's reply is a JSON-RPC error with status 200.
+    program: program.cs
+    args: []
+    expect:
+      exit: 0
+      stdout: |
+        status: 200
+        sent: [{"jsonrpc":"2.0","method":"sum","params":[1,2,4],"id":1},{"jsonrpc":"2.0","method":"log","params":["hello"]},{"jsonrpc":"2.0","method":"subtract","params":[42,23],"id":2},{"jsonrpc":"2.0","method":"nope","id":3}]
+        service answered: [{"jsonrpc":"2.0","error":{"code":-32601,"message":"Method not found"},"id":3},{"jsonrpc":"2.0","result":19,"id":2},{"jsonrpc":"2.0","result":7,"id":1}]
+        sum (id 1): result 7
+        subtract (id 2): result 19
+        nope (id 3): error -32601 Method not found
+        replies: 3, ids in the order curl wrote them: 1,2,3
+
+  - id: one-call
+    claim: A value with one call is sent as one Request object, not an array, with the id 1.
+    program: program.cs
+    args: ["single"]
+    expect:
+      exit: 0
+      stdout: |
+        status: 200
+        sent: {"jsonrpc":"2.0","method":"subtract","params":[42,23],"id":1}
+        service answered: {"jsonrpc":"2.0","result":19,"id":1}
+        subtract (id 1): result 19
+        replies: 1, ids in the order curl wrote them: 1
+
+  - id: plain-post-is-not-paired
+    claim: The same kind of batch posted by hand as the request body, with no extension option, comes back as the service sent it, last call first; the pairing in the solution is curl's.
+    program: program.cs
+    args: ["plain"]
+    expect:
+      exit: 0
+      stdout: |
+        status: 200
+        sent: [{"jsonrpc":"2.0","method":"sum","params":[1,2,4],"id":1},{"jsonrpc":"2.0","method":"subtract","params":[42,23],"id":2}]
+        service answered: [{"jsonrpc":"2.0","result":19,"id":2},{"jsonrpc":"2.0","result":7,"id":1}]
+        received: [{"jsonrpc":"2.0","result":19,"id":2},{"jsonrpc":"2.0","result":7,"id":1}]
+
+  - id: bad-params-refused
+    claim: Params that are not valid JSON are refused with a CurlException naming the call, before anything is sent; the service sees no request.
+    program: program.cs
+    args: ["bad-params"]
+    expect:
+      exit: 0
+      stdout: |
+        refused: --jsonrpc: the params of subtract are not valid JSON.
+        service was called: False

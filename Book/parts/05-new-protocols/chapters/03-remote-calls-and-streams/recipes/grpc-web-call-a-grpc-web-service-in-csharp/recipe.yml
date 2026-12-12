@@ -1,0 +1,91 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+# key MUST equal the folder name and never changes once published.
+# Surl.Api has no gRPC-Web server and no way to answer a POST with a body of its own (item 11 of the
+# Surl request, Documentation/Bug-Reports/Completed/2026-12-10T2320-Surl-bug-report.md), so the
+# service is a small HttpListener inside program.cs, with one unary method. The recipe claims only
+# what Curl.Api sends and how it reports the replies. Curl.Api has no property for --grpc-web: it is
+# an extension option, named in CurlRequest.ExtensionOptions. Only the case outputs on Windows have
+# been run.
+schema: 2
+key: grpc-web-call-a-grpc-web-service-in-csharp
+title: Calling a gRPC-Web Service in C#
+protocols: [grpc-web]
+tier: new-protocols
+surface: csharp
+api-types: [CurlClient, CurlRequest, CurlResponse, CurlException]
+curl-options: [--grpc-web]
+exit-codes: [0, 1]
+references: [grpc-web-protocol, grpc-http2, protobuf-encoding, curl-adr-1132, curl-adr-1625, curl-readme]
+triplet: grpc-web-call-a-grpc-web-service
+
+fixtures: {}
+
+# No servers: block. The program hosts its own service.
+
+cases:
+  - id: solution
+    role: solution
+    claim: A request with the extension option grpc-web and the message for the name Ada as its body calls greet.v1.Greeter/SayHello; Curl.Api returns status 200 and the reply message without its frame, bytes 0A 0B and then Hello, Ada., and the program exits 0 because the reply's grpc-status is 0.
+    program: program.cs
+    args: []
+    expect:
+      exit: 0
+      stdout: |
+        status: 200
+        reply bytes: 0A0B48656C6C6F2C204164612E
+        greeting: Hello, Ada.
+        service saw: application/grpc-web+proto, accept application/grpc-web+proto, x-grpc-web 1 / 00000000050A03416461
+
+  - id: what-is-sent
+    claim: The call is a POST with Content-Type and Accept application/grpc-web+proto and X-Grpc-Web 1, whose body is the message in one frame, flags 00 and a four-byte length 00 00 00 05 before the five bytes of the message (0A 03 41 64 61).
+    program: program.cs
+    args: ["greet"]
+    expect:
+      exit: 0
+      stdout-matches: '(?m)^service saw: application/grpc-web\+proto, accept application/grpc-web\+proto, x-grpc-web 1 / 00000000050A03416461$'
+
+  - id: status-in-trailers-fails
+    claim: A reply whose trailers frame carries grpc-status 3 makes SendAsync throw a CurlException with the code HttpReturnedError, 22, naming the status and the percent-decoded grpc-message, though the HTTP status was 200; with no message the request is the empty message, a frame of length 0.
+    program: program.cs
+    args: ["nameless"]
+    expect:
+      exit: 1
+      stdout: |
+        call failed, code HttpReturnedError (22): --grpc-web: the call failed with grpc-status 3: name is required
+        service saw: application/grpc-web+proto, accept application/grpc-web+proto, x-grpc-web 1 / 0000000000
+
+  - id: trailers-only-fails
+    claim: A trailers-only reply, with no frames and grpc-status 12 in its response header fields, fails the same way, with code HttpReturnedError, 22.
+    program: program.cs
+    args: ["unknown"]
+    expect:
+      exit: 1
+      stdout-matches: '(?m)^call failed, code HttpReturnedError \(22\): --grpc-web: the call failed with grpc-status 12: unknown method$'
+
+  - id: no-status-is-weird
+    claim: A gRPC-Web reply with no grpc-status anywhere throws a CurlException with the code WeirdServerReply, 8.
+    program: program.cs
+    args: ["no-status"]
+    expect:
+      exit: 1
+      stdout-matches: '(?m)^call failed, code WeirdServerReply \(8\): --grpc-web: the reply has no grpc-status'
+
+  - id: compressed-is-refused
+    claim: A frame marked compressed, which curl never asked for, throws a CurlException with the code BadContentEncoding, 61.
+    program: program.cs
+    args: ["compressed"]
+    expect:
+      exit: 1
+      stdout-matches: '(?m)^call failed, code BadContentEncoding \(61\): --grpc-web: the reply has a compressed message, and none was asked for'
+
+  - id: plain-post-is-not-framed
+    claim: The same body sent without the extension option goes as an ordinary POST, unframed, as application/x-www-form-urlencoded with no X-Grpc-Web, and the reply comes back as the service sent it, trailers frame included, with no failure.
+    program: program.cs
+    args: ["plain"]
+    expect:
+      exit: 0
+      stdout: |
+        status: 200
+        reply bytes: 8000000034677270632D7374617475733A20330D0A677270632D6D6573736167653A206E616D65253230697325323072657175697265640D0A
+        service saw: application/x-www-form-urlencoded, accept */*, x-grpc-web  / 0A03416461

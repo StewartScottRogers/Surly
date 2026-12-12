@@ -19,7 +19,7 @@ fixtures:
 cases:
   - id: solution
     role: solution
-    claim: start_server with --unix-socket in arguments listens on the socket file, curl-mcp's curl tool with --unix-socket fetches through it with 200, get_exchanges shows a unix peer as the client, and stop_server removes the file.
+    claim: start_server with --unix-socket in arguments listens on the socket file, curl-mcp's curl tool with --unix-socket, the socket listed in CURL_MCP_SOCKETS, fetches through it with 200, get_exchanges shows a unix peer as the client, and stop_server removes the file.
     program: on-a-socket.cs
     args: [fetch, "{{port}}"]
     expect:
@@ -50,10 +50,18 @@ cases:
       exit: 1
       stdout: "refused: a Unix domain socket listen URL names ../surl.sock, which is not inside the root\ntool error: yes\n"
 
-  - id: client-socket-inside-root
-    claim: curl-mcp's curl tool refuses a --unix-socket path outside CURL_MCP_ROOT as PathRefused, before curl runs.
+  - id: unlisted-socket
+    claim: With CURL_MCP_SOCKETS not set, curl-mcp's curl tool refuses --unix-socket as PathRefused naming the variable, even for a socket inside CURL_MCP_ROOT, before curl runs.
     program: on-a-socket.cs
-    args: [curl-outside, "{{port}}"]
+    args: [unlisted, "{{port}}"]
     expect:
       exit: 1
-      stdout-matches: '\nfailure: PathRefused\ntool error: yes\n$'
+      stdout-matches: '\nfailure: PathRefused\n[^\n]*CURL_MCP_SOCKETS[^\n]*\ntool error: yes\n$'
+
+  - id: other-socket
+    claim: A socket not named in CURL_MCP_SOCKETS is refused as PathRefused naming the variable, even when another socket is listed.
+    program: on-a-socket.cs
+    args: [other-socket, "{{port}}"]
+    expect:
+      exit: 1
+      stdout-matches: '\nfailure: PathRefused\n[^\n]*CURL_MCP_SOCKETS[^\n]*\ntool error: yes\n$'

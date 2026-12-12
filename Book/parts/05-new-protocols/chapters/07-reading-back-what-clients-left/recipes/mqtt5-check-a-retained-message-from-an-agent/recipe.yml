@@ -18,13 +18,13 @@ fixtures: {}
 cases:
   - id: solution
     role: solution
-    claim: After a device publishes on and then off to devices/lamp/state through curl, read_retained_message answers the last, off, with qos 0; a second read answers the same, and a later curl subscriber is sent off too.
+    claim: After a device publishes on and then off to devices/lamp/state through curl, read_retained_message answers the last, off, with qos 1, the QoS curl publishes at; a second read answers the same, and a later curl subscriber is sent off too.
     program: program.cs
     args: [device]
     timeout: 90
     expect:
       exit: 0
-      stdout: "curl publish on: exit 0\ncurl publish off: exit 0\ndevices/lamp/state: text off, qos 0\ndevices/lamp/state: text off, qos 0\ncurl subscribe: exit 0, off\n"
+      stdout: "curl publish on: exit 0\ncurl publish off: exit 0\ndevices/lamp/state: text off, qos 1\ndevices/lamp/state: text off, qos 1\ncurl subscribe: exit 0, off\n"
 
   - id: seeded-by-the-agent
     claim: A message the agent publishes with publish_message and retain true is kept on any topic, while a curl publish to a topic outside the --topic filter is not.
@@ -63,7 +63,7 @@ cases:
       stdout: "devices/lamp/state: nothing retained\ncurl publish on: exit 0\nlab/lamp/state: nothing retained\n"
 
   - id: qos-cap
-    claim: A filter with qos=1 is a cap and not a floor, so the device's QoS 0 message is still read back as qos 0.
+    claim: A filter with qos=0 is a cap and not a floor, so the device's QoS 1 message is read back as qos 0, lowered to the cap.
     program: program.cs
     args: [qos]
     timeout: 90

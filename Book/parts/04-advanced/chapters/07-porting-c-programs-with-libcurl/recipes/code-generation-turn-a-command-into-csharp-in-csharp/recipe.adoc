@@ -1,0 +1,52 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[code-generation-turn-a-command-into-csharp-in-csharp]]
+=== Turning a curl Command into C# or PowerShell in C#
+
+==== Problem
+
+You want a test in which `Curl.Api` writes C# for a request, as `curl --csharp` does, and the code it wrote is run against a `Surl.Api` server to check it gets the same answer the request got.
+
+==== Solution
+
+Send the request through `Curl.Api` with the extension option `csharp` set to a file name, then run the file it wrote and compare the two answers:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`--csharp` is a `curl` option, and `Curl.Api` takes it as an entry in `CurlRequest.ExtensionOptions`: a list of name and value pairs, named as `curl --extended-help` names the options, here `new("csharp", "get.cs")`.
+
+`CurlClient.SendAsync` validates the list as the command line does, sends the request as usual and writes the C# before the transfer. The `CurlResponse` it returns carries the server's answer, as for any request.
+
+`SurlServer.StartAsync` with a `SurlServerOptions` holds the file `hello.txt` and binds a free port, so no port is fixed in the test.
+
+The generated file names that port in its Uniform Resource Locator (URL), which is why the program runs it while the server is still up.
+
+The program runs it with `dotnet run get.cs`, a C# file-based app (a setup note: the console twin names the .NET version it needs, and no case here tests that). The file is plain `HttpClient` code (<<dotnet-httpclient>>): one `HttpRequestMessage` with the method of the request.
+
+The test is the last line of the output: the generated program's standard output equals the body `Curl.Api` read. If the generated code did not do what the request did, the two would differ.
+
+The second case sends a `POST` with a header, `X-Trace`, and a body made with `CurlContent.FromBytes`.
+
+The generated code carries the method, `POST`, and the header. No `Surl.Api` option is used to accept the `POST`: the server was started with no account and no uploads allowed, so it answers 401 Unauthorized (<<rfc9110>>).
+
+`Curl.Api` gets that answer and so does the generated program, which shows the code sends the request that was sent, refusal included.
+
+Which options the code carries and which it leaves out is the console twin's subject, <<code-generation-turn-a-command-into-csharp>>; if you only want the generated file, not a test, use that recipe instead.
+
+A dash for the file name, the standard output, is refused: `SendAsync` throws a `CurlException` whose `Code` is `FailedInit`, `2`, the exit code the command line gives (<<curl-manual>>, <<curl-adr-1138>>). Give a file name.
+
+The program works in a temporary folder and deletes it after, so the file name given to `--csharp`, a bare `get.cs`, is written there and found again by the run.
+
+This recipe covers `--csharp` only; the PowerShell script `--powershell` writes is the console twin's subject. `Surl.Api` is the server; <<surl-readme>> describes it.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<code-generation-turn-a-command-into-csharp>> for the same task on the console.
+* <<code-generation-turn-a-command-into-csharp-from-an-agent>> for the same feature from an agent.
+* <<curl-adr-1138>>, <<dotnet-httpclient>>, <<surl-readme>>, <<curl-manual>>, <<rfc9110>>.

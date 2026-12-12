@@ -7,16 +7,16 @@
 # known-length Binary HTTP messages. surl is the target behind the gateway. surl.test is a
 # name only the gateway knows (--host), so a transfer to it that works went through the pair.
 # Each server appends one line to ohttp.log saying what it saw.
-# Left out: curl 0.4.0-preview.17 refuses -d with --ohttp-relay as "a form (-F)", though Curl
-# ADR-1157 says the -d body is carried; the task's Log and the Decisions-Inbox have it.
+# surl takes the uploaded body (--allow-uploads, with --allow-anonymous since --ohttp-relay sends
+# only Basic credentials and surl wants Digest), so a -d body that reaches it can be read back.
 # Only the case outputs on Windows have been run.
 schema: 2
 key: ohttp-relay-send-a-request-through-oblivious-http
 title: Sending a Request through an Oblivious HTTP Relay
 protocols: [ohttp-relay]
 tier: advanced
-surl-options: [--directory]
-curl-options: [--ohttp-relay, --ohttp-keys, --extended-help, -s, -S, -o, -w, -i, -f, -A, -H, -I, -T]
+surl-options: [--directory, --allow-uploads, --allow-anonymous]
+curl-options: [--ohttp-relay, --ohttp-keys, --extended-help, -s, -S, -o, -w, -i, -f, -A, -H, -I, -T, -d, -X]
 exit-codes: [0, 2, 3, 6, 7, 8, 22, 26]
 references: [rfc9458, rfc9540, rfc9292, rfc9180, curl-adr-1157, curl-adr-1113, surl-readme]
 
@@ -37,6 +37,11 @@ fixtures:
     # Usage: python3 ohttp.py relay <port> <gateway URL>
     #        python3 ohttp.py gateway <port> [--host <name>=<address>:<port>]...
     import hashlib, hmac, http.client, http.server, os, struct, sys, urllib.request
+    import socketserver
+
+    # ThreadingHTTPServer looks up this machine's full host name between binding and listening, which
+    # can take longer than a client waits (on macOS); nothing here uses that name, so bind as plain TCP.
+    http.server.ThreadingHTTPServer.server_bind = socketserver.TCPServer.server_bind
 
     # --- X25519 (RFC 7748) ------------------------------------------------------------------------
     PRIME = 2**255 - 19
@@ -326,7 +331,7 @@ fixtures:
 
 servers:
   main:
-    command: surl --directory site http://127.0.0.1:{{port}}/
+    command: surl --directory site --allow-uploads --allow-anonymous http://127.0.0.1:{{port}}/
     ready: port
   gateway:
     command: python3 ohttp.py gateway {{port3}} --host surl.test=127.0.0.1:{{port}}
@@ -441,6 +446,27 @@ cases:
     expect:
       exit: 3
       stderr-contains: "curl: (3) --ohttp-relay is not a URL: http://[relay"
+
+  - id: a-body-with-d
+    claim: A -d body goes inside the sealed request, so the server behind the gateway receives it; here a PUT writes the body to surl and a second transfer through the same pair reads it back.
+    run: curl -sS -X PUT -d "name=ada" --ohttp-relay http://127.0.0.1:{{port2}}/relay --ohttp-keys http://127.0.0.1:{{port3}}/ohttp-keys http://surl.test/note.txt && curl -sS --ohttp-relay http://127.0.0.1:{{port2}}/relay --ohttp-keys http://127.0.0.1:{{port3}}/ohttp-keys http://surl.test/note.txt
+    expect:
+      exit: 0
+      stdout: "name=ada"
+
+  - id: a-body-stays-sealed
+    claim: The gateway's line for the PUT names the request's own header, Content-Type, and the relay's line for it shows only curl's own post headers; the body is in neither as anything but sealed bytes.
+    run: curl -s -o {{null}} -X PUT -d "name=ada" --ohttp-relay http://127.0.0.1:{{port2}}/relay --ohttp-keys http://127.0.0.1:{{port3}}/ohttp-keys http://surl.test/note2.txt && tail -n 2 ohttp.log
+    expect:
+      exit: 0
+      stdout: "relay: sealed bytes from 127.0.0.1; headers: accept, content-length, content-type, host, user-agent\ngateway: PUT http://surl.test/note2.txt from 127.0.0.1; headers: content-type\n"
+
+  - id: a-post-is-refused-by-surl
+    claim: -d alone sends a POST, which surl refuses with 405 whatever the relay does; the sealed answer reports it.
+    run: curl -s -o {{null}} -w "%{response_code}\n" -d "name=ada" --ohttp-relay http://127.0.0.1:{{port2}}/relay --ohttp-keys http://127.0.0.1:{{port3}}/ohttp-keys http://surl.test/note3.txt
+    expect:
+      exit: 0
+      stdout: "405\n"
 
   - id: no-head-request
     claim: A HEAD request (-I) is refused as a bad command line, exit 2, since its options would reach the relay too.

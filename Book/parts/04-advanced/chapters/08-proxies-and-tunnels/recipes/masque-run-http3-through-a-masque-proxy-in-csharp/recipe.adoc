@@ -1,0 +1,64 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[masque-run-http3-through-a-masque-proxy-in-csharp]]
+=== Running HTTP/3 through a MASQUE Proxy in C#
+
+==== Problem
+
+Your C# test must fetch over Hypertext Transfer Protocol (HTTP) version 3 through a MASQUE (Multiplexed Application Substrate over QUIC Encryption) proxy, which carries User Datagram Protocol (UDP) with CONNECT-UDP, and check that the request reached the server through it.
+
+==== Solution
+
+Give the `CurlRequest` one extension option, `masque`, whose value is the proxy's Uniform Resource Identifier (URI) template, and ask for `HttpVersion.Http3Only`. `Surl.Api` serves HTTP/3, but it has no MASQUE proxy, so a short Python program plays the proxy your network gives you. It uses Python's standard library alone:
+
+[source,python]
+----
+include::masque-proxy.py[]
+----
+
+The program below starts a `SurlServer` that serves one file over HTTP/3, starts the proxy on a free port and waits until it listens, sends the request, reads the line the proxy printed for the tunnel, and stops the proxy afterwards. It needs Python 3 on the path:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+HTTP/3 runs over QUIC, and QUIC runs over UDP (<<rfc9114>>). An ordinary HTTP proxy relays Transmission Control Protocol (TCP) connections and nothing else. MASQUE lets the proxy carry UDP too: CONNECT-UDP (<<rfc9298>>), with each datagram in a capsule as an HTTP Datagram (<<rfc9297>>).
+
+`CurlRequest.ExtensionOptions` is how `Curl.Api` takes `masque`. Each entry is an option's name as `curl --extended-help` lists it, here `masque`, and its value, here the template. The options are checked as the command line checks them (<<curl-adr-1625>>), which is why the failures below say `--masque`. `Curl.Api` has no property of its own for this proxy: this is the only way in. The `masque` option has no URL scheme either, so the URL stays an ordinary `https://` one. `CurlHttpOptions.HttpVersion` set to `Http3Only` asks for HTTP/3 and no other version.
+
+The template's variables decide the tunnel. `{target_host}` and `{target_port}` ask for CONNECT-UDP, and `Curl.Api` fills them in for each transfer, connects to the proxy and asks it to open the tunnel (<<curl-adr-1153>>). It reaches the proxy with an HTTP/1.1 upgrade, which the proxy accepts with `101 Switching Protocols` (<<curl-adr-1115>>).
+
+The proof that the request went through the proxy has two parts.
+
+`surl.test` is a name only this proxy knows, since the program starts it with `--host surl.test=127.0.0.1`, so a transfer to it that works cannot have used this machine's resolver.
+
+The proxy prints one line for each tunnel it opens, `connect-udp surl.test` and the port, which the program prints as `the proxy opened ...`. Without the extension option the same request throws `CurlException` with `Code` `CouldntResolveHost` (6).
+
+The server side is a `SurlServer` on `https://127.0.0.1:0`, with `SurlServerOptions.CertificateFile` and `KeyFile`, and `--http3` added to `AdditionalArguments`, since HTTP/3 has no property of its own.
+
+`RecordExchanges` makes the server keep a `SurlExchangeRecord` for each exchange; one whose `SurlExchangeChunk` entries carry a `StreamId` came over QUIC, so the program prints `the server saw QUIC`.
+
+The certificate names `surl.test` and `127.0.0.1`, and the client trusts it through `CurlTlsOptions` and `CurlTlsPeerOptions.CertificateAuthorityBlob`. `BoundUrl` says which port the server took.
+
+The proxy decides what it will carry. Any answer to the upgrade other than `101` is `CurlException` `CouldntConnect` (7), and the message names the status. This proxy answers `403` for a name it cannot resolve and `404` for a path it does not serve. A proxy that nobody answers at is `CouldntConnect` too, `Failed to connect`.
+
+A template `Curl.Api` cannot use is refused before anything is sent: `FailedInit` (2). One that names neither pair of variables, and one whose scheme is not `http` or `https`, are the two shown here; the message shows the template as the client read it.
+
+The `masque` option also takes a CONNECT-IP template, with `{target}` and `{ipproto}`; the console twin runs that (<<masque-run-http3-through-a-masque-proxy>>), and this recipe does not.
+
+Every failure arrives as a `CurlException`; the program catches it and prints its `Code` and `Message`. The program reads the `CurlResponse`{apos}s `Version`, `StatusCode` and `Body`, and `CurlClientOptions.Tls` carries the trust.
+
+If your proxy relays only TCP, this is the wrong recipe: use <<https-tunnel-through-a-proxy-in-csharp>>. If the server is reachable without a proxy, <<https-move-a-client-to-http3-in-csharp>> is all you need.
+
+Upstream curl has no `--masque`; it is one of the features the Curl port adds (<<curl-adr-1153>>).
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<masque-run-http3-through-a-masque-proxy>> for the same proxy on the console.
+* <<masque-run-http3-through-a-masque-proxy-from-an-agent>> for the same proxy driven by an agent.
+* <<https-tunnel-through-a-proxy-in-csharp>> for a proxy that carries TCP only.
+* <<surl-readme>>, <<curl-readme>>, <<rfc9298>>, <<rfc9297>>, <<curl-adr-1153>>, <<curl-adr-1625>>.

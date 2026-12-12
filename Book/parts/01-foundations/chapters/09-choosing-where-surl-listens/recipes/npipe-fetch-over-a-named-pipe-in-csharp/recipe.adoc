@@ -1,0 +1,56 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[npipe-fetch-over-a-named-pipe-in-csharp]]
+=== Fetching over a Windows Named Pipe in C#
+
+==== Problem
+
+Your C# test calls a service that listens on a Windows named pipe, not a port, and you want `Curl.Api` to send its requests through the pipe.
+
+==== Solution
+
+Give each `CurlRequest` the extension option `npipe` with the pipe{apos}s full name, `\\.\pipe\` and then the name, and an ordinary Uniform Resource Locator (URL) with the `http://` scheme. `Surl.Api` has no named-pipe listener, so the program makes the pipe itself, with a short relay that plays the service and carries each connection to `Surl.Api`{apos}s Transmission Control Protocol (TCP) port:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`CurlRequest.ExtensionOptions` is a list of option names and values, named as `curl --extended-help` names them; `new("npipe", pipePath)` is `curl --npipe` for that request (<<curl-adr-1021>>). `CurlClient.Create` wires in the extensions, so no setting on the client is needed.
+
+`npipe` takes the name of a Windows named pipe as Windows writes it: two backslashes, the server (`.` for this machine), `pipe`, and the pipe{apos}s own name (<<ms-named-pipes>>). The transfer opens that pipe instead of a TCP connection.
+
+It is the Windows counterpart of `CurlNetworkOptions.UnixSocketPath`, which does the same with a socket file (<<http-listen-on-a-unix-socket-in-csharp>>); a service on a socket file, or on Linux or macOS, wants that recipe instead, and a service on a TCP port needs no `npipe` at all, only its port in the URL.
+
+Upstream curl has no such option; this is one of the features the Curl port adds.
+
+The URL still says what to ask for, but not where to connect. Its host and port are never looked up or connected to: they only go into the request, so `+http://files.example:1/hello.txt+` is answered `200` like any other name.
+
+`SurlServer.StartAsync` returns a server on a free TCP port, because `SurlServerOptions.ListenUrls` names port `0`; `Surl.Api` 0.1.18 listens on TCP ports and Unix socket files, never on a named pipe (<<surl-readme>>). `SurlServerOptions.Files` gives it the one file, `hello.txt`, that the request asks for.
+
+So the pipe in this recipe belongs to the program: its relay makes a `NamedPipeServerStream`, named after the server{apos}s port so that no two cases share one, and copies each connection{apos}s bytes both ways to that port.
+
+A real service that makes its own pipe needs no relay: the `npipe` option with that service{apos}s pipe name is the whole recipe.
+
+The program writes the pipe path as a verbatim C# string, `$@"\\.\pipe\{pipeName}"`, so the backslashes need no escaping.
+
+A pipe that nothing has made is a connection that failed: `SendAsync` throws `CurlException` with `Code` `CouldntConnect`, `curl`{apos}s exit `7`, and a message that names the pipe.
+
+A bare name such as `surly-1234`, without the `\\.\pipe\` prefix, is refused before anything is opened: `CurlException` with `Code` `FailedInit`, `curl`{apos}s exit `2`.
+
+`npipe` and `UnixSocketPath` each say what the transfer runs over, so a request that carries both is refused the same way, `FailedInit`.
+
+An `https://` URL runs its Transport Layer Security (TLS) handshake over the pipe itself (<<curl-adr-1055>>). The relay here leads to a plain Hypertext Transfer Protocol (HTTP) `Surl.Api`, so the handshake fails and `SendAsync` throws `CurlException` with `Code` `SslConnectError`, `curl`{apos}s exit `35`.
+
+The program stops the server in a `finally` block, and `CurlResponse` reads as usual: `StatusCode` and a `Body` stream (<<libcurl-api>>).
+
+Every case in this recipe runs on Windows only; named pipes are a Windows facility, and what `npipe` does elsewhere is not proved here.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<npipe-fetch-over-a-named-pipe>> for the same task on the console.
+* <<http-listen-on-a-unix-socket-in-csharp>> for the same idea with a Unix socket file, which `Surl.Api` serves itself.
+* <<surl-readme>>, <<curl-readme>>, <<libcurl-api>>.

@@ -1,0 +1,64 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+# key MUST equal the folder name and never changes once published.
+# Curl.Api names curl's --zsync and --zsync-seed as the extension options zsync and zsync-seed (CurlRequest.ExtensionOptions).
+schema: 2
+key: zsync-fetch-only-the-changed-blocks-in-csharp
+title: Fetching Only the Changed Blocks of a File in C#
+protocols: [zsync]
+tier: foundations
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, SurlExchangeRecord, CurlClient, CurlRequest, CurlResponse, CurlException]
+exit-codes: [0]
+references: [surl-readme, curl-readme, libcurl-api, curl-adr-1092, curl-adr-1349, zsync-paper, rfc9110]
+
+fixtures: {}
+
+# No servers: block. The program hosts its own server through Surl.Api and writes the control file itself.
+
+cases:
+  - id: solution
+    role: solution
+    claim: The extension option zsync with the control file builds the new notes.txt from the old copy, byte for byte the file surl serves; the server received one request, Range bytes=32-47, and sent 16 body bytes, all that crossed the network.
+    program: program.cs
+    args: [changed]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "status 206, 64 bytes\nidentical to the server's notes.txt: True\nrequests received: 1\n  GET /notes.txt HTTP/1.1\n  Range: bytes=32-47\nbody bytes sent: 16\nstopped: Ok\n"
+
+  - id: up-to-date
+    claim: With zsync-seed naming a copy that already holds every block, the response body is the whole file and the server received no request; the StatusCode is 0.
+    program: program.cs
+    args: [up-to-date]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "status 0, 64 bytes\nidentical to the server's notes.txt: True\nrequests received: 0\nstopped: Ok\n"
+
+  - id: no-seed
+    claim: With zsync-seed naming a file that is not there every block is missing, and the server is asked for the whole file as one range, bytes 0 to 63, and sends 64 body bytes.
+    program: program.cs
+    args: [no-seed]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "status 206, 64 bytes\nidentical to the server's notes.txt: True\nrequests received: 1\n  GET /notes.txt HTTP/1.1\n  Range: bytes=0-63\nbody bytes sent: 64\nstopped: Ok\n"
+
+  - id: other-version
+    claim: When the URL serves a version the control file does not describe, the SHA-1 check fails, curl asks again for the whole file without a range, that fails too, and SendAsync throws CurlException with Code BadContentEncoding and the message naming the SHA-1 mismatch.
+    program: program.cs
+    args: [other-version]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "BadContentEncoding: --zsync: SHA-1 mismatch: expected e7aeb7794262ecb221007c8152c2c6cb02426378, got 0dd7aa14b603a07dacbb0dda4ac92279c9d22c02\nrequests received: 2\n  GET /notes-v3.txt HTTP/1.1\n  Range: bytes=32-47\n  GET /notes-v3.txt HTTP/1.1\nstopped: Ok\n"
+
+  - id: not-control
+    claim: A file that is not a zsync control file, here the old copy itself, throws CurlException with Code ReadError before the server is asked.
+    program: program.cs
+    args: [not-control]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "ReadError: --zsync: notes.txt is not a zsync control file\nrequests received: 0\nstopped: Ok\n"

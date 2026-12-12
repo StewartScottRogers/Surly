@@ -1,0 +1,51 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[checksum-verify-a-download-against-its-digest-in-csharp]]
+=== Verifying a Download against Its SHA-256 in C#
+
+==== Problem
+
+Your C# installer must refuse a download whose SHA-256 (Secure Hash Algorithm, 256-bit) digest differs from the published one, and you want `Curl.Api` to do the check, with a test that serves a tampered file from `Surl.Api` and sees it refused.
+
+==== Solution
+
+Serve the file from memory with a `SurlServer`, send the request with the `checksum` extension option set to `sha256:<digest>`, save the body to a part file, and rename it only when the request did not throw:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`SurlServerOptions.Files` holds `tool-2.4.1.bin` in memory, and `SurlServer.Files` is the same store while the server runs.
+
+`SurlServerFiles.PutAsync` replaces the file, and the next request gets the new bytes. That is how the `changed` scenario stands in for a mirror that started serving something other than the release (<<surl-readme>>).
+
+`CurlRequest.ExtensionOptions` is a list of option names and values, named as `curl --extended-help` names them, and `new("checksum", digest)` is the option `--checksum` with that digest. The value is the algorithm, a colon and the digest in hexadecimal, and the algorithm and the digest may be in either case.
+
+The algorithms are the Secure Hash Algorithms of the Secure Hash Standard, `sha1` to `sha512-256` (<<fips180-4>>, <<curl-readme>>).
+
+A `CurlClient` sends the request with `SendAsync` and, when it succeeds, returns a `CurlResponse` whose `Body` is the content. A digest that does not match is not a status code.
+
+`SendAsync` throws a `CurlException` whose `Code` is 61, which `CurlCode` names `BadContentEncoding`, and whose message gives both digests: the one expected and the one received. The installer catches it, deletes the part file and returns the code, so a test asserts on the code and the message and not on any bytes.
+
+`curl` writes the bytes as they arrive and compares the digest when the transfer ends (<<curl-adr-1096>>). The installer therefore saves to `tool-2.4.1.bin.part` and renames it over `tool-2.4.1.bin` only after the request succeeded.
+
+A refused download then leaves the good copy kept earlier as it was, and no part file behind. The case does not show whether the body is readable before the exception, so the installer never uses it before the request has ended well.
+
+A digest given without its algorithm is refused before any transfer: the exception has code 2, `FailedInit`, and the message lists the algorithms.
+
+A `404 Not Found` page is a body like any other. The option compares its digest with the published one, so it is refused as a mismatch, code 61, and not as a 404. Status checking is yours to add, if the message should say 404.
+
+A digest only helps if it comes from somewhere the attacker cannot also change: the release page over Hypertext Transfer Protocol Secure (HTTPS), a signed announcement, the project's own repository. A digest fetched from the same mirror as the file proves only that the mirror is consistent.
+
+When the installer must hash the bytes itself, for a digest `checksum` does not take, <<http-verify-a-download-checksum-in-csharp>> does that with `IncrementalHash`.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<checksum-verify-a-download-against-its-digest>> for the same check on the console.
+* <<checksum-verify-a-download-against-its-digest-from-an-agent>> for the same check driven by an agent.
+* <<http-verify-a-download-checksum-in-csharp>> for the digest taken by the program itself.
+* <<fips180-4>>, <<curl-adr-1096>>, <<surl-readme>>, <<curl-readme>>.

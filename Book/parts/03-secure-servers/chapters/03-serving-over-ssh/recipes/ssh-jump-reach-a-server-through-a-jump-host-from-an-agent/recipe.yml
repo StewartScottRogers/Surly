@@ -12,7 +12,7 @@ protocols: [ssh-jump, sftp, http]
 tier: secure-servers
 surface: mcp
 mcp-tools: [start_server, curl, wait_for_event, get_events, get_exchanges]
-curl-options: [--ssh-jump, -s, -S]
+curl-options: [--ssh-jump, --knownhosts, -s, -S]
 exit-codes: [1, 2, 7, 60, 67]
 references: [curl-adr-1167, surl-adr-0051, rfc4254, rfc4252, rfc4251, surl-readme, curl-manual]
 
@@ -25,7 +25,7 @@ setup:
 cases:
   - id: solution
     role: solution
-    claim: With the bastion's key in HOME's known-hosts file and the right password, curl-mcp's curl tool with --ssh-jump gets past the key check and the login, then the surl-mcp bastion refuses the direct-tcpip channel to the inside server; the answer is a tool error whose failure is curl's exit 7, naming the host and port it was refused and RFC 4254's reason code 1.
+    claim: With the bastion's key in the file --knownhosts names and the right password, curl-mcp's curl tool with --ssh-jump gets past the key check and the login, then the surl-mcp bastion refuses the direct-tcpip channel to the inside server; the answer is a tool error whose failure is curl's exit 7, naming the host and port it was refused and RFC 4254's reason code 1.
     program: through-a-jump-host.cs
     args: [jump]
     timeout: 180
@@ -52,7 +52,7 @@ cases:
       stdout-matches: '\ninside server requests: 0\ndirectly:\nhello from the inside\ntool error: no\n\Z'
 
   - id: unknown-key
-    claim: With HOME set to a folder with no known-hosts file, curl refuses the bastion's key before logging in; the failure is curl's exit 60 and the bastion judges no login.
+    claim: With a --knownhosts file that has no line for the bastion, curl refuses the bastion's key before logging in; the failure is curl's exit 60 and the bastion judges no login.
     program: through-a-jump-host.cs
     args: [stranger]
     timeout: 180

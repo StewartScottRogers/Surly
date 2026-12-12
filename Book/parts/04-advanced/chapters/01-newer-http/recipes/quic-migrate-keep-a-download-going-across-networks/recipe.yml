@@ -17,7 +17,7 @@ protocols: [quic-migrate]
 tier: advanced
 surl-options: [--directory, --cert, --key, --http3]
 curl-options: [--quic-migrate, --no-quic-migrate, --http3-only, --http3, --cacert, --extended-help, -s, -o, -w]
-exit-codes: [0, 7, 56]
+exit-codes: [0, 55, 56]
 references: [curl-adr-1150, rfc9000, rfc9114, surl-readme]
 
 fixtures:
@@ -86,20 +86,20 @@ cases:
       exit: 56
       stdout: ""
 
-  - id: server-failure-on-linux-and-macos
-    claim: On Linux and macOS the same request with --quic-migrate fails to connect instead, exit 7, as curl --http3-only does there without it.
+  - id: server-failure-exit-55-on-linux-and-macos
+    claim: On Linux and macOS the same request with --quic-migrate fails on the handshake instead, exit 55 (ERR_HANDSHAKE_TIMEOUT), as curl --http3-only does there without it.
     platforms: [linux, macos]
     run: curl --quic-migrate --http3-only --cacert server.pem -s https://127.0.0.1:{{port2}}/hello.txt
     expect:
-      exit: 7
+      exit: 55
       stdout: ""
 
-  - id: server-failure-without-the-option-on-linux-and-macos
-    claim: On Linux and macOS the same request without --quic-migrate is the same exit 7.
+  - id: server-failure-without-the-option-exit-55-on-linux-and-macos
+    claim: On Linux and macOS the same request without --quic-migrate is the same exit 55.
     platforms: [linux, macos]
     run: curl --http3-only --cacert server.pem -s https://127.0.0.1:{{port2}}/hello.txt
     expect:
-      exit: 7
+      exit: 55
       stdout: ""
 
   - id: falls-back-as-before

@@ -1,0 +1,45 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+# key MUST equal the folder name and never changes once published.
+# Surl.Api hosts the server in process. Curl.Api writes the code with the extension option csharp
+# (curl's --csharp, in CurlRequest.ExtensionOptions); the program then runs the file it wrote with
+# dotnet run, a child process.
+schema: 2
+key: code-generation-turn-a-command-into-csharp-in-csharp
+title: Turning a curl Command into C# or PowerShell in C#
+protocols: [code-generation]
+tier: advanced
+surface: csharp
+api-types: [CurlClient, CurlRequest, CurlResponse, CurlContent, CurlException, SurlServer, SurlServerOptions]
+exit-codes: [0]
+references: [curl-adr-1138, dotnet-httpclient, surl-readme, curl-manual, rfc9110]
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: A GET sent through Curl.Api with the extension option csharp writes get.cs, an HttpClient program; run with dotnet run against the same Surl.Api server, it prints the same answer Curl.Api got.
+    program: program.cs
+    args: []
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "curl.api: hello from surl\ngenerated code: uses HttpClient\ngenerated method: GET\ngenerated header: False\ngenerated run: hello from surl\nsame answer: True\n"
+
+  - id: post-with-a-header
+    claim: A POST with a header and a body is written with the method POST and the header, and both Curl.Api and the generated code get the answer 401 Unauthorized from the server, which answers a POST with 401 when started with no account and no uploads allowed.
+    program: program.cs
+    args: [post]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "curl.api: 401 Unauthorized\ngenerated code: uses HttpClient\ngenerated method: POST\ngenerated header: True\ngenerated run: 401 Unauthorized\nsame answer: True\n"
+
+  - id: no-standard-output
+    claim: The extension option csharp with - (standard output) makes SendAsync throw a CurlException with code FailedInit, 2, as the command line exits 2 for it.
+    program: program.cs
+    args: [standard-output]
+    expect:
+      exit: 0
+      stdout: "standard-output: CurlException 2 FailedInit\n"

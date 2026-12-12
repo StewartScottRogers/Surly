@@ -1,0 +1,41 @@
+# Write the recipe oauth2-get-a-token-and-call-an-api-in-csharp
+key: write-oauth2-get-a-token-and-call-an-api-in-csharp
+kind: recipe
+recipe: oauth2-get-a-token-and-call-an-api-in-csharp
+depends: [write-oauth2-get-a-token-and-call-an-api]
+status: done
+## Why
+ADR-0023: every protocol has at least one triplet of recipes. `oauth2` is a curl feature with no URL scheme (`curl --extended-help`) and had none, so `Book/editorial/plan.yml` plans this row in batch-18 (triplet `oauth2-get-a-token-and-call-an-api`). The surface is C# (Surl.Api, Curl.Api or Libcurl, as a file-based app with MSTest where it tests). It is the csharp twin of `oauth2-get-a-token-and-call-an-api` (written first): the same task and the same server setup where they fit, linked from See Also both ways.
+
+Title: Getting an OAuth 2.0 Token and Calling an API with It in C#
+Place: `Book/parts/03-secure-servers/chapters/01-requiring-a-login/recipes/oauth2-get-a-token-and-call-an-api-in-csharp/`
+Task, from the reader's side: Your C# service calls an API with a token Curl.Api gets by client credentials and refreshes when it expires; its test uses a stand-in token server.
+
+Surl may have no server for this feature. Where it has none, use what the pinned programs do give (Surl.Api response overrides or a custom server in process, a surl option, a file the recipe makes) and say so in the recipe; never claim a behaviour no case proves. If nothing honest is possible, park with the question in the inbox. A server Surl lacks is not a question for the inbox (the author, 2026-12-10): add a row for it (request, this recipe, date) to the open Surl request: the newest `*-Surl-bug-report.md` directly in `Documentation/Bug-Reports/` (start one named `<yyyy-mm-ddThhmm>-Surl-bug-report.md` if there is none), unless it, or the handed-over request `Documentation/Bug-Reports/Completed/2026-12-10T2320-Surl-bug-report.md`, already has it. A Curl fault is still written in the inbox for the planner to file.
+## Acceptance
+- [x] `python3 Book/build/plan.py scaffold oauth2-get-a-token-and-call-an-api-in-csharp` made the folder; the recipe is written in it as `Book/AI.md` and the writer guide say
+- [x] The recipe names `oauth2` in `protocols`, and its steps use the feature's curl options for real (ADR-0023 item 4; the options are in `Book/references/protocols.yml`)
+- [x] Every claim is a case in `recipe.yml`; `verify.py oauth2-get-a-token-and-call-an-api-in-csharp` was run against the pinned programs (source `.rel/p34/env.sh`) and its result recorded here, whatever it is
+- [x] If the programs do not do what the task needs, the recipe is not bent to fit: the Log says what was found, and the question is in `Factory/Decisions-Inbox.md`
+- [x] `lint.py oauth2-get-a-token-and-call-an-api-in-csharp` and `build.py --only oauth2-get-a-token-and-call-an-api-in-csharp` clean; the plan row's status is `drafted`
+- [x] Its line is in `Factory/Decisions-Inbox.md` for the author's accept (Policy/Done.md)
+## Log
+- 2026-12-10 planner (interactive, at the author's "start a factory shift"): written from plan.yml batch-18.
+- 2026-12-11 05:35 planner: parked without a run. Curl.Api 0.4.0-preview.17 has no way to switch on an extension option (tasks 0427 to 0443 found it; Documentation/Bug-Reports/2026-12-11T0530-Curl-bug-report.md). Back to Backlog when a Curl.Api release has it.
+- 2026-12-11 planner: back to Backlog after the re-pin to Curl v0.4.0-preview.19 (`.rel/p34`), with fresh tries; the earlier failures are relabelled. Curl.Api 0.4.0-preview.19 has `CurlRequest.ExtensionOptions`, an ordered list of (option name, value) pairs named as `curl --extended-help` names them (value null for a flag), validated as the command line does, with every hook catalogue wired in `CurlClient.Create` (BL-6724, Curl ADR-1625); hooks also see the request's `--resolve`/`--connect-to`, client certificates and SSH trust (BL-6726).
+- 2026-12-11 16:14 lane-2: started as author
+- 2026-12-11 author lane: `oauth2-get-a-token-and-call-an-api-in-csharp` written in 03-secure-servers/01-requiring-a-login. `verify.py` against Surl 0.1.18 and Curl 0.4.0-preview.19 (`.rel/p34`, windows): **verified**, 8 of 8 cases pass. `lint.py` 0 findings, `build.py --only` clean, plan row `drafted`. Uses `CurlRequest.ExtensionOptions` with `oauth2-client-credentials`, `oauth2-client-id`, `oauth2-client-secret`, `oauth2-token-cache`, `oauth2-scope`. Surl has no token endpoint: the stand-in is an `HttpListener` in the program (no new Surl row: item 16 already names the C# twin). Findings, no program fault: a refused client is `CurlException` `LoginDenied`; a missing client ID is `FailedInit`; `expires_in` 1 makes the second call ask again. Surl refuses a Bearer token over plain http (403), so the API is HTTPS with `SelfSigned` and `CurlTlsPeerOptions.CertificateAuthorityBlob`. Not claimed: refresh by refresh token (the stand-in gives none); "refreshes" means asks again. Defaults taken: none beyond the written ones.
+- 2026-12-11 16:39 lane-2: verify oauth2-get-a-token-and-call-an-api-in-csharp: exit 0: oauth2-get-a-token-and-call-an-api-in-csharp: verified
+- 2026-12-11 16:39 lane-2: review of oauth2-get-a-token-and-call-an-api-in-csharp: a separate reviewer run started
+- 2026-12-11 16:42 lane-2: review of oauth2-get-a-token-and-call-an-api-in-csharp: the reviewer run ended after 2 min, exit 0
+- 2026-12-11 16:42 lane-2: the reviewer changed recipe.adoc; lint, verify and build again
+- 2026-12-11 16:43 lane-2: verify oauth2-get-a-token-and-call-an-api-in-csharp: exit 0: oauth2-get-a-token-and-call-an-api-in-csharp: verified
+- 2026-12-11 16:43 lane-2: failed: gate review_accepted: Book/parts/03-secure-servers/chapters/01-requiring-a-login/recipes/oauth2-get-a-token-and-call-an-api-in-csharp/review.md: verdict is 'send back', not accept. Findings: Checked against Book/REVIEW.md items 1 to 14, reading recipe.yml, recipe.adoc, program.cs and verified.yml (status verified, Windows only, 8 of 8 cases pass; I did not re-run verify.py). The eight cases are sound and I changed none.  Findings:  1. (Items 4, 5) Discussion claims with no case. Each is a guess until a case or a citation backs it:    - "the token is kept there in clear" (the cache folder).    - "Without the option the cache is in the folder `curl` keeps its per-user files in" (cited to curl-adr-1034, but no case runs it).    - "the same endpoint, client and scope" key the cache. Only scope is tested; a different endpoint or client id is not.    - "The client secret goes only to an `https` token endpoint or to a loopback ... address". This is a refusal with no case: nothing sends the secret to a non-loopback `http` endpoint.    - "`surl` does not accept a Bearer token in clear by default". No case, and the loosening option is not named (item 7).    - "`curl` also has the device and authorization code flows". No case or citation here.    To satisfy: add a case for each worth keeping (cache file in clear, secret refused over plain http to a non-loopback address, Bearer re
+- 2026-12-11 16:43 lane-1: started as author
+- 2026-12-11 lane-1 author (revision after send-back): applied the review's findings by cutting claims no case proves, not by adding cases: cache "in clear", default cache folder (now only pointed to curl-adr-1034), keyed by endpoint/client (scope only), secret-over-http rule, Surl's Bearer-in-clear refusal, device/auth-code flows, "no need to retry". The 30-second margin is cited to curl-adr-1034 as untested. no-cache now claims only two tokens for two calls. Cases unchanged; `verify.py` run: verified (8 of 8); `lint.py` 0 findings; `build.py --only` clean. Defaults taken: none.
+- 2026-12-11 16:46 lane-1: verify oauth2-get-a-token-and-call-an-api-in-csharp: exit 0: oauth2-get-a-token-and-call-an-api-in-csharp: verified
+- 2026-12-11 16:46 lane-1: review of oauth2-get-a-token-and-call-an-api-in-csharp: a separate reviewer run started
+- 2026-12-11 16:47 lane-1: review of oauth2-get-a-token-and-call-an-api-in-csharp: the reviewer run ended after 1 min, exit 0
+- 2026-12-11 16:47 lane-1: the reviewer changed recipe.adoc; lint, verify and build again
+- 2026-12-11 16:48 lane-1: verify oauth2-get-a-token-and-call-an-api-in-csharp: exit 0: oauth2-get-a-token-and-call-an-api-in-csharp: verified
+- 2026-12-11 16:48 lane-1: gates passed; done

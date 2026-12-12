@@ -37,13 +37,19 @@ The second server sends the same leaf signed by an RSA intermediate. Against it,
 
 The third server sends a forged leaf. Its issuer field names the ML-DSA intermediate, but a different ML-DSA key signed it, and the server sends the real intermediate after it.
 
-The signature does not verify against the intermediate's key, so `curl` refuses it with exit `60` and names the certificate, position `0`, even with `-k`.
+On Windows the signature does not verify against the intermediate's key, so `curl` refuses it with exit `60` and names the certificate, position `0`, even with `-k`. On Linux and macOS `curl` refuses it too, also with exit `60` and even with `-k`, but earlier.
+
+There `curl` does not take the intermediate the server sent for the forged leaf's issuer, and says that the issuer of certificate `0` is not in the server's chain. Either way the forgery fetches nothing.
 
 With `-k` and no `--mldsa-verify`, the same forged leaf is fetched from: `-k` alone checks no signature at all.
 
+On macOS the first command does not get as far as `--mldsa-verify`: the OpenSSL that `curl` uses there refuses the chain with an ML-DSA signature in it, exit `60`, "unable to get local issuer certificate", though it accepts the RSA chain from the second server.
+
+So the fetch in the Solution is shown for Windows and Linux, and the refusal is a case of its own for macOS.
+
 `--no-sessionid` is on every `curl` here for Windows. There `curl` uses the system's TLS library by default, which cannot read an ML-DSA signature: the handshake fails with exit `35` before `--mldsa-verify` ever runs.
 
-`--no-sessionid` is one of the options that send a connection through `curl`{apos}s own TLS client instead, which can (<<curl-adr-0140>>). Its other effect, no reuse of a TLS session, costs nothing for one request.
+`--no-sessionid` is one of the options that send a connection through `curl`{apos}s own TLS client instead, which can (<<curl-adr-0140>>). Its other effect is that `curl` does not reuse a TLS session.
 
 `--ssl-no-revoke` is there for Windows too, whose TLS library wants a revocation check once there is a chain, and test certificates carry no revocation address. `-s` hides the progress meter and `-S` still shows the error, so the `curl: (60)` line comes first in the output (<<curl-readme>>).
 

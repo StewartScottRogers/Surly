@@ -1,0 +1,55 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[vm-socket-fetch-between-a-virtual-machine-and-its-host-in-csharp]]
+=== Fetching between a Virtual Machine and Its Host in C#
+
+==== Problem
+
+Your C# host-side test talks to a service in a guest virtual machine (VM) over a vsock (virtual socket) or a Hyper-V socket, with no network configured, and you want `Curl.Api` to send its requests over that socket.
+
+==== Solution
+
+Put `vm-socket` and the socket's address, the virtual machine and the service, in `CurlRequest.ExtensionOptions`, and give the request an ordinary `http://` URL. `Surl.Api` has no vsock or Hyper-V listener and this machine runs no virtual machine, so the program also plays the guest's service: a short relay listens on a Hyper-V socket in this machine{apos}s own loopback partition and carries each connection to the in-process `SurlServer`{apos}s Transmission Control Protocol (TCP) port. The program needs Windows:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+A vsock and a Hyper-V socket are the sockets between a virtual machine and its host: no network card, no address, no route, only the hypervisor carrying the bytes (<<vsock-man>>, <<hyperv-sockets>>). `curl --vm-socket` makes every connection of the transfer open one of them instead of a TCP connection, and the request goes through it unchanged (<<curl-adr-1109>>).
+
+`CurlNetworkOptions` has a property for `--unix-socket` but none for this one; `--vm-socket` is one of the options Curl adds, and `CurlRequest.ExtensionOptions` carries those. Each entry is an option{apos}s long name, `vm-socket` or `--vm-socket`, as `curl --extended-help` lists it, and its value; a flag takes `null`.
+
+`CurlClient.SendAsync` reads the entries as the command line does, so the same refusals come back as `CurlException`: the `Code` is `curl`{apos}s exit code in the library{apos}s words, and the `Message` is the text `curl` prints after `curl: ` (<<curl-readme>>).
+
+The value says which kind of socket. A Hyper-V socket is the VM and the service, two Globally Unique Identifiers (GUIDs) joined by a colon. A vsock is a context id (CID), the number that names a machine to the hypervisor, and a port.
+
+Each has well-known names for the machines that need no GUID or number (<<curl-adr-1109>>); this recipe uses two of them.
+
+Here the VM is `loopback`, this machine{apos}s own partition, which stands in for the guest; from the host, a real guest is named by its VM GUID (<<hyperv-sockets>>).
+
+The service GUID is the one the service was registered under; the program builds it from the server{apos}s port in the template Microsoft gives for services that a Linux guest offers over vsock, the port in hexadecimal followed by `-facb-11e6-bd58-64006a7986d3` (<<hyperv-sockets>>).
+
+`SurlServerOptions` listens on `http://127.0.0.1:0`, and `SurlServer.BoundUrl` gives the port the operating system chose. `SurlServer` listens on TCP ports and Unix socket files, never on a vsock or a Hyper-V socket (<<surl-readme>>), so the socket in this recipe belongs to the program{apos}s relay, which `SendAsync` reaches and which passes the bytes on to `SurlServer`.
+
+A real service in a guest listens on its own socket and would need no relay, so only the socket address in the request would change; no case here ran against a real guest. The `CurlRequest` is a `CurlRequest` like any other; its `CurlResponse` is read as usual, and `StopAsync` ends the server.
+
+The URL still says what to ask for, but not where to connect. Its host and port are never looked up or connected to: they only go into the request, so `+http://guest.example:1/hello.txt+` is answered `200` like any other name. Whoever answers on the socket decides what those names mean.
+
+A service that nothing listens on is a connection that failed: `SendAsync` throws `CurlException` with `Code` `CouldntConnect`, `curl`{apos}s exit `7`, and a message that writes `loopback` out as the GUID it stands for.
+
+Windows gives a program Hyper-V sockets but no vsock. A context id and port is a vsock, and `host` is context id `2`, so `host:` and a port names one. On Windows the connection fails with `CouldntConnect` and `Failed to connect to the vsock 2:` and the port. This recipe proves nothing about vsock on Linux, where a guest reaches its host that way: no case here runs inside a virtual machine.
+
+A value that is neither a context id and port nor a VM and service, such as `guest`, is refused as `FailedInit`, `curl`{apos}s exit `2` for a bad command line, before anything is opened. So is the all-zero GUID: it is the wildcard, which only a listener takes. `vm-socket` and `CurlNetworkOptions.UnixSocketPath` each say what the transfer runs over, so a request with both is refused the same way.
+
+If the guest does have a network, this is the wrong recipe: reach the service at its address and port with no option at all. A service on a socket file in the same machine wants <<http-listen-on-a-unix-socket-in-csharp>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<vm-socket-fetch-between-a-virtual-machine-and-its-host>> for the same task on the console.
+* <<vm-socket-fetch-between-a-virtual-machine-and-its-host-from-an-agent>> for an agent doing this through `curl-mcp`.
+* <<http-listen-on-a-unix-socket-in-csharp>> for a Unix socket file, which `Surl.Api` serves itself.
+* <<hyperv-sockets>>, <<vsock-man>>, <<curl-adr-1109>>.

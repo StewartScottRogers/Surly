@@ -1,0 +1,63 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[content-digest-check-a-body-with-digest-fields-in-csharp]]
+=== Checking a Body with Content-Digest Fields in C#
+
+==== Problem
+
+Your C# test sends an order through `Curl.Api` with a `Content-Digest`, and you want it to see a response whose body was corrupted refused.
+
+==== Solution
+
+Start the application programming interface (API) the program hosts, then send the order with the `content-digest` option (named in `curl --extended-help`), which adds the digest fields to the request and checks the ones on the answer. The first two lines are the API's verdict on the order; the rest is the refusal of a report whose body does not match its digest:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+A digest field carries a hash of a message body, so the receiver can tell whether the bytes it got are the bytes that were sent (<<rfc9530>>). `Content-Digest` covers the body as it travels; `Repr-Digest` covers the whole representation, before any range or content coding is applied.
+
+For a plain body sent whole the two are the same bytes and carry the same value.
+
+Each field is a Structured Fields Dictionary (<<rfc9651>>): an algorithm name, then the hash as a Byte Sequence, base64 between colons.
+
+`Surl.Api` has no server for this. It sends no digest field with anything it serves and has no setting to add a header to its answers (<<surl-readme>>).
+
+So the API in this recipe is `DigestApi`, in `program.cs`, built on `System.Net.HttpListener`.
+
+To a `POST` it answers one line for each digest field of the request, `matches`, `does not match` or `not sent`, and puts a correct `Content-Digest` on that answer. To a `GET` it answers a small report with the digest field its path stands for, right or wrong on purpose.
+
+`CurlRequest.ExtensionOptions` is a list of option names and values, named as `curl --extended-help` names them. `new("content-digest", null)` is the option `--content-digest`; it is a flag, so its value is `null` (<<curl-adr-1625>>).
+
+The option does three things (<<curl-adr-1094>>). The request asks for the server's digests with `Want-Content-Digest` and `Want-Repr-Digest`, preferring SHA-256 (Secure Hash Algorithm, 256-bit) to SHA-512.
+
+A `Body` gets its SHA-256 in both `Content-Digest` and `Repr-Digest`; the `request` scenario prints what the API received.
+
+And the answer's body is hashed as it arrives and compared with the answer's `Content-Digest` and `Repr-Digest`, SHA-256 or SHA-512.
+
+A `Content-Digest` you give in `Headers` is sent as you wrote it, right or wrong, and `Curl.Api` adds only the field you did not give. That is how a test sends a wrong digest on purpose, to see whether the server notices.
+
+When an answer's body does not match its digest, the `CurlException` is thrown not by `SendAsync` but while the body is read, with code 56, which `CurlCode` names `RecvError`. The message names the field and the algorithm.
+
+The check comes when the stream ends, so by then the program already holds every byte: in the `changed` scenario all 35 of them were read before the exception. A test that catches the exception must discard the body it read; one that does not catch it passes corrupted data on.
+
+A digest in an algorithm `Curl.Api` does not check, such as `md5`, is ignored, as <<rfc9530>> lets a recipient do, and so is a field that does not parse. A body with such a digest, or with none, passes; the option only refuses what it could check and found wrong.
+
+The option is the switch: a request that does not name it is not checked, and a wrong digest passes, as the `unchecked` scenario shows.
+
+A `CurlClient` sends each request with `SendAsync` and returns a `CurlResponse` whose `Body` is a stream; that stream is where the check fails.
+
+In the `surl` scenario a `SurlServer`, started from `SurlServerOptions` with the report in `Files`, serves the same report with no digest field, so the option has nothing to refuse and the request passes. A digest you send is only worth something if the server checks it.
+
+A digest proves the body was not changed on the way, not who sent it: anyone who can change the body can change the field beside it. To check a download against a digest published somewhere else, use <<checksum-verify-a-download-against-its-digest-in-csharp>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<content-digest-check-a-body-with-digest-fields>> for the same check on the console.
+* <<content-digest-check-a-body-with-digest-fields-from-an-agent>> for the same check driven by an agent.
+* <<checksum-verify-a-download-against-its-digest-in-csharp>> for a download checked against a published digest.
+* <<rfc9530>>, <<rfc9651>>, <<curl-adr-1094>>, <<curl-adr-1625>>, <<surl-readme>>.

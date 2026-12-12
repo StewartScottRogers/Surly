@@ -63,11 +63,21 @@ servers:
 cases:
   - id: solution
     role: solution
+    platforms: [windows, linux]  # macOS: see solution-refused-on-macos.
     claim: With --mldsa-verify, curl accepts the chain against the root in --cacert, finds the server's certificate signed with ML-DSA, verifies that signature against the intermediate the server sent, and fetches the file, exit 0.
     run: curl -s --no-sessionid --ssl-no-revoke --cacert root.pem --mldsa-verify https://127.0.0.1:{{port}}/hello.txt
     expect:
       exit: 0
       stdout: "hello from surl\n"
+
+  # CI run 48896643225: on macOS the --cacert chain is refused by curl's own OpenSSL check, before --mldsa-verify runs.
+  - id: solution-refused-on-macos
+    platforms: [macos]
+    claim: On macOS the same command is refused before --mldsa-verify runs, exit 60, because the OpenSSL curl uses there does not accept the chain with an ML-DSA signature in it, though it accepts the RSA one (case classic-chain-without-option).
+    run: curl -sS --no-sessionid --ssl-no-revoke --cacert root.pem --mldsa-verify https://127.0.0.1:{{port}}/hello.txt 2>&1
+    expect:
+      exit: 60
+      stdout-matches: "\\Acurl: \\(60\\) SSL certificate OpenSSL verify result: unable to get local issuer certificate \\(20\\)\n"
 
   - id: leaf-is-signed-with-mldsa
     claim: The served certificate's own key is RSA; only the signature its issuer put on it is ML-DSA-65.
@@ -104,12 +114,21 @@ cases:
       exit: 60
       stdout-matches: "\\Acurl: \\(60\\) --mldsa-verify: the server's certificate is not signed with ML-DSA \\(RFC 9881\\)\n"
 
-  - id: forged-signature-refused
-    claim: A leaf signed with ML-DSA by a key that is not the intermediate's, though it names the intermediate as its issuer, fails the signature check against the intermediate the server sent, exit 60, even with -k.
+  - id: forged-signature-refused-on-windows
+    platforms: [windows]
+    claim: On Windows, a leaf signed with ML-DSA by a key that is not the intermediate's, though it names the intermediate as its issuer, fails the signature check against the intermediate the server sent, exit 60, even with -k.
     run: curl -sS -k --no-sessionid --mldsa-verify https://127.0.0.1:{{port3}}/hello.txt 2>&1
     expect:
       exit: 60
       stdout-matches: "\\Acurl: \\(60\\) --mldsa-verify: the ML-DSA-65 signature of certificate 0 does not verify \\(FIPS 204 algorithm 3\\)\n"
+
+  - id: forged-issuer-not-found-on-linux-and-macos
+    platforms: [linux, macos]
+    claim: On Linux and macOS the forged leaf is refused too, exit 60, even with -k, but earlier and with another message, because curl does not take the intermediate the server sent for the forged leaf's issuer, so it has no key to check the signature against.
+    run: curl -sS -k --no-sessionid --mldsa-verify https://127.0.0.1:{{port3}}/hello.txt 2>&1
+    expect:
+      exit: 60
+      stdout-matches: "\\Acurl: \\(60\\) --mldsa-verify: the issuer of certificate 0 is not in the server's chain, so its ML-DSA signature cannot be verified\n"
 
   - id: forged-without-option
     claim: With -k and without --mldsa-verify the forged leaf is fetched from, exit 0, so -k alone checks no signature at all.

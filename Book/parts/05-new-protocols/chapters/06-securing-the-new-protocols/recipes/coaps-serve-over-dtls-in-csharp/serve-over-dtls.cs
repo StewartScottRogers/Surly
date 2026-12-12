@@ -76,7 +76,7 @@ try
 {
     CurlResponse response = await client.SendAsync(new CurlRequest(HttpMethod.Get, sensorUrl), CancellationToken.None);
     await using Stream body = response.Body;
-    // CoAP has no HTTP status: the response code is the first header line, and StatusCode is 0.
+    // CoAP has no HTTP status: the response code is the first header line, and StatusCode is 0 for a success (2.xx) and the code as class times 100 plus detail for an error (4.01 is 401).
     string responseCode = response.Headers.First().Key;
     Console.WriteLine($"{responseCode} (StatusCode {response.StatusCode})");
     string payload = await new StreamReader(body).ReadToEndAsync();

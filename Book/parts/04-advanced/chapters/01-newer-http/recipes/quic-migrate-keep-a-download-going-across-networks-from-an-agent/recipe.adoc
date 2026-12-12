@@ -25,7 +25,7 @@ In `arguments` both get the `surl` options `--cert` and `--key`, for the certifi
 
 HTTP/3 runs over QUIC, a transport on User Datagram Protocol (UDP) datagrams rather than a Transmission Control Protocol (TCP) connection (<<rfc9114>>, <<rfc9000>>).
 
-A QUIC connection is named by connection IDs, not by the pair of addresses it started on, so a client whose address changes can go on with the same connection from the new one. Request for Comments (RFC) 9000 calls this connection migration (<<rfc9000>>, section 9). `--quic-migrate` turns that on in `curl`.
+A QUIC connection is named by connection identifiers (IDs), not by the pair of addresses it started on, so a client whose address changes can go on with the same connection from the new one. Request for Comments (RFC) 9000 calls this connection migration (<<rfc9000>>, section 9). `--quic-migrate` turns that on in `curl`.
 
 Once the handshake is done, if sending or receiving fails because the local end of the path went away (the address is withdrawn, the network is down or unreachable), `curl` opens a new UDP socket to the same host and port, lets the operating system pick the new local address, and carries on there (<<curl-adr-1150>>).
 
@@ -47,7 +47,7 @@ The option is for QUIC alone. Without `--http3` or `--http3-only`, `curl` gets H
 
 Only a lost local path is moved. A failure the server causes is not one: against `s2`, with no QUIC listener, `--quic-migrate --http3-only` is a tool error exactly as it is without the option.
 
-When `curl` fails, `failure` holds `kind` `CurlExit` and `curl`{apos}s exit code, with `curl`{apos}s message in `standardError`, and the program exits `1`. The exit code is `56` (a failure receiving network data) on Windows and `7` (a failure to connect) on Linux and macOS.
+When `curl` fails, `failure` holds `kind` `CurlExit` and `curl`{apos}s exit code, with `curl`{apos}s message in `standardError`, and the program exits `1`. The exit code is `56` (a failure receiving network data) on Windows and `55` (a failure sending network data) on Linux and macOS.
 
 With `--http3` instead, the same call falls back to TCP and gets HTTP/2, with or without `--quic-migrate`.
 

@@ -1,0 +1,63 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[compression-dictionary-receive-a-dictionary-compressed-response-in-csharp]]
+=== Receiving Responses Compressed with a Shared Dictionary in C#
+
+==== Problem
+
+Your C# test needs to check that `Curl.Api` stores a dictionary a site offers, and decodes the next response, which the site compressed with it.
+
+==== Solution
+
+Send, through a `CurlClient`, a `CurlRequest` for the file that is the dictionary, then one for the file compressed against it, both with the extension option `compression-dictionary` naming the same folder:
+
+include::.generated/solution.adoc[]
+
+This works the same on Linux, macOS and Windows.
+
+==== Discussion
+
+Compression Dictionary Transport lets a server compress a response against a file the client already holds, usually the previous version of the same script (<<rfc9842>>). Version 2 of a script that differs from version 1 by two characters then crosses the network as a few dozen bytes. Here `app.v2.js` is 252 bytes, and arrives as 55.
+
+`Curl.Api` takes the options of `curl --extended-help` on `CurlRequest.ExtensionOptions`, a list of name and value pairs named without the leading dashes (<<curl-adr-1625>>). So `--compression-dictionary dicts` is `new("compression-dictionary", "dicts")`, with the folder's full path.
+
+A `CurlClient`, made once with `CurlClient.Create()`, sends every request, and the option is read from each request, not from the client.
+
+The folder is the store (<<curl-adr-1154>>). When a response carries `Use-As-Dictionary`, `Curl.Api` keeps the body there under the hexadecimal form of its Secure Hash Algorithm 256 (SHA-256) hash, with `.dictionary` after it, beside a `.metadata` file of what it needs to match it later.
+
+The server's `Use-As-Dictionary` header has a `match`, a pattern of the Uniform Resource Locators (URLs) the dictionary is good for, here `/app.*.js` on the same site, and an `id`, a name the server chooses, here `app`.
+
+On a later request to a URL the pattern covers, `Curl.Api` sends three headers: `Available-Dictionary`, the stored dictionary's SHA-256 hash, `Dictionary-ID`, its `id`, and `Accept-Encoding: dcb, dcz`, which says it can take either coding.
+
+A request to a URL outside the pattern, such as `/lib.js`, carries none of them; nor did the first request, made before it held anything. The dictionary's own URL is covered by `/app.*.js` too, so fetching `app.v1.js` again offers the stored copy.
+
+`dcb` is Brotli (<<rfc7932>>) and `dcz` is Zstandard (<<rfc8878>>), each primed with the dictionary. Either body starts with a short header that repeats the dictionary's hash.
+
+`Curl.Api` checks that hash against the dictionary it offered, decodes the body, and the `CurlResponse.Body` the program reads is the 252 bytes of `app.v2.js`. The program has no step that decodes: the extension option does it.
+
+`Surl.Api` has no server for this: it sends no `Use-As-Dictionary` and never answers `dcb` or `dcz`. So the site in this recipe is `DictionarySite` in `program.cs`, a small server on `System.Net.HttpListener`, which the program starts on a free port. 
+
+It serves `app.v1.js` with `Use-As-Dictionary: match="/app.*.js", id="app"`, and keeps each request's three headers in a list the cases print.
+
+The .NET libraries cannot compress Brotli or Zstandard against a dictionary, so the site compresses nothing. It sends two streams made once from the two scripts, and the comment beside them gives the commands that made them.
+
+That `Curl.Api` turns those few bytes back into `app.v2.js` is the proof that it used the stored dictionary, since neither stream decodes without it. The byte counts the program prints as "on the wire" are what the site sent, 55 for `dcb` and 63 for `dcz`.
+
+Without the extension option the request names no dictionary, and the site sends `app.v2.js` as it is: the option costs nothing on the network when no dictionary matches.
+
+A `dcb` or `dcz` body whose header names some other dictionary fails the transfer as a `CurlException` whose `Code` is `BadContentEncoding`, 61, the code for a body it cannot decode. The site does it on purpose for `?coding=wrong-hash`.
+
+A `Surl.Api` server, a `SurlServer` that `SurlServer.StartAsync` starts from a `SurlServerOptions` whose `Files` hold the scripts, serves the same two files as they are. The program checks the response headers for `Use-As-Dictionary` and finds none, so the option changes nothing there: the files arrive whole and the store folder stays empty.
+
+Use this recipe for a test of a site that serves dictionary-compressed responses, to check what it sends a client that kept the dictionary. To ask for ordinary compression with no dictionary, no extension option is needed.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<compression-dictionary-receive-a-dictionary-compressed-response>> for the same task on the console.
+* <<compression-dictionary-receive-a-dictionary-compressed-response-from-an-agent>> for the same task from an agent.
+* <<quic-migrate-keep-a-download-going-across-networks-in-csharp>> for another extension option set the same way.
+* <<rfc9842>>, <<rfc7932>>, <<rfc8878>>, <<curl-adr-1154>>, <<curl-adr-1625>>, <<surl-readme>>.

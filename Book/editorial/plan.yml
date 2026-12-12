@@ -13431,7 +13431,7 @@ recipes:
   task: Your C# test calls a service that listens on a Windows named pipe, and you want Curl.Api to send its requests through
     the pipe.
   triplet: npipe-fetch-over-a-named-pipe
-  status: planned
+  status: drafted
   batch: batch-18
 - key: npipe-fetch-over-a-named-pipe-from-an-agent
   title: Fetching over a Windows Named Pipe from an Agent
@@ -13442,7 +13442,7 @@ recipes:
   protocols: *id018
   task: Your agent needs to query a local service that listens only on a Windows named pipe, through curl-mcp.
   triplet: npipe-fetch-over-a-named-pipe
-  status: planned
+  status: drafted
   batch: batch-18
 - key: vm-socket-fetch-between-a-virtual-machine-and-its-host
   title: Fetching between a Virtual Machine and Its Host
@@ -13467,7 +13467,7 @@ recipes:
   task: Your C# host-side test talks to a service in a guest virtual machine over a vsock or Hyper-V socket, and you want
     Curl.Api to send its requests over it.
   triplet: vm-socket-fetch-between-a-virtual-machine-and-its-host
-  status: planned
+  status: drafted
   batch: batch-18
 - key: vm-socket-fetch-between-a-virtual-machine-and-its-host-from-an-agent
   title: Fetching between a Virtual Machine and Its Host from an Agent
@@ -13504,7 +13504,7 @@ recipes:
   task: Your C# deployment check reaches an internal server through an SSH jump host, and in its test you want Curl.Api to
     go through a Surl.Api SSH server as the bastion.
   triplet: ssh-jump-reach-a-server-through-a-jump-host
-  status: planned
+  status: drafted
   batch: batch-18
 - key: ssh-jump-reach-a-server-through-a-jump-host-from-an-agent
   title: Reaching a Server through an SSH Jump Host from an Agent
@@ -13541,7 +13541,7 @@ recipes:
   task: Your C# job must reach a service on a WireGuard network from a CI runner with no administrator rights, and you want
     Curl.Api to carry the tunnel itself.
   triplet: wireguard-fetch-through-a-wireguard-tunnel
-  status: planned
+  status: drafted
   batch: batch-18
 - key: wireguard-fetch-through-a-wireguard-tunnel-from-an-agent
   title: Fetching through a WireGuard Tunnel without Admin Rights from an Agent
@@ -13578,7 +13578,7 @@ recipes:
   task: Your C# test fetches over HTTP/3 through a CONNECT-UDP proxy with Curl.Api and checks the request reached the server
     through it.
   triplet: masque-run-http3-through-a-masque-proxy
-  status: planned
+  status: drafted
   batch: batch-18
 - key: masque-run-http3-through-a-masque-proxy-from-an-agent
   title: Running HTTP/3 through a MASQUE Proxy from an Agent
@@ -13614,7 +13614,7 @@ recipes:
   task: Your C# test sends a request through an Oblivious HTTP relay with Curl.Api and checks the gateway received and answered
     it.
   triplet: ohttp-relay-send-a-request-through-oblivious-http
-  status: planned
+  status: drafted
   batch: batch-18
 - key: ohttp-relay-send-a-request-through-oblivious-http-from-an-agent
   title: Sending a Request through an Oblivious HTTP Relay from an Agent
@@ -13650,7 +13650,7 @@ recipes:
   task: Your C# app downloads over HTTP/3, and you want a test proving a transfer through Curl.Api survives a change of local
     address, against a Surl.Api server serving HTTP/3.
   triplet: quic-migrate-keep-a-download-going-across-networks
-  status: planned
+  status: drafted
   batch: batch-18
 - key: quic-migrate-keep-a-download-going-across-networks-from-an-agent
   title: Keeping an HTTP/3 Download Going When the Network Changes from an Agent
@@ -13686,7 +13686,7 @@ recipes:
   protocols: *id025
   task: Your C# test opens a WebSocket by extended CONNECT over HTTP/2 through Curl.Api and exchanges a message.
   triplet: ws-extended-connect-open-a-websocket-over-http2
-  status: planned
+  status: drafted
   batch: batch-18
 - key: ws-extended-connect-open-a-websocket-over-http2-from-an-agent
   title: Opening a WebSocket over HTTP/2 or HTTP/3 from an Agent
@@ -13697,7 +13697,7 @@ recipes:
   protocols: *id025
   task: Your agent opens a WebSocket over HTTP/2 extended CONNECT through curl-mcp and checks the server answers.
   triplet: ws-extended-connect-open-a-websocket-over-http2
-  status: planned
+  status: drafted
   batch: batch-18
 - key: client-hints-send-user-agent-client-hints
   title: Sending User-Agent Client Hints
@@ -13721,7 +13721,7 @@ recipes:
   protocols: *id026
   task: Your C# test sends client hints through Curl.Api and checks, from Surl.Api's recorded exchange, which fields arrived.
   triplet: client-hints-send-user-agent-client-hints
-  status: planned
+  status: drafted
   batch: batch-18
 - key: client-hints-send-user-agent-client-hints-from-an-agent
   title: Sending User-Agent Client Hints from an Agent
@@ -13756,7 +13756,7 @@ recipes:
   protocols: *id027
   task: Your C# test checks Curl.Api stores an offered dictionary and decodes the next response compressed with it.
   triplet: compression-dictionary-receive-a-dictionary-compressed-response
-  status: planned
+  status: drafted
   batch: batch-18
 - key: compression-dictionary-receive-a-dictionary-compressed-response-from-an-agent
   title: Receiving Responses Compressed with a Shared Dictionary from an Agent
@@ -13826,7 +13826,7 @@ recipes:
   task: Your C# test sends a GraphQL query with variables through Curl.Api to a stand-in API and fails on any error the response
     lists.
   triplet: graphql-query-an-api
-  status: planned
+  status: drafted
   batch: batch-18
 - key: graphql-query-an-api-from-an-agent
   title: Querying a GraphQL API from an Agent
@@ -13859,7 +13859,7 @@ recipes:
   task: Your C# test sends a JSON-RPC 2.0 batch through Curl.Api and checks every reply matches its call by id, including
     an error reply.
   triplet: jsonrpc-call-a-method
-  status: planned
+  status: drafted
   batch: batch-18
 - key: jsonrpc-call-a-method-from-an-agent
   title: Calling a JSON-RPC 2.0 Method over HTTP from an Agent
@@ -13926,7 +13926,7 @@ recipes:
   task: Your C# test opens a WebSocket with the graphql-transport-ws subprotocol through Curl.Api and receives one subscription
     event.
   triplet: ws-subprotocol-speak-a-subprotocol-over-websocket
-  status: planned
+  status: drafted
   batch: batch-18
 - key: ws-subprotocol-speak-a-subprotocol-over-websocket-from-an-agent
   title: Speaking STOMP, WAMP or GraphQL Subscriptions over WebSocket from an Agent
@@ -13961,7 +13961,7 @@ recipes:
   protocols: *id033
   task: Your C# test calls a Connect service through Curl.Api with a JSON message and reads each streamed reply.
   triplet: connect-rpc-call-a-connect-service
-  status: planned
+  status: drafted
   batch: batch-18
 - key: connect-rpc-call-a-connect-service-from-an-agent
   title: Calling a Connect RPC Service from an Agent
@@ -13996,7 +13996,7 @@ recipes:
   protocols: *id034
   task: Your C# test calls a gRPC-Web endpoint through Curl.Api and fails when the reply's grpc-status is not 0.
   triplet: grpc-web-call-a-grpc-web-service
-  status: planned
+  status: drafted
   batch: batch-18
 - key: grpc-web-call-a-grpc-web-service-from-an-agent
   title: Calling a gRPC-Web Service from an Agent
@@ -14104,7 +14104,7 @@ recipes:
   task: Your C# tool drives an interactive WebSocket session through Curl.Api, feeding lines in and reading each reply, as
     --ws-repl does.
   triplet: ws-repl-try-a-websocket-server-by-hand
-  status: planned
+  status: drafted
   batch: batch-18
 - key: ws-repl-try-a-websocket-server-by-hand-from-an-agent
   title: Trying a WebSocket Server by Hand from an Agent
@@ -14141,7 +14141,7 @@ recipes:
   task: Your C# test downloads a large file in segments through Curl.Api and checks the joined file matches the original byte
     for byte.
   triplet: segments-download-a-file-in-parallel-ranges
-  status: planned
+  status: drafted
   batch: batch-18
 - key: segments-download-a-file-in-parallel-ranges-from-an-agent
   title: Downloading One Large File in Parallel Ranges from an Agent
@@ -14177,7 +14177,7 @@ recipes:
   task: Your C# updater fetches a new file version by zsync through Curl.Api, and its test checks how many bytes crossed the
     network.
   triplet: zsync-fetch-only-the-changed-blocks
-  status: planned
+  status: drafted
   batch: batch-18
 - key: zsync-fetch-only-the-changed-blocks-from-an-agent
   title: Fetching Only the Changed Blocks of a File from an Agent
@@ -14248,7 +14248,7 @@ recipes:
   protocols: *id041
   task: Your C# job mirrors a WebDAV folder tree through Curl.Api, and its test checks the local copy matches the server's.
   triplet: webdav-tools-list-and-sync-a-collection
-  status: planned
+  status: drafted
   batch: batch-18
 - key: webdav-tools-list-and-sync-a-collection-from-an-agent
   title: Listing and Syncing a WebDAV Folder from an Agent
@@ -14284,7 +14284,7 @@ recipes:
   task: Your C# test checks that a second fetch through Curl.Api with a cache directory is answered 304 Not Modified by a
     Surl.Api server and served from disk.
   triplet: cache-dir-reuse-downloads-from-a-disk-cache
-  status: planned
+  status: drafted
   batch: batch-18
 - key: cache-dir-reuse-downloads-from-a-disk-cache-from-an-agent
   title: Reusing Downloads from a Disk Cache from an Agent
@@ -14356,7 +14356,7 @@ recipes:
   task: Your C# installer verifies each download's SHA-256 through Curl.Api, and its test serves a tampered file from Surl.Api
     to see it refused.
   triplet: checksum-verify-a-download-against-its-digest
-  status: planned
+  status: drafted
   batch: batch-18
 - key: checksum-verify-a-download-against-its-digest-from-an-agent
   title: Verifying a Download against Its SHA-256 from an Agent
@@ -14392,7 +14392,7 @@ recipes:
   task: Your C# installer verifies a Sigstore-signed download through Curl.Api, and its test refuses a file signed by another
     identity.
   triplet: sigstore-verify-a-signed-download
-  status: planned
+  status: drafted
   batch: batch-18
 - key: sigstore-verify-a-signed-download-from-an-agent
   title: Verifying a Download Signed with Sigstore from an Agent
@@ -14427,7 +14427,7 @@ recipes:
   protocols: *id046
   task: Your C# test sends data through Curl.Api with a Content-Digest and checks a corrupted response body is caught.
   triplet: content-digest-check-a-body-with-digest-fields
-  status: planned
+  status: drafted
   batch: batch-18
 - key: content-digest-check-a-body-with-digest-fields-from-an-agent
   title: Checking a Body with Content-Digest Fields from an Agent
@@ -14463,7 +14463,7 @@ recipes:
   task: Your C# test resolves the names Curl.Api fetches through a Surl.Api DNS-over-TLS server, so the test controls where
     each name points.
   triplet: encrypted-dns-look-up-names-over-tls-or-quic
-  status: planned
+  status: drafted
   batch: batch-18
 - key: encrypted-dns-look-up-names-over-tls-or-quic-from-an-agent
   title: Looking Up Host Names over DNS-over-TLS or DNS-over-QUIC from an Agent
@@ -14499,7 +14499,7 @@ recipes:
   task: Your C# test checks Curl.Api resolves its host through an Oblivious DoH proxy and target, and fails with a message
     naming the one it cannot reach.
   triplet: oblivious-doh-hide-lookups-from-the-resolver
-  status: planned
+  status: drafted
   batch: batch-18
 - key: oblivious-doh-hide-lookups-from-the-resolver-from-an-agent
   title: Looking Up Names over Oblivious DoH from an Agent
@@ -14536,7 +14536,7 @@ recipes:
   task: Your C# service calls an API with a token Curl.Api gets by client credentials and refreshes when it expires; its test
     uses a stand-in token server.
   triplet: oauth2-get-a-token-and-call-an-api
-  status: planned
+  status: drafted
   batch: batch-18
 - key: oauth2-get-a-token-and-call-an-api-from-an-agent
   title: Getting an OAuth 2.0 Token and Calling an API with It from an Agent
@@ -14572,7 +14572,7 @@ recipes:
   protocols: *id050
   task: Your C# test calls a DPoP-protected API through Curl.Api and checks a request replayed without a fresh proof is refused.
   triplet: dpop-bind-a-token-to-a-key
-  status: planned
+  status: drafted
   batch: batch-18
 - key: dpop-bind-a-token-to-a-key-from-an-agent
   title: Binding an Access Token to a Key with DPoP from an Agent
@@ -14607,7 +14607,7 @@ recipes:
   protocols: *id051
   task: Your C# test checks Curl.Api answers a PrivateToken challenge with a token from a stand-in issuer and gets the resource.
   triplet: privacy-pass-answer-a-private-token-challenge
-  status: planned
+  status: drafted
   batch: batch-18
 - key: privacy-pass-answer-a-private-token-challenge-from-an-agent
   title: Answering a Privacy Pass Challenge from an Agent
@@ -14643,7 +14643,7 @@ recipes:
   task: Your C# tool logs in to a Surl.Api server through Curl.Api with a password kept in the platform's credential store,
     never in code.
   triplet: os-credential-store-log-in-with-a-saved-password
-  status: planned
+  status: drafted
   batch: batch-18
 - key: os-credential-store-log-in-with-a-saved-password-from-an-agent
   title: Logging In with a Password from the System Credential Store from an Agent
@@ -14679,7 +14679,7 @@ recipes:
   protocols: *id053
   task: Your C# test checks Curl.Api refuses a server certificate that the domain's TLSA records do not match.
   triplet: dane-check-a-certificate-against-tlsa-records
-  status: planned
+  status: drafted
   batch: batch-18
 - key: dane-check-a-certificate-against-tlsa-records-from-an-agent
   title: Checking a Server Certificate against DANE TLSA Records from an Agent
@@ -14715,7 +14715,7 @@ recipes:
   protocols: *id054
   task: Your C# client requires an embedded SCT through Curl.Api, and its test sees a certificate without one refused.
   triplet: certificate-transparency-require-a-logged-certificate
-  status: planned
+  status: drafted
   batch: batch-18
 - key: certificate-transparency-require-a-logged-certificate-from-an-agent
   title: Requiring a Certificate Logged in Certificate Transparency from an Agent
@@ -14749,7 +14749,7 @@ recipes:
   protocols: *id055
   task: Your C# test checks Curl.Api accepts an ML-DSA certificate chain and refuses an RSA one when ML-DSA is required.
   triplet: mldsa-verify-require-a-post-quantum-certificate
-  status: planned
+  status: drafted
   batch: batch-18
 - key: mldsa-verify-require-a-post-quantum-certificate-from-an-agent
   title: Requiring a Post-Quantum ML-DSA Certificate from an Agent
@@ -14818,7 +14818,7 @@ recipes:
   protocols: *id057
   task: Your C# test writes a HAR file of its requests through Curl.Api when it fails, to keep with the CI run.
   triplet: har-record-transfers-to-a-har-file
-  status: planned
+  status: drafted
   batch: batch-18
 - key: har-record-transfers-to-a-har-file-from-an-agent
   title: Recording Transfers to a HAR File from an Agent
@@ -14854,7 +14854,7 @@ recipes:
   task: Your C# tests record their exchanges through Curl.Api once against Surl.Api and replay them in CI without starting
     a server.
   triplet: record-replay-record-and-replay-exchanges
-  status: planned
+  status: drafted
   batch: batch-18
 - key: record-replay-record-and-replay-exchanges-from-an-agent
   title: Recording Exchanges and Replaying Them Offline from an Agent
@@ -14890,7 +14890,7 @@ recipes:
   task: Your C# test checks each request through Curl.Api carries a traceparent and that its span reaches a stand-in OTLP
     collector.
   triplet: otel-trace-transfers-with-opentelemetry
-  status: planned
+  status: drafted
   batch: batch-18
 - key: otel-trace-transfers-with-opentelemetry-from-an-agent
   title: Tracing Transfers with OpenTelemetry from an Agent
@@ -14926,7 +14926,7 @@ recipes:
   task: Your C# project starts from code curl generated with --csharp, and you want to run it against a Surl.Api server in
     a test to check it does what the command did.
   triplet: code-generation-turn-a-command-into-csharp
-  status: planned
+  status: drafted
   batch: batch-18
 - key: code-generation-turn-a-command-into-csharp-from-an-agent
   title: Turning a curl Command into C# or PowerShell from an Agent
@@ -14962,7 +14962,7 @@ recipes:
   task: Your C# code fetches an in-house scheme through Curl.Api by a curl-proto- helper, and its test checks gets and puts
     reach the helper.
   triplet: plugin-protocol-teach-curl-a-new-scheme
-  status: planned
+  status: drafted
   batch: batch-18
 - key: plugin-protocol-teach-curl-a-new-scheme-from-an-agent
   title: Teaching curl a New URL Scheme with a Helper Program from an Agent

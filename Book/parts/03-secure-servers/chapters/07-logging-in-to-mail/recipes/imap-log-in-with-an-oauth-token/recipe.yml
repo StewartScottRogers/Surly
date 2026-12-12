@@ -6,7 +6,7 @@ title: Logging In to IMAP with a Token
 protocols: [imaps, imap, smtp]
 tier: secure-servers
 surl-options: [--cert, --key, --user, --mailbox, --mail-domain, --auth, --allow-plaintext-auth]
-curl-options: [--cacert, -u, --oauth2-bearer, --login-options, -s, -S, -v, --crlf, --mail-from, --mail-rcpt, -T]
+curl-options: [--cacert, --ssl-reqd, -u, --oauth2-bearer, --login-options, -s, -S, -v, --crlf, --mail-from, --mail-rcpt, -T]
 exit-codes: [0, 67, 78]
 references: [surl-readme, curl-readme, rfc9051, rfc6750]
 
@@ -51,14 +51,14 @@ cases:
     run: curl -sv --cacert server.pem -u ann@example.com --oauth2-bearer tok-abc123 imaps://127.0.0.1:{{port}}/ 2>&1
     expect:
       exit: 0
-      stdout-matches: 'AUTH=OAUTHBEARER AUTH=XOAUTH2[^\n]*\s+> A001 CAPABILITY[\s\S]*> A002 AUTHENTICATE OAUTHBEARER \S+\s+< A002 OK AUTHENTICATE completed'
+      stdout-matches: 'AUTH=OAUTHBEARER AUTH=XOAUTH2[^\n]*\s+(?:[{}] \[\d+ bytes data\]\s+)?> A001 CAPABILITY[\s\S]*> A002 AUTHENTICATE OAUTHBEARER \S+\s+(?:[{}] \[\d+ bytes data\]\s+)?< A002 OK AUTHENTICATE completed'
 
   - id: xoauth2
     claim: Asked for XOAUTH2 with --login-options AUTH=XOAUTH2, curl logs in with that mechanism and the same token, exit 0.
     run: curl -sv --cacert server.pem -u ann@example.com --oauth2-bearer tok-abc123 --login-options AUTH=XOAUTH2 imaps://127.0.0.1:{{port}}/ 2>&1
     expect:
       exit: 0
-      stdout-matches: '> A002 AUTHENTICATE XOAUTH2 \S+\s+< A002 OK AUTHENTICATE completed'
+      stdout-matches: '> A002 AUTHENTICATE XOAUTH2 \S+\s+(?:[{}] \[\d+ bytes data\]\s+)?< A002 OK AUTHENTICATE completed'
 
   - id: wrong-token
     claim: A wrong token is refused; curl exits 67, Login denied.

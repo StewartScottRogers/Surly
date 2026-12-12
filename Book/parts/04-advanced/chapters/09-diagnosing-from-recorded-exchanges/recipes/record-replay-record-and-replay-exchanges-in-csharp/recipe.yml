@@ -1,0 +1,82 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+# key MUST equal the folder name and never changes once published.
+# Curl.Api names curl's --record and --replay as the extension options record and replay (CurlRequest.ExtensionOptions).
+# The cases run in one folder, in order: record writes rec, and the replay cases read it back with no server.
+# surl.test does not exist (RFC 6761), so a replay is the only thing that can answer it.
+schema: 2
+key: record-replay-record-and-replay-exchanges-in-csharp
+title: Recording Exchanges and Replaying Them Offline in C#
+protocols: [record-replay]
+tier: advanced
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, CurlClient, CurlRequest, CurlResponse, CurlNetworkOptions, CurlException]
+exit-codes: [0]
+references: [surl-readme, curl-readme, libcurl-api, curl-adr-1135, rfc6761, rfc9110]
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: With the extension option record naming the folder rec, SendAsync returns surl's body as usual, status 200, and the folder rec then holds one file, named by 64 hexadecimal digits and .exchange; the server received one request.
+    program: program.cs
+    args: [record]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "status 200, body 16 characters: hello from surl\nfiles in rec: c247f5df393064eb7f36f586ab7673e2cd8258fdf701d3271b4b1320d29b41ca.exchange\nrequests the server received: 1\nstopped: Ok\n"
+
+  - id: replay
+    claim: With the extension option replay naming rec, and no server running, the same URL gives the recorded status 200 and body.
+    program: program.cs
+    args: [replay]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "status 200, body 16 characters: hello from surl\n"
+
+  - id: no-replay
+    claim: Without replay the same URL fails with no server to reach, since surl.test does not exist; SendAsync throws CurlException with Code CouldntResolveHost.
+    program: program.cs
+    args: [no-replay]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "CouldntResolveHost: Could not resolve host: surl.test\n"
+
+  - id: not-recorded
+    claim: A URL the folder does not hold throws CurlException with Code CouldntConnect and a message naming the method, the URL and the folder.
+    program: program.cs
+    args: [not-recorded]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "CouldntConnect: No recorded exchange for GET http://surl.test/second.txt in rec\n"
+
+  - id: method-in-key
+    claim: The method is part of the key, so a HEAD request for the recorded URL finds no recording and throws CurlException with Code CouldntConnect.
+    program: program.cs
+    args: [head]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "CouldntConnect: No recorded exchange for HEAD http://surl.test/hello.txt in rec\n"
+
+  - id: record-404
+    claim: A 404 is a response, not a failure, so it is recorded, and SendAsync returns status 404 with surl's error text, and the folder then holds two files.
+    program: program.cs
+    args: [record-404]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "status 404, body 14 characters: 404 Not Found\nfiles in rec: 7e20ab9eb1114779b53da5c57e7fb81c7dd885cee4c862607b14a80753d0e313.exchange, c247f5df393064eb7f36f586ab7673e2cd8258fdf701d3271b4b1320d29b41ca.exchange\nrequests the server received: 1\nstopped: Ok\n"
+
+  - id: replay-404
+    claim: The replay gives the recorded 404 back as a response, status 404 and the same body, with no server.
+    program: program.cs
+    args: [replay-404]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "status 404, body 14 characters: 404 Not Found\n"

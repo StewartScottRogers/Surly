@@ -1,0 +1,63 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[mldsa-verify-require-a-post-quantum-certificate-in-csharp]]
+=== Requiring a Post-Quantum ML-DSA Certificate in C#
+
+==== Problem
+
+Your C# test must see `Curl.Api` accept a certificate chain signed with the Module-Lattice-Based Digital Signature Algorithm (ML-DSA), and refuse a chain signed with the Rivest-Shamir-Adleman (RSA) algorithm, when ML-DSA is required.
+
+==== Solution
+
+Pass `mldsa-verify` in the request's `ExtensionOptions`. A `SurlServer` in the test process serves a certificate an ML-DSA intermediate signed, and `Curl.Api` checks that signature before it returns the file:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+ML-DSA is the signature scheme the United States National Institute of Standards and Technology standardized in Federal Information Processing Standard (FIPS) 204 for a world with quantum computers, in three strengths: ML-DSA-44, ML-DSA-65 and ML-DSA-87 (<<fips204>>). Request for Comments (RFC) 9881 says how an X.509 certificate names it and carries its signature (<<rfc9881>>).
+
+`Curl.Api` has no property for this check. It is an extended option, one of the options `curl --extended-help` lists beyond upstream curl{apos}s, and a request switches it on through `CurlRequest.ExtensionOptions`: a list of name and value pairs, named as the command line names them, without the dashes. `mldsa-verify` is a flag, so `new("mldsa-verify", null)` is `curl --mldsa-verify`.
+
+The check does two things. It refuses the connection unless the server{apos}s own certificate is signed with ML-DSA. And it verifies every ML-DSA signature in the chain the server sent against the public key of the certificate after it (<<curl-adr-1126>>).
+
+It runs after the usual chain check against the root the client trusts, so it can only add a refusal. A refusal is a `CurlException` whose `Code` is `PeerFailedVerification`, the same failure as `curl` exit `60`. Its message is `curl`{apos}s, and claims check that it says why.
+
+What is signed with ML-DSA here is the certificates, not the connection. The leaf for `127.0.0.1` has an RSA key, so the Transport Layer Security (TLS) handshake is signed with RSA; only the signature the intermediate put on the leaf is ML-DSA-65.
+
+`Surl.Api` has no ML-DSA of its own and needs none. `SurlServerOptions.CertificateFile` names `pq.pem`, the leaf and the ML-DSA intermediate after it, `KeyFile` the leaf{apos}s key, and the server serves it as it would any chain (<<surl-readme>>). The program starts one server per run: `pq`, `classic` or `forged`.
+
+The intermediate matters. The check verifies an ML-DSA signature only against an issuer the server sent, never one the client already trusts (<<curl-adr-1126>>). The topmost certificate sent is the ML-DSA intermediate, and the RSA root above it, which the client trusts through `CertificateAuthorityBlob`, signed it.
+
+`CurlClient.Create` takes a `CurlClientOptions`, whose `Tls` is a `CurlTlsOptions`; its `Origin` is the `CurlTlsPeerOptions` for the server being fetched from. `CurlClient.SendAsync` sends the request and returns a `CurlResponse`, whose `StatusCode` and `Body` the program prints.
+
+Against `classic`, which sends the same leaf signed by an RSA intermediate, the request is refused although the chain is otherwise trusted. Without the extended option the same request fetches the file, so the refusal is the ML-DSA check{apos}s, not the certificate{apos}s.
+
+`VerifyPeer = false` is `curl -k`. It turns off the client{apos}s own certificate check, not this one: the RSA chain is still refused.
+
+`forged` sends a leaf whose issuer field names the ML-DSA intermediate, but a different ML-DSA key signed it, and the server sends the real intermediate after it. The signature does not verify against the intermediate{apos}s key, so the request is refused, naming certificate `0`, even with `VerifyPeer` off.
+
+With `VerifyPeer` off and no `mldsa-verify`, the forged leaf is fetched from: turning the check off alone checks no signature at all.
+
+`CurlTlsOptions.SessionIdCache = false` is `curl --no-sessionid`. On Windows `curl` uses the system{apos}s TLS library by default, which cannot read an ML-DSA signature: the handshake fails before `mldsa-verify` runs. Turning the session id cache off is one of the settings that send a connection through Curl{apos}s own TLS client instead, which can (<<curl-adr-0140>>).
+
+The Windows-only claim leaves the cache on and shows the failure.
+
+`SslOptions.NoRevoke` is `curl --ssl-no-revoke`, there for Windows too, whose TLS library wants a revocation check once there is a chain, and test certificates carry no revocation address (<<curl-readme>>).
+
+The setup lines make an RSA root, an ML-DSA-65 intermediate it signs, and a leaf for `127.0.0.1` the intermediate signs (<<rfc5280>>). Then the same leaf signed by an RSA intermediate, and by the forger: a self-signed ML-DSA-65 authority with the intermediate{apos}s name and a key of its own. `openssl` must be version 3.5 or later to make ML-DSA keys.
+
+The command line turns the check off again with `--no-mldsa-verify`. `Curl.Api` 0.4.0-preview.19 does not know that name in `ExtensionOptions`: it fails with `option --no-mldsa-verify: is unknown`. To go without the check, leave `mldsa-verify` out of the list.
+
+This is the wrong recipe while your servers still have classically signed certificates: the check refuses them all. To trust a private authority of any kind, use <<https-serve-a-certificate-chain-in-csharp>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<mldsa-verify-require-a-post-quantum-certificate>> for the same task on the console.
+* <<mldsa-verify-require-a-post-quantum-certificate-from-an-agent>> for the same task driven by an agent.
+* <<https-serve-a-certificate-chain-in-csharp>> for a chain with an intermediate, signed with RSA.
+* <<fips204>>, <<rfc9881>>, <<curl-adr-1126>>, <<curl-adr-0140>>, <<rfc5280>>, <<surl-readme>>, <<curl-readme>>.

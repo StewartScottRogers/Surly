@@ -1,0 +1,46 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[client-hints-send-user-agent-client-hints-in-csharp]]
+=== Sending User-Agent Client Hints in C#
+
+==== Problem
+
+Your C# test needs its `Curl.Api` request to carry the `Sec-CH-UA` client hints a browser sends, and to check from the server's side which of them arrived.
+
+==== Solution
+
+Start a `Surl.Api` server that records what it receives, send a request through `Curl.Api` with the extension option `client-hints`, and read the hints out of the recorded request head:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+User-Agent Client Hints are request headers that describe the client in small, named pieces instead of one `User-Agent` string (<<rfc8942>>, <<ua-client-hints>>). The console recipe <<client-hints-send-user-agent-client-hints>> shows `curl --client-hints` sending three of them; this one sends the same three from code.
+
+`CurlRequest` has no property for `--client-hints`. It is one of `curl`{apos}s extension options, and `CurlRequest.ExtensionOptions` takes it by name: `new("client-hints", null)`.
+
+Each pair is an option's name and its value; `null` is the value of a flag, as `--client-hints` has none. The list is an `init` property, so it is set in the request's object initializer, and is empty when the hints are off.
+
+`CurlClient.Create()` is enough to send it, and `SendAsync` returns a `CurlResponse`, whose `StatusCode` and `Body` the program prints.
+
+`SurlServer` with `RecordExchanges` set in `SurlServerOptions` keeps every `SurlExchangeRecord` it serves. Each record holds `SurlExchangeChunk`s, the bytes of one read or write.
+
+The program joins the chunks whose `Direction` is `SurlExchangeDirection.Received`, cuts them at the blank line that ends the request head, and prints the lines that start with `Sec-CH-`. That is what the server was given, not what the client says it sent.
+
+The hints are the same three as on the command line: `Sec-CH-UA`, naming `curl` and its major version beside a made-up brand, `"Not_A Brand";v="99"`; `Sec-CH-UA-Mobile`, `?0`; and `Sec-CH-UA-Platform`, the operating system the program runs on. The case matches the platform with a pattern, since it differs by system.
+
+The server is on `127.0.0.1` over plain `http`, and the first case shows the three hints arriving there. This recipe did not try an `https` URL. Leave `ExtensionOptions` empty, and no hint is sent; the second case shows the same request answering `200` with none.
+
+`Surl.Api` has no server that answers by the hints, and this recipe does not claim one: it proves what your own server will be given. To test the server's choice, point the same request at your server.
+
+When one command is all you need, <<client-hints-send-user-agent-client-hints>> is the shorter route. For an agent, see <<client-hints-send-user-agent-client-hints-from-an-agent>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<client-hints-send-user-agent-client-hints>> for the same hints sent from the console.
+* <<client-hints-send-user-agent-client-hints-from-an-agent>> for the same hints sent from an agent.
+* <<rfc8942>>, <<ua-client-hints>>, <<surl-readme>>, <<curl-readme>>.

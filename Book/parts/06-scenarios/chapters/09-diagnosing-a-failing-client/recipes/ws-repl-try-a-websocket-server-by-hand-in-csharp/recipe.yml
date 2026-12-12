@@ -1,0 +1,77 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+# key MUST equal the folder name and never changes once published.
+#
+# The extension option ws-repl reads its lines from the standard input of the process that runs Curl.Api,
+# and a program case has no way to pipe input in. So the program starts a second copy of itself as the
+# client, with its standard input and output redirected, and plays the person at the console.
+# The server is Surl.Api's own, with --ws-echo (and --max-message) in AdditionalArguments.
+schema: 2
+key: ws-repl-try-a-websocket-server-by-hand-in-csharp
+title: Trying a WebSocket Server by Hand in C#
+protocols: [ws-repl]
+tier: scenarios
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, CurlClient, CurlRequest, CurlResponse, CurlException]
+exit-codes: [0, 1]
+references: [surl-readme, curl-readme, rfc6455, curl-adr-1625]
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: The program types four lines to a client running the ws-repl extension option and reads each reply as it comes; text comes back as it is, binary as lowercase hexadecimal, the ping's and the close's answers print nothing, and the client exits 0.
+    program: program.cs
+    args: [session]
+    expect:
+      exit: 0
+      stdout: "typed: hello\nreply: hello\ntyped: /binary JZ\nreply: 4a5a\ntyped: /ping are you there\ntyped: /close\nthen: \nclient exit 0\n"
+
+  - id: slashes
+    claim: A line starting with // is sent as text without its first slash, and an unknown slash command is sent as it is typed.
+    program: program.cs
+    args: [slashes]
+    expect:
+      exit: 0
+      stdout: "typed: //close is only text\nreply: /close is only text\ntyped: /shout is not a command\nreply: /shout is not a command\nthen: \nclient exit 0\n"
+
+  - id: end-of-input
+    claim: The end of the client's input closes the session as /close does, so a session with no /close still ends with exit 0.
+    program: program.cs
+    args: [end-of-input]
+    expect:
+      exit: 0
+      stdout: "typed: one\nreply: one\ntyped: two\nreply: two\nthen: \nclient exit 0\n"
+
+  - id: too-big
+    claim: A line past the server's --max-message of 10 bytes is not echoed; the server closes the session, the client ends it with exit 0, and no error is thrown.
+    program: program.cs
+    args: [too-big]
+    expect:
+      exit: 0
+      stdout: "typed: short\nreply: short\ntyped: this one is far too long\nthen: \nclient exit 0\n"
+
+  - id: refused-upgrade
+    claim: Without --ws-echo the server looks /chat up as a file, finds none and answers 404, so the client throws CurlException 8 WeirdServerReply and nothing is echoed.
+    program: program.cs
+    args: [no-echo]
+    expect:
+      exit: 0
+      stdout: "then: \nclient exit 1\nclient said: CurlException 8 WeirdServerReply: Refused WebSocket upgrade: the server answered \"HTTP/1.1 404 Not Found\", not 101 Switching Protocols\n"
+
+  - id: no-subprotocol
+    claim: The options ws-repl and ws-subprotocol cannot be given together; Curl.Api throws CurlException 2 FailedInit before it connects.
+    program: program.cs
+    args: [subprotocol]
+    expect:
+      exit: 0
+      stdout: "then: \nclient exit 1\nclient said: CurlException 2 FailedInit: --ws-repl and --ws-subprotocol cannot be used together\n"
+
+  - id: no-ws-repl-unknown
+    claim: Curl.Api does not know the name no-ws-repl as an extension option; it throws CurlException 2 FailedInit, and the way to switch the session off is to leave ws-repl out of the list.
+    program: program.cs
+    args: [no-ws-repl]
+    expect:
+      exit: 0
+      stdout: "then: \nclient exit 1\nclient said: CurlException 2 FailedInit: option --no-ws-repl: is unknown\n"

@@ -17,17 +17,35 @@ include::.generated/solution.adoc[]
 
 ==== Discussion
 
-The program starts `surl-mcp`, the MCP server for `surl`, and `curl-mcp`, the one for `curl`, by name from the path, over standard input and output, each confined to the program{apos}s folder by `SURL_MCP_ROOT` and `CURL_MCP_ROOT` (<<mcp-spec>>). The argument picks the scenario. `start_server` takes `listen_urls`, here one `mqtt5` listener on a free port, and answers the `server_id` and, in `bound_urls`, the URL it bound. `arguments` passes `surl`{apos}s own options. `--topic "devices/#;retain"` declares the topics under `devices/` and keeps every message published on them as the topic{apos}s retained message, whatever its retain flag (<<surl-readme>>, <<mqtt5>>). `--allow-anonymous` lets a device connect with no user name, a loosening for a test on one machine. `--mqtt5-disconnect-after-retained` makes a subscription end once the broker has sent the retained messages, so a `curl` subscribe returns; it is there only for that last check, and it makes the broker useless as a broker for any other client.
+The program starts `surl-mcp`, the MCP server for `surl`, and `curl-mcp`, the one for `curl`, by name from the path, over standard input and output. `SURL_MCP_ROOT` and `CURL_MCP_ROOT` confine each to the program{apos}s folder (<<mcp-spec>>). The argument picks the scenario.
 
-The device is the `curl` tool. It takes `curl`{apos}s own arguments, and `-s` and `-S` keep the progress meter out and the error message in. `curl -d on mqtt5://host:port/devices/lamp/state` publishes `on` to the topic, with the retain flag clear, which is why the filter is needed (<<curl-readme>>, <<curl-protocols>>). The program has the device publish `on` and then `off`. `curl-mcp` answers in text that is JavaScript Object Notation (JSON), with `exitCode`, `standardOutput.content` and `standardError.content`, which the program parses. A publish at QoS 0 is not acknowledged, so `curl` can return before the broker has kept the message; after each `curl` call the program calls `wait_for_event` for the next `exchange_ended`, the broker{apos}s record that the connection is over and what it sent applied, with `after_sequence` the last one seen and a bound of ten seconds, and only then reads.
+`start_server` takes `listen_urls`, here one `mqtt5` listener on a free port. It answers the `server_id` and, in `bound_urls`, the URL it bound. `arguments` passes `surl`{apos}s own options.
 
-`read_retained_message` takes the `server_id` and a `topic`, reads the retained message without dropping it and without publishing anything, and answers the `topic`, the `qos` and the `text` of the payload. The broker keeps one message per topic and the latest publish replaces the one before, so the agent reads `off`, and a second read answers the same: reading does not consume it. A `curl` subscribe made afterwards is sent the same message, `off`, so what the agent reads from the broker and what a later client receives agree. The `qos` is `0`, because `curl` publishes at QoS 0 and so does `publish_message`; a QoS in a `--topic` filter, `;qos=1` here, is a cap on what a subscriber is granted and not a floor, so it does not raise the message{apos}s QoS, and the claim shows `0` with it set.
+`--topic "devices/#;retain"` declares the topics under `devices/` and keeps every message published on them as the topic{apos}s retained message, whatever its retain flag (<<surl-readme>>, <<mqtt5>>). `--allow-anonymous` lets a device connect with no user name, a loosening for a test on one machine. `--mqtt5-disconnect-after-retained` makes a subscription end once the broker has sent the retained messages, so a `curl` subscribe returns; it is there only for the last check.
 
-A topic with nothing kept answers `{"retained": false}`, which is a result and not a tool error, so the agent has to test for it. A topic nothing was published to is one cause. A topic outside the `--topic` filter is another: the device{apos}s publish is accepted, `curl` exits `0`, and the message is not kept. An empty message clears a topic: a device that publishes `-d ""` leaves `retained` false for the agent to read.
+The device is the `curl` tool. It takes `curl`{apos}s own arguments, and `-s` and `-S` keep the progress meter out and the error message in. `curl -d on mqtt5://host:port/devices/lamp/state` publishes `on` to the topic with the retain flag clear, which is why the filter is needed (<<curl-readme>>, <<curl-protocols>>). The program has the device publish `on` and then `off`.
 
-The agent can seed a message itself with `publish_message`. It takes the `server_id`, a `topic`, a `payload` as text or `payload_base64` as bytes, and `retain`; with `retain` `true` the message is kept whatever the filter says, since the call sets the flag, which is why the agent{apos}s message on `lab/` is read back and the device{apos}s publish to `lab/` is not. A payload that is not UTF-8 text is answered as `base64` in place of `text`.
+`curl-mcp` answers in text that is JavaScript Object Notation (JSON), with `exitCode`, `standardOutput.content` and `standardError.content`, which the program parses.
 
-Last, a broker without `--allow-anonymous` refuses the device. `curl` exits `67` and writes `MQTT 5 CONNACK reason code 0x87 NotAuthorized`, and the agent reads nothing retained.
+After each `curl` call the program calls `wait_for_event` for the next `exchange_ended`, the broker{apos}s record that the connection is over and that what it sent is applied. It passes `after_sequence`, the last event seen, and a bound of ten seconds, and only then reads. This keeps the read from racing the broker{apos}s store.
+
+`read_retained_message` takes the `server_id` and a `topic`, and answers the `topic`, the `qos` and the `text` of the payload. The broker keeps one message per topic and the latest publish replaces the one before, so the agent reads `off`. A second read answers the same, so reading does not consume it. A `curl` subscribe made afterwards is sent `off` too, so what the agent reads and what a later client receives agree.
+
+The `qos` is `1`, because `curl` publishes at QoS 1 and the broker kept the message at that QoS. MQTT 5.0 sets the QoS of a PUBLISH packet in its fixed header (section 3.3.1.2) and delivers it at the lower of that and the QoS the subscription was granted (section 3.8.3.1) (<<mqtt5>>). `publish_message` publishes at QoS 0, and the seeded case shows `0`.
+
+A QoS in a `--topic` filter, `;qos=0` here, is a cap on what a subscriber is granted and not a floor. It lowers `curl`{apos}s QoS 1 message to `0`, and the claim shows `0` with it set. This recipe has no case where a cap raises a message.
+
+A topic with nothing kept answers `{"retained": false}`, which is a result and not a tool error, so the agent has to test for it. A topic nothing was published to is one cause. A topic outside the `--topic` filter is another: the device{apos}s publish is accepted, `curl` exits `0`, and the message is not kept.
+
+An empty message clears a topic: a device that publishes `-d ""` leaves `retained` false for the agent to read.
+
+The agent can seed a message itself with `publish_message`. It takes the `server_id`, a `topic`, a `payload` as text or `payload_base64` as bytes, and `retain`. With `retain` `true` the message is kept on any topic, since the call sets the flag. That is why the agent{apos}s message on `lab/` is read back and the device{apos}s publish to `lab/` is not.
+
+A payload that is not UTF-8 text is answered as `base64` in place of `text`.
+
+Last, a broker without `--allow-anonymous` refuses the device. `curl` exits `67` and writes `MQTT 5 CONNACK` (connection acknowledgement) `reason code 0x87 NotAuthorized`, and the agent reads nothing retained. The refusal is the default because a broker that takes any device without a login lets anyone who can reach the port publish state; `--allow-anonymous` is the option that loosens it.
+
+This is the wrong recipe if you have no agent and want a shell: use <<mqtt5-publish-and-subscribe>>. It is also the wrong one for several devices on MQTT 3.1.1: use <<mqtt-check-retained-state-after-a-run>>.
 
 include::.generated/claims.adoc[]
 

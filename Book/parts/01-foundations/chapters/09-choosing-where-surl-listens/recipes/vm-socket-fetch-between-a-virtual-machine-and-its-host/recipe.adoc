@@ -67,6 +67,7 @@ include::.generated/claims.adoc[]
 
 ==== See Also
 
+* <<vm-socket-fetch-between-a-virtual-machine-and-its-host-in-csharp>> for the same task from C# with `Curl.Api`.
 * <<npipe-fetch-over-a-named-pipe>> for the same relay idea with a Windows named pipe.
 * <<http-listen-on-a-unix-socket>> for a Unix socket file, which `surl` serves itself.
 * <<hyperv-sockets>>, <<vsock-man>>, <<curl-adr-1109>>.

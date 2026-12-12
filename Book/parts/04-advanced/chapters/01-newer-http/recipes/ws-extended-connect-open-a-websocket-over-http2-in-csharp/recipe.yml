@@ -1,0 +1,80 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+# key MUST equal the folder name and never changes once published.
+#
+# What is not here: HTTP/3 (the program opens ws:// URLs, and the option refuses h3 for those), and
+# sending a message. A CurlRequest has no member for the data curl's -d sends as a message: the
+# program reads the message the server sends, and nothing is claimed about sending (see the task Log).
+# Surl.Api has no extended CONNECT server (Surl request item 7), so the HTTP/2 server is ASP.NET
+# Core's Kestrel in the program; Surl.Api serves the HTTP/1.1 cases.
+schema: 2
+key: ws-extended-connect-open-a-websocket-over-http2-in-csharp
+title: Opening a WebSocket over HTTP/2 or HTTP/3 in C#
+protocols: [ws-extended-connect]
+tier: advanced
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, CurlClient, CurlRequest, CurlResponse, CurlException]
+exit-codes: [0]
+references: [rfc8441, rfc9220, rfc6455, rfc9113, curl-adr-1111, curl-adr-1625, surl-readme]
+
+fixtures: {}
+
+# No servers: block. The program hosts its own servers.
+
+cases:
+  - id: solution
+    role: solution
+    claim: With the extension option ws-extended-connect set to h2, a CurlRequest for a ws:// URL opens the WebSocket by extended CONNECT on an HTTP/2 server, and the response body is the message the server sends.
+    program: program.cs
+    args: []
+    expect:
+      exit: 0
+      stdout: "message: hello from kestrel over HTTP/2\n"
+
+  - id: without-the-option
+    claim: Without the option, the same request makes the HTTP/1.1 upgrade, which the HTTP/2 server refuses with 400, and Curl.Api throws CurlException 22 HttpReturnedError.
+    program: program.cs
+    args: [without]
+    expect:
+      exit: 0
+      stdout: "CurlException 22 HttpReturnedError\nRefused WebSocket upgrade: 400\n"
+
+  - id: no-falling-back
+    claim: Against a Surl.Api server, which speaks HTTP/1.1 only, the option is not answered by an upgrade instead; Curl.Api throws CurlException 16 Http2 for the missing SETTINGS frame.
+    program: program.cs
+    args: [surl]
+    expect:
+      exit: 0
+      stdout: "CurlException 16 Http2\nRemote peer returned unexpected data while we expected SETTINGS frame.  Perhaps, peer does not support HTTP/2 properly.\n"
+
+  - id: surl-upgrade-without-the-option
+    claim: Without the option the same Surl.Api server serves the WebSocket by the HTTP/1.1 upgrade, and the body is the file.
+    program: program.cs
+    args: [surl-without]
+    expect:
+      exit: 0
+      stdout: "message: hello from surl\n"
+
+  - id: h2-or-h3-only
+    claim: A value other than h2 or h3 is refused before anything is sent, as CurlException 2 FailedInit.
+    program: program.cs
+    args: [h1]
+    expect:
+      exit: 0
+      stdout: "CurlException 2 FailedInit\n--ws-extended-connect takes h2 or h3, not \"h1\"\n"
+
+  - id: h3-needs-wss
+    claim: The value h3 with a ws:// URL is refused before anything is sent, as CurlException 1 UnsupportedProtocol, because HTTP/3 always runs over TLS.
+    program: program.cs
+    args: [h3]
+    expect:
+      exit: 0
+      stdout: "CurlException 1 UnsupportedProtocol\n--ws-extended-connect h3 needs a wss:// URL: HTTP/3 always runs over TLS\n"
+
+  - id: misspelt-name-refused
+    claim: An extension option Curl.Api does not know, ws-extended-connec, is refused before anything is sent, as CurlException 2 FailedInit.
+    program: program.cs
+    args: [misspelt]
+    expect:
+      exit: 0
+      stdout: "CurlException 2 FailedInit\noption --ws-extended-connec: is unknown\n"

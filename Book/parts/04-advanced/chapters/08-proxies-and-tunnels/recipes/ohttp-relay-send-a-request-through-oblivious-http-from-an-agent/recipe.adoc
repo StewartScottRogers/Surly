@@ -52,6 +52,12 @@ When `curl` fails, the call is a tool error and `failure` holds `kind` `CurlExit
 
 A relay that answers anything but `200` is exit `22`, and the message names the relay and its status; this relay serves only `/relay`. A keys file whose bytes are not a key configuration list is exit `8` (<<curl-adr-1113>>).
 
+A request body goes inside the seal too. `-d` gives the body and `-X` the method, as without a relay.
+
+In the last scenario the program starts the target with `--allow-uploads` and `--allow-anonymous`, sends `-X PUT -d name=ada` through the pair, and a second call through the same pair reads `note.txt` back as `name=ada`.
+
+The gateway's line for the `PUT` names `content-type` among its headers. The relay's post carries the body only as part of the sealed message (<<rfc9458>>).
+
 A `HEAD` request (`-I`) is exit `2`, a bad command line, before anything is sent: `-I` would apply to the post to the relay as well as to the sealed request (<<curl-adr-1157>>).
 
 This recipe is the wrong choice when hiding the agent's address is not the point: a relay and a gateway add a round trip and two servers to trust. To reach a server the network does not route to, use a proxy, as <<http-run-a-test-proxy-from-an-agent>> does. To carry QUIC through a proxy, see <<masque-run-http3-through-a-masque-proxy-from-an-agent>>.

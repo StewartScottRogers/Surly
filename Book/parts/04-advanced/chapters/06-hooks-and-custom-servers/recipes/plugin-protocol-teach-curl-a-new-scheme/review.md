@@ -3,14 +3,14 @@
 
 Verdict: accept with fixes
 
-Checked against `Book/REVIEW.md` (items 1 to 14), `Book/AI.md`, the bibliography keys it cites, and a run of `verify.py plugin-protocol-teach-curl-a-new-scheme` on Windows with Surl 0.1.18 and Curl 0.4.0-preview.17 (`.rel/p33`): all 12 cases pass, the two added below included. `lint.py` passes; its only notes for this recipe are the See Also pointers to the C# and agent recipes, which are planned and show as to come.
+Checked against `Book/REVIEW.md` (items 1 to 14), `Book/AI.md`, `recipe.yml`, `recipe.adoc` and `verified.yml` (status verified, 2026-12-11, Surl 0.1.18, Curl 8.23.0, Windows only, all 13 cases pass). I did not re-run `verify.py`.
 
-1. Item 4 and 5, fixed, two cases added. The Discussion said `curl` "refuses what it cannot hand over rather than drop it quietly". A probe showed that is not so in general: `-H` (and `-A`) are dropped quietly and the transfer succeeds. Added the case `headers-are-dropped-quietly` (exit 0, body unchanged) and `-H` to `curl-options`; narrowed the sentence to the two options it does refuse, and added a short paragraph saying other options, such as `-H`, are dropped quietly.
-2. Item 4, fixed, case added. "A helper that wants a user name reads it from the URL" had no case. Added `user-name-in-the-url-reaches-the-helper` (`vault://alice@…`, exit 0, body unchanged), and the sentence now says the user name in the URL is not refused and reaches the helper with the URL.
-3. Item 5, fixed. "`CURL_EXTENSIONS=0` turns every extended protocol off": the case proves it for `vault://` only. Now "turns the extended protocols off".
-4. Item 2, fixed. The Problem named the solution's mechanism (`curl-proto-<scheme>` on `PATH`), which a reader with the problem does not yet know to search for. Now: "by handing those URLs to a helper program of your own."
-5. Item 9, fixed. RFC was not spelled out: now "Request for Comments (RFC) 3986".
-6. Item 14, fixed. Seven Discussion paragraphs ran 66 to 94 words. Split each at an idea boundary; every paragraph is now 60 words or fewer. No wording changed in the splits.
-7. Items 1, 3, 6, 7, 8, 10, 11, 12, 13: no finding. The Solution fetches and the upload cases show the other half of the Problem; `-s`, `-S`, `-T`, `-d`, `-u`, `-x`, `--noproxy` and the three `surl` options are each explained as used here; the refusals of `-u`, `-x` and cmd.exe metacharacters say why and name `--noproxy "*"` as the loosening; the closing paragraph names when this is the wrong recipe and links `surl-serve-your-own-protocol-in-process`.
+1. Item 4, fixed. The Discussion said `Accept` and `Accept-Language` are let through. Only `Accept` has a case. Now it says "A header that only says what the client accepts, such as `Accept`".
+2. Item 14, fixed. The `-H` paragraph held three ideas in about 63 words. Split: the `-s` and `-S` sentence is now its own paragraph.
+3. Item 10, fixed. `vault://alice@127.0.0.1:{port}/` showed an AsciiDoc attribute reference in prose, which may render as nothing or as `{port}`. Now `:8080`.
+4. Item 5, no change, for the author. "The helper does not see" the `Accept` header: the case `accept-header-is-let-through` claims it, but only the exit code and body are checked. Either add a helper-side check or say only "is let through".
+5. Item 5, no change, for the author. The Discussion says the `error` message is printed after the helper's file name, "which on Windows ends in `.cmd`". The case checks only `: the vault has no reports/q4.txt`. The claim about `.cmd` is a restatement of how the file is named, not of a case.
+6. Item 4, no change. "Elsewhere the sh script is the helper itself" and the `PATH` search rules (lowercased scheme, RFC 3986 form) are cited to `curl-adr-1142`, not cased. `verified.yml` lists Windows only, so the non-Windows path is not yet proven by a recorded run. Re-verify on Linux and macOS when CI next runs.
+7. Items 1, 2, 3, 6, 7, 8, 9, 11, 12, 13: no finding. The Solution does what the Problem asks, with an upload case beside it. Every option used (`-s`, `-S`, `-T`, `-d`, `-u`, `-x`, `--noproxy`, `-H`, and the three `surl` options) is explained as used here. Refusals (`-u`, `-x`, `-H`, cmd.exe metacharacters) say why and name `--noproxy "*"` as the loosening. The closing paragraph says when this is the wrong recipe and links `surl-serve-your-own-protocol-in-process`. Acronyms are spelled out on first use. The case claims are specific enough to port from.
 
-No existing case was changed.
+No case was changed or added.

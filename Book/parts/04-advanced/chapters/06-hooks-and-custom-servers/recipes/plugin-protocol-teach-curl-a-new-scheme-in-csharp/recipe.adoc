@@ -1,0 +1,53 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[plugin-protocol-teach-curl-a-new-scheme-in-csharp]]
+=== Teaching curl a New URL Scheme with a Helper Program in C#
+
+==== Problem
+
+Your C# code fetches and stores files under an in-house `vault://` Uniform Resource Locator (URL) scheme through `Curl.Api`, and its test checks that gets and puts reach the helper program behind the scheme.
+
+==== Solution
+
+Put the helper's folder first on the process's `PATH`, make the client afterwards, and let a test class send a GET and a PUT of `vault://` URLs, with `Surl.Api` playing the vault the helper talks to:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`curl` has no option for a scheme it does not know, and so `CurlRequest.ExtensionOptions` has nothing to carry here. The client looks for helpers when it is created: every `curl-proto-*` file in a `PATH` folder serves the scheme after the prefix, when that is a scheme as Request for Comments (RFC) 3986 spells one (<<curl-adr-1142>>, <<rfc3986>>).
+
+The program therefore changes `PATH` in the test class{apos}s `ClassInitialize` method, before `CurlClient.Create`, and the client sees the helper.
+
+The helper is the console twin{apos}s: a sh script that turns `vault://<host>:<port>/<path>` into the store{apos}s Hypertext Transfer Protocol (HTTP) address and fetches or stores it with `curl`.
+
+On Windows the name must end in one of `PATHEXT`{apos}s extensions, so `curl-proto-vault.cmd` is a one-line shim that runs the sh script; elsewhere the program marks the script executable.
+
+The conversation is modelled on Git{apos}s remote helpers (<<gitremote-helpers>>). `curl` starts the helper with the URL as its one argument, writes `capabilities`, and reads one capability a line up to an empty line; this helper offers `get` and `put`.
+
+`SurlServer.StartAsync` hosts the vault in the test class, on a free port because `SurlServerOptions.ListenUrls` names port `0`. `AllowUploads` lets it take the helper{apos}s `PUT`, `AllowAnonymous` asks for no login, which is fine for a store on the loopback address and nowhere else, and `SurlServerOptions.Files` holds `reports/q3.txt` (<<surl-readme>>). The program builds the `vault://` URL from the server{apos}s `BoundUrl` host and port.
+
+A GET is the transfer with no upload. The helper is sent `get` and the URL, answers `ok` on a line of its own, and everything it writes after that line is the body, which `CurlResponse.Body` hands back as a stream.
+
+A request with the `PUT` method and a `Body` from `CurlContent.FromBytes` is an upload. The helper is sent `put` and the URL, then the upload itself up to the end of its input. It stores the file with an HTTP `PUT` and answers `ok` and one line saying what it stored, which is the response body.
+
+The test then reads the vault with `SurlServerFiles.ReadAsync` and finds the upload there, in a `SurlFileContents`, so it checks that the put reached the helper and the vault, not only that the call returned.
+
+A helper that cannot do what was asked answers `error` and a message. `CurlClient.SendAsync` throws a `CurlException` whose `Code` is `56`, the number `curl` would have exited with, and whose message carries the helper{apos}s: here `the vault has no reports/q4.txt`. The helper decides the wording; `curl` only passes it on.
+
+A scheme with no helper on the `PATH` is refused as any unknown scheme is, with `Code` `1` and `Protocol "ledger" not supported`. The test uses `ledger://`, a scheme no `curl-proto-ledger` helper serves.
+
+The helper is handed the URL and the upload and nothing else. The console recipe shows what `curl` refuses to drop quietly, credentials and proxies, and what it drops without a word, such as headers.
+
+This recipe is the wrong choice when the transfer needs more of `curl` than the URL. It also needs `sh` on the `PATH`; a machine without it needs a helper of another kind, which this recipe does not test. To change what a `surl` server answers from your own code, see <<surl-serve-your-own-protocol-in-process>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<plugin-protocol-teach-curl-a-new-scheme>> for the same helper used from the console.
+* <<plugin-protocol-teach-curl-a-new-scheme-from-an-agent>> for an agent using it through `curl-mcp`.
+* <<surl-serve-your-own-protocol-in-process>> for a protocol served by your own code inside `surl`.
+* <<curl-adr-1142>>, <<gitremote-helpers>>, <<rfc3986>>, <<surl-readme>>.

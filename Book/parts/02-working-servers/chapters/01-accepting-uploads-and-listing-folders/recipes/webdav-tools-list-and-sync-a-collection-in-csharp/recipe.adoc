@@ -1,0 +1,65 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[webdav-tools-list-and-sync-a-collection-in-csharp]]
+=== Listing and Syncing a WebDAV Folder in C#
+
+==== Problem
+
+Your C# job mirrors a Web Distributed Authoring and Versioning (WebDAV) folder tree through `Curl.Api`, and its test checks that the local copy matches the server's.
+
+==== Solution
+
+Give `CurlRequest.ExtensionOptions` the `webdav-sync` option with a local folder, send the request, and compare the folder with the one the server serves. The test class below does it with the Microsoft Testing framework (MSTest):
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+WebDAV extends the Hypertext Transfer Protocol (HTTP) with methods for treating a server as a file system (<<rfc4918>>). A folder is a collection, and the `PROPFIND` method asks a collection for its members. The answer is `207 Multi-Status`, an Extensible Markup Language (XML) document with one entry for each member.
+
+`webdav-tools` has no Uniform Resource Locator (URL) scheme of its own. The request is an ordinary `http` one, and the feature rides on it (<<curl-adr-1164>>).
+
+`CurlClient` sends the request.
+
+`CurlRequest` carries the method, the URL and `ExtensionOptions`, an ordered list of pairs: an option's name as `curl --extended-help` gives it, without the dashes, and its value, or `null` for an option that is a flag (<<curl-adr-1625>>). Here `webdav-sync` is `--webdav-sync` and takes the local folder; `webdav-list` is `--webdav-list` and takes no value, so its pair has `null`.
+
+`CurlResponse` carries the status and the body. With these options the body is not the server's answer but what the feature writes: for a sync, one line per file, `downloaded` and the local path, separated by a tab; for a listing, one line per entry. The test reads it as a stream. It counts the sync lines and compares the folders themselves.
+
+The test class starts the stand-in server once and gives each test its own new folder under the temporary folder, which it removes afterwards.
+
+The first test syncs the server's root into that folder. It then lists every file under the server's own `share/` and under the mirror, and checks the two lists are equal and every file has the same bytes. A local copy that matches is the test's claim, so it checks the folders and not the lines the feature wrote.
+
+The test host changes the working directory before a test runs. The small `StartFolder` class remembers the folder the program was started from, so the test can find `share/` and `dav-server.py`.
+
+The listing is one level down only. The collection comes first, then each member: `collection` or `file`, the length in bytes (`-` for a collection, which has none), the last-modified date and the path, separated by tabs.
+
+A second sync into the same folder downloads nothing; every line of its body is `current`. The feature judges a local file against the server's by length and last-modified time (<<curl-adr-1164>>); the tests here changed only the length.
+
+A file whose length differs is downloaded again and replaced, so a local edit to it is lost.
+
+A local file the server does not list, such as `extra.txt` here, is left where it is: the sync goes one way and did not delete it. Use a different tool if the folder must match the server exactly.
+
+A server's listing can name a path outside the collection, such as `/escape/../outside.txt`. The feature refuses to follow it, so that a listing cannot make the program write outside the folder it was given. The body is one `refused` line, nothing is written outside the folder, and the request does not throw. No option tested loosens this refusal.
+
+A feature that cannot do its job makes `CurlClient` throw `CurlException`, whose `Code` is the exit code `curl` would have given. A `PROPFIND` answered with anything but `207`, here `403`, throws with code `22`, and the message gives the status. A `207` whose body is not a multistatus document throws with code `8`. `webdav-list` and `webdav-sync` together throw with code `2`, `FailedInit`, before anything is sent.
+
+The stand-in server is `dav-server.py`, written with Python's standard library alone. The recipe makes it beside the program, and the program starts it on a free port and stops it when the tests are done.
+
+It serves the files under `share/` and answers `403` under `/locked/`, a body that is not XML under `/garbled/`, and the escaping path under `/escape/`. It gives every entry the same last-modified time, so the listing reads the same on every run.
+
+Nothing here claims how a real WebDAV server behaves, only what `Curl.Api` sends and what it does with the answers.
+
+`Surl.Api` has no WebDAV server, so it cannot be the server here. One test starts `SurlServer`, configured by `SurlServerOptions` with a file and anonymous access, and lists it: `Surl.Api` answers `PROPFIND` with `501 Not Implemented`, and the request throws with code `22`. For a folder listing from `surl` itself, see <<http-list-a-directory>>.
+
+Use this recipe to keep a local copy of a WebDAV folder from C# and test it. To do the same from the shell, see <<webdav-tools-list-and-sync-a-collection>>. To send files to a server, see <<http-accept-uploads>>. <<curl-readme>> describes `Curl.Api`, <<surl-readme>> describes `Surl.Api`, and <<mstest-documentation>> the attributes the test class uses.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<webdav-tools-list-and-sync-a-collection>> for the same folder listed and synced from the shell.
+* <<webdav-tools-list-and-sync-a-collection-from-an-agent>> for the same folder listed and synced by an agent.
+* <<http-list-a-directory>> for the folder listing `surl` does give.
+* <<rfc4918>>, <<curl-adr-1164>>, <<curl-adr-1625>>, <<curl-readme>>, <<surl-readme>>, <<mstest-documentation>>.

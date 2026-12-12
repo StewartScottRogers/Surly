@@ -1,0 +1,99 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+# The root, the signing certificate inside the bundle and the signature were made for this recipe by a test
+# certificate authority standing in for Fulcio; the bundle's transparency log entry carries only the time it was logged.
+schema: 2
+key: sigstore-verify-a-signed-download-in-csharp
+title: Verifying a Download Signed with Sigstore in C#
+protocols: [sigstore]
+tier: advanced
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, SurlServerFiles, CurlClient, CurlRequest, CurlResponse, CurlException]
+exit-codes: [0, 1]
+references: [sigstore-bundle, curl-adr-1101, surl-readme, curl-readme]
+
+fixtures:
+  fulcio-root.pem: |
+    -----BEGIN CERTIFICATE-----
+    MIIBwTCCAWegAwIBAgIUfQzD8zWff8N+BlJ9EKgqd4cvPFAwCgYIKoZIzj0EAwIw
+    PTEUMBIGA1UECgwLZXhhbXBsZS5vcmcxJTAjBgNVBAMMHEV4YW1wbGUgUmVsZWFz
+    ZSBTaWduaW5nIFJvb3QwHhcNMjYwMTAxMDAwMDAwWhcNMzYwMTAxMDAwMDAwWjA9
+    MRQwEgYDVQQKDAtleGFtcGxlLm9yZzElMCMGA1UEAwwcRXhhbXBsZSBSZWxlYXNl
+    IFNpZ25pbmcgUm9vdDBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABEiTZ3skiZ3Z
+    QuBQXBPIqQtuB5PP50McitWFmPncRWQ1e1A9oICaeaDYGUNVFtwcsvR61B862862
+    BRsJH519FeWjRTBDMBIGA1UdEwEB/wQIMAYBAf8CAQEwDgYDVR0PAQH/BAQDAgEG
+    MB0GA1UdDgQWBBSdXScTRC5rjOV9patwLsjsG28YcTAKBggqhkjOPQQDAgNIADBF
+    AiEA5do5QP3/ohKLLkYeLxhSgvQ/hCGzAvuR0iWWwUiZ7eoCIH5JNWJS03Pzt534
+    3dwO5lpsBtzorelVY/WPm2rD8zF7
+    -----END CERTIFICATE-----
+  tool-2.4.1.bin.sigstore.json: |
+    {
+      "mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json",
+      "verificationMaterial": {
+        "certificate": {
+          "rawBytes": "MIIB2DCCAX6gAwIBAgIUMu5mAuTGbSThOOiSgMjSu+xEkDswCgYIKoZIzj0EAwIwPTEUMBIGA1UECgwLZXhhbXBsZS5vcmcxJTAjBgNVBAMMHEV4YW1wbGUgUmVsZWFzZSBTaWduaW5nIFJvb3QwHhcNMjYxMTAyMTAwMDAwWhcNMjYxMTAyMTAxMDAwWjAAMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEiJkZpMoSbwpATgFzcdQsqrdSpAFrTJuqN0poCoh11X6p7LRm5/nz77Kuvfzy2fMC5EO6i71Bvmh4MbokQR4Kw6OBmDCBlTAOBgNVHQ8BAf8EBAMCB4AwEwYDVR0lBAwwCgYIKwYBBQUHAwMwIQYDVR0RAQH/BBcwFYETcmVsZWFzZUBleGFtcGxlLm9yZzAqBgorBgEEAYO/MAEIBBwMGmh0dHBzOi8vaXNzdWVyLmV4YW1wbGUub3JnMB8GA1UdIwQYMBaAFJ1dJxNELmuM5X2lq3AuyOwbbxhxMAoGCCqGSM49BAMCA0gAMEUCIQDv/aQDvQMWcJ4tN7f0uDrNwN/s7oTnCF1WTk6JHrV+HQIgZ24Z9rdgyOZUDPVP9uJxpuR2hg/tZudybI3I0AeQzIQ="
+        },
+        "tlogEntries": [
+          {
+            "integratedTime": "1793613900"
+          }
+        ]
+      },
+      "messageSignature": {
+        "messageDigest": {
+          "algorithm": "SHA2_256",
+          "digest": "qz99LHMW7wVkVfzGKPyzZw7ODZY2oL+J5yCJqK42Kgg="
+        },
+        "signature": "MEUCIQDv/bd75SDesVw/VbxwA9wey06L2R7PyHdrWMJpLIGMfQIgYbbbYMP2meDloGpg5+mJ8Hjj0np/HOWF+Lnmw8ZvFEE="
+      }
+    }
+
+cases:
+  - id: solution
+    role: solution
+    claim: The release whose digest, signature, certificate chain, identity and issuer all match the bundle is read through Curl.Api, although the signing certificate expired ten minutes after it was issued in November 2026.
+    program: program.cs
+    args: [--no-ansi, --filter, Name=The_release_signed_by_the_expected_identity_is_downloaded]
+    expect:
+      exit: 0
+      stdout-matches: '(?s)Test run summary: Passed!.*total: 1\s+failed: 0\s+succeeded: 1'
+
+  - id: another-identity-refused
+    claim: A request that expects another signer fails with a CurlException whose code is 60 and whose message names the identity it looked for.
+    program: program.cs
+    args: [--no-ansi, --filter, Name=A_file_signed_by_another_identity_is_refused]
+    expect:
+      exit: 0
+      stdout-matches: '(?s)Test run summary: Passed!.*total: 1\s+failed: 0\s+succeeded: 1'
+
+  - id: another-issuer-refused
+    claim: A request that expects another issuer fails with a CurlException whose code is 60 and whose message names the issuer it looked for.
+    program: program.cs
+    args: [--no-ansi, --filter, Name=A_file_from_another_issuer_is_refused]
+    expect:
+      exit: 0
+      stdout-matches: '(?s)Test run summary: Passed!.*total: 1\s+failed: 0\s+succeeded: 1'
+
+  - id: changed-file-refused
+    claim: After Files.PutAsync changes the served file, the request fails with a CurlException whose code is 60, because the download's SHA-256 is not the bundle's message digest.
+    program: program.cs
+    args: [--no-ansi, --filter, Name=A_changed_file_is_refused_because_its_digest_is_not_the_bundles]
+    expect:
+      exit: 0
+      stdout-matches: '(?s)Test run summary: Passed!.*total: 1\s+failed: 0\s+succeeded: 1'
+
+  - id: bundle-needs-identity-and-root
+    claim: A request with sigstore-bundle and without sigstore-identity and sigstore-root fails with a CurlException whose code is 2, the usage error curl gives, before it returns a response.
+    program: program.cs
+    args: [--no-ansi, --filter, Name=A_bundle_without_an_identity_and_a_root_is_refused_before_anything_is_sent]
+    expect:
+      exit: 0
+      stdout-matches: '(?s)Test run summary: Passed!.*total: 1\s+failed: 0\s+succeeded: 1'
+
+  - id: not-a-bundle
+    claim: A sigstore-bundle file that is not a Sigstore bundle fails with a CurlException whose code is 26 and whose message says it is not a readable Sigstore bundle.
+    program: program.cs
+    args: [--no-ansi, --filter, Name=A_file_that_is_not_a_bundle_is_refused_as_unreadable]
+    expect:
+      exit: 0
+      stdout-matches: '(?s)Test run summary: Passed!.*total: 1\s+failed: 0\s+succeeded: 1'

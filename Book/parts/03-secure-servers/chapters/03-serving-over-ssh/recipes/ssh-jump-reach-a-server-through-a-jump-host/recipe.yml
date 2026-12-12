@@ -15,26 +15,19 @@ fixtures:
   trust.sh: |
     #!/bin/sh
     # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
-    # Writes <home>/.ssh/known_hosts with one line: the jump host's address in OpenSSH's
-    # [host]:port form, then the key type and public key from host_key.pub.
-    # Usage: sh trust.sh <home> <port>
-    mkdir -p "$1/.ssh"
-    printf '[127.0.0.1]:%s %s\n' "$2" "$(cut -d ' ' -f 1,2 host_key.pub)" > "$1/.ssh/known_hosts"
-  as-home.sh: |
-    #!/bin/sh
-    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
-    # Runs curl with HOME set to the folder <home>, so curl reads the jump host's key from
-    # <home>/.ssh/known_hosts and never from your own. Exits with curl's exit code.
-    # Usage: sh as-home.sh <home> [<curl argument>...]
-    mkdir -p "$1"
-    home=$(cd "$1" && (pwd -W 2>/dev/null || pwd))
-    shift
-    HOME=$home exec curl "$@"
+    # Writes the known-hosts file <file> with one line: the jump host's address in OpenSSH's
+    # [host]:port form, then the key type and public key from <key>.pub.
+    # Usage: sh trust.sh <file> <port> <key>
+    printf '[127.0.0.1]:%s %s\n' "$2" "$(cut -d ' ' -f 1,2 "$3.pub")" > "$1"
 
-# The jump host's key, and a known-hosts file that trusts it in the folder jumper.
+# The jump host's key, a second key it does not have, and two known-hosts files: one that
+# trusts the jump host's key, one that trusts the other key.
 setup:
   - ssh-keygen -t rsa -b 3072 -N "" -f host_key
-  - sh trust.sh jumper {{port}}
+  - ssh-keygen -t rsa -b 3072 -N "" -f other_key
+  - sh trust.sh known_hosts {{port}} host_key
+  - sh trust.sh wrong_known_hosts {{port}} other_key
+  - touch empty_known_hosts
 
 servers:
   bastion:
@@ -47,8 +40,8 @@ servers:
 cases:
   - id: solution
     role: solution
-    claim: With the jump host's key in HOME's known-hosts file and the right password, curl gets past the key check and the login, then asks the jump host for a direct-tcpip channel to the inside server, which surl refuses, so curl exits 7 naming the host and port it was refused.
-    run: sh as-home.sh jumper -s -S --ssh-jump alice:s3cret@127.0.0.1:{{port}} http://127.0.0.1:{{port2}}/hello.txt
+    claim: With a known-hosts file that holds the jump host's key and the right password, curl gets past the key check and the login, then asks the jump host for a direct-tcpip channel to the inside server, which surl refuses, so curl exits 7 naming the host and port it was refused.
+    run: curl -s -S --knownhosts known_hosts --ssh-jump alice:s3cret@127.0.0.1:{{port}} http://127.0.0.1:{{port2}}/hello.txt
     expect:
       exit: 7
       stdout: ""
@@ -56,14 +49,14 @@ cases:
 
   - id: refusal-reason
     claim: The message says the jump host refused to connect, and names the host and port curl asked it to reach.
-    run: sh as-home.sh jumper -s -S --ssh-jump alice:s3cret@127.0.0.1:{{port}} http://127.0.0.1:{{port2}}/hello.txt
+    run: curl -s -S --knownhosts known_hosts --ssh-jump alice:s3cret@127.0.0.1:{{port}} http://127.0.0.1:{{port2}}/hello.txt
     expect:
       exit: 7
       stderr-contains: "the jump host refused to connect to 127.0.0.1 port "
 
   - id: reason-code
     claim: The message ends with RFC 4254's reason code 1, administratively prohibited, the code surl gives every direct-tcpip channel.
-    run: sh as-home.sh jumper -s -S --ssh-jump alice:s3cret@127.0.0.1:{{port}} http://127.0.0.1:{{port2}}/hello.txt
+    run: curl -s -S --knownhosts known_hosts --ssh-jump alice:s3cret@127.0.0.1:{{port}} http://127.0.0.1:{{port2}}/hello.txt
     expect:
       exit: 7
       stderr-contains: "(RFC 4254 reason code 1)"
@@ -77,36 +70,45 @@ cases:
 
   - id: sftp-refused-too
     claim: An sftp:// address behind the jump host is refused the same way, because SFTP needs the same direct-tcpip channel to carry its own session.
-    run: sh as-home.sh jumper -s -S -u alice:s3cret --ssh-jump alice:s3cret@127.0.0.1:{{port}} sftp://127.0.0.1:{{port}}/hello.txt
+    run: curl -s -S -u alice:s3cret --knownhosts known_hosts --ssh-jump alice:s3cret@127.0.0.1:{{port}} sftp://127.0.0.1:{{port}}/hello.txt
     expect:
       exit: 7
       stderr-contains: "(RFC 4254 reason code 1)"
 
-  - id: unknown-key
-    claim: With no known-hosts file in HOME, curl refuses the jump host's key before logging in, and exits 60.
-    run: sh as-home.sh stranger -s -S --ssh-jump alice:s3cret@127.0.0.1:{{port}} http://127.0.0.1:{{port2}}/hello.txt
+  - id: empty-known-hosts
+    claim: A known-hosts file with no line for the jump host does not trust it; curl refuses the key and exits 60.
+    run: curl -s -S --knownhosts empty_known_hosts --ssh-jump alice:s3cret@127.0.0.1:{{port}} http://127.0.0.1:{{port2}}/hello.txt
     expect:
       exit: 60
       stdout: ""
       stderr-contains: "SSL peer certificate or SSH remote key was not OK"
 
-  - id: insecure-does-not-help
-    claim: -k does not loosen the check on the jump host's key; the unknown key is still refused with exit 60.
-    run: sh as-home.sh stranger -k -s -S --ssh-jump alice:s3cret@127.0.0.1:{{port}} http://127.0.0.1:{{port2}}/hello.txt
+  - id: key-mismatch
+    claim: A known-hosts file that lists a different key for the jump host's address is a mismatch; curl refuses the key and exits 60, the same as for an unknown key.
+    run: curl -s -S --knownhosts wrong_known_hosts --ssh-jump alice:s3cret@127.0.0.1:{{port}} http://127.0.0.1:{{port2}}/hello.txt
     expect:
       exit: 60
-      stderr-contains: "SSL peer certificate or SSH remote key was not OK"
+      stdout: ""
+      stderr-contains: "SSH jump host alice@127.0.0.1:"
 
-  - id: knownhosts-does-not-reach-jump
-    claim: --knownhosts does not apply to the jump host; pointed at a file that trusts its key, with no known-hosts file in HOME, curl still refuses the key with exit 60.
-    run: sh as-home.sh stranger -s -S --knownhosts jumper/.ssh/known_hosts --ssh-jump alice:s3cret@127.0.0.1:{{port}} http://127.0.0.1:{{port2}}/hello.txt
+  - id: insecure-skips-the-check
+    claim: -k skips the check on the jump host's key; with the mismatched file, curl gets past the key to the same refusal to forward, exit 7.
+    run: curl -k -s -S --knownhosts wrong_known_hosts --ssh-jump alice:s3cret@127.0.0.1:{{port}} http://127.0.0.1:{{port2}}/hello.txt
+    expect:
+      exit: 7
+      stderr-contains: "(RFC 4254 reason code 1)"
+
+  - id: key-checked-before-login
+    claim: With a mismatched key and a wrong password together, curl exits 60, not 67, so the key is checked before the password is sent.
+    run: curl -s -S --knownhosts wrong_known_hosts --ssh-jump alice:wrong@127.0.0.1:{{port}} http://127.0.0.1:{{port2}}/hello.txt
     expect:
       exit: 60
+      stdout: ""
       stderr-contains: "SSH jump host alice@127.0.0.1:"
 
   - id: wrong-password
     claim: A wrong password for the jump host is refused at the login, after the key check, and curl exits 67.
-    run: sh as-home.sh jumper -s -S --ssh-jump alice:wrong@127.0.0.1:{{port}} http://127.0.0.1:{{port2}}/hello.txt
+    run: curl -s -S --knownhosts known_hosts --ssh-jump alice:wrong@127.0.0.1:{{port}} http://127.0.0.1:{{port2}}/hello.txt
     expect:
       exit: 67
       stdout: ""

@@ -37,17 +37,19 @@ A helper that cannot do what was asked answers `error` and a message. `curl` fai
 
 The helper calls `curl -sf` against the store, and `-f` turns the store{apos}s error status into a failing exit code the script tests, rather than a page it would pass on as the body. The helper decides the wording: `curl` only passes it on.
 
-The helper is handed the URL and nothing else. Two options it cannot hand over, `curl` refuses rather than drop quietly (<<curl-adr-1552>>). `-u` credentials are refused with exit 4 before the helper starts; a user name written in the URL, as in `vault://alice@127.0.0.1:{port}/`, is not refused and reaches the helper with the rest of the URL.
+The helper is handed the URL and nothing else. What it cannot hand over, `curl` refuses rather than drop quietly (<<curl-adr-1552>>). `-u` credentials are refused with exit 4 before the helper starts; a user name written in the URL, as in `vault://alice@127.0.0.1:8080/`, is not refused and reaches the helper with the rest of the URL.
 
 A proxy given with `-x` is refused with exit 97, because the helper would connect directly all the same. `--noproxy` with `*` says you mean that, and the transfer runs.
 
-Other options are not refused: a header given with `-H` is dropped quietly, and the transfer runs without it. `-s` and `-S` keep the progress meter quiet and still show the errors above.
+A header given with `-H` is refused too, with exit 4, before the helper starts: `curl` names the header and says the helper cannot be handed it. A header that only says what the client accepts, such as `Accept`, is let through, and the helper does not see it.
+
+`-s` and `-S` keep the progress meter quiet and still show the errors above.
 
 On Windows a `.cmd` or `.bat` helper runs through `cmd.exe`, which reads its own command line, and a URL holding `&`, `|`, `<`, `>`, `^`, `"` or `%` could run the rest as another command.
 
 `curl` refuses such a URL with exit 7 before the helper starts (<<curl-adr-1248>>). A query string such as `?year=2026&quarter=3` is enough, so a helper that must take such URLs on Windows has to be an `.exe`.
 
-This is the wrong recipe when the transfer needs more of `curl` than the URL: the helper is handed only the URL and the upload, so headers, credentials and a proxy cannot reach it. To change what a `surl` server answers from your own code instead, see <<surl-serve-your-own-protocol-in-process>>.
+This is the wrong recipe when the transfer needs more of `curl` than the URL: the helper is handed only the URL and the upload, so headers, credentials, cookies and a proxy cannot reach it. To change what a `surl` server answers from your own code instead, see <<surl-serve-your-own-protocol-in-process>>.
 
 include::.generated/claims.adoc[]
 

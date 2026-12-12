@@ -1,0 +1,80 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+# key MUST equal the folder name and never changes once published.
+#
+# What is not here: the move itself. Curl ADR-1150 moves a QUIC transfer only when a send or receive
+# fails with a local path loss (address not available, network down or unreachable, network reset, host
+# unreachable). On 127.0.0.1 that needs an interface or address taken away under a running transfer,
+# which needs administrator rights the book's test machines do not give a recipe, and Surl.Api has no
+# option that makes it happen. So the cases prove what the pins do around the move: the option is
+# accepted through CurlRequest.ExtensionOptions, a held path carries the download as before, TCP
+# ignores it, a server that has no HTTP/3 is not mistaken for a lost network, and a misspelt name is refused.
+schema: 2
+key: quic-migrate-keep-a-download-going-across-networks-in-csharp
+title: Keeping an HTTP/3 Download Going When the Network Changes in C#
+protocols: [quic-migrate]
+tier: advanced
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, SurlExchangeRecord, SurlExchangeChunk, CurlClient, CurlClientOptions, CurlRequest, CurlResponse, CurlHttpOptions, CurlTlsOptions, CurlTlsPeerOptions, CurlException]
+exit-codes: [0]
+references: [curl-adr-1150, curl-adr-1625, rfc9000, rfc9114, surl-readme]
+
+fixtures: {}
+
+# The certificate and its key are made here, never committed.
+setup:
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
+
+# No servers: block. The program hosts its own server through Surl.Api.
+
+cases:
+  - id: solution
+    role: solution
+    claim: With the quic-migrate extension option and HttpVersion.Http3Only, hello.txt comes back whole over HTTP/3, and the server recorded the request as QUIC.
+    program: migrate-a-download.cs
+    args: []
+    expect:
+      exit: 0
+      stdout: "HTTP/3.0 200, 16 bytes: hello from surl\nthe server saw QUIC\n"
+
+  - id: off-the-same
+    claim: Without the option, the default, the same download gives the same answer; on a path that holds, the option changes nothing a reader can see.
+    program: migrate-a-download.cs
+    args: ["off"]
+    expect:
+      exit: 0
+      stdout: "HTTP/3.0 200, 16 bytes: hello from surl\nthe server saw QUIC\n"
+
+  - id: tcp-ignores-it
+    claim: With no version option the request goes over TCP, HTTP/2 here, and quic-migrate has nothing to move.
+    program: migrate-a-download.cs
+    args: [tcp]
+    expect:
+      exit: 0
+      stdout: "HTTP/2.0 200, 16 bytes: hello from surl\nthe server saw TCP\n"
+
+  - id: server-failure-not-moved
+    platforms: [windows]
+    claim: On Windows, against a Surl.Api server with no HTTP/3 listener, quic-migrate with Http3Only still fails receiving, as CurlException 56 RecvError; the server's silence is not a lost network path.
+    program: migrate-a-download.cs
+    args: [refused]
+    expect:
+      exit: 0
+      stdout: "CurlException 56 RecvError\n"
+
+  - id: server-failure-on-linux-and-macos
+    platforms: [linux, macos]
+    claim: On Linux and macOS the same request fails to connect instead, as CurlException 7 CouldntConnect, as it does without the option.
+    program: migrate-a-download.cs
+    args: [refused]
+    expect:
+      exit: 0
+      stdout: "CurlException 7 CouldntConnect\n"
+
+  - id: misspelt-name-refused
+    claim: An extension option Curl.Api does not know, quic-migrat, is refused before anything is sent, as CurlException 2 FailedInit.
+    program: migrate-a-download.cs
+    args: [misspelt]
+    expect:
+      exit: 0
+      stdout: "CurlException 2 FailedInit\n"

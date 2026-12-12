@@ -1,0 +1,81 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+# key MUST equal the folder name and never changes once published.
+# user-from-keychain reads the running platform's store (ADR-1144): Windows Credential Manager, the
+# macOS keychain or libsecret. Only Windows runs locally, and a CI runner's keychain or Secret
+# Service cannot be counted on, so every case that reads a store is Windows-only. The program saves
+# its credential with cmdkey, under a name made from the server's port, and deletes it afterwards.
+# Curl.Api switches the option on through CurlRequest.ExtensionOptions (BL-6724).
+schema: 2
+key: os-credential-store-log-in-with-a-saved-password-in-csharp
+title: Logging In with a Password from the System Credential Store in C#
+protocols: [os-credential-store]
+tier: secure-servers
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, SurlAccount, CurlClient, CurlRequest, CurlResponse, CurlAuthenticationOptions, CurlException]
+exit-codes: [0]
+references: [curl-adr-1144, ms-cmdkey, rfc7616, surl-readme, curl-readme]
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    platforms: [windows]
+    claim: With alice and her password saved in Windows Credential Manager, a Digest request with the extension option user-from-keychain, given only the credential's name, logs in and fetches hello.txt.
+    program: program.cs
+    args: [login]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "200 OK\nhello from surl\n"
+
+  - id: no-login
+    platforms: [windows]
+    claim: The server needs a login; a request with no credential is answered 401 Unauthorized.
+    program: program.cs
+    args: [no-login]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "401 Unauthorized\n"
+
+  - id: saved-password-is-sent
+    platforms: [windows]
+    claim: The password sent is the saved one; a credential saved with the wrong password is answered 401 Unauthorized, and no exception is thrown.
+    program: program.cs
+    args: [wrong]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "401 Unauthorized\n"
+
+  - id: replaces-the-request-login
+    platforms: [windows]
+    claim: The saved credential replaces the user name and password the request's CurlAuthenticationOptions carries; with bob and a wrong password there, alice still logs in.
+    program: program.cs
+    args: [overrides]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "200 OK\nhello from surl\n"
+
+  - id: no-such-credential
+    platforms: [windows]
+    claim: A name with no credential saved under it throws a CurlException with code LoginDenied and a message naming the name and the store.
+    program: program.cs
+    args: [unsaved]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout-matches: "^LoginDenied: No credential named surly-\\d+-unsaved in the Windows Credential Manager\\r?\\n$"
+
+  - id: basic-in-clear-refused
+    platforms: [windows]
+    claim: Without Digest, the saved password is sent with Basic, in clear over plain HTTP, and Surl.Api refuses it with 403 Forbidden.
+    program: program.cs
+    args: [basic]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "403 Forbidden\n"

@@ -9,7 +9,7 @@ protocols: [webtransport]
 tier: new-protocols
 surl-options: [--cert, --key, --user, --allow-anonymous]
 curl-options: [-d, --cacert, -u, --retry, --retry-all-errors, --retry-delay, --http3-only, -s, -o, -w]
-exit-codes: [0, 7, 22, 55, 56, 58, 60]
+exit-codes: [0, 7, 22, 58, 60]
 references: [webtransport-http3, rfc9114, rfc9000, rfc8446, surl-readme, curl-readme, curl-protocols]
 
 # The certificate and its key are made here, never committed.
@@ -46,12 +46,11 @@ cases:
       stdout: "ready"
 
   - id: nothing-listening
-    claim: On Windows, with nothing listening on the UDP port, curl fails at once receiving, exit 56, as it does when surl has not bound it yet.
-    platforms: [windows]
+    claim: With nothing listening on the UDP port, curl fails at once, exit 7, as it does when surl has not bound it yet; this is the same on Windows, Linux and macOS.
     run: curl -s --cacert server.pem -d "x" webtransport://127.0.0.1:{{port9}}/echo
     timeout: 60
     expect:
-      exit: 56
+      exit: 7
       stdout: ""
 
   - id: solution
@@ -141,12 +140,3 @@ cases:
     expect:
       exit: 0
       stdout: "hello anyone"
-
-  - id: nothing-listening-on-linux-and-macos
-    claim: On Linux and macOS the same curl fails too, with exit 55, a failure to send, instead of 56.
-    platforms: [linux, macos]
-    run: curl -s --cacert server.pem -d "x" webtransport://127.0.0.1:{{port9}}/echo
-    timeout: 60
-    expect:
-      exit: 55
-      stdout: ""

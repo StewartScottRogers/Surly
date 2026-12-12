@@ -1,0 +1,53 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[har-record-transfers-to-a-har-file-in-csharp]]
+=== Recording Transfers to a HAR File in C#
+
+==== Problem
+
+Your C# test makes its requests through `Curl.Api`, and when it fails you want a Hypertext Transfer Protocol (HTTP) Archive file, HAR for short, of them to keep with the continuous integration (CI) run.
+
+==== Solution
+
+Give each `CurlRequest` the extension option `har` with a file name, and attach the file when the check fails:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`CurlRequest.ExtensionOptions` is a list of option names and values, named as `curl --extended-help` names them; `new("har", "check-missing.har")` is `curl --har check-missing.har` for that request. `CurlClient.Create` wires in the extensions, so no setting on the client is needed.
+
+A HAR file is JavaScript Object Notation (JSON) in the shape browsers use when they save a network panel (<<har-spec>>). A person who was not at the test run can open one in a HAR viewer and look at what was sent and got back.
+
+`SurlServer.StartAsync` hosts the server in the program, on a free port because `SurlServerOptions.ListenUrls` names port `0`, with one file, `hello.txt` (<<surl-readme>>). The server is only something to answer; the recipe proves what `curl` writes, not what a real service does.
+
+`CurlClient.SendAsync` returns a `CurlResponse`, whose `StatusCode` is what the check compares and whose `Body` the program reads to the end, so the transfer completes and the file is closed.
+
+The program's check expects 200 for `missing.txt`, gets `404`, and reports a failed check, as a test framework would. The HAR file was written before the check ran, because `har` belongs to the request, not to the test's verdict: write one for every request and keep it when the check fails. A test run that passes can throw the files away.
+
+The program reads the file back with `System.Text.Json`, to show what is in it: `log.version` is `1.2`, `log.creator.name` is `curl`, and `log.entries` holds one entry for the request, with the method, the Uniform Resource Locator (URL), the response status and its body as text (<<rfc9110>>). Here the body is surl{apos}s `404 Not Found`.
+
+The entry also records `timings`; the console recipe <<har-record-transfers-to-a-har-file>> shows them, and what the `wait` of a slow server looks like.
+
+A passing check writes the file too, so the test can decide afterward whether to keep it.
+
+Name each request's file for the check that made it, as the program's `several` scenario does: two requests, two files, one entry in each. Two requests naming the same file are not tested here, so give each its own.
+
+A request that cannot connect throws `CurlException` with `Code` `CouldntConnect`, and the file is still written, with one entry of status `0` and no body. A failed request is recorded with what it tried, which is when a test most wants the file.
+
+A file whose folder is not there is a different fault. `SendAsync` throws `CurlException` with `Code` `WriteError` and the message names the file, and nothing is written. Make the folder before the first request.
+
+`har` records `curl`{apos}s side of HTTP. For the bytes as they reached the server, `SurlServerOptions.RecordExchanges` keeps them, as <<zsync-fetch-only-the-changed-blocks-in-csharp>> uses it.
+
+This recipe is the wrong choice when the request is made by `HttpClient` and not by `CurlClient`: the HAR is `curl`{apos}s own record of its transfers. On the console, use <<har-record-transfers-to-a-har-file>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<har-record-transfers-to-a-har-file>> for the same file written from the console.
+* <<har-record-transfers-to-a-har-file-from-an-agent>> for the same file written from an agent.
+* <<zsync-fetch-only-the-changed-blocks-in-csharp>> for the server's record of what crossed the network.
+* <<har-spec>>, <<rfc9110>>, <<surl-readme>>, <<curl-readme>>, <<libcurl-api>>, <<curl-manual>>.

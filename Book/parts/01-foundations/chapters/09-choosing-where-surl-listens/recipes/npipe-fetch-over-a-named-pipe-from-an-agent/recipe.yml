@@ -1,0 +1,91 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp or curl-mcp, the two programs as an
+# AI agent drives them (ADR-0008). Each case runs through-a-pipe.cs, a C# program on the official MCP
+# SDK that starts both hosts from PATH; its first argument picks the scenario.
+# surl-mcp 0.1.18 listens on TCP (or a Unix socket) only, never on a Windows named pipe, so the program
+# makes the pipe itself with a relay that carries each connection to the TCP port of a surl-mcp server:
+# it stands in for the Windows service. Every case is Windows-only: named pipes are a Windows facility,
+# and what npipe does elsewhere is not proved here.
+schema: 2
+key: npipe-fetch-over-a-named-pipe-from-an-agent
+title: Fetching over a Windows Named Pipe from an Agent
+protocols: [npipe]
+tier: foundations
+surface: mcp
+mcp-tools: [start_server, curl, transfer]
+exit-codes: [0, 1]
+references: [curl-adr-1021, ms-named-pipes, surl-readme, curl-manual]
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    platforms: [windows]
+    claim: With the pipe listed in CURL_MCP_SOCKETS, curl-mcp's curl tool with --npipe fetches through the named pipe, which carries the request to a surl-mcp server and the answer back, 200.
+    program: through-a-pipe.cs
+    args: [fetch]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "hello over a pipe\n200\n"
+
+  - id: unlisted-pipe
+    platforms: [windows]
+    claim: With CURL_MCP_SOCKETS not set, the curl tool refuses --npipe as PathRefused before curl runs.
+    program: through-a-pipe.cs
+    args: [unlisted]
+    timeout: 300
+    expect:
+      exit: 1
+      stdout-matches: '^failure: PathRefused\nRefused --npipe: .* CURL_MCP_SOCKETS does not list;'
+
+  - id: other-pipe
+    platforms: [windows]
+    claim: A pipe not in CURL_MCP_SOCKETS is refused even when another pipe is listed.
+    program: through-a-pipe.cs
+    args: [other-pipe]
+    timeout: 300
+    expect:
+      exit: 1
+      stdout-matches: '^failure: PathRefused\nRefused --npipe: .* CURL_MCP_SOCKETS does not list;'
+
+  - id: wildcard
+    platforms: [windows]
+    claim: An entry ending in * lists every pipe whose name starts with the rest.
+    program: through-a-pipe.cs
+    args: [wildcard]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "hello over a pipe\n200\n"
+
+  - id: transfer-has-no-pipe
+    platforms: [windows]
+    claim: The transfer tool has no pipe field; with no relay running it fetches the server's own TCP URL, 200, and no pipe is involved.
+    program: through-a-pipe.cs
+    args: [transfer]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "status: 200\n"
+
+  - id: no-such-pipe
+    platforms: [windows]
+    claim: A pipe that nothing has made, though listed in CURL_MCP_SOCKETS, is a failed connection, curl's exit 7, CouldntConnect, with a message naming the pipe.
+    program: through-a-pipe.cs
+    args: [nothing-listening]
+    timeout: 300
+    expect:
+      exit: 1
+      stdout-matches: '^failure: CurlExit\ncurl: \(7\) Failed to connect to the named pipe \\\\\.\\pipe\\surly-\d+: .*\ncurl exit code 7 \(CouldntConnect\)\n$'
+
+  - id: not-a-pipe-path
+    platforms: [windows]
+    claim: A bare name without the \\.\pipe\ prefix is not a listed pipe, so the curl tool refuses it as PathRefused, naming CURL_MCP_SOCKETS.
+    program: through-a-pipe.cs
+    args: [bare-name]
+    timeout: 300
+    expect:
+      exit: 1
+      stdout-matches: '^failure: PathRefused\nRefused --npipe: .* CURL_MCP_SOCKETS does not list;'

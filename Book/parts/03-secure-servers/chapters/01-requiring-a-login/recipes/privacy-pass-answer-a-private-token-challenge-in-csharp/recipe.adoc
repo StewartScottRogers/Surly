@@ -1,0 +1,61 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[privacy-pass-answer-a-private-token-challenge-in-csharp]]
+=== Answering a Privacy Pass Challenge in C#
+
+==== Problem
+
+Your site answers `401 Unauthorized` with a `PrivateToken` challenge, and your C# test needs `Curl.Api` to answer it with a token from an issuer and get the resource.
+
+==== Solution
+
+Give the request the issuer's request Uniform Resource Locator (URL) as the `privacy-pass` extension option; `CurlClient` gets the token and sends the request again with it:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+Privacy Pass lets a site ask "is this a client someone vouched for?" without learning who the client is. The site, the origin, sends a challenge; an issuer signs a token for it; the origin checks the signature and lets the request through (<<rfc9576>>).
+
+The challenge comes as `401 Unauthorized` with `WWW-Authenticate: PrivateToken`. It carries `challenge`, which names the token type, the issuer and a random context of the origin's, and `token-key`, the issuer's public key (<<rfc9577>>).
+
+`CurlRequest.ExtensionOptions` is a list of name and value pairs, named as `curl --extended-help` names them. `new("privacy-pass", issuerUrl)` is `curl --privacy-pass issuerUrl`. 
+
+When the first answer is a 401 with such a challenge, `CurlClient` drops it, gets a token from the issuer and sends the request once more with `Authorization: PrivateToken token="..."`, inside the same `SendAsync` (<<curl-adr-1110>>). The `CurlResponse` is the second answer: `200` and the file. The 401 is not shown to the program, only to the stand-in's log.
+
+The token is of type 2, Blind Rivest-Shamir-Adleman (RSA): a signature by the issuer's 2048-bit RSA key (<<rfc9578>>). `CurlClient` hides the bytes it wants signed behind a random factor before it sends them, and takes the factor out of the answer afterwards (<<rfc9474>>). So the issuer signs without seeing what it signed: the stand-in's issuer keeps everything it was sent and sent back, and none of it is the token.
+
+Before it uses the token, `CurlClient` checks the signature with the challenge's key, the Probabilistic Signature Scheme (PSS) with the Secure Hash Algorithm SHA-384 (<<rfc9578>>). A response that does not verify is not used.
+
+Give the option the issuer's origin instead, `http://127.0.0.1:PORT/`, and `CurlClient` reads the request URL from the issuer's directory, `/.well-known/private-token-issuer-directory`, first (<<curl-adr-1119>>).
+
+Each `SendAsync` is challenged and answered on its own, with a token of its own from the issuer; nothing is kept from one request to the next.
+
+An answer that is not a 401 with a `PrivateToken` challenge comes back as it came, and the issuer is not asked. That case prints only the body: with the option set, the status of such an answer is sometimes `0` and its headers empty, which no case here claims is right.
+
+Without the option the challenge goes unanswered. `SendAsync` does not throw, because a Hypertext Transfer Protocol (HTTP) status is an answer: the `CurlResponse` is the `401`, with the `PrivateToken` challenge among its headers.
+
+A token that cannot be had throws a `CurlException`, and `Code` says how. An issuer that answers the token request with `403 Forbidden` gives no token: `LoginDenied`. A token response that does not verify with the challenge's key: `WeirdServerReply`. An issuer nobody listens for: `CouldntConnect`. A value that is not an absolute URL, or an option with no value, is refused before anything is sent: `FailedInit`. The messages are the ones the command line prints after `curl: `.
+
+`surl` has no Privacy Pass origin or issuer: no `privacy-pass` subject in its help (<<surl-readme>>). So the origin and the issuer are `privacy-pass-stand-in.py`, the console recipe's stand-in in Python's standard library alone, on two ports.
+
+It makes a fresh RSA key each time it starts, which takes a second or two. `surl` is not used.
+
+The origin challenges every request without a good token: one that answers a challenge it sent and has not taken before, names the issuer's key, and whose signature holds. Files under `/open/` are served without a challenge. 
+
+The issuer's `/refusing` and `/forging` addresses answer 403 and random bytes, for the failures above. The origin's `/gate/log` and `/gate/token` and the issuer's `/issuer/log` show what each decided and what the last token held.
+
+Nothing here claims how a real origin or issuer behaves, only what `Curl.Api` does with the challenge. A real one is reached over the Hypertext Transfer Protocol Secure (HTTPS), and decides whom to vouch for (<<rfc9576>>).
+
+Use this recipe when your test must get past a Privacy Pass challenge from C#. When the site wants an access token instead, see <<oauth2-get-a-token-and-call-an-api-in-csharp>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<privacy-pass-answer-a-private-token-challenge>> for the same request on the console.
+* <<privacy-pass-answer-a-private-token-challenge-from-an-agent>> for the same request made from an agent.
+* <<oauth2-get-a-token-and-call-an-api-in-csharp>> for a site that wants an access token instead.
+* <<rfc9576>>, <<rfc9577>>, <<rfc9578>>, <<rfc9474>>, <<curl-adr-1110>>, <<curl-adr-1119>>, <<surl-readme>>.

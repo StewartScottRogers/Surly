@@ -30,7 +30,7 @@ Neither alone can tie the request to you, as long as the two are run by differen
 
 The relay passes the bytes on. The gateway opens them, makes the request to the target, and seals the answer as `message/ohttp-res`, which only this `curl` can open. `curl` writes the response inside it as if it had made the request itself.
 
-`--ohttp-relay` takes the relay's URL and turns the feature on. `--ohttp-keys` names where the gateway's key configuration comes from: a value starting `http://` or `https://` is fetched as `application/ohttp-keys`, anything else is read as a file.
+`--ohttp-relay` takes the relay's address as a URL (Uniform Resource Locator) and turns the feature on. `--ohttp-keys` names where the gateway's key configuration comes from: a value starting `http://` or `https://` is fetched as `application/ohttp-keys`, anything else is read as a file.
 
 The target here is `surl.test`, a name only this gateway knows (its `--host`). The Solution working is the proof the request went the long way round. Without `--ohttp-relay` the same URL fails at once with exit `6`, `Could not resolve host`.
 
@@ -40,7 +40,7 @@ The gateway's line names the request, `GET http://surl.test/hello.txt`, with `X-
 
 On one machine both addresses are `127.0.0.1`, so the log shows the split in the headers, not in the addresses. On a real network the gateway would see the relay's address and never yours.
 
-`--ohttp-keys` can be a file. Fetch the configuration once and keep it, and the transfer itself contacts only the relay.
+`--ohttp-keys` can be a file. Fetch the configuration once and keep it, and the transfer reads the keys from that file.
 
 Without `--ohttp-keys`, `curl` fetches the keys from the target's own `/.well-known/ohttp-gateway`, where <<rfc9540>> puts a target that is its own gateway. That fetch goes straight to the target, outside the relay. Here it means looking up `surl.test`, so it fails with exit `6` before the relay is asked.
 
@@ -53,6 +53,14 @@ The relay's own answer counts too. A relay that answers anything but `200` is ex
 The keys are checked before the relay is asked. A key URL that answers with any type but `application/ohttp-keys` is exit `8`; here `surl`{apos}s text file is `text/plain`. Pointed at a relay nobody answers at, a bad keys file is still exit `8`, not `7`.
 
 A file whose bytes are not a key configuration list is exit `8` too (<<curl-adr-1113>>), and one that cannot be read is exit `26`. A relay that is not a URL is exit `3`.
+
+A request body goes inside the seal too. `-d` gives the request's body and `-X` its method, as without a relay: `curl -X PUT -d "name=ada"` carries `name=ada` to `surl`, which stores it, and a second transfer through the same pair reads it back.
+
+The gateway's line shows only the request's own `Content-Type` header; the body is never in the relay's post as anything but sealed bytes.
+
+`surl` takes uploads with `--allow-uploads` and by `PUT` alone, so a `POST` is answered `405`.
+
+Here it also runs with `--allow-anonymous`, because `--ohttp-relay` sends `-u` credentials only as Basic, and `surl` asks for Digest.
 
 Some requests cannot be sent this way. A `HEAD` request (`-I`) and an upload (`-T`) are refused as a bad command line, exit `2`, because their options would reach the relay's post as well as the sealed request, and the relay would see them (<<curl-adr-1157>>).
 

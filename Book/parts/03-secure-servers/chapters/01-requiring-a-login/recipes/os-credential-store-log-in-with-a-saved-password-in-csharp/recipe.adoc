@@ -1,0 +1,53 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[os-credential-store-log-in-with-a-saved-password-in-csharp]]
+=== Logging In with a Password from the System Credential Store in C#
+
+==== Problem
+
+Your C# tool must log in to a server with a user name and password, and neither may be in your code, your settings or your command lines. You want `Curl.Api` to take them from the system's credential store: Windows Credential Manager, the macOS keychain or libsecret on Linux.
+
+==== Solution
+
+Save the user name and password in the credential store once, under a name. Then send a Digest request that carries only the name, as the extension option `user-from-keychain`, to a `SurlServer` that wants a login:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`SurlServerOptions.Accounts` holds a `SurlAccount`, a name and a password, the same account `--user alice:s3cret` adds on the console; once one exists, every request needs a login. A request with none is answered `401 Unauthorized`. The password in the program is the test's throwaway, saved in the store only so that the client can read it from there.
+
+`CurlClient.Create()` makes the client and `CurlRequest` is a method and a Uniform Resource Locator (URL).
+
+`CurlRequest.ExtensionOptions` is a list of pairs: an option named as `curl --extended-help` names it, and its value. `new("user-from-keychain", name)` is `--user-from-keychain` with the name, so the request carries the credential's name and nothing secret (<<curl-adr-1144>>). The user name and password are not in the program or its arguments; `Curl.Api` reads them from the store.
+
+The name is any text you choose. This program builds it from the server's port, so runs side by side do not share one.
+
+`cmdkey` saves the credential with `/generic:<name> /user:<user> /pass:<password>` and removes it with `/delete:<name>` in a `finally` block, which leaves the store as it was (<<ms-cmdkey>>).
+
+A real tool saves its credential once by hand and has no such code: `cmdkey /generic:<name> /user:<user> /pass`, with no value after `/pass`, asks for the password.
+
+`CurlAuthenticationOptions` with `HttpAuthentication = HttpAuthenticationMethods.Digest` logs in with Hypertext Transfer Protocol (HTTP) Digest (<<rfc7616>>), which sends a hash of the password, never the password. It carries no `UserName` or `Password` here.
+
+Without it the request uses Basic, which sends the password in clear, and `Surl.Api` refuses Basic over plain HTTP with `403 Forbidden`.
+
+The password sent is the saved one. A credential saved with the wrong password is not an exception: `SendAsync` returns a `CurlResponse` with `StatusCode` `401`, as for any answer received. The saved credential also replaces a `UserName` and `Password` set in `CurlAuthenticationOptions`, so bob with a wrong password there cannot override alice.
+
+A name with nothing saved under it throws a `CurlException`. Its `Code` is `LoginDenied` and its message names the name and the store.
+
+The store is the running system's own. On macOS it is the keychain, and on Linux libsecret, each read by the same option (<<curl-adr-1144>>). This recipe's cases save with `cmdkey` and run on Windows only; what the option does elsewhere is not proved here.
+
+This is the wrong recipe when the server takes a token: send it as a header from your own code, or fetch one first.
+
+It is also the wrong one on a machine with no credential store you can count on, such as a build runner; that is why these cases run on Windows only. `surl` and `Surl.Api` are described in <<surl-readme>> and `Curl.Api` in <<curl-readme>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<os-credential-store-log-in-with-a-saved-password>> for the same login on the console.
+* <<os-credential-store-log-in-with-a-saved-password-from-an-agent>> for the same login from an agent.
+* <<http-lock-out-one-account-in-csharp>> for refusing one account in process.
+* <<curl-adr-1144>>, <<ms-cmdkey>>, <<rfc7616>>, <<surl-readme>>, <<curl-readme>>.

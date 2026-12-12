@@ -1,0 +1,145 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+# key MUST equal the folder name and never changes once published.
+#
+# Surl.Api 0.1.18 sends no Content-Digest or Repr-Digest field with anything it serves and has no setting to add a response header (the Surl request, item 3,
+# Documentation/Bug-Reports/2026-12-11T1520-Surl-bug-report.md). So the API in this recipe is
+# DigestApi in program.cs, on System.Net.HttpListener, as the console twin's digest-server.py is.
+# A Surl.Api server serves the report in one case, to show a server that sends no digest field.
+# Only the outputs on Windows have been run.
+schema: 2
+key: content-digest-check-a-body-with-digest-fields-in-csharp
+title: Checking a Body with Content-Digest Fields in C#
+protocols: [content-digest]
+tier: advanced
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, CurlClient, CurlRequest, CurlResponse, CurlException]
+curl-options: [--content-digest]
+exit-codes: [0]
+references: [rfc9530, rfc9651, curl-adr-1094, curl-adr-1625, surl-readme]
+
+fixtures: {}
+
+# No servers: block. The program hosts its own API and, in one case, a Surl.Api server.
+
+cases:
+  - id: solution
+    role: solution
+    claim: With the content-digest option Curl.Api sends the order with SHA-256 Content-Digest and Repr-Digest fields the API finds correct, and a report whose Content-Digest does not match its body is refused with a CurlException; the program exits 0.
+    program: program.cs
+    args: []
+    expect:
+      exit: 0
+      stdout-matches: '\A200: Content-Digest: matches\r?\nRepr-Digest: matches\r?\nrefused while reading the body: 56 RecvError\r?\nContent-Digest sha-256 does not match the response body\r?\nbytes read before the refusal: 35\r?\n\Z'
+
+  - id: request-fields
+    claim: The request carries Want-Content-Digest and Want-Repr-Digest, asking for SHA-256 before SHA-512, and the same SHA-256 of the body, in base64 between colons, in Content-Digest and Repr-Digest.
+    program: program.cs
+    args: [request]
+    expect:
+      exit: 0
+      stdout: "200: Content-Digest: matches\nRepr-Digest: matches\nWant-Content-Digest: sha-256=10, sha-512=5\nWant-Repr-Digest: sha-256=10, sha-512=5\nContent-Digest: sha-256=:NX9y1FZocS/nW7BWDlnA1bl5exEK3mBQXIQ7/+0P/JY=:\nRepr-Digest: sha-256=:NX9y1FZocS/nW7BWDlnA1bl5exEK3mBQXIQ7/+0P/JY=:\n"
+
+  - id: without-the-option
+    claim: Without the option the request carries neither field.
+    program: program.cs
+    args: [plain]
+    expect:
+      exit: 0
+      stdout: "200: Content-Digest: not sent\nRepr-Digest: not sent\n"
+
+  - id: own-field-kept
+    claim: A Content-Digest given in Headers is sent as it is, wrong or not, and Curl.Api adds only the Repr-Digest.
+    program: program.cs
+    args: [own-field]
+    expect:
+      exit: 0
+      stdout: "200: Content-Digest: does not match\nRepr-Digest: matches\n"
+
+  - id: download-checked
+    claim: A report whose Content-Digest matches its body passes the check and arrives whole.
+    program: program.cs
+    args: [good]
+    expect:
+      exit: 0
+      stdout: "200: {\"status\": \"green\", \"checked\": 42}\n"
+
+  - id: sha-512-checked
+    claim: A SHA-512 Content-Digest is checked as well, and passes.
+    program: program.cs
+    args: [sha-512]
+    expect:
+      exit: 0
+      stdout: "200: {\"status\": \"green\", \"checked\": 42}\n"
+
+  - id: repr-digest-sha-512-checked
+    claim: A SHA-512 Repr-Digest is checked as well, and passes.
+    program: program.cs
+    args: [repr-sha-512]
+    expect:
+      exit: 0
+      stdout: "200: {\"status\": \"green\", \"checked\": 42}\n"
+
+  - id: repr-digest-checked
+    claim: A Repr-Digest alone is checked against the body, and passes.
+    program: program.cs
+    args: [repr]
+    expect:
+      exit: 0
+      stdout: "200: {\"status\": \"green\", \"checked\": 42}\n"
+
+  - id: changed-body-refused
+    claim: A Content-Digest that does not match the body throws a CurlException with code 56, named RecvError, while the body is read, and its message names the field and the algorithm.
+    program: program.cs
+    args: [changed]
+    expect:
+      exit: 0
+      stdout-matches: '\Arefused while reading the body: 56 RecvError\r?\nContent-Digest sha-256 does not match the response body\r?\n'
+
+  - id: changed-body-already-read
+    claim: The whole 35-byte body was delivered to the program before the exception, so it is checked only when the stream ends.
+    program: program.cs
+    args: [changed]
+    expect:
+      exit: 0
+      stdout-matches: 'bytes read before the refusal: 35\r?\n\Z'
+
+  - id: changed-repr-refused
+    claim: A Repr-Digest that does not match fails the same way, naming Repr-Digest.
+    program: program.cs
+    args: [changed-repr]
+    expect:
+      exit: 0
+      stdout-matches: '\Arefused while reading the body: 56 RecvError\r?\nRepr-Digest sha-256 does not match the response body\r?\n'
+
+  - id: unchecked-without-the-option
+    claim: Without the option the same wrong digest is not looked at, and the body arrives.
+    program: program.cs
+    args: [unchecked]
+    expect:
+      exit: 0
+      stdout: "200: {\"status\": \"green\", \"checked\": 42}\n"
+
+  - id: other-algorithm-ignored
+    claim: A digest in an algorithm Curl.Api does not check, here md5 of some other body, is ignored, and the body arrives.
+    program: program.cs
+    args: [md5]
+    expect:
+      exit: 0
+      stdout: "200: {\"status\": \"green\", \"checked\": 42}\n"
+
+  - id: garbled-field-ignored
+    claim: A digest field that is not a valid Dictionary of Byte Sequences is ignored whole, and the body arrives.
+    program: program.cs
+    args: [garbled]
+    expect:
+      exit: 0
+      stdout: "200: {\"status\": \"green\", \"checked\": 42}\n"
+
+  - id: surl-sends-none
+    claim: A Surl.Api server sends no digest field with a file it serves, so there is nothing to check, and the request passes.
+    program: program.cs
+    args: [surl]
+    expect:
+      exit: 0
+      stdout: "200: {\"status\": \"green\", \"checked\": 42}; digest field sent: False\n"

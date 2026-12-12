@@ -35,9 +35,11 @@ On a path that holds, the download with `--quic-migrate` is the download without
 
 Read the Solution as the command to leave in place for the day the laptop moves, not as a demonstration of the move.
 
-The option is for QUIC alone. Without `--http3` or `--http3-only`, `curl` asks for nothing and gets HTTP/2 over TCP, and `--quic-migrate` has no QUIC connection to move. A TCP connection is named by its two addresses, so it cannot follow a client to a new one; when the network changes under it, the transfer fails.
+The option is for QUIC alone. Without `--http3` or `--http3-only`, `curl` asks for nothing and gets Hypertext Transfer Protocol version 2 (HTTP/2) over TCP, and `--quic-migrate` has no QUIC connection to move. A TCP connection is named by its two addresses, so it cannot follow a client to a new one; when the network changes under it, the transfer fails.
 
-Only a lost local path is moved. A failure the server causes is not one: against the second `surl`, which has no `--http3` and so no UDP listener, `curl --quic-migrate --http3-only` fails exactly as it does without the option, exit `56` (a failure receiving network data) on Windows and exit `7` (a failure to connect) on Linux and macOS.
+Only a lost local path is moved. A failure the server causes is not one.
+
+Against the second `surl`, which has no `--http3` and so no UDP listener, `curl --quic-migrate --http3-only` fails exactly as it does without the option, exit `56` (a failure receiving network data) on Windows and exit `55` (a failure sending network data; the message is `ngtcp2_conn_handle_expiry returned error: ERR_HANDSHAKE_TIMEOUT`) on Linux and macOS.
 
 With `--http3` instead, the same request falls back to TCP and gets HTTP/2, with or without `--quic-migrate` (<<curl-adr-1150>>).
 
@@ -45,7 +47,9 @@ Two limits come from where the option sits. It sees the datagrams, not the QUIC 
 
 And it moves to one new path at a time; it is not multipath QUIC. When a download must survive a change the option cannot ride out, resume it instead, as <<http-resume-an-interrupted-download>> shows.
 
-`--cert server.pem` and `--key server.key` are the certificate and key `surl` serves, made by the `openssl` line in setup, and `--cacert server.pem` is `curl` trusting them; `--directory site` serves the files under `site`, and the second `surl` serves `plain`, since two `surl` processes cannot share one directory (<<surl-readme>>).
+`--cert server.pem` and `--key server.key` are the certificate and key `surl` serves, made by the `openssl` line in setup, and `--cacert server.pem` is `curl` trusting them.
+
+`--directory site` serves the files under `site`, and the second `surl` serves `plain`, since two `surl` processes cannot share one directory (<<surl-readme>>).
 
 include::.generated/claims.adoc[]
 

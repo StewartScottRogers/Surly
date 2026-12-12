@@ -1,0 +1,65 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+# key MUST equal the folder name and never changes once published.
+# Curl.Api names curl's --har as the extension option har (CurlRequest.ExtensionOptions). The program hosts
+# its own server through Surl.Api, so there is no servers: block; the cases run in a folder of their own.
+schema: 2
+key: har-record-transfers-to-a-har-file-in-csharp
+title: Recording Transfers to a HAR File in C#
+protocols: [har]
+tier: advanced
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, CurlClient, CurlRequest, CurlResponse, CurlException]
+exit-codes: [0]
+references: [har-spec, surl-readme, curl-readme, libcurl-api, curl-manual]
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: A request with the extension option har naming check-missing.har gets the 404, so the check expecting 200 fails, and the file is written all the same, HAR 1.2 by curl with one entry, GET /missing.txt, status 404, and surl's error text as the body.
+    program: program.cs
+    args: [fails]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "check-missing: check failed: expected 200, got 404\n  check-missing.har: HAR 1.2 by curl, 1 entry\n  GET /missing.txt, status 404\n  body: 404 Not Found\nstopped: Ok\n"
+      files:
+        check-missing.har: null
+
+  - id: passes
+    claim: A check that passes writes its HAR file too, with the 200 and the 16-byte body as text.
+    program: program.cs
+    args: [passes]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "check-hello: check passed\n  check-hello.har: HAR 1.2 by curl, 1 entry\n  GET /hello.txt, status 200\n  body: hello from surl\nstopped: Ok\n"
+
+  - id: several
+    claim: Each request names its own file, so two requests leave two files, one entry in each; the second request's 404 is the one the check expected, and it is recorded as a 404 all the same.
+    program: program.cs
+    args: [several]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "check-first: check passed\n  check-first.har: HAR 1.2 by curl, 1 entry\n  GET /hello.txt, status 200\n  body: hello from surl\ncheck-second: check passed\n  check-second.har: HAR 1.2 by curl, 1 entry\n  GET /missing.txt, status 404\n  body: 404 Not Found\nstopped: Ok\n"
+
+  - id: refused
+    claim: When nothing listens, SendAsync throws CurlException with Code CouldntConnect, and the HAR file is still written, with one entry of status 0 and no body.
+    program: program.cs
+    args: [refused]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "refused: CouldntConnect\n  refused.har: HAR 1.2 by curl, 1 entry\n  GET /hello.txt, status 0\nstopped: Ok\n"
+
+  - id: bad-path
+    claim: When the file's folder is not there, SendAsync throws CurlException with Code WriteError and the message naming the file, and no file is written.
+    program: program.cs
+    args: [bad-path]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "no-such-folder/check: WriteError: Failed writing the HAR file no-such-folder/check.har\n  no-such-folder/check.har: not written\nstopped: Ok\n"

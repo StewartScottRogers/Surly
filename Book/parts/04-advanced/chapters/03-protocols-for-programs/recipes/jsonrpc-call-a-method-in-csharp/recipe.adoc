@@ -1,0 +1,52 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[jsonrpc-call-a-method-in-csharp]]
+=== Calling a JSON-RPC 2.0 Method over HTTP in C#
+
+==== Problem
+
+Your C# test needs to send a batch of JSON-RPC 2.0 (JavaScript Object Notation remote procedure call) calls over the Hypertext Transfer Protocol (HTTP) through `Curl.Api` and check that every reply matches its call by id, including an error reply.
+
+==== Solution
+
+Name the calls in the extension option `jsonrpc` of a `CurlRequest`, send it, and match each reply to its call by id:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+JSON-RPC 2.0 sends a Request object naming a method, its params and an id, and gets back a Response object carrying the same id and either a `result` or an `error` (<<jsonrpc2>>). The console recipe <<jsonrpc-call-a-method>> shows `curl --jsonrpc` doing it; this one does it from code.
+
+`CurlRequest` has no property for `--jsonrpc`. It is one of `curl`{apos}s extension options, and `CurlRequest.ExtensionOptions` takes it by name: `new("jsonrpc", "subtract [42,23]")`. Each pair is an option's name and its value, and the value is the same text the command line takes (<<curl-adr-1028>>).
+
+The value holds calls separated by `;`. A `!` before a method name makes a notification, which carries no id and gets no reply. The other calls are numbered `1`, `2`, `3` in order.
+
+In the solution, `log` is the notification, so `subtract` is `2` and `nope` is `3`. The request is a `POST`, to an ordinary `http` address; the feature has no Uniform Resource Locator (URL) scheme (<<curl-adr-1028>>).
+
+`CurlClient.Create()` is enough to send it, and `SendAsync` returns a `CurlResponse`, whose `StatusCode` and `Body` the program reads. The `Body` holds one reply per line, in the order of the calls, paired by id. The service in this program answers a batch last call first, which the specification allows, and the `service answered` line shows it; the order the program gets is `curl`{apos}s.
+
+The case that posts the batch by hand, with `CurlRequest.Body` and a `Content-Type` header and no extension option, gets the service{apos}s own order back, one array. Then the pairing is yours to write; with the extension option it is done.
+
+The program matches the replies to the calls by id, which is what a test of a service would assert. A JSON-RPC error is a reply like any other: the unknown method `nope` gets `-32601 Method not found`, in a response whose status is `200`, because the transfer worked.
+
+`curl` refuses before it sends anything when it cannot build the calls. Params that are not valid JSON make `SendAsync` throw a `CurlException`, and the case shows that the service received no request. Its message is the command line's: `--jsonrpc: the params of subtract are not valid JSON.`
+
+`Surl.Api` has no JSON-RPC server, and no way to answer a `POST` with a body of its own.
+
+So the service here is a small `HttpListener` inside `program.cs`, with three methods, `subtract`, `sum` and `log`.
+
+This recipe claims nothing about how a real JSON-RPC service behaves, only what `Curl.Api` sends and how it hands back the replies. To test your own service, point the same request at it.
+
+`curl` numbers the ids itself. For a service that needs ids of your own choosing, post the JSON by hand as the plain case does, and pair the replies in the test.
+
+When one command is all you need, <<jsonrpc-call-a-method>> is the shorter route. For an agent, see <<jsonrpc-call-a-method-from-an-agent>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<jsonrpc-call-a-method>> for the same calls from the console.
+* <<jsonrpc-call-a-method-from-an-agent>> for the same service called from an agent.
+* <<jsonrpc2>>, <<curl-adr-1028>>, <<curl-readme>>.

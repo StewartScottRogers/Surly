@@ -1,0 +1,53 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[zsync-fetch-only-the-changed-blocks-in-csharp]]
+=== Fetching Only the Changed Blocks of a File in C#
+
+==== Problem
+
+Your C# updater fetches a new file version by zsync through `Curl.Api`, and its test checks how many bytes crossed the network.
+
+==== Solution
+
+Give the `CurlRequest` the extension option `zsync` with the control file, and read from the server's record what it was asked for and what it sent:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`CurlRequest.ExtensionOptions` is a list of option names and values, named as `curl --extended-help` names them; `new("zsync", "notes.txt.zsync")` is `curl --zsync notes.txt.zsync` for that request, and `new("zsync-seed", "current.txt")` is `--zsync-seed current.txt`. `CurlClient.Create` wires in the extensions, so no setting on the client is needed.
+
+A zsync control file describes one version of a file: a short header, then a pair of checksums for each fixed-size block (<<zsync-paper>>). `curl` reads it, looks through your old copy for blocks with the same checksums, and fetches only the blocks it did not find (<<curl-adr-1092>>).
+
+The program writes the control file itself, as `zsyncmake` would for the new version: 64 bytes in four blocks of 16, small enough to read, with `Hash-Lengths: 1,2,4` meaning 2 bytes of rolling checksum and 4 of Message Digest 4 (MD4) per block.
+
+`SHA-1` is the Secure Hash Algorithm 1 digest of the whole new file. The old copy is `notes.txt` because the control file's `Filename` header says so; it differs from the new version in block 3 only.
+
+`SurlServer.StartAsync` hosts the server in the program, on a free port because `SurlServerOptions.ListenUrls` names port `0`, and `RecordExchanges` keeps what each request carried and what the server sent back (<<surl-readme>>).
+
+`CurlResponse.Body` is the joined file, checked by `curl` against the control file's `SHA-1` before the body is released. The `StatusCode` is `206`, the status of the one range request.
+
+The test's question is what crossed the network. `SurlServer.Exchanges` is a list of `SurlExchangeRecord`, each holding the bytes the server received and sent: one request with `Range: bytes=32-47` (<<rfc9110>>), and a body of 16 bytes. The program finds the body by skipping the response head. The file is 64 bytes; 16 crossed.
+
+A seed that already holds every block needs nothing from the server. The body is still the whole file, but the server received no request and the `StatusCode` is `0`, as no response arrived.
+
+A seed that is not there holds no blocks, and `curl` asks for the whole file as one range, bytes `0-63`: all 64 bytes cross.
+
+The control file, not the server, decides what is returned (<<curl-adr-1349>>). When the URL serves a version it does not describe, the `SHA-1` check fails, `curl` fetches the whole file without a range, which fails the same check, and `SendAsync` throws `CurlException` with `Code` `BadContentEncoding` and the message `--zsync: SHA-1 mismatch`. No body is returned.
+
+The server received two requests, so the program prints no byte count there.
+
+A file that is not a control file ends the transfer before the server is asked, with `Code` `ReadError`.
+
+The program stops the server last. This recipe is the wrong choice when you have no old copy, or no one publishes a control file: an ordinary download is simpler. To fetch one range you know the offsets of, use <<http-download-a-byte-range-in-csharp>>; to finish a download that broke off, <<http-resume-an-interrupted-download-in-csharp>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<zsync-fetch-only-the-changed-blocks>> for the same update on the console.
+* <<zsync-fetch-only-the-changed-blocks-from-an-agent>> for the same update from an agent.
+* <<segments-download-a-file-in-parallel-ranges-in-csharp>> for fetching a whole file as several ranges.
+* <<surl-readme>>, <<curl-readme>>, <<libcurl-api>>, <<curl-adr-1092>>, <<curl-adr-1349>>, <<zsync-paper>>, <<rfc9110>>.

@@ -1,0 +1,53 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[ssh-jump-reach-a-server-through-a-jump-host-in-csharp]]
+=== Reaching a Server through an SSH Jump Host in C#
+
+==== Problem
+
+Your C# deployment check has to reach an internal server through a Secure Shell (SSH) jump host, and in its test you want `Curl.Api` to go through a `Surl.Api` SSH server standing in as the bastion. You want to know which of the three things a jump needs stops it: the bastion's key, your login, or the bastion's willingness to forward.
+
+==== Solution
+
+Trust the bastion's key in a known-hosts file, log in to it, and ask it to reach the inside server; a `Surl.Api` SSH server plays the bastion, and it refuses the last step:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`ssh-jump` is a `curl` feature with no address scheme of its own. `curl --ssh-jump alice:s3cret@127.0.0.1:2222 http://...` sends the connection through an SSH jump host, as OpenSSH's `ssh -J` does: `curl` connects to the jump host, checks its key, logs in, and asks it to open a `direct-tcpip` channel to the address in the URL (<<curl-adr-1167>>).
+
+`Curl.Api` has no property named for it. It takes an extension option by its command-line name in `CurlRequest.ExtensionOptions`, a list of name and value pairs (<<curl-adr-1625>>). So `new("ssh-jump", "alice:s3cret@127.0.0.1:2222")` is `--ssh-jump alice:s3cret@127.0.0.1:2222`.
+
+The three steps fail with three different codes, and that is how to tell them apart: `SendAsync` throws a `CurlException`, and its `Code` is the number.
+
+The key comes first. `CurlSshOptions.KnownHostsFile` is `--knownhosts`: the file the jump host's key is checked against, before any login (<<curl-adr-1619>>). A file without the key makes `SendAsync` throw code 60, `PeerFailedVerification`. The program writes the file itself, one line in OpenSSH's `[127.0.0.1]:<port>` form, from the public half of the key that `ssh-keygen` made in the setup.
+
+The login comes second. With the key trusted, a wrong password is refused by the jump host and `SendAsync` throws code 67, `LoginDenied`, as for any SSH login (<<rfc4252>>).
+
+The value is `user[:password]@host[:port]`. The user is required: a value with only a host is refused before anything connects, with code 2, `FailedInit`.
+
+The forward comes last, and here `Surl.Api` says no. A `SurlServer` started with `SurlServerOptions` listening on an `sftp://` address (SSH File Transfer Protocol) and holding one `SurlAccount` refuses the `direct-tcpip` channel with Request for Comments (RFC) 4254's reason code 1, administratively prohibited (<<surl-adr-0051>>, <<rfc4254>>).
+
+The refusal is the default of `surl` for the channel types it does not serve: its architecture decision record (ADR) lists `direct-tcpip` among those it refuses and gives the code. No option this recipe sets loosens it.
+
+`Curl.Api` reports the refused channel as code 7, `CouldntConnect`. The exception's message names the jump host, the host and port it was asked to reach, and the reason code.
+
+So this recipe does not show a fetch that succeeds through the jump host, because the pinned `Surl.Api` will not forward, and the options this recipe sets do not change that.
+
+Code 7 with a reason code means the key and the login were fine and the jump host itself declined; the fix is on the jump host, not in `Curl.Api`. The inside server is not the problem: a second `SurlServer` serving one file over plain Hypertext Transfer Protocol (HTTP) answers a direct `CurlClient` request, which is the `inside-is-up` claim.
+
+If the gateway in front of the inside server is an HTTP proxy rather than an SSH bastion, this is the wrong recipe: use the proxy options on the `CurlRequest`, and <<http-run-a-test-proxy>> shows the command-line form.
+
+`CurlClient` sends the requests and `CurlResponse` holds the answer to the direct fetch (<<curl-readme>>, <<surl-readme>>).
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<ssh-jump-reach-a-server-through-a-jump-host>> for the same task on the console.
+* <<ssh-jump-reach-a-server-through-a-jump-host-from-an-agent>> for the same task through `curl-mcp`.
+* <<scp-copy-a-file-both-ways-in-csharp>> for checking an SSH server's key when you connect to it directly.
+* <<curl-adr-1167>>, <<curl-adr-1619>>, <<curl-adr-1625>>, <<surl-adr-0051>>, <<rfc4254>>, <<rfc4252>>, <<rfc4251>>.

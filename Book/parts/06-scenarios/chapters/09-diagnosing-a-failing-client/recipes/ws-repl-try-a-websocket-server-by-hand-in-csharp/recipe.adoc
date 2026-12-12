@@ -1,0 +1,57 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[ws-repl-try-a-websocket-server-by-hand-in-csharp]]
+=== Trying a WebSocket Server by Hand in C#
+
+==== Problem
+
+Your C# tool needs to drive an interactive WebSocket session through `Curl.Api`: feed it lines one at a time and read each reply, as `curl --ws-repl` does at a console.
+
+==== Solution
+
+One program starts a WebSocket echo server with `Surl.Api`, starts a second copy of itself as the client with `ws-repl` set, types four lines into that copy and prints each reply as it comes:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+WebSocket (<<rfc6455>>) turns one Hypertext Transfer Protocol (HTTP) request into a connection that carries messages both ways. `SurlServerOptions` asks for a `ws://` listener on port `0`, so the system picks a free one, and `BoundUrl` says which.
+
+`--ws-echo` makes `surl` an echo server: it looks no path up and sends every whole message straight back (<<surl-readme>>). It has no property of its own, so it goes in `AdditionalArguments`, which passes `surl` options as written. An echo is a server whose answer you can predict, which is the point when the thing under suspicion is the client.
+
+`ws-repl` is a `curl` feature with no Uniform Resource Locator (URL) scheme, so `Curl.Api` takes it as an extension option: `CurlRequest.ExtensionOptions` is a list of name and value pairs named as `curl --extended-help` names them, with a null value for a flag (<<curl-adr-1625>>). `new("ws-repl", null)` is `--ws-repl`.
+
+A `CurlClient` then sends the request, and the `CurlResponse` body is what the console would print: each message the server sends, one per line, text as it is and binary as lowercase hexadecimal (<<curl-readme>>).
+
+The session reads its lines from the standard input of the process that runs `Curl.Api`. A program case cannot pipe input into the program, and a tool of your own usually has an input it wants to keep, so the program starts a second copy of itself with `Process`, as the client, with its standard input and output redirected.
+
+The first copy plays the person: it writes a line, flushes it, and reads one line of reply. That is why `typed:` and `reply:` alternate in the output. A line that gets no printed reply is not waited for.
+
+The lines are the ones `curl --ws-repl` takes. A plain line is sent as one text message. `/binary JZ` sends the bytes of `JZ` as a binary message, and the echo comes back as `4a5a`.
+
+`/ping are you there` sends a ping, and nothing is printed for it, so there is no reply to read. `/close` ends the session, and nothing is printed for it either.
+
+To send text that starts with a slash, double it: `//close is only text` goes out as `/close is only text`. A slash word the session does not know is sent as typed, so a typing mistake reaches the server rather than vanishing.
+
+The end of the client's input closes the session as `/close` does; the program closes the pipe, and the client ends with exit `0`. A session that closes, from either side, ends without an error.
+
+A server started with `--max-message 10` refuses a longer message by closing; the client ends cleanly and nothing shows why, except that the long line is not echoed.
+
+Three failures are thrown as a `CurlException` with a `Code`, which the client prints on its error output and answers exit `1`. Without `--ws-echo` the server serves files, looks `/chat` up, finds nothing and answers `404`; the client refuses the upgrade, which should answer `101 Switching Protocols`, and throws `WeirdServerReply`, code `8`, with the server{apos}s answer in its message.
+
+`ws-repl` speaks only plain WebSocket, so with `ws-subprotocol` in the same list `Curl.Api` throws `FailedInit`, code `2`, before it connects.
+
+`Curl.Api` has no `no-ws-repl` option: the name is unknown and throws `FailedInit` too. Leave `ws-repl` out of the list to run no session.
+
+When the messages are known in advance and a test, not a person, is the client, this recipe is the wrong one: `ConnectWebSocketAsync` gives a `CurlWebSocket` that sends and receives messages directly, as <<ws-test-a-chat-round-trip>> shows.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<ws-repl-try-a-websocket-server-by-hand>> for the same session at the console.
+* <<ws-repl-try-a-websocket-server-by-hand-from-an-agent>> for the same task from an agent.
+* <<ws-test-a-chat-round-trip>> for a WebSocket chat checked from a test, with no standard input.
+* <<surl-readme>>, <<curl-readme>>, <<rfc6455>>, <<curl-adr-1625>>.

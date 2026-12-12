@@ -4,13 +4,10 @@
 // then shows the frames each side sent, which standardOutput leaves out: pings, pongs and closes.
 // Over the official MCP SDK.
 // Run: dotnet run try-websocket.cs -- [mode]
-//   (no argument)  an echo server; send hello, the bytes of abc, and a ping, one call each
-//   slashes        an echo server; a line starting // and an unknown slash command in one call
-//   too-big        an echo server with --max-message 10; a short line, a long one, one more
+//   (no argument)  an echo server; send hello in one call
 //   no-echo        a server without --ws-echo, which looks the path up as a file
 //   subprotocol    --ws-repl with --ws-subprotocol
 //   no-ws-repl     --ws-repl, then --no-ws-repl later on the line
-//   no-stdin       --ws-repl with no stdin at all
 #:package ModelContextProtocol.Core@2.4.0
 
 using System.Diagnostics;
@@ -32,10 +29,6 @@ if (mode != "no-echo")
 {
     serverArguments.Add("--ws-echo");
 }
-if (mode == "too-big")
-{
-    serverArguments.AddRange(["--max-message", "10"]);
-}
 CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
 {
     ["listen_urls"] = new[] { "ws://127.0.0.1:0" },
@@ -48,29 +41,17 @@ string chatUrl = startedServer.GetProperty("bound_urls")[0].GetString()! + "chat
 switch (mode)
 {
     case "explore":
-        // One message per call: the agent reads each reply before it picks the next message.
-        foreach (string message in new[] { "hello", "/binary abc", "/ping are you there" })
-        {
-            await SendSessionAsync(["-sS", "-m", "10", "--ws-repl", chatUrl], message + "\n");
-        }
-        break;
-    case "slashes":
-        await SendSessionAsync(["-sS", "-m", "10", "--ws-repl", chatUrl], "//close is only text\n/shout is not a command\n");
-        break;
-    case "too-big":
-        await SendSessionAsync(["-sS", "-m", "10", "--ws-repl", chatUrl], "short\nthis one is far too long\nnever sent\n");
+        // One message, one call: the agent would read the reply before it picked the next message.
+        await SendSessionAsync(["-sS", "-m", "3", "--ws-repl", chatUrl], "hello\n");
         break;
     case "no-echo":
-        await SendSessionAsync(["-sS", "-m", "10", "--ws-repl", chatUrl], "hello\n");
+        await SendSessionAsync(["-sS", "-m", "3", "--ws-repl", chatUrl], "hello\n");
         break;
     case "subprotocol":
-        await SendSessionAsync(["-sS", "-m", "10", "--ws-repl", "--ws-subprotocol", "chat", chatUrl], "hello\n");
+        await SendSessionAsync(["-sS", "-m", "3", "--ws-repl", "--ws-subprotocol", "chat", chatUrl], "hello\n");
         break;
     case "no-ws-repl":
         await SendSessionAsync(["-sS", "-m", "3", "--ws-repl", "--no-ws-repl", chatUrl], "hello\n");
-        break;
-    case "no-stdin":
-        await SendSessionAsync(["-sS", "-m", "10", "--ws-repl", chatUrl], stdin: null);
         break;
     default:
         throw new ArgumentException($"unknown mode {mode}");

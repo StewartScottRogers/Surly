@@ -1,0 +1,45 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[record-replay-record-and-replay-exchanges-in-csharp]]
+=== Recording Exchanges and Replaying Them Offline in C#
+
+==== Problem
+
+Your C# tests record their exchanges through `Curl.Api` once against `Surl.Api`, and your continuous integration (CI) replays them without starting a server.
+
+==== Solution
+
+Give the `CurlRequest` the extension option `record` with a folder to write the exchange, and later the option `replay` with the same folder to read it back:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`CurlRequest.ExtensionOptions` is a list of option names and values, named as `curl --extended-help` names them; `new("record", "rec")` is `curl --record rec` for that request, and `new("replay", "rec")` is `--replay rec` (<<curl-adr-1135>>). `CurlClient.Create` wires in the extensions, so no setting on the client is needed.
+
+`SurlServer.StartAsync` hosts the server in the program, on a free port because `SurlServerOptions.ListenUrls` names port `0`. The recording run needs it; the replay runs do not start one. `SurlServerOptions.RecordExchanges` is set to `true` so that `Exchanges` counts what the server received; the folder of recordings comes from the client's `record`, not from this option.
+
+The URL names `surl.test`, a host that does not exist, because the reserved `.test` top-level domain never resolves (<<rfc6761>>).
+
+`CurlNetworkOptions.ConnectTo` is `--connect-to`: it sends the recording run's connection to the server's port. The replay of the same URL needs nothing to reach.
+
+The recording run returns the `CurlResponse` as usual, with `StatusCode` `200` and the body in `Body`, and leaves one file in the folder: 64 hexadecimal digits, then `.exchange`. The server received one request.
+
+The replay returns the recorded status and body from the file, with no server running. Without `replay` the same URL fails, and `SendAsync` throws `CurlException` with `Code` `CouldntResolveHost`: the replay is what answers it.
+
+The key is the method and the URL, so the replay of a URL the folder does not hold throws `CurlException` with `Code` `CouldntConnect`, as a refused connection does, and a message naming the method, the URL and the folder. A `HEAD` request for the recorded URL does the same, since the recording is of a `GET`.
+
+A `404` is a response, not a failure (<<rfc9110>>), so it is recorded and replayed like any other: the status and the error text come back from the folder.
+
+The program prints one line per outcome, which is how a test would assert on it. This recipe is the wrong choice when the test needs the server's live behaviour: replay answers from the folder, not from a server. To keep a trace of what crossed the wire for a person to open, use <<har-record-transfers-to-a-har-file-in-csharp>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<record-replay-record-and-replay-exchanges>> for the same task on the console.
+* <<record-replay-record-and-replay-exchanges-from-an-agent>> for the same task from an agent.
+* <<har-record-transfers-to-a-har-file-in-csharp>> for recording transfers to a file a person can inspect.
+* <<surl-readme>>, <<curl-readme>>, <<libcurl-api>>, <<curl-adr-1135>>, <<rfc6761>>, <<rfc9110>>.

@@ -1,0 +1,48 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[cache-dir-reuse-downloads-from-a-disk-cache-in-csharp]]
+=== Reusing Downloads from a Disk Cache in C#
+
+==== Problem
+
+Your C# test must show that a second fetch through `Curl.Api` with a cache directory is served from disk, or revalidated with the server and answered `304 Not Modified`. You want to see what the server was asked, from the test{apos}s own process.
+
+==== Solution
+
+Start a `SurlServer` that serves a dated file and records its exchanges, give the request the extension option `cache-dir`, and read the server{apos}s record after each fetch:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`SurlServerOptions` is `surl`{apos}s command line as properties (<<surl-readme>>). `ListenUrls` takes `http://127.0.0.1:0`, so the system picks a free port; `AdditionalArguments` carries `--directory`, the folder to serve. 
+`RecordExchanges` makes `SurlServer` keep a `SurlExchangeRecord` for each exchange it serves, whose `SurlExchangeChunk`s hold the bytes of each read and write; a chunk{apos}s `SurlExchangeDirection` says whether the server `Sent` or received them. 
+The program reads the status line of each answer the server sent. That is what the server did, not what the client says happened.
+
+`CurlRequest` has no property for `--cache-dir`. It is one of `curl`{apos}s extension options, and `CurlRequest.ExtensionOptions` takes it by name and value: `new("cache-dir", folder)`. 
+`CurlClient.Create()` is enough to send it, and `SendAsync` returns a `CurlResponse` whose `StatusCode` and `Body` the program prints. `Headers` carries the one request header the revalidating fetch adds.
+
+The option turns the client into a private Hypertext Transfer Protocol (HTTP) cache under Request for Comments (RFC) 9111 (<<rfc9111>>, <<curl-adr-1069>>). The first fetch finds nothing stored, so surl answers `200` and the client writes the response into the folder, as one `.entry` file. The second fetch is answered from that file: the server{apos}s record gains no answer, and the caller still sees `200` and the same body.
+
+Why was the stored copy good enough? `surl` sends no `Cache-Control` field, so freshness is worked out by RFC 9111{apos}s heuristic: a tenth of the time between the file{apos}s `Last-Modified` and the answer{apos}s `Date` (<<curl-adr-1020>>). The program dates `report.txt` to 1 January 2026, months before any answer, so a stored copy stays fresh for weeks.
+
+That is also the trap. When the file changes while the copy is still fresh and the request carries no `Cache-Control` field, the client serves the old body without asking the server.
+
+To make it ask, send the request header `Cache-Control: no-cache`. The client then sends the stored entity tag (`ETag`) as `If-None-Match` and the stored `Last-Modified` as `If-Modified-Since`. When nothing changed, `surl` answers `304 Not Modified`, and the client hands the caller the stored response in its place: `200` and the whole file, with one answer in the server{apos}s record, the `304`. When the file changed, the `ETag` no longer matches, `surl` answers `200` with the new file, and the client stores it over the old entry.
+
+Leave `ExtensionOptions` empty and nothing is stored: every fetch reaches the server, and the folder holds no entry.
+
+The program deletes the folders it made once the client and server are disposed.
+
+This recipe did not try an `https` URL, a folder that cannot be created, or any request but a plain `GET`. For a command line, <<cache-dir-reuse-downloads-from-a-disk-cache>> shows more of the cache{apos}s edges, such as `HEAD` and a `404`. This recipe is the wrong choice when the test keeps its own copies and only wants to skip unchanged ones: use <<http-skip-unchanged-files-with-etags>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<cache-dir-reuse-downloads-from-a-disk-cache>> for the same cache on the console.
+* <<cache-dir-reuse-downloads-from-a-disk-cache-from-an-agent>> for the same cache from an agent.
+* <<http-skip-unchanged-files-with-etags>> for skipping unchanged files you keep yourself.
+* <<surl-readme>>, <<curl-readme>>, <<curl-adr-1069>>, <<curl-adr-1020>>, <<rfc9111>>.

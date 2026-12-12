@@ -1,0 +1,41 @@
+# Write the recipe content-digest-check-a-body-with-digest-fields-in-csharp
+key: write-content-digest-check-a-body-with-digest-fields-in-csharp
+kind: recipe
+recipe: content-digest-check-a-body-with-digest-fields-in-csharp
+depends: [write-content-digest-check-a-body-with-digest-fields]
+status: done
+## Why
+ADR-0023: every protocol has at least one triplet of recipes. `content-digest` is a curl feature with no URL scheme (`curl --extended-help`) and had none, so `Book/editorial/plan.yml` plans this row in batch-18 (triplet `content-digest-check-a-body-with-digest-fields`). The surface is C# (Surl.Api, Curl.Api or Libcurl, as a file-based app with MSTest where it tests). It is the csharp twin of `content-digest-check-a-body-with-digest-fields` (written first): the same task and the same server setup where they fit, linked from See Also both ways.
+
+Title: Checking a Body with Content-Digest Fields in C#
+Place: `Book/parts/04-advanced/chapters/10-checking-what-a-download-delivered/recipes/content-digest-check-a-body-with-digest-fields-in-csharp/`
+Task, from the reader's side: Your C# test sends data through Curl.Api with a Content-Digest and checks a corrupted response body is caught.
+
+Surl may have no server for this feature. Where it has none, use what the pinned programs do give (Surl.Api response overrides or a custom server in process, a surl option, a file the recipe makes) and say so in the recipe; never claim a behaviour no case proves. If nothing honest is possible, park with the question in the inbox. A server Surl lacks is not a question for the inbox (the author, 2026-12-10): add a row for it (request, this recipe, date) to the open Surl request: the newest `*-Surl-bug-report.md` directly in `Documentation/Bug-Reports/` (start one named `<yyyy-mm-ddThhmm>-Surl-bug-report.md` if there is none), unless it, or the handed-over request `Documentation/Bug-Reports/Completed/2026-12-10T2320-Surl-bug-report.md`, already has it. A Curl fault is still written in the inbox for the planner to file.
+## Acceptance
+- [x] `python3 Book/build/plan.py scaffold content-digest-check-a-body-with-digest-fields-in-csharp` made the folder; the recipe is written in it as `Book/AI.md` and the writer guide say
+- [x] The recipe names `content-digest` in `protocols`, and its steps use the feature's curl options for real (ADR-0023 item 4; the options are in `Book/references/protocols.yml`)
+- [x] Every claim is a case in `recipe.yml`; `verify.py content-digest-check-a-body-with-digest-fields-in-csharp` was run against the pinned programs (source `.rel/p34/env.sh`) and its result recorded here, whatever it is
+- [x] If the programs do not do what the task needs, the recipe is not bent to fit: the Log says what was found, and the question is in `Factory/Decisions-Inbox.md`
+- [x] `lint.py content-digest-check-a-body-with-digest-fields-in-csharp` and `build.py --only content-digest-check-a-body-with-digest-fields-in-csharp` clean; the plan row's status is `drafted`
+- [x] Its line is in `Factory/Decisions-Inbox.md` for the author's accept (Policy/Done.md)
+## Log
+- 2026-12-10 planner (interactive, at the author's "start a factory shift"): written from plan.yml batch-18.
+- 2026-12-11 05:35 planner: parked without a run. Curl.Api 0.4.0-preview.17 has no way to switch on an extension option (tasks 0427 to 0443 found it; Documentation/Bug-Reports/2026-12-11T0530-Curl-bug-report.md). Back to Backlog when a Curl.Api release has it.
+- 2026-12-11 planner: back to Backlog after the re-pin to Curl v0.4.0-preview.19 (`.rel/p34`), with fresh tries; the earlier failures are relabelled. Curl.Api 0.4.0-preview.19 has `CurlRequest.ExtensionOptions`, an ordered list of (option name, value) pairs named as `curl --extended-help` names them (value null for a flag), validated as the command line does, with every hook catalogue wired in `CurlClient.Create` (BL-6724, Curl ADR-1625); hooks also see the request's `--resolve`/`--connect-to`, client certificates and SSH trust (BL-6726).
+- 2026-12-11 16:06 lane-2: started as author
+- 2026-12-11 lane-2 author: done. Scaffolded; `program.cs` hosts `DigestApi` on HttpListener (Surl.Api sends no digest fields; row for it added to `Documentation/Bug-Reports/2026-12-11T1520-Surl-bug-report.md`, item 3). `lint.py` 0 findings; `verify.py` (`.rel/p34`) verified, 14 cases; `build.py --only` clean; plan row already `drafted`. Findings: the mismatch CurlException (56 RecvError) is thrown while reading the body, after all 35 bytes were delivered. Defaults taken: none needing the author. Inbox line written.
+- 2026-12-11 16:10 lane-2: verify content-digest-check-a-body-with-digest-fields-in-csharp: exit 0: content-digest-check-a-body-with-digest-fields-in-csharp: verified
+- 2026-12-11 16:10 lane-2: review of content-digest-check-a-body-with-digest-fields-in-csharp: a separate reviewer run started
+- 2026-12-11 16:11 lane-2: review of content-digest-check-a-body-with-digest-fields-in-csharp: the reviewer run ended after 1 min, exit 0
+- 2026-12-11 16:11 lane-2: the reviewer changed recipe.adoc; lint, verify and build again
+- 2026-12-11 16:11 lane-2: verify content-digest-check-a-body-with-digest-fields-in-csharp: exit 0: content-digest-check-a-body-with-digest-fields-in-csharp: verified
+- 2026-12-11 16:11 lane-2: failed: gate review_accepted: Book/parts/04-advanced/chapters/10-checking-what-a-download-delivered/recipes/content-digest-check-a-body-with-digest-fields-in-csharp/review.md: verdict is 'send back', not accept. Findings: Checked against Book/REVIEW.md items 1 to 14, reading recipe.yml, recipe.adoc, program.cs, .generated/solution.adoc and verified.yml (all 14 cases pass, Windows only, 2026-12-11); I did not re-run verify.py.  Findings:  1. (Item 1, Fitness; blocks acceptance.) The Problem asks to see a response whose body was corrupted refused, but the Solution block runs `dotnet run program.cs` with no argument, which shows only the success path (`200: Content-Digest: matches`, `Repr-Digest: matches`). That output is the API judging the request's digest fields; the refusal appears only in the `changed` and `changed-repr` cases, which the Solution never shows. A reader who runs the Solution does not see the Problem solved. Satisfied by either: make the Solution case the refusal (the `changed` scenario, with a `CurlException` shown), or rewrite the Problem to say what the Solution shows (send the order with digest fields and have the answer's digest checked) and show the refusal as a second displayed run. Both change a case or the Problem, so I left them to the author.  2. (Item 4, Truth.) "`Surl.Api` ... does not check one it is sent" has no case. `surl-sends-none` proves only that Surl.Api sends n
+- 2026-12-11 16:11 lane-1: started as author
+- 2026-12-11 lane-1 author: applied the reviewer's send-back. (1) The Solution case now posts the order and then fetches a report whose Content-Digest does not match, so it shows the refusal (CurlException, 56 RecvError, 35 bytes read); the Problem is unchanged. (2) Dropped the unproven "does not check one it is sent" claim from the prose and recipe.yml header. (3) Replaced "no code of its own" with the code the case proves. (4) Added the case `repr-digest-sha-512-checked` (scenario `repr-sha-512`). (5) Said the option is the switch, as the `unchecked` case shows; no source for why it is off by default, so none claimed. `lint.py` 0 findings; `verify.py` (`.rel/p34`) verified; `build.py --only` clean. Defaults taken: none needing the author.
+- 2026-12-11 16:13 lane-1: verify content-digest-check-a-body-with-digest-fields-in-csharp: exit 0: content-digest-check-a-body-with-digest-fields-in-csharp: verified
+- 2026-12-11 16:13 lane-1: review of content-digest-check-a-body-with-digest-fields-in-csharp: a separate reviewer run started
+- 2026-12-11 16:14 lane-1: review of content-digest-check-a-body-with-digest-fields-in-csharp: the reviewer run ended after 1 min, exit 0
+- 2026-12-11 16:14 lane-1: the reviewer changed recipe.adoc; lint, verify and build again
+- 2026-12-11 16:14 lane-1: verify content-digest-check-a-body-with-digest-fields-in-csharp: exit 0: content-digest-check-a-body-with-digest-fields-in-csharp: verified
+- 2026-12-11 16:14 lane-1: gates passed; done

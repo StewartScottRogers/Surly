@@ -22,7 +22,7 @@ fixtures: {}
 cases:
   - id: solution
     role: solution
-    claim: Surl.Api serves the resource over coaps with the certificate; Curl.Api, trusting it, reads the payload, and the response code 2.05 is the first header line while StatusCode is 0.
+    claim: Surl.Api serves the resource over coaps with the certificate; Curl.Api, trusting it, reads the payload, and the response code 2.05 is the first header line while StatusCode is 0 for a success.
     program: serve-over-dtls.cs
     args: [coaps]
     expect:
@@ -47,12 +47,12 @@ cases:
       stdout: "refused: OperationTimedOut (28)\n"
 
   - id: account-refuses-plain-coap
-    claim: Once the server has an account, a plain coap read is answered 4.01 as an ordinary response, nothing thrown, with no payload.
+    claim: Once the server has an account, a plain coap read is answered 4.01 as an ordinary response, StatusCode 401, nothing thrown, with no payload.
     program: serve-over-dtls.cs
     args: [account]
     expect:
       exit: 0
-      stdout: "CoAP/1.0 4.01 (StatusCode 0)\n"
+      stdout: "CoAP/1.0 4.01 (StatusCode 401)\n"
 
   - id: password-not-sent
     claim: A user name and password in Authentication change nothing over plain coap; the read is still 4.01.
@@ -60,7 +60,7 @@ cases:
     args: [password]
     expect:
       exit: 0
-      stdout: "CoAP/1.0 4.01 (StatusCode 0)\n"
+      stdout: "CoAP/1.0 4.01 (StatusCode 401)\n"
 
   - id: account-refuses-coaps-too
     claim: The account closes coaps as well; a client that trusts the certificate but has no pre-shared key is answered 4.01.
@@ -68,7 +68,7 @@ cases:
     args: [account-dtls]
     expect:
       exit: 0
-      stdout: "CoAP/1.0 4.01 (StatusCode 0)\n"
+      stdout: "CoAP/1.0 4.01 (StatusCode 401)\n"
 
   - id: anonymous-allowed
     claim: With AllowAnonymous, the account no longer closes plain coap; the read is 2.05 with the payload.

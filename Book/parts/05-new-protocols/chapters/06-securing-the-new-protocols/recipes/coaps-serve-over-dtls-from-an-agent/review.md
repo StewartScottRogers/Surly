@@ -1,6 +1,15 @@
 <!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
 # Review: coaps-serve-over-dtls-from-an-agent
-Verdict: accept
-Checked against local builds on 2026-11-22 (not releases): surl 1.0.0 (Surl commit 5da5b3eaf), Curl port 8.22.0 (Curl commit c84035f797), Surly.Surl.Api 1.0.0, Surly.Curl.Api 0.2.0, surl-mcp 1.0.0, curl-mcp 0.1.0.0, dotnet 11.0.100: 11 of 11 cases pass on windows.
+Verdict: accept with fixes
+Checked against the pinned releases in `.rel/p34` (Surl v0.1.18, Curl v0.4.0-preview.19), surl-mcp 0.1.18, curl-mcp 0.4.0.0, ModelContextProtocol.Core 2.4.0, dotnet 11.0.101, on 2026-12-11: `verify.py` run again, 11 of 11 cases pass on Windows only (`verified.yml` lists no other platform); lint reports nothing for this recipe. Read against REVIEW.md items 1 to 14. The earlier review, which described `statusCode 0` for a CoAP answer, was stale and is replaced.
+
 ## Findings
-1. curl-mcp transfer over CoAP answers statusCode 0 and the payload; a 4.01 is statusCode 0, empty body, failure null, indistinguishable from an empty resource, so the response code is read with the curl tool and -i (claimed). curl-mcp's -i output uses CRLF; the program normalizes it.
+
+1. Fixed (item 14): four Discussion paragraphs ran past about 60 words and carried several ideas. Split them: the missing-certificate refusal, the `statusCode` and `-i` reading, the `--allow-anonymous` and pre-shared-key material, and the closing advice are now paragraphs of their own. No wording of a claim changed.
+2. Fixed (item 5): "it is for a test, never for a server sensors reach" used "never" with no case. It now says "not for". The advice stays; the absolute is gone.
+3. Fixed (item 13): the recipe named no alternative for a reader with no agent. Added one sentence pointing to the console recipe in See Also.
+4. Open, for the author (item 4): "In `coaps`, an account is a pre-shared key that the DTLS handshake itself checks" and "`curl` offers certificates, not pre-shared keys" are explained by cases `account-alone-is-a-psk` (exit 35) and `account-refuses-coaps-too` (4.01). The second case shows a certificate handshake succeeding and the server answering 4.01, which sits oddly with "the handshake itself checks". The claim is true of the server with no certificate; for the certificate-plus-account server it is the 4.01 answer that refuses. Suggest rewording to say exactly that, or adding a case.
+5. Open (item 4): "because the port speaks only DTLS" explains exit 28 with a reason the case does not prove; the case proves only that no answer comes. Reword to "gets no answer" and cite <<rfc7252>> for the reason, or drop the reason.
+6. Open (item 12): case `transfer-reports-the-code` claims both the `transfer` result and the `-i` line `CoAP/1.0 4.01`, but its program prints only the `transfer` result; the `-i` half is proved by `account-refuses-plain-coap`. Trim the claim to the `transfer` half.
+7. Open (item 5): the Discussion says nothing about platform. Verification so far is Windows only; the Verification page already shows this, so no prose change is needed until the other platforms run.
+8. Checked and fine: Problem is in the reader's words and the Solution solves it with the fewest options (`--cert`, `--key`, `caFile`, `timeoutSeconds`); every option used is explained here (items 1 to 3, 6); refusals give reason and loosening option (`58` names `--cert`, `--self-signed`, `--user`; the account refusal names `--allow-anonymous`) (item 7); acronyms are spelled out on first use (item 9); no exclamation marks, "simply" or "just" (item 10); the one-sentence Problem is machine-decidable (item 11).

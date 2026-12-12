@@ -3,7 +3,7 @@
 // A surl-mcp SFTP server plays the bastion and a surl-mcp HTTP server the host behind it.
 // Run: dotnet run through-a-jump-host.cs -- <scenario>
 //   jump            trust the bastion's key, log in, ask it to reach the inside server (the default)
-//   stranger        the same, with no known-hosts file for the bastion
+//   stranger        the same, with a known-hosts file that has no line for the bastion
 //   wrong-password  the same, with the bastion's key trusted and a wrong password
 //   no-user         --ssh-jump with no user before the host
 #:package ModelContextProtocol.Core@2.4.0
@@ -14,17 +14,15 @@ using ModelContextProtocol.Protocol;
 
 string scenario = args.Length > 0 ? args[0] : "jump";
 
-// curl checks the jump host's key against .ssh/known_hosts under HOME, so curl-mcp is started
-// with HOME set to a folder of its own: jumper, which trusts the bastion, or stranger, which is empty.
+// curl checks the jump host's key against the file --knownhosts names: known_hosts, which trusts
+// the bastion, or empty_known_hosts, which has no line for it.
 string workingFolder = Directory.GetCurrentDirectory();
-string homeFolder = Path.Combine(workingFolder, scenario == "stranger" ? "stranger" : "jumper");
-Directory.CreateDirectory(homeFolder);
+string knownHostsFile = scenario == "stranger" ? "empty_known_hosts" : "known_hosts";
 
 await using McpClient surl = await StartHostAsync("surl-mcp", new() { ["SURL_MCP_ROOT"] = workingFolder });
 await using McpClient curl = await StartHostAsync("curl-mcp", new()
 {
     ["CURL_MCP_ROOT"] = workingFolder,
-    ["HOME"] = homeFolder,
 });
 
 // The bastion: SFTP with a kept host key and one account. The inside server: HTTP with one file.
@@ -35,16 +33,13 @@ JsonElement inside = await StartServerAsync(surl, "http://127.0.0.1:0", [], insi
 
 int bastionPort = new Uri(BoundUrl(bastion)).Port;
 string fileUrl = BoundUrl(inside) + "hello.txt";
-if (scenario != "stranger")
-{
-    TrustBastionKey(homeFolder, bastionPort);
-}
+WriteKnownHosts(knownHostsFile, scenario == "stranger" ? null : bastionPort);
 
 string password = scenario == "wrong-password" ? "wrong" : "s3cret";
 string jumpHost = scenario == "no-user"
     ? $"127.0.0.1:{bastionPort}"
     : $"alice:{password}@127.0.0.1:{bastionPort}";
-CallToolResult jumped = await RunCurlAsync(curl, "-sS", "--ssh-jump", jumpHost, fileUrl);
+CallToolResult jumped = await RunCurlAsync(curl, "-sS", "--knownhosts", knownHostsFile, "--ssh-jump", jumpHost, fileUrl);
 Console.WriteLine("through the jump host:");
 PrintCurlAnswer(jumped);
 
@@ -83,14 +78,18 @@ static string BoundUrl(JsonElement server) => server.GetProperty("bound_urls")[0
 
 static string ServerId(JsonElement server) => server.GetProperty("server_id").GetString()!;
 
-// One known-hosts line: the bastion in OpenSSH's [host]:port form, then host_key.pub's type and key.
-static void TrustBastionKey(string homeFolder, int bastionPort)
+// The known-hosts file: one line for the bastion in OpenSSH's [host]:port form, then host_key.pub's
+// type and key, or no line at all when there is no bastion port to trust.
+static void WriteKnownHosts(string knownHostsFile, int? bastionPort)
 {
-    string[] publicKeyFields = File.ReadAllText("host_key.pub").Split(' ');
-    string knownHostsLine = $"[127.0.0.1]:{bastionPort} {publicKeyFields[0]} {publicKeyFields[1]}\n";
-    string sshFolder = Path.Combine(homeFolder, ".ssh");
-    Directory.CreateDirectory(sshFolder);
-    File.WriteAllText(Path.Combine(sshFolder, "known_hosts"), knownHostsLine);
+    string knownHostsLine = "";
+    if (bastionPort is not null)
+    {
+        string[] publicKeyFields = File.ReadAllText("host_key.pub").Split(' ');
+        knownHostsLine = $"[127.0.0.1]:{bastionPort} {publicKeyFields[0]} {publicKeyFields[1]}\n";
+    }
+
+    File.WriteAllText(knownHostsFile, knownHostsLine);
 }
 
 static async Task<CallToolResult> RunCurlAsync(McpClient curl, params string[] curlArguments)

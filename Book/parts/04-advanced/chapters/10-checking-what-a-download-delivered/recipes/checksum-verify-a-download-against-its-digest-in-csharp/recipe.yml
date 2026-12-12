@@ -1,0 +1,57 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+# key MUST equal the folder name and never changes once published.
+schema: 2
+key: checksum-verify-a-download-against-its-digest-in-csharp
+title: Verifying a Download against Its SHA-256 in C#
+protocols: [checksum]
+tier: advanced
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, SurlServerFiles, CurlClient, CurlRequest, CurlResponse, CurlException, CurlCode]
+curl-options: [--checksum]
+exit-codes: [0, 2, 61]
+references: [surl-readme, curl-readme, fips180-4, curl-adr-1096]
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: The download whose SHA-256 is the published one passes the checksum option; the request succeeds, the part file is renamed to tool-2.4.1.bin, and the program exits 0.
+    program: install-download.cs
+    args: []
+    expect:
+      exit: 0
+      stdout: "kept tool-2.4.1.bin: 24 bytes\n"
+
+  - id: upper-case-digest
+    claim: The algorithm name and the digest may be written in upper case; SHA256 with the digest in capitals passes the same file.
+    program: install-download.cs
+    args: [upper-case]
+    expect:
+      exit: 0
+      stdout: "kept upper.bin: 24 bytes\n"
+
+  - id: changed-file-refused
+    claim: After SurlServerFiles.PutAsync changes the served file, the same request throws a CurlException with code 61, named BadContentEncoding, whose message gives the expected and the received digest; the part file is removed and the good copy kept earlier is untouched.
+    program: install-download.cs
+    args: [changed]
+    expect:
+      exit: 61
+      stdout: "kept tool-2.4.1.bin: 24 bytes\nrefused tool-2.4.1.bin: 61 BadContentEncoding\nchecksum mismatch: expected sha256:ab3f7d2c7316ef056455fcc628fcb3670ece0d9636a0bf89e72089a8ae362a08, got sha256:f1c824321ab6e4b1a5ff729584be465ed1bbc6b2fa06c1feaf9962b5494bb5c5\non disk: tool-2.4.1.bin tool 2.4.1, as released; .part gone\n"
+
+  - id: no-algorithm-refused
+    claim: A digest given without its algorithm is refused before any transfer, as a CurlException with code 2, named FailedInit, whose message names the accepted algorithms.
+    program: install-download.cs
+    args: [no-algorithm]
+    expect:
+      exit: 2
+      stdout: "refused bare.bin: 2 FailedInit\n--checksum expects <alg>:<hex>: sha1, sha224, sha256, sha384, sha512, sha512-224 or sha512-256 and a digest of its length\n"
+
+  - id: missing-file
+    claim: A file the server does not have is a 404 whose page is hashed like any body; the digest differs, so it is refused as a mismatch with code 61, not as a 404, and nothing is written.
+    program: install-download.cs
+    args: [missing]
+    expect:
+      exit: 61
+      stdout: "refused tool-2.5.0.bin: 61 BadContentEncoding\nchecksum mismatch: expected sha256:ab3f7d2c7316ef056455fcc628fcb3670ece0d9636a0bf89e72089a8ae362a08, got sha256:5099d27284c2257d2983450585cbd4bede6475519755508047e213d985cbc7c9\n"

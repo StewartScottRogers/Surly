@@ -1,0 +1,70 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+schema: 2
+key: ssh-jump-reach-a-server-through-a-jump-host-in-csharp
+title: Reaching a Server through an SSH Jump Host in C#
+protocols: [ssh-jump, sftp, http]
+tier: secure-servers
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, SurlAccount, CurlClient, CurlRequest, CurlResponse, CurlSshOptions, CurlException]
+curl-options: [--ssh-jump, --knownhosts]
+exit-codes: [0]
+references: [curl-adr-1167, curl-adr-1619, curl-adr-1625, surl-adr-0051, rfc4254, rfc4252, rfc4251, surl-readme, curl-readme]
+
+fixtures: {}
+
+# The jump host's key is made here, so the program can trust it.
+setup:
+  - ssh-keygen -t rsa -b 3072 -N "" -f host_key
+
+# No servers: block. The program hosts the jump host and the inside server through Surl.Api.
+
+cases:
+  - id: solution
+    role: solution
+    claim: With the jump host's key trusted and the right login, Curl.Api gets past the key check and the login, asks the Surl.Api jump host for a direct-tcpip channel to the inside server, which it refuses, so SendAsync throws CurlException with code 7, CouldntConnect.
+    program: program.cs
+    args: ["refused"]
+    expect:
+      exit: 0
+      stdout-matches: '^refused: CurlException 7 CouldntConnect\n$'
+
+  - id: refusal-reason
+    claim: The exception's message names the jump host, says it refused to connect to the inside server's host and port, and ends with RFC 4254's reason code 1, administratively prohibited.
+    program: program.cs
+    args: ["reason"]
+    expect:
+      exit: 0
+      stdout-matches: '^names the jump host: True\nsays it refused: True\nreason code 1: True\n$'
+
+  - id: inside-is-up
+    claim: Fetched directly, without the jump host, the inside server answers, so the code 7 is the jump host's refusal and not a server that is down.
+    program: program.cs
+    args: ["inside-is-up"]
+    expect:
+      exit: 0
+      stdout-matches: '^direct: hello from the inside\n$'
+
+  - id: unknown-key
+    claim: With a known-hosts file that does not hold the jump host's key, SendAsync throws CurlException with code 60, PeerFailedVerification, before any login.
+    program: program.cs
+    args: ["unknown-key"]
+    expect:
+      exit: 0
+      stdout-matches: '^unknown key: CurlException 60 PeerFailedVerification\n$'
+
+  - id: wrong-password
+    claim: A wrong password for the jump host is refused at the login, after the key check, and SendAsync throws CurlException with code 67, LoginDenied.
+    program: program.cs
+    args: ["wrong-password"]
+    expect:
+      exit: 0
+      stdout-matches: '^wrong password: CurlException 67 LoginDenied\n$'
+
+  - id: user-required
+    claim: An ssh-jump value with no user before the host is refused before anything connects, and SendAsync throws CurlException with code 2, FailedInit.
+    program: program.cs
+    args: ["user-required"]
+    expect:
+      exit: 0
+      stdout-matches: '^user required: CurlException 2 FailedInit\n$'

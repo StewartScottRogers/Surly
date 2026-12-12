@@ -1,0 +1,56 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[graphql-query-an-api-in-csharp]]
+=== Querying a GraphQL API in C#
+
+==== Problem
+
+Your C# test sends a GraphQL query with variables through `Curl.Api` to a stand-in application programming interface (API), and it must fail on any error the response lists.
+
+==== Solution
+
+Put the query in a file, give `CurlRequest.ExtensionOptions` the `graphql` and `graphql-variables` options, send the request, and count the `GraphQL error:` lines the feature lists while you read the answer:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+GraphQL is a query language for an API: the client names the fields it wants, and the server answers with those and no others (<<graphql-spec>>). Over the Hypertext Transfer Protocol (HTTP) a query travels as a JavaScript Object Notation (JSON) object in the body of a `POST` (<<graphql-over-http>>). There is no Uniform Resource Locator (URL) scheme for it: the request is an ordinary `http` one.
+
+`CurlClient` sends the request and `CurlClientOptions` sets the client up; here only the connect timeout.
+
+`CurlRequest` carries the method, the URL and `ExtensionOptions`, an ordered list of pairs: an option's name as `curl --extended-help` gives it, without the dashes, and its value, or `null` for an option that is a flag (<<curl-adr-1625>>). `graphql` is `--graphql`, the file holding the query. `graphql-variables` is `--graphql-variables`, a JSON object. `graphql-operation` is `--graphql-operation`, the `operationName`.
+
+The feature builds the body, so there is no JSON to escape by hand around the query. It sends `Content-Type: application/json` and asks for `application/graphql-response+json` first, plain JSON second, as the GraphQL over HTTP draft has clients do.
+
+`CurlResponse` carries the status and the body, which the program reads as a stream. The answer arrives as the API sent it. `Curl.Api` does not reformat it or pick fields from it.
+
+A GraphQL server reports what went wrong in an `errors` list inside the answer, usually with status `200`.
+
+The feature lists each error on the process's standard error: `GraphQL error:`, the message, the line and column of the query it points at, and, when the error has one, `at path` and the path of the field that failed (<<curl-adr-1026>>). It does not put them on `CurlResponse`, and it does not throw, because the transfer worked.
+
+So the test listens where the feature writes. Before it sends, the program swaps `Console.Error` for a `StringWriter`, puts the original back when the answer is read, and fails when any captured line starts with `GraphQL error:`. That swap covers the whole process, so it suits a test that sends one request at a time; a test that sends several at once would mix their listings.
+
+An answer can carry data and errors at once, as `"book": null` with the reason beside it does in the second failing case: the data reaches the program, and the reason reaches the listing.
+
+`graphql-introspect` sends the standard introspection query in place of a file, which asks the API to describe its own types and fields (<<graphql-spec>>). It takes no value, so its pair has `null`. The API here answers with its two types, `Query` and `Book`.
+
+The request is refused before anything is sent when it cannot be built, and `CurlClient` throws `CurlException`. A query file it cannot read, or variables that are not a JSON object (a list, here), throw one with the code `ReadError`, `26`. `graphql` replaces the request body, and so does `jsonrpc`; given together, the two cannot both win, so the code is `FailedInit`, `2` (<<curl-adr-1262>>).
+
+The API in this recipe is `gql-server.py`, the stand-in the console recipe uses, written with Python's standard library alone; the recipe makes it beside the queries and the program starts it on a free port and stops it when it is done. It is not a GraphQL engine. It knows one field, `book(id:)`, and answers introspection with a fixed schema.
+
+`surl` and `Surl.Api` have no GraphQL server and cannot answer a `POST` with a body of their own, so they are not in this recipe. At `/echo` the stand-in sends back the request it was given, which is how the case shows what is sent.
+
+Nothing here claims how a real GraphQL server behaves, only what `Curl.Api` sends and how the feature reports the answer.
+
+Use this recipe to make a C# test fail on a GraphQL error. For the same query from the shell, use <<graphql-query-an-api>>. A subscription, which keeps the connection open for results as they come (<<graphql-spec>>), is not what `graphql` sends. <<curl-readme>> describes `Curl.Api`.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<graphql-query-an-api>> for the same query sent from the shell.
+* <<graphql-query-an-api-from-an-agent>> for the same API read from an agent.
+* <<graphql-spec>>, <<graphql-over-http>>, <<curl-adr-1026>>, <<curl-adr-1262>>, <<curl-adr-1625>>, <<curl-readme>>.

@@ -1,0 +1,95 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+# key MUST equal the folder name and never changes once published.
+# Surl.Api has no OAuth 2.0 authorization server, so the token endpoint is a stand-in, an HttpListener
+# in the program that knows one client and one grant; the recipe claims nothing about real servers,
+# only what Curl.Api sends, caches and refuses. Curl.Api names curl's --oauth2-* options as extension
+# options (CurlRequest.ExtensionOptions). Only the case outputs on Windows have been run.
+schema: 2
+key: oauth2-get-a-token-and-call-an-api-in-csharp
+title: Getting an OAuth 2.0 Token and Calling an API with It in C#
+protocols: [oauth2]
+tier: secure-servers
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, SurlAccount, CurlClient, CurlRequest, CurlResponse, CurlException, CurlTlsOptions, CurlTlsPeerOptions]
+exit-codes: [0]
+references: [rfc6749, rfc6750, rfc8446, curl-adr-1075, curl-adr-1034, surl-readme, curl-readme]
+
+fixtures: {}
+
+# No servers: block. The program hosts the API through Surl.Api and the token endpoint itself.
+
+cases:
+  - id: solution
+    role: solution
+    claim: "Extension options oauth2-client-credentials, oauth2-client-id and oauth2-client-secret make Curl.Api get a token from the token endpoint, send it to the API as Authorization Bearer, and return the API's answer, status 200."
+    program: program.cs
+    args: [fetch]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "status 200: hello from the API\n"
+
+  - id: token-request
+    claim: "The token request is a POST of grant_type=client_credentials, with the client ID and secret in an HTTP Basic Authorization field."
+    program: program.cs
+    args: [what-is-sent]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "status 200: hello from the API\nBasic\ngrant_type=client_credentials\n"
+
+  - id: cached
+    claim: "With a token cache folder named by oauth2-token-cache, a second call reuses the token the first one got, so the token endpoint hands out one token for two calls."
+    program: program.cs
+    args: [cached]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "status 200: hello from the API\nstatus 200: hello from the API\ntokens handed out: 1\n"
+
+  - id: expired
+    claim: "A token whose expires_in is 1 second counts as expired at once, so the second call asks the token endpoint again: two tokens for two calls, and both calls still succeed."
+    program: program.cs
+    args: [expired]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "status 200: hello from the API\nstatus 200: hello from the API\ntokens handed out: 2\n"
+
+  - id: no-cache
+    claim: "An empty oauth2-token-cache turns the cache off, so each call asks for a token of its own."
+    program: program.cs
+    args: [no-cache]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "status 200: hello from the API\nstatus 200: hello from the API\ntokens handed out: 2\n"
+
+  - id: scope
+    claim: "The extension option oauth2-scope adds scope=read to the token request, and a token cached for no scope is not reused for it, so a second token is asked for."
+    program: program.cs
+    args: [scope]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "status 200: hello from the API\nstatus 200: hello from the API\ntokens handed out: 2\nBasic\ngrant_type=client_credentials&scope=read\n"
+
+  - id: wrong-secret
+    claim: "A token endpoint that refuses the client makes SendAsync throw CurlException with Code LoginDenied and the error and description in the message; the API receives no request."
+    program: program.cs
+    args: [wrong-secret]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "LoginDenied: The token endpoint refused the request: invalid_client (unknown client or wrong secret).\nrequests the API received: 0\n"
+
+  - id: client-id-needed
+    claim: "Client credentials without oauth2-client-id throw CurlException with Code FailedInit before anything is sent; the API receives no request."
+    program: program.cs
+    args: [no-client-id]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "FailedInit: --oauth2-client-credentials needs --oauth2-client-id\nrequests the API received: 0\n"
+

@@ -7,7 +7,7 @@
 # the same fixture as the console twin's, with Python's standard library alone, started once as
 # each. The surl-mcp server is the target behind the gateway. surl.test is a name only the gateway
 # knows (--host), so a transfer to it that works went through the pair.
-# Left out, as in the console twin: curl 0.4.0-preview.17 refuses -d with --ohttp-relay.
+# The target is started with --allow-uploads and --allow-anonymous, so a -d body that reaches it can be read back.
 schema: 2
 key: ohttp-relay-send-a-request-through-oblivious-http-from-an-agent
 title: Sending a Request through an Oblivious HTTP Relay from an Agent
@@ -15,7 +15,7 @@ protocols: [ohttp-relay]
 tier: advanced
 surface: mcp
 mcp-tools: [start_server, curl]
-curl-options: [--ohttp-relay, --ohttp-keys, -s, -S, -o, -w, -A, -H, -I]
+curl-options: [--ohttp-relay, --ohttp-keys, -s, -S, -o, -w, -A, -H, -I, -X, -d]
 exit-codes: [0, 1]
 references: [rfc9458, rfc9292, rfc9180, curl-adr-1157, curl-adr-1113, surl-readme, curl-readme]
 
@@ -35,6 +35,11 @@ fixtures:
     # Usage: python3 ohttp.py relay <port> <gateway URL>
     #        python3 ohttp.py gateway <port> [--host <name>=<address>:<port>]...
     import hashlib, hmac, http.client, http.server, os, struct, sys, urllib.request
+    import socketserver
+
+    # ThreadingHTTPServer looks up this machine's full host name between binding and listening, which
+    # can take longer than a client waits (on macOS); nothing here uses that name, so bind as plain TCP.
+    http.server.ThreadingHTTPServer.server_bind = socketserver.TCPServer.server_bind
 
     # --- X25519 (RFC 7748) ------------------------------------------------------------------------
     PRIME = 2**255 - 19
@@ -387,3 +392,12 @@ cases:
     expect:
       exit: 1
       stdout-matches: '^failure: CurlExit 2\n(?s:.*)--ohttp-relay cannot send a HEAD request \(-I\)(?s:.*)\ntool error: yes\n$'
+
+  - id: a-body-with-d
+    claim: A -d body goes inside the sealed request, so the server behind the gateway receives it; a PUT through the pair writes name=ada to surl-mcp's server and a second call through the same pair reads it back, while the gateway's line for the PUT names the request's own Content-Type header.
+    program: through-the-relay.cs
+    args: [body, "{{port}}", "{{port2}}"]
+    timeout: 120
+    expect:
+      exit: 0
+      stdout: "relay: sealed bytes from 127.0.0.1; headers: accept, content-length, content-type, host, user-agent\ngateway: PUT http://surl.test/note.txt from 127.0.0.1; headers: content-type, user-agent, x-secret\nname=adatool error: no\n"

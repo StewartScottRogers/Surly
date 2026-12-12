@@ -11,7 +11,7 @@ Your artificial intelligence (AI) agent must fetch a file from a host it can rea
 
 ==== Solution
 
-Write the agent{apos}s side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK). It starts a `surl-mcp` SSH File Transfer Protocol (SFTP) server as the bastion and a Hypertext Transfer Protocol (HTTP) server as the host behind it, trusts the bastion{apos}s key, and calls `curl-mcp`{apos}s `curl` tool with `--ssh-jump`. The pinned `surl` refuses to forward, so the fetch fails at the last step, and the program reads the refusal from both sides:
+Write the agent{apos}s side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK). It starts a `surl-mcp` SSH File Transfer Protocol (SFTP) server as the bastion and a Hypertext Transfer Protocol (HTTP) server as the host behind it, trusts the bastion{apos}s key with `--knownhosts`, and calls `curl-mcp`{apos}s `curl` tool with `--ssh-jump`. The pinned `surl` refuses to forward, so the fetch fails at the last step, and the program reads the refusal from both sides:
 
 include::.generated/solution.adoc[]
 
@@ -21,14 +21,13 @@ include::.generated/solution.adoc[]
 
 `--ssh-jump alice:s3cret@127.0.0.1:<port>` makes `curl` reach the server in the URL through an SSH jump host. `curl` connects to the jump host, checks its key, logs in, and asks it to open a `direct-tcpip` channel to the URL{apos}s host and port; that channel is then the transfer{apos}s connection (<<curl-adr-1167>>, <<rfc4254>>).
 
-The agent uses the `curl` tool, which runs `curl`{apos}s own command line, so `--ssh-jump` goes in as `curl`{apos}s own words. `-s` hides the progress meter and `-S` still shows an error (<<curl-manual>>).
+The agent uses the `curl` tool, which runs `curl`{apos}s own command line, so `--ssh-jump` goes in as `curl`{apos}s own words. `-s` hides the progress meter and `-S` still shows an error; `--knownhosts` names the file that holds the bastion{apos}s key (<<curl-manual>>).
 
-`start_server` starts both servers on free ports and answers each one{apos}s `server_id` and `bound_urls`. The bastion is an `sftp://` listen URL with `--hostkey host_key`, the private key it proves itself with, and `--user alice:s3cret`, its one account. The inside server is an `http://` listen URL with `hello.txt` in `files` (<<surl-readme>>).
+`start_server` starts both servers on free ports and answers each one{apos}s `server_id` and `bound_urls`.
 
-The key check comes first, and it reads the known-hosts file under `HOME`, `.ssh/known_hosts` (<<curl-adr-1167>>). So the program starts `curl-mcp` with `HOME` set to a folder of its own, `jumper`, and writes one line there once the bastion{apos}s port is known: `[127.0.0.1]:<port>`, OpenSSH{apos}s form for a host on a port, then the type and key from `host_key.pub`.
+The bastion is an `sftp://` listen URL with `--hostkey host_key`, the private key it proves itself with, and `--user alice:s3cret`, its one account. The inside server is an `http://` listen URL with `hello.txt` in `files` (<<surl-readme>>).
 
-On your own machine the line goes in `~/.ssh/known_hosts`, and `curl-mcp` needs no `HOME` of its own.
-
+The key check comes first, and it reads the file `--knownhosts` names (<<curl-adr-1167>>). The program writes one line there once the bastion{apos}s port is known: `[127.0.0.1]:<port>`, OpenSSH{apos}s form for a host on a port, then the type and key from `host_key.pub`.
 The forward comes last, and `surl` says no. It refuses every `direct-tcpip` channel with Request for Comments (RFC) 4254{apos}s reason code 1, administratively prohibited (<<surl-adr-0051>>); the pinned `surl` has no option that allows it. The `curl` tool{apos}s answer is a tool error: `failure` `kind` `CurlExit`, `exitCode` `7`, and `curl`{apos}s line naming the jump host, the host and port it was refused, and the reason code.
 
 So this recipe shows no fetch that succeeds through the jump host, because the pinned `surl` will not forward. What it shows is how an agent tells the three failures apart, which is what it needs when a real bastion says no.
@@ -37,7 +36,7 @@ The bastion{apos}s side confirms the first two steps passed. `wait_for_event` wa
 
 The inside server{apos}s side shows nothing arrived. `get_exchanges` on it finds no request. Fetched directly, without `--ssh-jump`, it answers with the file. Exit `7` with a reason code means the key and the login were fine and the jump host declined; the fix is on the jump host, not in the agent.
 
-With `HOME` set to `stranger`, an empty folder, `curl` refuses the bastion{apos}s key before it sends a password: `exitCode` `60`, and the bastion judges no login.
+With `--knownhosts` naming an empty file, `curl` refuses the bastion{apos}s key before it sends a password: `exitCode` `60`, and the bastion judges no login.
 
 With the key trusted and a wrong password, the bastion refuses the login: `exitCode` `67`, `Login denied` (<<rfc4252>>). Every `login_judged` event it records has `is_accepted` `false`.
 
@@ -47,7 +46,7 @@ So an agent reads the exit code first: `60` is the key, `67` the login, `7` the 
 
 The program prints the tool error flag of each `curl` call and exits `1` when the jump was a tool error, as it is in every scenario here.
 
-<<ssh-jump-reach-a-server-through-a-jump-host>> has more of the refusals on the console: an `sftp://` address behind the jump host refused the same way, and `-k` and `--knownhosts`, neither of which loosens the check on the jump host{apos}s key. If the gateway is an HTTP proxy rather than an SSH bastion, this is the wrong recipe: `--proxy` is the option, and <<http-run-a-test-proxy>> shows it.
+<<ssh-jump-reach-a-server-through-a-jump-host>> has more of the refusals on the console: an `sftp://` address behind the jump host refused the same way, a key that does not match the file, and `-k`. If the gateway is an HTTP proxy rather than an SSH bastion, this is the wrong recipe: `--proxy` is the option, and <<http-run-a-test-proxy>> shows it.
 
 include::.generated/claims.adoc[]
 

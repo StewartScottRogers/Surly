@@ -6,8 +6,8 @@
 # library alone; the recipe claims nothing about upload servers, only what curl sends and how it
 # resumes. surl appears in one case, which shows what --resumable-upload does against it. The
 # stand-in closes the connection after every answer: on a kept-alive connection curl's own
-# retry resends a broken PATCH with its old offset (see the task Log). Only the case outputs on
-# Windows have been run.
+# retry resends a broken PATCH with its old offset (see the task Log). The operating system words the reset
+# differently, so the tus request case is written twice, once for Linux and macOS and once for Windows.
 schema: 1
 key: resumable-upload-resume-a-broken-upload
 title: Resuming an Upload after the Connection Breaks
@@ -160,8 +160,17 @@ cases:
       exit: 0
       stdout: "204\nQuarterly report, part one: sales rose in the north.\nPart two: the south held steady.\nPart three: costs fell.\n"
 
-  - id: tus-requests
-    claim: With tus offered in the OPTIONS answer, curl creates the upload with POST and Upload-Length 110, sends a PATCH from offset 0, and after the reset asks with HEAD, is told offset 40, and sends a PATCH from offset 40 that the server answers with offset 110.
+  - id: tus-requests-linux-macos
+    platforms: [linux, macos]
+    claim: With tus offered in the OPTIONS answer, curl creates the upload with POST and Upload-Length 110, sends a PATCH from offset 0, and, on Linux and macOS, after the reset asks with HEAD, is told offset 40, and sends a PATCH from offset 40 that the server answers with offset 110.
+    run: curl -sS -v --resumable-upload -T report.txt http://127.0.0.1:{{port}}/tus/second.txt 2>&1 | grep -E "^(> (OPTIONS|POST|HEAD|PATCH) |> Upload-(Length|Offset):|< Upload-Offset:|< Tus-Version:|\* Recv failure)"
+    expect:
+      exit: 0
+      stdout: "> OPTIONS /tus/second.txt HTTP/1.1\n< Tus-Version: 1.0.0\n> POST /tus/second.txt HTTP/1.1\n> Upload-Length: 110\n> PATCH /uploads/second.txt HTTP/1.1\n> Upload-Offset: 0\n* Recv failure: Connection reset by peer\n> HEAD /uploads/second.txt HTTP/1.1\n< Upload-Offset: 40\n> PATCH /uploads/second.txt HTTP/1.1\n> Upload-Offset: 40\n< Upload-Offset: 110\n"
+
+  - id: tus-requests-windows
+    platforms: [windows]
+    claim: With tus offered in the OPTIONS answer, curl creates the upload with POST and Upload-Length 110, sends a PATCH from offset 0, and, on Windows, after the reset asks with HEAD, is told offset 40, and sends a PATCH from offset 40 that the server answers with offset 110.
     run: curl -sS -v --resumable-upload -T report.txt http://127.0.0.1:{{port}}/tus/second.txt 2>&1 | grep -E "^(> (OPTIONS|POST|HEAD|PATCH) |> Upload-(Length|Offset):|< Upload-Offset:|< Tus-Version:|\* Recv failure)"
     expect:
       exit: 0

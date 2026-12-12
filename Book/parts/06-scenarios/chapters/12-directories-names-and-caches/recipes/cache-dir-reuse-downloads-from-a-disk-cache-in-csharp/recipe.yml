@@ -1,0 +1,62 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+# key MUST equal the folder name and never changes once published.
+# Curl.Api has no property for --cache-dir: it is an extension option, named in
+# CurlRequest.ExtensionOptions. Surl.Api gives RecordExchanges, the bytes the server received and
+# sent, from which the program reads each answer's status line; a fetch served from disk leaves none.
+schema: 2
+key: cache-dir-reuse-downloads-from-a-disk-cache-in-csharp
+title: Reusing Downloads from a Disk Cache in C#
+protocols: [cache-dir]
+tier: scenarios
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, SurlExchangeRecord, SurlExchangeChunk, SurlExchangeDirection, CurlClient, CurlRequest, CurlResponse]
+curl-options: [--cache-dir]
+exit-codes: [0]
+references: [surl-readme, curl-readme, curl-adr-1069, curl-adr-1020, rfc9111]
+
+fixtures: {}
+
+# No servers: block. The program hosts its own server through Surl.Api.
+
+cases:
+  - id: solution
+    role: solution
+    claim: The first fetch with the extension option cache-dir is answered 200 by surl and stored; the second, with the same option, returns the same 200 and the same body while the server's record holds no new answer, and the cache folder holds one .entry file.
+    program: cache-fetch.cs
+    args: []
+    expect:
+      exit: 0
+      stdout: "first: 200 \"quarterly figures, first draft\" (HTTP/1.1 200 OK)\nsecond: 200 \"quarterly figures, first draft\" (no request reached the server)\nentries: 1\n"
+
+  - id: revalidate
+    claim: A second fetch with the request header Cache-Control no-cache reaches surl, which answers 304 Not Modified; the caller still gets 200 and the whole file.
+    program: cache-fetch.cs
+    args: [revalidate]
+    expect:
+      exit: 0
+      stdout: "first: 200 \"quarterly figures, first draft\" (HTTP/1.1 200 OK)\nsecond: 200 \"quarterly figures, first draft\" (HTTP/1.1 304 Not Modified)\nentries: 1\n"
+
+  - id: changed
+    claim: When the file changes between the fetches, the revalidating fetch is answered 200 with the new file, not 304.
+    program: cache-fetch.cs
+    args: [changed]
+    expect:
+      exit: 0
+      stdout: "first: 200 \"quarterly figures, first draft\" (HTTP/1.1 200 OK)\nsecond: 200 \"quarterly figures, final\" (HTTP/1.1 200 OK)\nentries: 1\n"
+
+  - id: stale
+    claim: When the file changes while the stored copy is still fresh and the second fetch does not send Cache-Control no-cache, the caller gets the old body and no request reaches the server. (Case added by the reviewer.)
+    program: cache-fetch.cs
+    args: [stale]
+    expect:
+      exit: 0
+      stdout: "first: 200 \"quarterly figures, first draft\" (HTTP/1.1 200 OK)\nsecond: 200 \"quarterly figures, first draft\" (no request reached the server)\nentries: 1\n"
+
+  - id: no-cache-dir
+    claim: Without the extension option nothing is stored and every fetch reaches surl; the second is answered 200 by the server and the folder holds no entry.
+    program: cache-fetch.cs
+    args: [no-cache-dir]
+    expect:
+      exit: 0
+      stdout: "first: 200 \"quarterly figures, first draft\" (HTTP/1.1 200 OK)\nsecond: 200 \"quarterly figures, first draft\" (HTTP/1.1 200 OK)\nentries: 0\n"

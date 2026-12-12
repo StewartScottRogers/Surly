@@ -5,7 +5,8 @@
 //   transfer       fetch the listen URL with the transfer tool, which has no socket field
 //   file-exists    start a server on a path where a file already is
 //   outside-root   start a server on a socket path outside SURL_MCP_ROOT
-//   curl-outside   ask the curl tool for a socket path outside CURL_MCP_ROOT
+//   unlisted       the same fetch with CURL_MCP_SOCKETS not set
+//   other-socket   the socket is listed, the request names a different one
 #:package ModelContextProtocol.Core@2.4.0
 
 using System.Diagnostics;
@@ -19,11 +20,20 @@ string listenUrl = $"http://localhost:{port}";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
-await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
+await using McpClient surl = await StartHostAsync("surl-mcp", new Dictionary<string, string?> { ["SURL_MCP_ROOT"] = workingFolder });
 
 // Each scenario has its own socket file: a host that ends without stop_server leaves its file behind.
 string socketPath = SocketPathFor(scenario);
+
+// curl-mcp refuses any socket not listed in CURL_MCP_SOCKETS, even one inside its root: the operator
+// names the sockets, not the agent. The list is PATH-style (';' on Windows), exact names or a trailing *.
+var curlEnvironment = new Dictionary<string, string?> { ["CURL_MCP_ROOT"] = workingFolder };
+if (scenario != "unlisted")
+{
+    curlEnvironment["CURL_MCP_SOCKETS"] = socketPath;
+}
+
+await using McpClient curl = await StartHostAsync("curl-mcp", curlEnvironment);
 CallToolResult result = await StartServerOnSocketAsync(surl, listenUrl, socketPath);
 JsonElement started = result.StructuredContent!.Value;
 
@@ -43,7 +53,7 @@ if (scenario == "transfer")
     return ReportToolError(result);
 }
 
-string curlSocketPath = scenario == "curl-outside" ? "../surl.sock" : socketPath;
+string curlSocketPath = scenario == "other-socket" ? "../surl.sock" : socketPath;
 result = await FetchThroughSocketAsync(curl, curlSocketPath, fileUrl);
 JsonElement answer = ReadJsonAnswer(result);
 JsonElement failure = answer.GetProperty("failure");
@@ -51,6 +61,7 @@ bool hasFailed = failure.ValueKind is not JsonValueKind.Null;
 if (hasFailed)
 {
     Console.WriteLine($"failure: {failure.GetProperty("kind")}");
+    Console.WriteLine(failure.GetProperty("text").GetString()!.Replace("\r\n", "\n"));
     return ReportToolError(result);
 }
 
@@ -68,13 +79,13 @@ static string SocketPathFor(string scenario) => scenario switch
     _ => $"{scenario}.sock",
 };
 
-static async Task<McpClient> StartHostAsync(string command, string rootVariable, string rootFolder)
+static async Task<McpClient> StartHostAsync(string command, Dictionary<string, string?> environment)
 {
     var transportOptions = new StdioClientTransportOptions
     {
         Name = command,
         Command = command,
-        EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = rootFolder },
+        EnvironmentVariables = environment,
     };
     return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
 }
@@ -114,7 +125,7 @@ static async Task<CallToolResult> FetchWithTransferToolAsync(McpClient curl, str
     return result;
 }
 
-// curl-mcp's curl tool takes curl's own --unix-socket; it checks the path against its root.
+// curl-mcp's curl tool takes curl's own --unix-socket; the socket must be listed in CURL_MCP_SOCKETS.
 static async Task<CallToolResult> FetchThroughSocketAsync(McpClient curl, string socketPath, string fileUrl)
 {
     return await curl.CallToolAsync("curl", new Dictionary<string, object?>

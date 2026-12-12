@@ -1,0 +1,57 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[otel-trace-transfers-with-opentelemetry-in-csharp]]
+=== Tracing Transfers with OpenTelemetry in C#
+
+==== Problem
+
+Your C# test makes its requests through `Curl.Api`, and you want to check that each request carries a `traceparent` and that its span reaches an OpenTelemetry Protocol (OTLP) collector.
+
+==== Solution
+
+Give each `CurlRequest` the extension option `otel-endpoint` with the collector's traces Uniform Resource Locator (URL), and read what the server and the collector were sent:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`CurlRequest.ExtensionOptions` is a list of option names and values, named as `curl --extended-help` names them; `new("otel-endpoint", url)` is `curl --otel-endpoint url` for that request. `CurlClient.Create` wires in the extensions, so no setting on the client is needed.
+
+OpenTelemetry follows one piece of work across services as a trace, made of spans. Each service passes the trace on in a `traceparent` request header, defined by the World Wide Web Consortium (W3C) Trace Context recommendation (<<w3c-trace-context>>), and sends its spans to a collector in OTLP (<<otlp-spec>>).
+
+`SurlServer.StartAsync` hosts the file server in the program, on a free port because `SurlServerOptions.ListenUrls` names port `0`, with one file, `hello.txt`. `RecordExchanges` keeps the bytes of each request it receives, which is how the program reads the `traceparent` the server was sent (<<surl-readme>>).
+
+`surl` has no OpenTelemetry collector, so the program hosts one of its own with `HttpListener`. It keeps each `POST` it is sent and answers 200 with `{}`, as a real collector does. The recipe proves what `curl` sends, not what a particular tracing back end does with it.
+
+`CurlClient.SendAsync` returns a `CurlResponse`, whose `StatusCode` the program prints and whose `Body` it reads to the end, so the transfer completes.
+
+The request the server got carries `traceparent: 00-` and then three fields: a trace-id of 32 hexadecimal digits, a parent-id of 16, and the flags `01`, which mean sampled. `curl` makes new ids for the request and marks it sampled.
+
+The collector got one `POST` to `/v1/traces` with `Content-Type: application/json`. The body is OTLP's JavaScript Object Notation (JSON) encoding, which the program reads with `System.Text.Json`: one span, named for the method, `GET`, of kind 3, client. Its trace-id is the request's trace-id and its span-id is the request's parent-id, so the span the collector gets is the one the server sees as its parent.
+
+The span's attributes include `http.request.method` and `http.response.status_code`. A span with no `status` is unset, which is OpenTelemetry's way of saying nothing went wrong.
+
+To join a trace that is already running, give the request a `traceparent` header. `curl` sends it unchanged, and the span takes the given trace-id and uses the given parent-id as its own span-id. The program's `join` scenario does this.
+
+So give a parent-id meant for `curl`{apos}s span, not the one your own test was called with.
+
+A 404 is a response, not an exception, so the check can compare `StatusCode`. Its span is exported too, with `error.type` `404` and status code 2, error.
+
+A request that cannot connect throws `CurlException` with `Code` `CouldntConnect`, and a span is still exported: no status code, `error.type` `CouldntConnect`, status code 2. A failed request is in the trace too.
+
+Without the extension option the request has no `traceparent` and nothing reaches the collector.
+
+What `curl` does when the collector refuses the span or is not listening is not tested here; the console recipe <<otel-trace-transfers-with-opentelemetry>> shows the warning `curl` writes then.
+
+This recipe is the wrong choice when the request is made by `HttpClient` and not by `CurlClient`: the span is `curl`{apos}s own. On the console, use <<otel-trace-transfers-with-opentelemetry>>; to keep the whole exchange in a file instead, see <<har-record-transfers-to-a-har-file-in-csharp>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<otel-trace-transfers-with-opentelemetry>> for the same task from the console.
+* <<otel-trace-transfers-with-opentelemetry-from-an-agent>> for the same task from an agent.
+* <<har-record-transfers-to-a-har-file-in-csharp>> for recording the transfers to a file.
+* <<w3c-trace-context>>, <<otlp-spec>>, <<surl-readme>>, <<curl-readme>>, <<libcurl-api>>, <<curl-manual>>.

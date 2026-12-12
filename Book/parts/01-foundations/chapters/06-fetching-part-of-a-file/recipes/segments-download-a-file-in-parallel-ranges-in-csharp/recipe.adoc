@@ -1,0 +1,51 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[segments-download-a-file-in-parallel-ranges-in-csharp]]
+=== Downloading One Large File in Parallel Ranges in C#
+
+==== Problem
+
+Your C# test downloads a large file in segments through `Curl.Api` and checks that the joined file matches the original byte for byte.
+
+==== Solution
+
+Give the `CurlRequest` the extension option `segments` with the number of ranges, and compare the body that comes back with the bytes the server holds:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`CurlRequest.ExtensionOptions` is a list of option names and values, named as `curl --extended-help` names them; `new("segments", "4")` is `curl --segments 4` for that request. `CurlClient.Create` wires in the extensions, so no setting on the client is needed.
+
+`SurlServer.StartAsync` hosts the server in the program, on a free port because `SurlServerOptions.ListenUrls` names port `0`. `SurlServerOptions.Files` gives it one file, `big.bin`: 40000 bytes that repeat every 251, so that no two of the four 10000-byte segments hold the same bytes (<<surl-readme>>).
+
+A segment joined in the wrong place would show in the comparison.
+
+`curl` splits the one GET into range requests (<<rfc9110>>), fetches them in parallel and joins the bodies in order; the test proves the joined body, not the parallelism. `CurlResponse.Body` is the joined file; the program reads it into memory and compares it with the original, by digest and then byte for byte, and prints `identical to the original: True`.
+
+`StatusCode` is `206`, not `200`, though the body is the whole file. A test that checks for `200` after a segmented download will think it failed; check the length and the bytes instead.
+
+This recipe does not claim what the headers of that response hold. The console recipe shows `curl` reporting the first segment's `Content-Range`; this program reads the headers of `CurlResponse` and finds no `Content-Range` in them, and no case here proves more than the status.
+
+A count of 1 is an ordinary download: one request, answered `200`.
+
+`segments` splits only a plain GET of the whole file. When the request carries a `Range` header of its own, `curl` leaves it alone and sends that range as one request: the answer is `206` with `Content-Range: bytes 0-99/40000` and 100 bytes, which is not the original, so the comparison reads `False`.
+
+A file `surl` does not have is a `404` with `segments`. It arrives as an ordinary `CurlResponse`; only a failure of the transfer itself throws.
+
+A count of 0, or above 64, throws `CurlException` with `Code` `FailedInit`, `curl`{apos}s exit `2`, and the message `--segments expects a whole number from 1 to 64`; nothing is sent.
+
+The program stops the server in a `finally` block.
+
+A failed segment, or a server that cannot honour ranges, is a different task: to fetch one range, use <<http-download-a-byte-range-in-csharp>>; to finish a download that broke off, <<http-resume-an-interrupted-download-in-csharp>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<segments-download-a-file-in-parallel-ranges>> for the same download on the console, and what `curl` reports afterwards.
+* <<segments-download-a-file-in-parallel-ranges-from-an-agent>> for the same download from an agent.
+* <<http-download-a-byte-range-in-csharp>> for one range at a time.
+* <<surl-readme>>, <<curl-readme>>, <<libcurl-api>>, <<rfc9110>>.

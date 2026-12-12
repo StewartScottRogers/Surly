@@ -18,7 +18,7 @@ tier: advanced
 surface: mcp
 mcp-tools: [start_server, get_exchanges, curl]
 curl-options: [--quic-migrate, --no-quic-migrate, --http3-only, --http3, --cacert, --extended-help, -s, -S, -w]
-exit-codes: [0, 1, 7, 56]
+exit-codes: [0, 1, 55, 56]
 references: [curl-adr-1150, rfc9000, rfc9114, surl-readme, curl-readme]
 
 # The certificate and its key are made here, never committed; both hosts read them from the folder.
@@ -83,25 +83,25 @@ cases:
       exit: 1
       stdout-matches: '^failure: CurlExit 56\n[^\n]*\ntool error: yes\n$'
 
-  - id: server-failure-on-linux-and-macos
-    claim: On Linux and macOS the same call with --quic-migrate fails to connect instead, curl's exit 7, as it does there without the option.
+  - id: server-failure-exit-55-on-linux-and-macos
+    claim: On Linux and macOS the same call with --quic-migrate fails on the handshake instead, curl's exit 55, as it does there without the option.
     platforms: [linux, macos]
     program: download.cs
     args: [no-listener]
     timeout: 120
     expect:
       exit: 1
-      stdout-matches: '^failure: CurlExit 7\n'
+      stdout-matches: '^failure: CurlExit 55\n'
 
-  - id: server-failure-without-the-option-on-linux-and-macos
-    claim: On Linux and macOS the same call without --quic-migrate is the same exit 7.
+  - id: server-failure-without-the-option-exit-55-on-linux-and-macos
+    claim: On Linux and macOS the same call without --quic-migrate is the same exit 55.
     platforms: [linux, macos]
     program: download.cs
     args: [no-listener-plain]
     timeout: 120
     expect:
       exit: 1
-      stdout-matches: '^failure: CurlExit 7\n'
+      stdout-matches: '^failure: CurlExit 55\n'
 
   - id: falls-back-as-before
     claim: With --http3 rather than --http3-only, the same call falls back to TCP and gets HTTP/2, not a tool error.

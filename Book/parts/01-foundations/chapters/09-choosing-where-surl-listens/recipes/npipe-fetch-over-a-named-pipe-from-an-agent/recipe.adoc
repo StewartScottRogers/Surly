@@ -1,0 +1,53 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[npipe-fetch-over-a-named-pipe-from-an-agent]]
+=== Fetching over a Windows Named Pipe from an Agent
+
+==== Problem
+
+Your artificial intelligence (AI) agent needs to query a local service that listens only on a Windows named pipe, not a port, and it has only Model Context Protocol (MCP) tool calls to do it with.
+
+==== Solution
+
+Name the pipe in `CURL_MCP_SOCKETS` in the environment `curl-mcp` is started with, then call its `curl` tool with `--npipe`, the pipe{apos}s full name, `\\.\pipe\` and then the name, and an ordinary `http://` Uniform Resource Locator (URL), for the Hypertext Transfer Protocol (HTTP). `surl-mcp` has no named-pipe listener, so the C# program on the official MCP software development kit (SDK) that plays the agent also plays the service: a short relay makes the pipe and carries each connection to the Transmission Control Protocol (TCP) port of a `surl-mcp` server started with `start_server`:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`StdioClientTransport` starts each host by name from `PATH`. A reader{apos}s own MCP client starts `curl-mcp` from its configuration instead, and the pipe goes in the same place: add `"CURL_MCP_SOCKETS": "\\\\.\\pipe\\surly-1234"` to the `env` of the `curl` entry, where JavaScript Object Notation (JSON) writes each backslash twice.
+
+`start_server` takes `surl`{apos}s listen URLs in `listen_urls`; `http://127.0.0.1:0` asks for a free port, `bound_urls` in its answer says which, and `files` gives the server the one file, `hello.txt`, that the request asks for.
+
+The `curl` tool runs `curl`{apos}s command line, so `--npipe` opens the pipe instead of a TCP connection and sends the request through it; `-s` keeps `curl` quiet, `-S` still shows an error, and `-w "%{http_code}\n"` adds the status after the body (<<curl-manual>>, <<curl-adr-1021>>).
+
+The pipe{apos}s name is written as Windows writes it: two backslashes, the server (`.` for this machine), `pipe`, and the pipe{apos}s own name (<<ms-named-pipes>>). The URL{apos}s host, `localhost` here, only goes into the request.
+
+`curl-mcp` does not let an agent reach a pipe it was not told about: the operator names the pipes, not the agent. `CURL_MCP_SOCKETS` is the option that loosens this: it lists the pipes the agent may name.
+
+With the variable unset, or with another pipe listed, the `curl` tool answers `failure` `kind` `PathRefused` and the message names the variable, before `curl` runs.
+
+An entry ending in `*` lists every pipe whose name starts with the rest, so `\\.\pipe\surly-*` lists this pipe too.
+
+A bare name such as `surly-1234`, without the `\\.\pipe\` prefix, is not a listed pipe, so it is refused the same way, as `PathRefused`.
+
+A pipe that is listed but that nothing has made is a connection that failed: `failure` `kind` `CurlExit`, `exitCode` `7`, and `curl`{apos}s line `Failed to connect to the named pipe` with the pipe{apos}s name.
+
+The `transfer` tool describes a request by fields, and none of them is a pipe. Pointed at the server{apos}s own URL it connects over TCP and answers `200` with no pipe involved, so an agent that wants the service behind a pipe uses the `curl` tool.
+
+`surl-mcp` 0.1.18 listens on TCP ports and Unix socket files, never on a named pipe (<<surl-readme>>). So the pipe in this recipe belongs to the program: its relay makes a `NamedPipeServerStream`, named after the server{apos}s port so that no two cases share one.
+
+A real service that makes its own pipe needs no relay: the `curl` tool with `--npipe`, that service{apos}s pipe name, and that name in `CURL_MCP_SOCKETS` is the whole recipe. For a console shell rather than an agent, use the first recipe under See Also; for a service on a Unix socket file, the third.
+
+Every case in this recipe runs on Windows only; named pipes are a Windows facility, and what `--npipe` does elsewhere is not proved here.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<npipe-fetch-over-a-named-pipe>> for the same task on the console.
+* <<npipe-fetch-over-a-named-pipe-in-csharp>> for the same task in one .NET program.
+* <<http-listen-on-a-unix-socket-from-an-agent>> for the same idea with a Unix socket file, which `surl-mcp` serves itself.
+* <<surl-readme>>, <<curl-manual>>.

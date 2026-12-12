@@ -6,7 +6,7 @@
 //   clear      an empty message clears the topic
 //   binary     a payload that is not text
 //   nothing    a topic never published to, and a topic outside the filter
-//   qos        a topic filter with a QoS of 1
+//   qos        a topic filter with a QoS cap of 0
 //   closed     a broker with no --allow-anonymous
 #:package ModelContextProtocol.Core@2.4.0
 
@@ -22,7 +22,7 @@ await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
 await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
 
 // An MQTT 5 broker that keeps what is published under devices/ and ends a subscription once it has sent what it keeps.
-string topicFilter = scenario == "qos" ? "devices/#;retain;qos=1" : "devices/#;retain";
+string topicFilter = scenario == "qos" ? "devices/#;retain;qos=0" : "devices/#;retain";
 var serverArguments = new List<string> { "--topic", topicFilter, "--mqtt5-disconnect-after-retained" };
 bool shouldAllowAnonymous = scenario != "closed";
 if (shouldAllowAnonymous)
@@ -68,7 +68,7 @@ switch (scenario)
         await ReadRetainedAsync("devices/lamp/state");
         break;
     default:
-        // The device: curl publishes at QoS 0, twice; the broker keeps the last.
+        // The device: curl publishes at QoS 1, twice; the broker keeps the last.
         await RunCurlAsync("-d", "on", brokerUrl + "devices/lamp/state");
         await RunCurlAsync("-d", "off", brokerUrl + "devices/lamp/state");
         await ReadRetainedAsync("devices/lamp/state");
