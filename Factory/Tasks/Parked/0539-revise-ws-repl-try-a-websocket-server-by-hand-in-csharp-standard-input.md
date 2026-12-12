@@ -13,3 +13,4 @@ When a Curl.Api release has the member: drive the session through it in one proc
 - [ ] `recipe.yml` claims match the program; lint, verify and build pass; a fresh review accepts
 ## Log
 - 2026-12-12 01:15 planner (interactive): filed parked, waiting on the Curl report 2026-12-12T0110.
+- 2026-12-12 02:00 planner: the crash was this program's own: the parent's IOException 'The pipe is being closed' writing to a client copy that had already ended its session (Curl ADR-1633: no input through Curl.Api). preview.22 (BL-6738, Curl ADR-1636) adds CurlRequest.StandardInput (Stream?) and CurlRequest.StandardError (TextWriter?); drive the session through StandardInput in one process. Back to Backlog at the preview.22 re-pin.
