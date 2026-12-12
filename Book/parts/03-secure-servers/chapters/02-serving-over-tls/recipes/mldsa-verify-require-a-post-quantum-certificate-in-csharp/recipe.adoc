@@ -19,7 +19,9 @@ include::.generated/solution.adoc[]
 
 ML-DSA is the signature scheme the United States National Institute of Standards and Technology standardized in Federal Information Processing Standard (FIPS) 204 for a world with quantum computers, in three strengths: ML-DSA-44, ML-DSA-65 and ML-DSA-87 (<<fips204>>). Request for Comments (RFC) 9881 says how an X.509 certificate names it and carries its signature (<<rfc9881>>).
 
-`Curl.Api` has no property for this check. It is an extended option, one of the options `curl --extended-help` lists beyond upstream curl{apos}s, and a request switches it on through `CurlRequest.ExtensionOptions`: a list of name and value pairs, named as the command line names them, without the dashes. `mldsa-verify` is a flag, so `new("mldsa-verify", null)` is `curl --mldsa-verify`.
+`Curl.Api` has no property for this check. It is an extended option, one of the options `curl --extended-help` lists beyond upstream curl{apos}s, and a request switches it on through `CurlRequest.ExtensionOptions`.
+
+That property is a list of name and value pairs, named as the command line names them, without the dashes. `mldsa-verify` is a flag, so `new("mldsa-verify", null)` is `curl --mldsa-verify`.
 
 The check does two things. It refuses the connection unless the server{apos}s own certificate is signed with ML-DSA. And it verifies every ML-DSA signature in the chain the server sent against the public key of the certificate after it (<<curl-adr-1126>>).
 
@@ -37,17 +39,27 @@ Against `classic`, which sends the same leaf signed by an RSA intermediate, the 
 
 `VerifyPeer = false` is `curl -k`. It turns off the client{apos}s own certificate check, not this one: the RSA chain is still refused.
 
-`forged` sends a leaf whose issuer field names the ML-DSA intermediate, but a different ML-DSA key signed it, and the server sends the real intermediate after it. The signature does not verify against the intermediate{apos}s key, so the request is refused, naming certificate `0`, even with `VerifyPeer` off.
+`forged` sends a leaf whose issuer field names the ML-DSA intermediate, but a different ML-DSA key signed it, and the server sends the real intermediate after it. On Windows the signature does not verify against the intermediate{apos}s key, so the request is refused, naming certificate `0`, even with `VerifyPeer` off.
+
+On Linux and macOS the request is refused too, even with `VerifyPeer` off, but earlier: `Curl` does not take the intermediate the server sent for the forged leaf{apos}s issuer, and says that the issuer of certificate `0` is not in the server{apos}s chain. Either way the forgery fetches nothing.
 
 With `VerifyPeer` off and no `mldsa-verify`, the forged leaf is fetched from: turning the check off alone checks no signature at all.
 
-`CurlTlsOptions.SessionIdCache = false` is `curl --no-sessionid`. On Windows `curl` uses the system{apos}s TLS library by default, which cannot read an ML-DSA signature: the handshake fails before `mldsa-verify` runs. Turning the session id cache off is one of the settings that send a connection through Curl{apos}s own TLS client instead, which can (<<curl-adr-0140>>).
+On macOS the first request does not get as far as `mldsa-verify`: the OpenSSL that `Curl` uses there refuses the chain with an ML-DSA signature in it, `PeerFailedVerification` with "unable to get local issuer certificate", though it accepts the RSA chain from `classic`.
+
+So the fetch in the Solution is shown for Windows and Linux, and the refusal is a claim of its own for macOS.
+
+`CurlTlsOptions.SessionIdCache = false` is `curl --no-sessionid`. On Windows `curl` uses the system{apos}s TLS library by default, which cannot read an ML-DSA signature: the handshake fails before `mldsa-verify` runs.
+
+Turning the session id cache off is one of the settings that send a connection through Curl{apos}s own TLS client instead, which can (<<curl-adr-0140>>).
 
 The Windows-only claim leaves the cache on and shows the failure.
 
 `SslOptions.NoRevoke` is `curl --ssl-no-revoke`, there for Windows too, whose TLS library wants a revocation check once there is a chain, and test certificates carry no revocation address (<<curl-readme>>).
 
-The setup lines make an RSA root, an ML-DSA-65 intermediate it signs, and a leaf for `127.0.0.1` the intermediate signs (<<rfc5280>>). Then the same leaf signed by an RSA intermediate, and by the forger: a self-signed ML-DSA-65 authority with the intermediate{apos}s name and a key of its own. `openssl` must be version 3.5 or later to make ML-DSA keys.
+The setup lines make an RSA root, an ML-DSA-65 intermediate it signs, and a leaf for `127.0.0.1` the intermediate signs (<<rfc5280>>).
+
+Then the same leaf signed by an RSA intermediate, and by the forger: a self-signed ML-DSA-65 authority with the intermediate{apos}s name and a key of its own. `openssl` must be version 3.5 or later to make ML-DSA keys.
 
 The command line turns the check off again with `--no-mldsa-verify`. `Curl.Api` 0.4.0-preview.19 does not know that name in `ExtensionOptions`: it fails with `option --no-mldsa-verify: is unknown`. To go without the check, leave `mldsa-verify` out of the list.
 

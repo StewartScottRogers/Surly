@@ -56,7 +56,7 @@ cases:
 
   - id: size-then-append
     claim: The commands that did it are SIZE, answered 213 with 65536, and then APPE, which adds to the file; there is no REST and no STOR.
-    run: curl -sS -v -C - -T update.iso ftp://127.0.0.1:{{port}}/second.iso 2>&1 | grep -E "^(> (SIZE|REST|STOR|APPE)|< 213) "
+    run: curl -sS -v -C - -T update.iso ftp://127.0.0.1:{{port}}/second.iso 2>&1 | tr -d '\r' | grep -E "^(> (SIZE|REST|STOR|APPE)|< 213) "
     expect:
       exit: 0
       stdout: "> SIZE second.iso\n< 213 65536\n> APPE second.iso\n"
@@ -70,7 +70,7 @@ cases:
 
   - id: no-remote-file
     claim: With nothing on the server there is nothing to resume, and the same command line sends the whole 200,000 bytes with STOR, after SIZE is answered 550; exit 0.
-    run: curl -sS -v -C - -T update.iso -w "%{size_upload}\n" ftp://127.0.0.1:{{port}}/fresh.iso 2>&1 | grep -E "^(> (SIZE|STOR|APPE)|< 550|[0-9]+$)"
+    run: curl -sS -v -C - -T update.iso -w "%{size_upload}\n" ftp://127.0.0.1:{{port}}/fresh.iso 2>&1 | tr -d '\r' | grep -E "^(> (SIZE|STOR|APPE)|< 550|[0-9]+$)"
     expect:
       exit: 0
       stdout-matches: "^> SIZE fresh.iso.*< 550.*> STOR fresh.iso.*200000"
@@ -98,7 +98,7 @@ cases:
 
   - id: explicit-offset
     claim: -C with a number instead of - sends everything after that byte of the local file, here 100000, and asks the server nothing about its size.
-    run: curl -sS -v -C 100000 -T update.iso -w "%{size_upload}\n" ftp://127.0.0.1:{{port}}/offset.iso 2>&1 | grep -E "^(> (SIZE|STOR|APPE)|[0-9]+$)"
+    run: curl -sS -v -C 100000 -T update.iso -w "%{size_upload}\n" ftp://127.0.0.1:{{port}}/offset.iso 2>&1 | tr -d '\r' | grep -E "^(> (SIZE|STOR|APPE)|[0-9]+$)"
     expect:
       exit: 0
       stdout: "> APPE offset.iso\n100000\n"

@@ -13,6 +13,7 @@
 #:package Surly.Curl.Api@0.4.0-preview.19
 
 using Curl.Api;
+using Curl.Api.Codes;
 using Curl.Api.Errors;
 using Curl.Api.Options.Http;
 using Curl.Api.Options.Tls;
@@ -47,6 +48,12 @@ if (!isRefusedScenario)
 try
 {
     await DownloadAndReportAsync();
+}
+catch (CurlException failure) when (isRefusedScenario && failure.Code is CurlCode.CouldntConnect or CurlCode.SendError)
+{
+    // Which of the two comes first varies between runs: the operating system refusing the UDP port at once
+    // gives CouldntConnect, a handshake that times out gives SendError. Both are a failure before the handshake.
+    Console.WriteLine($"failed before the handshake, CurlException {(int)failure.Code}");
 }
 catch (CurlException failure)
 {

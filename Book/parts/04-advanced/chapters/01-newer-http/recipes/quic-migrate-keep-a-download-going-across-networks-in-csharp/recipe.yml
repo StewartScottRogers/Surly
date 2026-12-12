@@ -64,12 +64,12 @@ cases:
 
   - id: server-failure-on-linux-and-macos
     platforms: [linux, macos]
-    claim: On Linux and macOS the same request fails to connect instead, as CurlException 7 CouldntConnect, as it does without the option.
+    claim: On Linux and macOS the same request fails before the handshake finishes, as CurlException 7 CouldntConnect when the operating system refuses the UDP port at once or 55 SendError when the handshake times out first; the case passes on either and prints which number.
     program: migrate-a-download.cs
     args: [refused]
     expect:
       exit: 0
-      stdout: "CurlException 7 CouldntConnect\n"
+      stdout-matches: '^failed before the handshake, CurlException (7|55)\n$'
 
   - id: misspelt-name-refused
     claim: An extension option Curl.Api does not know, quic-migrat, is refused before anything is sent, as CurlException 2 FailedInit.

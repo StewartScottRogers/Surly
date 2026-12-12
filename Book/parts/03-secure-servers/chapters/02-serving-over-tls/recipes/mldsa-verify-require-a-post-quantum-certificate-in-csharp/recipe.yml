@@ -45,12 +45,23 @@ setup:
 cases:
   - id: solution
     role: solution
+    platforms: [windows, linux]  # macOS: see solution-refused-on-macos.
     claim: With mldsa-verify in ExtensionOptions, Curl.Api accepts the chain against the root it trusts, finds the server's certificate signed with ML-DSA, verifies that signature against the intermediate the server sent, and returns 200 and the file.
     program: program.cs
     args: ["pq", "verify"]
     expect:
       exit: 0
       stdout: "200\nhello from surl\n"
+
+  # CI run 48915186341: on macOS the trusted chain is refused by curl's own OpenSSL check, before mldsa-verify runs.
+  - id: solution-refused-on-macos
+    platforms: [macos]
+    claim: On macOS the same request is refused before mldsa-verify runs, with the code for a certificate that was not accepted, because the OpenSSL Curl uses there does not accept the chain with an ML-DSA signature in it, though it accepts the RSA one (case classic-chain-without-option).
+    program: program.cs
+    args: ["pq", "verify"]
+    expect:
+      exit: 1
+      stdout: "refused: PeerFailedVerification\nSSL certificate OpenSSL verify result: unable to get local issuer certificate (20)\n"
 
   - id: leaf-is-signed-with-mldsa
     claim: The served certificate's own key is RSA; only the signature its issuer put on it is ML-DSA-65.
@@ -91,13 +102,23 @@ cases:
       exit: 1
       stdout-matches: '\Arefused: PeerFailedVerification\n'
 
-  - id: forged-signature-refused
-    claim: A leaf signed with ML-DSA by a key that is not the intermediate's, though it names the intermediate as its issuer, fails the signature check against the intermediate the server sent, even with VerifyPeer off.
+  - id: forged-signature-refused-on-windows
+    platforms: [windows]
+    claim: On Windows, a leaf signed with ML-DSA by a key that is not the intermediate's, though it names the intermediate as its issuer, fails the signature check against the intermediate the server sent, even with VerifyPeer off.
     program: program.cs
     args: ["forged", "verify", "insecure"]
     expect:
       exit: 1
       stdout-matches: "the ML-DSA-65 signature of certificate 0 does not verify"
+
+  - id: forged-issuer-not-found-on-linux-and-macos
+    platforms: [linux, macos]
+    claim: On Linux and macOS the forged leaf is refused too, even with VerifyPeer off, but earlier and with another message, because Curl does not take the intermediate the server sent for the forged leaf's issuer, so it has no key to check the signature against.
+    program: program.cs
+    args: ["forged", "verify", "insecure"]
+    expect:
+      exit: 1
+      stdout-matches: "the issuer of certificate 0 is not in the server's chain, so its ML-DSA signature cannot be verified"
 
   - id: forged-without-option
     claim: With VerifyPeer off and no mldsa-verify the forged leaf is fetched from, 200, so turning the certificate check off alone checks no signature at all.

@@ -3,16 +3,11 @@
 
 Verdict: accept with fixes
 
-Checked against Book/REVIEW.md items 1 to 14, reading recipe.yml, recipe.adoc, program.cs and verified.yml (status verified, all 7 cases pass on Windows only, Surl.Api 0.1.18, Curl.Api 0.4.0-preview.19); I did not re-run verify.py. The three See Also recipes and the bibliography keys exist.
+Checked against Book/REVIEW.md items 1 to 14, reading AI.md, recipe.yml, recipe.adoc, program.cs and verified.yml (status verified, all 7 cases pass on Windows only, dotnet 11.0.101, Surl.Api 0.1.18, Curl.Api 0.4.0-preview.19, 2026-12-11); I did not re-run verify.py. The three See Also recipes and the bibliography keys exist.
 
-Findings (minor, fixed by the reviewer; no case changed):
-
-1. Item 4: the Discussion said the file name was "the SHA-256 digest of the method and the URL". No case proves how the name is derived, only that it is 64 hexadecimal digits. Reworded to match the case.
-2. Item 4/5: "replay serves the same bytes every time" had no case ("every"). Reworded to "replay answers from the folder, not from a server", which the replay cases show.
-3. Item 6: `SurlServerOptions.RecordExchanges = true` is used in program.cs (it makes `Exchanges.Count` meaningful) but was not in the Discussion. Added one sentence saying what it does here.
-4. Item 14: the paragraph on `surl.test` and `ConnectTo` ran to about 70 words. Split into two. Also dropped the unproved remark that the key is "the URL, not the port" from it; the not-recorded and method-in-key cases support the method-and-URL key in the later paragraph.
-
-Left as is:
-
-5. Item 13 is met (live behaviour and HAR named, linked). Item 12: case ids and claims are specific enough to port.
+1. Item 14 (fixed): the last Discussion paragraph joined two ideas, the program's output lines and when this recipe is the wrong choice, at about 60 words. Split into two paragraphs. No wording changed.
+2. Items 1 to 3 met: the Solution is the record run plus the replay run, using only the two extension options; `RecordExchanges` and `ConnectTo` are in the program for the server count and for reaching the server, and the Discussion says so.
+3. Items 4 to 7 met: each Discussion claim restates a case (solution, replay, no-replay, not-recorded, method-in-key, record-404, replay-404). The refusals (no recording, wrong method) say what is thrown and with which `Code`. There is no loosening option to name; the recipe states that a miss is an error rather than a fall-through to the network.
+4. Items 8 to 13 met: readable alone, CI spelled out, voice plain, no exclamation marks, "simply" or "just". The wrong-choice case (needs live server behaviour; wants a human-readable trace) names and links the HAR recipe. Case ids and claims are specific enough to port.
+5. Nit, left: "URL" is not spelled out on first use. Left because it is a term the reader's search will use; the author may decide.
 6. Platform note: verified on Windows only so far; Linux and macOS results are still to come (not a prose matter).

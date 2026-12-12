@@ -15,7 +15,7 @@ Start a `SurlServer` with `--http3` that records its exchanges, and send a `Curl
 
 include::.generated/solution.adoc[]
 
-This works the same on Linux, macOS and Windows.
+The Solution is the same on Linux, macOS and Windows; only the failure against a server with no HTTP/3 differs, as the Discussion says.
 
 ==== Discussion
 
@@ -33,11 +33,17 @@ HTTP/3 runs over QUIC, a transport on User Datagram Protocol (UDP). A QUIC conne
 
 The program first warms up on a client of its own, because the first request in a process pays a one-time set-up and the first QUIC handshake is slow. The request that counts then opens a connection the server records on its own.
 
-What this recipe cannot show is the move. Curl moves a QUIC transfer only when a send or receive fails because the local path is gone: address not available, network down or unreachable, network reset, host unreachable. On 127.0.0.1 that needs an interface or an address taken away under a running transfer, which needs administrator rights, and `Surl.Api` has no option that makes it happen.
+What this recipe cannot show is the move. Curl moves a QUIC transfer when a send or receive fails because the local path is gone: address not available, network down or unreachable, network reset, host unreachable (<<curl-adr-1150>>).
+
+On 127.0.0.1 that needs an interface or an address taken away under a running transfer. That usually needs administrator rights, and `Surl.Api` has no option that makes it happen.
 
 So the cases prove what surrounds the move. On a path that holds, the download with `quic-migrate` is the same 16 bytes, with the same status, over the same transport, as the download without it. With no `HttpVersion` the request goes over TCP, Hypertext Transfer Protocol version 2 (HTTP/2) here, and the option has nothing to move.
 
-Against a server with no HTTP/3 listener, `Http3Only` with `quic-migrate` fails with a `CurlException` whose `Code` is `RecvError`, 56, on Windows and `CouldntConnect`, 7, on Linux and macOS. The server's silence is not a lost local path, so the option does not act on it.
+Against a server with no HTTP/3 listener, `Http3Only` with `quic-migrate` fails with a `CurlException` whose `Code` is `RecvError`, 56, on Windows.
+
+On Linux and macOS it fails before the handshake finishes, and the code depends on which happens first: `CouldntConnect`, 7, when the operating system refuses the UDP port at once, or `SendError`, 55, when the handshake times out. Both come in runs of the same program on the same machine, so the case for those two platforms accepts either and prints which.
+
+The server's silence is not a lost local path, so the option does not act on it.
 
 An extension option `Curl.Api` does not know is refused before anything is sent, so a misspelt `quic-migrat` fails as `CurlException` with `FailedInit`, 2.
 

@@ -19,13 +19,27 @@ Stop `surl` with kbd:[Ctrl+C].
 
 ==== Discussion
 
-`-C -` tells `curl` to work out the offset itself. For an upload it asks the server for the size of the remote file with `SIZE` (<<rfc3659>>), here answered `213 65536`, skips that many bytes of the local file, and sends the rest with `APPE`, the command that appends to a file. The download side of this, `REST`, is not used: a resumed upload is an append. The case that shows the commands lists `SIZE`, `APPE` and nothing else, and `-w "%{size_upload}\n"` prints the bytes sent, 134,464, the 200,000 of the file less the 65,536 already there. The joined file is the local file, byte for byte. The setup cuts the partial files from the random local file with `head`, so each stands for an upload that stopped at 65,536 bytes; <<ftp-resume-an-interrupted-download>> is the same thing in the other direction.
+`-C -` tells `curl` to work out the offset itself. For an upload it asks the server for the size of the remote file with `SIZE` (<<rfc3659>>), here answered `213 65536`, skips that many bytes of the local file, and sends the rest with `APPE`, the command that appends to a file. The download side of this, `REST`, is not used: a resumed upload is an append.
 
-With nothing on the server there is nothing to resume. `SIZE` is answered `550`, and `curl` sends the whole file with `STOR`, the ordinary upload, exit `0`; the same command line therefore serves the first upload and every retry. Run again on a file the server already holds whole, it sends `0` bytes and exits `0`, which makes it safe to repeat. A server file longer than the local file leaves nothing to send either: `curl` sends `0` bytes and the server{apos}s file stays as it was. Without `-C`, `curl` starts at byte 0 with `STOR` and replaces the partial file whole, 200,000 bytes.
+The case that shows the commands lists `SIZE`, `APPE` and nothing else, and `-w "%{size_upload}\n"` prints the bytes sent, 134,464, the 200,000 of the file less the 65,536 already there. The joined file is the local file, byte for byte.
 
-`-C` with a number, `-C 100000`, names the offset itself: `curl` sends everything after that byte of the local file with `APPE` and asks the server nothing, so the number must be right. Even `-C -` trusts the size: `curl` compares sizes and never bytes. A partial file of zeros the right length is resumed all the same, exit `0`, and the result is a corrupt file. When a resumed upload matters, compare the result with the local file, as the cases do with `cmp`.
+The setup cuts the partial files from the random local file with `head`, so each stands for an upload that stopped at 65,536 bytes. <<ftp-resume-an-interrupted-download>> is the same thing in the other direction.
 
-An append needs a server that takes uploads. `--allow-uploads` permits `APPE` as it permits `STOR`; it loosens the server, though `surl` prints no warning for it. A server started without it answers `APPE` with `550 Not permitted`, `curl` exits `25`, upload failed, and the partial file is as it was. `--allow-anonymous` lets `curl`{apos}s anonymous login in and checks nothing, so it is for a test on your own machine only. `-s` keeps the progress meter away, `-S` still shows an error, `-T update.iso` names the local file to upload, `--directory site` serves the files under `site`, and `-v` shows the commands.
+With nothing on the server there is nothing to resume. `SIZE` is answered `550`, and `curl` sends the whole file with `STOR`, the ordinary upload, exit `0`; the same command line therefore serves the first upload and every retry.
+
+Run again on a file the server already holds whole, it sends `0` bytes and exits `0`, which makes it safe to repeat. A server file longer than the local file leaves nothing to send either: `curl` sends `0` bytes and the server{apos}s file stays as it was.
+
+Without `-C`, `curl` starts at byte 0 and replaces the partial file whole, 200,000 bytes. Use that, not `-C -`, when the local file has changed since the first attempt, because the partial file is then not the start of it.
+
+`-C` with a number, `-C 100000`, names the offset itself: `curl` sends everything after that byte of the local file with `APPE` and asks the server nothing, so the number must be right.
+
+Even `-C -` trusts the size: `curl` compares sizes and never bytes. A partial file of zeros the right length is resumed all the same, exit `0`, and the result is a corrupt file. When a resumed upload matters, compare the result with the local file, as the cases do with `cmp`.
+
+The cases that filter the `-v` trace remove carriage returns with `tr -d '\r'` first, because the trace of `curl` on Windows can end its lines with one.
+
+An append needs a server that takes uploads. `--allow-uploads` permits `APPE` as it permits `STOR`; it loosens the server. A server started without it answers `APPE` with `550 Not permitted`, `curl` exits `25`, upload failed, and the partial file is as it was.
+
+`--allow-anonymous` lets `curl`{apos}s anonymous login in and checks nothing, so it is for a test on your own machine only. `-s` keeps the progress meter away, `-S` still shows an error, `-T update.iso` names the local file to upload, `--directory site` serves the files under `site`, and `-v` shows the commands.
 
 include::.generated/claims.adoc[]
 

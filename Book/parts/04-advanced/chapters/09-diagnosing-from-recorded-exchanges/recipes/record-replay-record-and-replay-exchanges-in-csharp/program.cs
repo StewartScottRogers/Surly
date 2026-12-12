@@ -73,5 +73,5 @@ static async Task Send(CurlRequest request)
 
 static string FilesIn(string folder) =>
     Directory.Exists(folder)
-        ? string.Join(", ", Directory.GetFiles(folder).Select(Path.GetFileName))
+        ? string.Join(", ", Directory.GetFiles(folder).Select(Path.GetFileName).Order(StringComparer.Ordinal))
         : "(no folder)";

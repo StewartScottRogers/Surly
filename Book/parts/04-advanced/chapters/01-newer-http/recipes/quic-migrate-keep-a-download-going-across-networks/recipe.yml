@@ -17,7 +17,7 @@ protocols: [quic-migrate]
 tier: advanced
 surl-options: [--directory, --cert, --key, --http3]
 curl-options: [--quic-migrate, --no-quic-migrate, --http3-only, --http3, --cacert, --extended-help, -s, -o, -w]
-exit-codes: [0, 55, 56]
+exit-codes: [0, 7, 55, 56]
 references: [curl-adr-1150, rfc9000, rfc9114, surl-readme]
 
 fixtures:
@@ -86,21 +86,21 @@ cases:
       exit: 56
       stdout: ""
 
-  - id: server-failure-exit-55-on-linux-and-macos
-    claim: On Linux and macOS the same request with --quic-migrate fails on the handshake instead, exit 55 (ERR_HANDSHAKE_TIMEOUT), as curl --http3-only does there without it.
+  - id: server-failure-exit-7-or-55-on-linux-and-macos
+    claim: On Linux and macOS the same request with --quic-migrate fails before the handshake finishes, and exits 7 (could not connect) when the operating system refuses the UDP port at once or 55 (ERR_HANDSHAKE_TIMEOUT) when the handshake times out first; the case passes on either and prints which.
     platforms: [linux, macos]
-    run: curl --quic-migrate --http3-only --cacert server.pem -s https://127.0.0.1:{{port2}}/hello.txt
+    run: sh -c 'curl --quic-migrate --http3-only --cacert server.pem -s https://127.0.0.1:{{port2}}/hello.txt; code=$?; case $code in 7|55) echo "failed before the handshake, exit $code";; *) echo "unexpected exit $code";; esac'
     expect:
-      exit: 55
-      stdout: ""
+      exit: 0
+      stdout-matches: '^failed before the handshake, exit (7|55)\n$'
 
-  - id: server-failure-without-the-option-exit-55-on-linux-and-macos
-    claim: On Linux and macOS the same request without --quic-migrate is the same exit 55.
+  - id: server-failure-without-the-option-exit-7-or-55-on-linux-and-macos
+    claim: On Linux and macOS the same request without --quic-migrate fails the same way, exit 7 or 55, whichever comes first.
     platforms: [linux, macos]
-    run: curl --http3-only --cacert server.pem -s https://127.0.0.1:{{port2}}/hello.txt
+    run: sh -c 'curl --http3-only --cacert server.pem -s https://127.0.0.1:{{port2}}/hello.txt; code=$?; case $code in 7|55) echo "failed before the handshake, exit $code";; *) echo "unexpected exit $code";; esac'
     expect:
-      exit: 55
-      stdout: ""
+      exit: 0
+      stdout-matches: '^failed before the handshake, exit (7|55)\n$'
 
   - id: falls-back-as-before
     claim: With --http3 rather than --http3-only, the same request falls back to TCP and gets HTTP/2, exit 0, as it does without --quic-migrate.

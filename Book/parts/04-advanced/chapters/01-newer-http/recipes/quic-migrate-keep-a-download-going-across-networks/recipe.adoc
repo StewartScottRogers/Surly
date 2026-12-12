@@ -7,7 +7,7 @@ include::.generated/attributes.adoc[]
 
 ==== Problem
 
-Your client downloads over HTTP/3 on a laptop that moves between networks, and you want curl to carry a QUIC transfer to the new network instead of starting again.
+Your client downloads over Hypertext Transfer Protocol version 3 (HTTP/3) on a laptop that moves between networks, and you want curl to carry a QUIC transfer to the new network instead of starting again.
 
 ==== Solution
 
@@ -19,11 +19,13 @@ The checked claims below also run a second `surl` on port `8081`, the same serve
 
 ==== Discussion
 
-Hypertext Transfer Protocol version 3 (HTTP/3) runs over QUIC, a transport on User Datagram Protocol (UDP) datagrams rather than a Transmission Control Protocol (TCP) connection (<<rfc9114>>, <<rfc9000>>).
+HTTP/3 runs over QUIC, a transport on User Datagram Protocol (UDP) datagrams rather than a Transmission Control Protocol (TCP) connection (<<rfc9114>>, <<rfc9000>>).
 
 A QUIC connection is named by connection IDs, not by the pair of addresses it started on, so a client whose address changes can go on with the same connection from the new one. Request for Comments (RFC) 9000 calls this connection migration (<<rfc9000>>, section 9).
 
-`--quic-migrate` turns that on in `curl`. Once the handshake is done, if sending or receiving fails because the local end of the path went away (the address is withdrawn, the network is down or unreachable), `curl` opens a new UDP socket to the same host and port, lets the operating system pick the new local address, and carries on there; the server checks the new path itself (<<curl-adr-1150>>).
+`--quic-migrate` turns that on in `curl`.
+
+Once the handshake is done, if sending or receiving fails because the local end of the path went away (the address is withdrawn, the network is down or unreachable), `curl` opens a new UDP socket to the same host and port, lets the operating system pick the new local address, and carries on there; the server checks the new path itself (<<curl-adr-1150>>).
 
 Before the handshake is done, it does not move (<<curl-adr-1150>>). `--no-quic-migrate` is the default, and leaves a lost path to end the transfer.
 
@@ -39,7 +41,11 @@ The option is for QUIC alone. Without `--http3` or `--http3-only`, `curl` asks f
 
 Only a lost local path is moved. A failure the server causes is not one.
 
-Against the second `surl`, which has no `--http3` and so no UDP listener, `curl --quic-migrate --http3-only` fails exactly as it does without the option, exit `56` (a failure receiving network data) on Windows and exit `55` (a failure sending network data; the message is `ngtcp2_conn_handle_expiry returned error: ERR_HANDSHAKE_TIMEOUT`) on Linux and macOS.
+Against the second `surl`, which has no `--http3` and so no UDP listener, `curl --quic-migrate --http3-only` fails exactly as it does without the option, exit `56` (a failure receiving network data) on Windows.
+
+On Linux and macOS it fails before the handshake finishes, and the exit code depends on which happens first.
+
+If the operating system refuses the UDP port at once, `curl` exits `7` (could not connect). If nobody answers, the handshake times out and `curl` exits `55` (a failure sending network data; the message is `ngtcp2_conn_handle_expiry returned error: ERR_HANDSHAKE_TIMEOUT`). Both come in runs of the same program on the same machine, so the claims for those two platforms accept either and print which.
 
 With `--http3` instead, the same request falls back to TCP and gets HTTP/2, with or without `--quic-migrate` (<<curl-adr-1150>>).
 

@@ -33,7 +33,9 @@ The key is the method and the URL, so the replay of a URL the folder does not ho
 
 A `404` is a response, not a failure (<<rfc9110>>), so it is recorded and replayed like any other: the status and the error text come back from the folder.
 
-The program prints one line per outcome, which is how a test would assert on it. This recipe is the wrong choice when the test needs the server's live behaviour: replay answers from the folder, not from a server. To keep a trace of what crossed the wire for a person to open, use <<har-record-transfers-to-a-har-file-in-csharp>>.
+The program prints one line per outcome, which is how a test would assert on it.
+
+This recipe is the wrong choice when the test needs the server's live behaviour: replay answers from the folder, not from a server. To keep a trace of what crossed the wire for a person to open, use <<har-record-transfers-to-a-har-file-in-csharp>>.
 
 include::.generated/claims.adoc[]
 
