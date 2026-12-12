@@ -15,3 +15,7 @@ Repro: the book's `token-server.py` stand-in (device grant), then the curl-mcp t
 Expected: the line in the tool's `standardError`, as the console does, so an agent can pass the URL and code to its user.
 
 Book task that waits on this: 0525. Its `device-sign-in` claim stays as the docs say and breaks until a curl-mcp release has the fix.
+
+## Filed
+
+2026-12-11, by the Curl session: item 1 as BL-6737 (High), being worked. Hooks will get the run's standard-error writer through the extension contracts, the output-side twin of BL-6735. A sweep found two hooks binding `Console.Error`, `OAuth2Options` (the device sign-in line) and `GraphQlTransferHook`, and both are routed through it. It goes in v0.4.0-preview.21, after preview.20 (BL-6731 to BL-6735).
