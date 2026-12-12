@@ -13419,7 +13419,7 @@ recipes:
   task: Your Windows service answers HTTP on a named pipe, not a port, and you want curl to reach it with --npipe, the way
     --unix-socket reaches a socket file.
   triplet: npipe-fetch-over-a-named-pipe
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: npipe-fetch-over-a-named-pipe-in-csharp
   title: Fetching over a Windows Named Pipe in C#
@@ -13431,7 +13431,7 @@ recipes:
   task: Your C# test calls a service that listens on a Windows named pipe, and you want Curl.Api to send its requests through
     the pipe.
   triplet: npipe-fetch-over-a-named-pipe
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: npipe-fetch-over-a-named-pipe-from-an-agent
   title: Fetching over a Windows Named Pipe from an Agent
@@ -13442,7 +13442,7 @@ recipes:
   protocols: *id018
   task: Your agent needs to query a local service that listens only on a Windows named pipe, through curl-mcp.
   triplet: npipe-fetch-over-a-named-pipe
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: vm-socket-fetch-between-a-virtual-machine-and-its-host
   title: Fetching between a Virtual Machine and Its Host
@@ -13455,7 +13455,7 @@ recipes:
   task: A service inside a virtual machine listens on a vsock or Hyper-V socket with no network configured, and you want curl
     on the host to reach it with --vm-socket.
   triplet: vm-socket-fetch-between-a-virtual-machine-and-its-host
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: vm-socket-fetch-between-a-virtual-machine-and-its-host-in-csharp
   title: Fetching between a Virtual Machine and Its Host in C#
@@ -13467,7 +13467,7 @@ recipes:
   task: Your C# host-side test talks to a service in a guest virtual machine over a vsock or Hyper-V socket, and you want
     Curl.Api to send its requests over it.
   triplet: vm-socket-fetch-between-a-virtual-machine-and-its-host
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: vm-socket-fetch-between-a-virtual-machine-and-its-host-from-an-agent
   title: Fetching between a Virtual Machine and Its Host from an Agent
@@ -13479,7 +13479,7 @@ recipes:
   task: Your agent checks a service in a guest virtual machine that has no network, through curl-mcp over a vsock or Hyper-V
     socket.
   triplet: vm-socket-fetch-between-a-virtual-machine-and-its-host
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: ssh-jump-reach-a-server-through-a-jump-host
   title: Finding Why a Secure Shell Jump Fails
@@ -13492,7 +13492,7 @@ recipes:
   task: The server you need sits behind a bastion host that only lets SSH in, and you want curl to fetch from it through the
     bastion with --ssh-jump, with a surl SSH server standing in for the bastion.
   triplet: ssh-jump-reach-a-server-through-a-jump-host
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: ssh-jump-reach-a-server-through-a-jump-host-in-csharp
   title: Reaching a Server through an SSH Jump Host in C#
@@ -13504,7 +13504,7 @@ recipes:
   task: Your C# deployment check reaches an internal server through an SSH jump host, and in its test you want Curl.Api to
     go through a Surl.Api SSH server as the bastion.
   triplet: ssh-jump-reach-a-server-through-a-jump-host
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: ssh-jump-reach-a-server-through-a-jump-host-from-an-agent
   title: Reaching a Server through an SSH Jump Host from an Agent
@@ -13516,7 +13516,7 @@ recipes:
   task: Your agent must fetch a file from a host it can reach only through an SSH bastion, using curl-mcp with a jump host
     that surl-mcp serves.
   triplet: ssh-jump-reach-a-server-through-a-jump-host
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: wireguard-fetch-through-a-wireguard-tunnel
   title: Fetching through a WireGuard Tunnel without Admin Rights
@@ -13529,7 +13529,7 @@ recipes:
   task: The service you need is reachable only over your team's WireGuard network, and you want curl to fetch through it from
     a wg-quick file with --wireguard, without installing WireGuard or being an administrator.
   triplet: wireguard-fetch-through-a-wireguard-tunnel
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: wireguard-fetch-through-a-wireguard-tunnel-in-csharp
   title: Fetching through a WireGuard Tunnel without Admin Rights in C#
@@ -13541,7 +13541,7 @@ recipes:
   task: Your C# job must reach a service on a WireGuard network from a CI runner with no administrator rights, and you want
     Curl.Api to carry the tunnel itself.
   triplet: wireguard-fetch-through-a-wireguard-tunnel
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: wireguard-fetch-through-a-wireguard-tunnel-from-an-agent
   title: Fetching through a WireGuard Tunnel without Admin Rights from an Agent
@@ -13553,7 +13553,7 @@ recipes:
   task: Your agent must fetch from a host on a private WireGuard network through curl-mcp, given only a wg-quick configuration
     file.
   triplet: wireguard-fetch-through-a-wireguard-tunnel
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: masque-run-http3-through-a-masque-proxy
   title: Running HTTP/3 through a MASQUE Proxy
@@ -13566,7 +13566,7 @@ recipes:
   task: Your network lets traffic out only through an HTTP proxy, and you want curl to send QUIC and HTTP/3 through it with
     CONNECT-UDP (or IP with CONNECT-IP) using --masque.
   triplet: masque-run-http3-through-a-masque-proxy
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: masque-run-http3-through-a-masque-proxy-in-csharp
   title: Running HTTP/3 through a MASQUE Proxy in C#
@@ -13578,7 +13578,7 @@ recipes:
   task: Your C# test fetches over HTTP/3 through a CONNECT-UDP proxy with Curl.Api and checks the request reached the server
     through it.
   triplet: masque-run-http3-through-a-masque-proxy
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: masque-run-http3-through-a-masque-proxy-from-an-agent
   title: Running HTTP/3 through a MASQUE Proxy from an Agent
@@ -13589,7 +13589,7 @@ recipes:
   protocols: *id022
   task: Your agent must reach an HTTP/3 server through a MASQUE proxy, through curl-mcp.
   triplet: masque-run-http3-through-a-masque-proxy
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: ohttp-relay-send-a-request-through-oblivious-http
   title: Sending a Request through an Oblivious HTTP Relay
@@ -13602,7 +13602,7 @@ recipes:
   task: You want a server to get your request without learning your address, and curl to send it as Oblivious HTTP through
     a relay with --ohttp-relay and --ohttp-keys.
   triplet: ohttp-relay-send-a-request-through-oblivious-http
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: ohttp-relay-send-a-request-through-oblivious-http-in-csharp
   title: Sending a Request through an Oblivious HTTP Relay in C#
@@ -13614,7 +13614,7 @@ recipes:
   task: Your C# test sends a request through an Oblivious HTTP relay with Curl.Api and checks the gateway received and answered
     it.
   triplet: ohttp-relay-send-a-request-through-oblivious-http
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: ohttp-relay-send-a-request-through-oblivious-http-from-an-agent
   title: Sending a Request through an Oblivious HTTP Relay from an Agent
@@ -13625,7 +13625,7 @@ recipes:
   protocols: *id023
   task: Your agent sends a request through curl-mcp by Oblivious HTTP, given a relay and the gateway's key configuration.
   triplet: ohttp-relay-send-a-request-through-oblivious-http
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: quic-migrate-keep-a-download-going-across-networks
   title: Keeping an HTTP/3 Download Going When the Network Changes
@@ -13638,7 +13638,7 @@ recipes:
   task: Your client downloads over HTTP/3 on a laptop that moves between networks, and you want to see curl move a QUIC transfer
     to a new address with --quic-migrate instead of starting again, against a surl HTTP/3 server.
   triplet: quic-migrate-keep-a-download-going-across-networks
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: quic-migrate-keep-a-download-going-across-networks-in-csharp
   title: Keeping an HTTP/3 Download Going When the Network Changes in C#
@@ -13650,7 +13650,7 @@ recipes:
   task: Your C# app downloads over HTTP/3, and you want a test proving a transfer through Curl.Api survives a change of local
     address, against a Surl.Api server serving HTTP/3.
   triplet: quic-migrate-keep-a-download-going-across-networks
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: quic-migrate-keep-a-download-going-across-networks-from-an-agent
   title: Keeping an HTTP/3 Download Going When the Network Changes from an Agent
@@ -13662,7 +13662,7 @@ recipes:
   task: Your agent runs long HTTP/3 downloads on a machine whose network changes, and you want curl-mcp to migrate the QUIC
     connection rather than fail.
   triplet: quic-migrate-keep-a-download-going-across-networks
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: ws-extended-connect-open-a-websocket-over-http2
   title: Opening a WebSocket over HTTP/2 or HTTP/3
@@ -13675,7 +13675,7 @@ recipes:
   task: Your server takes WebSockets over HTTP/2 or HTTP/3 with extended CONNECT, not the HTTP/1.1 upgrade, and you want curl
     to open one with --ws-extended-connect.
   triplet: ws-extended-connect-open-a-websocket-over-http2
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: ws-extended-connect-open-a-websocket-over-http2-in-csharp
   title: Opening a WebSocket over HTTP/2 or HTTP/3 in C#
@@ -13686,7 +13686,7 @@ recipes:
   protocols: *id025
   task: Your C# test opens a WebSocket by extended CONNECT over HTTP/2 through Curl.Api and exchanges a message.
   triplet: ws-extended-connect-open-a-websocket-over-http2
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: ws-extended-connect-open-a-websocket-over-http2-from-an-agent
   title: Opening a WebSocket over HTTP/2 or HTTP/3 from an Agent
@@ -13697,7 +13697,7 @@ recipes:
   protocols: *id025
   task: Your agent opens a WebSocket over HTTP/2 extended CONNECT through curl-mcp and checks the server answers.
   triplet: ws-extended-connect-open-a-websocket-over-http2
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: client-hints-send-user-agent-client-hints
   title: Sending User-Agent Client Hints
@@ -13710,7 +13710,7 @@ recipes:
   task: Your server decides what to send by the Sec-CH-UA client hints, and you want curl to send them with --client-hints
     and see them arrive at a surl server.
   triplet: client-hints-send-user-agent-client-hints
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: client-hints-send-user-agent-client-hints-in-csharp
   title: Sending User-Agent Client Hints in C#
@@ -13721,7 +13721,7 @@ recipes:
   protocols: *id026
   task: Your C# test sends client hints through Curl.Api and checks, from Surl.Api's recorded exchange, which fields arrived.
   triplet: client-hints-send-user-agent-client-hints
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: client-hints-send-user-agent-client-hints-from-an-agent
   title: Sending User-Agent Client Hints from an Agent
@@ -13732,7 +13732,7 @@ recipes:
   protocols: *id026
   task: Your agent fetches a page through curl-mcp with client hints, to see the version a browser would get.
   triplet: client-hints-send-user-agent-client-hints
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: compression-dictionary-receive-a-dictionary-compressed-response
   title: Receiving Responses Compressed with a Shared Dictionary
@@ -13745,7 +13745,7 @@ recipes:
   task: Your site serves dictionary-compressed responses (dcb, dcz), and you want curl to store the dictionary a server offers
     and use it on the next request with --compression-dictionary.
   triplet: compression-dictionary-receive-a-dictionary-compressed-response
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: compression-dictionary-receive-a-dictionary-compressed-response-in-csharp
   title: Receiving Responses Compressed with a Shared Dictionary in C#
@@ -13756,7 +13756,7 @@ recipes:
   protocols: *id027
   task: Your C# test checks Curl.Api stores an offered dictionary and decodes the next response compressed with it.
   triplet: compression-dictionary-receive-a-dictionary-compressed-response
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: compression-dictionary-receive-a-dictionary-compressed-response-from-an-agent
   title: Receiving Responses Compressed with a Shared Dictionary from an Agent
@@ -13768,7 +13768,7 @@ recipes:
   task: Your agent fetches repeated resources through curl-mcp with a shared dictionary, to compare the bytes sent against
     a plain fetch.
   triplet: compression-dictionary-receive-a-dictionary-compressed-response
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: structured-fields-read-typed-response-fields
   title: Reading Structured Response Fields
@@ -13781,7 +13781,7 @@ recipes:
   task: Your server sends Structured Fields such as Cache-Status and Priority, and you want curl to parse them and show them
     typed with --structured-fields and -w.
   triplet: structured-fields-read-typed-response-fields
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: structured-fields-read-typed-response-fields-in-csharp
   title: Reading Structured Response Fields in C#
@@ -13792,7 +13792,7 @@ recipes:
   protocols: *id028
   task: Your C# test reads a response's Cache-Status as typed values through Curl.Api instead of parsing the string.
   triplet: structured-fields-read-typed-response-fields
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: structured-fields-read-typed-response-fields-from-an-agent
   title: Reading Structured Response Fields from an Agent
@@ -13803,7 +13803,7 @@ recipes:
   protocols: *id028
   task: Your agent reads a response's Structured Fields through curl-mcp to decide whether it was served from a cache.
   triplet: structured-fields-read-typed-response-fields
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: graphql-query-an-api
   title: Querying a GraphQL API
@@ -13815,7 +13815,7 @@ recipes:
   task: Your app talks to a GraphQL API, and you want to send a query with variables from the shell, see the errors the response
     lists, and ask for the schema by introspection, with --graphql.
   triplet: graphql-query-an-api
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: graphql-query-an-api-in-csharp
   title: Querying a GraphQL API in C#
@@ -13826,7 +13826,7 @@ recipes:
   task: Your C# test sends a GraphQL query with variables through Curl.Api to a stand-in API and fails on any error the response
     lists.
   triplet: graphql-query-an-api
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: graphql-query-an-api-from-an-agent
   title: Querying a GraphQL API from an Agent
@@ -13836,7 +13836,7 @@ recipes:
   protocols: *id029
   task: 'Your agent needs data from a GraphQL API: it introspects the schema through curl-mcp, then sends a query with variables.'
   triplet: graphql-query-an-api
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: jsonrpc-call-a-method
   title: Calling a JSON-RPC 2.0 Method over HTTP
@@ -13848,7 +13848,7 @@ recipes:
   task: Your service speaks JSON-RPC 2.0 over HTTP, and you want to call one method, and then a batch, from the shell with
     --jsonrpc, with each reply paired to its call.
   triplet: jsonrpc-call-a-method
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: jsonrpc-call-a-method-in-csharp
   title: Calling a JSON-RPC 2.0 Method over HTTP in C#
@@ -13859,7 +13859,7 @@ recipes:
   task: Your C# test sends a JSON-RPC 2.0 batch through Curl.Api and checks every reply matches its call by id, including
     an error reply.
   triplet: jsonrpc-call-a-method
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: jsonrpc-call-a-method-from-an-agent
   title: Calling a JSON-RPC 2.0 Method over HTTP from an Agent
@@ -13869,7 +13869,7 @@ recipes:
   protocols: *id030
   task: Your agent calls methods on a JSON-RPC 2.0 service through curl-mcp and must tell a result from a JSON-RPC error.
   triplet: jsonrpc-call-a-method
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: openapi-call-an-operation-from-its-description
   title: Calling an API Operation from Its OpenAPI Description
@@ -13881,7 +13881,7 @@ recipes:
   task: You have an API's OpenAPI 3 description and want to call one operation by its operation id with --openapi and --operation,
     without working out the path, query and body by hand.
   triplet: openapi-call-an-operation-from-its-description
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: openapi-call-an-operation-from-its-description-in-csharp
   title: Calling an API Operation from Its OpenAPI Description in C#
@@ -13892,7 +13892,7 @@ recipes:
   task: Your C# contract test builds each request from the API's OpenAPI description through Curl.Api and sends it to a stand-in
     server.
   triplet: openapi-call-an-operation-from-its-description
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: openapi-call-an-operation-from-its-description-from-an-agent
   title: Calling an API Operation from Its OpenAPI Description from an Agent
@@ -13903,7 +13903,7 @@ recipes:
   task: Your agent is given an OpenAPI description and must call the right operation through curl-mcp, with its parameters
     by name.
   triplet: openapi-call-an-operation-from-its-description
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: ws-subprotocol-speak-a-subprotocol-over-websocket
   title: Speaking STOMP, WAMP or GraphQL Subscriptions over WebSocket
@@ -13915,7 +13915,7 @@ recipes:
   task: Your server speaks STOMP 1.2, WAMP or graphql-transport-ws over WebSocket, and you want curl to name the subprotocol
     and send its opening messages with --ws-subprotocol.
   triplet: ws-subprotocol-speak-a-subprotocol-over-websocket
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: ws-subprotocol-speak-a-subprotocol-over-websocket-in-csharp
   title: Speaking STOMP, WAMP or GraphQL Subscriptions over WebSocket in C#
@@ -13926,7 +13926,7 @@ recipes:
   task: Your C# test opens a WebSocket with the graphql-transport-ws subprotocol through Curl.Api and receives one subscription
     event.
   triplet: ws-subprotocol-speak-a-subprotocol-over-websocket
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: ws-subprotocol-speak-a-subprotocol-over-websocket-from-an-agent
   title: Speaking STOMP, WAMP or GraphQL Subscriptions over WebSocket from an Agent
@@ -13937,7 +13937,7 @@ recipes:
   task: Your agent subscribes over a WebSocket subprotocol (STOMP, WAMP or graphql-transport-ws) through curl-mcp and reads
     the messages.
   triplet: ws-subprotocol-speak-a-subprotocol-over-websocket
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: connect-rpc-call-a-connect-service
   title: Calling a Connect RPC Service
@@ -13950,7 +13950,7 @@ recipes:
   task: Your backend is built with Connect, and you want to call a unary method and a server-streaming method from the shell
     with JSON messages, with --connect-rpc and no generated client code.
   triplet: connect-rpc-call-a-connect-service
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: connect-rpc-call-a-connect-service-in-csharp
   title: Calling a Connect RPC Service in C#
@@ -13961,7 +13961,7 @@ recipes:
   protocols: *id033
   task: Your C# test calls a Connect service through Curl.Api with a JSON message and reads each streamed reply.
   triplet: connect-rpc-call-a-connect-service
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: connect-rpc-call-a-connect-service-from-an-agent
   title: Calling a Connect RPC Service from an Agent
@@ -13972,7 +13972,7 @@ recipes:
   protocols: *id033
   task: Your agent calls a Connect RPC service through curl-mcp and reads its streamed replies, one per line.
   triplet: connect-rpc-call-a-connect-service
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: grpc-web-call-a-grpc-web-service
   title: Calling a gRPC-Web Service
@@ -13985,7 +13985,7 @@ recipes:
   task: Your browser app calls its backend by gRPC-Web, and you want to call the same method from the shell with --grpc-web
     and see its grpc-status.
   triplet: grpc-web-call-a-grpc-web-service
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: grpc-web-call-a-grpc-web-service-in-csharp
   title: Calling a gRPC-Web Service in C#
@@ -13996,7 +13996,7 @@ recipes:
   protocols: *id034
   task: Your C# test calls a gRPC-Web endpoint through Curl.Api and fails when the reply's grpc-status is not 0.
   triplet: grpc-web-call-a-grpc-web-service
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: grpc-web-call-a-grpc-web-service-from-an-agent
   title: Calling a gRPC-Web Service from an Agent
@@ -14007,7 +14007,7 @@ recipes:
   protocols: *id034
   task: Your agent calls a gRPC-Web endpoint through curl-mcp and reports the grpc-status and message when a call fails.
   triplet: grpc-web-call-a-grpc-web-service
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: sse-read-a-server-sent-events-stream
   title: Reading a Server-Sent Events Stream
@@ -14020,7 +14020,7 @@ recipes:
   task: Your app pushes updates as Server-Sent Events, and you want to watch the stream from the shell with --sse and see
     curl reconnect with Last-Event-ID when it drops.
   triplet: sse-read-a-server-sent-events-stream
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: sse-read-a-server-sent-events-stream-in-csharp
   title: Reading a Server-Sent Events Stream in C#
@@ -14032,7 +14032,7 @@ recipes:
   task: Your C# test reads a Server-Sent Events stream through Curl.Api and checks no event is lost when the connection drops
     and reconnects.
   triplet: sse-read-a-server-sent-events-stream
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: sse-read-a-server-sent-events-stream-from-an-agent
   title: Reading a Server-Sent Events Stream from an Agent
@@ -14043,7 +14043,7 @@ recipes:
   protocols: *id035
   task: Your agent watches a Server-Sent Events stream through curl-mcp and reports each event until a given one arrives.
   triplet: sse-read-a-server-sent-events-stream
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: http-file-run-a-rest-client-file
   title: Running a .http File from the Command Line
@@ -14056,7 +14056,7 @@ recipes:
   task: Your team keeps API requests in a Visual Studio or VS Code .http file, and you want CI to run the same file against
     a surl server with --http-file and a named environment.
   triplet: http-file-run-a-rest-client-file
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: http-file-run-a-rest-client-file-in-csharp
   title: Running a .http File from the Command Line in C#
@@ -14068,7 +14068,7 @@ recipes:
   task: Your C# test runs the requests in your repository's .http file through Curl.Api against a Surl.Api server, so the
     file cannot drift from the API.
   triplet: http-file-run-a-rest-client-file
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: http-file-run-a-rest-client-file-from-an-agent
   title: Running a .http File from the Command Line from an Agent
@@ -14079,7 +14079,7 @@ recipes:
   protocols: *id036
   task: Your agent runs the requests in a .http file through curl-mcp, choosing an environment from http-client.env.json.
   triplet: http-file-run-a-rest-client-file
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: ws-repl-try-a-websocket-server-by-hand
   title: Trying a WebSocket Server by Hand
@@ -14092,7 +14092,7 @@ recipes:
   task: 'You want to try a WebSocket server by hand: type messages, send a ping, and see each reply, with curl --ws-repl against
     a surl ws server.'
   triplet: ws-repl-try-a-websocket-server-by-hand
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: ws-repl-try-a-websocket-server-by-hand-in-csharp
   title: Trying a WebSocket Server by Hand in C#
@@ -14104,7 +14104,7 @@ recipes:
   task: Your C# tool drives an interactive WebSocket session through Curl.Api, feeding lines in and reading each reply, as
     --ws-repl does.
   triplet: ws-repl-try-a-websocket-server-by-hand
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: ws-repl-try-a-websocket-server-by-hand-from-an-agent
   title: Trying a WebSocket Server by Hand from an Agent
@@ -14116,7 +14116,7 @@ recipes:
   task: Your agent explores an unfamiliar WebSocket server through curl-mcp, sending messages one at a time and reading each
     reply.
   triplet: ws-repl-try-a-websocket-server-by-hand
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: segments-download-a-file-in-parallel-ranges
   title: Downloading One Large File in Parallel Ranges
@@ -14129,7 +14129,7 @@ recipes:
   task: A large file downloads slowly over one connection, and you want curl to fetch it as several byte ranges at once with
     --segments and join them, against a surl HTTP server.
   triplet: segments-download-a-file-in-parallel-ranges
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: segments-download-a-file-in-parallel-ranges-in-csharp
   title: Downloading One Large File in Parallel Ranges in C#
@@ -14141,7 +14141,7 @@ recipes:
   task: Your C# test downloads a large file in segments through Curl.Api and checks the joined file matches the original byte
     for byte.
   triplet: segments-download-a-file-in-parallel-ranges
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: segments-download-a-file-in-parallel-ranges-from-an-agent
   title: Downloading One Large File in Parallel Ranges from an Agent
@@ -14152,7 +14152,7 @@ recipes:
   protocols: *id038
   task: Your agent fetches a large file through curl-mcp in parallel segments and checks its size and digest.
   triplet: segments-download-a-file-in-parallel-ranges
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: zsync-fetch-only-the-changed-blocks
   title: Fetching Only the Changed Blocks of a File
@@ -14165,7 +14165,7 @@ recipes:
   task: You download a new version of a large file you already have an old copy of, and you want curl to fetch only the changed
     blocks with --zsync and a .zsync control file.
   triplet: zsync-fetch-only-the-changed-blocks
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: zsync-fetch-only-the-changed-blocks-in-csharp
   title: Fetching Only the Changed Blocks of a File in C#
@@ -14177,7 +14177,7 @@ recipes:
   task: Your C# updater fetches a new file version by zsync through Curl.Api, and its test checks how many bytes crossed the
     network.
   triplet: zsync-fetch-only-the-changed-blocks
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: zsync-fetch-only-the-changed-blocks-from-an-agent
   title: Fetching Only the Changed Blocks of a File from an Agent
@@ -14188,7 +14188,7 @@ recipes:
   protocols: *id039
   task: Your agent updates a large local file to a new version through curl-mcp by zsync, downloading only what changed.
   triplet: zsync-fetch-only-the-changed-blocks
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: resumable-upload-resume-a-broken-upload
   title: Resuming an Upload after the Connection Breaks
@@ -14201,7 +14201,7 @@ recipes:
   task: Large uploads to your server fail when the connection drops, and you want curl to resume from the server's offset
     with --resumable-upload instead of starting again.
   triplet: resumable-upload-resume-a-broken-upload
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: resumable-upload-resume-a-broken-upload-in-csharp
   title: Resuming an Upload after the Connection Breaks in C#
@@ -14212,7 +14212,7 @@ recipes:
   protocols: *id040
   task: Your C# test breaks an upload half way with a fault and checks Curl.Api resumes it from the server's offset.
   triplet: resumable-upload-resume-a-broken-upload
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: resumable-upload-resume-a-broken-upload-from-an-agent
   title: Resuming an Upload after the Connection Breaks from an Agent
@@ -14224,7 +14224,7 @@ recipes:
   task: Your agent uploads a large file through curl-mcp and must finish it after the connection breaks, without sending it
     all again.
   triplet: resumable-upload-resume-a-broken-upload
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: webdav-tools-list-and-sync-a-collection
   title: Listing and Syncing a WebDAV Folder
@@ -14237,7 +14237,7 @@ recipes:
   task: Your files live on a WebDAV server, and you want to list a folder with --webdav-list and mirror its tree into a local
     folder with --webdav-sync.
   triplet: webdav-tools-list-and-sync-a-collection
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: webdav-tools-list-and-sync-a-collection-in-csharp
   title: Listing and Syncing a WebDAV Folder in C#
@@ -14248,7 +14248,7 @@ recipes:
   protocols: *id041
   task: Your C# job mirrors a WebDAV folder tree through Curl.Api, and its test checks the local copy matches the server's.
   triplet: webdav-tools-list-and-sync-a-collection
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: webdav-tools-list-and-sync-a-collection-from-an-agent
   title: Listing and Syncing a WebDAV Folder from an Agent
@@ -14259,7 +14259,7 @@ recipes:
   protocols: *id041
   task: Your agent lists a WebDAV folder through curl-mcp and syncs it into a local folder to work on.
   triplet: webdav-tools-list-and-sync-a-collection
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: cache-dir-reuse-downloads-from-a-disk-cache
   title: Reusing Downloads from a Disk Cache
@@ -14272,7 +14272,7 @@ recipes:
   task: Your script fetches the same files on every run, and you want curl to keep them in a cache with --cache-dir and revalidate
     them with ETag and Last-Modified instead of downloading them again.
   triplet: cache-dir-reuse-downloads-from-a-disk-cache
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: cache-dir-reuse-downloads-from-a-disk-cache-in-csharp
   title: Reusing Downloads from a Disk Cache in C#
@@ -14284,7 +14284,7 @@ recipes:
   task: Your C# test checks that a second fetch through Curl.Api with a cache directory is answered 304 Not Modified by a
     Surl.Api server and served from disk.
   triplet: cache-dir-reuse-downloads-from-a-disk-cache
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: cache-dir-reuse-downloads-from-a-disk-cache-from-an-agent
   title: Reusing Downloads from a Disk Cache from an Agent
@@ -14296,7 +14296,7 @@ recipes:
   task: Your agent fetches the same reference files again and again, and you want curl-mcp to revalidate them from a disk
     cache rather than download them again.
   triplet: cache-dir-reuse-downloads-from-a-disk-cache
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: ratelimit-pace-wait-for-a-rate-limit-to-reset
   title: Pacing Requests by the Server's RateLimit Fields
@@ -14309,7 +14309,7 @@ recipes:
   task: Your API sends RateLimit fields, and you want curl to wait until the quota resets before the next or a parallel request
     with --ratelimit-pace, rather than be refused with 429.
   triplet: ratelimit-pace-wait-for-a-rate-limit-to-reset
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: ratelimit-pace-wait-for-a-rate-limit-to-reset-in-csharp
   title: Pacing Requests by the Server's RateLimit Fields in C#
@@ -14320,7 +14320,7 @@ recipes:
   protocols: *id043
   task: Your C# test sends a burst of requests through Curl.Api and checks no request is sent before the server's quota resets.
   triplet: ratelimit-pace-wait-for-a-rate-limit-to-reset
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: ratelimit-pace-wait-for-a-rate-limit-to-reset-from-an-agent
   title: Pacing Requests by the Server's RateLimit Fields from an Agent
@@ -14331,7 +14331,7 @@ recipes:
   protocols: *id043
   task: Your agent makes many calls to a rate-limited API through curl-mcp and must keep to its quota without being refused.
   triplet: ratelimit-pace-wait-for-a-rate-limit-to-reset
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: checksum-verify-a-download-against-its-digest
   title: Verifying a Download against Its SHA-256
@@ -14344,7 +14344,7 @@ recipes:
   task: You download a release with a published SHA-256, and you want curl itself to fail the transfer with --checksum when
     the file differs, not a separate step.
   triplet: checksum-verify-a-download-against-its-digest
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: checksum-verify-a-download-against-its-digest-in-csharp
   title: Verifying a Download against Its SHA-256 in C#
@@ -14356,7 +14356,7 @@ recipes:
   task: Your C# installer verifies each download's SHA-256 through Curl.Api, and its test serves a tampered file from Surl.Api
     to see it refused.
   triplet: checksum-verify-a-download-against-its-digest
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: checksum-verify-a-download-against-its-digest-from-an-agent
   title: Verifying a Download against Its SHA-256 from an Agent
@@ -14367,7 +14367,7 @@ recipes:
   protocols: *id044
   task: Your agent downloads files with known digests through curl-mcp and must refuse any that do not match.
   triplet: checksum-verify-a-download-against-its-digest
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: sigstore-verify-a-signed-download
   title: Verifying a Download Signed with Sigstore
@@ -14380,7 +14380,7 @@ recipes:
   task: Your project signs its releases with Sigstore, and you want curl to check the bundle's signature, certificate chain
     and signer identity with --sigstore-bundle before it writes the file.
   triplet: sigstore-verify-a-signed-download
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: sigstore-verify-a-signed-download-in-csharp
   title: Verifying a Download Signed with Sigstore in C#
@@ -14392,7 +14392,7 @@ recipes:
   task: Your C# installer verifies a Sigstore-signed download through Curl.Api, and its test refuses a file signed by another
     identity.
   triplet: sigstore-verify-a-signed-download
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: sigstore-verify-a-signed-download-from-an-agent
   title: Verifying a Download Signed with Sigstore from an Agent
@@ -14403,7 +14403,7 @@ recipes:
   protocols: *id045
   task: Your agent downloads a release through curl-mcp and accepts it only when its Sigstore bundle names the expected signer.
   triplet: sigstore-verify-a-signed-download
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: content-digest-check-a-body-with-digest-fields
   title: Checking a Body with Content-Digest Fields
@@ -14416,7 +14416,7 @@ recipes:
   task: Your API sends Content-Digest and Repr-Digest fields, and you want curl to send them with its own uploads and check
     the server's with --content-digest.
   triplet: content-digest-check-a-body-with-digest-fields
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: content-digest-check-a-body-with-digest-fields-in-csharp
   title: Checking a Body with Content-Digest Fields in C#
@@ -14427,7 +14427,7 @@ recipes:
   protocols: *id046
   task: Your C# test sends data through Curl.Api with a Content-Digest and checks a corrupted response body is caught.
   triplet: content-digest-check-a-body-with-digest-fields
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: content-digest-check-a-body-with-digest-fields-from-an-agent
   title: Checking a Body with Content-Digest Fields from an Agent
@@ -14438,7 +14438,7 @@ recipes:
   protocols: *id046
   task: Your agent posts data through curl-mcp with digest fields and reports when a response body does not match its digest.
   triplet: content-digest-check-a-body-with-digest-fields
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: encrypted-dns-look-up-names-over-tls-or-quic
   title: Looking Up Host Names over DNS-over-TLS or DNS-over-QUIC
@@ -14451,7 +14451,7 @@ recipes:
   task: Your network blocks plain DNS, and you want every host name curl looks up to go to a DNS-over-TLS or DNS-over-QUIC
     server, a surl DNS server here, with --dns-over-tls or --dns-over-quic.
   triplet: encrypted-dns-look-up-names-over-tls-or-quic
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: encrypted-dns-look-up-names-over-tls-or-quic-in-csharp
   title: Looking Up Host Names over DNS-over-TLS or DNS-over-QUIC in C#
@@ -14463,7 +14463,7 @@ recipes:
   task: Your C# test resolves the names Curl.Api fetches through a Surl.Api DNS-over-TLS server, so the test controls where
     each name points.
   triplet: encrypted-dns-look-up-names-over-tls-or-quic
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: encrypted-dns-look-up-names-over-tls-or-quic-from-an-agent
   title: Looking Up Host Names over DNS-over-TLS or DNS-over-QUIC from an Agent
@@ -14474,7 +14474,7 @@ recipes:
   protocols: *id047
   task: Your agent fetches through curl-mcp with names looked up on an encrypted DNS server that surl-mcp runs.
   triplet: encrypted-dns-look-up-names-over-tls-or-quic
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: oblivious-doh-hide-lookups-from-the-resolver
   title: Looking Up Names over Oblivious DoH
@@ -14487,7 +14487,7 @@ recipes:
   task: You want neither your DNS resolver nor the network to see both who you are and what you look up, and curl to resolve
     over Oblivious DoH through a proxy and a target with --odoh-proxy and --odoh-target.
   triplet: oblivious-doh-hide-lookups-from-the-resolver
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: oblivious-doh-hide-lookups-from-the-resolver-in-csharp
   title: Looking Up Names over Oblivious DoH in C#
@@ -14499,7 +14499,7 @@ recipes:
   task: Your C# test checks Curl.Api resolves its host through an Oblivious DoH proxy and target, and fails with a message
     naming the one it cannot reach.
   triplet: oblivious-doh-hide-lookups-from-the-resolver
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: oblivious-doh-hide-lookups-from-the-resolver-from-an-agent
   title: Looking Up Names over Oblivious DoH from an Agent
@@ -14511,7 +14511,7 @@ recipes:
   task: Your agent fetches through curl-mcp with names resolved over Oblivious DoH, and reports which hop failed when one
     does.
   triplet: oblivious-doh-hide-lookups-from-the-resolver
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: oauth2-get-a-token-and-call-an-api
   title: Getting an OAuth 2.0 Token and Calling an API with It
@@ -14524,7 +14524,7 @@ recipes:
   task: Your API wants a Bearer token from an OAuth 2.0 server, and you want curl to get one by the client credentials flow
     with --oauth2-client-credentials, cache it and send it, with no script around it.
   triplet: oauth2-get-a-token-and-call-an-api
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: oauth2-get-a-token-and-call-an-api-in-csharp
   title: Getting an OAuth 2.0 Token and Calling an API with It in C#
@@ -14536,7 +14536,7 @@ recipes:
   task: Your C# service calls an API with a token Curl.Api gets by client credentials and refreshes when it expires; its test
     uses a stand-in token server.
   triplet: oauth2-get-a-token-and-call-an-api
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: oauth2-get-a-token-and-call-an-api-from-an-agent
   title: Getting an OAuth 2.0 Token and Calling an API with It from an Agent
@@ -14548,7 +14548,7 @@ recipes:
   task: Your agent calls a protected API through curl-mcp, which gets the token itself by the client credentials or device
     flow.
   triplet: oauth2-get-a-token-and-call-an-api
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: dpop-bind-a-token-to-a-key
   title: Binding an Access Token to a Key with DPoP
@@ -14561,7 +14561,7 @@ recipes:
   task: Your API accepts only DPoP-bound tokens, and you want curl to sign a proof for each request with --dpop and answer
     the server's DPoP-Nonce challenge.
   triplet: dpop-bind-a-token-to-a-key
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: dpop-bind-a-token-to-a-key-in-csharp
   title: Binding an Access Token to a Key with DPoP in C#
@@ -14572,7 +14572,7 @@ recipes:
   protocols: *id050
   task: Your C# test calls a DPoP-protected API through Curl.Api and checks a request replayed without a fresh proof is refused.
   triplet: dpop-bind-a-token-to-a-key
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: dpop-bind-a-token-to-a-key-from-an-agent
   title: Binding an Access Token to a Key with DPoP from an Agent
@@ -14583,7 +14583,7 @@ recipes:
   protocols: *id050
   task: Your agent calls a DPoP-protected API through curl-mcp with a key it is given, answering nonce challenges.
   triplet: dpop-bind-a-token-to-a-key
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: privacy-pass-answer-a-private-token-challenge
   title: Answering a Privacy Pass Challenge
@@ -14596,7 +14596,7 @@ recipes:
   task: A site answers 401 with a PrivateToken challenge, and you want curl to get a token from an issuer with --privacy-pass
     and send the request again with it.
   triplet: privacy-pass-answer-a-private-token-challenge
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: privacy-pass-answer-a-private-token-challenge-in-csharp
   title: Answering a Privacy Pass Challenge in C#
@@ -14607,7 +14607,7 @@ recipes:
   protocols: *id051
   task: Your C# test checks Curl.Api answers a PrivateToken challenge with a token from a stand-in issuer and gets the resource.
   triplet: privacy-pass-answer-a-private-token-challenge
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: privacy-pass-answer-a-private-token-challenge-from-an-agent
   title: Answering a Privacy Pass Challenge from an Agent
@@ -14618,7 +14618,7 @@ recipes:
   protocols: *id051
   task: Your agent meets a Privacy Pass challenge and must get past it through curl-mcp with a token from a named issuer.
   triplet: privacy-pass-answer-a-private-token-challenge
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: os-credential-store-log-in-with-a-saved-password
   title: Logging In with a Password from the System Credential Store
@@ -14631,7 +14631,7 @@ recipes:
   task: You don't want a password on the command line or in a script, and you want curl to take it from Windows Credential
     Manager, the macOS keychain or libsecret with --user-from-keychain.
   triplet: os-credential-store-log-in-with-a-saved-password
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: os-credential-store-log-in-with-a-saved-password-in-csharp
   title: Logging In with a Password from the System Credential Store in C#
@@ -14643,7 +14643,7 @@ recipes:
   task: Your C# tool logs in to a Surl.Api server through Curl.Api with a password kept in the platform's credential store,
     never in code.
   triplet: os-credential-store-log-in-with-a-saved-password
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: os-credential-store-log-in-with-a-saved-password-from-an-agent
   title: Logging In with a Password from the System Credential Store from an Agent
@@ -14655,7 +14655,7 @@ recipes:
   task: Your agent must log in to a server through curl-mcp without ever seeing the password, which is kept in the system
     credential store.
   triplet: os-credential-store-log-in-with-a-saved-password
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: dane-check-a-certificate-against-tlsa-records
   title: Checking a Server Certificate against DANE TLSA Records
@@ -14668,7 +14668,7 @@ recipes:
   task: Your domain publishes TLSA records signed with DNSSEC, and you want curl to refuse a certificate they do not match,
     with --dane.
   triplet: dane-check-a-certificate-against-tlsa-records
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: dane-check-a-certificate-against-tlsa-records-in-csharp
   title: Checking a Server Certificate against DANE TLSA Records in C#
@@ -14679,7 +14679,7 @@ recipes:
   protocols: *id053
   task: Your C# test checks Curl.Api refuses a server certificate that the domain's TLSA records do not match.
   triplet: dane-check-a-certificate-against-tlsa-records
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: dane-check-a-certificate-against-tlsa-records-from-an-agent
   title: Checking a Server Certificate against DANE TLSA Records from an Agent
@@ -14691,7 +14691,7 @@ recipes:
   task: Your agent fetches from a DANE-protected host through curl-mcp and reports when the certificate does not match its
     TLSA records.
   triplet: dane-check-a-certificate-against-tlsa-records
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: certificate-transparency-require-a-logged-certificate
   title: Requiring a Certificate Logged in Certificate Transparency
@@ -14704,7 +14704,7 @@ recipes:
   task: You want curl to refuse any server certificate that was not logged in Certificate Transparency, with --require-sct
     and a log list.
   triplet: certificate-transparency-require-a-logged-certificate
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: certificate-transparency-require-a-logged-certificate-in-csharp
   title: Requiring a Certificate Logged in Certificate Transparency in C#
@@ -14715,7 +14715,7 @@ recipes:
   protocols: *id054
   task: Your C# client requires an embedded SCT through Curl.Api, and its test sees a certificate without one refused.
   triplet: certificate-transparency-require-a-logged-certificate
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: certificate-transparency-require-a-logged-certificate-from-an-agent
   title: Requiring a Certificate Logged in Certificate Transparency from an Agent
@@ -14726,7 +14726,7 @@ recipes:
   protocols: *id054
   task: Your agent fetches through curl-mcp only from servers whose certificates carry a valid Signed Certificate Timestamp.
   triplet: certificate-transparency-require-a-logged-certificate
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: mldsa-verify-require-a-post-quantum-certificate
   title: Requiring a Post-Quantum ML-DSA Certificate
@@ -14738,7 +14738,7 @@ recipes:
   - mldsa-verify
   task: You are moving to post-quantum certificates, and you want curl to accept only a chain signed with ML-DSA, with --mldsa-verify.
   triplet: mldsa-verify-require-a-post-quantum-certificate
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: mldsa-verify-require-a-post-quantum-certificate-in-csharp
   title: Requiring a Post-Quantum ML-DSA Certificate in C#
@@ -14749,7 +14749,7 @@ recipes:
   protocols: *id055
   task: Your C# test checks Curl.Api accepts an ML-DSA certificate chain and refuses an RSA one when ML-DSA is required.
   triplet: mldsa-verify-require-a-post-quantum-certificate
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: mldsa-verify-require-a-post-quantum-certificate-from-an-agent
   title: Requiring a Post-Quantum ML-DSA Certificate from an Agent
@@ -14760,7 +14760,7 @@ recipes:
   protocols: *id055
   task: Your agent checks through curl-mcp whether a server presents an ML-DSA certificate chain that verifies.
   triplet: mldsa-verify-require-a-post-quantum-certificate
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: diagnostic-log-write-curls-own-log
   title: Writing Curl's Own Diagnostic Log
@@ -14772,7 +14772,7 @@ recipes:
   - diagnostic-log
   task: A fetch fails and -v does not show why, and you want curl's own diagnostic log with --log-level and --log-file.
   triplet: diagnostic-log-write-curls-own-log
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: diagnostic-log-write-curls-own-log-in-csharp
   title: Writing Curl's Own Diagnostic Log in C#
@@ -14783,7 +14783,7 @@ recipes:
   protocols: *id056
   task: Your C# test turns on Curl.Api's diagnostic log at debug level and keeps the file when a transfer fails.
   triplet: diagnostic-log-write-curls-own-log
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: diagnostic-log-write-curls-own-log-from-an-agent
   title: Writing Curl's Own Diagnostic Log from an Agent
@@ -14794,7 +14794,7 @@ recipes:
   protocols: *id056
   task: Your agent turns on curl's diagnostic log through curl-mcp and reads it to find why a fetch failed.
   triplet: diagnostic-log-write-curls-own-log
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: har-record-transfers-to-a-har-file
   title: Recording Transfers to a HAR File
@@ -14807,7 +14807,7 @@ recipes:
   task: You want to open curl's requests in a browser's network panel or a HAR viewer, and record them with headers, bodies
     and timings to a HAR file with --har.
   triplet: har-record-transfers-to-a-har-file
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: har-record-transfers-to-a-har-file-in-csharp
   title: Recording Transfers to a HAR File in C#
@@ -14818,7 +14818,7 @@ recipes:
   protocols: *id057
   task: Your C# test writes a HAR file of its requests through Curl.Api when it fails, to keep with the CI run.
   triplet: har-record-transfers-to-a-har-file
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: har-record-transfers-to-a-har-file-from-an-agent
   title: Recording Transfers to a HAR File from an Agent
@@ -14829,7 +14829,7 @@ recipes:
   protocols: *id057
   task: Your agent records the transfers it makes through curl-mcp to a HAR file for a person to inspect.
   triplet: har-record-transfers-to-a-har-file
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: record-replay-record-and-replay-exchanges
   title: Recording Exchanges and Replaying Them Offline
@@ -14842,7 +14842,7 @@ recipes:
   task: You want to record a run against a surl server with --record and replay it later with --replay, with no server and
     no network.
   triplet: record-replay-record-and-replay-exchanges
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: record-replay-record-and-replay-exchanges-in-csharp
   title: Recording Exchanges and Replaying Them Offline in C#
@@ -14854,7 +14854,7 @@ recipes:
   task: Your C# tests record their exchanges through Curl.Api once against Surl.Api and replay them in CI without starting
     a server.
   triplet: record-replay-record-and-replay-exchanges
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: record-replay-record-and-replay-exchanges-from-an-agent
   title: Recording Exchanges and Replaying Them Offline from an Agent
@@ -14865,7 +14865,7 @@ recipes:
   protocols: *id058
   task: Your agent records exchanges through curl-mcp and replays them later to repeat a run offline.
   triplet: record-replay-record-and-replay-exchanges
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: otel-trace-transfers-with-opentelemetry
   title: Tracing Transfers with OpenTelemetry
@@ -14878,7 +14878,7 @@ recipes:
   task: Your services are traced with OpenTelemetry, and you want curl's requests to carry a traceparent and export their
     spans to an OTLP/HTTP collector with --otel-endpoint.
   triplet: otel-trace-transfers-with-opentelemetry
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: otel-trace-transfers-with-opentelemetry-in-csharp
   title: Tracing Transfers with OpenTelemetry in C#
@@ -14890,7 +14890,7 @@ recipes:
   task: Your C# test checks each request through Curl.Api carries a traceparent and that its span reaches a stand-in OTLP
     collector.
   triplet: otel-trace-transfers-with-opentelemetry
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: otel-trace-transfers-with-opentelemetry-from-an-agent
   title: Tracing Transfers with OpenTelemetry from an Agent
@@ -14901,7 +14901,7 @@ recipes:
   protocols: *id059
   task: Your agent's calls through curl-mcp join a trace, so a person can follow them in the tracing back end.
   triplet: otel-trace-transfers-with-opentelemetry
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: code-generation-turn-a-command-into-csharp
   title: Turning a curl Command into C# or PowerShell
@@ -14914,7 +14914,7 @@ recipes:
   task: You have a working curl command and want the same requests as C# HttpClient code with --csharp, or as a PowerShell
     script with --powershell.
   triplet: code-generation-turn-a-command-into-csharp
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: code-generation-turn-a-command-into-csharp-in-csharp
   title: Turning a curl Command into C# or PowerShell in C#
@@ -14926,7 +14926,7 @@ recipes:
   task: Your C# project starts from code curl generated with --csharp, and you want to run it against a Surl.Api server in
     a test to check it does what the command did.
   triplet: code-generation-turn-a-command-into-csharp
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: code-generation-turn-a-command-into-csharp-from-an-agent
   title: Turning a curl Command into C# or PowerShell from an Agent
@@ -14937,7 +14937,7 @@ recipes:
   protocols: *id060
   task: Your agent turns a curl command it worked out into C# or PowerShell through curl-mcp, for a person to keep.
   triplet: code-generation-turn-a-command-into-csharp
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: plugin-protocol-teach-curl-a-new-scheme
   title: Teaching curl a New URL Scheme with a Helper Program
@@ -14950,7 +14950,7 @@ recipes:
   task: Your tools use an in-house URL scheme, and you want curl to fetch and upload with it through a curl-proto-<scheme>
     helper program on PATH.
   triplet: plugin-protocol-teach-curl-a-new-scheme
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: plugin-protocol-teach-curl-a-new-scheme-in-csharp
   title: Teaching curl a New URL Scheme with a Helper Program in C#
@@ -14962,7 +14962,7 @@ recipes:
   task: Your C# code fetches an in-house scheme through Curl.Api by a curl-proto- helper, and its test checks gets and puts
     reach the helper.
   triplet: plugin-protocol-teach-curl-a-new-scheme
-  status: drafted
+  status: accepted
   batch: batch-18
 - key: plugin-protocol-teach-curl-a-new-scheme-from-an-agent
   title: Teaching curl a New URL Scheme with a Helper Program from an Agent
@@ -14973,5 +14973,5 @@ recipes:
   protocols: *id061
   task: Your agent fetches URLs of an in-house scheme through curl-mcp, served by a curl-proto- helper program.
   triplet: plugin-protocol-teach-curl-a-new-scheme
-  status: drafted
+  status: accepted
   batch: batch-18
