@@ -1,40 +1,112 @@
+<div align="center">
+
+<a href="https://surly.ohreallymedia.com/"><img src="https://surly.ohreallymedia.com/cover.png" alt="The cover of Surly: The Surl and Curl Cookbook" width="220"></a>
+
 # Surly
 
-<a href="https://stewartscottrogers.github.io/Surly/"><img src="https://stewartscottrogers.github.io/Surly/cover.png" alt="The cover of Surly: The Surl and Curl Cookbook" width="240"></a>
+### The Surl and Curl Cookbook: every request curl can make, and the server that answers it
 
-**Read the book online: [stewartscottrogers.github.io/Surly](https://stewartscottrogers.github.io/Surly/)**, every recipe with its checked claims, searchable, free.
+[![Read the book](https://img.shields.io/badge/read_the_book-surly.ohreallymedia.com-E8752A?style=for-the-badge)](https://surly.ohreallymedia.com/)
+[![Recipes verified](https://img.shields.io/badge/recipes_verified-1%2C174_of_1%2C174-2E7D32?style=for-the-badge)](https://surly.ohreallymedia.com/verification.html)
 
-Published by [Oh Really Media](https://www.ohreallymedia.com/books/surly.html), coding cookbooks for people and AI agents.
+[![Platforms](https://img.shields.io/badge/runs_on-Linux_·_macOS_·_Windows-1C1A17)](https://surly.ohreallymedia.com/verification.html)
+[![Protocols](https://img.shields.io/badge/protocols-114-1C1A17)](https://surly.ohreallymedia.com/contents.html#protocols)
+[![.NET](https://img.shields.io/badge/.NET-10-512BD4)](https://dotnet.microsoft.com/)
+[![NuGet](https://img.shields.io/badge/nuget-Surly.*-004880)](https://www.nuget.org/packages?q=Surly.&prerel=true)
+[![For AI agents](https://img.shields.io/badge/for_AI_agents-llms.txt-6B5E4D)](https://surly.ohreallymedia.com/llms.txt)
 
-Surly is the monorepo for two matched programs and the book that describes them:
+</div>
 
-- **Curl** - a drop-in replacement for the curl command-line tool, in C# on .NET 10. Today at [StewartScottRogers/Curl](https://github.com/StewartScottRogers/Curl).
-- **Surl** ("Server URL") - the server-side mate of curl: for every request curl can make, Surl is the server that answers it. Today at [StewartScottRogers/Surl](https://github.com/StewartScottRogers/Surl).
-- **The packages** - everything the book's recipes install, on nuget.org: [Surly packages](https://www.nuget.org/packages?q=Surly.&includeComputedFrameworks=true&prerel=true) (`surl` and `curl` as the .NET tools `Surly.Surl.Console` and `Surly.Curl`, the C# libraries, the two MCP hosts).
-- **Surly** - a cookbook, in the Problem / Solution / Discussion form, in which every recipe pairs a `surl` command that listens with a `curl` command that talks to it.
+---
 
-## Layout
+## Watch it being built
+
+<div align="center">
+
+<a href="https://surly.ohreallymedia.com/surly-history.mp4"><img src="Book/images/surly-history.webp" alt="A Gource film of the Surly, Curl and Surl repositories growing from September to December 2026" width="960"></a>
+
+**11 weeks. 32,700 commits. Three repositories growing into one book.**<br>
+<sub>Curl, Surl and the cookbook, drawn by <a href="https://gource.io/">Gource</a> from their git history. Every dot is a file, every flash a change. <a href="https://surly.ohreallymedia.com/surly-history.mp4">Watch the full 49-second film</a>.</sub>
+
+</div>
+
+---
+
+## What you get
+
+**Two matched programs:**
+- **Curl:** a drop-in curl, rewritten in C# on .NET 10.
+- **Surl** ("Server URL"): the server on the other end. For every request curl can make, Surl answers it.
+
+**One cookbook** that shows them working together, in 1,174 recipes. Each comes three ways:
+
+| | Surface | How you use it |
+|---|---|---|
+| ⌨️ | **Console** | A `surl` command that listens and a `curl` command that talks to it |
+| 🧩 | **C#** | A single-file .NET program using `Surly.Curl.Api` and `Surly.Surl.Api` |
+| 🤖 | **AI agent** | The same task through the two MCP servers, `Surly.Curl.Mcp` and `Surly.Surl.Mcp` |
+
+**Every recipe is a test.** Its claims run in CI on Linux, macOS and Windows against the exact nuget.org releases it names. The badge above is live: [see what is verified, and why](https://surly.ohreallymedia.com/verification.html).
+
+## Try it in 30 seconds
+
+You need the [.NET 10 SDK](https://dotnet.microsoft.com/download).
+
+```bash
+dotnet tool install -g Surly.Surl.Console                      # the surl command
+mkdir site && echo '<h1>Hello from surl</h1>' > site/index.html
+surl --directory site http://127.0.0.1:8080/ &                 # serve the folder
+dotnet dnx Surly.Curl@0.4.0-preview.22 --yes -- -i http://127.0.0.1:8080/index.html
+```
+
+```http
+HTTP/1.1 200 OK
+Server: surl
+Content-Type: text/html
+Content-Length: 25
+
+<h1>Hello from surl</h1>
+```
+
+That's the heart of the recipe [*Serving a Small Website*](https://surly.ohreallymedia.com/recipes/http-serve-a-small-website.html). There are 1,173 more.
+
+## The book in numbers
+
+| | |
+|---|---|
+| 📖 **1,174** recipes | in six parts, Problem / Solution / Discussion |
+| 🌐 **114** protocols | HTTP/1.1 to HTTP/3, FTP, SMTP, IMAP, MQTT, LDAP, SSH, WebSocket, gRPC, S3, CoAP and more ([The Protocols](https://surly.ohreallymedia.com/contents.html#protocols)) |
+| ✅ **3** platforms | every recipe run as a test on Linux, macOS and Windows |
+| 🔮 **88** protocols to come | ranked candidates for the next editions ([Protocols to Come](https://surly.ohreallymedia.com/contents.html#protocols-to-come)) |
+| 📐 **28** decisions | each with its reasons, in [`Documentation/Planning/Decisions/`](Documentation/Planning/Decisions/README.md) |
+
+## Built for people and for AI agents
+
+- **People** read it at [surly.ohreallymedia.com](https://surly.ohreallymedia.com/): searchable, free, every claim checked.
+- **Agents** start at [`llms.txt`](https://surly.ohreallymedia.com/llms.txt). Every recipe is also data at `recipes/<key>.json`, described by [the recipe schema](https://surly.ohreallymedia.com/schema/recipe.schema.json).
+
+## How it's made
+
+The book is written and kept current by a **factory**: an unattended production line in [`Factory/`](Factory/README.md). Writer lanes draft recipes, separate reviewer runs check them, and the verifier runs every claim. When a check finds a fault in Curl or Surl, it goes back to that program as a [bug report](Documentation/Bug-Reports/). When a new Curl or Surl release fixes it, the book re-pins and runs everything again.
+
+The author accepts every recipe before it counts as published.
+
+## In this repository
 
 | Folder | Holds |
 |---|---|
-| `Curl/` | The Curl solution, once migrated here with its history |
-| `DockerServerTests/` | Outside fitness reviews of the Curl port against C curl, migrated here with their history (ADR-0015) |
-| `Surl/` | The Surl solution, once migrated here with its history |
-| `Book/` | The Surly cookbook |
-| `Factory/` | The unattended production line that writes and maintains the book |
-| `Documentation/Planning/Decisions/` | Architecture decision records for the monorepo itself |
+| [`Book/`](Book/) | The cookbook's source. The website, its Markdown and JSON copies and its counts are all generated from it |
+| [`Factory/`](Factory/README.md) | The production line that writes and maintains the book |
+| [`DockerServerTests/`](DockerServerTests/) | Outside fitness reviews of Curl against C curl (ADR-0015) |
+| [`Documentation/`](Documentation/) | Decision records and bug reports |
+| `Curl/`, `Surl/` | Placeholders. The programs live in [StewartScottRogers/Curl](https://github.com/StewartScottRogers/Curl) and [StewartScottRogers/Surl](https://github.com/StewartScottRogers/Surl) until they are migrated here with their history |
 
-`Surly.slnx` at the root will reference both solutions' projects once they are migrated.
+The book verifies against the releases pinned in [`Book/build/pins.yml`](Book/build/pins.yml) and [`Book/build/packages.yml`](Book/build/packages.yml), not against these folders.
 
-## Licensing
+## Licence
 
-Curl and Surl are open source under their own licences. The book is copyright © 2026 Stewart Rogers: its prose under Creative Commons Attribution-NoDerivatives 4.0, its example code under Apache 2.0. See `LICENSE.md`.
+Curl and Surl are open source under their own licences. The book is copyright © 2026 Stewart Rogers. Its prose is under Creative Commons Attribution-NoDerivatives 4.0 and its example code under Apache 2.0. See [`LICENSE.md`](LICENSE.md).
 
-## Status
-
-- **The book is written and published.** 1,000 recipes in six parts, each with its claims run as tests on Windows, Linux and macOS. The live count is on the [website](https://stewartscottrogers.github.io/Surly/), built from this repository's `master` by `.github/workflows/book.yml`.
-- **The book's source is here, in `Book/`.** The website, its Markdown and JSON copies, and its counts are generated from it. Every page names the source commit it was built from.
-- **Curl and Surl are not here yet.** `Curl/` and `Surl/` are placeholders until the two solutions are migrated with their history. Until then their source and releases are in their own repositories, linked above. The book verifies against the releases pinned in `Book/build/pins.yml` (commits) and `Book/build/packages.yml` (nuget.org versions), not against these folders.
-- **For AI agents:** start at [llms.txt](https://stewartscottrogers.github.io/Surly/llms.txt). Every recipe is also data at `recipes/<key>.json`, described by [the recipe schema](https://stewartscottrogers.github.io/Surly/schema/recipe.schema.json).
-
-Decisions and their reasons are in `Documentation/Planning/Decisions/README.md`.
+<div align="center">
+<sub>Published by <a href="https://www.ohreallymedia.com/books/surly.html">Oh Really Media</a>: coding cookbooks for people and AI agents.</sub>
+</div>

@@ -538,6 +538,8 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     DIST.mkdir(exist_ok=True)
     shutil.copy(BOOK / "images" / "gila-monster.svg", OUT / "gila-monster.svg")
+    # The README's film of the three repositories growing, in full (build/gource_log.py makes it).
+    shutil.copy(BOOK / "images" / "surly-history.mp4", OUT / "surly-history.mp4")
     (OUT / "cover.svg").write_text(cover_with_mark_inlined(), encoding="utf-8")
     today = datetime.date.today().isoformat()
     # The cover leads with what the book does (it proves its claims), then how: Surl and Curl come after.
