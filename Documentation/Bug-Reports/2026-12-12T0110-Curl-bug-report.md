@@ -17,3 +17,7 @@ Asked:
 2. Whatever the hooks get, a REPL session with no input ends cleanly (the close, then the response), not with an unhandled exception in the caller's process.
 
 Book task that waits on this: the C# twin's revision (filed on the book's board when this report is filed). The recipe stays as it is meanwhile, broken in CI, so the regression stays visible.
+
+## Filed
+
+2026-12-12, by the Curl session: item 1 as BL-6738 (High), being worked, for v0.4.0-preview.22 (preview.21 was already tagged with BL-6737). Planned: `CurlRequest.StandardInput` (`Stream?`) and, for the same gap on the output side that BL-6737 left, `CurlRequest.StandardError` (`TextWriter?`), both reaching `TransferHookServices`, with `null` keeping today's empty defaults; and a clean `ws-repl` end on empty input on every host, with the crash reproduced by a test first.
