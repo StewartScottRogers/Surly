@@ -6,7 +6,7 @@
 //   hammering  the client retries every failed status, the 401 included
 //   no-rule    the careful client against the same server without the rule
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.20
+#:package Surly.Curl.Api@0.4.0-preview.22
 
 using Curl.Api;
 using Curl.Api.Options.Authentication;

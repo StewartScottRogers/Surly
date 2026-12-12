@@ -3,7 +3,7 @@
 // send each to an in-process Surl.Api server, and fail on the first answer that is not a success.
 // Run: dotnet run run-http-file.cs [-- FILE [ENVIRONMENT [drifted]]]
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.20
+#:package Surly.Curl.Api@0.4.0-preview.22
 
 using System.Text;
 using Curl.Api;

@@ -7,7 +7,7 @@
 //   slow          the server holds every request 2 s, not 1 s; times the five together, then one after another
 //   http1.1       PipeWait on, but HTTP/1.1, which cannot share a connection
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.20
+#:package Surly.Curl.Api@0.4.0-preview.22
 
 using System.Diagnostics;
 using System.Text;

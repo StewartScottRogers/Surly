@@ -5,7 +5,7 @@
 //   list      a log list file for require-sct; none leaves the option off; no-value gives it no list
 //   insecure  also turn off the client's own certificate check (curl -k)
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.20
+#:package Surly.Curl.Api@0.4.0-preview.22
 
 using Curl.Api;
 using Curl.Api.Errors;

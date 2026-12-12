@@ -11,7 +11,7 @@
 //   none           log at None to none.log
 //   unopenable     a LogFile in a folder that does not exist
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.20
+#:package Surly.Curl.Api@0.4.0-preview.22
 
 using System.Text.RegularExpressions;
 using Curl.Api;

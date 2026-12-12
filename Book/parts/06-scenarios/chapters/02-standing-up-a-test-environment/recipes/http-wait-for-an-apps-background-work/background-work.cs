@@ -6,7 +6,7 @@
 //   (no argument)  the app uploads and mails, 1 s after the order
 //   no-mail        the app has a bug: it uploads but never mails
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.20
+#:package Surly.Curl.Api@0.4.0-preview.22
 
 using System.Diagnostics;
 using System.Text;

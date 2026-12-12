@@ -9,7 +9,7 @@
 //   right          seed for ann@example.com
 //   catch-all      seed for anne@example.com with a catch-all mailbox for example.com
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.20
+#:package Surly.Curl.Api@0.4.0-preview.22
 
 using System.Text;
 using Curl.Api;

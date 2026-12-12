@@ -11,7 +11,7 @@
 //   never           no device fetches r5.cfg; the check
 //   late-ack        a device that lets the server send block 1 twice before acknowledging it; the check
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.20
+#:package Surly.Curl.Api@0.4.0-preview.22
 
 using System.Buffers.Binary;
 using System.Diagnostics;

@@ -10,7 +10,7 @@
 //   record        ask the DNS server for the TLSA record itself
 //   by-name       seed a zone that writes the record as TLSA, not TYPE52
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.20
+#:package Surly.Curl.Api@0.4.0-preview.22
 
 using System.Text;
 using Curl.Api;

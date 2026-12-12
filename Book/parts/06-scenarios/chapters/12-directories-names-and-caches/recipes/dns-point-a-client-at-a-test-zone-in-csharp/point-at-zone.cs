@@ -7,7 +7,7 @@
 //   no-doh         call api.example.test with the system's resolver
 //   untrusted      call api.example.test without trusting the DNS server's certificate
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.20
+#:package Surly.Curl.Api@0.4.0-preview.22
 
 using System.Text;
 using Curl.Api;
