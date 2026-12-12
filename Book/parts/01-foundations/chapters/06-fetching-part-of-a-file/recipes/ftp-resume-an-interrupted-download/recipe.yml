@@ -46,7 +46,7 @@ cases:
 
   - id: rest-offset
     claim: The command that asked is REST with the size of the partial file, 65536, and surl answers 350 Restarting at 65536 before it sends the rest.
-    run: curl -sS -v -C - -o second.iso ftp://127.0.0.1:{{port}}/update.iso 2>&1 | grep -E "^(> REST|< 350) "
+    run: curl -sS -v -C - -o second.iso ftp://127.0.0.1:{{port}}/update.iso 2>&1 | grep -E "^(> REST|< 350) " | tr -d '\r'
     expect:
       exit: 0
       stdout: "> REST 65536\n< 350 Restarting at 65536\n"

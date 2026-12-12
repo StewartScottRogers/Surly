@@ -40,7 +40,7 @@ cases:
 
   - id: refused-after-the-data
     claim: The recipient is accepted with 250 and the message sent in full; the refusal, 452 4.2.2 Mailbox full, answers the end of the data.
-    run: curl -s -v --crlf -u shop@example.com:shoppass --mail-from shop@example.com --mail-rcpt ann@example.com -T newsletter.eml smtp://127.0.0.1:{{port}}/example.com 2>&1 | grep -E "^< (250 2.1.5|354|452)"
+    run: curl -s -v --crlf -u shop@example.com:shoppass --mail-from shop@example.com --mail-rcpt ann@example.com -T newsletter.eml smtp://127.0.0.1:{{port}}/example.com 2>&1 | grep -E "^< (250 2.1.5|354|452)" | tr -d '\r'
     expect:
       exit: 0
       stdout: "< 250 2.1.5 Recipient OK\n< 354 End data with <CR><LF>.<CR><LF>\n< 452 4.2.2 Mailbox full\n"
