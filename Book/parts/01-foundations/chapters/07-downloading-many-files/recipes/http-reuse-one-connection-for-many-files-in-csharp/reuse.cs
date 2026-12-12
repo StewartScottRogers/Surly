@@ -9,7 +9,7 @@
 //   pause       one client, 2 s between requests
 //   idle        one client, 2 s between requests, against a server with a 1 s idle timeout
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.19
+#:package Surly.Curl.Api@0.4.0-preview.20
 
 using System.Diagnostics;
 using System.Text;

@@ -11,7 +11,7 @@
 //   again          the same snapshot restored twice
 //   past-end       a UID search that starts above the largest UID
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.19
+#:package Surly.Curl.Api@0.4.0-preview.20
 
 using System.Text;
 using System.Text.RegularExpressions;

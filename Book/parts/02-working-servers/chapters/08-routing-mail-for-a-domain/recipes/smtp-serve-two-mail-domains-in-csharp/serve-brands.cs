@@ -12,7 +12,7 @@
 //   right-password an IMAP login as ann@two.test with its own password
 //   anonymous      with AllowAnonymous, a send with no login to ann@three.test
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.19
+#:package Surly.Curl.Api@0.4.0-preview.20
 
 using System.Collections.Concurrent;
 using System.Diagnostics;

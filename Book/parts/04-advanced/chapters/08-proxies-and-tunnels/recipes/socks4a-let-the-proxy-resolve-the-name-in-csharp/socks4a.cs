@@ -6,7 +6,7 @@
 //   address      socks4://: the client resolves the name itself, through Resolve, and sends an address
 //   client-name  socks4a:// with a name only the client knows, origin.test: the server cannot resolve it
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.19
+#:package Surly.Curl.Api@0.4.0-preview.20
 
 using Curl.Api;
 using Curl.Api.Errors;

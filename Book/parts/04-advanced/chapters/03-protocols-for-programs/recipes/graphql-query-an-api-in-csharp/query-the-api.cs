@@ -10,7 +10,7 @@
 //   not-an-object   give variables that are not a JSON object
 //   missing-file    name a query file that does not exist
 //   two-bodies      give graphql and jsonrpc together
-#:package Surly.Curl.Api@0.4.0-preview.19
+#:package Surly.Curl.Api@0.4.0-preview.20
 
 using System.Diagnostics;
 using System.Net;

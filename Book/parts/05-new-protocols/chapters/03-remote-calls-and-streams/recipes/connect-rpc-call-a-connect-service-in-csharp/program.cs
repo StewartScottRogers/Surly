@@ -7,7 +7,7 @@
 //   stream-error  a streaming call whose end-of-stream message carries an error
 //   no-end     a streaming reply with no end-of-stream message
 //   bad-type   a call type that is neither unary nor stream
-#:package Surly.Curl.Api@0.4.0-preview.19
+#:package Surly.Curl.Api@0.4.0-preview.20
 
 using System.Text;
 using Curl.Api;

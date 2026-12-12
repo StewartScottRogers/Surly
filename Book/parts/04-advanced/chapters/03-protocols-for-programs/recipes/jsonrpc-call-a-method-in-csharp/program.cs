@@ -3,7 +3,7 @@
 // reply matches its call by id. The service is a small HttpListener inside this program, because
 // Surl.Api has no JSON-RPC server. It answers a batch last call first.
 // Run: dotnet run program.cs [-- batch | single | plain | bad-params]
-#:package Surly.Curl.Api@0.4.0-preview.19
+#:package Surly.Curl.Api@0.4.0-preview.20
 
 using System.Net;
 using System.Net.Sockets;

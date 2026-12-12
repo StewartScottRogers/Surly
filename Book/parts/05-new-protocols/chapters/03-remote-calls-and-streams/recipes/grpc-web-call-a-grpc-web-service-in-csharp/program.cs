@@ -3,7 +3,7 @@
 // reply's grpc-status is not 0. The service is a small HttpListener inside this program, because
 // Surl.Api has no gRPC-Web server. It has one method, greet.v1.Greeter/SayHello.
 // Run: dotnet run program.cs [-- greet | nameless | unknown | no-status | compressed | sent | plain]
-#:package Surly.Curl.Api@0.4.0-preview.19
+#:package Surly.Curl.Api@0.4.0-preview.20
 
 using System.Net;
 using System.Net.Sockets;

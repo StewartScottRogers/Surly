@@ -8,7 +8,7 @@
 //   in-time   a decision slower than nothing but inside its limit
 //   range     the limit's own bounds
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.19
+#:package Surly.Curl.Api@0.4.0-preview.20
 
 using System.Diagnostics;
 using Curl.Api;

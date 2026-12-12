@@ -10,7 +10,7 @@
 //   restart          a broker with a data directory, stopped and started again
 //   closed           a broker with no --allow-anonymous
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.19
+#:package Surly.Curl.Api@0.4.0-preview.20
 
 using System.Text;
 using Curl.Api;

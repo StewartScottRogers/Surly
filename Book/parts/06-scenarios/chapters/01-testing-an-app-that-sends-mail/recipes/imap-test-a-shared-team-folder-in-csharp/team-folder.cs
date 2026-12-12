@@ -6,7 +6,7 @@
 //   non-member     carol, who is not a member, tries to read the folder
 //   deliver        the test seeds mail for team@example.com through Surl.Api
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.19
+#:package Surly.Curl.Api@0.4.0-preview.20
 
 using Curl.Api;
 using Curl.Api.Errors;
