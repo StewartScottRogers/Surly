@@ -21,3 +21,7 @@ Book task that waits on this: the C# twin's revision (filed on the book's board 
 ## Filed
 
 2026-12-12, by the Curl session: item 1 as BL-6738 (High), being worked, for v0.4.0-preview.22 (preview.21 was already tagged with BL-6737). Planned: `CurlRequest.StandardInput` (`Stream?`) and, for the same gap on the output side that BL-6737 left, `CurlRequest.StandardError` (`TextWriter?`), both reaching `TransferHookServices`, with `null` keeping today's empty defaults; and a clean `ws-repl` end on empty input on every host, with the crash reproduced by a test first.
+
+## Correction, 2026-12-12 02:00
+
+Ask 2 was wrong: the unhandled exception is in the book's program, not in Curl. Captured on preview.20, it is the parent process's `System.IO.IOException: The pipe is being closed`, thrown in `TypeAsync` when it writes the next line to the client copy's standard input: the client had already ended its session and exited, as ADR-1633 says a `ws-repl` request through Curl.Api does with no input. Curl's lane could not reproduce a crash in Curl, rightly. Ask 1, the `CurlRequest.StandardInput` member, stands; the book's revision (task 0539) drives the session through it in one process, which removes the pipe altogether.
