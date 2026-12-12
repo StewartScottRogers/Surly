@@ -1,0 +1,87 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+# key MUST equal the folder name and never changes once published.
+# Curl.Api names curl's --log-level and --log-file as CurlClientOptions.LogLevel and LogFile (ADR-1631). The program
+# hosts its own server through Surl.Api, so there is no servers: block. CurlLogLevel has no debug: the console
+# recipe shows the command line refuses that level too, so no case here asks for it.
+schema: 2
+key: diagnostic-log-write-curls-own-log-in-csharp
+title: Writing Curl's Own Diagnostic Log in C#
+protocols: [diagnostic-log]
+tier: foundations
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, CurlClient, CurlClientOptions, CurlLogLevel, CurlRequest, CurlResponse, CurlException]
+curl-options: [--log-level, --log-file]
+exit-codes: [0, 7, 22]
+references: [curl-readme, surl-readme]
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: A client with LogLevel Info and a LogFile that fetches a missing path gets the 404 as an ordinary response, and once it is disposed curl.log holds its own account, naming the reply it got, 404 Not Found.
+    program: program.cs
+    args: [missing]
+    expect:
+      exit: 22
+      stdout: "fetch: 404 Not Found\ncurl.log: [info] [dns]\ncurl.log: [info] [connect]\ncurl.log: [info] [http]\ncurl.log: [info] [http] reply 404 Not Found\ncurl.log: [info] [http]\ncurl.log: [info] [http]\n"
+      files:
+        curl.log: null
+
+  - id: default-level
+    claim: A LogFile without a LogLevel logs at Info, the same steps for a good fetch, from the name lookup to the end of the exchange.
+    program: program.cs
+    args: [default-level]
+    expect:
+      exit: 0
+      stdout: "fetch: 200 OK\ncurl.log: [info] [dns]\ncurl.log: [info] [connect]\ncurl.log: [info] [http]\ncurl.log: [info] [http] reply 200 OK\ncurl.log: [info] [http]\ncurl.log: [info] [http]\n"
+
+  - id: verbose
+    claim: At Verbose the log has the decisions the client made on the way as well, such as going to the server directly because no proxy is set, and the lines at Info are among them.
+    program: program.cs
+    args: [verbose]
+    expect:
+      exit: 0
+      stdout-matches: "^fetch: 200 OK\ncurl\\.log: \\[verbose\\] \\[proxy\\]\n(?s:.*)curl\\.log: \\[info\\] \\[dns\\]\n(?s:.*)\\[info\\] \\[http\\] reply 200 OK\n"
+
+  - id: warning-level
+    claim: Against a server that has been stopped, a client at Warning throws CouldntConnect, libcurl code 7, and its log holds a warning naming what the operating system said, ConnectionRefused, and an error naming the failure, with nothing at Info.
+    program: program.cs
+    args: [warning]
+    expect:
+      exit: 7
+      stdout: "fetch: CurlException CouldntConnect (7)\ncurl.log: [warning] [connect] dial to 127.0.0.1:PORT failed with ConnectionRefused\ncurl.log: [error] [connect] failed with CouldntConnect\n"
+
+  - id: error-level
+    claim: At Error only the error line is written; the warning is not.
+    program: program.cs
+    args: [error]
+    expect:
+      exit: 7
+      stdout: "fetch: CurlException CouldntConnect (7)\ncurl.log: [error] [connect] failed with CouldntConnect\n"
+
+  - id: to-standard-error
+    claim: With a LogLevel and no LogFile the log goes to standard error, in the same line format, and the failure is still thrown, with code 7.
+    program: program.cs
+    args: [to-stderr]
+    expect:
+      exit: 7
+      stdout: "fetch: CurlException CouldntConnect (7)\n"
+      stderr-contains: "[error] [connect] failed with CouldntConnect (7)"
+
+  - id: none-level
+    claim: At None nothing is logged and no file is made.
+    program: program.cs
+    args: [none]
+    expect:
+      exit: 0
+      stdout: "fetch: 200 OK\nnone.log: no file\n"
+
+  - id: unopenable-file
+    claim: 'A LogFile in a folder that does not exist is not an error: the fetch still succeeds, and LogFileOpenFailed is True, so a program can check before it counts on the file.'
+    program: program.cs
+    args: [unopenable]
+    expect:
+      exit: 0
+      stdout: "fetch: 200 OK\nLogFileOpenFailed: True\n"

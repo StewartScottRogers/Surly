@@ -2,9 +2,9 @@
 # Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008).
 # Each case runs try-websocket.cs, a C# program on the official MCP SDK that starts both hosts from
 # PATH; its argument picks the scenario. Each session is one call of curl-mcp's curl tool with
-# --ws-repl and a typed line as the tool's stdin. With curl-mcp 0.4.0-preview.19 the session ignores
-# that stdin: the tool-call's stdin is not what --ws-repl reads (see the task's Log), so the cases
-# claim what happens, not what the tool's description promises.
+# --ws-repl and the typed lines as the tool's stdin, which the tool documents as "the text curl reads
+# as standard input". From curl-mcp 0.4.0-preview.20 --ws-repl
+# reads the tool's stdin, so the session behaves as it does at the console.
 schema: 2
 key: ws-repl-try-a-websocket-server-by-hand-from-an-agent
 title: Trying a WebSocket Server by Hand from an Agent
@@ -12,7 +12,7 @@ protocols: [ws-repl]
 tier: scenarios
 surface: mcp
 mcp-tools: [start_server, curl, get_exchanges]
-surl-options: [--ws-echo]
+surl-options: [--ws-echo, --max-message]
 curl-options: [-sS, -m, --ws-repl, --no-ws-repl, --ws-subprotocol]
 exit-codes: [0]
 references: [surl-readme, curl-readme, rfc6455]
@@ -22,22 +22,58 @@ fixtures: {}
 cases:
   - id: solution
     role: solution
-    claim: 'Sent as a --ws-repl session with one line as the tool''s stdin, the session upgrades and the line never reaches the server: standardOutput is empty and -m 3 ends the call with exitCode 28.'
+    claim: 'Sent one call at a time, each a --ws-repl session with one line as stdin, the echo server''s replies come back in standardOutput: hello as text, the bytes of abc as hexadecimal 616263, and nothing for the ping; each call exits 0.'
     program: try-websocket.cs
     timeout: 120
     args: [explore]
     expect:
       exit: 0
-      stdout-matches: '\Asent: hello\nreply: \(nothing\)\nexitCode 28, isError true\ncurl: \(28\) Connection timed out after \d+ milliseconds\n'
+      stdout-matches: '\Asent: hello\nreply: hello\nexitCode 0, isError false\nsent: /binary abc\nreply: 616263\nexitCode 0, isError false\nsent: /ping are you there\nreply: \(nothing\)\nexitCode 0, isError false\n'
 
   - id: one-exchange-per-call
-    claim: 'The call is an exchange in surl-mcp''s record, upgraded with 101, and the record holds no frame from either side: not the message, and not a close.'
+    claim: 'Each call is an exchange of its own in surl-mcp''s record, upgraded with 101; the client sent the message and then a close frame with code 1000 at the end of stdin, and the server echoed the message and answered the close with 1000.'
     program: try-websocket.cs
     timeout: 120
     args: [explore]
     expect:
       exit: 0
-      stdout-matches: '\nexchange 1: HTTP/1\.1 101 Switching Protocols\n  client: \n  server: \n\Z'
+      stdout-matches: '\nexchange 1: HTTP/1\.1 101 Switching Protocols\n  client: text "hello", close 1000\n  server: text "hello", close 1000\nexchange 2: HTTP/1\.1 101 Switching Protocols\n  client: binary 616263, close 1000\n  server: binary 616263, close 1000\n'
+
+  - id: ping-answered
+    claim: 'The ping that showed nothing did reach the server: the record has a 13-byte ping from the client and a 13-byte pong from the server.'
+    program: try-websocket.cs
+    timeout: 120
+    args: [explore]
+    expect:
+      exit: 0
+      stdout-matches: '\nexchange 3: HTTP/1\.1 101 Switching Protocols\n  client: ping, 13 bytes, close 1000\n  server: pong, 13 bytes, close 1000\n\Z'
+
+  - id: slashes
+    claim: 'A line starting with // is sent as text without its first slash, and an unknown slash command is sent as it is typed.'
+    program: try-websocket.cs
+    timeout: 120
+    args: [slashes]
+    expect:
+      exit: 0
+      stdout: "sent: //close is only text | /shout is not a command\nreply: /close is only text | /shout is not a command\nexitCode 0, isError false\nexchange 1: HTTP/1.1 101 Switching Protocols\n  client: text \"/close is only text\", text \"/shout is not a command\", close 1000\n  server: text \"/close is only text\", text \"/shout is not a command\", close 1000\n"
+
+  - id: no-stdin
+    claim: 'A call with no stdin is a session with nothing typed: curl upgrades, closes with 1000 straight away and exits 0.'
+    program: try-websocket.cs
+    timeout: 120
+    args: [no-stdin]
+    expect:
+      exit: 0
+      stdout: "sent: (nothing)\nreply: (nothing)\nexitCode 0, isError false\nexchange 1: HTTP/1.1 101 Switching Protocols\n  client: close 1000\n  server: close 1000\n"
+
+  - id: too-big
+    claim: 'Against a server with --max-message 10, only the short line is echoed; the server closes with 1009 instead of echoing the long one, and curl still exits 0.'
+    program: try-websocket.cs
+    timeout: 120
+    args: [too-big]
+    expect:
+      exit: 0
+      stdout-matches: '\Asent: short \| this one is far too long \| never sent\nreply: short\nexitCode 0, isError false\nexchange 1: HTTP/1\.1 101 Switching Protocols\n  client: [^\n]*\n  server: text "short", close 1009\n\Z'
 
   - id: refused-upgrade
     claim: 'Without --ws-echo the server looks /chat up as a file and answers 404, so curl refuses the session, exitCode 8, and the server''s answer is in standardError.'

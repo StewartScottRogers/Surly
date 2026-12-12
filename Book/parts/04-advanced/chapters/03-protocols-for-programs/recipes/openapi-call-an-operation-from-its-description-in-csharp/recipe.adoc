@@ -1,0 +1,55 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[openapi-call-an-operation-from-its-description-in-csharp]]
+=== Calling an API Operation from Its OpenAPI Description in C#
+
+==== Problem
+
+Your C# contract test needs to build each request from an application programming interface's (API's) OpenAPI 3 description through `Curl.Api`, send it to a stand-in server, and check what arrived.
+
+==== Solution
+
+Give `CurlRequest.FromOpenApi` the description, the operation id, the server and the parameters, then send what it returns:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+An OpenAPI description lists an API's operations: for each, the method, the path, the parameters and where each one goes, and the request body (<<openapi-spec>>). The console recipe <<openapi-call-an-operation-from-its-description>> shows `curl --openapi` doing it; this one does it from code.
+
+`CurlRequest` has no property for `--openapi`, and `ExtensionOptions` refuses it: the option rewrites the command line, so a request cannot carry it. `CurlRequest.FromOpenApi` is the way in. It runs the console's own expander and parser and returns the request the console would send (<<curl-adr-1630>>, <<curl-adr-1083>>). It builds the request and does not send it.
+
+`CurlClient.SendAsync` sends it and returns a `CurlResponse`, whose `StatusCode` and `Body` the program reads.
+
+The arguments are the path of the description, the operation id, a server Uniform Resource Locator (URL) to use in place of the description's, and each parameter as a name and a value. They are the console's `--openapi`, `--operation`, `--openapi-server` and `name=value`. A name given twice is an array.
+
+In the solution, `getBook` has the path `/books/{id}.json` and the server URL is the stand-in's address followed by `/v1`, so `id=1` builds `GET /v1/books/1.json`.
+
+The program prints the method and URL it built, then sends the request and prints what the stand-in received, which is the same request. The port is replaced by `PORT` so the output does not change from run to run.
+
+`findBooks` has a query parameter, an array, a header and a cookie. The values go where the description puts them: `Ann Lee` percent-encoded as `Ann%20Lee`, `tag` given twice as `tag=net&tag=http`, `X-Request-Id` as a header and `session` as the `Cookie` header.
+
+`addBook` has a JavaScript Object Notation (JSON) request body. Every name that is not a parameter becomes a property of the body, written as the type the description gives it, so `year` is a number and `inPrint` is `true`. The request is a `POST` with `Content-Type: application/json`. `deleteBook` is sent as `DELETE`.
+
+The console refuses before it sends anything when it cannot build the request, and so does `FromOpenApi`.
+
+It throws a `CurlException` whose `Code` is the console's exit code, `2` here, and whose message is the text the console prints after `curl: `. The cases show three: a relative server URL given no server to read it against, a required parameter left out, and an operation id the description does not have. No request is built, so none is sent.
+
+The relative server URL is refused because `/v1` names no host, so there is nowhere to send the request. Passing a server URL, as the solution does, is the way past it.
+
+`Surl.Api` has no OpenAPI server and no way to answer a request with a body of its own, so the stand-in is a small `HttpListener` inside `program.cs`.
+
+It answers every request with one line describing the request it got. Nothing here claims how a real API behaves, only what `Curl.Api` builds from the description. To test your own API, point the same request at it.
+
+For one command and no program, <<openapi-call-an-operation-from-its-description>> is the shorter route. For an agent, see <<openapi-call-an-operation-from-its-description-from-an-agent>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<openapi-call-an-operation-from-its-description>> for the same requests from the console.
+* <<openapi-call-an-operation-from-its-description-from-an-agent>> for an agent calling an operation by name.
+* <<jsonrpc-call-a-method-in-csharp>> and <<graphql-query-an-api-in-csharp>> for two other ways an API takes calls from C#.
+* <<openapi-spec>>, <<curl-adr-1083>>, <<curl-adr-1630>>, <<curl-readme>>.

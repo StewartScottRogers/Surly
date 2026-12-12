@@ -1,0 +1,98 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+# key MUST equal the folder name and never changes once published.
+schema: 2
+key: http-file-run-a-rest-client-file-in-csharp
+title: Running a .http File from the Command Line in C#
+protocols: [http-file]
+tier: scenarios
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, CurlClient, CurlRequest, CurlResponse, CurlException]
+exit-codes: [0, 1, 2]
+references: [vs-http-files, vscode-restclient, curl-adr-1073, curl-readme, surl-readme]
+
+fixtures:
+  requests.http: |
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # The API checks the team keeps beside its code. The host and tenant come from the
+    # environment chosen by the test; the port and the login from the process environment.
+    @baseUrl = http://{{host}}:{{$processEnv SURL_PORT}}/{{tenant}}
+    @auth = Basic {{$processEnv API_CREDENTIALS}}
+
+    ### List the orders
+    GET {{baseUrl}}/orders.json
+    Authorization: {{auth}}
+
+    ### Leave a note
+    PUT {{baseUrl}}/note.txt
+    Authorization: {{auth}}
+    Content-Type: text/plain
+
+    written by the test
+
+    ### Read the note back
+    GET {{baseUrl}}/note.txt
+    Authorization: {{auth}}
+  http-client.env.json: |
+    {
+      "$shared": { "host": "127.0.0.1" },
+      "dev": { "tenant": "demo" },
+      "ci": { "tenant": "ci" }
+    }
+  request-id.http: |
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    GET http://127.0.0.1:{{$processEnv SURL_PORT}}/ci/orders.json
+    Authorization: Basic {{$processEnv API_CREDENTIALS}}
+    X-Request-Id: {{$guid}}
+
+# No servers: block. The program hosts its own server through Surl.Api.
+
+cases:
+  - id: solution
+    role: solution
+    claim: With the ci environment, FromHttpFile returns the file's three requests in order, the test sends them to the in-process server, and each succeeds, the last GET reading what the PUT wrote.
+    program: run-http-file.cs
+    args: [requests.http, ci]
+    expect:
+      exit: 0
+      stdout-matches: '^3 request\(s\) in requests\.http\nGET http://127\.0\.0\.1:[1-9]\d*/ci/orders\.json -> 200\n\[\{"id":1\},\{"id":2\}\]\nPUT http://127\.0\.0\.1:[1-9]\d*/ci/note\.txt -> \d+\n.*\nGET http://127\.0\.0\.1:[1-9]\d*/ci/note\.txt -> 200\nwritten by the test\n$'
+
+  - id: another-environment
+    claim: The same file with the dev environment sends every request to the demo folder, where the list holds one order.
+    program: run-http-file.cs
+    args: [requests.http, dev]
+    expect:
+      exit: 0
+      stdout-matches: '^3 request\(s\) in requests\.http\nGET http://127\.0\.0\.1:[1-9]\d*/demo/orders\.json -> 200\n\[\{"id":1\}\]\n'
+
+  - id: unknown-environment
+    claim: An environment http-client.env.json does not hold throws CurlException FailedInit (2) before any request is sent.
+    program: run-http-file.cs
+    args: [requests.http, prod]
+    expect:
+      exit: 2
+      stdout-matches: '^file refused: 2 FailedInit: .*prod'
+
+  - id: no-environment
+    claim: With no environment, a variable only an environment defines throws CurlException FailedInit (2) naming it, before any request is sent.
+    program: run-http-file.cs
+    args: [requests.http, none]
+    expect:
+      exit: 2
+      stdout-matches: '^file refused: 2 FailedInit: .*host'
+
+  - id: generated-value
+    claim: A generated value such as {{$guid}} is not supported, so FromHttpFile throws CurlException FailedInit (2) naming it as undefined.
+    program: run-http-file.cs
+    args: [request-id.http, ci]
+    expect:
+      exit: 2
+      stdout-matches: '^file refused: 2 FailedInit: .*\$guid'
+
+  - id: api-drifted
+    claim: When the API has lost the orders list the file still describes, the first request answers 404, the test stops there with exit 1 and the PUT is never sent.
+    program: run-http-file.cs
+    args: [requests.http, ci, drifted]
+    expect:
+      exit: 1
+      stdout-matches: '^3 request\(s\) in requests\.http\nGET http://127\.0\.0\.1:[1-9]\d*/ci/orders\.json -> 404\nfailed: GET http://127\.0\.0\.1:[1-9]\d*/ci/orders\.json answered 404\n$'

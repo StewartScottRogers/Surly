@@ -1,0 +1,67 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[http-file-run-a-rest-client-file-in-csharp]]
+=== Running a .http File from the Command Line in C#
+
+==== Problem
+
+In a C# test: your repository keeps its application programming interface (API) requests in a .http file that Visual Studio and Visual Studio Code (VS Code) run, and you want the test suite to send those same requests to a test server, so the file cannot drift from the API.
+
+==== Solution
+
+Read the file with `CurlRequest.FromHttpFile`, which returns the requests it holds in file order, and send each one with a `CurlClient` to a `SurlServer` hosted in the test. The file holds three requests:
+
+[source]
+----
+include::requests.http[]
+----
+
+The environments are in `http-client.env.json` beside it:
+
+[source,json]
+----
+include::http-client.env.json[]
+----
+
+The test reads the file, sends the requests and fails on the first answer of 400 or more:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`CurlRequest.FromHttpFile(path, environment)` runs the expander that the `curl` command line runs for `--http-file` and `--http-env` (<<curl-adr-1073>>), then builds one `CurlRequest` for each request in the file. Nothing is sent: the requests are values, so the test can look at their `Method` and `Url`, change them, or hand them to `CurlClient.SendAsync` as it is done here.
+
+The format is the one Visual Studio (<<vs-http-files>>) and the VS Code REST Client (<<vscode-restclient>>) share. Requests are separated by lines that start with `###`.
+
+The second argument is the environment, the name of an object in `http-client.env.json` in the file{apos}s folder; `null` reads none.
+
+`$shared` is read as well, so `host` comes from `$shared` and `tenant` from `ci`. With `dev` instead, every request goes to the `demo` folder, where the list holds one order.
+
+`{{$processEnv NAME}}` reads the process environment, which is how a job passes what it knows only at run time. The server listens on port 0, so the test sets `SURL_PORT` to the port the system picked, and `API_CREDENTIALS` to the login, before it reads the file. The credentials never sit in a file the repository keeps.
+
+`FromHttpFile` reads the process environment when it is called, so set the variables first.
+
+The server is `SurlServerOptions`: `Files` holds the two tenants{apos} order lists in memory, `AllowUploads` lets the `PUT` store the note, and `Accounts` holds the login the uploads need.
+
+`AllowPlaintextAuthentication` lets `surl` take the password over plain Hypertext Transfer Protocol (HTTP); against a real deployment the environment would name an `https://` address and the option would stay off (<<surl-readme>>).
+
+A file `curl` would refuse is a `CurlException` from `FromHttpFile`, thrown before anything is sent, with `Code` the number `curl` would exit with (<<curl-readme>>).
+
+An environment the file lacks and a variable that only an environment defines, when none is read, are both `FailedInit`, 2, and the message names the environment or the variable. The test prints it and returns the code, so a mistyped environment name in a job sends nothing.
+
+A failing request is the test{apos}s to detect: `CurlClient.SendAsync` returns a `CurlResponse` for a 404 the way it does for a 200, so the test compares `StatusCode` itself. Here the first answer of 400 or more ends the run with exit 1; with the orders list removed from the server, the `GET` answers 404 and the `PUT` is never sent.
+
+That is the drift the test exists to catch, in the file or in the API.
+
+This is the wrong recipe when one request depends on another{apos}s response, such as a token the first request logs in for: the expander has no request variables (`# @name` and `{{name.response.body...}}`; not exercised here), and it does not support generated values such as `{{$guid}}`. A file that uses `{{$guid}}` throws `FailedInit` from `FromHttpFile`, naming it as undefined. Build such a flow in C#, or keep it as a curl config with variables (<<curl-parameterise-a-suite-with-variables>>).
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<http-file-run-a-rest-client-file>> for the same job on the console.
+* <<http-file-run-a-rest-client-file-from-an-agent>> for the same job from an agent.
+* <<surl-run-a-test-server-in-ci-in-csharp>> for starting and stopping the server in the job.
+* <<vs-http-files>>, <<vscode-restclient>>, <<curl-adr-1073>>.

@@ -1,0 +1,4 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+GET http://127.0.0.1:{{$processEnv SURL_PORT}}/ci/orders.json
+Authorization: Basic {{$processEnv API_CREDENTIALS}}
+X-Request-Id: {{$guid}}

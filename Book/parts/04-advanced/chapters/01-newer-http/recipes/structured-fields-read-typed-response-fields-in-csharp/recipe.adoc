@@ -1,0 +1,59 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[structured-fields-read-typed-response-fields-in-csharp]]
+=== Reading Structured Response Fields in C#
+
+==== Problem
+
+Your C# test checks a response's `Cache-Status` or `Priority`, and you want to read their values as typed data through `Curl.Api` instead of parsing the header strings yourself.
+
+==== Solution
+
+Start the server the program hosts, then send the request with the `structured-fields` option (named in `curl --extended-help`), read the body to its end, and print what `Curl.Api` parsed:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+A Structured Field is a header whose value follows one grammar, the one in <<rfc9651>>: a List, a Dictionary or a single Item, each item a typed value (Integer, Decimal, String, Token, Byte Sequence, Boolean, Date or Display String) with parameters after it. A header defined that way can be parsed without a parser of its own.
+
+`Cache-Status` is one (<<rfc9211>>): each cache on the path adds a member to its List, a Token naming the cache, with parameters saying what it did. `Priority` is another (<<rfc9218>>): a Dictionary in which `u` is the urgency and `i` says the response may be used as it arrives.
+
+`Surl.Api` has no server for this. It sends no Structured Field with anything it serves and has no setting to add a header to its answers (<<surl-readme>>).
+
+So the server in this recipe is `FieldsApi`, in `program.cs`, built on `System.Net.HttpListener`. It answers each path with the same page and the fields its comments name.
+
+`CurlRequest.ExtensionOptions` is a list of option names and values, named as `curl --extended-help` names them. `new("structured-fields", null)` is the option `--structured-fields`; it is a flag, so its value is `null` (<<curl-adr-1625>>).
+
+A `CurlClient` sends the request with `SendAsync` and returns a `CurlResponse`. Its `ExtensionResults` is a map from a variable name to what `curl -w` would print for it, the names `curl` uses: `structured_fields` for every known field, one to a line, and `structured_field.priority` for one field alone (<<curl-adr-1631>>, <<curl-adr-1152>>).
+
+The values are final when the transfer has ended, so the program reads the `Body` stream to its end before it reads `ExtensionResults`.
+
+The map ignores the case of a name, as field names have no case (<<rfc9110>>): `structured_field.Cache-Status` finds `structured_field.cache-status`.
+
+The values are text. A value written `ExampleCache; hit; ttl=30` comes back as `List of 1: Token ExampleCache [hit=Boolean true, ttl=Integer 30]`, each value named with its type. `Curl.Api` gives no object model for them, so a test compares or searches that text.
+
+A field can arrive on several lines, here one per cache. They are joined with a comma before parsing, as the grammar says to, so two `Cache-Status` lines read as one List of 2, in the order the server sent them.
+
+A value that breaks the grammar, such as a `Priority` of `u=1.5.5`, is reported as `not a valid Dictionary`, with where it went wrong, and `ignored`: the whole field is thrown away, not guessed at (<<rfc9651>>).
+
+The other fields are still read and `SendAsync` throws nothing, so a test that must fail on a broken field has to look for that text.
+
+`Cache-Control` is not a Structured Field, so it is left alone, and a response with no known field gives an empty `structured_fields` and no `structured_field.<name>` at all.
+
+A request without the option is parsed no further, and the results are empty in the same way.
+
+In the `surl` scenario a `SurlServer`, started from `SurlServerOptions` with the page in `Files`, serves the same page with no Structured Field, so the results are empty.
+
+Use this recipe to see what a cache or a server says in its structured headers, typed, from a test. To read the same fields on the console, use <<structured-fields-read-typed-response-fields>> instead.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<structured-fields-read-typed-response-fields>> for the same fields read on the console.
+* <<structured-fields-read-typed-response-fields-from-an-agent>> for the same fields read from an agent.
+* <<content-digest-check-a-body-with-digest-fields-in-csharp>> for a digest field checked from a C# test.
+* <<rfc9651>>, <<rfc9211>>, <<rfc9218>>, <<rfc9110>>, <<curl-adr-1152>>, <<curl-adr-1625>>, <<curl-adr-1631>>, <<surl-readme>>.

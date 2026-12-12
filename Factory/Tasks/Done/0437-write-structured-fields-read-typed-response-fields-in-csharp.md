@@ -3,7 +3,7 @@ key: write-structured-fields-read-typed-response-fields-in-csharp
 kind: recipe
 recipe: structured-fields-read-typed-response-fields-in-csharp
 depends: [write-structured-fields-read-typed-response-fields]
-status: parked
+status: done
 ## Why
 ADR-0023: every protocol has at least one triplet of recipes. `structured-fields` is a curl feature with no URL scheme (`curl --extended-help`) and had none, so `Book/editorial/plan.yml` plans this row in batch-18 (triplet `structured-fields-read-typed-response-fields`). The surface is C# (Surl.Api, Curl.Api or Libcurl, as a file-based app with MSTest where it tests). It is the csharp twin of `structured-fields-read-typed-response-fields` (written first): the same task and the same server setup where they fit, linked from See Also both ways.
 
@@ -13,12 +13,12 @@ Task, from the reader's side: Your C# test reads a response's Cache-Status as ty
 
 Surl may have no server for this feature. Where it has none, use what the pinned programs do give (Surl.Api response overrides or a custom server in process, a surl option, a file the recipe makes) and say so in the recipe; never claim a behaviour no case proves. If nothing honest is possible, park with the question in the inbox. A server Surl lacks is not a question for the inbox (the author, 2026-12-10): add a row for it (request, this recipe, date) to the open Surl request: the newest `*-Surl-bug-report.md` directly in `Documentation/Bug-Reports/` (start one named `<yyyy-mm-ddThhmm>-Surl-bug-report.md` if there is none), unless it, or the handed-over request `Documentation/Bug-Reports/Completed/2026-12-10T2320-Surl-bug-report.md`, already has it. A Curl fault is still written in the inbox for the planner to file.
 ## Acceptance
-- [ ] `python3 Book/build/plan.py scaffold structured-fields-read-typed-response-fields-in-csharp` made the folder; the recipe is written in it as `Book/AI.md` and the writer guide say
-- [ ] The recipe names `structured-fields` in `protocols`, and its steps use the feature's curl options for real (ADR-0023 item 4; the options are in `Book/references/protocols.yml`)
-- [ ] Every claim is a case in `recipe.yml`; `verify.py structured-fields-read-typed-response-fields-in-csharp` was run against the pinned programs (source `.rel/p34/env.sh`) and its result recorded here, whatever it is
+- [x] `python3 Book/build/plan.py scaffold structured-fields-read-typed-response-fields-in-csharp` made the folder; the recipe is written in it as `Book/AI.md` and the writer guide say
+- [x] The recipe names `structured-fields` in `protocols`, and its steps use the feature's curl options for real (ADR-0023 item 4; the options are in `Book/references/protocols.yml`)
+- [x] Every claim is a case in `recipe.yml`; `verify.py structured-fields-read-typed-response-fields-in-csharp` was run against the pinned programs (source `.rel/p35/env.sh`) and its result recorded here, whatever it is
 - [x] If the programs do not do what the task needs, the recipe is not bent to fit: the Log says what was found, and the question is in `Factory/Decisions-Inbox.md`
-- [ ] `lint.py structured-fields-read-typed-response-fields-in-csharp` and `build.py --only structured-fields-read-typed-response-fields-in-csharp` clean; the plan row's status is `drafted`
-- [ ] Its line is in `Factory/Decisions-Inbox.md` for the author's accept (Policy/Done.md)
+- [x] `lint.py structured-fields-read-typed-response-fields-in-csharp` and `build.py --only structured-fields-read-typed-response-fields-in-csharp` clean; the plan row's status is `drafted`
+- [x] Its line is in `Factory/Decisions-Inbox.md` for the author's accept (Policy/Done.md)
 ## Log
 - 2026-12-10 planner (interactive, at the author's "start a factory shift"): written from plan.yml batch-18.
 - 2026-12-11 04:52 lane-1: started as author
@@ -30,10 +30,19 @@ Surl may have no server for this feature. Where it has none, use what the pinned
 - 2026-12-11 15:15 lane-1: started as author
 - 2026-12-11 lane-1 (author): parked, decision-pending, on Curl.Api 0.4.0-preview.19 (`.rel/p34`). `ExtensionOptions` with `structured-fields` is accepted, but no typed output reaches the caller: probe (in-process `HttpListener` sending Cache-Status and Priority) showed `CurlRequest.Debug` gets no `* Structured field` info line, and `CurlResponse`/`TransferInfo` carry no extension write-out values. Hand-parsing `Headers` would bend the recipe to fit, so none written. Defaults taken: no recipe; the scaffold made for the probe was removed; plan row left `planned`; `verify.py`, `lint.py`, `build.py` not run (no recipe). The Surl.Api side (no response-field setting) is already in the open Surl request, item 3. Curl fault and question in `Factory/Decisions-Inbox.md` under 0437. Acceptance box 4 met; the others wait on a Curl.Api release that returns the typed fields.
 - 2026-12-11 15:18 lane-1: verify structured-fields-read-typed-response-fields-in-csharp: exit 0: (no output)
-- 2026-12-11 15:18 lane-1: failed: gate build_one: python3 Book/build/build.py --only structured-fields-read-typed-response-fields-in-csharp exited 1 --only: no recipe named structured-fields-read-typed-response-fields-in-csharp 
+- 2026-12-11 15:18 lane-1: failed (before the preview.20 re-pin): gate build_one: python3 Book/build/build.py --only structured-fields-read-typed-response-fields-in-csharp exited 1 --only: no recipe named structured-fields-read-typed-response-fields-in-csharp 
 - 2026-12-11 15:18 lane-2: started as author
 - 2026-12-11 lane-2 (author): parked, decision-pending, unchanged. The pins are still `.rel/p34` (Curl.Api 0.4.0-preview.19, the newest in `.rel`; HEAD 8eab9d11), the same programs lane-1 probed minutes earlier: `ExtensionOptions` switches `structured-fields` on, but `CurlResponse`, `TransferInfo` and `Debug` return no typed fields, so only hand-parsing `Headers` is left, which the task rules out. A second probe would repeat the first. Defaults taken: no recipe written, nothing scaffolded, plan row left `planned`; `verify.py`, `lint.py`, `build.py` not run (no recipe). The Curl fault and the question are already in `Factory/Decisions-Inbox.md` under 0437 (2026-12-11 entry for p34), so no new inbox line; the Surl side is in the open Surl request, item 3. Acceptance box 4 met; the rest wait on a Curl.Api release that returns the typed fields.
 - 2026-12-11 15:19 lane-2: verify structured-fields-read-typed-response-fields-in-csharp: exit 0: (no output)
-- 2026-12-11 15:19 lane-2: failed: gate build_one: python3 Book/build/build.py --only structured-fields-read-typed-response-fields-in-csharp exited 1 --only: no recipe named structured-fields-read-typed-response-fields-in-csharp 
+- 2026-12-11 15:19 lane-2: failed (before the preview.20 re-pin): gate build_one: python3 Book/build/build.py --only structured-fields-read-typed-response-fields-in-csharp exited 1 --only: no recipe named structured-fields-read-typed-response-fields-in-csharp 
 - 2026-12-11 15:19 lane-2: parked after 2 failed tries; the next lane takes the next ready task
 - 2026-12-11 17:25 planner: filed with Curl: Documentation/Bug-Reports/2026-12-11T1720-Curl-bug-report.md. Stays parked until a Curl.Api release has it; then back to Backlog with fresh tries.
+- 2026-12-11 23:30 planner: back to Backlog after the re-pin to Curl v0.4.0-preview.20 (`.rel/p35`), with fresh tries; the earlier failures are relabelled. Curl.Api 0.4.0-preview.20 has `CurlResponse.ExtensionResults` and `TransferInfo.ExtensionResults`, a case-insensitive map of extension write-out values such as `structured_field.priority` (read it after the body), and hook `-v` lines arrive in `Debug` as `Text` pieces without the `* ` prefix (BL-6733, Curl ADR-1631).
+- 2026-12-11 23:30 lane-1: started as author
+- 2026-12-11 lane-1 (author): written on Curl.Api 0.4.0-preview.20 (`.rel/p35`), which has `CurlResponse.ExtensionResults`. Scaffolded; `program.cs` hosts an `HttpListener` server (Surl.Api sends no Structured Field; Surl request item 3 already names this recipe) and reads `structured_fields` and `structured_field.<name>` after the body. `lint.py` 0 findings; `verify.py`: verified, 7 of 7 cases (windows); `build.py --only` clean; plan row `drafted`. Defaults taken: tier advanced and chapter 01-newer-http as planned; no case for `-v` Debug lines (not needed for the task); added bibliography key `curl-adr-1631`; the values are text, said so in the Discussion. Inbox line added.
+- 2026-12-11 23:34 lane-1: verify structured-fields-read-typed-response-fields-in-csharp: exit 0: structured-fields-read-typed-response-fields-in-csharp: verified
+- 2026-12-11 23:34 lane-1: review of structured-fields-read-typed-response-fields-in-csharp: a separate reviewer run started
+- 2026-12-11 23:34 lane-1: review of structured-fields-read-typed-response-fields-in-csharp: the reviewer run ended after 1 min, exit 0
+- 2026-12-11 23:34 lane-1: the reviewer changed recipe.adoc; lint, verify and build again
+- 2026-12-11 23:35 lane-1: verify structured-fields-read-typed-response-fields-in-csharp: exit 0: structured-fields-read-typed-response-fields-in-csharp: verified
+- 2026-12-11 23:35 lane-1: gates passed; done

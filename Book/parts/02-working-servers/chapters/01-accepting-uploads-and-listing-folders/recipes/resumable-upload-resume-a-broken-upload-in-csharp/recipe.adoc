@@ -1,0 +1,57 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[resumable-upload-resume-a-broken-upload-in-csharp]]
+=== Resuming an Upload after the Connection Breaks in C#
+
+==== Problem
+
+Your C# test breaks an upload half way with a fault and needs to check that `Curl.Api` finishes it from the offset the server reports, not from the start.
+
+==== Solution
+
+Give the `PUT` request the extension option `resumable-upload`, send it to a server that breaks the first append, and read back what the server holds and what it saw:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`CurlRequest.ExtensionOptions` is a list of option names and values, named as `curl --extended-help` names them; `new("resumable-upload", null)` is `curl --resumable-upload` for that request, with a null value because the option is a flag.
+
+`CurlClient.Create` wires in the extensions, so the client needs no setting. A `PUT` with a `CurlContent` body is the API's `-T`.
+
+`resumable-upload` has no Uniform Resource Locator (URL) scheme. It takes over an `http` or `https` upload and leaves every other request alone (<<curl-adr-1151>>).
+
+`surl` has no resumable upload server, and `SurlServer` has none either, so the upload goes to `upload-server.py`, a stand-in written with Python's standard library alone, which the recipe makes and starts.
+
+It keeps 40 of the file's 110 bytes on the first append and resets the connection. The recipe claims what `Curl.Api` sends and how it resumes, not how a real upload server behaves.
+
+The protocol is the server's to choose. `curl` asks with `OPTIONS`; an answer that offers tus 1.0 with the `creation` extension selects tus (<<tus-protocol>>), and anything else selects the Internet Engineering Task Force (IETF) draft (<<resumable-upload-draft>>, <<curl-adr-1103>>). The stand-in offers tus under `/tus/` and nothing under `/draft/`.
+
+The test needs more than the final status, which is `204 No Content` either way.
+
+The stand-in answers `/log/<name>` with one line per request it saw for that upload, and the program prints it: the creation with `Upload-Length` 110, a `PATCH` from offset 0, a `HEAD`, and a second `PATCH` from offset 40, the offset the server kept. The first `GET` of `/files/<name>` returns all three lines, so nothing was lost or doubled.
+
+By the draft the log reads the same except for the creation, which is a `PUT` with `Upload-Complete: ?0` rather than a tus `POST`.
+
+Without the extension option the request is one plain `PUT`. The same broken connection throws `CurlException`, whose `Code` is `RecvError`, curl{apos}s exit `56`, and nothing is resumed. A test that expects the upload to survive must set the option.
+
+`curl` does not try for ever (<<curl-adr-1151>>). A server that breaks every append ends the upload with `RecvError`, `56`, once the resumptions are used up. Over Hypertext Transfer Protocol (HTTP) version 2 or 3 a broken stream can carry other codes, which are resumed as well (<<curl-adr-1398>>).
+
+A creation answered `201 Created` with no `Location` made no upload resource, so there is nowhere to send bytes: `CurlException` with `Code` `HttpReturnedError`, exit `22`.
+
+An option name `curl` does not know, such as `resumable-uplaod`, throws `CurlException` with `Code` `FailedInit`, exit `2`, before anything is sent.
+
+`SurlServer.StartAsync` with `SurlServerOptions` that set `AllowUploads` and `AllowAnonymous` is a server that takes plain uploads and no resumable ones. Sending the option there ends with `HttpReturnedError`, exit `22`, as the console twin shows for the same server; no case here proves why beyond the exit. `CurlResponse` carries the final `StatusCode`.
+
+Use this recipe to test an app that uploads over a link that breaks. For the same upload at the command line, see <<resumable-upload-resume-a-broken-upload>>; for a plain upload to `surl`, see <<http-upload-several-files-at-once-in-csharp>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<resumable-upload-resume-a-broken-upload>> for the same upload on the console, with the request lines `curl` prints.
+* <<resumable-upload-resume-a-broken-upload-from-an-agent>> for the same upload from an agent.
+* <<http-upload-several-files-at-once-in-csharp>> for plain uploads from C#.
+* <<tus-protocol>>, <<resumable-upload-draft>>, <<curl-adr-1103>>, <<curl-adr-1151>>, <<curl-adr-1398>>, <<surl-readme>>, <<curl-readme>>, <<libcurl-api>>.

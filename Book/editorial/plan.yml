@@ -13792,7 +13792,7 @@ recipes:
   protocols: *id028
   task: Your C# test reads a response's Cache-Status as typed values through Curl.Api instead of parsing the string.
   triplet: structured-fields-read-typed-response-fields
-  status: planned
+  status: drafted
   batch: batch-18
 - key: structured-fields-read-typed-response-fields-from-an-agent
   title: Reading Structured Response Fields from an Agent
@@ -13892,7 +13892,7 @@ recipes:
   task: Your C# contract test builds each request from the API's OpenAPI description through Curl.Api and sends it to a stand-in
     server.
   triplet: openapi-call-an-operation-from-its-description
-  status: planned
+  status: drafted
   batch: batch-18
 - key: openapi-call-an-operation-from-its-description-from-an-agent
   title: Calling an API Operation from Its OpenAPI Description from an Agent
@@ -14068,7 +14068,7 @@ recipes:
   task: Your C# test runs the requests in your repository's .http file through Curl.Api against a Surl.Api server, so the
     file cannot drift from the API.
   triplet: http-file-run-a-rest-client-file
-  status: planned
+  status: drafted
   batch: batch-18
 - key: http-file-run-a-rest-client-file-from-an-agent
   title: Running a .http File from the Command Line from an Agent
@@ -14212,7 +14212,7 @@ recipes:
   protocols: *id040
   task: Your C# test breaks an upload half way with a fault and checks Curl.Api resumes it from the server's offset.
   triplet: resumable-upload-resume-a-broken-upload
-  status: planned
+  status: drafted
   batch: batch-18
 - key: resumable-upload-resume-a-broken-upload-from-an-agent
   title: Resuming an Upload after the Connection Breaks from an Agent
@@ -14320,7 +14320,7 @@ recipes:
   protocols: *id043
   task: Your C# test sends a burst of requests through Curl.Api and checks no request is sent before the server's quota resets.
   triplet: ratelimit-pace-wait-for-a-rate-limit-to-reset
-  status: planned
+  status: drafted
   batch: batch-18
 - key: ratelimit-pace-wait-for-a-rate-limit-to-reset-from-an-agent
   title: Pacing Requests by the Server's RateLimit Fields from an Agent
@@ -14783,7 +14783,7 @@ recipes:
   protocols: *id056
   task: Your C# test turns on Curl.Api's diagnostic log at debug level and keeps the file when a transfer fails.
   triplet: diagnostic-log-write-curls-own-log
-  status: planned
+  status: drafted
   batch: batch-18
 - key: diagnostic-log-write-curls-own-log-from-an-agent
   title: Writing Curl's Own Diagnostic Log from an Agent

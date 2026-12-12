@@ -1,0 +1,159 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+# key MUST equal the folder name and never changes once published.
+# Curl.Api has no property for --openapi: the option rewrites the command line, so a request cannot
+# carry it (it is refused when set in ExtensionOptions). CurlRequest.FromOpenApi runs the console's
+# own expander and parser instead and returns the request the console would send (ADR-1630). The
+# stand-in API is an HttpListener inside program.cs, because Surl.Api has no OpenAPI server and no
+# way to answer a request with a body of its own (items 2 and 3 of the Surl request,
+# Documentation/Bug-Reports/2026-12-11T1520-Surl-bug-report.md). The recipe claims only the request
+# Curl.Api builds from the description, not how a real API behaves. Only the case outputs on
+# Windows have been run.
+schema: 2
+key: openapi-call-an-operation-from-its-description-in-csharp
+title: Calling an API Operation from Its OpenAPI Description in C#
+protocols: [openapi]
+tier: advanced
+surface: csharp
+api-types: [CurlRequest, CurlClient, CurlResponse, CurlException]
+curl-options: [--openapi, --operation, --openapi-server]
+exit-codes: [0]
+references: [openapi-spec, curl-adr-1083, curl-adr-1630, curl-readme]
+
+fixtures:
+  library.yaml: |
+    openapi: 3.0.3
+    info:
+      title: Library
+      version: "1.0"
+    servers:
+      - url: /v1
+    paths:
+      /books/{id}.json:
+        get:
+          operationId: getBook
+          parameters:
+            - name: id
+              in: path
+              required: true
+              schema:
+                type: integer
+      /books:
+        get:
+          operationId: findBooks
+          parameters:
+            - name: author
+              in: query
+              required: true
+              schema:
+                type: string
+            - name: tag
+              in: query
+              schema:
+                type: array
+                items:
+                  type: string
+            - name: X-Request-Id
+              in: header
+              schema:
+                type: string
+            - name: session
+              in: cookie
+              schema:
+                type: string
+        post:
+          operationId: addBook
+          requestBody:
+            content:
+              application/json:
+                schema:
+                  type: object
+                  properties:
+                    title:
+                      type: string
+                    year:
+                      type: integer
+                    inPrint:
+                      type: boolean
+      /books/{id}:
+        delete:
+          operationId: deleteBook
+          parameters:
+            - name: id
+              in: path
+              required: true
+              schema:
+                type: integer
+
+cases:
+  - id: solution
+    role: solution
+    claim: "CurlRequest.FromOpenApi turns operation getBook with id=1 and a server URL into a GET of /v1/books/1.json on that server, with the id put into the path; sent with CurlClient, the stand-in receives that GET and nothing else."
+    program: program.cs
+    args: ["get-book"]
+    expect:
+      exit: 0
+      stdout: |
+        built: GET http://127.0.0.1:PORT/v1/books/1.json
+        status: 200
+        received: {"method":"GET","path":"/v1/books/1.json","xRequestId":null,"cookie":null,"contentType":null,"body":null}
+
+  - id: query-header-cookie
+    claim: "Each name and value goes where the description puts that parameter: percent-encoded in the query, a name given twice as an array (tag=net&tag=http), the header as X-Request-Id and the cookie in Cookie."
+    program: program.cs
+    args: ["find-books"]
+    expect:
+      exit: 0
+      stdout: |
+        built: GET http://127.0.0.1:PORT/v1/books?author=Ann%20Lee&tag=net&tag=http
+        status: 200
+        received: {"method":"GET","path":"/v1/books?author=Ann%20Lee&tag=net&tag=http","xRequestId":"7","cookie":"session=abc","contentType":null,"body":null}
+
+  - id: json-body
+    claim: "For an operation with a JSON request body, every name that is not a parameter becomes a property of the body, written as its schema type (year as a number, inPrint as true), sent as a POST with Content-Type application/json."
+    program: program.cs
+    args: ["add-book"]
+    expect:
+      exit: 0
+      stdout: |
+        built: POST http://127.0.0.1:PORT/v1/books
+        status: 200
+        received: {"method":"POST","path":"/v1/books","xRequestId":null,"cookie":null,"contentType":"application/json","body":"{\"title\":\"Surly Servers\",\"year\":2026,\"inPrint\":true}"}
+
+  - id: other-methods
+    claim: "An operation under delete gives a request whose method is DELETE."
+    program: program.cs
+    args: ["delete-book"]
+    expect:
+      exit: 0
+      stdout: |
+        built: DELETE http://127.0.0.1:PORT/v1/books/3
+        status: 200
+        received: {"method":"DELETE","path":"/v1/books/3","xRequestId":null,"cookie":null,"contentType":null,"body":null}
+
+  - id: relative-server
+    claim: "The description's server URL /v1 is relative, so without a server URL FromOpenApi throws a CurlException with code 2, asking for one, and builds no request."
+    program: program.cs
+    args: ["relative-server"]
+    expect:
+      exit: 0
+      stdout: |
+        refused: 2 openapi: server URL /v1 is relative; give --openapi-server <url>
+
+  - id: missing-required
+    claim: "A required parameter left out throws a CurlException with code 2, naming it, before anything is sent."
+    program: program.cs
+    args: ["missing-required"]
+    expect:
+      exit: 0
+      stdout: |
+        refused: 2 openapi: operation findBooks needs parameter author
+
+  - id: unknown-operation
+    claim: "An operation id the description does not have throws a CurlException with code 2."
+    program: program.cs
+    args: ["unknown-operation"]
+    expect:
+      exit: 0
+      stdout: |
+        refused: 2 openapi: no operation nope in the description

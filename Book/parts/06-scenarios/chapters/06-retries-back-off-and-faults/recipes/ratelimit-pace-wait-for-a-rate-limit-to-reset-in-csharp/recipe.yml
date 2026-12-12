@@ -1,0 +1,66 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+# key MUST equal the folder name and never changes once published.
+# surl 0.1.18 sends no RateLimit or RateLimit-Policy field and keeps no quota, and has no option to
+# add a response header (asked for in the Surl request of 2026-12-10, item 3). So the API with a
+# quota is a small server inside program.cs, on System.Net.HttpListener; Surl.Api serves a page in
+# one case, to show a server that sends no fields. Each run starts a new server, so each has a
+# fresh quota. Only the case outputs on Windows have been run.
+schema: 2
+key: ratelimit-pace-wait-for-a-rate-limit-to-reset-in-csharp
+title: Pacing Requests by the Server's RateLimit Fields in C#
+protocols: [ratelimit-pace]
+tier: scenarios
+surface: csharp
+api-types: [CurlClient, CurlRequest, CurlResponse, SurlServer, SurlServerOptions]
+exit-codes: [0]
+references: [ratelimit-headers-draft, curl-adr-1106, rfc6585, rfc9651, surl-readme, curl-readme]
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: With the ratelimit-pace extension option on each request, three requests through one CurlClient to an API that allows two in three seconds are all answered 200, and the third lands in the next window, so none was sent into the used-up quota.
+    program: program.cs
+    args: ["paced"]
+    timeout: 90
+    expect:
+      exit: 0
+      stdout: "200 window 1, request 1\n200 window 1, request 2\n200 window 2, request 1\n"
+
+  - id: without-the-option
+    claim: Without the option the third request is sent at once, into the used-up quota, and answered 429; SendAsync returns that answer and does not throw.
+    program: program.cs
+    args: ["unpaced"]
+    timeout: 90
+    expect:
+      exit: 0
+      stdout: "200 window 1, request 1\n200 window 1, request 2\n429 quota used up\n"
+
+  - id: policy-window
+    claim: When RateLimit gives no t, the hold lasts the window w of the RateLimit-Policy, and the third request still lands in the next window.
+    program: program.cs
+    args: ["no-t"]
+    timeout: 90
+    expect:
+      exit: 0
+      stdout: "200 window 1, request 1\n200 window 1, request 2\n200 window 2, request 1\n"
+
+  - id: another-client-does-not-wait
+    claim: The pace belongs to the CurlClient that saw the answers; a third request through a second client knows nothing of the hold and is refused with 429.
+    program: program.cs
+    args: ["other-client"]
+    timeout: 90
+    expect:
+      exit: 0
+      stdout: "200 window 1, request 1\n200 window 1, request 2\n429 quota used up\n"
+
+  - id: surl-sends-none
+    claim: Against a Surl.Api server, which keeps no quota and sends no RateLimit field, the option changes nothing and both requests are served.
+    program: program.cs
+    args: ["surl"]
+    timeout: 90
+    expect:
+      exit: 0
+      stdout: "The page you asked for.\nThe page you asked for.\n"

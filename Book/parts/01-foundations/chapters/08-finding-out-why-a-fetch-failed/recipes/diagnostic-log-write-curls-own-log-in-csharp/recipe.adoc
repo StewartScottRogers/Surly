@@ -1,0 +1,53 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[diagnostic-log-write-curls-own-log-in-csharp]]
+=== Writing Curl's Own Diagnostic Log in C#
+
+==== Problem
+
+A fetch in your C# test fails, and you want `Curl.Api`{apos}s own diagnostic log in a file that is still there afterwards.
+
+==== Solution
+
+Give `CurlClient.Create` a `CurlClientOptions` with a `LogLevel` and a `LogFile`, dispose the client, then read the file:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`LogLevel` and `LogFile` are `curl`{apos}s `--log-level` and `--log-file` as properties of `CurlClientOptions` (<<curl-readme>>). They write the same lines in the same format: a time stamp, then the level and the part that wrote the line, each in square brackets. `CurlRequest.Debug` is something else, the `-v` trace of the conversation with the server.
+
+The program hosts a `SurlServer` with `SurlServerOptions`: one in-memory file, `report.txt`, on port 0 (<<surl-readme>>). `missing.txt` is not there, so the server answers `404 Not Found`.
+
+That is an answer, so `SendAsync` returns a `CurlResponse` and throws nothing; the program exits `22` itself, as `curl -f` would.
+
+The log has the steps the client took: the name lookup, the connection, the request, and `reply 404 Not Found`.
+
+The program prints the level and part of each line and the message only of a reply, a warning or an error, because the ports and times change from run to run.
+
+The file is created when `CurlClient.Create` is called and closed when the client is disposed, so read it after the `await using` block ends. A `LogFile` without a `LogLevel` logs at `Info`.
+
+`CurlLogLevel` has `None`, `Error`, `Warning`, `Info` and `Verbose`, each including the ones before it. `Verbose` adds the decisions the client made on the way, such as going to the server directly because no proxy is set.
+
+A transfer that fails is where the log earns its place. With the server stopped, `SendAsync` throws a `CurlException` with `CouldntConnect`, code `7`.
+
+At `Warning` the log has a warning naming what the operating system said, `ConnectionRefused`, and an error naming the failure. At `Error` only the error is written. At `None` nothing is logged and no file is made.
+
+With a `LogLevel` and no `LogFile` the log goes to standard error. That is enough at a terminal and no use to a test that wants the file.
+
+A `LogFile` the client cannot open, here one in a folder that does not exist, does not throw. The client logs nothing and `LogFileOpenFailed` is `True`, so check it before you count on the file.
+
+`CurlLogLevel` has no `Debug`. The command line refuses that level too, so there is no case that asks for it.
+
+This recipe is the wrong choice when you want the bytes on the wire: use `CurlRequest.Debug`. For telling a refused connection from a missing file by type and code, see <<http-tell-a-dead-server-from-a-missing-file-in-csharp>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<diagnostic-log-write-curls-own-log>> for the same log on the console.
+* <<diagnostic-log-write-curls-own-log-from-an-agent>> for the same log from an agent.
+* <<http-tell-a-dead-server-from-a-missing-file-in-csharp>> for telling the failures apart by type and code.
+* <<curl-readme>>, <<surl-readme>>.

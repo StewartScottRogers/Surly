@@ -3,7 +3,7 @@ key: write-openapi-call-an-operation-from-its-description-in-csharp
 kind: recipe
 recipe: openapi-call-an-operation-from-its-description-in-csharp
 depends: [write-openapi-call-an-operation-from-its-description]
-status: parked
+status: done
 ## Why
 ADR-0023: every protocol has at least one triplet of recipes. `openapi` is a curl feature with no URL scheme (`curl --extended-help`) and had none, so `Book/editorial/plan.yml` plans this row in batch-18 (triplet `openapi-call-an-operation-from-its-description`). The surface is C# (Surl.Api, Curl.Api or Libcurl, as a file-based app with MSTest where it tests). It is the csharp twin of `openapi-call-an-operation-from-its-description` (written first): the same task and the same server setup where they fit, linked from See Also both ways.
 
@@ -13,12 +13,12 @@ Task, from the reader's side: Your C# contract test builds each request from the
 
 Surl may have no server for this feature. Where it has none, use what the pinned programs do give (Surl.Api response overrides or a custom server in process, a surl option, a file the recipe makes) and say so in the recipe; never claim a behaviour no case proves. If nothing honest is possible, park with the question in the inbox. A server Surl lacks is not a question for the inbox (the author, 2026-12-10): add a row for it (request, this recipe, date) to the open Surl request: the newest `*-Surl-bug-report.md` directly in `Documentation/Bug-Reports/` (start one named `<yyyy-mm-ddThhmm>-Surl-bug-report.md` if there is none), unless it, or the handed-over request `Documentation/Bug-Reports/Completed/2026-12-10T2320-Surl-bug-report.md`, already has it. A Curl fault is still written in the inbox for the planner to file.
 ## Acceptance
-- [ ] `python3 Book/build/plan.py scaffold openapi-call-an-operation-from-its-description-in-csharp` made the folder; the recipe is written in it as `Book/AI.md` and the writer guide say
-- [ ] The recipe names `openapi` in `protocols`, and its steps use the feature's curl options for real (ADR-0023 item 4; the options are in `Book/references/protocols.yml`)
-- [ ] Every claim is a case in `recipe.yml`; `verify.py openapi-call-an-operation-from-its-description-in-csharp` was run against the pinned programs (source `.rel/p34/env.sh`) and its result recorded here, whatever it is
-- [ ] If the programs do not do what the task needs, the recipe is not bent to fit: the Log says what was found, and the question is in `Factory/Decisions-Inbox.md`
-- [ ] `lint.py openapi-call-an-operation-from-its-description-in-csharp` and `build.py --only openapi-call-an-operation-from-its-description-in-csharp` clean; the plan row's status is `drafted`
-- [ ] Its line is in `Factory/Decisions-Inbox.md` for the author's accept (Policy/Done.md)
+- [x] `python3 Book/build/plan.py scaffold openapi-call-an-operation-from-its-description-in-csharp` made the folder; the recipe is written in it as `Book/AI.md` and the writer guide say
+- [x] The recipe names `openapi` in `protocols`, and its steps use the feature's curl options for real (ADR-0023 item 4; the options are in `Book/references/protocols.yml`)
+- [x] Every claim is a case in `recipe.yml`; `verify.py openapi-call-an-operation-from-its-description-in-csharp` was run against the pinned programs (source `.rel/p35/env.sh`) and its result recorded here, whatever it is
+- [x] If the programs do not do what the task needs, the recipe is not bent to fit: the Log says what was found, and the question is in `Factory/Decisions-Inbox.md`
+- [x] `lint.py openapi-call-an-operation-from-its-description-in-csharp` and `build.py --only openapi-call-an-operation-from-its-description-in-csharp` clean; the plan row's status is `drafted`
+- [x] Its line is in `Factory/Decisions-Inbox.md` for the author's accept (Policy/Done.md)
 ## Log
 - 2026-12-10 planner (interactive, at the author's "start a factory shift"): written from plan.yml batch-18.
 - 2026-12-11 04:58 lane-2: started as author
@@ -34,10 +34,19 @@ Surl may have no server for this feature. Where it has none, use what the pinned
 - 2026-12-11 15:26 lane-2: started as author
 - 2026-12-11 lane-2 (author): parked again, decision-pending. Re-checked against the re-pin (Curl.Api 0.4.0-preview.19, `.rel/p34`): a probe program gave `CurlRequest.ExtensionOptions` `openapi`, `operation` and `openapi-server` (with and without a parameter pair); every send threw `CurlException` code 2 `FailedInit`: "option --openapi: rewrites the command line and cannot be set on a request". So the hooks in BL-6724 cover graphql, jsonrpc and the like, but `openapi` is a command-line rewriter by design, and Curl.Api refuses it. Mapping the expander's `-X`/`-H`/`-b`/body arguments into a `CurlRequest` by hand would be the test's code, not the feature (ADR-0023 item 4). Default taken: no recipe written (the scaffold was made and removed, the plan row reset to `planned`; probe deleted); verify, lint and build have no recipe to run. No Surl row (Surl does not block). Question and the Curl fault are in `Factory/Decisions-Inbox.md`. Acceptance box met: the fourth only.
 - 2026-12-11 15:29 lane-2: verify openapi-call-an-operation-from-its-description-in-csharp: exit 0: (no output)
-- 2026-12-11 15:29 lane-2: failed: gate build_one: python3 Book/build/build.py --only openapi-call-an-operation-from-its-description-in-csharp exited 1 --only: no recipe named openapi-call-an-operation-from-its-description-in-csharp 
+- 2026-12-11 15:29 lane-2: failed (before the preview.20 re-pin): gate build_one: python3 Book/build/build.py --only openapi-call-an-operation-from-its-description-in-csharp exited 1 --only: no recipe named openapi-call-an-operation-from-its-description-in-csharp 
 - 2026-12-11 15:29 lane-1: started as author
 - 2026-12-11 lane-1 (author): retry, same finding. Pin is still `.rel/p34` (Curl.Api 0.4.0-preview.19); lane-2's probe result stands: `CurlRequest.ExtensionOptions` refuses `openapi` with `CurlException` 2 `FailedInit` ("rewrites the command line and cannot be set on a request"). Default taken (as the earlier parks): no recipe written or scaffolded, plan row left `planned`, no Surl row (Surl does not block). The question and the Curl fault are already in `Factory/Decisions-Inbox.md` (line 243), so nothing added. verify, lint and build have no recipe to run; the `build.py --only` "no recipe named" failure is expected. The runner should park this task (decision-pending), not retry it. Acceptance box met: the fourth only.
 - 2026-12-11 15:29 lane-1: verify openapi-call-an-operation-from-its-description-in-csharp: exit 0: (no output)
-- 2026-12-11 15:29 lane-1: failed: gate build_one: python3 Book/build/build.py --only openapi-call-an-operation-from-its-description-in-csharp exited 1 --only: no recipe named openapi-call-an-operation-from-its-description-in-csharp 
+- 2026-12-11 15:29 lane-1: failed (before the preview.20 re-pin): gate build_one: python3 Book/build/build.py --only openapi-call-an-operation-from-its-description-in-csharp exited 1 --only: no recipe named openapi-call-an-operation-from-its-description-in-csharp 
 - 2026-12-11 15:29 lane-1: parked after 2 failed tries; the next lane takes the next ready task
 - 2026-12-11 17:25 planner: filed with Curl: Documentation/Bug-Reports/2026-12-11T1720-Curl-bug-report.md. Stays parked until a Curl.Api release has it; then back to Backlog with fresh tries.
+- 2026-12-11 23:30 planner: back to Backlog after the re-pin to Curl v0.4.0-preview.20 (`.rel/p35`), with fresh tries; the earlier failures are relabelled. Curl.Api 0.4.0-preview.20 has `CurlRequest.FromOpenApi(descriptionPath, operationId, server, parameters)`, returning `IReadOnlyList<CurlRequest>` built by the console's own expander, with refusals as `CurlException` (BL-6734, Curl ADR-1630).
+- 2026-12-11 23:30 lane-1: started as author
+- 2026-12-11 lane-1 (author): written, now that Curl.Api 0.4.0-preview.20 has `CurlRequest.FromOpenApi` (ADR-1630). Scaffolded; `program.cs` builds each request with `FromOpenApi` and sends it with `CurlClient` to an in-program `HttpListener` stand-in; 7 cases (getBook solution, query/header/cookie, JSON body, DELETE, and three `CurlException` code-2 refusals). `verify.py` (`.rel/p35`): verified. `lint.py` 0 findings; `build.py --only` clean; plan row `drafted`. Defaults taken: stand-in inside the program, as the jsonrpc and graphql twins (Surl.Api has no OpenAPI server; no new Surl row, items 2 and 3 name it); added bibliography key `curl-adr-1630`. Inbox line appended. Only Windows outputs run.
+- 2026-12-11 23:49 lane-1: verify openapi-call-an-operation-from-its-description-in-csharp: exit 0: openapi-call-an-operation-from-its-description-in-csharp: verified
+- 2026-12-11 23:49 lane-1: review of openapi-call-an-operation-from-its-description-in-csharp: a separate reviewer run started
+- 2026-12-11 23:50 lane-1: review of openapi-call-an-operation-from-its-description-in-csharp: the reviewer run ended after 1 min, exit 0
+- 2026-12-11 23:50 lane-1: the reviewer changed recipe.adoc; lint, verify and build again
+- 2026-12-11 23:50 lane-1: verify openapi-call-an-operation-from-its-description-in-csharp: exit 0: openapi-call-an-operation-from-its-description-in-csharp: verified
+- 2026-12-11 23:50 lane-1: gates passed; done

@@ -1,0 +1,53 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[ratelimit-pace-wait-for-a-rate-limit-to-reset-in-csharp]]
+=== Pacing Requests by the Server's RateLimit Fields in C#
+
+==== Problem
+
+Your C# test sends a burst of requests through Curl.Api to an application programming interface (API) that states its quota, and you want to check that no request is sent before the quota resets.
+
+==== Solution
+
+Give each `CurlRequest` the `ratelimit-pace` extension option and send all three through one `CurlClient`; the client holds the third until the quota the second used up has reset:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+The API allows two requests in each window of three seconds, and says so in two Hypertext Transfer Protocol (HTTP) response fields from the RateLimit draft (<<ratelimit-headers-draft>>). Both are Structured Fields Lists (<<rfc9651>>).
+
+`RateLimit-Policy: "default";q=2;w=3` is the policy, a quota `q` of 2 in a window `w` of 3 seconds. `RateLimit: "default";r=1;t=3` is the state, `r` requests remaining for the next `t` seconds.
+
+`surl` has no server for this: it keeps no quota and has no option to add a field to its responses (<<surl-readme>>). So the API is a class inside `program.cs`, on `System.Net.HttpListener`.
+
+It numbers each window and each request in it, and writes the numbers in the body, so a case reads from the answers alone when a request was admitted: a third answer in `window 2` was sent after the first window ran out.
+
+`CurlClient.Create` makes the client. A `CurlRequest` has `ExtensionOptions`, an ordered list of option name and value pairs, named as `curl --extended-help` names them; `ratelimit-pace` is a flag, so its value is `null`. It is `curl --ratelimit-pace` (<<curl-readme>>).
+
+With the option, `CurlClient.SendAsync` reads the two fields from each `CurlResponse`. When `r` is 0 the quota is used up, and the client holds the next request for `t` seconds; it waits out the hold (<<curl-adr-1106>>).
+
+So the third request goes after the first window has ended, and the API counts it as the first of window 2.
+
+Without the option the third request goes at once, into the empty quota, and the API answers `429 Too Many Requests` (<<rfc6585>>). `SendAsync` does not throw for it: a `429` is an answer, and its `StatusCode` and body are the program{apos}s to read. A test that must fail on it checks the status itself.
+
+When `RateLimit` gives no `t`, the client holds for the policy{apos}s window `w` instead, and the third request still lands in window 2.
+
+The pace belongs to the client. One `CurlClient` keeps the hold its answers set. Two clients do not share it: the case that sends the third request through a second client has it refused with `429`.
+
+A test that wants pacing builds one client and sends every request to the API through it.
+
+`Surl.Api` has no quota to show, so `SurlServer`, started from `SurlServerOptions` with one file in memory, stands in for a server that sends no RateLimit field. With the option both requests to it are served and the client has nothing to wait for.
+
+Use this recipe when the server tells its quota and the client is .NET code. When the server only refuses, use a retry loop, as in <<http-retry-a-flaky-endpoint-in-csharp>>. For the same pacing on the console, use <<ratelimit-pace-wait-for-a-rate-limit-to-reset>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<ratelimit-pace-wait-for-a-rate-limit-to-reset>> for the same pacing on the console.
+* <<ratelimit-pace-wait-for-a-rate-limit-to-reset-from-an-agent>> for the same pacing from an agent.
+* <<http-retry-a-flaky-endpoint-in-csharp>> for a server that refuses without saying its quota.
+* <<ratelimit-headers-draft>>, <<curl-adr-1106>>, <<surl-readme>>.
