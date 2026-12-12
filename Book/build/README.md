@@ -15,6 +15,7 @@ Portable Document Format and EPUB need the Ruby renderers (`gem install asciidoc
 python3 build/lint.py     # shape: sections, anchors, copyright, options explained, references resolve
 python3 build/verify.py   # truth: runs every case against surl and curl, writes verified.yml per recipe
 python3 build/build.py    # the book
+python3 build/film.py     # the Gource film of Surly, Curl and Surl growing, and its cuts, into images/ (Gource and ffmpeg; xvfb-run without a display); the book workflow renders it on every publish
 python3 build/site.py     # the website into out/site/: cover, a searchable folded contents, one page per recipe (claims and references folded), the whole book folded by part, chapter and recipe, all in site/surly.css and surly.js; the path for AI agents (machine.py: llms.txt, a Markdown list per chapter and per protocol, every recipe as Markdown, index.json, sitemap.xml; ADR-0014); the pitch into dist/ (cover PNG and PDF need Node with playwright, skipped without it)
 ```
 

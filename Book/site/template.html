@@ -23,6 +23,7 @@
 <meta name="twitter:description" content="{{pitch_one_line}}">
 <meta name="twitter:image" content="{{site_url}}cover.png">
 <script type="application/ld+json">{{cover_jsonld}}</script>
+<script src="surly.js" defer></script>
 <link rel="icon" href="gila-monster.svg">
 <!-- Copyright (c) {{year}} {{author}}. Prose CC BY-ND 4.0; example code Apache 2.0. -->
 <link rel="stylesheet" href="surly.css">
@@ -42,7 +43,11 @@
     <p class="pitch">{{pitch}}</p>
     <p class="cta"><a href="contents.html">Read the book</a> <a class="alt" href="recipes/{{first_recipe}}.html">See a recipe</a> <a class="alt" href="https://www.nuget.org/packages?q=Surly.&amp;includeComputedFrameworks=true&amp;prerel=true">Get the packages</a> <a class="alt" href="{{repo}}">The source</a> <a class="alt" href="{{site_url}}llms.txt">For AI agents</a></p>
   </div>
-  <img src="cover.svg" alt="The cover: a scowling Gila monster in black and orange on sand, with the title Surly" width="1200" height="1600">
+  <a class="cover" href="surly-history.mp4" title="Watch the whole film: Curl, Surl and this book growing, commit by commit">
+    <video class="cover-film" src="surly-history-cover.mp4" poster="surly-history-cover.jpg" muted loop playsinline preload="metadata" aria-hidden="true" tabindex="-1"></video>
+    <img class="cover-live" src="cover-live.svg" alt="The cover: the title Surly over a moving film of its source code growing, and a scowling Gila monster in black and orange on sand" width="1200" height="1600">
+    <img class="cover-still" src="cover.svg" alt="The cover: the title Surly over a still of its source code growing, and a scowling Gila monster in black and orange on sand" width="1200" height="1600">
+  </a>
 </header>
 
 <section id="readers">

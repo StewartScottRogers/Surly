@@ -1,9 +1,18 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0.
 // The site's one script. Every page works without it (folded sections open on a click);
-// it adds: opening the folds around a linked target, unfolding everything to print,
+// it adds: playing the cover's film, opening the folds around a linked target, unfolding everything to print,
 // "Expand all" / "Collapse all", and the recipe search on the contents page.
 (function () {
   "use strict";
+
+  // The cover's film loops behind the title, unless the reader has asked for less motion: then its
+  // poster, a still of the film, stays.
+  var film = document.querySelector(".cover-film");
+  if (film && !(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)) {
+    film.autoplay = true;
+    var playing = film.play();
+    if (playing && playing.catch) playing.catch(function () {});
+  }
 
   // Open every <details> that holds the element a #link points at, then show it.
   function reveal(id) {

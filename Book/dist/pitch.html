@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Surly: The Surl and Curl Cookbook</title>
-<meta name="description" content="Network documentation that proves its claims. 1,000 executable network protocol recipes, each a test that runs a server and a client.">
+<meta name="description" content="Network documentation that proves its claims. 1,174 executable network protocol recipes, each a test that runs a server and a client.">
 <meta name="author" content="Stewart Rogers">
 <meta name="keywords" content="executable documentation, a protocol cookbook, a conformance/test corpus, a reference for humans, structured knowledge for AI agents">
 <meta name="robots" content="index, follow">
@@ -12,7 +12,7 @@
 <meta property="og:site_name" content="Surly">
 <meta property="og:type" content="book">
 <meta property="og:title" content="Surly: The Surl and Curl Cookbook">
-<meta property="og:description" content="Network documentation that proves its claims. 1,000 executable network protocol recipes, each a test that runs a server and a client.">
+<meta property="og:description" content="Network documentation that proves its claims. 1,174 executable network protocol recipes, each a test that runs a server and a client.">
 <meta property="og:url" content="https://stewartscottrogers.github.io/Surly/">
 <meta property="og:image" content="https://stewartscottrogers.github.io/Surly/cover.png">
 <meta property="og:image:alt" content="The cover of Surly: The Surl and Curl Cookbook">
@@ -20,9 +20,10 @@
 <meta property="book:author" content="Stewart Rogers">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Surly: The Surl and Curl Cookbook">
-<meta name="twitter:description" content="Network documentation that proves its claims. 1,000 executable network protocol recipes, each a test that runs a server and a client.">
+<meta name="twitter:description" content="Network documentation that proves its claims. 1,174 executable network protocol recipes, each a test that runs a server and a client.">
 <meta name="twitter:image" content="https://stewartscottrogers.github.io/Surly/cover.png">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"Book","name":"Surly: The Surl and Curl Cookbook","url":"https://stewartscottrogers.github.io/Surly/","author":{"@type":"Person","name":"Stewart Rogers"},"inLanguage":"en","description":"Network documentation that proves its claims. 1,000 executable network protocol recipes, each a test that runs a server and a client.","image":"https://stewartscottrogers.github.io/Surly/cover.png","genre":"Computer networking","keywords":"executable documentation, a protocol cookbook, a conformance/test corpus, a reference for humans, structured knowledge for AI agents","isAccessibleForFree":true,"license":"https://creativecommons.org/licenses/by-nd/4.0/"}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"Book","name":"Surly: The Surl and Curl Cookbook","url":"https://stewartscottrogers.github.io/Surly/","author":{"@type":"Person","name":"Stewart Rogers"},"inLanguage":"en","description":"Network documentation that proves its claims. 1,174 executable network protocol recipes, each a test that runs a server and a client.","image":"https://stewartscottrogers.github.io/Surly/cover.png","genre":"Computer networking","keywords":"executable documentation, a protocol cookbook, a conformance/test corpus, a reference for humans, structured knowledge for AI agents","isAccessibleForFree":true,"license":"https://creativecommons.org/licenses/by-nd/4.0/"}</script>
+<script src="surly.js" defer></script>
 <link rel="icon" href="gila-monster.svg">
 <!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0. -->
 <link rel="stylesheet" href="surly.css">
@@ -34,15 +35,19 @@
 <body>
 <header class="hero">
   <div>
-    <span class="preview">Preview · 2026-12-06</span>
+    <span class="preview">Preview · 2026-12-12</span>
     <h1>Surly</h1>
     <p class="tagline">Network documentation that proves its claims.</p>
-    <p class="headline">1,000 executable recipes · 999 of them verified</p>
+    <p class="headline">1,174 executable recipes · 1,172 of them verified</p>
     <p class="sub">The Surl and Curl Cookbook</p>
     <p class="pitch">Every recipe is a test that runs: a surl that listens, a curl that talks to it, and the observed result printed beside each claim. The claims are checked against the current builds of the open-source programs they describe, and the same recipes are read by people, run as test cases and looked up by AI agents.</p>
     <p class="cta"><a href="contents.html">Read the book</a> <a class="alt" href="recipes/http-choose-the-http-version.html">See a recipe</a> <a class="alt" href="https://www.nuget.org/packages?q=Surly.&amp;includeComputedFrameworks=true&amp;prerel=true">Get the packages</a> <a class="alt" href="https://github.com/StewartScottRogers/Surly">The source</a> <a class="alt" href="https://stewartscottrogers.github.io/Surly/llms.txt">For AI agents</a></p>
   </div>
-  <img src="cover.svg" alt="The cover: a scowling Gila monster in black and orange on sand, with the title Surly" width="1200" height="1600">
+  <a class="cover" href="surly-history.mp4" title="Watch the whole film: Curl, Surl and this book growing, commit by commit">
+    <video class="cover-film" src="surly-history-cover.mp4" poster="surly-history-cover.jpg" muted loop playsinline preload="metadata" aria-hidden="true" tabindex="-1"></video>
+    <img class="cover-live" src="cover-live.svg" alt="The cover: the title Surly over a moving film of its source code growing, and a scowling Gila monster in black and orange on sand" width="1200" height="1600">
+    <img class="cover-still" src="cover.svg" alt="The cover: the title Surly over a still of its source code growing, and a scowling Gila monster in black and orange on sand" width="1200" height="1600">
+  </a>
 </header>
 
 <section id="readers">
@@ -61,7 +66,7 @@
   <h2>A book and a corpus</h2>
   <div class="cols">
     <div class="card"><h3>The book</h3><p>Recipes to read, simple to hard: a problem, a solution you can paste, and a discussion of why it works and where it stops.</p></div>
-    <div class="card"><h3>The corpus</h3><p>The same 1,000 recipes as executable protocol cases, each a server, a client and the result it must give. To check another build, point <code>SURLY_CURL</code> or <code>SURLY_SURL</code> at it and run <a href="https://github.com/StewartScottRogers/Surly/blob/master/Book/build/verify.py"><code>verify.py</code></a>: every case passes or shows where your build differs.</p></div>
+    <div class="card"><h3>The corpus</h3><p>The same 1,174 recipes as executable protocol cases, each a server, a client and the result it must give. To check another build, point <code>SURLY_CURL</code> or <code>SURLY_SURL</code> at it and run <a href="https://github.com/StewartScottRogers/Surly/blob/master/Book/build/verify.py"><code>verify.py</code></a>: every case passes or shows where your build differs.</p></div>
   </div>
   <table class="audience">
     <thead><tr><th scope="col">Who</th><th scope="col">What they get</th></tr></thead>
@@ -97,13 +102,13 @@ GET https://stewartscottrogers.github.io/Surly/schema/recipe.schema.json     the
 
 <section id="status">
   <h2>The book today</h2>
-  <div class="stats"><div class="stat"><b>1000</b><span>recipes</span></div><div class="stat"><b>7464</b><span>checked claims</span></div><div class="stat"><b>61</b><span>protocols</span></div><div class="stat"><b>334</b><span>on the console</span></div><div class="stat"><b>333</b><span>in C#</span></div><div class="stat"><b>333</b><span>from an agent (MCP)</span></div></div><p class="asof">999 of 1000 recipes are verified: every claim passed against the pinned releases (surl 0.1.16, curl 8.23.0) on windows, 2026-12-06. 1 recipe failed: do not rely on it. Counted from the build of 2026-12-06.</p>
+  <div class="stats"><div class="stat"><b>1174</b><span>recipes</span></div><div class="stat"><b>8992</b><span>checked claims</span></div><div class="stat"><b>113</b><span>protocols</span></div><div class="stat"><b>392</b><span>on the console</span></div><div class="stat"><b>391</b><span>in C#</span></div><div class="stat"><b>391</b><span>from an agent (MCP)</span></div></div><p class="asof">1172 of 1174 recipes are verified: every claim passed against the pinned releases, Curl 0.4.0-preview.22 (the .NET port of curl 8.23.0), on windows, 2026-12-12. 2 recipes failed: do not rely on them. Counted from the build of 2026-12-12.</p>
 </section>
 
 <section id="inside">
   <h2>Inside</h2>
   <p>Six parts, simple to hard, the last of them end-to-end scenarios. Each recipe stands alone; open any one, or <a href="book.html">read the whole book on one page</a>.</p>
-  <ul class="parts"><li><a class="part" href="contents.html#part-1">Part 1. Foundations</a><div class="meta">145 recipes in 9 chapters</div><p>The simplest things the two programs can do together: one listener, one request, no login, no encryption. Everything later is built on these.</p></li><li><a class="part" href="contents.html#part-2">Part 2. Working Servers</a><div class="meta">201 recipes in 12 chapters</div><p>Servers that keep things: uploads, listings, mail, messages, several listeners sharing one store, and the configuration a real deployment wants. Still no encryption; logins appear only where a protocol cannot work without one.</p></li><li><a class="part" href="contents.html#part-3">Part 3. Secure Servers</a><div class="meta">100 recipes in 7 chapters</div><p>Accounts, Transport Layer Security, SSH host keys and the logins of directories and Windows file shares. <code>surl</code> is secure by default: these recipes show what it demands, why, and what each loosening option gives up.</p></li><li><a class="part" href="contents.html#part-4">Part 4. Advanced</a><div class="meta">101 recipes in 10 chapters</div><p>Newer versions of the Hypertext Transfer Protocol, the limits and faults a test uses to see how a client copes, programs that drive libcurl directly from C#, and the options that let an old or unusual client in.</p></li><li><a class="part" href="contents.html#part-5">Part 5. New Protocols</a><div class="meta">156 recipes in 7 chapters</div><p>The schemes the Curl port adds and upstream curl refuses, and the <code>surl</code> servers that answer them: object stores, message brokers, remote calls and streams, lookups and data stores. Each is judged by its own specification, not by curl. These recipes move forward into the tier their difficulty puts them in once both programs have released them and they are verified on three platforms.</p></li><li><a class="part" href="contents.html#part-6">Part 6. Scenarios</a><div class="meta">297 recipes in 13 chapters</div><p>End-to-end use cases across several protocols or steps, the way a test suite, a build pipeline, an operator or an agent really uses the two programs: seed the servers, run the client, inject a fault, and check what the server recorded.</p></li></ul>
+  <ul class="parts"><li><a class="part" href="contents.html#part-1">Part 1. Foundations</a><div class="meta">163 recipes in 9 chapters</div><p>The simplest things the two programs can do together: one listener, one request, no login, no encryption. Everything later is built on these.</p></li><li><a class="part" href="contents.html#part-2">Part 2. Working Servers</a><div class="meta">207 recipes in 12 chapters</div><p>Servers that keep things: uploads, listings, mail, messages, several listeners sharing one store, and the configuration a real deployment wants. Still no encryption; logins appear only where a protocol cannot work without one.</p></li><li><a class="part" href="contents.html#part-3">Part 3. Secure Servers</a><div class="meta">136 recipes in 7 chapters</div><p>Accounts, Transport Layer Security, SSH host keys and the logins of directories and Windows file shares. <code>surl</code> is secure by default: these recipes show what it demands, why, and what each loosening option gives up.</p></li><li><a class="part" href="contents.html#part-4">Part 4. Advanced</a><div class="meta">176 recipes in 10 chapters</div><p>Newer versions of the Hypertext Transfer Protocol, the limits and faults a test uses to see how a client copes, programs that drive libcurl directly from C#, and the options that let an old or unusual client in.</p></li><li><a class="part" href="contents.html#part-5">Part 5. New Protocols</a><div class="meta">183 recipes in 7 chapters</div><p>The schemes the Curl port adds and upstream curl refuses, and the <code>surl</code> servers that answer them: object stores, message brokers, remote calls and streams, lookups and data stores. Each is judged by its own specification, not by curl. These recipes move forward into the tier their difficulty puts them in once both programs have released them and they are verified on three platforms.</p></li><li><a class="part" href="contents.html#part-6">Part 6. Scenarios</a><div class="meta">309 recipes in 13 chapters</div><p>End-to-end use cases across several protocols or steps, the way a test suite, a build pipeline, an operator or an agent really uses the two programs: seed the servers, run the client, inject a fault, and check what the server recorded.</p></li><li><a class="part" href="contents.html#protocols">Appendix. The Protocols</a><div class="meta">84 protocols</div><p>Every protocol and curl feature the recipes use, numbered, with the standard that defines it and the recipes that use it.</p></li><li><a class="part" href="contents.html#protocols-to-come">Appendix. Protocols to Come</a><div class="meta">88 candidates, ranked</div><p>The protocols and oddities Surl and Curl do not have yet, ranked by how many people use them, how much a test wants a stand-in, how open their standard is and how little work they are: the list new protocols are picked from.</p></li><li><a class="part" href="verification.html">Verification: what is not verified yet</a><div class="meta">1170 of 1174 recipes verified on Linux, macOS and Windows</div><p>Every recipe not yet proved against the current Surl and Curl on all three platforms, with the reason: broken or not run on a platform, not accepted yet, or not written yet. Filter it by part, protocol, surface or reason.</p></li></ul>
 </section>
 
 <section>

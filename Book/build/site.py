@@ -9,11 +9,13 @@ book page), generated/index.json and the pages build.py rendered, and writes:
   out/site/recipes/<key>.html  one page per recipe, with breadcrumbs and previous/next
   out/site/book.html           the whole book on one page
   dist/                        the pitch for handing out: pitch.html, pitch.pdf, pitch.md, pitch.txt, cover.png, cover.svg
+                               (the still cover), cover-live.svg and the film's still behind it
 Run build.py first. The cover PNG and the pitch PDF need Node with playwright; without
 it they are skipped with a warning, and the site is complete without them.
 """
-import datetime, functools, html, json, re, shutil, subprocess, sys
+import base64, datetime, functools, html, json, re, shutil, subprocess, sys
 from pathlib import Path
+import segno
 import yaml
 from recipes import BOOK, recipes
 from machine import status_sentence
@@ -106,21 +108,50 @@ def cited_references_only(body):
     return body[:start] + re.sub(r"<li>.*?</li>", keep, body[start:], flags=re.S)
 
 
-def cover_with_mark_inlined():
-    """images/cover.svg with the Gila monster drawn inside it. The cover is shown through <img>, and
-    an SVG shown that way may not load another file, so <image href="gila-monster.svg"> would leave
-    the animal out. The mark stays one file (images/gila-monster.svg); this nests it at build time."""
-    cover = (BOOK / "images" / "cover.svg").read_text(encoding="utf-8")
-    mark = (BOOK / "images" / "gila-monster.svg").read_text(encoding="utf-8")
-    m = re.search(r'<image href="gila-monster\.svg" x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/>', cover)
+# The whole Gource film of the source growing (build/film.py), where the still covers' code points.
+FILM_URL = "https://surly.ohreallymedia.com/surly-history.mp4"
+# What build/film.py makes, copied to the site: the film, the README's loop, and the cover's panel cuts.
+FILM_FILES = ["surly-history.mp4", "surly-history.webp", "surly-history-cover.mp4", "surly-history-cover.jpg"]
+
+
+def nest_svg(cover, href, svg_text):
+    """Put one SVG inside the cover where <image href="..."> stands. The cover is shown through <img>, and
+    an SVG shown that way may not load another file, so the <image> would be left blank."""
+    m = re.search(r'<image href="' + re.escape(href) + r'" x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/>', cover)
     if not m:
         return cover
     x, y, w, h = m.groups()
-    inner = re.sub(r"^\s*<svg\b[^>]*>", "", mark.strip(), count=1)
+    inner = re.sub(r"^\s*<svg\b[^>]*>", "", svg_text.strip(), count=1)
     inner = re.sub(r"</svg>\s*$", "", inner)
-    view_box = re.search(r'viewBox="([^"]+)"', mark).group(1)
-    nested = f'<svg x="{x}" y="{y}" width="{w}" height="{h}" viewBox="{view_box}">{inner}</svg>'
-    return cover[:m.start()] + nested + cover[m.end():]
+    view_box = re.search(r'viewBox="([^"]+)"', svg_text)
+    view_box = view_box.group(1) if view_box else "0 0 {} {}".format(*re.search(r'width="(\d+)" height="(\d+)"', svg_text).groups())
+    return cover[:m.start()] + f'<svg x="{x}" y="{y}" width="{w}" height="{h}" viewBox="{view_box}">{inner}</svg>' + cover[m.end():]
+
+
+def film_code_svg():
+    """A QR code to the whole film, in the cover's ink on its sand."""
+    code = segno.make(FILM_URL, error="m")
+    return code.svg_inline(scale=4, dark="#1C1A17", light="#F3E6D0", border=2)
+
+
+def cover_still():
+    """The cover as one picture: the Gila monster, a still of the film in the title panel, and a code to
+    the whole film. For cover.png, social previews, the pitch's PDF and anywhere a cover cannot move."""
+    cover = (BOOK / "images" / "cover.svg").read_text(encoding="utf-8")
+    cover = nest_svg(cover, "gila-monster.svg", (BOOK / "images" / "gila-monster.svg").read_text(encoding="utf-8"))
+    cover = nest_svg(cover, "film-qr.svg", film_code_svg())
+    still = base64.b64encode((BOOK / "images" / "surly-history-cover.jpg").read_bytes()).decode("ascii")
+    return cover.replace('href="surly-history-cover.jpg"', f'href="data:image/jpeg;base64,{still}"')
+
+
+def cover_live():
+    """The website's cover: the same picture with its title panel left clear, laid over the film's panel loop
+    (site/template.html), so the source grows behind the title. The code is left out: the film is right there."""
+    cover = (BOOK / "images" / "cover.svg").read_text(encoding="utf-8")
+    cover = nest_svg(cover, "gila-monster.svg", (BOOK / "images" / "gila-monster.svg").read_text(encoding="utf-8"))
+    cover = re.sub(r'\s*<rect id="film-backing"[^>]*/>', "", cover)
+    cover = re.sub(r'\s*<image id="film-still"[^>]*/>', "", cover)
+    return re.sub(r'\s*<g id="film-qr">.*?</g>', "", cover, flags=re.S)
 
 
 def meta_description(text, limit=160):
@@ -538,9 +569,11 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     DIST.mkdir(exist_ok=True)
     shutil.copy(BOOK / "images" / "gila-monster.svg", OUT / "gila-monster.svg")
-    # The README's film of the three repositories growing, in full (build/gource_log.py makes it).
-    shutil.copy(BOOK / "images" / "surly-history.mp4", OUT / "surly-history.mp4")
-    (OUT / "cover.svg").write_text(cover_with_mark_inlined(), encoding="utf-8")
+    # The film of the source growing and its cuts (build/film.py makes them; CI renders them each publish).
+    for name in FILM_FILES:
+        shutil.copy(BOOK / "images" / name, OUT / name)
+    (OUT / "cover.svg").write_text(cover_still(), encoding="utf-8")
+    (OUT / "cover-live.svg").write_text(cover_live(), encoding="utf-8")
     today = datetime.date.today().isoformat()
     # The cover leads with what the book does (it proves its claims), then how: Surl and Curl come after.
     tagline = "Network documentation that proves its claims."
@@ -584,6 +617,9 @@ def main():
     if made_images:
         shutil.copy(OUT / "cover.png", DIST / "cover.png")
     shutil.copy(OUT / "cover.svg", DIST / "cover.svg")
+    # The pitch's cover is the live one; in dist/ it shows the film's still behind the title.
+    shutil.copy(OUT / "cover-live.svg", DIST / "cover-live.svg")
+    shutil.copy(OUT / "surly-history-cover.jpg", DIST / "surly-history-cover.jpg")
     shutil.copy(OUT / "gila-monster.svg", DIST / "gila-monster.svg")
     md = f"""# {ident['title']}: {ident['subtitle']}
 

@@ -1,8 +1,8 @@
 # Surly: The Surl and Curl Cookbook
 
-*Preview, 2026-12-06. Stewart Rogers. Oh Really Media.*
+*Preview, 2026-12-12. Stewart Rogers. Oh Really Media.*
 
-**Network documentation that proves its claims.** 1,000 executable recipes · 999 of them verified.
+**Network documentation that proves its claims.** 1,174 executable recipes · 1,172 of them verified.
 
 Every recipe is a test that runs: a surl that listens, a curl that talks to it, and the observed result printed beside each claim. The claims are checked against the current builds of the open-source programs they describe, and the same recipes are read by people, run as test cases and looked up by AI agents.
 
@@ -16,7 +16,7 @@ The same recipe is documentation, a test and an AI's source.
 
 ## A book and a corpus
 
-The book is recipes to read, simple to hard. The corpus is the same 1,000 recipes as executable protocol cases: point `SURLY_CURL` or `SURLY_SURL` at another build and run `verify.py`, and every case passes or shows where that build differs. It serves developers, protocol implementers, testers, AI agents, educators and tool authors.
+The book is recipes to read, simple to hard. The corpus is the same 1,174 recipes as executable protocol cases: point `SURLY_CURL` or `SURLY_SURL` at another build and run `verify.py`, and every case passes or shows where that build differs. It serves developers, protocol implementers, testers, AI agents, educators and tool authors.
 
 ## What it is
 

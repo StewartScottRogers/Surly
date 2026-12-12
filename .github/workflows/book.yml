@@ -17,6 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with: { fetch-depth: 0, filter: "blob:none" }   # the whole history, for the film
       - uses: actions/configure-pages@v6
         with:
           enablement: true
@@ -25,13 +26,24 @@ jobs:
       - uses: actions/setup-python@v7
         with: { python-version: "3.12" }
       - run: npm install -g asciidoctor && npm install playwright && npx playwright install --with-deps chromium
-      - run: pip install pyyaml pygments
+      - run: pip install pyyaml pygments segno
       - run: python3 Book/build/lint.py
       - name: Bring in the latest verify results for these pins (ADR-0016)
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 Book/build/verify_results.py --into-tree
       - run: python3 Book/build/build.py
+      - name: Render the film of the source growing (build/film.py)
+        # The film tracks Surly, Curl and Surl, so it is drawn again on every publish. If it fails,
+        # the site goes out with the film committed in Book/images.
+        continue-on-error: true
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q gource ffmpeg xvfb
+          mkdir -p /tmp/repos && ln -s "$GITHUB_WORKSPACE" /tmp/repos/Surly
+          git clone -q --filter=blob:none --no-checkout https://github.com/StewartScottRogers/Curl.git /tmp/repos/Curl
+          git clone -q --filter=blob:none --no-checkout https://github.com/StewartScottRogers/Surl.git /tmp/repos/Surl
+          xvfb-run -a -s "-screen 0 1280x720x24" python3 Book/build/film.py /tmp/repos /tmp/film
+          cp /tmp/film/surly-history* Book/images/
       - run: python3 Book/build/site.py
       - uses: actions/upload-pages-artifact@v5
         with: { path: Book/out/site, include-hidden-files: true }   # keeps .nojekyll

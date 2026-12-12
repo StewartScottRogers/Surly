@@ -1,15 +1,36 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1200 1600" width="1200" height="1600" role="img" aria-label="Cover of Surly: The Surl and Curl Cookbook">
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1200 1600" width="1200" height="1600" role="img" aria-label="Cover of Surly: The Surl and Curl Cookbook, its title over a film of the source growing">
   <!-- Copyright (c) 2026 Stewart Rogers. All rights reserved. Original design; the animal is the book's own mark. -->
-  <rect width="1200" height="1600" fill="#F3E6D0"/>
-  <rect x="0" y="0" width="1200" height="28" fill="#1C1A17"/>
+  <!-- The film panel (0 to 540): build/site.py fills it. The still covers get film-still, a frame of the
+       Gource film, and film-qr, a code to the whole film; the website's cover drops the backing, the still
+       and the code, and plays the film's panel loop behind this picture instead. -->
+  <defs>
+    <linearGradient id="film-veil" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#1C1A17" stop-opacity="0.72"/>
+      <stop offset="0.7" stop-color="#1C1A17" stop-opacity="0.38"/>
+      <stop offset="1" stop-color="#1C1A17" stop-opacity="0.1"/>
+    </linearGradient>
+    <filter id="film-glow" x="-5%" y="-400%" width="110%" height="900%">
+      <feGaussianBlur stdDeviation="7"/>
+    </filter>
+  </defs>
+  <rect y="540" width="1200" height="1060" fill="#F3E6D0"/>
+  <rect id="film-backing" width="1200" height="540" fill="#1C1A17"/>
+  <image id="film-still" href="surly-history-cover.jpg" x="0" y="0" width="1200" height="540" preserveAspectRatio="xMidYMid slice"/>
+  <rect width="1200" height="540" fill="url(#film-veil)"/>
+  <rect x="0" y="533" width="1200" height="10" fill="#E8752A" filter="url(#film-glow)"/>
+  <rect x="0" y="534" width="1200" height="6" fill="#E8752A"/>
   <rect x="0" y="1572" width="1200" height="28" fill="#1C1A17"/>
-  <g font-family="Helvetica Neue, Helvetica, Arial, sans-serif" fill="#1C1A17">
+  <g font-family="Helvetica Neue, Helvetica, Arial, sans-serif" fill="#F3E6D0">
     <text x="90" y="300" font-size="300" font-weight="800" letter-spacing="-12">Surly</text>
-    <text x="96" y="430" font-size="54" font-weight="500">The Surl and Curl Cookbook</text>
-    <text x="96" y="488" font-size="34" fill="#6B5E4D">Every protocol curl can speak, served by its surly mate</text>
+    <text x="96" y="410" font-size="54" font-weight="500">The Surl and Curl Cookbook</text>
+    <text x="96" y="468" font-size="34" fill="#D9C7A8">Every protocol curl can speak, served by its surly mate</text>
   </g>
-  <rect x="96" y="530" width="1008" height="6" fill="#E8752A"/>
   <image href="gila-monster.svg" x="60" y="600" width="1080" height="605"/>
+  <g id="film-qr">
+    <image href="film-qr.svg" x="976" y="1220" width="128" height="128"/>
+    <text x="956" y="1272" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="22" font-weight="700" fill="#E8752A" text-anchor="end">Watch it grow</text>
+    <text x="956" y="1302" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="20" fill="#6B5E4D" text-anchor="end">every commit, as a film</text>
+  </g>
   <g font-family="Helvetica Neue, Helvetica, Arial, sans-serif" fill="#1C1A17">
     <text x="96" y="1380" font-size="54" font-weight="700">Stewart Rogers</text>
     <text x="96" y="1430" font-size="30" fill="#6B5E4D">Recipes that run, verified against the programs they describe</text>

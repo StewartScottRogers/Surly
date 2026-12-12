@@ -23,10 +23,10 @@
 
 <div align="center">
 
-<a href="https://surly.ohreallymedia.com/surly-history.mp4"><img src="Book/images/surly-history.webp" alt="A Gource film of the Surly, Curl and Surl repositories growing from September to December 2026" width="960"></a>
+<a href="https://surly.ohreallymedia.com/surly-history.mp4"><img src="https://surly.ohreallymedia.com/surly-history.webp" alt="A Gource film of the Surly, Curl and Surl repositories growing since September 2026" width="960"></a>
 
 **11 weeks. 32,700 commits. Three repositories growing into one book.**<br>
-<sub>Curl, Surl and the cookbook, drawn by <a href="https://gource.io/">Gource</a> from their git history. Every dot is a file, every flash a change. <a href="https://surly.ohreallymedia.com/surly-history.mp4">Watch the full 49-second film</a>.</sub>
+<sub>Curl, Surl and the cookbook, drawn by <a href="https://gource.io/">Gource</a> from their git history. Every dot is a file, every flash a change. <a href="https://surly.ohreallymedia.com/surly-history.mp4">Watch the whole film</a>, rendered again each time the book is published.</sub>
 
 </div>
 
