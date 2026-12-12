@@ -5,7 +5,7 @@
 # so the API is gql-server.py, the console twin's stand-in: Python's standard library alone, one query
 # field, introspection, not a GraphQL engine. The recipe claims only what Curl.Api sends and how it reads
 # the answer. query-the-api.cs starts it on a free port. The feature lists errors on the process's
-# standard error, so the program swaps Console.Error for a StringWriter while it reads the response.
+# standard error, which Curl.Api takes from CurlRequest.StandardError, so the program gives the request a StringWriter.
 schema: 2
 key: graphql-query-an-api-in-csharp
 title: Querying a GraphQL API in C#
@@ -146,7 +146,7 @@ cases:
       stdout: "200, {\"method\": \"POST\", \"content-type\": \"application/json\", \"accept\": \"application/graphql-response+json, application/json;q=0.9\", \"body\": {\"query\": \"query BookById($id: ID!) {\\n  book(id: $id) {\\n    title\\n    author\\n  }\\n}\\n\", \"operationName\": \"BookById\", \"variables\": {\"id\": \"1\"}}}\n"
 
   - id: errors-fail-the-test
-    claim: When the answer carries an errors list, the status is still 200 and the body reaches the program unchanged, but the feature lists each error on standard error as "GraphQL error:", the message and its line and column; the program sees the line and exits 1.
+    claim: When the answer carries an errors list, the status is still 200 and the body reaches the program unchanged, but the feature lists each error on the request's standard error as "GraphQL error:", the message and its line and column; the program sees the line and exits 1.
     program: query-the-api.cs
     args: [unknown-field]
     expect:

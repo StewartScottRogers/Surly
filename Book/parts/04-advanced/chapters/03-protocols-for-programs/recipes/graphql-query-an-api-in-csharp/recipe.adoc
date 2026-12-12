@@ -29,17 +29,21 @@ The feature builds the body, so there is no JSON to escape by hand around the qu
 
 A GraphQL server reports what went wrong in an `errors` list inside the answer, usually with status `200`.
 
-The feature lists each error on the process's standard error: `GraphQL error:`, the message, the line and column of the query it points at, and, when the error has one, `at path` and the path of the field that failed (<<curl-adr-1026>>). It does not put them on `CurlResponse`, and it does not throw, because the transfer worked.
+The feature lists each error on the transfer's standard error: `GraphQL error:`, the message, the line and column of the query it points at, and, when the error has one, `at path` and the path of the field that failed (<<curl-adr-1026>>). It does not put them on `CurlResponse`, and it does not throw, because the transfer worked.
 
-So the test listens where the feature writes. Before it sends, the program swaps `Console.Error` for a `StringWriter`, puts the original back when the answer is read, and fails when any captured line starts with `GraphQL error:`. That swap covers the whole process, so it suits a test that sends one request at a time; a test that sends several at once would mix their listings.
+So the test listens where the feature writes. Set `CurlRequest.StandardError` to a `StringWriter` before you send, and fail when any captured line starts with `GraphQL error:`.
 
 An answer can carry data and errors at once, as `"book": null` with the reason beside it does in the second failing case: the data reaches the program, and the reason reaches the listing.
 
 `graphql-introspect` sends the standard introspection query in place of a file, which asks the API to describe its own types and fields (<<graphql-spec>>). It takes no value, so its pair has `null`. The API here answers with its two types, `Query` and `Book`.
 
-The request is refused before anything is sent when it cannot be built, and `CurlClient` throws `CurlException`. A query file it cannot read, or variables that are not a JSON object (a list, here), throw one with the code `ReadError`, `26`. `graphql` replaces the request body, and so does `jsonrpc`; given together, the two cannot both win, so the code is `FailedInit`, `2` (<<curl-adr-1262>>).
+The request is refused before anything is sent when it cannot be built, and `CurlClient` throws `CurlException`. A query file it cannot read, or variables that are not a JSON object (a list, here), throw one with the code `ReadError`, `26`.
 
-The API in this recipe is `gql-server.py`, the stand-in the console recipe uses, written with Python's standard library alone; the recipe makes it beside the queries and the program starts it on a free port and stops it when it is done. It is not a GraphQL engine. It knows one field, `book(id:)`, and answers introspection with a fixed schema.
+`graphql` replaces the request body, and so does `jsonrpc`; given together, the two cannot both win, so the code is `FailedInit`, `2` (<<curl-adr-1262>>).
+
+The API in this recipe is `gql-server.py`, the stand-in the console recipe uses, written with Python's standard library alone; the recipe makes it beside the queries and the program starts it on a free port and stops it when it is done.
+
+It is not a GraphQL engine. It knows one field, `book(id:)`, and answers introspection with a fixed schema.
 
 `surl` and `Surl.Api` have no GraphQL server and cannot answer a `POST` with a body of their own, so they are not in this recipe. At `/echo` the stand-in sends back the request it was given, which is how the case shows what is sent.
 

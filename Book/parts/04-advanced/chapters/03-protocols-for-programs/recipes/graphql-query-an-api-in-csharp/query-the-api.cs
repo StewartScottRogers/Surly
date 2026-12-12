@@ -28,25 +28,16 @@ try
     await using CurlClient client = CurlClient.Create(new CurlClientOptions { ConnectTimeout = TimeSpan.FromSeconds(20) });
 
     string path = scenario == "what-is-sent" ? "echo" : "graphql";
+    // The feature lists each error the response reports on the transfer's own error writer, which
+    // the request takes from StandardError, so the test reads that writer and fails if anything was listed.
+    var listing = new StringWriter();
     var request = new CurlRequest(HttpMethod.Post, $"http://127.0.0.1:{apiPort}/{path}")
     {
         ExtensionOptions = GraphQlOptionsFor(scenario),
+        StandardError = listing,
     };
 
-    // The feature lists each error the response reports on the process's standard error, so the
-    // test listens there while the response is read, and fails if anything was listed.
-    TextWriter originalError = Console.Error;
-    var listing = new StringWriter();
-    Console.SetError(listing);
-    string outcome;
-    try
-    {
-        outcome = await SendAsync(client, request);
-    }
-    finally
-    {
-        Console.SetError(originalError);
-    }
+    string outcome = await SendAsync(client, request);
 
     Console.WriteLine(outcome);
 

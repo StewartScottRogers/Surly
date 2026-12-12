@@ -39,15 +39,17 @@ A GraphQL API reports what went wrong in an `errors` list in its answer (<<graph
 
 The `unknown-field` case asks for `isbn`, which `Book` does not have. The `no-such-book` case asks for book 99 and gets `"book": null` with an error beside it, whose `path` names the field that failed.
 
-On the console, `curl` also writes a `GraphQL error:` line to standard error for each such error, as <<graphql-query-an-api>> shows. Through the `curl` tool, `standardError` holds no such line. The agent cannot count lines it never gets, so it reads the `errors` list from `standardOutput` itself, as both cases show.
+On the console, `curl` also writes a `GraphQL error:` line to standard error for each such error, as <<graphql-query-an-api>> shows. Through the `curl` tool, those lines arrive in `standardError`, with each error's line and column and, when it has one, its path.
 
-`curl` refuses before it sends anything when it cannot build the request. Variables that are not a JSON object, a list here, end with exit code `26`, so the call is a tool error, and with `-S` `standardError` carries `curl`{apos}s message.
+The agent can read `curl`{apos}s list of errors from `standardError`, or read the `errors` list from `standardOutput` itself. The program prints both in each case: the `standardError:` line first, then the line it derives from the body.
 
-`curl-mcp` also refuses before `curl` runs. Every file `curl` reads must be inside the folder `CURL_MCP_ROOT` names, and `--graphql` names a file. A query file outside it, `../book.graphql` in the `outside-the-folder` case, is a tool error of kind `PathRefused`. That answer has no exit code, and its text names the option and the folder.
+Variables that are not a JSON object, a list in the `not-an-object` case, make `curl` refuse before it sends anything. It ends with exit code `26`, so the call is a tool error, and with `-S` `standardError` carries `curl`{apos}s message.
+
+`curl-mcp` also refuses before `curl` runs, and `--graphql` names a file. A query file outside the folder `CURL_MCP_ROOT` names, `../book.graphql` in the `outside-the-folder` case, is a tool error of kind `PathRefused`. That answer has no exit code, and its text names the option and the folder.
 
 `surl` has no GraphQL server, and `surl-mcp`{apos}s `start_server` has no argument that answers a `POST` with a body of its own. The `surl-has-no-graphql` case starts a server with `start_server` and sends it the query.
 
-To `surl` the `POST` is a write, and it wants a login for a write, so it refuses with `401 Unauthorized`. No option loosens that into an answer: <<graphql-query-an-api>> shows `surl` still refusing, with `403 Forbidden`, when it has an account and allows uploads.
+To `surl` the `POST` is a write, and it wants a login for a write, so it refuses with `401 Unauthorized`. This recipe tried no option to loosen that. <<graphql-query-an-api>> shows `surl` still refusing, with `403 Forbidden`, when it has an account and allows uploads.
 
 `-f` turns that into exit code `22`, and `-S` keeps `curl`{apos}s message in `standardError`. `-o refused.txt` writes the refusal page to a file in the folder, so `standardOutput` is empty. `get_exchanges`, which answers what each client sent the server, shows that `POST /graphql` arrived (<<surl-readme>>).
 

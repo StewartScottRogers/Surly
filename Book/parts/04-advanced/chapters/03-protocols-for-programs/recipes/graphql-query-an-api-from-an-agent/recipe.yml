@@ -155,20 +155,20 @@ cases:
       stdout: "exitCode 0, tool error no\nstandardOutput: {\"method\": \"POST\", \"content-type\": \"application/json\", \"accept\": \"application/graphql-response+json, application/json;q=0.9\", \"body\": {\"query\": \"query BookById($id: ID!) {\\n  book(id: $id) {\\n    title\\n    author\\n  }\\n}\\n\", \"operationName\": \"BookById\", \"variables\": {\"id\": \"1\"}}}\n"
 
   - id: unknown-field
-    claim: A query for a field Book does not have answers exit code 0 and no tool error, with the API's errors list in standardOutput and no GraphQL error line in standardError, so the agent lists the error from the JSON itself.
+    claim: A query for a field Book does not have answers exit code 0 and no tool error, with the API's errors list in standardOutput and curl's own GraphQL error line, with the error's line and column, in standardError, so the agent reads the error from either and lists it from the JSON too.
     program: query-the-api.cs
     args: [unknown-field, "{{port}}"]
     expect:
       exit: 0
-      stdout: "exitCode 0, tool error no\nstandardOutput: {\"errors\": [{\"message\": \"Cannot query field \\\"isbn\\\" on type \\\"Book\\\".\", \"locations\": [{\"line\": 4, \"column\": 5}]}]}\nGraphQL error: Cannot query field \"isbn\" on type \"Book\".\n"
+      stdout: "exitCode 0, tool error no\nstandardOutput: {\"errors\": [{\"message\": \"Cannot query field \\\"isbn\\\" on type \\\"Book\\\".\", \"locations\": [{\"line\": 4, \"column\": 5}]}]}\nstandardError: GraphQL error: Cannot query field \"isbn\" on type \"Book\". (line 4, column 5)\nGraphQL error: Cannot query field \"isbn\" on type \"Book\".\n"
 
   - id: no-such-book
-    claim: An answer with data and an error at once, book null beside an error whose path is book, is exit code 0 and no tool error; the agent reads the path from the error.
+    claim: An answer with data and an error at once, book null beside an error whose path is book, is exit code 0 and no tool error, with curl's GraphQL error line in standardError giving the location and the path; the agent reads the path from standardError or from the error in the body.
     program: query-the-api.cs
     args: [no-such-book, "{{port}}"]
     expect:
       exit: 0
-      stdout: "exitCode 0, tool error no\nstandardOutput: {\"data\": {\"book\": null}, \"errors\": [{\"message\": \"No book with id 99.\", \"locations\": [{\"line\": 2, \"column\": 3}], \"path\": [\"book\"]}]}\nGraphQL error: No book with id 99. at path book\n"
+      stdout: "exitCode 0, tool error no\nstandardOutput: {\"data\": {\"book\": null}, \"errors\": [{\"message\": \"No book with id 99.\", \"locations\": [{\"line\": 2, \"column\": 3}], \"path\": [\"book\"]}]}\nstandardError: GraphQL error: No book with id 99. (line 2, column 3) at path book\nGraphQL error: No book with id 99. at path book\n"
 
   - id: not-an-object
     claim: Variables that are not a JSON object are exit code 26 and a tool error, with curl's message in standardError and nothing in standardOutput.
