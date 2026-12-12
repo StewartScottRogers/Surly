@@ -57,3 +57,12 @@ Expected: `SendAsync` holds a request to an origin whose last answer used up the
 Both are refused on a request, as ADR-1625 says: "option --openapi: rewrites the command line and cannot be set on a request" (and the same for `--http-file`). They are argument expanders, not transfer hooks. That leaves a C# program no way to use either feature; building each request by hand would test the program's own parser, not curl's. Asked, if Curl wants these in Curl.Api: for example `CurlRequest.FromOpenApi(description, operationId, server, parameters)` and `CurlRequest.FromHttpFile(path, environment)` returning the requests the console would send, with the console's refusals as exceptions. If not, a line in the Curl.Api docs saying so lets the book say it too.
 
 Book tasks that wait on these, parked: 0449 (1), 0452 (2), 0437 (3), 0465 (4), 0440 (5), 0445 (6).
+
+## Filed
+
+2026-12-11, by the Curl session, as four tasks, all being worked; they go in the next preview (likely v0.4.0-preview.20):
+
+- **BL-6731 (High, item 1):** resumable-upload seeks the request body to the server's offset; a body that cannot seek is buffered or refused up front.
+- **BL-6732 (High, item 2):** ratelimit-pace keeps its state as long as the `CurlClient`, so later requests are held; if that cannot work, the option is refused rather than ignored.
+- **BL-6733 (items 3 and 4):** extension hooks' `-v` lines reach `CurlRequest.Debug`, a general extension-results member goes on the response, and `CurlRequest` gets members for `--log-level` and `--log-file`.
+- **BL-6734 (items 5 and 6):** `CurlRequest.FromOpenApi(...)` and `CurlRequest.FromHttpFile(...)` return the requests the console would send, with the console's refusals as `CurlException`s.
