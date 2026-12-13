@@ -32,6 +32,6 @@ Written and checked with AI agents following a published method: every recipe pa
 
 **Stewart Rogers**, Principal Software Engineer, thirty years on the Microsoft stack. Author of Curl and Surl, both built with the AI-assisted process he designed. https://github.com/StewartScottRogers
 
-Landing page: https://stewartscottrogers.github.io/Surly/ · Source: https://github.com/StewartScottRogers/Surly
+Landing page: https://surly.ohreallymedia.com/ · Source: https://github.com/StewartScottRogers/Surly
 
 Copyright (c) 2026 Stewart Rogers. Text CC BY-ND 4.0; example code Apache 2.0.

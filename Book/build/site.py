@@ -27,7 +27,7 @@ SITE, DIST, OUT = BOOK / "site", BOOK / "dist", BOOK / "out" / "site"
 # fold is opened, so the page stays small; SURLY_LAZY_AT overrides it (to test the lazy path).
 LAZY_AT = int(__import__("os").environ.get("SURLY_LAZY_AT", "300"))
 REPO = "https://github.com/StewartScottRogers/Surly"
-SITE_URL = "https://stewartscottrogers.github.io/Surly/"     # canonical URLs, social previews, structured data
+SITE_URL = "https://surly.ohreallymedia.com/"     # canonical URLs, social previews, structured data
 # What the book is, for search engines: every page's keywords meta tag and its structured data.
 SEO_KEYWORDS = ["executable documentation", "a protocol cookbook", "a conformance/test corpus",
                 "a reference for humans", "structured knowledge for AI agents"]
@@ -86,7 +86,7 @@ def part_and_chapter_titles():
     for adoc in adocs:
         lines = [l for l in adoc.read_text(encoding="utf-8").splitlines() if l.strip() and not l.startswith("//")]
         title = re.sub(r"^=+\s*", "", lines[0]) if lines else adoc.parent.name
-        titles[adoc.parent.name] = (title, " ".join(lines[1:]))
+        titles[adoc.parent.name] = (title, " ".join(lines[1:]).replace("{apos}", "'"))
     return titles
 
 
@@ -655,7 +655,7 @@ Written and checked with AI agents following a published method: every recipe pa
 
 **{ident['author']}**, Principal Software Engineer, thirty years on the Microsoft stack. Author of Curl and Surl, both built with the AI-assisted process he designed. https://github.com/StewartScottRogers
 
-Landing page: https://stewartscottrogers.github.io/Surly/ · Source: {REPO}
+Landing page: {SITE_URL} · Source: {REPO}
 
 {ident['copyright']} Text CC BY-ND 4.0; example code Apache 2.0.
 """
