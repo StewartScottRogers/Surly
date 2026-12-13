@@ -74,6 +74,18 @@ def recipes_by_type(index):
     return uses
 
 
+def other_namespaces(t):
+    """{namespace: [type name]} for the library's types that t's signatures name from another namespace:
+    the using lines a caller needs besides t's own."""
+    signatures = " ".join([t["declaration"], *(m["signature"] for m in t["members"])])
+    words = set(re.findall(r"\w+", signatures))
+    found = {}
+    for other in types_of(t["package"]):
+        if other["namespace"] != t["namespace"] and file_name(other) in words:
+            found.setdefault(other["namespace"], []).append(file_name(other))
+    return found
+
+
 def sentence(text):
     return " ".join(text.split())
 
@@ -97,7 +109,8 @@ def details_markdown(item):
 def type_markdown(t, site, uses):
     package, name = t["package"], file_name(t)
     out = [f"# {t['name']}",
-           f"package: {package} {api()['packages'][package]}\nnamespace: {t['namespace']}\ndeclaration: `{t['declaration']}`"]
+           f"package: {package} {api()['packages'][package]}\nnamespace: {t['namespace']}\ndeclaration: `{t['declaration']}`"
+           + "".join(f"\nalso using: {namespace} ({', '.join(names)})" for namespace, names in other_namespaces(t).items())]
     if t.get("summary"):
         out.append(t["summary"])
     elif t["isSupporting"]:
@@ -126,7 +139,9 @@ def library_markdown(package, site):
     def rows(types):
         return "\n".join(f"- [{t['name']}]({site}api/{package}/{file_name(t)}.md): "
                          + (first_sentence(t["summary"]) if t.get("summary") else t["declaration"].split(" : ")[0])
+                         + (f" (namespace {t['namespace']})" if t["namespace"] != home else "")
                          for t in types)
+    home = package.removeprefix("Surly.")       # the namespace a reader expects from the package's name
     main = [t for t in types_of(package) if not t["isSupporting"]]
     supporting = [t for t in types_of(package) if t["isSupporting"]]
     return "\n\n".join([
@@ -192,7 +207,9 @@ def details_html(item, names):
 def type_html(t, names, uses):
     package, name = t["package"], file_name(t)
     own = {k: v for k, v in t.items() if k != "parameters" or not t["members"]}
-    body = [f'<p class="meta">Namespace <code>{html.escape(t["namespace"])}</code></p>',
+    body = [f'<p class="meta">Namespace <code>{html.escape(t["namespace"])}</code>'
+            + "".join(f'; its signatures also use <code>{html.escape(namespace)}</code> ({html.escape(", ".join(others))})'
+                      for namespace, others in other_namespaces(t).items()) + "</p>",
             f"<pre><code>{html.escape(t['declaration'])}</code></pre>",
             f"<p>{linked_prose(t['summary'], names)}</p>" if t.get("summary") else "", details_html(own, names)]
     for kind, heading in SECTIONS:
