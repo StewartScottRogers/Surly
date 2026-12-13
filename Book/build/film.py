@@ -11,7 +11,7 @@ xvfb-run. Writes four files into the folder:
 
   surly-history.mp4         the whole film, 1280x720, for the site and the README's link
   surly-history.webp        a 20-second loop at 960 wide, for the README
-  surly-history-cover.mp4   a 20-second silent loop cut to the cover's film panel (1200x540)
+  surly-history-cover.mp4   a 20-second silent loop cut to the cover's film panel (1128x504)
   surly-history-cover.jpg   one still of the panel, for the still covers (cover.svg, cover.png, the PDF)
 """
 import pathlib
@@ -24,8 +24,8 @@ import gource_log
 
 BOOK = pathlib.Path(__file__).resolve().parent.parent
 
-# The cover's film panel, in the cover's own units (images/cover.svg: 1200 wide, panel 540 high).
-PANEL_WIDTH, PANEL_HEIGHT = 1200, 540
+# The cover's film panel, in the cover's own units (images/cover.svg: the panel inside its sand border).
+PANEL_WIDTH, PANEL_HEIGHT = 1128, 504
 LOOP_SECONDS = 20
 
 GOURCE = ["-1280x720", "--seconds-per-day", "0.5", "--auto-skip-seconds", "0.2", "--max-file-lag", "0.05",

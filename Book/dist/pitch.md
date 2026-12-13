@@ -1,6 +1,6 @@
 # Surly: The Surl and Curl Cookbook
 
-*Preview, 2026-12-12. Stewart Rogers. Oh Really Media.*
+*Preview, 2026-12-13. Stewart Rogers. Oh Really Media.*
 
 **Network documentation that proves its claims.** 1,174 executable recipes · 1,172 of them verified.
 

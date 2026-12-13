@@ -17,11 +17,13 @@ code, kbd { font: 0.92em var(--mono); }
 .hero { display:grid; grid-template-columns: 1fr 1fr; gap: 40px; align-items:center; padding: 56px 20px 32px; }
 .hero img { width:100%; height:auto; box-shadow: 0 20px 60px rgba(0,0,0,.25); }
 /* The cover's title panel is a window: the film of the source growing loops behind it (build/film.py).
-   The panel is the top 540 of the cover's 1600; the still cover stands in for print. */
+   The panel is 1128 by 504 of the cover's 1200 by 1600, 36 in from the top, left and right; the still cover stands in for print. */
 .hero .cover { position:relative; display:block; box-shadow: 0 20px 60px rgba(0,0,0,.25); background:#1C1A17; }
 .hero .cover img { position:relative; display:block; box-shadow:none; }
-.hero .cover-film { position:absolute; left:0; top:0; width:100%; height:33.75%; object-fit:cover; display:block; }
+.hero .cover-film { position:absolute; left:3%; top:2.25%; width:94%; height:31.5%; object-fit:cover; display:block; }
 .hero .cover .cover-still { display:none; }
+/* On a wide screen the cover stands on the left; on a phone the words come first. */
+@media (min-width: 761px) { .hero .cover { order:-1; } }
 h1 { font: 800 clamp(56px, 9vw, 112px)/0.95 var(--sans); letter-spacing:-0.04em; margin:0 0 12px; }
 .sub { font: 500 clamp(20px,2.6vw,28px)/1.2 var(--sans); margin:0 0 20px; }
 .preview { display:inline-block; border:2px solid var(--accent); color:var(--accent); font: 700 13px/1 var(--sans);

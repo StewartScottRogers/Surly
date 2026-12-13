@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1200 1600" width="1200" height="1600" role="img" aria-label="Cover of Surly: The Surl and Curl Cookbook, its title over a film of the source growing">
   <!-- Copyright (c) 2026 Stewart Rogers. All rights reserved. Original design; the animal is the book's own mark. -->
-  <!-- The film panel (0 to 540): build/site.py fills it. The still covers get film-still, a frame of the
+  <!-- The film panel (1128 by 504, with a sand border of 36 on its top, left and right): build/site.py fills it. The still covers get film-still, a frame of the
        Gource film, and film-qr, a code to the whole film; the website's cover drops the backing, the still
        and the code, and plays the film's panel loop behind this picture instead. -->
   <defs>
@@ -13,10 +13,10 @@
       <feGaussianBlur stdDeviation="7"/>
     </filter>
   </defs>
-  <rect y="540" width="1200" height="1060" fill="#F3E6D0"/>
-  <rect width="1200" height="540" fill="url(#film-veil)"/>
-  <rect x="0" y="533" width="1200" height="10" fill="#E8752A" filter="url(#film-glow)"/>
-  <rect x="0" y="534" width="1200" height="6" fill="#E8752A"/>
+  <path d="M0 0H1200V1600H0Z M36 36V540H1164V36Z" fill="#F3E6D0" fill-rule="evenodd"/>
+  <rect x="36" y="36" width="1128" height="504" fill="url(#film-veil)"/>
+  <rect x="36" y="533" width="1128" height="10" fill="#E8752A" filter="url(#film-glow)"/>
+  <rect x="36" y="534" width="1128" height="6" fill="#E8752A"/>
   <rect x="0" y="1572" width="1200" height="28" fill="#1C1A17"/>
   <g font-family="Helvetica Neue, Helvetica, Arial, sans-serif" fill="#F3E6D0">
     <text x="90" y="300" font-size="300" font-weight="800" letter-spacing="-12">Surly</text>
