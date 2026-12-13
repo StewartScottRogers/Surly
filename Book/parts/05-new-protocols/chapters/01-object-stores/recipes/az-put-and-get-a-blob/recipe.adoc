@@ -15,7 +15,7 @@ Make a certificate, give `surl` a folder, a storage account name, a Bearer token
 
 include::.generated/solution.adoc[]
 
-The other three servers in the checked claims, one with no named account, one without `--allow-uploads` and one with `--allow-anonymous`, are there to show the refusals. Stop each with kbd:[Ctrl+C].
+The other three servers in the checked claims, one with no named account, one without `--allow-uploads` and one with `--allow-anonymous`, are there to show the refusals. Stop each with `kill %1 %2 %3 %4`.
 
 ==== Discussion
 

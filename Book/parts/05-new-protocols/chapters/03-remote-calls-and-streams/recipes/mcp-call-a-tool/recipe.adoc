@@ -20,7 +20,7 @@ Serve the protocol with `surl`, write the call to a file, and send it to the `/m
 
 include::.generated/solution.adoc[]
 
-The checked claims below also run two more `surl` servers: one on port `8081` with no loosening, to show what it refuses, and one serving `mcps` on port `8082` with a throwaway certificate. You do not need them. Stop `surl` with kbd:[Ctrl+C].
+The checked claims below also run two more `surl` servers: one on port `8081` with no loosening, to show what it refuses, and one serving `mcps` on port `8082` with a throwaway certificate. You do not need them. Stop `surl` with `kill %1`.
 
 ==== Discussion
 

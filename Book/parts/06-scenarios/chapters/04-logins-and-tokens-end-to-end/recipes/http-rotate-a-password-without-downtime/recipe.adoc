@@ -29,7 +29,7 @@ Once that shows no new logins, delete the old account:
 curl -X DELETE -H "Authorization: Bearer control-token-0123456789abcdefghij" http://127.0.0.1:8082/v1/accounts/app-v1
 ----
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

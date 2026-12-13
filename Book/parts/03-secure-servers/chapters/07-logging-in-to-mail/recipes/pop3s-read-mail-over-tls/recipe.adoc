@@ -15,7 +15,7 @@ Make a certificate, give it to `surl` with `--cert` and `--key`, and serve the m
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

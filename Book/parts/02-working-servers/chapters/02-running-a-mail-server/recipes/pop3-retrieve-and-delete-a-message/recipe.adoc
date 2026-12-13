@@ -15,7 +15,7 @@ Against a `surl` that takes mail over SMTP and gives it out over POP3, send a me
 
 include::.generated/solution.adoc[]
 
-The first transfer only puts a message in the maildrop; in a test, the code under test does that. Stop `surl` with kbd:[Ctrl+C].
+The first transfer only puts a message in the maildrop; in a test, the code under test does that. Stop `surl` with `kill %1`.
 
 ==== Discussion
 

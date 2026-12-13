@@ -15,7 +15,7 @@ Make a certificate and its key with `openssl`, give both to `surl` with `--cert`
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

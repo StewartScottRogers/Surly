@@ -14,7 +14,7 @@ Recipes run from simple to hard. The first part serves one file over plain Hyper
 
 === Conventions Used in This Book
 
-`Constant width` marks commands, options, filenames and anything typed or printed. A line beginning `surl` or `curl` is a command to run; the block after it is what the command prints. Every recipe records the versions of the two programs it was verified against.
+`Constant width` marks commands, options, filenames and anything typed or printed. A line beginning `surl` or `curl` is a command to run; the block after it is what the command prints. A `surl` line ending in `&` runs in the background, where kbd:[Ctrl+C] does not reach it: `kill %1` stops the first one you started in that shell, `kill %2` the second, and `jobs` lists them. Every recipe records the versions of the two programs it was verified against.
 
 === Getting the Programs
 

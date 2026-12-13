@@ -15,7 +15,7 @@ Start `surl` with `--list-directories`, and connect to the folder with `curl`:
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

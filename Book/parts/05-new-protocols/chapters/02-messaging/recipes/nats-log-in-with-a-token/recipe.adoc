@@ -15,7 +15,7 @@ Give `curl` the token as the user name, with nothing after the colon, and publis
 
 include::.generated/solution.adoc[]
 
-The Solution uses the one `surl` that takes anonymous clients. The others, one that holds a token, one that also accepts it in clear, and one that serves `natss`, are there for the checked claims below, and so are the `openssl` line and the small `sh` script, which needs a POSIX shell (Git Bash on Windows). Stop each `surl` with kbd:[Ctrl+C].
+The Solution uses the one `surl` that takes anonymous clients. The others, one that holds a token, one that also accepts it in clear, and one that serves `natss`, are there for the checked claims below, and so are the `openssl` line and the small `sh` script, which needs a POSIX shell (Git Bash on Windows). Stop each `surl` with `kill %1 %2 %3 %4`.
 
 ==== Discussion
 

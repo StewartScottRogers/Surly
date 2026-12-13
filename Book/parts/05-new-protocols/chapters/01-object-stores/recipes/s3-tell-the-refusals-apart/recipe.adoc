@@ -15,7 +15,7 @@ Send three requests to one `surl` in one `curl` command, each with `--next` afte
 
 include::.generated/solution.adoc[]
 
-The second server in the checked claims, with `--allow-anonymous`, shows what anonymous reads do and do not allow. Stop each with kbd:[Ctrl+C].
+The second server in the checked claims, with `--allow-anonymous`, shows what anonymous reads do and do not allow. Stop each with `kill %1 %2`.
 
 ==== Discussion
 

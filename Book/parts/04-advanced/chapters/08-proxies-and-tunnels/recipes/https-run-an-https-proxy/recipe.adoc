@@ -15,7 +15,7 @@ Make two certificates, one for the proxy and one for the origin. Start the origi
 
 include::.generated/solution.adoc[]
 
-Stop both servers with kbd:[Ctrl+C].
+Stop both servers with `kill %1 %2`.
 
 ==== Discussion
 

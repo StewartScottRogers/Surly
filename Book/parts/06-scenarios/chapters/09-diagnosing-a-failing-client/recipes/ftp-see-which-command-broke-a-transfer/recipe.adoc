@@ -27,7 +27,7 @@ The script that reads it:
 
 include::failed-sessions.sh[]
 
-They need a POSIX shell (Git Bash on Windows). Stop `surl` with kbd:[Ctrl+C].
+They need a POSIX shell (Git Bash on Windows). Stop the three servers with `kill %1 %2 %3`.
 
 ==== Discussion
 

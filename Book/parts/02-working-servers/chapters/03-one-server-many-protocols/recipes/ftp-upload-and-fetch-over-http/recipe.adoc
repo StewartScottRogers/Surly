@@ -15,7 +15,7 @@ Give one `surl` an `ftp` and an `http` listen URL over one directory, upload wit
 
 include::.generated/solution.adoc[]
 
-The first `surl` is all the Solution needs; the other three, one without `--directory` and two each without one loosening option, are there for the checked claims below. Stop each with kbd:[Ctrl+C].
+The first `surl` is all the Solution needs; the other three, one without `--directory` and two each without one loosening option, are there for the checked claims below. Stop each with `kill %1 %2 %3 %4`.
 
 ==== Discussion
 

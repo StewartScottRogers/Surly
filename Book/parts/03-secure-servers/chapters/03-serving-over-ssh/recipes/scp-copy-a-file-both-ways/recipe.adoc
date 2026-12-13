@@ -15,7 +15,7 @@ Serve a directory with uploads on, then upload with `curl -T`:
 
 include::.generated/solution.adoc[]
 
-Download it again with `curl -o got.txt scp://...`, as the claims below show. Stop `surl` with kbd:[Ctrl+C].
+Download it again with `curl -o got.txt scp://...`, as the claims below show. Stop `surl` with `kill %1`.
 
 ==== Discussion
 

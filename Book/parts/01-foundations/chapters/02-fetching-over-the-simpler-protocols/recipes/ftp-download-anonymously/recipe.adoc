@@ -15,7 +15,7 @@ Serve a directory over File Transfer Protocol with anonymous logins accepted, an
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

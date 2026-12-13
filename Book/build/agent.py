@@ -21,7 +21,7 @@ import yaml
 
 from recipes import BOOK, BOOK_PORT, PORT_NAMES, load_spec, without_asciidoc_marks
 
-RECORD_VERSION = "1.0"
+RECORD_VERSION = "1.1"
 SCHEMA_PATH = "schema/recipe.schema.json"
 LOOPBACK = {"127.0.0.1", "localhost", "::1", "[::1]", "0.0.0.0", "[::]"}
 NAMESPACE_HOSTS = {"www.w3.org", "etherx.jabber.org", "jabber.org", "schemas.xmlsoap.org", "purl.org",
@@ -225,7 +225,7 @@ def schema(site):
             "recordVersion": {"const": RECORD_VERSION},
             "key": s("The recipe's stable identifier: lower-case words joined by hyphens, starting with the protocol.", type="string", pattern="^[a-z0-9][a-z0-9-]*$"),
             "title": {"type": "string"}, "problem": s("The task the recipe solves, one or two sentences.", type="string"),
-            "status": s("verified: every claim passed against the pinned releases; draft: no verify result for the recipe as it stands; broken: a claim failed, do not rely on it.", enum=["verified", "draft", "broken"]),
+            "status": s("verified: every claim passed against the pinned releases on Linux, macOS and Windows; partial: every claim passed, but one needed a second try or a platform has not run it (verified.partial says which); draft: no verify result for the recipe as it stands; broken: a claim failed, do not rely on it.", enum=["verified", "partial", "draft", "broken"]),
             "protocols": strs, "tier": {"type": "string"},
             "surface": s("console: shell commands; csharp: C# programs on Surly.Surl.Api and Surly.Curl.Api; mcp: C# programs that drive surl-mcp and curl-mcp as an agent would.", enum=["console", "csharp", "mcp"]),
             "options": s("The surl and curl options the recipe teaches.", type="object"),

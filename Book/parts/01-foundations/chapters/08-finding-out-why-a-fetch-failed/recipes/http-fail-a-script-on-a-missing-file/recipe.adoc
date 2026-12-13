@@ -15,7 +15,7 @@ Give `curl` `-f` and print the status with `-w`; a missing file makes it exit `2
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

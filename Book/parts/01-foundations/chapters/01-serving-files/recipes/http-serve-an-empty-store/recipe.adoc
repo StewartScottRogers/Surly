@@ -15,7 +15,7 @@ Start `surl` with a listen address and no directory, and ask it for anything:
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

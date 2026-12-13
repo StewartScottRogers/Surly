@@ -15,7 +15,7 @@ Add `--serve-dot-files` to the `surl` command line:
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

@@ -15,7 +15,7 @@ Give `surl` a certificate, an account and the mail listen URLs; tell `curl` with
 
 include::.generated/solution.adoc[]
 
-The checked claims below also run a second `surl` on ports `8086` to `8088`, `surl --allow-plaintext-auth --user alice:s3cret smtp://127.0.0.1:8086/ imap://127.0.0.1:8087/ pop3://127.0.0.1:8088/`, with no certificate and passwords in clear allowed, to show what that costs. You do not need it. Stop `surl` with kbd:[Ctrl+C].
+The checked claims below also run a second `surl` on ports `8086` to `8088`, `surl --allow-plaintext-auth --user alice:s3cret smtp://127.0.0.1:8086/ imap://127.0.0.1:8087/ pop3://127.0.0.1:8088/`, with no certificate and passwords in clear allowed, to show what that costs. You do not need it. Stop `surl` with `kill %1`.
 
 ==== Discussion
 

@@ -22,7 +22,7 @@ Then count the refused logins the server saw:
 grep -c "Login refused: Digest app" surl.log
 ----
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

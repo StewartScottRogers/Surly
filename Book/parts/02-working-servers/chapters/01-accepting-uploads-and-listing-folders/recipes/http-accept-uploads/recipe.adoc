@@ -15,7 +15,7 @@ Give `surl` a directory, an account and permission to accept uploads, and upload
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

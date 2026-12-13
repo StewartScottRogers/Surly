@@ -15,7 +15,7 @@ Serve a directory with anonymous logins accepted, and fetch a file with `--disab
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

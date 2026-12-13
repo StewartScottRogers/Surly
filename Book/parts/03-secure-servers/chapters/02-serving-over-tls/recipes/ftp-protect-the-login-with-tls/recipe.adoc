@@ -15,7 +15,7 @@ Give `surl` a certificate, an account, and both an `ftp` and an `ftps` listen UR
 
 include::.generated/solution.adoc[]
 
-The checked claims below also run a second `surl` on port `8082`, `surl --directory plain --allow-plaintext-auth --user alice:s3cret ftp://127.0.0.1:8082/`, with no certificate and passwords in clear allowed, to show what that costs. You do not need it. Stop `surl` with kbd:[Ctrl+C].
+The checked claims below also run a second `surl` on port `8082`, `surl --directory plain --allow-plaintext-auth --user alice:s3cret ftp://127.0.0.1:8082/`, with no certificate and passwords in clear allowed, to show what that costs. You do not need it. Stop `surl` with `kill %1`.
 
 ==== Discussion
 

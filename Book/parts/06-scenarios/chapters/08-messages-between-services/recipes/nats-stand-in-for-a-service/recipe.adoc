@@ -22,7 +22,7 @@ The script:
 include::standin.sh[]
 ----
 
-The second `surl` command in the checked claims, which holds each publish for a second, is there for one claim. Stop each with kbd:[Ctrl+C].
+The second `surl` command in the checked claims, which holds each publish for a second, is there for one claim. Stop each with `kill %1 %2`.
 
 ==== Discussion
 

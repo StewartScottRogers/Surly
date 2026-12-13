@@ -23,7 +23,7 @@ The check:
 
 include::check.sh[]
 
-They need a POSIX shell (Git Bash on Windows). Stop `surl` with kbd:[Ctrl+C].
+They need a POSIX shell (Git Bash on Windows). Stop `surl` with `kill %1`.
 
 ==== Discussion
 

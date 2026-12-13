@@ -15,7 +15,7 @@ Serve a directory that accepts anonymous logins and uploads, and add `--ftp-crea
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

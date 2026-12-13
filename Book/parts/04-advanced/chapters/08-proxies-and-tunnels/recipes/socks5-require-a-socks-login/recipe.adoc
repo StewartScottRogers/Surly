@@ -15,7 +15,7 @@ Start an origin and a SOCKS5 server with one account, `-U app:socks-pw`, that ac
 
 include::.generated/solution.adoc[]
 
-Stop the servers with kbd:[Ctrl+C].
+Stop the servers with `kill %1 %2`.
 
 ==== Discussion
 

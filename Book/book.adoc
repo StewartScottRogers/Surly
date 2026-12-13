@@ -13,7 +13,12 @@ include::generated/identity.adoc[]
 :imagesdir: .
 :experimental:
 
+include::front-matter/colophon.adoc[]
+
+// Shown once the author has written it: build.py sets has-foreword.
+ifdef::has-foreword[]
 include::front-matter/foreword.adoc[]
+endif::[]
 
 include::front-matter/preface.adoc[]
 

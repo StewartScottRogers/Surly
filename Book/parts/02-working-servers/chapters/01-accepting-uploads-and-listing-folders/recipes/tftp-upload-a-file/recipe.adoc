@@ -15,7 +15,7 @@ Start `surl` with `--allow-uploads`, and send the file with `curl -T`:
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

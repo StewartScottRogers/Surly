@@ -15,7 +15,7 @@ Start `surl` as an MQTT 5 broker with four accounts and one grant line, and have
 
 include::.generated/solution.adoc[]
 
-The second `surl` command, the same broker without `--allow-plaintext-auth`, is there for the last claim below. Stop each with kbd:[Ctrl+C].
+The second `surl` command, the same broker without `--allow-plaintext-auth`, is there for the last claim below. Stop each with `kill %1 %2`.
 
 ==== Discussion
 

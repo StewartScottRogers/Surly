@@ -19,7 +19,7 @@ The record check in the Discussion runs a short script over the server's trace, 
 
 include::requests.sh[]
 
-Stop `surl` with kbd:[Ctrl+C]. The script needs a POSIX shell (Git Bash on Windows).
+Stop `surl` with `kill %1`. The script needs a POSIX shell (Git Bash on Windows).
 
 ==== Discussion
 

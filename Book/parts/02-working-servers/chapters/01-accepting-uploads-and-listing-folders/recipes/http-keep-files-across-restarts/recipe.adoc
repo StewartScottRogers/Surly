@@ -15,7 +15,7 @@ Give `surl` a data directory with `--directory`; an upload is then written into 
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C]. The file stays in `site`.
+Stop `surl` with `kill %1`. The file stays in `site`.
 
 ==== Discussion
 

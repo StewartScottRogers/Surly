@@ -15,7 +15,7 @@ Start one `surl` that is the origin, on `localhost` port 8080, and a SOCKS4 serv
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

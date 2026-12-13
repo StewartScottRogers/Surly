@@ -27,7 +27,7 @@ The script that reads the log:
 
 include::who-stored.sh[]
 
-All three need a POSIX (Portable Operating System Interface) shell (Git Bash on Windows). Stop `surl` with kbd:[Ctrl+C].
+All three need a POSIX (Portable Operating System Interface) shell (Git Bash on Windows). Stop `surl` with `kill %1`.
 
 ==== Discussion
 

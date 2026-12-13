@@ -15,7 +15,7 @@ Start `surl` with an MQTT 5 listen URL for the devices and an `mqtt5+ws` one for
 
 include::.generated/solution.adoc[]
 
-The other two `surl` commands, one with an account and one that also accepts a password in clear, are there for the checked claims below. Stop each with kbd:[Ctrl+C].
+The other two `surl` commands, one with an account and one that also accepts a password in clear, are there for the checked claims below. Stop each with `kill %1 %2 %3`.
 
 ==== Discussion
 

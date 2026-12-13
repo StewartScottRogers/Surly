@@ -15,7 +15,7 @@ Start `surl` on a `kafka` listen URL that accepts anonymous clients, produce wit
 
 include::.generated/solution.adoc[]
 
-The first `surl` is all the Solution needs, and the `openssl` line only serves the last one. The others, one with a Message Queuing Telemetry Transport (MQTT) 5 listener beside the Kafka one, one with an account, one that also accepts a password in clear, and one over Transport Layer Security (TLS), are there for the checked claims below. Stop each with kbd:[Ctrl+C].
+The first `surl` is all the Solution needs, and the `openssl` line only serves the last one. The others, one with a Message Queuing Telemetry Transport (MQTT) 5 listener beside the Kafka one, one with an account, one that also accepts a password in clear, and one over Transport Layer Security (TLS), are there for the checked claims below. Stop each with `kill %1 %2 %3 %4 %5 %6`.
 
 ==== Discussion
 

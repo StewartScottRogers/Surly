@@ -15,7 +15,7 @@ Give `curl` the whole local file and `-C -`, and let it ask the server how much 
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

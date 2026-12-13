@@ -15,7 +15,7 @@ Start `surl` on an `mqtt` listen URL that accepts anonymous clients and keeps th
 
 include::.generated/solution.adoc[]
 
-The first `surl` is all the Solution needs; the other three, one with an account, one that also accepts a password in clear, and one with no `--topic`, are there for the checked claims below. Stop each with kbd:[Ctrl+C].
+The first `surl` is all the Solution needs; the other three, one with an account, one that also accepts a password in clear, and one with no `--topic`, are there for the checked claims below. Stop each with `kill %1 %2 %3 %4`.
 
 ==== Discussion
 

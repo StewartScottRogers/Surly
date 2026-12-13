@@ -15,7 +15,7 @@ Let `surl` make a throwaway host key at start, give it one account, and tell `cu
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

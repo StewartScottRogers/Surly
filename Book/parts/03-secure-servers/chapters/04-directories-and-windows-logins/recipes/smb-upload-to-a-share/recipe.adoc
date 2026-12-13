@@ -15,7 +15,7 @@ Serve a directory with `--allow-uploads`, an account and the NTLMv1 login, and u
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C]. The checked claims below also run two more `surl`, on ports `8082` and `8083`, to show what each refuses.
+Stop `surl` with `kill %1`. The checked claims below also run two more `surl`, on ports `8082` and `8083`, to show what each refuses.
 
 ==== Discussion
 

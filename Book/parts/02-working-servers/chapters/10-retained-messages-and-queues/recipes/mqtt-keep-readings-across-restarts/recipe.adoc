@@ -15,7 +15,7 @@ Start `surl` with `--directory` and a folder that exists, and with the filter th
 
 include::.generated/solution.adoc[]
 
-In a real test the server is yours to stop and start; the point is that the same command, on the same folder, serves the same readings. Stop `surl` with kbd:[Ctrl+C].
+In a real test the server is yours to stop and start; the point is that the same command, on the same folder, serves the same readings. Stop `surl` with `kill %1`.
 
 ==== Discussion
 

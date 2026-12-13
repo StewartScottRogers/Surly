@@ -15,7 +15,7 @@ Give `surl` one listen URL for each address and port; every one of them answers:
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C], which stops every listener.
+Stop `surl` with `kill %1`, which stops every listener.
 
 ==== Discussion
 

@@ -15,7 +15,7 @@ Give `surl` a certificate and an account on an `xmpp` listen URL, and ask the se
 
 include::.generated/solution.adoc[]
 
-The second `surl` in the checked claims has a domain of its own. Stop each with kbd:[Ctrl+C].
+The second `surl` in the checked claims has a domain of its own. Stop each with `kill %1 %2`.
 
 ==== Discussion
 

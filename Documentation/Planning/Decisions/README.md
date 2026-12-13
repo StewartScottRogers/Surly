@@ -34,6 +34,7 @@ Architecture decision records for the Surly monorepo. One file per decision, num
 - [ADR-0027](ADR-0027-two-audiences-compact-markdown-for-agents.md) - Two audiences: `recipes/<key>.md` is compact data for agents, generated from `recipe.yml` (facts, cases, programs; no prose but the Problem); the web page is prose for people, which now says when not to use a recipe, in short paragraphs (`REVIEW.md` items 13 and 14). Amends ADR-0014 item 3.
 - [ADR-0028](ADR-0028-list-every-recipe-not-yet-verified.md) - `build/verified.py` and the website's Verification page list every recipe not fully verified (all cases passing on Linux, macOS and Windows in the newest CI run with the current pins, unchanged since), with its reasons; `verify_results.py` writes the per-platform results, flaky included, to `generated/verification.json`. Extends ADR-0016.
 - [ADR-0029](ADR-0029-an-api-reference-generated-from-the-packages.md) - The website's API reference: every public type of the three C# libraries, generated from the pinned packages into `references/api.json` by `build/api_extract.py` after each re-pin; lint checks the versions.
+- [ADR-0030](ADR-0030-one-verified-count-and-observed-output.md) - `verified` means every claim passed the first time on all three platforms, and a retry or a missing platform is `partial`, so every count agrees; `verify.py` keeps what a pattern case printed and the book shows it; protocols and curl features are counted apart. Amends ADR-0016 and ADR-0028.
 
 ## Open
 

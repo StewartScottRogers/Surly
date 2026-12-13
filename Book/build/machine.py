@@ -280,6 +280,8 @@ def recipe_markdown(r, body, ctx):
     effect_words += ["needs dotnet"] if effects["needsDotnet"] else []
     options = "; ".join(f"{tool} {' '.join(opts)}" for tool in ("surl", "curl")
                         if (opts := spec.get(f"{tool}-options") or []))
+    if v.get("partial"):
+        status_line += "; " + "; ".join(v["partial"])
     facts = [f"key: {r['key']}",
              status_line,
              f"surface: {r['surface']}",
@@ -349,6 +351,7 @@ def recipe_markdown(r, body, ctx):
 # How a verify result reads in a recipe's Markdown.
 RESULT_WORD = {"pass": "passed", "fail": "FAILED", "skipped": "skipped"}
 STATUS_SHORT = {"verified": "every case passed", "draft": "no verify result for this build",
+                "partial": "every case passed, but not yet cleanly on every platform",
                 "broken": "a case failed; do not rely on it"}
 LITERAL_MAX = 160
 
@@ -397,12 +400,12 @@ def status_sentence(index):
     """The book's status in one sentence, counted from the verify results this build has (ADR-0016)."""
     total = len(index)
     count = lambda s: sum(1 for r in index if r.get("status", "draft") == s)
-    verified, broken = count("verified"), count("broken")
-    draft = total - verified - broken
-    if not verified and not broken:
+    verified, partial, broken = count("verified"), count("partial"), count("broken")
+    draft = total - verified - partial - broken
+    if not verified and not partial and not broken:
         return f"This build has no verify results, so all {total} recipes show as drafts."
-    runs = [r["verified"] for r in index if r.get("status") == "verified" and r.get("verified")]
-    latest = max(runs, key=lambda v: v.get("date", ""))
+    runs = [r["verified"] for r in index if r.get("status") in ("verified", "partial", "broken") and r.get("verified")]
+    latest = max(runs, key=lambda v: (len(v.get("platforms", [])), v.get("date", "")))
     recorded = latest.get("versions", {})
     port = pinned_packages().get("Surly.Curl")
     labels = [version_label("surl", recorded["surl"])] if "surl" in recorded else []
@@ -411,6 +414,9 @@ def status_sentence(index):
     versions = " and ".join(labels)
     said = (f"{verified} of {total} recipes are verified: every claim passed against the pinned releases"
             + (f", {versions}," if versions else "") + f" on {', '.join(latest.get('platforms', []))}, {latest.get('date')}.")
+    if partial:
+        said += (f" {plural(partial, 'recipe')} passed every claim but {'is' if partial == 1 else 'are'} not counted: "
+                 f"a claim needed a second try, or a platform has not run {'it' if partial == 1 else 'them'}.")
     if broken:
         said += f" {plural(broken, 'recipe')} failed: do not rely on {'it' if broken == 1 else 'them'}."
     if draft:
@@ -553,13 +559,13 @@ def write_machine_files(out, values, index, titles, bodies, protocols, part_numb
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("\n\n".join(l for l in lines if l) + "\n", encoding="utf-8")
 
-    # One list per protocol.
-    by_protocol = []
+    # One list per protocol and per curl feature.
+    by_protocol, by_feature = [], []
     for p in protocols:
         in_protocol = [r for r in index if set(r.get("protocols") or []) & set(p["schemes"])]
         if not in_protocol:
             continue
-        slug = p["schemes"][0].replace("+", "-")
+        slug = p.get("slug") or p["schemes"][0].replace("+", "-")
         schemes = ", ".join(f"`{s}`" for s in p["schemes"])
         # A curl feature with no URL scheme (ADR-0023) lists its options instead.
         where = (f"Curl feature, no URL scheme: {schemes}; options: {', '.join(f'`{o}`' for o in p['options']) or 'none'}"
@@ -584,10 +590,15 @@ def write_machine_files(out, values, index, titles, bodies, protocols, part_numb
             lines.append("\n".join(rows))
         (out / "protocols").mkdir(exist_ok=True)
         (out / "protocols" / f"{slug}.md").write_text("\n\n".join(lines) + "\n", encoding="utf-8")
-        by_protocol.append(f"- [{p['name']}]({site}protocols/{slug}.md): {schemes}; {plural(len(in_protocol), 'recipe')}")
+        if p.get("slug"):
+            # The list's address before it had a slug: kept, pointing at the new one.
+            (out / "protocols" / f"{p['schemes'][0]}.md").write_text(
+                f"# {p['name']}\n\nThis list is at {site}protocols/{slug}.md\n", encoding="utf-8")
+        (by_feature if "options" in p else by_protocol).append(
+            f"- [{p['name']}]({site}protocols/{slug}.md): {schemes}; {plural(len(in_protocol), 'recipe')}")
 
     # The map.
-    total, verified = len(index), sum(1 for r in index if r.get("status") == "verified")
+    total = len(index)
     build = build_identity()
     status = status_sentence(index)
     llms = [f"# {values['title']}: {values['subtitle']}",
@@ -654,6 +665,8 @@ def write_machine_files(out, values, index, titles, bodies, protocols, part_numb
             lines.append(f"- [{c_title}]({site}chapters/{part}/{chapter}.md) ({plural(len(in_chapter), 'recipe')}){note}")
         llms.append("\n".join(lines))
     llms += ["## By protocol", "\n".join(by_protocol),
+             "## By curl feature", "Features of curl with no URL scheme of their own; some ride on a protocol above.",
+             "\n".join(by_feature),
              "## Optional",
              "\n".join([f"- [Contents]({site}contents.html): every recipe on one HTML page, {size(out / 'contents.html')}",
                         f"- [The whole book]({site}book.html): the book on one HTML page, {size(out / 'book.html')}",

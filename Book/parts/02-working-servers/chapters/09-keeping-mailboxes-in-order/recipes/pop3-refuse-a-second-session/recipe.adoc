@@ -19,7 +19,7 @@ The script:
 
 include::two-clients.sh[]
 
-Stop `surl` with kbd:[Ctrl+C]. The script needs a Portable Operating System Interface (POSIX) shell (Git Bash on Windows).
+Stop `surl` with `kill %1`. The script needs a Portable Operating System Interface (POSIX) shell (Git Bash on Windows).
 
 ==== Discussion
 

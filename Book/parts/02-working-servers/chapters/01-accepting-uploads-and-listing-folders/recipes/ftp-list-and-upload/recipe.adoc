@@ -15,7 +15,7 @@ Serve a directory with anonymous logins, listings and uploads turned on, list it
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

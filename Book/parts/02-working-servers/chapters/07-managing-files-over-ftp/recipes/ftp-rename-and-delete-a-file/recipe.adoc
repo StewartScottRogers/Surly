@@ -15,7 +15,7 @@ Serve a directory that accepts anonymous logins and uploads, and send the comman
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

@@ -15,7 +15,7 @@ Retrieve the messages into files with one transfer, and delete them with a secon
 
 include::.generated/solution.adoc[]
 
-The shop mailed Ann three orders before the cases ran, so there are three messages to drain. Stop `surl` with kbd:[Ctrl+C].
+The shop mailed Ann three orders before the cases ran, so there are three messages to drain. Stop `surl` with `kill %1`.
 
 ==== Discussion
 

@@ -15,7 +15,7 @@ Serve a directory over WebSocket and connect to a file's path with `curl`, which
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

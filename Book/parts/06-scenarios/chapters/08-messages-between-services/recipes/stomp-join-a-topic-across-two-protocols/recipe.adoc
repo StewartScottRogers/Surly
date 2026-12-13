@@ -22,7 +22,7 @@ The test:
 include::join.sh[]
 ----
 
-Stop the server with kbd:[Ctrl+C].
+Stop the server with `kill %1`.
 
 ==== Discussion
 

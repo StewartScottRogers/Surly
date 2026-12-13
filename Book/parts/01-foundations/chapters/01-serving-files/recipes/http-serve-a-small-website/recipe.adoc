@@ -15,7 +15,7 @@ Point `surl` at the site{apos}s folder, then fetch one file of each kind with `c
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

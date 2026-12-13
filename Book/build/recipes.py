@@ -247,6 +247,12 @@ def version_label(tool, version):
     return f"{tool} {version}"
 
 
+def protocols_and_features(entries):
+    """references/protocols.yml's entries, split: wire protocols with a URL scheme, and curl features
+    with none (ADR-0023), which the book counts and names apart (ADR-0030)."""
+    return [p for p in entries if "options" not in p], [p for p in entries if "options" in p]
+
+
 def versions_text(v):
     """'surl 1.0, Curl (the .NET port of curl 8.23.0), dotnet 11.0.100, Surl.Api 0.1.0' from a verified.yml record."""
     return ", ".join(version_label(k, ver) for k, ver in (v.get("versions") or {}).items())

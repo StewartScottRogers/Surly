@@ -25,7 +25,7 @@ import json, re, shlex, shutil, subprocess, sys
 from pathlib import Path
 import yaml
 from recipes import (BOOK, without_asciidoc_marks, PS_DIR, recipes, book_values, server_commands, solution_servers, setup_commands, seed_commands, solution_case, case_command,
-                     programs, versions_text, mcp_hosts)
+                     programs, versions_text, mcp_hosts, protocols_and_features)
 
 GEN, OUT = BOOK / "generated", BOOK / "out"
 
@@ -55,14 +55,24 @@ def mcp_config(spec):
     return json.dumps({"mcpServers": servers}, indent=2) + "\n"
 
 
-def expected_lines(case):
+def expected_lines(case, observed=None):
+    """What a case prints: its exact output, or for a pattern what the last verify run saw (observed,
+    from verified.yml, ADR-0030), or the pattern itself when no run has been recorded."""
     exp = case["expect"]
+    if "stdout-matches" in exp and observed is not None:
+        return printable(observed).rstrip("\n").split("\n")
     out = []
     if "stdout" in exp:
         out += exp["stdout"].rstrip("\n").split("\n")
     elif "stdout-matches" in exp:
         out.append(f"(output matching /{exp['stdout-matches']}/)")
     return out
+
+
+def printable(text):
+    """Output fit for a page: a tab as it is, any other control character as its \\x code."""
+    return "".join(ch if ch in "\n\t" or ord(ch) >= 32 and ord(ch) != 127 else f"\\x{ord(ch):02x}"
+                   for ch in text.replace("\r\n", "\n"))
 
 
 URL = re.compile(r"[a-z][a-z0-9+.-]*://\S+")
@@ -103,12 +113,23 @@ def source_block(recipe, program):
 
 def mono(text):
     """Literal monospace for a table cell: no replacements (=> stays =>), no attribute
-    references, and an escaped | does not end the cell. `+...+` cannot hold a +, so text
-    with one goes through pass:c[...], where only ] needs escaping."""
+    references, and an escaped | does not end the cell. `+...+` cannot hold a +, nor begin or end
+    with a space, so such text goes through pass:c[...], where only ] needs escaping."""
     text = text.replace("|", r"\|")
-    if "+" not in text:
+    if "+" not in text and text == text.strip():
         return "`+" + text + "+`"
     return "`pass:c[" + text.replace("]", r"\]") + "]`"
+
+
+CELL_LINES = 12      # lines of one observed output the claims table shows
+
+
+def observed_cell(text):
+    """Observed output in a table cell, one line of monospace per line printed."""
+    lines = printable(text).strip("\n").split("\n")
+    cut = len(lines) > CELL_LINES
+    shown = [mono(line) if line.strip() else "{empty}" for line in lines[:CELL_LINES]]
+    return " +\n".join(shown + (["(and more)"] if cut else []))
 
 
 def speaker(case):
@@ -224,6 +245,7 @@ def write_recipe_files(recipe, spec):
                                          + "\n".join(attrs) + "\n", encoding="utf-8")
 
     # solution.adoc: the commands as the book shows them, then what they print.
+    observed = v.get("observed") or {}
     sol_cmd = case_command(sol, values)
     setup = setup_commands(spec, values)
     seed = seed_commands(spec, values)
@@ -236,11 +258,14 @@ def write_recipe_files(recipe, spec):
     # surl prints one Listening line per listen URL on its command line, in order.
     # A listen URL is a whole argument; a URL inside an option's value (--fault "...;listener=...") is not.
     listening = [line for cmd in servers for line in listen_lines(shlex.split(cmd))]
-    printed = listening + expected_lines(sol)
+    printed = listening + expected_lines(sol, observed.get(sol["id"]))
     status_note = ""
     if v.get("status") == "verified":
         status_note = (f"\n[.verified]\n_Verified against {versions_text(v)} on "
                        f"{', '.join(v['platforms'])}, {v['date']}._\n")
+    elif v.get("status") == "partial":
+        status_note = (f"\nNOTE: Every claim passed against {versions_text(v)}, {v['date']}, but this recipe is not "
+                       f"counted as verified: it {' and '.join(v['partial'])}.\n")
     elif v.get("status") == "broken":
         status_note = (f"\nWARNING: This recipe failed verification against {versions_text(v)} on "
                        f"{', '.join(v['platforms'])}, {v['date']}; do not rely on it until it is fixed.\n")
@@ -267,7 +292,11 @@ def write_recipe_files(recipe, spec):
             continue
         mark = {"pass": "✔", "fail": "✘", "skipped": "–"}.get((v.get("cases") or {}).get(c["id"]), "·")
         result = f"exit {c['expect'].get('exit', 0)}"
-        if any(expected_lines(c)):
+        if c["id"] in observed:
+            result += ", printed:" + (" +\n" + observed_cell(observed[c["id"]]) if observed[c["id"]].strip() else " nothing")
+        elif "stdout-matches" in c["expect"]:
+            result += ", prints text matching the pattern " + mono(c["expect"]["stdout-matches"])
+        elif any(expected_lines(c)):
             result += ", prints " + mono(" ".join(expected_lines(c)))
         elif c["expect"].get("stdout") == "":
             result += ", prints nothing"
@@ -281,6 +310,10 @@ def write_recipe_files(recipe, spec):
     claims = ("// Generated by build.py from recipe.yml. Do not edit.\n"
               ".Checked claims\n[cols=\"1,6,6,3\",options=\"header\"]\n|===\n| | Claim | Command | Result\n"
               + "\n".join(rows) + "\n|===\n") if rows else "// No checked claims beyond the solution.\n"
+    if any(c["id"] in observed for c in spec["cases"] if c is not sol):
+        claims += ("\n\"Printed\" is the output seen in the last verify run, with its ports and folder written as this "
+                   "book writes them. Dates, identifiers and timings differ from run to run; the test checks the part "
+                   "that does not, with the pattern in the recipe{apos}s `recipe.yml`.\n")
     # The servers the claims use that the Solution has not shown (a default server beside a
     # loosened one, for instance), so a reader can run every claim as printed.
     others = [s for s in server_commands(spec, values) if s not in servers]
@@ -362,6 +395,7 @@ def protocols_appendix(by_proto):
     """The Protocols: every protocol the recipes use, numbered, with its URL schemes, the standard
     that defines it, a summary, its sources and how many recipes use it (references/protocols.yml)."""
     data = protocol_rows(by_proto)
+    wire, features = protocols_and_features(data)
     cell = lambda t: str(t).replace("|", "\\|")
     rows = [f"| {p['number']} | <<{p['id']},{cell(p['name'])}>> +\n{', '.join(f'`{s}`' for s in p['schemes'])} | "
             f"{cell(p['standard'])} | {cell(p['summary'])} | {', '.join(f'<<{c}>>' for c in p['cites'])} | {len(p['recipes'])}"
@@ -378,9 +412,10 @@ def protocols_appendix(by_proto):
             f".The {len(p['recipes'])} recipe{'s' if len(p['recipes']) != 1 else ''} that use it\n"
             + "".join(f"* <<{k}>>\n" for k in p["recipes"]))
     return ("[appendix]\n== The Protocols\n\n"
-            f"The {len(data)} protocols the recipes use, with the URL schemes `surl` and `curl` give each, the standard that "
-            "defines it, and its sources in the bibliography. A curl feature with no URL scheme of its own, such as "
-            "`graphql`, is listed by its name and options (ADR-0023). Each has a section of its own below, with the "
+            f"The {len(wire)} protocols the recipes use, with the URL schemes `surl` and `curl` give each, the standard that "
+            f"defines it, and its sources in the bibliography; then, numbered on from them, {len(features)} curl features "
+            "that have no URL scheme of their own, such as `graphql` or download checksums, each listed by its name and "
+            "options. Each entry has a section of its own below, with the "
             "recipes that use it.\n\n"
             "[cols=\"1,4,4,6,3,1\",options=\"header\"]\n|===\n| No. | Protocol | Standard | Summary | Sources | Recipes\n"
             + "\n".join(rows) + "\n|===\n"
@@ -482,6 +517,13 @@ def version_attributes():
     return "".join(line + "\n" for line in lines)
 
 
+def foreword_attribute():
+    """:has-foreword: once the author has written one, so that book.adoc shows no empty heading."""
+    text = (BOOK / "front-matter" / "foreword.adoc").read_text(encoding="utf-8")
+    written = [l for l in text.splitlines() if l.strip() and not l.startswith(("//", "[", "="))]
+    return ":has-foreword:\n" if written else ""
+
+
 def main():
     import argparse
     ap = argparse.ArgumentParser(description="Build the book.")
@@ -497,7 +539,7 @@ def main():
         f"= {ident['title']}: {ident['subtitle']}\n{ident['author']}\n"
         f":publisher: {ident['publisher']}\n:edition: {ident['edition']}\n"
         f":copyright: {ident['copyright']}\n:revnumber: {ident['edition']}\n:revdate: {ident['year']}\n"
-        + version_attributes(), encoding="utf-8")
+        + version_attributes() + foreword_attribute(), encoding="utf-8")
 
     spine, index, by_proto = [], [], {}
     seen_part = seen_chapter = None
@@ -521,7 +563,7 @@ def main():
             "programs": [f"{recipe.relative_to(BOOK).as_posix()}/{p}" for p in programs(spec)],
             "exit-codes": spec.get("exit-codes", []), "references": spec.get("references", []),
             "claims": [without_asciidoc_marks(c["claim"]) for c in spec["cases"]],
-            "status": v.get("status", "draft"), "verified": {k: v[k] for k in ("versions", "date", "platforms", "evidence") if k in v},
+            "status": v.get("status", "draft"), "verified": {k: v[k] for k in ("versions", "date", "platforms", "partial", "evidence") if k in v},
             "part": part.name, "chapter": chapter.name,
             "source": rel, "spec": f"{recipe.relative_to(BOOK).as_posix()}/recipe.yml",
             "run": f"{recipe.relative_to(BOOK).as_posix()}/{'mcp.json' if 'mcp' in solution_case(spec) else 'run.sh'}",

@@ -15,7 +15,7 @@ Start `surl` on a `nats` listen URL that holds each publish for a second, and gi
 
 include::.generated/solution.adoc[]
 
-The other three `surl` commands in the checked claims, one that also serves MQTT (once MQ Telemetry Transport), one with an account, and one that also accepts a password in clear, are there for the claims. Stop each with kbd:[Ctrl+C].
+The other three `surl` commands in the checked claims, one that also serves MQTT (once MQ Telemetry Transport), one with an account, and one that also accepts a password in clear, are there for the claims. Stop each with `kill %1 %2 %3 %4`.
 
 ==== Discussion
 

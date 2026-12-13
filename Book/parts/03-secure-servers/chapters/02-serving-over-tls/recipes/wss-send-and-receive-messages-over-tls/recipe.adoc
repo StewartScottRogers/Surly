@@ -15,7 +15,7 @@ Start `surl` with `--ws-echo`, your certificate and key, and a `wss` listen URL.
 
 include::.generated/solution.adoc[]
 
-The checked claims below also run a second `surl` on port `8081`, without `--ws-echo`, to show the other thing a WebSocket listener does. You do not need it. Stop `surl` with kbd:[Ctrl+C].
+The checked claims below also run a second `surl` on port `8081`, without `--ws-echo`, to show the other thing a WebSocket listener does. You do not need it. Stop `surl` with `kill %1`.
 
 ==== Discussion
 

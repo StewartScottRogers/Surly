@@ -15,7 +15,7 @@ Serve a directory of word files over DICT, and ask `curl` for a match with an `m
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C]. The definition of one of the words is fetched with `d:` and its name; the checked claims below do that.
+Stop `surl` with `kill %1`. The definition of one of the words is fetched with `d:` and its name; the checked claims below do that.
 
 ==== Discussion
 

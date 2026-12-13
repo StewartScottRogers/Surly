@@ -15,7 +15,7 @@ Write the entries to `site/.surl/ldap/directory.ldif`, start `surl` on an `ldap`
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C]. The checked claims below also run a second `surl`, `surl -u alice:s3cret ldap://127.0.0.1:8081/`, with nothing loosened, to show what the default refuses.
+Stop `surl` with `kill %1`. The checked claims below also run a second `surl`, `surl -u alice:s3cret ldap://127.0.0.1:8081/`, with nothing loosened, to show what the default refuses.
 
 ==== Discussion
 

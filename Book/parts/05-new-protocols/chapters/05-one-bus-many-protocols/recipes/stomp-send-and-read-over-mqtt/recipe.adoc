@@ -15,7 +15,7 @@ Start `surl` with a STOMP listener and an MQTT listener, and a `--topic` filter 
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

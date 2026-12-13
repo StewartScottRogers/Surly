@@ -15,7 +15,7 @@ Put the zone in a master file under `.surl/dns`, start `surl` as a Domain Name S
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

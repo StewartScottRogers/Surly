@@ -33,7 +33,7 @@ Then run build.py so the book shows the new status.
 import datetime, os, platform, re, shlex, shutil, socket, subprocess, sys, tempfile, time
 from pathlib import Path
 import yaml
-from recipes import (PORT_NAMES, recipes, substitute, posix_values, windows_values, programs,
+from recipes import (PORT_NAMES, recipes, substitute, book_values, dir_url_path, posix_values, windows_values, programs,
                      program_packages, mcp_hosts, MCP_HOSTS)
 from mcp import Host, McpError
 
@@ -219,14 +219,30 @@ def run_bounded(cmd, shell, root, timeout, env):
         return None
 
 
+OBSERVED_MAX = 1500      # characters of one case's output kept in verified.yml
+
+
+def observed_text(text, ports, root):
+    """What a case printed, as the book shows commands (ADR-0030): the run's free ports become the
+    book's 8080 upward and its temporary folder $PWD. Long output is cut, and says so."""
+    shown = book_values()
+    for folder in sorted({str(root), root.as_posix(), str(root.resolve()), root.resolve().as_posix(),
+                          dir_url_path(root)}, key=len, reverse=True):
+        text = text.replace(folder, shown["dir"])
+    by_number = {str(number): shown[name] for name, number in ports.items()}
+    text = re.sub(r"(?<![\w.])(?:" + "|".join(by_number) + r")(?!\w)", lambda m: by_number[m.group()], text)
+    return text if len(text) <= OBSERVED_MAX else text[:OBSERVED_MAX] + "\n[cut]"
+
+
 def run_case(case, recipe, root, values, bins, built, program_env=None):
+    """Run one case; returns (passed, why not, its standard output or None)."""
     write_fixtures(root, case.get("fixtures"))
     if "program" in case:
         path = recipe / case["program"]
         if path not in built:
             built[path] = build_program(path, root, bins)
         if built[path]:
-            return False, built[path]
+            return False, built[path], None
         cmd = [bins["dotnet"], "run", "--no-build", str(path), "--"] + [substitute(a, values) for a in case.get("args", [])]
         shell, timeout = False, case.get("timeout", 60)
     else:
@@ -234,7 +250,7 @@ def run_case(case, recipe, root, values, bins, built, program_env=None):
         shell, timeout = True, case.get("timeout", 30)
     r = run_bounded(cmd, shell, root, timeout, program_env if "program" in case else None)
     if r is None:
-        return False, f"timed out after {timeout} s"
+        return False, f"timed out after {timeout} s", None
     exp = case["expect"]
     problems = []
     if r.returncode != exp.get("exit", 0):
@@ -251,7 +267,7 @@ def run_case(case, recipe, root, values, bins, built, program_env=None):
             problems.append(f"file {rel} missing")
         elif content is not None and p.read_text(encoding="utf-8") != content:
             problems.append(f"file {rel} is {p.read_text(encoding='utf-8')!r}, expected {content!r}")
-    return (not problems), "; ".join(problems)
+    return (not problems), "; ".join(problems), r.stdout
 
 
 def listener_count(command):
@@ -326,7 +342,7 @@ def verify_recipe(recipe, spec, bins):
     values = windows_values(ports, root) if WINDOWS else posix_values(ports, root)
     write_fixtures(root, spec.get("fixtures"))
     servers = spec.get("servers") or {}
-    procs, results, failures, built = {}, {}, [], {}
+    procs, results, failures, built, observed = {}, {}, [], {}, {}
     # An mcp recipe's programs find surl-mcp and curl-mcp on PATH, as a reader's would.
     program_env = None
     if mcp_hosts(spec):
@@ -368,8 +384,11 @@ def verify_recipe(recipe, spec, bins):
                     if case.get("platforms") and PLATFORM not in case["platforms"]:
                         results[case["id"]] = "skipped"
                         continue
-                    ok, why = run_case(case, recipe, root, values, bins, built, program_env)
+                    ok, why, printed = run_case(case, recipe, root, values, bins, built, program_env)
                     results[case["id"]] = "pass" if ok else "fail"
+                    # An exact stdout is its own record; only a pattern leaves the output unknown.
+                    if ok and "stdout-matches" in case["expect"]:
+                        observed[case["id"]] = observed_text(printed, ports, root)
                     if not ok:
                         failures.append(f"case {case['id']}: {why}")
                     continue
@@ -380,7 +399,7 @@ def verify_recipe(recipe, spec, bins):
             p.kill()
             p.wait()
         shutil.rmtree(root, ignore_errors=True)
-    return results, failures
+    return results, failures, observed
 
 
 def recipe_versions(recipe, spec, tool_versions):
@@ -410,12 +429,12 @@ def show(lines, failed, quiet):
 def check_one(recipe, spec, bins, tool_versions, today):
     """Verify one recipe and write its verified.yml; returns the lines to print and whether it failed."""
     lines = []
-    results, failures = verify_recipe(recipe, spec, bins)
+    results, failures, observed = verify_recipe(recipe, spec, bins)
     if any(f.endswith("exited at start with 45") for f in failures):
         # Another program took a free port between allocation and bind: not the recipe's
         # fault. Try once more on fresh ports, and say so.
         lines.append(f"{spec['key']}: a server's port was taken; retrying once on fresh ports")
-        results, failures = verify_recipe(recipe, spec, bins)
+        results, failures, observed = verify_recipe(recipe, spec, bins)
     first_failures = list(failures)
     for attempt in range(RETRY[0]):
         if not failures:
@@ -423,7 +442,7 @@ def check_one(recipe, spec, bins, tool_versions, today):
         # --retry-broken (CI): a loaded runner can lose a race a recipe has not yet been made
         # proof against. Run it again; if it passes, it counts, and the first failure is
         # printed as "flaky" so the recipe is still fixed.
-        results, failures = verify_recipe(recipe, spec, bins)
+        results, failures, observed = verify_recipe(recipe, spec, bins)
         if not failures:
             lines.append(f"{spec['key']}: flaky: failed, then passed on retry {attempt + 1}; first failure:\n  "
                          + "\n  ".join(first_failures))
@@ -436,6 +455,8 @@ def check_one(recipe, spec, bins, tool_versions, today):
                            and previous.get("versions") == versions else []) | {PLATFORM}) if status == "verified" else [PLATFORM]
     record = {"status": status, "versions": versions, "date": today,
               "platforms": platforms, "cases": results}
+    if observed:
+        record["observed"] = observed      # what each pattern case printed (ADR-0030)
     if failures:
         record["failures"] = failures
     if WRITE[0]:

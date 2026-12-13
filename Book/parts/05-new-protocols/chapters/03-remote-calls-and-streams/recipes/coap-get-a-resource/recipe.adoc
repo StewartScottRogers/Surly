@@ -15,7 +15,7 @@ Serve a directory with a `coap` listen URL and read the file with `curl`:
 
 include::.generated/solution.adoc[]
 
-`surl` listens on User Datagram Protocol (UDP) only, so nothing tells a script when it is ready; if `curl` runs the moment `surl` starts, add `--retry 5 --retry-all-errors --retry-delay 1`, as the first checked claim does. The checked claims below also run three more `surl` servers, on ports `8081` to `8083`, to show the login and `coaps`. You do not need them. Stop `surl` with kbd:[Ctrl+C].
+`surl` listens on User Datagram Protocol (UDP) only, so nothing tells a script when it is ready; if `curl` runs the moment `surl` starts, add `--retry 5 --retry-all-errors --retry-delay 1`, as the first checked claim does. The checked claims below also run three more `surl` servers, on ports `8081` to `8083`, to show the login and `coaps`. You do not need them. Stop `surl` with `kill %1`.
 
 ==== Discussion
 

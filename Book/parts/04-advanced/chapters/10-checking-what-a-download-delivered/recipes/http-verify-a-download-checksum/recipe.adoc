@@ -19,7 +19,7 @@ The script, `fetch-verified.sh`:
 
 include::fetch-verified.sh[]
 
-Stop `surl` with kbd:[Ctrl+C]. The script needs a POSIX shell (Git Bash on Windows).
+Stop `surl` with `kill %1`. The script needs a POSIX shell (Git Bash on Windows).
 
 ==== Discussion
 

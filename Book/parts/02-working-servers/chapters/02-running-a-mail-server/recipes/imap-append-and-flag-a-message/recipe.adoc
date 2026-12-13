@@ -15,7 +15,7 @@ Upload the message straight into the mailbox and set a flag on it in one `curl`:
 
 include::.generated/solution.adoc[]
 
-The checked claims below go on to mark the message deleted and expunge it. Stop `surl` with kbd:[Ctrl+C].
+The checked claims below go on to mark the message deleted and expunge it. Stop `surl` with `kill %1`.
 
 ==== Discussion
 

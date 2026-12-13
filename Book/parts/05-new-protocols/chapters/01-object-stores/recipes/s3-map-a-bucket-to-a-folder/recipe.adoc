@@ -15,7 +15,7 @@ Give `surl` the folder that holds your data as `--directory`, name the bucket yo
 
 include::.generated/solution.adoc[]
 
-The recipe needs a certificate and an `s3` listen URL, as <<s3-put-and-get-an-object>> does; they are in the commands above. Stop `surl` with kbd:[Ctrl+C].
+The recipe needs a certificate and an `s3` listen URL, as <<s3-put-and-get-an-object>> does; they are in the commands above. Stop `surl` with `kill %1`.
 
 ==== Discussion
 

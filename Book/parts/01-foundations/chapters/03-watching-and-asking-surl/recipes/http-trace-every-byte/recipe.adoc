@@ -15,7 +15,7 @@ Start `surl` with `--trace-ascii` and `--trace-time`, then make the request:
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C], then read the trace file.
+Stop `surl` with `kill %1`, then read the trace file.
 
 ==== Discussion
 

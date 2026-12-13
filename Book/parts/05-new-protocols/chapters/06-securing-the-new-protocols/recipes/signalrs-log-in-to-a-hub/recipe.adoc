@@ -15,7 +15,7 @@ Serve the hub with a certificate and give it an account with `--user`; `curl` lo
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

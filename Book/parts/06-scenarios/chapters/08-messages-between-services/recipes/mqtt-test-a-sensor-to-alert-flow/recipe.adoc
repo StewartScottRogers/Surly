@@ -22,7 +22,7 @@ The service:
 include::alert.sh[]
 ----
 
-Then the test reads the mailbox over the Post Office Protocol version 3 (POP3). The second `surl` command in the checked claims is the same server again, for the readings that must not raise an alert. Stop each with kbd:[Ctrl+C].
+Then the test reads the mailbox over the Post Office Protocol version 3 (POP3). The second `surl` command in the checked claims is the same server again, for the readings that must not raise an alert. Stop each with `kill %1 %2`.
 
 ==== Discussion
 

@@ -15,7 +15,7 @@ Serve the broker with a certificate and its key (`--cert`, `--key`), then have `
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C]. The recipe uses a free port from the pool; on your own devices, put `:8883` in the URL, the port MQTT over TLS is registered on.
+Stop `surl` with `kill %1`. The recipe uses a free port from the pool; on your own devices, put `:8883` in the URL, the port MQTT over TLS is registered on.
 
 ==== Discussion
 

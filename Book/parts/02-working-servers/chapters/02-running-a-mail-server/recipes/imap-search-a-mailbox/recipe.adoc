@@ -15,7 +15,7 @@ Put an IMAP search after the mailbox in the URL; `surl` answers with the numbers
 
 include::.generated/solution.adoc[]
 
-The checked claims below deliver three messages before the Solution runs, then fetch the matches. Stop `surl` with kbd:[Ctrl+C].
+The checked claims below deliver three messages before the Solution runs, then fetch the matches. Stop `surl` with `kill %1`.
 
 ==== Discussion
 

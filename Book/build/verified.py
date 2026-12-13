@@ -17,6 +17,9 @@ website's build does). Every other recipe is listed with each reason that applie
   not-run-<os>     the run has no result for it on that platform (its shard stopped early)
   broken-here      the last verify.py on this machine (its verified.yml) was broken
 
+A recipe whose only reasons are flaky-<os> and not-run-<os> has the status "partial" everywhere
+else in the book and the site, so every count of verified recipes agrees (ADR-0030).
+
 Usage:  python3 build/verified.py [filters] [--json] [--count]
   --part N | <part folder>    one part (1 to 6, or 04-advanced)
   --chapter TEXT              chapters whose folder contains TEXT

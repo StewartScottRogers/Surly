@@ -15,7 +15,7 @@ Send `MKD`, make a directory, as a quote command, a command `curl` passes to the
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

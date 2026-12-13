@@ -15,7 +15,7 @@ Write the zone as a master file under `.surl/dns/` in a folder, start `surl` on 
 
 include::.generated/solution.adoc[]
 
-The first `surl` is all the Solution needs; the other two, one with no zones and one that answers zone transfers, are there for the checked claims below. Stop each with kbd:[Ctrl+C].
+The first `surl` is all the Solution needs; the other two, one with no zones and one that answers zone transfers, are there for the checked claims below. Stop each with `kill %1 %2 %3`.
 
 ==== Discussion
 

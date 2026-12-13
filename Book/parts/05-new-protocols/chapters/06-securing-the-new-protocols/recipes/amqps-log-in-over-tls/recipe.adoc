@@ -15,7 +15,7 @@ Make a certificate with `openssl`, start `surl` with one account and both an `am
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

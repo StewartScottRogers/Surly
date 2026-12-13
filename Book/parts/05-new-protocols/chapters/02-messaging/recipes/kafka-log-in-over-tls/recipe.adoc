@@ -15,7 +15,7 @@ Give `surl` an account, a certificate and its key, serve `kafkas://`, and have `
 
 include::.generated/solution.adoc[]
 
-The certificate and key come from the `openssl` line, run first. Stop `surl` with kbd:[Ctrl+C].
+The certificate and key come from the `openssl` line, run first. Stop `surl` with `kill %1`.
 
 ==== Discussion
 

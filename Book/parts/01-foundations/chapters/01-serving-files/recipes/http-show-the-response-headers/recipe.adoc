@@ -15,7 +15,7 @@ Serve a file with `surl` and fetch it with `curl -i`:
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

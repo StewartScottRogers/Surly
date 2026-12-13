@@ -15,7 +15,7 @@ Make a host key, give it to `surl`, and pin its hash in `curl`, read from the fi
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

@@ -15,7 +15,7 @@ Start `surl` with two accounts, an HMAC key pair and an empty name whose passwor
 
 include::.generated/solution.adoc[]
 
-The second server in the checked claims, with `--allow-uploads`, shows that writes are a separate permission from logging in. Stop each with kbd:[Ctrl+C].
+The second server in the checked claims, with `--allow-uploads`, shows that writes are a separate permission from logging in. Stop each with `kill %1 %2`.
 
 ==== Discussion
 

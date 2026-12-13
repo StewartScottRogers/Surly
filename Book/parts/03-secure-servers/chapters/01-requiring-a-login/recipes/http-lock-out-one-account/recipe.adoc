@@ -22,7 +22,7 @@ To lift the refusal, delete the rule through the control endpoint, which is why 
 curl -X DELETE -H "Authorization: Bearer control-token-0123456789abcdefghij" http://127.0.0.1:8082/v1/faults/f1
 ----
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

@@ -18,8 +18,8 @@ from pathlib import Path
 import segno
 import yaml
 from api_reference import recipe_types_html, write_html as write_api_pages
-from recipes import BOOK, recipes, without_asciidoc_marks
-from machine import status_sentence
+from recipes import BOOK, recipes, without_asciidoc_marks, protocols_and_features
+from machine import status_sentence, plural, pinned_packages
 from highlight import colour
 from verified import rows as verification_rows
 
@@ -285,8 +285,9 @@ def write_book_pages(values, index, titles):
     protocols = yaml.safe_load((BOOK / "references" / "protocols.yml").read_text(encoding="utf-8"))["protocols"]
     title_of = {r["key"]: r["title"] for r in index}
     body.append(f'<details class="fold part" id="protocols"><summary><h2>The Protocols</h2>'
-                f'<span class="count">{len(protocols)} protocols</span></summary>'
-                '<p>Every protocol the recipes use, numbered, with the standard that defines it and the recipes that use it.</p>')
+                f'<span class="count">{protocol_counts(protocols)}</span></summary>'
+                '<p>Every protocol the recipes use, numbered, with the standard that defines it and the recipes that use it; '
+                'then the curl features that have no URL scheme of their own.</p>')
     for n, p in enumerate(protocols, 1):
         # Not "keys": that name holds every recipe's key, which the recipe pages below need for their links.
         in_protocol = [r["key"] for r in index if set(r.get("protocols") or []) & set(p["schemes"])]
@@ -414,14 +415,20 @@ def write_book_pages(values, index, titles):
     write_machine_files(OUT, values, index, titles, cited, protocols, part_numbers)
 
 
+def protocol_counts(entries):
+    """"40 protocols and 44 curl features": the two are counted apart (ADR-0030)."""
+    wire, features = protocols_and_features(entries)
+    return f"{plural(len(wire), 'protocol')} and {plural(len(features), 'curl feature')}"
+
+
 def status_and_parts(index, titles):
     """The cover's live status (numbers counted from the build) and its list of parts."""
     total = len(index)
     claims = sum(len(r["claims"]) for r in index)
-    protocols = len({p for r in index for p in r["protocols"]})
+    entries = yaml.safe_load((BOOK / "references" / "protocols.yml").read_text(encoding="utf-8"))["protocols"]
+    wire, features = protocols_and_features(entries)
     surfaces = {s: sum(1 for r in index if r["surface"] == s) for s in ("console", "csharp", "mcp")}
-    verified = sum(1 for r in index if r.get("status") == "verified")
-    tiles = [(total, "recipes"), (claims, "checked claims"), (protocols, "protocols"),
+    tiles = [(total, "recipes"), (claims, "checked claims"), (len(wire), "protocols"), (len(features), "more curl features"),
              (surfaces["console"], "on the console"), (surfaces["csharp"], "in C#"), (surfaces["mcp"], "from an agent (MCP)")]
     status = '<div class="stats">' + "".join(f'<div class="stat"><b>{n}</b><span>{label}</span></div>'
                                              for n, label in tiles) + "</div>"
@@ -434,11 +441,11 @@ def status_and_parts(index, titles):
         chapters = len({r["chapter"] for r in in_part})
         parts.append(f'<li><a class="part" href="contents.html#part-{n}">Part {n}. {html.escape(title)}</a>'
                      f'<div class="meta">{len(in_part)} recipes in {chapters} chapters</div><p>{inline(about)}</p></li>')
-    parts += appendix_entries()
+    parts += appendix_entries(index)
     return status, '<ul class="parts">' + "".join(parts) + "</ul>"
 
 
-def appendix_entries():
+def appendix_entries(index):
     """The two appendices after the parts on the front page, so a reader finds them without opening
     the contents: The Protocols, and the ranked Protocols to Come (ADR-0024). Each opens its folded
     section of the contents page; the counts come from the same files the appendices are made from."""
@@ -446,7 +453,7 @@ def appendix_entries():
     from build import candidate_rows
     ranked = [c for c in candidate_rows() if c["status"] == "candidate"]
     entries = [
-        ("protocols", "The Protocols", f"{len(protocols)} protocols",
+        ("protocols", "The Protocols", protocol_counts(protocols),
          "Every protocol and curl feature the recipes use, numbered, with the standard that defines it and the "
          "recipes that use it."),
         ("protocols-to-come", "Protocols to Come", f"{len(ranked)} candidates, ranked",
@@ -460,11 +467,9 @@ def appendix_entries():
     items.append('<li><a class="part" href="api/index.html">API reference</a>'
                  '<div class="meta">the three C# libraries</div><p>Every public type and member, with its signature, '
                  'starting value and description, and the recipes that use it.</p></li>')
-    all_rows, _ = verification_rows()
-    open_rows = [r for r in all_rows if r["reasons"]]
+    verified = sum(1 for r in index if r.get("status") == "verified")
     items.append('<li><a class="part" href="verification.html">Verification: what is not verified yet</a>'
-                 f'<div class="meta">{len(all_rows) - len(open_rows)} of {len(all_rows)} recipes verified on Linux, '
-                 f'macOS and Windows</div><p>Every recipe not yet proved against the current Surl and Curl on all '
+                 f'<div class="meta">{verified:,} of {len(index):,} recipes verified</div><p>Every recipe not yet proved against the current Surl and Curl on all '
                  'three platforms, with the reason: broken or not run on a platform, not accepted yet, or not '
                  'written yet. Filter it by part, protocol, surface or reason.</p></li>')
     return items
@@ -497,8 +502,14 @@ def write_verification_page(values, index):
         if state == "not":
             return "not run on " + x.removeprefix("not-run-")
         return {"broken": "a case failed on ", "flaky": "passed only on a retry on "}[state] + os_name
-    body = [f'<p>{len(all_rows) - len(open_rows)} of {len(all_rows)} recipes are verified: every case passed on '
-            f'Linux, macOS and Windows. The {len(open_rows)} below are not, each with its reasons. {source}</p>',
+    # The same count as the front page and llms.txt: a recipe's status, not the length of this list, which
+    # also holds planned recipes and those waiting for the author (ADR-0030).
+    verified = sum(1 for r in index if r.get("status") == "verified")
+    pins = pinned_packages()
+    builds = f"surl {pins['Surly.Surl.Console']} and Curl {pins['Surly.Curl']}"
+    body = [f'<p>{verified:,} of {len(index):,} recipes are verified against the pinned releases, {builds}: every case '
+            f'passed the first time on Linux, macOS and Windows. {plural(len(open_rows), "recipe")} '
+            f'{"is" if len(open_rows) == 1 else "are"} listed below, each with its reasons. {source}</p>',
             '<p>The same list, with filters, on the command line: <code>python3 build/verified.py --help</code>.</p>',
             '<input class="vfilter" type="search" placeholder="Filter: a key, protocol, surface or reason" '
             'oninput="var q=this.value.toLowerCase();document.querySelectorAll(\'#vtable tbody tr\').forEach('
@@ -616,6 +627,10 @@ def main():
     (OUT / ".nojekyll").write_text("", encoding="utf-8")
     write_book_pages(values, index, titles)
     write_verification_page(values, index)
+    # The README's badge reads its count from here (shields.io's endpoint format), so it cannot go stale.
+    (OUT / "badge-verified.json").write_text(json.dumps({
+        "schemaVersion": 1, "label": "recipes verified", "message": f"{verified:,} of {total:,}",
+        "color": "2E7D32" if verified else "lightgrey"}), encoding="utf-8")
     check_links(OUT)
     made_images = render_png_and_pdf()
 

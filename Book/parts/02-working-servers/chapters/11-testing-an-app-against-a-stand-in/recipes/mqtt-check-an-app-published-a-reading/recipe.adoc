@@ -22,7 +22,7 @@ The script:
 include::check.sh[]
 ----
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

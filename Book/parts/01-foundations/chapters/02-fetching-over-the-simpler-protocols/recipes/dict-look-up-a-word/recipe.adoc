@@ -15,7 +15,7 @@ Put one file per word in a directory, its name the word and its contents the def
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

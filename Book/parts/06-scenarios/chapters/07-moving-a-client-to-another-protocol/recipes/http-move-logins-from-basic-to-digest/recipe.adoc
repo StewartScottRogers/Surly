@@ -15,7 +15,7 @@ Run the move on a `surl` that accepts both methods and logs every login, log in 
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

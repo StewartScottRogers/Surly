@@ -15,7 +15,7 @@ Serve one folder over HTTPS and S3 from one `surl`, upload once with the old cli
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

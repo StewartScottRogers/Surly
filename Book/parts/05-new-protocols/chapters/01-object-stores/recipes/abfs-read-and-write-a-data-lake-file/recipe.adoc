@@ -15,7 +15,7 @@ Give `surl` a folder, an account key and permission to take uploads on an `abfs`
 
 include::.generated/solution.adoc[]
 
-The second server in the checked claims, `loose`, is there to show what a Bearer token needs over plain HTTP. Stop `surl` with kbd:[Ctrl+C].
+The second server in the checked claims, `loose`, is there to show what a Bearer token needs over plain HTTP. Stop `surl` with `kill %1`.
 
 ==== Discussion
 

@@ -15,7 +15,7 @@ Serve a folder with `surl`, put the content under `ipfs/` in it, and give `curl`
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

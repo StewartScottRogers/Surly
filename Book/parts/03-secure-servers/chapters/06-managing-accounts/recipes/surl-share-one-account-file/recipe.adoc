@@ -24,7 +24,7 @@ One `surl` then serves all four protocols over TLS from it, and `alice` logs in 
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C]. The checked claims below also run a second `surl`, on port `8084`.
+Stop `surl` with `kill %1`. The checked claims below also run a second `surl`, on port `8084`.
 
 ==== Discussion
 

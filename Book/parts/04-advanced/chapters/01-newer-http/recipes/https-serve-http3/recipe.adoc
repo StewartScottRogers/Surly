@@ -15,7 +15,7 @@ Give `surl` a certificate, an `https` listen URL and `--http3`, and fetch with `
 
 include::.generated/solution.adoc[]
 
-The checked claims below also run a second `surl` on port `8081`, the same server without `--http3`, to show what the option adds. You do not need it. Stop `surl` with kbd:[Ctrl+C].
+The checked claims below also run a second `surl` on port `8081`, the same server without `--http3`, to show what the option adds. You do not need it. Stop `surl` with `kill %1`.
 
 ==== Discussion
 

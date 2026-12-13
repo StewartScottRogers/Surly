@@ -15,7 +15,7 @@ Give `surl` an account whose name is the access key ID and whose password is the
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

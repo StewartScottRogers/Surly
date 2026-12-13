@@ -15,7 +15,7 @@ Name the folder as a share with `--share`, give each person an account, and list
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C]. The checked claims below also run two more `surl`, on ports `8081` and `8082`.
+Stop `surl` with `kill %1`. The checked claims below also run two more `surl`, on ports `8081` and `8082`.
 
 ==== Discussion
 

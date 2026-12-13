@@ -15,7 +15,7 @@ Start `surl` on an `amqp` listen URL with one account and `--allow-plaintext-aut
 
 include::.generated/solution.adoc[]
 
-The `surl` with `--allow-plaintext-auth` is all the Solution needs. The certificate and the others, one over Transport Layer Security (TLS) with nothing loosened, one with an AMQP 1.0 listener beside the AMQP 0-9-1 one, one with the account and no TLS and nothing loosened, and one that accepts anonymous clients, are there for the checked claims below. Stop each with kbd:[Ctrl+C].
+The `surl` with `--allow-plaintext-auth` is all the Solution needs. The certificate and the others, one over Transport Layer Security (TLS) with nothing loosened, one with an AMQP 1.0 listener beside the AMQP 0-9-1 one, one with the account and no TLS and nothing loosened, and one that accepts anonymous clients, are there for the checked claims below. Stop each with `kill %1 %2 %3 %4 %5`.
 
 ==== Discussion
 

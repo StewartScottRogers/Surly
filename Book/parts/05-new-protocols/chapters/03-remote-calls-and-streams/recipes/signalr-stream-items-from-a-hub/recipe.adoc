@@ -15,7 +15,7 @@ Start `surl` as a SignalR hub, and have `curl` make a stream invocation of the h
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

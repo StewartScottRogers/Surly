@@ -15,7 +15,7 @@ Give `surl` a certificate and an account on an `xmpp` listen URL, and send the m
 
 include::.generated/solution.adoc[]
 
-The second `surl` in the checked claims, with no certificate and passwords in clear allowed, is there to show what that costs. Stop each with kbd:[Ctrl+C].
+The second `surl` in the checked claims, with no certificate and passwords in clear allowed, is there to show what that costs. Stop each with `kill %1 %2`.
 
 ==== Discussion
 

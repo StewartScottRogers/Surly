@@ -15,7 +15,7 @@ Name the two groups, share the folder, grant `rw` to one group and `r` to the ot
 
 include::.generated/solution.adoc[]
 
-The other servers in the checked claims show the anonymous caller (`open`), the refused password (`strict`) and two uploads refused despite the grant (`frozen` and `no-uploads`). Stop each with kbd:[Ctrl+C].
+The other servers in the checked claims show the anonymous caller (`open`), the refused password (`strict`) and two uploads refused despite the grant (`frozen` and `no-uploads`). Stop each with `kill %1 %2 %3 %4 %5`.
 
 ==== Discussion
 

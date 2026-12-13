@@ -15,7 +15,7 @@ Start `surl` as a Redis server with one account, and run a short script that set
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

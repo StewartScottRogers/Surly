@@ -15,7 +15,7 @@ Put the leaf certificate first and the intermediate after it in one Privacy-Enha
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

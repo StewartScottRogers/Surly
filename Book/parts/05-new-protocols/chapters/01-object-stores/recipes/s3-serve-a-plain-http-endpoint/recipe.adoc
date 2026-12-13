@@ -15,7 +15,7 @@ Start `surl` with `--s3-plaintext`, a folder and an account on an `s3` listen UR
 
 include::.generated/solution.adoc[]
 
-The second server in the checked claims, with `--allow-uploads`, shows the put. Stop each with kbd:[Ctrl+C].
+The second server in the checked claims, with `--allow-uploads`, shows the put. Stop each with `kill %1 %2`.
 
 ==== Discussion
 

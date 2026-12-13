@@ -15,7 +15,7 @@ Make a certificate for `127.0.0.1`, serve a directory over `gophers://` with it 
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

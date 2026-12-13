@@ -15,7 +15,7 @@ Start one `surl` with a listener for each mail protocol and anonymous access all
 
 include::.generated/solution.adoc[]
 
-The second `surl` in the listing has nothing loosened. It is there for the checked claims below, to show what the default refuses; you need only the first. Stop `surl` with kbd:[Ctrl+C].
+The second `surl` in the listing has nothing loosened. It is there for the checked claims below, to show what the default refuses; you need only the first. Stop `surl` with `kill %1`.
 
 ==== Discussion
 

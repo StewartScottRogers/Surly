@@ -15,7 +15,7 @@ Make a host key and a key pair for each user, and give `surl` one `--authorized-
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

@@ -15,7 +15,7 @@ Run the same download again with `-C -`, which tells `curl` to work out where to
 
 include::.generated/solution.adoc[]
 
-Then compare the file with the server{apos}s. Stop `surl` with kbd:[Ctrl+C].
+Then compare the file with the server{apos}s. Stop `surl` with `kill %1`.
 
 ==== Discussion
 

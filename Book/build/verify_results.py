@@ -109,8 +109,14 @@ def platform_results(tmp):
     return out
 
 
-def merge(records):
-    """One record per platform -> one record for the recipe."""
+def partial_reasons(platforms):
+    """Why a recipe with no failure is still not verified (ADR-0030), from {platform: state}."""
+    flaky = [f"passed only on a retry on {p}" for p in PLATFORMS if platforms.get(p) == "flaky"]
+    return flaky + [f"not run on {p}" for p in PLATFORMS if p not in platforms]
+
+
+def merge(records, platforms):
+    """One record per platform -> one record for the recipe. platforms: what verify.log says each gave."""
     by_platform = {}
     for rec in records:
         for p in rec.get("platforms", []):
@@ -124,9 +130,19 @@ def merge(records):
             cases.setdefault(cid, []).append(result)
     merged_cases = {cid: "fail" if "fail" in rs else "pass" if "pass" in rs else rs[0] for cid, rs in cases.items()}
     first = by_platform[(order(broken) or order(passed))[0]]
-    out = {"status": "broken" if broken else "verified", "versions": first.get("versions", {}),
+    partial = [] if broken else partial_reasons(platforms)
+    out = {"status": "broken" if broken else "partial" if partial else "verified", "versions": first.get("versions", {}),
            "date": max(rec.get("date", "") for rec in by_platform.values()),
            "platforms": order(broken or passed), "cases": merged_cases}
+    if partial:
+        out["partial"] = partial
+    # What each pattern case printed, from one platform: Linux first, as the book's commands are POSIX.
+    observed = {}
+    for p in ("linux", "macos", "windows"):
+        for cid, text in (by_platform.get(p, {}).get("observed") or {}).items():
+            observed.setdefault(cid, text)
+    if observed:
+        out["observed"] = observed
     if broken:
         out["failures"] = [f"{p}: {f}" for p in order(broken) for f in by_platform[p].get("failures", [])]
     return out
@@ -158,7 +174,7 @@ def main():
             records.setdefault(f.parent.name, []).append(yaml.safe_load(f.read_text(encoding="utf-8")))
         per_platform = platform_results(Path(tmp))
 
-    counts = {"verified": 0, "broken": 0, "changed": 0, "new": 0}
+    counts = {"verified": 0, "partial": 0, "broken": 0, "changed": 0, "new": 0}
     summary = {"run": r["databaseId"], "url": r["url"], "date": r["createdAt"][:10], "commit": r["headSha"],
                "recipes": {}}
     for key, folder in sorted(folders.items()):
@@ -170,7 +186,7 @@ def main():
         if state == "changed":
             counts["changed"] += 1
             continue
-        rec = merge(records[key])
+        rec = merge(records[key], per_platform.get(key, {}))
         rec["evidence"] = r["url"]
         counts[rec["status"]] += 1
         if args.into_tree:
@@ -179,7 +195,7 @@ def main():
                 "# Not committed (ADR-0012, ADR-0016).\n" + yaml.safe_dump(rec, sort_keys=False), encoding="utf-8")
     SUMMARY.parent.mkdir(exist_ok=True)
     SUMMARY.write_text(json.dumps(summary, indent=1, sort_keys=True), encoding="utf-8")
-    print(f"verify_results: {counts['verified']} verified, {counts['broken']} broken, "
+    print(f"verify_results: {counts['verified']} verified, {counts['partial']} partial, {counts['broken']} broken, "
           f"{counts['changed']} changed since that run, {counts['new']} new or not run"
           + ("" if args.into_tree else " (nothing written; --into-tree writes them)"))
 

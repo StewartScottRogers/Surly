@@ -15,7 +15,7 @@ Serve `https` with `surl` and no `--http3`, so nothing answers on UDP, and fetch
 
 include::.generated/solution.adoc[]
 
-The checked claims below also run two more `surl` processes: one on port `8081` with a Trivial File Transfer Protocol (TFTP) listener on the same port number, to stand in for a network that swallows UDP, and one on port `8082` with `--http3`, for the contrast. You do not need them. Stop `surl` with kbd:[Ctrl+C].
+The checked claims below also run two more `surl` processes: one on port `8081` with a Trivial File Transfer Protocol (TFTP) listener on the same port number, to stand in for a network that swallows UDP, and one on port `8082` with `--http3`, for the contrast. You do not need them. Stop `surl` with `kill %1`.
 
 ==== Discussion
 

@@ -166,6 +166,10 @@ def main():
                 findings.append(f"{rel}: reference '{ref}' is not in the bibliography")
             elif f"<<{ref}>>" not in text:
                 findings.append(f"{rel}: reference '{ref}' is listed but never cited")
+        # The Solution starts its servers with &, and Ctrl+C does not reach a background job.
+        if re.search(r"\bStop [^.\n]*with kbd:\[Ctrl\+C\]", text):
+            findings.append(f"{rel}: the Solution runs surl in the background, where Ctrl+C does not stop it; "
+                            "write `kill %1` (one %N for each server)")
         # `surl`'s renders as a broken code span (backtick then apostrophe starts a curly quote);
         # write `surl`{apos}s instead.
         if re.search(r"`[^`\n]+`'s\b", text):

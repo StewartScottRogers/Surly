@@ -2,7 +2,8 @@
 # Every protocol the recipes use, in the order the "The Protocols" appendix numbers them: its name,
 # the URL schemes surl and curl give it, the standard that defines it (with its number where it has
 # one), a summary, and the bibliography keys it cites. build.py makes the appendix from this file,
-# with each protocol's recipe count. start-here, for a protocol with more recipes than its list for
+# with each protocol's recipe count. An entry with options: is a curl feature with no URL scheme, counted apart
+# from the protocols (ADR-0030). slug names an entry's list for agents when its first scheme would mislead. start-here, for a protocol with more recipes than its list for
 # agents can show (machine.PROTOCOL_LIST_MAX), names the basic recipes by task, one per surface; lint checks every scheme in plan.yml appears here once and every
 # key is in bibliography.adoc.
 protocols:
@@ -113,6 +114,7 @@ protocols:
     summary: Windows file sharing, reading and writing files on a share.
     cites: [ms-smb, ms-nlmp]
   - name: SOCKS
+    slug: socks
     schemes: [socks4, socks4a, socks5, socks5h]
     standard: SOCKS 4 and its 4A extension (no RFC); RFC 1928; RFC 1929 (user name and password)
     summary: A proxy that relays any TCP connection, with the name resolved by the client (socks4, socks5) or the proxy (socks4a, socks5h).

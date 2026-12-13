@@ -15,7 +15,7 @@ Start `surl` with `--ssh-ciphers aes256-ctr --ssh-macs hmac-sha2-256`, and conne
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

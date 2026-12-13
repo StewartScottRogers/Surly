@@ -15,7 +15,7 @@ Serve `https` with `surl --http3`, and make two requests with `curl --alt-svc` n
 
 include::.generated/solution.adoc[]
 
-This works the same on Linux, macOS and Windows. Stop `surl` with kbd:[Ctrl+C].
+This works the same on Linux, macOS and Windows. Stop `surl` with `kill %1`.
 
 ==== Discussion
 

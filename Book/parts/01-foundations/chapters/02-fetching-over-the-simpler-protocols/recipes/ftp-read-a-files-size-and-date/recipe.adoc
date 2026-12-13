@@ -19,7 +19,7 @@ To keep the server's time on a copy you do download, add `-R`. This small script
 
 include::keep-time.sh[]
 
-Stop `surl` with kbd:[Ctrl+C]. The script needs a POSIX shell (Git Bash on Windows).
+Stop `surl` with `kill %1`. The script needs a POSIX shell (Git Bash on Windows).
 
 ==== Discussion
 

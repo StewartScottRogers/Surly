@@ -15,7 +15,7 @@ Make a certificate and key with `openssl`, serve a directory over `smbs` with th
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C]. The checked claims below also run a second `surl` on port `8081`, with a throwaway certificate.
+Stop `surl` with `kill %1`. The checked claims below also run a second `surl` on port `8081`, with a throwaway certificate.
 
 ==== Discussion
 

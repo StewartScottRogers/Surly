@@ -15,7 +15,7 @@ Serve the directory over `coaps` with your certificate and key, and fetch with `
 
 include::.generated/solution.adoc[]
 
-The checked claims below also run three more `surl` servers, on ports `8081` to `8084`, to show what an account changes. You do not need them. Stop `surl` with kbd:[Ctrl+C].
+The checked claims below also run three more `surl` servers, on ports `8081` to `8084`, to show what an account changes. You do not need them. Stop `surl` with `kill %1`.
 
 ==== Discussion
 

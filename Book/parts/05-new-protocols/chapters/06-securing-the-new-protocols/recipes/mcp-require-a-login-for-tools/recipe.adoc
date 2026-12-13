@@ -15,7 +15,7 @@ Serve `mcps` with your certificate and give `surl` one account with an empty use
 
 include::.generated/solution.adoc[]
 
-The checked claims below also run three more `surl` servers, on ports `8081` to `8083`, to show what plain `mcp`, `--allow-plaintext-auth` and `--allow-anonymous` change. You do not need them. Stop `surl` with kbd:[Ctrl+C].
+The checked claims below also run three more `surl` servers, on ports `8081` to `8083`, to show what plain `mcp`, `--allow-plaintext-auth` and `--allow-anonymous` change. You do not need them. Stop `surl` with `kill %1`.
 
 ==== Discussion
 

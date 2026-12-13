@@ -15,7 +15,7 @@ Serve one mailbox over SMTP, POP3 and IMAP from one `surl`, deliver two messages
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

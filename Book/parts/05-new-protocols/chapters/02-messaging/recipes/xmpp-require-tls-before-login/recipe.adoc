@@ -15,7 +15,7 @@ Start `surl` with a certificate and an account, on an `xmpp` listen URL and an `
 
 include::.generated/solution.adoc[]
 
-The openssl line makes the certificate and key, and the second `surl`, the one with `--allow-plaintext-auth` and no certificate, is there for the last claims below. Stop each with kbd:[Ctrl+C].
+The openssl line makes the certificate and key, and the second `surl`, the one with `--allow-plaintext-auth` and no certificate, is there for the last claims below. Stop each with `kill %1 %2`.
 
 ==== Discussion
 

@@ -15,7 +15,7 @@ Start one `surl` with an `mqtt://` listener and an `mqtt5://` listener. The two 
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

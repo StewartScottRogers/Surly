@@ -15,7 +15,7 @@ Make a certificate, give `surl` a folder, an access key and `--list-directories`
 
 include::.generated/solution.adoc[]
 
-The other two servers in the checked claims, one without `--list-directories` and one with `--allow-anonymous`, are there to show the refusals. Stop each with kbd:[Ctrl+C].
+The other two servers in the checked claims, one without `--list-directories` and one with `--allow-anonymous`, are there to show the refusals. Stop each with `kill %1 %2 %3`.
 
 ==== Discussion
 

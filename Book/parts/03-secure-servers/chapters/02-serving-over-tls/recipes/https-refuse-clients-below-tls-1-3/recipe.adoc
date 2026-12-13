@@ -15,7 +15,7 @@ Start `surl` with `--tlsv1.3`, so it takes nothing older than TLS 1.3, and fetch
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

@@ -15,7 +15,7 @@ Give `curl` `--log-level` and `--log-file`; the failed fetch leaves its account 
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

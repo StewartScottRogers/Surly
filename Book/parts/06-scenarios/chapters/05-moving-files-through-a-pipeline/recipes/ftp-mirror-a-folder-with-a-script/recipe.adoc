@@ -19,7 +19,7 @@ The script:
 
 include::mirror.sh[]
 
-It needs a POSIX shell (Git Bash on Windows). Stop `surl` with kbd:[Ctrl+C].
+It needs a POSIX shell (Git Bash on Windows). Stop `surl` with `kill %1`.
 
 ==== Discussion
 

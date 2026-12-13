@@ -15,7 +15,7 @@ Serve a directory over WebSocket, connect to the large file{apos}s path with `cu
 
 include::.generated/solution.adoc[]
 
-The compare uses `cmp` and the shell{apos}s `&&`, so the Solution needs a POSIX shell (Git Bash on Windows). Stop `surl` with kbd:[Ctrl+C].
+The compare uses `cmp` and the shell{apos}s `&&`, so the Solution needs a POSIX shell (Git Bash on Windows). Stop `surl` with `kill %1`.
 
 ==== Discussion
 

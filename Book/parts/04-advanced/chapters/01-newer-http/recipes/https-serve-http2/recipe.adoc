@@ -15,7 +15,7 @@ Give `surl` a certificate and an `https` listen URL, and fetch with `curl --http
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

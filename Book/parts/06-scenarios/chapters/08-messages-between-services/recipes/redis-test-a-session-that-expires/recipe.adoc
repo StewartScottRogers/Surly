@@ -27,7 +27,7 @@ include::session.sh[]
 include::app.sh[]
 ----
 
-The second `surl` command in the checked claims, without `--allow-plaintext-auth`, is there for one claim. Stop each with kbd:[Ctrl+C].
+The second `surl` command in the checked claims, without `--allow-plaintext-auth`, is there for one claim. Stop each with `kill %1 %2`.
 
 ==== Discussion
 

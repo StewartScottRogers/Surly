@@ -15,7 +15,7 @@ Put a file in a directory, point `surl` at the directory, and fetch the file wit
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C].
+Stop `surl` with `kill %1`.
 
 ==== Discussion
 

@@ -15,7 +15,7 @@ Trust the bastion's key with `--knownhosts`, log in to it, and ask it to reach t
 
 include::.generated/solution.adoc[]
 
-Stop both `surl` servers with kbd:[Ctrl+C].
+Stop both `surl` servers with `kill %1 %2`.
 
 ==== Discussion
 

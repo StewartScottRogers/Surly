@@ -1,0 +1,17 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. See ../LICENSE.txt.
+[colophon]
+[[copyright-and-edition]]
+== Copyright and Edition
+
+*{doctitle}* +
+by {author}
+
+{copyright} +
+Published by {publisher}.
+
+Edition:: Edition {edition}, {revdate}, in preparation. This is a preview: it is rebuilt whenever the source changes, and it has not been released.
+Programs:: The recipes are checked against `surl` {surly-surl-console-version} and Curl {surly-curl-version}.
+Text:: Creative Commons Attribution-NoDerivatives 4.0 International, https://creativecommons.org/licenses/by-nd/4.0/[CC BY-ND 4.0]: share it unchanged, with credit to the author.
+Example code:: https://www.apache.org/licenses/LICENSE-2.0[Apache License 2.0]: use it, change it and port it, and keep the copyright notice.
+The mark and the cover:: The Gila monster drawing and the cover design are all rights reserved, apart from the licence on the text.
+To cite this book:: {author}, _{doctitle}_, edition {edition} (preview), {publisher}, {revdate}, https://surly.ohreallymedia.com/. To cite one recipe, add its title and its own address.

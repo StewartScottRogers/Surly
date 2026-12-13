@@ -15,7 +15,7 @@ Start `surl` on a `redis` listen URL that accepts clients without a login, set t
 
 include::.generated/solution.adoc[]
 
-The first `surl` is all the Solution needs; the other three, one with an account, one that also accepts a password in clear, and one over Transport Layer Security (TLS), are there for the checked claims below, and the `openssl` line makes the certificate the last one needs. Stop each with kbd:[Ctrl+C].
+The first `surl` is all the Solution needs; the other three, one with an account, one that also accepts a password in clear, and one over Transport Layer Security (TLS), are there for the checked claims below, and the `openssl` line makes the certificate the last one needs. Stop each with `kill %1 %2 %3 %4`.
 
 ==== Discussion
 

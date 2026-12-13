@@ -7,10 +7,10 @@
 ### The Surl and Curl Cookbook: every request curl can make, and the server that answers it
 
 [![Read the book](https://img.shields.io/badge/read_the_book-surly.ohreallymedia.com-E8752A?style=for-the-badge)](https://surly.ohreallymedia.com/)
-[![Recipes verified](https://img.shields.io/badge/recipes_verified-1%2C174_of_1%2C174-2E7D32?style=for-the-badge)](https://surly.ohreallymedia.com/verification.html)
+[![Recipes verified](https://img.shields.io/endpoint?url=https%3A%2F%2Fsurly.ohreallymedia.com%2Fbadge-verified.json&style=for-the-badge)](https://surly.ohreallymedia.com/verification.html)
 
 [![Platforms](https://img.shields.io/badge/runs_on-Linux_·_macOS_·_Windows-1C1A17)](https://surly.ohreallymedia.com/verification.html)
-[![Protocols](https://img.shields.io/badge/protocols-114-1C1A17)](https://surly.ohreallymedia.com/contents.html#protocols)
+[![Protocols](https://img.shields.io/badge/protocols-40-1C1A17)](https://surly.ohreallymedia.com/contents.html#protocols)
 [![.NET](https://img.shields.io/badge/.NET-10-512BD4)](https://dotnet.microsoft.com/)
 [![NuGet](https://img.shields.io/badge/nuget-Surly.*-004880)](https://www.nuget.org/packages?q=Surly.&prerel=true)
 [![For AI agents](https://img.shields.io/badge/for_AI_agents-llms.txt-6B5E4D)](https://surly.ohreallymedia.com/llms.txt)
@@ -75,10 +75,10 @@ That's the heart of the recipe [*Serving a Small Website*](https://surly.ohreall
 | | |
 |---|---|
 | 📖 **1,174** recipes | in six parts, Problem / Solution / Discussion |
-| 🌐 **114** protocols | HTTP/1.1 to HTTP/3, FTP, SMTP, IMAP, MQTT, LDAP, SSH, WebSocket, gRPC, S3, CoAP and more ([The Protocols](https://surly.ohreallymedia.com/contents.html#protocols)) |
+| 🌐 **40** protocols, 44 more curl features | HTTP/1.1 to HTTP/3, FTP, SMTP, IMAP, MQTT, LDAP, SSH, WebSocket, gRPC, S3, CoAP and more ([The Protocols](https://surly.ohreallymedia.com/contents.html#protocols)) |
 | ✅ **3** platforms | every recipe run as a test on Linux, macOS and Windows |
 | 🔮 **88** protocols to come | ranked candidates for the next editions ([Protocols to Come](https://surly.ohreallymedia.com/contents.html#protocols-to-come)) |
-| 📐 **28** decisions | each with its reasons, in [`Documentation/Planning/Decisions/`](Documentation/Planning/Decisions/README.md) |
+| 📐 **30** decisions | each with its reasons, in [`Documentation/Planning/Decisions/`](Documentation/Planning/Decisions/README.md) |
 
 ## Built for people and for AI agents
 

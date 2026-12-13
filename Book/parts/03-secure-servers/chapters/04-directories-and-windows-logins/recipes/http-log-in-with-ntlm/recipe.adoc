@@ -15,7 +15,7 @@ Start `surl` with an account and NTLM accepted, then fetch with `curl --ntlm`:
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with kbd:[Ctrl+C]. The checked claims below also run two more `surl` on ports `8081` and `8082`, one with nothing loosened and one with `--auth negotiate`, to show what each offers and refuses.
+Stop `surl` with `kill %1`. The checked claims below also run two more `surl` on ports `8081` and `8082`, one with nothing loosened and one with `--auth negotiate`, to show what each offers and refuses.
 
 ==== Discussion
 
