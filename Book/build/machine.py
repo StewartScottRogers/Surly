@@ -515,6 +515,16 @@ source: {site}recipes/{FIRST_PROGRAM_KEY}.md
 """
 
 
+def start_here_table(tasks, index, urls):
+    """A table of a protocol's basic recipes: one row per task, one column per surface."""
+    by_key = {r["key"]: r for r in index}
+    rows = ["| Task | Command line | C# | AI agent (MCP) |", "| --- | --- | --- | --- |"]
+    for task, keys in tasks.items():
+        cells = {by_key[k]["surface"]: f"[{by_key[k]['title']}]({urls['md'](k)})" for k in keys if k in by_key}
+        rows.append(f"| {task} | " + " | ".join(cells.get(s, "-") for s in ("console", "csharp", "mcp")) + " |")
+    return "\n".join(rows)
+
+
 def write_machine_files(out, values, index, titles, bodies, protocols, part_numbers):
     """Write llms.txt, the chapter and protocol lists, one Markdown file per recipe, index.json and
     sitemap.xml under out (out/site). bodies: {key: the recipe's rendered HTML body}."""
@@ -560,7 +570,9 @@ def write_machine_files(out, values, index, titles, bodies, protocols, part_numb
             lines += [f"{plural(len(in_protocol), 'recipe')} use it. Each link is the recipe as Markdown.",
                       "## Recipes", "\n".join(recipe_line(r, urls) for r in in_protocol)]
         else:
-            # Too many to list in one small file: name the chapters that use it, each a short list.
+            # Too many to list in one small file: the basic recipes by task, then the chapters that use it.
+            if p.get("start-here"):
+                lines += ["## Start here", start_here_table(p["start-here"], index, urls)]
             lines += [f"{plural(len(in_protocol), 'recipe')} use it, in the chapters below. Each link is the "
                       f"chapter's list of recipes, as Markdown.", "## Chapters"]
             rows = []

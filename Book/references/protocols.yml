@@ -2,7 +2,8 @@
 # Every protocol the recipes use, in the order the "The Protocols" appendix numbers them: its name,
 # the URL schemes surl and curl give it, the standard that defines it (with its number where it has
 # one), a summary, and the bibliography keys it cites. build.py makes the appendix from this file,
-# with each protocol's recipe count; lint checks every scheme in plan.yml appears here once and every
+# with each protocol's recipe count. start-here, for a protocol with more recipes than its list for
+# agents can show (machine.PROTOCOL_LIST_MAX), names the basic recipes by task, one per surface; lint checks every scheme in plan.yml appears here once and every
 # key is in bibliography.adoc.
 protocols:
   - name: Hypertext Transfer Protocol (HTTP)
@@ -10,6 +11,14 @@ protocols:
     standard: RFC 9110 (semantics), RFC 9113 (HTTP/2), RFC 9114 (HTTP/3)
     summary: The web's request and response protocol, on which many of the others ride; https is HTTP inside Transport Layer Security (TLS).
     cites: [rfc9110, rfc9113, rfc9114]
+    start-here:
+      Serve a file and fetch it: [http-serve-a-directory, http-serve-and-fetch-in-process, http-serve-and-fetch-from-an-agent]
+      Accept an upload: [http-accept-uploads, http-create-and-replace-a-file-in-csharp, http-accept-uploads-from-an-agent]
+      Require a login: [http-require-a-login, http-accept-basic-only-over-https-in-csharp, http-add-an-account-from-an-agent]
+      Serve over HTTPS: [https-serve-with-a-self-signed-certificate, https-serve-self-signed-in-process, https-serve-a-pfx-certificate-from-an-agent]
+      See what a client sent: [http-see-both-sides-of-a-request, http-record-what-the-client-sent, http-see-what-the-client-sent-from-an-agent]
+      Resume a download: [http-resume-an-interrupted-download, http-resume-an-interrupted-download-in-csharp, http-resume-an-interrupted-download-from-an-agent]
+      Answer one path with an error: [http-answer-one-path-with-an-error]
   - name: WebSocket
     schemes: [ws, wss]
     standard: RFC 6455
@@ -20,6 +29,14 @@ protocols:
     standard: RFC 959; RFC 4217 (FTP over TLS)
     summary: Files and folder listings over a control connection and a separate data connection for each transfer.
     cites: [rfc959, rfc2428, rfc3659, rfc4217]
+    start-here:
+      Download a file: [ftp-download-anonymously, ftp-download-with-curl-api, ftp-download-anonymously-from-an-agent]
+      List a folder and upload a file: [ftp-list-and-upload, ftp-list-and-upload-in-csharp, ftp-list-and-upload-from-an-agent]
+      Log in with an account: [ftp-find-which-account-uploaded-a-file, ftp-download-with-curl-api, ftp-diagnose-a-refused-login-from-an-agent]
+      Encrypt the login with TLS: [ftp-protect-the-login-with-tls]
+      Rename or delete a file: [ftp-rename-and-delete-a-file, ftp-rename-and-delete-a-file-in-csharp, ftp-rename-and-delete-a-file-from-an-agent]
+      Download a whole folder: [ftp-download-every-file-in-a-folder, ftp-download-every-file-in-a-folder-in-csharp, ftp-download-every-file-in-a-folder-from-an-agent]
+      Resume a download: [ftp-resume-an-interrupted-download, ftp-resume-an-interrupted-download-in-csharp, ftp-resume-an-interrupted-download-from-an-agent]
   - name: SSH File Transfer Protocol (SFTP)
     schemes: [sftp]
     standard: Internet-Draft draft-ietf-secsh-filexfer-02, over SSH (RFC 4251)
@@ -60,11 +77,26 @@ protocols:
     standard: RFC 5321; RFC 3207 (STARTTLS), RFC 8314 (implicit TLS)
     summary: Sends mail to a server, which delivers it to mailboxes.
     cites: [rfc5321, rfc5322, rfc3207, rfc8314]
+    start-here:
+      Send a message and read it back: [smtp-send-and-read-it-over-imap, smtp-collect-delivered-mail-with-a-callback, smtp-seed-mail-from-an-agent]
+      Send an attachment: [smtp-send-mail-with-an-attachment, smtp-send-mail-with-an-attachment-in-csharp, smtp-send-mail-with-an-attachment-from-an-agent]
+      Check an app sent the right mail: [smtp-check-an-app-sent-the-right-mail, smtp-check-an-app-sent-the-right-mail-in-csharp, smtp-check-an-app-sent-the-right-mail-from-an-agent]
+      Accept mail for your own domain: [smtp-serve-a-mail-domain, smtp-serve-a-mail-domain-from-an-agent]
+      Log in: [smtp-log-in-with-cram-md5, smtp-log-in-with-cram-md5-in-csharp, smtp-log-in-with-cram-md5-from-an-agent]
+      Require encryption: [smtp-require-starttls]
   - name: Internet Message Access Protocol (IMAP)
     schemes: [imap, imaps]
     standard: RFC 9051
     summary: Reads, searches and files mail in folders kept on the server.
     cites: [rfc9051, rfc8314]
+    start-here:
+      Put a message in a mailbox and read it: [imap-append-and-flag-a-message, imap-seed-and-read-mail-in-process, smtp-seed-mail-from-an-agent]
+      Search a mailbox: [imap-search-a-mailbox, imap-search-by-sender-and-date-in-csharp, imap-search-a-mailbox-from-an-agent]
+      Check unread counts: [imap-check-unread-counts, imap-check-unread-counts-in-csharp, imap-check-unread-counts-from-an-agent]
+      Fetch only new messages: [imap-fetch-only-new-messages, imap-fetch-only-new-messages-in-csharp, imap-fetch-only-new-messages-from-an-agent]
+      File mail into a folder: [imap-file-mail-into-a-folder, imap-file-mail-into-a-folder-in-csharp, imap-file-mail-into-a-folder-from-an-agent]
+      Log in with a token: [imap-log-in-with-an-oauth-token, imap-log-in-with-an-oauth-token-in-csharp, imap-log-in-with-an-oauth-token-from-an-agent]
+      Require encryption: [smtp-require-starttls]
   - name: Post Office Protocol version 3 (POP3)
     schemes: [pop3, pop3s]
     standard: RFC 1939; RFC 2449 (extensions)

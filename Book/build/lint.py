@@ -8,6 +8,7 @@ Exit:   0 clean; 1 with every finding printed as path: finding.
 """
 import json, re, sys
 from pathlib import Path
+from machine import PROTOCOL_LIST_MAX
 from recipes import (BOOK, recipes, programs, program_packages, program_projects, pinned_packages, solution_case,
                      mcp_tools_used)
 
@@ -73,13 +74,24 @@ def protocol_findings(bib):
     listed = [s for p in data for s in p["schemes"]]
     for s in sorted({s for s in listed if listed.count(s) > 1}):
         found.append(f"{rel}: scheme {s} is listed more than once")
-    used = {s for _, _, _, spec in recipes() for s in spec.get("protocols", [])}
+    specs = {spec["key"]: spec for _, _, _, spec in recipes()}
+    used = {s for spec in specs.values() for s in spec.get("protocols", [])}
     for s in sorted(used - set(listed)):
         found.append(f"{rel}: scheme {s} is used by a recipe but no protocol lists it")
     for p in data:
         for key in ("name", "schemes", "standard", "summary", "cites"):
             if not p.get(key):
                 found.append(f"{rel}: {p.get('name', '?')}: no {key}")
+        uses = sum(1 for spec in specs.values() if set(spec.get("protocols", [])) & set(p["schemes"]))
+        if uses > PROTOCOL_LIST_MAX and not p.get("start-here"):
+            found.append(f"{rel}: {p['name']}: {uses} recipes use it, too many for its list, so it needs start-here")
+        for task, keys in (p.get("start-here") or {}).items():
+            surfaces = [specs[k]["surface"] for k in keys if k in specs]
+            found += [f"{rel}: {p['name']}: start-here '{task}' names no such recipe: {k}" for k in keys if k not in specs]
+            if len(surfaces) != len(set(surfaces)):
+                found.append(f"{rel}: {p['name']}: start-here '{task}' names two recipes for one surface")
+            found += [f"{rel}: {p['name']}: start-here '{task}': {k} does not use it" for k in keys
+                      if k in specs and not set(specs[k].get("protocols", [])) & set(p["schemes"])]
         for c in p.get("cites") or []:
             if c not in bib:
                 found.append(f"{rel}: {p['name']}: reference '{c}' is not in the bibliography")
