@@ -226,6 +226,12 @@ def program_projects(path):
     return PROJECT_LINE.findall(Path(path).read_text(encoding="utf-8"))
 
 
+def without_asciidoc_marks(text):
+    """Recipe text as a reader outside AsciiDoc needs it: the sources write {apos} for an apostrophe
+    (lint.py says why), and only Asciidoctor turns that back into one."""
+    return text.replace("{apos}", "'")
+
+
 def pinned_packages():
     """{package: version or None}: the one place package versions are pinned (ADR-0008 item 6)."""
     return yaml.safe_load(PACKAGES_FILE.read_text(encoding="utf-8")) or {}

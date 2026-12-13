@@ -19,7 +19,7 @@ from pathlib import Path
 
 import yaml
 
-from recipes import BOOK, BOOK_PORT, PORT_NAMES, load_spec
+from recipes import BOOK, BOOK_PORT, PORT_NAMES, load_spec, without_asciidoc_marks
 
 RECORD_VERSION = "1.0"
 SCHEMA_PATH = "schema/recipe.schema.json"
@@ -124,7 +124,7 @@ def side_effects(spec, recipe_dir):
 
 
 def case_record(c, recipe_dir):
-    e = {"id": c["id"], "role": c.get("role", "claim"), "claim": c["claim"]}
+    e = {"id": c["id"], "role": c.get("role", "claim"), "claim": without_asciidoc_marks(c["claim"])}
     if "run" in c:
         e.update({"kind": "shell", "command": c["run"], "timeoutSeconds": c.get("timeout", 30)})
     else:

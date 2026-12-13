@@ -17,7 +17,7 @@ import base64, datetime, functools, html, json, re, shutil, subprocess, sys
 from pathlib import Path
 import segno
 import yaml
-from recipes import BOOK, recipes
+from recipes import BOOK, recipes, without_asciidoc_marks
 from machine import status_sentence
 from highlight import colour
 from verified import rows as verification_rows
@@ -86,7 +86,7 @@ def part_and_chapter_titles():
     for adoc in adocs:
         lines = [l for l in adoc.read_text(encoding="utf-8").splitlines() if l.strip() and not l.startswith("//")]
         title = re.sub(r"^=+\s*", "", lines[0]) if lines else adoc.parent.name
-        titles[adoc.parent.name] = (title, " ".join(lines[1:]).replace("{apos}", "'"))
+        titles[adoc.parent.name] = (title, without_asciidoc_marks(" ".join(lines[1:])))
     return titles
 
 

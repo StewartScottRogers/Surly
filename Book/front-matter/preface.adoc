@@ -55,6 +55,30 @@ dotnet tool install --global Surly.Curl.Mcp --version {surly-curl-mcp-version}
 
 Each agent recipe's `mcp.json` starts the same hosts with `dnx` instead, for an MCP client that should not need them installed.
 
+=== Using the Libraries in Your Own Project
+
+Use this when you want the server or the client inside your own C# application, rather than running a recipe as it stands. You need the .NET 10 SDK or later; the packages target `net10.0`.
+
+Each C# recipe is a single file that you run with `dotnet run` and its file name, and its `#:package` lines name the packages. In an ordinary project, those lines become package references in the project file:
+
+[source,xml,subs="attributes+"]
+----
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Surly.Surl.Api" Version="{surly-surl-api-version}" />
+    <PackageReference Include="Surly.Curl.Api" Version="{surly-curl-api-version}" />
+  </ItemGroup>
+</Project>
+----
+
+Copy the rest of the recipe into `Program.cs`, leave out the `#:package` lines, and run `dotnet run`. <<http-serve-and-fetch-in-process>> is a good first one to copy.
+
 === Using Code Examples
 
 The example code in this book is under the Apache License 2.0: use it, modify it, port it to any language, and keep the copyright notice. The text is under Creative Commons Attribution-NoDerivatives 4.0: read it, share it unchanged, learn from it, and credit the author. See `LICENSE.txt` and `LICENSE-CODE.txt` beside this book's source.

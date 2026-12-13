@@ -24,7 +24,7 @@ Needs:  python3 with PyYAML; asciidoctor on PATH (npm install -g asciidoctor)
 import json, re, shlex, shutil, subprocess, sys
 from pathlib import Path
 import yaml
-from recipes import (BOOK, PS_DIR, recipes, book_values, server_commands, solution_servers, setup_commands, seed_commands, solution_case, case_command,
+from recipes import (BOOK, without_asciidoc_marks, PS_DIR, recipes, book_values, server_commands, solution_servers, setup_commands, seed_commands, solution_case, case_command,
                      programs, versions_text, mcp_hosts)
 
 GEN, OUT = BOOK / "generated", BOOK / "out"
@@ -334,7 +334,7 @@ def write_recipe_files(recipe, spec):
 def problem_sentence(recipe):
     text = (recipe / "recipe.adoc").read_text(encoding="utf-8")
     m = re.search(r"==== Problem\s+(.+?)\n\n", text, re.S)
-    return " ".join(m.group(1).split()) if m else ""
+    return without_asciidoc_marks(" ".join(m.group(1).split())) if m else ""
 
 
 def run(cmd):
@@ -520,7 +520,7 @@ def main():
             "api-types": spec.get("api-types", []),
             "programs": [f"{recipe.relative_to(BOOK).as_posix()}/{p}" for p in programs(spec)],
             "exit-codes": spec.get("exit-codes", []), "references": spec.get("references", []),
-            "claims": [c["claim"] for c in spec["cases"]],
+            "claims": [without_asciidoc_marks(c["claim"]) for c in spec["cases"]],
             "status": v.get("status", "draft"), "verified": {k: v[k] for k in ("versions", "date", "platforms", "evidence") if k in v},
             "part": part.name, "chapter": chapter.name,
             "source": rel, "spec": f"{recipe.relative_to(BOOK).as_posix()}/recipe.yml",

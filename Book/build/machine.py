@@ -22,7 +22,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 from agent import SCHEMA_PATH, build_identity, related_keys, side_effects, write_agent_files
-from recipes import (BOOK, BOOK_PORT, book_values, case_command, load_spec, mcp_tools_used, pinned_packages,
+from recipes import (BOOK, BOOK_PORT, book_values, case_command, load_spec, mcp_tools_used, pinned_packages, without_asciidoc_marks,
                      programs, substitute, version_label)
 from xml.sax.saxutils import escape as xml_escape
 
@@ -326,7 +326,7 @@ def recipe_markdown(r, body, ctx):
         when += ["after restarting " + ", ".join(c["restart"])] if c.get("restart") else []
         line, blocks = expectation(c["expect"])
         item = (f"{n}. {c['id']} [{result}]{' (' + '; '.join(when) + ')' if when else ''}: "
-                f"`{case_command(c, shown)}` -> {line}\n   claim: {' '.join(c['claim'].split())}")
+                f"`{case_command(c, shown)}` -> {line}\n   claim: {without_asciidoc_marks(' '.join(c['claim'].split()))}")
         for name, text in blocks:
             item += f"\n   {name}:\n" + "\n".join("   " + l for l in fenced(text, "").split("\n"))
         cases.append(item)
@@ -431,6 +431,87 @@ def recipe_line(r, urls):
     return f"- [{r['title']}]({urls['md'](r['key'])}): {problem} *({'; '.join(t for t in tags if t)})*"
 
 
+# The smallest C# recipe that serves and fetches. The getting-started page shows its verified program.
+FIRST_PROGRAM_KEY = "http-serve-and-fetch-in-process"
+
+
+def getting_started_markdown(site, index):
+    """getting-started.md: what to install, and a C# project that runs as it stands. The program is the
+    verified recipe's own file with its #:package lines moved into the project file, so it cannot drift."""
+    pins = pinned_packages()
+    recipe = next(r for r in index if r["key"] == FIRST_PROGRAM_KEY)
+    folder = (BOOK / recipe["source"]).parent
+    source = next(folder.glob("*.cs"))
+    program = "\n".join(line for line in source.read_text(encoding="utf-8").splitlines()
+                        if not line.startswith(("#:package", "// Run:")))
+    references = "\n".join(f'    <PackageReference Include="{name}" Version="{pins[name]}" />'
+                           for name in ("Surly.Surl.Api", "Surly.Curl.Api"))
+    return f"""# Getting started
+
+requires: .NET SDK 10 or later (packages target net10.0; net10.0 and later projects can reference them)
+packages: https://www.nuget.org/packages?q=Surly.&prerel=true
+versions: exact, as below; Surly.Curl* are previews, so `dotnet add package` needs `--version` or `--prerelease`
+
+## Choose
+
+| Goal | Package | Get it |
+| --- | --- | --- |
+| C# server in your process | Surly.Surl.Api | PackageReference, `{pins['Surly.Surl.Api']}` |
+| C# client | Surly.Curl.Api | PackageReference, `{pins['Surly.Curl.Api']}` |
+| C# client, libcurl-style API | Surly.Libcurl | PackageReference, `{pins['Surly.Libcurl']}` |
+| `surl` command | Surly.Surl.Console | `dotnet tool install --global Surly.Surl.Console --version {pins['Surly.Surl.Console']}` |
+| `curl` command | Surly.Curl | `dotnet tool install --global Surly.Curl --version {pins['Surly.Curl']}` |
+| `surl-mcp` host | Surly.Surl.Mcp | `dotnet tool install --global Surly.Surl.Mcp --version {pins['Surly.Surl.Mcp']}` |
+| `curl-mcp` host | Surly.Curl.Mcp | `dotnet tool install --global Surly.Curl.Mcp --version {pins['Surly.Curl.Mcp']}` |
+
+- Run a tool once, no install: `dnx Surly.Surl.Console@{pins['Surly.Surl.Console']} --yes -- <arguments>`
+- Surly.Curl's command is `curl`: it can shadow the system curl. Undo: `dotnet tool uninstall --global Surly.Curl`
+
+## C# project
+
+App.csproj:
+
+```xml
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+{references}
+  </ItemGroup>
+</Project>
+```
+
+Program.cs:
+
+```csharp
+{program}
+```
+
+`dotnet run` -> exit 0; stdout (port varies):
+
+```
+listening on http://127.0.0.1:<port>/
+200 OK
+hello from surl
+server stopped: Ok
+```
+
+source: {site}recipes/{FIRST_PROGRAM_KEY}.md
+
+## From a recipe to a project
+
+- Recipes are single files: `dotnet run <file>.cs`, SDK 10 or later, no project file.
+- `#:package Name@Version` -> `<PackageReference Include="Name" Version="Version" />`; delete the `#:` line.
+- Find a recipe by type: filter {site}index.jsonl on `api-types`, `protocols`, `surface` = `csharp`.
+- Password over an unencrypted protocol: set `AllowPlaintextAuthentication = true` on the server, else the right password is refused as `LoginDenied`, the same as a wrong one.
+- Uploads: set `AllowUploads = true` on the server.
+"""
+
+
 def write_machine_files(out, values, index, titles, bodies, protocols, part_numbers):
     """Write llms.txt, the chapter and protocol lists, one Markdown file per recipe, index.json and
     sitemap.xml under out (out/site). bodies: {key: the recipe's rendered HTML body}."""
@@ -533,6 +614,8 @@ def write_machine_files(out, values, index, titles, bodies, protocols, part_numb
                 f"protocols, surface, options, exit codes, claims, status, and the addresses of its Markdown, web "
                 f"page and source ({total} recipes; large, for a program that filters it rather than for reading "
                 f"whole)",
+                f"- [Getting started]({site}getting-started.md): .NET version, packages, install commands, a C# project "
+                f"file and program that run as they stand",
                 f"- [The first recipe]({urls['md'](index[0]['key'])}): {index[0]['title']}",
                 "- [The programs on nuget.org](https://www.nuget.org/packages?q=Surly.&prerel=true): surl and curl "
                 "are the .NET tools Surly.Surl.Console and Surly.Curl; the C# libraries and the two MCP hosts are "
@@ -562,6 +645,8 @@ def write_machine_files(out, values, index, titles, bodies, protocols, part_numb
                         f"- [Surl]({values['surl']}) and [Curl]({values['curl']}): the two programs"])]
     (out / "llms.txt").write_text("\n\n".join(llms) + "\n", encoding="utf-8")
 
+    (out / "getting-started.md").write_text(getting_started_markdown(site, index), encoding="utf-8")
+
     # The machine index, with absolute addresses.
     public = []
     for r in index:
@@ -572,14 +657,14 @@ def write_machine_files(out, values, index, titles, bodies, protocols, part_numb
     # Each recipe as data (recipes/<key>.json), index.jsonl, the schema and robots.txt (agent.py, ADR-0020).
     build = write_agent_files(out, site, index, public, bodies)
     meta = {"title": values["title"], "subtitle": values["subtitle"], "author": values["author"], "url": site,
-            "llms": f"{site}llms.txt", "built": values["date"], "recipes": len(public),
+            "llms": f"{site}llms.txt", "gettingStarted": f"{site}getting-started.md", "built": values["date"], "recipes": len(public),
             "schema": f"{site}{SCHEMA_PATH}", "jsonl": f"{site}index.jsonl",
             "sourceCommit": build["sourceCommit"], "programs": build["programs"]}
     (out / "index.json").write_text(json.dumps({"book": meta, "recipes": public}, ensure_ascii=False,
                                                separators=(",", ":")), encoding="utf-8")
 
     # The sitemap: the HTML pages and the map; Markdown copies are linked from each page instead.
-    pages = ["", "contents.html", "book.html", "llms.txt"] + [f"recipes/{r['key']}.html" for r in index]
+    pages = ["", "contents.html", "book.html", "llms.txt", "getting-started.md"] + [f"recipes/{r['key']}.html" for r in index]
     sitemap = ['<?xml version="1.0" encoding="UTF-8"?>',
                '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
     sitemap += [f"<url><loc>{xml_escape(site + p)}</loc><lastmod>{values['date']}</lastmod></url>" for p in pages]
