@@ -6,7 +6,7 @@ and a machine can check without judgement. Semantic review is REVIEW.md.
 Usage:  python3 build/lint.py [key ...]   (all recipes when no key is given)
 Exit:   0 clean; 1 with every finding printed as path: finding.
 """
-import re, sys
+import json, re, sys
 from pathlib import Path
 from recipes import (BOOK, recipes, programs, program_packages, program_projects, pinned_packages, solution_case,
                      mcp_tools_used)
@@ -84,6 +84,13 @@ def protocol_findings(bib):
             if c not in bib:
                 found.append(f"{rel}: {p['name']}: reference '{c}' is not in the bibliography")
     return found
+
+
+def api_reference_findings(pins):
+    """The API reference must describe the package versions the book is pinned to (ADR-0029)."""
+    described = json.loads((BOOK / "references" / "api.json").read_text(encoding="utf-8"))["packages"]
+    return [f"references/api.json describes {name} {version}, the book is pinned to {pins.get(name)}; run build/api_extract.py"
+            for name, version in described.items() if version != pins.get(name)]
 
 
 def main():
@@ -166,6 +173,7 @@ def main():
                     findings.append(f"{rel}: case {c['id']}: {k} uses \\z, which older Python refuses; write \\Z")
     if not only:
         findings += protocol_findings(bib)
+        findings += api_reference_findings(pins)
     for f in findings:
         print(f)
     print(f"{len(findings)} finding(s)")

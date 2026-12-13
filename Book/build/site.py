@@ -17,6 +17,7 @@ import base64, datetime, functools, html, json, re, shutil, subprocess, sys
 from pathlib import Path
 import segno
 import yaml
+from api_reference import recipe_types_html, write_html as write_api_pages
 from recipes import BOOK, recipes, without_asciidoc_marks
 from machine import status_sentence
 from highlight import colour
@@ -259,6 +260,7 @@ def write_book_pages(values, index, titles):
 
     # Contents: folded parts and chapters, and a search over every recipe.
     body = ["<h1>Contents</h1>",
+            '<p>Looking for a C# type, setting or method? See the <a href="api/index.html">API reference</a>.</p>',
             '<input id="search" type="search" placeholder="Search: a word, a protocol, an option such as --user" '
             'aria-label="Search recipes" autocomplete="off">',
             FOLDBAR.format(extra='<span id="search-count"></span>')]
@@ -349,7 +351,7 @@ def write_book_pages(values, index, titles):
             links.append(f'<a class="next" href="{nxt["key"]}.html"><span>Next</span><b>{html.escape(nxt["title"])}</b></a>')
         prevnext = '<nav class="prevnext" aria-label="Recipe">' + "".join(links) + "</nav>"
         (OUT / "recipes" / f'{r["key"]}.html').write_text(
-            page(values, r["title"], r["problem"], content, root="../", crumbs=crumbs, prevnext=prevnext,
+            page(values, r["title"], r["problem"], content + recipe_types_html(r), root="../", crumbs=crumbs, prevnext=prevnext,
                  path=f'recipes/{r["key"]}.html', og_type="article", ld=recipe_ld(values, r),
                  markdown=f'recipes/{r["key"]}.md'), encoding="utf-8")
 
@@ -364,6 +366,9 @@ def write_book_pages(values, index, titles):
                 f'<meta name="robots" content="noindex">\n<meta http-equiv="refresh" content="0; url={target}">\n'
                 f'</head><body><p>This recipe moved to <a href="{target}">{target}</a>.</p></body></html>\n',
                 encoding="utf-8")
+
+    # The API reference: one page per C# library (ADR-0029).
+    write_api_pages(OUT, values, page, index, FOLDBAR.format(extra=""))
 
     # The whole book on one page: front matter open, then parts > chapters > recipes folded, then
     # the appendix and the references once. A recipe's own heading becomes its fold's summary.
@@ -452,6 +457,9 @@ def appendix_entries():
     items = [f'<li><a class="part" href="contents.html#{anchor}">Appendix. {html.escape(title)}</a>'
              f'<div class="meta">{html.escape(meta)}</div><p>{html.escape(about)}</p></li>'
              for anchor, title, meta, about in entries]
+    items.append('<li><a class="part" href="api/index.html">API reference</a>'
+                 '<div class="meta">the three C# libraries</div><p>Every public type and member, with its signature, '
+                 'starting value and description, and the recipes that use it.</p></li>')
     all_rows, _ = verification_rows()
     open_rows = [r for r in all_rows if r["reasons"]]
     items.append('<li><a class="part" href="verification.html">Verification: what is not verified yet</a>'

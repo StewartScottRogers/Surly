@@ -21,6 +21,7 @@ import html, json, re
 from html.parser import HTMLParser
 from pathlib import Path
 
+from api_reference import LIBRARIES, recipe_fact, write_markdown as write_api_markdown
 from agent import SCHEMA_PATH, build_identity, related_keys, side_effects, write_agent_files
 from recipes import (BOOK, BOOK_PORT, book_values, case_command, load_spec, mcp_tools_used, pinned_packages, without_asciidoc_marks,
                      programs, substitute, version_label)
@@ -287,6 +288,7 @@ def recipe_markdown(r, body, ctx):
     facts += [f"options: {options}"] if options else []
     facts += [f"exit-codes: {', '.join(map(str, spec.get('exit-codes') or []))}"] if spec.get("exit-codes") else []
     facts += [f"api-types: {', '.join(spec['api-types'])}"] if spec.get("api-types") else []
+    facts += [recipe_fact(r, ctx["site"])]
     facts += [f"mcp-tools: {', '.join(mcp)}"] if (mcp := mcp_tools_used(spec, recipe_dir)) else []
     facts += [f"side-effects: {'; '.join(effect_words)}",
               f"ports: as shown, {BOOK_PORT} upward; any free port works (the JSON writes {{{{port}}}})"
@@ -506,6 +508,7 @@ source: {site}recipes/{FIRST_PROGRAM_KEY}.md
 
 - Recipes are single files: `dotnet run <file>.cs`, SDK 10 or later, no project file.
 - `#:package Name@Version` -> `<PackageReference Include="Name" Version="Version" />`; delete the `#:` line.
+- API reference, every public type: {site}api/index.md
 - Find a recipe by type: filter {site}index.jsonl on `api-types`, `protocols`, `surface` = `csharp`.
 - Password over an unencrypted protocol: set `AllowPlaintextAuthentication = true` on the server, else the right password is refused as `LoginDenied`, the same as a wrong one.
 - Uploads: set `AllowUploads = true` on the server.
@@ -616,6 +619,8 @@ def write_machine_files(out, values, index, titles, bodies, protocols, part_numb
                 f"whole)",
                 f"- [Getting started]({site}getting-started.md): .NET version, packages, install commands, a C# project "
                 f"file and program that run as they stand",
+                f"- [API reference]({site}api/index.md): every public type of the C# libraries, one file each at "
+                f"{site}api/<Package>/<Type>.md",
                 f"- [The first recipe]({urls['md'](index[0]['key'])}): {index[0]['title']}",
                 "- [The programs on nuget.org](https://www.nuget.org/packages?q=Surly.&prerel=true): surl and curl "
                 "are the .NET tools Surly.Surl.Console and Surly.Curl; the C# libraries and the two MCP hosts are "
@@ -647,6 +652,8 @@ def write_machine_files(out, values, index, titles, bodies, protocols, part_numb
 
     (out / "getting-started.md").write_text(getting_started_markdown(site, index), encoding="utf-8")
 
+    write_api_markdown(out, site, index)
+
     # The machine index, with absolute addresses.
     public = []
     for r in index:
@@ -657,14 +664,14 @@ def write_machine_files(out, values, index, titles, bodies, protocols, part_numb
     # Each recipe as data (recipes/<key>.json), index.jsonl, the schema and robots.txt (agent.py, ADR-0020).
     build = write_agent_files(out, site, index, public, bodies)
     meta = {"title": values["title"], "subtitle": values["subtitle"], "author": values["author"], "url": site,
-            "llms": f"{site}llms.txt", "gettingStarted": f"{site}getting-started.md", "built": values["date"], "recipes": len(public),
+            "llms": f"{site}llms.txt", "gettingStarted": f"{site}getting-started.md", "apiReference": f"{site}api/index.md", "built": values["date"], "recipes": len(public),
             "schema": f"{site}{SCHEMA_PATH}", "jsonl": f"{site}index.jsonl",
             "sourceCommit": build["sourceCommit"], "programs": build["programs"]}
     (out / "index.json").write_text(json.dumps({"book": meta, "recipes": public}, ensure_ascii=False,
                                                separators=(",", ":")), encoding="utf-8")
 
     # The sitemap: the HTML pages and the map; Markdown copies are linked from each page instead.
-    pages = ["", "contents.html", "book.html", "llms.txt", "getting-started.md"] + [f"recipes/{r['key']}.html" for r in index]
+    pages = ["", "contents.html", "book.html", "llms.txt", "getting-started.md", "api/index.html"] + [f"api/{p}.html" for p in LIBRARIES] + [f"recipes/{r['key']}.html" for r in index]
     sitemap = ['<?xml version="1.0" encoding="UTF-8"?>',
                '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
     sitemap += [f"<url><loc>{xml_escape(site + p)}</loc><lastmod>{values['date']}</lastmod></url>" for p in pages]

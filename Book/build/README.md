@@ -43,6 +43,7 @@ A `program:` case is a C# file-based app beside `recipe.yml`. verify builds it o
 
 ```
 python3 build/pin.py Surl.Api 1.0.0     # pin a package for the whole book: packages.yml and every #:package line
+python3 build/api_extract.py            # after re-pinning a C# library: its public API into references/api.json, for the site's API reference (ADR-0029); lint fails until it is run
 SURLY_NUGET_SOURCE=/path/to/feed python3 build/verify.py <key>   # add a local folder or feed, for packages not yet published
 ```
 
