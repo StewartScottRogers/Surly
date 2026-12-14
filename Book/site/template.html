@@ -85,6 +85,7 @@
   <h2>For agents</h2>
   <p>Every recipe is published as data as well as prose, so an agent can find one, run it and check the result without reading a page meant for people.</p>
 <pre class="endpoints">GET {{site_url}}llms.txt                      the map: what Surly is and where things are
+GET {{site_url}}index-small.json              every recipe's key, title, protocols, surface and status: read this first
 GET {{site_url}}index.jsonl                   one line per recipe: key, Problem, protocols, options, exit codes, status
 GET {{site_url}}recipes/&lt;key&gt;.json            one recipe to run: servers and readiness, commands, timeouts, expected results, side effects
 GET {{site_url}}recipes/&lt;key&gt;.md              the same recipe to read
