@@ -450,7 +450,7 @@ FIRST_PROGRAM_KEY = "http-serve-and-fetch-in-process"
 # CMD_SHIM_SEEN_IN is the newest version seen to do it. A re-pin past it fails the build until someone installs
 # the new version and either moves CMD_SHIM_SEEN_IN up or, once curl.cmd is gone, names CMD_SHIM_FIXED_IN.
 CMD_SHIM_SEEN_IN = "0.4.0-preview.22"
-CMD_SHIM_FIXED_IN = None
+CMD_SHIM_FIXED_IN = "0.4.0-preview.23"
 
 
 def windows_curl_warning(version):

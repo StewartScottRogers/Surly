@@ -5,7 +5,7 @@
 //   (no argument) the request carries the extension option client-hints
 //   off           the request carries no extension option
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.22
+#:package Surly.Curl.Api@0.4.0-preview.23
 
 using System.Text;
 using Curl.Api;

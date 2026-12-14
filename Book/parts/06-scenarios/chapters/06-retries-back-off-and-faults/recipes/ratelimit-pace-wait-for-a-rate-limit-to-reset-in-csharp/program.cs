@@ -8,7 +8,7 @@
 //   other-client  pacing on, but the third request goes through a second client
 //   surl          pacing on, against a Surl.Api server that sends no RateLimit field
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.22
+#:package Surly.Curl.Api@0.4.0-preview.23
 
 using System.Net;
 using System.Net.Sockets;

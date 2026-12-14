@@ -15,7 +15,7 @@
 //   uploads-off               a put to a server with AllowUploads off
 //   uploads-off-reads         reads from that server
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.22
+#:package Surly.Curl.Api@0.4.0-preview.23
 
 using System.Text;
 using System.Text.RegularExpressions;
