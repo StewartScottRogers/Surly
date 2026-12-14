@@ -53,6 +53,15 @@ jobs:
         run: |
           "$SURLY_SURL" --version | head -1
           "$SURLY_CURL" --version | head -1
+      # When a program outlives its timeout, verify.py prints what it was awaiting. Without the tool it says only
+      # that it timed out, so a failed install stops nothing.
+      - name: Install dotnet-dump, to see where a stuck program waits
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          dotnet tool install --tool-path "$RUNNER_TEMP/dotnet-dump" dotnet-dump
+          echo "$RUNNER_TEMP/dotnet-dump" >> "$GITHUB_PATH"
+        continue-on-error: true
       - name: Verify every recipe
         id: verify
         shell: bash

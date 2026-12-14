@@ -209,8 +209,48 @@ def build_program(path, root, bins):
 # the original standard-library client.
 
 
+STUCK_MAX = 4000         # characters of where a program was waiting, in the log
+
+
+def where_it_waits(group, root):
+    """What the .NET programs of a process group are awaiting, from a dump of each, or "" when that
+    cannot be read. It needs the dotnet-dump tool (CI installs it) and a process group (Linux, macOS).
+    A dump holds the program's memory, so it is deleted at once and never uploaded."""
+    if WINDOWS or not shutil.which("dotnet-dump"):
+        return ""
+    found = []
+    pids = subprocess.run(["pgrep", "-g", str(group)], capture_output=True, text=True).stdout.split()
+    for pid in pids:
+        dump = Path(root) / f"stuck-{pid}.dmp"
+        try:
+            subprocess.run(["dotnet-dump", "collect", "-p", pid, "-o", str(dump)], capture_output=True, timeout=60)
+            if dump.exists():
+                waits = subprocess.run(["dotnet-dump", "analyze", str(dump), "-c", "dumpasync", "-c", "exit"],
+                                       capture_output=True, text=True, timeout=120).stdout
+                stacks = waits.find("STACK 1")          # none: `dotnet run` itself, waiting for the program
+                if stacks >= 0:
+                    found.append(f"process {pid} awaits:\n{waits[stacks:].strip()}")
+        except (OSError, subprocess.TimeoutExpired) as failure:
+            found.append(f"process {pid}: no dump ({type(failure).__name__})")
+        finally:
+            dump.unlink(missing_ok=True)
+    return "\n".join(found)[:STUCK_MAX]
+
+
+class StillRunning:
+    """A command that outlived its timeout: what it had printed, and where it was waiting."""
+    def __init__(self, out, err, waits):
+        # Taking the dump makes the program itself print "[createdump] ..." lines.
+        self.out, self.err = (re.sub(r"^\[createdump\].*\n?", "", text or "", flags=re.M) for text in (out, err))
+        self.waits = waits
+
+    def __str__(self):
+        said = f"; it had printed {self.out[-500:]!r}, and on standard error {self.err[-500:]!r}"
+        return said + (f"; {self.waits}" if self.waits else "")
+
+
 def run_bounded(cmd, shell, root, timeout, env):
-    """Run a case's command; None if it outlives its timeout. On a timeout the whole process tree
+    """Run a case's command; StillRunning if it outlives its timeout. On a timeout the whole process tree
     is killed: killing only the shell leaves its curl holding the output pipe, and the read then
     waits for ever (Windows), which stalled whole verify runs."""
     p = subprocess.Popen(cmd, shell=shell, cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -220,16 +260,18 @@ def run_bounded(cmd, shell, root, timeout, env):
         out, err = p.communicate(timeout=timeout)
         return subprocess.CompletedProcess(cmd, p.returncode, out, err)
     except subprocess.TimeoutExpired:
+        waits = where_it_waits(p.pid, root)
         if WINDOWS:
             subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
         else:
             import signal
             os.killpg(p.pid, signal.SIGKILL)
+        out = err = ""
         try:
-            p.communicate(timeout=10)
+            out, err = p.communicate(timeout=10)
         except subprocess.TimeoutExpired:
             pass
-        return None
+        return StillRunning(out, err, waits)
 
 
 OBSERVED_MAX = 1500      # characters of one case's output kept in verified.yml
@@ -262,8 +304,8 @@ def run_case(case, recipe, root, values, bins, built, program_env=None):
         cmd = resolve(substitute(case["run"], values), bins)
         shell, timeout = True, case.get("timeout", 30)
     r = run_bounded(cmd, shell, root, timeout, program_env if "program" in case else None)
-    if r is None:
-        return False, f"timed out after {timeout} s", None
+    if isinstance(r, StillRunning):
+        return False, f"timed out after {timeout} s{r}", None
     exp = case["expect"]
     problems = []
     if r.returncode != exp.get("exit", 0):
