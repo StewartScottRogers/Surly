@@ -13,7 +13,7 @@
 //   proxy-without-target       --odoh-proxy alone
 //   target-without-proxy       --odoh-target alone
 //   two-resolvers              --odoh-proxy and --odoh-target beside the DohUrl network option (--doh-url)
-#:package Surly.Curl.Api@0.4.0-preview.23
+#:package Surly.Curl.Api@0.4.0-preview.24
 
 using Curl.Api;
 using Curl.Api.Errors;

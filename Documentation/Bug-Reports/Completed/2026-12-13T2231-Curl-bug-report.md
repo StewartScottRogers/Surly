@@ -7,6 +7,8 @@ From the Surly book's CI, 2026-12-13, against Curl **v0.4.0-preview.22** and Sur
 |---|---|---|
 | 1 | With `--otel-endpoint`, Curl closes the connection to the collector as soon as it has the status line, so the collector's write of the rest of its answer fails | Medium: the span is delivered, but the collector sees a reset connection |
 
+**Fixed** in Curl v0.4.0-preview.24 (BL-6740, Curl ADR-1638), checked 2026-12-14 on Windows with the book's original C# program and a collector that sends the end of its answer 50 ms after the start: preview.23 failed 10 of 10 runs, preview.24 passed 10 of 10.
+
 ## 1. The exporter reads the status line and hangs up
 
 **Cause.** `Extended/Features/OpenTelemetry/Curl.Extension.OpenTelemetry.UnitLibrary/Otlp/OtlpHttpExporter.cs`, `ExportAsync` (line 55 at the tag): it returns `Outcome(await ReadStatusLineAsync(...))` inside `await using (connection)`. `ReadStatusLineAsync` stops at the first line feed, one byte at a time, and the connection is disposed with the headers and body unread.

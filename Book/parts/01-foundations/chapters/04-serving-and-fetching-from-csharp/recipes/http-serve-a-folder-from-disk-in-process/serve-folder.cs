@@ -7,7 +7,7 @@
 //   second       start a second server on the same folder
 //   both         give DataDirectory and Files together
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.23
+#:package Surly.Curl.Api@0.4.0-preview.24
 
 using Curl.Api;
 using Surl.Api;

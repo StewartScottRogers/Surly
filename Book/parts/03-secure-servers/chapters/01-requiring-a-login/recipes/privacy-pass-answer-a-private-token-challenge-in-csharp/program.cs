@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 // Answers a Privacy Pass challenge through Curl.Api. Run: dotnet run program.cs -- MODE ORIGIN-PORT ISSUER-PORT
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.23
+#:package Surly.Curl.Api@0.4.0-preview.24
 
 using Curl.Api;
 

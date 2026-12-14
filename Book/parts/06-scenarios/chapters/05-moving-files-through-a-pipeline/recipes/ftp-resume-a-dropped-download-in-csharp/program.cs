@@ -7,7 +7,7 @@
 //   checked   the same resume without IgnoreContentLength
 //   whole     the local copy is already the whole file
 #:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.23
+#:package Surly.Curl.Api@0.4.0-preview.24
 
 using Curl.Api;
 using Curl.Api.Codes;
