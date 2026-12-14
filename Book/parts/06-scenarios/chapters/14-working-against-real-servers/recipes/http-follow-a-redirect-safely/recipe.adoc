@@ -1,0 +1,61 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[http-follow-a-redirect-safely]]
+=== Following a Redirect Safely
+
+==== Problem
+
+You fetch an address that answers with a redirect. You want `curl` to follow it to the file, stop at a loop, and never hand your login to another host.
+
+==== Solution
+
+Add `-L` to follow the redirects, `--max-redirs` to bound them and `--proto-redir` to name the schemes they may lead to, and leave `--location-trusted` off so your login stays with the server you gave it to; here the first command checks that `surl` serves the file, and the second reaches it from an old address, in two steps:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+A redirect is an answer with a 3xx status and a `Location` field naming another address (<<rfc9110>>). `curl` does not go there unless told to.
+
+That is a trap for a script. Without `-L` the fetch exits `0` with an empty body, and `-f`, which fails on an error status, does not count a redirect as one. Ask for `%{http_code}` to see the `301`, and `%{redirect_url}` to see where it points.
+
+With `-L`, `curl` follows each `Location` until an answer is not a redirect. `-w` then reports the last answer: `%{num_redirects}` counts the steps and `%{url_effective}` is the address the body came from. Check the second one when it matters who sent you the file.
+
+A server can redirect to an address that redirects back. `curl` gives up with exit `47`. `--max-redirs 5` allows five steps; with no `--max-redirs` the limit is 50. A small number you choose fails sooner and says more.
+
+A redirect can change the scheme. By default `-L` follows one from `http` to `ftp`, and refuses one to `dict` with exit `1` (<<curl-manual>>). `--proto-redir "=http,https"` allows those two and nothing else, and `--proto-redir =https` refuses every redirect to a plain `http` address.
+
+Keep the `=`. It means only these; without it the list is added to the schemes already allowed, and the redirect to `ftp` is still followed.
+
+The login is the part to watch. `-u` is sent again when the redirect stays on the same server. It is not sent to another host name, and not to another port of the same host. A login you wrote yourself with `-H "Authorization: ..."` is held back from another host in the same way.
+
+So a redirect to another server that wants the login ends there in `401 Unauthorized`, with exit `0` unless you add `-f`. `--location-trusted` sends the login wherever the redirect leads. Use it only when you trust every server that can write a `Location` on the way, because each of them chooses who receives your password next.
+
+A `POST` does not always survive. After a `302`, `curl` asks the new address with `GET` and sends no body. A `307` requires the same method and body again (<<rfc9110>>), and `curl` sends them. `--post302` keeps the `POST` across a `302`.
+
+Do not add `-X POST` to a `-d` request that follows redirects. `-d` already makes it a `POST`, and `-X` forces the word onto the later request too: after a `302` the new address gets a `POST` with no body.
+
+`surl` 0.1.18 cannot send a redirect: it refuses a `--fault` reply of `302 Found` and exits `2`. The redirects here come from `redirect-server.py`, a stand-in written with Python's standard library, which the recipe makes and starts.
+
+`surl` is where they lead: it holds the files, over the Hypertext Transfer Protocol (HTTP) and the File Transfer Protocol (FTP), and for the login cases a second `surl` keeps `private/` behind a login.
+
+The Solution does not start that second one. To try the login commands, start it with `surl --directory private --user ann:secret --allow-plaintext-auth http://127.0.0.1:8083/ &`.
+
+`--directory` names the folder each `surl` serves. `--allow-anonymous` lets the first serve without a login. `--user ann:secret` gives the second its one account, and `--allow-plaintext-auth` lets it take that password over plain `http`, which is for loopback tests only.
+
+Against a real server the steps are the same, with these differences. A redirect from `http` to `https` on the same name changes the port, so do not count on a `-u` login given to the `http` address arriving, and it has already crossed the network in clear. Start at the `https` address.
+
+When a download moves to another host that needs no login of yours, `-L` without `--location-trusted` is what you want.
+
+`-s` hides the progress meter, `-S` keeps error messages, and `-o` discards a body you do not want to see. Stop the two servers the Solution started with `kill %1 %2`, and `kill %3` if you started the third.
+
+Do not use `-L` when the redirect itself is what you are testing: read `%{http_code}` and `%{redirect_url}` instead. To see all the header fields of one answer, use <<http-show-the-response-headers>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<http-show-the-response-headers>> for reading the status and `Location` of one answer.
+* <<rfc9110>>, <<curl-manual>>, <<surl-readme>>.

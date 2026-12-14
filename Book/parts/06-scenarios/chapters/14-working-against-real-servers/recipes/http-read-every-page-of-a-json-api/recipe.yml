@@ -1,0 +1,354 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+# surl 0.1.18 cannot send a Link header: it has no option that adds a response header field (the
+# surl-sends-no-link cases). So the pages come from api-server.py, a stand-in written with Python's
+# standard library alone, and surl is the other host that one next link leads to.
+# The loop is walk.sh, run with sh, so that the same script runs on all three platforms.
+schema: 1
+key: http-read-every-page-of-a-json-api
+title: Reading Every Page of a JSON API
+protocols: [http]
+tier: scenarios
+surl-options: [--directory, --user, --allow-plaintext-auth]
+curl-options: [-u, --netrc-file, -g, -f, -s, -S, -o, -w]
+exit-codes: [0, 1, 2, 3, 4, 22]
+references: [rfc8288, rfc9110, curl-manual, surl-readme]
+
+fixtures:
+  private/payroll.json: "[{\"payroll\": 14}]\n"
+  netrc: "machine 127.0.0.1 login ann password secret\n"
+  walk.sh: |
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # Reads every page of a JSON list whose Link header names the next page. It prints the whole
+    # list, and only when every page arrived; otherwise it prints nothing and exits:
+    #   1        a page answered with a status other than 200, or is not a JSON array
+    #   3        the next page is on another scheme, host or port
+    #   4        there are more than 100 pages
+    #   others   curl's own exit code, such as 22 for an error status
+    # Usage: sh walk.sh <first-page-url> [curl options, such as -u or -H]
+    url=$1
+    shift
+    origin=$(printf '%s\n' "$url" | sed 's|^\([a-z]*://[^/]*\).*|\1|')
+    pages=walk.$$
+    mkdir "$pages" || exit
+    trap 'rm -rf "$pages"' EXIT
+    files=
+    count=0
+    while [ -n "$url" ]; do
+        count=$((count + 1))
+        if [ "$count" -gt 100 ]; then
+            echo "walk: more than 100 pages" >&2
+            exit 4
+        fi
+        answer=$(curl -g -sS -f -o "$pages/$count.json" -w '%{http_code} %header{link:all:, }' "$@" "$url") || exit
+        status=${answer%% *}
+        if [ "$status" != 200 ]; then
+            echo "walk: page $count answered $status" >&2
+            exit 1
+        fi
+        files="$files $pages/$count.json"
+        url=$(printf '%s\n' "${answer#* }" | tr '<' '\n' | sed -n 's/^\([^>]*\)>.*rel="next".*/\1/p')
+        case $url in
+            "") ;;
+            "$origin"/*) ;;
+            //*) echo "walk: not following $url" >&2; exit 3 ;;
+            /*) url=$origin$url ;;
+            *) echo "walk: not following $url" >&2; exit 3 ;;
+        esac
+    done
+    python3 -c 'import json, sys
+    pages = [json.load(open(name, "rb")) for name in sys.argv[1:]]
+    if not all(isinstance(page, list) for page in pages):
+        sys.exit("walk: a page is not a JSON array")
+    print(json.dumps([item for page in pages for item in page]))' $files
+  api-server.py: |
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # A stand-in for an API that returns a list a page at a time, in Python's standard library
+    # alone. Every address wants the login ann:secret, and each request line goes to requests.log.
+    #   /items     three pages of two items, each naming the next in a Link header
+    #   /split     the same, with rel="last" and rel="next" in two Link fields
+    #   /relative  the same, with links that start at the path
+    #   /broken    page 2 answers 500
+    #   /moved     page 2 answers 302
+    #   /circle    page 1 names itself as the next
+    #   /stray     page 1 names a next page on localhost, on the other port
+    #   /sideways  page 1 names a next page on 127.0.0.1, on the other port
+    #   /brackets  the same as /items, with page[size]=2 in each link
+    #   /commas    the same, with fields=id,name in each link
+    #   /unquoted  the same, with rel=next written without quotes
+    #   /upgrade   page 1 names an https next page on the same host and port
+    #   /wrapped   each page is an object with the items inside it
+    #   /named     each item has a name with a letter outside ASCII
+    # Usage: python3 api-server.py <port> <other-port>
+    import base64
+    import json
+    import socketserver
+    import sys
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from urllib.parse import parse_qs, urlsplit
+    # HTTPServer looks up this machine's full host name between binding and listening, which can take
+    # longer than a client waits (on macOS); nothing here uses that name, so bind as plain TCP.
+    ThreadingHTTPServer.server_bind = socketserver.TCPServer.server_bind
+
+    port, other_port = sys.argv[1:3]
+    ORIGIN = f"http://127.0.0.1:{port}"
+    LOGIN = "Basic " + base64.b64encode(b"ann:secret").decode()
+    PAGES = 3
+
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, *args):
+            pass
+
+        def answer(self, status, body, links=()):
+            self.send_response(status)
+            for link in links:
+                self.send_header("Link", link)
+            self.send_header("Content-Type", "application/json")
+            data = body.encode()
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self):
+            with open("requests.log", "a") as log:
+                log.write("GET " + self.path + "\n")
+            if self.headers.get("Authorization") != LOGIN:
+                self.answer(401, '{"error": "log in"}\n')
+                return
+            parts = urlsplit(self.path)
+            name = parts.path[1:]
+            page = int(parse_qs(parts.query).get("page", ["1"])[0])
+            if name == "broken" and page == 2:
+                self.answer(500, '{"error": "try later"}\n')
+                return
+            if name == "moved" and page == 2:
+                self.answer(302, "")
+                return
+
+            def link(number, rel):
+                start = "" if name == "relative" else ORIGIN
+                extra = {"brackets": "&page[size]=2", "commas": "&fields=id,name"}.get(name, "")
+                quoted = rel if name == "unquoted" else f'"{rel}"'
+                return f'<{start}/{name}?page={number}{extra}>; rel={quoted}'
+
+            links = []
+            if name == "circle":
+                links = [link(1, "next")]
+            elif name == "stray":
+                links = [f'<http://localhost:{other_port}/payroll.json>; rel="next"']
+            elif name == "sideways":
+                links = [f'<http://127.0.0.1:{other_port}/payroll.json>; rel="next"']
+            elif name == "upgrade":
+                links = [f'<https://127.0.0.1:{port}/upgrade?page=2>; rel="next"']
+            elif page < PAGES:
+                links = [link(PAGES, "last"), link(page + 1, "next")]
+                if name != "split":
+                    links = [", ".join(reversed(links))]
+            else:
+                links = [link(1, "first")]
+            items = [{"id": number} for number in (2 * page - 1, 2 * page)]
+            if name == "named":
+                items = [dict(item, name="Jos\u00e9") for item in items]
+            body = {"items": items} if name == "wrapped" else items
+            self.answer(200, json.dumps(body, ensure_ascii=False) + "\n", links)
+
+
+    ThreadingHTTPServer(("127.0.0.1", int(port)), Handler).serve_forever()
+
+# The stand-in is started last: it is ready only when the surl server it points at is.
+servers:
+  other:
+    command: surl --directory private --user ann:secret --allow-plaintext-auth http://127.0.0.1:{{port2}}/
+    ready: port
+  api:
+    command: python3 api-server.py {{port}} {{port2}}
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: walk.sh follows rel="next" from the first page to the last and prints every item once, in order, exit 0.
+    run: sh walk.sh http://127.0.0.1:{{port}}/items -u ann:secret
+    expect:
+      exit: 0
+      stdout: "[{\"id\": 1}, {\"id\": 2}, {\"id\": 3}, {\"id\": 4}, {\"id\": 5}, {\"id\": 6}]\n"
+
+  - id: first-page
+    claim: One request returns the first page only, and -w "%header{link}" prints its Link header, which names the next and the last page.
+    run: curl -sS -u ann:secret -w "%header{link}\n" http://127.0.0.1:{{port}}/items
+    expect:
+      exit: 0
+      stdout-matches: '^\[\{"id": 1\}, \{"id": 2\}\]\n<http://127\.0\.0\.1:\d+/items\?page=2>; rel="next", <http://127\.0\.0\.1:\d+/items\?page=3>; rel="last"\n$'
+
+  - id: last-page-has-no-next
+    claim: The last page's Link header has no rel="next", which is how the walk knows to stop.
+    run: curl -sS -u ann:secret -o {{null}} -w "%header{link}\n" "http://127.0.0.1:{{port}}/items?page=3"
+    expect:
+      exit: 0
+      stdout-matches: '^<http://127\.0\.0\.1:\d+/items\?page=1>; rel="first"\n$'
+
+  - id: header-link-reads-one-field
+    claim: When a server sends two Link fields, %header{link} prints only the first, here the one without rel="next".
+    run: curl -sS -u ann:secret -o {{null}} -w "%header{link}\n" http://127.0.0.1:{{port}}/split
+    expect:
+      exit: 0
+      stdout-matches: '^<http://127\.0\.0\.1:\d+/split\?page=3>; rel="last"\n$'
+
+  - id: header-all-reads-both
+    claim: '%header{link:all:, } prints every Link field, so walk.sh reads all three pages of a server that sends two.'
+    run: sh walk.sh http://127.0.0.1:{{port}}/split -u ann:secret
+    expect:
+      exit: 0
+      stdout: "[{\"id\": 1}, {\"id\": 2}, {\"id\": 3}, {\"id\": 4}, {\"id\": 5}, {\"id\": 6}]\n"
+
+  - id: relative-link
+    claim: A next link that starts at the path is read on the same server, and the walk finishes.
+    run: sh walk.sh http://127.0.0.1:{{port}}/relative -u ann:secret
+    expect:
+      exit: 0
+      stdout: "[{\"id\": 1}, {\"id\": 2}, {\"id\": 3}, {\"id\": 4}, {\"id\": 5}, {\"id\": 6}]\n"
+
+  - id: failed-page-stops
+    claim: When page 2 answers 500, walk.sh exits 22, the code -f gives, and prints none of page 1's items.
+    run: sh walk.sh http://127.0.0.1:{{port}}/broken -u ann:secret
+    expect:
+      exit: 22
+      stdout: ""
+      stderr-contains: "curl: (22) The requested URL returned error: 500"
+
+  - id: redirect-is-not-the-end
+    claim: A page that answers 302 is not an error to -f and names no next page; walk.sh refuses any status but 200, exits 1 and prints nothing.
+    run: sh walk.sh http://127.0.0.1:{{port}}/moved -u ann:secret
+    expect:
+      exit: 1
+      stdout: ""
+      stderr-contains: "walk: page 2 answered 302"
+
+  - id: wrong-login-stops
+    claim: A wrong password ends the walk at the first page with exit 22 and no output.
+    run: sh walk.sh http://127.0.0.1:{{port}}/items -u ann:wrong
+    expect:
+      exit: 22
+      stdout: ""
+      stderr-contains: "401"
+
+  - id: circle-stops
+    claim: A next link that leads back to the same page is stopped after 100 pages with exit 4, and nothing is printed.
+    run: sh walk.sh http://127.0.0.1:{{port}}/circle -u ann:secret
+    timeout: 120
+    expect:
+      exit: 4
+      stdout: ""
+      stderr-contains: "walk: more than 100 pages"
+
+  - id: other-host-not-followed
+    claim: A next link to another host name is not requested; walk.sh exits 3, names the address and prints nothing.
+    run: sh walk.sh http://127.0.0.1:{{port}}/stray -u ann:secret
+    expect:
+      exit: 3
+      stdout: ""
+      stderr-contains: "walk: not following http://localhost:"
+
+  - id: other-port-not-followed
+    claim: A next link to another port of the same host is refused in the same way, exit 3.
+    run: sh walk.sh http://127.0.0.1:{{port}}/sideways -u ann:secret
+    expect:
+      exit: 3
+      stdout: ""
+      stderr-contains: "walk: not following http://127.0.0.1:"
+
+  - id: brackets-in-link
+    claim: A next link with square brackets, such as page[size]=2, is requested as written, because walk.sh gives curl -g.
+    run: sh walk.sh http://127.0.0.1:{{port}}/brackets -u ann:secret
+    expect:
+      exit: 0
+      stdout: "[{\"id\": 1}, {\"id\": 2}, {\"id\": 3}, {\"id\": 4}, {\"id\": 5}, {\"id\": 6}]\n"
+
+  - id: comma-in-link
+    claim: A next link with a comma inside the address is read whole, and the walk reads every page.
+    run: sh walk.sh http://127.0.0.1:{{port}}/commas -u ann:secret
+    expect:
+      exit: 0
+      stdout: "[{\"id\": 1}, {\"id\": 2}, {\"id\": 3}, {\"id\": 4}, {\"id\": 5}, {\"id\": 6}]\n"
+
+  - id: unquoted-rel-ends-early
+    claim: A rel=next written without quotes is not recognised; walk.sh stops after page 1 and exits 0.
+    run: sh walk.sh http://127.0.0.1:{{port}}/unquoted -u ann:secret
+    expect:
+      exit: 0
+      stdout: "[{\"id\": 1}, {\"id\": 2}]\n"
+
+  - id: other-scheme-not-followed
+    claim: A next link to the same host and port over https, when the first address was http, is refused with exit 3.
+    run: sh walk.sh http://127.0.0.1:{{port}}/upgrade -u ann:secret
+    expect:
+      exit: 3
+      stdout: ""
+      stderr-contains: "walk: not following https://127.0.0.1:"
+
+  - id: object-page-stops
+    claim: A page that is a JSON object and not an array ends the walk with exit 1 and no output.
+    run: sh walk.sh http://127.0.0.1:{{port}}/wrapped -u ann:secret
+    expect:
+      exit: 1
+      stdout: ""
+      stderr-contains: "walk: a page is not a JSON array"
+
+  - id: non-ascii-kept
+    claim: A letter outside ASCII arrives unchanged, printed as its JSON escape, on every platform.
+    run: sh walk.sh http://127.0.0.1:{{port}}/named -u ann:secret
+    expect:
+      exit: 0
+      stdout-matches: '^\[\{"id": 1, "name": "Jos\\u00e9"\}, .*\{"id": 6, "name": "Jos\\u00e9"\}\]\n$'
+
+  - id: curl-sends-what-you-give-it
+    claim: A curl command given -u and the other host's address sends the login there, and the surl server on that host gives up its file.
+    run: curl -sS -u ann:secret http://localhost:{{port2}}/payroll.json
+    expect:
+      exit: 0
+      stdout: "[{\"payroll\": 14}]\n"
+
+  - id: curl-sends-your-header
+    claim: A login written with -H "Authorization ..." goes to whatever address curl is given, too.
+    run: 'curl -sS -H "Authorization: Basic YW5uOnNlY3JldA==" http://localhost:{{port2}}/payroll.json'
+    expect:
+      exit: 0
+      stdout: "[{\"payroll\": 14}]\n"
+
+  - id: netrc-login-first-page
+    claim: With --netrc-file naming only 127.0.0.1, the walk logs in to the API and reads every page.
+    run: sh walk.sh http://127.0.0.1:{{port}}/items --netrc-file netrc
+    expect:
+      exit: 0
+      stdout: "[{\"id\": 1}, {\"id\": 2}, {\"id\": 3}, {\"id\": 4}, {\"id\": 5}, {\"id\": 6}]\n"
+
+  - id: netrc-not-sent-to-another-host
+    claim: With the same file curl sends no login to localhost, and the surl server there answers 401.
+    run: curl -sS --netrc-file netrc -o {{null}} -w "%{http_code}\n" http://localhost:{{port2}}/payroll.json
+    expect:
+      exit: 0
+      stdout: "401\n"
+
+  - id: netrc-goes-by-host-not-port
+    claim: The netrc line for 127.0.0.1 is used on any port of it, so the surl server on the other port, asked that way, gets the login and gives up its file.
+    run: curl -sS --netrc-file netrc http://127.0.0.1:{{port2}}/payroll.json
+    expect:
+      exit: 0
+      stdout: "[{\"payroll\": 14}]\n"
+
+  - id: surl-sends-no-link
+    claim: A file served by surl 0.1.18 comes with no Link header.
+    run: curl -sS -u ann:secret -o {{null}} -w "%{http_code} [%header{link}]\n" http://127.0.0.1:{{port2}}/payroll.json
+    expect:
+      exit: 0
+      stdout: "200 []\n"
+
+  - id: surl-cannot-add-one
+    claim: surl 0.1.18 has no option to add a response header field; --add-header ends it with exit 2.
+    run: 'surl --add-header "/payroll.json=Link: </next>" http://127.0.0.1:{{port3}}/'
+    expect:
+      exit: 2
+      stderr-contains: "option --add-header: is unknown"

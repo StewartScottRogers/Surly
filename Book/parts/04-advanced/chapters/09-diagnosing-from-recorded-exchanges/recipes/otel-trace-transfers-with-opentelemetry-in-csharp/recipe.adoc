@@ -29,13 +29,13 @@ OpenTelemetry follows one piece of work across services as a trace, made of span
 
 The request the server got carries `traceparent: 00-` and then three fields: a trace-id of 32 hexadecimal digits, a parent-id of 16, and the flags `01`, which mean sampled. `curl` makes new ids for the request and marks it sampled.
 
-The collector got one `POST` to `/v1/traces` with `Content-Type: application/json`. The body is OTLP's JavaScript Object Notation (JSON) encoding, which the program reads with `System.Text.Json`: one span, named for the method, `GET`, of kind 3, client. Its trace-id is the request's trace-id and its span-id is the request's parent-id, so the span the collector gets is the one the server sees as its parent.
+The collector got one `POST` to `/v1/traces` with `Content-Type: application/json`. The body is OTLP's JavaScript Object Notation (JSON) encoding, which the program reads with `System.Text.Json`: one span, named for the method, `GET`, of kind 3, client.
+
+The span's trace-id is the request's trace-id and its span-id is the request's parent-id, so the span the collector gets is the one the server sees as its parent.
 
 The span's attributes include `http.request.method` and `http.response.status_code`. A span with no `status` is unset, which is OpenTelemetry's way of saying nothing went wrong.
 
-To join a trace that is already running, give the request a `traceparent` header. `curl` sends it unchanged, and the span takes the given trace-id and uses the given parent-id as its own span-id. The program's `join` scenario does this.
-
-So give a parent-id meant for `curl`{apos}s span, not the one your own test was called with.
+To join a trace that is already running, give the request a `traceparent` header. `curl` sends it unchanged, and the span takes the given trace-id and uses the given parent-id as its own span-id. So give a parent-id meant for `curl`{apos}s span, not the one your own test was called with. The program's `join` scenario does this.
 
 A 404 is a response, not an exception, so the check can compare `StatusCode`. Its span is exported too, with `error.type` `404` and status code 2, error.
 

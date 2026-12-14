@@ -1,0 +1,248 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+# surl 0.1.18 sends no redirect: it has no option for a Location answer and refuses a 3xx --fault
+# reply (the surl-sends-no-redirect case). So the redirects come from redirect-server.py, a stand-in
+# written with Python's standard library alone, and surl is where they lead: it holds the files
+# (main), over http and ftp, and a folder behind a login (private).
+schema: 1
+key: http-follow-a-redirect-safely
+title: Following a Redirect Safely
+protocols: [http]
+tier: scenarios
+surl-options: [--directory, --allow-anonymous, --user, --allow-plaintext-auth, --fault]
+curl-options: [-L, --max-redirs, --proto-redir, -u, -H, --location-trusted, -d, -X, --post302, -f, -s, -S, -o, -w]
+exit-codes: [0, 1, 2, 22, 47]
+references: [rfc9110, curl-manual, surl-readme]
+
+fixtures:
+  site/report.txt: "Quarterly report: sales rose in the north.\n"
+  private/payroll.txt: "payroll: 14 people\n"
+  redirect-server.py: |
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # A stand-in web server that only redirects, in Python's standard library alone.
+    #   /report.txt      301 to /latest/report.txt, which answers 302 to the file server
+    #   /ftp/report.txt  302 to the file server's ftp address
+    #   /dict            302 to a dict: address
+    #   /loop            302 to itself
+    #   /payroll.txt     302 to the private server
+    #   /here, /there    302 to /whoami on this server, by the same name and as localhost
+    #   /whoami          says which login arrived
+    #   /move302, /move307  that status, to /echo
+    #   /echo            says the method and body that arrived
+    # Usage: python3 redirect-server.py <port> <file-port> <ftp-port> <private-port>
+    import socketserver
+    import sys
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    # HTTPServer looks up this machine's full host name between binding and listening, which can take
+    # longer than a client waits (on macOS); nothing here uses that name, so bind as plain TCP.
+    ThreadingHTTPServer.server_bind = socketserver.TCPServer.server_bind
+
+    port, file_port, ftp_port, private_port = sys.argv[1:5]
+
+    REDIRECTS = {
+        "/report.txt": (301, "/latest/report.txt"),
+        "/latest/report.txt": (302, f"http://127.0.0.1:{file_port}/report.txt"),
+        "/ftp/report.txt": (302, f"ftp://127.0.0.1:{ftp_port}/report.txt"),
+        "/dict": (302, f"dict://127.0.0.1:{ftp_port}/d:surly"),
+        "/loop": (302, "/loop"),
+        "/payroll.txt": (302, f"http://127.0.0.1:{private_port}/payroll.txt"),
+        "/here": (302, "/whoami"),
+        "/there": (302, f"http://localhost:{port}/whoami"),
+        "/move302": (302, "/echo"),
+        "/move307": (307, "/echo"),
+    }
+
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, *args):
+            pass
+
+        def handle_any(self):
+            sent = self.rfile.read(int(self.headers.get("Content-Length", "0"))).decode()
+            status, location, body = 200, None, ""
+            if self.path in REDIRECTS:
+                status, location = REDIRECTS[self.path]
+            elif self.path == "/whoami":
+                body = f"login: {self.headers.get('Authorization', 'none')}\n"
+            elif self.path == "/echo":
+                body = f"{self.command} body: {sent or 'none'}\n"
+            else:
+                status, body = 404, "no such page\n"
+            self.send_response(status)
+            if location:
+                self.send_header("Location", location)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body.encode())
+
+        do_GET = handle_any
+        do_POST = handle_any
+
+
+    ThreadingHTTPServer(("127.0.0.1", int(port)), Handler).serve_forever()
+
+# The stand-in is started last: it is ready only when the three surl listeners it points at are.
+servers:
+  files:
+    command: surl --directory site --allow-anonymous http://127.0.0.1:{{port2}}/ ftp://127.0.0.1:{{port3}}/
+    ready: port
+  private:
+    command: surl --directory private --user ann:secret --allow-plaintext-auth http://127.0.0.1:{{port4}}/
+    ready: port
+  redirects:
+    command: python3 redirect-server.py {{port}} {{port2}} {{port3}} {{port4}}
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: -L follows both redirects from the old address to the file on surl, exit 0, and -w reports 2 redirects and the address the body came from.
+    run: curl -s -o {{null}} http://127.0.0.1:{{port2}}/report.txt && curl -sSL --max-redirs 5 --proto-redir "=http,https" -w "%{http_code} after %{num_redirects} redirects from %{url_effective}\n" http://127.0.0.1:{{port}}/report.txt
+    expect:
+      exit: 0
+      stdout-matches: '^Quarterly report: sales rose in the north\.\n200 after 2 redirects from http://127\.0\.0\.1:\d+/report\.txt\n$'
+
+  - id: without-L
+    claim: Without -L the same address gives exit 0 and an empty body; only the status 301 and %{redirect_url} say that the file is elsewhere.
+    run: curl -sS -w "[%{http_code}] [%{size_download} bytes] %{redirect_url}\n" http://127.0.0.1:{{port}}/report.txt
+    expect:
+      exit: 0
+      stdout-matches: '^\[301\] \[0 bytes\] http://127\.0\.0\.1:\d+/latest/report\.txt\n$'
+
+  - id: fail-does-not-catch-it
+    claim: -f does not treat a redirect as a failure, so the exit code is still 0.
+    run: curl -sSf http://127.0.0.1:{{port}}/report.txt
+    expect:
+      exit: 0
+      stdout: ""
+
+  - id: loop-stops
+    claim: --max-redirs 5 stops a redirect loop after 5 redirects with exit 47.
+    run: curl -sSL --max-redirs 5 -w "%{num_redirects}\n" http://127.0.0.1:{{port}}/loop
+    expect:
+      exit: 47
+      stdout: "5\n"
+      stderr-contains: "curl: (47)"
+
+  - id: loop-default-limit
+    claim: With no --max-redirs the loop is stopped after 50 redirects, with the same exit 47.
+    run: curl -sSL -w "%{num_redirects}\n" http://127.0.0.1:{{port}}/loop
+    expect:
+      exit: 47
+      stdout: "50\n"
+
+  - id: login-kept-on-same-server
+    claim: A redirect that stays on the same scheme, host and port carries the -u login with it.
+    run: curl -sSL -u ann:secret http://127.0.0.1:{{port}}/here
+    expect:
+      exit: 0
+      stdout: "login: Basic YW5uOnNlY3JldA==\n"
+
+  - id: login-not-sent-to-another-host
+    claim: A redirect to another host name, here localhost, does not carry the -u login.
+    run: curl -sSL -u ann:secret http://127.0.0.1:{{port}}/there
+    expect:
+      exit: 0
+      stdout: "login: none\n"
+
+  - id: header-login-not-sent-either
+    claim: A login written by hand with -H "Authorization ..." is held back from another host in the same way.
+    run: 'curl -sSL -H "Authorization: Bearer t0ken" http://127.0.0.1:{{port}}/there'
+    expect:
+      exit: 0
+      stdout: "login: none\n"
+
+  - id: login-not-sent-to-another-port
+    claim: A redirect to another port of the same host does not carry the login either, so the surl server there, which wants it, answers 401.
+    run: curl -sSL -u ann:secret -o {{null}} -w "%{http_code}\n" http://127.0.0.1:{{port}}/payroll.txt
+    expect:
+      exit: 0
+      stdout: "401\n"
+
+  - id: fail-reports-the-401
+    claim: With -f added, the 401 from the other server ends the command with exit 22.
+    run: curl -sSLf -u ann:secret http://127.0.0.1:{{port}}/payroll.txt
+    expect:
+      exit: 22
+      stderr-contains: "curl: (22)"
+
+  - id: location-trusted-sends-it
+    claim: --location-trusted sends the login to the other server too, which then gives up the file.
+    run: curl -sS --location-trusted -u ann:secret http://127.0.0.1:{{port}}/payroll.txt
+    expect:
+      exit: 0
+      stdout: "payroll: 14 people\n"
+
+  - id: ftp-followed-by-default
+    claim: By default -L follows a redirect from http to ftp.
+    run: curl -sSL http://127.0.0.1:{{port}}/ftp/report.txt
+    expect:
+      exit: 0
+      stdout: "Quarterly report: sales rose in the north.\n"
+
+  # Added by review: the Discussion's warning about leaving out the "=".
+  - id: proto-redir-without-equals-still-allows-ftp
+    claim: Without the =, --proto-redir http,https adds to the schemes already allowed, so the redirect to ftp is still followed.
+    run: curl -sSL --proto-redir http,https http://127.0.0.1:{{port}}/ftp/report.txt
+    expect:
+      exit: 0
+      stdout: "Quarterly report: sales rose in the north.\n"
+
+  - id: proto-redir-refuses
+    claim: --proto-redir "=http,https" refuses the same redirect to ftp with exit 1, and nothing is fetched.
+    run: curl -sSL --proto-redir "=http,https" http://127.0.0.1:{{port}}/ftp/report.txt
+    expect:
+      exit: 1
+      stdout: ""
+      stderr-contains: "curl: (1)"
+
+  - id: proto-redir-https-only
+    claim: --proto-redir =https refuses a redirect to a plain http address with exit 1.
+    run: curl -sSL --proto-redir =https http://127.0.0.1:{{port}}/report.txt
+    expect:
+      exit: 1
+      stderr-contains: "curl: (1)"
+
+  - id: dict-refused-by-default
+    claim: A redirect to a dict address is refused without any option, with exit 1.
+    run: curl -sSL http://127.0.0.1:{{port}}/dict
+    expect:
+      exit: 1
+      stderr-contains: "curl: (1)"
+
+  - id: post-302-becomes-get
+    claim: After a 302, curl asks the new address with GET and sends no body.
+    run: curl -sSL -d amount=10 http://127.0.0.1:{{port}}/move302
+    expect:
+      exit: 0
+      stdout: "GET body: none\n"
+
+  - id: post-307-stays-post
+    claim: After a 307, curl sends the POST and its body again to the new address.
+    run: curl -sSL -d amount=10 http://127.0.0.1:{{port}}/move307
+    expect:
+      exit: 0
+      stdout: "POST body: amount=10\n"
+
+  - id: post302-keeps-post
+    claim: --post302 keeps the POST and its body across a 302.
+    run: curl -sSL --post302 -d amount=10 http://127.0.0.1:{{port}}/move302
+    expect:
+      exit: 0
+      stdout: "POST body: amount=10\n"
+
+  - id: x-post-sends-no-body
+    claim: With -X POST added, the request after a 302 still says POST but has no body.
+    run: curl -sSL -X POST -d amount=10 http://127.0.0.1:{{port}}/move302
+    expect:
+      exit: 0
+      stdout: "POST body: none\n"
+
+  - id: surl-sends-no-redirect
+    claim: surl 0.1.18 refuses to be told to answer with a redirect, and exits 2 at start.
+    run: surl --fault "error;scheme=http;reply=302 Found" http://127.0.0.1:{{port5}}/
+    expect:
+      exit: 2
+      stderr-contains: "reply does not fit the http error shape"

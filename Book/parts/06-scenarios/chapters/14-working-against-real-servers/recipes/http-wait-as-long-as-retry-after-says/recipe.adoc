@@ -1,0 +1,59 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[http-wait-as-long-as-retry-after-says]]
+=== Waiting as Long as Retry-After Says
+
+==== Problem
+
+A server answers `429 Too Many Requests` or `503 Service Unavailable` with a `Retry-After` header. You want `curl` to wait that long and try again, but never longer than you can afford.
+
+==== Solution
+
+Run `curl` with `--retry`, which reads `Retry-After` by itself, and give it a budget with `--retry-max-time`:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`Retry-After` is how a server says when to come back (<<rfc9110>>). It holds either a number of seconds or a date in the form the Hypertext Transfer Protocol (HTTP) uses in its headers.
+
+`surl` cannot send it: `--fault` chooses a status and a body, not a header. So the server here is `busy-server.py`, a stand-in written with Python's standard library alone, which the recipe makes and starts. It answers the first request for a path with `Retry-After`, then times how long the client stayed away and says so in the next answer.
+
+`--retry 3` allows three retries after a failure `curl` counts as transient, which includes `429` and `503` (<<curl-manual>>). `--retry-max-time 10` gives those retries ten seconds in all, room for a wait of two.
+
+Its own first wait is one second. With `Retry-After: 2` it says `Retrying in 2 seconds` and waits them. The body of the `429`, `busy`, is already on standard output by then, ahead of the file.
+
+`-w "%{http_code} %{num_retries}\n"` prints the last status and the number of retries, `200 1` here. `--no-progress-meter` keeps the warnings and drops the progress bar. In the claims that use `-sS`, `-s` drops the progress bar and the warnings, and `-S` keeps the error messages.
+
+A date works the same way. `curl` waits the whole seconds from its own clock to the date (<<curl-adr-0094>>), so a date three seconds ahead is a wait of two or three. 
+
+The stand-in and `curl` share one clock here. A real server has its own, and if yours is behind or ahead of it, the wait is longer or shorter by the difference. A count of seconds does not have that problem.
+
+The header replaces `--retry-delay`, in both directions. With `--retry-delay 1` `curl` still waits two seconds; with `--retry-delay 5` it does not wait five. Use `--retry-delay` for the answers that carry no `Retry-After`.
+
+`--retry-max-time 5` is the budget for retrying. A server that asks for 60 seconds gets no wait and no second request: `curl` gives up at once. Set it whenever the server is not yours. A server that may also hang needs `-m` beside it: see <<http-give-up-within-a-time-budget>>.
+
+`-m` is not that budget. It limits one transfer, and the wait between two transfers is outside it: with `-m 1`, `curl` still waits the two seconds.
+
+What giving up looks like depends on `-f`. With it, `curl` exits `22`, the code for an HTTP error status. Without it, the `429` is simply the answer: its body is written, the exit code is `0`, and `curl` warns that the `Retry-After` time would exceed the time allowed. A script should use `-f`.
+
+`curl` retries only the failures it counts as transient. A `403 Forbidden` with `Retry-After: 1` is asked once, and the stand-in's log shows one request. To read what a server asked for and decide for yourself, leave out `--retry` and print `%header{retry-after}` with `-w`.
+
+The last two claims are `surl` itself. `--directory site` serves the folder, and `--fault "error;scheme=http;reply=429;path=/report.txt;times=1"` answers the first request for the file with `429` and serves the next. That `429` has no `Retry-After`, so `curl` falls back to its one second.
+
+Everything here runs on your own machine. A real service may count your requests across paths and clients, ask for minutes rather than seconds, or send no header at all, so choose the budget from what your job can afford, not from what the server usually asks.
+
+To stop the stand-in, run `kill %1`. If you also started `surl` for the last two claims, `kill %2` stops it. Ctrl+C does not reach a background job.
+
+This recipe is the wrong choice for a server that announces its quota before you use it up: see <<ratelimit-pace-wait-for-a-rate-limit-to-reset>>. To test your own client against failures with no header, see <<http-retry-a-flaky-endpoint>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<http-give-up-within-a-time-budget>> for a budget over delays you choose.
+* <<http-retry-a-flaky-endpoint>> for the growing wait with no `Retry-After`.
+* <<ratelimit-pace-wait-for-a-rate-limit-to-reset>> for waiting before the server refuses.
+* <<rfc9110>>, <<curl-manual>>, <<curl-adr-0094>>, <<surl-readme>>.

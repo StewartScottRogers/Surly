@@ -13,6 +13,7 @@ site.py calls write_machine_files() after the HTML pages. It writes, under out/s
                                    verify result), the C# programs, related recipes and references; no
                                    prose: the Discussion is on the HTML page, for people
   index.json                       the machine index, every recipe, with absolute addresses
+  index-small.json                 the small index llms.txt offers first (agent.py, ADR-0032)
   sitemap.xml                      every page, for crawlers (sitemaps.org)
 and, through agent.py, recipes/<key>.json, index.jsonl, schema/recipe.schema.json and robots.txt.
 Every link in them is an absolute address, so a file read on its own still leads somewhere.
@@ -22,7 +23,8 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 from api_reference import LIBRARIES, recipe_fact, write_markdown as write_api_markdown
-from agent import SCHEMA_PATH, build_identity, related_keys, side_effects, write_agent_files
+from agent import SCHEMA_PATH, SMALL_INDEX_PATH, related_keys, side_effects, write_agent_files
+from curl_needed import additions, curl_needed
 from recipes import (BOOK, BOOK_PORT, book_values, case_command, load_spec, mcp_tools_used, pinned_packages, without_asciidoc_marks,
                      programs, substitute, version_label)
 from xml.sax.saxutils import escape as xml_escape
@@ -285,6 +287,7 @@ def recipe_markdown(r, body, ctx):
     facts = [f"key: {r['key']}",
              status_line,
              f"surface: {r['surface']}",
+             f"curl: {curl_needed(spec, ctx['curl_additions'])}",
              f"protocols: {', '.join(r['protocols']) or 'none'}",
              f"problem: {' '.join(r['problem'].split())}"]
     facts += [f"options: {options}"] if options else []
@@ -443,6 +446,48 @@ def recipe_line(r, urls):
 FIRST_PROGRAM_KEY = "http-serve-and-fetch-in-process"
 
 
+# Curl BL-6739: on Windows the Surly.Curl .NET tool installs curl.cmd, so cmd.exe parses the arguments again.
+# CMD_SHIM_SEEN_IN is the newest version seen to do it. A re-pin past it fails the build until someone installs
+# the new version and either moves CMD_SHIM_SEEN_IN up or, once curl.cmd is gone, names CMD_SHIM_FIXED_IN.
+CMD_SHIM_SEEN_IN = "0.4.0-preview.22"
+CMD_SHIM_FIXED_IN = None
+
+
+def windows_curl_warning(version):
+    """The Windows section of getting-started.md for the pinned Surly.Curl version."""
+    if CMD_SHIM_FIXED_IN:
+        return f"""## Windows: the `curl` tool
+
+- Surly.Curl versions before {CMD_SHIM_FIXED_IN} installed a batch file, `curl.cmd`: cmd.exe parsed the arguments again, so text after `&` in a URL could run as a command. Use {CMD_SHIM_FIXED_IN} or later."""
+    if version != CMD_SHIM_SEEN_IN:
+        raise SystemExit(f"getting-started.md: Surly.Curl is pinned at {version}, but the Windows curl.cmd fault "
+                         f"(Curl BL-6739) was last seen in {CMD_SHIM_SEEN_IN}. Install the new version with `dotnet "
+                         "tool install --tool-path` on Windows, then set CMD_SHIM_SEEN_IN or CMD_SHIM_FIXED_IN "
+                         "in Book/build/machine.py.")
+    return f"""## Windows: do not use the installed `curl` tool with untrusted or special arguments
+
+Affected: Surly.Curl {version}. `dotnet tool install` puts a batch file, `curl.cmd`, on PATH, and cmd.exe parses its arguments again. Called from PowerShell or from a program, even with the argument quoted there:
+
+- text after `&` in a URL runs as a command
+- `%NAME%` is replaced by the environment variable NAME
+- `^` is dropped
+
+Safe choices:
+
+- `curl.exe` from the `curl-win-x64.zip` or `curl-win-arm64.zip` archive of https://github.com/StewartScottRogers/Curl/releases/tag/v{version}; run it by its full path, because Windows has its own `curl.exe`
+- `curl-mcp` (below): arguments arrive as a list, with no command line to parse
+
+Git Bash does not find `curl.cmd` by the name `curl`: after the install, `curl` there is still Git's own curl, with no message. Check with `curl --version`: `x86_64-w64-mingw32` in the first line is Git's curl. Windows' own `curl.exe` prints a first line like this project's, so confirm with `curl --extended-help`: only this project's `curl` accepts it."""
+
+
+def mcp_host_configuration(pins):
+    """The host configuration that starts curl-mcp. `dotnet dnx`, not `dnx`: on Windows dnx is a batch file,
+    which a host that starts programs without a shell cannot run."""
+    server = {"command": "dotnet", "args": ["dnx", f"Surly.Curl.Mcp@{pins['Surly.Curl.Mcp']}", "--yes"],
+              "env": {"CURL_MCP_ROOT": "/absolute/path/to/an/existing/folder"}}
+    return json.dumps({"mcpServers": {"curl": server}}, indent=2)
+
+
 def getting_started_markdown(site, index):
     """getting-started.md: what to install, and a C# project that runs as it stands. The program is the
     verified recipe's own file with its #:package lines moved into the project file, so it cannot drift."""
@@ -474,6 +519,24 @@ versions: exact, as below; Surly.Curl* are previews, so `dotnet add package` nee
 
 - Run a tool once, no install: `dnx Surly.Surl.Console@{pins['Surly.Surl.Console']} --yes -- <arguments>`
 - Surly.Curl's command is `curl`: it can shadow the system curl. Undo: `dotnet tool uninstall --global Surly.Curl`
+
+{windows_curl_warning(pins['Surly.Curl'])}
+
+## Connect an AI agent to curl-mcp
+
+`curl-mcp` is a Model Context Protocol (MCP) server over standard input and output. The agent's host starts it; this needs no install. The file the configuration goes in, and its outer key, depend on the host.
+
+```json
+{mcp_host_configuration(pins)}
+```
+
+| Environment variable | Meaning |
+| --- | --- |
+| `CURL_MCP_ROOT` | Absolute path of an existing folder. Every file curl reads or writes must lie inside it; unset, every path is refused |
+| `CURL_MCP_SOCKETS` | Optional. Named pipes and Unix sockets curl may connect through, separated by `;` on Windows and `:` elsewhere; a trailing `*` matches a prefix. Unset, all are refused |
+| `CURL_MCP_MAX_RESPONSE_BYTES` | Optional. Most bytes of output a tool returns; default 1048576 (1 MiB) |
+
+- `surl-mcp`, the server side: the same shape, with `Surly.Surl.Mcp@{pins['Surly.Surl.Mcp']}` and `SURL_MCP_ROOT`.
 
 ## C# project
 
@@ -541,7 +604,7 @@ def write_machine_files(out, values, index, titles, bodies, protocols, part_numb
     chapter_title = lambda r: titles.get(r["chapter"], (r["chapter"], ""))[0]
     chapter_url = lambda r: f"{site}chapters/{r['part']}/{r['chapter']}.md"
     ctx = {"urls": urls, "keys": keys, "title_of": {r["key"]: r["title"] for r in index}, "part_title": part_title, "chapter_title": chapter_title,
-           "chapter_url": chapter_url, "site": site}
+           "chapter_url": chapter_url, "site": site, "curl_additions": additions()}
 
     for r in index:
         (out / "recipes" / f"{r['key']}.md").write_text(recipe_markdown(r, bodies[r["key"]], ctx), encoding="utf-8")
@@ -597,10 +660,26 @@ def write_machine_files(out, values, index, titles, bodies, protocols, part_numb
         (by_feature if "options" in p else by_protocol).append(
             f"- [{p['name']}]({site}protocols/{slug}.md): {schemes}; {plural(len(in_protocol), 'recipe')}")
 
+    # The machine index, with absolute addresses.
+    public = []
+    for r in index:
+        e = {k: v for k, v in r.items() if k not in ("rendered", "run", "source", "spec")}
+        e.update({"markdown": urls["md"](r["key"]), "html": urls["html"](r["key"]),
+                  "source": urls["source"](r["source"]), "spec": urls["source"](r["spec"])})
+        public.append(e)
+    # Each recipe as data (recipes/<key>.json), index.jsonl, the schema and robots.txt (agent.py, ADR-0020).
+    build = write_agent_files(out, site, index, public, bodies)
+    meta = {"title": values["title"], "subtitle": values["subtitle"], "author": values["author"], "url": site,
+            "llms": f"{site}llms.txt", "smallIndex": f"{site}{SMALL_INDEX_PATH}", "gettingStarted": f"{site}getting-started.md", "apiReference": f"{site}api/index.md", "built": values["date"], "recipes": len(public),
+            "schema": f"{site}{SCHEMA_PATH}", "jsonl": f"{site}index.jsonl",
+            "sourceCommit": build["sourceCommit"], "programs": build["programs"]}
+    (out / "index.json").write_text(json.dumps({"book": meta, "recipes": public}, ensure_ascii=False,
+                                               separators=(",", ":")), encoding="utf-8")
+
     # The map.
     total = len(index)
-    build = build_identity()
     status = status_sentence(index)
+    small, full = size(out / SMALL_INDEX_PATH), size(out / "index.json")
     llms = [f"# {values['title']}: {values['subtitle']}",
             f"> A cookbook of network protocol recipes. Each recipe pairs a `surl` that listens with a `curl` "
             f"that talks to it, as two commands, as a C# program, or as an AI agent driving both over the Model "
@@ -611,14 +690,19 @@ def write_machine_files(out, values, index, titles, bodies, protocols, part_numb
             "key: value facts (status, versions last verified, options, exit codes, side effects), then every "
             "case as command -> expected result, its claim and its verify result. The explanation for people is "
             "on the recipe's web page. To filter by option, exit code, "
-            "API type or MCP tool, read index.json. Every recipe's Markdown is at "
+            f"API type or MCP tool, read index.json; to pick by protocol, surface, status or network scope, "
+            f"{SMALL_INDEX_PATH} is enough. Every recipe's Markdown is at "
             f"{site}recipes/<key>.md and its web page at {site}recipes/<key>.html.",
             status,
             "## For agents",
             "\n".join([
                 f"- `GET {site}llms.txt`: this map",
-                f"- `GET {site}index.jsonl`: one JSON line per recipe (key, title, Problem, protocols, options, exit "
-                f"codes, claims, status, addresses); `{site}index.json` holds the same as one array",
+                f"- `GET {site}{SMALL_INDEX_PATH}`: read this index first ({small}): key, title, protocols, "
+                f"surface, status, curl and networkScope of every recipe, and once how to build each address from "
+                f"the key",
+                f"- `GET {site}index.jsonl`: the full index ({full}), one JSON line per recipe (key, title, Problem, "
+                f"protocols, options, exit codes, claims, status, sideEffects, addresses); `{site}index.json` holds "
+                f"the same as one array",
                 f"- `GET {site}recipes/<key>.json`: one recipe as data, to run it without reading prose: fixtures, "
                 f"setup, servers with their readiness condition, seed, and each case's command, timeout and expected "
                 f"exit code, stdout, stderr and files; then cleanup, side effects and verification",
@@ -626,6 +710,9 @@ def write_machine_files(out, values, index, titles, bodies, protocols, part_numb
                 f"no prose",
                 f"- `GET {site}{SCHEMA_PATH}`: the JSON Schema of recipes/<key>.json and of an index entry",
                 "- Keys never change; a renamed recipe's old address forwards to the new one.",
+                "- `curl: any` (in each recipe's Markdown, JSON and index entry): its curl commands use only schemes "
+                "and options upstream curl also has, not that it passes there; `curl: surly` needs this project's "
+                "curl or libraries. The server is surl either way.",
                 "- Before running a recipe, read its `sideEffects`: every recipe listens and connects on loopback "
                 "only unless `networkScope` says otherwise, writes only in its own working folder, and uses made-up "
                 "test accounts; `relaxesSecurity` and `injectsFaults` say when a recipe turns a check off or makes "
@@ -636,12 +723,14 @@ def write_machine_files(out, values, index, titles, bodies, protocols, part_numb
                 + ". Every recipe's JSON repeats them."]),
             "## Start here",
             "\n".join([
-                f"- [Index of every recipe]({site}index.json): JSON, one entry per recipe with key, title, Problem, "
-                f"protocols, surface, options, exit codes, claims, status, and the addresses of its Markdown, web "
-                f"page and source ({total} recipes; large, for a program that filters it rather than for reading "
-                f"whole)",
+                f"- [Small index of every recipe]({site}{SMALL_INDEX_PATH}): JSON, {small}, {total} recipes with "
+                f"key, title, protocols, surface, status, curl and network scope",
+                f"- [Full index]({site}index.json): JSON, {full}, adds each recipe's Problem, options, exit codes, "
+                f"claims, sideEffects and the addresses of its Markdown, web page and source; for a program that "
+                f"filters it rather than for reading whole",
                 f"- [Getting started]({site}getting-started.md): .NET version, packages, install commands, a C# project "
-                f"file and program that run as they stand",
+                f"file and program that run as they stand, the Windows warning for the curl tool, and the host configuration "
+                f"that connects an AI agent to curl-mcp",
                 f"- [API reference]({site}api/index.md): every public type of the C# libraries, one file each at "
                 f"{site}api/<Package>/<Type>.md",
                 f"- [The first recipe]({urls['md'](index[0]['key'])}): {index[0]['title']}",
@@ -678,22 +767,6 @@ def write_machine_files(out, values, index, titles, bodies, protocols, part_numb
     (out / "getting-started.md").write_text(getting_started_markdown(site, index), encoding="utf-8")
 
     write_api_markdown(out, site, index)
-
-    # The machine index, with absolute addresses.
-    public = []
-    for r in index:
-        e = {k: v for k, v in r.items() if k not in ("rendered", "run", "source", "spec")}
-        e.update({"markdown": urls["md"](r["key"]), "html": urls["html"](r["key"]),
-                  "source": urls["source"](r["source"]), "spec": urls["source"](r["spec"])})
-        public.append(e)
-    # Each recipe as data (recipes/<key>.json), index.jsonl, the schema and robots.txt (agent.py, ADR-0020).
-    build = write_agent_files(out, site, index, public, bodies)
-    meta = {"title": values["title"], "subtitle": values["subtitle"], "author": values["author"], "url": site,
-            "llms": f"{site}llms.txt", "gettingStarted": f"{site}getting-started.md", "apiReference": f"{site}api/index.md", "built": values["date"], "recipes": len(public),
-            "schema": f"{site}{SCHEMA_PATH}", "jsonl": f"{site}index.jsonl",
-            "sourceCommit": build["sourceCommit"], "programs": build["programs"]}
-    (out / "index.json").write_text(json.dumps({"book": meta, "recipes": public}, ensure_ascii=False,
-                                               separators=(",", ":")), encoding="utf-8")
 
     # The sitemap: the HTML pages and the map; Markdown copies are linked from each page instead.
     pages = ["", "contents.html", "book.html", "llms.txt", "getting-started.md", "api/index.html"] + [f"api/{p}.html" for p in LIBRARIES] + [f"recipes/{r['key']}.html" for r in index]

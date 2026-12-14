@@ -3,12 +3,13 @@
 """The website's contract for AI agents (ADR-0020): one JSON record per recipe, the same records as
 JSON Lines, the JSON Schema they follow, robots.txt, and the build's identity.
 
-machine.py calls write_agent_files() after llms.txt and index.json. It writes, under out/site/:
+machine.py calls write_agent_files() before index.json and llms.txt, which gives its size. It writes, under out/site/:
   recipes/<key>.json            one recipe as data: how to run it (fixtures, setup, servers and their
                                 readiness, seed, cases with their commands, timeouts and expected
                                 results, cleanup), its derived side effects, its verification and
                                 the build it came from
   index.jsonl                   index.json's entries, one per line, each with its JSON address
+  index-small.json              a few fields per recipe, and once how to build the addresses (ADR-0032)
   schema/recipe.schema.json     the JSON Schema of recipes/<key>.json and of an index entry
   robots.txt                    crawlers welcome; points at the sitemap and llms.txt
 Nothing here is written by hand: every field comes from the recipe's recipe.yml (the file verify.py
@@ -19,10 +20,17 @@ from pathlib import Path
 
 import yaml
 
+from curl_needed import additions, curl_needed
 from recipes import BOOK, BOOK_PORT, PORT_NAMES, load_spec, without_asciidoc_marks
 
-RECORD_VERSION = "1.1"
+RECORD_VERSION = "1.3"
+CURL_FIELD = ("Which curl the recipe's commands need (ADR-0031), derived by the build. any: every URL scheme and "
+              "option they use also exists in upstream curl; this does not say the recipe passes there, since "
+              "a build can lack HTTP/3 or a TLS backend and can behave differently. surly: they use a scheme "
+              "or option only this project's curl has, or the recipe is C# or MCP and uses its libraries. The "
+              "server is surl either way.")
 SCHEMA_PATH = "schema/recipe.schema.json"
+SMALL_INDEX_PATH = "index-small.json"
 LOOPBACK = {"127.0.0.1", "localhost", "::1", "[::1]", "0.0.0.0", "[::]"}
 NAMESPACE_HOSTS = {"www.w3.org", "etherx.jabber.org", "jabber.org", "schemas.xmlsoap.org", "purl.org",
                    "schemas.microsoft.com", "json-schema.org"}
@@ -140,7 +148,24 @@ def case_record(c, recipe_dir):
     return e
 
 
-def recipe_record(r, entry, spec, recipe_dir, related, build):
+def small_index(site, public):
+    """The index an agent can read whole (ADR-0032): what picks a recipe, and nothing that follows from the key."""
+    return {
+        "about": "Every recipe, in book order, with what picks one. Build a recipe's addresses from its key with "
+                 "the templates in addresses; the .json one is the whole recipe as data.",
+        "schema": f"{site}{SCHEMA_PATH}#/$defs/smallIndex",
+        "fullIndex": f"{site}index.json",
+        "addresses": {kind: f"{site}recipes/{{key}}.{ext}" for kind, ext in
+                      (("json", "json"), ("markdown", "md"), ("html", "html"))},
+        "recipes": [{"key": e["key"], "title": e["title"], "protocols": e["protocols"], "surface": e["surface"],
+                     "status": e.get("status", "draft"), "curl": e["curl"],
+                     "networkScope": e["sideEffects"]["networkScope"]} for e in public],
+    }
+
+
+def recipe_record(r, entry, spec, recipe_dir, related, effects, build):
+    """entry: the recipe's index entry, its addresses and derived curl value already set.
+    effects: side_effects() of the recipe."""
     servers = [{"name": n, "command": s["command"], "background": True,
                 "readyWhen": ("every {{port}} placeholder in the command accepts a TCP connection"
                               + (", and surl has printed one \"Listening on\" line per listen URL (up to 10 s)"
@@ -152,7 +177,7 @@ def recipe_record(r, entry, spec, recipe_dir, related, build):
         "recordVersion": RECORD_VERSION,
         "$schema": entry["schemaUrl"],
         "key": r["key"], "title": r["title"], "status": r.get("status", "draft"), "problem": r["problem"],
-        "protocols": r["protocols"], "tier": r["tier"], "surface": r["surface"],
+        "protocols": r["protocols"], "tier": r["tier"], "surface": r["surface"], "curl": entry["curl"],
         "part": r["part"], "chapter": r["chapter"],
         "options": {"surl": spec.get("surl-options") or [], "curl": spec.get("curl-options") or []},
         "exitCodes": spec.get("exit-codes") or [], "apiTypes": spec.get("api-types") or [],
@@ -175,7 +200,7 @@ def recipe_record(r, entry, spec, recipe_dir, related, build):
         "cases": [case_record(c, recipe_dir) for c in spec["cases"]],
         "cleanup": "Stop every server, then delete the working folder. Nothing outside it is written.",
         "idempotent": True,
-        "sideEffects": side_effects(spec, recipe_dir),
+        "sideEffects": effects,
         "verified": r.get("verified") or {},
         "specSha256": hashlib.sha256((recipe_dir / "recipe.yml").read_bytes()).hexdigest(),
         "build": {"sourceCommit": build["sourceCommit"], "programs": build["programs"]},
@@ -210,6 +235,25 @@ def schema(site):
                                    "curl-options", "api-types", "programs", "exit-codes", "references", "claims",
                                    "status", "verified", "part", "chapter", "mcp-tools", "markdown", "html",
                                    "source", "spec", "json")}
+    curl = s(CURL_FIELD, enum=["any", "surly"])
+    entry_props["curl"] = curl
+    scope = {"enum": ["loopback-only", "names-other-hosts-redirected", "names-other-hosts"]}
+    status = ["verified", "partial", "draft", "broken"]
+    effects = {"networkScope": scope, "hostsNamed": strs, "reservedNamesUsed": strs,
+               "opensListener": {"type": "boolean"},
+               "writesFiles": s("Writes files, always under the working folder.", type="boolean"),
+               "usesTestCredentials": s("Options (or the C# program) carrying made-up test accounts, keys or tokens.", **strs),
+               "relaxesSecurity": s("Options that turn a check off or allow what is refused by default.", **strs),
+               "injectsFaults": s("The server is told to misbehave on purpose.", type="boolean"),
+               "needsDotnet": {"type": "boolean"}}
+    entry_props["sideEffects"] = s("What a run does, derived by the build: the record's sideEffects without its "
+                                   "'derived' note.", type="object", properties=effects)
+    surface = ["console", "csharp", "mcp"]
+    small_entry = {"type": "object", "additionalProperties": False,
+                   "required": ["key", "title", "protocols", "surface", "status", "curl", "networkScope"],
+                   "properties": {"key": {"type": "string"}, "title": {"type": "string"}, "protocols": strs,
+                                  "surface": {"enum": surface}, "status": {"enum": status}, "curl": curl,
+                                  "networkScope": scope}}
     return {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "$id": f"{site}{SCHEMA_PATH}",
@@ -219,15 +263,16 @@ def schema(site):
                        "field is removed or changes meaning. A recipe's key never changes; a renamed recipe's old "
                        "address forwards (ADR-0019).",
         "type": "object",
-        "required": ["recordVersion", "key", "title", "status", "problem", "protocols", "surface", "cases",
-                     "servers", "lifecycle", "sideEffects", "verified", "build"],
+        "required": ["recordVersion", "key", "title", "status", "problem", "protocols", "surface", "curl",
+                     "cases", "servers", "lifecycle", "sideEffects", "verified", "build"],
         "properties": {
             "recordVersion": {"const": RECORD_VERSION},
             "key": s("The recipe's stable identifier: lower-case words joined by hyphens, starting with the protocol.", type="string", pattern="^[a-z0-9][a-z0-9-]*$"),
             "title": {"type": "string"}, "problem": s("The task the recipe solves, one or two sentences.", type="string"),
-            "status": s("verified: every claim passed against the pinned releases on Linux, macOS and Windows; partial: every claim passed, but one needed a second try or a platform has not run it (verified.partial says which); draft: no verify result for the recipe as it stands; broken: a claim failed, do not rely on it.", enum=["verified", "partial", "draft", "broken"]),
+            "status": s("verified: every claim passed against the pinned releases on Linux, macOS and Windows; partial: every claim passed, but one needed a second try or a platform has not run it (verified.partial says which); draft: no verify result for the recipe as it stands; broken: a claim failed, do not rely on it.", enum=status),
             "protocols": strs, "tier": {"type": "string"},
-            "surface": s("console: shell commands; csharp: C# programs on Surly.Surl.Api and Surly.Curl.Api; mcp: C# programs that drive surl-mcp and curl-mcp as an agent would.", enum=["console", "csharp", "mcp"]),
+            "surface": s("console: shell commands; csharp: C# programs on Surly.Surl.Api and Surly.Curl.Api; mcp: C# programs that drive surl-mcp and curl-mcp as an agent would.", enum=surface),
+            "curl": curl,
             "options": s("The surl and curl options the recipe teaches.", type="object"),
             "exitCodes": s("The exit codes the recipe's cases expect.", type="array", items={"type": "integer"}),
             "related": s("Keys of the recipes this one links to (its See Also and cross-references).", **strs),
@@ -245,20 +290,22 @@ def schema(site):
             "cases": s("The checked claims, run in order.", type="array", items=case),
             "cleanup": {"type": "string"}, "idempotent": s("Running the recipe again gives the same result.", type="boolean"),
             "sideEffects": s("What a run does, derived by the build (see its 'derived' field).", type="object",
-                             properties={"networkScope": {"enum": ["loopback-only", "names-other-hosts-redirected", "names-other-hosts"]},
-                                         "hostsNamed": strs, "reservedNamesUsed": strs,"opensListener": {"type": "boolean"},
-                                         "writesFiles": s("Writes files, always under the working folder.", type="boolean"),
-                                         "usesTestCredentials": s("Options (or the C# program) carrying made-up test accounts, keys or tokens.", **strs),
-                                         "relaxesSecurity": s("Options that turn a check off or allow what is refused by default.", **strs),
-                                         "injectsFaults": s("The server is told to misbehave on purpose.", type="boolean"),
-                                         "needsDotnet": {"type": "boolean"}, "derived": {"type": "string"}}),
+                             properties={**effects, "derived": {"type": "string"}}),
             "verified": s("The last verify result: program versions, date, platforms and, when known, the CI run that is the evidence.", type="object"),
             "specSha256": s("SHA-256 of the recipe.yml this record was built from.", type="string"),
             "build": s("The source commit the site was built from and the Surl and Curl commits and releases it pins.", type="object"),
         },
         "$defs": {"indexEntry": {"description": "One line of index.jsonl, one element of index.json's recipes.",
-                                 "type": "object", "required": ["key", "title", "status", "json"],
-                                 "properties": entry_props}},
+                                 "type": "object", "required": ["key", "title", "status", "curl", "json", "sideEffects"],
+                                 "properties": entry_props},
+                  "smallIndex": {"description": f"{SMALL_INDEX_PATH}: the index to read first.", "type": "object",
+                                 "required": ["about", "schema", "fullIndex", "addresses", "recipes"],
+                                 "properties": {"about": {"type": "string"}, "schema": {"type": "string"},
+                                                "fullIndex": {"type": "string"},
+                                                "addresses": s("A recipe's addresses: put its key for {key}.", type="object",
+                                                               required=["json", "markdown", "html"],
+                                                               additionalProperties={"type": "string"}),
+                                                "recipes": {"type": "array", "items": small_entry}}}},
     }
 
 
@@ -268,23 +315,31 @@ def related_keys(body, key, keys):
 
 
 def write_agent_files(out, site, index, public, bodies):
-    """public: index.json's entries (absolute addresses), in book order; each gains its json address."""
+    """public: index.json's entries (absolute addresses), in book order; each gains its json address, curl and
+    sideEffects."""
     build = build_identity()
     keys = {r["key"] for r in index}
     schema_url = f"{site}{SCHEMA_PATH}"
     (out / "schema").mkdir(parents=True, exist_ok=True)
     (out / SCHEMA_PATH).write_text(json.dumps(schema(site), ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    known = additions()
     lines = []
     for r, entry in zip(index, public):
         entry["json"] = f"{site}recipes/{r['key']}.json"
         recipe_dir = BOOK / Path(r["spec"]).parent
         spec = load_spec(recipe_dir)
+        entry["curl"] = curl_needed(spec, known)
+        effects = side_effects(spec, recipe_dir)
+        # The index leaves out the 'derived' note: the schema says it once.
+        entry["sideEffects"] = {k: v for k, v in effects.items() if k != "derived"}
         record = recipe_record(r, dict(entry, schemaUrl=schema_url), spec, recipe_dir,
-                               related_keys(bodies.get(r["key"]), r["key"], keys), build)
+                               related_keys(bodies.get(r["key"]), r["key"], keys), effects, build)
         (out / "recipes" / f"{r['key']}.json").write_text(json.dumps(record, ensure_ascii=False, indent=1) + "\n",
                                                           encoding="utf-8")
         lines.append(json.dumps(entry, ensure_ascii=False, separators=(",", ":")))
     (out / "index.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (out / SMALL_INDEX_PATH).write_text(json.dumps(small_index(site, public), ensure_ascii=False,
+                                                   separators=(",", ":")) + "\n", encoding="utf-8")
     (out / "robots.txt").write_text(
         "# Surly welcomes crawlers and AI agents. Start at llms.txt; every recipe is also data at recipes/<key>.json.\n"
         f"User-agent: *\nAllow: /\n\nSitemap: {site}sitemap.xml\n", encoding="utf-8")

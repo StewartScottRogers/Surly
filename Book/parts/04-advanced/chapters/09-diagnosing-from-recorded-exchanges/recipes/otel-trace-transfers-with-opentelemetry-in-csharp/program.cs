@@ -221,11 +221,26 @@ sealed class StandInCollector : IDisposable
                 exports.Add(body);
             }
 
-            context.Response.StatusCode = 200;
-            context.Response.ContentType = "application/json";
-            await context.Response.OutputStream.WriteAsync("{}"u8.ToArray());
-            context.Response.Close();
+            // The export has arrived once it is kept, whether or not the sender stays for the answer.
             arrived.Release();
+            await AnswerAsync(context.Response);
+        }
+    }
+
+    // A client may hang up before it has read the whole answer; the next export must still be served.
+    private static async Task AnswerAsync(HttpListenerResponse response)
+    {
+        response.StatusCode = 200;
+        response.ContentType = "application/json";
+        try
+        {
+            await response.OutputStream.WriteAsync("{}"u8.ToArray());
+            response.Close();
+        }
+        // The hang-up, or the listener stopping mid-answer, shows as one of these two.
+        catch (Exception ex) when (ex is HttpListenerException or ObjectDisposedException)
+        {
+            response.Abort();
         }
     }
 

@@ -1,0 +1,197 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+# Four surl servers share one key and differ only in the certificate they serve: a good one, an
+# expired one, one for another name, and one from an authority the client was not given.
+schema: 2
+key: https-tell-certificate-failures-apart
+title: Telling Certificate Failures Apart
+protocols: [https]
+tier: scenarios
+surl-options: [--directory, --cert, --key]
+curl-options: [--cacert, --ssl-no-revoke, --resolve, -k, -f, -s, -S, -o, -w]
+exit-codes: [0, 1, 22, 60]
+references: [rfc5280, rfc9110, curl-manual, surl-readme]
+
+fixtures:
+  site-good/hello.txt: "hello from surl\n"
+  site-expired/hello.txt: "hello from surl\n"
+  site-othername/hello.txt: "hello from surl\n"
+  site-stranger/hello.txt: "hello from surl\n"
+  # openssl ca keeps a record of what it signs, and unlike req it takes both dates of a certificate.
+  index.txt: ""
+  serial: "01\n"
+  ca.cnf: |
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    [ca]
+    default_ca = own
+    [own]
+    database = index.txt
+    serial = serial
+    new_certs_dir = .
+    default_md = sha256
+    policy = any
+    unique_subject = no
+    [any]
+    commonName = supplied
+    [here]
+    subjectAltName = IP:127.0.0.1
+    basicConstraints = CA:FALSE
+    extendedKeyUsage = serverAuth
+    [elsewhere]
+    subjectAltName = DNS:files.example
+    basicConstraints = CA:FALSE
+    extendedKeyUsage = serverAuth
+
+# Two authorities: the one the client is given (root.pem) and a stranger. expired.pem was good for
+# one month in 2020.
+setup:
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout root.key -out root.pem -days 30 -subj "/CN=Own Root" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign"
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout stranger.key -out stranger.pem -days 30 -subj "/CN=Stranger Root" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign"
+  - openssl req -newkey rsa:2048 -nodes -keyout leaf.key -out leaf.csr -subj "/CN=surl test"
+  - openssl ca -batch -notext -config ca.cnf -cert root.pem -keyfile root.key -in leaf.csr -out good.pem -days 30 -extensions here
+  - openssl ca -batch -notext -config ca.cnf -cert root.pem -keyfile root.key -in leaf.csr -out expired.pem -startdate 20200101000000Z -enddate 20200201000000Z -extensions here
+  - openssl ca -batch -notext -config ca.cnf -cert root.pem -keyfile root.key -in leaf.csr -out othername.pem -days 30 -extensions elsewhere
+  - openssl ca -batch -notext -config ca.cnf -cert stranger.pem -keyfile stranger.key -in leaf.csr -out unknown.pem -days 30 -extensions here
+
+servers:
+  good:
+    command: surl --directory site-good --cert good.pem --key leaf.key https://127.0.0.1:{{port}}/
+    ready: port
+  expired:
+    command: surl --directory site-expired --cert expired.pem --key leaf.key https://127.0.0.1:{{port2}}/
+    ready: port
+  othername:
+    command: surl --directory site-othername --cert othername.pem --key leaf.key https://127.0.0.1:{{port3}}/
+    ready: port
+  stranger:
+    command: surl --directory site-stranger --cert unknown.pem --key leaf.key https://127.0.0.1:{{port4}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: When the fetch fails, openssl s_client and x509 show what the server sent, here an issuer that is trusted, the right address and an end date in the past.
+    run: curl -sS --ssl-no-revoke --cacert root.pem https://127.0.0.1:{{port2}}/hello.txt || echo Q | openssl s_client -connect 127.0.0.1:{{port2}} 2>{{null}} | openssl x509 -noout -issuer -enddate -text | grep -E "issuer=|notAfter=|DNS:|IP Address:"
+    expect:
+      exit: 0
+      stdout-matches: '^issuer=.*Own Root\r?\nnotAfter=Feb +1 00:00:00 2020 GMT\r?\n +IP Address:127\.0\.0\.1\r?\n$'
+      stderr-contains: "curl: (60)"
+
+  - id: expired-refused
+    claim: An expired certificate from a trusted authority is refused with exit 60, and nothing is fetched.
+    run: curl -sS --ssl-no-revoke --cacert root.pem https://127.0.0.1:{{port2}}/hello.txt
+    expect:
+      exit: 60
+      stdout: ""
+      stderr-contains: "curl: (60)"
+
+  - id: expired-message-on-windows
+    claim: On Windows the message for the expired certificate says it is not time valid.
+    platforms: [windows]
+    run: curl -sS --ssl-no-revoke --cacert root.pem https://127.0.0.1:{{port2}}/hello.txt
+    expect:
+      exit: 60
+      stderr-contains: "not time valid"
+
+  - id: checkend
+    claim: openssl x509 -checkend 0 exits 1 for the expired certificate.
+    run: echo Q | openssl s_client -connect 127.0.0.1:{{port2}} 2>{{null}} | openssl x509 -noout -checkend 0
+    expect:
+      exit: 1
+      stdout-matches: '^Certificate will expire\r?\n$'
+
+  - id: curl-shows-it
+    claim: curl can hand openssl the certificate without s_client, using -k for this one look and -w "%{certs}" to print what the server sent.
+    run: curl -sS -k -o {{null}} -w "%{certs}" https://127.0.0.1:{{port2}}/hello.txt | openssl x509 -noout -issuer -enddate
+    expect:
+      exit: 0
+      stdout-matches: '^issuer=.*Own Root\r?\nnotAfter=Feb +1 00:00:00 2020 GMT\r?\n$'
+
+  - id: renewed-succeeds
+    claim: The same request to a server whose certificate is in date succeeds, exit 0.
+    run: curl -sS --ssl-no-revoke --cacert root.pem https://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+
+  - id: wrong-name-refused
+    claim: A certificate in date from a trusted authority, but for another name, is refused with the same exit 60.
+    run: curl -sS --ssl-no-revoke --cacert root.pem https://127.0.0.1:{{port3}}/hello.txt
+    expect:
+      exit: 60
+      stdout: ""
+      stderr-contains: "curl: (60)"
+
+  - id: wrong-name-shown
+    claim: The certificate that server sends names files.example and no address.
+    run: echo Q | openssl s_client -connect 127.0.0.1:{{port3}} -servername files.example 2>{{null}} | openssl x509 -noout -text | grep -E "DNS:|IP Address:"
+    expect:
+      exit: 0
+      stdout-matches: '^ +DNS:files\.example\r?\n$'
+
+  - id: wrong-name-fixed
+    claim: Asked for by the name in its certificate, with --resolve pointing that name at loopback, the same server is accepted and the file arrives.
+    run: curl -sS --ssl-no-revoke --cacert root.pem --resolve files.example:{{port3}}:127.0.0.1 https://files.example:{{port3}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+
+  - id: stranger-refused
+    claim: A certificate in date for the right address, signed by an authority the client was not given, is refused with exit 60 as well.
+    run: curl -sS --ssl-no-revoke --cacert root.pem https://127.0.0.1:{{port4}}/hello.txt
+    expect:
+      exit: 60
+      stdout: ""
+      stderr-contains: "curl: (60)"
+
+  - id: stranger-message-on-windows
+    claim: On Windows the message for the unknown authority says the certificate chain is incomplete.
+    platforms: [windows]
+    run: curl -sS --ssl-no-revoke --cacert root.pem https://127.0.0.1:{{port4}}/hello.txt
+    expect:
+      exit: 60
+      stderr-contains: "chain is incomplete"
+
+  - id: stranger-shown
+    claim: The issuer of that certificate is Stranger Root, not the authority the client was given.
+    run: echo Q | openssl s_client -connect 127.0.0.1:{{port4}} 2>{{null}} | openssl x509 -noout -issuer
+    expect:
+      exit: 0
+      stdout-matches: '^issuer=.*Stranger Root\r?\n$'
+
+  - id: stranger-fixed
+    claim: Given that authority's certificate with --cacert, the same request succeeds.
+    run: curl -sS --ssl-no-revoke --cacert stranger.pem https://127.0.0.1:{{port4}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+
+  - id: k-accepts-all-three
+    claim: -k accepts the expired, the misnamed and the unknown certificate alike, so it cannot tell you which you have.
+    run: curl -sS -k https://127.0.0.1:{{port2}}/hello.txt https://127.0.0.1:{{port3}}/hello.txt https://127.0.0.1:{{port4}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello from surl\nhello from surl\nhello from surl\n"
+
+  - id: not-found-is-not-a-certificate-failure
+    claim: Over a good certificate, a missing file is a 404 answer, and curl exits 0.
+    run: curl -sS --ssl-no-revoke --cacert root.pem -o {{null}} -w "%{http_code}\n" https://127.0.0.1:{{port}}/missing.txt
+    expect:
+      exit: 0
+      stdout: "404\n"
+
+  - id: not-found-with-fail
+    claim: With -f the same 404 ends the command with exit 22, not 60.
+    run: curl -sSf --ssl-no-revoke --cacert root.pem https://127.0.0.1:{{port}}/missing.txt
+    expect:
+      exit: 22
+      stderr-contains: "curl: (22)"
+
+  - id: revocation-on-windows
+    claim: On Windows, without --ssl-no-revoke even the good certificate is refused with exit 60, because this private authority publishes no revocation status.
+    platforms: [windows]
+    run: curl -sS --cacert root.pem https://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 60
+      stdout: ""
+      stderr-contains: "revocation status is unknown"

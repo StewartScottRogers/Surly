@@ -9,6 +9,8 @@ These are requests, not bugs. Build: Surl v0.1.18 (5d6d81c42). They add recipes 
 | 3 | Extra response header fields per path (for example `--add-header <path>=<field>`), as a `SurlServerOptions` setting for Surl.Api | `content-digest-check-a-body-with-digest-fields-in-csharp` (`Content-Digest` and `Repr-Digest` on served files, right or wrong on purpose; the C# program hosts its own `HttpListener` as the API) | 2026-12-11 |
 | 23 | An OpenTelemetry (OTLP/HTTP) receiver: accept `POST /v1/traces`, answer `200`, and keep what arrived for the test to read (a `SurlServerOptions` setting for Surl.Api) | `otel-trace-transfers-with-opentelemetry-in-csharp` (the C# program hosts its own `HttpListener` as the collector) | 2026-12-11 |
 | 7 | WebSocket by extended CONNECT over HTTP/2 (RFC 8441) and HTTP/3 (RFC 9220), in surl-mcp's `start_server` too | `ws-extended-connect-open-a-websocket-over-http2-from-an-agent` (a Python HTTP/2 front fixture stands in, with surl-mcp serving the WebSocket behind it) | 2026-12-11 |
+| 26 | An HTTP redirect of the test's choosing: a 3xx status with a `Location` per path, from the command line and `SurlServerOptions` (`--fault error` refuses `reply=302 Found`, exit 2) | `http-follow-a-redirect-safely` (a Python stand-in issues the redirects; `surl` is where they lead) | 2026-12-13 |
+| 27 | A header field on a `--fault error` answer (for example `header=Retry-After: 2`), from the command line and `SurlServerOptions`, with the HTTP-date form too | `http-wait-as-long-as-retry-after-says` (a Python stand-in sends `Retry-After`; `surl` shows only the 429 without one) | 2026-12-13 |
 
 ## Filed
 

@@ -1,0 +1,20 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+[ca]
+default_ca = own
+[own]
+database = index.txt
+serial = serial
+new_certs_dir = .
+default_md = sha256
+policy = any
+unique_subject = no
+[any]
+commonName = supplied
+[here]
+subjectAltName = IP:127.0.0.1
+basicConstraints = CA:FALSE
+extendedKeyUsage = serverAuth
+[elsewhere]
+subjectAltName = DNS:files.example
+basicConstraints = CA:FALSE
+extendedKeyUsage = serverAuth

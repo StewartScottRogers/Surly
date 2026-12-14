@@ -1,0 +1,66 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[https-tell-certificate-failures-apart]]
+=== Telling Certificate Failures Apart
+
+==== Problem
+
+A secure fetch fails on the certificate. You want to know whether it has expired, names another host, or comes from an authority you do not trust, because each has a different fix and none of them is `-k`.
+
+==== Solution
+
+When the fetch fails, ask `openssl` for the certificate the server sends and read three things from it: who signed it, when it ends and which names it holds; here `surl` serves a certificate that expired in 2020:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+Hypertext Transfer Protocol Secure (HTTPS) is HTTP inside Transport Layer Security (TLS). Before `curl` sends the request, it checks that the server's certificate is signed by an authority it trusts, is in date, and names the host in the address (<<rfc5280>>, <<rfc9110>>).
+
+Fail any of the three and the answer is the same: exit `60` and no file. The number says that the certificate was refused, not why.
+
+The message after `curl: (60)` may say why, but its wording belongs to the TLS library `curl` was built with. On Windows the expired certificate is reported as not time valid and the unknown authority as an incomplete chain. Do not match a script against those words.
+
+So look at the certificate itself. `openssl s_client -connect` performs the handshake and prints what the server sent, and `openssl x509` reads the first certificate in it. `echo Q |` gives `s_client` something to read so that it ends, and `2>` hides its commentary.
+
+`-noout` keeps `x509` from printing the encoded certificate, `-text` writes it out in words, and `grep -E` keeps the lines that matter.
+
+`curl` can also hand over the certificate itself. `-w "%{certs}"` prints what the server sent, ready to pipe into `openssl x509`. It needs `-k`, because the handshake has to finish, so use it to look and never to fetch.
+
+*Expired.* `-enddate` prints the last day, and `-checkend 0` exits `1` when that day has passed. The fix is on the server: a new certificate. The same request to a server holding one that is in date succeeds. You cannot fix this one from the client.
+
+*Another name.* The certificate lists its names as Domain Name System (`DNS:`) and Internet Protocol (`IP Address:`) entries, and the one you typed has to be among them. Here the certificate says `files.example` and the address says `127.0.0.1`.
+
+Ask for the server by the name it holds. `--resolve files.example:8082:127.0.0.1` tells `curl` which address that name means, without touching name resolution on the machine. `-servername` sends the name in the handshake from `s_client`.
+
+*Unknown authority.* `-issuer` prints who the certificate says signed it. That is only a name, which anyone can write. If it is an authority you have reason to trust, get its certificate by some route other than the failing connection and give it to `--cacert`.
+
+A certificate taken from the server you are doubting proves nothing about it.
+
+`-k` turns the checks off. It fetches from all three servers with exit `0`, so it tells you nothing about which fault you had, and it would do the same for an impostor.
+
+An error from the web server is a different thing. A missing file over a good certificate is a `404 Not Found` answer: `curl` exits `0`, or `22` with `-f`. If you see either, the certificate has already been accepted.
+
+One refusal on Windows is none of the three. This private authority publishes no revocation status, and there `curl` refuses even the good certificate, exit `60`. `--ssl-no-revoke` skips that one check, which is why the checked fetches here carry it.
+
+These certificates are made in front of you with `openssl`. `openssl ca`, with the small `ca.cnf` above it, is what lets the recipe put an end date in the past. `surl` serves an expired certificate or one for another name without complaint, which is what a test of a client needs.
+
+Four `surl` servers share one key: `--directory` names the folder each serves, `--cert` the certificate and `--key` its key. The Solution starts only the expired one.
+
+`--cacert root.pem` names the one authority `curl` is to trust here. `-s` hides the progress meter, `-S` keeps error messages, `-o` discards a body and `-w` prints what you ask for, such as the status code. Stop the server with `kill %1`.
+
+Against a real server, leave out `--cacert` and `--ssl-no-revoke`, give `-connect` the host name and port, and add `-servername` with the same name.
+
+These cases do not show a server checked against the system's own certificate store. There, treat a failed handshake as possibly the certificate whatever the number, and read the certificate.
+
+To set up certificates that pass these checks, use <<https-serve-with-your-own-certificate>> and <<https-serve-a-certificate-chain>>. A server that leaves out an intermediate certificate is refused with exit `60` too, and the second of those shows it.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<https-serve-with-your-own-certificate>> for a certificate the client verifies.
+* <<https-serve-a-certificate-chain>> for an authority with an intermediate.
+* <<rfc5280>>, <<rfc9110>>, <<curl-manual>>, <<surl-readme>>.

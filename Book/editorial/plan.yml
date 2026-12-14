@@ -14975,3 +14975,51 @@ recipes:
   triplet: plugin-protocol-teach-curl-a-new-scheme
   status: accepted
   batch: batch-18
+- key: http-follow-a-redirect-safely
+  title: Following a Redirect Safely
+  part: 06-scenarios
+  chapter: 14-working-against-real-servers
+  chapter_title: Working Against Real Servers
+  surface: console
+  protocols:
+  - http
+  task: You fetch an address that answers with a redirect. You want curl to follow it to the file, stop at a loop, and never
+    hand your login to another host.
+  status: drafted
+  batch: batch-19
+- key: http-wait-as-long-as-retry-after-says
+  title: Waiting as Long as Retry-After Says
+  part: 06-scenarios
+  chapter: 14-working-against-real-servers
+  chapter_title: Working Against Real Servers
+  surface: console
+  protocols:
+  - http
+  task: A server answers 429 or 503 with a Retry-After header. You want curl to wait that long and try again, but never longer
+    than you can afford.
+  status: drafted
+  batch: batch-19
+- key: https-tell-certificate-failures-apart
+  title: Telling Certificate Failures Apart
+  part: 06-scenarios
+  chapter: 14-working-against-real-servers
+  chapter_title: Working Against Real Servers
+  surface: console
+  protocols:
+  - https
+  task: A secure fetch fails on the certificate. You want to know whether it has expired, names another host, or comes from
+    an authority you do not trust, because each has a different fix and none of them is -k.
+  status: drafted
+  batch: batch-19
+- key: http-read-every-page-of-a-json-api
+  title: Reading Every Page of a JSON API
+  part: 06-scenarios
+  chapter: 14-working-against-real-servers
+  chapter_title: Working Against Real Servers
+  surface: console
+  protocols:
+  - http
+  task: An API returns its list a page at a time and names the next page in a Link header. You want every page, in order,
+    and to stop at the end.
+  status: drafted
+  batch: batch-19

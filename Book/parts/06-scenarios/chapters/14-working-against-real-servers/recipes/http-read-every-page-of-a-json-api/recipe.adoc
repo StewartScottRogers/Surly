@@ -1,0 +1,67 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[http-read-every-page-of-a-json-api]]
+=== Reading Every Page of a JSON API
+
+==== Problem
+
+An application programming interface (API) returns its list a page at a time and names the next page in a `Link` header. You want every page, in order, and to stop at the end.
+
+==== Solution
+
+Run `walk.sh` with the address of the first page and your login: it asks `curl` for each page, follows `rel="next"` until there is none, and then prints the whole list:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+A `Link` header holds addresses, each in angle brackets with a `rel` that says what it is (<<rfc8288>>). `next` is the page after this one. The last page has no `next`, and that is the whole stopping rule.
+
+`curl` reads one page per address and does not follow this header. `-w "%header{link}"` prints it (<<curl-manual>>), and the script picks out the `next` address and asks again.
+
+A server may send two `Link` fields instead of one field with two addresses. `%header{link}` prints only the first. The script uses `%header{link:all:, }`, which prints them all, joined by the text after the second colon.
+
+The script splits that text before each `<`, so a comma inside an address does no harm. `-g` makes `curl` take `[ ]` and `{ }` in an address as written, not as a range of addresses to fetch.
+
+The script expects `rel="next"` in double quotes. An API that writes `rel=next` gets you the first page only, with exit `0`, so check what yours sends.
+
+A partial list looks like a whole one, so the script prints nothing until the last page has arrived. Each page goes to a file of its own in a folder that is removed on the way out.
+
+`-f` turns an error status into exit `22`, and the script exits with whatever `curl` did. When you write `sh walk.sh ... > items.json`, a failure leaves the file empty, so test the exit code before you read it.
+
+`-f` does not count a redirect as an error. A `302` in the middle of a list has no `next`, and would look like the end. The script therefore accepts only `200`, and exits `1` for anything else. It does not use `-L`; see <<http-follow-a-redirect-safely>> before you add it.
+
+A server can name a next page that leads back. The script gives up after 100 pages with exit `4`. Raise the number if your list is longer.
+
+The next address comes from the server, and your script is what requests it. `curl` cannot know that you did not type it, so `-u` goes wherever it points. So does a `-H "Authorization: ..."` token.
+
+The script therefore compares each `next` with the first address. It follows only the same scheme, host and port, written the same way, or a link that starts at the path. Anything else ends the walk with exit `3`.
+
+`--netrc-file` is a second guard. The file names the machine each login is for, and `curl` sends it to no other host. It goes by host name, not port, so keep the script's check.
+
+`surl` 0.1.18 cannot send a `Link` header: a file it serves has none, and it has no `--add-header`. The pages here come from `api-server.py`, a stand-in written with Python's standard library, which the recipe makes and starts.
+
+`surl` is the other host, for the cases about the login. The Solution does not start it. To try those commands, start it with `surl --directory private --user ann:secret --allow-plaintext-auth http://127.0.0.1:8081/ &`.
+
+`--directory private` names what it serves, `--user ann:secret` gives it the same login as the API, and `--allow-plaintext-auth` lets it take that password over plain Hypertext Transfer Protocol (HTTP), which is for loopback tests only.
+
+The script needs `sh` and `python3`; on Windows the `sh` that comes with Git does. Python joins the JavaScript Object Notation (JSON) arrays, one per page, into one. A page that is not an array ends the run with exit `1` and no output. A letter outside ASCII (American Standard Code for Information Interchange) comes out as its `\u` escape.
+
+Against a real server, start at an `https` address. Some APIs put the items inside an object, or the next address in the body and no header; then the Python at the end of the script, or the line that finds `next`, must change.
+
+A real list can also change while you read it, so an item can arrive twice or not at all. Expect a limit on requests too; <<http-wait-as-long-as-retry-after-says>> shows the waiting.
+
+`-u ann:secret` sends the login with each request, `-s` hides the progress meter, `-S` keeps error messages, and `-o` puts the body in a file. Stop the server the Solution started with `kill %1`, and `kill %2` if you started `surl`.
+
+Do not use this for a container registry, which wants a token first; use <<oci-list-tags-with-a-registry-token>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<http-follow-a-redirect-safely>> for a server that moves an address.
+* <<http-wait-as-long-as-retry-after-says>> for a server that asks you to slow down.
+* <<oci-list-tags-with-a-registry-token>> for paging in a container registry.
+* <<rfc8288>>, <<rfc9110>>, <<curl-manual>>, <<surl-readme>>.

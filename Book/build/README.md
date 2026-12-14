@@ -25,6 +25,10 @@ python3 build/site.py     # the website into out/site/: cover, a searchable fold
 
 `coverage.py` lists the protocols that lack their triplet of recipes (ADR-0023). It asks the pinned programs for every scheme and every feature with no scheme (`surl -V`, `curl --version`, `curl --extended-help`), then checks `editorial/plan.yml` for one triplet id whose console, csharp and mcp rows all name the protocol. Planned rows count. It exits 1 while any protocol is below the minimum; `--all` lists every protocol. Source `.rel/pN/env.sh` first, so that the pinned builds answer.
 
+The website's small index for agents, `index-small.json` (ADR-0032), is written by `agent.py` beside the full `index.json` and `index.jsonl`.
+
+`curl_needed.py` works out each recipe's `curl: any | surly` (ADR-0031), which the website's records carry. What the pinned curl has beyond upstream is kept in `curl-additions.yml`: after re-pinning Surly.Curl, source `.rel/pN/env.sh` and run `python3 build/curl_needed.py`, or `build.py` stops. `--list` prints the recipes marked `any`, for a run with upstream curl.
+
 `build/recipes.py` is the shared definition of a recipe (folders, `recipe.yml`, placeholders, how a case's command is spelled) that all three scripts import.
 
 `setup:` (schema 2) is a list of command lines run in the recipe's working directory after the fixtures are written and before any server starts: certificates with `openssl`, SSH keys with `ssh-keygen`. Each must exit 0 and none is a claim; the book prints them first in the Solution, and `run.sh`/`run.ps1` run them too. Keys and certificates are made this way, never committed as fixtures: they would expire and they would be private keys in a public repository. `Book/.gitignore` keeps the ones a reader's `run.sh` makes out of git.

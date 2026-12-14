@@ -657,7 +657,7 @@ def main():
 The same recipe is documentation, a test and an AI's source.
 
 - **People:** a problem → the recipe → why it works.
-- **AI agents:** a key, protocol, option or exit code → llms.txt or index.json → one recipe, as Markdown.
+- **AI agents:** a key, protocol, option or exit code → llms.txt, then index-small.json or index.json → one recipe, as Markdown.
 - **Tests:** the recipe's specification → a `surl` and a `curl`, run → the observed result, printed beside each claim.
 
 ## A book and a corpus

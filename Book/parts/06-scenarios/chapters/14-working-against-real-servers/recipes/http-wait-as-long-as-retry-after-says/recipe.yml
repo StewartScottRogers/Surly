@@ -1,0 +1,202 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+# surl 0.1.18 cannot send Retry-After: --fault error chooses the status and the body, no header
+# field. So the server that sends it is busy-server.py, a stand-in written with Python's standard
+# library alone. surl appears in two cases, which show what curl does with a 429 that has no
+# Retry-After. The stand-in times the gap between two requests for a path itself, on a clock that
+# cannot be set back, so no case depends on a shell to time anything.
+schema: 1
+key: http-wait-as-long-as-retry-after-says
+title: Waiting as Long as Retry-After Says
+protocols: [http]
+tier: scenarios
+surl-options: [--directory, --fault]
+curl-options: [--retry, --retry-delay, --retry-max-time, -m, -f, -s, -S, -w, --no-progress-meter]
+exit-codes: [0, 22]
+references: [rfc9110, curl-manual, curl-adr-0094, surl-readme]
+
+fixtures:
+  site/report.txt: "report ready\n"
+  site/second.txt: "report ready\n"
+  busy-server.py: |
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # A stand-in for a busy server, in Python's standard library alone. It keeps each request
+    # line in requests.log.
+    #   /seconds/...    first request: 429, Retry-After: 2
+    #   /date/...       first request: 503, Retry-After: an HTTP-date three seconds ahead
+    #   /long/...       every request: 429, Retry-After: 60
+    #   /forbidden/...  every request: 403, Retry-After: 1
+    # A later request for a /seconds/ or /date/ path is answered 200, saying how long after
+    # the first one it came.
+    # Usage: python3 busy-server.py <port>
+    import email.utils
+    import socketserver
+    import sys
+    import time
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    # HTTPServer looks up this machine's full host name between binding and listening, which can take
+    # longer than a client waits (on macOS); nothing here uses that name, so bind as plain TCP.
+    ThreadingHTTPServer.server_bind = socketserver.TCPServer.server_bind
+
+    first_seen = {}
+
+
+    def how_long(gap):
+        # A tenth of a second is allowed for the clocks: two seconds counts from 1.9.
+        if gap < 1.9:
+            return "under 2 seconds"
+        if gap < 5:
+            return "2 to 5 seconds"
+        return "5 seconds or more"
+
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, *args):
+            pass
+
+        def answer(self, status, body, retry_after=None):
+            self.send_response(status)
+            if retry_after is not None:
+                self.send_header("Retry-After", retry_after)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body.encode())
+
+        def do_GET(self):
+            now = time.monotonic()
+            with open("requests.log", "a") as log:
+                log.write("GET " + self.path + "\n")
+            kind = self.path.split("/")[1]
+            if kind == "long":
+                self.answer(429, "busy\n", "60")
+            elif kind == "forbidden":
+                self.answer(403, "forbidden\n", "1")
+            elif self.path in first_seen:
+                self.answer(200, "report ready, asked again after " + how_long(now - first_seen[self.path]) + "\n")
+            else:
+                first_seen[self.path] = now
+                if kind == "date":
+                    self.answer(503, "busy\n", email.utils.formatdate(time.time() + 3, usegmt=True))
+                else:
+                    self.answer(429, "busy\n", "2")
+
+
+    ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
+
+# main is the stand-in that sends Retry-After. surl answers the first request for each of two files
+# 429 with no Retry-After, on the second port. Its rules act when a request has arrived, so the
+# readiness check, which sends nothing, spends neither.
+servers:
+  main:
+    command: python3 busy-server.py {{port}}
+    ready: port
+  surl:
+    command: surl --directory site --fault "error;scheme=http;reply=429;path=/report.txt;times=1" --fault "error;scheme=http;reply=429;path=/second.txt;times=1" http://127.0.0.1:{{port2}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: Told Retry-After 2 with a 429, curl with --retry waits at least two seconds, where its own first wait is one, gets the file on the second request, exits 0 and counts one retry. The 429's body is on standard output before the file.
+    run: curl --no-progress-meter --retry 3 --retry-max-time 10 -w "%{http_code} %{num_retries}\n" http://127.0.0.1:{{port}}/seconds/report.txt
+    timeout: 30
+    expect:
+      exit: 0
+      stdout: "busy\nreport ready, asked again after 2 to 5 seconds\n200 1\n"
+      stderr-contains: "Warning: Problem : HTTP error. Retrying in 2 seconds. 3 retries left."
+
+  - id: http-date
+    claim: Retry-After as an HTTP-date three seconds ahead, on a 503, makes curl wait at least two seconds, until that date by the whole-second clock, and then succeed.
+    run: curl -sS --retry 1 -w "%{http_code} %{num_retries}\n" http://127.0.0.1:{{port}}/date/report.txt
+    timeout: 30
+    expect:
+      exit: 0
+      stdout: "busy\nreport ready, asked again after 2 to 5 seconds\n200 1\n"
+
+  - id: longer-than-retry-delay
+    claim: With --retry-delay 1, a Retry-After of 2 still makes curl wait two seconds.
+    run: curl -sS --retry 1 --retry-delay 1 -w "%{http_code} %{num_retries}\n" http://127.0.0.1:{{port}}/seconds/short-delay.txt
+    timeout: 30
+    expect:
+      exit: 0
+      stdout: "busy\nreport ready, asked again after 2 to 5 seconds\n200 1\n"
+
+  - id: shorter-than-retry-delay
+    claim: With --retry-delay 5, a Retry-After of 2 replaces that delay, and curl asks again before five seconds have passed.
+    run: curl -sS --retry 1 --retry-delay 5 -w "%{http_code} %{num_retries}\n" http://127.0.0.1:{{port}}/seconds/long-delay.txt
+    timeout: 30
+    expect:
+      exit: 0
+      stdout: "busy\nreport ready, asked again after 2 to 5 seconds\n200 1\n"
+
+  - id: max-time-does-not-cap-the-wait
+    claim: -m 1 limits each transfer, not the wait between them; curl still waits the two seconds and succeeds.
+    run: curl -sS --retry 1 -m 1 -w "%{http_code} %{num_retries}\n" http://127.0.0.1:{{port}}/seconds/max-time.txt
+    timeout: 30
+    expect:
+      exit: 0
+      stdout: "busy\nreport ready, asked again after 2 to 5 seconds\n200 1\n"
+
+  - id: too-long-to-wait
+    claim: When Retry-After asks for 60 seconds and --retry-max-time allows 5, curl with -f does not wait and does not retry, and exits 22.
+    run: curl -sS -f --retry 3 --retry-max-time 5 -w "%{http_code} %{num_retries}\n" http://127.0.0.1:{{port}}/long/report.txt
+    timeout: 30
+    expect:
+      exit: 22
+      stdout: "429 0\n"
+      stderr-contains: "curl: (22) The requested URL returned error: 429"
+
+  - id: server-counted-one
+    claim: The stand-in's log records one request for that path.
+    run: grep -c "GET /long/report.txt" requests.log
+    expect:
+      exit: 0
+      stdout: "1\n"
+
+  - id: too-long-without-fail
+    claim: Without -f or -s, curl warns that the wait would pass the time allowed, takes the 429 as its answer and exits 0.
+    run: curl --no-progress-meter --retry 3 --retry-max-time 5 -w "%{http_code} %{num_retries}\n" http://127.0.0.1:{{port}}/long/quiet.txt
+    timeout: 30
+    expect:
+      exit: 0
+      stdout: "busy\n429 0\n"
+      stderr-contains: "Warning: The Retry-After: time would make this command line exceed"
+
+  - id: no-retry-reads-header
+    claim: Without --retry, curl waits for nothing and exits 0; -w can print the Retry-After the server sent.
+    run: curl -sS -w "%{http_code} [%header{retry-after}]\n" http://127.0.0.1:{{port}}/seconds/read.txt
+    expect:
+      exit: 0
+      stdout: "busy\n429 [2]\n"
+
+  - id: not-retried
+    claim: 403 is not a status curl retries, so --retry 3 makes no retry, whatever its Retry-After says.
+    run: curl -sS --retry 3 -w "%{http_code} %{num_retries}\n" http://127.0.0.1:{{port}}/forbidden/report.txt
+    expect:
+      exit: 0
+      stdout: "forbidden\n403 0\n"
+
+  - id: server-counted-forbidden
+    claim: The stand-in's log records one request for the forbidden path.
+    run: grep -c "GET /forbidden/report.txt" requests.log
+    expect:
+      exit: 0
+      stdout: "1\n"
+
+  - id: surl-sends-none
+    claim: A 429 from surl's --fault rule carries no Retry-After.
+    run: curl -sS -w "%{http_code} [%header{retry-after}]\n" http://127.0.0.1:{{port2}}/report.txt
+    expect:
+      exit: 0
+      stdout: "429 Too Many Requests\n429 []\n"
+
+  - id: no-header-own-wait
+    claim: With no Retry-After, curl --retry falls back to its own first wait of one second, and gets the file from surl on the retry.
+    run: curl --no-progress-meter --retry 1 -w "%{http_code} %{num_retries}\n" http://127.0.0.1:{{port2}}/second.txt
+    timeout: 30
+    expect:
+      exit: 0
+      stdout: "429 Too Many Requests\nreport ready\n200 1\n"
+      stderr-contains: "Warning: Problem : HTTP error. Retrying in 1 second. 1 retry left."

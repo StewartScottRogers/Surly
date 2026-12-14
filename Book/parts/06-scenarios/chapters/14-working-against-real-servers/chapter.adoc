@@ -1,0 +1,4 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. See ../../../../LICENSE.txt.
+== Working Against Real Servers
+
+A server you do not run can move a file, answer with something other than what you asked for, or lead your client to a host you never named. These recipes meet that behaviour on your own machine, where it can be repeated, and show what `curl` does about each.
