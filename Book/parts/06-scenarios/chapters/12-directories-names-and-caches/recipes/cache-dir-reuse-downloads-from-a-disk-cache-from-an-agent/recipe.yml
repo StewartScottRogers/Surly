@@ -66,7 +66,7 @@ cases:
       stdout: "curl exit 2, tool error True\ncurl: --cache-dir cannot use 'site/report.txt/cache'\ncurl: try 'curl --help' or 'curl --manual' for more information\n"
 
   - id: changed
-    claim: After put_file rewrites report.txt, a plain fetch still serves the fresh stored copy without connecting; Cache-Control no-cache gets the new file; and because the new file was modified moments ago, the next plain fetch connects to surl again.
+    claim: After put_file rewrites report.txt, a plain fetch still serves the fresh stored copy without connecting; Cache-Control no-cache gets the new file; and because the new file was modified moments ago, a plain fetch a second later connects to surl again.
     program: cache-fetch.cs
     args: [changed]
     expect:

@@ -45,7 +45,7 @@ Freshness is also the trap. `put_file` rewrites `report.txt` on the running serv
 
 The next plain fetch still serves the old copy, with no connection: it is fresh, and `curl` does not ask.
 
-The `no-cache` fetch gets the new file, because its `ETag` no longer matches, and `curl` stores it over the old entry. The new file was modified moments before, so the heuristic gives it almost no lifetime, and the next plain fetch connects to `surl` again.
+The `no-cache` fetch gets the new file, because its `ETag` no longer matches, and `curl` stores it over the old entry. The new file was modified moments before, so the heuristic gives it almost no lifetime, and a plain fetch a second later connects to `surl` again. The program waits that second because `Last-Modified` counts whole seconds: a file just written can look a second old, and its copy is then fresh for a tenth of a second.
 
 Only a plain `GET` of a whole file is answered from the cache (<<curl-adr-1069>>). A `HEAD` request (`-I`) goes to `surl` every time. `surl`{apos}s `404` for a missing file is never fresh, and `curl` asks again each time; <<cache-dir-reuse-downloads-from-a-disk-cache>> shows why: the `404` carries no `Last-Modified`.
 

@@ -54,6 +54,8 @@ switch (scenario)
         await RewriteTheReportAsync();
         await FetchAndReportAsync("plain", "report.txt");
         await FetchAndReportAsync("no-cache", "report.txt", noCache);
+        // Last-Modified counts whole seconds, so a new file can look a second old and stay fresh for a tenth of one.
+        await Task.Delay(TimeSpan.FromSeconds(1));
         await FetchAndReportAsync("plain", "report.txt");
         return 0;
 
