@@ -30,7 +30,7 @@ Usage:  python3 build/verify.py [-j N] [key ...]   (all recipes when no key is g
 Exit:   0 when every recipe passed; 1 when any failed or the binaries are missing.
 Then run build.py so the book shows the new status.
 """
-import datetime, os, platform, re, shlex, shutil, socket, subprocess, sys, tempfile, time
+import collections, datetime, os, platform, random, re, shlex, shutil, socket, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 import yaml
 from recipes import (PORT_NAMES, recipes, substitute, book_values, dir_url_path, posix_values, windows_values, programs,
@@ -104,14 +104,27 @@ def version(path):
     return m.group(1) if m else out.strip().split("\n")[0]
 
 
+PORTS_GIVEN = collections.deque(maxlen=1000)     # the last ports handed out, so recipes side by side never share one
+PORTS_LOCK = threading.Lock()
+
+
 def free_port():
     """A port free for both TCP and UDP: DNS, TFTP, CoAP and QUIC listen on UDP, and Windows
     reserves UDP ranges that are free for TCP, where a UDP bind fails (surl exit 45)."""
     # The OS's own choice (port 0) comes from the ephemeral range, which Windows' UDP reservations
-    # overlap heavily, so pick at random below it and check both protocols.
-    import random
+    # overlap heavily, so pick at random below it and check both protocols. Linux's range starts at
+    # 32768: above that the kernel may give the port to any outgoing connection before the recipe uses it.
+    with PORTS_LOCK:
+        port = unused_port()
+        PORTS_GIVEN.append(port)
+        return port
+
+
+def unused_port():
     for _ in range(500):
-        port = random.randint(20000, 44999)
+        port = random.randint(20000, 32767)
+        if port in PORTS_GIVEN:
+            continue
         try:
             with socket.socket() as tcp, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
                 tcp.bind(("127.0.0.1", port))
@@ -255,6 +268,9 @@ def run_case(case, recipe, root, values, bins, built, program_env=None):
     problems = []
     if r.returncode != exp.get("exit", 0):
         problems.append(f"exit {r.returncode}, expected {exp.get('exit', 0)}")
+        if r.stderr.strip():
+            # Why it ended so: the first lines, where .NET names the exception and curl its error.
+            problems.append("stderr began: " + " | ".join(r.stderr.strip().splitlines()[:3])[:500])
     if "stdout" in exp and r.stdout != exp["stdout"]:
         problems.append(f"stdout {r.stdout!r}, expected {exp['stdout']!r}")
     if "stdout-matches" in exp and not re.search(exp["stdout-matches"], r.stdout, re.S):

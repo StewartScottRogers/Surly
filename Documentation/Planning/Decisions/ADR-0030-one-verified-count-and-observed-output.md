@@ -3,7 +3,7 @@
 
 ## Status
 
-Taken, 2026-12-13, on an outside review of the website that the author passed on. Not yet confirmed by the author item by item. Amends ADR-0016 item 3 and reverses the second rejected alternative of ADR-0028.
+Taken, 2026-12-13, on an outside review of the website that the author passed on. Accepted by the author, 2026-12-13. Amends ADR-0016 item 3 and reverses the second rejected alternative of ADR-0028.
 
 ## Context
 
