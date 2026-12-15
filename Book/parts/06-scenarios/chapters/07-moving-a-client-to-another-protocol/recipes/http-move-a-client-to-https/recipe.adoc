@@ -17,7 +17,10 @@ include::.generated/solution.adoc[]
 
 The record check in the Discussion runs a short script over the server's trace, `requests.sh`:
 
+[source,sh]
+----
 include::requests.sh[]
+----
 
 Stop `surl` with `kill %1`. The script needs a POSIX shell (Git Bash on Windows).
 

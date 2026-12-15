@@ -13,7 +13,10 @@ Your app sends a report as a Multipurpose Internet Mail Extensions (MIME) attach
 
 Run one `surl` that serves mail for your domain over Simple Mail Transfer Protocol (SMTP) and Internet Message Access Protocol (IMAP), send the mail as the app would, and run a short script that fetches the attachment{apos}s part over IMAP, decodes it and compares it with the report. The script needs a Portable Operating System Interface (POSIX) shell (Git Bash on Windows):
 
+[source,sh]
+----
 include::check-attachment.sh[]
+----
 
 include::.generated/solution.adoc[]
 

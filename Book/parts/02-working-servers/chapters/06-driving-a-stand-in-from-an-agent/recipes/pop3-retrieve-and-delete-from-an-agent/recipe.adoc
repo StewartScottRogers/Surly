@@ -13,7 +13,10 @@ You want an agent to retrieve a seeded message over Post Office Protocol version
 
 The agent starts `surl-mcp` with a POP3 and an Internet Message Access Protocol (IMAP) listener over one mail store, seeds two messages, uses the `curl` tool of `curl-mcp` as the POP3 client to retrieve and delete the first, and reads the store with `list_messages`. The program takes the case to run as its argument; the first case, `delete`, is the whole task:
 
+[source,csharp]
+----
 include::retrieve-and-delete.cs[]
+----
 
 include::.generated/solution.adoc[]
 

@@ -13,11 +13,17 @@ Your app mails a password reset link; you want the test to read the mail, pull o
 
 Run one `surl` that serves your domain{apos}s mail over Simple Mail Transfer Protocol (SMTP) and Internet Message Access Protocol (IMAP) and the app{apos}s pages over Hypertext Transfer Protocol (HTTP). The test reads the mail, finds the link and fetches it; it is a short script and needs a POSIX shell (Git Bash on Windows):
 
+[source,sh]
+----
 include::check-reset-link.sh[]
+----
 
 `reset-app.sh` stands in for the app: it makes a token, publishes the reset page under it, and mails the link:
 
+[source,sh]
+----
 include::reset-app.sh[]
+----
 
 include::.generated/solution.adoc[]
 

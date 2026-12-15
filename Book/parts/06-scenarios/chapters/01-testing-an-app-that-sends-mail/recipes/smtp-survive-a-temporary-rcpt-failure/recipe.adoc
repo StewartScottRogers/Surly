@@ -13,7 +13,10 @@ Your app is meant to retry when a mail server answers `451`, try again later, an
 
 Give `surl` a `--fault` rule that answers the first `RCPT` with `451`, send through a sender that retries a temporary refusal, then ask the server over Internet Message Access Protocol (IMAP) how many messages arrived. The sender is a short script and needs a POSIX shell (Git Bash on Windows):
 
+[source,sh]
+----
 include::send-retrying.sh[]
+----
 
 include::.generated/solution.adoc[]
 

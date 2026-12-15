@@ -13,7 +13,10 @@ Your C# test runs an app that sends mail over Simple Mail Transfer Protocol (SMT
 
 Start a `SurlServer` in the test and register a callback with `OnEvent` for changes to its mail store. The server calls it for every delivery, and the callback can read the message and act on it. The program takes the case to run as its argument; the first case, with no argument, is one delivery:
 
+[source,csharp]
+----
 include::on-delivery.cs[]
+----
 
 include::.generated/solution.adoc[]
 

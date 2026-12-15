@@ -13,7 +13,10 @@ Your app sends mail over Simple Mail Transfer Protocol (SMTP), and the first con
 
 The agent starts `surl-mcp` with a mail server, adds a rule that drops the first connection, sends with the `curl` tool of `curl-mcp`, tries again after an error, and reads what the server kept with `surl-mcp`{apos}s own tools. The program takes the case to run as its argument; the first case, `greeting`, is the resend itself:
 
+[source,csharp]
+----
 include::resend.cs[]
+----
 
 include::.generated/solution.adoc[]
 

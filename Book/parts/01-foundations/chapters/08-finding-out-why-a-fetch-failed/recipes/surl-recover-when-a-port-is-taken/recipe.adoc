@@ -13,7 +13,10 @@ Your test asks `surl` for a fixed port, and sometimes something else already hol
 
 Start `surl`, and if it exits `45`, start it again on port 0 and take the port from its `Listening on` line. The script below does both, then fetches a file to show the server is up; it needs a Portable Operating System Interface (POSIX) shell (Git Bash on Windows):
 
+[source,sh]
+----
 include::start-surl.sh[]
+----
 
 include::.generated/solution.adoc[]
 

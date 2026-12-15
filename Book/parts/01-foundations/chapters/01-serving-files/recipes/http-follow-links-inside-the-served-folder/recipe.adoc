@@ -25,7 +25,10 @@ To the client an escaping link and a missing file look the same, a `404` whose b
 
 A fixture cannot be a link, so the recipe makes the links in `setup:` with `make-links.sh`, before the servers start. Git Bash on Windows copies a file for `ln -s` unless `MSYS=winsymlinks:nativestrict` asks it for a real link, which needs Developer Mode or an administrator; Linux and macOS ignore the setting. Two `surl` processes cannot serve one folder, so `plain` has its own copy of the tree:
 
+[source,sh]
+----
 include::make-links.sh[]
+----
 
 include::.generated/claims.adoc[]
 

@@ -17,15 +17,24 @@ include::.generated/solution.adoc[]
 
 The uploads to be traced, standing in for your clients{apos} own. The third is meant to be refused, so `curl` prints its error for it:
 
+[source,sh]
+----
 include::uploads.sh[]
+----
 
 The wait for the log to settle:
 
+[source,sh]
+----
 include::settled.sh[]
+----
 
 The script that reads the log:
 
+[source,sh]
+----
 include::who-stored.sh[]
+----
 
 All three need a POSIX (Portable Operating System Interface) shell (Git Bash on Windows). Stop `surl` with `kill %1`.
 

@@ -21,6 +21,19 @@ def bibliography_keys():
     return set(re.findall(r"\[\[\[([a-z0-9-]+)\]\]\]", text))
 
 
+def bare_includes(text):
+    """Files the prose includes outside a listing block. AsciiDoc reads such a file as prose: its
+    comments, quotes and asterisks turn into markup and its lines run together."""
+    found, fence = [], None
+    for line in text.splitlines():
+        if re.fullmatch(r"-{4,}|\.{4,}", line):
+            fence = None if line == fence else fence or line
+        m = re.match(r"include::([^\[]+)\[", line)
+        if m and fence is None and not m.group(1).endswith(".adoc"):
+            found.append(m.group(1))
+    return found
+
+
 def lint_surface(recipe, spec):
     """One recipe, one surface (ADR-0008 item 1). A console recipe's solution is a run: line;
     a csharp recipe's and an mcp recipe's is a C# program: (an mcp recipe's program drives
@@ -139,6 +152,9 @@ def main():
         for inc in ("attributes", "solution", "claims"):
             if f"include::.generated/{inc}.adoc[]" not in text:
                 findings.append(f"{rel}: missing include::.generated/{inc}.adoc[]")
+        for name in bare_includes(text):
+            findings.append(f"{rel}: include::{name}[] is outside a listing block, so it renders as prose; "
+                            "put [source,<language>] and ---- above it and ---- below")
         m = re.search(r"==== Problem\s+(.+?)\n\n", text, re.S)
         if m:
             sentences = [s for s in re.split(r"(?<=[.!?])\s+", " ".join(m.group(1).split())) if s]

@@ -13,7 +13,10 @@ Your test starts `surl` and a client at the same moment, and the client's first 
 
 Give `curl` `--retry` with `--retry-connrefused` and a one-second `--retry-delay`. The script below starts `curl` two seconds before `surl`, to make the race certain, and needs a POSIX (Portable Operating System Interface) shell, such as Git Bash on Windows:
 
+[source,sh]
+----
 include::start-late.sh[]
+----
 
 include::.generated/solution.adoc[]
 

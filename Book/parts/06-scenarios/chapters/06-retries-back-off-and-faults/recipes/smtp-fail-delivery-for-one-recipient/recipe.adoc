@@ -13,7 +13,10 @@ Your app sends one notice to several people over Simple Mail Transfer Protocol (
 
 Start a `SurlServer` with a fault rule on `RCPT` scoped to one address, send the notice with the app{apos}s `SmtpClient`, and check what it reports and what each mailbox holds in the server{apos}s store. The program takes the case to run as its argument; the first case, with no argument, is the failure of one address:
 
+[source,csharp]
+----
 include::fail-one.cs[]
+----
 
 include::.generated/solution.adoc[]
 

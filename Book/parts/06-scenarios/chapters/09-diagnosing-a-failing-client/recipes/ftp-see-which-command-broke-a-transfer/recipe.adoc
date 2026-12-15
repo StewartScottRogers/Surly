@@ -17,15 +17,24 @@ include::.generated/solution.adoc[]
 
 The job:
 
+[source,sh]
+----
 include::job.sh[]
+----
 
 The wait for the log to settle:
 
+[source,sh]
+----
 include::settled.sh[]
+----
 
 The script that reads it:
 
+[source,sh]
+----
 include::failed-sessions.sh[]
+----
 
 They need a POSIX shell (Git Bash on Windows). Stop the three servers with `kill %1 %2 %3`.
 

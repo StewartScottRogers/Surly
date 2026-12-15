@@ -19,7 +19,10 @@ include::.generated/solution.adoc[]
 
 APOP is the login of the POP3 specification that keeps the password off the wire without a challenge command (<<rfc1939>>). The server{apos}s greeting ends in a timestamp, a string that will not repeat. The client sends `APOP user digest`, where the digest is the Message Digest 5 (MD5) hash of the timestamp followed by the password. The server computes the same digest and compares. The script `check-digest.sh` logs in once with `-v`, recomputes the digest from the greeting and the password with `openssl`, and compares it with the one `curl` sent; it needs a POSIX shell (Git Bash on Windows):
 
+[source,sh]
+----
 include::check-digest.sh[]
+----
 
 The default server does not offer APOP. Its greeting is a bare `+OK surl ready`, with no timestamp, and an `APOP` command sent regardless is answered `-ERR Unsupported authentication mechanism`. Against it `curl` logs in with CRAM-MD5 and sends no APOP. Nothing there loosens security.
 

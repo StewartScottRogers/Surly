@@ -13,7 +13,10 @@ Your app sends mail over Simple Mail Transfer Protocol (SMTP), and the first con
 
 Start a `SurlServer` with a fault rule that drops the first SMTP connection, send with `Curl.Api`, try again after an error, and count what the server{apos}s store holds. The program takes the case to run as its argument; the first case, with no argument, is the resend itself:
 
+[source,csharp]
+----
 include::resend.cs[]
+----
 
 include::.generated/solution.adoc[]
 

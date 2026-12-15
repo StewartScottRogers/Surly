@@ -13,7 +13,10 @@ Your mailer must keep a message and retry when the server says `451`, try later,
 
 Start a `SurlServer` with a fault rule on `RCPT`, send the same mail twice with `Curl.Api`, and read from the server{apos}s store what it kept. The program takes the case to run as its argument; the first case, with no argument, is the retry itself:
 
+[source,csharp]
+----
 include::try-later.cs[]
+----
 
 include::.generated/solution.adoc[]
 

@@ -13,7 +13,10 @@ You want an agent to report each mailbox of an account on an Internet Message Ac
 
 The agent starts `surl-mcp` with an account that has three folders, seeds three orders into its `INBOX`, files two sent mails with the `curl` tool of `curl-mcp`, and asks `list_mailboxes` for the account. The program takes the case to run as its argument; the first case, `report`, prints the report:
 
+[source,csharp]
+----
 include::report.cs[]
+----
 
 include::.generated/solution.adoc[]
 

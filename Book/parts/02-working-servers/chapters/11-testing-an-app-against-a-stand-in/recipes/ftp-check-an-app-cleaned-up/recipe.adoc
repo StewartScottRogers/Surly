@@ -17,11 +17,17 @@ include::.generated/solution.adoc[]
 
 The app:
 
+[source,sh]
+----
 include::app.sh[]
+----
 
 The check:
 
+[source,sh]
+----
 include::check.sh[]
+----
 
 They need a POSIX shell (Git Bash on Windows). Stop `surl` with `kill %1`.
 

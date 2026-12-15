@@ -13,11 +13,17 @@ Your test fetches files over Hypertext Transfer Protocol (HTTP) and must also ru
 
 Neither `curl` nor `surl` has a record-and-replay mode, so two short scripts make one from `curl`{apos}s own options. `record.sh` starts `surl`, saves each response's head and body, and stops the server:
 
+[source,sh]
+----
 include::record.sh[]
+----
 
 `replay.sh` fetches a recorded body with `curl` from a `file:` URL, which needs no server:
 
+[source,sh]
+----
 include::replay.sh[]
+----
 
 include::.generated/solution.adoc[]
 

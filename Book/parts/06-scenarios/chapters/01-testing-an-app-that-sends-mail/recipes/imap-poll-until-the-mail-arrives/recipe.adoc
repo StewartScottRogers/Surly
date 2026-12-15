@@ -13,11 +13,17 @@ Your app sends mail some seconds after a request; you want the test to search th
 
 Run one `surl` that serves your domain over Simple Mail Transfer Protocol (SMTP) and Internet Message Access Protocol (IMAP), and let the test run an IMAP search once a second until it finds the mail or runs out of tries. The wait is a short script and needs a Portable Operating System Interface (POSIX) shell (Git Bash on Windows):
 
+[source,sh]
+----
 include::wait-for-mail.sh[]
+----
 
 `slow-app.sh` stands in for the app: it returns at once and sends the mail three seconds later, as an app that queues its mail would:
 
+[source,sh]
+----
 include::slow-app.sh[]
+----
 
 include::.generated/solution.adoc[]
 

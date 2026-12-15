@@ -13,7 +13,10 @@ Your mailer must keep a message and retry when the server says `451`, try later,
 
 The agent starts `surl-mcp` with a fault rule on `RCPT`, sends the same mail twice with the `curl` tool of `curl-mcp`, and reads what the server kept with `surl-mcp`{apos}s own tools. The program takes the case to run as its argument; the first case, `retry`, is the retry itself:
 
+[source,csharp]
+----
 include::try-later.cs[]
+----
 
 include::.generated/solution.adoc[]
 
