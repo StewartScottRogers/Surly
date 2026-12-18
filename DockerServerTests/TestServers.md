@@ -724,10 +724,48 @@ No new images were pulled. Images already listed were used for these new reasons
 - Docker Desktop's engine stopped once during this run (it takes every container down with exit 255): reviewers had to
   restart it and re-run interrupted batches. Check `docker ps` before trusting a "connection refused".
 
+## New uses in the 2026-12-18T1524 review
+
+The port's target moved to **curl 8.24.0** (its ADR-1641), so the references moved with it:
+
+- **Windows primary reference:** the official curl 8.24.0 build from curl.se (`curl-8.24.0_1-win64-mingw`, LibreSSL,
+  brotli, zstd, libpsl, libssh2, nghttp2, ngtcp2/nghttp3, WinLDAP). Not a Docker image; it replaces System32 curl as
+  the primary and covers what used to need Git for Windows and winget curl. System32 8.23.0 stays the reference for
+  Schannel-only text (no Schannel build of 8.24.0 exists). Its limits: it is not a Unicode build (give non-ASCII URLs
+  through a UTF-8 `-K` file); it cannot download FTPS from vsftpd (exit 18 every time; compare Windows FTPS against
+  ProFTPD); `--hostpubmd5` says "MD5 fingerprint not available".
+- 🟢 `i81b4u/byo-curl:8.24.0-2026121601` (OpenSSL 4.1.1, libssh, HTTP/3, GSS-API, OpenLDAP 2.7) and 🟢
+  `curlimages/curl:8.24.0` (OpenSSL 3.5.10, libssh2) are the Linux 8.24.0 references. Prefer curlimages for OpenSSL
+  error text (the port follows OpenSSL 3) and for SSH (libssh2). Keep 🟢 `i81b4u/byo-curl:8.23.0-2026120101` only to tell
+  an 8.23→8.24 change apart. byo-curl is Alpine (musl): the glibc Linux port does not run in it.
+- 🔵 `curlreview/debian-curl:1` as the glibc host that runs the **Linux port** inside a server network (binary mounted
+  read-only, `--entrypoint` set to it). Needed when WSL cannot reach mocks bound to Windows `127.0.0.1`; results
+  matched WSL where both worked.
+- Reference containers can share the server's network namespace (`--network container:<server>`), so `localhost` is
+  the same address for reference and port.
+- 🟢 `alpine/openssl:3.5.9` as a multi-port `openssl s_server` host (18 instances) and 🟢 `python:3.12-alpine` as the
+  mock host for the Linux TLS, STARTTLS and DoH comparisons.
+- 🟢 `caddy:2.11.9-alpine` with `file_server` and the client's `--alt-svc` file: proves whether the port moves to h3 on
+  its own (found STD-479 on Windows).
+- 🟢 `apache/kafka:4.4.0`: **SCRAM users can now be created**: `kafka-storage.sh format … --add-scram
+  "SCRAM-SHA-256=[name=bob,password=bpw]" --add-scram "SCRAM-SHA-512=[name=carol,password=cpw]"`, with listener JAAS
+  `ScramLoginModule required;`. SSL works with `ssl.keystore.type=PEM` and `ssl.keystore.location` pointing at a file
+  holding the certificate and key.
+- 🟢 `coredns/coredns:1.15.0` with a zone holding a large TXT set: forces UDP truncation and the dns:// TCP retry.
+- 🟢 `sigoden/dufs:v0.47.0` (WebDAV) as the **negative server** for `--resumable-upload` (no tus, no IETF draft): found
+  EXT-215. 🟢 `floci/floci-gcp:0.13.0` as the gs server for the port's XML API.
+- 🟢 `mcr.microsoft.com/azure-storage/azurite:3.38.0` over HTTPS: Shared Key from `azsk.py` gets 403 on container
+  create; a SAS with `spr=https,http` works.
+- 🔵 `curlreview/webtransport:1` (aioquic, draft-02 settings) is now **refused by the port**, which speaks WebTransport
+  draft-16 only (`SETTINGS_WT_ENABLED` 0x2c7cf000). Use 🟢 `martenseemann/webtransport-go-interop:v0.14.0`.
+- 🔵 `curlreview/exim:1`: empty `/var/mail/<user>` with `rm -f`, not `: >` (that leaves a root-owned file and Exim then
+  refuses delivery).
+- Python UDP loss proxy on Windows: `socket.ioctl` rejects `SIO_UDP_CONNRESET`; returning from `error_received` is enough.
+
 ## Open follow-ups
 
 - Smoke-test still-untested pairings: gophers and smbs behind HAProxy, squid NTLM,
-  MQTT over WebSocket on EMQX, STOMP over TLS, Kerberos from the Windows host, Kafka with SCRAM users and TLS.
+  MQTT over WebSocket on EMQX, STOMP over TLS, Kerberos from the Windows host, kafkas with SASL (SCRAM users now work, see 2026-12-18T1524).
 - A real MASQUE (CONNECT-UDP) proxy to replace the mocks.
 - Decide whether to run IIS in a Windows-containers session (now also covers FTP MS-DOS LIST).
 - Medium rows still not done (heavy or a build nobody started): sigstore stack, Let's Encrypt Boulder,
