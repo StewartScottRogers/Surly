@@ -22,8 +22,8 @@ REM  files required.
 REM
 REM  It performs these steps, each a no-op if already satisfied:
 REM
-REM      [1/8] Ensure git            (installs via winget if missing)
-REM      [2/8] Ensure Node.js / npm  (installs via winget if missing)
+REM      [1/8] Ensure git            (installs if missing)
+REM      [2/8] Ensure Node.js / npm  (installs/updates to the LTS)
 REM      [3/8] Ensure Claude Code    (installs/updates via npm)
 REM      [4/8] Ensure ByteRover      (byterover-cli: installs/updates, registers MCP)
 REM      [5/8] Ensure herdr          (installs/updates the terminal multiplexer)
@@ -49,8 +49,10 @@ REM  that folder's CLAUDE.md governs the session.
 REM
 REM  REQUIREMENTS ON A BARE MACHINE
 REM  ------------------------------
-REM  * winget (ships with Windows 10 1809+ / Windows 11) is used to install git
-REM    and Node.js when they are absent; those MSI installs may raise a UAC prompt.
+REM  * Nothing has to be installed first. git and Node.js come from winget (ships
+REM    with Windows 10 1809+ / Windows 11) or, without it, straight from their
+REM    makers' sites; those installs may raise a UAC prompt. An internet
+REM    connection is needed.
 REM  * The repo is public, so cloning needs no credentials.
 REM  * Claude Code will ask you to sign in on first run -- that cannot be baked in.
 REM
@@ -94,8 +96,8 @@ if "%PARENT_DIR:~-1%"=="\" set "PARENT_DIR=%PARENT_DIR:~0,-1%"
 set "REPO_DIR=%DEFAULT_REPO_DIR%"
 if exist "%PARENT_DIR%\.git" set "REPO_DIR=%PARENT_DIR%"
 
-REM  winget is our fallback installer for git and Node.js. Locate it once; a blank
-REM  WINGET means "not available", which is only fatal if a tool actually needs it.
+REM  winget installs git and Node.js when they are missing. Locate it once; a blank
+REM  WINGET means "not available", and :download_tool then fetches them directly.
 set "WINGET="
 where winget >nul 2>nul && set "WINGET=winget"
 
@@ -112,15 +114,15 @@ where git >nul 2>nul && set "GIT=git"
 if not defined GIT if exist "%ProgramFiles%\Git\cmd\git.exe" set "GIT=%ProgramFiles%\Git\cmd\git.exe"
 if defined GIT goto :git_ready
 
-echo       git not found - installing via winget ...
-if not defined WINGET (
-    set "ERRMSG=winget is unavailable, so git cannot be auto-installed. Install Git for Windows from git-scm.com, then retry."
-    goto :die
-)
-winget install -e --id Git.Git --silent --accept-package-agreements --accept-source-agreements
+echo       git not found - installing ...
+if defined WINGET winget install -e --id Git.Git --silent --accept-package-agreements --accept-source-agreements
 REM  A fresh winget install does not refresh THIS session's PATH, so extend it to
 REM  git's install dir and then locate git (by PATH lookup, or the known path).
 set "PATH=%PATH%;%ProgramFiles%\Git\cmd"
+where git >nul 2>nul && set "GIT=git"
+if not defined GIT if exist "%ProgramFiles%\Git\cmd\git.exe" set "GIT=%ProgramFiles%\Git\cmd\git.exe"
+if defined GIT goto :git_ready
+call :download_tool git
 where git >nul 2>nul && set "GIT=git"
 if not defined GIT if exist "%ProgramFiles%\Git\cmd\git.exe" set "GIT=%ProgramFiles%\Git\cmd\git.exe"
 
@@ -129,6 +131,8 @@ if not defined GIT (
     set "ERRMSG=git could not be installed or located. Install Git for Windows from git-scm.com, then retry."
     goto :die
 )
+REM  npm calls git itself: byterover-cli has dependencies that come from GitHub.
+set "PATH=%PATH%;%ProgramFiles%\Git\cmd"
 
 
 REM -----------------------------------------------------------------------------
@@ -140,19 +144,51 @@ echo [2/8] Checking for Node.js / npm ...
 set "NPM="
 for /f "delims=" %%N in ('where npm.cmd 2^>nul') do if not defined NPM set "NPM=%%N"
 if not defined NPM if exist "%ProgramFiles%\nodejs\npm.cmd" set "NPM=%ProgramFiles%\nodejs\npm.cmd"
-if defined NPM goto :node_ready
+if defined NPM goto :node_update
 
-echo       Node.js not found - installing via winget ...
-if not defined WINGET (
-    set "ERRMSG=winget is unavailable, so Node.js cannot be auto-installed. Install Node.js LTS from nodejs.org, then retry."
-    goto :die
-)
-winget install -e --id OpenJS.NodeJS.LTS --silent --accept-package-agreements --accept-source-agreements
+echo       Node.js not found - installing ...
+if defined WINGET winget install -e --id OpenJS.NodeJS.LTS --silent --accept-package-agreements --accept-source-agreements
 REM  Extend PATH to Node's install dir (winget will not refresh it this session),
 REM  then locate npm (by PATH lookup, or the known path).
 set "PATH=%PATH%;%ProgramFiles%\nodejs"
 for /f "delims=" %%N in ('where npm.cmd 2^>nul') do if not defined NPM set "NPM=%%N"
 if not defined NPM if exist "%ProgramFiles%\nodejs\npm.cmd" set "NPM=%ProgramFiles%\nodejs\npm.cmd"
+if defined NPM goto :node_ready
+call :download_tool node
+for /f "delims=" %%N in ('where npm.cmd 2^>nul') do if not defined NPM set "NPM=%%N"
+if not defined NPM if exist "%ProgramFiles%\nodejs\npm.cmd" set "NPM=%ProgramFiles%\nodejs\npm.cmd"
+goto :node_ready
+
+:node_update
+REM  Node.js is present: bring it up to the LTS release winget offers. Best-effort:
+REM  offline, or without winget, the installed copy is kept. Two cases are left alone:
+REM  * a Node.js that is not in %ProgramFiles%\nodejs (nvm, Volta, ...), because its
+REM    own tool manages it;
+REM  * a Node.js that is running, unless you answer Y: the update has to stop it,
+REM    and with it the MCP servers of other open Claude sessions (they come back when
+REM    those sessions are restarted). No answer in 30 seconds means N, and the next
+REM    launch asks again.
+REM  The first x.y.z in winget's output is the version, whatever its language.
+REM  The check exits with 10 only when the installed version is older.
+if not defined WINGET goto :node_ready
+if not exist "%ProgramFiles%\nodejs\node.exe" goto :node_ready
+winget show -e --id OpenJS.NodeJS.LTS --source winget --accept-source-agreements --disable-interactivity 2>nul | "%ProgramFiles%\nodejs\node.exe" -e "const m = require('fs').readFileSync(0, 'utf8').match(/\d+\.\d+\.\d+/); if (!m) { console.log('      could not check for a newer Node.js; keeping ' + process.version); process.exit(0) } const a = process.versions.node.split('.').map(Number), b = m[0].split('.').map(Number); const d = a[0] - b[0] || a[1] - b[1] || a[2] - b[2]; console.log('      Node.js ' + process.version + ' installed, latest LTS is v' + m[0]); process.exit(d < 0 ? 10 : 0)"
+if not "%ERRORLEVEL%"=="10" goto :node_ready
+"%SystemRoot%\System32\tasklist.exe" /nh /fi "IMAGENAME eq node.exe" 2>nul | "%SystemRoot%\System32\find.exe" /i "node.exe" >nul
+if errorlevel 1 goto :node_install_update
+echo       Node.js is in use, most likely by the MCP servers of open Claude sessions.
+"%SystemRoot%\System32\choice.exe" /c YN /t 30 /d N /m "      Stop those Node.js programs and update now"
+if not "%ERRORLEVEL%"=="1" (
+    echo       Node.js update postponed to the next launch
+    goto :node_ready
+)
+powershell -NoProfile -Command "Get-Process node -ErrorAction SilentlyContinue | Where-Object Path -eq (Join-Path $env:ProgramFiles 'nodejs\node.exe') | Stop-Process -Force"
+
+:node_install_update
+echo       updating Node.js via winget ...
+winget install -e --id OpenJS.NodeJS.LTS --source winget --silent --accept-package-agreements --accept-source-agreements
+if errorlevel 1 echo       warning: the Node.js update did not complete; continuing
+if exist "%ProgramFiles%\nodejs\node.exe" for /f "delims=" %%V in ('"%ProgramFiles%\nodejs\node.exe" --version') do echo       Node.js is now %%V
 
 :node_ready
 if not defined NPM (
@@ -196,6 +232,11 @@ echo       updating Claude Code ...
 call claude update 2>nul
 
 :claude_ready
+REM  The command typed into the pane in the last step. In PowerShell a bare "claude"
+REM  picks npm's claude.ps1, which a new PC's default script policy refuses to run;
+REM  claude.cmd always runs. A Claude Code without the npm shim is just "claude".
+set "CLAUDE_CMD=claude"
+where claude.cmd >nul 2>nul && set "CLAUDE_CMD=claude.cmd"
 
 
 REM -----------------------------------------------------------------------------
@@ -439,7 +480,7 @@ REM  do not fire keystrokes into a shell that has not finished starting.
 "%HERDR%" pane wait-output "%PANE_ID%" --match ">" --timeout 15000 >nul 2>nul
 REM  `pane run` sends the text and Enter in one call, so a single exit code
 REM  covers the whole launch.
-"%HERDR%" pane run "%PANE_ID%" "claude --model %CLAUDE_MODEL% --dangerously-skip-permissions --verbose"
+"%HERDR%" pane run "%PANE_ID%" "%CLAUDE_CMD% --model %CLAUDE_MODEL% --dangerously-skip-permissions --verbose"
 if errorlevel 1 (
     set "ERRMSG=herdr could not launch Claude in the pane."
     goto :die
@@ -497,4 +538,24 @@ if not errorlevel 1 (
 )
 echo       installing herdr %~1 integration hook ...
 "%HERDR%" integration install %~1
+goto :eof
+
+
+REM -----------------------------------------------------------------------------
+REM  :download_tool <node or git>  --  install without winget, from the maker's own site
+REM
+REM  Downloads the newest Node.js LTS installer (nodejs.org) or the newest Git for
+REM  Windows installer (its GitHub releases) into a new temp folder, runs it silently
+REM  only if its digital signature is valid, and deletes the folder. Windows asks
+REM  for admin approval. The caller looks for the tool afterwards, so a failure here
+REM  only prints its reason. PSModulePath is cleared so that Windows PowerShell finds
+REM  its own modules even when this script was started from PowerShell 7.
+REM -----------------------------------------------------------------------------
+:download_tool
+setlocal
+set "PSModulePath="
+set "DL_TOOL=%~1"
+echo       downloading the %~1 installer ...
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; [Net.ServicePointManager]::SecurityProtocol = 'Tls12'; $dir = Join-Path $env:TEMP ('hrdr-' + [guid]::NewGuid()); try { $arm = $env:PROCESSOR_ARCHITECTURE -eq 'ARM64'; if ($env:DL_TOOL -eq 'node') { $all = Invoke-RestMethod 'https://nodejs.org/dist/index.json'; $v = ($all | Where-Object { $_.lts } | Select-Object -First 1).version; $url = 'https://nodejs.org/dist/' + $v + '/node-' + $v + '-' + $(if ($arm) { 'arm64' } else { 'x64' }) + '.msi' } else { $rel = Invoke-RestMethod 'https://api.github.com/repos/git-for-windows/git/releases/latest'; $want = $(if ($arm) { '^Git-[\d.]+-arm64\.exe$' } else { '^Git-[\d.]+-64-bit\.exe$' }); $url = @($rel.assets | Where-Object { $_.name -match $want })[0].browser_download_url }; New-Item -ItemType Directory $dir | Out-Null; $file = Join-Path $dir (Split-Path $url -Leaf); Write-Host ('      ' + $url); Invoke-WebRequest $url -OutFile $file -UseBasicParsing; $sig = Get-AuthenticodeSignature $file; if ($sig.Status -ne 'Valid') { throw ('bad signature: ' + $sig.Status) }; if ($env:DL_TOOL -eq 'node') { $exe = 'msiexec.exe'; $arg = '/i ' + [char]34 + $file + [char]34 + ' /qn /norestart' } else { $exe = $file; $arg = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' }; $p = Start-Process $exe -ArgumentList $arg -Verb RunAs -Wait -PassThru; if ($p.ExitCode -notin 0, 3010) { throw ('installer exit code ' + $p.ExitCode) } } catch { Write-Host ('      download or install failed: ' + $_); exit 1 } finally { if (Test-Path $dir) { Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue } }"
+endlocal
 goto :eof
