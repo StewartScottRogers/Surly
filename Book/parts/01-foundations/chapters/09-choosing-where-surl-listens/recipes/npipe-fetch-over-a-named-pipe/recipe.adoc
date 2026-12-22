@@ -37,7 +37,7 @@ The URL still says what to ask for, but not where to connect. Its host and port 
 
 `-s` keeps `curl` quiet, `-S` still shows an error, `-o` sends the body to nowhere, and `-w` prints the status code.
 
-`surl` 0.1.18 listens on TCP ports and Unix socket files, never on a named pipe (<<surl-readme>>), so the pipe in this recipe belongs to `pipe-relay.ps1`, which relays it to a `surl` on a local port; `--directory site` has that `surl` serve the files under `site`.
+`surl` can listen on a named pipe itself, with `--named-pipe` (<<surl-readme>>). The pipe in this recipe belongs to `pipe-relay.ps1` instead, as it would for a server that has no such option; the script relays it to a `surl` on a local port; `--directory site` has that `surl` serve the files under `site`.
 
 A real service that creates its own pipe needs no relay: `curl --npipe` with that service{apos}s pipe name is the whole recipe.
 

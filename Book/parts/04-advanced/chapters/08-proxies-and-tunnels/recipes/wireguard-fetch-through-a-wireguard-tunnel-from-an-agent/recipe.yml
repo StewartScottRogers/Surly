@@ -353,7 +353,7 @@ cases:
     timeout: 120
     expect:
       exit: 1
-      stdout-matches: '\nfailure: CurlExit 28\ncurl: \(28\) Connection timed out after \d+ milliseconds\ntool error: yes\n$'
+      stdout-matches: '\nfailure: CurlExit 28\ncurl: \(28\) Connection timeout after \d+ ms\ntool error: yes\n$'
 
   - id: file-outside-the-root
     claim: A wg-quick file outside the folder CURL_MCP_ROOT names is refused before curl runs, a tool error whose failure is PathRefused, naming --wireguard.

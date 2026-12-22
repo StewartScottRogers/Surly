@@ -70,7 +70,7 @@ return isComplete ? 0 : 1;
 async ValueTask CollectDeliveryAsync(SurlEvent surlEvent, CancellationToken cancellationToken)
 {
     var change = (StoreChangedEvent)surlEvent;
-    if (change.Change is not StoreChange.Delivered)
+    if (change.Change != StoreChangeName.Delivered)
     {
         return;
     }

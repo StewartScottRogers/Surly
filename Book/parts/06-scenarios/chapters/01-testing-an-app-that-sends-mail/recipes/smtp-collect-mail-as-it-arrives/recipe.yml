@@ -7,7 +7,7 @@ title: Collecting Mail as It Arrives
 protocols: [smtp]
 tier: scenarios
 surface: csharp
-api-types: [SurlServer, SurlServerOptions, SurlEventQuery, SurlEventKind, StoreKind, StoreChangedEvent, StoreChange, SurlServerMail, SurlMailMessage, CurlClient, CurlRequest, CurlResponse, CurlMailOptions, CurlContent, CurlAuthenticationOptions]
+api-types: [SurlServer, SurlServerOptions, SurlEventQuery, SurlEventKind, StoreKind, StoreChangedEvent, StoreChangeName, SurlServerMail, SurlMailMessage, CurlClient, CurlRequest, CurlResponse, CurlMailOptions, CurlContent, CurlAuthenticationOptions]
 exit-codes: [0, 1]
 references: [surl-readme, rfc5321, curl-manual]
 

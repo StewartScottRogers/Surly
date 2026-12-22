@@ -36,7 +36,7 @@ The service GUID is the one the service was registered under. This recipe builds
 
 The agent uses `curl-mcp`{apos}s `curl` tool, which runs `curl`{apos}s own command line, so `--vm-socket` goes in as `curl`{apos}s own words. `-s` keeps it quiet, `-S` still shows an error, and `-w "%{http_code}\n"` adds the status after the body (<<curl-manual>>).
 
-`start_server` starts the `surl` that plays the guest{apos}s service, on `127.0.0.1` and the port, with `hello.txt` in `files`. Its answer{apos}s `log_lines` begins with the `Listening on` line. `surl` 0.1.18 listens on TCP ports and Unix socket files, never on a vsock or Hyper-V socket (<<surl-readme>>), hence the relay.
+`start_server` starts the `surl` that plays the guest{apos}s service, on `127.0.0.1` and the port, with `hello.txt` in `files`. Its answer{apos}s `log_lines` begins with the `Listening on` line. `surl` can listen on a vsock or a Hyper-V socket itself, with `--vm-socket` (<<surl-readme>>); the relay stands in for that, as it would for a server that has no such option.
 
 The program starts `hv-relay.ps1` itself, waits for its `Relaying` line, and stops it by its own process handle when the scenario ends. A real service in a guest listens on its own socket and needs no relay: the `curl` tool call is the whole recipe.
 

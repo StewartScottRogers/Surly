@@ -25,7 +25,7 @@ The `transfer` tool makes one request from fields, here only a `url`, and answer
 
 A 300,000-byte export to `/incoming` runs out of room partway: the server stops it at 100,000 bytes and answers `552`, and the `exitCode` is `70` again, a tool error, which is what an agent should act on. Nothing half-written is left: the next step gets 404 and `read_file` finds no `big.csv`. That refusal is the size limit, not the rule, so `get_events` lists no `fault_applied` for it.
 
-The rule is on the path, not the listener: the `curl` tool{apos}s `-T` to the `http://` listener is an HTTP `PUT`, answered `413`; `-f` makes that `exitCode` 22 and `-w "%{http_code} "` prints the status. Nothing is stored, and the rule shows in `get_events`.
+The rule is on the path, not the listener: the `curl` tool{apos}s `-T` to the `http://` listener is an HTTP `PUT`, answered `507`; `-f` makes that `exitCode` 22 and `-w "%{http_code} "` prints the status. Nothing is stored, and the rule shows in `get_events`.
 
 include::.generated/claims.adoc[]
 

@@ -43,7 +43,7 @@ The URL still says what to ask for, but not where to connect. Its host and port 
 
 `-s` keeps `curl` quiet, `-S` still shows an error, `-o` sends the body to nowhere, and `-w` prints the status code.
 
-`surl` 0.1.18 listens on TCP ports and Unix socket files, never on a vsock or a Hyper-V socket (<<surl-readme>>), so the socket in this recipe belongs to `hv-relay.ps1`, which relays it to a `surl` on a local port; `--directory site` has that `surl` serve the files under `site`.
+`surl` can listen on a vsock or a Hyper-V socket itself, with `--vm-socket` (<<surl-readme>>). The socket in this recipe belongs to `hv-relay.ps1` instead, as it would for a server that has no such option; the script relays it to a `surl` on a local port; `--directory site` has that `surl` serve the files under `site`.
 
 A real service in a guest listens on its own socket and needs no relay: `curl --vm-socket` with that guest{apos}s VM and service is the whole recipe.
 

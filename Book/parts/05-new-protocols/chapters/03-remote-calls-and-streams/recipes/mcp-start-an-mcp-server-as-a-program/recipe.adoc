@@ -34,7 +34,7 @@ You can watch the protocol without `curl`. `session.jsonl` holds what a client s
 
 The session takes no login. With an account given by `--user` and no `--allow-anonymous`, the same `surl` on a port would refuse every request without a token; over stdio the tools are listed all the same. The client started the program, so the client is trusted, and the tools run as the anonymous caller. The options that widen what a client may do still apply. `--allow-uploads` adds `write_file`, which creates `notes.txt` in the served directory and answers how many bytes it wrote. Without it, `write_file` is not a tool of the session: the call is JSON-RPC error `-32602`, invalid parameters, and `curl` exits `8`. So `--allow-uploads` belongs in an MCP client's server configuration only when the agent behind it should be able to change those files.
 
-`mcp+stdio:` is the only listen URL of its run. Beside `http://127.0.0.1:0/`, `surl` refuses to start, exit `2`: a process has one standard input, and one session on it. It also takes no `--fault`, exit `2`, because the session is outside the event stream that fault rules act on. Test faults against an `mcp://` listener instead (<<mcp-call-a-tool>>).
+`mcp+stdio:` is the only listen URL of its run. Beside `http://127.0.0.1:0/`, `surl` refuses to start, exit `2`: a process has one standard input, and one session on it. It also takes no `--fault`, exit `2`, because the session is outside the serving engine, which applies the fault rules. Test faults against an `mcp://` listener instead (<<mcp-call-a-tool>>).
 
 Exit `0` from `curl` means the program started, the session opened and the call succeeded.
 

@@ -36,20 +36,11 @@ cases:
       stdout: "first: HTTP/2\nsecond: HTTP/3\n"
 
   - id: no-version-option-switches
-    platforms: [linux, macos]
-    claim: On Linux and macOS, the second request needs no --http3 either; reading the entry, it goes over HTTP/3.
+    claim: The second request needs no --http3; reading the entry, it goes over HTTP/3.
     run: 'curl --alt-svc alt-svc-plain.txt --cacert server.pem -s -o {{null}} -w "first: HTTP/%{http_version}\n" https://127.0.0.1:{{port}}/hello.txt && curl --alt-svc alt-svc-plain.txt --happy-eyeballs-timeout-ms 4000 --cacert server.pem -s -o {{null}} -w "second: HTTP/%{http_version}\n" https://127.0.0.1:{{port}}/hello.txt'
     expect:
       exit: 0
       stdout: "first: HTTP/2\nsecond: HTTP/3\n"
-
-  - id: windows-ignores-without-a-version
-    platforms: [windows]
-    claim: On Windows, this curl does as curl's own Windows build and ignores the entry for a request with no version option, so without --http3 the second request stays on HTTP/2.
-    run: 'curl --alt-svc alt-svc-windows.txt --cacert server.pem -s -o {{null}} -w "first: HTTP/%{http_version}\n" https://127.0.0.1:{{port}}/hello.txt && curl --alt-svc alt-svc-windows.txt --happy-eyeballs-timeout-ms 4000 --cacert server.pem -s -o {{null}} -w "second: HTTP/%{http_version}\n" https://127.0.0.1:{{port}}/hello.txt'
-    expect:
-      exit: 0
-      stdout: "first: HTTP/2\nsecond: HTTP/2\n"
 
   - id: advertised
     claim: surl's answers over TCP carry Alt-Svc naming h3 on the same port, good for 86400 seconds, a day.

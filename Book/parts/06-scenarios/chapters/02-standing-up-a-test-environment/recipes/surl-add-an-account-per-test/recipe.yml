@@ -23,7 +23,7 @@ cases:
     args: []
     expect:
       exit: 0
-      stdout: "test-1: upload 201, read back 200\ntest-2: upload 201, read back 200\ntest-1 logs in afterwards: 401\nfiles left: 0\naccounts store: AccountAdded test-1, AccountRemoved test-1, AccountAdded test-2, AccountRemoved test-2\n"
+      stdout: "test-1: upload 201, read back 200\ntest-2: upload 201, read back 200\ntest-1 logs in afterwards: 401\nfiles left: 0\naccounts store: account_added test-1, account_removed test-1, account_added test-2, account_removed test-2\n"
 
   - id: accounts-do-not-divide-files
     claim: Accounts do not divide the content store; while both accounts exist, test-2 reads the file test-1 uploaded, 200, so each test deletes its own files and tests that must not see each other's files run in turn.

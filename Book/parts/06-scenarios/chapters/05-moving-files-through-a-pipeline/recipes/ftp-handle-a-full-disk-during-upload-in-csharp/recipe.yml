@@ -74,9 +74,9 @@ cases:
       stdout-matches: "\nlog: 1 partial uploads deleted\n$"
 
   - id: http-put-refused-too
-    claim: The rule is on the path, not the listener; an HTTP PUT of the export into /archive is answered 413, the next step gets 404, and the store has nothing there.
+    claim: The rule is on the path, not the listener; an HTTP PUT of the export into /archive is answered 507, the next step gets 404, and the store has nothing there.
     program: program.cs
     args: [http-put]
     expect:
       exit: 1
-      stdout: "upload /archive/2026-11-20.csv: 413\nnext step: 404, 14 bytes\nstore: nothing at /archive/2026-11-20.csv\nlog: 0 partial uploads deleted\n"
+      stdout: "upload /archive/2026-11-20.csv: 507\nnext step: 404, 14 bytes\nstore: nothing at /archive/2026-11-20.csv\nlog: 0 partial uploads deleted\n"

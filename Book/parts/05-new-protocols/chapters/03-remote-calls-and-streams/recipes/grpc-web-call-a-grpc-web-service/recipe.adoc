@@ -49,13 +49,11 @@ The message must come from `-d` or `--data-binary`. A form from `-F` is not a me
 
 A reply that is not gRPC-Web is written as it came, and `curl` exits as it would without the option. Add `-f` to make an HTTP error status, such as a proxy's refusal, fail with exit `22`.
 
-`surl` has no gRPC-Web service. Its HTTP server takes the `POST` as a write to a file and wants a login for that, so it answers `401 Unauthorized`; with `-f`, `curl` exits `22`.
+`surl`{apos}s HTTP server has no gRPC-Web service. It takes the `POST` as a write to a file and wants a login for that, so it answers `401 Unauthorized`; with `-f`, `curl` exits `22`.
 
-Its gRPC server, reached over HTTP/2 with `--http2-prior-knowledge`, is no better. It refuses the gRPC-Web content type with a trailers-only reply of type `application/grpc`, `grpc-status 12`, `content-type not served`.
+Its gRPC server, reached here over HTTP/2 with `--http2-prior-knowledge`, does take gRPC-Web calls (<<surl-readme>>). It wants a login too, and says so in gRPC's words: a trailers-only reply, `grpc-status 16`, `unauthenticated`, which is exit `22`. `-i` writes the response header fields, where a trailers-only reply has its status.
 
-That reply is gRPC's, not gRPC-Web's, so `curl` writes it as it came: an empty body, and exit `0`. Only `-i`, which writes the response header fields, shows the status. When a call prints nothing and exits `0`, look at the fields.
-
-So the service in this recipe is `grpc-web-server.py`, a stand-in written with Python's standard library alone, which the recipe makes and starts on its own port. Its `greet.v1.Greeter` has one method, `SayHello`, which refuses a request with no name; any other method gets the trailers-only `12`.
+It has no `Greeter`, and it does not send broken replies. So the service in this recipe is `grpc-web-server.py`, a stand-in written with Python's standard library alone, which the recipe makes and starts on its own port. Its `greet.v1.Greeter` has one method, `SayHello`, which refuses a request with no name; any other method gets the trailers-only `12`.
 
 Its `/broken/NoStatus` address answers with no status, `/broken/Compressed` with a frame marked compressed, and `/text/SayHello` in the text form.
 

@@ -193,9 +193,9 @@ static async Task CheckQueueAndRecordAsync(SurlServer server)
         .FindEvents(new SurlEventQuery { Store = StoreKind.Bus })
         .OfType<StoreChangedEvent>()
         .ToList();
-    int CountChanges(string change) => changes.Count(storeChange => storeChange.Change.ToString() == change);
-    int enqueued = CountChanges("Enqueued");
-    int delivered = CountChanges("Delivered");
-    int acknowledged = CountChanges("Acknowledged");
+    int CountChanges(StoreChangeName change) => changes.Count(storeChange => storeChange.Change == change);
+    int enqueued = CountChanges(StoreChangeName.Enqueued);
+    int delivered = CountChanges(StoreChangeName.Delivered);
+    int acknowledged = CountChanges(StoreChangeName.Acknowledged);
     Console.WriteLine($"events: enqueued {enqueued}, delivered {delivered}, acknowledged {acknowledged}");
 }

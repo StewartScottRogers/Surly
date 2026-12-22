@@ -25,7 +25,7 @@ The check reads the store without a request: `server.Files` is the `SurlServerFi
 
 A 300,000-byte export to `/incoming` runs out of room partway: the server stops it at 100,000 bytes and answers `552`, and the exception{apos}s `Code` is `RemoteDiskFull` again. The `Code` does not say whether the disk was full before the upload or filled during it. The server kept nothing: the next step gets 404, the store has no `big.csv`, and the log records the partial upload deleted.
 
-The rule is on the path, not the listener: a `PUT` of the export into `/archive` over the `http://` listener returns a `CurlResponse` with `StatusCode` 413, and nothing is stored.
+The rule is on the path, not the listener: a `PUT` of the export into `/archive` over the `http://` listener returns a `CurlResponse` with `StatusCode` 507, and nothing is stored.
 
 include::.generated/claims.adoc[]
 

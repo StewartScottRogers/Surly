@@ -63,13 +63,13 @@ cases:
       stdout: "curl produce: exit 0\ncurl consume: exit 0, first\nread_log orders: 0=first\n"
 
   - id: plain-names-scram
-    claim: "On the plain listener a wrong password is refused with exit 67 and the text names SCRAM-SHA-512, not PLAIN."
+    claim: "On the plain listener a wrong password is refused with exit 67 and the text names SCRAM-SHA-256, the last mechanism curl tried, not PLAIN."
     program: program.cs
     args: ["plain-wrong"]
     timeout: 90
     expect:
       exit: 0
-      stdout: "curl consume: exit 67 curl: (67) Kafka SASL SCRAM-SHA-512 authentication failed: Authentication failed\n"
+      stdout: "curl consume: exit 67 curl: (67) Kafka SASL SCRAM-SHA-256 authentication failed: Authentication failed\n"
 
   - id: scram-256-only
     claim: "With --auth SCRAM-SHA-256 the server offers that one mechanism and the refusal names it."

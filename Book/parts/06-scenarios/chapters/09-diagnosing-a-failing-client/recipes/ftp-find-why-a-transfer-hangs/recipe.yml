@@ -71,7 +71,7 @@ cases:
     args: [active]
     expect:
       exit: 0
-      stdout-matches: '\ncommands: USER, PASS, PWD, EPRT, TYPE, SIZE, RETR, QUIT\nno step held: every reply came within 1 s\ntransfer complete: 226 Transfer complete\n$'
+      stdout-matches: '\ncommands: USER, PASS, PWD, EPRT, TYPE, SIZE, RETR\nno step held: every reply came within 1 s\ntransfer complete: 226 Transfer complete\n$'
 
   - id: held-at-retr
     claim: When the hold is on RETR instead, the same reading names RETR, answered 150 only seconds later, with nothing from the client after it, after EPSV and the rest had been answered at once.

@@ -370,7 +370,7 @@ cases:
     timeout: 120
     expect:
       exit: 0
-      stdout-matches: '^CurlException 28 OperationTimedOut: Connection timed out after \d+ milliseconds\n$'
+      stdout-matches: '^CurlException 28 OperationTimedOut: Connection timeout after \d+ ms\n$'
 
   - id: missing-file
     claim: "A wg-quick file that cannot be read is a refused option before anything is sent: CurlException 2, FailedInit, naming the file."

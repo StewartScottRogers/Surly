@@ -75,9 +75,9 @@ cases:
       stdout-matches: "\nfault_applied: none\n$"
 
   - id: http-put-refused-too
-    claim: The rule is on the path, not the listener; the curl tool's HTTP PUT of the export into /archive is answered 413, exitCode 22 with -f, nothing is stored, and get_events shows the rule acted.
+    claim: The rule is on the path, not the listener; the curl tool's HTTP PUT of the export into /archive is answered 507, exitCode 22 with -f, nothing is stored, and get_events shows the rule acted.
     program: program.cs
     args: [http-put]
     expect:
       exit: 0
-      stdout: "upload /archive/2026-11-20.csv: exitCode 22, tool error yes, 413 curl: (22) The requested URL returned error: 413\nnext step: statusCode 404, tool error no, body \"404 Not Found\"\nstore: No file at /archive/2026-11-20.csv.\nfault_applied: f1 out_of_space /archive/2026-11-20.csv\n"
+      stdout: "upload /archive/2026-11-20.csv: exitCode 22, tool error yes, 507 curl: (22) The requested URL returned error: 507\nnext step: statusCode 404, tool error no, body \"404 Not Found\"\nstore: No file at /archive/2026-11-20.csv.\nfault_applied: f1 out_of_space /archive/2026-11-20.csv\n"

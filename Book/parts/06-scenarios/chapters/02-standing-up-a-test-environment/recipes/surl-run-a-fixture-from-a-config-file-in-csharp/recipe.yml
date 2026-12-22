@@ -69,7 +69,7 @@ cases:
     args: [missing.conf]
     expect:
       exit: 37
-      stdout: "refused: CouldNotReadFile (37)\n(37) Could not read config file missing.conf\n"
+      stdout-matches: '^refused: CouldNotReadFile \(37\)\n\(37\) Could not read config file missing\.conf: Could not find file [^\n]+missing\.conf[^\n]*\n$'
 
   - id: listen-urls-from-the-file
     claim: As with surl -K, a config file may name the listen URLs itself; with ListenUrls empty, StartAsync listens on the file's url line, and HTTP serves the file's directory there.

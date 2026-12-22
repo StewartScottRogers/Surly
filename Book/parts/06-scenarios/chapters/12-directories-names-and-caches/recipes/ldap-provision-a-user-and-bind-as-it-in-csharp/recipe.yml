@@ -31,7 +31,7 @@ cases:
     args: []
     expect:
       exit: 0
-      stdout-matches: '\nrecorded: ldap password bob accepted\nrecorded: Directory Seeded uid=bob,ou=people,dc=example,dc=com\n'
+      stdout-matches: '\nrecorded: ldap password bob accepted\nrecorded: directory seeded uid=bob,ou=people,dc=example,dc=com\n'
 
   - id: read-back-without-password
     claim: ExportLdifAsync reads the directory back as LDIF with bob's entry in it and his userPassword left out.

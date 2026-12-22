@@ -44,7 +44,7 @@ cases:
     args: [events]
     expect:
       exit: 0
-      stdout: "put /reports/a.txt: 10 bytes\ndelete /reports/a.txt: done\nevent: Seeded /reports\nevent: Seeded /reports/a.txt\nevent: Deleted /reports/a.txt\n"
+      stdout: "put /reports/a.txt: 10 bytes\ndelete /reports/a.txt: done\nevent: seeded /reports\nevent: seeded /reports/a.txt\nevent: deleted /reports/a.txt\n"
 
   - id: client-needs-a-login
     claim: A client's own DELETE with no login is 401 and the file stays; DeleteAsync from the test needs no login and the next GET is 404.

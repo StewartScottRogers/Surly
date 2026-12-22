@@ -7,7 +7,7 @@ title: Collecting Mail with an Event Callback
 protocols: [smtp]
 tier: advanced
 surface: csharp
-api-types: [SurlServer, SurlServerOptions, SurlEventQuery, SurlEventKind, StoreKind, StoreChangedEvent, StoreChange, SurlServerMail, SurlMailMessage, SurlMessagePage, CurlClient, CurlRequest, CurlResponse, CurlMailOptions, CurlAuthenticationOptions, CurlContent]
+api-types: [SurlServer, SurlServerOptions, SurlEventQuery, SurlEventKind, StoreKind, StoreChangedEvent, StoreChangeName, SurlServerMail, SurlMailMessage, SurlMessagePage, CurlClient, CurlRequest, CurlResponse, CurlMailOptions, CurlAuthenticationOptions, CurlContent]
 exit-codes: [0]
 references: [surl-readme, rfc5321]
 
@@ -25,7 +25,7 @@ cases:
     timeout: 90
     expect:
       exit: 0
-      stdout: "app sent to ann@example.com: SMTP 250\ncallback: Delivered ann@example.com/INBOX/;UID=1, bytes match the stored message, exchange recorded, Subject: Order 1042 has shipped\n"
+      stdout: "app sent to ann@example.com: SMTP 250\ncallback: delivered ann@example.com/INBOX/;UID=1, bytes match the stored message, exchange recorded, Subject: Order 1042 has shipped\n"
 
   - id: name-is-owner-mailbox-uid
     claim: "The event's Name is the owner, the mailbox and the unique identifier, ann@example.com/INBOX/;UID=1, from which the callback reads the message."
@@ -33,7 +33,7 @@ cases:
     args: [one]
     expect:
       exit: 0
-      stdout-matches: "callback: Delivered ann@example\\.com/INBOX/;UID=1, "
+      stdout-matches: "callback: delivered ann@example\\.com/INBOX/;UID=1, "
 
   - id: size-and-exchange
     claim: "The event's ByteCount equals the length of the message in the store, and its ExchangeId is set, tying the delivery to the connection that made it."
@@ -49,7 +49,7 @@ cases:
     args: [filter]
     expect:
       exit: 0
-      stdout: "app sent to bob@example.com: SMTP 250\napp sent to ann@example.com: SMTP 250\ncallback: Delivered ann@example.com/INBOX/;UID=1, bytes match the stored message, exchange recorded, Subject: For Ann\n"
+      stdout: "app sent to bob@example.com: SMTP 250\napp sent to ann@example.com: SMTP 250\ncallback: delivered ann@example.com/INBOX/;UID=1, bytes match the stored message, exchange recorded, Subject: For Ann\n"
 
   - id: dispose-stops-the-callback
     claim: "After the IDisposable that OnEvent returned is disposed the callback is not called: a second delivery is heard by a witness callback that stayed registered, and the disposed callback has run once."
@@ -57,7 +57,7 @@ cases:
     args: [dispose]
     expect:
       exit: 0
-      stdout: "app sent to ann@example.com: SMTP 250\napp sent to ann@example.com: SMTP 250\nwitness heard 2 deliveries: True\ncallback: Delivered ann@example.com/INBOX/;UID=1, bytes match the stored message, exchange recorded, Subject: Before\ncallback ran 1 time(s)\n"
+      stdout: "app sent to ann@example.com: SMTP 250\napp sent to ann@example.com: SMTP 250\nwitness heard 2 deliveries: True\ncallback: delivered ann@example.com/INBOX/;UID=1, bytes match the stored message, exchange recorded, Subject: Before\ncallback ran 1 time(s)\n"
 
   - id: two-callbacks
     claim: "Two callbacks on the same query are both called for every delivery."
@@ -65,7 +65,7 @@ cases:
     args: [two]
     expect:
       exit: 0
-      stdout-matches: '^(?=.*callback: again: Delivered ann@example\.com/INBOX/;UID=1, )(?=.*\ncallback: Delivered ann@example\.com/INBOX/;UID=1, )'
+      stdout-matches: '^(?=.*callback: again: delivered ann@example\.com/INBOX/;UID=1, )(?=.*\ncallback: delivered ann@example\.com/INBOX/;UID=1, )'
 
   - id: delivery-order
     claim: "Three mails to ann run the callback three times, in delivery order, at UIDs 1, 2 and 3."
@@ -73,7 +73,7 @@ cases:
     args: [order]
     expect:
       exit: 0
-      stdout: "app sent to ann@example.com: SMTP 250\napp sent to ann@example.com: SMTP 250\napp sent to ann@example.com: SMTP 250\ncallback: Delivered ann@example.com/INBOX/;UID=1, bytes match the stored message, exchange recorded, Subject: First\ncallback: Delivered ann@example.com/INBOX/;UID=2, bytes match the stored message, exchange recorded, Subject: Second\ncallback: Delivered ann@example.com/INBOX/;UID=3, bytes match the stored message, exchange recorded, Subject: Third\n"
+      stdout: "app sent to ann@example.com: SMTP 250\napp sent to ann@example.com: SMTP 250\napp sent to ann@example.com: SMTP 250\ncallback: delivered ann@example.com/INBOX/;UID=1, bytes match the stored message, exchange recorded, Subject: First\ncallback: delivered ann@example.com/INBOX/;UID=2, bytes match the stored message, exchange recorded, Subject: Second\ncallback: delivered ann@example.com/INBOX/;UID=3, bytes match the stored message, exchange recorded, Subject: Third\n"
 
   - id: other-changes
     claim: "The same query also reports the store's other changes: DeliverAsync gives a Seeded change and ResetAsync a Reset one, with no name, so a callback tests Change before it reads a message."
@@ -81,7 +81,7 @@ cases:
     args: [kinds]
     expect:
       exit: 0
-      stdout: "callback: Seeded ann@example.com/INBOX/;UID=1\ncallback: Reset\n"
+      stdout: "callback: seeded ann@example.com/INBOX/;UID=1\ncallback: reset\n"
 
   - id: callback-can-react
     claim: "A callback may act on a delivery: mail to the support desk makes it deliver an acknowledgement into the sender's mailbox, which then holds one message, and the filter on the support desk's name keeps the callback from reacting to its own delivery."
@@ -89,7 +89,7 @@ cases:
     args: [react]
     expect:
       exit: 0
-      stdout: "app sent to support@example.com: SMTP 250\ncallback: Delivered support@example.com/INBOX/;UID=1, bytes match the stored message, exchange recorded, Subject: Help with my order\napp holds 1\n"
+      stdout: "app sent to support@example.com: SMTP 250\ncallback: delivered support@example.com/INBOX/;UID=1, bytes match the stored message, exchange recorded, Subject: Help with my order\napp holds 1\n"
 
   - id: a-failing-callback-is-contained
     claim: "A callback that throws does not stop the delivery, the other callbacks or the next delivery: both mails are accepted 250 and the other callback is called for both."
@@ -97,7 +97,7 @@ cases:
     args: [throws]
     expect:
       exit: 0
-      stdout: "app sent to ann@example.com: SMTP 250\napp sent to ann@example.com: SMTP 250\ncallback: Delivered ann@example.com/INBOX/;UID=1, bytes match the stored message, exchange recorded, Subject: First\ncallback: Delivered ann@example.com/INBOX/;UID=2, bytes match the stored message, exchange recorded, Subject: Second\n"
+      stdout: "app sent to ann@example.com: SMTP 250\napp sent to ann@example.com: SMTP 250\ncallback: delivered ann@example.com/INBOX/;UID=1, bytes match the stored message, exchange recorded, Subject: First\ncallback: delivered ann@example.com/INBOX/;UID=2, bytes match the stored message, exchange recorded, Subject: Second\n"
 
   - id: unknown-address-no-event
     claim: "Mail to an address in the domain with no mailbox is accepted 250 and discarded; no delivery happens, the callback is not called, and the test's two-second wait ends without it."

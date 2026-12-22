@@ -133,7 +133,7 @@ cases:
     timeout: 60
     expect:
       exit: 4
-      stderr-contains: 'curl: (4) vault:// cannot take -u credentials: the curl-proto helper protocol has no channel for them'
+      stderr-contains: 'curl: (4) vault:// cannot take credentials from -u, --netrc or --netrc-file: the curl-proto helper protocol has no channel for them'
 
   - id: no-proxy-for-a-helper
     claim: A helper cannot be handed a proxy either, so a transfer with -x is refused with exit 97 rather than let the helper connect directly.

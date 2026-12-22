@@ -49,7 +49,7 @@ The `openssl` line in the setup makes a certificate for both the name and the ad
 
 On the server side, `SurlServerOptions.CertificateFile` and `KeyFile` are the certificate the HTTPS listener serves and its private key. A `dns://` listener, on a free port because the option names port `0`, serves the zone that `server.Zones.AddZoneAsync` seeds (<<surl-readme>>).
 
-The record is written in the generic form for a record type, `TYPE52` followed by its length and bytes in hexadecimal (<<rfc3597>>). `surl` 0.1.18 does not know TLSA by name: seeding a zone that writes it so throws `SurlSeedRefusedException`, naming the line.
+The record is written in the generic form for a record type, `TYPE52` followed by its length and bytes in hexadecimal (<<rfc3597>>). A zone that writes it as `TLSA` by name is seeded too, and gives the same record.
 
 The bytes are usage `3` (the server's own certificate), selector `1` (its public key), matching type `1` (a Secure Hash Algorithm 256, SHA-256, digest), and a digest of zeros as a placeholder, since the record cannot be validated anyway (<<rfc6698>>, <<rfc7671>>). The wildcard owner `*._tcp.www` answers for the port the server was given here, and the program asks for the record with a `dns://` request to show it.
 

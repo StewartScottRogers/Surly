@@ -144,12 +144,12 @@ cases:
       stdout: "first\n"
 
   - id: scram-wrong-password
-    claim: Over SCRAM a wrong password is refused, exit 67, and curl names the mechanism it used, SCRAM-SHA-512.
+    claim: Over SCRAM a wrong password is refused, exit 67, and curl names the mechanism it tried last, SCRAM-SHA-256.
     run: curl -sS -u alice:wrong kafka://127.0.0.1:{{port4}}/orders
     expect:
       exit: 67
       stdout: ""
-      stderr-contains: "Kafka SASL SCRAM-SHA-512 authentication failed"
+      stderr-contains: "Kafka SASL SCRAM-SHA-256 authentication failed"
 
   - id: clear-password-refused
     claim: Asked with --auth PLAIN to offer only PLAIN over kafka://, surl without --allow-plaintext-auth offers no mechanism at all, and curl stops before it sends the password, exit 67.

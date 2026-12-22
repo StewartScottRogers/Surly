@@ -120,7 +120,7 @@ async ValueTask RecordTheChangeAsync(string label, SurlEvent surlEvent, Cancella
 {
     var change = (StoreChangedEvent)surlEvent;
     string line = $"{label}{change.Change} {change.Name}";
-    if (change.Change == StoreChange.Delivered)
+    if (change.Change == StoreChangeName.Delivered)
     {
         line += await DescribeTheDeliveryAsync(change, cancellationToken);
     }

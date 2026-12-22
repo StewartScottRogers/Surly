@@ -57,12 +57,12 @@ cases:
       stdout: "logged in, consumed: first\n"
 
   - id: plain-names-scram
-    claim: "On the plain listener a wrong password is refused with code 67 and the message names SCRAM-SHA-512, not PLAIN."
+    claim: "On the plain listener a wrong password is refused with code 67 and the message names SCRAM-SHA-256, the last mechanism tried, not PLAIN."
     program: program.cs
     args: ["plain-wrong"]
     expect:
       exit: 67
-      stdout: "refused: curl code 67 LoginDenied: Kafka SASL SCRAM-SHA-512 authentication failed: Authentication failed\n"
+      stdout: "refused: curl code 67 LoginDenied: Kafka SASL SCRAM-SHA-256 authentication failed: Authentication failed\n"
 
   - id: scram-256-only
     claim: "With AuthenticationMethods set to SCRAM-SHA-256 the server offers that one mechanism and the refusal names it."

@@ -23,7 +23,7 @@ cases:
     args: []
     expect:
       exit: 0
-      stdout: "collected 3\nDelivered ann@example.com/INBOX/;UID=2\nDelivered bob@example.com/INBOX/;UID=1\nDelivered ann@example.com/INBOX/;UID=3\n"
+      stdout: "collected 3\ndelivered ann@example.com/INBOX/;UID=2\ndelivered bob@example.com/INBOX/;UID=1\ndelivered ann@example.com/INBOX/;UID=3\n"
 
   - id: unfiltered
     claim: Without Scheme in the query the callback also collects the test's own seed, a Seeded change of Ann's INBOX at UID 1, ahead of the three deliveries.
@@ -31,7 +31,7 @@ cases:
     args: [unfiltered]
     expect:
       exit: 0
-      stdout: "collected 4\nSeeded ann@example.com/INBOX/;UID=1\nDelivered ann@example.com/INBOX/;UID=2\nDelivered bob@example.com/INBOX/;UID=1\nDelivered ann@example.com/INBOX/;UID=3\n"
+      stdout: "collected 4\nseeded ann@example.com/INBOX/;UID=1\ndelivered ann@example.com/INBOX/;UID=2\ndelivered bob@example.com/INBOX/;UID=1\ndelivered ann@example.com/INBOX/;UID=3\n"
 
   - id: sizes
     claim: Each event's ByteCount equals the size of the message the store holds at the UID its Name gives.
@@ -39,7 +39,7 @@ cases:
     args: [sizes]
     expect:
       exit: 0
-      stdout: "collected 3\nDelivered ann@example.com/INBOX/;UID=2 ByteCount equals the stored size\nDelivered bob@example.com/INBOX/;UID=1 ByteCount equals the stored size\nDelivered ann@example.com/INBOX/;UID=3 ByteCount equals the stored size\n"
+      stdout: "collected 3\ndelivered ann@example.com/INBOX/;UID=2 ByteCount equals the stored size\ndelivered bob@example.com/INBOX/;UID=1 ByteCount equals the stored size\ndelivered ann@example.com/INBOX/;UID=3 ByteCount equals the stored size\n"
 
   - id: one-send-two-mailboxes
     claim: One send to Ann and Bob is two deliveries, one event per mailbox, both with the same ExchangeId, the SMTP connection that made them.
@@ -47,7 +47,7 @@ cases:
     args: [two]
     expect:
       exit: 0
-      stdout-matches: '^collected 2\nDelivered ann@example\.com/INBOX/;UID=2 exchange (\d+)\nDelivered bob@example\.com/INBOX/;UID=1 exchange \1\n$'
+      stdout-matches: '^collected 2\ndelivered ann@example\.com/INBOX/;UID=2 exchange (\d+)\ndelivered bob@example\.com/INBOX/;UID=1 exchange \1\n$'
 
   - id: unknown-address
     claim: Mail to an address in the domain with no mailbox is accepted and discarded, so nothing is collected; the test's two-second wait ends with an empty list and exit 1.
@@ -63,4 +63,4 @@ cases:
     args: [replies]
     expect:
       exit: 0
-      stdout: "reply 250 to ann@example.com\nreply 250 to bob@example.com\nreply 250 to ann@example.com\nreply 250 to cy@example.com\ncollected 3\nDelivered ann@example.com/INBOX/;UID=2\nDelivered bob@example.com/INBOX/;UID=1\nDelivered ann@example.com/INBOX/;UID=3\n"
+      stdout: "reply 250 to ann@example.com\nreply 250 to bob@example.com\nreply 250 to ann@example.com\nreply 250 to cy@example.com\ncollected 3\ndelivered ann@example.com/INBOX/;UID=2\ndelivered bob@example.com/INBOX/;UID=1\ndelivered ann@example.com/INBOX/;UID=3\n"

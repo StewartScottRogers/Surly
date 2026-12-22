@@ -12,7 +12,7 @@ title: Checking a Server Certificate against DANE TLSA Records in C#
 protocols: [dane]
 tier: secure-servers
 surface: csharp
-api-types: [SurlServer, SurlServerOptions, SurlSeedRefusedException, CurlClient, CurlClientOptions, CurlTlsOptions, CurlTlsPeerOptions, CurlNetworkOptions, CurlRequest, CurlResponse, CurlException]
+api-types: [SurlServer, SurlServerOptions, CurlClient, CurlClientOptions, CurlTlsOptions, CurlTlsPeerOptions, CurlNetworkOptions, CurlRequest, CurlResponse, CurlException]
 exit-codes: [0, 1]
 references: [rfc6698, rfc7671, rfc4033, rfc3597, curl-adr-1156, surl-readme, curl-readme, libcurl-api]
 
@@ -80,10 +80,10 @@ cases:
       stdout: "hello from surl\n"
 
   - id: zone-tlsa-by-name
-    claim: Seeding a zone that writes the record as TLSA by name is refused with SurlSeedRefusedException, which is why the zone writes it as TYPE52.
+    claim: A zone that writes the record as TLSA by name is seeded too, and the server answers with the same TYPE52 record.
     program: program.cs
     args: [by-name]
     timeout: 300
     expect:
-      exit: 1
-      stdout-matches: "\\Aseed refused: Zones line 7: an unknown type TLSA\n\\Z"
+      exit: 0
+      stdout-matches: ";; ANSWER SECTION:\n_\\d+\\._tcp\\.www\\.example\\.test\\.\t3600\tIN\tTYPE52\t\\\\# 35 030101(00){32}\n\n"

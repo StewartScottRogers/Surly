@@ -26,7 +26,7 @@ cases:
     timeout: 90
     expect:
       exit: 0
-      stdout: "PlaceOrder returned at once: True\nupload event: Written /receipt-7.txt\nmail event: Delivered ann@example.com/INBOX/;UID=1\nboth came after the app's 1 s delay and well inside the timeout: True\nreceipt file: Receipt for order 7: 3 widgets, 42.00\nmail: Subject: Your receipt for order 7\n"
+      stdout: "PlaceOrder returned at once: True\nupload event: written /receipt-7.txt\nmail event: delivered ann@example.com/INBOX/;UID=1\nboth came after the app's 1 s delay and well inside the timeout: True\nreceipt file: Receipt for order 7: 3 widgets, 42.00\nmail: Subject: Your receipt for order 7\n"
 
   - id: no-sleep-needed
     claim: The test sleeps for no fixed time; each wait returns when its event is published, so the whole wait ends between the app's 1 s delay and the 30 s timeout.
@@ -44,4 +44,4 @@ cases:
     timeout: 90
     expect:
       exit: 1
-      stdout-matches: '^PlaceOrder returned at once: True\nupload event: Written /receipt-7\.txt\nmail event: No event matching SurlEventQuery \{.*Store = Mail, Name = ann@example\.com.*\} within 00:00:03; \d+ events were recorded while waiting and none matched\.\n$'
+      stdout-matches: '^PlaceOrder returned at once: True\nupload event: written /receipt-7\.txt\nmail event: No event matching SurlEventQuery \{.*Store = Mail, [^\n]*Name = ann@example\.com.*\} within 00:00:03; \d+ events were recorded while waiting and none matched\.\n$'

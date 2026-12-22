@@ -9,7 +9,7 @@ protocols: [http]
 tier: advanced
 surface: mcp
 mcp-tools: [start_server, transfer, get_exchanges, curl]
-exit-codes: [0, 7]
+exit-codes: [0, 1, 7]
 references: [rfc9110, surl-readme, curl-readme]
 
 fixtures: {}
@@ -40,8 +40,16 @@ cases:
       exit: 0
       stdout-matches: '^exitCode: 7\ncurl: \(7\) CONNECT tunnel failed, response 403\ntool error: yes\n$'
 
+  - id: agent-cannot-widen
+    claim: start_server refuses --proxy-allow-origin 192.0.2.1 from an agent, a tool error saying that only whoever starts surl-mcp can allow it, with --allow-non-loopback.
+    program: run-a-proxy.cs
+    args: [refused]
+    expect:
+      exit: 1
+      stdout-matches: 'the proxy origin 192\.0\.2\.1\S* is not loopback; only whoever starts surl-mcp can allow it, with --allow-non-loopback'
+
   - id: allowed-origin-is-tried
-    claim: With --proxy-allow-origin 192.0.2.1 and --head-timeout 2 in arguments the proxy tries that origin instead; nothing answers, so it answers a gateway error (504, or 502 where the network refuses at once), not 403.
+    claim: When surl-mcp was started with --allow-non-loopback, --proxy-allow-origin 192.0.2.1 with --head-timeout 2 in arguments makes the proxy try that origin; nothing answers, so it answers a gateway error (504, or 502 where the network refuses at once), not 403.
     program: run-a-proxy.cs
     args: [allowed]
     expect:
@@ -49,7 +57,7 @@ cases:
       stdout-matches: '^statusCode: 50[24], Via: none, failure: null\n'
 
   - id: every-origin-warns
-    claim: --proxy-allow-origin * admits every origin, and start_server's log_lines begin with the warning surl writes for it.
+    claim: Under --allow-non-loopback, --proxy-allow-origin * admits every origin, and start_server's log_lines begin with the warning surl writes for it.
     program: run-a-proxy.cs
     args: [every-origin]
     expect:

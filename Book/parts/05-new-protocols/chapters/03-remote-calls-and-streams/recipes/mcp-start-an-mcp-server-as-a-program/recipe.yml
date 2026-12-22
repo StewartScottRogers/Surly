@@ -94,12 +94,12 @@ cases:
       stdout: "surl: mcp+stdio: standard output carries only MCP messages, so --trace, --trace-ascii and --log-file cannot write to '-'\n"
 
   - id: no-faults
-    claim: An mcp+stdio session takes no --fault, because it is outside the event stream the fault rules act on; exit 2.
+    claim: An mcp+stdio session takes no --fault, because it is outside the serving engine, which applies the fault rules; exit 2.
     run: 'surl --directory site --fault drop mcp+stdio: < session.jsonl 2>&1'
     timeout: 10
     expect:
       exit: 2
-      stdout: "surl: mcp+stdio: takes no --fault, because an mcp+stdio session is outside the event stream and the fault rules\n"
+      stdout: "surl: mcp+stdio: takes no --fault, because an mcp+stdio session is outside the serving engine, which applies the fault rules\n"
 
   - id: program-not-found
     claim: A program the mcp+stdio URL names that cannot be started is exit 7, naming the program.

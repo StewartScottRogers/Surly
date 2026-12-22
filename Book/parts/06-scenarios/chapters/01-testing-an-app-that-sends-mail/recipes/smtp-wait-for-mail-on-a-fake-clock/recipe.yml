@@ -21,7 +21,7 @@ cases:
     timeout: 90
     expect:
       exit: 0
-      stdout: "mail for ann: Delivered\nfake time spent waiting: 0 s\n"
+      stdout: "mail for ann: delivered\nfake time spent waiting: 0 s\n"
 
   - id: missing-mail
     claim: When no mail comes the wait stays open while the clock stands still and at 29 seconds of fake time, ends with a TimeoutException at 30, and all of it takes well under ten real seconds.

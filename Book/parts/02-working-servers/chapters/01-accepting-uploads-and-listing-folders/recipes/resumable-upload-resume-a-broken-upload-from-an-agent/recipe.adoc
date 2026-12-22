@@ -23,7 +23,7 @@ A plain upload over the Hypertext Transfer Protocol (HTTP) is one `PUT` request.
 
 A resumable upload splits the work. The client creates an upload resource on the server, then appends bytes to it. After a break it asks the resource for its offset, the number of bytes kept, and appends from there. Two protocols do this: tus 1.0 (<<tus-protocol>>) and the Internet Engineering Task Force (IETF) draft, Resumable Uploads for HTTP (<<resumable-upload-draft>>).
 
-`surl-mcp` has no resumable upload server, so the uploads here go to `upload-server.py`, the console recipe{apos}s stand-in, written with Python{apos}s standard library alone and started on its own port. Nothing here claims how a real upload server behaves, only what `curl` sends through `curl-mcp` and how it resumes.
+A `surl` server takes resumable uploads when `start_server`{apos}s `arguments` hold `--resumable-uploads` (<<surl-readme>>), but it does not break them on purpose, so the uploads here go to `upload-server.py`, the console recipe{apos}s stand-in, written with Python{apos}s standard library alone and started on its own port. Nothing here claims how a real upload server behaves, only what `curl` sends through `curl-mcp` and how it resumes.
 
 The stand-in breaks every upload on purpose. On the first append it keeps 40 of the file{apos}s 110 bytes and resets the connection without an answer. It closes the connection after every answer it does give.
 
@@ -31,7 +31,7 @@ The `curl` tool runs `curl` with the arguments it is given, and every file `curl
 
 `-s` keeps the progress meter out of the tool{apos}s answer, and `-S` lets an error message through. `-w "%{http_code}\n"` prints the status of the last answer, which `curl-mcp` returns in `standardOutput`.
 
-The protocol is the server{apos}s to choose. `curl` starts with an `OPTIONS` request; an answer whose `Tus-Version` names `1.0.0` and whose `Tus-Extension` names `creation` selects tus, and anything else selects the IETF draft (<<curl-adr-1103>>). The stand-in offers tus under `/tus/` and nothing under `/draft/`.
+The protocol is the server{apos}s to choose. `curl` starts with an `OPTIONS` request; an answer whose `Tus-Version` names `1.0.0` and whose `Tus-Extension` names `creation` selects tus (<<curl-adr-1103>>). An answer that states an `Upload-Limit` selects the IETF draft, and with neither `curl` makes the plain `-T` upload (<<curl-adr-1658>>). The stand-in offers tus under `/tus/` and the draft under `/draft/`.
 
 `-v` writes each request and answer to standard error, which `curl-mcp` returns in `standardError`; the program prints the upload{apos}s lines from it. By tus, `curl` creates the upload with a bodyless `POST` announcing `Upload-Length: 110`, and the answer{apos}s `Location` names `/uploads/second.txt`. A `PATCH` from `Upload-Offset: 0` follows.
 
@@ -49,9 +49,9 @@ The `transfer` tool is no way round that. It takes the body inline and has no fi
 
 A creation answered with a success but no `Location` made no upload resource, so there is nowhere to send the bytes. `curl` sends none and exits `22`, saying so, rather than report an upload that never happened (<<curl-adr-1103>>).
 
-That is what happens against `surl`. The program starts a server with `surl-mcp`{apos}s `start_server`, on port `0` so the system picks a free one, with `--allow-uploads`, which accepts uploads, and `--allow-anonymous`, which skips the login (<<surl-readme>>). It answers the `OPTIONS` request `405 Method Not Allowed`, so `curl` uses the draft.
+A server that offers neither protocol gets an ordinary upload. The `surl` scenario starts a server with `surl-mcp`{apos}s `start_server`, on port `0` so the system picks a free one, with `--allow-uploads`, which accepts uploads, and `--allow-anonymous`, which skips the login (<<surl-readme>>). It answers the `OPTIONS` request `405 Method Not Allowed`.
 
-`surl` takes the creation `PUT` as an ordinary upload of no bytes and answers `201 Created` with no `Location`, and `curl` exits `22`. `read_file` then shows what `surl` holds in its store: a `report.txt` of 0 bytes. An agent that points `--resumable-upload` at a server without tus or the draft should clean such a file up.
+`curl` then sends one plain `PUT` with the whole file, `surl` answers `201 Created`, and the exit code is `0`. `read_file` shows all 110 bytes in the store. Only the trace tells an agent that this upload could not have been resumed.
 
 The program{apos}s exit code is the agent{apos}s verdict: `0` when the whole file arrived, `1` otherwise.
 
@@ -67,4 +67,4 @@ include::.generated/claims.adoc[]
 * <<resumable-upload-resume-a-broken-upload-in-csharp>> for the same upload resumed from a C# test.
 * <<http-recover-from-a-dropped-connection-from-an-agent>> for a dropped download retried by an agent.
 * <<http-accept-uploads>> for plain uploads that `surl` stores.
-* <<tus-protocol>>, <<resumable-upload-draft>>, <<curl-adr-1103>>, <<curl-adr-1151>>, <<surl-readme>>, <<curl-manual>>.
+* <<tus-protocol>>, <<resumable-upload-draft>>, <<curl-adr-1103>>, <<curl-adr-1151>>, <<curl-adr-1658>>, <<surl-readme>>, <<curl-manual>>.

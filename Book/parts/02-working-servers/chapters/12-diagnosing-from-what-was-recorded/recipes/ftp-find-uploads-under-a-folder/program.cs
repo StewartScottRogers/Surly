@@ -82,7 +82,7 @@ void PrintChangesUnder(string folderName)
         .Cast<StoreChangedEvent>()
         .ToList();
     List<StoreChangedEvent> uploads = changes
-        .Where(change => change.Change == StoreChange.Written)
+        .Where(change => change.Change == StoreChangeName.Written)
         .ToList();
 
     string shownName = hasFolderName ? folderName : "(none)";

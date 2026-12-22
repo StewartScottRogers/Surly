@@ -22,7 +22,7 @@ cases:
     args: []
     expect:
       exit: 1
-      stdout-matches: '\Aafter 0 s of fake time: waiting\nafter 59 s of fake time: waiting\nafter 60 s of fake time: TimeoutException: No event matching SurlEventQuery \{[^\n]*Kind = StoreChanged, Store = Content, Name = /reports/daily\.csv[^\n]*\} within 00:01:00; 0 events were recorded while waiting and none matched\.\nreal time spent: under 30 seconds: True\n\Z'
+      stdout-matches: '\Aafter 0 s of fake time: waiting\nafter 59 s of fake time: waiting\nafter 60 s of fake time: TimeoutException: No event matching SurlEventQuery \{[^\n]*Kind = StoreChanged, Store = Content, [^\n]*Name = /reports/daily\.csv[^\n]*\} within 00:01:00; 0 events were recorded while waiting and none matched\.\nreal time spent: under 30 seconds: True\n\Z'
 
   - id: arrives
     claim: When the app uploads the report, 201, the wait ends at once with a Written change for /reports/daily.csv and the fake clock has not moved.
@@ -30,7 +30,7 @@ cases:
     args: [arrives]
     expect:
       exit: 0
-      stdout-matches: '\Aapp uploaded /reports/daily\.csv: 201, Date [^\n]+\nthe wait ended: Written /reports/daily\.csv\nfake time spent waiting: 0 s\n\Z'
+      stdout-matches: '\Aapp uploaded /reports/daily\.csv: 201, Date [^\n]+\nthe wait ended: written /reports/daily\.csv\nfake time spent waiting: 0 s\n\Z'
 
   - id: date-from-clock
     claim: The server dates its answers by the same clock; the upload's Date header is the fake clock's start, Tue, 01 Jan 2030 00:00:00 GMT.
