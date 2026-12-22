@@ -5,8 +5,8 @@
 //   solution   a session that lives six seconds, the app before and after, and the store afterwards
 //   lifetimes  a session with a minute to live, one with no expiry, and one never seeded
 //   strict     a server without AllowPlaintextAuthentication
-#:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.24
+#:package Surly.Surl.Api@0.4.0-preview.28
+#:package Surly.Curl.Api@0.4.0-preview.29
 
 using Curl.Api;
 using Curl.Api.Errors;

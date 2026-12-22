@@ -5,8 +5,8 @@
 //   all      the client reaches every rule (the default)
 //   partial  the client never asks for /export.csv, so the drop rule never fires
 //   events   every FaultApplied event, one line each, in order
-#:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.24
+#:package Surly.Surl.Api@0.4.0-preview.28
+#:package Surly.Curl.Api@0.4.0-preview.29
 
 using Curl.Api;
 using Curl.Api.Errors;

@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 // Searches an LDAP directory by base, scope, filter and attributes with Surl.Api and Curl.Api, in one process.
 // Run: dotnet run program.cs
-#:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.24
+#:package Surly.Surl.Api@0.4.0-preview.28
+#:package Surly.Curl.Api@0.4.0-preview.29
 
 using Curl.Api;
 using Curl.Api.Errors;

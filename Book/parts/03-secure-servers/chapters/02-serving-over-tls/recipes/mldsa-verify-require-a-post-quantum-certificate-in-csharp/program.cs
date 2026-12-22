@@ -5,8 +5,8 @@
 //   check       verify switches mldsa-verify on; plain leaves it off
 //   insecure    also turn off the client's own certificate check (curl -k)
 //   system-tls  keep session ids on, so Windows uses its own TLS library (the default)
-#:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.24
+#:package Surly.Surl.Api@0.4.0-preview.28
+#:package Surly.Curl.Api@0.4.0-preview.29
 
 using Curl.Api;
 using Curl.Api.Errors;

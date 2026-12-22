@@ -6,8 +6,8 @@
 //   solution   the stand-in answers price=9.99
 //   none       no stand-in is subscribed
 //   silent     the stand-in receives the request and never answers
-#:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.24
+#:package Surly.Surl.Api@0.4.0-preview.28
+#:package Surly.Curl.Api@0.4.0-preview.29
 
 using System.Diagnostics;
 using System.Net.Sockets;

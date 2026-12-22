@@ -3,8 +3,8 @@
 // IMAP for the UIDs above it with UID SEARCH through Curl.Api, and fetches those. Mail is delivered
 // between syncs, and Surl.Api's record shows which messages each sync fetched.
 // Run: dotnet run sync.cs
-#:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.24
+#:package Surly.Surl.Api@0.4.0-preview.28
+#:package Surly.Curl.Api@0.4.0-preview.29
 
 using System.Text;
 using Curl.Api;

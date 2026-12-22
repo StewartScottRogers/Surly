@@ -14,8 +14,8 @@
 //   in-use         a second broker on the folder while the first runs
 //   missing        a DataDirectory that does not exist
 //   closed         a broker with no AllowAnonymous
-#:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.24
+#:package Surly.Surl.Api@0.4.0-preview.28
+#:package Surly.Curl.Api@0.4.0-preview.29
 
 using System.Text;
 using Curl.Api;

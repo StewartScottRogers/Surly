@@ -4,8 +4,8 @@
 //   how    escape (the default): Uri.EscapeDataString on the name; raw: the name as typed;
 //          uri: new Uri(baseUri, name)
 //   name   one file name to ask for; with none, all three awkward names
-#:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.24
+#:package Surly.Surl.Api@0.4.0-preview.28
+#:package Surly.Curl.Api@0.4.0-preview.29
 
 using Curl.Api;
 using Curl.Api.Errors;

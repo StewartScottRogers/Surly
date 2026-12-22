@@ -10,8 +10,8 @@
 //   allowfails     the same send with MailRecipientAllowFails (the second answer): bob alone gets it
 //   spent          then a plain send to ann, the rule spent
 //   bad-reply      a rule whose reply is a code with no text
-#:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.24
+#:package Surly.Surl.Api@0.4.0-preview.28
+#:package Surly.Curl.Api@0.4.0-preview.29
 
 using System.Collections.Concurrent;
 using System.Text;

@@ -3,8 +3,8 @@
 // retrying once on a failure. Run: dotnet run recover.cs -- [retries] [file]
 //   retries   how many retries the client may make (1 if not given; 0 for none)
 //   file      the file the client fetches: hello.txt (if not given) or other.txt
-#:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.24
+#:package Surly.Surl.Api@0.4.0-preview.28
+#:package Surly.Curl.Api@0.4.0-preview.29
 
 using Curl.Api;
 using Curl.Api.Codes;

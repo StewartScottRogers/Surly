@@ -3,8 +3,8 @@
 // transfer stopped. Run: dotnet run program.cs [-- <case>]
 //   cancel    cancel the body's token once 1 MiB has arrived (the default)
 //   dispose   dispose the body stream instead, with no token
-#:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.24
+#:package Surly.Surl.Api@0.4.0-preview.28
+#:package Surly.Curl.Api@0.4.0-preview.29
 
 using System.Diagnostics;
 using Curl.Api;

@@ -3,8 +3,8 @@
 // Run: dotnet run program.cs -- <authority> <client>
 //   authority  ca.pem (the test authority), none (ask for no certificate), or another file
 //   client     p12 (client.p12), pem (client.pem and client.key), stranger (stranger.p12), or none
-#:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.24
+#:package Surly.Surl.Api@0.4.0-preview.28
+#:package Surly.Curl.Api@0.4.0-preview.29
 
 using Curl.Api;
 using Curl.Api.Errors;

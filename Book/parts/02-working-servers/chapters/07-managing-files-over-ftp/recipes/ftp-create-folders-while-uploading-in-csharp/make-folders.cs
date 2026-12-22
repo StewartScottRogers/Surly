@@ -7,8 +7,8 @@
 //   commands      two uploads into another new folder, and the commands the server received
 //   uploads-off   a server that accepts no uploads, with folder creation on
 //   no-login      a server that accepts no anonymous login
-#:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.24
+#:package Surly.Surl.Api@0.4.0-preview.28
+#:package Surly.Curl.Api@0.4.0-preview.29
 
 using System.Text;
 using Curl.Api;

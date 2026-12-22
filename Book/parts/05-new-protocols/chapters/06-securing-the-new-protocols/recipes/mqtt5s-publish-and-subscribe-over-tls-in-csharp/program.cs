@@ -7,8 +7,8 @@
 //   wrong-name     the broker is reached as localhost
 //   insecure       the client skips the certificate check
 //   plain          a plain mqtt5:// client reaches the TLS port
-#:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.24
+#:package Surly.Surl.Api@0.4.0-preview.28
+#:package Surly.Curl.Api@0.4.0-preview.29
 
 using System.Text;
 using Curl.Api;

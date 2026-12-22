@@ -6,8 +6,8 @@
 //   guess          the same, but bob binds with a wrong password
 //   entry-only     the job adds the entry, userPassword included, but no account
 //   strict         a server that keeps the default and refuses a password sent in clear
-#:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.24
+#:package Surly.Surl.Api@0.4.0-preview.28
+#:package Surly.Curl.Api@0.4.0-preview.29
 
 using Curl.Api;
 using Curl.Api.Errors;

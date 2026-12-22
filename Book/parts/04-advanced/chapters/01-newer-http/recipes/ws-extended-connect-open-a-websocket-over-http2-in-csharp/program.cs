@@ -11,8 +11,8 @@
 //   h3            the value h3 with a ws:// URL
 //   misspelt      the option named ws-extended-connec
 #:sdk Microsoft.NET.Sdk.Web
-#:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.24
+#:package Surly.Surl.Api@0.4.0-preview.28
+#:package Surly.Curl.Api@0.4.0-preview.29
 
 using System.Net;
 using System.Net.WebSockets;

@@ -7,8 +7,8 @@
 //   refused   decisions that answer with a fault the server cannot apply
 //   next      a failing override followed by one that answers 503
 //   quiet     a decision that answers null
-#:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.24
+#:package Surly.Surl.Api@0.4.0-preview.28
+#:package Surly.Curl.Api@0.4.0-preview.29
 
 using Curl.Api;
 using Surl.Api;

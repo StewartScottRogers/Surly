@@ -8,8 +8,8 @@
 //   unknown-key     a known-hosts file that does not hold the jump host's key
 //   wrong-password  a wrong password for the jump host
 //   user-required   a jump host with no user in front of the host
-#:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.24
+#:package Surly.Surl.Api@0.4.0-preview.28
+#:package Surly.Curl.Api@0.4.0-preview.29
 
 using System.Text;
 using Curl.Api;
