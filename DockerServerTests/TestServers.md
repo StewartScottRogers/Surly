@@ -762,6 +762,40 @@ The port's target moved to **curl 8.24.0** (its ADR-1641), so the references mov
   refuses delivery).
 - Python UDP loss proxy on Windows: `socket.ioctl` rejects `SIO_UDP_CONNRESET`; returning from `error_received` is enough.
 
+## New uses in the 2026-12-21T1902 review
+
+No new images were pulled or built. Images already listed were used for these new reasons:
+
+- 🟢 `nginx:1.30.8-alpine` with `http2 on`, `keepalive_requests 5` and `limit_rate 200k`: sends GOAWAY while `-Z`
+  streams are active, which exposes truncated files.
+- 🟢 `caddy:2.11.9-alpine` with h3 and Alt-Svc: shows whether the certificate-check options (`--require-sct`,
+  `--mldsa-verify`, `--dane`) apply over QUIC. Publish TCP and UDP on the same port number inside and outside.
+- 🟢 `python:3.12.16-alpine` with `python -m http.server`: a real server whose 304 repeats no validator (`--cache-dir`).
+- 🟢 `versity/versitygw:v1.11.0` and 🟢 `pgsty/minio`: `?tagging` sub-resource uploads.
+- 🟢 `tusproject/tusd:v2.10.3` behind a Python TCP proxy that breaks one connection after about 100 KB. Use the upload URL
+  `/files` without a trailing slash: with one, the file name is appended and tusd answers 405.
+- 🔵 `curlreview/privacypass:1` with a logging proxy: shows whether issuer requests bypass the proxy. Its two workers
+  sometimes clash on port 9229 at start; restart until `privacypass ready`.
+- 🔵 `curlreview/openldap26:1` with a certificate that does not name the host, for Windows `-k`. `--resolve` is useless for
+  WinLDAP name tests, because WinLDAP resolves names itself (this made STD-472 wrong).
+- 🔵 `curlreview/apache-gssapi:1` as a Negotiate **proxy** (`proxy`, `proxy_http`, `proxy_connect`, a `ProxyRequests On` vhost);
+  `/both/` proves connection-bound authentication.
+- 🔵 `curlreview/webtransport:1` as the host for a raw aioquic HTTP/3 mock that sends malformed frames.
+- 🔵 `curlreview/pyftpdlib:1` stands for a pyftpdlib with `use_sendfile=False` serving `/proc`: the only real FTP server found
+  that answers `SIZE` 0 and then sends data (installed with pip in a Python container this time).
+- 🟢 `servercontainers/samba` with several `smbd` instances in one container: NTLMv1 allowed, NTLMv2 only, signing
+  mandatory, SMB2 minimum, guest mapping, NTLM disabled.
+- 🟢 `apache/kafka:4.4.0` with a `consumer_byte_rate` quota (throttled fetches) and with OAUTHBEARER's unsecured validator.
+- 🟢 `nats:2.15.3-alpine` with JetStream: request/reply status headers. 🟢 `emqx/emqx:6.3.3`: a second MQTT 5 broker with TLS and
+  WebSocket. 🟢 Spring's MCP demo with its authorization server: an MCP server that requires OAuth.
+- 🟢 RabbitMQ, Artemis and ActiveMQ classic: redelivery after a failed write to **stdout** (`| true`, `> /dev/full`), with
+  bodies under and over 4096 bytes. Mount `enabled_plugins`; running `rabbitmq-plugins` as root first leaves a cookie
+  file the server cannot read, and it stops at start.
+- 🟢 `python:3.12-slim` as a Linux lab that holds scripted mocks, both 8.24.0 references and the port together.
+- 🟢 `linuxserver/openssh-server`: `--ssh-jump` needs `AllowTcpForwarding yes`; parallel runs need
+  `MaxStartups 300:30:400` and `PerSourcePenalties no`.
+- 🟢 `jqtype/modoh-server`: the port needs the path in `--odoh-target https://host/dns-query`.
+
 ## Open follow-ups
 
 - Smoke-test still-untested pairings: gophers and smbs behind HAProxy, squid NTLM,
