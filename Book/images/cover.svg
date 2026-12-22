@@ -33,32 +33,32 @@
   <image href="gila-monster.svg" x="60" y="600" width="1080" height="605"/>
   <!-- The animal's name across its body, in wobbly crayon block letters as a child would print them. -->
   <g id="animal-name" fill="none" stroke-linecap="round" stroke-linejoin="round" filter="url(#crayon)">
-   <g transform="rotate(-12 700 910)">
+   <g transform="rotate(-20 700 910)">
     <g stroke="#F3E6D0" stroke-width="17">
-      <path transform="translate(370 794) rotate(-6 30 45)" d="M52 18 C44 4 16 4 9 26 C2 48 6 74 24 85 C40 92 55 82 56 64 L56 54 L36 54"/>
-      <path transform="translate(442 784) rotate(4 30 45)" d="M30 5 L30 85 M15 5 L45 5 M15 85 L45 85"/>
-      <path transform="translate(514 796) rotate(-3 30 45)" d="M13 5 L13 85 L52 85"/>
-      <path transform="translate(586 788) rotate(5 30 45)" d="M7 85 L30 5 L53 85 M17 57 L43 57"/>
-      <path transform="translate(480 904) rotate(-4 30 45)" d="M7 85 L9 6 L30 50 L51 6 L53 85"/>
-      <path transform="translate(552 895) rotate(3 30 45)" d="M30 5 C4 5 4 85 30 85 C56 85 56 5 30 5 Z"/>
-      <path transform="translate(624 903) rotate(-5 30 45)" d="M9 85 L9 5 L51 85 L51 5"/>
-      <path transform="translate(696 896) rotate(6 30 45)" d="M51 16 C43 3 14 3 10 23 C6 43 52 43 52 65 C52 89 16 92 7 73"/>
-      <path transform="translate(768 905) rotate(-3 30 45)" d="M5 7 L55 7 M30 7 L30 85"/>
-      <path transform="translate(840 897) rotate(4 30 45)" d="M50 5 L11 5 L11 85 L51 85 M11 45 L42 45"/>
-      <path transform="translate(912 902) rotate(-6 30 45)" d="M11 85 L11 5 L32 5 C56 5 56 46 32 46 L11 46 M30 46 L53 85"/>
+      <path transform="translate(400 819) scale(0.86) rotate(-6 30 45)" d="M52 18 C44 4 16 4 9 26 C2 48 6 74 24 85 C40 92 55 82 56 64 L56 54 L36 54"/>
+      <path transform="translate(460 809) scale(0.86) rotate(4 30 45)" d="M30 5 L30 85 M15 5 L45 5 M15 85 L45 85"/>
+      <path transform="translate(520 821) scale(0.86) rotate(-3 30 45)" d="M13 5 L13 85 L52 85"/>
+      <path transform="translate(580 813) scale(0.86) rotate(5 30 45)" d="M7 85 L30 5 L53 85 M17 57 L43 57"/>
+      <path transform="translate(525 905) scale(0.86) rotate(-4 30 45)" d="M7 85 L9 6 L30 50 L51 6 L53 85"/>
+      <path transform="translate(585 896) scale(0.86) rotate(3 30 45)" d="M30 5 C4 5 4 85 30 85 C56 85 56 5 30 5 Z"/>
+      <path transform="translate(645 904) scale(0.86) rotate(-5 30 45)" d="M9 85 L9 5 L51 85 L51 5"/>
+      <path transform="translate(705 897) scale(0.86) rotate(6 30 45)" d="M51 16 C43 3 14 3 10 23 C6 43 52 43 52 65 C52 89 16 92 7 73"/>
+      <path transform="translate(765 906) scale(0.86) rotate(-3 30 45)" d="M5 7 L55 7 M30 7 L30 85"/>
+      <path transform="translate(825 898) scale(0.86) rotate(4 30 45)" d="M50 5 L11 5 L11 85 L51 85 M11 45 L42 45"/>
+      <path transform="translate(885 903) scale(0.86) rotate(-6 30 45)" d="M11 85 L11 5 L32 5 C56 5 56 46 32 46 L11 46 M30 46 L53 85"/>
     </g>
     <g stroke-width="8">
-      <path transform="translate(370 794) rotate(-6 30 45)" d="M52 18 C44 4 16 4 9 26 C2 48 6 74 24 85 C40 92 55 82 56 64 L56 54 L36 54" stroke="#E8752A"/>
-      <path transform="translate(442 784) rotate(4 30 45)" d="M30 5 L30 85 M15 5 L45 5 M15 85 L45 85" stroke="#F5C94C"/>
-      <path transform="translate(514 796) rotate(-3 30 45)" d="M13 5 L13 85 L52 85" stroke="#7FB8D8"/>
-      <path transform="translate(586 788) rotate(5 30 45)" d="M7 85 L30 5 L53 85 M17 57 L43 57" stroke="#F2A7B8"/>
-      <path transform="translate(480 904) rotate(-4 30 45)" d="M7 85 L9 6 L30 50 L51 6 L53 85" stroke="#8CC084"/>
-      <path transform="translate(552 895) rotate(3 30 45)" d="M30 5 C4 5 4 85 30 85 C56 85 56 5 30 5 Z" stroke="#E8752A"/>
-      <path transform="translate(624 903) rotate(-5 30 45)" d="M9 85 L9 5 L51 85 L51 5" stroke="#F5C94C"/>
-      <path transform="translate(696 896) rotate(6 30 45)" d="M51 16 C43 3 14 3 10 23 C6 43 52 43 52 65 C52 89 16 92 7 73" stroke="#7FB8D8"/>
-      <path transform="translate(768 905) rotate(-3 30 45)" d="M5 7 L55 7 M30 7 L30 85" stroke="#F2A7B8"/>
-      <path transform="translate(840 897) rotate(4 30 45)" d="M50 5 L11 5 L11 85 L51 85 M11 45 L42 45" stroke="#8CC084"/>
-      <path transform="translate(912 902) rotate(-6 30 45)" d="M11 85 L11 5 L32 5 C56 5 56 46 32 46 L11 46 M30 46 L53 85" stroke="#E8752A"/>
+      <path transform="translate(400 819) scale(0.86) rotate(-6 30 45)" d="M52 18 C44 4 16 4 9 26 C2 48 6 74 24 85 C40 92 55 82 56 64 L56 54 L36 54" stroke="#E8752A"/>
+      <path transform="translate(460 809) scale(0.86) rotate(4 30 45)" d="M30 5 L30 85 M15 5 L45 5 M15 85 L45 85" stroke="#F5C94C"/>
+      <path transform="translate(520 821) scale(0.86) rotate(-3 30 45)" d="M13 5 L13 85 L52 85" stroke="#7FB8D8"/>
+      <path transform="translate(580 813) scale(0.86) rotate(5 30 45)" d="M7 85 L30 5 L53 85 M17 57 L43 57" stroke="#F2A7B8"/>
+      <path transform="translate(525 905) scale(0.86) rotate(-4 30 45)" d="M7 85 L9 6 L30 50 L51 6 L53 85" stroke="#8CC084"/>
+      <path transform="translate(585 896) scale(0.86) rotate(3 30 45)" d="M30 5 C4 5 4 85 30 85 C56 85 56 5 30 5 Z" stroke="#E8752A"/>
+      <path transform="translate(645 904) scale(0.86) rotate(-5 30 45)" d="M9 85 L9 5 L51 85 L51 5" stroke="#F5C94C"/>
+      <path transform="translate(705 897) scale(0.86) rotate(6 30 45)" d="M51 16 C43 3 14 3 10 23 C6 43 52 43 52 65 C52 89 16 92 7 73" stroke="#7FB8D8"/>
+      <path transform="translate(765 906) scale(0.86) rotate(-3 30 45)" d="M5 7 L55 7 M30 7 L30 85" stroke="#F2A7B8"/>
+      <path transform="translate(825 898) scale(0.86) rotate(4 30 45)" d="M50 5 L11 5 L11 85 L51 85 M11 45 L42 45" stroke="#8CC084"/>
+      <path transform="translate(885 903) scale(0.86) rotate(-6 30 45)" d="M11 85 L11 5 L32 5 C56 5 56 46 32 46 L11 46 M30 46 L53 85" stroke="#E8752A"/>
     </g>
    </g>
   </g>
