@@ -5,7 +5,7 @@ Work that is started and not finished. Update it when work stops or moves on, an
 
 ## Re-pin to Surl v0.4.0-preview.30 (started 2026-12-23)
 
-- **Where:** branch `verify-run/surl-30`, CI run 51423600570. Curl stays at v0.4.0-preview.30.
+- **Where:** branch `verify-run/surl-30`, CI run 51435770224. Curl stays at v0.4.0-preview.30.
 - **Left to do:** read the results, rerun macOS jobs that never got a machine, fix what broke, merge, push, check the website (`Re-pinning.md`, steps 7 to 9).
 - `master` has Surl v0.4.0-preview.29. About 295 of its recipes show as partial, because macOS shards 1 and 3 of CI run 51335629744 never got a machine. This re-pin runs every shard again, so do not rerun those.
 
