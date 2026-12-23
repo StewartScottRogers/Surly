@@ -6,7 +6,7 @@
 // stand-in the test hosts in process; one test shows what Surl.Api serves in its place.
 // Run: dotnet run read-the-stream.cs [-- --filter Name=<test method>]
 #:sdk MSTest.Sdk@4.5.3
-#:package Surly.Surl.Api@0.4.0-preview.29
+#:package Surly.Surl.Api@0.4.0-preview.30
 #:package Surly.Curl.Api@0.4.0-preview.30
 
 using System.Collections.Concurrent;

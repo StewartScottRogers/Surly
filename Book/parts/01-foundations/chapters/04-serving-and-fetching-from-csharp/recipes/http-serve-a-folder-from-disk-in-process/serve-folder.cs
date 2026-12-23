@@ -6,7 +6,7 @@
 //   new-file     write a file into site/ while the server runs, then fetch it
 //   second       start a second server on the same folder
 //   both         give DataDirectory and Files together
-#:package Surly.Surl.Api@0.4.0-preview.29
+#:package Surly.Surl.Api@0.4.0-preview.30
 #:package Surly.Curl.Api@0.4.0-preview.30
 
 using Curl.Api;

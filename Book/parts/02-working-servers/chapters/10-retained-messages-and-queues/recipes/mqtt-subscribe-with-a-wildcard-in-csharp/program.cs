@@ -5,7 +5,7 @@
 //   (no argument)  sensors/+/temp
 //   <filter>       any filter, written as a subscriber writes it: sensors/#, sensors/kitchen/+, ...
 //   <filter> raw   the same, with a # left as it is in the URL, not written %23
-#:package Surly.Surl.Api@0.4.0-preview.29
+#:package Surly.Surl.Api@0.4.0-preview.30
 #:package Surly.Curl.Api@0.4.0-preview.30
 
 using System.Text;

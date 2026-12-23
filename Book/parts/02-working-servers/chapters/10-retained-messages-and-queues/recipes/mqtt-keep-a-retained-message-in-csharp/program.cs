@@ -10,7 +10,7 @@
 //   no-filter      a broker with no --topic: the same
 //   clear          an empty message clears the topic
 //   closed         a broker with no AllowAnonymous
-#:package Surly.Surl.Api@0.4.0-preview.29
+#:package Surly.Surl.Api@0.4.0-preview.30
 #:package Surly.Curl.Api@0.4.0-preview.30
 
 using System.Text;

@@ -6,7 +6,7 @@
 //   status         try to send IMAP STATUS through Curl.Api
 //   no-folder      count a folder ann does not have
 //   unknown-owner  ask the store about an account that does not exist
-#:package Surly.Surl.Api@0.4.0-preview.29
+#:package Surly.Surl.Api@0.4.0-preview.30
 #:package Surly.Curl.Api@0.4.0-preview.30
 
 using System.Text;

@@ -1,6 +1,6 @@
 {
  "packages": {
-  "Surly.Surl.Api": "0.4.0-preview.29",
+  "Surly.Surl.Api": "0.4.0-preview.30",
   "Surly.Curl.Api": "0.4.0-preview.30",
   "Surly.Libcurl": "0.4.0-preview.30"
  },
@@ -16485,7 +16485,7 @@
      "parameters": {
       "address": "The recipient, such as `alice@example.com`.",
       "message": "The message as SMTP `DATA` carries it, headers first.",
-      "cancellationToken": "Cancels saving a mail store on disk."
+      "cancellationToken": "Not used: once the message is delivered, saving a mail store on disk is never cancelled."
      },
      "exceptions": [
       {
@@ -16607,7 +16607,7 @@
       "topic": "The topic, such as `sensors/1`.",
       "payload": "The message's payload.",
       "retain": "Whether the message is retained for later subscribers.",
-      "cancellationToken": "Cancels saving a bus on disk."
+      "cancellationToken": "Not observed: a message the bus took is saved all the same."
      },
      "exceptions": [
       {
@@ -16629,7 +16629,7 @@
      "parameters": {
       "queue": "The queue's name.",
       "payload": "The message's payload.",
-      "cancellationToken": "Cancels saving a bus on disk."
+      "cancellationToken": "Not observed: a message the bus took is saved all the same."
      },
      "exceptions": [
       {

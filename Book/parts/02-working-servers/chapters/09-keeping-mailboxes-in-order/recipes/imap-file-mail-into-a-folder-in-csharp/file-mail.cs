@@ -11,7 +11,7 @@
 //   deleted        mark a message deleted, no EXPUNGE
 //   expunge        EXPUNGE it
 //   move           MOVE
-#:package Surly.Surl.Api@0.4.0-preview.29
+#:package Surly.Surl.Api@0.4.0-preview.30
 #:package Surly.Curl.Api@0.4.0-preview.30
 
 using System.Text;

@@ -7,7 +7,7 @@
 //   anonymous      upload with no login
 //   basic          upload with a Basic login over plain http://
 //   off            leave RecordExchanges off
-#:package Surly.Surl.Api@0.4.0-preview.29
+#:package Surly.Surl.Api@0.4.0-preview.30
 #:package Surly.Curl.Api@0.4.0-preview.30
 
 using System.Text;
