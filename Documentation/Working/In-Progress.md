@@ -3,10 +3,17 @@
 
 Work that is started and not finished. Update it when work stops or moves on, and delete an entry when it is done.
 
-## Re-pin to Surl v0.4.0-preview.29 and Curl v0.4.0-preview.30 (merged 2026-12-23)
+## Re-pin to Surl v0.4.0-preview.30 (started 2026-12-23)
 
-- **State:** on `master` and published. CI run 51335629744 has every result but macOS shards 1 and 3, which never got a machine in four attempts, so about 295 recipes show as partial.
-- **Left to do:**
-  1. `gh run rerun 51335629744 --failed` until both shards have run. Then publish again with `gh workflow run book.yml`, and check the website.
-  2. Four recipes are broken by a Surl fault: `https-log-in-with-tls-srp`, `https-require-a-client-certificate` and their C# twins. It is reported in `Documentation/Bug-Reports/2026-12-22T1225-Surl-bug-report.md`; re-pin when a release fixes it. On 2026-12-23 the author was waiting for the next Surl package on nuget.org, held up by GitHub's shortage of Macs. If it arrives first, skip step 1: the new re-pin runs every shard again.
-- **Later:** replace the recipes' stand-in servers with Surl's new real ones, and update about 80 `recipe.yml` comments that name surl 0.1.18.
+- **Where:** branch `verify-run/surl-30`, CI run 51423600570. Curl stays at v0.4.0-preview.30.
+- **Left to do:** read the results, rerun macOS jobs that never got a machine, fix what broke, merge, push, check the website (`Re-pinning.md`, steps 7 to 9).
+- `master` has Surl v0.4.0-preview.29. About 295 of its recipes show as partial, because macOS shards 1 and 3 of CI run 51335629744 never got a machine. This re-pin runs every shard again, so do not rerun those.
+
+## Four TLS recipes wait for a Surl fix
+
+`https-log-in-with-tls-srp`, `https-require-a-client-certificate` and their C# twins stay broken up to Surl v0.4.0-preview.30: its log no longer says why a TLS handshake failed. Reported in `Documentation/Bug-Reports/2026-12-22T1225-Surl-bug-report.md`. Re-pin when a release fixes it.
+
+## Smaller things
+
+- `coverage.py` finds no triplet of recipes for `ntlm` (ADR-0023): plan and write one.
+- Replace the recipes' stand-in servers with Surl's new real ones, and update about 80 `recipe.yml` comments that name surl 0.1.18.
