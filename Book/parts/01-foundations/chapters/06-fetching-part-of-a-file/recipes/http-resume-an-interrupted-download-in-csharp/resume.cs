@@ -5,8 +5,8 @@
 //          if-range: the same, with If-Range set to the Last-Modified date of a HEAD request
 //          if-range-old: the same, with If-Range set to an old date, as if the file had changed since
 //   file   the partial file (dl/records.txt by default); the program writes it back in full
-#:package Surly.Surl.Api@0.4.0-preview.28
-#:package Surly.Curl.Api@0.4.0-preview.29
+#:package Surly.Surl.Api@0.4.0-preview.29
+#:package Surly.Curl.Api@0.4.0-preview.30
 
 using System.Text;
 using Curl.Api;

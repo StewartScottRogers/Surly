@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0.
 # Written by build/curl_needed.py from the pinned curl (ADR-0031). Never edit by hand.
-version: 0.4.0-preview.29
+version: 0.4.0-preview.30
 schemes:
 - abfs
 - abfss
@@ -117,6 +117,7 @@ options:
 - --sigstore-identity
 - --sigstore-issuer
 - --sigstore-root
+- --sigstore-trusted-root
 - --sse
 - --ssh-jump
 - --structured-fields

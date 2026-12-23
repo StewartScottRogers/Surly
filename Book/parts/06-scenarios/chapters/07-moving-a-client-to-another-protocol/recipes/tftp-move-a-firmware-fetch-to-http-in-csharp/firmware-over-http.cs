@@ -7,8 +7,8 @@
 //   blksize   fetch over TFTP with a block size of 1024
 //   missing   ask both for an image that is not there
 //   write     send a file over TFTP and over HTTP
-#:package Surly.Surl.Api@0.4.0-preview.28
-#:package Surly.Curl.Api@0.4.0-preview.29
+#:package Surly.Surl.Api@0.4.0-preview.29
+#:package Surly.Curl.Api@0.4.0-preview.30
 
 using System.Security.Cryptography;
 using Curl.Api;

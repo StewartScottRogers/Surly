@@ -7,8 +7,8 @@
 //   missing    four segments of a file the server does not have
 //   zero       a count of 0
 //   sixty-five a count of 65
-#:package Surly.Surl.Api@0.4.0-preview.28
-#:package Surly.Curl.Api@0.4.0-preview.29
+#:package Surly.Surl.Api@0.4.0-preview.29
+#:package Surly.Curl.Api@0.4.0-preview.30
 
 using System.Security.Cryptography;
 using Curl.Api;

@@ -4,8 +4,8 @@
 // Run: dotnet run pick-up-password.cs [-- rereads|caches]
 //   rereads  the app reads its secret again after a 401 and tries once more (the default)
 //   caches   the app read its secret once at start and keeps it
-#:package Surly.Surl.Api@0.4.0-preview.28
-#:package Surly.Curl.Api@0.4.0-preview.29
+#:package Surly.Surl.Api@0.4.0-preview.29
+#:package Surly.Curl.Api@0.4.0-preview.30
 
 using Curl.Api;
 using Curl.Api.Options.Authentication;

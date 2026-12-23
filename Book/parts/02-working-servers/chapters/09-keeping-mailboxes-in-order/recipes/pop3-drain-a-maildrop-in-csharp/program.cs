@@ -12,8 +12,8 @@
 //   unwritable-kept  the same, and the store after it
 //   rset           DELE each, then RSET, then the end of the session
 //   rset-kept      the same, and a new session's listing
-#:package Surly.Surl.Api@0.4.0-preview.28
-#:package Surly.Curl.Api@0.4.0-preview.29
+#:package Surly.Surl.Api@0.4.0-preview.29
+#:package Surly.Curl.Api@0.4.0-preview.30
 
 using System.Text;
 using Curl.Api;

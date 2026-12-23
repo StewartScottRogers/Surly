@@ -1,6 +1,6 @@
 # Surl bug report, 2026-12-22 12:25: the log no longer says why a TLS handshake failed
 
-Build: Surl v0.4.0-preview.28 (d040a5782). It worked in v0.1.18 (5d6d81c42). Found by the book's three-platform verify run, https://github.com/StewartScottRogers/Surly/actions/runs/51128297930.
+Build: Surl v0.4.0-preview.28 (d040a5782). Still there in v0.4.0-preview.29 (b3575d1a7), checked 2026-12-23. It worked in v0.1.18 (5d6d81c42). Found by the book's three-platform verify run, https://github.com/StewartScottRogers/Surly/actions/runs/51128297930.
 
 | # | Fault | Book recipes it breaks | Found |
 |---|---|---|---|

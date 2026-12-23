@@ -10,8 +10,8 @@
 //   wrong-password a wrong password
 //   no-login       no login at all
 //   clear          a right password, with no AllowPlaintextAuthentication
-#:package Surly.Surl.Api@0.4.0-preview.28
-#:package Surly.Curl.Api@0.4.0-preview.29
+#:package Surly.Surl.Api@0.4.0-preview.29
+#:package Surly.Curl.Api@0.4.0-preview.30
 
 using System.Text;
 using Curl.Api;

@@ -8,7 +8,8 @@
 # the server sent (ADR-1126), so the topmost certificate sent is the ML-DSA intermediate, which
 # the RSA root signed. Windows' own TLS library, curl's default there, cannot read an ML-DSA
 # signature and fails the handshake with exit 35 (case system-tls-on-windows); --no-sessionid is
-# a row of ADR-0140 that sends the connection through Curl's own TLS client, which can.
+# a row of ADR-0140 that sends the connection through Curl's own TLS client, which can. Since Curl
+# v0.4.0-preview.30 --mldsa-verify does so by itself (case check-uses-curls-own-tls-on-windows).
 # openssl must be 3.5 or later to make ML-DSA keys. Only the case outputs on Windows have been run.
 # The authorities' names are this recipe's own: surl on Windows leaves each intermediate it serves
 # in the user's CA store (row 20 of the growing Surl request).
@@ -77,7 +78,7 @@ cases:
     run: curl -sS --no-sessionid --ssl-no-revoke --cacert root.pem --mldsa-verify https://127.0.0.1:{{port}}/hello.txt 2>&1
     expect:
       exit: 60
-      stdout-matches: "\\Acurl: \\(60\\) SSL certificate OpenSSL verify result: unable to get local issuer certificate \\(20\\)\n"
+      stdout-matches: "\\Acurl: \\(60\\) SSL certificate problem: unable to get local issuer certificate\n"
 
   - id: leaf-is-signed-with-mldsa
     claim: The served certificate's own key is RSA; only the signature its issuer put on it is ML-DSA-65.
@@ -139,11 +140,19 @@ cases:
 
   - id: system-tls-on-windows
     platforms: [windows]
-    claim: On Windows, without --no-sessionid, curl uses the system's TLS library, which cannot read the ML-DSA signature and fails the handshake, exit 35, before --mldsa-verify runs.
-    run: curl -sS --ssl-no-revoke --cacert root.pem --mldsa-verify https://127.0.0.1:{{port}}/hello.txt 2>&1
+    claim: On Windows, without --mldsa-verify and without --no-sessionid, curl uses the system's TLS library, which cannot read the ML-DSA signature and fails the handshake, exit 35.
+    run: curl -sS --ssl-no-revoke --cacert root.pem https://127.0.0.1:{{port}}/hello.txt 2>&1
     expect:
       exit: 35
       stdout-matches: "\\Acurl: \\(35\\) schannel: next InitializeSecurityContext failed: SEC_E_INVALID_TOKEN"
+
+  - id: check-uses-curls-own-tls-on-windows
+    platforms: [windows]
+    claim: On Windows, --mldsa-verify without --no-sessionid fetches the file, exit 0, because the check sends the connection through curl's own TLS client.
+    run: curl -sS --ssl-no-revoke --cacert root.pem --mldsa-verify https://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
 
   # Added by the reviewer (2026-12-11): the Discussion's reason for --ssl-no-revoke had no case.
   - id: revocation-check-on-windows

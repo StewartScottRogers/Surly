@@ -4,8 +4,8 @@
 // Run: dotnet run fetch-menu.cs [-- off] <path>...
 //   <path>   a Gopher URL path: "" for the root menu, 0/hello.txt for a file, 1/notes for a sub-menu
 //   off      first argument: the server is started without ListDirectories
-#:package Surly.Surl.Api@0.4.0-preview.28
-#:package Surly.Curl.Api@0.4.0-preview.29
+#:package Surly.Surl.Api@0.4.0-preview.29
+#:package Surly.Curl.Api@0.4.0-preview.30
 
 using System.Diagnostics;
 using System.Text;

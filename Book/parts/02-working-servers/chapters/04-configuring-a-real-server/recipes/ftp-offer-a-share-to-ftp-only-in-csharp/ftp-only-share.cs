@@ -7,8 +7,8 @@
 //   root             the names the FTP listing of the root holds
 //   http-folder      the FTP-only share's folder over HTTP
 //   unknown-scheme   a protocols= value that names no scheme
-#:package Surly.Surl.Api@0.4.0-preview.28
-#:package Surly.Curl.Api@0.4.0-preview.29
+#:package Surly.Surl.Api@0.4.0-preview.29
+#:package Surly.Curl.Api@0.4.0-preview.30
 
 using Curl.Api;
 using Curl.Api.Options.Network;

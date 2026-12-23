@@ -6,8 +6,8 @@
 //   wrong-password  the app logs in with a wrong password
 //   untrusted       the CurlClient does not trust the server's certificate
 //   credentials     the handler's Credentials log in instead of the app's own header
-#:package Surly.Surl.Api@0.4.0-preview.28
-#:package Surly.Curl.Api@0.4.0-preview.29
+#:package Surly.Surl.Api@0.4.0-preview.29
+#:package Surly.Curl.Api@0.4.0-preview.30
 
 using System.Net;
 using System.Net.Http.Headers;

@@ -6,8 +6,8 @@
 //   writable         upload into the other share, then read the folder on disk
 //   second-readonly  a second server on the readonly folder, read from it
 //   second-writable  a second server on the writable folder
-#:package Surly.Surl.Api@0.4.0-preview.28
-#:package Surly.Curl.Api@0.4.0-preview.29
+#:package Surly.Surl.Api@0.4.0-preview.29
+#:package Surly.Curl.Api@0.4.0-preview.30
 
 using Curl.Api;
 using Surl.Api;

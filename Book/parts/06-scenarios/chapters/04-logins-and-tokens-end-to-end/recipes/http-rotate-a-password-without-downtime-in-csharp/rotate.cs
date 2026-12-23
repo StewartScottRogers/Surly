@@ -7,8 +7,8 @@
 //   in-place      Accounts.Add for a name that exists, then Remove and Add
 //   last          Accounts.Remove of the only account, then a GET with no login
 //   open-session  an FTP connection logged in as app-v1 before the removal, used after it
-#:package Surly.Surl.Api@0.4.0-preview.28
-#:package Surly.Curl.Api@0.4.0-preview.29
+#:package Surly.Surl.Api@0.4.0-preview.29
+#:package Surly.Curl.Api@0.4.0-preview.30
 
 using System.Text;
 using Curl.Api;

@@ -2,8 +2,8 @@
 // Downloads one file and fails with a clear message when the server does not have it.
 // Run: dotnet run fetch-or-fail.cs [-- path [--no-check]]   (the path defaults to report.txt)
 //   --no-check   save whatever comes back, as curl without -f does
-#:package Surly.Surl.Api@0.4.0-preview.28
-#:package Surly.Curl.Api@0.4.0-preview.29
+#:package Surly.Surl.Api@0.4.0-preview.29
+#:package Surly.Curl.Api@0.4.0-preview.30
 
 using Curl.Api;
 using Surl.Api;

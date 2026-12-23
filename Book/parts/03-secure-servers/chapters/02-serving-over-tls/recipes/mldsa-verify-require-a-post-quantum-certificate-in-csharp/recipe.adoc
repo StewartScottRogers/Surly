@@ -49,11 +49,11 @@ On macOS the first request does not get as far as `mldsa-verify`: the OpenSSL th
 
 So the fetch in the Solution is shown for Windows and Linux, and the refusal is a claim of its own for macOS.
 
-`CurlTlsOptions.SessionIdCache = false` is `curl --no-sessionid`. On Windows `curl` uses the system{apos}s TLS library by default, which cannot read an ML-DSA signature: the handshake fails before `mldsa-verify` runs.
+`CurlTlsOptions.SessionIdCache = false` is `curl --no-sessionid`. On Windows `curl` uses the system{apos}s TLS library by default, which cannot read an ML-DSA signature: the handshake fails.
 
 Turning the session id cache off is one of the settings that send a connection through Curl{apos}s own TLS client instead, which can (<<curl-adr-0140>>).
 
-The Windows-only claim leaves the cache on and shows the failure.
+`mldsa-verify` now sends the connection through that client by itself, so only a request without it needs the setting. Two Windows-only claims leave the cache on: without the check the handshake fails, and with it the file is fetched.
 
 `SslOptions.NoRevoke` is `curl --ssl-no-revoke`, there for Windows too, whose TLS library wants a revocation check once there is a chain, and test certificates carry no revocation address (<<curl-readme>>).
 

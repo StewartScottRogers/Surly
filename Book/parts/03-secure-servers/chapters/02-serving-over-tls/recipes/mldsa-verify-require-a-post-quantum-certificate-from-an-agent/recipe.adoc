@@ -45,7 +45,9 @@ On Linux and macOS it refuses it with `60` too, even with `-k`, but earlier: it 
 
 With `-k` and no `--mldsa-verify`, the forged leaf is fetched from: `-k` alone checks no signature.
 
-`--no-sessionid` is in every call for Windows. There `curl` uses the system's TLS library by default, which cannot read an ML-DSA signature: the handshake fails with exit code `35` before `--mldsa-verify` runs. `--no-sessionid` sends the connection through `curl`{apos}s own TLS client, which can (<<curl-adr-0140>>).
+`--no-sessionid` is in every call for Windows. There `curl` uses the system's TLS library by default, which cannot read an ML-DSA signature: the handshake fails with exit code `35`. `--no-sessionid` sends the connection through `curl`{apos}s own TLS client, which can (<<curl-adr-0140>>).
+
+`--mldsa-verify` now does that by itself, so only the calls without it need `--no-sessionid` to read an ML-DSA chain.
 
 `--ssl-no-revoke` is there for Windows too, whose TLS library wants a revocation check once there is a chain, and test certificates carry no revocation address. `-s` hides the progress meter and `-S` still writes the error to `standardError` (<<curl-readme>>).
 

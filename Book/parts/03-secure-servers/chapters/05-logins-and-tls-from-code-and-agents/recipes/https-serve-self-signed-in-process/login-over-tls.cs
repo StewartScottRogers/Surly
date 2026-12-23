@@ -2,8 +2,8 @@
 // Serves a file over HTTPS behind a login with Surl.Api and fetches it with Curl.Api, in one process:
 // first with a throwaway certificate the client cannot verify, then with one the program makes and trusts.
 // Run: dotnet run login-over-tls.cs
-#:package Surly.Surl.Api@0.4.0-preview.28
-#:package Surly.Curl.Api@0.4.0-preview.29
+#:package Surly.Surl.Api@0.4.0-preview.29
+#:package Surly.Curl.Api@0.4.0-preview.30
 
 using System.Net;
 using System.Security.Cryptography;

@@ -7,8 +7,8 @@
 //   stray          trust ca.pem, against a server another authority signed for
 //   insecure       skip the check against that server
 //   revocation     trust ca.pem, without NoRevoke
-#:package Surly.Surl.Api@0.4.0-preview.28
-#:package Surly.Curl.Api@0.4.0-preview.29
+#:package Surly.Surl.Api@0.4.0-preview.29
+#:package Surly.Curl.Api@0.4.0-preview.30
 
 using Curl.Api;
 using Curl.Api.Errors;

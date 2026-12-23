@@ -9,8 +9,8 @@
 //   not-an-address      give VmSocket a value that is no address
 //   no-wildcard         give VmSocket the all-zero GUID
 //   not-with-unix       give VmSocket and UnixSocketPath together
-#:package Surly.Surl.Api@0.4.0-preview.28
-#:package Surly.Curl.Api@0.4.0-preview.29
+#:package Surly.Surl.Api@0.4.0-preview.29
+#:package Surly.Curl.Api@0.4.0-preview.30
 
 using System.Net;
 using System.Net.Sockets;

@@ -8,8 +8,8 @@
 //   refused       an HTTP PUT with no login, an unsigned S3 put, and one signed with the wrong secret
 //   cutover       a server that takes signed requests only
 // server.pem and server.key come from setup: in recipe.yml.
-#:package Surly.Surl.Api@0.4.0-preview.28
-#:package Surly.Curl.Api@0.4.0-preview.29
+#:package Surly.Surl.Api@0.4.0-preview.29
+#:package Surly.Curl.Api@0.4.0-preview.30
 
 using System.Text;
 using Curl.Api;
