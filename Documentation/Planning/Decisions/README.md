@@ -37,6 +37,7 @@ Architecture decision records for the Surly monorepo. One file per decision, num
 - [ADR-0030](ADR-0030-one-verified-count-and-observed-output.md) - `verified` means every claim passed the first time on all three platforms, and a retry or a missing platform is `partial`, so every count agrees; `verify.py` keeps what a pattern case printed and the book shows it; protocols and curl features are counted apart. Amends ADR-0016 and ADR-0028.
 - [ADR-0031](ADR-0031-each-record-says-which-curl-runs-it.md) - Each recipe's JSON, index entry and Markdown carry `curl: any | surly`, derived by the build from its schemes and options against what the pinned curl has beyond upstream; `any` does not promise a pass with an upstream build.
 - [ADR-0032](ADR-0032-a-small-index-for-agents.md) - `index-small.json` carries what picks a recipe, and says once how to build its addresses; `llms.txt` offers it first; the full index entry gains `sideEffects`.
+- [ADR-0033](ADR-0033-the-repository-carries-everything-the-work-needs.md) - A clone is enough to work from any computer, and any computer can be retired; `Documentation/Working/` holds the rules, procedures and unfinished work that a session's memory used to hold.
 
 ## Open
 

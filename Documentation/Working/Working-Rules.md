@@ -1,0 +1,37 @@
+<!-- Copyright (c) 2026 Stewart Rogers. -->
+# Working rules
+
+The author's standing rules for anyone, person or AI session, working here. `Book/AI.md` has the rules for writing the book, `Factory/Policy/` those for the factory, and `DockerServerTests/CLAUDE.md` those for the fitness reviews.
+
+## Limits
+
+- At most 64 GB of memory for everything a session runs, builds, containers and subagents included (ADR-0013). Check free memory before heavy work.
+- At most 9 subagents in one session, those a workflow starts included.
+- Stop only processes you started, by their process ID (`Factory/Policy/Lanes.md`).
+
+## Commits and pushes
+
+- Commit with the paths named: `git commit -F <message> -- <paths>`. Other sessions share the index, and a bare `git commit` once took 294 files another session had staged. Check with `git show --stat HEAD`.
+- Never commit a `verified.yml`: CI keeps them (ADR-0012, ADR-0016).
+- Pushing `master` needs no approval once lint and the build pass. Before a push that touches `Book/`, run `Book/build/site.py` too: its link check fails on a dead anchor that lint only notes.
+- A push to `master` that touches `Book/` publishes the website (`.github/workflows/book.yml`). Watch the run, then check that `https://surly.ohreallymedia.com/book.html` and a changed recipe's page answer 200 (`curl -sL`; the github.io address redirects). No other workflow may publish the site.
+
+## Faults in Surl or Curl
+
+- The book never edits the programs. Write one report per program, `Documentation/Bug-Reports/<YYYY-MM-DDTHHMM>-<Surl|Curl>-bug-report.md`, holding every fault found for it. Each fault gets the exact commands, what was expected, what happened, the build, the platform and how bad it is. Run each repro again before writing it down.
+- Then tell whoever works on that program where the report is. List only faults not already reported; behaviour Surl decided on purpose is in `Book/editorial/facts/`.
+- The author moves finished reports to `Bug-Reports/Completed/`. Commit such a move as a rename. Never delete a report unless the author says so.
+- Missing Surl servers are rows in the newest open Surl report, not questions to the author.
+
+## Writing
+
+- Say "extended protocols" for the protocols Curl and Surl add beyond C curl, never "extension protocols". "Extension options" stays for Curl's own command-line options.
+- C# reads like clear prose (ADR-0022): `var` only when the type is visible on the right, guard clauses first, nesting no deeper than two levels, booleans named as questions, no nested ternaries, comments only for why. Unit tests are MSTest (ADR-0019).
+- Every protocol needs its triplet of recipes (ADR-0023). Plan and write missing ones without waiting for approval.
+- Candidate protocols go in `Book/references/candidate-protocols.yml` (ADR-0024), never in a new list.
+
+## Pitfalls
+
+- Text with backslashes sent through a shell heredoc can arrive changed. Write it to a file with an editor tool and run the file.
+- If every git command says "not a git repository", look for a stray `GIT_DIR` in the environment and unset it.
+- A whole `build.py` renders every page one after another and takes many minutes. While working, use `build.py --only <key>`; the whole build is a check before the merge.

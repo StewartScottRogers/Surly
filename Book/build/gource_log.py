@@ -4,8 +4,9 @@
 Each line is unix time|author|A/M/D|/<repo>/<path>. Gource's own git reading is not used, so
 the three histories can share one tree. Usage:
 
-  python build/gource_log.py all.log [repos-folder]        (repos-folder defaults to Z:/repos)
+  python build/gource_log.py all.log [repos-folder]        (repos-folder defaults to the folder this clone is in)
 """
+import pathlib
 import subprocess
 import sys
 
@@ -41,7 +42,7 @@ def write_log(target, folder):
 
 
 def main():
-    folder = sys.argv[2] if len(sys.argv) > 2 else "Z:/repos"
+    folder = sys.argv[2] if len(sys.argv) > 2 else str(pathlib.Path(__file__).resolve().parents[3])
     print(write_log(sys.argv[1], folder), "changes")
 
 

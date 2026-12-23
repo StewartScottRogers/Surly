@@ -63,7 +63,7 @@ Pass a host's root as an environment variable, never as an argument with a path 
 SURLY_SURL_MCP=/path/to/surl-mcp SURLY_CURL_MCP=/path/to/curl-mcp python3 build/verify.py <key>
 ```
 
-Not committed: `generated/`, `out/`, and each recipe's `.generated/`. Committed: each recipe's `run.sh`, `run.ps1`, fixtures and `verified.yml`.
+Not committed: `generated/`, `out/`, and each recipe's `.generated/`. Committed: each recipe's `run.sh`, `run.ps1`, and fixtures. Never `verified.yml`: CI keeps those (ADR-0012, ADR-0016).
 
 ## Commit signing (once, the author)
 

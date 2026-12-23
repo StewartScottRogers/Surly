@@ -4,7 +4,7 @@
 The film tracks the source, so the book workflow renders it again on every publish; the copies in
 images/ are what a local build uses when Gource is not at hand. Usage:
 
-  python build/film.py [repos-folder] [into-folder]     (defaults: Z:/repos and images/)
+  python build/film.py [repos-folder] [into-folder]     (defaults: the folder this clone is in, and images/)
 
 Needs Gource (0.51 or later) and ffmpeg on the PATH; on a machine with no display, run it under
 xvfb-run. Writes four files into the folder:
@@ -78,7 +78,7 @@ def write_cuts(film, into):
 
 
 def main():
-    repos = sys.argv[1] if len(sys.argv) > 1 else "Z:/repos"
+    repos = sys.argv[1] if len(sys.argv) > 1 else str(BOOK.parent.parent)
     into = pathlib.Path(sys.argv[2]) if len(sys.argv) > 2 else BOOK / "images"
     into.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as work:

@@ -364,3 +364,8 @@ FodyWeavers.xsd
 /data/cipher-sessions.db
 /data/cipher-sessions.db-shm
 /data/cipher-sessions.db-wal
+
+# Surly: pinned builds and worktrees (Book/build/fetch_pins.py), scratch files, and verify results, which CI keeps (ADR-0012)
+/.rel/
+/.scratch/
+/Book/parts/**/verified.yml
