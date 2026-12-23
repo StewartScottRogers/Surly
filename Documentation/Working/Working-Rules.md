@@ -9,6 +9,12 @@ The author's standing rules for anyone, person or AI session, working here. `Boo
 - At most 9 subagents in one session, those a workflow starts included.
 - Stop only processes you started, by their process ID (`Factory/Policy/Lanes.md`).
 
+## Starting a session
+
+- Every session starts from the latest changes on GitHub (author, 2026-12-23). `.claude/settings.json` runs `.claude/hooks/pull-at-start.sh` when Claude starts or resumes. It only fast-forwards the branch that is checked out, and never merges, stashes or discards.
+- When it cannot pull, it says why: no connection, commits on both sides, or uncommitted changes in the way. Settle that before other work.
+- It covers this repository only. Pull `../Curl` and `../Surl` yourself when a task needs them.
+
 ## Commits and pushes
 
 - Commit with the paths named: `git commit -F <message> -- <paths>`. Other sessions share the index, and a bare `git commit` once took 294 files another session had staged. Check with `git show --stat HEAD`.

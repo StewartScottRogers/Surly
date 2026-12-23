@@ -67,6 +67,8 @@
 ###############################################################################
 *.cmd text eol=crlf
 *.bat text eol=crlf
+# Bash on Windows cannot run a script with Windows line ends.
+.claude/hooks/*.sh text eol=lf
 
 # Recipe fixtures are byte-exact: their sizes and contents are claims. Never convert line endings.
 Book/parts/**/recipes/** text eol=lf
