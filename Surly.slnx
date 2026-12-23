@@ -15,5 +15,6 @@
   <Project Path="DockerServerTests/DockerServerTests.shproj" Id="4b9b2220-f95c-4367-9b5b-86256069ac5b" />
   <Project Path="Documentation/Documentation.shproj" Id="4bf2306e-6f84-4fee-aba3-3531b5e72f79" />
   <Project Path="Factory/Factory.shproj" Id="9e495d0e-6a21-4f7e-8843-4f9e3f0c2c0d" />
+  <Project Path="Messages/Messages.shproj" />
   <Project Path="Surl/Surl.shproj" Id="f3adbd35-10ef-449e-8506-989a33d1c184" />
 </Solution>
