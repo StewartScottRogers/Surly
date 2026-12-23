@@ -404,7 +404,7 @@ cases:
     timeout: 60
     expect:
       exit: 28
-      stderr-contains: "curl: (28) Connection timed out after "
+      stderr-contains: "curl: (28) Connection timeout after "
 
   - id: no-peer-at-the-endpoint
     platforms: [windows]

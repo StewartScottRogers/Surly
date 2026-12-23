@@ -30,7 +30,7 @@ cases:
     args: [allowed]
     expect:
       exit: 0
-      stdout: "exit: 0\nhello from surl\nclient sent: USER anonymous\nclient sent: PASS ftp@example.com\nclient sent: PWD\nclient sent: EPSV\nclient sent: TYPE I\nclient sent: SIZE hello.txt\nclient sent: RETR hello.txt\nclient sent: QUIT\n"
+      stdout: "exit: 0\nhello from surl\nclient sent: USER anonymous\nclient sent: PASS ftp@example.com\nclient sent: PWD\nclient sent: EPSV\nclient sent: TYPE I\nclient sent: SIZE hello.txt\nclient sent: RETR hello.txt\n"
 
   - id: any-login
     claim: With --allow-anonymous, a user name and password nobody configured, passed to curl with -u, are accepted unchecked, and the file is downloaded.

@@ -5,19 +5,45 @@ set -e
 cd "$(dirname "$0")"
 mkdir -p site
 printf '%s\n' 'tool 2.4.1, as released' > site/tool-2.4.1.bin
-cat > fulcio-root.pem <<'EOF'
------BEGIN CERTIFICATE-----
-MIIBwTCCAWegAwIBAgIUfQzD8zWff8N+BlJ9EKgqd4cvPFAwCgYIKoZIzj0EAwIw
-PTEUMBIGA1UECgwLZXhhbXBsZS5vcmcxJTAjBgNVBAMMHEV4YW1wbGUgUmVsZWFz
-ZSBTaWduaW5nIFJvb3QwHhcNMjYwMTAxMDAwMDAwWhcNMzYwMTAxMDAwMDAwWjA9
-MRQwEgYDVQQKDAtleGFtcGxlLm9yZzElMCMGA1UEAwwcRXhhbXBsZSBSZWxlYXNl
-IFNpZ25pbmcgUm9vdDBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABEiTZ3skiZ3Z
-QuBQXBPIqQtuB5PP50McitWFmPncRWQ1e1A9oICaeaDYGUNVFtwcsvR61B862862
-BRsJH519FeWjRTBDMBIGA1UdEwEB/wQIMAYBAf8CAQEwDgYDVR0PAQH/BAQDAgEG
-MB0GA1UdDgQWBBSdXScTRC5rjOV9patwLsjsG28YcTAKBggqhkjOPQQDAgNIADBF
-AiEA5do5QP3/ohKLLkYeLxhSgvQ/hCGzAvuR0iWWwUiZ7eoCIH5JNWJS03Pzt534
-3dwO5lpsBtzorelVY/WPm2rD8zF7
------END CERTIFICATE-----
+cat > trusted-root.json <<'EOF'
+{
+  "mediaType": "application/vnd.dev.sigstore.trustedroot+json;version=0.1",
+  "tlogs": [
+    {
+      "baseUrl": "https://log.example.org",
+      "hashAlgorithm": "SHA2_256",
+      "publicKey": {
+        "rawBytes": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEwXcCvqKohUEUDHr3ybV3SDewj/26+vvsmzyL4H81IixIBmM0fRTqkZInBvehZt+of2sTeR4xrKUd/JwQY0Sbkg==",
+        "keyDetails": "PKIX_ECDSA_P256_SHA_256",
+        "validFor": {
+          "start": "2026-01-01T00:00:00Z"
+        }
+      },
+      "logId": {
+        "keyId": "jYZVLm5EcIFDmPQ5oM/B4IqZlE3uLa5Qqgn+wRe5zvY="
+      }
+    }
+  ],
+  "certificateAuthorities": [
+    {
+      "subject": {
+        "organization": "example.org",
+        "commonName": "Example Release Signing Root"
+      },
+      "uri": "https://fulcio.example.org",
+      "certChain": {
+        "certificates": [
+          {
+            "rawBytes": "MIIBwTCCAWegAwIBAgIUfQzD8zWff8N+BlJ9EKgqd4cvPFAwCgYIKoZIzj0EAwIwPTEUMBIGA1UECgwLZXhhbXBsZS5vcmcxJTAjBgNVBAMMHEV4YW1wbGUgUmVsZWFzZSBTaWduaW5nIFJvb3QwHhcNMjYwMTAxMDAwMDAwWhcNMzYwMTAxMDAwMDAwWjA9MRQwEgYDVQQKDAtleGFtcGxlLm9yZzElMCMGA1UEAwwcRXhhbXBsZSBSZWxlYXNlIFNpZ25pbmcgUm9vdDBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABEiTZ3skiZ3ZQuBQXBPIqQtuB5PP50McitWFmPncRWQ1e1A9oICaeaDYGUNVFtwcsvR61B862862BRsJH519FeWjRTBDMBIGA1UdEwEB/wQIMAYBAf8CAQEwDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQWBBSdXScTRC5rjOV9patwLsjsG28YcTAKBggqhkjOPQQDAgNIADBFAiEA5do5QP3/ohKLLkYeLxhSgvQ/hCGzAvuR0iWWwUiZ7eoCIH5JNWJS03Pzt5343dwO5lpsBtzorelVY/WPm2rD8zF7"
+          }
+        ]
+      },
+      "validFor": {
+        "start": "2026-01-01T00:00:00Z"
+      }
+    }
+  ]
+}
 EOF
 cat > tool-2.4.1.bin.sigstore.json <<'EOF'
 {
@@ -28,7 +54,19 @@ cat > tool-2.4.1.bin.sigstore.json <<'EOF'
     },
     "tlogEntries": [
       {
-        "integratedTime": "1793613900"
+        "logIndex": "1",
+        "logId": {
+          "keyId": "jYZVLm5EcIFDmPQ5oM/B4IqZlE3uLa5Qqgn+wRe5zvY="
+        },
+        "kindVersion": {
+          "kind": "hashedrekord",
+          "version": "0.0.1"
+        },
+        "integratedTime": "1793613900",
+        "inclusionPromise": {
+          "signedEntryTimestamp": "MEQCIA6aubTZ3LBXm4CNO3nmu8AXejYOl3x6h0jPMmml1AvgAiAK/NNKzRXA/yv6TpWdZKzkYVu2Kc9H02eR0eh0uMNYug=="
+        },
+        "canonicalizedBody": "eyJhcGlWZXJzaW9uIjoiMC4wLjEiLCJraW5kIjoiaGFzaGVkcmVrb3JkIiwic3BlYyI6eyJkYXRhIjp7Imhhc2giOnsiYWxnb3JpdGhtIjoic2hhMjU2IiwidmFsdWUiOiJhYjNmN2QyYzczMTZlZjA1NjQ1NWZjYzYyOGZjYjM2NzBlY2UwZDk2MzZhMGJmODllNzIwODlhOGFlMzYyYTA4In19LCJzaWduYXR1cmUiOnsiY29udGVudCI6Ik1FVUNJUUR2L2JkNzVTRGVzVncvVmJ4d0E5d2V5MDZMMlI3UHlIZHJXTUpwTElHTWZRSWdZYmJiWU1QMm1lRGxvR3BnNSttSjhIamowbnAvSE9XRitMbm13OFp2RkVFPSIsInB1YmxpY0tleSI6eyJjb250ZW50IjoiTFMwdExTMUNSVWRKVGlCRFJWSlVTVVpKUTBGVVJTMHRMUzB0Q2sxSlNVSXlSRU5EUVZnMlowRjNTVUpCWjBsVlRYVTFiVUYxVkVkaVUxUm9UMDlwVTJkTmFsTjFLM2hGYTBSemQwTm5XVWxMYjFwSmVtb3dSVUYzU1hjS1VGUkZWVTFDU1VkQk1WVkZRMmQzVEZwWWFHaGlXRUp6V2xNMWRtTnRZM2hLVkVGcVFtZE9Wa0pCVFUxSVJWWTBXVmN4ZDJKSFZXZFZiVlp6V2xkR2VncGFVMEpVWVZka2RXRlhOVzVKUmtwMllqTlJkMGhvWTA1TmFsbDRUVlJCZVUxVVFYZE5SRUYzVjJoalRrMXFXWGhOVkVGNVRWUkJlRTFFUVhkWGFrRkJDazFHYTNkRmQxbElTMjlhU1hwcU1FTkJVVmxKUzI5YVNYcHFNRVJCVVdORVVXZEJSV2xLYTFwd1RXOVRZbmR3UVZSblJucGpaRkZ6Y1hKa1UzQkJSbklLVkVwMWNVNHdjRzlEYjJneE1WZzJjRGRNVW0wMUwyNTZOemRMZFhabWVua3laazFETlVWUE5tazNNVUoyYldnMFRXSnZhMUZTTkV0M05rOUNiVVJEUWdwc1ZFRlBRbWRPVmtoUk9FSkJaamhGUWtGTlEwSTBRWGRGZDFsRVZsSXdiRUpCZDNkRFoxbEpTM2RaUWtKUlZVaEJkMDEzU1ZGWlJGWlNNRkpCVVVndkNrSkNZM2RHV1VWVVkyMVdjMXBYUm5wYVZVSnNaVWRHZEdOSGVHeE1iVGw1V25wQmNVSm5iM0pDWjBWRlFWbFBMMDFCUlVsQ1FuZE5SMjFvTUdSSVFub0tUMms0ZG1GWVRucGtWMVo1VEcxV05GbFhNWGRpUjFWMVlqTktiazFDT0VkQk1WVmtTWGRSV1UxQ1lVRkdTakZrU25oT1JVeHRkVTAxV0RKc2NUTkJkUXA1VDNkaVluaG9lRTFCYjBkRFEzRkhVMDAwT1VKQlRVTkJNR2RCVFVWVlEwbFJSSFl2WVZGRWRsRk5WMk5LTkhST04yWXdkVVJ5VG5kT0wzTTNiMVJ1Q2tOR01WZFVhelpLU0hKV0swaFJTV2RhTWpSYU9YSmtaM2xQV2xWRVVGWlFPWFZLZUhCMVVqSm9aeTkwV25Wa2VXSkpNMGt3UVdWUmVrbFJQUW90TFMwdExVVk9SQ0JEUlZKVVNVWkpRMEZVUlMwdExTMHRDZz09In19fX0="
       }
     ]
   },
@@ -43,5 +81,5 @@ cat > tool-2.4.1.bin.sigstore.json <<'EOF'
 EOF
 surl --directory site http://127.0.0.1:8080/ &
 sleep 1
-curl -fsS --sigstore-bundle tool-2.4.1.bin.sigstore.json --sigstore-identity release@example.org --sigstore-issuer https://issuer.example.org --sigstore-root fulcio-root.pem -o tool-2.4.1.bin http://127.0.0.1:8080/tool-2.4.1.bin
+curl -fsS --sigstore-bundle tool-2.4.1.bin.sigstore.json --sigstore-identity release@example.org --sigstore-issuer https://issuer.example.org --sigstore-trusted-root trusted-root.json -o tool-2.4.1.bin http://127.0.0.1:8080/tool-2.4.1.bin
 kill $(jobs -p)

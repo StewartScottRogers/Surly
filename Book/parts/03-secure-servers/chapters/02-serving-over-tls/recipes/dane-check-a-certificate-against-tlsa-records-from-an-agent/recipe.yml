@@ -78,9 +78,9 @@ cases:
       stdout: "hello from surl\n"
 
   - id: zone-tlsa-by-name
-    claim: add_dns_zone refuses a zone that writes the record as TLSA by name, a tool error naming the line, which is why the zone writes it as TYPE52.
+    claim: add_dns_zone also takes the record written as TLSA by name, and the server answers with the same TYPE52 record.
     program: program.cs
     args: [tlsa-by-name]
     expect:
-      exit: 1
-      stdout: "add_dns_zone failed: Zones: The zone example.test was refused: line 7: an unknown type TLSA.\n"
+      exit: 0
+      stdout-matches: ";; ANSWER SECTION:\n_\\d+\\._tcp\\.www\\.example\\.test\\.\t3600\tIN\tTYPE52\t\\\\# 35 030101(00){32}\n\n"

@@ -63,7 +63,7 @@ cases:
     args: []
     expect:
       exit: 0
-      stdout-matches: '\nno login: CurlException SendError \(55\): MAIL failed: 530\n  refused: MAIL FROM:<app@example\.com> -> 530 5\.7\.0 Authentication required\n  reason: MAIL refused: log in with AUTH first, or give --allow-anonymous\n'
+      stdout-matches: '\nno login: CurlException SendError \(55\): MAIL failed: 530\n  refused: MAIL FROM:<app@example\.com> SIZE=\d+ -> 530 5\.7\.0 Authentication required\n  reason: MAIL refused: log in with AUTH first, or give --allow-anonymous\n'
 
   - id: wrong-password
     claim: A wrong password is refused at the login, 535 5.7.8; the record keeps the client's CRAM-MD5 answer, a name and a digest, never the password, and the log names the account.

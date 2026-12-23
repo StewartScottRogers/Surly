@@ -3,8 +3,8 @@
 // Run: dotnet run program.cs [-- <path>]
 //   big.bin      16 MiB (the default)
 //   missing.bin  a path the server does not have
-#:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.24
+#:package Surly.Surl.Api@0.4.0-preview.29
+#:package Surly.Curl.Api@0.4.0-preview.30
 
 using Curl.Api;
 using Surl.Api;

@@ -2,11 +2,10 @@
 # Executable specification for a recipe whose subject is curl-mcp and surl-mcp (ADR-0008).
 # Each case runs call-the-service.cs, a C# program on the official MCP SDK that starts the hosts
 # from PATH; its first argument picks the scenario, its second is the service's port.
-# surl-mcp 0.1.18 has no gRPC-Web service: its gRPC server answers a gRPC-Web call with grpc-status 12
-# (item 11 of the Surl request, Documentation/Bug-Reports/2026-12-10T2320-Surl-bug-report.md).
+# surl-mcp's gRPC server takes gRPC-Web calls, but it has no Greeter and sends no broken replies.
 # So the service is grpc-web-server.py, the console twin's stand-in, with Python's standard library
 # alone; the recipe claims only what curl-mcp sends and answers. surl-mcp appears in one case,
-# refusing. curl-mcp's transfer tool has no field for --grpc-web, so the calls go through its curl
+# asking for a login. curl-mcp's transfer tool has no field for --grpc-web, so the calls go through its curl
 # tool. Only the outputs on Windows have been run.
 # schema 2 for setup:, which makes the request message, whose bytes a text fixture cannot hold.
 schema: 2
@@ -177,10 +176,10 @@ cases:
       exit: 0
       stdout: "exitCode 8, tool error yes\ncall failed without a grpc-status: curl: (8) --grpc-web: the reply has no grpc-status (PROTOCOL-WEB.md, Message framing)\n"
 
-  - id: surl-has-no-grpc-web
-    claim: A gRPC server surl-mcp started refuses the gRPC-Web content type with a trailers-only application/grpc reply, grpc-status 12; that is not a gRPC-Web reply, so the curl tool answers exit code 0 and no tool error, and only -i puts the status in standardOutput for the agent to find.
+  - id: surl-wants-a-login
+    claim: A gRPC server surl-mcp started takes a gRPC-Web call and wants a login for it; with none it answers trailers-only, grpc-status 16, unauthenticated, so the curl tool answers exit code 22, a tool error, and -i puts the fields in standardOutput.
     program: call-the-service.cs
     args: [surl, "{{port}}"]
     expect:
       exit: 0
-      stdout: "exitCode 0, tool error no\nheader field: content-type: application/grpc\nheader field: grpc-status: 12\nheader field: grpc-message: content-type not served\n"
+      stdout: "exitCode 22, tool error yes\nheader field: content-type: application/grpc-web+proto\nheader field: grpc-status: 16\nheader field: grpc-message: unauthenticated\n"

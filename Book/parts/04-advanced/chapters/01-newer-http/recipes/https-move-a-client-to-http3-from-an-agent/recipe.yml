@@ -29,22 +29,12 @@ cases:
       stdout-matches: '^first: exit 0, HTTP/2, Alt-Svc \[h3=":\d+"; ma=86400\]\nfirst: the server saw TCP\nsaved: h2 127\.0\.0\.1 to h3 127\.0\.0\.1 on the same port\nsecond: exit 0, HTTP/3, Alt-Svc \[\]\nsecond: the server saw QUIC\n$'
 
   - id: no-version-option-switches
-    platforms: [linux, macos]
-    claim: On Linux and macOS, the second call needs no --http3 either; reading the entry, it goes over HTTP/3 and QUIC.
+    claim: The second call needs no --http3; reading the entry, it goes over HTTP/3 and QUIC.
     program: move-to-http3.cs
     args: [none]
     expect:
       exit: 0
       stdout-matches: '\nsecond: exit 0, HTTP/3, Alt-Svc \[\]\nsecond: the server saw QUIC\n$'
-
-  - id: windows-ignores-without-a-version
-    platforms: [windows]
-    claim: On Windows, the curl tool's curl does as curl's own Windows build and ignores the entry for a call with no version option, so the second call stays on HTTP/2 over TCP.
-    program: move-to-http3.cs
-    args: [none]
-    expect:
-      exit: 0
-      stdout-matches: '\nsecond: exit 0, HTTP/2, Alt-Svc \[h3=":\d+"; ma=86400\]\nsecond: the server saw TCP\n$'
 
   - id: http1-1-ignores-it
     claim: With --http1.1, curl looks only for entries learned over HTTP/1.1, finds none, and stays on HTTP/1.1 over TCP.

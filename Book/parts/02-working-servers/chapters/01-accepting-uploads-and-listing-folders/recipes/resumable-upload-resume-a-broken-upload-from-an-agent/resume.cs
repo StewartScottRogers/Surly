@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 // An agent uploads report.txt through curl-mcp's curl tool with --resumable-upload, to a stand-in
 // upload server that drops the connection part way, and checks that the whole file arrived.
-// surl-mcp has no resumable upload server, so the uploads go to upload-server.py on the port given;
-// one scenario starts a surl-mcp server to show what --resumable-upload does against it.
+// The uploads go to upload-server.py on the port given; one scenario starts a surl-mcp server that
+// offers no resumable uploads, to show what --resumable-upload does against it.
 // Run: dotnet run resume.cs -- <scenario> <port of upload-server.py>
 //   tus             upload by tus, then fetch the finished file back
 //   tus-requests    the same upload, printing the requests curl -v shows

@@ -17,7 +17,7 @@ protocols: [dane]
 tier: secure-servers
 surl-options: [--directory, --cert, --key]
 curl-options: [--dane, --cacert, --resolve, -k, -s, -S]
-exit-codes: [0, 37, 60]
+exit-codes: [0, 60]
 references: [rfc6698, rfc7671, rfc4033, rfc3597, curl-adr-1156, surl-readme, curl-readme]
 
 fixtures:
@@ -50,6 +50,9 @@ servers:
     ready: port
   dns:
     command: surl --directory zones dns://127.0.0.1:{{port2}}/
+    ready: port
+  named:
+    command: surl --directory by-name dns://127.0.0.1:{{port3}}/
     ready: port
 
 cases:
@@ -106,9 +109,8 @@ cases:
       stdout-matches: "\\Acurl: \\(60\\) DANE: the resolver not a resolver is not a host, host:port or \\[IPv6\\]:port\n"
 
   - id: surl-tlsa-by-name
-    claim: surl 0.1.18 does not know TLSA by name in a zone file and refuses to start, exit 37, which is why the zone writes it as TYPE52.
-    run: surl --directory by-name dns://127.0.0.1:0/ 2>&1
-    timeout: 10
+    claim: surl also takes the record written as TLSA by name in a zone file, and serves it as the same type 52 record.
+    run: curl -sS "dns://127.0.0.1:{{port3}}/_443._tcp.www.example.test?type=TYPE52"
     expect:
-      exit: 37
-      stdout-matches: "^surl: \\(37\\) Could not read .*example\\.test\\.zone: line 5: an unknown type TLSA\n$"
+      exit: 0
+      stdout-matches: ";; ANSWER SECTION:\n_443\\._tcp\\.www\\.example\\.test\\.\t3600\tIN\tTYPE52\t\\\\# 35 030101(00){32}\n\n"

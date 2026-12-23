@@ -41,7 +41,7 @@ The script therefore compares each `next` with the first address. It follows onl
 
 `--netrc-file` is a second guard. The file names the machine each login is for, and `curl` sends it to no other host. It goes by host name, not port, so keep the script's check.
 
-`surl` 0.1.18 cannot send a `Link` header: a file it serves has none, and it has no `--add-header`. The pages here come from `api-server.py`, a stand-in written with Python's standard library, which the recipe makes and starts.
+A file `surl` serves has a `Link` header only when `--add-header` gives it one, the same every time; the case that shows it starts a third server with `--allow-anonymous`, which skips the login. The pages here, some of which break on purpose, come from `api-server.py`, a stand-in written with Python's standard library, which the recipe makes and starts.
 
 `surl` is the other host, for the cases about the login. The Solution does not start it. To try those commands, start it with `surl --directory private --user ann:secret --allow-plaintext-auth http://127.0.0.1:8081/ &`.
 

@@ -72,12 +72,12 @@ cases:
       stdout: "first\n"
 
   - id: plain-names-scram
-    claim: On the plain listener a wrong password is refused, exit 67, and curl names SCRAM-SHA-512, not PLAIN, as the mechanism that was used.
+    claim: On the plain listener a wrong password is refused, exit 67, and curl names SCRAM-SHA-256, the last mechanism it tried, not PLAIN.
     run: curl -sS -u alice:wrong kafka://127.0.0.1:{{port2}}/orders
     expect:
       exit: 67
       stdout: ""
-      stderr-contains: "Kafka SASL SCRAM-SHA-512 authentication failed"
+      stderr-contains: "Kafka SASL SCRAM-SHA-256 authentication failed"
 
   - id: scram-256-only
     claim: With --auth SCRAM-SHA-256 surl offers that one mechanism and curl uses it; the refusal names SCRAM-SHA-256.

@@ -8,7 +8,7 @@
 //   no-resolver     --dane naming the HTTPS port, where nothing answers DNS
 //   by-address      --dane, the server reached by its address, the resolver not there
 //   record          ask the DNS server for the TLSA record itself
-//   tlsa-by-name    seed a zone that writes the record as TLSA, not TYPE52
+//   tlsa-by-name    the same, from a zone that writes the record as TLSA, not TYPE52
 #:package ModelContextProtocol.Core@2.4.0
 
 using System.Text.Json;
@@ -108,7 +108,7 @@ static List<string> CurlArgumentsFor(string scenario, int httpsPort, int dnsPort
         "insecure" => ["-sS", "-k", "--resolve", resolve, "--dane", resolver, byName],
         "no-resolver" => ["-sS", "--cacert", "server.pem", "--resolve", resolve, "--dane", $"127.0.0.1:{httpsPort}", byName],
         "by-address" => ["-sS", "--cacert", "server.pem", "--dane", $"127.0.0.1:{httpsPort}", $"https://127.0.0.1:{httpsPort}/hello.txt"],
-        "record" => ["-sS", $"{dnsUrl}_{httpsPort}._tcp.www.example.test?type=TYPE52"],
+        "record" or "tlsa-by-name" => ["-sS", $"{dnsUrl}_{httpsPort}._tcp.www.example.test?type=TYPE52"],
         _ => ["-sS", "--cacert", "server.pem", "--resolve", resolve, "--dane", resolver, byName],
     };
 }

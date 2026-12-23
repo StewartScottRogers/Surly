@@ -23,11 +23,11 @@ A resumable upload splits the work. The client first creates an upload resource 
 
 `--resumable-upload` has no Uniform Resource Locator (URL) scheme of its own. It takes over an `http` or `https` transfer that has a `-T` body, and leaves every other transfer to `curl` as before (<<curl-adr-1151>>).
 
-`surl` has no resumable upload server, so the uploads here go to `upload-server.py`, a stand-in written with Python's standard library alone, which the recipe makes and starts on its own port. Nothing here claims how a real upload server behaves, only what `curl` sends and how it resumes.
+`surl` takes resumable uploads when it is started with `--resumable-uploads` (<<surl-readme>>), but it does not break them on purpose, so the uploads here go to `upload-server.py`, a stand-in written with Python's standard library alone, which the recipe makes and starts on its own port. Nothing here claims how a real upload server behaves, only what `curl` sends and how it resumes.
 
 The stand-in breaks every upload on purpose. On the first append it keeps 40 of the file's 110 bytes and resets the connection without an answer. It closes the connection after every answer it does give, so each request goes on a fresh one.
 
-The protocol is the server's to choose. `curl` starts with an `OPTIONS` request; an answer whose `Tus-Version` names `1.0.0` and whose `Tus-Extension` names `creation` selects tus, and anything else selects the IETF draft (<<curl-adr-1103>>). The stand-in offers tus under `/tus/` and nothing under `/draft/`.
+The protocol is the server's to choose. `curl` starts with an `OPTIONS` request; an answer whose `Tus-Version` names `1.0.0` and whose `Tus-Extension` names `creation` selects tus (<<curl-adr-1103>>). An answer that states an `Upload-Limit` selects the IETF draft, and with neither `curl` makes the plain `-T` upload (<<curl-adr-1658>>). The stand-in offers tus under `/tus/` and the draft under `/draft/`.
 
 By tus, `curl` creates the upload with a bodyless `POST` that announces `Upload-Length: 110`. The answer's `Location` names the upload resource, here `/uploads/second.txt`. `curl` then sends a `PATCH` to it from `Upload-Offset: 0`.
 
@@ -47,11 +47,9 @@ Over HTTP/2 or HTTP/3 a broken stream can end with `16`, `18`, `92` or `95` inst
 
 A creation answered `201 Created` but with no `Location` made no upload resource, so there is nowhere to send the bytes. `curl` sends none and exits `22`, saying so, rather than reporting an upload that never happened (<<curl-adr-1103>>).
 
-That is what happens against `surl`. Started with `--allow-uploads`, which accepts uploads, `--allow-anonymous`, which skips the login, and `--directory store`, which keeps files in `store/`, it answers the `OPTIONS` request `405 Method Not Allowed` and so is sent the draft.
+A server that offers neither protocol gets an ordinary upload. The second server here is `surl` without `--resumable-uploads`, started with `--allow-uploads`, which accepts uploads, `--allow-anonymous`, which skips the login, and `--directory store`, which keeps files in `store/`. It answers the `OPTIONS` request `405 Method Not Allowed`.
 
-`surl` takes the creation `PUT` as an ordinary upload of no bytes, answers `201 Created` with no `Location`, and `curl` exits `22`.
-
-`surl` has by then stored an empty `report.txt`. Clean such a file up, or point `--resumable-upload` only at a server that speaks tus or the draft.
+`curl` then sends one plain `PUT` with the whole file, `surl` answers `201 Created`, and the exit is `0`. Nothing on the screen says that the upload could not have been resumed; `-v` shows it.
 
 `-s` keeps the progress meter off the screen, and `-S` puts error messages back. `-v` writes each request and answer to standard error, which `2>&1` and `grep` pick the upload's lines from.
 
@@ -66,4 +64,4 @@ include::.generated/claims.adoc[]
 * <<resumable-upload-resume-a-broken-upload-in-csharp>> for the same broken upload resumed from a C# test.
 * <<resumable-upload-resume-a-broken-upload-from-an-agent>> for the same upload resumed by an agent.
 * <<http-accept-uploads>> for plain uploads that `surl` stores.
-* <<tus-protocol>>, <<resumable-upload-draft>>, <<curl-adr-1103>>, <<curl-adr-1151>>, <<curl-adr-1398>>, <<surl-readme>>, <<curl-manual>>.
+* <<tus-protocol>>, <<resumable-upload-draft>>, <<curl-adr-1103>>, <<curl-adr-1151>>, <<curl-adr-1658>>, <<curl-adr-1398>>, <<surl-readme>>, <<curl-manual>>.

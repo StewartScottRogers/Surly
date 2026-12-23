@@ -8,9 +8,9 @@
 //   no-resolver   dane names the HTTPS port, where nothing answers DNS
 //   by-address    reach the server by its address, dane naming a resolver that is not there
 //   record        ask the DNS server for the TLSA record itself
-//   by-name       seed a zone that writes the record as TLSA, not TYPE52
-#:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.24
+//   by-name       the same, from a zone that writes the record as TLSA, not TYPE52
+#:package Surly.Surl.Api@0.4.0-preview.29
+#:package Surly.Curl.Api@0.4.0-preview.30
 
 using System.Text;
 using Curl.Api;
@@ -30,20 +30,12 @@ httpsOptions.Files["hello.txt"] = Encoding.ASCII.GetBytes("hello from surl\n");
 await using SurlServer httpsServer = await SurlServer.StartAsync(httpsOptions);
 await using SurlServer dnsServer = await SurlServer.StartAsync(new SurlServerOptions { ListenUrls = { "dns://127.0.0.1:0" } });
 
-try
-{
-    await dnsServer.Zones.AddZoneAsync("example.test", ZoneText(scenario == "by-name"));
-}
-catch (SurlSeedRefusedException refused)
-{
-    Console.WriteLine($"seed refused: {refused.Store} {refused.Refusal}");
-    return 1;
-}
+await dnsServer.Zones.AddZoneAsync("example.test", ZoneText(scenario == "by-name"));
 
 int httpsPort = httpsServer.BoundUrl.Port;
 int dnsPort = dnsServer.BoundUrl.Port;
 
-if (scenario == "record")
+if (scenario is "record" or "by-name")
 {
     // The same question curl asks the resolver, put to it as a dns:// request.
     await using CurlClient dnsClient = CurlClient.Create();

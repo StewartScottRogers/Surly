@@ -97,11 +97,11 @@ cases:
       stdout: "hello from surl\n"
 
   - id: out-of-space
-    claim: An out-of-space rule for /uploads answers an upload there 413 Content Too Large, as a full store would.
+    claim: An out-of-space rule for /uploads answers an upload there 507 Insufficient Storage, as a full store would.
     run: curl -s -o {{null}} -w "%{http_code}" --digest -u alice:s3cret -T notes.txt http://127.0.0.1:{{port3}}/uploads/notes.txt
     expect:
       exit: 0
-      stdout: "413"
+      stdout: "507"
 
   - id: space-elsewhere
     claim: An upload outside /uploads is stored, 201 Created.
@@ -141,8 +141,8 @@ cases:
       stderr-contains: "surl: option --fault: key path cannot be given at stage accept"
 
   - id: keys-and-limit
-    claim: A rule's keys include body, listener, command and after-bytes, and a server takes at most 256 rules.
+    claim: A rule's keys include body, listener, command, after-bytes and after-received-bytes, and a server takes at most 256 rules.
     run: surl --aihelp testing
     expect:
       exit: 0
-      stdout-matches: '`--fault <kind>\[;<key>=<value>\]` \(repeatable, at most 256\).*keys and flags account=<value>, after-bytes=<value>, body=<value>, close=<value>, command=<value>, listener=<value>'
+      stdout-matches: '`--fault <kind>\[;<key>=<value>\]` \(repeatable, at most 256\).*keys and flags account=<value>, after-bytes=<value>, after-received-bytes=<value>, body=<value>, close=<value>, command=<value>, listener=<value>'

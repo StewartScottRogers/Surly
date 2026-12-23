@@ -1,8 +1,8 @@
 {
  "packages": {
-  "Surly.Surl.Api": "0.1.18",
-  "Surly.Curl.Api": "0.4.0-preview.24",
-  "Surly.Libcurl": "0.4.0-preview.24"
+  "Surly.Surl.Api": "0.4.0-preview.29",
+  "Surly.Curl.Api": "0.4.0-preview.30",
+  "Surly.Libcurl": "0.4.0-preview.30"
  },
  "types": [
   {
@@ -7998,7 +7998,7 @@
      "kind": "method",
      "name": "Reset",
      "signature": "void Reset()",
-     "summary": "`curl_easy_reset`: every option back to its default, as a new handle has them. The engine keeps the handle's live connections, DNS cache and session cache, as libcurl does.",
+     "summary": "`curl_easy_reset`: every option back to its default, as a new handle has them. The engine keeps the handle's live connections, DNS cache and session cache, as libcurl does. It does nothing while the handle is added to a multi handle, as curl 8.24.0 denies it.",
      "exceptions": [
       {
        "type": "ObjectDisposedException",
@@ -10307,7 +10307,7 @@
      "kind": "property",
      "name": "LibzVersion",
      "signature": "string? LibzVersion { get; init; }",
-     "summary": "`libz_version`: the zlib version, `null` since the engine reports none."
+     "summary": "`libz_version`: the zlib version, `null` unless the engine reports one."
     },
     {
      "kind": "property",
@@ -10319,7 +10319,7 @@
      "kind": "property",
      "name": "Ares",
      "signature": "string? Ares { get; init; }",
-     "summary": "`ares` (age 2): the c-ares version, `null` since the engine reports none."
+     "summary": "`ares` (age 2): the c-ares version, `null` unless the engine reports one."
     },
     {
      "kind": "property",
@@ -10343,19 +10343,19 @@
      "kind": "property",
      "name": "LibsshVersion",
      "signature": "string? LibsshVersion { get; init; }",
-     "summary": "`libssh_version` (age 4): the SSH library version, `null`."
+     "summary": "`libssh_version` (age 4): the SSH library version, `null` unless the engine reports one."
     },
     {
      "kind": "property",
      "name": "BrotliVersionNumber",
      "signature": "int BrotliVersionNumber { get; init; }",
-     "summary": "`brotli_ver_num` (age 5): the brotli version number, 0."
+     "summary": "`brotli_ver_num` (age 5): the brotli version number, 0 unless the engine reports one."
     },
     {
      "kind": "property",
      "name": "BrotliVersion",
      "signature": "string? BrotliVersion { get; init; }",
-     "summary": "`brotli_version` (age 5): the brotli version, `null`."
+     "summary": "`brotli_version` (age 5): the brotli version, `null` unless the engine reports one."
     },
     {
      "kind": "property",
@@ -10391,13 +10391,13 @@
      "kind": "property",
      "name": "ZstdVersionNumber",
      "signature": "int ZstdVersionNumber { get; init; }",
-     "summary": "`zstd_ver_num` (age 8): the zstd version number, 0."
+     "summary": "`zstd_ver_num` (age 8): the zstd version number, 0 unless the engine reports one."
     },
     {
      "kind": "property",
      "name": "ZstdVersion",
      "signature": "string? ZstdVersion { get; init; }",
-     "summary": "`zstd_version` (age 8): the zstd version, `null`."
+     "summary": "`zstd_version` (age 8): the zstd version, `null` unless the engine reports one."
     },
     {
      "kind": "property",
@@ -10662,6 +10662,39 @@
      "parameters": {
       "socket": "`s`: the socket with the event, or `CurlMultiSockets.Timeout`.",
       "events": "`ev_bitmask`: the events on the socket; `CurlSocketSelect.None` lets the engine work them out.",
+      "cancellationToken": "Stops the call."
+     },
+     "exceptions": [
+      {
+       "type": "ObjectDisposedException",
+       "when": "The multi handle has been cleaned up."
+      }
+     ]
+    },
+    {
+     "kind": "method",
+     "name": "SocketAllAsync",
+     "signature": "ValueTask<ValueTuple<CurlMultiCode, int>> SocketAllAsync(CancellationToken cancellationToken = default)",
+     "summary": "`curl_multi_socket_all` (deprecated since libcurl 7.19.6, still exported by 8.24.0): acts on every socket, which is `CurlMulti.SocketActionAsync` with `CurlMultiSockets.Timeout` and no events, so a timer callback that returns -1 answers `CurlMultiCode.AbortedByCallback` and the later reassessment never overwrites it.",
+     "returns": "The engine's result and `running_handles`, the transfers still running.",
+     "parameters": {
+      "cancellationToken": "Stops the call."
+     },
+     "exceptions": [
+      {
+       "type": "ObjectDisposedException",
+       "when": "The multi handle has been cleaned up."
+      }
+     ]
+    },
+    {
+     "kind": "method",
+     "name": "SocketAsync",
+     "signature": "ValueTask<ValueTuple<CurlMultiCode, int>> SocketAsync(CurlSocket socket, CancellationToken cancellationToken = default)",
+     "summary": "`curl_multi_socket` (deprecated since libcurl 7.19.6, still exported by 8.24.0): acts on one socket without saying which events it has, which is `CurlMulti.SocketActionAsync` with `CurlSocketSelect.None`.",
+     "returns": "The engine's result and `running_handles`, the transfers still running.",
+     "parameters": {
+      "socket": "`s`: the socket with the event, or `CurlMultiSockets.Timeout`.",
       "cancellationToken": "Stops the call."
      },
      "exceptions": [
@@ -13476,6 +13509,59 @@
   {
    "package": "Surly.Surl.Api",
    "namespace": "Surl.Api",
+   "name": "SurlCompressionDictionary",
+   "fullName": "Surl.Api.SurlCompressionDictionary",
+   "declaration": "sealed record SurlCompressionDictionary",
+   "isSupporting": false,
+   "members": [
+    {
+     "kind": "constructor",
+     "name": "SurlCompressionDictionary",
+     "signature": "SurlCompressionDictionary(string Path, string? Match = null, IReadOnlyList<string>? MatchDestinations = null, string? Id = null)",
+     "summary": "One compression dictionary of `SurlServerOptions.CompressionDictionaries` (`--compression-dictionary`): the file at `SurlCompressionDictionary.Path` of the served content is answered with `Use-As-Dictionary`, and a request that fits `SurlCompressionDictionary.Match` and names its SHA-256 in `Available-Dictionary` is answered `dcz` or `dcb` (RFC 9842).",
+     "parameters": {
+      "Path": "The dictionary's absolute path in the served content, such as `/dict.bin`; seed the file through `SurlServerOptions.Files` or a directory.",
+      "Match": "The URL Pattern pathname the dictionary serves, such as `/pages/*`; `null` is `surl`'s default, `/*`.",
+      "MatchDestinations": "The request destinations (`document`, `script` and the like) the dictionary serves; `null` or empty is every destination. May not hold null, an empty text or a comma.",
+      "Id": "The text `Use-As-Dictionary` carries as `id`; `null` carries none."
+     }
+    },
+    {
+     "kind": "property",
+     "name": "Path",
+     "signature": "string Path { get; init; }",
+     "summary": "The dictionary's absolute path in the served content, such as `/dict.bin`; seed the file through `SurlServerOptions.Files` or a directory."
+    },
+    {
+     "kind": "property",
+     "name": "Match",
+     "signature": "string? Match { get; init; }",
+     "summary": "The URL Pattern pathname the dictionary serves, such as `/pages/*`; `null` is `surl`'s default, `/*`."
+    },
+    {
+     "kind": "property",
+     "name": "MatchDestinations",
+     "signature": "IReadOnlyList<string>? MatchDestinations { get; init; }",
+     "summary": "The request destinations (`document`, `script` and the like) the dictionary serves; `null` or empty is every destination. May not hold null, an empty text or a comma."
+    },
+    {
+     "kind": "property",
+     "name": "Id",
+     "signature": "string? Id { get; init; }",
+     "summary": "The text `Use-As-Dictionary` carries as `id`; `null` carries none."
+    }
+   ],
+   "summary": "One compression dictionary of `SurlServerOptions.CompressionDictionaries` (`--compression-dictionary`): the file at `SurlCompressionDictionary.Path` of the served content is answered with `Use-As-Dictionary`, and a request that fits `SurlCompressionDictionary.Match` and names its SHA-256 in `Available-Dictionary` is answered `dcz` or `dcb` (RFC 9842).",
+   "parameters": {
+    "Path": "The dictionary's absolute path in the served content, such as `/dict.bin`; seed the file through `SurlServerOptions.Files` or a directory.",
+    "Match": "The URL Pattern pathname the dictionary serves, such as `/pages/*`; `null` is `surl`'s default, `/*`.",
+    "MatchDestinations": "The request destinations (`document`, `script` and the like) the dictionary serves; `null` or empty is every destination. May not hold null, an empty text or a comma.",
+    "Id": "The text `Use-As-Dictionary` carries as `id`; `null` carries none."
+   }
+  },
+  {
+   "package": "Surly.Surl.Api",
+   "namespace": "Surl.Api",
    "name": "SurlDnsZone",
    "fullName": "Surl.Api.SurlDnsZone",
    "declaration": "sealed record SurlDnsZone",
@@ -13565,6 +13651,72 @@
      "name": "CookieReceived",
      "signature": "CookieReceived = 7",
      "summary": "A `CookieReceivedEvent`: a client sent a cookie in a `Cookie` header."
+    },
+    {
+     "kind": "value",
+     "name": "TunnelSession",
+     "signature": "TunnelSession = 8",
+     "summary": "A `TunnelSessionEvent`: a tunnel session was established, rekeyed or ended."
+    },
+    {
+     "kind": "value",
+     "name": "MasqueTunnel",
+     "signature": "MasqueTunnel = 9",
+     "summary": "A `MasqueTunnelEvent`: a MASQUE tunnel was opened, refused or closed."
+    },
+    {
+     "kind": "value",
+     "name": "ObliviousDns",
+     "signature": "ObliviousDns = 10",
+     "summary": "An `ObliviousDnsEvent`: an Oblivious DNS over HTTPS query was answered or refused."
+    },
+    {
+     "kind": "value",
+     "name": "ObliviousRequest",
+     "signature": "ObliviousRequest = 11",
+     "summary": "An `ObliviousRequestEvent`: an Oblivious HTTP gateway answered the request sealed inside an encapsulated request."
+    },
+    {
+     "kind": "value",
+     "name": "ClientHintRuleApplied",
+     "signature": "ClientHintRuleApplied = 12",
+     "summary": "A `ClientHintRuleAppliedEvent`: a `--vary` rule chose the file a request was answered with, or none did."
+    },
+    {
+     "kind": "value",
+     "name": "PeerRefused",
+     "signature": "PeerRefused = 13",
+     "summary": "A `PeerRefusedEvent`: a listener closed a connection unanswered because its peer is not one it admits."
+    },
+    {
+     "kind": "value",
+     "name": "PrivacyPass",
+     "signature": "PrivacyPass = 14",
+     "summary": "A `PrivacyPassEvent`: a Privacy Pass issuer or origin sent a challenge, issued, accepted or refused a token."
+    },
+    {
+     "kind": "value",
+     "name": "Dpop",
+     "signature": "Dpop = 15",
+     "summary": "A `DpopEvent`: the HTTP server judged a DPoP proof or its token, or issued a nonce."
+    },
+    {
+     "kind": "value",
+     "name": "WebSocketSubprotocol",
+     "signature": "WebSocketSubprotocol = 16",
+     "summary": "A `WebSocketSubprotocolEvent`: a WebSocket upgrade chose a subprotocol, or a subprotocol session received or sent a message."
+    },
+    {
+     "kind": "value",
+     "name": "WebSocketOpened",
+     "signature": "WebSocketOpened = 17",
+     "summary": "A `WebSocketOpenedEvent`: a WebSocket was opened, on HTTP/1.1, HTTP/2 or HTTP/3."
+    },
+    {
+     "kind": "value",
+     "name": "SshForwardedChannel",
+     "signature": "SshForwardedChannel = 18",
+     "summary": "An `SshForwardedChannelEvent`: an SSH `direct-tcpip` channel was opened, closed or refused."
     }
    ],
    "summary": "The kinds of event a `SurlServer` keeps for `SurlServer.FindEvents`, one per `SurlEvent` record it keeps; exchange bytes are kept on `SurlServer.Exchanges` instead, so they have no kind here."
@@ -13619,6 +13771,20 @@
     },
     {
      "kind": "property",
+     "name": "StoreName",
+     "signature": "StoreName? StoreName { get; init; }",
+     "default": "null",
+     "summary": "The store a `StoreChangedEvent` changed, named by any `StoreName`; `SurlEventQuery.Store` is kept for compatibility. Given with `SurlEventQuery.Store`, both must match."
+    },
+    {
+     "kind": "property",
+     "name": "Change",
+     "signature": "StoreChangeName? Change { get; init; }",
+     "default": "null",
+     "summary": "What a `StoreChangedEvent` did to its store, named by any `StoreChangeName` (a well-known `StoreChange` converts implicitly); for an exchange, one of its store changes did this. Given with `SurlEventQuery.Store` or `SurlEventQuery.StoreName`, all must match."
+    },
+    {
+     "kind": "property",
      "name": "Name",
      "signature": "string? Name { get; init; }",
      "default": "null",
@@ -13647,7 +13813,7 @@
     }
    ],
    "summary": "Which exchanges and events `SurlServer.FindExchanges`, `SurlServer.FindEvents`, `SurlServer.WaitForExchangeAsync` and `SurlServer.WaitForEventAsync` ask for. Every property left at its default matches anything; every property given must match.",
-   "example": "// The mail for bob delivered over SMTP within 5 seconds.\nvar delivered = await server.WaitForEventAsync(\n    new SurlEventQuery { Scheme = \"smtp\", Kind = SurlEventKind.StoreChanged, Store = StoreKind.Mail },\n    TimeSpan.FromSeconds(5));"
+   "example": "// The mail for bob delivered over SMTP within 5 seconds.\nvar delivered = await server.WaitForEventAsync(\n    new SurlEventQuery { Scheme = \"smtp\", Kind = SurlEventKind.StoreChanged, Store = StoreKind.Mail },\n    TimeSpan.FromSeconds(5));\n\n// The calendar store, a custom one, seeded.\nvar seeded = server.FindEvents(\n    new SurlEventQuery { StoreName = new StoreName(\"calendar\"), Change = StoreChange.Seeded });"
   },
   {
    "package": "Surly.Surl.Api",
@@ -13930,6 +14096,12 @@
      "name": "AfterBytes",
      "signature": "long? AfterBytes { get; init; }",
      "summary": "How many bytes a `SurlFault.DropConnection` at accept lets the server send before it drops (`after-bytes`)."
+    },
+    {
+     "kind": "property",
+     "name": "AfterReceivedBytes",
+     "signature": "long? AfterReceivedBytes { get; init; }",
+     "summary": "How many bytes of request body a `SurlFault.DropConnection` reads before it cuts the body and aborts the connection (`after-received-bytes`); acts at the command stage, so `drop;after-received-bytes=600;command=PATCH` breaks the first append 600 bytes in. Not given with `SurlFault.AfterBytes` or at the accept stage; a scheme that reads no request body ignores it."
     },
     {
      "kind": "property",
@@ -14642,6 +14814,177 @@
   {
    "package": "Surly.Surl.Api",
    "namespace": "Surl.Api",
+   "name": "SurlOAuth2Client",
+   "fullName": "Surl.Api.SurlOAuth2Client",
+   "declaration": "sealed record SurlOAuth2Client",
+   "isSupporting": false,
+   "members": [
+    {
+     "kind": "constructor",
+     "name": "SurlOAuth2Client",
+     "signature": "SurlOAuth2Client(string Id, string Secret)",
+     "summary": "An OAuth 2.0 client that may ask the token endpoint for a client credentials token (`--oauth2-client id:secret`), held in `SurlServerOptions.OAuth2Clients`.",
+     "parameters": {
+      "Id": "The client id; not null, and without a `:`, since `--oauth2-client` splits at the first one.",
+      "Secret": "The client's secret; not null. The provider keeps only a hash of it."
+     }
+    },
+    {
+     "kind": "property",
+     "name": "Id",
+     "signature": "string Id { get; init; }",
+     "summary": "The client id; not null, and without a `:`, since `--oauth2-client` splits at the first one."
+    },
+    {
+     "kind": "property",
+     "name": "Secret",
+     "signature": "string Secret { get; init; }",
+     "summary": "The client's secret; not null. The provider keeps only a hash of it."
+    }
+   ],
+   "summary": "An OAuth 2.0 client that may ask the token endpoint for a client credentials token (`--oauth2-client id:secret`), held in `SurlServerOptions.OAuth2Clients`.",
+   "parameters": {
+    "Id": "The client id; not null, and without a `:`, since `--oauth2-client` splits at the first one.",
+    "Secret": "The client's secret; not null. The provider keeps only a hash of it."
+   }
+  },
+  {
+   "package": "Surly.Surl.Api",
+   "namespace": "Surl.Api",
+   "name": "SurlOAuth2RedirectUri",
+   "fullName": "Surl.Api.SurlOAuth2RedirectUri",
+   "declaration": "sealed record SurlOAuth2RedirectUri",
+   "isSupporting": false,
+   "members": [
+    {
+     "kind": "constructor",
+     "name": "SurlOAuth2RedirectUri",
+     "signature": "SurlOAuth2RedirectUri(string ClientId, string Uri)",
+     "summary": "One redirect URI a client may use (`--oauth2-redirect-uri id=uri`), held in `SurlServerOptions.OAuth2RedirectUris`.",
+     "parameters": {
+      "ClientId": "The id of a client from `SurlServerOptions.OAuth2Clients` or `SurlServerOptions.OAuth2PublicClients`.",
+      "Uri": "The absolute URI: `https`, or `http` to a loopback address, with no fragment or wildcard."
+     }
+    },
+    {
+     "kind": "property",
+     "name": "ClientId",
+     "signature": "string ClientId { get; init; }",
+     "summary": "The id of a client from `SurlServerOptions.OAuth2Clients` or `SurlServerOptions.OAuth2PublicClients`."
+    },
+    {
+     "kind": "property",
+     "name": "Uri",
+     "signature": "string Uri { get; init; }",
+     "summary": "The absolute URI: `https`, or `http` to a loopback address, with no fragment or wildcard."
+    }
+   ],
+   "summary": "One redirect URI a client may use (`--oauth2-redirect-uri id=uri`), held in `SurlServerOptions.OAuth2RedirectUris`.",
+   "parameters": {
+    "ClientId": "The id of a client from `SurlServerOptions.OAuth2Clients` or `SurlServerOptions.OAuth2PublicClients`.",
+    "Uri": "The absolute URI: `https`, or `http` to a loopback address, with no fragment or wildcard."
+   }
+  },
+  {
+   "package": "Surly.Surl.Api",
+   "namespace": "Surl.Api",
+   "name": "SurlOAuth2TokenFormat",
+   "fullName": "Surl.Api.SurlOAuth2TokenFormat",
+   "declaration": "enum SurlOAuth2TokenFormat",
+   "isSupporting": false,
+   "members": [
+    {
+     "kind": "value",
+     "name": "Opaque",
+     "signature": "Opaque = 0",
+     "summary": "A random string the provider looks up; `opaque`, the default."
+    },
+    {
+     "kind": "value",
+     "name": "Jwt",
+     "signature": "Jwt = 1",
+     "summary": "An RFC 9068 JWT signed with the provider's key; `jwt`."
+    }
+   ],
+   "summary": "What an access token is (`--oauth2-token-format`)."
+  },
+  {
+   "package": "Surly.Surl.Api",
+   "namespace": "Surl.Api",
+   "name": "SurlOAuth2User",
+   "fullName": "Surl.Api.SurlOAuth2User",
+   "declaration": "sealed record SurlOAuth2User",
+   "isSupporting": false,
+   "members": [
+    {
+     "kind": "constructor",
+     "name": "SurlOAuth2User",
+     "signature": "SurlOAuth2User(string Account, IReadOnlyDictionary<string, string>? Claims = null)",
+     "summary": "One user who may sign in at the authorization endpoint (`--oauth2-user account, claim=value...`), held in `SurlServerOptions.OAuth2Users`.",
+     "parameters": {
+      "Account": "The name of an account; its password is the user's, and the ID token's `sub` is the name.",
+      "Claims": "The claims the ID token carries besides `sub`: `name`, `given_name`, `family_name`, `preferred_username`, `email`, `email_verified` (`true` or `false`) or `locale`. Null means none."
+     }
+    },
+    {
+     "kind": "property",
+     "name": "Account",
+     "signature": "string Account { get; init; }",
+     "summary": "The name of an account; its password is the user's, and the ID token's `sub` is the name."
+    },
+    {
+     "kind": "property",
+     "name": "Claims",
+     "signature": "IReadOnlyDictionary<string, string>? Claims { get; init; }",
+     "summary": "The claims the ID token carries besides `sub`: `name`, `given_name`, `family_name`, `preferred_username`, `email`, `email_verified` (`true` or `false`) or `locale`. Null means none."
+    }
+   ],
+   "summary": "One user who may sign in at the authorization endpoint (`--oauth2-user account, claim=value...`), held in `SurlServerOptions.OAuth2Users`.",
+   "parameters": {
+    "Account": "The name of an account; its password is the user's, and the ID token's `sub` is the name.",
+    "Claims": "The claims the ID token carries besides `sub`: `name`, `given_name`, `family_name`, `preferred_username`, `email`, `email_verified` (`true` or `false`) or `locale`. Null means none."
+   }
+  },
+  {
+   "package": "Surly.Surl.Api",
+   "namespace": "Surl.Api",
+   "name": "SurlObliviousRelay",
+   "fullName": "Surl.Api.SurlObliviousRelay",
+   "declaration": "sealed record SurlObliviousRelay",
+   "isSupporting": false,
+   "members": [
+    {
+     "kind": "constructor",
+     "name": "SurlObliviousRelay",
+     "signature": "SurlObliviousRelay(string Path, string GatewayUrl)",
+     "summary": "One Oblivious HTTP relay of `SurlServerOptions.OhttpRelays` (`--ohttp-relay`): a `POST` of `message/ohttp-req` at `SurlObliviousRelay.Path` is forwarded to the gateway at `SurlObliviousRelay.GatewayUrl`.",
+     "parameters": {
+      "Path": "The absolute path the relay answers at, such as `/relay`.",
+      "GatewayUrl": "The gateway's `http` or `https` URL with its host, optional port and path, such as `http://127.0.0.1:8081/gateway`; `surl` refuses a URL it cannot read."
+     }
+    },
+    {
+     "kind": "property",
+     "name": "Path",
+     "signature": "string Path { get; init; }",
+     "summary": "The absolute path the relay answers at, such as `/relay`."
+    },
+    {
+     "kind": "property",
+     "name": "GatewayUrl",
+     "signature": "string GatewayUrl { get; init; }",
+     "summary": "The gateway's `http` or `https` URL with its host, optional port and path, such as `http://127.0.0.1:8081/gateway`; `surl` refuses a URL it cannot read."
+    }
+   ],
+   "summary": "One Oblivious HTTP relay of `SurlServerOptions.OhttpRelays` (`--ohttp-relay`): a `POST` of `message/ohttp-req` at `SurlObliviousRelay.Path` is forwarded to the gateway at `SurlObliviousRelay.GatewayUrl`.",
+   "parameters": {
+    "Path": "The absolute path the relay answers at, such as `/relay`.",
+    "GatewayUrl": "The gateway's `http` or `https` URL with its host, optional port and path, such as `http://127.0.0.1:8081/gateway`; `surl` refuses a URL it cannot read."
+   }
+  },
+  {
+   "package": "Surly.Surl.Api",
+   "namespace": "Surl.Api",
    "name": "SurlProtocolServer",
    "fullName": "Surl.Api.SurlProtocolServer",
    "declaration": "sealed record SurlProtocolServer",
@@ -14674,6 +15017,12 @@
      "name": "FitsErrorReply",
      "signature": "Func<string, bool>? FitsErrorReply { get; init; }",
      "summary": "Says whether a fault rule's `reply` is a chosen error this protocol allows, the part a built-in scheme's reply shape plays for it. Null, the default, means an `error` rule scoped to this scheme or one of its listeners is refused (`ArgumentException`), at start and at `SurlServerFaults.Add`. Called with the rule's `reply`, never null; a predicate that throws is an `ArgumentException` naming the rule. The server receives an accepted rule through `ExchangeContext.Faults` and answers `Reply` in its own wire format."
+    },
+    {
+     "kind": "property",
+     "name": "IsImplicitTls",
+     "signature": "bool IsImplicitTls { get; init; }",
+     "summary": "Whether this server's connections are TLS from the first byte, as `https` or `kafkas` are. False, the default, serves plain text. When true, each listen URL naming `SurlProtocolServer.Scheme` is secured by the instance's certificate before the server sees the connection, so the start is refused like a built-in implicit-TLS one (exit 58) unless `SurlServerOptions.SelfSigned` or a certificate file is given; the server receives the decrypted stream. Upgrade-in-place (STARTTLS) is not declared here: a server doing that handles it itself."
     }
    ],
    "summary": "A test's own protocol server for a scheme Surl does not serve, given in `SurlServerOptions.ProtocolServers`. It is composed beside the built-in servers and served on each listen URL in `SurlServerOptions.ListenUrls` that names `Scheme`, through the same listener seam, limits, event stream and fault plan. Add only: a scheme an original or extended server claims, turned on or not, is refused at start.",
@@ -14691,6 +15040,19 @@
    "isSupporting": false,
    "members": [
     {
+     "kind": "method",
+     "name": "GetStore",
+     "signature": "T GetStore<T>()",
+     "summary": "Finds the one store of the instance that is a `T`: a test's own store, or the domain object of a built-in one.",
+     "returns": "The matching store.",
+     "exceptions": [
+      {
+       "type": "InvalidOperationException",
+       "when": "No store is a `T`, or several are."
+      }
+     ]
+    },
+    {
      "kind": "property",
      "name": "ContentStore",
      "signature": "ContentStore ContentStore { get; }",
@@ -14707,6 +15069,12 @@
      "name": "MessageBus",
      "signature": "MessageBus MessageBus { get; }",
      "summary": "Gets the message bus the messaging servers share."
+    },
+    {
+     "kind": "property",
+     "name": "Events",
+     "signature": "ISurlEventPublisher Events { get; }",
+     "summary": "Gets the instance's event stream: a test's own store publishes its changes here (a `StoreChangedEvent` with its own change name), so they reach the record, the hooks and the control endpoint like any store's."
     },
     {
      "kind": "property",
@@ -14960,6 +15328,12 @@
      "name": "Store",
      "signature": "StoreKind Store { get; }",
      "summary": "The store that refused."
+    },
+    {
+     "kind": "property",
+     "name": "StoreName",
+     "signature": "StoreName StoreName { get; }",
+     "summary": "The store that refused, by name; `SurlSeedRefusedException.Store` is kept for compatibility."
     },
     {
      "kind": "property",
@@ -15274,7 +15648,7 @@
      "name": "StopAsync",
      "signature": "Task<SurlExitCode> StopAsync(CancellationToken cancellationToken = default)",
      "summary": "Stops serving, after the same shutdown grace period as `surl` after Ctrl+C, and releases the data directory's lock. Stopping again returns the same exit code.",
-     "returns": "The exit code `surl` would have exited with: `SurlExitCode.Ok`, or `SurlExitCode.InternalError` when serving failed.",
+     "returns": "The exit code `surl` would have exited with: `SurlExitCode.Ok`; `SurlExitCode.InternalError` when serving failed; or `SurlExitCode.CouldNotWriteFile` when a store could not be saved. `SurlServer.StopFailure` says why.",
      "parameters": {
       "cancellationToken": "Cancels the wait, not the stop."
      }
@@ -15285,6 +15659,143 @@
      "signature": "ValueTask DisposeAsync()",
      "summary": "Stops the server as `SurlServer.StopAsync` does, discarding its exit code; disposing again does nothing more.",
      "returns": "A task that completes once the server has stopped."
+    },
+    {
+     "kind": "method",
+     "name": "ResetAsync",
+     "signature": "Task ResetAsync(IReadOnlyCollection<StoreName> stores, CancellationToken cancellationToken = default)",
+     "summary": "Resets the stores named by `stores`, like `SurlServer.ResetAsync` but naming any store by its `StoreName`, one no `StoreKind` member names included.",
+     "returns": "A task that completes once every named store is reset.",
+     "parameters": {
+      "stores": "The stores, at least one, each held by the server.",
+      "cancellationToken": "Cancels a wait for the content store or for an object server's uploads."
+     },
+     "exceptions": [
+      {
+       "type": "ArgumentNullException",
+       "when": "`stores` is null."
+      },
+      {
+       "type": "ArgumentException",
+       "when": "`stores` is empty."
+      },
+      {
+       "type": "InvalidOperationException",
+       "when": "The server does not hold a named store (`calendar: This instance does not hold this store.`), and nothing is changed; or a store refused."
+      }
+     ]
+    },
+    {
+     "kind": "method",
+     "name": "SnapshotAsync",
+     "signature": "Task<SurlSnapshot> SnapshotAsync(IReadOnlyCollection<StoreName> stores, CancellationToken cancellationToken = default)",
+     "summary": "Takes an in-memory copy of the stores named by `stores`, like `SurlServer.SnapshotAsync` but naming any store by its `StoreName`; `SurlSnapshot.StoreNames` lists them.",
+     "returns": "The snapshot.",
+     "parameters": {
+      "stores": "The stores, at least one, each held by the server.",
+      "cancellationToken": "Cancels the wait for the content store."
+     },
+     "exceptions": [
+      {
+       "type": "ArgumentNullException",
+       "when": "`stores` is null."
+      },
+      {
+       "type": "ArgumentException",
+       "when": "`stores` is empty."
+      },
+      {
+       "type": "InvalidOperationException",
+       "when": "The server does not hold a named store, or a store refused."
+      }
+     ]
+    },
+    {
+     "kind": "method",
+     "name": "RestoreAsync",
+     "signature": "Task RestoreAsync(SurlSnapshot snapshot, IReadOnlyCollection<StoreName> stores, CancellationToken cancellationToken = default)",
+     "summary": "Puts back the stores named by `stores` from `snapshot`, like `SurlServer.RestoreAsync` but naming any store by its `StoreName`.",
+     "returns": "A task that completes once every named store is restored.",
+     "parameters": {
+      "snapshot": "A snapshot this server took.",
+      "stores": "The stores, at least one, each held by the server and the snapshot.",
+      "cancellationToken": "Cancels the wait for the content store."
+     },
+     "exceptions": [
+      {
+       "type": "ArgumentNullException",
+       "when": "`snapshot` or `stores` is null."
+      },
+      {
+       "type": "ArgumentException",
+       "when": "`stores` is empty, or `snapshot` was taken by another server."
+      },
+      {
+       "type": "InvalidOperationException",
+       "when": "The server or the snapshot does not hold a named store, or a store refused."
+      }
+     ]
+    },
+    {
+     "kind": "method",
+     "name": "GetHeldStoreNames",
+     "signature": "IReadOnlyList<StoreName> GetHeldStoreNames()",
+     "summary": "The name of every store this server holds, built-in or a test's own, in registered order, whether or not it has operations; the names a reset, snapshot or event filter may name.",
+     "returns": "One name per held store.",
+     "exceptions": [
+      {
+       "type": "ObjectDisposedException",
+       "when": "The server was stopped."
+      }
+     ]
+    },
+    {
+     "kind": "method",
+     "name": "DescribeStores",
+     "signature": "IReadOnlyList<SurlStoreDescription> DescribeStores()",
+     "summary": "Describes the operations of each store this server holds that has at least one, in registered order, so a test can find what `SurlServer.RunStoreOperationAsync` accepts.",
+     "returns": "One description per store with operations.",
+     "exceptions": [
+      {
+       "type": "ObjectDisposedException",
+       "when": "The server was stopped."
+      }
+     ]
+    },
+    {
+     "kind": "method",
+     "name": "RunStoreOperationAsync",
+     "signature": "Task<SurlStoreResult> RunStoreOperationAsync(StoreName store, string operation, IReadOnlyDictionary<string, StoreArgumentValue>? arguments = null, CancellationToken cancellationToken = default)",
+     "summary": "Runs one seed, read or list operation of one store by name, as `POST /v1/stores/{store}/operations/{operation}` does, and returns what it wrote. The arguments are checked first, so a refusal that names a store, an operation or an argument changes nothing.",
+     "returns": "The operation's result.",
+     "parameters": {
+      "store": "The store's name.",
+      "operation": "The operation's name.",
+      "arguments": "The typed argument values by name; `null` for none.",
+      "cancellationToken": "Cancels the operation."
+     },
+     "exceptions": [
+      {
+       "type": "ArgumentNullException",
+       "when": "`operation` is `null`."
+      },
+      {
+       "type": "SurlNotFoundException",
+       "when": "The server holds no store of that name, or the store has no such operation."
+      },
+      {
+       "type": "ArgumentException",
+       "when": "An argument is missing, unknown or of the wrong type."
+      },
+      {
+       "type": "SurlStoreOperationRefusedException",
+       "when": "The store refused, for example for a quota."
+      },
+      {
+       "type": "ObjectDisposedException",
+       "when": "The server was stopped."
+      }
+     ]
     },
     {
      "kind": "property",
@@ -15402,9 +15913,33 @@
     },
     {
      "kind": "property",
+     "name": "BoundNamedPipe",
+     "signature": "string? BoundNamedPipe { get; }",
+     "summary": "The Windows named pipe the server listens on, `\\\\.\\pipe\\<name>` with a `*` in `SurlServerOptions.NamedPipe` replaced by the name chosen, or `null` when no listener is on a pipe. A test connects a `NamedPipeClientStream` to the part after `\\\\.\\pipe\\`; `SurlServer.BoundUrls` holds the listen URL, as for a Unix socket."
+    },
+    {
+     "kind": "property",
+     "name": "WireGuardPublicKey",
+     "signature": "string? WireGuardPublicKey { get; }",
+     "summary": "The WireGuard peer's public key, base64 of 32 bytes, for the test's initiator: the key of `SurlServerOptions.WireGuardPrivateKey` or the one made at start; `null` without a `wireguard` listen URL."
+    },
+    {
+     "kind": "property",
+     "name": "BoundVmSocket",
+     "signature": "string? BoundVmSocket { get; }",
+     "summary": "The Hyper-V socket or vsock the server listens on, in `SurlServerOptions.VmSocket`'s grammar with a vsock port `*` replaced by the port the system chose and a Hyper-V service in GUID form, or `null` when no listener is on one. A test connects to this endpoint; `SurlServer.BoundUrls` holds the listen URL, as for a Unix socket and a named pipe."
+    },
+    {
+     "kind": "property",
      "name": "BoundUrl",
      "signature": "Uri BoundUrl { get; }",
      "summary": "The first of `SurlServer.BoundUrls`."
+    },
+    {
+     "kind": "property",
+     "name": "StopFailure",
+     "signature": "string? StopFailure { get; }",
+     "summary": "Why the stop was not clean, once `SurlServer.StopAsync` or `SurlServer.DisposeAsync` has completed: the lines `surl` would have written after `surl:`, one per line, such as `(125) Internal error: ...` when serving crashed, or `(23) Could not write <store folder>: <reason>` for each store that could not be saved under `SurlServerOptions.DataDirectory` (the stop then returns `SurlExitCode.CouldNotWriteFile` unless serving had already failed). `null` when the stop was clean, and before any stop."
     }
    ],
    "summary": "A Surl server running in this process: started from `SurlServerOptions` through the same composition as `surl`, so it serves, validates and refuses exactly as `surl` does with the same options, and stopped with `SurlServer.StopAsync` or by disposing it.",
@@ -16215,10 +16750,255 @@
     },
     {
      "kind": "property",
+     "name": "NamedPipe",
+     "signature": "string? NamedPipe { get; set; }",
+     "default": "null",
+     "summary": "The Windows named pipe the one listen URL listens on instead of a TCP port (`--named-pipe`), written as `surl` reads it: a bare name (`surl-test`), a full one (`\\\\.\\pipe\\surl-test`), or `*` to have a name chosen, which a test then reads from `SurlServer.BoundNamedPipe`. `null`, the default, listens on TCP. The same refusals as the option hold (one listen URL, a stream scheme, not with `--unix-socket`), and off Windows the start is refused as `SurlServerStartException` (exit 45)."
+    },
+    {
+     "kind": "property",
+     "name": "VmSocket",
+     "signature": "string? VmSocket { get; set; }",
+     "default": "null",
+     "summary": "The Hyper-V socket or vsock the one listen URL listens on instead of a TCP port (`--vm-socket`), written as `surl` reads it: `hyperv:<vm>:<service>` or `vsock:<cid>:<port>`, with `*` as a vsock port the system chooses, which a test then reads from `SurlServer.BoundVmSocket`. `null`, the default, listens on TCP. The same refusals as the option hold (one listen URL, a stream scheme, not with `--unix-socket` or `SurlServerOptions.NamedPipe`), `hyperv:` off Windows and `vsock:` off Linux are refused as `SurlServerStartException` (exit 45), and the `any` forms, which accept every partition, warn on `SurlServerOptions.Log`. `surl` never reads or writes the registry: a Hyper-V service must be registered by the machine's owner first."
+    },
+    {
+     "kind": "property",
+     "name": "OdohTarget",
+     "signature": "bool OdohTarget { get; set; }",
+     "default": "false",
+     "summary": "Whether the `dns` listener answers Oblivious DNS over HTTPS as a target (`--odoh-target`): it serves the configuration at `/.well-known/odohconfigs` and opens sealed queries at `/dns-query`. `false`, the default, serves neither. It rides the DNS over HTTPS listener, so a test also gives `--dns-transport https` in `SurlServerOptions.AdditionalArguments` and turns `SurlServerOptions.AreExtensionsTurnedOn` on; `surl`'s refusals hold (exit 2 without a `dns` listen URL serving `https`, exit 1 while the extended servers are off)."
+    },
+    {
+     "kind": "property",
+     "name": "OdohProxy",
+     "signature": "bool OdohProxy { get; set; }",
+     "default": "false",
+     "summary": "Whether the `dns` listener relays sealed queries to a target as an Oblivious DoH proxy at `/odoh-proxy` (`--odoh-proxy`). `false`, the default, serves no proxy. The same refusals as `SurlServerOptions.OdohTarget` hold."
+    },
+    {
+     "kind": "property",
+     "name": "OdohKey",
+     "signature": "string? OdohKey { get; set; }",
+     "default": "null",
+     "summary": "The target's X25519 private key as 64 hexadecimal digits, with optional white space around it (`--odoh-key`; the option names a file, which a test needs none of: the text is read in memory, never from the disk). `null`, the default, makes a key from the cryptographic source, or from `SurlServerOptions.OdohSeed` when that is given. It is never written to `SurlServerOptions.Log` or to any exception text. It needs `SurlServerOptions.OdohTarget`; a key `surl` would refuse refuses the start with a text that names the file and holds none of the key. An empty or white-space value is an `ArgumentException`."
+    },
+    {
+     "kind": "property",
+     "name": "OdohSeed",
+     "signature": "long? OdohSeed { get; set; }",
+     "default": "null",
+     "summary": "Makes the target's key (unless `SurlServerOptions.OdohKey` gives it) and every response nonce repeatable (`--odoh-seed`), from 0 to 2^63-1; a value `surl` would refuse refuses the start. `null`, the default, draws both from the cryptographic source. It is a loosening and warns on `SurlServerOptions.Log`, and needs `SurlServerOptions.OdohTarget`."
+    },
+    {
+     "kind": "property",
+     "name": "OdohProxyInsecure",
+     "signature": "bool OdohProxyInsecure { get; set; }",
+     "default": "false",
+     "summary": "Whether the proxy trusts any target certificate (`--odoh-proxy-insecure`), as a proxy whose target is a `surl --self-signed` listener needs. `false`, the default, checks the certificate. It is a loosening and warns on `SurlServerOptions.Log`, and needs `SurlServerOptions.OdohProxy`."
+    },
+    {
+     "kind": "property",
+     "name": "MasqueAddress",
+     "signature": "string? MasqueAddress { get; set; }",
+     "default": "null",
+     "summary": "The MASQUE proxy's own address in a CONNECT-IP tunnel (`--masque-address`), an IPv4 address such as `10.78.0.1`. `null`, the default, is `10.78.0.1`. A value that is no IPv4 address is an `ArgumentException`; a loopback, unspecified, broadcast, multicast or link-local address, one equal to `SurlServerOptions.MasqueClientAddress` (given or default), or no `masque` listen URL refuses the start with `surl`'s text."
+    },
+    {
+     "kind": "property",
+     "name": "MasqueClientAddress",
+     "signature": "string? MasqueClientAddress { get; set; }",
+     "default": "null",
+     "summary": "The address a CONNECT-IP client is assigned (`--masque-client-address`), an IPv4 address. `null`, the default, is `10.78.0.2`. Refused as `SurlServerOptions.MasqueAddress` is."
+    },
+    {
+     "kind": "property",
+     "name": "PrivacyPassIssuer",
+     "signature": "bool PrivacyPassIssuer { get; set; }",
+     "default": "false",
+     "summary": "Whether the HTTP server hosts a Privacy Pass issuer (`--privacy-pass-issuer`): it serves the issuer directory and answers token requests at `SurlServerOptions.PrivacyPassIssuerPath`. `false`, the default, hosts none. A token request is an anonymous POST, so a test also sets `SurlServerOptions.AllowAnonymous` when the instance has accounts."
+    },
+    {
+     "kind": "property",
+     "name": "PrivacyPassIssuerPath",
+     "signature": "string? PrivacyPassIssuerPath { get; set; }",
+     "default": "null",
+     "summary": "The absolute path token requests are posted to (`--privacy-pass-issuer-path`). `null`, the default, is `/privacy-pass/token-request`. Needs `SurlServerOptions.PrivacyPassIssuer`; a path `surl` would refuse refuses the start."
+    },
+    {
+     "kind": "property",
+     "name": "PrivacyPassIssuerName",
+     "signature": "string? PrivacyPassIssuerName { get; set; }",
+     "default": "null",
+     "summary": "The issuer name a challenge names (`--privacy-pass-issuer-name`). `null`, the default, is the request's own host. Needs `SurlServerOptions.PrivacyPassIssuer` or `SurlServerOptions.RequirePrivateTokenPaths`."
+    },
+    {
+     "kind": "property",
+     "name": "PrivacyPassKey",
+     "signature": "string? PrivacyPassKey { get; set; }",
+     "default": "null",
+     "summary": "The issuer's 2048-bit RSA private key as PEM text (`--privacy-pass-key`, a PKCS#8 `PRIVATE KEY` or a PKCS#1 `RSA PRIVATE KEY`), held in memory: Surl.Api writes no file and the key is never written to `SurlServerOptions.Log`, an event or any exception text. `null`, the default, makes a key at start, or from `SurlServerOptions.PrivacyPassSeed` when that is given. Needs `SurlServerOptions.PrivacyPassIssuer`; an empty value is an `ArgumentException`, a key `surl` would refuse refuses the start naming only the in-memory file."
+    },
+    {
+     "kind": "property",
+     "name": "PrivacyPassTokenKey",
+     "signature": "string? PrivacyPassTokenKey { get; set; }",
+     "default": "null",
+     "summary": "The token key an origin without an issuer trusts (`--privacy-pass-token-key`) as PEM or base64url text, held in memory as `SurlServerOptions.PrivacyPassKey` is; it is public. `null`, the default, trusts the issuer's own key. Needs `SurlServerOptions.RequirePrivateTokenPaths`; an empty value is an `ArgumentException`."
+    },
+    {
+     "kind": "property",
+     "name": "PrivacyPassSeed",
+     "signature": "long? PrivacyPassSeed { get; set; }",
+     "default": "null",
+     "summary": "Makes the issuer key (unless `SurlServerOptions.PrivacyPassKey` gives it) and `mint_token`'s nonces repeatable (`--privacy-pass-seed`), from 0 to 2^63-1; a value `surl` would refuse refuses the start. A seeded key is guessable, so this is a security loosening and warns on `SurlServerOptions.Log`. Needs `SurlServerOptions.PrivacyPassIssuer`."
+    },
+    {
+     "kind": "property",
+     "name": "PrivacyPassTypes",
+     "signature": "IList<int> PrivacyPassTypes { get; }",
+     "default": "empty",
+     "summary": "The token types the issuer serves (`--privacy-pass-type`, once each): 2, blind RSA (RFC 9578 section 6), and 1, private verification (section 5, RFC 9497's VOPRF). None, the default, serves type 2 only, as before. Type 1 needs `SurlServerOptions.PrivacyPassIssuer`; a value `surl` would refuse refuses the start."
+    },
+    {
+     "kind": "property",
+     "name": "PrivacyPassVoprfKey",
+     "signature": "string? PrivacyPassVoprfKey { get; set; }",
+     "default": "null",
+     "summary": "The type 1 issuer's secret key (`--privacy-pass-voprf-key`) as 96 hexadecimal digits, held in memory as `SurlServerOptions.PrivacyPassKey` is and never in any exception text. `null`, the default, makes a key at start, or from `SurlServerOptions.PrivacyPassSeed` when that is given. Needs type 1 in `SurlServerOptions.PrivacyPassTypes`; an empty value is an `ArgumentException`, a key `surl` would refuse refuses the start."
+    },
+    {
+     "kind": "property",
+     "name": "RequirePrivateTokenPaths",
+     "signature": "IList<string> RequirePrivateTokenPaths { get; }",
+     "default": "empty",
+     "summary": "The paths whose GET needs a Privacy Pass token (`--require-private-token`, once each; a path ending in `/` covers everything beneath it), at most 64 counting any in `SurlServerOptions.ConfigFiles` and `SurlServerOptions.AdditionalArguments`; a request without a valid token is answered 401 with a `PrivateToken` challenge, and a token spends once. None by default. May not hold null."
+    },
+    {
+     "kind": "property",
+     "name": "OhttpGatewayPath",
+     "signature": "string? OhttpGatewayPath { get; set; }",
+     "default": "null",
+     "summary": "The path the HTTP server hosts an Oblivious HTTP gateway at (`--ohttp-gateway`), such as `/gateway`: it serves its key configuration on `GET` and opens a sealed request on `POST`, answering it from this instance. `null`, the default, hosts none. A path `surl` would refuse refuses the start."
+    },
+    {
+     "kind": "property",
+     "name": "OhttpRelays",
+     "signature": "IList<SurlObliviousRelay> OhttpRelays { get; }",
+     "default": "empty",
+     "summary": "The Oblivious HTTP relays the HTTP server hosts (`--ohttp-relay`), one option each, at most 16: a sealed request posted at a relay's path is forwarded to its gateway and the answer returned. A relay reaches loopback only, as the origin connector's allowed-origin rule allows, unless `--proxy-allow-origin` in `SurlServerOptions.AdditionalArguments` widens it. None by default. May not hold null."
+    },
+    {
+     "kind": "property",
+     "name": "OhttpKey",
+     "signature": "string? OhttpKey { get; set; }",
+     "default": "null",
+     "summary": "The gateway's X25519 private key as 64 hexadecimal digits (`--ohttp-key`), held in memory: Surl.Api writes no file and the key is never written to `SurlServerOptions.Log`, an event or any exception text. `null`, the default, makes a key at start, or from `SurlServerOptions.OhttpSeed` when that is given. Needs `SurlServerOptions.OhttpGatewayPath`; an empty value is an `ArgumentException`, a key `surl` would refuse refuses the start naming only the in-memory file."
+    },
+    {
+     "kind": "property",
+     "name": "OhttpSeed",
+     "signature": "long? OhttpSeed { get; set; }",
+     "default": "null",
+     "summary": "Makes the gateway key (unless `SurlServerOptions.OhttpKey` gives it) and every response nonce repeatable (`--ohttp-seed`), from 0 to 2^63-1; a value `surl` would refuse refuses the start. A seeded key is guessable, so this is a security loosening and warns on `SurlServerOptions.Log`. Needs `SurlServerOptions.OhttpGatewayPath`."
+    },
+    {
+     "kind": "property",
+     "name": "OhttpRelayInsecure",
+     "signature": "bool OhttpRelayInsecure { get; set; }",
+     "default": "false",
+     "summary": "Whether every relay to an `https` gateway trusts any certificate (`--ohttp-relay-insecure`); a security loosening that warns on `SurlServerOptions.Log`. `false`, the default, checks the certificate. Needs an `SurlServerOptions.OhttpRelays` entry with an `https` gateway URL."
+    },
+    {
+     "kind": "property",
+     "name": "WireGuardPrivateKey",
+     "signature": "string? WireGuardPrivateKey { get; set; }",
+     "default": "null",
+     "summary": "The WireGuard peer's private key, base64 of 32 bytes (`--wireguard-private-key`), held in memory: Surl.Api writes no file and the key is never written to `SurlServerOptions.Log`, an event or any exception text. `null`, the default, makes a key at start; `SurlServer.WireGuardPublicKey` and the `wireguard public key:` status line then name its public key. An empty value is an `ArgumentException`; a key `surl` would refuse refuses the start naming only the in-memory file. Needs a `wireguard` listen URL."
+    },
+    {
+     "kind": "property",
+     "name": "WireGuardPeers",
+     "signature": "IList<SurlWireGuardPeer> WireGuardPeers { get; }",
+     "default": "empty",
+     "summary": "The clients the WireGuard peer allows (`--wireguard-peer`, with `--wireguard-preshared-key` for a client that has one), at most 64. None by default; `surl` refuses a peer without one unless `SurlServerOptions.WireGuardAcceptAnyPeer` is on. May not hold null."
+    },
+    {
+     "kind": "property",
+     "name": "WireGuardAddress",
+     "signature": "string? WireGuardAddress { get; set; }",
+     "default": "null",
+     "summary": "The peer's own tunnel address (`--wireguard-address`), where a listen URL of that host binds inside the tunnel; `null`, the default, is `10.77.0.1`. An empty value is an `ArgumentException`; `surl` refuses a loopback or other unusable address."
+    },
+    {
+     "kind": "property",
+     "name": "WireGuardMtu",
+     "signature": "int? WireGuardMtu { get; set; }",
+     "default": "null",
+     "summary": "The tunnel MTU (`--wireguard-mtu`), 576 to 1500; `null`, the default, is 1420. `surl` refuses a value outside the range."
+    },
+    {
+     "kind": "property",
+     "name": "WireGuardAcceptAnyPeer",
+     "signature": "bool WireGuardAcceptAnyPeer { get; set; }",
+     "default": "false",
+     "summary": "Whether any client key opens a tunnel (`--wireguard-accept-any-peer`); a security loosening that warns. An unlisted client has no preshared key and no address limit. `false`, the default, lists each client in `SurlServerOptions.WireGuardPeers`."
+    },
+    {
+     "kind": "property",
+     "name": "WireGuardSeed",
+     "signature": "long? WireGuardSeed { get; set; }",
+     "default": "null",
+     "summary": "Makes the peer's generated key, ephemeral keys, sender indexes and cookie secrets repeatable (`--wireguard-seed`), from 0 to 2^63-1; a security loosening that warns on `SurlServerOptions.Log`, since a seeded key is guessable. `null` is the default."
+    },
+    {
+     "kind": "property",
+     "name": "WebSocketEcho",
+     "signature": "bool WebSocketEcho { get; set; }",
+     "default": "false",
+     "summary": "Whether the WebSocket server echoes every client message back instead of sending the path's content (`--ws-echo`). A subprotocol named in `SurlServerOptions.WebSocketSubprotocols` speaks its own protocol instead. `false` is the default. Needs a `ws` or `wss` listen URL."
+    },
+    {
+     "kind": "property",
+     "name": "WebSocketSubprotocols",
+     "signature": "IList<string> WebSocketSubprotocols { get; }",
+     "default": "empty",
+     "summary": "The WebSocket subprotocols the server speaks (`--ws-subprotocol`, once each): `graphql-transport-ws`, `wamp.2.json` or `v12.stomp`, exactly as written. An upgrade offering one is answered `101` naming it. Empty by default, so the `101` names none. May not hold null; `surl` refuses any other name, or any without a `ws` or `wss` listen URL."
+    },
+    {
+     "kind": "property",
+     "name": "RequireWebSocketSubprotocol",
+     "signature": "bool RequireWebSocketSubprotocol { get; set; }",
+     "default": "false",
+     "summary": "Whether an upgrade whose offer names no served subprotocol is refused `400` (`--ws-subprotocol-required`). `false` is the default, which upgrades without a subprotocol. Needs `SurlServerOptions.WebSocketSubprotocols`; `surl` refuses it otherwise."
+    },
+    {
+     "kind": "property",
+     "name": "WebSocketExtendedConnect",
+     "signature": "IList<string> WebSocketExtendedConnect { get; }",
+     "default": "empty",
+     "summary": "The HTTP versions a WebSocket may also open over by extended CONNECT (`--ws-extended-connect`, once each): `h2` (RFC 8441) or `h3` (RFC 9220), exactly as written. Empty by default, so a WebSocket opens by HTTP/1.1 `Upgrade` only. May not hold null; `surl` refuses any other value, any without a `ws` or `wss` listen URL, and `h3` without an `https` listen URL and `--http3` in the same instance (`--http3` may come in `SurlServerOptions.AdditionalArguments`)."
+    },
+    {
+     "kind": "property",
+     "name": "CompressionDictionaries",
+     "signature": "IList<SurlCompressionDictionary> CompressionDictionaries { get; }",
+     "default": "empty",
+     "summary": "The compression dictionaries the HTTP server serves (`--compression-dictionary`), one option each, at most 16: the file at a dictionary's path is answered with `Use-As-Dictionary`, and a request that fits its match and names its SHA-256 in `Available-Dictionary` is answered `dcz` or `dcb` when `Accept-Encoding` offers it (RFC 9842). The dictionary and the pages are ordinary files: seed them through `SurlServerOptions.Files` or a directory. None by default. May not hold null, an empty path, or a match destination that is empty or holds a comma; every other refusal is `surl`'s."
+    },
+    {
+     "kind": "property",
      "name": "ProtocolServers",
      "signature": "IList<SurlProtocolServer> ProtocolServers { get; }",
      "default": "empty",
      "summary": "The test's own protocol servers, each served on every listen URL in `SurlServerOptions.ListenUrls` that names its scheme, written `scheme://host:port` with the port (0 for an ephemeral one); none by default. Add only: a scheme an original or extended server claims, turned on or not, or one given twice, is an `ArgumentException` at start. A custom scheme may scope a fault rule in `SurlServerOptions.Faults` or `SurlServerFaults.Add`, except an `error` rule, but not one in `SurlServerOptions.AdditionalArguments`. May not hold null."
+    },
+    {
+     "kind": "property",
+     "name": "Stores",
+     "signature": "IList<SurlStoreRegistration> Stores { get; }",
+     "default": "empty",
+     "summary": "The test's own stores, added beside the built-in ones and reset, snapshotted and restored with them by name; none by default. Add only: a built-in store's name, a name given twice, a store that depends on one no store registers or a store made with another name than its registration's is an `ArgumentException` at start, before anything binds. May not hold null."
     },
     {
      "kind": "property",
@@ -16247,6 +17027,41 @@
      "signature": "bool ListDirectories { get; set; }",
      "default": "false",
      "summary": "Answers directory listings (`--list-directories`); off by default."
+    },
+    {
+     "kind": "property",
+     "name": "WebDav",
+     "signature": "bool WebDav { get; set; }",
+     "default": "false",
+     "summary": "Lets the HTTP servers answer the WebDAV methods `OPTIONS` and `PROPFIND` (`--webdav`, off by default). A loosening: a `PROPFIND` of `Depth: 1` lists a folder whatever `SurlServerOptions.ListDirectories` says, so a start without `SurlServerOptions.ListDirectories` warns in `SurlServerOptions.Log`. Writes use `SurlServerOptions.AllowUploads`."
+    },
+    {
+     "kind": "property",
+     "name": "OtlpReceiver",
+     "signature": "bool OtlpReceiver { get; set; }",
+     "default": "false",
+     "summary": "Makes the HTTP servers (HTTP/1.x, HTTP/2 and HTTP/3 share one receiver) answer an OTLP/HTTP export posted to `/v1/traces`, `/v1/metrics` or `/v1/logs` under `SurlServerOptions.OtlpPathPrefix` (`--otlp-receiver`, off by default). What was posted is read back from the `otlp` store with `SurlServer.RunStoreOperationAsync` (`read_spans`, `read_metrics`, `read_logs`, `list_exports`). Needs an `http` or `https` listen URL; the login still applies, so a test sets `SurlServerOptions.AllowAnonymous`."
+    },
+    {
+     "kind": "property",
+     "name": "OtlpPathPrefix",
+     "signature": "string? OtlpPathPrefix { get; set; }",
+     "default": "null",
+     "summary": "The path the three OTLP paths sit under (`--otlp-path-prefix`), for an exporter whose base URL has a path such as `/otel`; `null` is none. It starts with `/`, holds only printable ASCII with no `?`, `#`, `%` or `..` segment, and is at most 128 bytes; a trailing `/` is dropped. Needs `SurlServerOptions.OtlpReceiver`. A prefix refused by those rules, or given without the receiver, is an `ArgumentException` at start."
+    },
+    {
+     "kind": "property",
+     "name": "ResumableUploads",
+     "signature": "bool ResumableUploads { get; set; }",
+     "default": "false",
+     "summary": "Makes the HTTP and HTTP/3 servers accept tus 1.0.0 and IETF draft resumable uploads (`--resumable-uploads`, off by default): a client creates an upload, appends to it in `PATCH`es, reads the offset with `HEAD` and resumes after a break, and the finished file lands in the content store. Needs `SurlServerOptions.AllowUploads`; without it, start throws an `ArgumentException`. Uploads in progress are read, seeded and cancelled through the `uploads` store with `SurlServer.RunStoreOperationAsync`, and a test breaks one on purpose with `SurlFault.AfterReceivedBytes` on a `drop` rule scoped to `command=PATCH`."
+    },
+    {
+     "kind": "property",
+     "name": "ResumableUploadLifetimeSeconds",
+     "signature": "int? ResumableUploadLifetimeSeconds { get; set; }",
+     "default": "null",
+     "summary": "Seconds an upload may lie untouched before it expires (`--resumable-upload-lifetime`), from 1 to 604800; `null` is the default, 3600. Needs `SurlServerOptions.ResumableUploads`; a value outside the range, or one given without it, is an `ArgumentException` at start."
     },
     {
      "kind": "property",
@@ -16394,6 +17209,19 @@
      "signature": "bool ThrowawayHostKey { get; set; }",
      "default": "false",
      "summary": "Makes a throwaway SSH host key at start when no host key file is given (`--throwaway-hostkey`, warns on start); off by default."
+    },
+    {
+     "kind": "property",
+     "name": "AllowTcpForwarding",
+     "signature": "bool AllowTcpForwarding { get; set; }",
+     "default": "false",
+     "summary": "Lets a logged-in SSH client open `direct-tcpip` channels to loopback (`--allow-tcp-forwarding`, warns on start), so an SSH server here is a bastion to a loopback service; off by default."
+    },
+    {
+     "kind": "property",
+     "name": "TcpForwardingDestinations",
+     "signature": "IReadOnlyList<string>? TcpForwardingDestinations { get; set; }",
+     "summary": "The destinations beside loopback a logged-in SSH client may open channels to (`--tcp-forwarding-destination`, once each, in order; `*`, `host`, `host:port`, `10.1.0.0/16:443`, `[::1]:8000-8100`), each warned on start. None by default. Needs `SurlServerOptions.AllowTcpForwarding`: a list without it is refused with `surl`'s exit code and text, as is a text that is not a destination. A null item is an `ArgumentException`; assigning `null` leaves it empty."
     },
     {
      "kind": "property",
@@ -16558,6 +17386,181 @@
     },
     {
      "kind": "property",
+     "name": "ResponseHeaders",
+     "signature": "IList<string> ResponseHeaders { get; }",
+     "default": "empty",
+     "summary": "The fields every matching HTTP answer carries besides its own (`--add-header`, once per item, in order), each item as `surl` reads the option's value: `<path pattern>=<Name>: <value>`, for example `*=Repr-Digest: sha-256=:AAAA:`. None by default. A item `surl` would refuse refuses the start with its text. May not hold null."
+    },
+    {
+     "kind": "property",
+     "name": "AcceptClientHints",
+     "signature": "IList<string> AcceptClientHints { get; }",
+     "default": "empty",
+     "summary": "The client-hint requests the HTTP servers make (`--accept-ch`, once each, in order), each item as `surl` reads the option's value: `<path pattern>=<hint>[,<hint>...]`, for example `/=Sec-CH-UA-Mobile`. A matching response carries `Accept-CH`. None by default. A item `surl` would refuse refuses the start with its text. May not hold null."
+    },
+    {
+     "kind": "property",
+     "name": "CriticalClientHints",
+     "signature": "IList<string> CriticalClientHints { get; }",
+     "default": "empty",
+     "summary": "The critical client hints the HTTP servers name (`--critical-ch`, once each, in order), each item `<path pattern>=<hint>[,<hint>...]` as `surl` reads the option's value. None by default. A item `surl` would refuse refuses the start with its text. May not hold null."
+    },
+    {
+     "kind": "property",
+     "name": "ClientHintVariants",
+     "signature": "IList<string> ClientHintVariants { get; }",
+     "default": "empty",
+     "summary": "The files the HTTP servers choose by a request header (`--vary`, once each, in order), each item `<path pattern>=<Field>:<value>=<file>` as `surl` reads the option's value, for example `/=Sec-CH-UA-Mobile:?1=mobile.html`; the response carries `Vary`. None by default. A item `surl` would refuse refuses the start with its text. May not hold null."
+    },
+    {
+     "kind": "property",
+     "name": "OAuth2Clients",
+     "signature": "IList<SurlOAuth2Client> OAuth2Clients { get; }",
+     "default": "empty",
+     "summary": "The OAuth 2.0 clients that may ask the HTTP server's token endpoint for a client credentials token (`--oauth2-client id:secret`, once each, in order). None by default; giving one turns the provider on. A secret is never written to `SurlServerOptions.Log` or to any exception text, and `SurlOAuth2Client.ToString` omits it. A client `surl` would refuse (an empty or over-long id or secret, a duplicate id, a 65th) refuses the start with its text. A null item, a null id or secret, or an id with `:` is an `ArgumentException`."
+    },
+    {
+     "kind": "property",
+     "name": "OAuth2TokenPath",
+     "signature": "string? OAuth2TokenPath { get; set; }",
+     "default": "null",
+     "summary": "The path of the token endpoint (`--oauth2-token-path`), or `null`, the default, for `/oauth2/token`. A path `surl` would refuse, or any path with no `SurlServerOptions.OAuth2Clients`, refuses the start with its text."
+    },
+    {
+     "kind": "property",
+     "name": "OAuth2TokenLifetime",
+     "signature": "TimeSpan? OAuth2TokenLifetime { get; set; }",
+     "default": "null",
+     "summary": "How long a token lives (`--oauth2-token-lifetime`), counted on `SurlServerOptions.TimeProvider`, or `null`, the default, for one hour. A whole number of seconds is needed (a fraction of a second is an `ArgumentException`); one outside 1 second to 365 days, or any with no `SurlServerOptions.OAuth2Clients`, refuses the start with `surl`'s text."
+    },
+    {
+     "kind": "property",
+     "name": "OAuth2AllowPlainHttp",
+     "signature": "bool OAuth2AllowPlainHttp { get; set; }",
+     "default": "false",
+     "summary": "Lets the provider answer on a plain `http` listen URL (`--oauth2-allow-http`, warns on start): a peer on the network can then read every secret and token. Off by default, so an `SurlServerOptions.OAuth2Clients` entry on a plain `http` listen URL refuses the start. A test on loopback sets it."
+    },
+    {
+     "kind": "property",
+     "name": "DpopRequired",
+     "signature": "bool DpopRequired { get; set; }",
+     "default": "false",
+     "summary": "Whether every token the server takes, a `SurlServerOptions.Accounts` entry with an empty user name or one the OAuth 2.0 provider issued, is taken only as `Authorization: DPoP <token>` with one valid `DPoP` proof, and a replayed proof is refused with `invalid_dpop_proof` (`--dpop-required`, RFC 9449). A Bearer token is refused. It only tightens what a token needs, so it widens nothing and does not warn. `false`, the default, takes Bearer tokens as before. Needs a token to take: `surl` would refuse the start without an account holding a token or an `SurlServerOptions.OAuth2Clients` or `SurlServerOptions.OAuth2PublicClients` entry, and that refusal refuses the start."
+    },
+    {
+     "kind": "property",
+     "name": "DpopBind",
+     "signature": "IList<string> DpopBind { get; }",
+     "default": "empty",
+     "summary": "The key thumbprints a DPoP-bound token may be proven with (`--dpop-bind`, once each, RFC 7638): 43 characters of base64url, at most 16. Empty by default, so any key proves a token. May not hold null; `surl` refuses a malformed thumbprint, or any without `SurlServerOptions.DpopRequired`."
+    },
+    {
+     "kind": "property",
+     "name": "DpopNonce",
+     "signature": "bool DpopNonce { get; set; }",
+     "default": "false",
+     "summary": "Whether the server demands a DPoP server nonce (`--dpop-nonce`): a proof without the current nonce is refused with `use_dpop_nonce` and a fresh one. `false`, the default, asks for none. Needs `SurlServerOptions.DpopRequired`; `surl` refuses the start without it."
+    },
+    {
+     "kind": "property",
+     "name": "DpopNonceLifetimeSeconds",
+     "signature": "int? DpopNonceLifetimeSeconds { get; set; }",
+     "default": "null",
+     "summary": "The seconds a DPoP nonce stays current (`--dpop-nonce-lifetime`), 1 to 86400; `null`, the default, is 300. Needs `SurlServerOptions.DpopNonce`; `surl` refuses any other value."
+    },
+    {
+     "kind": "property",
+     "name": "DpopIatWindowSeconds",
+     "signature": "int? DpopIatWindowSeconds { get; set; }",
+     "default": "null",
+     "summary": "The seconds a proof's `iat` may differ from the server's clock (`--dpop-iat-window`), 1 to 3600; `null` keeps the default. Needs `SurlServerOptions.DpopRequired`; `surl` refuses any other value."
+    },
+    {
+     "kind": "property",
+     "name": "DpopAlgorithms",
+     "signature": "IList<string> DpopAlgorithms { get; }",
+     "default": "empty",
+     "summary": "The signature algorithms a proof may use (`--dpop-alg`, once each): `ES256`, `PS256` or `RS256`, upper case. Empty by default, which allows all three. May not hold null; `surl` refuses any other name, or any without `SurlServerOptions.DpopRequired`."
+    },
+    {
+     "kind": "property",
+     "name": "DpopSeed",
+     "signature": "long? DpopSeed { get; set; }",
+     "default": "null",
+     "summary": "Makes the DPoP nonces repeatable (`--dpop-seed`, warns); `null`, the default, makes them unpredictable. Needs `SurlServerOptions.DpopNonce`; `surl` refuses it otherwise."
+    },
+    {
+     "kind": "property",
+     "name": "OAuth2PublicClients",
+     "signature": "IList<string> OAuth2PublicClients { get; }",
+     "default": "empty",
+     "summary": "The ids of the public OAuth 2.0 clients, which hold no secret and use the authorization code grant with PKCE or the device grant (`--oauth2-public-client`, once each, in order). None by default; giving one turns the OpenID Connect endpoints on. An id `surl` would refuse (empty, over 128 characters, a duplicate) refuses the start with its text. May not hold null or an id with `:` (`ArgumentException`)."
+    },
+    {
+     "kind": "property",
+     "name": "OAuth2RedirectUris",
+     "signature": "IList<SurlOAuth2RedirectUri> OAuth2RedirectUris { get; }",
+     "default": "empty",
+     "summary": "The redirect URIs each client may use (`--oauth2-redirect-uri id=uri`, once each, in order). None by default. A URI `surl` would refuse (not absolute, a fragment, a wildcard, `http` beyond loopback, a seventeenth for one client, a client not given) refuses the start with its text. A null item, a null id or URI, or an id with `=` is an `ArgumentException`."
+    },
+    {
+     "kind": "property",
+     "name": "OAuth2Users",
+     "signature": "IList<SurlOAuth2User> OAuth2Users { get; }",
+     "default": "empty",
+     "summary": "The users who may sign in at the authorization endpoint and whose claims go into ID tokens (`--oauth2-user`, once each, in order). Each names an account in `SurlServerOptions.Accounts` (or one a user file or mailbox gives), whose password is the user's. None by default. A claim or user `surl` would refuse (an unknown claim, a duplicate account, a 65th, an account that does not exist) refuses the start with its text. A null item, a null or empty account, or a claim name or value holding `;` (or a name holding `=`) is an `ArgumentException`."
+    },
+    {
+     "kind": "property",
+     "name": "OAuth2SigningKey",
+     "signature": "string? OAuth2SigningKey { get; set; }",
+     "default": "null",
+     "summary": "The private key that signs ID tokens and JWT access tokens, as PEM text (`--oauth2-signing-key`): PKCS#8, an RSA key of 2048 bits or more, or an EC P-256 key. `null`, the default, makes an EC P-256 key at start, so a test needs none. The text is read in memory, never from a file, and is never written to `SurlServerOptions.Log` or to any exception text. A key `surl` would refuse refuses the start with a text that holds none of it. An empty or white-space value is an `ArgumentException`."
+    },
+    {
+     "kind": "property",
+     "name": "OAuth2Issuer",
+     "signature": "string? OAuth2Issuer { get; set; }",
+     "default": "null",
+     "summary": "The issuer the discovery document and ID tokens name (`--oauth2-issuer`), or `null`, the default, for the origin a request arrived on. An issuer `surl` would refuse (not an absolute https URL, a trailing slash, an `http` one without `SurlServerOptions.OAuth2AllowPlainHttp`) refuses the start with its text."
+    },
+    {
+     "kind": "property",
+     "name": "OAuth2TokenFormat",
+     "signature": "SurlOAuth2TokenFormat? OAuth2TokenFormat { get; set; }",
+     "default": "null",
+     "summary": "What an access token is (`--oauth2-token-format`), or `null`, the default, for opaque strings."
+    },
+    {
+     "kind": "property",
+     "name": "OAuth2RefreshLifetime",
+     "signature": "TimeSpan? OAuth2RefreshLifetime { get; set; }",
+     "default": "null",
+     "summary": "How long a refresh token lives (`--oauth2-refresh-lifetime`), counted on `SurlServerOptions.TimeProvider`, or `null`, the default, for one day. A whole number of seconds is needed (a fraction of a second is an `ArgumentException`); one outside 1 second to 365 days refuses the start with `surl`'s text."
+    },
+    {
+     "kind": "property",
+     "name": "OAuth2AllowPlainPkce",
+     "signature": "bool OAuth2AllowPlainPkce { get; set; }",
+     "default": "false",
+     "summary": "Lets a client use the `plain` PKCE method (`--oauth2-allow-plain-pkce`, warns on start): the challenge is then the verifier, so anyone who sees an authorization request can redeem the code. Off by default, so only `S256` is accepted."
+    },
+    {
+     "kind": "property",
+     "name": "OAuth2Seed",
+     "signature": "long? OAuth2Seed { get; set; }",
+     "default": "null",
+     "summary": "Makes every token, code, device code, user code and the made signing key repeat from this number (`--oauth2-seed`, warns on start), or `null`, the default, for cryptographic randomness. Every secret is then guessable, so only a test sets it; it is not `SurlServerOptions.RandomSeed`."
+    },
+    {
+     "kind": "property",
+     "name": "Seeds",
+     "signature": "IList<string> Seeds { get; }",
+     "default": "empty",
+     "summary": "The store seeds applied when the instance starts (`--seed`, once each, in order), each item as `surl` reads the option's value: `<store>:<operation>;key=value;...`, for example `routes:add_route;method=POST;path=/graphql;status=200;content_type=application/json;body={...}`. None by default. Seeds in `SurlServerOptions.ConfigFiles` and `SurlServerOptions.AdditionalArguments` apply after these. As on `surl`, a seed is gone after a reset unless it says `keep_on_reset`, and a seed `surl` would refuse refuses the start with its text. May not hold null."
+    },
+    {
+     "kind": "property",
      "name": "RedisKeys",
      "signature": "IReadOnlyList<SurlRedisKey>? RedisKeys { get; set; }",
      "summary": "The string keys the Redis keyspace holds before any listener binds, set in order (a later one replaces an earlier one of the same database and key); none by default, and not a `surl` option. A reset returns the keyspace to them; a server with a `SurlServerOptions.DataDirectory` or a share on disk refuses a reset of every store, and resets the keyspace when `StoreKind.Keyspace` is named. Each publishes a `StoreChangedEvent` with `StoreChange.Seeded`; the fault plan is not consulted. A null item, an empty key, a database outside 0 to 15 or an expiry outside 1 millisecond to 365 days is an `ArgumentException`. A key the keyspace refuses, or any key when no `redis` or `rediss` listen URL is served (the extended servers off included), refuses the start with a `SurlSeedRefusedException`. Assigning `null` leaves it empty."
@@ -16574,6 +17577,12 @@
      "name": "DnsZones",
      "signature": "IReadOnlyList<SurlDnsZone>? DnsZones { get; set; }",
      "summary": "The DNS zones held before any listener binds, beside those read from `SurlServerOptions.DataDirectory`; none by default, and not a `surl` option. A reset returns to them; a server with a `SurlServerOptions.DataDirectory` or a share on disk refuses a reset of every store, and resets the zones when `StoreKind.Zones` is named. Each publishes a `StoreChangedEvent` with `StoreChange.Seeded`. A null item, apex or text is an `ArgumentException`. A zone the zones refuse, or any zone when no `dns` listen URL is served (the extended servers off included), refuses the start with a `SurlSeedRefusedException`. Assigning `null` leaves it empty."
+    },
+    {
+     "kind": "property",
+     "name": "EventStreams",
+     "signature": "IReadOnlyList<SurlSseStream>? EventStreams { get; set; }",
+     "summary": "The server-sent events streams the `http` or `https` server holds before any listener binds, each applied as the `sse` store's `add_stream` in process, with no 4,096-character limit on its text, and kept on a reset; none by default and no word on the command line. A test then adds events with `SurlServer.RunStoreOperationAsync` (`add_event`, `end_stream`). A null item, path or text is an `ArgumentException`; a stream the store refuses, or any stream when no `http` or `https` listen URL is served, is a `SurlServerStartException` and starts nothing. Assigning `null` leaves it empty."
     },
     {
      "kind": "property",
@@ -16950,7 +17959,13 @@
      "kind": "property",
      "name": "Stores",
      "signature": "IReadOnlyList<StoreKind> Stores { get; }",
-     "summary": "The stores the snapshot holds, in the order they were taken, that of `SurlServer.ResetAsync`."
+     "summary": "The built-in stores the snapshot holds, in the order they were taken, that of `SurlServer.ResetAsync`."
+    },
+    {
+     "kind": "property",
+     "name": "StoreNames",
+     "signature": "IReadOnlyList<StoreName> StoreNames { get; }",
+     "summary": "Every store the snapshot holds, built-in or not, in the order they were taken. `SurlSnapshot.Stores` lists only the built-in ones among them and is kept for compatibility; a store without a `StoreKind` is reached through the `StoreName` members."
     },
     {
      "kind": "property",
@@ -16959,7 +17974,273 @@
      "summary": "How many bytes of stored contents the snapshot holds."
     }
    ],
-   "summary": "An opaque, in-memory snapshot of stores a `SurlServer` holds, each named by a `StoreKind` and listed in `SurlSnapshot.Stores`: every store the server holds when taken by `SurlServer.SnapshotAsync`, or the named ones alone when taken by `SurlServer.SnapshotAsync`. It is given back, whole by `SurlServer.RestoreAsync` or some of its stores by `SurlServer.RestoreAsync`, on the same server only. Which stores a server holds depends on how it was started.\n\nA restore puts back only what the snapshot copied. No open or staged object upload (S3, Azure Storage, Google Cloud Storage, OCI), OCI registry token, or MCP server OAuth state or HTTP session is copied: a restore of `StoreKind.Uploads` discards each upload there is when it runs, even one that began before the snapshot was taken, with the Azure Storage server's remembered committed block lists, and a restore of `StoreKind.Sessions` likewise revokes each token and ends the MCP state, and discards the MQTT 5 brokers' pending Wills, queued deliveries and unacknowledged publishes. A restore of `StoreKind.Producers` drops every Kafka consumer group. A restore that leaves one of these stores out leaves its state as it was.\n\nAccounts, proxy accounts and TLS-SRP accounts are copied, though they add nothing to `SurlSnapshot.ByteCount`. A TLS-SRP account is held as its user name, salt, group and verifier, never its password. Each account and proxy account is held with the SHA-256 of its password and, when it is named, the credentials the server derived from the password, some of which are the password's bytes (its UTF-8 bytes, and the bytes a base64 password decodes to), so a snapshot holds secrets: treat it as holding every named account's password. The empty-name Bearer-token account is held as the SHA-256 of its token only (amendment 3)."
+   "summary": "An opaque, in-memory snapshot of stores a `SurlServer` holds, each named by a store name, listed in `SurlSnapshot.StoreNames` (the built-in ones also in `SurlSnapshot.Stores`): every store the server holds when taken by `SurlServer.SnapshotAsync`, or the named ones alone when taken by `SurlServer.SnapshotAsync`. It is given back, whole by `SurlServer.RestoreAsync` or some of its stores by `SurlServer.RestoreAsync`, on the same server only. Which stores a server holds depends on how it was started.\n\nA restore puts back only what the snapshot copied. No open or staged object upload (S3, Azure Storage, Google Cloud Storage, OCI), OCI registry token, or MCP server OAuth state or HTTP session is copied: a restore of `StoreKind.Uploads` discards each upload there is when it runs, even one that began before the snapshot was taken, with the Azure Storage server's remembered committed block lists, and a restore of `StoreKind.Sessions` likewise revokes each token and ends the MCP state, and discards the MQTT 5 brokers' pending Wills, queued deliveries and unacknowledged publishes. A restore of `StoreKind.Producers` drops every Kafka consumer group. A restore that leaves one of these stores out leaves its state as it was.\n\nAccounts, proxy accounts and TLS-SRP accounts are copied, though they add nothing to `SurlSnapshot.ByteCount`. A TLS-SRP account is held as its user name, salt, group and verifier, never its password. Each account and proxy account is held with the SHA-256 of its password and, when it is named, the credentials the server derived from the password, some of which are the password's bytes (its UTF-8 bytes, and the bytes a base64 password decodes to), so a snapshot holds secrets: treat it as holding every named account's password. The empty-name Bearer-token account is held as the SHA-256 of its token only (amendment 3)."
+  },
+  {
+   "package": "Surly.Surl.Api",
+   "namespace": "Surl.Api",
+   "name": "SurlSseStream",
+   "fullName": "Surl.Api.SurlSseStream",
+   "declaration": "sealed record SurlSseStream",
+   "isSupporting": false,
+   "members": [
+    {
+     "kind": "constructor",
+     "name": "SurlSseStream",
+     "signature": "SurlSseStream(string Path, string Events = \"\", bool Open = false, int? RetryMilliseconds = null, int? KeepAliveMilliseconds = null, int? PaceMilliseconds = null)",
+     "summary": "A server-sent events stream the `http` or `https` server holds before any listener binds, held in `SurlServerOptions.EventStreams` and applied as the `sse` store's `add_stream` operation. A reset returns the stream to the events it started with, not ended. A start refuses a null path or text with an `ArgumentException`; a path or text the store refuses, or any stream when no `http` or `https` listen URL is served, refuses the start with a `SurlServerStartException` and starts nothing.",
+     "parameters": {
+      "Path": "The request path the stream answers, beginning with a slash.",
+      "Events": "The stream's events as `text/event-stream` text (each event, the last included, ends in a blank line); empty for none. It is not held to the 4,096-character limit of a `--seed` item.",
+      "Open": "Whether a response stays open after the events held and sends each event the store's `add_event` appends, until `end_stream`.",
+      "RetryMilliseconds": "The reconnection time written at the head of each response, 0 to 3,600,000; the text's own `retry:` when `null`.",
+      "KeepAliveMilliseconds": "How long an open stream sits with nothing written before a keep-alive comment: 0 for none or 100 to 3,600,000; the store's default when `null`.",
+      "PaceMilliseconds": "How long a response waits, on the instance's clock, between the events it replays, 0 to 60,000; the store's default when `null`."
+     }
+    },
+    {
+     "kind": "property",
+     "name": "Path",
+     "signature": "string Path { get; init; }",
+     "summary": "The request path the stream answers, beginning with a slash."
+    },
+    {
+     "kind": "property",
+     "name": "Events",
+     "signature": "string Events { get; init; }",
+     "summary": "The stream's events as `text/event-stream` text (each event, the last included, ends in a blank line); empty for none. It is not held to the 4,096-character limit of a `--seed` item."
+    },
+    {
+     "kind": "property",
+     "name": "Open",
+     "signature": "bool Open { get; init; }",
+     "summary": "Whether a response stays open after the events held and sends each event the store's `add_event` appends, until `end_stream`."
+    },
+    {
+     "kind": "property",
+     "name": "RetryMilliseconds",
+     "signature": "int? RetryMilliseconds { get; init; }",
+     "summary": "The reconnection time written at the head of each response, 0 to 3,600,000; the text's own `retry:` when `null`."
+    },
+    {
+     "kind": "property",
+     "name": "KeepAliveMilliseconds",
+     "signature": "int? KeepAliveMilliseconds { get; init; }",
+     "summary": "How long an open stream sits with nothing written before a keep-alive comment: 0 for none or 100 to 3,600,000; the store's default when `null`."
+    },
+    {
+     "kind": "property",
+     "name": "PaceMilliseconds",
+     "signature": "int? PaceMilliseconds { get; init; }",
+     "summary": "How long a response waits, on the instance's clock, between the events it replays, 0 to 60,000; the store's default when `null`."
+    }
+   ],
+   "summary": "A server-sent events stream the `http` or `https` server holds before any listener binds, held in `SurlServerOptions.EventStreams` and applied as the `sse` store's `add_stream` operation. A reset returns the stream to the events it started with, not ended. A start refuses a null path or text with an `ArgumentException`; a path or text the store refuses, or any stream when no `http` or `https` listen URL is served, refuses the start with a `SurlServerStartException` and starts nothing.",
+   "parameters": {
+    "Path": "The request path the stream answers, beginning with a slash.",
+    "Events": "The stream's events as `text/event-stream` text (each event, the last included, ends in a blank line); empty for none. It is not held to the 4,096-character limit of a `--seed` item.",
+    "Open": "Whether a response stays open after the events held and sends each event the store's `add_event` appends, until `end_stream`.",
+    "RetryMilliseconds": "The reconnection time written at the head of each response, 0 to 3,600,000; the text's own `retry:` when `null`.",
+    "KeepAliveMilliseconds": "How long an open stream sits with nothing written before a keep-alive comment: 0 for none or 100 to 3,600,000; the store's default when `null`.",
+    "PaceMilliseconds": "How long a response waits, on the instance's clock, between the events it replays, 0 to 60,000; the store's default when `null`."
+   }
+  },
+  {
+   "package": "Surly.Surl.Api",
+   "namespace": "Surl.Api",
+   "name": "SurlStoreDescription",
+   "fullName": "Surl.Api.SurlStoreDescription",
+   "declaration": "sealed record SurlStoreDescription",
+   "isSupporting": false,
+   "members": [
+    {
+     "kind": "constructor",
+     "name": "SurlStoreDescription",
+     "signature": "SurlStoreDescription(StoreName Store, IReadOnlyList<StoreOperation> Operations)",
+     "summary": "One store a running server holds and the seed, read and list operations it describes, as `SurlServer.DescribeStores` lists them.",
+     "parameters": {
+      "Store": "The store's name.",
+      "Operations": "The store's operations, at least one, in the order the store declares them."
+     }
+    },
+    {
+     "kind": "property",
+     "name": "Store",
+     "signature": "StoreName Store { get; init; }",
+     "summary": "The store's name."
+    },
+    {
+     "kind": "property",
+     "name": "Operations",
+     "signature": "IReadOnlyList<StoreOperation> Operations { get; init; }",
+     "summary": "The store's operations, at least one, in the order the store declares them."
+    }
+   ],
+   "summary": "One store a running server holds and the seed, read and list operations it describes, as `SurlServer.DescribeStores` lists them.",
+   "parameters": {
+    "Store": "The store's name.",
+    "Operations": "The store's operations, at least one, in the order the store declares them."
+   }
+  },
+  {
+   "package": "Surly.Surl.Api",
+   "namespace": "Surl.Api",
+   "name": "SurlStoreOperationRefusedException",
+   "fullName": "Surl.Api.SurlStoreOperationRefusedException",
+   "declaration": "sealed class SurlStoreOperationRefusedException : InvalidOperationException",
+   "isSupporting": false,
+   "members": [
+    {
+     "kind": "property",
+     "name": "Store",
+     "signature": "StoreName Store { get; }",
+     "summary": "The store that refused."
+    },
+    {
+     "kind": "property",
+     "name": "Operation",
+     "signature": "string Operation { get; }",
+     "summary": "The operation that was refused."
+    },
+    {
+     "kind": "property",
+     "name": "Refusal",
+     "signature": "string Refusal { get; }",
+     "summary": "The store's own refusal text."
+    }
+   ],
+   "summary": "A store refused an operation run by name through `SurlServer.RunStoreOperationAsync`, for a reason of its own such as a quota. An `InvalidOperationException`, as a seed's refusal is; the generic member never throws `SurlSeedRefusedException`."
+  },
+  {
+   "package": "Surly.Surl.Api",
+   "namespace": "Surl.Api",
+   "name": "SurlStoreRegistration",
+   "fullName": "Surl.Api.SurlStoreRegistration",
+   "declaration": "sealed record SurlStoreRegistration",
+   "isSupporting": false,
+   "members": [
+    {
+     "kind": "constructor",
+     "name": "SurlStoreRegistration",
+     "signature": "SurlStoreRegistration(StoreName Name, Func<SurlProtocolServices, ISurlStore> Create)",
+     "summary": "A test's own store, given in `SurlServerOptions.Stores`. It joins the built-in stores after they are built, is loaded, reset, snapshotted and restored with them by its name, and a test's own protocol server (`SurlProtocolServer`) reaches it through `SurlProtocolServices.GetStore`. Add only: a built-in store's name, or a name given twice, is refused at start.",
+     "parameters": {
+      "Name": "The store's name, such as `calendar`; the store `Create` makes has this name.",
+      "Create": "Builds the store, once per start, in the order the stores are listed, from the instance's services; it runs after the built-in stores are built and before any test protocol server is created, so it may call `SurlProtocolServices.GetStore` for a built-in store or an earlier one."
+     }
+    },
+    {
+     "kind": "property",
+     "name": "Name",
+     "signature": "StoreName Name { get; init; }",
+     "summary": "The store's name, such as `calendar`; the store `Create` makes has this name."
+    },
+    {
+     "kind": "property",
+     "name": "Create",
+     "signature": "Func<SurlProtocolServices, ISurlStore> Create { get; init; }",
+     "summary": "Builds the store, once per start, in the order the stores are listed, from the instance's services; it runs after the built-in stores are built and before any test protocol server is created, so it may call `SurlProtocolServices.GetStore` for a built-in store or an earlier one."
+    }
+   ],
+   "summary": "A test's own store, given in `SurlServerOptions.Stores`. It joins the built-in stores after they are built, is loaded, reset, snapshotted and restored with them by its name, and a test's own protocol server (`SurlProtocolServer`) reaches it through `SurlProtocolServices.GetStore`. Add only: a built-in store's name, or a name given twice, is refused at start.",
+   "parameters": {
+    "Name": "The store's name, such as `calendar`; the store `Create` makes has this name.",
+    "Create": "Builds the store, once per start, in the order the stores are listed, from the instance's services; it runs after the built-in stores are built and before any test protocol server is created, so it may call `SurlProtocolServices.GetStore` for a built-in store or an earlier one."
+   }
+  },
+  {
+   "package": "Surly.Surl.Api",
+   "namespace": "Surl.Api",
+   "name": "SurlStoreResult",
+   "fullName": "Surl.Api.SurlStoreResult",
+   "declaration": "sealed record SurlStoreResult",
+   "isSupporting": false,
+   "members": [
+    {
+     "kind": "constructor",
+     "name": "SurlStoreResult",
+     "signature": "SurlStoreResult(StoreName Store, string Operation, StoreOperationKind Kind, JsonElement Json)",
+     "summary": "What `SurlServer.RunStoreOperationAsync` gives back: the members the operation wrote, as one JSON object, in order, in snake_case.",
+     "parameters": {
+      "Store": "The store that ran the operation.",
+      "Operation": "The operation's name.",
+      "Kind": "What the operation does to the store.",
+      "Json": "The result object; it stays valid after the call returns."
+     }
+    },
+    {
+     "kind": "property",
+     "name": "Store",
+     "signature": "StoreName Store { get; init; }",
+     "summary": "The store that ran the operation."
+    },
+    {
+     "kind": "property",
+     "name": "Operation",
+     "signature": "string Operation { get; init; }",
+     "summary": "The operation's name."
+    },
+    {
+     "kind": "property",
+     "name": "Kind",
+     "signature": "StoreOperationKind Kind { get; init; }",
+     "summary": "What the operation does to the store."
+    },
+    {
+     "kind": "property",
+     "name": "Json",
+     "signature": "JsonElement Json { get; init; }",
+     "summary": "The result object; it stays valid after the call returns."
+    }
+   ],
+   "summary": "What `SurlServer.RunStoreOperationAsync` gives back: the members the operation wrote, as one JSON object, in order, in snake_case.",
+   "parameters": {
+    "Store": "The store that ran the operation.",
+    "Operation": "The operation's name.",
+    "Kind": "What the operation does to the store.",
+    "Json": "The result object; it stays valid after the call returns."
+   }
+  },
+  {
+   "package": "Surly.Surl.Api",
+   "namespace": "Surl.Api",
+   "name": "SurlWireGuardPeer",
+   "fullName": "Surl.Api.SurlWireGuardPeer",
+   "declaration": "sealed class SurlWireGuardPeer",
+   "isSupporting": false,
+   "members": [
+    {
+     "kind": "constructor",
+     "name": "SurlWireGuardPeer",
+     "signature": "SurlWireGuardPeer(string publicKey)",
+     "summary": "One client the WireGuard peer allows (`--wireguard-peer` and, when it has one, `--wireguard-preshared-key`). A preshared key is a secret, so `SurlWireGuardPeer.ToString` names the public key only and no exception or log line built from this type holds the preshared key.",
+     "parameters": {
+      "publicKey": "The client's public key, base64 of 32 bytes (44 characters) as `wg pubkey` writes it; `surl` refuses any other text."
+     }
+    },
+    {
+     "kind": "property",
+     "name": "PublicKey",
+     "signature": "string PublicKey { get; }",
+     "summary": "The client's public key, base64 of 32 bytes (44 characters)."
+    },
+    {
+     "kind": "property",
+     "name": "ClientAddress",
+     "signature": "string? ClientAddress { get; init; }",
+     "summary": "The inner address the client uses, an IPv4 address (an IPv6 address is accepted once the peer serves IPv6); `null`, the default, allows every address. Not the peer's own `SurlServerOptions.WireGuardAddress`."
+    },
+    {
+     "kind": "property",
+     "name": "PresharedKey",
+     "signature": "string? PresharedKey { get; init; }",
+     "summary": "The client's preshared key, base64 of 32 bytes, held in memory (Surl.Api writes no file); `null`, the default, is 32 zero bytes as the whitepaper says. Never written to `SurlServerOptions.Log`, an event or an exception."
+    }
+   ],
+   "summary": "One client the WireGuard peer allows (`--wireguard-peer` and, when it has one, `--wireguard-preshared-key`). A preshared key is a secret, so `SurlWireGuardPeer.ToString` names the public key only and no exception or log line built from this type holds the preshared key.",
+   "parameters": {
+    "publicKey": "The client's public key, base64 of 32 bytes (44 characters) as `wg pubkey` writes it; `surl` refuses any other text."
+   }
   },
   {
    "package": "Surly.Surl.Api",
@@ -18018,6 +19299,11 @@
      "kind": "property",
      "name": "Command",
      "signature": "string? Command { get; init; }"
+    },
+    {
+     "kind": "property",
+     "name": "ReadsRequestBody",
+     "signature": "bool ReadsRequestBody { get; init; }"
     }
    ]
   },
@@ -18063,6 +19349,306 @@
      "kind": "property",
      "name": "Schemes",
      "signature": "IReadOnlyList<string> Schemes { get; }"
+    }
+   ]
+  },
+  {
+   "package": "Surly.Surl.Api",
+   "namespace": "Surl.Protocol.Abstractions",
+   "name": "ISurlEventPublisher",
+   "fullName": "Surl.Protocol.Abstractions.ISurlEventPublisher",
+   "declaration": "interface ISurlEventPublisher",
+   "isSupporting": true,
+   "members": [
+    {
+     "kind": "method",
+     "name": "Publish",
+     "signature": "void Publish(SurlEvent surlEvent)"
+    },
+    {
+     "kind": "property",
+     "name": "IsPublishingBytes",
+     "signature": "bool IsPublishingBytes { get; }"
+    }
+   ]
+  },
+  {
+   "package": "Surly.Surl.Api",
+   "namespace": "Surl.Protocol.Abstractions",
+   "name": "ISurlStore",
+   "fullName": "Surl.Protocol.Abstractions.ISurlStore",
+   "declaration": "interface ISurlStore",
+   "isSupporting": true,
+   "members": [
+    {
+     "kind": "method",
+     "name": "ResetAsync",
+     "signature": "Task ResetAsync(CancellationToken cancellationToken)"
+    },
+    {
+     "kind": "method",
+     "name": "TakeSnapshotAsync",
+     "signature": "Task<StoreSnapshot> TakeSnapshotAsync(long remainingBytes, CancellationToken cancellationToken)"
+    },
+    {
+     "kind": "method",
+     "name": "LoadAsync",
+     "signature": "Task LoadAsync(StoreLoadContext context, CancellationToken cancellationToken)"
+    },
+    {
+     "kind": "method",
+     "name": "SaveAsync",
+     "signature": "Task SaveAsync(IStoreFolder folder, CancellationToken cancellationToken)"
+    },
+    {
+     "kind": "property",
+     "name": "Name",
+     "signature": "StoreName Name { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "Dependencies",
+     "signature": "IReadOnlyList<StoreName> Dependencies { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "LoadsAfter",
+     "signature": "IReadOnlyList<StoreName> LoadsAfter { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "Agreements",
+     "signature": "IReadOnlyList<StoreAgreement> Agreements { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "FolderName",
+     "signature": "string? FolderName { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "Operations",
+     "signature": "IReadOnlyList<StoreOperation> Operations { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "Instance",
+     "signature": "object Instance { get; }"
+    }
+   ]
+  },
+  {
+   "package": "Surly.Surl.Api",
+   "namespace": "Surl.Protocol.Abstractions",
+   "name": "StoreArgumentValue",
+   "fullName": "Surl.Protocol.Abstractions.StoreArgumentValue",
+   "declaration": "struct StoreArgumentValue",
+   "isSupporting": true,
+   "members": [
+    {
+     "kind": "method",
+     "name": "Text",
+     "signature": "static StoreArgumentValue Text(string value)"
+    },
+    {
+     "kind": "method",
+     "name": "Integer",
+     "signature": "static StoreArgumentValue Integer(long value)"
+    },
+    {
+     "kind": "method",
+     "name": "Flag",
+     "signature": "static StoreArgumentValue Flag(bool value)"
+    },
+    {
+     "kind": "method",
+     "name": "Bytes",
+     "signature": "static StoreArgumentValue Bytes(ReadOnlyMemory<byte> value)"
+    },
+    {
+     "kind": "property",
+     "name": "Type",
+     "signature": "StoreArgumentType Type { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "TextValue",
+     "signature": "string TextValue { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "IntegerValue",
+     "signature": "long IntegerValue { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "FlagValue",
+     "signature": "bool FlagValue { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "BytesValue",
+     "signature": "ReadOnlyMemory<byte> BytesValue { get; }"
+    }
+   ]
+  },
+  {
+   "package": "Surly.Surl.Api",
+   "namespace": "Surl.Protocol.Abstractions",
+   "name": "StoreChangeName",
+   "fullName": "Surl.Protocol.Abstractions.StoreChangeName",
+   "declaration": "struct StoreChangeName",
+   "isSupporting": true,
+   "members": [
+    {
+     "kind": "method",
+     "name": "TryCreate",
+     "signature": "static bool TryCreate(string? text, out StoreChangeName name)"
+    },
+    {
+     "kind": "method",
+     "name": "TryGetStoreChange",
+     "signature": "bool TryGetStoreChange(out StoreChange change)"
+    },
+    {
+     "kind": "method",
+     "name": "op_Implicit",
+     "signature": "static StoreChangeName op_Implicit(StoreChange change)"
+    },
+    {
+     "kind": "method",
+     "name": "op_Equality",
+     "signature": "static bool op_Equality(StoreChangeName left, StoreChangeName right)"
+    },
+    {
+     "kind": "method",
+     "name": "op_Inequality",
+     "signature": "static bool op_Inequality(StoreChangeName left, StoreChangeName right)"
+    },
+    {
+     "kind": "method",
+     "name": "Equals",
+     "signature": "bool Equals(StoreChangeName other)"
+    },
+    {
+     "kind": "method",
+     "name": "CompareTo",
+     "signature": "int CompareTo(StoreChangeName other)"
+    },
+    {
+     "kind": "constructor",
+     "name": "StoreChangeName",
+     "signature": "StoreChangeName(string text)"
+    },
+    {
+     "kind": "property",
+     "name": "WellKnown",
+     "signature": "static IReadOnlyList<StoreChangeName> WellKnown { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "Written",
+     "signature": "static StoreChangeName Written { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "Deleted",
+     "signature": "static StoreChangeName Deleted { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "Delivered",
+     "signature": "static StoreChangeName Delivered { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "Published",
+     "signature": "static StoreChangeName Published { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "Enqueued",
+     "signature": "static StoreChangeName Enqueued { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "Acknowledged",
+     "signature": "static StoreChangeName Acknowledged { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "AccountAdded",
+     "signature": "static StoreChangeName AccountAdded { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "AccountRemoved",
+     "signature": "static StoreChangeName AccountRemoved { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "Seeded",
+     "signature": "static StoreChangeName Seeded { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "Reset",
+     "signature": "static StoreChangeName Reset { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "Restored",
+     "signature": "static StoreChangeName Restored { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "Renamed",
+     "signature": "static StoreChangeName Renamed { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "Created",
+     "signature": "static StoreChangeName Created { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "MetadataStored",
+     "signature": "static StoreChangeName MetadataStored { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "Committed",
+     "signature": "static StoreChangeName Committed { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "Bound",
+     "signature": "static StoreChangeName Bound { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "Unbound",
+     "signature": "static StoreChangeName Unbound { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "MadeReadOnly",
+     "signature": "static StoreChangeName MadeReadOnly { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "MadeWritable",
+     "signature": "static StoreChangeName MadeWritable { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "Text",
+     "signature": "string Text { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "IsWellKnown",
+     "signature": "bool IsWellKnown { get; }"
     }
    ]
   },
@@ -18138,6 +19724,211 @@
      "kind": "value",
      "name": "TlsSrpAccounts",
      "signature": "TlsSrpAccounts = 12"
+    }
+   ]
+  },
+  {
+   "package": "Surly.Surl.Api",
+   "namespace": "Surl.Protocol.Abstractions",
+   "name": "StoreName",
+   "fullName": "Surl.Protocol.Abstractions.StoreName",
+   "declaration": "struct StoreName",
+   "isSupporting": true,
+   "members": [
+    {
+     "kind": "method",
+     "name": "op_Implicit",
+     "signature": "static StoreName op_Implicit(StoreKind kind)"
+    },
+    {
+     "kind": "method",
+     "name": "op_Equality",
+     "signature": "static bool op_Equality(StoreName left, StoreName right)"
+    },
+    {
+     "kind": "method",
+     "name": "op_Inequality",
+     "signature": "static bool op_Inequality(StoreName left, StoreName right)"
+    },
+    {
+     "kind": "method",
+     "name": "TryCreate",
+     "signature": "static bool TryCreate(string? text, out StoreName name)"
+    },
+    {
+     "kind": "method",
+     "name": "TryGetStoreKind",
+     "signature": "bool TryGetStoreKind(out StoreKind kind)"
+    },
+    {
+     "kind": "method",
+     "name": "Equals",
+     "signature": "bool Equals(StoreName other)"
+    },
+    {
+     "kind": "method",
+     "name": "CompareTo",
+     "signature": "int CompareTo(StoreName other)"
+    },
+    {
+     "kind": "constructor",
+     "name": "StoreName",
+     "signature": "StoreName(string text)"
+    },
+    {
+     "kind": "property",
+     "name": "WellKnown",
+     "signature": "static IReadOnlyList<StoreName> WellKnown { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "Content",
+     "signature": "static StoreName Content { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "Mail",
+     "signature": "static StoreName Mail { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "Bus",
+     "signature": "static StoreName Bus { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "Accounts",
+     "signature": "static StoreName Accounts { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "Keyspace",
+     "signature": "static StoreName Keyspace { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "Directory",
+     "signature": "static StoreName Directory { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "Zones",
+     "signature": "static StoreName Zones { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "Exchanges",
+     "signature": "static StoreName Exchanges { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "Sessions",
+     "signature": "static StoreName Sessions { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "Producers",
+     "signature": "static StoreName Producers { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "Uploads",
+     "signature": "static StoreName Uploads { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "ProxyAccounts",
+     "signature": "static StoreName ProxyAccounts { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "TlsSrpAccounts",
+     "signature": "static StoreName TlsSrpAccounts { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "Text",
+     "signature": "string Text { get; }"
+    },
+    {
+     "kind": "property",
+     "name": "IsWellKnown",
+     "signature": "bool IsWellKnown { get; }"
+    },
+    {
+     "kind": "field",
+     "name": "MaximumLength",
+     "signature": "const int MaximumLength = 32"
+    }
+   ]
+  },
+  {
+   "package": "Surly.Surl.Api",
+   "namespace": "Surl.Protocol.Abstractions",
+   "name": "StoreOperation",
+   "fullName": "Surl.Protocol.Abstractions.StoreOperation",
+   "declaration": "sealed record StoreOperation",
+   "isSupporting": true,
+   "members": [
+    {
+     "kind": "constructor",
+     "name": "StoreOperation",
+     "signature": "StoreOperation(string Name, StoreOperationKind Kind, string Description, IReadOnlyList<StoreArgument> Arguments, Func<StoreArgumentValues, IStoreResultWriter, CancellationToken, Task> RunAsync)"
+    },
+    {
+     "kind": "property",
+     "name": "Name",
+     "signature": "string Name { get; init; }"
+    },
+    {
+     "kind": "property",
+     "name": "Kind",
+     "signature": "StoreOperationKind Kind { get; init; }"
+    },
+    {
+     "kind": "property",
+     "name": "Description",
+     "signature": "string Description { get; init; }"
+    },
+    {
+     "kind": "property",
+     "name": "Arguments",
+     "signature": "IReadOnlyList<StoreArgument> Arguments { get; init; }"
+    },
+    {
+     "kind": "property",
+     "name": "RunAsync",
+     "signature": "Func<StoreArgumentValues, IStoreResultWriter, CancellationToken, Task> RunAsync { get; init; }"
+    },
+    {
+     "kind": "property",
+     "name": "CheckArguments",
+     "signature": "Action<StoreArgumentValues>? CheckArguments { get; init; }"
+    }
+   ]
+  },
+  {
+   "package": "Surly.Surl.Api",
+   "namespace": "Surl.Protocol.Abstractions",
+   "name": "StoreOperationKind",
+   "fullName": "Surl.Protocol.Abstractions.StoreOperationKind",
+   "declaration": "enum StoreOperationKind",
+   "isSupporting": true,
+   "members": [
+    {
+     "kind": "value",
+     "name": "Seed",
+     "signature": "Seed = 0"
+    },
+    {
+     "kind": "value",
+     "name": "Read",
+     "signature": "Read = 1"
+    },
+    {
+     "kind": "value",
+     "name": "List",
+     "signature": "List = 2"
     }
    ]
   },

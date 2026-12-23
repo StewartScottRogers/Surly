@@ -12,8 +12,8 @@
 //   react          the callback itself delivers a reply into the sender's mailbox
 //   throws         a callback that throws: the delivery and the other callbacks are not affected
 //   unknown        mail to an address with no mailbox: no delivery, no event
-#:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.24
+#:package Surly.Surl.Api@0.4.0-preview.29
+#:package Surly.Curl.Api@0.4.0-preview.30
 
 using System.Collections.Concurrent;
 using System.Text;
@@ -120,7 +120,7 @@ async ValueTask RecordTheChangeAsync(string label, SurlEvent surlEvent, Cancella
 {
     var change = (StoreChangedEvent)surlEvent;
     string line = $"{label}{change.Change} {change.Name}";
-    if (change.Change == StoreChange.Delivered)
+    if (change.Change == StoreChangeName.Delivered)
     {
         line += await DescribeTheDeliveryAsync(change, cancellationToken);
     }

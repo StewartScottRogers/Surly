@@ -7,8 +7,8 @@
 //   no-t          pacing on, against an API whose RateLimit gives no t, only the policy's w
 //   other-client  pacing on, but the third request goes through a second client
 //   surl          pacing on, against a Surl.Api server that sends no RateLimit field
-#:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.24
+#:package Surly.Surl.Api@0.4.0-preview.29
+#:package Surly.Curl.Api@0.4.0-preview.30
 
 using System.Net;
 using System.Net.Sockets;

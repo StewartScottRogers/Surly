@@ -7,8 +7,8 @@
 //   nested    a Name that is a subfolder
 //   case      a Name in the wrong case
 //   detail    what one upload's event holds
-#:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.24
+#:package Surly.Surl.Api@0.4.0-preview.29
+#:package Surly.Curl.Api@0.4.0-preview.30
 
 using Curl.Api;
 using Curl.Api.Options.Protocols;
@@ -82,7 +82,7 @@ void PrintChangesUnder(string folderName)
         .Cast<StoreChangedEvent>()
         .ToList();
     List<StoreChangedEvent> uploads = changes
-        .Where(change => change.Change == StoreChange.Written)
+        .Where(change => change.Change == StoreChangeName.Written)
         .ToList();
 
     string shownName = hasFolderName ? folderName : "(none)";

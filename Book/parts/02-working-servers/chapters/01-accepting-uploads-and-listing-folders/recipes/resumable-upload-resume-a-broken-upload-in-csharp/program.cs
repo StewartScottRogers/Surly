@@ -4,14 +4,14 @@
 // reads back what the server holds and what it saw.
 // Run: dotnet run program.cs -- <case> <stand-in url>
 //   tus          upload to a server that offers tus (the default)
-//   draft        upload to a server that offers nothing, so the IETF draft is used
+//   draft        upload to a server that offers the IETF draft
 //   plain        the same upload without the extension option
 //   gives-up     a server that breaks every append
 //   no-location  a creation the server answers with no Location
 //   misspelt     an extension option name that does not exist
-//   surl         Surl.Api as the server, which has no resumable upload
-#:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.24
+//   surl         Surl.Api as the server, not told to take resumable uploads
+#:package Surly.Surl.Api@0.4.0-preview.29
+#:package Surly.Curl.Api@0.4.0-preview.30
 
 using System.Text;
 using Curl.Api;

@@ -25,7 +25,9 @@ The program starts `surl-mcp` and `curl-mcp` by name with `StdioClientTransport`
 
 The proxy connects only to loopback origins unless whoever starts it says otherwise. Asked for `+http://192.0.2.1/hello.txt+`, it answers `403` itself: to `transfer` that is an answer, `failure` null and no tool error, and only the proxy has an exchange to show. `transfer` has no field for a `CONNECT` tunnel, so the program uses the `curl` tool with `-p`, as on the console; the proxy refuses the tunnel, and the answer holds `exitCode` 7 and `curl`{apos}s line `CONNECT tunnel failed, response 403` in `standardError`, and is a tool error.
 
-`--proxy-allow-origin 192.0.2.1` in `arguments` lets the proxy try that address. Nothing answers there, so `--head-timeout 2` ends the attempt and the proxy answers `504`, or `502` where the network refuses the connection at once. `--proxy-allow-origin *` admits every origin, and `start_server`{apos}s `log_lines` start with the warning `surl` writes for it, so an agent can see that the proxy it started is open.
+An agent cannot widen that. `start_server` refuses `--proxy-allow-origin 192.0.2.1` in `arguments`, a tool error, because only whoever starts `surl-mcp` can allow it, with `--allow-non-loopback`.
+
+The `allowed` scenario starts `surl-mcp` with that option, and then the proxy tries the address. Nothing answers there, so `--head-timeout 2` ends the attempt and the proxy answers `504`, or `502` where the network refuses the connection at once. `--proxy-allow-origin *`, under the same option, admits every origin, and `start_server`{apos}s `log_lines` start with the warning `surl` writes for it, so an agent can see that the proxy it started is open.
 
 include::.generated/claims.adoc[]
 

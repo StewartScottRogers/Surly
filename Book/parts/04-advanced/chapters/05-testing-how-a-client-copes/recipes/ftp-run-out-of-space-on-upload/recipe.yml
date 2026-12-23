@@ -36,11 +36,11 @@ cases:
       stderr-contains: "curl: (70) Exceeded storage allocation"
 
   - id: reply-is-552
-    claim: surl answers the STOR itself with 552 Upload exceeds the size limit, the reply RFC 959 gives for exceeded storage.
+    claim: surl answers the STOR itself with 552 Exceeded storage allocation, the reply RFC 959 gives for exceeded storage.
     run: curl -sS -v -T db.dump ftp://127.0.0.1:{{port}}/backups/2026-11-20.dump
     expect:
       exit: 70
-      stderr-contains: "< 552 Upload exceeds the size limit"
+      stderr-contains: "< 552 Exceeded storage allocation"
 
   - id: nothing-written
     claim: The listing of /backups still holds only last night's dump; nothing half-written was left.

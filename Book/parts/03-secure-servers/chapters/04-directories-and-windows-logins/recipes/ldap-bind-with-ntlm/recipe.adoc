@@ -11,25 +11,27 @@ A Windows client logs in to a directory over the Lightweight Directory Access Pr
 
 ==== Solution
 
-Start `surl` with the account and NTLM accepted, then search with `curl --ntlm`:
+Start `surl` with the account and Negotiate accepted, then search with `curl --negotiate`, which on Windows sends NTLM inside it:
 
 include::.generated/solution.adoc[]
 
-Stop `surl` with `kill %1`. The checked claims below also run two more `surl` on ports `8081` and `8082`, one with nothing loosened and one with `--auth negotiate`, to show what each refuses.
+Stop `surl` with `kill %1`. The checked claims below also run two more `surl` on ports `8081` and `8082`, one with nothing loosened and one with `--auth ntlm`, to show what each refuses.
 
 ==== Discussion
 
 `--directory site` serves the entries in `site/.surl/ldap/directory.ldif`, and `-u alice:s3cret` adds the account on the server and gives `curl` the name and password to log in with. The URL is the search (<<rfc4516>>): base `dc=example,dc=com`, attribute `mail`, scope `sub`, filter `(cn=alice)`.
 
-`--ntlm` makes `curl` bind with NTLM instead of a simple bind. NTLM is a challenge and response (<<ms-nlmp>>): the server sends a random challenge, the client answers with a value computed from it and the password, and the password itself is never sent. `curl` on Windows hands LDAP to the system's own LDAP library, `WinLDAP`, which sends the NTLM messages in the bind and, once it succeeds, seals every later message on the connection with keys both sides derive from the login (<<surl-readme>>). The search answers, so `surl` sealed its side too. A wrong password is refused `invalidCredentials`, and `curl` exits `38`, the code for a bind that failed.
+`--negotiate` makes `curl` bind with Negotiate instead of a simple bind. `curl` on Windows hands LDAP to the system's own LDAP library, `WinLDAP`, which sends the Simple Authentication and Security Layer (SASL) mechanism `GSS-SPNEGO` (Simple and Protected Generic Security Service Negotiation). It carries NTLM, since there is no Kerberos server here to give it anything else.
 
-`--auth ntlm` is the loosening option, and it is what makes the bind possible. By default `surl` accepts none of NTLM: the bind is refused `authMethodNotSupported`, and `curl` exits `38`. An NTLM response is built from a hash of the password, so anyone who captures one can try passwords against it offline, or relay it to another server while it is fresh; that is why it is not the default (<<surl-readme>>). `surl` writes a `surl: warning:` line naming the methods it accepts whenever `--auth` is given. Under `--auth ntlm` the root DSE (the Directory System Agent-specific entry, which a URL with no base reads) lists `NTLM` as the one Simple Authentication and Security Layer (SASL) mechanism on offer, in `supportedSASLMechanisms`.
+NTLM is a challenge and response (<<ms-nlmp>>): the server sends a random challenge, the client answers with a value computed from it and the password, and the password itself is never sent. Once the bind succeeds, `WinLDAP` seals every later message on the connection with keys both sides derive from the login (<<surl-readme>>). The search answers, so `surl` sealed its side too. With a wrong password the bind is refused, and `curl` exits `38`, the code for a bind that failed.
 
-`--auth ntlm` loosens nothing else. A simple bind, `-u` without `--ntlm`, still sends the password in clear, and over `ldap://` it is still refused without being checked, as by default (`confidentialityRequired`, <<ldap-search-a-directory>>); `curl` exits `38`. Accepting that takes `--allow-plaintext-auth` (<<ldap-search-a-directory>>).
+`--auth negotiate` is the loosening option, and it is what makes the bind possible. By default `surl` refuses the bind, and `curl` exits `38`. An NTLM response is built from a hash of the password, so anyone who captures one can try passwords against it offline, or relay it to another server while it is fresh; that is why it is not the default (<<surl-readme>>). `surl` writes a `surl: warning:` line naming the methods it accepts whenever `--auth` is given. Under `--auth negotiate` the root DSE (the Directory System Agent-specific entry, which a URL with no base reads) lists `GSS-SPNEGO` as the one SASL mechanism on offer, in `supportedSASLMechanisms`.
 
-`--negotiate` binds with Negotiate instead, which `WinLDAP` sends as the SASL mechanism `GSS-SPNEGO` (Simple and Protected Generic Security Service Negotiation) carrying NTLM, since there is no Kerberos server here to give it anything else. `surl` accepts that under `--auth negotiate`, and its root DSE then lists `GSS-SPNEGO`. The two words are not interchangeable: under `--auth negotiate`, `curl --ntlm` is refused `authMethodNotSupported` and exits `38`. `-s` hides `curl`{apos}s progress meter and `-S` still shows the error, which is where the checked claims read the server's answer.
+`--auth negotiate` loosens nothing else. A simple bind, `-u` without `--negotiate`, still sends the password in clear, and over `ldap://` it is still refused without being checked, as by default (`confidentialityRequired`, <<ldap-search-a-directory>>); `curl` exits `38`. Accepting that takes `--allow-plaintext-auth` (<<ldap-search-a-directory>>).
 
-The NTLM and Negotiate binds here are `WinLDAP`{apos}s, so the claims that rest on them are marked Windows only. `curl` on Linux and macOS uses the OpenLDAP library instead, and there `--ntlm` is a SASL bind: `curl` reads the mechanisms the server offers and runs NTLM through its own SASL code, so against the `surl` that accepts NTLM the bind succeeds and the search runs. The simple-bind refusal holds everywhere.
+`--ntlm` is not the option for this. `curl` no longer offers NTLM by itself over LDAP (<<curl-adr-1643>>), so even against a `surl` started with `--auth ntlm`, which accepts it, the login fails: exit `38` on Windows, `67` on Linux and macOS. `--ntlm` still logs in over Hypertext Transfer Protocol (<<http-log-in-with-ntlm>>). `-s` hides `curl`{apos}s progress meter and `-S` still shows the error.
+
+The Negotiate binds here are `WinLDAP`{apos}s, so the claims that rest on them are marked Windows only. The simple-bind refusal holds everywhere.
 
 include::.generated/claims.adoc[]
 

@@ -6,8 +6,8 @@
 //   sync          a first run that downloads the file and a second that finds the copy current
 //   missing       ask about a file that is not there
 //   refused       ask a server that accepts no anonymous login
-#:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.24
+#:package Surly.Surl.Api@0.4.0-preview.29
+#:package Surly.Curl.Api@0.4.0-preview.30
 
 using System.Diagnostics;
 using System.Globalization;

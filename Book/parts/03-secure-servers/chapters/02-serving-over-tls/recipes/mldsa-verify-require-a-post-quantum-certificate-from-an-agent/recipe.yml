@@ -61,7 +61,7 @@ cases:
     args: [mldsa]
     expect:
       exit: 1
-      stdout-matches: "\\Acurl refused: tool error, exitCode 60\ncurl: \\(60\\) SSL certificate OpenSSL verify result: unable to get local issuer certificate \\(20\\)\n"
+      stdout-matches: "\\Acurl refused: tool error, exitCode 60\ncurl: \\(60\\) SSL certificate problem: unable to get local issuer certificate\n"
 
   - id: classic-chain-refused
     claim: The same call against a server whose chain is signed with RSA is a tool error with exitCode 60, and curl's message says the server's certificate is not signed with ML-DSA.
@@ -121,9 +121,18 @@ cases:
       exit: 0
       stdout: "hello from surl\n"
 
+  - id: check-uses-curls-own-tls-on-windows
+    platforms: [windows]
+    claim: On Windows, --mldsa-verify without --no-sessionid fetches the file, because the check sends the connection through curl's own TLS client.
+    program: program.cs
+    args: [check-only]
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+
   - id: system-tls-on-windows
     platforms: [windows]
-    claim: On Windows, without --no-sessionid, curl uses the system's TLS library, which cannot read the ML-DSA signature and fails the handshake with exitCode 35, before --mldsa-verify runs.
+    claim: On Windows, without --mldsa-verify and without --no-sessionid, curl uses the system's TLS library, which cannot read the ML-DSA signature and fails the handshake with exitCode 35.
     program: program.cs
     args: [system-tls]
     expect:

@@ -61,7 +61,7 @@ cases:
     args: ["pq", "verify"]
     expect:
       exit: 1
-      stdout: "refused: PeerFailedVerification\nSSL certificate OpenSSL verify result: unable to get local issuer certificate (20)\n"
+      stdout: "refused: PeerFailedVerification\nSSL certificate problem: unable to get local issuer certificate\n"
 
   - id: leaf-is-signed-with-mldsa
     claim: The served certificate's own key is RSA; only the signature its issuer put on it is ML-DSA-65.
@@ -130,9 +130,18 @@ cases:
 
   - id: system-tls-on-windows
     platforms: [windows]
-    claim: On Windows, with session ids left on, curl uses the system's TLS library, which cannot read the ML-DSA signature and fails the handshake before mldsa-verify runs.
+    claim: On Windows, with session ids left on and no mldsa-verify, curl uses the system's TLS library, which cannot read the ML-DSA signature and fails the handshake.
     program: program.cs
-    args: ["pq", "verify", "system-tls"]
+    args: ["pq", "plain", "system-tls"]
     expect:
       exit: 1
       stdout-matches: "SEC_E_INVALID_TOKEN"
+
+  - id: check-uses-curls-own-tls-on-windows
+    platforms: [windows]
+    claim: On Windows, mldsa-verify with session ids left on fetches the file, 200, because the check sends the connection through Curl's own TLS client.
+    program: program.cs
+    args: ["pq", "verify", "system-tls"]
+    expect:
+      exit: 0
+      stdout: "200\nhello from surl\n"

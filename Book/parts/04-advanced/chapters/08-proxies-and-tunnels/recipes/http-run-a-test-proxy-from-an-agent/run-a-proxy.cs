@@ -5,8 +5,9 @@
 //   fetch           fetch hello.txt from the origin through the proxy (the default)
 //   outside         ask the proxy for an origin outside loopback, 192.0.2.1
 //   tunnel-outside  the same through a CONNECT tunnel, with the curl tool and -p
-//   allowed         the same from a proxy started with --proxy-allow-origin 192.0.2.1
-//   every-origin    start a proxy with --proxy-allow-origin * and show its log lines
+//   refused         ask start_server for a proxy with --proxy-allow-origin 192.0.2.1
+//   allowed         the same, from a surl-mcp started with --allow-non-loopback
+//   every-origin    as allowed, with --proxy-allow-origin *, and show the server's log lines
 #:package ModelContextProtocol.Core@2.4.0
 
 using System.Text.Json;
@@ -17,12 +18,15 @@ string scenario = args.Length > 0 ? args[0] : "fetch";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
-await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT");
-await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT");
+// Only whoever starts surl-mcp can let its proxies reach past loopback, with --allow-non-loopback.
+bool canReachPastLoopback = scenario is "allowed" or "every-origin";
+string[] surlHostArguments = canReachPastLoopback ? ["--allow-non-loopback"] : [];
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", surlHostArguments);
+await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", []);
 
 // One server: the origin on the listen URL, and a proxy from --proxy in arguments.
 List<string> surlArguments = ["--proxy", "http://127.0.0.1:0"];
-if (scenario == "allowed")
+if (scenario is "refused" or "allowed")
 {
     surlArguments.AddRange(["--proxy-allow-origin", "192.0.2.1", "--head-timeout", "2"]);
 }
@@ -38,6 +42,12 @@ CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary
     ["arguments"] = surlArguments,
     ["files"] = new Dictionary<string, string> { ["hello.txt"] = "hello from surl\n" },
 });
+if (started.IsError == true)
+{
+    Console.WriteLine($"start_server refused: {started.Content.OfType<TextContentBlock>().Single().Text}");
+    return 1;
+}
+
 JsonElement startedServer = started.StructuredContent!.Value;
 string serverId = startedServer.GetProperty("server_id").GetString()!;
 string originUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
@@ -85,12 +95,13 @@ bool isToolError = fetched.IsError == true;
 Console.WriteLine($"tool error: {(isToolError ? "yes" : "no")}");
 return isToolError ? 1 : 0;
 
-async Task<McpClient> StartHostAsync(string command, string rootVariable)
+async Task<McpClient> StartHostAsync(string command, string rootVariable, string[] hostArguments)
 {
     var transport = new StdioClientTransport(new StdioClientTransportOptions
     {
         Name = command,
         Command = command,
+        Arguments = hostArguments,
         EnvironmentVariables = new Dictionary<string, string?> { [rootVariable] = workingFolder },
     });
     return await McpClient.CreateAsync(transport);

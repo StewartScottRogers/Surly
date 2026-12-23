@@ -9,8 +9,8 @@
 //   answer         the headers of the override's 401, and what the server judged of the token
 //   no-override    no override: 6 calls on one token
 //   locked         the token file asked for with no login
-#:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.24
+#:package Surly.Surl.Api@0.4.0-preview.29
+#:package Surly.Curl.Api@0.4.0-preview.30
 
 using System.Text;
 using Curl.Api;

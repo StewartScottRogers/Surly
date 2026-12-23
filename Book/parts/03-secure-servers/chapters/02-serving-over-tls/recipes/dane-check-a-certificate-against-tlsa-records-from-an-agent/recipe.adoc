@@ -27,7 +27,7 @@ The record counts only when the Domain Name System Security Extensions (DNSSEC) 
 
 The second listens on `dns://127.0.0.1:0`, which serves the User Datagram Protocol (UDP) and the Transmission Control Protocol (TCP) on one port. Each answer's `bound_urls` holds the port it was given (<<surl-readme>>).
 
-`add_dns_zone` gives the DNS server the zone `example.test` as zone-file text. Its TLSA record is written in the generic form for a record type, `TYPE52` followed by its length and bytes in hexadecimal (<<rfc3597>>). `add_dns_zone` does not know TLSA by name: a zone that writes `TLSA` is a tool error naming the line, and the program reports it.
+`add_dns_zone` gives the DNS server the zone `example.test` as zone-file text. Its TLSA record is written in the generic form for a record type, `TYPE52` followed by its length and bytes in hexadecimal (<<rfc3597>>). `add_dns_zone` takes `TLSA` by name too, and the server gives the same record.
 
 The bytes are usage `3` (the server's own certificate), selector `1` (its public key), matching type `1` (a Secure Hash Algorithm 256, SHA-256, digest) and a digest of zeros as a placeholder (<<rfc6698>>, <<rfc7671>>).
 

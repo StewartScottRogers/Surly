@@ -97,8 +97,8 @@ cases:
       stdout: "1\n1\n"
 
   - id: http-put-refused-too
-    claim: The rule covers the path on every listener; an HTTP PUT into /archive is refused, 413, exit 22 with -f.
+    claim: The rule covers the path on every listener; an HTTP PUT into /archive is refused, 507, exit 22 with -f.
     run: curl -sS -f -T export.csv -w "%{http_code}\n" http://127.0.0.1:{{port2}}/archive/2026-11-20.csv
     expect:
       exit: 22
-      stdout: "413\n"
+      stdout: "507\n"

@@ -1,10 +1,9 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # Executable specification. key MUST equal the folder name and never changes once published.
-# surl 0.1.18 has no resumable upload server (no tus, no draft-ietf-httpbis-resumable-upload:
-# its OPTIONS answers 405 and a creation PUT is stored as an empty file with no Location). So the
-# server that takes the upload is upload-server.py, a stand-in written with Python's standard
+# surl takes resumable uploads only with --resumable-uploads, and it does not break them on purpose. So
+# the server that takes the upload is upload-server.py, a stand-in written with Python's standard
 # library alone; the recipe claims nothing about upload servers, only what curl sends and how it
-# resumes. surl appears in one case, which shows what --resumable-upload does against it. The
+# resumes. surl appears in one case, without that option, which shows the plain upload curl falls back to. The
 # stand-in closes the connection after every answer: on a kept-alive connection curl's own
 # retry resends a broken PATCH with its old offset (see the task Log). The operating system words the reset
 # differently, so the tus request case is written twice, once for Linux and macOS and once for Windows.
@@ -16,7 +15,7 @@ tier: working-servers
 surl-options: [--directory, --allow-uploads, --allow-anonymous]
 curl-options: [--resumable-upload, --no-resumable-upload, -T, -s, -S, -v, -w, --extended-help]
 exit-codes: [0, 22, 56]
-references: [tus-protocol, resumable-upload-draft, curl-adr-1103, curl-adr-1151, curl-adr-1398, surl-readme, curl-manual]
+references: [tus-protocol, resumable-upload-draft, curl-adr-1103, curl-adr-1151, curl-adr-1658, curl-adr-1398, surl-readme, curl-manual]
 
 fixtures:
   report.txt: |
@@ -28,7 +27,7 @@ fixtures:
     # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
     # A stand-in resumable upload server in Python's standard library alone.
     # /tus/<name>: OPTIONS offers tus 1.0.0 with the creation extension; POST creates /uploads/<name>.
-    # /draft/<name>: OPTIONS offers nothing, so a client uses the IETF draft; a PUT with
+    # /draft/<name>: OPTIONS states an Upload-Limit, which offers the IETF draft; a PUT with
     #   Upload-Complete ?0 creates /uploads/<name>.
     # /no-location/<name>: as /draft/, but the creation is answered 201 with no Location.
     # /uploads/<name>: HEAD gives the offset; the first PATCH keeps 40 bytes and drops the
@@ -85,6 +84,8 @@ fixtures:
         def do_OPTIONS(self):
             if self.path.startswith("/tus/"):
                 self.answer(204, [("Tus-Resumable", "1.0.0"), ("Tus-Version", "1.0.0"), ("Tus-Extension", "creation")])
+            elif self.path.startswith(("/draft/", "/no-location/")):
+                self.answer(204, [("Upload-Limit", "max-size=1000000")])
             else:
                 self.answer(204, [("Allow", "OPTIONS, GET, HEAD, PUT, POST, PATCH")])
 
@@ -142,7 +143,7 @@ fixtures:
 
     ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
 
-# main is the stand-in upload server; surl, which has no resumable upload server, takes plain uploads on the second port.
+# main is the stand-in upload server; surl, started without --resumable-uploads, takes plain uploads on the second port.
 servers:
   main:
     command: python3 upload-server.py {{port}}
@@ -177,7 +178,7 @@ cases:
       stdout: "> OPTIONS /tus/second.txt HTTP/1.1\n< Tus-Version: 1.0.0\n> POST /tus/second.txt HTTP/1.1\n> Upload-Length: 110\n> PATCH /uploads/second.txt HTTP/1.1\n> Upload-Offset: 0\n* Recv failure: Connection was reset\n> HEAD /uploads/second.txt HTTP/1.1\n< Upload-Offset: 40\n> PATCH /uploads/second.txt HTTP/1.1\n> Upload-Offset: 40\n< Upload-Offset: 110\n"
 
   - id: draft-when-tus-not-offered
-    claim: When the OPTIONS answer offers no tus, curl uses the IETF draft instead and the file still arrives whole after the same break.
+    claim: When the OPTIONS answer offers no tus but states an Upload-Limit, curl uses the IETF draft and the file still arrives whole after the same break.
     run: curl -sS --resumable-upload -T report.txt -w "%{http_code}\n" http://127.0.0.1:{{port}}/draft/report.txt && curl -s http://127.0.0.1:{{port}}/files/report.txt
     expect:
       exit: 0
@@ -225,25 +226,24 @@ cases:
       exit: 22
       stderr-contains: "curl: (22) The server did not create an upload resource"
 
-  - id: surl-speaks-neither
-    claim: surl answers the OPTIONS request 405 and the draft's creation PUT 201 with no Location.
-    run: curl -sS -v --resumable-upload -T report.txt http://127.0.0.1:{{port2}}/probe.txt 2>&1 | grep -E "^(> (OPTIONS|PUT) |< HTTP/)"
+  - id: surl-gets-a-plain-upload
+    claim: surl without --resumable-uploads answers the OPTIONS request 405, so curl sends one plain PUT, which surl answers 201.
+    run: curl -sS -v --resumable-upload -T report.txt http://127.0.0.1:{{port2}}/probe.txt 2>&1 | grep -E "^(> (OPTIONS|PUT|POST|PATCH) |> Upload-|< HTTP/)"
     expect:
       exit: 0
       stdout: "> OPTIONS /probe.txt HTTP/1.1\n< HTTP/1.1 405 Method Not Allowed\n> PUT /probe.txt HTTP/1.1\n< HTTP/1.1 201 Created\n"
 
-  - id: surl-keeps-an-empty-file
-    claim: Against surl, --resumable-upload therefore ends with exit 22, and surl has stored the empty creation request as an empty report.txt.
+  - id: surl-keeps-the-whole-file
+    claim: Against surl, --resumable-upload therefore ends with exit 0, and surl has stored the whole of report.txt.
     run: curl -sS --resumable-upload -T report.txt http://127.0.0.1:{{port2}}/report.txt
     expect:
-      exit: 22
-      stderr-contains: "no upload bytes were sent"
+      exit: 0
       files:
-        store/report.txt: ""
+        store/report.txt: "Quarterly report, part one: sales rose in the north.\nPart two: the south held steady.\nPart three: costs fell.\n"
 
   - id: curl-describes-the-feature
     claim: curl --extended-help lists resumable-upload as a feature with no URL scheme and its two options.
     run: curl --extended-help
     expect:
       exit: 0
-      stdout-matches: '(?m)^resumable-upload: Uploads an HTTP -T body resumably, by tus 1\.0 when the server.s OPTIONS offers it and otherwise by draft-ietf-httpbis-resumable-upload, resuming from the server.s offset after a broken connection\. Schemes: none\. Options: --resumable-upload, --no-resumable-upload\.$'
+      stdout-matches: '(?m)^resumable-upload: Uploads an HTTP -T body resumably, by tus 1\.0 when the server.s OPTIONS offers it and by draft-ietf-httpbis-resumable-upload when it states an Upload-Limit, resuming from the server.s offset after a broken connection; a server offering neither gets the plain -T upload\. Schemes: none\. Options: --resumable-upload, --no-resumable-upload\.$'

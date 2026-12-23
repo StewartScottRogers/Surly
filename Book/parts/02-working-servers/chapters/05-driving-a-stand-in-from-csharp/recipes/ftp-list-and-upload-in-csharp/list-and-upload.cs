@@ -9,8 +9,8 @@
 //   uploads-off   a server that accepts no uploads
 //   no-login      a server that accepts no anonymous login
 //   login         list the root and print the login the server received
-#:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.24
+#:package Surly.Surl.Api@0.4.0-preview.29
+#:package Surly.Curl.Api@0.4.0-preview.30
 
 using System.Text;
 using Curl.Api;

@@ -47,7 +47,7 @@ A server reached by its address, not a name, has no name to look up, so `--dane`
 
 In the zone, `*._tcp.www` is a wildcard, so the record answers for whatever port the server listens on.
 
-The record itself is written in the generic form for a record type, `TYPE52` followed by its length and bytes in hexadecimal (<<rfc3597>>). `surl` 0.1.18 does not know TLSA by name and refuses to start on such a zone with exit `37`.
+The record itself is written in the generic form for a record type, `TYPE52` followed by its length and bytes in hexadecimal (<<rfc3597>>). `surl` takes it as `TLSA 3 1 1` and the digest too, and serves the same record.
 
 The bytes are usage `3` (the server's own certificate), selector `1` (its public key), matching type `1` (a Secure Hash Algorithm 256, SHA-256, digest), and a digest of zeros as a placeholder, since the record cannot be validated anyway (<<rfc6698>>, <<rfc7671>>). `curl dns://127.0.0.1:8081/_8080._tcp.www.example.test?type=TYPE52` shows it.
 

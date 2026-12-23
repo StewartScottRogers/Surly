@@ -7,8 +7,8 @@
 //   passing   how many sessions sent STOR nightly.csv
 //   real      a server with no fault rule and no AllowUploads: one run, then the failed sessions
 //   locked    a server with no anonymous login: one run
-#:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.24
+#:package Surly.Surl.Api@0.4.0-preview.29
+#:package Surly.Curl.Api@0.4.0-preview.30
 
 using System.Text;
 using System.Text.RegularExpressions;

@@ -7,8 +7,8 @@
 //   events    the fault events the server recorded
 //   404       the same override answering 404 for a file that is there
 //   unread    an answer surl cannot read: the request is served, and the server says why
-#:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.24
+#:package Surly.Surl.Api@0.4.0-preview.29
+#:package Surly.Curl.Api@0.4.0-preview.30
 
 using System.Collections.Concurrent;
 using Curl.Api;

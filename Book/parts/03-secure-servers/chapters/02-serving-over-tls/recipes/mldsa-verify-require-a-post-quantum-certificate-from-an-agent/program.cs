@@ -10,7 +10,8 @@
 //   classic-insecure    the RSA chain, -k and --mldsa-verify
 //   forged              the forged leaf, -k and --mldsa-verify
 //   forged-insecure     the forged leaf, -k only
-//   system-tls          the ML-DSA chain, --mldsa-verify, without --no-sessionid
+//   system-tls          the ML-DSA chain, neither --mldsa-verify nor --no-sessionid
+//   check-only          the ML-DSA chain, --mldsa-verify, without --no-sessionid
 #:package ModelContextProtocol.Core@2.4.0
 
 using System.Text.Json;
@@ -93,7 +94,8 @@ static List<string> CurlArgumentsFor(string scenario, string url)
         "classic-insecure" => [.. trustNothing, "--mldsa-verify"],
         "forged" => [.. trustNothing, "--mldsa-verify"],
         "forged-insecure" => trustNothing,
-        "system-tls" => ["--ssl-no-revoke", "--cacert", "root.pem", "--mldsa-verify"],
+        "system-tls" => ["--ssl-no-revoke", "--cacert", "root.pem"],
+        "check-only" => ["--ssl-no-revoke", "--cacert", "root.pem", "--mldsa-verify"],
         _ => [.. trustTheRoot, "--mldsa-verify"],
     };
     return ["-sS", .. chosen, url];

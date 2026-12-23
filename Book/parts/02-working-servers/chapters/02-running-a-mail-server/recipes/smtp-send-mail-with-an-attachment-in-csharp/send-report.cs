@@ -12,8 +12,8 @@
 //   as-is-body     as as-is, then whether part 2's body is the report unchanged
 //   header-names   the same send, then the names of every field in the message's header, in order
 //   no-login       the send with no login, then what the server answered
-#:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.24
+#:package Surly.Surl.Api@0.4.0-preview.29
+#:package Surly.Curl.Api@0.4.0-preview.30
 
 using System.Text;
 using System.Text.RegularExpressions;

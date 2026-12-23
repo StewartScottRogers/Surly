@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 // An agent calls a gRPC-Web service through curl-mcp's curl tool with --grpc-web, reads the reply
 // message, and reports the grpc-status and message when a call fails. The service is
-// grpc-web-server.py on the port given; surl-mcp's start_server shows that surl has no gRPC-Web service.
+// grpc-web-server.py on the port given; surl-mcp's start_server shows surl's gRPC server asking for a login.
 // Run: dotnet run call-the-service.cs -- <case> <port of grpc-web-server.py>
 //   call-the-service  call SayHello for Ada, then with no name, which the service refuses (the solution)
 //   unknown-method    call Wave, which the service answers trailers-only with grpc-status 12

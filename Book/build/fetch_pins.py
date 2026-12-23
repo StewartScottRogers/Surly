@@ -156,10 +156,17 @@ def main():
     pin = {"surl": a.surl_commit or pin["surl"], "curl": a.curl_commit or pin["curl"]}
     src = {"surl": source("Surl", a.surl_src, pin["surl"], out), "curl": source("Curl", a.curl_src, pin["curl"], out)}
     how, packed = {}, set()
+    # A program whose command and MCP host both come from nuget.org (below) needs neither its release's
+    # binaries nor a build. Surl v0.4.0-preview.29 has no macOS binaries, but its tool packages run there.
+    published = nuget_pins()
+    from_nuget = {"surl": all(published.get(p) for p in ("Surly.Surl.Console", "Surly.Surl.Mcp")),
+                  "curl": all(published.get(p) for p in ("Surly.Curl", "Surly.Curl.Mcp"))}
 
     # Surl: surl and surl-mcp, and Surl.Api when the release carries it (from v0.1.10, BL-1789)
     tag = None if a.source_only else release_at(REPOS["surl"], pin["surl"])
-    if tag:
+    if from_nuget["surl"] and published.get("Surly.Surl.Api"):
+        how["surl"] = "tagged " + tag if tag else "no release"
+    elif tag:
         ext = "zip" if r.startswith("win") else "tar.gz"
         dl = out / "download" / "surl"
         # Surl.Api from the release only while nuget.org does not carry it (ADR-0010).
@@ -179,7 +186,9 @@ def main():
 
     # Curl: curl, and curl-mcp from its tool package
     tag = None if a.source_only else release_at(REPOS["curl"], pin["curl"])
-    if tag:
+    if from_nuget["curl"]:
+        how["curl"] = "tagged " + tag if tag else "no release"
+    elif tag:
         ext = "zip" if r.startswith("win") else "tar.gz"
         dl = out / "download" / "curl"
         got = download(REPOS["curl"], tag, [f"curl-{r}.{ext}", f"Surly.Curl.Mcp.{r}.*.nupkg"], dl)
@@ -195,7 +204,6 @@ def main():
     # The book follows the nuget.org packages (ADR-0010): a package build/packages.yml pins at a
     # version is restored from nuget.org, as a reader's is, and never packed here. A host package
     # pinned there is installed from nuget.org as the .NET tool a reader runs with dnx.
-    published = nuget_pins()
     for package, folder, program in (("Surly.Surl.Mcp", "surl-mcp", "surl"), ("Surly.Curl.Mcp", "curl-mcp", "curl"),
                                      ("Surly.Curl", "curl", "curl"), ("Surly.Surl.Console", "surl", "surl")):
         if published.get(package):

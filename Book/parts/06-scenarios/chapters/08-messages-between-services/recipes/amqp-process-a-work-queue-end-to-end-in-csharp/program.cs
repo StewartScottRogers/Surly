@@ -7,8 +7,8 @@
 //   restart    two jobs queued, the server restarted on the same folder, a worker takes them
 //   fails      three jobs, a worker that acknowledges two of them
 //   refused    a server with no AllowAnonymous
-#:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.24
+#:package Surly.Surl.Api@0.4.0-preview.29
+#:package Surly.Curl.Api@0.4.0-preview.30
 
 using System.Diagnostics;
 using System.Text;
@@ -193,9 +193,9 @@ static async Task CheckQueueAndRecordAsync(SurlServer server)
         .FindEvents(new SurlEventQuery { Store = StoreKind.Bus })
         .OfType<StoreChangedEvent>()
         .ToList();
-    int CountChanges(string change) => changes.Count(storeChange => storeChange.Change.ToString() == change);
-    int enqueued = CountChanges("Enqueued");
-    int delivered = CountChanges("Delivered");
-    int acknowledged = CountChanges("Acknowledged");
+    int CountChanges(StoreChangeName change) => changes.Count(storeChange => storeChange.Change == change);
+    int enqueued = CountChanges(StoreChangeName.Enqueued);
+    int delivered = CountChanges(StoreChangeName.Delivered);
+    int acknowledged = CountChanges(StoreChangeName.Acknowledged);
     Console.WriteLine($"events: enqueued {enqueued}, delivered {delivered}, acknowledged {acknowledged}");
 }

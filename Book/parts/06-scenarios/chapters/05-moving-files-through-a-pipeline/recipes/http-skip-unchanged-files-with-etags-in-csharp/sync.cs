@@ -8,8 +8,8 @@
 //   older        run, run again, rewrite a.txt with the clock moved five seconds back, run again
 //   same-stamp   a.txt is rewritten with the same length and the clock not moved
 //   tags         the changed case, printing each reply's status, ETag and Last-Modified beside the saved tag
-#:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.24
+#:package Surly.Surl.Api@0.4.0-preview.29
+#:package Surly.Curl.Api@0.4.0-preview.30
 
 using System.Diagnostics;
 using System.Text;

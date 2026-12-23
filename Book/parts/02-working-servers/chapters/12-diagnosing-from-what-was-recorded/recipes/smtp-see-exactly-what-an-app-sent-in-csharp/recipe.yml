@@ -31,7 +31,7 @@ cases:
     args: []
     expect:
       exit: 1
-      stdout: "SMTP 250\nFAIL: no mail for ann@example.com within 2 s\nthe dialogue from MAIL FROM:\nC: MAIL FROM:<app@example.com>\nS: 250 2.1.0 Sender OK\nC: RCPT TO:<test@example.com>\nS: 250 2.1.5 Recipient OK\nC: DATA\nS: 354 End data with <CR><LF>.<CR><LF>\nC: From: app@example.com\nC: To: ann@example.com\nC: Subject: Your order has shipped\nC: \nC: Order 1042 left the warehouse today.\nC: .\nS: 250 2.0.0 Message accepted\nC: QUIT\nS: 221 2.0.0 Bye\n"
+      stdout: "SMTP 250\nFAIL: no mail for ann@example.com within 2 s\nthe dialogue from MAIL FROM:\nC: MAIL FROM:<app@example.com> SIZE=117\nS: 250 2.1.0 Sender OK\nC: RCPT TO:<test@example.com>\nS: 250 2.1.5 Recipient OK\nC: DATA\nS: 354 End data with <CR><LF>.<CR><LF>\nC: From: app@example.com\nC: To: ann@example.com\nC: Subject: Your order has shipped\nC: \nC: Order 1042 left the warehouse today.\nC: .\nS: 250 2.0.0 Message accepted\nC: QUIT\nS: 221 2.0.0 Bye\n"
 
   - id: landed-in-test
     claim: The notice went where the envelope said; ListMessagesAsync finds one message in the test mailbox and none in Ann's.

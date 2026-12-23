@@ -5,8 +5,8 @@
 //   (no argument)  the app sends three order confirmations, to ann, bob and ann
 //   alias          the app sends one mail to team@example.com, an alias for ann and bob
 //   unknown        the app sends one mail to nobody@example.com, an address with no mailbox
-#:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.24
+#:package Surly.Surl.Api@0.4.0-preview.29
+#:package Surly.Curl.Api@0.4.0-preview.30
 
 using System.Text;
 using Curl.Api;
@@ -70,7 +70,7 @@ return isComplete ? 0 : 1;
 async ValueTask CollectDeliveryAsync(SurlEvent surlEvent, CancellationToken cancellationToken)
 {
     var change = (StoreChangedEvent)surlEvent;
-    if (change.Change is not StoreChange.Delivered)
+    if (change.Change != StoreChangeName.Delivered)
     {
         return;
     }

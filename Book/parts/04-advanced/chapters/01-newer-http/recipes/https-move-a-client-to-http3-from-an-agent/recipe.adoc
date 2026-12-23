@@ -29,7 +29,7 @@ That second call races. An entry naming the origin's own host and port makes `cu
 
 `get_exchanges` is the server's word. It answers the server's exchanges, one per connection, each with its `chunks`, the bytes that crossed it. A QUIC exchange records each stream's bytes with a `stream_id`; a TCP exchange has none. After each call the program looks at the newest exchange and prints `QUIC` when one of its chunks has a stream ID.
 
-`--http3` is there because of Windows, where this `curl` behaves as `curl`{apos}s own Windows build does. That build has no HTTP/3, and this one, like it, ignores a saved `h3` entry for a call with no version option; given `--http3`, it uses the entry on Windows as everywhere. On Linux and macOS the second call needs no `--http3`: with `none` it goes over HTTP/3 and QUIC by itself. On Windows, with `none`, the entry is saved but the second call stays on HTTP/2 over TCP. `--http1.1` is the other way round: `curl` looks only for entries learned over HTTP/1.1, finds none, and stays on HTTP/1.1.
+The second call does not need its `--http3`: with `none` it goes over HTTP/3 and QUIC by itself, because it reads the entry. With `--http3` the call says what it expects. `--http1.1` is the other way round: `curl` looks only for entries learned over HTTP/1.1, finds none, and stays on HTTP/1.1.
 
 include::.generated/claims.adoc[]
 

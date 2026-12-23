@@ -7,7 +7,7 @@ title: Finding Uploads Under a Folder
 protocols: [ftp]
 tier: working-servers
 surface: csharp
-api-types: [SurlServer, SurlServerOptions, SurlEventQuery, SurlEventKind, StoreKind, StoreChange, StoreChangedEvent, CurlClient, CurlRequest, CurlResponse, CurlFtpOptions]
+api-types: [SurlServer, SurlServerOptions, SurlEventQuery, SurlEventKind, StoreKind, StoreChangeName, StoreChangedEvent, CurlClient, CurlRequest, CurlResponse, CurlFtpOptions]
 exit-codes: [0]
 references: [surl-readme, rfc959]
 
@@ -60,4 +60,4 @@ cases:
     timeout: 120
     expect:
       exit: 0
-      stdout: "Written /uploads/a.txt, 6 bytes, exchange recorded: True\n"
+      stdout: "written /uploads/a.txt, 6 bytes, exchange recorded: True\n"

@@ -23,7 +23,7 @@ cases:
     args: []
     expect:
       exit: 0
-      stdout: "event store_changed: Written /report.csv, 22 bytes, exchange 1\nPUT answered 201\ntext/csv, 22 bytes:\nregion,total\nnorth,42\n"
+      stdout: "event store_changed: written /report.csv, 22 bytes, exchange 1\nPUT answered 201\ntext/csv, 22 bytes:\nregion,total\nnorth,42\n"
 
   - id: event-names-the-exchange
     claim: The StoreChangedEvent says what changed (Written), the path, the byte count and the id of the exchange that made the change.
@@ -31,7 +31,7 @@ cases:
     args: []
     expect:
       exit: 0
-      stdout-matches: '^event store_changed: Written /report\.csv, 22 bytes, exchange 1\n'
+      stdout-matches: '^event store_changed: written /report\.csv, 22 bytes, exchange 1\n'
 
   - id: read-back
     claim: Files.ReadAsync returns the uploaded file without a client, with its content type text/csv, its byte count and its bytes.
@@ -47,7 +47,7 @@ cases:
     args: [late]
     expect:
       exit: 0
-      stdout-matches: '^PUT finished before the wait: 201\nevent store_changed: Written /report\.csv, 22 bytes, exchange 1\n'
+      stdout-matches: '^PUT finished before the wait: 201\nevent store_changed: written /report\.csv, 22 bytes, exchange 1\n'
 
   - id: anonymous-refused
     claim: A PUT with no login is answered 401 Unauthorized, no store change follows, and the wait throws TimeoutException naming the query and its timeout.
@@ -55,7 +55,7 @@ cases:
     args: [anonymous]
     expect:
       exit: 1
-      stdout-matches: '^PUT answered 401\nNo event matching SurlEventQuery \{.*Store = Content, Name = /report\.csv.*\} within 00:00:01; '
+      stdout-matches: '^PUT answered 401\nNo event matching SurlEventQuery \{.*Store = Content, [^\n]*Name = /report\.csv.*\} within 00:00:01; '
 
   - id: basic-refused
     claim: A PUT with a Basic login over plain http:// is answered 403 Forbidden, no store change follows, and the wait times out.

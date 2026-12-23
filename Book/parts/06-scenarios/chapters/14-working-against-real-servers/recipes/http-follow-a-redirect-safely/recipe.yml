@@ -241,7 +241,7 @@ cases:
       stdout: "POST body: none\n"
 
   - id: surl-sends-no-redirect
-    claim: surl 0.1.18 refuses to be told to answer with a redirect, and exits 2 at start.
+    claim: surl refuses a --fault rule whose reply is a redirect, and exits 2 at start.
     run: surl --fault "error;scheme=http;reply=302 Found" http://127.0.0.1:{{port5}}/
     expect:
       exit: 2

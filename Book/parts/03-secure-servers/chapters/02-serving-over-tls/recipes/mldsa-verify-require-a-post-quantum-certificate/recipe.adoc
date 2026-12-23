@@ -47,9 +47,11 @@ On macOS the first command does not get as far as `--mldsa-verify`: the OpenSSL 
 
 So the fetch in the Solution is shown for Windows and Linux, and the refusal is a case of its own for macOS.
 
-`--no-sessionid` is on every `curl` here for Windows. There `curl` uses the system's TLS library by default, which cannot read an ML-DSA signature: the handshake fails with exit `35` before `--mldsa-verify` ever runs.
+`--no-sessionid` is on every `curl` here for Windows. There `curl` uses the system's TLS library by default, which cannot read an ML-DSA signature: the handshake fails with exit `35`.
 
 `--no-sessionid` is one of the options that send a connection through `curl`{apos}s own TLS client instead, which can (<<curl-adr-0140>>). Its other effect is that `curl` does not reuse a TLS session.
+
+`--mldsa-verify` now sends the connection through that client by itself, so only the commands without it need `--no-sessionid` to read an ML-DSA chain.
 
 `--ssl-no-revoke` is there for Windows too, whose TLS library wants a revocation check once there is a chain, and test certificates carry no revocation address. `-s` hides the progress meter and `-S` still shows the error, so the `curl: (60)` line comes first in the output (<<curl-readme>>).
 

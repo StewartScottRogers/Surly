@@ -1,9 +1,10 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # Executable specification for a recipe whose subject is a .NET library (ADR-0008).
-# surl 0.1.18 has no resumable upload server, so the server that takes the upload is
-# upload-server.py, the console twin's stand-in plus one address, /log/<name>, which tells a test
+# surl takes resumable uploads only with --resumable-uploads, and does not break them on purpose, so
+# the server that takes the upload is upload-server.py, the console twin's stand-in plus one address,
+# /log/<name>, which tells a test
 # what the server saw. The recipe claims what Curl.Api sends and how it resumes, not how a real
-# upload server behaves. The surl case uses Surl.Api in process, which has none.
+# upload server behaves. The surl case uses Surl.Api in process, without that option.
 schema: 2
 key: resumable-upload-resume-a-broken-upload-in-csharp
 title: Resuming an Upload after the Connection Breaks in C#
@@ -12,14 +13,14 @@ tier: working-servers
 surface: csharp
 api-types: [SurlServer, SurlServerOptions, CurlClient, CurlRequest, CurlContent, CurlResponse, CurlException]
 exit-codes: [0, 2, 22, 56]
-references: [tus-protocol, resumable-upload-draft, curl-adr-1103, curl-adr-1151, curl-adr-1398, surl-readme, curl-readme, libcurl-api]
+references: [tus-protocol, resumable-upload-draft, curl-adr-1103, curl-adr-1151, curl-adr-1658, curl-adr-1398, surl-readme, curl-readme, libcurl-api]
 
 fixtures:
   upload-server.py: |
     # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
     # A stand-in resumable upload server in Python's standard library alone.
     # /tus/<name>: OPTIONS offers tus 1.0.0 with the creation extension; POST creates /uploads/<name>.
-    # /draft/<name>: OPTIONS offers nothing, so a client uses the IETF draft; a PUT with
+    # /draft/<name>: OPTIONS states an Upload-Limit, which offers the IETF draft; a PUT with
     #   Upload-Complete ?0 creates /uploads/<name>.
     # /no-location/<name>: as /draft/, but the creation is answered 201 with no Location.
     # /uploads/<name>: HEAD gives the offset; the first PATCH keeps 40 bytes and drops the
@@ -81,6 +82,8 @@ fixtures:
         def do_OPTIONS(self):
             if self.path.startswith("/tus/"):
                 self.answer(204, [("Tus-Resumable", "1.0.0"), ("Tus-Version", "1.0.0"), ("Tus-Extension", "creation")])
+            elif self.path.startswith(("/draft/", "/no-location/")):
+                self.answer(204, [("Upload-Limit", "max-size=1000000")])
             else:
                 self.answer(204, [("Allow", "OPTIONS, GET, HEAD, PUT, POST, PATCH")])
 
@@ -163,7 +166,7 @@ cases:
       stdout: "204\nQuarterly report, part one: sales rose in the north.\nPart two: the south held steady.\nPart three: costs fell.\nseen by the server:\ncreate tus length 110\nPATCH from 0\nHEAD\nPATCH from 40\n"
 
   - id: draft
-    claim: When the stand-in offers no tus, Curl.Api uses the IETF draft and resumes from the same offset 40.
+    claim: When the stand-in offers no tus but states an Upload-Limit, Curl.Api uses the IETF draft and resumes from the same offset 40.
     program: program.cs
     args: [draft, "http://127.0.0.1:{{port}}/"]
     timeout: 300
@@ -207,11 +210,11 @@ cases:
       exit: 2
       stdout-matches: '^curl error 2 \(FailedInit\)'
 
-  - id: surl-has-no-resumable-upload
-    claim: Against Surl.Api with uploads allowed, the extension option ends with CurlException HttpReturnedError, exit 22, the exit the console twin shows for a creation that makes no upload resource; no case here proves more.
+  - id: surl-gets-a-plain-upload
+    claim: Against Surl.Api with uploads allowed and no resumable uploads, the extension option ends in a plain upload, 201.
     program: program.cs
     args: [surl, "http://127.0.0.1:{{port}}/"]
     timeout: 300
     expect:
-      exit: 22
-      stdout-matches: '^curl error 22 \(HttpReturnedError\)'
+      exit: 0
+      stdout: "201\n"

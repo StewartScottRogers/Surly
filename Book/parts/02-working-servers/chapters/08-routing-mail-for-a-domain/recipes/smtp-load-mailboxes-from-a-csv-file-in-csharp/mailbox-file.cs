@@ -7,8 +7,8 @@
 //   twice          a second file that repeats tester05
 //   column         a header naming a column surl does not know
 //   missing        a file that is not there
-#:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.24
+#:package Surly.Surl.Api@0.4.0-preview.29
+#:package Surly.Curl.Api@0.4.0-preview.30
 
 using System.Text;
 using Curl.Api;

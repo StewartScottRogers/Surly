@@ -10,24 +10,51 @@ tier: advanced
 surface: mcp
 mcp-tools: [start_server, put_file, curl]
 exit-codes: [0, 2, 60]
-references: [sigstore-bundle, curl-adr-1101, surl-readme, curl-manual]
+references: [sigstore-bundle, curl-adr-1101, curl-adr-1696, surl-readme, curl-manual]
 
 # The same root and bundle as the console twin: a test certificate authority standing in for Fulcio
-# issued the signing certificate inside the bundle to release@example.org for https://issuer.example.org.
+# issued the signing certificate inside the bundle to release@example.org for https://issuer.example.org, and a
+# test log standing in for Rekor signed the time. trusted-root.json names both.
 fixtures:
-  fulcio-root.pem: |
-    -----BEGIN CERTIFICATE-----
-    MIIBwTCCAWegAwIBAgIUfQzD8zWff8N+BlJ9EKgqd4cvPFAwCgYIKoZIzj0EAwIw
-    PTEUMBIGA1UECgwLZXhhbXBsZS5vcmcxJTAjBgNVBAMMHEV4YW1wbGUgUmVsZWFz
-    ZSBTaWduaW5nIFJvb3QwHhcNMjYwMTAxMDAwMDAwWhcNMzYwMTAxMDAwMDAwWjA9
-    MRQwEgYDVQQKDAtleGFtcGxlLm9yZzElMCMGA1UEAwwcRXhhbXBsZSBSZWxlYXNl
-    IFNpZ25pbmcgUm9vdDBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABEiTZ3skiZ3Z
-    QuBQXBPIqQtuB5PP50McitWFmPncRWQ1e1A9oICaeaDYGUNVFtwcsvR61B862862
-    BRsJH519FeWjRTBDMBIGA1UdEwEB/wQIMAYBAf8CAQEwDgYDVR0PAQH/BAQDAgEG
-    MB0GA1UdDgQWBBSdXScTRC5rjOV9patwLsjsG28YcTAKBggqhkjOPQQDAgNIADBF
-    AiEA5do5QP3/ohKLLkYeLxhSgvQ/hCGzAvuR0iWWwUiZ7eoCIH5JNWJS03Pzt534
-    3dwO5lpsBtzorelVY/WPm2rD8zF7
-    -----END CERTIFICATE-----
+  trusted-root.json: |
+    {
+      "mediaType": "application/vnd.dev.sigstore.trustedroot+json;version=0.1",
+      "tlogs": [
+        {
+          "baseUrl": "https://log.example.org",
+          "hashAlgorithm": "SHA2_256",
+          "publicKey": {
+            "rawBytes": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEwXcCvqKohUEUDHr3ybV3SDewj/26+vvsmzyL4H81IixIBmM0fRTqkZInBvehZt+of2sTeR4xrKUd/JwQY0Sbkg==",
+            "keyDetails": "PKIX_ECDSA_P256_SHA_256",
+            "validFor": {
+              "start": "2026-01-01T00:00:00Z"
+            }
+          },
+          "logId": {
+            "keyId": "jYZVLm5EcIFDmPQ5oM/B4IqZlE3uLa5Qqgn+wRe5zvY="
+          }
+        }
+      ],
+      "certificateAuthorities": [
+        {
+          "subject": {
+            "organization": "example.org",
+            "commonName": "Example Release Signing Root"
+          },
+          "uri": "https://fulcio.example.org",
+          "certChain": {
+            "certificates": [
+              {
+                "rawBytes": "MIIBwTCCAWegAwIBAgIUfQzD8zWff8N+BlJ9EKgqd4cvPFAwCgYIKoZIzj0EAwIwPTEUMBIGA1UECgwLZXhhbXBsZS5vcmcxJTAjBgNVBAMMHEV4YW1wbGUgUmVsZWFzZSBTaWduaW5nIFJvb3QwHhcNMjYwMTAxMDAwMDAwWhcNMzYwMTAxMDAwMDAwWjA9MRQwEgYDVQQKDAtleGFtcGxlLm9yZzElMCMGA1UEAwwcRXhhbXBsZSBSZWxlYXNlIFNpZ25pbmcgUm9vdDBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABEiTZ3skiZ3ZQuBQXBPIqQtuB5PP50McitWFmPncRWQ1e1A9oICaeaDYGUNVFtwcsvR61B862862BRsJH519FeWjRTBDMBIGA1UdEwEB/wQIMAYBAf8CAQEwDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQWBBSdXScTRC5rjOV9patwLsjsG28YcTAKBggqhkjOPQQDAgNIADBFAiEA5do5QP3/ohKLLkYeLxhSgvQ/hCGzAvuR0iWWwUiZ7eoCIH5JNWJS03Pzt5343dwO5lpsBtzorelVY/WPm2rD8zF7"
+              }
+            ]
+          },
+          "validFor": {
+            "start": "2026-01-01T00:00:00Z"
+          }
+        }
+      ]
+    }
   tool-2.4.1.bin.sigstore.json: |
     {
       "mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json",
@@ -37,7 +64,19 @@ fixtures:
         },
         "tlogEntries": [
           {
-            "integratedTime": "1793613900"
+            "logIndex": "1",
+            "logId": {
+              "keyId": "jYZVLm5EcIFDmPQ5oM/B4IqZlE3uLa5Qqgn+wRe5zvY="
+            },
+            "kindVersion": {
+              "kind": "hashedrekord",
+              "version": "0.0.1"
+            },
+            "integratedTime": "1793613900",
+            "inclusionPromise": {
+              "signedEntryTimestamp": "MEQCIA6aubTZ3LBXm4CNO3nmu8AXejYOl3x6h0jPMmml1AvgAiAK/NNKzRXA/yv6TpWdZKzkYVu2Kc9H02eR0eh0uMNYug=="
+            },
+            "canonicalizedBody": "eyJhcGlWZXJzaW9uIjoiMC4wLjEiLCJraW5kIjoiaGFzaGVkcmVrb3JkIiwic3BlYyI6eyJkYXRhIjp7Imhhc2giOnsiYWxnb3JpdGhtIjoic2hhMjU2IiwidmFsdWUiOiJhYjNmN2QyYzczMTZlZjA1NjQ1NWZjYzYyOGZjYjM2NzBlY2UwZDk2MzZhMGJmODllNzIwODlhOGFlMzYyYTA4In19LCJzaWduYXR1cmUiOnsiY29udGVudCI6Ik1FVUNJUUR2L2JkNzVTRGVzVncvVmJ4d0E5d2V5MDZMMlI3UHlIZHJXTUpwTElHTWZRSWdZYmJiWU1QMm1lRGxvR3BnNSttSjhIamowbnAvSE9XRitMbm13OFp2RkVFPSIsInB1YmxpY0tleSI6eyJjb250ZW50IjoiTFMwdExTMUNSVWRKVGlCRFJWSlVTVVpKUTBGVVJTMHRMUzB0Q2sxSlNVSXlSRU5EUVZnMlowRjNTVUpCWjBsVlRYVTFiVUYxVkVkaVUxUm9UMDlwVTJkTmFsTjFLM2hGYTBSemQwTm5XVWxMYjFwSmVtb3dSVUYzU1hjS1VGUkZWVTFDU1VkQk1WVkZRMmQzVEZwWWFHaGlXRUp6V2xNMWRtTnRZM2hLVkVGcVFtZE9Wa0pCVFUxSVJWWTBXVmN4ZDJKSFZXZFZiVlp6V2xkR2VncGFVMEpVWVZka2RXRlhOVzVKUmtwMllqTlJkMGhvWTA1TmFsbDRUVlJCZVUxVVFYZE5SRUYzVjJoalRrMXFXWGhOVkVGNVRWUkJlRTFFUVhkWGFrRkJDazFHYTNkRmQxbElTMjlhU1hwcU1FTkJVVmxKUzI5YVNYcHFNRVJCVVdORVVXZEJSV2xLYTFwd1RXOVRZbmR3UVZSblJucGpaRkZ6Y1hKa1UzQkJSbklLVkVwMWNVNHdjRzlEYjJneE1WZzJjRGRNVW0wMUwyNTZOemRMZFhabWVua3laazFETlVWUE5tazNNVUoyYldnMFRXSnZhMUZTTkV0M05rOUNiVVJEUWdwc1ZFRlBRbWRPVmtoUk9FSkJaamhGUWtGTlEwSTBRWGRGZDFsRVZsSXdiRUpCZDNkRFoxbEpTM2RaUWtKUlZVaEJkMDEzU1ZGWlJGWlNNRkpCVVVndkNrSkNZM2RHV1VWVVkyMVdjMXBYUm5wYVZVSnNaVWRHZEdOSGVHeE1iVGw1V25wQmNVSm5iM0pDWjBWRlFWbFBMMDFCUlVsQ1FuZE5SMjFvTUdSSVFub0tUMms0ZG1GWVRucGtWMVo1VEcxV05GbFhNWGRpUjFWMVlqTktiazFDT0VkQk1WVmtTWGRSV1UxQ1lVRkdTakZrU25oT1JVeHRkVTAxV0RKc2NUTkJkUXA1VDNkaVluaG9lRTFCYjBkRFEzRkhVMDAwT1VKQlRVTkJNR2RCVFVWVlEwbFJSSFl2WVZGRWRsRk5WMk5LTkhST04yWXdkVVJ5VG5kT0wzTTNiMVJ1Q2tOR01WZFVhelpLU0hKV0swaFJTV2RhTWpSYU9YSmtaM2xQV2xWRVVGWlFPWFZLZUhCMVVqSm9aeTkwV25Wa2VXSkpNMGt3UVdWUmVrbFJQUW90TFMwdExVVk9SQ0JEUlZKVVNVWkpRMEZVUlMwdExTMHRDZz09In19fX0="
           }
         ]
       },
@@ -53,7 +92,7 @@ fixtures:
 cases:
   - id: solution
     role: solution
-    claim: The curl tool run with --sigstore-bundle, --sigstore-identity, --sigstore-issuer and --sigstore-root exits 0 when the bundle names the expected signer, and tool-2.4.1.bin is written, 24 bytes.
+    claim: The curl tool run with --sigstore-bundle, --sigstore-identity, --sigstore-issuer and --sigstore-trusted-root exits 0 when the bundle names the expected signer, and tool-2.4.1.bin is written, 24 bytes.
     program: fetch-signed.cs
     args: [signed]
     expect:
@@ -85,9 +124,9 @@ cases:
       stdout: "exitCode 60, standardOutput held 0 characters\n"
 
   - id: no-root-refused
-    claim: --sigstore-bundle without --sigstore-root is a usage error, exitCode 2, and nothing is written under the name -o gave.
+    claim: --sigstore-bundle with neither --sigstore-root nor --sigstore-trusted-root is a usage error, exitCode 2, and nothing is written under the name -o gave.
     program: fetch-signed.cs
     args: [no-root]
     expect:
       exit: 2
-      stdout: "refused tool-2.4.1.bin: exitCode 2, failure CurlExit\ncurl: --sigstore-bundle needs --sigstore-identity and --sigstore-root\non disk: tool-2.4.1-no-root.bin missing\n"
+      stdout: "refused tool-2.4.1.bin: exitCode 2, failure CurlExit\ncurl: --sigstore-bundle needs --sigstore-identity, and --sigstore-root or --sigstore-trusted-root\non disk: tool-2.4.1-no-root.bin missing\n"

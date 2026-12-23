@@ -124,7 +124,7 @@ cases:
     args: [credentials]
     expect:
       exit: 1
-      stdout: "curl: exitCode 4, tool error yes\nstandardError: curl: (4) vault:// cannot take -u credentials: the curl-proto helper protocol has no channel for them\n"
+      stdout: "curl: exitCode 4, tool error yes\nstandardError: curl: (4) vault:// cannot take credentials from -u, --netrc or --netrc-file: the curl-proto helper protocol has no channel for them\n"
 
   - id: no-proxy-for-a-helper
     claim: A helper cannot be handed a proxy either, so a transfer with -x is refused with exitCode 97 rather than let the helper connect directly.

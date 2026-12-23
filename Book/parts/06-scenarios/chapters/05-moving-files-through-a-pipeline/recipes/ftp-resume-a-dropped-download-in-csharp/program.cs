@@ -6,8 +6,8 @@
 //   longer    the local copy is longer than the server's file
 //   checked   the same resume without IgnoreContentLength
 //   whole     the local copy is already the whole file
-#:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.24
+#:package Surly.Surl.Api@0.4.0-preview.29
+#:package Surly.Curl.Api@0.4.0-preview.30
 
 using Curl.Api;
 using Curl.Api.Codes;

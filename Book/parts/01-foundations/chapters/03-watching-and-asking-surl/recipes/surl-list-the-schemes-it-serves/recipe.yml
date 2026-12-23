@@ -22,14 +22,14 @@ cases:
     run: surl --version
     expect:
       exit: 0
-      stdout-matches: '^surl \d+\.\d+\.\d+ \(.+\)\r?\nProtocols: [^\r\n]+\r?\nExtended: [^\r\n]+\r?\n$'
+      stdout-matches: '^surl \d+\.\d+\.\d+\S* \(.+\)\r?\nProtocols: [^\r\n]+\r?\nExtended: [^\r\n]+\r?\n$'
 
   - id: short-form
     claim: -V is the short form of --version and prints the same.
     run: surl -V
     expect:
       exit: 0
-      stdout-matches: '^surl \d+\.\d+\.\d+ \(.+\)\r?\nProtocols: [^\r\n]+\r?\nExtended: [^\r\n]+\r?\n$'
+      stdout-matches: '^surl \d+\.\d+\.\d+\S* \(.+\)\r?\nProtocols: [^\r\n]+\r?\nExtended: [^\r\n]+\r?\n$'
 
   - id: classic-schemes
     claim: The Protocols line holds the classic schemes, http, https, ftp, tftp and dict among them.

@@ -6,8 +6,8 @@
 //   recorded  what the server recorded from the client after it closed
 //   no-close  the same, when the program disposes the socket without CloseAsync
 //   missing   a path the server does not have
-#:package Surly.Surl.Api@0.1.18
-#:package Surly.Curl.Api@0.4.0-preview.24
+#:package Surly.Surl.Api@0.4.0-preview.29
+#:package Surly.Curl.Api@0.4.0-preview.30
 
 using System.Security.Cryptography;
 using Curl.Api;

@@ -27,7 +27,7 @@ The same export to `/incoming`, which has room, is stored, and the next step rea
 
 The log records both FTP refusals, and for each that the partial upload was deleted. It also says which was which: the fault{apos}s refusal is `The upload was refused by the fault rule f1 (out-of-space)`, `f1` being the rule{apos}s ID, and the one that filled partway is `The upload grew past the limit of 100000 bytes`. The client does not see that difference: both are `552` and exit `70`. Only the log says whether the disk was full before the upload or filled during it.
 
-The rule is on the path, not the listener: an HTTP `PUT` into `/archive` is refused as well, with `413`, exit `22` with `-f`.
+The rule is on the path, not the listener: an HTTP `PUT` into `/archive` is refused as well, with `507 Insufficient Storage`, exit `22` with `-f`.
 
 include::.generated/claims.adoc[]
 

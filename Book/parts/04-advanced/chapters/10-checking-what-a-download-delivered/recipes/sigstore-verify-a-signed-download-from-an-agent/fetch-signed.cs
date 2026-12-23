@@ -15,7 +15,7 @@ using ModelContextProtocol.Protocol;
 
 const string ReleaseName = "tool-2.4.1.bin";
 const string BundleFile = "tool-2.4.1.bin.sigstore.json";
-const string TrustedRoot = "fulcio-root.pem";
+const string TrustedRoot = "trusted-root.json";
 const string ExpectedSigner = "release@example.org";
 const string ExpectedIssuer = "https://issuer.example.org";
 
@@ -35,12 +35,12 @@ JsonElement startedServer = started.StructuredContent!.Value;
 string serverUrl = startedServer.GetProperty("bound_urls")[0].GetString()!;
 
 string[] signerChecks = ["--sigstore-bundle", BundleFile, "--sigstore-identity", ExpectedSigner,
-    "--sigstore-issuer", ExpectedIssuer, "--sigstore-root", TrustedRoot];
+    "--sigstore-issuer", ExpectedIssuer, "--sigstore-trusted-root", TrustedRoot];
 
 return scenario switch
 {
     "other-signer" => await DownloadSignedReleaseAsync(
-        ["--sigstore-bundle", BundleFile, "--sigstore-identity", "someone@example.org", "--sigstore-root", TrustedRoot],
+        ["--sigstore-bundle", BundleFile, "--sigstore-identity", "someone@example.org", "--sigstore-trusted-root", TrustedRoot],
         saveAs: "tool-2.4.1-other-signer.bin"),
     "changed" => await DownloadAgainAfterTheServedFileChangesAsync(),
     "to-stdout" => await DownloadTheChangedFileToStandardOutputAsync(),

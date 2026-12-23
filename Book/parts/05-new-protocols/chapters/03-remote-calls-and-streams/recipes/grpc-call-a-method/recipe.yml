@@ -7,7 +7,7 @@ protocols: [grpc]
 tier: new-protocols
 surl-options: [--allow-anonymous, --user, --allow-plaintext-auth]
 curl-options: [-s, -S, -d, --grpc-proto, -u]
-exit-codes: [0, 1, 2, 22]
+exit-codes: [0, 2, 22]
 references: [surl-readme, curl-readme, curl-protocols, grpc-http2, rfc9113]
 
 # The service surl serves, as a .proto file, for the --grpc-proto cases.
@@ -120,12 +120,11 @@ cases:
       stderr-contains: "gRPC server reflection failed (error 5: not found); give the method's .proto file with --grpc-proto"
 
   - id: not-http1
-    claim: The grpc listener speaks only HTTP/2 from the first byte, so a plain HTTP/1.1 request gets an HTTP/2 frame back, which curl refuses as an HTTP/0.9 answer, exit 1.
-    run: curl -s -S http://127.0.0.1:{{port}}/
+    claim: An ordinary HTTP/1.1 GET to the grpc listener is answered 405 with Allow POST, and curl exits 0; a gRPC call itself needs HTTP/2.
+    run: curl -s -S -o {{null}} -w "%{http_code} %header{allow}\n" http://127.0.0.1:{{port}}/
     expect:
-      exit: 1
-      stdout: ""
-      stderr-contains: "Received HTTP/0.9 when not allowed"
+      exit: 0
+      stdout: "405 POST\n"
 
   - id: locked-anonymous
     claim: On a server with an account and no --allow-anonymous, a call with no credentials ends UNAUTHENTICATED (16), exit 22.

@@ -403,9 +403,9 @@ protocols:
     cites: [fips180-4]
   - name: Sigstore verification
     schemes: [sigstore]
-    options: ['--sigstore-bundle', '--sigstore-identity', '--sigstore-issuer', '--sigstore-root']
+    options: ['--sigstore-bundle', '--sigstore-identity', '--sigstore-issuer', '--sigstore-root', '--sigstore-trusted-root']
     standard: Sigstore bundle format
-    summary: 'Verifies a download against a Sigstore bundle, its digest, signature, Fulcio certificate chain and signer identity, before writing it.'
+    summary: 'Verifies a download against a Sigstore bundle, its digest, signature, signing time, Fulcio certificate chain and signer identity, before writing it.'
     cites: [sigstore-bundle]
   - name: Digest fields
     schemes: [content-digest]

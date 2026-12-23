@@ -30,22 +30,12 @@ cases:
       stdout-matches: '^first: HTTP/2\.0 200, Alt-Svc \[h3=":\d+"; ma=86400\]\nfirst: the server saw TCP\nsaved: h2 127\.0\.0\.1 to h3 127\.0\.0\.1 on the same port\nsecond: HTTP/3\.0 200, Alt-Svc \[\]\nsecond: the server saw QUIC\n$'
 
   - id: no-version-option-switches
-    platforms: [linux, macos]
-    claim: On Linux and macOS, the second request needs no version option either (HttpVersion.None); reading the entry, it goes over HTTP/3 and QUIC.
+    claim: The second request needs no version option (HttpVersion.None); reading the entry, it goes over HTTP/3 and QUIC.
     program: move-to-http3.cs
     args: [none]
     expect:
       exit: 0
       stdout-matches: '\nsecond: HTTP/3\.0 200, Alt-Svc \[\]\nsecond: the server saw QUIC\n$'
-
-  - id: windows-ignores-without-a-version
-    platforms: [windows]
-    claim: On Windows, Curl.Api does as curl's own Windows build and ignores the entry for a request with HttpVersion.None, so the second request stays on HTTP/2 over TCP.
-    program: move-to-http3.cs
-    args: [none]
-    expect:
-      exit: 0
-      stdout-matches: '\nsecond: HTTP/2\.0 200, Alt-Svc \[h3=":\d+"; ma=86400\]\nsecond: the server saw TCP\n$'
 
   - id: http1-1-ignores-it
     claim: With HttpVersion.Http11, the client looks only for entries learned over HTTP/1.1, finds none, and stays on HTTP/1.1 over TCP.

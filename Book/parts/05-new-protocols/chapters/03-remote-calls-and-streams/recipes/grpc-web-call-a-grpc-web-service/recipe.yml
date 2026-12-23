@@ -243,12 +243,12 @@ cases:
       exit: 22
       stderr-contains: "The requested URL returned error: 401"
 
-  - id: surl-grpc-refuses-grpc-web
-    claim: surl's gRPC server, reached over HTTP/2 with --http2-prior-knowledge, refuses the gRPC-Web content type with a trailers-only application/grpc reply, grpc-status 12; that is not a gRPC-Web reply, so curl writes it as received, an empty body, and exits 0, and only -i shows the status.
+  - id: surl-grpc-wants-a-login
+    claim: surl's gRPC server takes a gRPC-Web call and wants a login for it; with none it answers trailers-only, grpc-status 16, unauthenticated, and curl exits 22.
     run: curl -s -i --http2-prior-knowledge --grpc-web --data-binary @ada.bin http://127.0.0.1:{{port3}}/greet.v1.Greeter/SayHello
     expect:
-      exit: 0
-      stdout-matches: '(?m)^HTTP/2 200\s*$.*^content-type: application/grpc\s*$.*^grpc-status: 12\s*$.*^grpc-message: content-type not served\s*$'
+      exit: 22
+      stdout-matches: '(?ms)\AHTTP/2 200\s.*^content-type: application/grpc-web\+proto\s*$.*^grpc-status: 16\s*$.*^grpc-message: unauthenticated\s*$'
 
   - id: curl-describes-the-feature
     claim: curl --extended-help lists grpc-web as a feature with no URL scheme and its two options.

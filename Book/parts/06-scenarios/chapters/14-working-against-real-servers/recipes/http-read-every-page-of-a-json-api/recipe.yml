@@ -9,13 +9,14 @@ key: http-read-every-page-of-a-json-api
 title: Reading Every Page of a JSON API
 protocols: [http]
 tier: scenarios
-surl-options: [--directory, --user, --allow-plaintext-auth]
+surl-options: [--directory, --user, --allow-plaintext-auth, --allow-anonymous, --add-header]
 curl-options: [-u, --netrc-file, -g, -f, -s, -S, -o, -w]
 exit-codes: [0, 1, 2, 3, 4, 22]
 references: [rfc8288, rfc9110, curl-manual, surl-readme]
 
 fixtures:
   private/payroll.json: "[{\"payroll\": 14}]\n"
+  linked/items.json: "[1]\n"
   netrc: "machine 127.0.0.1 login ann password secret\n"
   walk.sh: |
     # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
@@ -162,6 +163,9 @@ fixtures:
 servers:
   other:
     command: surl --directory private --user ann:secret --allow-plaintext-auth http://127.0.0.1:{{port2}}/
+    ready: port
+  linked:
+    command: 'surl --directory linked --allow-anonymous --add-header "/items.json=Link: </items-2.json>; rel=next" http://127.0.0.1:{{port3}}/'
     ready: port
   api:
     command: python3 api-server.py {{port}} {{port2}}
@@ -340,15 +344,15 @@ cases:
       stdout: "[{\"payroll\": 14}]\n"
 
   - id: surl-sends-no-link
-    claim: A file served by surl 0.1.18 comes with no Link header.
+    claim: A file served by surl comes with no Link header unless surl is told to add one.
     run: curl -sS -u ann:secret -o {{null}} -w "%{http_code} [%header{link}]\n" http://127.0.0.1:{{port2}}/payroll.json
     expect:
       exit: 0
       stdout: "200 []\n"
 
-  - id: surl-cannot-add-one
-    claim: surl 0.1.18 has no option to add a response header field; --add-header ends it with exit 2.
-    run: 'surl --add-header "/payroll.json=Link: </next>" http://127.0.0.1:{{port3}}/'
+  - id: surl-can-add-one
+    claim: With --add-header, surl sends a Link header with a file it serves, the same one every time.
+    run: curl -sS -o {{null}} -w "%{http_code} [%header{link}]\n" http://127.0.0.1:{{port3}}/items.json
     expect:
-      exit: 2
-      stderr-contains: "option --add-header: is unknown"
+      exit: 0
+      stdout: "200 [</items-2.json>; rel=next]\n"

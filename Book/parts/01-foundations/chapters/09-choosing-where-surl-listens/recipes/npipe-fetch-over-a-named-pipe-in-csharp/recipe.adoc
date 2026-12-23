@@ -27,7 +27,7 @@ Upstream curl has no such option; this is one of the features the Curl port adds
 
 The URL still says what to ask for, but not where to connect. Its host and port are never looked up or connected to: they only go into the request, so `+http://files.example:1/hello.txt+` is answered `200` like any other name.
 
-`SurlServer.StartAsync` returns a server on a free TCP port, because `SurlServerOptions.ListenUrls` names port `0`; `Surl.Api` 0.1.18 listens on TCP ports and Unix socket files, never on a named pipe (<<surl-readme>>). `SurlServerOptions.Files` gives it the one file, `hello.txt`, that the request asks for.
+`SurlServer.StartAsync` returns a server on a free TCP port, because `SurlServerOptions.ListenUrls` names port `0`. `surl` can listen on a named pipe itself, with `--named-pipe` (<<surl-readme>>); this recipe relays one instead, as you would for a server that has no such option. `SurlServerOptions.Files` gives it the one file, `hello.txt`, that the request asks for.
 
 So the pipe in this recipe belongs to the program: its relay makes a `NamedPipeServerStream`, named after the server{apos}s port so that no two cases share one, and copies each connection{apos}s bytes both ways to that port.
 

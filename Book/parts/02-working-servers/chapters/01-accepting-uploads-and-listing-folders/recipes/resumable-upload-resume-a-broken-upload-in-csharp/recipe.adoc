@@ -23,11 +23,11 @@ include::.generated/solution.adoc[]
 
 `resumable-upload` has no Uniform Resource Locator (URL) scheme. It takes over an `http` or `https` upload and leaves every other request alone (<<curl-adr-1151>>).
 
-`surl` has no resumable upload server, and `SurlServer` has none either, so the upload goes to `upload-server.py`, a stand-in written with Python's standard library alone, which the recipe makes and starts.
+`surl` takes resumable uploads when it is started with `--resumable-uploads` (<<surl-readme>>), but it does not break them on purpose, so the upload goes to `upload-server.py`, a stand-in written with Python's standard library alone, which the recipe makes and starts.
 
 It keeps 40 of the file's 110 bytes on the first append and resets the connection. The recipe claims what `Curl.Api` sends and how it resumes, not how a real upload server behaves.
 
-The protocol is the server's to choose. `curl` asks with `OPTIONS`; an answer that offers tus 1.0 with the `creation` extension selects tus (<<tus-protocol>>), and anything else selects the Internet Engineering Task Force (IETF) draft (<<resumable-upload-draft>>, <<curl-adr-1103>>). The stand-in offers tus under `/tus/` and nothing under `/draft/`.
+The protocol is the server's to choose. `curl` asks with `OPTIONS`; an answer that offers tus 1.0 with the `creation` extension selects tus (<<tus-protocol>>, <<curl-adr-1103>>). An answer that states an `Upload-Limit` selects the Internet Engineering Task Force (IETF) draft (<<resumable-upload-draft>>), and with neither the client makes a plain upload (<<curl-adr-1658>>). The stand-in offers tus under `/tus/` and the draft under `/draft/`.
 
 The test needs more than the final status, which is `204 No Content` either way.
 
@@ -43,7 +43,7 @@ A creation answered `201 Created` with no `Location` made no upload resource, so
 
 An option name `curl` does not know, such as `resumable-uplaod`, throws `CurlException` with `Code` `FailedInit`, exit `2`, before anything is sent.
 
-`SurlServer.StartAsync` with `SurlServerOptions` that set `AllowUploads` and `AllowAnonymous` is a server that takes plain uploads and no resumable ones. Sending the option there ends with `HttpReturnedError`, exit `22`, as the console twin shows for the same server; no case here proves why beyond the exit. `CurlResponse` carries the final `StatusCode`.
+`SurlServer.StartAsync` with `SurlServerOptions` that set `AllowUploads` and `AllowAnonymous` is a server that takes plain uploads and no resumable ones. Sending the option there makes a plain upload, answered `201`, as the console twin shows for the same server. `CurlResponse` carries the final `StatusCode`.
 
 Use this recipe to test an app that uploads over a link that breaks. For the same upload at the command line, see <<resumable-upload-resume-a-broken-upload>>; for a plain upload to `surl`, see <<http-upload-several-files-at-once-in-csharp>>.
 
@@ -54,4 +54,4 @@ include::.generated/claims.adoc[]
 * <<resumable-upload-resume-a-broken-upload>> for the same upload on the console, with the request lines `curl` prints.
 * <<resumable-upload-resume-a-broken-upload-from-an-agent>> for the same upload from an agent.
 * <<http-upload-several-files-at-once-in-csharp>> for plain uploads from C#.
-* <<tus-protocol>>, <<resumable-upload-draft>>, <<curl-adr-1103>>, <<curl-adr-1151>>, <<curl-adr-1398>>, <<surl-readme>>, <<curl-readme>>, <<libcurl-api>>.
+* <<tus-protocol>>, <<resumable-upload-draft>>, <<curl-adr-1103>>, <<curl-adr-1151>>, <<curl-adr-1658>>, <<curl-adr-1398>>, <<surl-readme>>, <<curl-readme>>, <<libcurl-api>>.
