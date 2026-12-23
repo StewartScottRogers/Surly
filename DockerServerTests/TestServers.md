@@ -796,6 +796,39 @@ No new images were pulled or built. Images already listed were used for these ne
   `MaxStartups 300:30:400` and `PerSourcePenalties no`.
 - 🟢 `jqtype/modoh-server`: the port needs the path in `--odoh-target https://host/dns-query`.
 
+## New uses in the 2026-12-23T0615 review
+
+No image was pulled or built. Images already on this machine were used for these new reasons:
+
+- 🟢 `httpd:2.4.71-alpine` with `SSLProtocol TLSv1.2` and `SSLVerifyClient require` inside a `<Location>`: asks for the client
+  certificate by TLS 1.2 renegotiation, which hangs the Linux port.
+- 🟢 `pgsty/minio`: real check of `--aws-sigv4` path signing with names holding `= ( ) + : ' @ , ; & $ !`.
+- 🟢 `registry:2.8.3` with the `s3` storage driver on MinIO (`REGISTRY_STORAGE=s3`): a real registry that answers blob HEAD
+  and GET with a 307 to storage.
+- 🟢 Azurite 3.38.0 over TLS (`--cert`, `--key`; `az://` speaks only TLS): sub-resource PUTs with and without
+  `x-ms-blob-type`. 🟢 `floci/floci-az:0.17.0` behind a TLS proxy gives the second opinion: it routes on the query.
+- 🔵 `curlreview/openldap26:1` with an entry whose `description` holds line breaks: forged entries in LDAP output.
+- 🟢 `nginx:1.30.8-alpine` with `http2 on` and a static file: answers uploads with 405 before reading them, which stops a
+  whole `-Z` run. With one TLS 1.2 cipher suite, it shows which suites the port's default list lacks.
+- 🟢 `servercontainers/samba` with a file truncated during the transfer: short downloads reported as success.
+- 🟢 `sigoden/dufs:v0.47.0`: names with `%`, `#`, `+` and accents for `--webdav-sync`, and the target for generated upload code.
+- 🟢 `adguard/dnsproxy:v0.86.0`: DoT, DoQ, DoH and UDP on one resolver with private names and our own certificate.
+- 🟢 `apache/activemq-artemis:2.44.0-alpine`: second AMQP 1.0 broker for acknowledgement tests. 🟢 `gogost/gost:3.3.3`: messaging
+  schemes through HTTP CONNECT and SOCKS5 with a login, and a SOCKS5 UDP relay for coap and dns.
+- 🟢 `linuxserver/openssh-server` with a changed host key for `known_hosts` tests.
+- 🟢 `envoyproxy/envoy:v1.39.6`: a real HTTP/2 CONNECT proxy for large uploads. It is no use for `--masque`: it answers the
+  HTTP/1.1 upgrade with 200, and the port needs 101.
+- 🟢 `crossbario/autobahn-testsuite:25.10.1`: 243 WebSocket cases, port against curl 8.24.0.
+
+Methods worth keeping:
+
+- To reach a container from WSL, publish its port on the Windows address of the WSL switch (`ip route show default` in WSL) as
+  well as on `127.0.0.1`.
+- `curlimages/curl:8.24.0`, exported and run through its own musl loader, gives a native curl 8.24.0 in WSL, on the same files
+  and user as the port.
+- `wsl -- bash -c "..."` loses `$VAR`; put the commands in a script file and run that.
+- The Windows HTTP/2 upload hang shows in about 1 of 10 single 3 MB uploads to a raw-frame mock, but rarely with Node's server.
+
 ## Open follow-ups
 
 - Smoke-test still-untested pairings: gophers and smbs behind HAProxy, squid NTLM,
