@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # A stand-in resumable upload server in Python's standard library alone.
 # /tus/<name>: OPTIONS offers tus 1.0.0 with the creation extension; POST creates /uploads/<name>.
-# /draft/<name>: OPTIONS offers nothing, so a client uses the IETF draft; a PUT with
+# /draft/<name>: OPTIONS states an Upload-Limit, which offers the IETF draft; a PUT with
 #   Upload-Complete ?0 creates /uploads/<name>.
 # /no-location/<name>: as /draft/, but the creation is answered 201 with no Location.
 # /uploads/<name>: HEAD gives the offset; the first PATCH keeps 40 bytes and drops the
@@ -58,6 +58,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_OPTIONS(self):
         if self.path.startswith("/tus/"):
             self.answer(204, [("Tus-Resumable", "1.0.0"), ("Tus-Version", "1.0.0"), ("Tus-Extension", "creation")])
+        elif self.path.startswith(("/draft/", "/no-location/")):
+            self.answer(204, [("Upload-Limit", "max-size=1000000")])
         else:
             self.answer(204, [("Allow", "OPTIONS, GET, HEAD, PUT, POST, PATCH")])
 

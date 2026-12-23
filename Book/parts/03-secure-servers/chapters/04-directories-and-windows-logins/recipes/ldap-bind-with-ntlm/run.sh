@@ -14,7 +14,7 @@ objectClass: person
 cn: alice
 mail: alice@example.com
 EOF
-surl --directory site --auth ntlm -u alice:s3cret ldap://127.0.0.1:8080/ &
+surl --directory site --auth negotiate -u alice:s3cret ldap://127.0.0.1:8080/ &
 sleep 1
-curl --ntlm -u alice:s3cret "ldap://127.0.0.1:8080/dc=example,dc=com?mail?sub?(cn=alice)"
+curl --negotiate -u alice:s3cret "ldap://127.0.0.1:8080/dc=example,dc=com?mail?sub?(cn=alice)"
 kill $(jobs -p)

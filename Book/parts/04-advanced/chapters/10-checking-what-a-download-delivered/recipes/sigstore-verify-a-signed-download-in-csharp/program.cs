@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 // An installer's download step and its MSTest class. Curl.Api checks the download against its Sigstore
-// bundle with the sigstore-bundle, sigstore-identity, sigstore-issuer and sigstore-root extension
-// options, which are `curl --sigstore-bundle` and its companions, and the installer keeps the file
+// bundle with the sigstore-bundle, sigstore-identity, sigstore-issuer and sigstore-trusted-root
+// extension options, which are `curl --sigstore-bundle` and its companions, and the installer keeps the file
 // only when the request succeeds. Surl.Api serves the file.
 // Run: dotnet run program.cs [-- --filter Name=<test method>]
 #:sdk MSTest.Sdk@4.5.3
@@ -123,9 +123,9 @@ public sealed class SignedDownloadTests
         {
             ExtensionOptions =
             [
-                new("sigstore-bundle", Path.Combine(folder, "fulcio-root.pem")),
+                new("sigstore-bundle", Path.Combine(folder, "trusted-root.json")),
                 new("sigstore-identity", ReleaseSigner),
-                new("sigstore-root", Path.Combine(folder, "fulcio-root.pem")),
+                new("sigstore-trusted-root", Path.Combine(folder, "trusted-root.json")),
             ],
         };
 
@@ -151,7 +151,7 @@ public sealed class SignedDownloadTests
                 new("sigstore-bundle", Path.Combine(folder, "tool-2.4.1.bin.sigstore.json")),
                 new("sigstore-identity", identity),
                 new("sigstore-issuer", issuer),
-                new("sigstore-root", Path.Combine(folder, "fulcio-root.pem")),
+                new("sigstore-trusted-root", Path.Combine(folder, "trusted-root.json")),
             ],
         };
 
