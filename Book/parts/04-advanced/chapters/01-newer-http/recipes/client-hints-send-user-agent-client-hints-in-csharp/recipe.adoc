@@ -33,7 +33,7 @@ The hints are the same three as on the command line: `Sec-CH-UA`, naming `curl` 
 
 The server is on `127.0.0.1` over plain `http`, and the first case shows the three hints arriving there. This recipe did not try an `https` URL. Leave `ExtensionOptions` empty, and no hint is sent; the second case shows the same request answering `200` with none.
 
-`Surl.Api` has no server that answers by the hints, and this recipe does not claim one: it proves what your own server will be given. To test the server's choice, point the same request at your server.
+This recipe proves what your own server will be given, not what it does with it. A `Surl.Api` server that picks a file by the hints is in <<client-hints-ask-a-client-for-hints-in-csharp>>. To test the server's choice, point the same request at your server.
 
 When one command is all you need, <<client-hints-send-user-agent-client-hints>> is the shorter route. For an agent, see <<client-hints-send-user-agent-client-hints-from-an-agent>>.
 
@@ -41,6 +41,7 @@ include::.generated/claims.adoc[]
 
 ==== See Also
 
+* <<client-hints-ask-a-client-for-hints-in-csharp>> for a server that asks for hints and picks a page by them.
 * <<client-hints-send-user-agent-client-hints>> for the same hints sent from the console.
 * <<client-hints-send-user-agent-client-hints-from-an-agent>> for the same hints sent from an agent.
 * <<rfc8942>>, <<ua-client-hints>>, <<surl-readme>>, <<curl-readme>>.

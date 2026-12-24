@@ -1,0 +1,139 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+schema: 1
+key: sse-serve-a-file-as-events
+title: Serving a File as an Event Stream
+protocols: [sse]
+tier: new-protocols
+surl-options: [--sse, --user, --fault]
+curl-options: [--sse, -s, -S, -f, -i, -H, -w, -v, -m, --digest, -u]
+exit-codes: [0, 2, 22, 37]
+references: [whatwg-sse, curl-adr-1067, surl-readme]
+
+fixtures:
+  orders.txt: |+
+    retry: 100
+    : orders of the day
+
+    id: 1
+    event: order
+    data: placed
+
+    id: 2
+    event: order
+    data: packed by Pat, who was in no hurry
+    data: two boxes, one of them dented
+
+    id: 3
+    data: shipped
+
+# main serves the stream; login asks for an account; cut breaks its first answer off part-way
+# through event 2. cut is ready: none because a connection that only tests the port would use up
+# the fault rule's one time.
+servers:
+  main:
+    command: surl --sse "/orders=orders.txt" http://127.0.0.1:{{port}}/
+    ready: port
+  login:
+    command: surl --sse "/orders=orders.txt" --user alice:wonder http://127.0.0.1:{{port2}}/
+    ready: port
+  cut:
+    command: surl --sse "/orders=orders.txt" --fault "drop;after-bytes=300;close=graceful;times=1" http://127.0.0.1:{{port3}}/
+    ready: none
+
+cases:
+  - id: solution
+    role: solution
+    claim: curl's --sse reads the three events of orders.txt from the path surl's --sse names, in the file's order and with their names, asks once more, is told there are no more, and exits 0.
+    run: curl -s --sse http://127.0.0.1:{{port}}/orders
+    expect:
+      exit: 0
+      stdout: "event: order\nid: 1\ndata: placed\n\nevent: order\nid: 2\ndata: packed by Pat, who was in no hurry\ndata: two boxes, one of them dented\n\nevent: message\nid: 3\ndata: shipped\n\n"
+
+  - id: what-surl-sends
+    claim: Without curl's --sse the answer is 200 with Content-Type text/event-stream and Cache-Control no-store, then the retry time and a blank line, then the comment and the events as the file has them.
+    run: curl -s -i http://127.0.0.1:{{port}}/orders
+    expect:
+      exit: 0
+      stdout-matches: '\AHTTP/1\.1 200 OK\n(?=[^\0]*\nContent-Type: text/event-stream\n)(?=[^\0]*\nCache-Control: no-store\n)[^\0]*\n\nretry: 100\n\n: orders of the day\n\nid: 1\nevent: order\ndata: placed\n\nid: 2\nevent: order\ndata: packed by Pat, who was in no hurry\ndata: two boxes, one of them dented\n\nid: 3\ndata: shipped\n\n\Z'
+
+  - id: resume-after-an-event
+    claim: A request whose Last-Event-ID is 2 gets the retry time and event 3 alone.
+    run: 'curl -s -H "Last-Event-ID: 2" http://127.0.0.1:{{port}}/orders'
+    expect:
+      exit: 0
+      stdout: "retry: 100\n\nid: 3\ndata: shipped\n\n"
+
+  - id: nothing-left-to-send
+    claim: A request whose Last-Event-ID is the last event's, 3, is answered 204 with no body, which tells a client to stop reconnecting.
+    run: 'curl -s -w "%{http_code} %{size_download}\n" -H "Last-Event-ID: 3" http://127.0.0.1:{{port}}/orders'
+    expect:
+      exit: 0
+      stdout: "204 0\n"
+
+  - id: unknown-id-starts-again
+    claim: A Last-Event-ID the file does not hold is no error; surl sends the stream from the first event.
+    run: 'curl -s -H "Last-Event-ID: 99" http://127.0.0.1:{{port}}/orders'
+    expect:
+      exit: 0
+      stdout: "retry: 100\n\n: orders of the day\n\nid: 1\nevent: order\ndata: placed\n\nid: 2\nevent: order\ndata: packed by Pat, who was in no hurry\ndata: two boxes, one of them dented\n\nid: 3\ndata: shipped\n\n"
+
+  - id: cut-off-and-resumed
+    claim: When a fault rule cuts surl's first answer off part-way through event 2, curl reconnects with Last-Event-ID 1, the last event it read whole, and still writes each event once.
+    run: curl -s -v -m 20 --sse http://127.0.0.1:{{port3}}/orders
+    expect:
+      exit: 0
+      stdout: "event: order\nid: 1\ndata: placed\n\nevent: order\nid: 2\ndata: packed by Pat, who was in no hurry\ndata: two boxes, one of them dented\n\nevent: message\nid: 3\ndata: shipped\n\n"
+      stderr-contains: "> Last-Event-ID: 1"
+
+  - id: login-required
+    claim: Once surl has an account, the stream needs a login like any other GET; without one, curl's -f ends the run with exit 22 and the status 401.
+    run: curl -sS -f --sse http://127.0.0.1:{{port2}}/orders
+    expect:
+      exit: 22
+      stdout: ""
+      stderr-contains: "The requested URL returned error: 401"
+
+  - id: login-with-digest
+    claim: With --digest and the account, curl reads the whole stream, its reconnection included, exit 0.
+    run: curl -sS -f --sse --digest -u alice:wonder http://127.0.0.1:{{port2}}/orders
+    expect:
+      exit: 0
+      stdout: "event: order\nid: 1\ndata: placed\n\nevent: order\nid: 2\ndata: packed by Pat, who was in no hurry\ndata: two boxes, one of them dented\n\nevent: message\nid: 3\ndata: shipped\n\n"
+
+  - id: wrong-password
+    claim: A wrong password is refused with 401 and curl's exit 22, and no event is sent.
+    run: curl -sS -f --sse --digest -u alice:wrong http://127.0.0.1:{{port2}}/orders
+    expect:
+      exit: 22
+      stdout: ""
+      stderr-contains: "The requested URL returned error: 401"
+
+  - id: unfinished-event-refused
+    claim: A file whose last event is not followed by a blank line stops surl from starting, exit 2, with the file and the line named.
+    run: 'printf "id: 1\ndata: placed\n" > unfinished.txt && surl --sse "/orders=unfinished.txt" http://127.0.0.1:{{port4}}/'
+    expect:
+      exit: 2
+      stderr-contains: "surl: (2) option --sse: unfinished.txt: line 2: the last event is not followed by a blank line"
+
+  - id: path-needs-a-slash
+    claim: A stream path that does not start with a slash is refused, exit 2.
+    run: surl --sse "orders=orders.txt" http://127.0.0.1:{{port4}}/
+    expect:
+      exit: 2
+      stderr-contains: "surl: option --sse: the stream path must start with /"
+
+  - id: missing-file
+    claim: A file surl cannot read stops the start with exit 37.
+    run: surl --sse "/orders=missing.txt" http://127.0.0.1:{{port4}}/
+    expect:
+      exit: 37
+      stderr-contains: "surl: (37) Could not read event stream file missing.txt"
+
+  # Last, because it changes the file.
+  - id: edits-need-a-restart
+    claim: surl reads the file once, at start; with an event 4 added to it since, a client that has event 3 is still told there is nothing more.
+    run: 'printf "id: 4\ndata: returned\n\n" >> orders.txt && curl -s -w "%{http_code} %{size_download}\n" -H "Last-Event-ID: 3" http://127.0.0.1:{{port}}/orders'
+    expect:
+      exit: 0
+      stdout: "204 0\n"

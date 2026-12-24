@@ -35,7 +35,7 @@ The 55 bytes that `-w "%{size_download} bytes\n"` prints are what crossed the ne
 
 `-o` writes each body to a file instead of the terminal, `-o` with the null device throws it away, and `-s` keeps `curl` quiet but for what `-w` asks. `-S` puts the error message back under `-s`.
 
-`surl` has no server for this: it sends no `Use-As-Dictionary` and never answers `dcb` or `dcz`. So the site in this recipe is `dict-server.py`, a small server written with Python's standard library alone, which the recipe makes beside the fixtures and starts on its own port.
+`surl` can serve dictionaries, with an option of its own that is also named `--compression-dictionary`: see <<compression-dictionary-serve-a-dictionary>>. This recipe also needs an answer made with the wrong dictionary, and a `dcb` one, where `surl` sends `curl` `dcz`. So the site in this recipe is `dict-server.py`, a small server written with Python's standard library alone, which the recipe makes beside the fixtures and starts on its own port.
 
 The fixture serves `app.v1.js` with `Use-As-Dictionary: match="/app.*.js", id="app"`, and writes each request's three headers to `dict.log`, which the cases read with `grep`.
 
@@ -43,7 +43,7 @@ The standard library cannot compress Brotli at all, nor Zstandard before Python 
 
 That `curl` turns those few bytes back into `app.v2.js` is the proof that it used the stored dictionary, since neither stream decodes without it. A real server compresses each response itself, and still only for a client that named a dictionary it knows (<<rfc9842>>).
 
-`surl`, with `--directory site` to serve the files under `site`, shows a server that offers no dictionary. `-D -` writes `surl`{apos}s response headers to standard output, and `grep -ci` counts no `Use-As-Dictionary` among them. From `surl` the option changes nothing: the same file arrives whole, 252 bytes.
+`surl`, with `--directory site` to serve the files under `site`, and without that option, shows a server that offers no dictionary. `-D -` writes `surl`{apos}s response headers to standard output, and `grep -ci` counts no `Use-As-Dictionary` among them. From `surl` the option changes nothing: the same file arrives whole, 252 bytes.
 
 Without `--compression-dictionary`, `curl` names no dictionary, and the site sends `app.v2.js` as it is. The option costs nothing on the network when no dictionary matches.
 
@@ -59,6 +59,7 @@ include::.generated/claims.adoc[]
 
 ==== See Also
 
+* <<compression-dictionary-serve-a-dictionary>> for `surl` offering a dictionary and compressing against it.
 * <<compression-dictionary-receive-a-dictionary-compressed-response-in-csharp>> for the same dictionary used from a C# test.
 * <<compression-dictionary-receive-a-dictionary-compressed-response-from-an-agent>> for the same dictionary used from an agent.
 * <<client-hints-send-user-agent-client-hints>> for another header-level feature of newer HTTP.

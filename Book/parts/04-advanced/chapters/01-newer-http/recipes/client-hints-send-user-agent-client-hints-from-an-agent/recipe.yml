@@ -3,8 +3,7 @@
 # Each case runs send-hints.cs, a C# program on the official MCP SDK that starts both hosts
 # from PATH; its argument picks the scenario. The server listens on port 0, so each pattern
 # allows any port in the Host line.
-# surl-mcp 0.1.18 has no server that answers by the client hints (row in the Surl request,
-# Documentation/Bug-Reports/2026-12-10T2320-Surl-bug-report.md), so this recipe shows the hints
+# A server that answers by the hints is client-hints-ask-a-client-for-hints-from-an-agent; this recipe shows the hints
 # arriving in get_exchanges and leaves the server's choice to the reader's own server.
 schema: 2
 key: client-hints-send-user-agent-client-hints-from-an-agent

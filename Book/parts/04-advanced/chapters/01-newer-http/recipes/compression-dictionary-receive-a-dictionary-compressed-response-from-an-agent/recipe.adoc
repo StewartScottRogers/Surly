@@ -39,13 +39,13 @@ A `dcb` body whose header names a dictionary other than the one `curl` offered f
 
 The `curl` tool then marks its answer `isError`, with a `failure` of kind `CurlExit`, and the program exits 1. An agent reads that as a server that compressed against the wrong file, not a network fault. The fixture does it on purpose for `?coding=wrong-hash`.
 
-`surl` has no server for this: it sends no `Use-As-Dictionary`, so `curl` holds no dictionary from it to offer. So the site in this recipe is `dict-server.py`, the console recipe's fixture, written with Python's standard library alone, which the recipe makes and starts on its own port.
+`surl-mcp` can serve dictionaries: see <<compression-dictionary-serve-a-dictionary-from-an-agent>>. This recipe also needs an answer made with the wrong dictionary, and a `dcb` one, where `surl` sends `curl` `dcz`. So the site in this recipe is `dict-server.py`, the console recipe's fixture, written with Python's standard library alone, which the recipe makes and starts on its own port.
 
 The standard library cannot compress Brotli, nor Zstandard before Python 3.14. So the fixture sends two streams made once from the two files, and its comment gives the commands that made them. Neither decodes without the dictionary, so `curl` turning them back into `app.v2.js` is the proof that it used the one it stored.
 
 The fixture writes each request's three headers to `dict.log`, and the program prints the lines its own requests added. A real server compresses each response itself, and only for a client that named a dictionary it knows (<<rfc9842>>).
 
-`surl-mcp`{apos}s `start_server` shows a server that offers no dictionary. It starts a server on a free port with both files in memory and answers `server_id`, which names the server in later calls, and `bound_urls`, the address it listens on.
+`surl-mcp`{apos}s `start_server`, without `surl`{apos}s own `--compression-dictionary`, shows a server that offers no dictionary. It starts a server on a free port with both files in memory and answers `server_id`, which names the server in later calls, and `bound_urls`, the address it listens on.
 
 `get_exchanges` answers that server's exchanges, each with its `chunks`, the bytes received and sent. The program reads the head of each reply it sent and finds no `Use-As-Dictionary`. So `curl` stores nothing, and `app.v2.js` arrives whole, 252 bytes.
 
@@ -57,6 +57,7 @@ include::.generated/claims.adoc[]
 
 ==== See Also
 
+* <<compression-dictionary-serve-a-dictionary-from-an-agent>> for a server that offers a dictionary, started by the agent.
 * <<compression-dictionary-receive-a-dictionary-compressed-response>> for the same dictionary used on the console.
 * <<compression-dictionary-receive-a-dictionary-compressed-response-in-csharp>> for the same dictionary used from a C# test.
 * <<client-hints-send-user-agent-client-hints-from-an-agent>> for another header-level feature, sent from an agent.

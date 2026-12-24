@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 // An agent watches a Server-Sent Events stream through curl-mcp's curl tool with --sse, and
 // reports each event until the one it waits for. The stream is sse-server.py on the port given;
-// surl-mcp's start_server shows that surl has no event server.
+// surl-mcp's start_server shows event text served as a file, which is no stream.
 // Run: dotnet run watch-the-stream.cs -- <case> <port of sse-server.py>
 //   watch            watch /ticks until the event with id 2 arrives (the solution)
 //   request-fields   read /headers, which answers the request fields a stream server reads

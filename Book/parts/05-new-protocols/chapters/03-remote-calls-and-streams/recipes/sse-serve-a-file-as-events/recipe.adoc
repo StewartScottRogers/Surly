@@ -1,0 +1,56 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[sse-serve-a-file-as-events]]
+=== Serving a File as an Event Stream
+
+==== Problem
+
+You want a server that sends a fixed list of events, so a client that reads Server-Sent Events can be tested for order, names and reconnecting.
+
+==== Solution
+
+Write the events in a file, give it a path with `surl`{apos}s `--sse`, and read that path with `curl`{apos}s `--sse`:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+Both programs have an option named `--sse`, and the two do different work. `surl --sse "/orders=orders.txt"` serves the file `orders.txt` as an event stream at the path `/orders`. `curl --sse` takes no value: it reads whatever stream is at the address it is given, and reconnects.
+
+Server-Sent Events is a one-way stream over the Hypertext Transfer Protocol (HTTP). The file is the stream's own text: `id:`, `event:` and `data:` lines, a blank line after each event, comment lines that start with a colon, and a `retry:` line with the milliseconds a client waits before it reconnects (<<whatwg-sse>>).
+
+What `surl` sends is close to the file. Read without `--sse`, and with `-i` to show the headers, the answer is `200` with `Content-Type: text/event-stream` and `Cache-Control: no-store`, then the retry time, the comment and the events.
+
+`curl --sse` tidies that up. It drops the comment and the retry line, and writes `event: message` for event 3, which names no type (<<curl-adr-1067>>). To test your own client, point it at the same address and compare what it reads with the file.
+
+The stream has an end. `surl` sends every event and finishes the answer. `curl --sse` then waits the 100 milliseconds and asks again with `Last-Event-ID: 3`, the last id it read. No event follows that one, so `surl` answers `204 No Content`, which tells a client to stop.
+
+A client that asks with `Last-Event-ID: 2` gets the retry time and event 3 alone. An id the file does not hold is no error: the stream starts again from event 1. A client that must not handle an event twice has to check the ids itself.
+
+To test reconnecting properly, break the stream. `--fault "drop;after-bytes=300;close=graceful;times=1"` makes `surl` cut one connection after 300 bytes, which here falls inside event 2. `curl` throws the half event away, reconnects with `Last-Event-ID: 1`, and still writes each event once.
+
+The 300 bytes count the response headers too, so with another file the cut falls elsewhere. A connection that only tests whether the port is open uses up the one time. `surl` warns on start that it is misbehaving on purpose.
+
+With no account, anyone who can reach the port can read the stream. `--user alice:wonder` makes it need a login, as every other `GET` then does: without one, or with a wrong password, the answer is `401`, and `-f` makes `curl` turn that into exit `22`. `-u alice:wonder` with `--digest` logs in, and `curl` does so again when it reconnects.
+
+`surl` checks the file before it listens. A last event with no blank line after it is refused with exit `2`, because a client throws away an event that has none (<<whatwg-sse>>). A file that cannot be read is exit `37`.
+
+A path that does not start with a slash is exit `2` as well. Git Bash on Windows causes that one: it rewrites an argument such as `/orders=orders.txt` into a Windows path before `surl` sees it. Run `export MSYS_NO_PATHCONV=1` first, or use PowerShell.
+
+The file is read once, at start. An event added to it later is not in the stream until `surl` is restarted. For events sent while a client waits, use the event store, as <<sse-serve-a-file-as-events-in-csharp>> and <<sse-serve-a-file-as-events-from-an-agent>> do.
+
+In the cases, `-s` hides the progress meter and `-S` keeps error messages, `-w` prints the status and the size, `-H` sets a header, `-v` shows the requests, and `-m 20` is a time limit. Stop the server with `kill %1`.
+
+This recipe is about the server. To follow a stream that is already there, see <<sse-read-a-server-sent-events-stream>>. When messages must go both ways, use a WebSocket: <<wss-send-and-receive-messages-over-tls>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<sse-serve-a-file-as-events-in-csharp>> for the same stream in a C# test, with events added while a client waits.
+* <<sse-serve-a-file-as-events-from-an-agent>> for the same stream served by an agent.
+* <<sse-read-a-server-sent-events-stream>> for what `curl --sse` does with a stream, its waits and time limits; its server is a stand-in that sends what `surl` would refuse to.
+* <<http-cut-a-download-off-halfway>> for the fault that cuts an answer off.
+* <<whatwg-sse>>, <<curl-adr-1067>>, <<surl-readme>>.

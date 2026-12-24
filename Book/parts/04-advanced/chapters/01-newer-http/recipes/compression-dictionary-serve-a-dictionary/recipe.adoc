@@ -1,0 +1,51 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[compression-dictionary-serve-a-dictionary]]
+=== Serving a Shared Compression Dictionary
+
+==== Problem
+
+You want `surl` to offer a dictionary and answer with responses compressed against it, so a client's use of dictionaries can be tested and the saving measured.
+
+==== Solution
+
+Name the file that is the dictionary, and the pages it is good for, with `surl`{apos}s `--compression-dictionary`; then fetch that file and a page with `curl`{apos}s `--compression-dictionary`:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+Pages of one site share most of their text. A client that already holds that text can be sent only the difference: the shared file is a dictionary, and each page is compressed against it (<<rfc9842>>). Here `template.html` is everything the diner's pages have in common.
+
+Both programs have an option named `--compression-dictionary`, and each does one side of the work. `surl`{apos}s names a file it serves and offers that file as a dictionary. `curl`{apos}s names a folder, `dicts`, where it keeps the dictionaries servers offer it (<<curl-adr-1154>>).
+
+In `surl`{apos}s value, `/template.html` is a path on the server, inside the `--directory site` folder, not a path on disk. `match=/pages/*` says which paths the dictionary is for, and `id=diner` is a name the client sends back. Quote the value, since a shell treats the semicolons as the ends of commands.
+
+The offer is one response field. `-D -` prints it: a `GET` of `/template.html` returns the file as it is, with `Use-As-Dictionary: match="/pages/*", id="diner"`. `curl` stores the file, and names its hash in `Available-Dictionary` when it next asks for a path that matches.
+
+`surl` compresses the page only for a client that names the dictionary by the hash of its present contents. Any other client gets the page whole, 637 bytes. The `Vary: Accept-Encoding, Available-Dictionary` on it tells a cache in between to keep the answers apart.
+
+`-w "%{size_download} bytes\n"` prints what crossed the network, which is the saving. The page takes under 200 bytes; the exact number depends on the compressor's version, so a test should set a limit and not a value. The dictionary itself is 600 bytes, so it pays for itself from the second page on.
+
+There are two codings: `dcz` is Zstandard and `dcb` is Brotli, each with the dictionary. `curl` takes both alike, and then `surl` sends `dcz`. The two cases that name the dictionary by hand, with `-H`, show that a client which takes `dcb` alone is sent `dcb`.
+
+In those two cases `curl` leaves the body compressed, because it was not asked to use a dictionary. For `curl` decoding both codings, see <<compression-dictionary-receive-a-dictionary-compressed-response>>.
+
+No client can cause an error here. One that names an unknown dictionary, or asks for a path outside `match`, gets `200` and the whole body. So a mistake shows up as a saving that never came, and a test has to check the size.
+
+Two mistakes to plan for. The file need not exist when `surl` starts, so a misspelled path is not refused; fetch it once and look for `404`. And when the dictionary changes, clients with the old copy get whole pages until they fetch the new one. `surl` needs no restart for that.
+
+A key other than `match`, `match-dest` and `id` stops `surl` from starting, with exit `2`. On Windows, Git Bash rewrites a value that starts with `/` into a Windows path; run `export MSYS_NO_PATHCONV=1` first, or use PowerShell.
+
+`-s` hides the progress meter, and `-o` writes each body to a file. Stop the server with `kill %1`.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<compression-dictionary-serve-a-dictionary-in-csharp>> for the same server in a C# test.
+* <<compression-dictionary-serve-a-dictionary-from-an-agent>> for the same server started by an agent.
+* <<compression-dictionary-receive-a-dictionary-compressed-response>> for the client's side: what `curl` stores and sends, and a body it refuses to decode. Its server is a stand-in that also sends a broken answer.
+* <<rfc9842>>, <<curl-adr-1154>>, <<surl-readme>>.

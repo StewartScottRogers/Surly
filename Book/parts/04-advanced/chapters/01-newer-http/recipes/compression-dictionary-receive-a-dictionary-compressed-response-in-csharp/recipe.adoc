@@ -37,7 +37,7 @@ A request to a URL outside the pattern, such as `/lib.js`, carries none of them;
 
 `Curl.Api` checks that hash against the dictionary it offered, decodes the body, and the `CurlResponse.Body` the program reads is the 252 bytes of `app.v2.js`. The program has no step that decodes: the extension option does it.
 
-`Surl.Api` has no server for this: it sends no `Use-As-Dictionary` and never answers `dcb` or `dcz`. So the site in this recipe is `DictionarySite` in `program.cs`, a small server on `System.Net.HttpListener`, which the program starts on a free port. 
+`Surl.Api` can serve dictionaries: see <<compression-dictionary-serve-a-dictionary-in-csharp>>. This recipe also needs an answer made with the wrong dictionary, and a `dcb` one, where `surl` sends `dcz`. So the site in this recipe is `DictionarySite` in `program.cs`, a small server on `System.Net.HttpListener`, which the program starts on a free port. 
 
 It serves `app.v1.js` with `Use-As-Dictionary: match="/app.*.js", id="app"`, and keeps each request's three headers in a list the cases print.
 
@@ -49,7 +49,7 @@ Without the extension option the request names no dictionary, and the site sends
 
 A `dcb` or `dcz` body whose header names some other dictionary fails the transfer as a `CurlException` whose `Code` is `BadContentEncoding`, 61, the code for a body it cannot decode. The site does it on purpose for `?coding=wrong-hash`.
 
-A `Surl.Api` server, a `SurlServer` that `SurlServer.StartAsync` starts from a `SurlServerOptions` whose `Files` hold the scripts, serves the same two files as they are. The program checks the response headers for `Use-As-Dictionary` and finds none, so the option changes nothing there: the files arrive whole and the store folder stays empty.
+A `Surl.Api` server given no dictionary, a `SurlServer` that `SurlServer.StartAsync` starts from a `SurlServerOptions` whose `Files` hold the scripts, serves the same two files as they are. The program checks the response headers for `Use-As-Dictionary` and finds none, so the option changes nothing there: the files arrive whole and the store folder stays empty.
 
 Use this recipe for a test of a site that serves dictionary-compressed responses, to check what it sends a client that kept the dictionary. To ask for ordinary compression with no dictionary, no extension option is needed.
 
@@ -57,6 +57,7 @@ include::.generated/claims.adoc[]
 
 ==== See Also
 
+* <<compression-dictionary-serve-a-dictionary-in-csharp>> for a `Surl.Api` server that offers a dictionary.
 * <<compression-dictionary-receive-a-dictionary-compressed-response>> for the same task on the console.
 * <<compression-dictionary-receive-a-dictionary-compressed-response-from-an-agent>> for the same task from an agent.
 * <<quic-migrate-keep-a-download-going-across-networks-in-csharp>> for another extension option set the same way.

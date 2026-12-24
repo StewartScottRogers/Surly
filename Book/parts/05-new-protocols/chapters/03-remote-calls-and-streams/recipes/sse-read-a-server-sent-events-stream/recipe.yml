@@ -1,9 +1,8 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # Executable specification. key MUST equal the folder name and never changes once published.
-# surl 0.1.18 has no Server-Sent Events server (no sse subject in surl -V or surl --help, and no
-# option to answer with a content type or a body of its own). So the stream comes from
+# surl's own --sse serves whole events only, and this stream has one cut off half-way. So it comes from
 # sse-server.py, a stand-in written with Python's standard library alone; the recipe claims
-# nothing about event servers, only what curl sends, how it writes the events and when it
+# only what curl sends, how it writes the events and when it
 # reconnects. surl appears in one case, serving a file of event text as text/plain. Only the
 # case outputs on Windows have been run.
 schema: 1
@@ -11,7 +10,7 @@ key: sse-read-a-server-sent-events-stream
 title: Reading a Server-Sent Events Stream
 protocols: [sse]
 tier: new-protocols
-surl-options: [--directory, -V]
+surl-options: [--directory]
 curl-options: [--sse, --no-sse, -s, -S, -v, -f, -m, --extended-help]
 exit-codes: [0, 7, 22, 28]
 references: [whatwg-sse, curl-adr-1067, curl-adr-1011, surl-readme, curl-manual]
@@ -92,7 +91,7 @@ fixtures:
     id: 1
     data: one
 
-# main is the stand-in event server; surl, which has no event server, serves site/ on the second port.
+# main is the stand-in event server; surl, started without its own --sse, serves site/ on the second port.
 servers:
   main:
     command: python3 sse-server.py {{port}}
@@ -169,19 +168,12 @@ cases:
       stdout: ""
       stderr-contains: "curl: (7)"
 
-  - id: surl-has-no-event-server
-    claim: surl has no event server; a file of event text it serves comes as text/plain, so curl --sse writes it as it is, once, and exits 0.
+  - id: served-file-is-no-stream
+    claim: surl without its own --sse serves a file of event text as text/plain, so curl --sse writes it as it is, once, and exits 0.
     run: curl -s -m 20 --sse http://127.0.0.1:{{port2}}/events.txt
     expect:
       exit: 0
       stdout: "id: 1\ndata: one\n"
-
-  - id: surl-lists-no-sse
-    claim: surl -V lists no sse among its protocols or extended protocols.
-    run: surl -V
-    expect:
-      exit: 0
-      stdout-matches: '(?m)\A(?!.*\bsse\b).*^Extended: '
 
   - id: curl-describes-the-feature
     claim: curl --extended-help lists sse as a feature with no URL scheme and its two options.

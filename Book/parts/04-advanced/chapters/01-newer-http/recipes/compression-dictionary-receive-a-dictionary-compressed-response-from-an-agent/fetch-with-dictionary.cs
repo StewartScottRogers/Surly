@@ -109,7 +109,7 @@ static async Task<CurlAnswer> FetchAgainstTheWrongDictionaryAsync(McpClient curl
     return wrong;
 }
 
-// surl-mcp serves the same two files from memory; it sends no Use-As-Dictionary.
+// surl-mcp serves the same two files from memory; given no dictionary option, it sends no Use-As-Dictionary.
 static async Task<CurlAnswer> FetchFromSurlAsync(McpClient curl, string workingFolder)
 {
     await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);

@@ -51,7 +51,7 @@ To ask for the version a particular browser would get, send that browser's hints
 
 `transfer` sent no `User-Agent` here. If the server reads both, add the browser's with `transfer`{apos}s `userAgent` field (<<http-check-headers-reach-the-server-from-an-agent>>).
 
-`surl` has no option that answers by the hints. It serves the same file whatever the request carries, so every answer here is the same `hello from surl` with exit code `0` (status `200` from `transfer`), and the hints change only what the server is told.
+This server is not told to choose by the hints, which <<client-hints-ask-a-client-for-hints-from-an-agent>> does. So every answer here is the same `hello from surl` with exit code `0` (status `200` from `transfer`), and the hints change only what the server is told.
 
 To see the version your own server picks, point the same `curl` tool call at it; this recipe proves what that server will be given (<<curl-readme>>, <<surl-readme>>). With no agent in the loop, <<client-hints-send-user-agent-client-hints>> sends the same hints from the console in one command.
 
@@ -59,6 +59,7 @@ include::.generated/claims.adoc[]
 
 ==== See Also
 
+* <<client-hints-ask-a-client-for-hints-from-an-agent>> for a server that asks for hints and picks a page by them.
 * <<client-hints-send-user-agent-client-hints>> for the same hints sent on the console.
 * <<client-hints-send-user-agent-client-hints-in-csharp>> for the same hints sent from a C# test.
 * <<http-check-headers-reach-the-server-from-an-agent>> for `transfer`{apos}s `headers` field and reading any header with `get_exchanges`.

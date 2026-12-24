@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 // Fetches a script that a site offers as a shared dictionary, then its next version, which the site
 // sends compressed against that dictionary (RFC 9842), through Curl.Api's compression-dictionary
-// extension option. Surl.Api sends no Use-As-Dictionary and no dcb or dcz response, so the site is
+// extension option. Some cases need answers Surl.Api would not send, so the site is
 // DictionarySite below, on System.Net.HttpListener. The .NET libraries have no Brotli or
 // Zstandard encoder that takes a dictionary, so the site compresses nothing: it sends two streams
 // made once from the two scripts, and the comment on each says how. Curl.Api turning them back into
@@ -101,7 +101,7 @@ async Task Fetch(string pathAndQuery, bool withDictionaryFolder)
                       $"{site.LastBytesOnTheWire} bytes on the wire, first line \"{firstLine}\"");
 }
 
-// surl has no dictionary to offer, so the same option changes nothing: the file arrives whole and
+// This surl is given no dictionary to offer, so the same option changes nothing: the file arrives whole and
 // the response carries no Use-As-Dictionary header.
 async Task<int> FetchFromSurlAsync()
 {

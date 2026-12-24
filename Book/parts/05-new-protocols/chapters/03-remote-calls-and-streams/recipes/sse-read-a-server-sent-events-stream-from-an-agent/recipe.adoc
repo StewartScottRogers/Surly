@@ -45,11 +45,11 @@ A server error is not an event stream, so it is not repeated. With `-f` a `404` 
 
 `curl-mcp`{apos}s `transfer` tool, which takes a request as fields, has no field for `--sse`. Given `/ticks` it answers `statusCode` `200` with the first connection's body as the server sent it: the `retry:` line, a comment, an unknown `colour:` field and the cut-off event, all for the agent to sort out, and no reconnection. For a stream, use `curl`.
 
-`surl` has no event server, and `surl-mcp`{apos}s `start_server` has no argument that answers with a content type of its own. The `surl` case starts a server with `start_server`, holding a file of event text, and reads the address it bound from `bound_urls`.
+`surl-mcp` can serve an event stream, when `start_server` is given `surl`{apos}s own `--sse`: see <<sse-serve-a-file-as-events-from-an-agent>>. The `surl` case does without it. It starts a server with `start_server`, holding a file of event text, and reads the address it bound from `bound_urls`.
 
 The file comes as `text/plain`, so the `curl` tool with `--sse` answers it as it is, exit code `0`. `get_exchanges`, which answers what each client sent the server, shows one exchange: `curl` did not reconnect (<<surl-readme>>).
 
-So the stream in this recipe is `sse-server.py`, the same stand-in as the console recipe's, written with Python's standard library alone. The recipe makes it and starts it on its own port. Nothing here claims how a real event server behaves, only what `curl-mcp` sends and answers.
+The stream in this recipe has an event cut off half-way, which `surl` refuses to serve. So it is `sse-server.py`, the same stand-in as the console recipe's, written with Python's standard library alone. The recipe makes it and starts it on its own port. Nothing here claims how a real event server behaves, only what `curl-mcp` sends and answers.
 
 This recipe suits a watch with an end: a stream that stops, or a time limit the agent can afford to wait. To watch a stream by hand, or to see the raw stream with `--no-sse`, use <<sse-read-a-server-sent-events-stream>> on the console; to parse the events and reconnect in a test of your own, see <<sse-read-a-server-sent-events-stream-in-csharp>>.
 
@@ -57,6 +57,7 @@ include::.generated/claims.adoc[]
 
 ==== See Also
 
+* <<sse-serve-a-file-as-events-from-an-agent>> for a stream of your own, served by `surl-mcp`.
 * <<sse-read-a-server-sent-events-stream>> for the same stream watched on the console.
 * <<sse-read-a-server-sent-events-stream-in-csharp>> for the same stream read from a C# test.
 * <<grpc-read-a-server-stream-from-an-agent>> for a gRPC server stream read from an agent.

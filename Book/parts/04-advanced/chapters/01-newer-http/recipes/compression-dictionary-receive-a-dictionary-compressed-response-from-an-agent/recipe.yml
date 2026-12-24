@@ -2,8 +2,8 @@
 # Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008).
 # Each case runs fetch-with-dictionary.cs, a C# program on the official MCP SDK that starts the
 # hosts from PATH; its first argument picks the scenario, its second is the site's port.
-# surl-mcp 0.1.18 sends no Use-As-Dictionary and no dcb or dcz response (row in the Surl request,
-# Documentation/Bug-Reports/2026-12-10T2320-Surl-bug-report.md), so the site that does is
+# Some cases need answers surl would not send (dcb to a client that takes dcz, the wrong
+# dictionary's hash), so the site is
 # dict-server.py, the same fixture as the console twin's, with Python's standard library alone.
 # It sends two streams made once from site/app.v1.js and site/app.v2.js; curl decoding them back to
 # app.v2.js is the proof that it used the stored dictionary. surl-mcp serves the same files in one
@@ -163,7 +163,7 @@ cases:
       stdout: "app.v1.js: exitCode 0\nexitCode 61, isError True, failure CurlExit\nstandardError: curl: (61) Failed to decode the dcb body: the stream header is WrongDictionary\nGET /app.v1.js Available-Dictionary: - Dictionary-ID: - Accept-Encoding: -\nGET /app.v2.js?coding=wrong-hash Available-Dictionary: :+AElap2ke5XcMZFIHRcqcCxfwy1a4bztARJR7B9AaEc=: Dictionary-ID: \"app\" Accept-Encoding: dcb, dcz\n"
 
   - id: surl-offers-none
-    claim: surl-mcp's start_server sends no Use-As-Dictionary, as get_exchanges shows, so curl stores nothing and app.v2.js arrives whole, 252 bytes, exit code 0.
+    claim: A server start_server starts without surl's own --compression-dictionary sends no Use-As-Dictionary, as get_exchanges shows, so curl stores nothing and app.v2.js arrives whole, 252 bytes, exit code 0.
     program: fetch-with-dictionary.cs
     args: [surl, "{{port}}"]
     expect:

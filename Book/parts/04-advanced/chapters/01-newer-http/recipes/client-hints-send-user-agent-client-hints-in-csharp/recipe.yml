@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # Executable specification for a recipe whose subject is a .NET library (ADR-0008).
 # key MUST equal the folder name and never changes once published.
-# Surl.Api has no server that answers by the hints; what it gives is RecordExchanges, the bytes
+# A server that answers by the hints is client-hints-ask-a-client-for-hints-in-csharp. Used here is RecordExchanges, the bytes
 # the server received, from which the program reads the request head. Curl.Api has no property
 # for --client-hints: it is an extension option, named in CurlRequest.ExtensionOptions.
 schema: 2

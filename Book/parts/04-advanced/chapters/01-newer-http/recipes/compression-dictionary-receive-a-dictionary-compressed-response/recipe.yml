@@ -1,6 +1,7 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # Executable specification. key MUST equal the folder name and never changes once published.
-# surl 0.1.18 sends no Use-As-Dictionary and no dcb or dcz response, so the site that does is
+# Some cases need answers surl would not send (dcb to a client that takes dcz, the wrong
+# dictionary's hash), so the site is
 # dict-server.py, a fixture written with Python's standard library alone. The standard library
 # has no Brotli and, before Python 3.14, no Zstandard, so the fixture cannot compress: it sends
 # two streams made once from site/app.v1.js and site/app.v2.js, and its comment says how. curl
@@ -110,7 +111,7 @@ fixtures:
 
     ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
 
-# main is surl, which offers no dictionary; site is the fixture that does. Each case that reads
+# main is surl without its own --compression-dictionary, so it offers none; site is the fixture that does. Each case that reads
 # dict.log asks with a query of its own, such as ?header, so grep finds that request alone.
 servers:
   main:
@@ -227,7 +228,7 @@ cases:
       stderr-contains: "curl: (61) Failed to decode the dcb body: the stream header is WrongDictionary"
 
   - id: surl-offers-none
-    claim: surl sends no Use-As-Dictionary, so from surl the option changes nothing and the file arrives whole, exit 0.
+    claim: From a surl started without its own --compression-dictionary, curl's option changes nothing and the file arrives whole, exit 0.
     run: curl --compression-dictionary surl-dicts -s -o from-surl.js -w "%{size_download} bytes\n" http://127.0.0.1:{{port}}/app.v2.js
     expect:
       exit: 0
@@ -236,7 +237,7 @@ cases:
   # Added by the reviewer: surl-offers-none fetches app.v2.js alone, which would be 252 bytes
   # whether or not surl offered a dictionary; this case looks at surl's headers for app.v1.js.
   - id: surl-sends-no-use-as-dictionary
-    claim: surl's response for app.v1.js carries no Use-As-Dictionary header, so grep counts none and exits 1.
+    claim: That surl's response for app.v1.js carries no Use-As-Dictionary header, so grep counts none and exits 1.
     run: curl -s -D - -o {{null}} http://127.0.0.1:{{port}}/app.v1.js | grep -ci "use-as-dictionary"
     expect:
       exit: 1

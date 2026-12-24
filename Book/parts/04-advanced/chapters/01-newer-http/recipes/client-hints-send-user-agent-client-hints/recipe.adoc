@@ -29,7 +29,7 @@ A server that picks a page, a script bundle or an error message by them gives `c
 
 `--resolve shop.example:8080:127.0.0.1` points `shop.example` at this machine without a hosts file. Over plain `http` that name gets no hints at all, although the connection still lands on loopback; over `https` it gets all three. `--cacert server.pem` trusts the certificate the setup line makes for `shop.example`, so nothing is checked less than usual.
 
-`surl` has no option that answers by the hints. It serves the file whatever the request carries, and `-D -`, which makes `curl` print the response headers, shows it sends no `Accept-CH` header asking for more. To test the server's choice itself, point `curl --client-hints` at your own server; this recipe proves what that server will be given.
+Started like this, `surl` serves the same file whatever the hints say. `-D -`, which makes `curl` print the response headers, shows no `Accept-CH` header asking for more. To have `surl` ask for hints and choose a file by them, see <<client-hints-ask-a-client-for-hints>>; this recipe proves what a server is given.
 
 `--trace-ascii site/trace.txt` makes `surl` write every byte it receives and sends to that file, each request head line by line. `--directory site` serves the files under `site`; the trace is in the served folder here only so that the cases can fetch it, and in real use belongs outside. `--cert server.pem` and `--key server.key` serve the `https` listener with that certificate.
 
@@ -47,6 +47,7 @@ include::.generated/claims.adoc[]
 
 ==== See Also
 
+* <<client-hints-ask-a-client-for-hints>> for a server that asks for hints and picks a page by them.
 * <<client-hints-send-user-agent-client-hints-in-csharp>> for the same hints sent from a C# test.
 * <<client-hints-send-user-agent-client-hints-from-an-agent>> for the same hints sent from an agent.
 * <<http-check-headers-reach-the-server>> for reading any header in the trace.

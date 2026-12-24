@@ -1,0 +1,50 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008).
+# key MUST equal the folder name and never changes once published.
+# curl-mcp, like curl, does not act on Accept-CH or Critical-CH; the case asked shows it.
+schema: 2
+key: client-hints-ask-a-client-for-hints-from-an-agent
+title: Asking a Client for Hints from an Agent
+protocols: [client-hints]
+tier: advanced
+surface: mcp
+mcp-tools: [start_server, wait_for_event, curl]
+exit-codes: [0]
+references: [rfc8942, client-hints-infrastructure, surl-readme, curl-readme]
+triplet: client-hints-ask-a-client-for-hints
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: A server started with --accept-ch and --vary gives the phone's page to a request with Sec-CH-UA-Mobile ?1 and the full page to curl's own hints, asks both for the hint, and its event for each says which hint decided it, if any.
+    program: ask-for-hints.cs
+    args: [phone]
+    expect:
+      exit: 0
+      stdout: "a phone: short menu (200, asked for [Sec-CH-UA-Mobile]); Sec-CH-UA-Mobile is ?1\ncurl's own hints: full menu (200, asked for [Sec-CH-UA-Mobile]); no rule matched\n"
+
+  - id: asked
+    claim: Asked for Sec-CH-UA-Model, with Critical-CH as well, the curl tool does not send it on the first request or the next; once the agent adds it with -H, the other page comes.
+    program: ask-for-hints.cs
+    args: [asked]
+    expect:
+      exit: 0
+      stdout: "first request: full menu (200, asked for [Sec-CH-UA-Model]); no rule matched\nsecond request: full menu (200, asked for [Sec-CH-UA-Model]); no rule matched\nhint added: short menu (200, asked for [Sec-CH-UA-Model]); Sec-CH-UA-Model is \"Surly 9\"\n"
+
+  - id: misspelled-file
+    claim: A rule that names a file the server does not have is not refused at start; the request it matches is answered 404 and any other gets the page. With no --accept-ch nothing is asked for.
+    program: ask-for-hints.cs
+    args: [misspelled]
+    expect:
+      exit: 0
+      stdout: "a phone: 404 Not Found (404, asked for []); Sec-CH-UA-Mobile is ?1\ncurl's own hints: full menu (200, asked for []); no rule matched\n"
+
+  - id: critical-needs-accept
+    claim: A --critical-ch hint that no --accept-ch asks for makes start_server a tool error that names it.
+    program: ask-for-hints.cs
+    args: [refused]
+    expect:
+      exit: 0
+      stdout-matches: '\Atool error: surl: option --critical-ch: the hint Sec-CH-UA-Model is not in an --accept-ch item with the same pattern\n'

@@ -1,0 +1,49 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[sse-serve-a-file-as-events-in-csharp]]
+=== Serving a File as an Event Stream from C#
+
+==== Problem
+
+Your C# code reads Server-Sent Events. You want a test that gives it a fixed list of events, cuts it off part-way, and sends it one more event while it waits.
+
+==== Solution
+
+Give a `Surl.Api` server the events as a `SurlSseStream`, read them with the client under test, and assert what it got:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+Server-Sent Events is a one-way stream over the Hypertext Transfer Protocol (HTTP). The server's text is a list of events, each a few `id:`, `event:` and `data:` lines and then a blank line (<<whatwg-sse>>).
+
+`SurlSseStream` takes the path to answer and that text. It is what `surl --sse` serves on the console, except that you pass the text and not a file name. The text is a constant here; read it with `File.ReadAllText` if you keep it in a file.
+
+The client under test here is `Curl.Api` with `new("sse", null)` in `CurlRequest.ExtensionOptions`, which reads and reconnects as `curl --sse` does (<<curl-adr-1067>>). `CurlClient.SendAsync` returns a `CurlResponse`, whose `Body` is the events as `curl` would write them. Put your own client in `ReadWholeStreamAsync` instead.
+
+The stream is finite. When the client has read event 3 it asks again after the 100 milliseconds the text names, the server answers that there is nothing more, and the client's read ends. If that answer did not come, the test would run into its 40-second limit.
+
+To test reconnecting, `SurlFault.DropConnection()` with `AfterBytes = 300` and `Times = 1` closes one connection inside event 2. The count includes the response headers, so another text needs another number. The client must throw the half event away and ask again from event 1.
+
+The server keeps its own record of that. `RunStoreOperationAsync` runs an operation of the server's `sse` store, a `StoreName`, and returns a `SurlStoreResult` with the answer in `Json`. `read_connections` lists each stream begun with the `Last-Event-ID` it was asked for: none, then `1`. That is better evidence than the client's own account.
+
+With `Open: true` a stream does not end after its events; the client waits. `add_event` hands it a new event with the `id`, `event` and `data` given, each a `StoreArgumentValue`, and `end_stream` lets it go. This is how a test sends an event on cue, which a file on the console cannot do.
+
+A `SurlAccount` in `SurlServerOptions.Accounts` makes the stream need a login: `401` without one. The test logs in with a `CurlAuthenticationOptions` that asks for `HttpAuthenticationMethods.Digest`, which keeps the password off the network.
+
+Text whose last event has no blank line after it is refused: `StartAsync` throws a `SurlServerStartException` and starts nothing. A client throws such an event away (<<whatwg-sse>>), so a test that used it would wait for an event that never comes.
+
+Each case runs one `[TestMethod]`, picked with MSTest's `--filter` (<<mstest-documentation>>). Each test starts its own server on a free port, so they do not share events.
+
+When the client is a program and not C# code, serve the file with one command as in <<sse-serve-a-file-as-events>>. To test a reader against text `surl` refuses to serve, such as a stream that ends in half an event, see <<sse-read-a-server-sent-events-stream-in-csharp>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<sse-serve-a-file-as-events>> for the same file served on the console.
+* <<sse-serve-a-file-as-events-from-an-agent>> for the same stream served by an agent.
+* <<sse-read-a-server-sent-events-stream-in-csharp>> for a reader written in C#, tested against a server written by hand.
+* <<whatwg-sse>>, <<curl-adr-1067>>, <<surl-readme>>, <<curl-readme>>, <<mstest-documentation>>.

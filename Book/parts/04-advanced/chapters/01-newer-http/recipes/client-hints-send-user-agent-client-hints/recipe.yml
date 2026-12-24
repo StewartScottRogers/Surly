@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # Executable specification. key MUST equal the folder name and never changes once published.
-# surl 0.1.18 has no option that answers by the client hints, and sends no Accept-CH; what it
-# does give is --trace-ascii, which records every request head as it arrived. So this recipe
+# A server that answers by the hints is client-hints-ask-a-client-for-hints. Used here is
+# --trace-ascii, which records every request head as it arrived. So this recipe
 # shows the hints arriving, and leaves the server's choice to the reader's own server.
 # Only the case outputs on Windows have been run.
 schema: 2
@@ -96,9 +96,8 @@ cases:
       exit: 0
       stdout-matches: '(?m)^client-hints: Sends the browser low-entropy User-Agent Client Hints \(Sec-CH-UA, Sec-CH-UA-Mobile, Sec-CH-UA-Platform\) to https and loopback URLs \(RFC 8942, WICG UA-CH\)\..* Schemes: none\. Options: --client-hints, --no-client-hints\.$'
 
-  # Added by the reviewer: the Discussion says surl sends no Accept-CH, which no case showed.
   - id: surl-asks-for-no-hints
-    claim: surl answers a request carrying the hints with 200 and sends no Accept-CH header asking for more.
+    claim: Without its --accept-ch, surl answers a request carrying the hints with 200 and no Accept-CH header asking for more.
     run: curl -s -D - -o {{null}} --client-hints "http://127.0.0.1:{{port}}/hello.txt?accept-ch"
     expect:
       exit: 0
