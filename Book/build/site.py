@@ -135,6 +135,39 @@ def film_code_svg():
     return code.svg_inline(scale=4, dark="#1C1A17", light="#F3E6D0", border=2)
 
 
+def stage_of(ident):
+    """The stage book.yml gives the book ({"label", "short", "banner"}), or None. An unknown stage stops
+    the build: a typo must not publish the book without its warning."""
+    name = ident.get("stage")
+    if not name:
+        return None
+    stages = ident.get("stages") or {}
+    if name not in stages:
+        sys.exit(f"book.yml: unknown stage {name!r}; stages defines: {', '.join(stages) or 'none'}")
+    return stages[name]
+
+
+def with_ribbon(cover, stage):
+    """The cover with the stage's ribbon across its foot. It has the place and size (the lowest 13%) of the
+    ribbon the publisher's catalog lays over this same picture, so the two never show as a pair."""
+    if not stage:
+        return cover
+    ribbon = (f'  <g id="stage-ribbon"><rect x="0" y="1392" width="1200" height="208" fill="#E8752A"/>'
+              f'<text x="609" y="1528" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="90" '
+              f'font-weight="800" letter-spacing="18" fill="#1C1A17" text-anchor="middle">'
+              f'{html.escape(stage["label"].upper())}</text></g>\n')
+    end = cover.rindex("</svg>")
+    return cover[:end] + ribbon + cover[end:]
+
+
+def stage_banner(stage):
+    if not stage:
+        return ""
+    label = html.escape(stage["label"])
+    return (f'<aside class="stage-banner" aria-label="{label} notice"><p><strong>{label}: '
+            f'{html.escape(stage["short"].lower())}.</strong> {html.escape(stage["banner"])}</p></aside>\n')
+
+
 def cover_still():
     """The cover as one picture: the Gila monster, a still of the film in the title panel, and a code to
     the whole film. For cover.png, social previews, the pitch's PDF and anywhere a cover cannot move."""
@@ -615,14 +648,16 @@ const {{chromium}} = require('playwright');
 
 def main():
     ident = yaml.safe_load((BOOK / "book.yml").read_text(encoding="utf-8"))
+    stage = stage_of(ident)
+    stage_label = stage["label"] if stage else "Preview"
     OUT.mkdir(parents=True, exist_ok=True)
     DIST.mkdir(exist_ok=True)
     shutil.copy(BOOK / "images" / "gila-monster.svg", OUT / "gila-monster.svg")
     # The film of the source growing and its cuts (build/film.py makes them; CI renders them each publish).
     for name in FILM_FILES:
         shutil.copy(BOOK / "images" / name, OUT / name)
-    (OUT / "cover.svg").write_text(cover_still(), encoding="utf-8")
-    (OUT / "cover-live.svg").write_text(cover_live(), encoding="utf-8")
+    (OUT / "cover.svg").write_text(with_ribbon(cover_still(), stage), encoding="utf-8")
+    (OUT / "cover-live.svg").write_text(with_ribbon(cover_live(), stage), encoding="utf-8")
     today = datetime.date.today().isoformat()
     # The cover leads with what the book does (it proves its claims), then how: Surl and Curl come after.
     tagline = "Network documentation that proves its claims."
@@ -641,7 +676,10 @@ def main():
                                 "a server and a client.", "date": today,
               "repo": REPO, "curl": CURL, "surl": SURL, "first_recipe": index[0]["key"],
               "status_html": status_html, "parts_html": parts_html, "site_url": SITE_URL,
-              "keywords": html.escape(", ".join(SEO_KEYWORDS))}
+              "keywords": html.escape(", ".join(SEO_KEYWORDS)),
+              "stage_label": stage_label, "stage_banner": stage_banner(stage),
+              "stage_in_title": f" ({stage['label'].lower()})" if stage else "",
+              "stage_note": f"{stage['label']}, {stage['short'].lower()}. {stage['banner']}" if stage else ""}
     values["cover_jsonld"] = json_ld({
         "@context": "https://schema.org", "@type": "Book", "name": f'{ident["title"]}: {ident["subtitle"]}',
         "url": SITE_URL, "author": {"@type": "Person", "name": ident["author"]}, "inLanguage": "en",
@@ -677,7 +715,7 @@ def main():
     shutil.copy(OUT / "gila-monster.svg", DIST / "gila-monster.svg")
     md = f"""# {ident['title']}: {ident['subtitle']}
 
-*Preview, {today}. {ident['author']}. {ident['publisher']}.*
+*{stage_label}, {today}. {ident['author']}. {ident['publisher']}.*
 
 **{tagline}** {headline}.
 

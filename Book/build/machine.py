@@ -680,11 +680,12 @@ def write_machine_files(out, values, index, titles, bodies, protocols, part_numb
     total = len(index)
     status = status_sentence(index)
     small, full = size(out / SMALL_INDEX_PATH), size(out / "index.json")
-    llms = [f"# {values['title']}: {values['subtitle']}",
+    llms = [f"# {values['title']}: {values['subtitle']}{values['stage_in_title']}",
             f"> A cookbook of network protocol recipes. Each recipe pairs a `surl` that listens with a `curl` "
             f"that talks to it, as two commands, as a C# program, or as an AI agent driving both over the Model "
             f"Context Protocol. Every claim a recipe makes is a test, and the recipe shows the command that "
             f"checks it and the result.",
+            *([values["stage_note"]] if values["stage_note"] else []),
             "How to use this site without reading the whole book: pick a chapter or a protocol below, read its "
             "list (a few kilobytes), then read the one recipe you need as Markdown. Each recipe's Markdown is compact: "
             "key: value facts (status, versions last verified, options, exit codes, side effects), then every "

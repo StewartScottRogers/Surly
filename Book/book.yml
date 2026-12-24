@@ -9,3 +9,18 @@ publisher: Oh Really Media
 edition: 1
 year: 2026
 copyright: "Copyright (c) 2026 Stewart Rogers."
+
+# How finished the book is. A stage puts a ribbon on every cover, a banner on every page of the website,
+# and its name in the front page's title and in llms.txt. To take the marking off, delete the `stage` line
+# and leave `stages` for next time. The publisher's catalog marks its own pages (`stage` in
+# ohreallymedia's site/catalog.json): change both.
+stage: beta
+stages:
+  alpha:
+    label: Alpha
+    short: In the works
+    banner: "This book is still being written. You're welcome to look around, but most of it is only planned, and anything here may change."
+  beta:
+    label: Beta
+    short: Still being tested
+    banner: "The recipes are here to use, but some are not yet verified on every platform, and anything here may change."

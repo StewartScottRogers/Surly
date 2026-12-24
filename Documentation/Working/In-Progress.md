@@ -3,18 +3,17 @@
 
 Work that is started and not finished. Update it when work stops or moves on, and delete an entry when it is done.
 
-## Re-pin to Surl v0.4.0-preview.31, or finish v0.4.0-preview.30 first
+## Re-pin to Surl v0.4.0-preview.31
 
-State on 2026-12-23, 17:30 (UTC-7). `master` and the website have Surl v0.4.0-preview.29 and Curl v0.4.0-preview.30: 879 of 1,178 recipes verified, 295 partial, 4 broken.
+State on 2026-12-23, 19:15 (UTC-7). `master` has Surl v0.4.0-preview.30 and Curl v0.4.0-preview.30. CI run 51435770224 has results for every shard; only the four TLS recipes below are broken.
 
-- **v0.4.0-preview.30:** branch `verify-run/surl-30`, CI run 51435770224. Every shard has results except macOS shard 7, which waits for a machine. Only the four TLS recipes below are broken. The recipes of shard 7 passed on macOS with the same pins in the cancelled run 51423600570, those four aside.
-- **v0.4.0-preview.31** (376532ed5) fixes the TLS log. It is released on GitHub, but on 2026-12-23 it was not on nuget.org yet: that waits for Surl's Apple silicon build. With the release's own package, `https-log-in-with-tls-srp` and `https-require-a-client-certificate` pass on Windows. Their C# twins are not tried yet.
+v0.4.0-preview.31 (376532ed5) fixes the TLS log. It is released on GitHub, but on 2026-12-23 it was not on nuget.org yet: that waits for Surl's Apple silicon build. With the release's own package, `https-log-in-with-tls-srp` and `https-require-a-client-certificate` pass on Windows. Their C# twins are not tried yet.
 
-Next:
+Next: when nuget.org has `Surly.Surl.Console`, `Surly.Surl.Api` and `Surly.Surl.Mcp` 0.4.0-preview.31, re-pin on a new branch made from `master` (`Re-pinning.md`).
 
-1. Look whether nuget.org has `Surly.Surl.Console`, `Surly.Surl.Api` and `Surly.Surl.Mcp` 0.4.0-preview.31.
-2. If it has: skip the merge of preview.30, and re-pin to preview.31 on a new branch made from `verify-run/surl-30`, which has a recipe fix `master` lacks (`Re-pinning.md`).
-3. If not: `gh run view 51435770224`. When shard 7 has run and broke nothing new, merge `verify-run/surl-30`, push and check the website. If it got no machine, `gh run rerun 51435770224 --failed`. No watcher is running.
+## The handout pitch
+
+`Book/dist/pitch.*` is from 2026-12-13 and still says "Preview". A local `site.py` writes "0 of them verified" into it: run `verify_results.py --into-tree` and `build.py` first, then commit it.
 
 ## Four TLS recipes
 

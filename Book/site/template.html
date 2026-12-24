@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{title}}: {{subtitle}}</title>
+<title>{{title}}: {{subtitle}}{{stage_in_title}}</title>
 <meta name="description" content="{{pitch_one_line}}">
 <meta name="author" content="{{author}}">
 <meta name="keywords" content="{{keywords}}">
@@ -11,7 +11,7 @@
 <link rel="canonical" href="{{site_url}}">
 <meta property="og:site_name" content="{{title}}">
 <meta property="og:type" content="book">
-<meta property="og:title" content="{{title}}: {{subtitle}}">
+<meta property="og:title" content="{{title}}: {{subtitle}}{{stage_in_title}}">
 <meta property="og:description" content="{{pitch_one_line}}">
 <meta property="og:url" content="{{site_url}}">
 <meta property="og:image" content="{{site_url}}cover.png">
@@ -19,7 +19,7 @@
 <meta property="og:locale" content="en_US">
 <meta property="book:author" content="{{author}}">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="{{title}}: {{subtitle}}">
+<meta name="twitter:title" content="{{title}}: {{subtitle}}{{stage_in_title}}">
 <meta name="twitter:description" content="{{pitch_one_line}}">
 <meta name="twitter:image" content="{{site_url}}cover.png">
 <script type="application/ld+json">{{cover_jsonld}}</script>
@@ -33,9 +33,9 @@
 <link rel="sitemap" type="application/xml" href="{{site_url}}sitemap.xml">
 </head>
 <body>
-<header class="hero">
+{{stage_banner}}<header class="hero">
   <div>
-    <span class="preview">Preview · {{date}}</span>
+    <span class="preview">{{stage_label}} · {{date}}</span>
     <h1>{{title}}</h1>
     <p class="tagline">{{tagline}}</p>
     <p class="headline">{{headline}}</p>
