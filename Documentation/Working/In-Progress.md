@@ -11,11 +11,13 @@ Next: when the Curl run has results for every shard and nothing new is broken, m
 
 ## Protocol depth
 
-Author's request, 2026-12-24: find the protocols not covered, or not deeply enough, plan the recipes and write them. Branch `protocol-depth`, on top of `verify-run/curl-31`. The plan is 77 rows in `Book/editorial/plan.yml`, batches `depth-a` to `depth-h`: 25 tasks on three surfaces, and two twins that complete the `ntlm` triplet. The gap: recipes written before Surl had its own OAuth 2.0, DPoP, Privacy Pass, Oblivious HTTP and DNS, MASQUE, WireGuard, WebDAV, OTLP, event-stream and resumable-upload servers use hand-written stand-ins, so about 50 Surl options appeared in no recipe.
+Author's request, 2026-12-24: find the protocols not covered, or not deeply enough, plan the recipes and write them. Branch `protocol-depth`, on top of `verify-run/curl-31`. The plan is 74 rows in `Book/editorial/plan.yml`, batches `depth-a` to `depth-h`: 24 tasks on three surfaces, and two twins that complete the `ntlm` triplet. The gap: recipes written before Surl had its own OAuth 2.0, DPoP, Privacy Pass, Oblivious HTTP and DNS, MASQUE, WireGuard, WebDAV, OTLP, event-stream and resumable-upload servers use hand-written stand-ins, so about 50 Surl options appeared in no recipe.
 
-Next: eight writers, one per batch, are writing them (started 2026-12-24). Then: a reviewer who did not write each recipe, set the rows to `drafted`, the whole build, lint and site, a CI run on `verify-run/protocol-depth`, and the author's sample review. A row still `planned` with no folder on the branch is not written.
+Next: eight writers, one per batch, are writing them (started 2026-12-24). Then: a reviewer who did not write each recipe, the whole build, lint and site, a CI run on `verify-run/protocol-depth`, and the author's sample review. `plan.py scaffold` marked every row `drafted`, so that says nothing: a recipe is written when its folder is on the branch, and reviewed when its `review.md` says it is an independent review.
 
-Not planned, and why: Kerberos (`--keytab`) needs a key distribution centre; a passing DANE check needs a zone signed from the real root; GraphQL, JSON-RPC, Connect, gRPC-Web and OpenAPI have no Surl server.
+For the bug reports, both reproduced: Curl writes the `--oauth2-pkce` sign-in address to the real standard error, not to the `--stderr` file; Surl's `/.well-known/openid-configuration` leaves `refresh_token` out of `grant_types_supported`.
+
+Not planned, and why: a Kafka login with a token, because Surl offers no OAUTHBEARER there (Surl ADR-0105); Kerberos (`--keytab`) needs a key distribution centre; a passing DANE check needs a zone signed from the real root; GraphQL, JSON-RPC, Connect, gRPC-Web and OpenAPI have no Surl server.
 
 ## The handout pitch
 
