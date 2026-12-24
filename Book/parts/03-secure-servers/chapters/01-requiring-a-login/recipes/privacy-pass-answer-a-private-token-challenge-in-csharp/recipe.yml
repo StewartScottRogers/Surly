@@ -1,6 +1,7 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # Executable specification for a recipe whose subject is a .NET library (ADR-0008).
-# surl 0.1.18 has no Privacy Pass origin or issuer, so the origin and the issuer are
+# surl is an origin and an issuer itself (recipe privacy-pass-require-a-token-for-a-path-in-csharp),
+# but one that never forges an answer, so here both are
 # privacy-pass-stand-in.py, the console twin's stand-in in Python's standard library alone. It
 # challenges, issues Blind RSA tokens, checks them and serves the file; surl is not used. The
 # recipe claims what Curl.Api does with the challenge, not how a real origin or issuer behaves.

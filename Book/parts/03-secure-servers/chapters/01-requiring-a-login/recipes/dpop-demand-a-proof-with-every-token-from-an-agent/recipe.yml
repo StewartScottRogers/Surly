@@ -1,0 +1,59 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification (ADR-0008). key MUST equal the folder name and never changes once published.
+schema: 2
+key: dpop-demand-a-proof-with-every-token-from-an-agent
+title: Demanding a Proof with Every Token from an Agent
+protocols: [dpop]
+tier: secure-servers
+surface: mcp
+mcp-tools: [start_server, get_events, curl]
+surl-options: [--cert, --key, --oauth2-client, --user, --auth, --dpop-required, --dpop-nonce]
+curl-options: [--dpop, --oauth2-client-credentials, --oauth2-client-id, --oauth2-client-secret, --oauth2-token-cache, --oauth2-bearer, --cacert, -d, -s, -S, -f]
+exit-codes: [0, 22]
+references: [rfc9449, rfc6750, curl-adr-1145, surl-adr-0223]
+
+fixtures: {}
+
+# Made on the machine that runs the recipe; never committed.
+setup:
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
+  - openssl ecparam -genkey -name prime256v1 -noout -out client.pem
+  - openssl ecparam -genkey -name prime256v1 -noout -out thief.pem
+
+cases:
+  - id: solution
+    role: solution
+    claim: "With --dpop curl asks for a token and uses it with one key, and the server gives the file."
+    program: program.cs
+    args: []
+    timeout: 90
+    expect:
+      exit: 0
+      stdout: "exit 0, hello from the API\n"
+
+  - id: refusals
+    claim: "A client that sends no proof is refused, 401, exit 22, and so is the client's own token with a proof by another key."
+    program: program.cs
+    args: [refusals]
+    timeout: 90
+    expect:
+      exit: 0
+      stdout: "no proof: exit 22, curl: (22) The requested URL returned error: 401\ncopied token, another key: exit 22, curl: (22) The requested URL returned error: 401\n"
+
+  - id: server-says-why
+    claim: "get_events tells the two refusals apart: a Bearer token where a proof was wanted, and a key that is not the token's."
+    program: program.cs
+    args: [record]
+    timeout: 90
+    expect:
+      exit: 0
+      stdout: "no proof: exit 22, curl: (22) The requested URL returned error: 401\ncopied token, another key: exit 22, curl: (22) The requested URL returned error: 401\nserver, /hello.txt: token_refused bearer-not-allowed\nserver, /oauth2/token: token_bound\nserver, /hello.txt: proof_accepted\nserver, /hello.txt: token_refused token-key-mismatch\n"
+
+  - id: nonce
+    claim: "With --dpop-nonce the first proof is refused and a nonce sent; curl proves again with it inside one tool call and is served."
+    program: program.cs
+    args: [nonce]
+    timeout: 90
+    expect:
+      exit: 0
+      stdout: "exit 0, hello from the API\nserver, /hello.txt: proof_refused nonce-required\nserver, /hello.txt: nonce_issued\nserver, /hello.txt: proof_accepted\n"

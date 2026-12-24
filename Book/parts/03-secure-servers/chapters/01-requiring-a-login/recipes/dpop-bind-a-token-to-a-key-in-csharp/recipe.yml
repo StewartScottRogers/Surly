@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # Executable specification for a recipe whose subject is a .NET library (ADR-0008).
-# surl 0.1.18 has no DPoP resource server (item 17 of the Surl request, Documentation/Bug-Reports/
-# 2026-12-10T2320-Surl-bug-report.md; the console twin's case surl-alone-refuses-dpop). So the API's
+# surl demands proofs itself with --dpop-required (recipe dpop-demand-a-proof-with-every-token-in-csharp),
+# but its record leaves out what a proof held, which is this recipe's subject. So the API's
 # front is dpop-gate.py, the twin's stand-in plus one address, /gate/last-proof, which hands a test
 # the last proof to replay. It checks each proof and passes the requests it takes to surl with the
 # token as Bearer. The recipe claims what Curl.Api sends and how it answers the nonce challenge, not

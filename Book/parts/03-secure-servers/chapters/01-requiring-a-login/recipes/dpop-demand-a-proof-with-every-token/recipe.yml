@@ -1,0 +1,167 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+schema: 2
+key: dpop-demand-a-proof-with-every-token
+title: Demanding a Proof with Every Token
+protocols: [dpop]
+tier: secure-servers
+surl-options: [--directory, --cert, --key, --oauth2-client, --user, --auth, --dpop-required, --dpop-nonce, --dpop-bind, --dpop-alg, -K]
+curl-options: [--dpop, --oauth2-client-credentials, --oauth2-client-id, --oauth2-client-secret, --oauth2-token-cache, --oauth2-bearer, --cacert, -K, -H, -i, -v, -o, -s, -S]
+exit-codes: [0, 2]
+references: [rfc9449, rfc7638, rfc6750, rfc8446, curl-adr-1145, surl-adr-0223]
+
+fixtures:
+  site/hello.txt: "hello from the API\n"
+  fixed/hello.txt: "hello from the API\n"
+  bound/hello.txt: "hello from the API\n"
+  open/hello.txt: "hello from the API\n"
+  kept-token.sh: |
+    #!/bin/sh
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # Prints the access token in a curl token cache as a line of a curl configuration file, for -K:
+    # what a thief who copied the token would send. Usage: sh kept-token.sh <cache folder>
+    sed -n 's/.*"access_token": "\([^"]*\)".*/oauth2-bearer = "\1"/p' "$1/curl-oauth2-tokens.json"
+  kept-proof.sh: |
+    #!/bin/sh
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # Prints the token and the proof that curl -v showed as two lines of a curl configuration file.
+    # Usage: sh kept-proof.sh <file holding curl -v's output>
+    tr -d '\r' < "$1" | sed -n 's/^> \(DPoP: .*\)$/header = "\1"/p; s/^> \(Authorization: DPoP .*\)$/header = "\1"/p'
+  thumbprint.sh: |
+    #!/bin/sh
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # Prints a P-256 key's thumbprint (RFC 7638) as a line of a surl configuration file, for -K: the
+    # SHA-256 of the public key written as JSON with its members in order and no spaces, in base64url.
+    # Usage: sh thumbprint.sh <key file>
+    base64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+    point() { openssl ec -in "$1" -pubout -outform DER 2> /dev/null | tail -c 64; }
+    x=$(point "$1" | head -c 32 | base64url)
+    y=$(point "$1" | tail -c 32 | base64url)
+    thumbprint=$(printf '{"crv":"P-256","kty":"EC","x":"%s","y":"%s"}' "$x" "$y" | openssl dgst -sha256 -binary | base64url)
+    echo "dpop-bind = \"$thumbprint\""
+
+# A certificate for 127.0.0.1, good for 30 days, signed by its own key; the client's key, another
+# key, and an RSA key; and the client key's thumbprint. None is committed.
+setup:
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
+  - openssl ecparam -genkey -name prime256v1 -noout -out client.pem
+  - openssl ecparam -genkey -name prime256v1 -noout -out thief.pem
+  - openssl genrsa -out rsa.pem 2048
+  - sh thumbprint.sh client.pem > bind.conf
+
+# main issues its own tokens; fixed holds one token given on its command line, which no key is bound
+# to; bound is the same with the token bound to client.pem, a nonce demanded and ES256 alone taken;
+# open is main with no account and no --auth.
+servers:
+  main:
+    command: surl --directory site --cert server.pem --key server.key --oauth2-client app:s3cret --user admin:s3cret --auth bearer --dpop-required https://127.0.0.1:{{port}}/
+    ready: port
+  open:
+    command: surl --directory open --cert server.pem --key server.key --oauth2-client app:s3cret --dpop-required https://127.0.0.1:{{port4}}/
+    ready: port
+  fixed:
+    command: surl --directory fixed --cert server.pem --key server.key --user :t0ken --dpop-required https://127.0.0.1:{{port2}}/
+    ready: port
+  bound:
+    command: surl --directory bound --cert server.pem --key server.key --user :t0ken --dpop-required --dpop-nonce --dpop-alg ES256 -K bind.conf https://127.0.0.1:{{port3}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: With --dpop, curl proves it holds the key when it asks for the token and again when it sends it, and the server gives the file, exit 0.
+    run: curl -sS --dpop client.pem --oauth2-client-credentials https://127.0.0.1:{{port}}/oauth2/token --oauth2-client-id app --oauth2-client-secret s3cret --oauth2-token-cache tokens --cacert server.pem https://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello from the API\n"
+
+  - id: no-token
+    claim: A request with no token is answered 401 with a DPoP challenge that lists the signatures taken and names no error.
+    run: curl -sS -i --cacert server.pem https://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 0
+      stdout-matches: '(?i)\AHTTP/2 401.*\nwww-authenticate: DPoP algs="ES256 PS256 RS256"'
+
+  - id: open-without-an-account
+    claim: A token issuer with no account asks nobody to log in, so there the same request, with no token at all, is served.
+    run: curl -sS --cacert server.pem https://127.0.0.1:{{port4}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello from the API\n"
+
+  - id: client-without-a-proof
+    claim: The same command without --dpop gets a token, sends it as Bearer and is answered 401 with a DPoP challenge, invalid_token.
+    run: curl -sS -i --oauth2-client-credentials https://127.0.0.1:{{port}}/oauth2/token --oauth2-client-id app --oauth2-client-secret s3cret --oauth2-token-cache "" --cacert server.pem https://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 0
+      stdout-matches: '(?i)\AHTTP/2 401.*\nwww-authenticate: DPoP error="invalid_token", algs="ES256 PS256 RS256"'
+
+  - id: stolen-token
+    claim: The token copied from the client's cache is refused 401 as Bearer.
+    run: sh kept-token.sh tokens > stolen.conf && curl -sS -i -K stolen.conf --cacert server.pem https://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 0
+      stdout-matches: '(?i)\AHTTP/2 401.*\nwww-authenticate: DPoP error="invalid_token"'
+
+  - id: stolen-token-other-key
+    claim: The copied token with a good proof by another key is refused 401, invalid_token, because the server bound the token to the key it was asked for with.
+    run: curl -sS -i -K stolen.conf --dpop thief.pem --cacert server.pem https://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 0
+      stdout-matches: '(?i)\AHTTP/2 401.*\nwww-authenticate: DPoP error="invalid_token"'
+
+  - id: own-key
+    claim: The same copied token with a proof by its own key is taken, so the key alone made the difference.
+    run: curl -sS -K stolen.conf --dpop client.pem --cacert server.pem https://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello from the API\n"
+
+  - id: replayed-proof
+    claim: A proof works once; the token and proof of a request that was served, sent again word for word, are refused 401 with invalid_dpop_proof.
+    run: curl -sS -v -K stolen.conf --dpop client.pem --cacert server.pem https://127.0.0.1:{{port}}/hello.txt 2> served.txt && sh kept-proof.sh served.txt > replay.conf && curl -sS -i -K replay.conf --cacert server.pem https://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 0
+      stdout-matches: '(?i)\Ahello from the API\nHTTP/2 401.*\nwww-authenticate: DPoP error="invalid_dpop_proof"'
+
+  - id: fixed-token-any-key
+    claim: A token given with --user is bound to no key, so a proof by any key is enough.
+    run: curl -sS --oauth2-bearer t0ken --dpop thief.pem --cacert server.pem https://127.0.0.1:{{port2}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello from the API\n"
+
+  - id: fixed-token-bound
+    claim: With --dpop-bind holding the client key's thumbprint, the client's key is taken for the same kind of token.
+    run: curl -sS --oauth2-bearer t0ken --dpop client.pem --cacert server.pem https://127.0.0.1:{{port3}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello from the API\n"
+
+  - id: fixed-token-wrong-key
+    claim: With --dpop-bind another key's proof is refused, 401, invalid_token.
+    run: curl -sS -i --oauth2-bearer t0ken --dpop thief.pem --cacert server.pem https://127.0.0.1:{{port3}}/hello.txt
+    expect:
+      exit: 0
+      stdout-matches: '(?i)\AHTTP/2 401.*\nwww-authenticate: DPoP error="invalid_token", algs="ES256"'
+
+  - id: nonce-demanded
+    claim: With --dpop-nonce the first proof is answered 401 use_dpop_nonce and a DPoP-Nonce; curl repeats the request with that nonce in a new proof and is served.
+    run: curl -sS -v -o {{null}} --oauth2-bearer t0ken --dpop client.pem --cacert server.pem https://127.0.0.1:{{port3}}/hello.txt 2> nonce.txt && grep -iE "^< (HTTP|dpop-nonce|www-authenticate. DPoP)" nonce.txt
+    expect:
+      exit: 0
+      stdout-matches: '(?i)\A< HTTP/2 401[^\n]*\n(?=.*use_dpop_nonce)(?=.*dpop-nonce: \S+).*< HTTP/2 200[^\n]*\n\Z'
+
+  - id: algorithm-refused
+    claim: With --dpop-alg ES256 a proof signed by an RSA key, which curl signs with RS256, is refused 401 with invalid_dpop_proof and the one algorithm taken.
+    run: curl -sS -i --oauth2-bearer t0ken --dpop rsa.pem --cacert server.pem https://127.0.0.1:{{port3}}/hello.txt
+    expect:
+      exit: 0
+      stdout-matches: '(?i)\AHTTP/2 401.*\nwww-authenticate: DPoP error="invalid_dpop_proof", algs="ES256"'
+
+  - id: needs-a-token-to-take
+    claim: surl refuses to start with --dpop-required and no token to take, exit 2.
+    run: surl --dpop-required http://127.0.0.1:{{port5}}/
+    expect:
+      exit: 2
+      stderr-contains: "surl: (2) --dpop-required: needs a token to take"

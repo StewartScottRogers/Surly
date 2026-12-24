@@ -1,0 +1,44 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[privacy-pass-require-a-token-for-a-path-from-an-agent]]
+=== Requiring a Private Token for a Path from an Agent
+
+==== Problem
+
+You want `surl` to demand a Privacy Pass token for one path, and to issue the tokens too, so a client that answers the challenge can be tested without an outside issuer.
+
+==== Solution
+
+Have the agent start one `surl` server that guards the path and issues the tokens, through `surl-mcp`, and fetch the file with `--privacy-pass` through `curl-mcp`:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+Privacy Pass lets a site ask for proof that an issuer vouched for a client without learning which client it is (<<rfc9576>>). Here one server is both the site and the issuer (<<surl-adr-0224>>).
+
+The program plays the agent. It speaks the Model Context Protocol (MCP) to two hosts, `surl-mcp` for the server and `curl-mcp` for the client, both confined to one folder.
+
+`start_server` takes the options of `surl` in `arguments` and the two files in `files`. `--require-private-token /private/` guards everything beneath that path, and `--privacy-pass-issuer` signs the tokens. Arguments go to `surl` as they are, so no shell rewrites the path.
+
+With `--privacy-pass` and the issuer's address, `curl` does the rest in one tool call: it meets the challenge (<<rfc9577>>), asks for a token and repeats the request with it (<<curl-adr-1110>>). `-s` and `-S` leave only errors in `standardError`.
+
+Without it the guarded file is `401`, which `-f` turns into exit `22`, a tool error. That is what the agent sees of a client that does not speak Privacy Pass. A path that is not guarded is served to both.
+
+`--allow-anonymous` is a loosening, for the issuer: `curl` asks it for a token without a login, and `surl` refuses that otherwise. The call then ends in exit `67`. Anyone who can reach this server can have a token, so keep it for tests.
+
+When the client cannot ask an issuer at all, the agent can make the token. `run_store_operation` with `mint_token` in the `privacy_pass` store takes the path and the host, and answers the value for an `Authorization` header, sent here with `-H`. It works once; the second time it is refused.
+
+`get_events` with the kind `privacy_pass` shows how far a client got: `challenge_sent`, `token_issued`, `token_accepted`. A record that ends after the first line is a client that ignored the challenge; one that ends after the second got a token and did not use it.
+
+Use this recipe to test a client that should answer the challenge. To answer one from a real site, see <<privacy-pass-answer-a-private-token-challenge-from-an-agent>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<privacy-pass-require-a-token-for-a-path>> for the same server on the command line, and an issuer apart from the site.
+* <<privacy-pass-require-a-token-for-a-path-in-csharp>> for the same server inside a C# test.
+* <<rfc9576>>, <<rfc9577>>, <<curl-adr-1110>>, <<surl-adr-0224>>.

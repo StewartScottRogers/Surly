@@ -1,0 +1,119 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+schema: 2
+key: privacy-pass-require-a-token-for-a-path
+title: Requiring a Private Token for a Path
+protocols: [privacy-pass]
+tier: secure-servers
+surl-options: [--directory, --privacy-pass-issuer, --require-private-token, --allow-anonymous, --privacy-pass-key, --privacy-pass-token-key]
+curl-options: [--privacy-pass, -K, -f, -i, -v, -s, -S]
+exit-codes: [0, 2, 8, 22, 67]
+references: [rfc9576, rfc9577, rfc9578, curl-adr-1110, curl-adr-1119, surl-adr-0224]
+
+fixtures:
+  site/hello.txt: "hello from surl\n"
+  site/private/report.txt: "the report\n"
+  closed/private/report.txt: "the report\n"
+  origin/report.txt: "the report\n"
+  spent-token.sh: |
+    #!/bin/sh
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # Prints the token that curl -v showed as a line of a curl configuration file, for -K.
+    # Usage: sh spent-token.sh <file holding curl -v's output>
+    tr -d '\r' < "$1" | sed -n 's/^> Authorization: PrivateToken token="\(.*\)"$/header = "Authorization: PrivateToken token=\\"\1\\""/p'
+
+# The issuer's key pair for the two servers that share one; neither is committed.
+setup:
+  - openssl genrsa -out issuer.key 2048
+  - openssl rsa -in issuer.key -pubout -out issuer.pem
+
+# main is issuer and origin in one. closed is the same without --allow-anonymous. issuer signs with
+# issuer.key and origin, a separate surl, trusts issuer.pem.
+servers:
+  main:
+    command: surl --directory site --privacy-pass-issuer --require-private-token /private/ --allow-anonymous http://127.0.0.1:{{port}}/
+    ready: port
+  closed:
+    command: surl --directory closed --privacy-pass-issuer --require-private-token /private/ http://127.0.0.1:{{port2}}/
+    ready: port
+  issuer:
+    command: surl --privacy-pass-issuer --privacy-pass-key issuer.key --allow-anonymous http://127.0.0.1:{{port3}}/
+    ready: port
+  origin:
+    command: surl --directory origin --privacy-pass-token-key issuer.pem --require-private-token /report.txt http://127.0.0.1:{{port4}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: curl gets a token from surl the issuer, gives it to surl the origin and writes the guarded file, exit 0.
+    run: curl -sS --privacy-pass http://127.0.0.1:{{port}}/ http://127.0.0.1:{{port}}/private/report.txt
+    expect:
+      exit: 0
+      stdout: "the report\n"
+
+  - id: no-token
+    claim: Without --privacy-pass the guarded path is answered 401 with a PrivateToken challenge, which holds the challenge and the issuer's public key.
+    run: curl -sS -i http://127.0.0.1:{{port}}/private/report.txt
+    expect:
+      exit: 0
+      stdout-matches: '\AHTTP/1\.1 401 Unauthorized\r?\n.*\nWWW-Authenticate: PrivateToken challenge="[\w=-]+", token-key="[\w=-]+"\r?\n.*private token required\Z'
+
+  - id: no-token-fails
+    claim: With -f that answer is exit 22.
+    run: curl -sS -f http://127.0.0.1:{{port}}/private/report.txt
+    expect:
+      exit: 22
+      stdout: ""
+      stderr-contains: "curl: (22) The requested URL returned error: 401"
+
+  - id: other-paths-open
+    claim: A path no --require-private-token covers is served as before, with no token.
+    run: curl -sS http://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+
+  - id: anonymous-is-not-a-way-in
+    claim: --allow-anonymous does not open the guarded path; every request without a token is still answered 401 there, a made-up token included.
+    run: 'curl -sS -f -H "Authorization: PrivateToken token=AAIA" http://127.0.0.1:{{port}}/private/report.txt'
+    expect:
+      exit: 22
+      stderr-contains: "curl: (22) The requested URL returned error: 401"
+
+  - id: token-works-once
+    claim: A token opens the path once; the same token sent again is answered 401 with a new challenge.
+    run: curl -sS -v --privacy-pass http://127.0.0.1:{{port}}/ http://127.0.0.1:{{port}}/private/report.txt 2> served.txt && sh spent-token.sh served.txt > spent.conf && curl -sS -i -K spent.conf http://127.0.0.1:{{port}}/private/report.txt
+    expect:
+      exit: 0
+      stdout-matches: '\Athe report\nHTTP/1\.1 401 Unauthorized\r?\n.*\nWWW-Authenticate: PrivateToken '
+
+  - id: issuer-needs-anonymous
+    claim: Without --allow-anonymous the issuer refuses the token request itself, 401, and curl has no token to send, exit 67.
+    run: curl -sS --privacy-pass http://127.0.0.1:{{port2}}/ http://127.0.0.1:{{port2}}/private/report.txt
+    expect:
+      exit: 67
+      stdout: ""
+      stderr-contains: "curl: (67) The issuer answered 401 without a token."
+
+  - id: issuer-elsewhere
+    claim: An origin with --privacy-pass-token-key takes tokens a separate surl issued with the matching private key.
+    run: curl -sS --privacy-pass http://127.0.0.1:{{port3}}/ http://127.0.0.1:{{port4}}/report.txt
+    expect:
+      exit: 0
+      stdout: "the report\n"
+
+  - id: wrong-issuer
+    claim: An issuer that does not hold the key the origin trusts is no use; curl finds the key missing from the issuer's directory and stops, exit 8.
+    run: curl -sS --privacy-pass http://127.0.0.1:{{port}}/ http://127.0.0.1:{{port4}}/report.txt
+    expect:
+      exit: 8
+      stdout: ""
+      stderr-contains: "curl: (8) The PrivateToken challenge's token-key is not one the issuer directory lists."
+
+  - id: path-needs-a-key
+    claim: surl refuses to start with a guarded path and no issuer key to check tokens with, exit 2.
+    run: surl --require-private-token /private/ http://127.0.0.1:{{port5}}/
+    expect:
+      exit: 2
+      stderr-contains: "surl: (2) --require-private-token: needs --privacy-pass-issuer or --privacy-pass-token-key"

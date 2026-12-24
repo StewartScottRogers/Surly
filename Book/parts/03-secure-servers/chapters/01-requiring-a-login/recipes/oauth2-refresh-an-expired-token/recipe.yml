@@ -1,0 +1,141 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+# A refresh token comes only from a grant a person takes part in, so sign-in.sh plays the person:
+# one curl waits for the sign-in and a second opens the address it printed, as a browser would.
+schema: 2
+key: oauth2-refresh-an-expired-token
+title: Refreshing an Expired Token
+protocols: [oauth2]
+tier: secure-servers
+surl-options: [--directory, --cert, --key, --user, --oauth2-public-client, --oauth2-redirect-uri, --oauth2-user, --oauth2-client, --oauth2-token-lifetime, --oauth2-refresh-lifetime]
+curl-options: [--oauth2-pkce, --oauth2-authorize-url, --oauth2-redirect-port, --oauth2-client-id, --oauth2-token-cache, --oauth2-bearer, --max-time, --cacert, -K, -L, -d, -i, -o, -s, -S, -u]
+exit-codes: [0, 28]
+references: [rfc6749, rfc6750, rfc7636, rfc8446, curl-adr-1034, curl-adr-1045, surl-adr-0211]
+
+fixtures:
+  site/hello.txt: "hello from the API\n"
+  short/hello.txt: "hello from the API\n"
+  sign-in.sh: |
+    #!/bin/sh
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # Signs in once, so that the cache folder holds an access token and a refresh token. The first
+    # curl prints an address and waits; the second opens it as alice, where a person would use a browser.
+    # Usage: sh sign-in.sh <server> <redirect port> <cache folder>
+    mkdir -p "$3"
+    rm -f "$3/sign-in.txt"
+    curl -sS --max-time 40 --cacert server.pem --oauth2-pkce "$1/oauth2/token" \
+      --oauth2-authorize-url "$1/oauth2/authorize" --oauth2-redirect-port "$2" \
+      --oauth2-client-id app --oauth2-token-cache "$3" -o "$3/answer.txt" "$1/hello.txt" 2> "$3/sign-in.txt" &
+    tries=0
+    until grep -q '^https:' "$3/sign-in.txt" 2> /dev/null || [ "$tries" -ge 150 ]; do
+      tries=$((tries + 1))
+      sleep 0.2
+    done
+    curl -sS --max-time 40 --cacert server.pem -L -u alice:s3cret -o "$3/browser.txt" "$(grep '^https:' "$3/sign-in.txt")"
+    wait $!
+  kept-token.sh: |
+    #!/bin/sh
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # Prints a token from the cache as a line of a curl configuration file, for -K.
+    # Usage: sh kept-token.sh access_token|refresh_token <cache folder>
+    token=$(sed -n "s/.*\"$1\": \"\([^\"]*\)\".*/\1/p" "$2/curl-oauth2-tokens.json")
+    case $1 in
+      access_token) echo "oauth2-bearer = \"$token\"" ;;
+      refresh_token) echo "data = \"refresh_token=$token\"" ;;
+    esac
+
+# A certificate for 127.0.0.1, good for 30 days, signed by its own key; never committed.
+setup:
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
+
+# Each surl is the token issuer and the API at once. main's access tokens last 10 seconds and its
+# refresh tokens a day, the default; short's refresh tokens last 1 second. port2 and port4 are where
+# curl listens for the sign-in, not surl, so ready is none: surl's own "Listening on" line.
+servers:
+  main:
+    command: surl --directory site --cert server.pem --key server.key --user alice:s3cret --oauth2-user alice --oauth2-public-client app --oauth2-redirect-uri app=http://127.0.0.1:{{port2}}/ --oauth2-client job:s3cret --oauth2-token-lifetime 10 https://127.0.0.1:{{port}}/
+    ready: none
+  short:
+    command: surl --directory short --cert server.pem --key server.key --user alice:s3cret --oauth2-user alice --oauth2-public-client app --oauth2-redirect-uri app=http://127.0.0.1:{{port4}}/ --oauth2-token-lifetime 10 --oauth2-refresh-lifetime 1 https://127.0.0.1:{{port3}}/
+    ready: none
+
+cases:
+  - id: solution
+    role: solution
+    claim: Eleven seconds after the sign-in the 10 second access token has expired; the same curl command refreshes it from the cache and writes the API's answer, exit 0, with no second sign-in.
+    run: sh sign-in.sh https://127.0.0.1:{{port}} {{port2}} tokens && sleep 11 && curl -sS --max-time 20 --oauth2-pkce https://127.0.0.1:{{port}}/oauth2/token --oauth2-authorize-url https://127.0.0.1:{{port}}/oauth2/authorize --oauth2-redirect-port {{port2}} --oauth2-client-id app --oauth2-token-cache tokens --cacert server.pem https://127.0.0.1:{{port}}/hello.txt
+    timeout: 90
+    expect:
+      exit: 0
+      stdout: "hello from the API\n"
+
+  - id: access-token-expires
+    claim: The access token itself is dead by then; sent by hand it is answered 401 with a Bearer challenge that says invalid_token.
+    run: sh sign-in.sh https://127.0.0.1:{{port}} {{port2}} expired && sh kept-token.sh access_token expired > expired.conf && sleep 11 && curl -sS -i --max-time 20 -K expired.conf --cacert server.pem https://127.0.0.1:{{port}}/hello.txt
+    timeout: 90
+    expect:
+      exit: 0
+      stdout-matches: '(?i)\AHTTP/2 401.*www-authenticate: Bearer realm="surl", error="invalid_token"'
+
+  - id: both-tokens-change
+    claim: A refresh replaces both tokens in the cache file, the access token and the refresh token; with a lifetime under 30 seconds curl refreshes on every run, however soon.
+    run: sh sign-in.sh https://127.0.0.1:{{port}} {{port2}} turned && cp turned/curl-oauth2-tokens.json before.json && curl -sS --max-time 20 --oauth2-pkce https://127.0.0.1:{{port}}/oauth2/token --oauth2-authorize-url https://127.0.0.1:{{port}}/oauth2/authorize --oauth2-redirect-port {{port2}} --oauth2-client-id app --oauth2-token-cache turned --cacert server.pem https://127.0.0.1:{{port}}/hello.txt && diff before.json turned/curl-oauth2-tokens.json | grep -c "_token.:"
+    timeout: 90
+    expect:
+      exit: 0
+      stdout: "hello from the API\n4\n"
+
+  - id: refresh-by-hand
+    claim: The refresh is a POST of grant_type=refresh_token with the refresh token and the client's ID; surl answers a new access token, its lifetime and a new refresh token.
+    run: sh sign-in.sh https://127.0.0.1:{{port}} {{port2}} manual && sh kept-token.sh refresh_token manual > manual.conf && curl -sS --max-time 20 -K manual.conf -d grant_type=refresh_token -d client_id=app --cacert server.pem https://127.0.0.1:{{port}}/oauth2/token
+    timeout: 90
+    expect:
+      exit: 0
+      stdout-matches: '\A\{"access_token":"[\w-]{43}","token_type":"Bearer","expires_in":10,"refresh_token":"[\w-]{43}"\}\s*\Z'
+
+  - id: used-refresh-token
+    claim: A refresh token works once; sent a second time it is answered 400 with the error invalid_grant.
+    run: sh kept-token.sh refresh_token manual > used.conf && curl -sS -i --max-time 20 -K used.conf -d grant_type=refresh_token -d client_id=app --cacert server.pem https://127.0.0.1:{{port}}/oauth2/token
+    expect:
+      exit: 0
+      stdout-matches: '\AHTTP/2 400.*\{"error":"invalid_grant"'
+
+  - id: copied-cache
+    claim: Two copies of one cache cannot both refresh; the second finds its refresh token used, asks for a sign-in, and with --max-time ends in exit 28 when nobody signs in.
+    run: sh sign-in.sh https://127.0.0.1:{{port}} {{port2}} first && mkdir second && cp first/curl-oauth2-tokens.json second && curl -sS --max-time 20 --oauth2-pkce https://127.0.0.1:{{port}}/oauth2/token --oauth2-authorize-url https://127.0.0.1:{{port}}/oauth2/authorize --oauth2-redirect-port {{port2}} --oauth2-client-id app --oauth2-token-cache first --cacert server.pem https://127.0.0.1:{{port}}/hello.txt && curl -sS --max-time 8 --oauth2-pkce https://127.0.0.1:{{port}}/oauth2/token --oauth2-authorize-url https://127.0.0.1:{{port}}/oauth2/authorize --oauth2-redirect-port {{port2}} --oauth2-client-id app --oauth2-token-cache second --cacert server.pem https://127.0.0.1:{{port}}/hello.txt
+    timeout: 90
+    expect:
+      exit: 28
+      stdout: "hello from the API\n"
+      stderr-contains: "To sign in, open this address in a browser:\nhttps://127.0.0.1:"
+
+  - id: expired-refresh-token
+    claim: A refresh token older than --oauth2-refresh-lifetime is answered invalid_grant too, so curl asks for a sign-in again.
+    run: sh sign-in.sh https://127.0.0.1:{{port3}} {{port4}} old && sleep 2 && curl -sS --max-time 8 --oauth2-pkce https://127.0.0.1:{{port3}}/oauth2/token --oauth2-authorize-url https://127.0.0.1:{{port3}}/oauth2/authorize --oauth2-redirect-port {{port4}} --oauth2-client-id app --oauth2-token-cache old --cacert server.pem https://127.0.0.1:{{port3}}/hello.txt
+    timeout: 90
+    expect:
+      exit: 28
+      stdout: ""
+      stderr-contains: "To sign in, open this address in a browser:\nhttps://127.0.0.1:"
+
+  - id: refused-token-dropped
+    claim: curl drops a refresh token the server refused; the cache file no longer holds one.
+    run: grep -c refresh_token old/curl-oauth2-tokens.json
+    expect:
+      exit: 1
+      stdout: "0\n"
+
+  - id: sign-in-again
+    claim: Signing in again is the way back; the cache holds new tokens and the API answers.
+    run: sh sign-in.sh https://127.0.0.1:{{port3}} {{port4}} old && cat old/answer.txt && grep -c refresh_token old/curl-oauth2-tokens.json
+    timeout: 90
+    expect:
+      exit: 0
+      stdout: "hello from the API\n1\n"
+
+  - id: no-refresh-token-for-a-program
+    claim: The client credentials grant gives no refresh token, since the program can ask again with its own secret.
+    run: curl -sS --max-time 20 -u job:s3cret -d grant_type=client_credentials --cacert server.pem https://127.0.0.1:{{port}}/oauth2/token
+    expect:
+      exit: 0
+      stdout-matches: '\A\{"access_token":"[\w-]{43}","token_type":"Bearer","expires_in":10\}\s*\Z'

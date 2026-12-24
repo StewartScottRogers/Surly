@@ -3,8 +3,8 @@
 # Each case runs answer-the-challenge.cs, a C# program on the official MCP SDK that starts both
 # hosts from PATH; its first argument picks the scenario, the next two are the origin's and the
 # issuer's ports.
-# surl-mcp 0.1.18 has no Privacy Pass origin or issuer, as surl has none (item 18 of the Surl
-# request, Documentation/Bug-Reports/2026-12-10T2320-Surl-bug-report.md). So the origin and the
+# surl is an origin and an issuer itself (recipe privacy-pass-require-a-token-for-a-path-from-an-agent),
+# but one that never forges and shows no bytes it was sent. So the origin and the
 # issuer are privacy-pass-stand-in.py, the console twin's stand-in, changed only to pass the
 # requests it lets through to a surl server the agent starts through surl-mcp, whose address it
 # reads from upstream.txt. The recipe claims what curl-mcp does with the challenge, not how a

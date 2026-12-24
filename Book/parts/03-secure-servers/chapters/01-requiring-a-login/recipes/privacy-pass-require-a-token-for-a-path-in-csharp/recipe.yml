@@ -1,0 +1,78 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification (ADR-0008). key MUST equal the folder name and never changes once published.
+schema: 2
+key: privacy-pass-require-a-token-for-a-path-in-csharp
+title: Requiring a Private Token for a Path from C#
+protocols: [privacy-pass]
+tier: secure-servers
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, StoreName, StoreArgumentValue, SurlStoreResult, CurlClient, CurlRequest, CurlResponse, CurlException]
+exit-codes: [0]
+references: [rfc9576, rfc9577, rfc9578, surl-adr-0224]
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: "A client that answers the challenge is served the guarded file, one that does not gets 401, and an unguarded path needs no token."
+    program: program.cs
+    args: []
+    timeout: 90
+    expect:
+      exit: 0
+      stdout: "with a token: 200 the report\nwithout: 401 private token required\nanother path: 200 hello from surl\n"
+
+  - id: minted-token
+    claim: "A token minted by the server is taken when a request carries it by hand, once; the second time it is refused, 401."
+    program: program.cs
+    args: [minted]
+    timeout: 90
+    expect:
+      exit: 0
+      stdout: "first time: 200 the report\nsecond time: 401 private token required\n"
+
+  - id: one-path
+    claim: "A token minted for one guarded path does not open another, and is not spent by the refusal."
+    program: program.cs
+    args: [other-path]
+    timeout: 90
+    expect:
+      exit: 0
+      stdout: "another guarded path: 401 private token required\nits own path: 200 the report\n"
+
+  - id: spent-count
+    claim: "The server counts the tokens it has taken, one for each fetch."
+    program: program.cs
+    args: [spent]
+    timeout: 90
+    expect:
+      exit: 0
+      stdout: "before: 0\nafter two fetches: 2\n"
+
+  - id: closed-issuer
+    claim: "Without AllowAnonymous the issuer answers the token request 401, and SendAsync throws a CurlException with the code LoginDenied."
+    program: program.cs
+    args: [closed-issuer]
+    timeout: 90
+    expect:
+      exit: 0
+      stdout: "LoginDenied: The issuer answered 401 without a token.\n"
+
+  - id: issuer-elsewhere
+    claim: "An origin that holds only the public half of a key takes tokens a second server issued with the private half."
+    program: program.cs
+    args: [elsewhere]
+    timeout: 90
+    expect:
+      exit: 0
+      stdout: "200 the report\n"
+
+  - id: wrong-issuer
+    claim: "An issuer with another key is refused by the client before it asks for a token, with the code WeirdServerReply."
+    program: program.cs
+    args: [wrong-issuer]
+    timeout: 90
+    expect:
+      exit: 0
+      stdout: "WeirdServerReply: The PrivateToken challenge's token-key is not one the issuer directory lists.\n"

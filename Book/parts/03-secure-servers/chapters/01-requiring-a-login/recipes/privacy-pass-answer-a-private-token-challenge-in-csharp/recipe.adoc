@@ -39,7 +39,7 @@ Without the option the challenge goes unanswered. `SendAsync` does not throw, be
 
 A token that cannot be had throws a `CurlException`, and `Code` says how. An issuer that answers the token request with `403 Forbidden` gives no token: `LoginDenied`. A token response that does not verify with the challenge's key: `WeirdServerReply`. An issuer nobody listens for: `CouldntConnect`. A value that is not an absolute URL, or an option with no value, is refused before anything is sent: `FailedInit`. The messages are the ones the command line prints after `curl: `.
 
-`surl` has no Privacy Pass origin or issuer: no `privacy-pass` subject in its help (<<surl-readme>>). So the origin and the issuer are `privacy-pass-stand-in.py`, the console recipe's stand-in in Python's standard library alone, on two ports.
+`SurlServer` can be the origin and the issuer itself, as <<privacy-pass-require-a-token-for-a-path-in-csharp>> shows, but it never forges an answer. So here both are `privacy-pass-stand-in.py`, the console recipe's stand-in in Python's standard library alone, on two ports.
 
 It makes a fresh RSA key each time it starts, which takes a second or two. `surl` is not used.
 
@@ -57,5 +57,6 @@ include::.generated/claims.adoc[]
 
 * <<privacy-pass-answer-a-private-token-challenge>> for the same request on the console.
 * <<privacy-pass-answer-a-private-token-challenge-from-an-agent>> for the same request made from an agent.
+* <<privacy-pass-require-a-token-for-a-path-in-csharp>> for `SurlServer` as the site and the issuer.
 * <<oauth2-get-a-token-and-call-an-api-in-csharp>> for a site that wants an access token instead.
 * <<rfc9576>>, <<rfc9577>>, <<rfc9578>>, <<rfc9474>>, <<curl-adr-1110>>, <<curl-adr-1119>>, <<surl-readme>>.

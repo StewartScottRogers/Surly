@@ -28,3 +28,8 @@ except that a `{{portN}}` in `--oauth2-redirect-uri` is not listened on: use `st
 - The sign-in line goes to the real standard error even with `--stderr <file>` (reported 2026-12-24).
 - Curl.Api: `CurlRequest.StandardError` gets the sign-in line, flushed, before the wait.
 - curl-mcp: `standardError` comes only when curl ends. Device flow works beside `list_device_codes`; PKCE does not.
+
+## Refresh
+- Only a code or device grant gives a refresh token. A refresh spends it and writes a new pair; a used, expired or revoked one is 400 `invalid_grant`.
+- When the refresh is refused curl says nothing about it: it drops the cached entry and starts the sign-in again, so give `--max-time` (exit 28). A 401 from the API does not make it refresh.
+- Store events name them: `client/app/refresh/refresh-1` `written`, then `deleted` when used. `revoke_refresh_token` takes `id=refresh-1`.

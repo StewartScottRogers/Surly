@@ -41,7 +41,7 @@ With `--privacy-pass` given, an answer that is not a 401 with a `PrivateToken` c
 
 An issuer that answers the token request with anything but success, here `403 Forbidden`, gives no token: exit `67`, `The issuer answered 403 without a token.` An issuer nobody listens for is exit `7`. A value that is not an absolute URL is refused before anything is sent, exit `2`.
 
-`surl` has no Privacy Pass origin or issuer: no `privacy-pass` subject in its help, and no way to answer 401 with a `PrivateToken` challenge. So the origin and the issuer are `privacy-pass-stand-in.py`, a stand-in in Python's standard library alone, on ports 8080 and 8081.
+`surl` can be the origin and the issuer itself, as <<privacy-pass-require-a-token-for-a-path>> shows. It has no way to forge an answer or to show the bytes it was sent, which the claims here need. So both are `privacy-pass-stand-in.py`, a stand-in in Python's standard library alone, on ports 8080 and 8081.
 
 The stand-in makes a fresh RSA key each time it starts, which takes a second or two; it opens both ports first, so a `curl` sent meanwhile waits for the key and is not refused.
 
@@ -61,5 +61,6 @@ include::.generated/claims.adoc[]
 
 * <<privacy-pass-answer-a-private-token-challenge-in-csharp>> for the same request from a C# test.
 * <<privacy-pass-answer-a-private-token-challenge-from-an-agent>> for the same request made from an agent.
+* <<privacy-pass-require-a-token-for-a-path>> for `surl` as the site and the issuer.
 * <<oauth2-get-a-token-and-call-an-api>> for a site that wants an access token instead.
 * <<rfc9576>>, <<rfc9577>>, <<rfc9578>>, <<rfc9474>>, <<curl-adr-1110>>, <<curl-adr-1119>>.

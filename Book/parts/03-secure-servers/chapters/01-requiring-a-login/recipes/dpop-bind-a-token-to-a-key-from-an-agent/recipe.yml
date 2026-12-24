@@ -2,8 +2,8 @@
 # Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008).
 # Each case runs call-the-api.cs, a C# program on the official MCP SDK that starts both hosts
 # from PATH; its first argument picks the scenario, its second is the front's port.
-# surl-mcp 0.1.18 has no DPoP resource server, as surl has none (item 17 of the Surl request,
-# Documentation/Bug-Reports/2026-12-10T2320-Surl-bug-report.md; case surl-alone-refuses-dpop).
+# surl demands proofs itself with --dpop-required (recipe
+# dpop-demand-a-proof-with-every-token-from-an-agent), but its record leaves out what a proof held.
 # So the API's front is dpop-gate.py, the console twin's stand-in, changed only to read surl's
 # address from upstream.txt, which the agent writes once start_server answers. The front checks
 # each proof and passes the requests it takes to the surl server with the token as Bearer, so
@@ -284,7 +284,7 @@ cases:
       stdout: "Bearer: accepted\nBearer: refused\n"
 
   - id: surl-alone-refuses-dpop
-    claim: The surl server itself does not take a token sent as Authorization DPoP; it answers 401, exit code 22 with -f, which is why the recipe has a front.
+    claim: A surl server started without --dpop-required does not take a token sent as Authorization DPoP; it answers 401, exit code 22 with -f.
     program: call-the-api.cs
     args: [surl-alone, "{{port}}"]
     expect:
