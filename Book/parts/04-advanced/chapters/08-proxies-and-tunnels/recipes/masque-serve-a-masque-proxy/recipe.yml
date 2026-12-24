@@ -12,7 +12,7 @@ protocols: [masque]
 tier: advanced
 surl-options: [--self-signed, --http3, --directory, --proxy-user, --proxy-allow-origin, -v, --log-file]
 curl-options: [--masque, --http3-only, --http1.1, -k, -s, -S, -w, -H, --max-time]
-exit-codes: [0, 2, 7, 28, 58]
+exit-codes: [0, 2, 7, 28, 58, 60]
 references: [rfc9298, rfc9484, rfc9297, surl-readme, curl-adr-1153]
 
 fixtures:
@@ -40,6 +40,13 @@ cases:
     expect:
       exit: 0
       stdout: "hello from surl\nHTTP/3\n"
+
+  - id: without-k
+    claim: Without -k curl does not trust the throwaway certificate, exit 60, and nothing is fetched.
+    run: curl -s --max-time 20 --http3-only --masque "https://127.0.0.1:{{port2}}/.well-known/masque/udp/{target_host}/{target_port}/" https://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 60
+      stdout: ""
 
   - id: ip-tunnel
     claim: The same proxy serves CONNECT-IP at /.well-known/masque/ip/, and HTTP/3 runs through that tunnel too.

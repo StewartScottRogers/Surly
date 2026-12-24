@@ -29,15 +29,17 @@ The proxy answers at `/odoh-proxy` and the target at `/dns-query`. With `-v` and
 
 The same `/dns-query` answers plain DNS over HTTPS. `curl` with `--doh-url` gets the same address from it, with nobody in between and nothing hidden. That is a quick way to tell a wrong zone from a wrong proxy.
 
-The target{apos}s public key is at `/.well-known/odohconfigs`, and `curl` fetches it from the target itself before it asks anything (<<curl-adr-1127>>). A `surl` that is only the proxy answers `404` there.
+The target{apos}s public key is at `/.well-known/odohconfigs`, and `curl` fetches it from the target itself before it asks anything (<<curl-adr-1127>>). So the target does see the client{apos}s address, though not with a question. A `surl` that is only the proxy answers `404` there.
 
-`--odoh-key target.key` reads the private key, 64 hexadecimal digits from `openssl rand`, so the configuration is the same after a restart. Without it each start makes a new key, and a client that saved the old configuration must fetch it again. A file that holds no key stops `surl` with exit `37`.
+`--odoh-key target.key` reads the private key, 64 hexadecimal digits from `openssl rand`, so the configuration is the same after a restart. Keep that file private: whoever holds it can open the questions.
+
+Without `--odoh-key` each start makes a new key, and a client that saved the old configuration must fetch it again. A file that holds no key stops `surl` with exit `37`.
 
 The proxy checks the target{apos}s certificate, because one that trusts any certificate can be made to hand questions to an impostor. A certificate made by `openssl` fails that check, so this test proxy runs with `--odoh-proxy-insecure`.
 
 `--cacert server.pem` is separate. It is how `curl` trusts the same certificate on its own connections to both servers.
 
-When the proxy cannot reach the target, `curl` says only that it could not resolve the host, exit `6`. Ask the proxy instead: post anything to it with `-d`, name the message type with `-H`, and print the `Proxy-Status` field with `-w`. Here it says `tls_protocol_error`.
+When the proxy cannot use the target, `curl` says only that it could not resolve the host, exit `6`. Ask the proxy instead: post anything to it with `-d`, name the message type with `-H`, and print the `Proxy-Status` field with `-w`. Here it says `tls_protocol_error`.
 
 The proxy reaches loopback addresses only and refuses any other target with `403`, so that nobody can use it to reach other machines. `--proxy-allow-origin` widens that (<<surl-readme>>).
 

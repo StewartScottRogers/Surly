@@ -3,7 +3,7 @@
 // reads from the jump host's events what was forwarded and what was refused.
 // Run: dotnet run jump-host.cs -- <case>
 //   forward       fetch from the inside server through the jump host (the default)
-//   elsewhere     ask for a server that is not on the jump host's own machine
+//   elsewhere     ask for a server outside the jump host's loopback addresses
 //   listed        name a server elsewhere, with surl-mcp started so that it may, and ask for it
 //   not-yours     name that server on a surl-mcp started without --allow-non-loopback
 //   off           the same as forward, on a jump host without --allow-tcp-forwarding
@@ -29,7 +29,7 @@ JsonElement insideServer = insideStart.StructuredContent!.Value;
 string[] forwardingArguments = scenario switch
 {
     "off" => [],
-    "listed" or "not-yours" => ["--allow-tcp-forwarding", "--tcp-forwarding-destination", "files.test:80"],
+    "listed" or "not-yours" => ["--allow-tcp-forwarding", "--tcp-forwarding-destination", "files.test:80", "--tcp-forwarding-destination", "192.0.2.10:80"],
     _ => ["--allow-tcp-forwarding"],
 };
 string[] jumpArguments = ["--hostkey", "jump_key", "--user", "alice:s3cret", .. forwardingArguments];
@@ -44,7 +44,7 @@ JsonElement jumpHost = jumpStart.StructuredContent!.Value;
 
 string insideUrl = scenario switch
 {
-    "elsewhere" => "http://payroll.test/",
+    "elsewhere" => "http://192.0.2.11/",
     "listed" => "http://files.test/",
     _ => BoundUrlOf(insideServer) + "hello.txt",
 };
@@ -122,7 +122,10 @@ static async Task PrintForwardingAsync(McpClient surl, JsonElement jumpHost, str
         ["server_id"] = serverId,
         ["kinds"] = new[] { "ssh_forwarded_channel" },
     });
-    List<JsonElement> channels = found.StructuredContent!.Value.GetProperty("events").EnumerateArray().ToList();
+    List<JsonElement> channels = found.StructuredContent!.Value
+        .GetProperty("events")
+        .EnumerateArray()
+        .ToList();
     if (channels.Count == 0)
     {
         Console.WriteLine("no channel was considered");

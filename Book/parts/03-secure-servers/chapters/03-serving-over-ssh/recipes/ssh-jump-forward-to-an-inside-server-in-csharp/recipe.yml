@@ -1,8 +1,8 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # Executable specification for a recipe whose subject is a .NET library (ADR-0008).
 # key MUST equal the folder name and never changes once published.
-# files.test and payroll.test are names that never resolve (RFC 6761), so nothing leaves the
-# machine but a name lookup.
+# files.test is a name that never resolves (RFC 6761), and 192.0.2.11 is refused before it is
+# tried, so nothing leaves the machine but a name lookup.
 schema: 2
 key: ssh-jump-forward-to-an-inside-server-in-csharp
 title: Reaching an Inside Server Through Surl from C#
@@ -32,16 +32,16 @@ cases:
       stdout: "200, hello from the inside\nalice to the inside server: Opened\n"
 
   - id: unlisted
-    claim: A server elsewhere that TcpForwardingDestinations does not name is refused with reason code 1; SendAsync throws CurlException 7.
+    claim: An address outside loopback that TcpForwardingDestinations does not list is refused with reason code 1; SendAsync throws CurlException 7.
     program: jump-host.cs
     args: [unlisted]
     timeout: 120
     expect:
       exit: 0
-      stdout: "CurlException 7 CouldntConnect\nalice to payroll.test:80: Refused, reason 1\n"
+      stdout: "CurlException 7 CouldntConnect\nalice to 192.0.2.11:80: Refused, reason 1\n"
 
   - id: listed-but-down
-    claim: The server it does name is tried; it does not exist here, so the client gets the same CurlException 7 and the event has reason code 2.
+    claim: A listed name passes the list, but it does not resolve here; the client gets the same CurlException 7 and the event has reason code 2.
     program: jump-host.cs
     args: [listed]
     timeout: 120

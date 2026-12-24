@@ -18,7 +18,7 @@ ssh-keygen -q -t rsa -b 3072 -N "" -f jump_key
 ssh-keygen -q -t rsa -b 3072 -N "" -f inside_key
 sh trust.sh 8080 jump_key > known_hosts
 sh trust.sh 8082 inside_key >> known_hosts
-surl --hostkey jump_key --user alice:s3cret --allow-tcp-forwarding --tcp-forwarding-destination files.test:80 sftp://127.0.0.1:8080/ &
+surl --hostkey jump_key --user alice:s3cret --allow-tcp-forwarding --tcp-forwarding-destination files.test:80 --tcp-forwarding-destination 192.0.2.10:80 sftp://127.0.0.1:8080/ &
 surl --directory site http://127.0.0.1:8081/ &
 sleep 1
 curl --knownhosts known_hosts --ssh-jump alice:s3cret@127.0.0.1:8080 http://127.0.0.1:8081/hello.txt

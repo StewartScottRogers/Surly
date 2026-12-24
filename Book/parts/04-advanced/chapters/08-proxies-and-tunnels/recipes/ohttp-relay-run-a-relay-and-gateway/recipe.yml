@@ -34,7 +34,7 @@ servers:
     command: surl --ohttp-gateway /gateway --self-signed https://127.0.0.1:{{port4}}/
     ready: port
   trial-relay:
-    command: surl --ohttp-relay /new=http://127.0.0.1:{{port3}}/gateway --ohttp-relay /secure=https://127.0.0.1:{{port4}}/gateway --ohttp-relay /nobody=http://127.0.0.1:{{port7}}/gateway --ohttp-relay /outside=http://192.0.2.1/gateway http://127.0.0.1:{{port5}}/
+    command: surl --ohttp-relay /new=http://127.0.0.1:{{port3}}/gateway --ohttp-relay /secure=https://127.0.0.1:{{port4}}/gateway --ohttp-relay /nobody=http://127.0.0.1:{{port7}}/gateway --ohttp-relay /outside=http://192.0.2.1/gateway -v --log-file trial.log http://127.0.0.1:{{port5}}/
     ready: none
   trusting-relay:
     command: surl --ohttp-relay-insecure --ohttp-relay /secure=https://127.0.0.1:{{port4}}/gateway http://127.0.0.1:{{port6}}/
@@ -71,6 +71,13 @@ cases:
       exit: 0
       stdout-matches: '^#\d+ < POST /gateway HTTP/1\.1\\r\\n\n#\d+ < Host: 127\.0\.0\.1:\d+\\r\\n\n#\d+ < Content-Type: message/ohttp-req\\r\\n\n#\d+ < Content-Length: \d+\\r\\n\n#\d+ < Connection: close\\r\\n\n#\d+ < Accept: message/ohttp-res\\r\\n\n#\d+ < \\r\\n\n'
 
+  - id: the-key-comes-straight-from-the-gateway
+    claim: curl fetches the key from the gateway itself, with its own User-Agent, and not through the relay.
+    run: grep -A 2 "< GET /gateway" gateway.log
+    expect:
+      exit: 0
+      stdout-matches: '^#\d+ < GET /gateway HTTP/1\.1\\r\\n\n#\d+ < Host: 127\.0\.0\.1:\d+\\r\\n\n#\d+ < User-Agent: curl/'
+
   - id: a-sealed-404
     claim: A file the gateway does not have is a 404 inside the seal, which curl reports as the answer, exit 0.
     run: curl -s -o {{null}} -w "%{response_code}\n" --ohttp-relay http://127.0.0.1:{{port2}}/relay --ohttp-keys http://127.0.0.1:{{port}}/gateway http://surl.test/missing.txt
@@ -79,11 +86,11 @@ cases:
       stdout: "404\n"
 
   - id: the-relay-hands-that-404-back-as-200
-    claim: The relay's log says 200 for every one of those requests, so a relay cannot tell a sealed 404 from a sealed file; grep finds no other status and exits 1.
-    run: 'grep "POST /relay: " relay.log | grep -v "200, the gateway.s answer was returned as it came"'
+    claim: The relay's log has the same line, 200, for all three requests so far, so a relay cannot tell a sealed 404 from a sealed file.
+    run: 'grep -c "POST /relay: 200, the gateway.s answer was returned as it came" relay.log'
     expect:
-      exit: 1
-      stdout: ""
+      exit: 0
+      stdout: "3\n"
 
   - id: the-well-known-path
     claim: The gateway hands out its key configuration at /.well-known/ohttp-gateway as well as at its own path, as application/ohttp-keys.
@@ -142,6 +149,13 @@ cases:
     expect:
       exit: 22
       stderr-contains: "curl: (22) The Oblivious HTTP relay returned error: 502"
+
+  - id: the-relay-log-gives-one-reason
+    claim: The relay's log says the same of all three gateways, the one that is down, the one outside this machine and the one not trusted.
+    run: grep -o "POST /.*, the gateway could not be reached" trial.log
+    expect:
+      exit: 0
+      stdout: "POST /nobody: 502, the gateway could not be reached\nPOST /outside: 502, the gateway could not be reached\nPOST /secure: 502, the gateway could not be reached\n"
 
   - id: an-https-gateway-trusted-anyway
     claim: With surl's --ohttp-relay-insecure the relay accepts the same certificate, and the sealed answer comes back, exit 0; this gateway serves no files, so it is a 404.

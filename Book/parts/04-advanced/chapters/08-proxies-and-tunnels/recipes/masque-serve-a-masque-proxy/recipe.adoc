@@ -28,9 +28,13 @@ HTTP/3 runs over QUIC, and QUIC over the User Datagram Protocol (UDP). MASQUE (M
 
 `surl` answers at two paths. `/.well-known/masque/udp/` followed by the target{apos}s host and port relays UDP (CONNECT-UDP, <<rfc9298>>). `/.well-known/masque/ip/` relays whole Internet Protocol packets (CONNECT-IP, <<rfc9484>>). `curl` puts the target where the braces are (<<curl-adr-1153>>), and any other path is `404`.
 
-QUIC is always encrypted, so a `masque://` listen URL needs a certificate. `--self-signed` makes a throwaway one, for tests; without it or `--cert` the start is refused, exit `58`. `-k` has `curl` accept it, for the proxy and for the server behind it alike.
+QUIC is always encrypted, so a `masque://` listen URL needs a certificate. `--self-signed` makes a throwaway one, for tests; without it or `--cert` the start is refused, exit `58`.
 
-`--http3-only` keeps `curl` to HTTP/3, which is what goes through the proxy. On the first server, `--http3` serves HTTP/3 and `--directory site` the files.
+`-k` has `curl` accept it, and covers the proxy and the server behind it alike: without `-k` the fetch is refused, exit `60`. With it, nothing proves which server answered. That does no harm between two servers of your own on one machine; do not carry `-k` to a proxy or a server you do not run.
+
+Naming a certificate with `--cacert` would keep the check. In this release of `curl` some fetches through `surl`{apos}s proxy then fail with exit `56`, a fault that has been reported, and none did with `-k`. Until it is mended, this recipe is for tests only.
+
+`--http3-only` keeps `curl` to HTTP/3, which is what goes through the proxy. A fetch over the Transmission Control Protocol (TCP) would go straight to the server, past the proxy (<<masque-run-http3-through-a-masque-proxy>>). On the first server, `--http3` serves HTTP/3 and `--directory site` the files.
 
 The limit is there from the start. The proxy connects to loopback addresses only, so that nobody can use it to reach the rest of your network, and never to its own address and port. Either is refused with `403`, and `curl` exits `7` with the status in its message.
 
@@ -44,13 +48,13 @@ With `--proxy-user alice:s3cret` every tunnel needs a login. One asked for witho
 
 This release of `curl` has no way to send a login with `--masque`, so the login is tested with the same ordinary request and a `Proxy-Authorization` field, which holds `alice:s3cret` in Base64. Your own client must send that field with its request.
 
-`-v` and `--log-file` have the proxy write what it does to a file. `MASQUE upgrade connect-udp is opened` is there once, for the login that was accepted, so the log is the place to count who got through.
+`-v` and `--log-file` have the proxy write what it does to a file. `MASQUE upgrade connect-udp is opened` is there once, for the login that was accepted, so the log is the place to count the tunnels that opened.
 
 `-s` keeps `curl` quiet, and `-S` still shows an error.
 
 With the first path a target may be given by name, and then the proxy looks it up, not the client. A name the proxy cannot find is `502`.
 
-If your clients do not use HTTP/3, this is the wrong proxy. <<http-run-a-test-proxy>> carries ordinary HTTP and tunnels for Transmission Control Protocol (TCP) connections.
+If your clients do not use HTTP/3, this is the wrong proxy. <<http-run-a-test-proxy>> carries ordinary HTTP and tunnels for TCP connections.
 
 include::.generated/claims.adoc[]
 

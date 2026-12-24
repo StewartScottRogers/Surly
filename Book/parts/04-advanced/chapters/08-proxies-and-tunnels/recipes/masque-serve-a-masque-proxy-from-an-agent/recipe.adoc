@@ -27,7 +27,9 @@ A `masque://` listen URL needs a certificate, and `--self-signed` makes a throwa
 
 The `transfer` tool has no field for MASQUE, so the program uses the `curl` tool, which takes `curl`{apos}s options in `args` (<<curl-readme>>). `--masque` takes the proxy{apos}s template, and `curl` puts the target where the braces are (<<curl-adr-1153>>).
 
-`--http3-only` keeps the fetch to HTTP/3, so it can only go through the proxy. `-k` accepts the throwaway certificates, `-s` keeps `curl` quiet, `-S` still shows an error, and `--max-time` bounds the call.
+`--http3-only` keeps the fetch to HTTP/3, the only traffic that goes through the proxy; over TCP it would go straight to the server (<<masque-run-http3-through-a-masque-proxy>>).
+
+`-k` accepts the throwaway certificates. It turns off the check of the server behind the proxy too, so keep it to servers the agent started. `-s` keeps `curl` quiet, `-S` still shows an error, and `--max-time` bounds the call.
 
 `get_events` with the kind `masque_tunnel` returns what the proxy did. The event for a closed tunnel has its target and the datagrams and bytes carried each way. That tells the agent whether its client used the proxy at all.
 

@@ -25,7 +25,9 @@ The HTTP/3 server is another `SurlServer`, with `--http3` in `AdditionalArgument
 
 On the client, a `CurlRequest` carries the proxy in `ExtensionOptions` as `masque` (<<curl-adr-1625>>). Its value is a template: `CurlClient` puts the target where the braces are (<<curl-adr-1153>>).
 
-`Http3Only` in `CurlHttpOptions` keeps the request to HTTP/3, so a `CurlResponse` can only have come through the proxy. `VerifyPeer = false` in the `CurlTlsPeerOptions` of the request{apos}s `CurlTlsOptions` accepts the throwaway certificates of both servers.
+`Http3Only` in `CurlHttpOptions` keeps the request to HTTP/3, the only traffic that goes through the proxy; over TCP it would go straight to the server (<<masque-run-http3-through-a-masque-proxy>>). A `CurlResponse` therefore came through the proxy.
+
+ `VerifyPeer = false` in the `CurlTlsPeerOptions` of the request{apos}s `CurlTlsOptions` accepts the throwaway certificates of both servers. It turns off the check of the server behind the proxy too, so keep it to tests against servers you started.
 
 With `RecordExchanges` on, the proxy keeps a `MasqueTunnelEvent` for each tunnel. A `SurlEventQuery` for `SurlEventKind.MasqueTunnel` finds them. The one for a closed tunnel has the target and the datagrams counted each way, which is what to assert on when the client is your own.
 

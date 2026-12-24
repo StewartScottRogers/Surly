@@ -9,7 +9,7 @@ cmd /c 'ssh-keygen -q -t rsa -b 3072 -N "" -f jump_key'
 cmd /c 'ssh-keygen -q -t rsa -b 3072 -N "" -f inside_key'
 cmd /c 'sh trust.sh 8080 jump_key > known_hosts'
 cmd /c 'sh trust.sh 8082 inside_key >> known_hosts'
-$server0 = Start-Process surl -ArgumentList '--hostkey', 'jump_key', '--user', 'alice:s3cret', '--allow-tcp-forwarding', '--tcp-forwarding-destination', 'files.test:80', 'sftp://127.0.0.1:8080/' -PassThru -NoNewWindow
+$server0 = Start-Process surl -ArgumentList '--hostkey', 'jump_key', '--user', 'alice:s3cret', '--allow-tcp-forwarding', '--tcp-forwarding-destination', 'files.test:80', '--tcp-forwarding-destination', '192.0.2.10:80', 'sftp://127.0.0.1:8080/' -PassThru -NoNewWindow
 $server1 = Start-Process surl -ArgumentList '--directory', 'site', 'http://127.0.0.1:8081/' -PassThru -NoNewWindow
 Start-Sleep 1
 try { curl.exe --knownhosts known_hosts --ssh-jump alice:s3cret@127.0.0.1:8080 http://127.0.0.1:8081/hello.txt } finally { Stop-Process $server0; Stop-Process $server1 }

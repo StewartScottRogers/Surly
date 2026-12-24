@@ -23,13 +23,15 @@ Oblivious HTTP splits a request between two servers that do not share what they 
 
 `OhttpRelays` takes one `SurlObliviousRelay` for each relay: the path to answer at, and the gateway{apos}s address, taken here from `BoundUrl`. It is `surl`{apos}s `--ohttp-relay`. The relay connects to loopback addresses only; `--proxy-allow-origin` in `AdditionalArguments` widens that (<<surl-readme>>).
 
-`CurlClient` is the client. Its `CurlRequest.ExtensionOptions` carries two of `curl`{apos}s options by name (<<curl-adr-1625>>). There `ohttp-relay` means the relay to send through, not one to run, and `ohttp-keys` is a file or address with the gateway{apos}s key (<<curl-adr-1157>>). The program saves the key to `gateway.keys`, as a client that runs for a long time would.
+`CurlClient` is the client. Its `CurlRequest.ExtensionOptions` carries two of `curl`{apos}s options by name (<<curl-adr-1625>>). There `ohttp-relay` means the relay to send through, not one to run, and `ohttp-keys` is a file or address with the gateway{apos}s key (<<curl-adr-1157>>).
+
+The program saves the key to `gateway.keys`, as a client that runs for a long time would. That fetch goes straight to the gateway, which sees the client{apos}s address then.
 
 The `CurlResponse` is the gateway{apos}s sealed answer, opened. `surl.test` is a name nobody resolves, so the answer can only have come through the pair.
 
 For each request it opens, the gateway publishes an `ObliviousRequestEvent` with the method, scheme, authority, path and status it found inside. `WaitForEventAsync` with a `SurlEventQuery` for `SurlEventKind.ObliviousRequest` waits for it, so the test can assert on what was asked rather than on bytes.
 
-`RecordExchanges` keeps what each server received. The relay{apos}s record holds neither `hello.txt` nor the client{apos}s `User-Agent`, `my-agent`. The gateway{apos}s does not hold `my-agent` in the clear either, since it travelled inside the seal.
+`RecordExchanges` keeps what each server received. The relay{apos}s record holds a `message/ohttp-req` but neither `hello.txt` nor the client{apos}s `User-Agent`, `my-agent`. The gateway{apos}s does not hold `my-agent` in the clear either, since it travelled inside the seal.
 
 `OhttpKey` is the gateway{apos}s private key as 64 hexadecimal digits, held in memory. Two gateways with the same key open the same requests, so a saved configuration outlives the server that gave it.
 

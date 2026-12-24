@@ -7,7 +7,7 @@ include::.generated/attributes.adoc[]
 
 ==== Problem
 
-Your .NET program reaches its servers through a Secure Shell (SSH) jump host, and your test needs one that does forward, to the servers you name, and can tell the test what it forwarded.
+Your .NET program reaches its servers through a Secure Shell (SSH) jump host, and your test needs one that does forward, to the servers you list, and can tell the test what it forwarded.
 
 ==== Solution
 
@@ -19,15 +19,17 @@ include::.generated/solution.adoc[]
 
 The jump host is an ordinary SSH server in `SurlServerOptions`: an `sftp://` listen URL (SSH File Transfer Protocol), one `SurlAccount`, and in `HostKeyFiles` the key that `ssh-keygen` made in the setup. It serves no files; the login is there to be passed through.
 
-`AllowTcpForwarding` is `--allow-tcp-forwarding`. It is off by default, because a login that can open connections is a way into a network. On, it lets a login reach any port on the server{apos}s own machine (<<surl-adr-0051-forwarding>>), and that is where the inside Hypertext Transfer Protocol (HTTP) server is.
+`AllowTcpForwarding` is `--allow-tcp-forwarding`. It is off by default, because a login that can open connections is a way into a network. On, it lets a login reach any port on the server{apos}s loopback addresses (<<surl-adr-0051-forwarding>>), and that is where the inside Hypertext Transfer Protocol (HTTP) server is.
 
-`TcpForwardingDestinations` names servers on other machines, here `files.test:80`. It adds to what the switch allows and does not replace it: a list alone stops the start with a `SurlServerStartException`, `ExitCode` `2`.
+`TcpForwardingDestinations` lists servers on other machines. `surl` checks the name the client asked for and then the address it resolves to, so a name alone leads nowhere: list `files.test:80` and its address, `192.0.2.10:80`. The address alone will do if clients ask by address (<<ssh-jump-forward-to-an-inside-server>>).
+
+The list adds to what the switch allows and does not replace it: a list alone stops the start with a `SurlServerStartException`, `ExitCode` `2`.
 
 `CurlRequest` takes the jump host as the extension option `ssh-jump`, the name `--ssh-jump` has on the command line (<<curl-adr-1625>>, <<curl-adr-1167>>). `CurlSshOptions.KnownHostsFile` is the file that holds the jump host{apos}s key, which the program writes once it knows the port. `CurlClient` does the rest, and `CurlResponse` is read as usual.
 
 The client sees little when a jump is refused. `SendAsync` throws a `CurlException` with `Code` `CouldntConnect` (7), whether the jump host would not try or could not get there.
 
-The server knows which. Each request for a channel leaves an `SshForwardedChannelEvent`: `Account`, `Target`, `Phase` and, for a refusal, `ReasonCode`. Code `1` is a destination that is not allowed, `2` one that is allowed and did not answer (<<rfc4254>>).
+The server knows which. Each request for a channel leaves an `SshForwardedChannelEvent`: `Account`, `Target`, `Phase` and, for a refusal, `ReasonCode`. Code `1` is a destination that is not on the list, `2` one that is and was not reached (<<rfc4254>>): it is down, its name does not resolve, or the name is listed and its address is not.
 
 `RecordExchanges` keeps the events. The program waits for `ExchangeEnded`, so the connection is over and its events are all there, then asks `FindEvents` with a `SurlEventQuery` for the channel{apos}s kind.
 

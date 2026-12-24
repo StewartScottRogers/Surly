@@ -53,6 +53,7 @@ switch (scenario)
         await PrintWhatTheGatewayOpenedAsync(gateway);
         break;
     case "who-saw-what":
+        Console.WriteLine($"relay saw a sealed request: {HasReceived(relay, "message/ohttp-req")}");
         Console.WriteLine($"relay saw my-agent: {HasReceived(relay, "my-agent")}, hello.txt: {HasReceived(relay, "hello.txt")}");
         Console.WriteLine($"gateway saw my-agent: {HasReceived(gateway, "my-agent")}");
         break;

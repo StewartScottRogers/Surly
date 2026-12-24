@@ -1,8 +1,8 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # Executable specification for a recipe whose subject is surl-mcp or curl-mcp, the two programs as an
 # AI agent drives them (ADR-0008). key MUST equal the folder name and never changes.
-# files.test and payroll.test are names that never resolve (RFC 6761), so nothing leaves the
-# machine but a name lookup.
+# files.test is a name that never resolves (RFC 6761), and 192.0.2.11 is refused before it is
+# tried, so nothing leaves the machine but a name lookup.
 schema: 2
 key: ssh-jump-forward-to-an-inside-server-from-an-agent
 title: Reaching an Inside Server Through Surl from an Agent
@@ -32,13 +32,13 @@ cases:
       stdout: "hello from the inside\nalice to the inside server: opened\nalice to the inside server: closed\n"
 
   - id: elsewhere
-    claim: A server that is not on the jump host's own machine is refused; the curl tool fails with curl's exit 7 and the event has phase refused and reason code 1.
+    claim: An address outside the jump host's loopback is refused; the curl tool fails with curl's exit 7 and the event has phase refused and reason code 1.
     program: jump-host.cs
     args: [elsewhere]
     timeout: 180
     expect:
       exit: 1
-      stdout: "failure: CurlExit 7\nalice to payroll.test:80: refused, reason 1\n"
+      stdout: "failure: CurlExit 7\nalice to 192.0.2.11:80: refused, reason 1\n"
 
   - id: destination-needs-the-host
     claim: --tcp-forwarding-destination with a server elsewhere is refused by surl-mcp itself, and nothing starts, unless whoever started surl-mcp gave it --allow-non-loopback.
@@ -50,7 +50,7 @@ cases:
       stdout: "not started: refused: the forwarding destination files.test:80 is not loopback; only whoever starts surl-mcp can allow it, with --allow-non-loopback\n"
 
   - id: listed-but-down
-    claim: On a surl-mcp started with --allow-non-loopback the named server is tried; it does not exist here, so the event has reason code 2 instead of 1.
+    claim: On a surl-mcp started with --allow-non-loopback the listed name passes the list, but it does not resolve here, so the event has reason code 2 instead of 1.
     program: jump-host.cs
     args: [listed]
     timeout: 180

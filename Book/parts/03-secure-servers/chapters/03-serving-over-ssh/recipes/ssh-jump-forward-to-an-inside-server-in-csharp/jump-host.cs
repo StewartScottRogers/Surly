@@ -22,8 +22,8 @@ var insideOptions = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" 
 insideOptions.Files["hello.txt"] = "hello from the inside\n"u8.ToArray();
 await using SurlServer insideServer = await SurlServer.StartAsync(insideOptions);
 
-// The jump host: one account, the key ssh-keygen made, and what a login may connect to. Its own
-// machine needs no entry in the list.
+// The jump host: one account, the key ssh-keygen made, and what a login may connect to. Loopback
+// needs no entry in the list. A server elsewhere needs its address there, and its name if clients use it.
 var jumpOptions = new SurlServerOptions
 {
     ListenUrls = { "sftp://127.0.0.1:0" },
@@ -31,7 +31,7 @@ var jumpOptions = new SurlServerOptions
     HostKeyFiles = { "jump_key" },
     RecordExchanges = true,
     AllowTcpForwarding = scenario is not ("off" or "list-alone"),
-    TcpForwardingDestinations = scenario is "off" ? [] : ["files.test:80"],
+    TcpForwardingDestinations = scenario is "off" ? [] : ["files.test:80", "192.0.2.10:80"],
 };
 
 try
@@ -39,7 +39,7 @@ try
     await using SurlServer jumpHost = await SurlServer.StartAsync(jumpOptions);
     string insideUrl = scenario switch
     {
-        "unlisted" => "http://payroll.test/",
+        "unlisted" => "http://192.0.2.11/",
         "listed" => "http://files.test/",
         _ => $"{insideServer.BoundUrl}hello.txt",
     };

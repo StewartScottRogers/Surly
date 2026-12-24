@@ -25,6 +25,8 @@ The program starts `surl-mcp` and `curl-mcp` by name, each confined to the folde
 
 The `curl` tool takes `curl`{apos}s options in `args` (<<curl-readme>>). There `--ohttp-relay` means the relay to send through, not one to run, and `--ohttp-keys` is the gateway{apos}s public key, which an earlier call saved in `gateway.keys` with `-o` (<<curl-adr-1157>>). `-s` keeps `curl` quiet and `-S` still shows an error.
 
+That earlier call goes straight to the gateway, which sees the client{apos}s address then. In a test it does no harm.
+
 `surl.test` is a name nobody resolves, so the file can only have come through the pair.
 
 Oblivious HTTP is about who knows what (<<rfc9458>>), and the agent can check both halves. `wait_for_event` with the kind `oblivious_request` returns the method, scheme, authority, path and status the gateway found inside the seal.
@@ -33,7 +35,7 @@ Oblivious HTTP is about who knows what (<<rfc9458>>), and the agent can check bo
 
 A gateway makes a new key at each start. After `stop_server` and another `start_server` the saved key is out of date: the gateway answers `422`, the relay hands that back, and the `curl` tool reports exit `22`. Fetch the key again after every restart.
 
-When the gateway is stopped and the relay is not, the status is `502` with the same exit code. Those two numbers are how the agent tells a stale key from a server that is gone.
+When the gateway is stopped and the relay is not, the status is `502` with the same exit code. Those two numbers are how the agent tells a stale key from a gateway the relay cannot reach.
 
 A relay with no gateway address is refused at once. `start_server` returns a tool error with `surl`{apos}s `exit_code` and its message in `lines`, which names the form it wants.
 

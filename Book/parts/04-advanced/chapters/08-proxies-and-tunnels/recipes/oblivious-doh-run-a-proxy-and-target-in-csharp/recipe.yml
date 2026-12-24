@@ -19,6 +19,7 @@ cases:
     claim: Two SurlServer instances play the proxy and the target; a fetch by name works through them, the proxy's event names the target and no host name, and the target's events name both questions, A and AAAA.
     program: proxy-and-target.cs
     args: [look-up]
+    timeout: 120
     expect:
       exit: 0
       stdout: "200 orders api: up\nproxy saw: our target True, name \"\", answered 200\ntarget saw: A api.example.test, NOERROR\ntarget saw: AAAA api.example.test, NOERROR\n"
@@ -27,6 +28,7 @@ cases:
     claim: A name the zone does not hold throws CouldntResolveHost (6).
     program: proxy-and-target.cs
     args: [not-in-zone]
+    timeout: 120
     expect:
       exit: 0
       stdout: "CurlException 6 CouldntResolveHost: Could not resolve host: old-api.example.test\n"
@@ -35,6 +37,7 @@ cases:
     claim: Without OdohProxyInsecure the proxy does not trust the target's throwaway certificate; the client only learns that the name did not resolve, and the proxy's event has the status, 502.
     program: proxy-and-target.cs
     args: [strict-proxy]
+    timeout: 120
     expect:
       exit: 0
       stdout: "CurlException 6 CouldntResolveHost: Could not resolve host: api.example.test\nproxy saw: our target True, name \"\", answered 502\n"
@@ -43,6 +46,7 @@ cases:
     claim: With the target stopped the exception's message names it, since the client fetches the key from the target itself.
     program: proxy-and-target.cs
     args: [target-down]
+    timeout: 120
     expect:
       exit: 0
       stdout: "CurlException 6 CouldntResolveHost: Could not resolve host: api.example.test (Oblivious DoH target unreachable)\n"
@@ -51,6 +55,7 @@ cases:
     claim: OdohTarget on a dns listener that does not serve HTTPS refuses the start with a SurlServerStartException that names the missing option.
     program: proxy-and-target.cs
     args: [no-https]
+    timeout: 120
     expect:
       exit: 1
       stdout-matches: '^FailedInit: .*--odoh-target: needs a dns listen URL that serves https \(--dns-transport https\)'

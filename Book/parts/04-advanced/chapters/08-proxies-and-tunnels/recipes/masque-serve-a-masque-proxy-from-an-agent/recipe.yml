@@ -23,6 +23,7 @@ cases:
     claim: A masque listen URL given to start_server is a proxy; the curl tool fetches over HTTP/3 through it, and get_events returns the closed tunnel with its target and a count of datagrams.
     program: masque-proxy.cs
     args: [fetch]
+    timeout: 120
     expect:
       exit: 0
       stdout: "hello from surl\nconnect-udp tunnel closed, to our server: True, carried datagrams: True\n"
@@ -31,6 +32,7 @@ cases:
     claim: A target outside loopback is refused with 403, curl exits 7, and the proxy keeps an event for the refused tunnel.
     program: masque-proxy.cs
     args: [outside-loopback]
+    timeout: 120
     expect:
       exit: 0
       stdout: "curl exit 7 curl: (7) MASQUE proxy refused the connect-udp upgrade with status 403\nconnect-udp tunnel refused, to our server: False, carried datagrams: False\n"
@@ -39,6 +41,7 @@ cases:
     claim: With --proxy-user a tunnel asked for with no login or a wrong one is 407, and with the right one it opens, 101, until --max-time ends it.
     program: masque-proxy.cs
     args: [login]
+    timeout: 120
     expect:
       exit: 0
       stdout: "curl exit 7 curl: (7) MASQUE proxy refused the connect-udp upgrade with status 407\n407\n101\ncurl exit 28\n"
@@ -47,6 +50,7 @@ cases:
     claim: start_server refuses a masque listen URL with no certificate, exit code 58.
     program: masque-proxy.cs
     args: [no-certificate]
+    timeout: 120
     expect:
       exit: 1
       stdout: "start_server refused: 58 CertificateProblem\n"
