@@ -6,7 +6,7 @@ Checked against: surl 0.4.0-preview.32 (Surl 0e5e7df753), curl 0.4.0-preview.31 
 - Break an append: `--fault "drop;after-received-bytes=40;command=PATCH;times=1"`. Without `--resumable-uploads` use `command=PUT`.
 - `-v` logs each step: `upload <id> created`, `the request body was cut after 40 bytes`, `is at 40 of 110`, `is at 110 of 110`.
 - Unfinished uploads live in memory under `/.surl-uploads/<id>`; the file's own name is 404 until the last byte. Finished by tus: 204. By the draft: 201. Wrong offset by the draft: 409 with the right `Upload-Offset`.
-- Expired (`--resumable-upload-lifetime`, seconds): 404. `curl` exits 22, `The upload is incomplete: the server answered HEAD with 404`, and does not start again. To show it: `--fault "delay;stage=command;command=HEAD;ms=6000;times=1"` (`stage=command` is required), or a moved `TimeProvider`.
+- Expired (`--resumable-upload-lifetime`, seconds): 404. `curl` exits 22, `The upload is incomplete: the server answered HEAD with 404`, and does not start again. To show it: `--fault "delay;stage=command;command=HEAD;ms=20000;times=1"` with a lifetime of 12 (`stage=command` is required), or a moved `TimeProvider`.
 - Refused login: `curl` prints the 401 and exits 0 unless `-f` is given.
 - The help and the `Surl.Api` documentation name an `uploads` store (`seed_upload`, `list_uploads`); this build does not hold it: `no store named 'uploads' is held by this instance`.
 
