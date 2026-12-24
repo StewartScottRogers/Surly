@@ -130,12 +130,12 @@ cases:
       stderr-contains: "open failed: connect failed"
 
   - id: name-with-its-address
-    claim: With its address listed too, surl does try the name; this address cannot be connected to, so the log gives another reason than NotAllowed.
+    claim: With its address listed too, surl does try the name; this address cannot be connected to, so the log gives a failed connection as the reason, not NotAllowed.
     run: ssh -n -F none -i jump_key -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=by_name_host -p {{port6}} -W 0xffffffff:80 alice@127.0.0.1 || grep -o "0xffffffff:80 failed. .*" by-name.log
     timeout: 60
     expect:
       exit: 0
-      stdout-matches: '^0xffffffff:80 failed: (?!NotAllowed)\w+'
+      stdout-matches: '^0xffffffff:80 failed: (Unreachable|Refused|TimedOut)\s*$'
       stderr-contains: "open failed: connect failed"
 
   - id: forwarding-off
