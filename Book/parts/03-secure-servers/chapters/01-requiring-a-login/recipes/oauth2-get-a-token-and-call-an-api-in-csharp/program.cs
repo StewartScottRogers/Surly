@@ -11,7 +11,7 @@
 //   wrong-secret    a client secret the token endpoint refuses
 //   no-client-id    client credentials with no client ID
 //   no-cache        two calls with the cache turned off
-#:package Surly.Surl.Api@0.4.0-preview.30
+#:package Surly.Surl.Api@0.4.0-preview.32
 #:package Surly.Curl.Api@0.4.0-preview.30
 
 using System.Net;

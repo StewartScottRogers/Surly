@@ -8,7 +8,7 @@
 //   not-in-zone    fetch old-api.example.test, a name the zone does not hold
 //   quic           name dns-over-quic, with the same trust
 //   both           name both dns-over-tls and dns-over-quic
-#:package Surly.Surl.Api@0.4.0-preview.30
+#:package Surly.Surl.Api@0.4.0-preview.32
 #:package Surly.Curl.Api@0.4.0-preview.30
 
 using Curl.Api;

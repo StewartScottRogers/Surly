@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 // Calls a DPoP-protected API through Curl.Api and replays a proof. Run: dotnet run program.cs -- MODE GATE-PORT
-#:package Surly.Surl.Api@0.4.0-preview.30
+#:package Surly.Surl.Api@0.4.0-preview.32
 #:package Surly.Curl.Api@0.4.0-preview.30
 
 using Curl.Api;

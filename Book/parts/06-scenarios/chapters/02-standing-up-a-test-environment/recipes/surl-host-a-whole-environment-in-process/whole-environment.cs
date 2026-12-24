@@ -7,7 +7,7 @@
 //   flag-off       the test seeds the flag off: the app ships nothing
 //   no-extensions  AreExtensionsTurnedOn = false
 //   strict         without AllowPlaintextAuthentication
-#:package Surly.Surl.Api@0.4.0-preview.30
+#:package Surly.Surl.Api@0.4.0-preview.32
 #:package Surly.Curl.Api@0.4.0-preview.30
 
 using System.Text;
