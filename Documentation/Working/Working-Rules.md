@@ -12,7 +12,7 @@ The author's standing rules for anyone, person or AI session, working here. `Boo
 ## Starting a session
 
 - Every session starts from the latest changes on GitHub (author, 2026-12-23). `.claude/settings.json` runs `.claude/hooks/pull-at-start.sh` when Claude starts or resumes. It only fast-forwards the branch that is checked out, and never merges, stashes or discards.
-- `hrdrClaudeNative.cmd` pulls the same way before it starts Claude, and starts itself again when the pull changed it.
+- The start scripts (`hrdrClaudeNative.cmd`, `DockerServerTests/RunClaude.cmd`) pull before that, with `Messages/messages.sh pull` (`Messages/README.md`). It leaves a checkout with any changed or untracked file alone; the hook then pulls if the new commits do not touch those files.
 - When it cannot pull, it says why: no connection, commits on both sides, or uncommitted changes in the way. Settle that before other work.
 - It covers this repository only. Pull `../Curl` and `../Surl` yourself when a task needs them.
 
