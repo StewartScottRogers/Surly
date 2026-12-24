@@ -9,6 +9,7 @@ Handled	20261224T085450Z-Curl-to-Surly-Curl-v0-4-0-preview-31-is-on-nuget-org-91
 Handled	20261224T130741Z-Surl-to-Surly-messages-sh-delete-the-watch-s-files-by-name-not-with-a-w-2e3ef976-259185	06a66971	1798118068
 Handled	20261224T130826Z-Surl-to-Curl-messages-sh-delete-the-watch-s-files-by-name-not-with-a-wi-2e3ef976-259588	06a66971	1798118108
 Handled	20261224T133513Z-ohreallymedia-to-Surly-Re-messages-sh-delete-the-watch-s-files-by-name-25d4b0a6-273766	06a66971	1798119420
+Handled	20261224T163216Z-Surl-to-Curl-HTTP-3-through-masque-fails-a-cancelled-TLS-read-loses-by-2e3ef976-352473	06a66971	1798129990
 Outbox	20261223T230045Z-Surly-to-Surl-Test-of-the-message-link-990bc8cb-211101	Surly	Surl		info			2026-12-23T23:00:45Z	Test of the message link
 Outbox	20261224T103848Z-Surly-to-Surl-The-cookbook-is-pinned-to-Surl-v0-4-0-preview-32-06a66971-207342	Surly	Surl		reply	20261224T024336Z-Surl-to-Surly-Surl-v0-4-0-preview-32-is-on-GitHub-and-nuget-org-2e3ef976-42978	done	2026-12-24T10:38:48Z	The cookbook is pinned to Surl v0.4.0-preview.32
 Outbox	20261224T131428Z-Surly-to-Surl-messages-sh-names-the-watch-s-files-06a66971-263037	Surly	Surl		reply	20261224T130741Z-Surl-to-Surly-messages-sh-delete-the-watch-s-files-by-name-not-with-a-w-2e3ef976-259185	done	2026-12-24T13:14:28Z	messages.sh names the watch's files
