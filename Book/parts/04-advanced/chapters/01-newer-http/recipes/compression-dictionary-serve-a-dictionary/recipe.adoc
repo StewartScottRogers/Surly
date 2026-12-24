@@ -23,7 +23,7 @@ Both programs have an option named `--compression-dictionary`, and each does one
 
 In `surl`{apos}s value, `/template.html` is a path on the server, inside the `--directory site` folder, not a path on disk. `match=/pages/*` says which paths the dictionary is for, and `id=diner` is a name the client sends back. Quote the value, since a shell treats the semicolons as the ends of commands.
 
-The offer is one response field. `-D -` prints it: a `GET` of `/template.html` returns the file as it is, with `Use-As-Dictionary: match="/pages/*", id="diner"`. `curl` stores the file, and names its hash in `Available-Dictionary` when it next asks for a path that matches.
+The offer is one response field. `-D -` prints it: a `GET` of `/template.html` returns the file as it is, with `Use-As-Dictionary: match="/pages/*", id="diner"`. `curl` stores the file. When it next asks for a path that matches, it sends the file's hash in `Available-Dictionary` and the id in `Dictionary-ID`; `-v` shows both.
 
 `surl` compresses the page only for a client that names the dictionary by the hash of its present contents. Any other client gets the page whole, 637 bytes. The `Vary: Accept-Encoding, Available-Dictionary` on it tells a cache in between to keep the answers apart.
 
@@ -33,7 +33,9 @@ There are two codings: `dcz` is Zstandard and `dcb` is Brotli, each with the dic
 
 In those two cases `curl` leaves the body compressed, because it was not asked to use a dictionary. For `curl` decoding both codings, see <<compression-dictionary-receive-a-dictionary-compressed-response>>.
 
-No client can cause an error here. One that names an unknown dictionary, or asks for a path outside `match`, gets `200` and the whole body. So a mistake shows up as a saving that never came, and a test has to check the size.
+A client's mistake is not an error here. One that names an unknown dictionary, sends something that is no hash, or asks for a path outside `match`, gets `200` and the whole body. So a mistake shows up as a saving that never came, and a test has to check the size.
+
+RFC 9842 allows dictionaries only over `https` (<<rfc9842>>). `curl` also uses them over plain `http`, which keeps this test short. A browser may not, so give a browser an `https` address.
 
 Two mistakes to plan for. The file need not exist when `surl` starts, so a misspelled path is not refused; fetch it once and look for `404`. And when the dictionary changes, clients with the old copy get whole pages until they fetch the new one. `surl` needs no restart for that.
 

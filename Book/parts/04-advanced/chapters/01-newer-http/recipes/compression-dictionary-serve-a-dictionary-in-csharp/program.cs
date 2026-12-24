@@ -79,6 +79,8 @@ switch (scenario)
         await FetchAsync("template.html", keepDictionaries);
         Console.WriteLine($"new copy: {DescribePage(await FetchAsync("pages/monday.html", keepDictionaries))}");
         break;
+    default:
+        throw new ArgumentException($"unknown case {scenario}");
 }
 
 Directory.Delete(dictionaryFolder, recursive: true);

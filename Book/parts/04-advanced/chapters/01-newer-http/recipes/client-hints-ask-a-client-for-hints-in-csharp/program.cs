@@ -38,6 +38,8 @@ switch (scenario)
         options.CriticalClientHints.Add($"/menu.html={ModelHint}");
         await PrintRefusalAsync(options);
         return 0;
+    default:
+        throw new ArgumentException($"unknown case {scenario}");
 }
 
 await using SurlServer server = await SurlServer.StartAsync(options);

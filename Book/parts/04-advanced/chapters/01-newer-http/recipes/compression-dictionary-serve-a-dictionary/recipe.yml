@@ -9,7 +9,7 @@ title: Serving a Shared Compression Dictionary
 protocols: [compression-dictionary]
 tier: advanced
 surl-options: [--directory, --compression-dictionary]
-curl-options: [--compression-dictionary, -s, -o, -w, -D, -H]
+curl-options: [--compression-dictionary, -s, -o, -w, -D, -H, -v]
 exit-codes: [0, 2]
 references: [rfc9842, curl-adr-1154, surl-readme]
 
@@ -120,6 +120,13 @@ cases:
       exit: 0
       stdout-matches: '\AHTTP/1\.1 200 OK\n(?!(?s:.*)Content-Encoding)(?s:.*)\nUse-As-Dictionary: match="/pages/\*", id="diner"\n'
 
+  - id: what-curl-sends
+    claim: Holding the dictionary, curl sends the id surl gave it back in Dictionary-ID when it asks for the page.
+    run: curl --compression-dictionary dicts -s -v -o monday.html http://127.0.0.1:{{port}}/pages/monday.html
+    expect:
+      exit: 0
+      stderr-contains: '> Dictionary-ID: "diner"'
+
   - id: whole-without-the-option
     claim: A client that names no dictionary, here curl without its option, gets all 637 bytes, with a Vary field that tells a cache what the answer depends on.
     run: curl -s -o {{null}} -w "%{size_download} bytes, Vary %header{vary}\n" http://127.0.0.1:{{port}}/pages/monday.html
@@ -144,6 +151,13 @@ cases:
   - id: another-dictionary
     claim: A client that names a dictionary surl does not have gets the whole page and status 200, not an error.
     run: 'curl -s -o {{null}} -w "%{http_code} %{size_download} bytes\n" -H "Available-Dictionary: :AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=:" -H "Accept-Encoding: dcb, dcz" http://127.0.0.1:{{port}}/pages/monday.html'
+    expect:
+      exit: 0
+      stdout: "200 637 bytes\n"
+
+  - id: unreadable-hash
+    claim: A client whose Available-Dictionary is not a hash at all gets the whole page and status 200 too.
+    run: 'curl -s -o {{null}} -w "%{http_code} %{size_download} bytes\n" -H "Available-Dictionary: rubbish" -H "Accept-Encoding: dcb, dcz" http://127.0.0.1:{{port}}/pages/monday.html'
     expect:
       exit: 0
       stdout: "200 637 bytes\n"

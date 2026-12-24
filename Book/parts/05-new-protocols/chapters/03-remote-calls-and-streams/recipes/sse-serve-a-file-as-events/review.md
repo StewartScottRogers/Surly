@@ -1,11 +1,10 @@
 <!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
 # Review: sse-serve-a-file-as-events
 
-Verdict: ready for an independent review
+Verdict: accept, with findings the reviewer fixed
 
-Checked by the writer, not an independent reviewer, against `Book/REVIEW.md`, with surl 0.4.0-preview.32 and curl 0.4.0-preview.31 on Windows. Linux and macOS have not run.
+An independent review: the reviewer did not write this recipe. Judged against `Book/REVIEW.md` with surl 0.4.0-preview.32 and curl 0.4.0-preview.31 on Windows. All 13 cases pass; lint is clean. Linux and macOS have not run.
 
-1. All 13 cases pass twice in a row; lint is clean.
-2. The cut at 300 bytes falls inside event 2 with about 50 bytes to spare on each side, so a longer response head would need the number changed.
-3. The `cut` server is `ready: none`: a bare connection spends the fault rule's one time.
-4. The note on Git Bash rewriting `/orders=orders.txt` was seen by hand; verify runs through cmd.exe and has no case for it.
+1. Fixed: the Discussion drew the wrong conclusion from the headers being counted in the 300 bytes. It now says where the count starts.
+2. The cut is not a matter of speed. Counted on the wire, event 2 starts at about byte 240 and ends at about 340, so 300 has some 60 bytes before it and 40 after. The response head has no field whose length depends on the system. A new response header of more than 40 bytes would need another number.
+3. Two console facts were probed by hand and have no case: a connection that sends nothing spends the fault rule's one time, and `surl` warns on start that it misbehaves. The `cut` server is therefore `ready: none`; `verify.py` then waits for `surl`'s own "Listening on" line, so a slow start does no harm.

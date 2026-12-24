@@ -57,6 +57,8 @@ switch (scenario)
         await RunCurlAsync([.. keepDictionaries, "-s", "-o", "template.html", templateUrl]);
         Console.WriteLine($"new copy: {await FetchPageAsync(keepDictionaries)}");
         break;
+    default:
+        throw new ArgumentException($"unknown case {scenario}");
 }
 
 return 0;

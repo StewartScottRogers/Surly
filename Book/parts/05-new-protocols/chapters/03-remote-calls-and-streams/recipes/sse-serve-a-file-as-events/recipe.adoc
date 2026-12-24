@@ -31,7 +31,7 @@ A client that asks with `Last-Event-ID: 2` gets the retry time and event 3 alone
 
 To test reconnecting properly, break the stream. `--fault "drop;after-bytes=300;close=graceful;times=1"` makes `surl` cut one connection after 300 bytes, which here falls inside event 2. `curl` throws the half event away, reconnects with `Last-Event-ID: 1`, and still writes each event once.
 
-The 300 bytes count the response headers too, so with another file the cut falls elsewhere. A connection that only tests whether the port is open uses up the one time. `surl` warns on start that it is misbehaving on purpose.
+The 300 bytes are counted from the first response header, so another file needs another number. A connection that only tests whether the port is open uses up the one time. `surl` warns on start that it is misbehaving on purpose.
 
 With no account, anyone who can reach the port can read the stream. `--user alice:wonder` makes it need a login, as every other `GET` then does: without one, or with a wrong password, the answer is `401`, and `-f` makes `curl` turn that into exit `22`. `-u alice:wonder` with `--digest` logs in, and `curl` does so again when it reconnects.
 

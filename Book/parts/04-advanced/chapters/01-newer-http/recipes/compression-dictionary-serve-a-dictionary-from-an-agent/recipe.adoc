@@ -31,6 +31,8 @@ The server knows. `run_store_operation` with the store `compression_dictionaries
 
 `put_file` replaces the dictionary while the server runs. A client with the old copy then gets whole pages until it fetches the new one, which is what happens to visitors after a site changes its template.
 
+RFC 9842 allows dictionaries only over `https` (<<rfc9842>>). `curl` also uses them over plain `http`, which keeps this test short. A browser may not, so give a browser an `https` address.
+
 A key `surl` does not know makes `start_server` a tool error that names the three it does.
 
 An agent that has the console needs only two commands: <<compression-dictionary-serve-a-dictionary>>.

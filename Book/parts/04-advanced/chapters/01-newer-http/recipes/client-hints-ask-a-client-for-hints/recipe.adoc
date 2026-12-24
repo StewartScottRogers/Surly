@@ -33,7 +33,7 @@ The first answer is therefore a guess for any hint that has to be asked for. `--
 
 So a passing `curl` test proves what the server sends for each hint. It does not prove that a browser will send the hint, or start again. Test that with the browser.
 
-Each hint in `--critical-ch` must also be in an `--accept-ch` with the same pattern, or `surl` exits with `2`. It also refuses to choose a file by `Authorization`, exit `2`.
+Each hint in `--critical-ch` must also be in an `--accept-ch` with the same pattern, or `surl` exits with `2`. It also refuses to choose a file by `Authorization`, exit `2`: that header holds a secret, and `surl` reports the value a rule matched.
 
 The mistake to plan for is a misspelled file name in `--vary`. `surl` starts, and the clients that match the rule get `404` while everyone else sees the page. Fetch the path once for each rule.
 
