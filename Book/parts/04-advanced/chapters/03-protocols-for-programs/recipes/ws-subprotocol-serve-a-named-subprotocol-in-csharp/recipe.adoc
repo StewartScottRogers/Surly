@@ -25,7 +25,7 @@ include::.generated/solution.adoc[]
 
 The topic follows the subprotocol. `curl`{apos}s GraphQL subscription is to the topic `graphql`, and the message must be a JavaScript Object Notation (JSON) object, since it becomes the `payload` of `next` (<<graphql-ws-protocol>>). WAMP's `com.example.tick` is `com/example/tick` on the bus (<<wamp-spec>>), and STOMP's `/topic/ticks` is `ticks` (<<stomp12>>).
 
-The order matters. The bus keeps nothing for a client that subscribes later, so the program waits until the server has recorded the `subscribe` message, then half a second more, before it publishes. A message published too soon is lost, and the test would wait for it in vain.
+The order matters. A subscription is sent only what is published after it, so the program first waits until the server has recorded the `subscribe` message. The record is made just before the server acts on it. The program therefore publishes again if the server has not passed the message on in five seconds.
 
 `WebSocketSubprotocolEvent` is one step of the conversation. `RecordExchanges` keeps them, and `FindEvents` with a `SurlEventQuery` of kind `WebSocketSubprotocol` returns them in order. `Phase` says whether the names were agreed, or a message received or sent, and `MessageType` is that message's type in the subprotocol's own words.
 

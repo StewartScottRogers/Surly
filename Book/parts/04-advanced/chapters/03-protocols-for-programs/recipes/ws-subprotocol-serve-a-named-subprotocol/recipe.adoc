@@ -38,7 +38,9 @@ That payload has to be a JavaScript Object Notation (JSON) object. Anything else
 
 `v12.stomp` is STOMP 1.2 (<<stomp12>>). `surl` answers `CONNECTED`, then a `MESSAGE` frame for each message. A subscription to `/topic/ticks` is to the bus topic `ticks`. Each frame ends with a NUL byte, which the script prints as a new line.
 
-The bus keeps nothing for a client that comes later. A message published before the subscription is lost to it: the subscriber gets `connection_ack` and then silence. That is why the script publishes only after the server has answered, and a flaky test usually has this order wrong.
+A subscription is sent only what is published after it. An earlier message is lost to it: the subscriber gets `connection_ack` and then silence. If your own test is flaky, check this order first.
+
+So the script waits for an answer before it publishes: `connection_ack`, WAMP's `SUBSCRIBED`, which is message type 33, or `CONNECTED`. Only WAMP confirms the subscription itself. The other two answers can come a moment before it, so the script publishes again if nothing arrives in 5 seconds.
 
 `--ws-subprotocol-required` refuses a client that names none with `400 Bad Request`; `curl` exits `22`, and `-S` shows the reason though `-s` keeps it quiet otherwise. Without it, such a client is let in and told nothing.
 

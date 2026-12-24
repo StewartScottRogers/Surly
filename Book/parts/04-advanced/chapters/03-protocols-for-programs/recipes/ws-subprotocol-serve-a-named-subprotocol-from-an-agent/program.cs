@@ -9,18 +9,20 @@
 //   none      open a WebSocket that names no subprotocol
 #:package ModelContextProtocol.Core@2.4.0
 
+using System.Diagnostics;
 using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
 string scenario = args.Length > 0 ? args[0] : "graphql";
 
-// What the client opens with, the server's topic for that subscription, and the message to publish there.
-(string opening, string topic, string message) = scenario switch
+// What the client opens with, the server's topic for that subscription, the message to publish there,
+// and the type of the message that carries it to the client.
+(string opening, string topic, string message, string deliveryType) = scenario switch
 {
-    "wamp" => ("wamp.2.json realm1 com.example.tick", "com/example/tick", "72"),
-    "stomp" => ("v12.stomp /topic/ticks", "ticks", "72"),
-    _ => ("graphql-transport-ws subscription { tick }", "graphql", """{"data":{"tick":1}}"""),
+    "wamp" => ("wamp.2.json realm1 com.example.tick", "com/example/tick", "72", "EVENT"),
+    "stomp" => ("v12.stomp /topic/ticks", "ticks", "72", "MESSAGE"),
+    _ => ("graphql-transport-ws subscription { tick }", "graphql", """{"data":{"tick":1}}""", "next"),
 };
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
@@ -53,13 +55,16 @@ if (scenario == "none")
 
 // The subscriber: one curl call that listens for 10 seconds. It runs while the agent goes on.
 Task<CallToolResult> subscriber = CallCurlAsync(["-sS", "-m", "10", "--ws-subprotocol", opening, serverUrl]);
-await WaitUntilTheServerHasTheSubscriptionAsync();
-await surl.CallToolAsync("publish_message", new Dictionary<string, object?>
+
+// A subscription is sent only what is published after it, so wait for it first. The server records it
+// just before it acts on it, so a message that is not passed on in 3 seconds is published again.
+await IsRecordedWithinAsync("subscribe", TimeSpan.FromSeconds(10));
+bool wasPassedOn = false;
+while (!wasPassedOn && !subscriber.IsCompleted)
 {
-    ["server_id"] = serverId,
-    ["topic"] = topic,
-    ["payload"] = message,
-});
+    await PublishAsync();
+    wasPassedOn = await IsRecordedWithinAsync(deliveryType, TimeSpan.FromSeconds(3));
+}
 
 JsonElement answer = AnswerOf(await subscriber);
 string received = answer.GetProperty("standardOutput").GetProperty("content").GetString()!;
@@ -104,23 +109,32 @@ async Task<List<JsonElement>> ReadTheRecordedStepsAsync()
     return result.StructuredContent!.Value.GetProperty("events").EnumerateArray().ToList();
 }
 
-// The bus keeps nothing for a later subscriber, so the agent must not publish before the subscription is in.
-async Task WaitUntilTheServerHasTheSubscriptionAsync()
+async Task PublishAsync() =>
+    await surl.CallToolAsync("publish_message", new Dictionary<string, object?>
+    {
+        ["server_id"] = serverId,
+        ["topic"] = topic,
+        ["payload"] = message,
+    });
+
+// GraphQL writes its message types in lower case, and WAMP and STOMP in capitals.
+async Task<bool> IsRecordedWithinAsync(string messageType, TimeSpan patience)
 {
-    for (int attempt = 0; attempt < 80; attempt++)
+    long startOfWait = Stopwatch.GetTimestamp();
+    while (Stopwatch.GetElapsedTime(startOfWait) < patience)
     {
         List<JsonElement> steps = await ReadTheRecordedStepsAsync();
-        bool hasTheSubscription = steps.Any(step =>
-            step.GetProperty("message_type").GetString()!.Equals("subscribe", StringComparison.OrdinalIgnoreCase));
-        if (hasTheSubscription)
+        bool isRecorded = steps.Any(step =>
+            step.GetProperty("message_type").GetString()!.Equals(messageType, StringComparison.OrdinalIgnoreCase));
+        if (isRecorded)
         {
-            // The event is kept as the message arrives, a moment before the server has acted on it.
-            await Task.Delay(500);
-            return;
+            return true;
         }
 
         await Task.Delay(100);
     }
+
+    return false;
 }
 
 static string Describe(JsonElement step)

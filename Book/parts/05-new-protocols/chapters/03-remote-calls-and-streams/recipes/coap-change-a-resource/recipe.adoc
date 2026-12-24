@@ -37,7 +37,9 @@ Both are off by default. With both, anyone who can reach the port can replace or
 
 An account is not a way round this. With `--user device:s3cret` the write is still `4.01`, and `-u` changes nothing, since there is nowhere in a CoAP request to put it. The account also closes reads, because the server now has something to protect.
 
-Nor is encryption enough. `coaps` is CoAP over Datagram Transport Layer Security (DTLS). The claim below gives `surl` a throwaway certificate with `--self-signed`, which `-k` accepts unverified. Datagrams are then encrypted, but the client has still not said who it is, and the write is `4.01`. `surl` accepts a write without `--allow-anonymous` from a device that proves itself with a pre-shared key or a client certificate (<<surl-adr-0097>>), and this `curl` offers neither (<<curl-protocols>>).
+Nor is encryption enough. `coaps` is CoAP over Datagram Transport Layer Security (DTLS). The claim below gives `surl` a throwaway certificate with `--self-signed`, which `-k` accepts unverified. Datagrams are then encrypted, but the client has still not said who it is, and the write is `4.01`.
+
+`surl` accepts a write without `--allow-anonymous` from a device that proves itself with a pre-shared key or a client certificate (<<surl-adr-0097>>). This `curl` has CoAP over DTLS (<<curl-protocols>>) but offers neither of them: see <<coaps-serve-over-dtls>>.
 
 In a script, give the first request `--retry 5` for up to five more tries, `--retry-all-errors` so that any error counts, and `--retry-delay 1` for a second between them. That covers the time `surl` takes to start.
 

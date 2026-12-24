@@ -27,9 +27,9 @@ A subscription has no end, so `-m 10` sets how long the call listens, and `exitC
 
 For GraphQL the message must be a JavaScript Object Notation (JSON) object. `payload` is text, so the agent passes the object as a string.
 
-`get_events` with the kind `web_socket_subprotocol` lists the conversation. `phase` is `negotiated`, `received_message` or `sent_message`, and `message_type` is the type in the subprotocol's own words. The program uses it twice: to wait until the server has the subscription, and at the end to print every step.
+`get_events` with the kind `web_socket_subprotocol` lists the conversation. `phase` is `negotiated`, `received_message` or `sent_message`, and `message_type` is the type in the subprotocol's own words. The program uses it three times: to wait for the subscription, to see that the message was passed on, and at the end to print every step.
 
-That wait is not optional. The bus keeps nothing for a client that subscribes later, so a message published too soon is lost and the subscriber hears nothing.
+Do not skip the first wait. A subscription is sent only what is published after it, so a message published too soon is lost. The server records the subscription just before it acts on it, so the program also publishes again if the message is not passed on in three seconds.
 
 A call that names no subprotocol is answered `400`, `exitCode` `22`, before any WebSocket opens (<<rfc6455>>). An agent that sees this should look at what its client offers, not at the server.
 

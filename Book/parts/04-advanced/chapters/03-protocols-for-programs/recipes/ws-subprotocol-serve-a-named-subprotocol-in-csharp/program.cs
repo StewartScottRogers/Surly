@@ -9,6 +9,7 @@
 #:package Surly.Surl.Api@0.4.0-preview.32
 #:package Surly.Curl.Api@0.4.0-preview.31
 
+using System.Diagnostics;
 using System.Text;
 using Curl.Api;
 using Curl.Api.Errors;
@@ -17,12 +18,13 @@ using Surl.Protocol.Abstractions;
 
 string scenario = args.Length > 0 ? args[0] : "graphql";
 
-// What the client opens with, the server's topic for that subscription, and the message to publish there.
-(string opening, string topic, string message) = scenario switch
+// What the client opens with, the server's topic for that subscription, the message to publish there,
+// and the type of the message that carries it to the client.
+(string opening, string topic, string message, string deliveryType) = scenario switch
 {
-    "wamp" => ("wamp.2.json realm1 com.example.tick", "com/example/tick", "72"),
-    "stomp" => ("v12.stomp /topic/ticks", "ticks", "72"),
-    _ => ("graphql-transport-ws subscription { tick }", "graphql", """{"data":{"tick":1}}"""),
+    "wamp" => ("wamp.2.json realm1 com.example.tick", "com/example/tick", "72", "EVENT"),
+    "stomp" => ("v12.stomp /topic/ticks", "ticks", "72", "MESSAGE"),
+    _ => ("graphql-transport-ws subscription { tick }", "graphql", """{"data":{"tick":1}}""", "next"),
 };
 
 var options = new SurlServerOptions
@@ -52,24 +54,36 @@ catch (CurlException refusal)
     return 0;
 }
 
-await WaitUntilTheServerHasTheSubscriptionAsync();
-await server.Messages.PublishAsync(topic, Encoding.UTF8.GetBytes(message));
+// A subscription is sent only what is published after it, so wait for it first. The server records it
+// just before it acts on it, so a message that is not passed on in 5 seconds is published again.
+await IsRecordedWithinAsync("subscribe", TimeSpan.FromSeconds(30));
+do
+{
+    await server.Messages.PublishAsync(topic, Encoding.UTF8.GetBytes(message));
+}
+while (!await IsRecordedWithinAsync(deliveryType, TimeSpan.FromSeconds(5)));
+
 string received = await ReadUntilItHoldsAsync(message);
 
 PrintTheConversation();
 Console.WriteLine($"the client received the message: {received.Contains(message)}");
 return 0;
 
-// The bus keeps nothing for a later subscriber, so a test must not publish before the subscription is in.
-async Task WaitUntilTheServerHasTheSubscriptionAsync()
+// GraphQL writes its message types in lower case, and WAMP and STOMP in capitals.
+async Task<bool> IsRecordedWithinAsync(string messageType, TimeSpan patience)
 {
-    while (!RecordedSteps().Any(step => step.MessageType.Equals("subscribe", StringComparison.OrdinalIgnoreCase)))
+    long startOfWait = Stopwatch.GetTimestamp();
+    while (!RecordedSteps().Any(step => step.MessageType.Equals(messageType, StringComparison.OrdinalIgnoreCase)))
     {
+        if (Stopwatch.GetElapsedTime(startOfWait) > patience)
+        {
+            return false;
+        }
+
         await Task.Delay(50, timeLimit.Token);
     }
 
-    // The event is kept as the message arrives, a moment before the server has acted on it.
-    await Task.Delay(500, timeLimit.Token);
+    return true;
 }
 
 // The body is every message the server sends, back to back, until one of them holds the text.

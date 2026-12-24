@@ -23,7 +23,7 @@ setup:
 
 # main is the recipe: the wss listener takes WebSockets over HTTP/1.1 and HTTP/2, the https listener
 # over HTTP/3. echo sends each message back and is reached over HTTP/3; clear is an echo server over
-# ws://, with no TLS, that closes a WebSocket idle for a second. plain has HTTP/3 but not the option.
+# ws://, with no TLS, that closes a WebSocket idle for three seconds. plain has HTTP/3 but not the option.
 servers:
   main:
     command: surl --directory site --cert server.pem --key server.key --http3 --ws-extended-connect h2 --ws-extended-connect h3 wss://127.0.0.1:{{port}}/ https://127.0.0.1:{{port2}}/
@@ -32,7 +32,7 @@ servers:
     command: surl --ws-echo --cert server.pem --key server.key --http3 --ws-extended-connect h3 wss://127.0.0.1:{{port3}}/ https://127.0.0.1:{{port4}}/
     ready: port
   clear:
-    command: surl --ws-echo --idle-timeout 1 --ws-extended-connect h2 ws://127.0.0.1:{{port5}}/
+    command: surl --ws-echo --idle-timeout 3 --ws-extended-connect h2 ws://127.0.0.1:{{port5}}/
     ready: port
   plain:
     command: surl --cert server.pem --key server.key --http3 ws://127.0.0.1:{{port6}}/ https://127.0.0.1:{{port7}}/
@@ -62,7 +62,7 @@ cases:
       stdout: "hello, surl"
 
   - id: messages-in-clear
-    claim: On a ws listener surl takes HTTP/2 with no TLS; it sends back what curl -d sent, and with --idle-timeout 1 closes the WebSocket after an idle second, exit 0.
+    claim: On a ws listener surl takes HTTP/2 with no TLS; it sends back what curl -d sent, and with --idle-timeout 3 closes the WebSocket after three idle seconds, exit 0.
     run: curl -s -d "hello, surl" --ws-extended-connect h2 ws://127.0.0.1:{{port5}}/
     expect:
       exit: 0

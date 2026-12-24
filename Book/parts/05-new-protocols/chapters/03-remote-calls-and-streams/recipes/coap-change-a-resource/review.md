@@ -1,13 +1,17 @@
 <!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
 # Review: coap-change-a-resource
 
-The writer's own check. An independent review is still to come.
+Independent review. Verdict: accept.
 
-Checked 2026-12-24 with surl 0.4.0-preview.32 and curl 0.4.0-preview.31, on Windows only.
+Checked 2026-12-24 with surl 0.4.0-preview.32 and curl 0.4.0-preview.31, on Windows only, by a reviewer who did not write the recipe.
 
-- All 14 cases passed twice in a row in `verify.py`.
-- `lint.py` had no findings.
-- `build.py --only` was run and `.generated/solution.adoc` was read.
-- That surl takes a write from a coaps client with a pre-shared key or a client certificate is cited from surl-adr-0097 and has no case: this curl offers neither.
-- POST to a folder and block-wise uploads were tried by hand and are not in the recipe.
+## Findings
+
+- Fixed: the paragraph on `coaps` was over the length limit and is now two. That curl offers no pre-shared key now points to the recipe that checks it.
+- Open, for the writer: `private/thermostat.txt` and `readonly/thermostat.txt` are committed, but no fixture or server uses them. Remove them.
+
+## Checks
+
+- Every case passed in `verify.py`; `lint.py` had no findings.
+- By hand, curl with `--cert` (P12 and PEM) against surl with `--cacert` failed the DTLS handshake, exit 35, so it cannot offer a client certificate either.
 - Linux and macOS have not been run.
