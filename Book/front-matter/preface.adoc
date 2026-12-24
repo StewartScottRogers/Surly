@@ -4,6 +4,10 @@
 
 Every recipe in this book is two commands facing each other: a `surl` that listens and a `curl` that talks to it. Both programs are open source and both were written in C# on .NET 10 as a matched pair, so each recipe shows a protocol conversation from both ends.
 
+=== How This Book Is Made
+
+Surl, Curl, their NuGet packages, this book and its website are created, maintained and extended in _dark factories_: unattended production lines operated by Claude agents, with Stewart Rogers setting the direction. Agents write the code and the recipes, and other agents review them. Do not take their word for it: every recipe is a test that runs, and the book prints the observed result beside each claim. Because the factories keep working, the programs may be newer than this page.
+
 === Who This Book Is For
 
 Anyone who needs a server to test against and does not want to install, configure and secure a real one: the person writing a deployment script, the test suite that needs a throwaway mail server, the agent that has to learn a protocol by talking to it.

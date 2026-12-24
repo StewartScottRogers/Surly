@@ -739,7 +739,9 @@ Every recipe puts a `surl` that listens face to face with a `curl` that talks to
 
 - **Recipes that run.** A recipe is an executable specification. Every claim the text makes is a test case run against the two programs, and the book prints the result beside the claim.
 - **Simple to hard.** Ordered by difficulty, not by protocol. Open at any page; each recipe stands alone.
-## How it is written
+## How it is made
+
+Surl, Curl, their NuGet packages, this book and its website are created, maintained and extended in dark factories: unattended production lines operated by Claude agents, with Stewart Rogers setting the direction.
 
 Written and checked with AI agents following a published method: every recipe passes three checks (shape, truth, review), and the author decides what is published. Every decision and its reasons are in the repository.
 
