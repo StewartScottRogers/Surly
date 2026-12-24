@@ -1,4 +1,17 @@
 @echo off
+REM  Pull this repository's changes first (Messages\README.md), then start this file again, because the
+REM  pull may have replaced it. The brackets make cmd read all of it before the pull. It never stops the launch.
+if defined MESSAGES_PULLED goto :messages_pulled
+setlocal DisableDelayedExpansion
+set "MESSAGES_PULLED=1"
+where git >nul 2>nul && if exist "%~dp0..\Messages\messages.sh" (
+    git -C "%~dp0." -c "alias.messages=!sh Messages/messages.sh" messages pull
+    call "%~f0" %*
+    exit /b
+)
+endlocal
+:messages_pulled
+set "MESSAGES_PULLED="
 REM  Delayed expansion stays OFF: with it on, any "!" in a path (user name,
 REM  folder name) would be silently stripped from every %VAR% expansion.
 setlocal EnableExtensions DisableDelayedExpansion
