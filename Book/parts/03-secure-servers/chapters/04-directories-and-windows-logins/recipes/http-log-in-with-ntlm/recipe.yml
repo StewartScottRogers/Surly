@@ -5,7 +5,7 @@
 schema: 1
 key: http-log-in-with-ntlm
 title: Logging In over HTTP with NTLM
-protocols: [http]
+protocols: [http, ntlm]
 tier: secure-servers
 surl-options: [--directory, --auth, -u]
 curl-options: [--ntlm, --negotiate, -u, -f, -i, -s, -S, -o, -w]
