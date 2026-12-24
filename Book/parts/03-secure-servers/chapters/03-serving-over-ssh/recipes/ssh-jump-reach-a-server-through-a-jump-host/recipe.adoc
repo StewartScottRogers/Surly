@@ -33,11 +33,11 @@ The setup's `ssh-keygen` makes the bastion's key and a second key it does not ha
 
 The login comes second. With the key trusted, a wrong password is refused by the jump host and `curl` exits `67`, `Login denied` (<<rfc4252>>). With a wrong key and a wrong password together, the exit is `60`: the key is checked before the password is sent.
 
-The forward comes last, and here `surl` says no. `surl` refuses every `direct-tcpip` channel with Request for Comments (RFC) 4254's reason code 1, administratively prohibited (<<surl-adr-0051>>, <<rfc4254>>). `curl` reports a refused channel as exit `7`, couldn't connect, naming the host and port it asked for and the reason code.
+The forward comes last, and here `surl` says no. Unless it is started with `--allow-tcp-forwarding`, `surl` refuses every `direct-tcpip` channel with Request for Comments (RFC) 4254's reason code 1, administratively prohibited (<<surl-adr-0051>>, <<rfc4254>>). `curl` reports a refused channel as exit `7`, couldn't connect, naming the host and port it asked for and the reason code.
 
 It is the same for the two schemes tried behind the jump host. The Hypertext Transfer Protocol (HTTP) runs as plain Transmission Control Protocol (TCP) through the channel, and the SSH File Transfer Protocol (SFTP) runs its own session over it, so an `sftp://` address is refused the same way. The inside server is not the problem: fetched directly, without `--ssh-jump`, it answers.
 
-So this recipe does not show a fetch that succeeds through the jump host, because the pinned `surl` will not forward. Exit `7` with a reason code means the key and the login were fine and the jump host itself declined to reach the server; the fix is on the jump host, not in `curl`.
+So this recipe does not show a fetch that succeeds through the jump host, because this `surl` was not told to forward; <<ssh-jump-forward-to-an-inside-server>> has one that was. Exit `7` with a reason code means the key and the login were fine and the jump host itself declined to reach the server; the fix is on the jump host, not in `curl`.
 
 If the gateway in front of the inside server is an HTTP proxy rather than an SSH bastion, this is the wrong recipe: `--proxy` is the option, and <<http-run-a-test-proxy>> shows it.
 
@@ -49,6 +49,7 @@ include::.generated/claims.adoc[]
 
 ==== See Also
 
+* <<ssh-jump-forward-to-an-inside-server>> for a `surl` jump host that does forward, and to where.
 * <<scp-pin-the-host-key>> for checking an SSH server's key when you connect to it directly.
 * <<sftp-serve-with-a-throwaway-host-key>> for `-k` on a direct SSH connection.
 * <<http-run-a-test-proxy>> for reaching a server through an HTTP proxy instead.

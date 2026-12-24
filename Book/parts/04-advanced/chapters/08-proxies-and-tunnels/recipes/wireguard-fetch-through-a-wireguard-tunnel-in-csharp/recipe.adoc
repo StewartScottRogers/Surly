@@ -11,7 +11,7 @@ Your C# job must reach a service on a WireGuard network from a continuous-integr
 
 ==== Solution
 
-Give the `CurlRequest` one extension option, `wireguard`, whose value is the wg-quick file the team handed you, `wg0.conf`, and an ordinary URL with the service's address on the team network. `Surl.Api` has no WireGuard listener and this machine is on no WireGuard network, so a short Python program plays the team's side of the tunnel: it answers the WireGuard handshake on a User Datagram Protocol (UDP) port and hands each Transmission Control Protocol (TCP) connection that comes through the tunnel to the `SurlServer`{apos}s TCP port. It uses Python's standard library alone:
+Give the `CurlRequest` one extension option, `wireguard`, whose value is the wg-quick file the team handed you, `wg0.conf`, and an ordinary URL with the service's address on the team network. This machine is on no WireGuard network, so a short Python program plays the team's side of the tunnel: it answers the WireGuard handshake on a User Datagram Protocol (UDP) port and hands each Transmission Control Protocol (TCP) connection that comes through the tunnel to the `SurlServer`{apos}s TCP port. It uses Python's standard library alone:
 
 [source,python]
 ----
@@ -66,6 +66,7 @@ include::.generated/claims.adoc[]
 
 ==== See Also
 
+* <<wireguard-serve-a-wireguard-peer-in-csharp>> for `Surl.Api`{apos}s own WireGuard peer, which needs no Python; it answers for one address, where the peer here answers for a whole network.
 * <<wireguard-fetch-through-a-wireguard-tunnel>> for the same tunnel on the console.
 * <<wireguard-fetch-through-a-wireguard-tunnel-from-an-agent>> for the same tunnel driven by an agent.
 * <<socks5-relay-through-a-socks-proxy-in-csharp>> for a proxy instead of a tunnel.

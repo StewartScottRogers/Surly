@@ -31,11 +31,11 @@ The value is `user[:password]@host[:port]`. The user is required: a value with o
 
 The forward comes last, and here `Surl.Api` says no. A `SurlServer` started with `SurlServerOptions` listening on an `sftp://` address (SSH File Transfer Protocol) and holding one `SurlAccount` refuses the `direct-tcpip` channel with Request for Comments (RFC) 4254's reason code 1, administratively prohibited (<<surl-adr-0051>>, <<rfc4254>>).
 
-The refusal is the default of `surl` for the channel types it does not serve: its architecture decision record (ADR) lists `direct-tcpip` among those it refuses and gives the code. No option this recipe sets loosens it.
+The refusal is the default of `surl` for the channel types it does not serve: its architecture decision record (ADR) lists `direct-tcpip` among those it refuses and gives the code. `SurlServerOptions.AllowTcpForwarding` loosens it, and <<ssh-jump-forward-to-an-inside-server-in-csharp>> shows that.
 
 `Curl.Api` reports the refused channel as code 7, `CouldntConnect`. The exception's message names the jump host, the host and port it was asked to reach, and the reason code.
 
-So this recipe does not show a fetch that succeeds through the jump host, because the pinned `Surl.Api` will not forward, and the options this recipe sets do not change that.
+So this recipe does not show a fetch that succeeds through the jump host, because this `SurlServer` was not told to forward.
 
 Code 7 with a reason code means the key and the login were fine and the jump host itself declined; the fix is on the jump host, not in `Curl.Api`. The inside server is not the problem: a second `SurlServer` serving one file over plain Hypertext Transfer Protocol (HTTP) answers a direct `CurlClient` request, which is the `inside-is-up` claim.
 
@@ -47,6 +47,7 @@ include::.generated/claims.adoc[]
 
 ==== See Also
 
+* <<ssh-jump-forward-to-an-inside-server-in-csharp>> for a `Surl.Api` jump host that does forward.
 * <<ssh-jump-reach-a-server-through-a-jump-host>> for the same task on the console.
 * <<ssh-jump-reach-a-server-through-a-jump-host-from-an-agent>> for the same task through `curl-mcp`.
 * <<scp-copy-a-file-both-ways-in-csharp>> for checking an SSH server's key when you connect to it directly.

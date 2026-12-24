@@ -11,7 +11,7 @@ Your artificial intelligence (AI) agent needs to query a local service that list
 
 ==== Solution
 
-Name the pipe in `CURL_MCP_SOCKETS` in the environment `curl-mcp` is started with, then call its `curl` tool with `--npipe`, the pipe{apos}s full name, `\\.\pipe\` and then the name, and an ordinary `http://` Uniform Resource Locator (URL), for the Hypertext Transfer Protocol (HTTP). `surl-mcp` has no named-pipe listener, so the C# program on the official MCP software development kit (SDK) that plays the agent also plays the service: a short relay makes the pipe and carries each connection to the Transmission Control Protocol (TCP) port of a `surl-mcp` server started with `start_server`:
+Name the pipe in `CURL_MCP_SOCKETS` in the environment `curl-mcp` is started with, then call its `curl` tool with `--npipe`, the pipe{apos}s full name, `\\.\pipe\` and then the name, and an ordinary `http://` Uniform Resource Locator (URL), for the Hypertext Transfer Protocol (HTTP). The C# program on the official MCP software development kit (SDK) that plays the agent also plays the service: a short relay makes the pipe and carries each connection to the Transmission Control Protocol (TCP) port of a `surl-mcp` server started with `start_server`:
 
 include::.generated/solution.adoc[]
 
@@ -37,7 +37,7 @@ A pipe that is listed but that nothing has made is a connection that failed: `fa
 
 The `transfer` tool describes a request by fields, and none of them is a pipe. Pointed at the server{apos}s own URL it connects over TCP and answers `200` with no pipe involved, so an agent that wants the service behind a pipe uses the `curl` tool.
 
-`surl` can listen on a named pipe itself, with `--named-pipe` (<<surl-readme>>). The pipe in this recipe belongs to the program instead, as it would for a server that has no such option: its relay makes a `NamedPipeServerStream`, named after the server{apos}s port so that no two cases share one.
+`surl` can listen on a named pipe itself, with `--named-pipe` (<<npipe-serve-on-a-named-pipe-from-an-agent>>). The pipe in this recipe belongs to the program instead, as it would for a server that has no such option: its relay makes a `NamedPipeServerStream`, named after the server{apos}s port so that no two cases share one.
 
 A real service that makes its own pipe needs no relay: the `curl` tool with `--npipe`, that service{apos}s pipe name, and that name in `CURL_MCP_SOCKETS` is the whole recipe. For a console shell rather than an agent, use the first recipe under See Also; for a service on a Unix socket file, the third.
 
@@ -47,6 +47,7 @@ include::.generated/claims.adoc[]
 
 ==== See Also
 
+* <<npipe-serve-on-a-named-pipe-from-an-agent>> for `surl-mcp` on a pipe of its own, with no relay.
 * <<npipe-fetch-over-a-named-pipe>> for the same task on the console.
 * <<npipe-fetch-over-a-named-pipe-in-csharp>> for the same task in one .NET program.
 * <<http-listen-on-a-unix-socket-from-an-agent>> for the same idea with a Unix socket file, which `surl-mcp` serves itself.

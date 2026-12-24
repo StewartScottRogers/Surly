@@ -1,0 +1,45 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[ssh-jump-forward-to-an-inside-server-from-an-agent]]
+=== Reaching an Inside Server Through Surl from an Agent
+
+==== Problem
+
+Your artificial intelligence (AI) agent needs a Secure Shell (SSH) jump host that does forward, to test a client that goes through one, and has to say afterwards what went through it.
+
+==== Solution
+
+Write the agent{apos}s side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK). It calls `start_server` for the jump host with `--allow-tcp-forwarding`, fetches through it with `curl-mcp`{apos}s `curl` tool and `--ssh-jump`, and reads the jump host{apos}s events:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`start_server` runs twice: once for an inside server that speaks the Hypertext Transfer Protocol (HTTP), and once for the jump host, an SSH server on an `sftp://` listen URL. Its `arguments` are `surl`{apos}s own words. `--hostkey` is the key it proves itself with, and `--user` its one account.
+
+`--allow-tcp-forwarding` lets a login open connections from the jump host, and is off by default. It covers any port on the machine `surl-mcp` runs on, and nothing further (<<surl-adr-0051-forwarding>>), so the inside server needs no more than that.
+
+`curl-mcp`{apos}s `curl` tool takes `curl`{apos}s command line. `--ssh-jump` is the login and address of the jump host (<<curl-adr-1167>>), and `--knownhosts` names the file with its key, which the program writes once it knows the port. `-s` hides the progress meter and `-S` still shows an error.
+
+The events tell the agent what happened on the way. `wait_for_event` waits for `exchange_ended`, the end of the jump host{apos}s connection, and `get_events` then returns every `ssh_forwarded_channel`: who asked, the `target`, and a `phase`. A fetch that worked leaves two, `opened` and `closed`.
+
+A refusal leaves one, `refused`, with the `reason_code` SSH defines (<<rfc4254>>). For the agent every refused jump is the same exit `7`, and the code is what separates them: `1` is a destination that is not allowed, `2` one that is allowed but did not answer.
+
+No such event means no channel was considered. With exit `7`, forwarding is off. With exit `67`, the login failed before it came to that.
+
+A server on another machine has to be named with `--tcp-forwarding-destination`, and here the agent meets a limit set for it. `surl-mcp` refuses to start such a server, because a jump host that leads elsewhere is a way for the agent to reach elsewhere.
+
+Whoever starts `surl-mcp` can allow it, with `--allow-non-loopback` in its `args`. That also lets the agent listen on addresses the network can see, so decide it for the job in hand.
+
+If the agent has a jump host already and wants to know why it says no, use <<ssh-jump-reach-a-server-through-a-jump-host-from-an-agent>>. For a client that goes through a proxy instead, use <<socks5-relay-through-a-socks-proxy-from-an-agent>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<ssh-jump-forward-to-an-inside-server>> for the same jump host on the console, with an SSH File Transfer Protocol (SFTP) server behind it and the forms a destination takes.
+* <<ssh-jump-forward-to-an-inside-server-in-csharp>> for the same jump host inside a .NET test.
+* <<ssh-jump-reach-a-server-through-a-jump-host-from-an-agent>> for a jump that fails, step by step.
+* <<surl-adr-0051-forwarding>>, <<curl-adr-1167>>, <<rfc4254>>, <<surl-readme>>.

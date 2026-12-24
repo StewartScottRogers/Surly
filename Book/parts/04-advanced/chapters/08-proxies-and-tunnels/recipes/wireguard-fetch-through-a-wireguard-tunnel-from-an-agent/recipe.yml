@@ -3,8 +3,8 @@
 # AI agent drives them (ADR-0008). Each case runs through-the-tunnel.cs, a C# program on the official
 # MCP SDK that starts both hosts from PATH; its first argument picks the scenario, the second is a free
 # port for the surl-mcp server's TCP listener and the peer's UDP port.
-# surl-mcp 0.1.18 starts surl, which has no WireGuard listener, and the book's test machines are on no
-# WireGuard network. So the team's side of the tunnel is wg-peer.py, the same peer as the console
+# The book's test machines are on no WireGuard network, and surl's own peer (wireguard-serve-a-
+# wireguard-peer-from-an-agent) answers for its one address, not for all of AllowedIPs. So the team's side of the tunnel is wg-peer.py, the same peer as the console
 # twin's, with Python's standard library alone: it answers the handshake on a UDP port and hands each
 # TCP connection in the tunnel to the surl-mcp server's TCP port.
 schema: 2

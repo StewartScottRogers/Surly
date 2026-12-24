@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
-// Fetches a file from Surl.Api through a Windows named pipe with Curl.Api. Surl.Api has no named-pipe
-// listener, so a relay in this program plays the Windows service: it makes the pipe and carries each
+// Fetches a file from Surl.Api through a Windows named pipe with Curl.Api. A relay in
+// this program plays the Windows service that owns the pipe: it makes the pipe and carries each
 // connection to Surl.Api's TCP port.
 // Run: dotnet run through-a-pipe.cs -- <case>
 //   fetch               fetch hello.txt through the pipe (the default)

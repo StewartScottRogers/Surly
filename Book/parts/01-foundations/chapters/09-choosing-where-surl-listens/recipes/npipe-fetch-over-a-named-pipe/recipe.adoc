@@ -11,7 +11,7 @@ Your Windows service answers Hypertext Transfer Protocol (HTTP) on a named pipe,
 
 ==== Solution
 
-Give `curl --npipe` the pipe's full name, `\\.\pipe\` and then the name, and an ordinary `http://` URL. `surl` has no named-pipe listener, so a short PowerShell relay plays the service here: it creates the pipe and carries each connection to `surl`{apos}s Transmission Control Protocol (TCP) port.
+Give `curl --npipe` the pipe's full name, `\\.\pipe\` and then the name, and an ordinary `http://` URL. A short PowerShell relay plays the service here: it creates the pipe and carries each connection to `surl`{apos}s Transmission Control Protocol (TCP) port.
 
 [source,powershell]
 ----
@@ -37,7 +37,7 @@ The URL still says what to ask for, but not where to connect. Its host and port 
 
 `-s` keeps `curl` quiet, `-S` still shows an error, `-o` sends the body to nowhere, and `-w` prints the status code.
 
-`surl` can listen on a named pipe itself, with `--named-pipe` (<<surl-readme>>). The pipe in this recipe belongs to `pipe-relay.ps1` instead, as it would for a server that has no such option; the script relays it to a `surl` on a local port; `--directory site` has that `surl` serve the files under `site`.
+`surl` can listen on a named pipe itself, with `--named-pipe` (<<npipe-serve-on-a-named-pipe>>). The pipe in this recipe belongs to `pipe-relay.ps1` instead, as it would for a server that has no such option; the script relays it to a `surl` on a local port; `--directory site` has that `surl` serve the files under `site` (<<surl-readme>>).
 
 A real service that creates its own pipe needs no relay: `curl --npipe` with that service{apos}s pipe name is the whole recipe.
 
@@ -57,5 +57,6 @@ include::.generated/claims.adoc[]
 
 ==== See Also
 
+* <<npipe-serve-on-a-named-pipe>> for `surl` on a pipe of its own, with no relay.
 * <<http-listen-on-a-unix-socket>> for the same idea with a Unix socket file, which `surl` serves itself.
 * <<ms-named-pipes>>, <<curl-adr-1021>>, <<curl-adr-1055>>.

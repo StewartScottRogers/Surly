@@ -1,0 +1,47 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[npipe-serve-on-a-named-pipe-from-an-agent]]
+=== Serving on a Named Pipe from an Agent
+
+==== Problem
+
+On Windows, your artificial intelligence (AI) agent needs a test server that answers on a named pipe, with no port open, and has to reach it itself.
+
+==== Solution
+
+Write the agent{apos}s side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK). It calls `start_server` with `--named-pipe *`, reads the pipe{apos}s name from the answer, and fetches through it with `curl-mcp`{apos}s `curl` tool:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`start_server` has no field for a pipe, so `--named-pipe` goes in `arguments`, as `surl`{apos}s own words. With `*` the server makes up a name that starts with `surl-` (<<surl-adr-0217>>), so two agents do not ask for the same one.
+
+The answer{apos}s `named_pipe` is the name in full, `\\.\pipe\` and the rest, which is how `curl` wants it (<<curl-adr-1021>>). `bound_urls` still holds the listen URL. It says the server speaks the Hypertext Transfer Protocol (HTTP), and it is what the client puts in its request.
+
+Before the agent starts, `curl-mcp` must be told which pipes it may open. A named pipe can lead to any service on the machine (<<ms-named-pipes>>), and no folder confines it, so `CURL_MCP_SOCKETS`, in `curl-mcp`{apos}s environment, lists them.
+
+An entry that ends in `*` covers every name that starts so; `\\.\pipe\surl-*` covers the names `surl` makes up.
+
+Without that variable the `curl` tool answers with a failure of kind `PathRefused` and never runs. The server{apos}s own record agrees: no one called.
+
+The `curl` tool takes `curl`{apos}s command line in `args`, `--npipe` included. `-s` hides the progress meter and `-S` still shows an error. The simpler `transfer` tool will not do here: it has no field for a pipe, so it looks for a port at the listen URL and fails with exit `7`, because there is none.
+
+`get_exchanges` shows who called. A pipe has no address for its caller, so `client` is `npipe:` and the pipe{apos}s name.
+
+An agent may ask for a name of its own, such as the one the program under test expects. If something has that pipe already, `start_server` is refused with `surl`{apos}s exit code `45`, and the text names the pipe.
+
+Only the Windows account `surl-mcp` runs under can open the pipe, from this machine alone (<<surl-adr-0217>>). `SURL_MCP_ROOT` and `CURL_MCP_ROOT` confine the files of both hosts, as always (<<surl-readme>>, <<curl-readme>>).
+
+On Linux and macOS the start is refused. A socket file is the same idea there, and <<http-listen-on-a-unix-socket-from-an-agent>> shows it.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<npipe-serve-on-a-named-pipe>> for the same server on the console, and what `--named-pipe` refuses.
+* <<npipe-serve-on-a-named-pipe-in-csharp>> for the same server inside a .NET test.
+* <<npipe-fetch-over-a-named-pipe-from-an-agent>> for the client{apos}s side, against a pipe some other service made.
+* <<ms-named-pipes>>, <<surl-adr-0217>>, <<curl-adr-1021>>, <<surl-readme>>, <<curl-readme>>.

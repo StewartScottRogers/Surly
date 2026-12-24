@@ -1,0 +1,54 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[ssh-jump-forward-to-an-inside-server]]
+=== Reaching an Inside Server Through Surl
+
+==== Problem
+
+You want `surl` to be a jump host that does forward: whoever logs in reaches the servers on that machine and the others you name, and nothing else.
+
+==== Solution
+
+Start `surl`{apos}s Secure Shell (SSH) server with `--allow-tcp-forwarding`, name each server on another machine with `--tcp-forwarding-destination`, and send `curl` through it with `--ssh-jump`. This script prints the known-hosts line by which `curl` knows a server; it needs a Portable Operating System Interface (POSIX) shell (Git Bash on Windows):
+
+[source,sh]
+----
+include::trust.sh[]
+----
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+The first `surl` is the jump host. `--hostkey` is the key it proves itself with and `--user` its one account. It serves no files; people log in to be passed through. The second `surl` is the inside server: it speaks the Hypertext Transfer Protocol (HTTP) and serves the files in `--directory site`.
+
+`--ssh-jump alice:s3cret@127.0.0.1:8080` is the login for the jump host. `curl` then asks it for a `direct-tcpip` channel to the host and port in the URL, and the transfer runs over that channel (<<curl-adr-1167>>, <<rfc4254>>). `surl` makes the connection, so the URL names the inside server as the jump host sees it.
+
+`--allow-tcp-forwarding` is off by default. A login that can open connections is a way into a network, so it takes a decision. `surl` warns about it at start (<<surl-adr-0051-forwarding>>). Without it, `surl` refuses the same request.
+
+With it alone, a login reaches every port on the jump host{apos}s own machine, and no other machine. That is why the solution works though `127.0.0.1` is on no list. No option narrows that part (<<surl-adr-0051-forwarding>>), so do not run something on the same machine that these logins must not reach.
+
+`--tcp-forwarding-destination files.test:80` adds one host and one port. Give the option once for each server. A name must match exactly; an address, a range such as `10.1.0.0/16:443`, and `*` for everything are the other forms (<<surl-adr-0051-forwarding>>). On its own, without `--allow-tcp-forwarding`, `surl` refuses to start, exit `2`.
+
+A name that is not listed is refused, and so is a listed name on another port. `curl` exits `7`, couldn{apos}t connect, and the reason code in its message says whose decision it was.
+
+Reason code `1` means administratively prohibited (<<rfc4254>>): `surl` did not try, so look at its options. Code `2` means connect failed: the destination is allowed, but `surl` could not reach it. There is no `files.test` here, so the listed name shows code `2`.
+
+The inside server can speak the SSH File Transfer Protocol (SFTP) instead. That makes it a second SSH server, and `curl` treats it as one. `-u bob:inner` is its login, separate from the jump host{apos}s: `alice` gets no further than the jump, and the inside server refuses her with exit `67`.
+
+It has its own key too. The file `--knownhosts` names holds a line for each of the two, and with only the jump host{apos}s line `curl` exits `60`.
+
+If the jump fails and you do not know at which step, start with <<ssh-jump-reach-a-server-through-a-jump-host>>. If the clients speak SOCKS or HTTP proxy and not SSH, a jump host is the wrong tool: see <<socks5-require-a-socks-login>> or <<http-run-a-test-proxy>>.
+
+`-s` hides the progress meter in the cases and `-S` still shows an error. Stop both servers with `kill %1 %2` (<<surl-readme>>).
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<ssh-jump-reach-a-server-through-a-jump-host>> for telling a bad key, a bad login and a refused forward apart, against a jump host that does not forward.
+* <<ssh-jump-forward-to-an-inside-server-in-csharp>> and <<ssh-jump-forward-to-an-inside-server-from-an-agent>> for the same jump host from a program.
+* <<sftp-give-each-user-their-key>> for logins with keys instead of passwords.
+* <<surl-adr-0051-forwarding>>, <<curl-adr-1167>>, <<rfc4254>>, <<surl-readme>>.

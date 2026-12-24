@@ -1,0 +1,56 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp or curl-mcp, the two programs as an
+# AI agent drives them (ADR-0008). key MUST equal the folder name and never changes.
+# The client keys are test keys on purpose: each private key is the base64 of a 32-character
+# English sentence. The server's key is made at each start.
+schema: 2
+key: wireguard-serve-a-wireguard-peer-from-an-agent
+title: Serving a WireGuard Peer from an Agent
+protocols: [wireguard]
+tier: advanced
+surface: mcp
+mcp-tools: [start_server, curl, wait_for_event]
+surl-options: [--wireguard-peer, --wireguard-private-key]
+curl-options: [--wireguard, --connect-timeout, -s, -S]
+exit-codes: [0, 1, 28]
+references: [wireguard-paper, surl-adr-0219, curl-adr-1159, surl-readme]
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: start_server with a wireguard listen URL and an http one at 10.77.0.1 gives an agent the far end of a tunnel; curl-mcp's curl tool fetches a file through it with --wireguard, and wait_for_event returns the login_judged event that names the client's public key as accepted.
+    program: serve-a-peer.cs
+    args: [fetch]
+    timeout: 180
+    expect:
+      exit: 0
+      stdout: "hello from inside the tunnel\nthe server accepted the key XTtX2ao3SrlkIQHRm7zQ/uMH3/fbSgA6F5ZWidiHwzU=\n"
+
+  - id: stranger
+    claim: A client the server does not list hears nothing, so the curl tool fails with curl's exit 28; the server's login_judged event says is_accepted false and names the public key that was refused.
+    program: serve-a-peer.cs
+    args: [stranger]
+    timeout: 180
+    expect:
+      exit: 1
+      stdout: "failure: CurlExit 28\nthe server refused the key Y7q8i6MLK3wcdrSLGqLjaU5vGhq7ht/5ILN9z7IIGEQ=\n"
+
+  - id: loopback-only
+    claim: surl-mcp counts the tunnel address as one that is not loopback, so without --allow-non-loopback on its own command line start_server is refused and nothing starts.
+    program: serve-a-peer.cs
+    args: [loopback-only]
+    timeout: 180
+    expect:
+      exit: 1
+      stdout: "not started: refused: the listen host 10.77.0.1 is not loopback; only whoever starts surl-mcp can allow it, with --allow-non-loopback\n"
+
+  - id: outside-root
+    claim: A key file for --wireguard-private-key that lies outside the folder SURL_MCP_ROOT names is refused, and nothing starts.
+    program: serve-a-peer.cs
+    args: [outside-root]
+    timeout: 180
+    expect:
+      exit: 1
+      stdout: "not started: refused: --wireguard-private-key names ../surl.key, which is not inside the root\n"

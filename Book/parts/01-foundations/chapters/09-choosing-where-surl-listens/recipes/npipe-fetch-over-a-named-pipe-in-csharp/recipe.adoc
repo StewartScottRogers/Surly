@@ -11,7 +11,7 @@ Your C# test calls a service that listens on a Windows named pipe, not a port, a
 
 ==== Solution
 
-Give each `CurlRequest` the extension option `npipe` with the pipe{apos}s full name, `\\.\pipe\` and then the name, and an ordinary Uniform Resource Locator (URL) with the `http://` scheme. `Surl.Api` has no named-pipe listener, so the program makes the pipe itself, with a short relay that plays the service and carries each connection to `Surl.Api`{apos}s Transmission Control Protocol (TCP) port:
+Give each `CurlRequest` the extension option `npipe` with the pipe{apos}s full name, `\\.\pipe\` and then the name, and an ordinary Uniform Resource Locator (URL) with the `http://` scheme. The program makes the pipe itself, with a short relay that plays the service and carries each connection to `Surl.Api`{apos}s Transmission Control Protocol (TCP) port:
 
 include::.generated/solution.adoc[]
 
@@ -27,7 +27,7 @@ Upstream curl has no such option; this is one of the features the Curl port adds
 
 The URL still says what to ask for, but not where to connect. Its host and port are never looked up or connected to: they only go into the request, so `+http://files.example:1/hello.txt+` is answered `200` like any other name.
 
-`SurlServer.StartAsync` returns a server on a free TCP port, because `SurlServerOptions.ListenUrls` names port `0`. `surl` can listen on a named pipe itself, with `--named-pipe` (<<surl-readme>>); this recipe relays one instead, as you would for a server that has no such option. `SurlServerOptions.Files` gives it the one file, `hello.txt`, that the request asks for.
+`SurlServer.StartAsync` returns a server on a free TCP port, because `SurlServerOptions.ListenUrls` names port `0`. `surl` can listen on a named pipe itself, with `NamedPipe` (<<npipe-serve-on-a-named-pipe-in-csharp>>); this recipe relays one instead, as you would for a server that has no such option. `SurlServerOptions.Files` gives it the one file, `hello.txt`, that the request asks for.
 
 So the pipe in this recipe belongs to the program: its relay makes a `NamedPipeServerStream`, named after the server{apos}s port so that no two cases share one, and copies each connection{apos}s bytes both ways to that port.
 
@@ -51,6 +51,7 @@ include::.generated/claims.adoc[]
 
 ==== See Also
 
+* <<npipe-serve-on-a-named-pipe-in-csharp>> for `Surl.Api` on a pipe of its own, with no relay.
 * <<npipe-fetch-over-a-named-pipe>> for the same task on the console.
 * <<http-listen-on-a-unix-socket-in-csharp>> for the same idea with a Unix socket file, which `Surl.Api` serves itself.
 * <<surl-readme>>, <<curl-readme>>, <<libcurl-api>>.

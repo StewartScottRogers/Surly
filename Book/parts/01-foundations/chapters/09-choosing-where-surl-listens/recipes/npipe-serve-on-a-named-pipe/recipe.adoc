@@ -1,0 +1,52 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[npipe-serve-on-a-named-pipe]]
+=== Serving on a Named Pipe
+
+==== Problem
+
+On Windows you want `surl` to answer on a named pipe, so programs on the machine can reach it with no port open.
+
+==== Solution
+
+Start `surl` with `--named-pipe` and a name, and fetch with `curl --npipe` and the same name in full: `\\.\pipe\`, then the name. The script below does both, and stops `surl` at the end. It needs Windows and a Portable Operating System Interface (POSIX) shell, such as Git Bash:
+
+[source,sh]
+----
+include::on-a-pipe.sh[]
+----
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+Two of the script{apos}s lines are the recipe: the one that starts `surl --named-pipe`, and the `curl --npipe` it is given to run. The rest waits for `surl` to be ready and stops it afterwards. In a PowerShell or Command Prompt window you can type the two commands as they are, one in each of two windows.
+
+The script writes the `\\.\pipe\` part, in place of the word `PIPE`, because no one way of quoting those backslashes suits Git Bash, Command Prompt and PowerShell alike.
+
+A named pipe is a Windows facility for programs to exchange bytes by name, with no network in between (<<ms-named-pipes>>). `surl` says where it is in its `Listening on` line, `over npipe:////./pipe/` and the name, the spelling Docker{apos}s tools use (<<surl-adr-0217>>).
+
+The listen URL still says which server to run: Hypertext Transfer Protocol (HTTP) here, and `--directory site` gives it its files. Its host and port open nothing. While `surl` serves on the pipe, the same URL fetched without `--npipe` finds nothing listening, exit `7`.
+
+So no port can clash. The name can: a second `surl` on a pipe that exists already does not start, exit `45`. Choose a name that belongs to your test, or give `*` as the name and `surl` makes up a new one, as <<npipe-serve-on-a-named-pipe-in-csharp>> does.
+
+Only you can open the pipe. `surl` makes it for the Windows account it runs under and refuses clients on other machines (<<surl-adr-0217>>). No option widens that, so a server for other accounts or machines wants a port instead.
+
+One pipe carries one server. Two listen URLs are refused, exit `2`. So is a scheme that listens on the User Datagram Protocol (UDP), such as `tftp`, because a pipe carries a stream.
+
+`surl` takes the bare name or the full one with backslashes. The same name with forward slashes is refused, exit `2`, even though the `Listening on` line prints it that way. `--named-pipe` with `--unix-socket` is refused too, since a server has one place to listen.
+
+On Linux and macOS `surl` does not start with `--named-pipe`, exit `45`. There the same idea is a socket file, and <<http-listen-on-a-unix-socket>> is the recipe; it works on Windows too, if the client can open one.
+
+`-s` hides the progress meter and `-S` still shows an error. `curl` sends every connection of the transfer to the pipe `--npipe` names (<<curl-adr-1021>>); upstream curl has no such option.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<npipe-fetch-over-a-named-pipe>> for the client{apos}s side: a pipe that some other service made, and the mistakes `curl` reports.
+* <<npipe-serve-on-a-named-pipe-in-csharp>> and <<npipe-serve-on-a-named-pipe-from-an-agent>> for the same server from a program.
+* <<http-listen-on-a-unix-socket>> for a socket file instead of a pipe, on any platform.
+* <<ms-named-pipes>>, <<surl-adr-0217>>, <<curl-adr-1021>>.

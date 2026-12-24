@@ -55,7 +55,7 @@ cases:
       stderr-contains: "the jump host refused to connect to 127.0.0.1 port "
 
   - id: reason-code
-    claim: The message ends with RFC 4254's reason code 1, administratively prohibited, the code surl gives every direct-tcpip channel.
+    claim: The message ends with RFC 4254's reason code 1, administratively prohibited, the code surl gives every direct-tcpip channel when it is started without --allow-tcp-forwarding.
     run: curl -s -S --knownhosts known_hosts --ssh-jump alice:s3cret@127.0.0.1:{{port}} http://127.0.0.1:{{port2}}/hello.txt
     expect:
       exit: 7

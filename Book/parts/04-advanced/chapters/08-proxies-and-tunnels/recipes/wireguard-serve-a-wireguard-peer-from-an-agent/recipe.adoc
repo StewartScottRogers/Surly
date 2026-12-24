@@ -1,0 +1,49 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[wireguard-serve-a-wireguard-peer-from-an-agent]]
+=== Serving a WireGuard Peer from an Agent
+
+==== Problem
+
+Your artificial intelligence (AI) agent is testing a client{apos}s WireGuard tunnel and needs the far end of it, from `surl-mcp`, with no kernel module and no administrator rights.
+
+==== Solution
+
+Write the agent{apos}s side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK). It calls `start_server` with a `wireguard://` listen URL and an `http://` one inside the tunnel, writes the client{apos}s wg-quick file from the answer, and fetches through the tunnel with `curl-mcp`{apos}s `curl` tool:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`start_server` takes both listen URLs in one call. `wireguard://127.0.0.1:0` is the User Datagram Protocol (UDP) port the encrypted packets arrive on, a free one. `+http://10.77.0.1/+` is a Hypertext Transfer Protocol (HTTP) server at `surl`{apos}s own address inside the tunnel (<<surl-adr-0219>>), and `files` gives it one file.
+
+`--wireguard-peer`, in `arguments`, lists the client by its public key, then the one tunnel address it may use.
+
+One thing has to be settled before the agent starts. `surl-mcp` serves on loopback addresses only, and it counts `10.77.0.1` as another kind, although no network interface has it. Whoever starts `surl-mcp` must give it `--allow-non-loopback`; in an MCP client{apos}s configuration it goes into `surl-mcp`{apos}s `args`. Without it `start_server` is refused, and the agent cannot allow it for itself.
+
+That option allows more than a tunnel: with it, an agent may also listen on the machine{apos}s real addresses. Give it to a `surl-mcp` kept for this work, not to every one you run.
+
+The answer has what the client needs. `bound_urls` holds the UDP port, and one of the `log_lines` is `wireguard public key:` with the key the server made at start. The program puts both in `wg0.conf`, in the folder `CURL_MCP_ROOT` names, where `curl-mcp` can read it.
+
+The `curl` tool takes `curl`{apos}s own words, so the tunnel is `--wireguard wg0.conf` as on a command line. `-s` hides the progress meter and `-S` still shows an error. `curl` keeps its end of the tunnel in its own process as well (<<curl-adr-1159>>).
+
+`wait_for_event` for the kind `login_judged` is how the agent sees the server{apos}s side. A handshake is judged as a login: `account` is the client{apos}s public key, and `is_accepted` the verdict.
+
+That event is the reason to have `surl` at the far end. WireGuard does not answer a key it does not know (<<wireguard-paper>>), so to the client a stranger{apos}s tunnel looks like a dead network: `curl` waits out `--connect-timeout 10` and exits `28`.
+
+The event tells them apart. It says the key was refused and which key it was, so the agent can report that, or list the key and start again.
+
+To keep one server key across starts, put it in a file and name it with `--wireguard-private-key`. The file must be inside the folder `SURL_MCP_ROOT` names; one outside is refused and nothing starts. The keys in the program are test keys, and the private ones decode to a sentence that says so.
+
+The tunnel ends at `surl`, which passes nothing on. If the agent has to reach other machines through a middleman, use a proxy, as in <<socks5-relay-through-a-socks-proxy-from-an-agent>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<wireguard-serve-a-wireguard-peer>> for the same peer on the console, with a key of your own and the refusals in full.
+* <<wireguard-serve-a-wireguard-peer-in-csharp>> for the same peer inside a .NET test.
+* <<wireguard-fetch-through-a-wireguard-tunnel-from-an-agent>> for the client{apos}s side, when the tunnel is someone else{apos}s.
+* <<wireguard-paper>>, <<surl-adr-0219>>, <<curl-adr-1159>>, <<surl-readme>>.

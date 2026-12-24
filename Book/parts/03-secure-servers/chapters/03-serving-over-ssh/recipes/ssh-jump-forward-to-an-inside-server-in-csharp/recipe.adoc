@@ -1,0 +1,47 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[ssh-jump-forward-to-an-inside-server-in-csharp]]
+=== Reaching an Inside Server Through Surl from C#
+
+==== Problem
+
+Your .NET program reaches its servers through a Secure Shell (SSH) jump host, and your test needs one that does forward, to the servers you name, and can tell the test what it forwarded.
+
+==== Solution
+
+Start a `SurlServer` on an `sftp://` listen URL with `AllowTcpForwarding` on, send the request through it, and read the server{apos}s own account of the channel it opened:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+The jump host is an ordinary SSH server in `SurlServerOptions`: an `sftp://` listen URL (SSH File Transfer Protocol), one `SurlAccount`, and in `HostKeyFiles` the key that `ssh-keygen` made in the setup. It serves no files; the login is there to be passed through.
+
+`AllowTcpForwarding` is `--allow-tcp-forwarding`. It is off by default, because a login that can open connections is a way into a network. On, it lets a login reach any port on the server{apos}s own machine (<<surl-adr-0051-forwarding>>), and that is where the inside Hypertext Transfer Protocol (HTTP) server is.
+
+`TcpForwardingDestinations` names servers on other machines, here `files.test:80`. It adds to what the switch allows and does not replace it: a list alone stops the start with a `SurlServerStartException`, `ExitCode` `2`.
+
+`CurlRequest` takes the jump host as the extension option `ssh-jump`, the name `--ssh-jump` has on the command line (<<curl-adr-1625>>, <<curl-adr-1167>>). `CurlSshOptions.KnownHostsFile` is the file that holds the jump host{apos}s key, which the program writes once it knows the port. `CurlClient` does the rest, and `CurlResponse` is read as usual.
+
+The client sees little when a jump is refused. `SendAsync` throws a `CurlException` with `Code` `CouldntConnect` (7), whether the jump host would not try or could not get there.
+
+The server knows which. Each request for a channel leaves an `SshForwardedChannelEvent`: `Account`, `Target`, `Phase` and, for a refusal, `ReasonCode`. Code `1` is a destination that is not allowed, `2` one that is allowed and did not answer (<<rfc4254>>).
+
+`RecordExchanges` keeps the events. The program waits for `ExchangeEnded`, so the connection is over and its events are all there, then asks `FindEvents` with a `SurlEventQuery` for the channel{apos}s kind.
+
+With forwarding off there is no such event at all: `surl` refuses the channel without looking at where it leads. An empty list after a `CouldntConnect` points at the switch, not at the destinations.
+
+An assertion on `Target` is the useful one in a test of your own program. It shows that the traffic went through the jump host, to the address you expect, which the answer alone does not.
+
+To test the steps before the forward, a wrong key or a wrong login, use <<ssh-jump-reach-a-server-through-a-jump-host-in-csharp>>. For a program that goes through a SOCKS proxy instead, use <<socks5-relay-through-a-socks-proxy-in-csharp>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<ssh-jump-forward-to-an-inside-server>> for the same jump host on the console, with an SFTP server behind it and the forms a destination takes.
+* <<ssh-jump-forward-to-an-inside-server-from-an-agent>> for the same jump host run by an agent.
+* <<ssh-jump-reach-a-server-through-a-jump-host-in-csharp>> for a jump that fails, step by step.
+* <<surl-adr-0051-forwarding>>, <<curl-adr-1167>>, <<curl-adr-1625>>, <<rfc4254>>, <<surl-readme>>.

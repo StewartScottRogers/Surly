@@ -1,7 +1,8 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # Executable specification for a recipe whose subject is a .NET library (ADR-0008).
 # key MUST equal the folder name and never changes once published.
-# surl 0.1.18 has no WireGuard listener, and the book's test machines have no WireGuard network. So the
+# The book's test machines have no WireGuard network, and Surl.Api's own peer (wireguard-serve-a-
+# wireguard-peer-in-csharp) answers for its one address, not for every address in AllowedIPs. So the
 # team's side of the tunnel is played by wg-peer.py, the same fixture as the console twin's: it answers
 # the WireGuard handshake on a UDP port, opens the IPv4 packets that come through the tunnel and hands
 # each TCP connection in them to the Surl.Api server's TCP port. through-the-tunnel.cs points wg0.conf's

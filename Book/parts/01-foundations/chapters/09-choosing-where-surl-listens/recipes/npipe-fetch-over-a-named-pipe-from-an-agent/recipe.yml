@@ -2,8 +2,8 @@
 # Executable specification for a recipe whose subject is surl-mcp or curl-mcp, the two programs as an
 # AI agent drives them (ADR-0008). Each case runs through-a-pipe.cs, a C# program on the official MCP
 # SDK that starts both hosts from PATH; its first argument picks the scenario.
-# surl-mcp 0.1.18 listens on TCP (or a Unix socket) only, never on a Windows named pipe, so the program
-# makes the pipe itself with a relay that carries each connection to the TCP port of a surl-mcp server:
+# surl-mcp's own pipe is in npipe-serve-on-a-named-pipe-from-an-agent. Here it is another service's: the
+# program makes the pipe itself with a relay that carries each connection to the TCP port of a surl-mcp server:
 # it stands in for the Windows service. Every case is Windows-only: named pipes are a Windows facility,
 # and what npipe does elsewhere is not proved here.
 schema: 2
