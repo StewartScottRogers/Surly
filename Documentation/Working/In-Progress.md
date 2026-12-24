@@ -7,13 +7,21 @@ Work that is started and not finished. Update it when work stops or moves on, an
 
 Asked for by Stewart, 2026-12-24. Branch `protocol-depth`, with master merged in. All 74 recipes are written, and each was accepted by a reviewer who did not write it. They pass on Windows.
 
-Still to do, in order:
+The final CI run, 51625725312 on `verify-run/protocol-depth`, passed all 24 jobs: 1,252 recipes verified on Windows, Linux and macOS.
 
-1. Read CI run 51614999984 (started by hand on the branch, so the website does not use it) and fix what fails on Linux or macOS.
-2. Push the branch as `verify-run/protocol-depth` for the run the website will use. Do this last: the website takes the newest pushed run with the same pins.
-3. Show Stewart a sample to accept; log the answer in `Book/editorial/log.md`; merge to master.
+Waiting for Stewart to accept (a sample of five was given on 2026-12-24). Then log the answer in `Book/editorial/log.md`, merge `protocol-depth` to master and push; the website publishes itself.
 
 Faults found on the way: `Documentation/Bug-Reports/2026-12-24T0844-Curl-bug-report.md` and `-Surl-bug-report.md`. When they are fixed, look again at `over-http3` in `ws-extended-connect-serve-websockets-over-http2`, `-k` in the `masque-serve-a-masque-proxy` recipes, and the two listed destinations in `ssh-jump-forward-to-an-inside-server`.
+
+At the next Surl re-pin, whose release will carry the fixes for all seven (Surl's answer, 2026-12-24):
+
+- `ssh-jump-forward-to-an-inside-server`: the `-v` log says which check refused, so the `NotAllowed` cases may need new words.
+- `wireguard://` with neither `--wireguard-peer` nor `--wireguard-accept-any-peer` exits 2; `Surl.Api` throws.
+- `oauth2-log-a-person-in-with-pkce-in-csharp` reads the discovery document, which gains `refresh_token` and other corrections.
+- A `drop` rule can name one event stream: `sse-serve-a-file-as-events` can use `stage=command;path=/orders`.
+- The `uploads` store exists: correct `Book/editorial/facts/resumable-upload.md`; a case could seed an unfinished upload.
+
+Keep `-k` in the MASQUE recipes until Curl fixes its cancelled TLS read.
 
 Not planned: Kerberos `--keytab`, DANE that passes, GraphQL, JSON-RPC, Connect, gRPC-Web and OpenAPI, and a Kafka login with a token (Surl does not offer it, Surl ADR-0105).
 
