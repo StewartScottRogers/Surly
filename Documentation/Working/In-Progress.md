@@ -3,15 +3,19 @@
 
 Work that is started and not finished. Update it when work stops or moves on, and delete an entry when it is done.
 
-## Protocol depth
+## Protocol depth: 74 recipes for protocols covered thinly
 
-Author's request, 2026-12-24: find the protocols not covered, or not deeply enough, plan the recipes and write them. Branch `protocol-depth`. The plan is 74 rows in `Book/editorial/plan.yml`, batches `depth-a` to `depth-h`: 24 tasks on three surfaces, and two twins that complete the `ntlm` triplet. The gap: recipes written before Surl had its own OAuth 2.0, DPoP, Privacy Pass, Oblivious HTTP and DNS, MASQUE, WireGuard, WebDAV, OTLP, event-stream and resumable-upload servers use hand-written stand-ins, so about 50 Surl options appeared in no recipe.
+Asked for by Stewart, 2026-12-24. Branch `protocol-depth`, with master merged in. All 74 recipes are written, and each was accepted by a reviewer who did not write it. They pass on Windows.
 
-Next: eight writers, one per batch, are writing them (started 2026-12-24). Then: a reviewer who did not write each recipe, the whole build, lint and site, a CI run on `verify-run/protocol-depth`, and the author's sample review. `plan.py scaffold` marked every row `drafted`, so that says nothing: a recipe is written when its folder is on the branch, and reviewed when its `review.md` says it is an independent review.
+Still to do, in order:
 
-For the bug reports, both reproduced: Curl writes the `--oauth2-pkce` sign-in address to the real standard error, not to the `--stderr` file; Surl's `/.well-known/openid-configuration` leaves `refresh_token` out of `grant_types_supported`.
+1. Read CI run 51614999984 (started by hand on the branch, so the website does not use it) and fix what fails on Linux or macOS.
+2. Push the branch as `verify-run/protocol-depth` for the run the website will use. Do this last: the website takes the newest pushed run with the same pins.
+3. Show Stewart a sample to accept; log the answer in `Book/editorial/log.md`; merge to master.
 
-Not planned, and why: a Kafka login with a token, because Surl offers no OAUTHBEARER there (Surl ADR-0105); Kerberos (`--keytab`) needs a key distribution centre; a passing DANE check needs a zone signed from the real root; GraphQL, JSON-RPC, Connect, gRPC-Web and OpenAPI have no Surl server.
+Faults found on the way: `Documentation/Bug-Reports/2026-12-24T0844-Curl-bug-report.md` and `-Surl-bug-report.md`. When they are fixed, look again at `over-http3` in `ws-extended-connect-serve-websockets-over-http2`, `-k` in the `masque-serve-a-masque-proxy` recipes, and the two listed destinations in `ssh-jump-forward-to-an-inside-server`.
+
+Not planned: Kerberos `--keytab`, DANE that passes, GraphQL, JSON-RPC, Connect, gRPC-Web and OpenAPI, and a Kafka login with a token (Surl does not offer it, Surl ADR-0105).
 
 ## The handout pitch
 
