@@ -4,7 +4,7 @@
 // Run: dotnet run stream-and-hash.cs -- <case>
 //   whole    the server sends the whole file (the default)
 //   dropped  the server drops the connection after 1,000,000 bytes
-#:package Surly.Surl.Api@0.4.0-preview.30
+#:package Surly.Surl.Api@0.4.0-preview.32
 #:package Surly.Curl.Api@0.4.0-preview.30
 
 using System.Security.Cryptography;

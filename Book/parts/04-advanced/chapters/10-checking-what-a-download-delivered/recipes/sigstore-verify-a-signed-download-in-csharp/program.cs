@@ -5,7 +5,7 @@
 // only when the request succeeds. Surl.Api serves the file.
 // Run: dotnet run program.cs [-- --filter Name=<test method>]
 #:sdk MSTest.Sdk@4.5.3
-#:package Surly.Surl.Api@0.4.0-preview.30
+#:package Surly.Surl.Api@0.4.0-preview.32
 #:package Surly.Curl.Api@0.4.0-preview.30
 
 using System.Runtime.CompilerServices;

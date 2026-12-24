@@ -7,7 +7,7 @@
 //   wrong-pin       the same download with a pin that is not the server's key
 //   wrong-password  the same download with a wrong password
 //   uploads-off     the upload, to a server that does not allow uploads
-#:package Surly.Surl.Api@0.4.0-preview.30
+#:package Surly.Surl.Api@0.4.0-preview.32
 #:package Surly.Curl.Api@0.4.0-preview.30
 
 using System.Security.Cryptography;
