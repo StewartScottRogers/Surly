@@ -9,7 +9,7 @@
 //   too-big       a server whose size limit the appended file would pass
 //   no-login      a server that accepts no anonymous login
 #:package Surly.Surl.Api@0.4.0-preview.32
-#:package Surly.Curl.Api@0.4.0-preview.30
+#:package Surly.Curl.Api@0.4.0-preview.31
 
 using System.Text;
 using Curl.Api;

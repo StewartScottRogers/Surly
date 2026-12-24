@@ -8,7 +8,7 @@
 //   missing       a missing file, and a missing folder with multicwd and nocwd
 //   log           the server's own log of the three fetches
 #:package Surly.Surl.Api@0.4.0-preview.32
-#:package Surly.Curl.Api@0.4.0-preview.30
+#:package Surly.Curl.Api@0.4.0-preview.31
 
 using System.Diagnostics;
 using System.Text;

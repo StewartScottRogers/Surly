@@ -15,7 +15,7 @@
 //   path           RENAME to a name with a slash
 //   parent         DELETE the implied parent of that path
 #:package Surly.Surl.Api@0.4.0-preview.32
-#:package Surly.Curl.Api@0.4.0-preview.30
+#:package Surly.Curl.Api@0.4.0-preview.31
 
 using System.Text;
 using Curl.Api;

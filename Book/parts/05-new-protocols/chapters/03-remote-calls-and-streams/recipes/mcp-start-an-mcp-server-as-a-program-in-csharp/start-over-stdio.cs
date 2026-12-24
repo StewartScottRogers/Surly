@@ -10,7 +10,7 @@
 //   by-hand      the program starts surl itself and speaks JSON-RPC on its pipes
 //   in-process   ask Surl.Api to host mcp+stdio:
 #:package Surly.Surl.Api@0.4.0-preview.32
-#:package Surly.Curl.Api@0.4.0-preview.30
+#:package Surly.Curl.Api@0.4.0-preview.31
 
 using System.Diagnostics;
 using System.Text;

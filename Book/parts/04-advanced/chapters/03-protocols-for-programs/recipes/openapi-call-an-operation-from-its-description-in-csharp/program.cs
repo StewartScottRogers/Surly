@@ -3,7 +3,7 @@
 // CurlRequest.FromOpenApi, sends it to a stand-in API inside this program, and prints what the
 // stand-in received. The stand-in is an HttpListener, because Surl.Api has no OpenAPI server.
 // Run: dotnet run program.cs [-- get-book | find-books | add-book | delete-book | relative-server | missing-required | unknown-operation]
-#:package Surly.Curl.Api@0.4.0-preview.30
+#:package Surly.Curl.Api@0.4.0-preview.31
 
 using System.Net;
 using System.Net.Sockets;

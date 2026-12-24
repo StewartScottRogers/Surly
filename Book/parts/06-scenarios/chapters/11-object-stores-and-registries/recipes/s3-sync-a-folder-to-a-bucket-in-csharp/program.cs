@@ -16,7 +16,7 @@
 //   nothing-arrived     a get after that refused put
 //   listing-off         a listing of a bucket with ListDirectories off
 #:package Surly.Surl.Api@0.4.0-preview.32
-#:package Surly.Curl.Api@0.4.0-preview.30
+#:package Surly.Curl.Api@0.4.0-preview.31
 
 using System.Security.Cryptography;
 using System.Text;

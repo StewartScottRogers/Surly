@@ -13,7 +13,7 @@
 //   plain         fetch /page.txt without the option
 //   surl          fetch a file from a Surl.Api server, which sends no Structured Field
 #:package Surly.Surl.Api@0.4.0-preview.32
-#:package Surly.Curl.Api@0.4.0-preview.30
+#:package Surly.Curl.Api@0.4.0-preview.31
 
 using System.Net;
 using System.Text;

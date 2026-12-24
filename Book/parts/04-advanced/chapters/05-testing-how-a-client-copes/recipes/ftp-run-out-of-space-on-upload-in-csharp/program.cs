@@ -10,7 +10,7 @@
 //   fills      /staging fills up while the server runs, then has space again
 //   closed     upload it to a server that takes no uploads at all
 #:package Surly.Surl.Api@0.4.0-preview.32
-#:package Surly.Curl.Api@0.4.0-preview.30
+#:package Surly.Curl.Api@0.4.0-preview.31
 
 using Curl.Api;
 using Curl.Api.Errors;
