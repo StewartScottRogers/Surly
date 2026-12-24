@@ -443,6 +443,12 @@ protocols:
     standard: RFC 9576 (architecture); RFC 9577 (HTTP authentication scheme); RFC 9578 (issuance)
     summary: 'Answers an HTTP 401 PrivateToken challenge with a publicly verifiable token from an issuer, and sends the request again with it.'
     cites: [rfc9576, rfc9577, rfc9578]
+  - name: NTLM over HTTP
+    schemes: [ntlm]
+    options: ['--ntlm', '--proxy-ntlm']
+    standard: '[MS-NLMP], Microsoft''s NTLM specification'
+    summary: 'Logs in with NTLM to a server or a proxy, which curl 8.24.0 dropped and Curl keeps as an extension.'
+    cites: [ms-nlmp]
   - name: System credential stores
     schemes: [os-credential-store]
     options: ['--user-from-keychain']
