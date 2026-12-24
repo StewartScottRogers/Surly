@@ -3,23 +3,21 @@
 
 Work that is started and not finished. Update it when work stops or moves on, and delete an entry when it is done.
 
-## Re-pin to Surl v0.4.0-preview.31
+## Protocol depth
 
-State on 2026-12-23, 19:15 (UTC-7). `master` has Surl v0.4.0-preview.30 and Curl v0.4.0-preview.30. CI run 51435770224 has results for every shard; only the four TLS recipes below are broken.
+Author's request, 2026-12-24: find the protocols not covered, or not deeply enough, plan the recipes and write them. Branch `protocol-depth`. The plan is 74 rows in `Book/editorial/plan.yml`, batches `depth-a` to `depth-h`: 24 tasks on three surfaces, and two twins that complete the `ntlm` triplet. The gap: recipes written before Surl had its own OAuth 2.0, DPoP, Privacy Pass, Oblivious HTTP and DNS, MASQUE, WireGuard, WebDAV, OTLP, event-stream and resumable-upload servers use hand-written stand-ins, so about 50 Surl options appeared in no recipe.
 
-v0.4.0-preview.31 (376532ed5) fixes the TLS log. It is released on GitHub, but on 2026-12-23 it was not on nuget.org yet: that waits for Surl's Apple silicon build. With the release's own package, `https-log-in-with-tls-srp` and `https-require-a-client-certificate` pass on Windows. Their C# twins are not tried yet.
+Next: eight writers, one per batch, are writing them (started 2026-12-24). Then: a reviewer who did not write each recipe, the whole build, lint and site, a CI run on `verify-run/protocol-depth`, and the author's sample review. `plan.py scaffold` marked every row `drafted`, so that says nothing: a recipe is written when its folder is on the branch, and reviewed when its `review.md` says it is an independent review.
 
-Next: when nuget.org has `Surly.Surl.Console`, `Surly.Surl.Api` and `Surly.Surl.Mcp` 0.4.0-preview.31, re-pin on a new branch made from `master` (`Re-pinning.md`).
+For the bug reports, both reproduced: Curl writes the `--oauth2-pkce` sign-in address to the real standard error, not to the `--stderr` file; Surl's `/.well-known/openid-configuration` leaves `refresh_token` out of `grant_types_supported`.
+
+Not planned, and why: a Kafka login with a token, because Surl offers no OAUTHBEARER there (Surl ADR-0105); Kerberos (`--keytab`) needs a key distribution centre; a passing DANE check needs a zone signed from the real root; GraphQL, JSON-RPC, Connect, gRPC-Web and OpenAPI have no Surl server.
 
 ## The handout pitch
 
 `Book/dist/pitch.*` is from 2026-12-13 and still says "Preview". A local `site.py` writes "0 of them verified" into it: run `verify_results.py --into-tree` and `build.py` first, then commit it.
 
-## Four TLS recipes
-
-`https-log-in-with-tls-srp`, `https-require-a-client-certificate` and their C# twins are broken with Surl v0.4.0-preview.28 to .30, whose log does not say why a TLS handshake failed. Reported in `Documentation/Bug-Reports/2026-12-22T1225-Surl-bug-report.md`; the re-pin to preview.31 settles it.
-
 ## Smaller things
 
-- `coverage.py` finds no triplet of recipes for `ntlm` (ADR-0023): plan and write one.
 - Replace the recipes' stand-in servers with Surl's new real ones, and update about 80 `recipe.yml` comments that name surl 0.1.18.
+- `imap-file-mail-into-a-folder` chains COPY, STORE and EXPUNGE with `--next`: if COPY fails, curl goes on and deletes the original. Weigh `--fail-early` there, as in the POP3 recipes (CREATE fails when the folder exists).

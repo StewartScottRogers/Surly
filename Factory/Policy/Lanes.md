@@ -20,6 +20,10 @@ The runner (`factory.py`) is a `python.exe`, and other lanes and other sessions 
 - Prefer letting `verify.py` start and stop servers: it already stops exactly its own.
 - A port held by a process you did not start is not yours: pick another port.
 
+## Deleting: name each file
+
+Never delete with a wildcard: no `rm *`, `rm -rf dir/*` or `Remove-Item *` (author, 2026-12-24). List what is there first, then name each file or folder in the command. Delete only what this run made.
+
 ## Memory: 64 GB for the whole factory
 
 Everything the factory runs at once uses at most 64 GB of memory in total (ADR-0013). That includes the runner, every lane and reviewer run, and everything they start: builds, `verify.py`, test servers, Docker containers and any subagents. Each lane's share is 64 GB divided by `lanes` in `factory.yml`.

@@ -8,6 +8,7 @@ The author's standing rules for anyone, person or AI session, working here. `Boo
 - At most 64 GB of memory for everything a session runs, builds, containers and subagents included (ADR-0013). Check free memory before heavy work.
 - At most 9 subagents in one session, those a workflow starts included.
 - Stop only processes you started, by their process ID (`Factory/Policy/Lanes.md`).
+- Never delete with a wildcard: no `rm *`, `rm -rf dir/*` or `Remove-Item *` (author, 2026-12-24). List what is there first, then name each file or folder to remove, so that the command can be judged safe. Subagents and factory lanes too.
 
 ## Starting a session
 
