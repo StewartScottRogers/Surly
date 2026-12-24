@@ -9,12 +9,19 @@ Branch `verify-run/curl-31` pins Curl v0.4.0-preview.31 (1aacee858f). Its CI run
 
 Next: when the Curl run has results for every shard and nothing new is broken, merge the branch, delete this entry, push, check the website, and reply to Curl's release message.
 
+## Protocol depth
+
+Author's request, 2026-12-24: find the protocols not covered, or not deeply enough, plan the recipes and write them. Branch `protocol-depth`, on top of `verify-run/curl-31`. The plan is 77 rows in `Book/editorial/plan.yml`, batches `depth-a` to `depth-h`: 25 tasks on three surfaces, and two twins that complete the `ntlm` triplet. The gap: recipes written before Surl had its own OAuth 2.0, DPoP, Privacy Pass, Oblivious HTTP and DNS, MASQUE, WireGuard, WebDAV, OTLP, event-stream and resumable-upload servers use hand-written stand-ins, so about 50 Surl options appeared in no recipe.
+
+Next: eight writers, one per batch, are writing them (started 2026-12-24). Then: a reviewer who did not write each recipe, set the rows to `drafted`, the whole build, lint and site, a CI run on `verify-run/protocol-depth`, and the author's sample review. A row still `planned` with no folder on the branch is not written.
+
+Not planned, and why: Kerberos (`--keytab`) needs a key distribution centre; a passing DANE check needs a zone signed from the real root; GraphQL, JSON-RPC, Connect, gRPC-Web and OpenAPI have no Surl server.
+
 ## The handout pitch
 
 `Book/dist/pitch.*` is from 2026-12-13 and still says "Preview". A local `site.py` writes "0 of them verified" into it: run `verify_results.py --into-tree` and `build.py` first, then commit it.
 
 ## Smaller things
 
-- `coverage.py` finds no triplet of recipes for `ntlm` (ADR-0023): plan and write one.
 - Replace the recipes' stand-in servers with Surl's new real ones, and update about 80 `recipe.yml` comments that name surl 0.1.18.
 - `imap-file-mail-into-a-folder` chains COPY, STORE and EXPUNGE with `--next`: if COPY fails, curl goes on and deletes the original. Weigh `--fail-early` there, as in the POP3 recipes (CREATE fails when the folder exists).
