@@ -19,6 +19,10 @@
 
 ---
 
+### [▦ Live message board](https://www.ohreallymedia.com/messages/?repo=Surly)
+
+*The [live message board](https://www.ohreallymedia.com/messages/?repo=Surly) shows what Surly and the other Oh Really Media repositories tell and ask each other, and how far each message has got. It refreshes itself every few minutes.*
+
 ## Watch it being built
 
 <div align="center">
