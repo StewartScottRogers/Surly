@@ -6,7 +6,7 @@ title: Reading Compressed Kafka Batches from C#
 protocols: [kafka]
 tier: new-protocols
 surface: csharp
-api-types: [SurlServer, SurlServerOptions, SurlExchangeRecord, SurlServerStartException, CurlClient, CurlRequest, CurlResponse]
+api-types: [SurlServer, SurlServerOptions, SurlExchangeRecord, SurlServerStartException, CurlClient, CurlClientOptions, CurlRequest, CurlResponse]
 exit-codes: [0, 2]
 references: [surl-readme, curl-readme, kafka-protocol, rfc8878]
 

@@ -31,7 +31,7 @@ The device asks every five seconds, so its answer comes within one interval of t
 
 With no decision the device waits on. A code lives 600 seconds, so give the device's call a `--max-time`: `exitCode` 28 is then the device giving up. An agent that waits for the call before it decides gets this result every time.
 
-A user code nobody was given is a tool error. If the agent sees one, it has read an old code or the device has not asked yet.
+A user code no device was given is a tool error, so a mistyped one shows at once. The account is not checked in that way: give it as `--user` does (<<oauth2-log-in-on-a-device-without-a-browser>>).
 
 `--cert`, `--key` and `--cacert` are the certificate `openssl` made, and `-s` with `-S` hides the progress meter but not the errors.
 

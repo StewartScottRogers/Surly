@@ -110,6 +110,13 @@ cases:
       exit: 0
       stdout: "200\n"
 
+  - id: client-alone-wrong-token
+    claim: The same surl with no account still refuses a token it did not issue, 401.
+    run: curl -s -o {{null}} -w "%{response_code}\n" --cacert server.pem --oauth2-bearer made-up https://127.0.0.1:{{port3}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "401\n"
+
   - id: plain-http-refused
     claim: On an http listen URL surl refuses to start as a token endpoint, exit 2, and names --oauth2-allow-http.
     run: surl --oauth2-client app:s3cret http://127.0.0.1:{{port4}}/

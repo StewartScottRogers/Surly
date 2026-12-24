@@ -43,7 +43,7 @@ cases:
     timeout: 300
     expect:
       exit: 0
-      stdout-matches: '\Adevice: OperationTimedOut: .*expired.*\n\Z'
+      stdout: "device: OperationTimedOut: The token endpoint refused the request: expired_token (The device code has expired.).\n"
 
   - id: too-late
     claim: Approving a code that has expired is refused with SurlStoreOperationRefusedException, and the device still ends with OperationTimedOut.
@@ -52,4 +52,4 @@ cases:
     timeout: 300
     expect:
       exit: 0
-      stdout-matches: '\Aapprove_device: .*\ndevice: OperationTimedOut: .*\n\Z'
+      stdout: "approve_device: oauth2: approve_device was refused: The device code is no longer pending: it was decided, collected or expired.\ndevice: OperationTimedOut: The token endpoint refused the request: expired_token (The device code has expired.).\n"

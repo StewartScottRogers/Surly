@@ -31,7 +31,7 @@ servers:
     command: surl --cert server.pem --key server.key --cacert ca.pem --allow-anonymous --log-file calls.log grpcs://127.0.0.1:{{port}}/
     ready: port
   login:
-    command: surl --cert server.pem --key server.key --cacert ca.pem --user alice:s3cret grpcs://127.0.0.1:{{port2}}/
+    command: surl --cert server.pem --key server.key --cacert ca.pem --user alice:s3cret --log-file login.log grpcs://127.0.0.1:{{port2}}/
     ready: port
   strict:
     command: surl --cert server.pem --key server.key --cacert ca.pem grpcs://127.0.0.1:{{port3}}/
@@ -58,7 +58,7 @@ cases:
 
   - id: log-names-the-missing-one
     claim: The server's log says of that caller that the client sent no certificate.
-    run: 'grep -c "TLS handshake failed: The remote certificate was rejected: the client sent none" calls.log'
+    run: 'sleep 1 && grep -c "TLS handshake failed: The remote certificate was rejected: the client sent none" calls.log'
     expect:
       exit: 0
       stdout: "1\n"
@@ -72,7 +72,7 @@ cases:
 
   - id: log-names-the-wrong-one
     claim: The log says of the stranger that its certificate is not trusted, so the two mistakes can be told apart on the server.
-    run: 'grep -c "TLS handshake failed: The remote certificate was rejected: the client.s certificate is not trusted" calls.log'
+    run: 'sleep 1 && grep -c "TLS handshake failed: The remote certificate was rejected: the client.s certificate is not trusted" calls.log'
     expect:
       exit: 0
       stdout: "1\n"
@@ -93,11 +93,18 @@ cases:
       stdout: "{\n  \"message\": \"hello\"\n}\n"
 
   - id: login-without-certificate
-    claim: The right password does not make up for a missing certificate; the handshake is refused before the password is sent.
+    claim: The right password does not make up for a missing certificate; the call fails.
     run: curl -sS --cacert server.pem -u alice:s3cret -d "{\"message\":\"hello\"}" grpcs://127.0.0.1:{{port2}}/surl.test.Echo/Echo || echo refused
     expect:
       exit: 0
       stdout: "refused\n"
+
+  - id: log-names-the-missing-one-with-login
+    claim: The log of the server with an account says that caller failed in the handshake, because it sent no certificate, so the password was never judged.
+    run: 'sleep 1 && grep -c "TLS handshake failed: The remote certificate was rejected: the client sent none" login.log'
+    expect:
+      exit: 0
+      stdout: "1\n"
 
   - id: without-cacert
     claim: Without --cacert the server asks for no certificate, and with --allow-anonymous a caller with none gets the reply.

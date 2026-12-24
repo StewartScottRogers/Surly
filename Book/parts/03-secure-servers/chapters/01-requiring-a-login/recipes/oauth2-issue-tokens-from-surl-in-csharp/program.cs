@@ -69,6 +69,8 @@ switch (scenario)
         return 2;
 }
 
+// The cache holds real tokens, so it does not outlive the test.
+Directory.Delete(tokenCacheFolder, recursive: true);
 return 0;
 
 // curl's --oauth2-client-credentials and its companions, named without the dashes.

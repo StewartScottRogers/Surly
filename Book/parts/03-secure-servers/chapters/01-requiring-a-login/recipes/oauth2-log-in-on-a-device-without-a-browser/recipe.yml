@@ -63,6 +63,17 @@ fixtures:
     curl -sS --cacert server.pem -d "$form" "$1oauth2/token" \
       --next -sS --cacert server.pem -d "$form" "$1oauth2/token" | grep -o '"error":"[^"]*"'
 
+  approve-as.sh: |
+    #!/bin/sh
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # Asks for a device code, approves it for the account given, and lists the device codes.
+    # Usage: sh approve-as.sh <base URL> <control URL> <account>
+    user_code=$(curl -sS --cacert server.pem -d client_id=tv "$1oauth2/device" | sed 's/.*"user_code":"\([^"]*\)".*/\1/')
+    authorization="Authorization: Bearer $(head -n 1 control-token.txt)"
+    curl -sS -H "$authorization" --json "{\"arguments\":{\"user_code\":\"$user_code\",\"account\":\"$3\"}}" \
+      "$2v1/stores/oauth2/operations/approve_device"
+    curl -sS -H "$authorization" -X POST "$2v1/stores/oauth2/operations/list_device_codes"
+
 # A certificate for 127.0.0.1, good for 30 days, signed by its own key; never committed.
 setup:
   - openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
@@ -99,13 +110,27 @@ cases:
       stderr-contains: "curl: (67) The token endpoint refused the request: access_denied (The resource owner denied the request.)."
 
   - id: nobody-answers
-    claim: When nobody decides, the device keeps polling, and --max-time 12 ends it with exit 28.
-    run: sh device.sh https://127.0.0.1:{{port}}/ http://127.0.0.1:{{port2}}/ ignore 12
+    claim: When nobody decides, the device keeps waiting, and --max-time 20 ends it with exit 28.
+    run: sh device.sh https://127.0.0.1:{{port}}/ http://127.0.0.1:{{port2}}/ ignore 20
     timeout: 90
     expect:
       exit: 28
       stdout: "nobody answers\n"
       stderr-contains: "curl: (28)"
+
+  - id: control-needs-its-token
+    claim: A request to the control endpoint without the control token is refused, 401.
+    run: curl -sS -X POST -w " %{response_code}\n" http://127.0.0.1:{{port2}}/v1/stores/oauth2/operations/list_device_codes
+    expect:
+      exit: 0
+      stdout-matches: '"error":"unauthorized".* 401\r?\n\Z'
+
+  - id: unknown-account
+    claim: approve_device takes an account that no --user names, and the code is approved for that name.
+    run: sh approve-as.sh https://127.0.0.1:{{port}}/ http://127.0.0.1:{{port2}}/ alicia
+    expect:
+      exit: 0
+      stdout-matches: '"state":"approved","account":"alicia"'
 
   - id: device-answer
     claim: The device endpoint answers a device_code, a user_code of eight letters with a hyphen, the verification_uri, expires_in 600 and interval 5.

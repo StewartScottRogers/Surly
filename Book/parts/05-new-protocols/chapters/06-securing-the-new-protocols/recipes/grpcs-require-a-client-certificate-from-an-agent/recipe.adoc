@@ -21,13 +21,13 @@ The two hosts speak the Model Context Protocol (MCP) (<<mcp-spec>>). `SURL_MCP_R
 
 `start_server` takes `surl`{apos}s options in `arguments`. `--cert` and `--key` are the server{apos}s own certificate and key. `--cacert ca.pem` names the authority a caller{apos}s certificate must come from, and it is what makes the server ask for one; without it a caller with none gets the reply (<<surl-readme>>).
 
-The `curl` tool takes `curl`{apos}s arguments. `--cacert server.pem` trusts the server, and `--cert client.p12:s3cret` with `--cert-type P12` presents the caller{apos}s certificate and key from one PKCS #12 (P12) file. `-d` is the request message as JavaScript Object Notation (JSON) (<<curl-readme>>, <<grpc-http2>>).
+The `curl` tool takes `curl`{apos}s arguments. `--cacert server.pem` trusts the server, and `--cert client.p12:s3cret` with `--cert-type P12` presents the caller{apos}s certificate and key from one PKCS #12 (P12) file. `-d` is the request message as JavaScript Object Notation (JSON) (<<curl-readme>>, <<grpc-http2>>). `--max-time 20` ends a call that hangs.
 
 A caller with no certificate or a stranger{apos}s is refused in the handshake of Transport Layer Security (TLS) (<<rfc8446>>). The `exitCode` for that is the TLS library{apos}s and differs by platform, so an agent should not match one number. It is not 22, which is a call the server answered with a gRPC status.
 
 `wait_for_event` gives firmer ground. The `exchange_ended` event of the refused connection has a `received_byte_count` of 0: the server never read a call.
 
-The certificate opens the door and does no more. `surl` does not take the name in it for an account, so without `--allow-anonymous` the right certificate still ends in exit 22, `UNAUTHENTICATED`, with bytes received.
+The certificate opens the door and does no more. `surl` does not take the name in it for an account, so without `--allow-anonymous` the right certificate still ends in exit 22, with bytes received. <<grpcs-require-a-client-certificate>> shows the status behind it, `UNAUTHENTICATED`.
 
 `--allow-anonymous` loosens security, and `surl` warns about it, but it leaves the certificate check as it is. An agent should add it only next to `--cacert`, as here, or give the server an account with `--user`.
 

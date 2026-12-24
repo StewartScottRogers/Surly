@@ -119,7 +119,7 @@ cases:
 
   - id: redirect-not-registered
     claim: A redirect address that was not registered is answered 400 with no redirect, so the app hears nothing and waits until its --max-time, exit 28.
-    run: sh sign-in.sh https://127.0.0.1:{{port}}/ {{port3}} alice:secret 10
+    run: sh sign-in.sh https://127.0.0.1:{{port}}/ {{port3}} alice:secret 20
     timeout: 90
     expect:
       exit: 28
@@ -134,7 +134,7 @@ cases:
       stdout: "401 Basic realm=\"oauth2\"\n"
 
   - id: proof-key-required
-    claim: A request with no code_challenge is sent back with invalid_request, whoever logs in.
+    claim: A request with no code_challenge is sent back with invalid_request, the right password included.
     run: curl -sS -o {{null}} -w "%{redirect_url}\n" --cacert server.pem -u alice:secret "https://127.0.0.1:{{port}}/oauth2/authorize?response_type=code&client_id=notes&redirect_uri=http://127.0.0.1:{{port2}}/"
     expect:
       exit: 0

@@ -15,6 +15,8 @@ Make `surl` the identity provider and give it a control endpoint, through which 
 
 include::.generated/solution.adoc[]
 
+Stop `surl` with `kill %1`.
+
 ==== Discussion
 
 This is the device authorization grant (<<rfc8628>>). The device asks for a pair of codes. It shows the short one, the user code, with an address, and keeps asking the token endpoint with the long one until the person has decided.
@@ -23,9 +25,9 @@ This is the device authorization grant (<<rfc8628>>). The device asks for a pair
 
 On the server, `--oauth2-public-client tv` registers a client with no secret and turns the device endpoint on, at `/oauth2/device` (<<surl-adr-0211>>). `--user alice:secret` makes the account and closes the files.
 
-`surl` has no page for the person: a `GET` of the address answers a note saying so. The decision is an operation of the `oauth2` store instead, `approve_device` or `deny_device` with the `user_code`, posted to the address `--control` names. `--control-token-file` holds the token those requests must carry.
+`surl` has no page for the person: a `GET` of the address answers a note saying so. The decision is an operation of the `oauth2` store instead, `approve_device` or `deny_device` with the `user_code`, posted to the address `--control` names. `--control-token-file` holds the token those requests must carry; without it they are `401`.
 
-Name the `account` when you approve. It is who the token stands for, and `list_tokens` shows it as the `subject`. The operation takes the name as you give it, so spell it as `--user` does.
+Name the `account` when you approve. It is who the token stands for, and `list_tokens` shows it as the `subject`. The operation does not check that the account exists, so a misspelt name is approved too: spell it as `--user` does. `approve-as.sh` shows one.
 
 The device polls every five seconds, the `interval` it was given, so an approval shows up at its next poll and not at once. Allow for that in a test's time limit.
 

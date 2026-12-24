@@ -1,11 +1,11 @@
 <!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
 # Review: oauth2-log-a-person-in-with-pkce-in-csharp
 
-Writer's own check, not an independent review. Verdict: ready for review.
+Independent review, by a reviewer who did not write the recipe. Verdict: accept.
 
-Checked against Book/REVIEW.md with surl 0.4.0-preview.32 (0e5e7df75) and curl 0.4.0-preview.31 (1aacee858f), 2026-12-24, on Windows only. 5 cases, all passing in `verify.py`.
+Read against Book/REVIEW.md, 2026-12-24, with surl 0.4.0-preview.32 and curl 0.4.0-preview.31, on Windows only. After the changes below, every case passed in `verify.py` and lint had no findings.
 
-- Runs Curl.Api's own `oauth2-pkce` as the app, and the single requests for the ID token, the late code and the replay.
-- The signature check has a counter-case: the same signature over other claims fails.
-- The free redirect port is found and released before the app takes it, so another program could take it in between; not seen.
+- No change made.
+- Open, minor: the test picks a free redirect port and closes it before the app opens it, so another program could take it between the two. The registered address must hold a port, so this is hard to avoid.
+- Open, minor: the program is long, about 300 lines. Each case needs its part.
 - Linux and macOS have not been run.

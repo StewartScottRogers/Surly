@@ -25,7 +25,9 @@ A word outside that list is a tool error with `exit_code` 2, and `lines` names t
 
 Three correct records do not show that anything was compressed, so the agent should not stop there. `get_exchanges` gives every chunk of bytes that crossed the connection with its `direction` and `encoding`; Kafka{apos}s bytes are not text, so `data` is base64.
 
-A Kafka batch{apos}s header names its codec (<<kafka-protocol>>), and each codec starts its data with bytes of its own: `1F 8B 08` for gzip, `82`, the word `SNAPPY` and a zero for snappy, `04 22 4D 18` for LZ4 and `28 B5 2F FD` for Zstandard (<<rfc8878>>). The program looks for all four in what the broker sent and prints the ones it finds.
+A Kafka batch{apos}s header names its codec (<<kafka-protocol>>), and each codec starts its data with bytes of its own: `1F 8B 08` for gzip, `82`, the word `SNAPPY` and a zero for snappy, `04 22 4D 18` for LZ4 and `28 B5 2F FD` for Zstandard (<<rfc8878>>).
+
+The program looks for all four in what the broker sent and prints the ones it finds.
 
 With `none` the records arrive the same way and no mark is found. That is what an agent would see if it forgot the option.
 

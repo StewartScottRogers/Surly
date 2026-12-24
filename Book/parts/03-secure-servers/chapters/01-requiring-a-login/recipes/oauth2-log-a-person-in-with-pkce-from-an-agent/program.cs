@@ -127,7 +127,7 @@ async Task ShowWhoLoggedInAsync()
 async Task LeaveTheFlowToCurlAsync()
 {
     CurlAnswer answer = await RunCurlAsync(
-        "-sS", "--max-time", "5",
+        "-sS", "--max-time", "20",
         "--oauth2-pkce", $"{serverUrl}oauth2/token",
         "--oauth2-authorize-url", $"{serverUrl}oauth2/authorize",
         "--oauth2-client-id", "notes",

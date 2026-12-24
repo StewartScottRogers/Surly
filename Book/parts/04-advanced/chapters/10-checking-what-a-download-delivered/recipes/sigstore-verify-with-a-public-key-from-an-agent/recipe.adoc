@@ -21,9 +21,11 @@ The two hosts speak the Model Context Protocol (MCP) (<<mcp-spec>>). `SURL_MCP_R
 
 `start_server` serves the release from memory on a free port and answers with a `server_id` and the address in `bound_urls`. `put_file` replaces the served file in the `changed` case, which stands for a mirror that serves something else (<<surl-readme>>).
 
-The `curl` tool takes `curl`{apos}s own arguments as a list. `--sigstore-bundle` is the file that holds the signature (<<sigstore-bundle>>), `--sigstore-key` the public key that must have made it (<<curl-adr-1772>>), and `--sigstore-trusted-root` the transparency log to trust. The keys and the log are stand-ins made for this recipe. `-fsS` keeps the answer to an error line, and `-o` names the file (<<curl-manual>>).
+The `curl` tool takes `curl`{apos}s own arguments as a list. `--sigstore-bundle` is the file that holds the signature (<<sigstore-bundle>>), `--sigstore-key` the public key that must have made it (<<curl-adr-1772>>), and `--sigstore-trusted-root` the transparency log to trust. The keys and the log are stand-ins made for this recipe.
 
-The answer is JavaScript Object Notation (JSON) in a text block. `exitCode` is what the agent should decide by: 0 means every check passed and the file was written. After a refusal nothing is on disk under that name, so there is no unchecked file for a later step to pick up.
+`-fsS` keeps the answer to an error line, and `-o` names the file (<<curl-manual>>).
+
+The answer is JavaScript Object Notation (JSON) in a text block. `exitCode` is what the agent should decide by: 0 means every check passed and the file was written. After a refusal nothing new is written under that name, so there is no unchecked file for a later step to pick up. A good copy saved there earlier stays, so the file being there proves nothing: check `exitCode`.
 
 The first line of `standardError` says why. With another publisher{apos}s key it is exit 60 and `the bundle's signature does not verify with the key of --sigstore-key`; after the served file changed it is exit 60 for the digest.
 

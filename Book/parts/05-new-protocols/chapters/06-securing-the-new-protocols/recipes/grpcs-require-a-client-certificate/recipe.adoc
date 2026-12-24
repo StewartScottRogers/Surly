@@ -19,15 +19,15 @@ Stop `surl` with `kill %1`.
 
 ==== Discussion
 
-This is mutual Transport Layer Security (TLS): the caller checks the server{apos}s certificate, and the server checks the caller{apos}s (<<rfc8446>>). gRPC runs over HTTP/2, version 2 of the Hypertext Transfer Protocol (<<grpc-http2>>), and `grpcs` is that inside TLS, so the check is over before the first call.
+This is mutual Transport Layer Security (TLS): the caller checks the server{apos}s certificate, and the server checks the caller{apos}s (<<rfc8446>>). gRPC runs over HTTP/2, version 2 of the Hypertext Transfer Protocol (<<grpc-http2>>), and `grpcs` is that inside TLS, so the server checks the certificate before it reads a call.
 
 `--cert` and `--key` are the server{apos}s own certificate and key. `--cacert ca.pem` names the authority a caller{apos}s certificate must come from, and giving it is what makes the server ask for one. Without it the server asks for nothing, and a caller with no certificate gets a reply (<<surl-readme>>).
 
 On `curl`{apos}s side `--cacert server.pem` trusts the server. `--cert client.p12:s3cret` presents the caller{apos}s certificate, with the passphrase after the colon, and `--cert-type P12` says that the certificate and its key are in one PKCS #12 (P12) file (<<curl-manual>>). `-d` is the request as JavaScript Object Notation (JSON); `-s` hides the progress meter and `-S` keeps the error line (<<curl-readme>>).
 
-A caller with no certificate and one whose certificate another authority signed are both refused in the handshake. No gRPC status comes back, because there was no call. `curl`{apos}s exit code is its TLS library{apos}s account of a closed connection and differs by platform, so a test should ask only that it failed.
+A caller with no certificate and one whose certificate another authority signed are both refused in the handshake. No gRPC status comes back, because the server read no call. `curl`{apos}s exit code is its TLS library{apos}s account of a closed connection and differs by platform, so a test should ask only that it failed.
 
-The stranger{apos}s certificate has the same name, `billing`, as the right one. Only the signature differs, and that is what the server judges.
+The stranger{apos}s certificate has the same name, `billing`, as the right one. What differs is who signed it, and that is what the server judges.
 
 The server{apos}s log does tell the two apart. `--log-file calls.log` holds `the client sent none` for the first and `the client's certificate is not trusted` for the second. Look there when a service cannot connect.
 
@@ -35,7 +35,7 @@ A certificate gets a caller through the handshake and no further. `surl` does no
 
 The Solution adds `--allow-anonymous`, which lets a call in without a login. It loosens security and `surl` warns at start, but it does not switch off the certificate check: here the certificate is the only thing a caller must have.
 
-To ask for a login as well, use `--user alice:s3cret` in its place. The caller then needs both, the certificate and `-u alice:s3cret`. The right password without a certificate is refused in the handshake, before the password is sent.
+To ask for a login as well, use `--user alice:s3cret` in its place. The caller then needs both, the certificate and `-u alice:s3cret`. The right password without a certificate is refused in the handshake, and the server never reads it.
 
 A P12 file works everywhere. On Linux and macOS `curl` also takes `--cert client.pem` and `--key client.key` in Privacy-Enhanced Mail (PEM) files. On Windows it does not, exit `58`.
 

@@ -19,7 +19,7 @@ include::.generated/solution.adoc[]
 
 `SurlServerOptions.OAuth2Clients` holds each `SurlOAuth2Client`, an identifier (ID) and a secret, as `--oauth2-client` does on the console. One is enough to turn on the token endpoint at `/oauth2/token` (<<surl-adr-0211>>), which takes the client credentials grant (<<rfc6749>>, section 4.4).
 
-The `SurlAccount` is there to close the files. A client is not an account, and a server with no account serves a `GET` to anyone, as <<oauth2-issue-tokens-from-surl>> shows. With the account, a request with no token is `401`.
+The `SurlAccount` is there to close the files. A client is not an account, and a server with no account serves a `GET` that carries no token, as <<oauth2-issue-tokens-from-surl>> shows. With the account, a request with no token is `401`.
 
 The client side is four extension options on the `CurlRequest`, named as `curl` names them. `CurlClient` gets the token, sends it as `Authorization: Bearer` (<<rfc6750>>) and gives you the API's answer as a `CurlResponse`.
 
@@ -31,7 +31,7 @@ The client does not see that clock. Its cache still holds a token it believes in
 
 A token can also stop working before its time. `RunStoreOperationAsync` runs an operation of a store the server holds, here the `oauth2` store: `list_tokens` gives each token's ID, and `revoke_token` ends one. The answer is a `SurlStoreResult`, whose `Json` never holds a token's value.
 
-`SelfSigned` makes the server a certificate, and `CurlTlsOptions` with a `CurlTlsPeerOptions` makes the client trust that one alone. The provider needs `https`: on a plain `http` listen URL the server refuses to start unless `OAuth2AllowPlainHttp` is set.
+`SelfSigned` makes the server a certificate, and `CurlTlsOptions` with a `CurlTlsPeerOptions` makes the client trust that one alone. The provider needs `https`: on a plain `http` listen URL the server refuses to start, as <<oauth2-issue-tokens-from-surl>> shows, unless `OAuth2AllowPlainHttp` is set, which lets secrets and tokens cross the network in clear text.
 
 Use this when the program holds its own credentials. When a person logs in, use <<oauth2-log-a-person-in-with-pkce-in-csharp>>.
 

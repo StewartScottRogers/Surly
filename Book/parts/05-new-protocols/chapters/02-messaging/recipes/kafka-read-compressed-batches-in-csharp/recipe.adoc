@@ -21,7 +21,7 @@ A Kafka broker sends records in batches, and each batch{apos}s header names the 
 
 `SurlServerOptions` has no property for the codec, so the program passes `surl`{apos}s own option, `--kafka-fetch-compression`, in `AdditionalArguments`. The words are `gzip`, `snappy`, `lz4`, `zstd` and `none`, the default (<<surl-readme>>). Any other makes `SurlServer.StartAsync` throw `SurlServerStartException` with `ExitCode` 2, so a typing error cannot turn into a test of nothing.
 
-`broker.Messages.PublishAsync` puts the records in the topic without a client. `CurlClient` stands for the consumer under test: a `CurlRequest` with `GET` reads the topic from its start, and `CurlResponse.Body` holds one record to a line (<<curl-readme>>).
+`broker.Messages.PublishAsync` puts the records in the topic without a client. `CurlClient` stands for the consumer under test: a `CurlRequest` with `GET` reads the topic from its start, and `CurlResponse.Body` holds one record to a line (<<curl-readme>>). `Timeout` in `CurlClientOptions` ends a read that hangs.
 
 Records that arrive intact do not prove compression. `RecordExchanges` makes the server keep the bytes of every connection, and `Exchanges` gives them back as one `SurlExchangeRecord` each, whose `Sent` is what the broker sent.
 

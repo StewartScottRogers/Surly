@@ -15,6 +15,8 @@ Make `surl` the identity provider, run your app against it, and let a second `cu
 
 include::.generated/solution.adoc[]
 
+Stop `surl` with `kill %1`.
+
 ==== Discussion
 
 In this flow the app never sees the password. It sends the person to the provider's authorization endpoint, the provider sends them back to the app with a short-lived code, and the app exchanges the code for a token (<<rfc6749>>, section 4.1).
@@ -33,11 +35,11 @@ Plan for the redirect address that does not match. The provider cannot trust it,
 
 The proof key protects the code on its way back. The app makes up a secret verifier, sends only its hash, the challenge, at the start, and shows the verifier with the code (<<rfc7636>>). `exchange.sh` makes those requests one at a time, with the example key from that document.
 
-A code shown with another verifier is `invalid_grant`, so a stolen code is no use alone. A code works once: the second time is `invalid_grant` too. `surl` wants a proof key of every client, and a request without one goes back with `invalid_request`.
+A code shown with another verifier is `invalid_grant`, so a stolen code is no use alone. A code works once: the second time is `invalid_grant` too. `surl` wants a proof key of every client (<<surl-adr-0211>>), and a request without one goes back with `invalid_request`.
 
 `exchange.sh` also asks for the scope `openid`, which adds an ID token: a JSON Web Token (JWT), claims in signed JavaScript Object Notation (JSON) (<<rfc7519>>), saying who logged in (<<openid-connect-core>>). `sub` is the account, `aud` the client, and `nonce` the value the app sent. The email address comes from `--oauth2-user`, and is there because the request also asked for the scope `email`.
 
-`claims.py` only decodes the token. A real client also checks its signature, which <<oauth2-log-a-person-in-with-pkce-in-csharp>> does. `curl` has no use for an ID token and does not show it.
+`claims.py` needs Python 3 and only decodes the token. A real client also checks its signature, which <<oauth2-log-a-person-in-with-pkce-in-csharp>> does. `curl` has no use for an ID token and does not show it.
 
 `--directory` is the folder the app's server guards, and `--cert`, `--key` and `--cacert` are the certificate `openssl` made, which the provider needs because it takes passwords.
 

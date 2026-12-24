@@ -21,7 +21,7 @@ The program is an MSTest class, so each outcome is a test you can keep. `SurlSer
 
 `ExtensionOptions` on `CurlRequest` holds pairs of a name and a value. The names are `curl`{apos}s option names without the dashes, so `sigstore-key` is `--sigstore-key`: the path of the publisher{apos}s public key, as a Privacy-Enhanced Mail (PEM) file. Ship that file with the installer; do not fetch it from the server that has the download.
 
-`sigstore-bundle` is the file that holds the signature and the transparency log entry for it (<<sigstore-bundle>>), and `sigstore-trusted-root` names the log. This recipe{apos}s keys and log are stand-ins made for it. For a release logged in Sigstore{apos}s public log, leave `sigstore-trusted-root` out.
+`sigstore-bundle` is the file that holds the signature and the transparency log entry for it (<<sigstore-bundle>>), and `sigstore-trusted-root` names the log. This recipe{apos}s keys and log are stand-ins made for it. For a release logged in Sigstore{apos}s public log, leave `sigstore-trusted-root` out; <<sigstore-verify-with-a-public-key>> shows that `curl` then trusts that log and refuses this one.
 
 `CurlClient` reports every failed check as a `CurlException`. Its `Code` is 60 when the key in `other.pub` did not make the signature, and 60 when the served file has changed; `Message` says which. `DownloadAsync` reads `CurlResponse.Body` to its end before it returns, so the installer has the whole verified file or an exception.
 

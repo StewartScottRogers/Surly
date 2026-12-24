@@ -19,7 +19,7 @@ include::.generated/solution.adoc[]
 
 `start_server` takes `surl`{apos}s own options in `arguments`. `--oauth2-client app:s3cret` registers a client by its identifier (ID) and secret and turns on the token endpoint at `/oauth2/token` (<<surl-adr-0211>>), which gives a token by the client credentials grant (<<rfc6749>>, section 4.4).
 
-`--user alice:secret` closes the files, since a client alone does not: <<oauth2-issue-tokens-from-surl>> shows a server with no account serving anyone. With the account, a call with no token is `401`, and `-f` turns that into `exitCode` 22.
+`--user alice:secret` closes the files, since a client alone does not: <<oauth2-issue-tokens-from-surl>> shows a server with no account serving a call that carries no token. With the account, a call with no token is `401`, and `-f` turns that into `exitCode` 22.
 
 The `curl` tool runs `curl` with the arguments given and answers `exitCode`, `standardOutput` and `standardError` (<<curl-readme>>). With `--oauth2-client-credentials`, `--oauth2-client-id` and `--oauth2-client-secret` it gets the token itself, so the agent never sees it. The empty `--oauth2-token-cache` means a new token for every call.
 

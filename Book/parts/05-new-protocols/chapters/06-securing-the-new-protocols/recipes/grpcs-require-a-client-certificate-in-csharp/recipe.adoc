@@ -17,7 +17,7 @@ include::.generated/solution.adoc[]
 
 ==== Discussion
 
-This is mutual Transport Layer Security (TLS): each side checks the other{apos}s certificate (<<rfc8446>>). gRPC runs over HTTP/2, version 2 of the Hypertext Transfer Protocol (<<grpc-http2>>), and `grpcs` is that inside TLS, so the check is over before the first call.
+This is mutual Transport Layer Security (TLS): each side checks the other{apos}s certificate (<<rfc8446>>). gRPC runs over HTTP/2, version 2 of the Hypertext Transfer Protocol (<<grpc-http2>>), and `grpcs` is that inside TLS, so the server checks the certificate before it reads a call.
 
 `SurlServerOptions` holds `CertificateFile` and `KeyFile`, the server{apos}s own, and `CaCertificateFile`, which is `surl --cacert`. The last is what makes the server ask a caller for a certificate; without it a caller with none gets a reply (<<surl-readme>>).
 

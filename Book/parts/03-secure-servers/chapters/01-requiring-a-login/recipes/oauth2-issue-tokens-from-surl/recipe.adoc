@@ -15,13 +15,15 @@ Give `surl` a client with `--oauth2-client` and an account with `--user`, so its
 
 include::.generated/solution.adoc[]
 
+Stop `surl` with `kill %1`.
+
 ==== Discussion
 
 `--oauth2-client app:s3cret` registers one client, its identifier (ID) before the first colon and its secret after, and turns the token endpoint on at `/oauth2/token` (<<surl-adr-0211>>). The endpoint takes the client credentials grant, the one for a program acting for itself (<<rfc6749>>, section 4.4).
 
 `curl` asks for the token there with `--oauth2-client-credentials`, `--oauth2-client-id` and `--oauth2-client-secret`, then sends it to `hello.txt` as `Authorization: Bearer` (<<rfc6750>>). `--oauth2-token-cache ""` keeps no copy, so every run asks for a new token.
 
-`--user alice:secret` is what closes the files. A client is not an account: a `surl` with `--oauth2-client` and no account serves a `GET` to anyone, `200`, token or not. That test passes when your client sends nothing at all, so check the refusal too. Here a request with no token is `401`, and exit `22` with `-f`.
+`--user alice:secret` is what closes the files. A client is not an account: a `surl` with `--oauth2-client` and no account serves a `GET` that carries no token, `200`, and refuses only a wrong one, `401`. A test against it passes when your client sends nothing at all, so check the refusal too. Here a request with no token is `401`, and exit `22` with `-f`.
 
 The token endpoint's answer is JavaScript Object Notation (JSON): a random `access_token`, the type `Bearer` and `expires_in`. `-u` and `-d` make the same request by hand, for a client that has no OAuth 2.0 support of its own.
 
@@ -35,7 +37,7 @@ A token lives 3600 seconds. `--oauth2-token-lifetime` changes that, and the seco
 
 A client that cannot ask for a token can still be tested. `--seed "oauth2:issue_token;client=app;value=known-token"` puts a token of your choosing in at start, as if the endpoint had issued it.
 
-The endpoint takes a secret and hands out a token, so `surl` refuses to start it on a plain `http` listen URL, exit `2`. `--oauth2-allow-http` accepts that for a test on your own machine. The `openssl` line makes the certificate that `--cert` and `--key` serve and `--cacert` trusts.
+The endpoint takes a secret and hands out a token, so `surl` refuses to start it on a plain `http` listen URL, exit `2`. `--oauth2-allow-http` turns that check off: secrets and tokens then cross the network in clear text, so keep it to a test on your own machine. The `openssl` line makes the certificate that `--cert` and `--key` serve and `--cacert` trusts.
 
 `--directory` names the folder of files to guard. `-s` hides `curl`{apos}s progress meter and `-S` puts error messages back. `-w` prints the status where that is all a case looks at, and `-o` puts the body elsewhere.
 

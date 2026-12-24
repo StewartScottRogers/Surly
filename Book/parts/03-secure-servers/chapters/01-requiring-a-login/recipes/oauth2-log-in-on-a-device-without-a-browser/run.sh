@@ -54,6 +54,17 @@ form="client_id=tv&device_code=$device_code&grant_type=urn:ietf:params:oauth:gra
 curl -sS --cacert server.pem -d "$form" "$1oauth2/token" \
   --next -sS --cacert server.pem -d "$form" "$1oauth2/token" | grep -o '"error":"[^"]*"'
 EOF
+cat > approve-as.sh <<'EOF'
+#!/bin/sh
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Asks for a device code, approves it for the account given, and lists the device codes.
+# Usage: sh approve-as.sh <base URL> <control URL> <account>
+user_code=$(curl -sS --cacert server.pem -d client_id=tv "$1oauth2/device" | sed 's/.*"user_code":"\([^"]*\)".*/\1/')
+authorization="Authorization: Bearer $(head -n 1 control-token.txt)"
+curl -sS -H "$authorization" --json "{\"arguments\":{\"user_code\":\"$user_code\",\"account\":\"$3\"}}" \
+  "$2v1/stores/oauth2/operations/approve_device"
+curl -sS -H "$authorization" -X POST "$2v1/stores/oauth2/operations/list_device_codes"
+EOF
 openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
 surl --directory site --cert server.pem --key server.key --user alice:secret --oauth2-public-client tv --control http://127.0.0.1:8081 --control-token-file control-token.txt https://127.0.0.1:8080/ &
 sleep 1

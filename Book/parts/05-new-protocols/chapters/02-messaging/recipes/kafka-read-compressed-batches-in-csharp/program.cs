@@ -66,7 +66,7 @@ static SurlServerOptions BrokerOptions(string codec)
 // The consumer under test: put your own here. Curl.Api answers each record's value and a newline.
 static async Task<string[]> ConsumeAsync(string topicUrl)
 {
-    await using CurlClient client = CurlClient.Create();
+    await using CurlClient client = CurlClient.Create(new CurlClientOptions { Timeout = TimeSpan.FromSeconds(20) });
     var request = new CurlRequest(HttpMethod.Get, topicUrl);
     CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await using Stream body = response.Body;
