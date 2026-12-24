@@ -27,7 +27,7 @@ A Sigstore bundle travels beside a release: the SHA-256 (Secure Hash Algorithm, 
 
 The recipe{apos}s `trusted-root.json` and `tool-2.4.1.bin.sigstore.json` are the console twin's. A test root standing in for Fulcio, Sigstore's certificate authority, issued the certificate to `release@example.org` for the OpenID Connect issuer `https://issuer.example.org`, and a test transparency log signed the time.
 
-`curl` holds the body back, then checks the digest, the log{apos}s signature over the time, the chain to a root in `--sigstore-trusted-root` at that time, the signature, the identity the certificate names against `--sigstore-identity`, and its OpenID Connect issuer against `--sigstore-issuer` (<<curl-adr-1101>>, <<curl-adr-1696>>). The console twin has a case for each check; this recipe shows what an agent reads when one fails.
+`curl` holds the body back, then checks the digest, the log{apos}s signature over the time, the chain to a root in `--sigstore-trusted-root` at that time, the proof that the log holds the entry, the signature, the identity the certificate names against `--sigstore-identity`, and its OpenID Connect issuer against `--sigstore-issuer` (<<curl-adr-1101>>, <<curl-adr-1696>>, <<curl-adr-1758>>). The console twin has a case for each check; this recipe shows what an agent reads when one fails.
 
 A failed check is `exitCode` 60, flagged as a tool error with a `failure` of kind `CurlExit`, and the first line of `standardError` says which check failed: the identity it looked for, or that the download{apos}s SHA-256 is not the bundle{apos}s. The console twin shows the other checks exit 60 as well.
 
@@ -41,7 +41,7 @@ Without `-o` the answer{apos}s `standardOutput` is empty. That is unlike `--chec
 
 `-f` makes an error page fail before the bundle is consulted (the console twin{apos}s case `missing-file`), `-s` hides the progress meter and `-S` keeps the error line (<<curl-manual>>). The program returns the exit code the tool reported, so a caller sees 0, 2 or 60 as it would from the console.
 
-`curl` trusts the authority and the log the trusted root file names, and does not check the entry{apos}s inclusion proof (<<curl-adr-1696>>). Keep `trusted-root.json` where the mirror cannot change it, and give the agent the identity and issuer from the publisher, not from the download page.
+`curl` trusts the authority and the log the trusted root file names, and no other. Keep `trusted-root.json` where the mirror cannot change it, and give the agent the identity and issuer from the publisher, not from the download page.
 
 When the publisher prints a digest and does not sign, <<checksum-verify-a-download-against-its-digest-from-an-agent>> checks that instead.
 
@@ -52,4 +52,4 @@ include::.generated/claims.adoc[]
 * <<sigstore-verify-a-signed-download>> for the same check on the console, with a case for each way a bundle fails.
 * <<sigstore-verify-a-signed-download-in-csharp>> for the same check from a C# installer through `Curl.Api`.
 * <<checksum-verify-a-download-against-its-digest-from-an-agent>> for a download checked against a published digest.
-* <<sigstore-bundle>>, <<curl-adr-1101>>, <<curl-adr-1696>>, <<surl-readme>>, <<curl-manual>>.
+* <<sigstore-bundle>>, <<curl-adr-1101>>, <<curl-adr-1696>>, <<curl-adr-1758>>, <<surl-readme>>, <<curl-manual>>.

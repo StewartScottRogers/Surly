@@ -33,7 +33,7 @@ The certificate was issued to `release@example.org` for the issuer `https://issu
 
 The identity and the issuer are compared exactly, with no pattern; the console recipe tests a wildcard (<<sigstore-verify-a-signed-download>>). A request that expects `someone@example.org` fails with code 60, the code `curl` uses for a peer it could not verify, and the message names the identity it looked for. The same holds for another issuer. Code 60 is also what a changed file gets: its SHA-256 is not the bundle's message digest.
 
-`curl` believes the logged time only when a trusted log signed it for this signature; it does not check the entry's inclusion proof (<<curl-adr-1696>>). Keep the trusted root file somewhere a mirror cannot change.
+`curl` believes the logged time only when a trusted log signed it for this signature (<<curl-adr-1696>>), and the entry must carry an inclusion proof that the log holds it (<<curl-adr-1758>>). Keep the trusted root file somewhere a mirror cannot change.
 
 A bundle without `sigstore-identity` and `sigstore-trusted-root` is a usage error, code 2, which `CurlClient.SendAsync` throws before it returns a response. A bundle file that is not a Sigstore bundle is code 26.
 
@@ -48,4 +48,4 @@ include::.generated/claims.adoc[]
 * <<sigstore-verify-a-signed-download>> for the same check on the console with `curl --sigstore-bundle`.
 * <<sigstore-verify-a-signed-download-from-an-agent>> for the same check driven by an agent.
 * <<checksum-verify-a-download-against-its-digest-in-csharp>> for a download checked against a published digest.
-* <<sigstore-bundle>>, <<curl-adr-1101>>, <<curl-adr-1696>>, <<surl-readme>>, <<curl-readme>>.
+* <<sigstore-bundle>>, <<curl-adr-1101>>, <<curl-adr-1696>>, <<curl-adr-1758>>, <<surl-readme>>, <<curl-readme>>.
