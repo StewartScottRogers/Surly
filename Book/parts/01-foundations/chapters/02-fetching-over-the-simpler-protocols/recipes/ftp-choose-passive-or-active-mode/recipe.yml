@@ -8,8 +8,8 @@ title: Choosing Passive or Active FTP
 protocols: [ftp]
 tier: foundations
 surl-options: [--directory, --allow-anonymous, -v, --log-file]
-curl-options: [-v, -s, -o, -P, --disable-epsv, --disable-eprt]
-exit-codes: [0, 30, 67]
+curl-options: [-v, -s, -S, -o, -P, --disable-epsv, --disable-eprt]
+exit-codes: [0, 18, 30, 67]
 references: [surl-readme, curl-readme, rfc959]
 
 fixtures:
@@ -87,11 +87,18 @@ cases:
       stdout: "fetched active\n"
 
   - id: read-the-log
-    claim: surl's log, which this recipe writes into the served directory and so reads back over FTP, records the second file's data connection as passive and the third's as active, after an EPRT.
-    run: curl -s ftp://127.0.0.1:{{port}}/surl.log
+    claim: surl's log file records the second file's data connection as passive and the third's as active, after an EPRT.
+    run: cat site/surl.log
     expect:
       exit: 0
       stdout-matches: 'RETR passive\.txt\S*\s#\d+ \* Data connection opened: passive.*EPRT \|1\|127\.0\.0\.1\|\d+\|.*RETR active\.txt\S*\s#\d+ \* Data connection opened: active'
+
+  - id: log-grows-while-fetched
+    claim: Fetched over the same FTP server the log grows by the line about its own fetch, so more arrives than the size surl announced and curl exits 18.
+    run: curl -sS -o fetched.log ftp://127.0.0.1:{{port}}/surl.log
+    expect:
+      exit: 18
+      stderr-contains: "curl: (18) transfer closed with -"
 
   - id: address-pinned
     claim: With -P and an address instead of -, curl names that address in EPRT; the address of the client itself is accepted.

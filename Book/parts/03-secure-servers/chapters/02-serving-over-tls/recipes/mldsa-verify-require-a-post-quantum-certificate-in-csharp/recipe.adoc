@@ -41,7 +41,7 @@ Against `classic`, which sends the same leaf signed by an RSA intermediate, the 
 
 `forged` sends a leaf whose issuer field names the ML-DSA intermediate, but a different ML-DSA key signed it, and the server sends the real intermediate after it. On Windows the signature does not verify against the intermediate{apos}s key, so the request is refused, naming certificate `0`, even with `VerifyPeer` off.
 
-On Linux and macOS the request is refused too, even with `VerifyPeer` off, but earlier: `Curl` does not take the intermediate the server sent for the forged leaf{apos}s issuer, and says that the issuer of certificate `0` is not in the server{apos}s chain. Either way the forgery fetches nothing.
+On Linux and macOS the request is refused too, even with `VerifyPeer` off, but earlier: `Curl` does not take the intermediate the server sent for the forged leaf{apos}s issuer, and says that the issuer of certificate `0` is neither in the server{apos}s chain nor a root the transfer trusts. Either way the forgery fetches nothing.
 
 With `VerifyPeer` off and no `mldsa-verify`, the forged leaf is fetched from: turning the check off alone checks no signature at all.
 

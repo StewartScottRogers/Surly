@@ -129,7 +129,7 @@ cases:
     run: curl -sS -k --no-sessionid --mldsa-verify https://127.0.0.1:{{port3}}/hello.txt 2>&1
     expect:
       exit: 60
-      stdout-matches: "\\Acurl: \\(60\\) --mldsa-verify: the issuer of certificate 0 is not in the server's chain, so its ML-DSA signature cannot be verified\n"
+      stdout-matches: "\\Acurl: \\(60\\) --mldsa-verify: the issuer of certificate 0 is neither in the server's chain nor a root the transfer trusts, so its ML-DSA signature cannot be verified\n"
 
   - id: forged-without-option
     claim: With -k and without --mldsa-verify the forged leaf is fetched from, exit 0, so -k alone checks no signature at all.

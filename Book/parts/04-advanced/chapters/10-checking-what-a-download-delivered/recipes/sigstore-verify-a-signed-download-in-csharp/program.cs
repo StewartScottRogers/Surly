@@ -6,7 +6,7 @@
 // Run: dotnet run program.cs [-- --filter Name=<test method>]
 #:sdk MSTest.Sdk@4.5.3
 #:package Surly.Surl.Api@0.4.0-preview.32
-#:package Surly.Curl.Api@0.4.0-preview.30
+#:package Surly.Curl.Api@0.4.0-preview.31
 
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -98,7 +98,7 @@ public sealed class SignedDownloadTests
             () => DownloadAsync(ReleaseSigner, ReleaseIssuer));
 
         Assert.AreEqual(60, (int)refusal.Code);
-        StringAssert.Contains(refusal.Message, "SHA-256 is not the bundle's message digest");
+        StringAssert.Contains(refusal.Message, "SHA-2 digest is not the bundle's message digest");
     }
 
     [TestMethod]

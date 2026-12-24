@@ -8,7 +8,7 @@
 //   no-retry     the sender without a retry
 //   cut-before   the cut one byte sooner, at the end of the 354
 #:package Surly.Surl.Api@0.4.0-preview.32
-#:package Surly.Curl.Api@0.4.0-preview.30
+#:package Surly.Curl.Api@0.4.0-preview.31
 
 using System.Text;
 using Curl.Api;

@@ -8,7 +8,7 @@
 //   404       the same override answering 404 for a file that is there
 //   unread    an answer surl cannot read: the request is served, and the server says why
 #:package Surly.Surl.Api@0.4.0-preview.32
-#:package Surly.Curl.Api@0.4.0-preview.30
+#:package Surly.Curl.Api@0.4.0-preview.31
 
 using System.Collections.Concurrent;
 using Curl.Api;

@@ -19,5 +19,5 @@ Please pay invoice 42.
 EOF
 surl --allow-anonymous smtp://127.0.0.1:8080/ pop3://127.0.0.1:8081/ imap://127.0.0.1:8082/ &
 sleep 1
-curl --crlf --mail-from ann@example.com --mail-rcpt bob@example.com -T lunch.txt smtp://127.0.0.1:8080/example.com --next -o lunch.eml pop3://127.0.0.1:8081/1 --next -X "DELE 1" pop3://127.0.0.1:8081/
+curl --fail-early --crlf --mail-from ann@example.com --mail-rcpt bob@example.com -T lunch.txt smtp://127.0.0.1:8080/example.com --next -o lunch.eml pop3://127.0.0.1:8081/1 --next -X "DELE 1" pop3://127.0.0.1:8081/
 kill $(jobs -p)

@@ -29,7 +29,7 @@ A real release is checked the same way, with Sigstore's own `trusted_root.json` 
 
 `--directory site` makes `surl` serve the folder from disk, so changing `site/tool-2.4.1.bin` changes what the next request gets. That is how the later cases stand in for a mirror serving something other than the release (<<surl-readme>>).
 
-`curl` holds the body back while the transfer runs and checks, in this order, the digest of what arrived against the bundle's digest, the proof of when it was signed, the certificate's chain to a trusted root at that time, the signature with the certificate's key, then the identity and the issuer (<<curl-adr-1101>>, <<curl-adr-1696>>). Only when every check passes does it write the file.
+`curl` holds the body back while the transfer runs and checks, in this order, the digest of what arrived against the bundle's digest, the proof of when it was signed, the certificate's chain to a trusted root at that time, the proof that the log holds the entry, the signature with the certificate's key, then the identity and the issuer (<<curl-adr-1101>>, <<curl-adr-1696>>, <<curl-adr-1758>>). Only when every check passes does it write the file.
 
 `--sigstore-identity` is compared exactly with the names in the certificate; there is no pattern. `--sigstore-issuer` is optional, and without it any issuer passes. Give it anyway: an identity is only as good as the issuer that vouched for it.
 
@@ -39,7 +39,9 @@ The recipe's certificate was valid for ten minutes on 2 November 2026 and still 
 
 `curl` believes that time only when a log it trusts signed it for this very signature and certificate. A bundle whose time was changed, or whose log is not in the trusted root, does not prove when it was signed, and is refused.
 
-Without that check, whoever held an old leaked key could write any time into a bundle. `curl` does not check the entry's inclusion proof (<<curl-adr-1696>>).
+Without that check, whoever held an old leaked key could write any time into a bundle.
+
+The entry must also carry an inclusion proof: hashes that lead from the entry to the log's root hash, and a checkpoint in which the log signed that root. It shows that the log holds the signature, where the signer can find one they never made. A bundle without it, or with one that does not add up, is refused (<<curl-adr-1758>>).
 
 `--sigstore-root` is the other way to name the authority, as a Privacy-Enhanced Mail (PEM) file. Given alone, it leaves Sigstore's public log as the only one trusted, whose key `curl` has built in. Given with `--sigstore-trusted-root`, it replaces the authorities in that file. Keep either file somewhere a mirror cannot change.
 
@@ -60,4 +62,4 @@ include::.generated/claims.adoc[]
 * <<sigstore-verify-a-signed-download-in-csharp>> for the same check from a C# installer through `Curl.Api`.
 * <<sigstore-verify-a-signed-download-from-an-agent>> for the same check driven by an agent.
 * <<checksum-verify-a-download-against-its-digest>> for a download checked against a published digest.
-* <<sigstore-bundle>>, <<curl-adr-1101>>, <<curl-adr-1696>>, <<rfc5280>>, <<surl-readme>>, <<curl-manual>>.
+* <<sigstore-bundle>>, <<curl-adr-1101>>, <<curl-adr-1696>>, <<curl-adr-1758>>, <<rfc5280>>, <<surl-readme>>, <<curl-manual>>.

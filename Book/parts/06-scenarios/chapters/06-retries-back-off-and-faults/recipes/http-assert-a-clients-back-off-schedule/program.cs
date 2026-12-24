@@ -9,7 +9,7 @@
 //   summary   the retry count and the final status
 //   faults    what the server recorded about the failures
 #:package Surly.Surl.Api@0.4.0-preview.32
-#:package Surly.Curl.Api@0.4.0-preview.30
+#:package Surly.Curl.Api@0.4.0-preview.31
 
 using Curl.Api;
 using Surl.Api;

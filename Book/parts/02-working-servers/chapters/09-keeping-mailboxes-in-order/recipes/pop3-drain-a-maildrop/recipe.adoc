@@ -29,7 +29,7 @@ The rest of the command line is the setup. `--mail-domain example.com` makes `su
 
 A drain has to know how many messages there are. A POP3 URL with no message number lists the maildrop, one line a message with its number and its size in octets, which is how a poller counts before it picks the range. Run again on the now empty maildrop, the retrieval fails at the first number, which is not there, `-ERR`, and `curl` exits `8`, so a drain that finds nothing does not look like one that worked.
 
-The failure to plan for is a delete that runs after a retrieval that did not save the mail. If `curl` cannot write a file, here because the folder `nosuch` does not exist, it stops with exit `2` and the message `Could not create the output file`, before any `DELE` is sent, and Bob{apos}s maildrop still holds all three messages.
+The failure to plan for is a delete that runs after a retrieval that did not save the mail. By itself `curl` goes on to the next transfer when one fails, and its exit code is the last one{apos}s, so it would delete the mail it could not save and exit `0`. `--fail-early` makes the first failure end the whole command, `--next` included. Here the folder `nosuch` does not exist: `curl` cannot write the first message, stops with exit `23` before any `DELE` is sent, and Bob{apos}s maildrop still holds all three messages. Never leave it out of a command that deletes what it has fetched.
 
 include::.generated/claims.adoc[]
 

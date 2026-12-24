@@ -370,12 +370,12 @@ cases:
       exit: 6
       stderr-contains: "curl: (6) Could not resolve host: surl.test"
 
-  - id: keys-from-the-target
-    claim: Without --ohttp-keys curl fetches the keys from the target's own /.well-known/ohttp-gateway, which here means looking up surl.test, so it fails with exit 6 before the relay is asked.
+  - id: relay-needs-keys
+    claim: --ohttp-relay without --ohttp-keys is a usage error, exit 2, so curl never asks the target for the keys behind the relay's back.
     run: curl -sS --ohttp-relay http://127.0.0.1:{{port2}}/relay http://surl.test/hello.txt
     expect:
-      exit: 6
-      stderr-contains: "curl: (6) Could not resolve host: surl.test"
+      exit: 2
+      stderr-contains: "curl: --ohttp-relay needs --ohttp-keys"
 
   - id: the-inner-status
     claim: The status and headers -w reports are the sealed response's, not the relay's; a missing file is 404 and exit 0.
