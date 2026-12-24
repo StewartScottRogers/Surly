@@ -57,7 +57,7 @@ servers:
     command: surl --allow-uploads --resumable-uploads --user alice:s3cret http://127.0.0.1:{{port4}}/
     ready: port
   expiry:
-    command: surl --allow-uploads --allow-anonymous --resumable-uploads --resumable-upload-lifetime 3 --fault "drop;after-received-bytes=40;command=PATCH;times=1" --fault "delay;stage=command;command=HEAD;ms=6000;times=1" http://127.0.0.1:{{port5}}/
+    command: surl --allow-uploads --allow-anonymous --resumable-uploads --resumable-upload-lifetime 12 --fault "drop;after-received-bytes=40;command=PATCH;times=1" --fault "delay;stage=command;command=HEAD;ms=20000;times=1" http://127.0.0.1:{{port5}}/
     ready: port
   steady:
     command: surl --allow-uploads --allow-anonymous --resumable-uploads http://127.0.0.1:{{port6}}/
@@ -103,6 +103,7 @@ cases:
   - id: upload-expired
     claim: An upload left untouched for longer than --resumable-upload-lifetime is gone; curl's HEAD is answered 404 and curl exits 22, saying the upload is incomplete.
     run: curl -sS --resumable-upload -T report.txt http://127.0.0.1:{{port5}}/report.txt
+    timeout: 90
     expect:
       exit: 22
       stderr-contains: "curl: (22) The upload is incomplete: the server answered HEAD with 404"
@@ -127,6 +128,13 @@ cases:
     expect:
       exit: 22
       stderr-contains: "curl: (22) The requested URL returned error: 401"
+
+  - id: login-refused-without-f
+    claim: Without -f curl prints the refusal and exits 0.
+    run: curl -sS --resumable-upload -T report.txt http://127.0.0.1:{{port4}}/report.txt
+    expect:
+      exit: 0
+      stdout: "401 Unauthorized\n"
 
   - id: login-accepted
     claim: With the account's name and password the same upload is taken, 204.

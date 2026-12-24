@@ -29,7 +29,7 @@ An upload that is not finished is not a file. The server that cuts every append 
 
 Without `--resumable-uploads`, `surl` offers neither protocol and `curl` falls back to one plain `PUT`. The same cut then ends the upload with exit `56`.
 
-`--resumable-upload-lifetime` sets how many seconds an upload may lie untouched; the default is 3600 (<<surl-readme>>). Then `surl` forgets it. Here it is 3 seconds, and a second fault rule, `delay`, holds the client{apos}s `HEAD` for 6, as if the client had come back too late.
+`--resumable-upload-lifetime` sets how many seconds an upload may lie untouched; the default is 3600, as `surl --aihelp http` prints. Then `surl` forgets it. Here it is 12 seconds, and a second fault rule, `delay`, holds the client{apos}s `HEAD` for 20, as if the client had come back too late.
 
 `surl` answers that `HEAD` 404. `curl` exits `22` and says the upload is incomplete; it does not start again by itself. A second run of the same command does, and goes through. Test that your client does one or the other, and does not report success.
 

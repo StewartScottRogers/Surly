@@ -25,7 +25,7 @@ The client in these tests is `CurlClient`. The extension option `otel-endpoint` 
 
 `RunStoreOperationAsync` runs an operation of a store by name: `StoreName` is the store, `read_spans` the operation, and each argument is a `StoreArgumentValue`. `SurlStoreResult.Json` holds the answer. A span{apos}s attributes are a string that itself holds JavaScript Object Notation (JSON).
 
-Give the client a `traceparent` header of your own (<<w3c-trace-context>>) and ask for that `trace_id`. The span the test gets is then the one its own request made.
+`CurlClient` puts its span in the trace a `traceparent` header names (<<w3c-trace-context>>), so the test sends one and asks for that `trace_id`. If your client starts traces of its own, ask by `service_name` or `status` instead, as two of the tests do.
 
 To find what failed, ask for `status` `error`. After one good request and one answered 404, only the second is there.
 

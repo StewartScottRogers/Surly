@@ -19,7 +19,7 @@ include::.generated/solution.adoc[]
 
 OpenTelemetry records one piece of work as a trace, made of spans. A client sends its spans to a collector in the OpenTelemetry Protocol (OTLP), here over the Hypertext Transfer Protocol (HTTP): a `POST` to `/v1/traces` (<<otlp-spec>>).
 
-`--otlp-receiver` makes `surl` answer that `POST` as a collector does. It reads the export, keeps each span in a store named `otlp`, and answers 200. The store is in memory and nothing is sent on, so this is a receiver for tests, not a tracing back end (<<surl-readme>>).
+`--otlp-receiver` makes `surl` answer that `POST` as a collector does. It reads the export, keeps each span in a store named `otlp`, and answers 200. The store is in memory only and keeps at most 10,000 spans, as `surl --aihelp http` prints, so this is a receiver for tests, not a tracing back end.
 
 The client here is `curl`. `--otel-endpoint` gives it the receiver{apos}s traces Uniform Resource Locator (URL); it fetches the file and then posts one span. An export that is accepted leaves nothing on standard error. `--no-progress-meter` keeps the meter out of the way and lets a warning through.
 
@@ -31,7 +31,9 @@ A `POST`, which `-X POST` makes with no body, to `/v1/stores/otlp/operations/rea
 
 Do not search that answer when `surl` can. `read_spans` takes `arguments`, such as `trace_id` or `status`, and answers only the spans that fit; `--json @one-trace.json` sends them from a file.
 
-The surest way to find your own span is to choose its trace. The case `one-trace` gives the client a `traceparent` header (<<w3c-trace-context>>) and then asks for that trace-id, so spans from other requests do not matter.
+One read answers at most 100 spans unless `limit` says otherwise, as the same help prints. `has_more` is `true` when there are others: ask again with `after` set to the last `sequence` you got.
+
+The surest way to find your own span is to choose its trace. `curl` puts its span in the trace a `traceparent` header names (<<w3c-trace-context>>), so the case `one-trace` sends one and then asks for that trace-id. If your client starts traces of its own, clear the store first, or ask by `service_name`, `name` or `status`.
 
 `{"status":"error"}` finds what failed: after a 404, the one span for `/missing.txt`. A test that expects no failures checks that this list is empty.
 

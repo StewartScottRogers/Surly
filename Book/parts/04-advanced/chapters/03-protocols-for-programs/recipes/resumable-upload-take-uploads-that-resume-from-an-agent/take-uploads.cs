@@ -21,7 +21,7 @@ string[] takingUploads = ["--allow-uploads", "--allow-anonymous"];
 string[] serverArguments = scenario switch
 {
     "off" => takingUploads,
-    "expired" => [.. takingUploads, "--resumable-uploads", "--resumable-upload-lifetime", "3"],
+    "expired" => [.. takingUploads, "--resumable-uploads", "--resumable-upload-lifetime", "12"],
     _ => [.. takingUploads, "--resumable-uploads"],
 };
 (string serverId, string serverUrl) = await StartServerAsync(serverArguments);
@@ -30,7 +30,7 @@ string uploadMethod = scenario == "off" ? "PUT" : "PATCH";
 await AddFaultAsync($"drop;after-received-bytes=40;command={uploadMethod};times=1");
 if (scenario == "expired")
 {
-    await AddFaultAsync("delay;stage=command;command=HEAD;ms=6000;times=1");
+    await AddFaultAsync("delay;stage=command;command=HEAD;ms=20000;times=1");
 }
 
 await UploadAsync("report.txt");

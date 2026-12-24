@@ -29,9 +29,9 @@ A resumable upload is created first and then appended to. After a break the clie
 
 `get_exchanges` does show it. It returns what each client sent, and the program takes the `Upload-Offset` of every append: 0, then 40.
 
-An upload lies untouched only so long. `--resumable-upload-lifetime 3` is 3 seconds, and a second fault holds the client{apos}s next question for 6. The upload is then gone, `curl` exits `22` saying it is incomplete, and `read_file` finds nothing. The agent should send the file again from the start.
+An upload lies untouched only so long. `--resumable-upload-lifetime 12` is 12 seconds, and a second fault holds the client{apos}s next question for 20. The upload is then gone, `curl` exits `22` saying it is incomplete, and `read_file` finds nothing. The agent should send the file again from the start.
 
-Without `--resumable-uploads`, `curl` falls back to one plain `PUT`. The same cut ends it with exit `56`, and nothing is stored. An agent that sees `appended from: nothing` knows the server never offered to resume.
+Without `--resumable-uploads`, `curl` falls back to one plain `PUT`. The same cut ends it with exit `56`, and nothing is stored. When an agent sees `appended from: nothing`, the client sent no append; check first that the server was started with the option.
 
 `-s` keeps the progress meter out of the answer and `-S` lets an error message through (<<curl-manual>>).
 

@@ -38,7 +38,7 @@ cases:
     timeout: 120
     expect:
       exit: 0
-      stdout: "add_fault drop;after-received-bytes=40;command=PATCH;times=1: tool error: no\nadd_fault delay;stage=command;command=HEAD;ms=6000;times=1: tool error: no\ncurl: exitCode 22\ncurl: (22) The upload is incomplete: the server answered HEAD with 404.\nread_file: tool error: No file at /report.txt.\nappended from: 0\n"
+      stdout: "add_fault drop;after-received-bytes=40;command=PATCH;times=1: tool error: no\nadd_fault delay;stage=command;command=HEAD;ms=20000;times=1: tool error: no\ncurl: exitCode 22\ncurl: (22) The upload is incomplete: the server answered HEAD with 404.\nread_file: tool error: No file at /report.txt.\nappended from: 0\n"
 
   - id: off-by-default
     claim: Without --resumable-uploads curl sends one plain PUT, the same cut ends it with exit 56, and nothing is stored.

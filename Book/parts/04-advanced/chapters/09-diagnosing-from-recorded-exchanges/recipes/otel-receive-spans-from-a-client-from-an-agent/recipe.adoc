@@ -27,7 +27,7 @@ The client is `curl`, run by `curl-mcp`{apos}s `curl` tool (<<curl-readme>>). `-
 
 `run_store_operation` takes the server, the store, the operation and its `arguments`. `read_spans` answers a list of spans under `result`. Its filters save the agent from reading them all: `trace_id` for one trace, `status` for what failed.
 
-An agent should choose the trace itself. The program gives the client a `traceparent` header with `-H` (<<w3c-trace-context>>), then asks for that trace-id, so what it finds is its own request and no other.
+An agent should choose the trace itself when the client lets it. `curl` puts its span in the trace a `traceparent` header names (<<w3c-trace-context>>). The program sends one with `-H`, then asks for that trace-id, so what it finds is its own request.
 
 After one good request and one answered 404, `curl` exits 0 both times. `read_spans` with `status` `error` finds the failed one. The spans say what the exit code does not.
 

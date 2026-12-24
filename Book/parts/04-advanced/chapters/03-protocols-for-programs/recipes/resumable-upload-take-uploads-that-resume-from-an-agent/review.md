@@ -1,9 +1,9 @@
 <!-- Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0. -->
 # Review: resumable-upload-take-uploads-that-resume-from-an-agent
 
-Verdict: the writer's own check; the independent review is still to come.
+Verdict: accept. This is an independent review, by a reviewer who did not write the recipe.
 
-Checked against Surl v0.4.0-preview.32 (0e5e7df753) and Curl v0.4.0-preview.31 (1aacee858f) on Windows only: all 3 cases pass, twice in a row; `lint.py` is clean. Linux and macOS have not run.
+Checked against Surl v0.4.0-preview.32 and Curl v0.4.0-preview.31 on Windows only: all 3 cases pass; `lint.py` is clean. Linux and macOS have not run.
 
-1. `expired` has the same 3 s and 6 s as the console twin, with the same limit on a very slow machine.
-2. The words after `Recv failure` are the operating system's and are not matched.
+1. Fixed: `appended from: nothing` was said to prove that the server never offered to resume. It shows only that no append was sent; reworded.
+2. Not reviewed: the timing of `expired`, which the writer was changing (now 12 s against 20 s). It passed here.

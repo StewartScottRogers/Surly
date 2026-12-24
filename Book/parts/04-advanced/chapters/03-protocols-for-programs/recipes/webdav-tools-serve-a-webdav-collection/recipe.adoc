@@ -35,9 +35,9 @@ Reading needs no login until you add an account. With `--user alice:s3cret` a li
 
 Writing needs `--allow-uploads` as well as `--webdav`. Without it `MKCOL`, which makes a folder, is answered 405.
 
-With it and a login, `-X MKCOL` makes `drafts/`, `-T` puts a file in it, and both answer 201. This server has no `--directory`, so it keeps its files in memory and starts empty each time. `COPY`, `MOVE`, `DELETE` and locks are there too (<<surl-readme>>).
+With it and a login, `-X MKCOL` makes `drafts/`, `-T` puts a file in it, and both answer 201. This server has no `--directory`, so it keeps its files in memory and starts empty each time. `COPY`, `MOVE`, `DELETE` and locks are there too, as `surl --aihelp http` prints.
 
-Plan for a sync that stops part way. The server `flaky` uses `--fault` to answer the first `GET` of `b.txt` 503. `curl` stops there with exit `22` and keeps `a.txt`. The same command again fetches only `b.txt`, so a script can repeat the sync until it exits 0.
+Plan for a sync that stops part way. The server `flaky` serves the folder `share2` and uses `--fault` to answer the first `GET` of `b.txt` 503. `curl` stops there with exit `22` and keeps `a.txt`. The same command again fetches only `b.txt`, so a script can repeat the sync until it exits 0.
 
 To see what `curl` does with a server{apos}s answers, such as a body that is not a listing or a path that climbs out of the folder, use <<webdav-tools-list-and-sync-a-collection>>. For a folder page in a browser, `--list-directories` is enough: <<http-list-a-directory>>.
 

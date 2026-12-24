@@ -71,6 +71,13 @@ cases:
       exit: 0
       stdout-matches: '\A404 Not Found\n(?!.*"trace_id".*"trace_id").*/missing\.txt.*"status_code":"error"'
 
+  - id: one-page-at-a-time
+    claim: A read with a limit of 1 answers one span and has_more true, and a read after its sequence, 1, answers the next.
+    run: curl -s -H @control.hdr --json "{\"arguments\":{\"limit\":1}}" http://127.0.0.1:{{port2}}/v1/stores/otlp/operations/read_spans && curl -s -H @control.hdr --json "{\"arguments\":{\"after\":1,\"limit\":1}}" http://127.0.0.1:{{port2}}/v1/stores/otlp/operations/read_spans
+    expect:
+      exit: 0
+      stdout-matches: '\A\{[^\[]*"has_more":true,"spans":\[\{"sequence":1,(?!.*"sequence".*"sequence").*"has_more":true,"spans":\[\{"sequence":2,'
+
   - id: logs-too
     claim: The receiver takes logs at /v1/logs as well, answers an export it can read with an empty JSON object, and read_logs gives the record back.
     run: curl -s --json @log-record.json http://127.0.0.1:{{port}}/v1/logs && curl -s -H @control.hdr -X POST http://127.0.0.1:{{port2}}/v1/stores/otlp/operations/read_logs
