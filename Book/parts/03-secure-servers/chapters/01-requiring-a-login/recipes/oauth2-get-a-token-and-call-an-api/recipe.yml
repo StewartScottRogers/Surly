@@ -1,8 +1,8 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # Executable specification. key MUST equal the folder name and never changes once published.
-# surl 0.1.18 has no OAuth 2.0 authorization server (no oauth2 subject in surl --help, and no
-# option to answer a POST with a body of its own). So the token endpoint is token-server.py, a
-# stand-in written with Python's standard library alone that knows one client and one grant; the
+# surl issues tokens itself (oauth2-issue-tokens-from-surl). The token endpoint here is
+# token-server.py, a stand-in written with Python's standard library alone that knows one client
+# and one grant, and reports the requests it got and the tokens it gave, which the cases check; the
 # recipe claims nothing about OAuth 2.0 servers, only what curl sends, caches and refuses. surl is
 # the API: it holds one Bearer token, the one the stand-in hands out. Only the case outputs on
 # Windows have been run.

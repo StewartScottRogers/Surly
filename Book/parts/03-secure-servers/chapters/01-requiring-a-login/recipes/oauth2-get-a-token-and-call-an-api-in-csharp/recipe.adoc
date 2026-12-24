@@ -47,11 +47,11 @@ The API is served over Hypertext Transfer Protocol Secure (HTTPS), so the Bearer
 
 `CurlTlsOptions` with a `CurlTlsPeerOptions` for the origin makes the client trust exactly that certificate, so verification stays on.
 
-`Surl.Api` has no OAuth 2.0 authorization server. So the token endpoint is `StandInTokenServer`, an `HttpListener` in the same program.
+`Surl.Api` can issue tokens itself, as <<oauth2-issue-tokens-from-surl-in-csharp>> shows. The token endpoint here is `StandInTokenServer`, an `HttpListener` in the same program, because this recipe looks at the token requests.
 
 It knows one client, `app` with the secret `s3cret`, and one grant, and hands out the token the API holds. It counts the tokens it gives and keeps the last request, which is how the cases see what `Curl.Api` sent. Nothing here claims how a real authorization server behaves.
 
-Use this recipe when your service holds its own credentials. When a person must sign in, this grant does not fit; the console recipe <<oauth2-get-a-token-and-call-an-api>> names the `curl` flows for that, which this recipe has not tried through `Curl.Api`.
+Use this recipe when your service holds its own credentials. When a person must sign in, this grant does not fit; the console recipe <<oauth2-get-a-token-and-call-an-api>> names the `curl` flows for that, and <<oauth2-log-a-person-in-with-pkce-in-csharp>> and <<oauth2-log-in-on-a-device-without-a-browser-in-csharp>> run them through `Curl.Api`.
 
 include::.generated/claims.adoc[]
 
@@ -59,4 +59,5 @@ include::.generated/claims.adoc[]
 
 * <<oauth2-get-a-token-and-call-an-api>> for the same token got on the console.
 * <<oauth2-get-a-token-and-call-an-api-from-an-agent>> for the same call made from an agent.
+* <<oauth2-issue-tokens-from-surl-in-csharp>> for `Surl.Api` as the token endpoint, with no stand-in.
 * <<rfc6749>>, <<rfc6750>>, <<rfc8446>>, <<curl-adr-1075>>, <<curl-adr-1034>>, <<surl-readme>>, <<curl-readme>>.

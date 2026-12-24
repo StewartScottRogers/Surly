@@ -1,0 +1,47 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[oauth2-log-in-on-a-device-without-a-browser-in-csharp]]
+=== Logging In on a Device Without a Browser from C#
+
+==== Problem
+
+Your .NET program runs where there is no browser: it shows a code and waits while a person approves it elsewhere. You want one test for the approval, one for the refusal, and one for a code that runs out, without waiting ten minutes.
+
+==== Solution
+
+Host the identity provider with `SurlServer`, start the device's request, read the code it shows, and decide for the person through the server's `oauth2` store:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+The device authorization grant gives the device two codes. It shows the user code, and polls the token endpoint with the other until someone has decided (<<rfc8628>>).
+
+`SurlServerOptions.OAuth2PublicClients` names the device, which holds no secret, and turns the grant on (<<surl-adr-0211>>). The `SurlAccount` is the person, and closes the files.
+
+The device is one `CurlRequest` with the extension options `oauth2-device`, the token endpoint, and `oauth2-device-url`, the endpoint that gives the codes. `CurlClient` writes the address and the user code to `CurlRequest.StandardError` (<<curl-adr-1045>>). `DeviceScreen` is a `TextWriter` that completes a task when the code is there.
+
+`SendAsync` does not return until the login is over, so the test keeps its task and awaits it after deciding. To test your own program, start it in place of that request and read the code from its screen.
+
+`RunStoreOperationAsync` with `approve_device` is the person's yes. Give it the `account` the token is to stand for: `list_tokens`, in a `SurlStoreResult`, shows it as the token's `subject`. The device gets its `CurlResponse` at its next poll, up to five seconds later.
+
+`deny_device` is the person's no. `SendAsync` throws `CurlException` with `Code` `LoginDenied`.
+
+A code lives 600 seconds, counted on `SurlServerOptions.TimeProvider`. `MovableClock` passes them at once. The device still counts in real time, so it is the server that tells it, with `expired_token`, and `Code` is `OperationTimedOut`. Your program should then ask for a new code, not poll the old one again.
+
+A person can also be too late. `approve_device` on an expired code throws `SurlStoreOperationRefusedException`, and the device ends as if nobody had answered.
+
+`SelfSigned` makes a certificate, and `CurlTlsOptions` with `CurlTlsPeerOptions` trusts that one alone.
+
+When the program can open a browser, <<oauth2-log-a-person-in-with-pkce-in-csharp>> is the safer login: a user code can be approved by someone who was tricked into it (<<rfc8628>>, section 5.4).
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<oauth2-log-in-on-a-device-without-a-browser>> for the same login on the console, and the answers a device gets while it waits.
+* <<oauth2-log-in-on-a-device-without-a-browser-from-an-agent>> for an agent that approves the code.
+* <<oauth2-refresh-an-expired-token-in-csharp>> for the refresh token this login also gives.
+* <<rfc8628>>, <<surl-adr-0211>>, <<curl-adr-1045>>.

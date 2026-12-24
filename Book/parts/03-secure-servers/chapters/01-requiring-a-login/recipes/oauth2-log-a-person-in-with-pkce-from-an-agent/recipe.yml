@@ -1,0 +1,79 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp or curl-mcp, the two programs as an
+# AI agent drives them (ADR-0008). Each case runs a C# program on the official MCP SDK that starts
+# both hosts from PATH and calls their tools. key MUST equal the folder name and never changes.
+# curl's own --oauth2-pkce cannot do it through curl-mcp: the tool shows the address only when curl has
+# ended (the one-call case), so the agent makes the flow's requests itself.
+schema: 2
+key: oauth2-log-a-person-in-with-pkce-from-an-agent
+title: Logging a Person In with PKCE from an Agent
+protocols: [oauth2]
+tier: secure-servers
+surface: mcp
+mcp-tools: [start_server, run_store_operation, curl]
+surl-options: [--cert, --key, --user, --oauth2-public-client, --oauth2-redirect-uri, --oauth2-user]
+curl-options: [--oauth2-pkce, --oauth2-authorize-url, --oauth2-client-id, --oauth2-token-cache, --oauth2-bearer, --max-time, --cacert, -u, -d, -s, -S, -w]
+exit-codes: [0]
+references: [rfc6749, rfc7636, surl-adr-0211, curl-adr-1045, surl-readme, curl-readme]
+
+fixtures: {}
+
+# A certificate for 127.0.0.1, good for 30 days, signed by its own key; never committed.
+setup:
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
+
+cases:
+  - id: solution
+    role: solution
+    claim: The agent logs alice in at surl's authorization address, takes the code from the redirect, exchanges it with the verifier, and the token fetches the file, exitCode 0.
+    program: program.cs
+    args: [sign-in]
+    timeout: 180
+    expect:
+      exit: 0
+      stdout: "exitCode 0: hello from the notes server\n"
+
+  - id: wrong-password
+    claim: A wrong password is answered 302 like a good one, with error=access_denied in the redirect and no code.
+    program: program.cs
+    args: [wrong-password]
+    timeout: 180
+    expect:
+      exit: 0
+      stdout: "302, error access_denied\n"
+
+  - id: wrong-redirect
+    claim: A redirect address that was not registered is answered 400, with no redirect.
+    program: program.cs
+    args: [wrong-redirect]
+    timeout: 180
+    expect:
+      exit: 0
+      stdout: "400, redirected: no\n"
+
+  - id: stolen-code
+    claim: A code presented with a verifier that does not match its challenge is refused with invalid_grant.
+    program: program.cs
+    args: [stolen-code]
+    timeout: 180
+    expect:
+      exit: 0
+      stdout: "error invalid_grant\n"
+
+  - id: who-logged-in
+    claim: After the login, the oauth2 store's list_codes shows one code for alice, used, and list_tokens one token for alice held by the client notes.
+    program: program.cs
+    args: [who-logged-in]
+    timeout: 180
+    expect:
+      exit: 0
+      stdout: "exitCode 0: hello from the notes server\ncode: alice, used\ntoken: alice, for notes\n"
+
+  - id: one-call
+    claim: With --oauth2-pkce in one curl tool call, the address to log in at comes back in standardError only when curl has given up waiting, exitCode 28.
+    program: program.cs
+    args: [one-call]
+    timeout: 180
+    expect:
+      exit: 0
+      stdout: "exitCode 28, address in standardError: yes\n"
