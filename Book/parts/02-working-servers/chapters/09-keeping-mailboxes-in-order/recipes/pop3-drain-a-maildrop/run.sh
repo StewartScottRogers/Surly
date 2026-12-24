@@ -29,5 +29,5 @@ sleep 1
 curl -sS --crlf -u shop@example.com:shoppass --mail-from shop@example.com --mail-rcpt ann@example.com -T "order[1-3].eml" smtp://127.0.0.1:8080/example.com --next -sS --crlf -u shop@example.com:shoppass --mail-from shop@example.com --mail-rcpt bob@example.com -T "order[1-3].eml" smtp://127.0.0.1:8080/example.com
 curl -sS --retry 10 --retry-all-errors --retry-delay 1 -u ann@example.com:annpass -X "LIST 3" pop3://127.0.0.1:8081/
 curl -sS --retry 10 --retry-all-errors --retry-delay 1 -u bob@example.com:bobpass -X "LIST 3" pop3://127.0.0.1:8081/
-curl -sS -u ann@example.com:annpass -o "msg#1.eml" "pop3://127.0.0.1:8081/[1-3]" --next -sS -u ann@example.com:annpass -X DELE "pop3://127.0.0.1:8081/[1-3]"
+curl -sS --fail-early -u ann@example.com:annpass -o "msg#1.eml" "pop3://127.0.0.1:8081/[1-3]" --next -sS -u ann@example.com:annpass -X DELE "pop3://127.0.0.1:8081/[1-3]"
 kill $(jobs -p)

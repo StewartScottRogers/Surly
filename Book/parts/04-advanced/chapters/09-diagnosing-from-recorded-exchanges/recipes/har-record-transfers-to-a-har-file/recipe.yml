@@ -157,8 +157,8 @@ cases:
       stdout-matches: '"response": \{\s*"status": 0,\s*"statusText": "",\s*"httpVersion": "",\s*"cookies": \[\],\s*"headers": \[\],.*?"connect": -1,'
 
   - id: curl-describes-har
-    claim: curl --extended-help lists har as a feature with no URL scheme and one option, --har.
+    claim: curl --extended-help lists har as a feature with no URL scheme and one option, --har, and says that credential headers are written as REDACTED.
     run: curl --extended-help
     expect:
       exit: 0
-      stdout-matches: '(?m)^har: Records each HTTP request and response, with headers, bodies and timings, to a HAR 1\.2 HTTP Archive file\. Schemes: none\. Options: --har <value>\.$'
+      stdout-matches: '(?m)^har: Records each HTTP request and response, with headers, bodies and timings, to a HAR 1\.2 HTTP Archive file\. Credential headers .* are written as REDACTED; .*Schemes: none\. Options: --har <value>\.$'

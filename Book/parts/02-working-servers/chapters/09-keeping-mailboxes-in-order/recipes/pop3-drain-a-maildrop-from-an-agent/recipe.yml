@@ -8,8 +8,8 @@ protocols: [pop3]
 tier: working-servers
 surface: mcp
 mcp-tools: [start_server, stop_server, seed_mail, list_messages, wait_for_event, curl]
-curl-options: [-s, -S, -v, -u, -o, -X, --next]
-exit-codes: [0, 8]
+curl-options: [-s, -S, -v, -u, -o, -X, --next, --fail-early]
+exit-codes: [0, 8, 23]
 references: [surl-readme, curl-manual, rfc1939, mcp-spec]
 
 fixtures: {}
@@ -71,13 +71,13 @@ cases:
       stdout: "listing: 3 messages, octets match list_messages: True\n"
 
   - id: unsaved-mail-is-not-deleted
-    claim: "When the folder for the files does not exist, the curl tool cannot run the drain: the call is a tool error, An error occurred invoking curl, and no DELE is sent."
+    claim: "When the folder for the files does not exist, curl cannot write the first message: --fail-early ends the run there with exit 23, and no DELE is sent."
     program: program.cs
     args: [unwritable]
     timeout: 90
     expect:
       exit: 0
-      stdout: "drain: tool error, no DELE sent: An error occurred invoking 'curl'.\n"
+      stdout-matches: '\Adrain: curl exit 23, no DELE sent: curl: \(23\) client returned ERROR on write of \d+ bytes\r?\n\Z'
 
   - id: failed-save-kept-everything
     claim: "After that failure the store still holds all three messages."

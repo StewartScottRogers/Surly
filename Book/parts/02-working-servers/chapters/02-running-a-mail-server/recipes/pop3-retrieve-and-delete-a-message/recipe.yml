@@ -8,7 +8,7 @@ title: Downloading Mail and Deleting It
 protocols: [pop3, smtp, imap]
 tier: working-servers
 surl-options: [--allow-anonymous]
-curl-options: [-o, -X, --next, --crlf, --mail-from, --mail-rcpt, -T, -v]
+curl-options: [-o, -X, --fail-early, --next, --crlf, --mail-from, --mail-rcpt, -T, -v]
 exit-codes: [0, 8]
 references: [surl-readme, curl-readme, rfc1939, rfc5321, rfc9051]
 
@@ -28,7 +28,7 @@ cases:
   - id: solution
     role: solution
     claim: One curl sends lunch.txt over SMTP, saves message 1 from the POP3 maildrop to lunch.eml, then deletes it with -X "DELE 1", exit 0.
-    run: curl --crlf --mail-from ann@example.com --mail-rcpt bob@example.com -T lunch.txt smtp://127.0.0.1:{{port}}/example.com --next -o lunch.eml pop3://127.0.0.1:{{port2}}/1 --next -X "DELE 1" pop3://127.0.0.1:{{port2}}/
+    run: curl --fail-early --crlf --mail-from ann@example.com --mail-rcpt bob@example.com -T lunch.txt smtp://127.0.0.1:{{port}}/example.com --next -o lunch.eml pop3://127.0.0.1:{{port2}}/1 --next -X "DELE 1" pop3://127.0.0.1:{{port2}}/
     expect:
       exit: 0
       stdout: ""

@@ -164,4 +164,4 @@ cases:
     run: curl --extended-help
     expect:
       exit: 0
-      stdout-matches: '(?m)^record-replay: Records HTTP exchanges to a directory and replays them later without the network \(Curl exchange record format 1, ADR-1135\)\. Schemes: none\. Options: --record <value>, --replay <value>\.\r?$'
+      stdout-matches: '(?m)^record-replay: Records HTTP exchanges to a directory and replays them later without the network \(Curl exchange record format 1, ADR-1135\)\. A request is matched by its method, URL, -d body and -r or -C range, not its headers\. Schemes: none\. Options: --record <value>, --replay <value>\.\r?$'

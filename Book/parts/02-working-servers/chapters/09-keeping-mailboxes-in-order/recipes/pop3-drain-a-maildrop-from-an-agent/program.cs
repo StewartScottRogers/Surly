@@ -142,7 +142,7 @@ async Task CompareListingWithStoreAsync()
 async Task DrainIntoMissingFolderAsync(bool shouldReportStore)
 {
     CurlRun failed = await DrainAsync("nosuch");
-    Console.WriteLine($"drain: tool error, no DELE sent: {failed.StandardError}");
+    Console.WriteLine($"drain: curl exit {failed.ExitCode}, no DELE sent: {failed.StandardError.Trim()}");
     if (shouldReportStore)
     {
         Console.WriteLine($"in the store: {await CountStoredMessagesAsync()}");
@@ -189,9 +189,10 @@ async Task RetrieveFromDrainedMaildropAsync()
 }
 
 // One curl run is the whole drain: retrieve [1-3] into files, and after --next delete [1-3], over one POP3 session.
+// --fail-early ends the run at the first failure, so a message that could not be saved is never deleted.
 // The URL's range is curl's, so the tool is given one URL for three message numbers, and -o names a file for each.
 async Task<CurlRun> DrainAsync(string intoFolder) =>
-    await RunCurlAsync("-u", OwnerCredentials, "-o", $"{intoFolder}/msg#1.eml", pop3Url + "[1-3]", "--next", "-u", OwnerCredentials, "-X", "DELE", pop3Url + "[1-3]");
+    await RunCurlAsync("--fail-early", "-u", OwnerCredentials, "-o", $"{intoFolder}/msg#1.eml", pop3Url + "[1-3]", "--next", "-u", OwnerCredentials, "-X", "DELE", pop3Url + "[1-3]");
 
 async Task<int> CountStoredMessagesAsync()
 {

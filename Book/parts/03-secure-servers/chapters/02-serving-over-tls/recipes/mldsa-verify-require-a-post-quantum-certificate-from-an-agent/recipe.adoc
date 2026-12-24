@@ -41,7 +41,7 @@ Without the option the same call fetches the file, so the refusal is the ML-DSA 
 
 A third chain, `forged.pem`, holds a leaf whose issuer field names the ML-DSA intermediate but which a forger's ML-DSA key signed, and the real intermediate after it. The signature does not verify against the intermediate's key, so on Windows `curl` refuses it with `60` and names certificate `0`, even with `-k`.
 
-On Linux and macOS it refuses it with `60` too, even with `-k`, but earlier: it does not take the intermediate the server sent for the forged leaf{apos}s issuer, and says the issuer of certificate `0` is not in the server{apos}s chain, so the signature cannot be verified.
+On Linux and macOS it refuses it with `60` too, even with `-k`, but earlier: it does not take the intermediate the server sent for the forged leaf{apos}s issuer, and says the issuer of certificate `0` is neither in the server{apos}s chain nor a root the transfer trusts, so the signature cannot be verified.
 
 With `-k` and no `--mldsa-verify`, the forged leaf is fetched from: `-k` alone checks no signature.
 

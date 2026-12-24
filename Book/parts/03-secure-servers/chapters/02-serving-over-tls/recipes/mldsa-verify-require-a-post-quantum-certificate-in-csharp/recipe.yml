@@ -118,7 +118,7 @@ cases:
     args: ["forged", "verify", "insecure"]
     expect:
       exit: 1
-      stdout-matches: "the issuer of certificate 0 is not in the server's chain, so its ML-DSA signature cannot be verified"
+      stdout-matches: "the issuer of certificate 0 is neither in the server's chain nor a root the transfer trusts, so its ML-DSA signature cannot be verified"
 
   - id: forged-without-option
     claim: With VerifyPeer off and no mldsa-verify the forged leaf is fetched from, 200, so turning the certificate check off alone checks no signature at all.

@@ -6,8 +6,8 @@ title: Draining a POP3 Maildrop
 protocols: [pop3, smtp, imap]
 tier: working-servers
 surl-options: [--mail-domain, --mailbox]
-curl-options: [-u, -X, -o, -s, -S, --next, --crlf, --mail-from, --mail-rcpt, -T, --retry, --retry-all-errors, --retry-delay]
-exit-codes: [0, 2, 8]
+curl-options: [-u, -X, -o, -s, -S, --fail-early, --next, --crlf, --mail-from, --mail-rcpt, -T, --retry, --retry-all-errors, --retry-delay]
+exit-codes: [0, 8, 23]
 references: [surl-readme, curl-manual, rfc1939, rfc5321, rfc9051]
 
 fixtures:
@@ -33,7 +33,7 @@ cases:
   - id: solution
     role: solution
     claim: "One curl retrieves messages 1 to 3 of Ann's maildrop into msg1.eml, msg2.eml and msg3.eml, and the transfers after --next delete each with DELE, exit 0."
-    run: curl -sS -u ann@example.com:annpass -o "msg#1.eml" "pop3://127.0.0.1:{{port2}}/[1-3]" --next -sS -u ann@example.com:annpass -X DELE "pop3://127.0.0.1:{{port2}}/[1-3]"
+    run: curl -sS --fail-early -u ann@example.com:annpass -o "msg#1.eml" "pop3://127.0.0.1:{{port2}}/[1-3]" --next -sS -u ann@example.com:annpass -X DELE "pop3://127.0.0.1:{{port2}}/[1-3]"
     expect:
       exit: 0
       stdout: ""
@@ -78,12 +78,12 @@ cases:
       stdout-matches: '\A1 \d+\r?\n2 \d+\r?\n3 \d+\r?\n\Z'
 
   - id: unsaved-mail-is-not-deleted
-    claim: "When curl cannot write a file, here because the folder nosuch does not exist, it stops with exit 2 before any DELE is sent."
-    run: curl -sS -u bob@example.com:bobpass -o "nosuch/msg#1.eml" "pop3://127.0.0.1:{{port2}}/[1-3]" --next -sS -u bob@example.com:bobpass -X DELE "pop3://127.0.0.1:{{port2}}/[1-3]"
+    claim: "When curl cannot write a file, here because the folder nosuch does not exist, --fail-early stops it with exit 23 before any DELE is sent."
+    run: curl -sS --fail-early -u bob@example.com:bobpass -o "nosuch/msg#1.eml" "pop3://127.0.0.1:{{port2}}/[1-3]" --next -sS -u bob@example.com:bobpass -X DELE "pop3://127.0.0.1:{{port2}}/[1-3]"
     expect:
-      exit: 2
+      exit: 23
       stdout: ""
-      stderr-contains: "Could not create the output file"
+      stderr-contains: "curl: (23) client returned ERROR on write"
 
   - id: failed-save-kept-everything
     claim: "After that failure Bob's maildrop still holds all three messages."

@@ -43,6 +43,8 @@ The 401 is recorded like any other answer, and `curl` exits 0, as it does for a 
 
 The file is replaced on each run, not added to: the run that fetches `missing.txt` leaves one entry, the 404. Give each run its own file name to keep them all.
 
+Logins do not end up in the file: credential headers such as `Authorization` and `Cookie`, and form fields such as `password`, are written as `REDACTED`. Any other body is written as it is, so a JSON request or a response can still hold a secret; look before you share the file.
+
 When nothing listens on the port, `curl` exits 7, could not connect, and still writes the file. The entry has response status 0, no response headers and `connect` `-1`, so a run that failed is recorded with what it tried.
 
 `surl` serves the files under `site` with `--directory site`. In the cases after the Solution, `-s` keeps `curl` quiet, and `-o` with the null device, once for each URL, throws the bodies away, since the file holds them.

@@ -42,7 +42,7 @@ On one machine both addresses are `127.0.0.1`, so the log shows the split in the
 
 `--ohttp-keys` can be a file. Fetch the configuration once and keep it, and the transfer reads the keys from that file.
 
-Without `--ohttp-keys`, `curl` fetches the keys from the target's own `/.well-known/ohttp-gateway`, where <<rfc9540>> puts a target that is its own gateway. That fetch goes straight to the target, outside the relay. Here it means looking up `surl.test`, so it fails with exit `6` before the relay is asked.
+`--ohttp-relay` without `--ohttp-keys` is a usage error, exit `2`. A target that is its own gateway publishes its keys at `/.well-known/ohttp-gateway` (<<rfc9540>>), but fetching them from there would go straight to the target, outside the relay, so `curl` does not do it unasked.
 
 What `curl` reports is the sealed response, not the relay's answer. `-w` prints its status and type: a missing file is `404` and exit `0`, as it would be without a relay. `-f` turns that `404` into exit `22`.
 
