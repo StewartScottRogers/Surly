@@ -44,4 +44,5 @@ include::.generated/claims.adoc[]
 * <<oauth2-refresh-an-expired-token>> for the refresh request itself, and the answer to a used token.
 * <<oauth2-refresh-an-expired-token-in-csharp>> for the same expiry on a clock the test moves.
 * <<oauth2-log-in-on-a-device-without-a-browser-from-an-agent>> for the device flow alone.
+* <<oauth2-log-a-person-in-with-pkce-from-an-agent>> for the other sign-in that gives a refresh token.
 * <<rfc6749>>, <<rfc8628>>, <<curl-adr-1034>>, <<curl-adr-1045>>, <<surl-adr-0211>>.

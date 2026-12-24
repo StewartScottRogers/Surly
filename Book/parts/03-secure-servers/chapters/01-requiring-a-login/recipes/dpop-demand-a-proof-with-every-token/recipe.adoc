@@ -19,9 +19,9 @@ include::.generated/solution.adoc[]
 
 Demonstrating Proof of Possession (DPoP) ties an access token to a key pair. With each request the client sends a proof, a short signed statement naming the request and the token. Whoever copies the token without the private key cannot make one (<<rfc9449>>).
 
-`--dpop-required` is the whole of it on the server's side. From then on `surl` takes a token only as `Authorization: DPoP` with one good proof beside it. It is stricter than the default, so `surl` prints no warning.
+`--dpop-required` turns the demand on. From then on `surl` takes a token only as `Authorization: DPoP` with one good proof beside it. It is stricter than the default, so `surl` prints no warning.
 
-It says nothing about a request with no token at all. `surl` asks for a login once it has an account, so `--user admin:s3cret` is there to turn that on, and `--auth bearer` leaves a token as the only way to log in. Without an account the file goes to anyone, `--dpop-required` or not.
+`--dpop-required` alone does not close the server: a request with no token at all is still served. `surl` asks for a login only once it has an account, so `--user admin:s3cret` is there to turn that on, and `--auth bearer` leaves a token as the only way to log in.
 
 `--oauth2-client app:s3cret` makes `surl` issue tokens as an OAuth 2.0 server does. `curl` asks for one with `--oauth2-client-credentials`, which names the token endpoint, and with the client's name and secret, `--oauth2-client-id` and `--oauth2-client-secret`.
 

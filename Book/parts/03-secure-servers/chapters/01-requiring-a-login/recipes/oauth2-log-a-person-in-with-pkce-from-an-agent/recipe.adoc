@@ -43,4 +43,5 @@ include::.generated/claims.adoc[]
 
 * <<oauth2-log-a-person-in-with-pkce>> for the login on the console, with `curl` as the app and the ID token it can ask for.
 * <<oauth2-log-a-person-in-with-pkce-in-csharp>> for the login in a C# test, with the ID token's signature checked.
+* <<oauth2-refresh-an-expired-token-from-an-agent>> for the refresh token a login also gives.
 * <<rfc6749>>, <<rfc7636>>, <<surl-adr-0211>>, <<curl-adr-1045>>, <<surl-readme>>, <<curl-readme>>.

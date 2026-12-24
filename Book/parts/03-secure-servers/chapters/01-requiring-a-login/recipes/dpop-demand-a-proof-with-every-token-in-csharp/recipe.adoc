@@ -23,7 +23,7 @@ A `SurlOAuth2Client` turns the server's token issuer on. The client asks for a t
 
 In `Curl.Api` the proof is an entry in `CurlRequest.ExtensionOptions`: `dpop`, and the file with the private key. `CurlAuthenticationOptions.XOAuth2Bearer` is the token. Your own client goes in the place of `CallTheApiAsync`; the server side stays as it is.
 
-The account and `AuthenticationMethods` are there for a request with no token. `SurlServer` asks for a login only once it has a `SurlAccount`; `bearer` as the one method leaves a token as the only way in.
+`DpopRequired` alone does not close the server: a request with no token at all is still served, as <<dpop-demand-a-proof-with-every-token>> shows. `SurlServer` asks for a login only once it has a `SurlAccount`, so the program adds one; `bearer` as the one entry in `AuthenticationMethods` leaves a token as the only way in.
 
 A client sees no more than `401 Unauthorized` and a challenge, and an ordinary one stops there. The server knows more. With `RecordExchanges` on, `FindEvents`, given a `SurlEventQuery` for the kind `SurlEventKind.Dpop`, gives each `DpopEvent`: `bearer-not-allowed` is a client that sends no proof (<<rfc6750>>), `token-key-mismatch` a proof by a key that is not the token's.
 

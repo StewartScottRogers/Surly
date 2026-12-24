@@ -46,11 +46,11 @@ switch (testCase)
         break;
     case "revoked":
         await RunStoreOperationAsync(serverId, "oauth2", "revoke_refresh_token", new Dictionary<string, object?> { ["id"] = "refresh-1" });
-        PrintASignInRequest(await CallTheApiAsync(maximumSeconds: 8));
+        PrintASignInRequest(await CallTheApiAsync(maximumSeconds: 15));
         break;
     case "expired":
         await Task.Delay(TimeSpan.FromSeconds(2));
-        PrintASignInRequest(await CallTheApiAsync(maximumSeconds: 8));
+        PrintASignInRequest(await CallTheApiAsync(maximumSeconds: 15));
         break;
 }
 

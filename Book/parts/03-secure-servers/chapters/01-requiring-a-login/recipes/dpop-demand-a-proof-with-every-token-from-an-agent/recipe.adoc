@@ -21,7 +21,9 @@ Demonstrating Proof of Possession (DPoP) ties an access token to a key pair. Eac
 
 The program plays the agent. It speaks the Model Context Protocol (MCP) to two hosts, both confined to the folder that holds the certificate and the keys, so `--dpop client.pem` is a file `curl-mcp` may read.
 
-`start_server` takes the options of `surl` in `arguments`. `--dpop-required` turns the demand on, and `--oauth2-client app:s3cret` makes the server issue tokens. `--user` makes it ask for a login at all, and `--auth bearer` leaves a token as the only one.
+`start_server` takes the options of `surl` in `arguments`. `--dpop-required` turns the demand on, and `--oauth2-client app:s3cret` makes the server issue tokens.
+
+`--dpop-required` alone does not close the server: a request with no token at all is still served, as <<dpop-demand-a-proof-with-every-token>> shows. `--user` makes `surl` ask for a login, and `--auth bearer` leaves a token as the only one.
 
 The `curl` tool does the client's part in one call: `--oauth2-client-credentials`, with `--oauth2-client-id` and `--oauth2-client-secret`, asks for a token, and `--dpop` proves the key both then and when the token is used (<<curl-adr-1145>>). The server binds the token to that key (<<surl-adr-0223>>).
 

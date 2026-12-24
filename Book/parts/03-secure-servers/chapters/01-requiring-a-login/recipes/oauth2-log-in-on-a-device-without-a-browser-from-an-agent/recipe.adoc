@@ -43,5 +43,6 @@ include::.generated/claims.adoc[]
 
 * <<oauth2-log-in-on-a-device-without-a-browser>> for the same login on the console, and the answers a device gets while it waits.
 * <<oauth2-log-in-on-a-device-without-a-browser-in-csharp>> for the same login in a C# test, with the code's expiry.
+* <<oauth2-refresh-an-expired-token-from-an-agent>> for the refresh token this login also gives.
 * <<oauth2-get-a-token-and-call-an-api-from-an-agent>> for the device grant against a script that approves by itself.
 * <<rfc8628>>, <<surl-adr-0211>>, <<curl-adr-1045>>, <<surl-readme>>, <<curl-readme>>.

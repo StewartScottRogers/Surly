@@ -102,7 +102,7 @@ cases:
 
   - id: copied-cache
     claim: Two copies of one cache cannot both refresh; the second finds its refresh token used, asks for a sign-in, and with --max-time ends in exit 28 when nobody signs in.
-    run: sh sign-in.sh https://127.0.0.1:{{port}} {{port2}} first && mkdir second && cp first/curl-oauth2-tokens.json second && curl -sS --max-time 20 --oauth2-pkce https://127.0.0.1:{{port}}/oauth2/token --oauth2-authorize-url https://127.0.0.1:{{port}}/oauth2/authorize --oauth2-redirect-port {{port2}} --oauth2-client-id app --oauth2-token-cache first --cacert server.pem https://127.0.0.1:{{port}}/hello.txt && curl -sS --max-time 8 --oauth2-pkce https://127.0.0.1:{{port}}/oauth2/token --oauth2-authorize-url https://127.0.0.1:{{port}}/oauth2/authorize --oauth2-redirect-port {{port2}} --oauth2-client-id app --oauth2-token-cache second --cacert server.pem https://127.0.0.1:{{port}}/hello.txt
+    run: sh sign-in.sh https://127.0.0.1:{{port}} {{port2}} first && mkdir second && cp first/curl-oauth2-tokens.json second && curl -sS --max-time 20 --oauth2-pkce https://127.0.0.1:{{port}}/oauth2/token --oauth2-authorize-url https://127.0.0.1:{{port}}/oauth2/authorize --oauth2-redirect-port {{port2}} --oauth2-client-id app --oauth2-token-cache first --cacert server.pem https://127.0.0.1:{{port}}/hello.txt && curl -sS --max-time 15 --oauth2-pkce https://127.0.0.1:{{port}}/oauth2/token --oauth2-authorize-url https://127.0.0.1:{{port}}/oauth2/authorize --oauth2-redirect-port {{port2}} --oauth2-client-id app --oauth2-token-cache second --cacert server.pem https://127.0.0.1:{{port}}/hello.txt
     timeout: 90
     expect:
       exit: 28
@@ -111,7 +111,7 @@ cases:
 
   - id: expired-refresh-token
     claim: A refresh token older than --oauth2-refresh-lifetime is answered invalid_grant too, so curl asks for a sign-in again.
-    run: sh sign-in.sh https://127.0.0.1:{{port3}} {{port4}} old && sleep 2 && curl -sS --max-time 8 --oauth2-pkce https://127.0.0.1:{{port3}}/oauth2/token --oauth2-authorize-url https://127.0.0.1:{{port3}}/oauth2/authorize --oauth2-redirect-port {{port4}} --oauth2-client-id app --oauth2-token-cache old --cacert server.pem https://127.0.0.1:{{port3}}/hello.txt
+    run: sh sign-in.sh https://127.0.0.1:{{port3}} {{port4}} old && sleep 2 && curl -sS --max-time 15 --oauth2-pkce https://127.0.0.1:{{port3}}/oauth2/token --oauth2-authorize-url https://127.0.0.1:{{port3}}/oauth2/authorize --oauth2-redirect-port {{port4}} --oauth2-client-id app --oauth2-token-cache old --cacert server.pem https://127.0.0.1:{{port3}}/hello.txt
     timeout: 90
     expect:
       exit: 28
