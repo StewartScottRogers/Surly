@@ -3,7 +3,8 @@
 # AI agent drives them (ADR-0008). Each case runs through-the-proxy.cs, a C# program on the official
 # MCP SDK that starts both hosts from PATH; its first argument picks the scenario, the second is a free
 # port for the proxy.
-# surl-mcp 0.1.18 starts surl, which has no MASQUE proxy, so the proxy is masque-proxy.py, the same
+# surl can be the proxy (recipe masque-serve-a-masque-proxy). A stand-in is used here because it knows
+# surl.test, a name this machine does not, so the proxy is masque-proxy.py, the same
 # fixture as the console twin's, with Python's standard library alone. The surl-mcp server is the
 # HTTP/3 server behind it. surl.test is a name only the proxy knows (--host), so a transfer to it
 # that works went through the proxy.

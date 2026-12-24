@@ -21,7 +21,7 @@ include::.generated/solution.adoc[]
 
 `+http://10.77.0.1/+` is a Hypertext Transfer Protocol (HTTP) server inside the tunnel, because `10.77.0.1` is the tunnel address `surl` uses unless told otherwise (<<surl-adr-0219>>).
 
-A WireGuard peer is known by its public key (<<wireguard-paper>>), so each side needs the other{apos}s. The program does not give the server one: `SurlServer` makes a key at each start, and its `WireGuardPublicKey` property is what the client{apos}s file needs. A test that wants the same key each time sets `WireGuardPrivateKey`.
+A WireGuard peer is known by its public key (<<wireguard-paper>>), so each side needs the other{apos}s. The program does not give the server one: `SurlServer` makes a key at each start, and its `WireGuardPublicKey` property is what the client{apos}s file needs. A test that wants the same key each time sets `WireGuardPrivateKey` to the key itself in base64, not to a file name.
 
 The client{apos}s key goes the other way. `SurlWireGuardPeer` names one client by its public key, and `ClientAddress` is the one tunnel address that client may use. The program carries test keys; decode a private one and it says `never for real`.
 

@@ -1,6 +1,7 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # Executable specification. key MUST equal the folder name and never changes once published.
-# surl 0.1.18 has no Oblivious DoH proxy or target, so both are odoh.py, a fixture written with
+# surl can be the proxy and the target (recipe oblivious-doh-run-a-proxy-and-target). The stand-ins
+# are used here because each logs what it saw, and they also run over plain HTTP, so both are odoh.py, a fixture written with
 # Python's standard library alone, started as a proxy and twice as a target (once over HTTP,
 # once over HTTPS). It speaks what curl --odoh-proxy and --odoh-target speak (Curl ADR-1127):
 # RFC 9230 messages sealed with HPKE DHKEM(X25519, HKDF-SHA256), HKDF-SHA256 and

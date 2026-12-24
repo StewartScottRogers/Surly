@@ -22,7 +22,7 @@ include::.generated/solution.adoc[]
 
 ==== Discussion
 
-Two of the script{apos}s lines are the recipe: the one that starts `surl --named-pipe`, and the `curl --npipe` it is given to run. The rest waits for `surl` to be ready and stops it afterwards. In a PowerShell or Command Prompt window you can type the two commands as they are, one in each of two windows.
+Two of the script{apos}s lines are the recipe: the one that starts `surl --named-pipe`, and the `curl --npipe` it is given to run. The rest waits for `surl` to be ready and stops it afterwards. In a PowerShell or Command Prompt window you can type the two commands yourself, one in each of two windows, with the pipe{apos}s full name in place of `PIPE`.
 
 The script writes the `\\.\pipe\` part, in place of the word `PIPE`, because no one way of quoting those backslashes suits Git Bash, Command Prompt and PowerShell alike.
 

@@ -3,7 +3,8 @@
 # AI agent drives them (ADR-0008). Each case runs look-up-over-oblivious-doh.cs, a C# program on the
 # official MCP SDK that starts both hosts from PATH; its first argument picks the scenario, the next
 # four are free ports for the proxy, the target, the HTTPS target and a port nobody answers at.
-# surl-mcp 0.1.18 starts surl, which has no Oblivious DoH proxy or target, so both are odoh.py, the
+# surl can be the proxy and the target (recipe oblivious-doh-run-a-proxy-and-target). The stand-ins
+# are used here because each logs what it saw, and they also run over plain HTTP, so both are odoh.py, the
 # same fixture as the console twin's, with Python's standard library alone, started as a proxy and
 # twice as a target (once over HTTP, once over HTTPS). The surl-mcp server is the DNS server behind
 # the targets and the service the looked-up name points at. example.test is a zone only that server

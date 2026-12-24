@@ -42,7 +42,7 @@ else
 try
 {
     await using SurlServer server = await SurlServer.StartAsync(options);
-    string clientPrivateKey = scenario is not ("stranger" or "accept-any") ? ClientPrivateKey : StrangerPrivateKey;
+    string clientPrivateKey = scenario is "stranger" or "accept-any" ? StrangerPrivateKey : ClientPrivateKey;
     string wireGuardFile = WriteWireGuardFile(server, clientPrivateKey);
     Console.WriteLine(await FetchThroughTunnelAsync(wireGuardFile));
     PrintWhatTheServerSaw(server);

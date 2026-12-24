@@ -1,6 +1,7 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # Executable specification. key MUST equal the folder name and never changes once published.
-# surl 0.1.18 has no MASQUE proxy, so the proxy is masque-proxy.py, a fixture written with
+# surl can be the proxy (recipe masque-serve-a-masque-proxy). A stand-in is used here because it knows
+# surl.test, a name this machine does not, so the proxy is masque-proxy.py, a fixture written with
 # Python's standard library alone. It speaks what curl --masque speaks (Curl ADR-1115): the
 # HTTP/1.1 upgrade of RFC 9298 (CONNECT-UDP) and RFC 9484 (CONNECT-IP), with HTTP Datagrams in
 # capsules (RFC 9297), and relays each datagram to the target over UDP. surl is the HTTP/3

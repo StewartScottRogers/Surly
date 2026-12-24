@@ -1,7 +1,8 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # Executable specification for a recipe whose subject is a .NET library (ADR-0008).
 # key MUST equal the folder name and never changes once published.
-# surl 0.1.18 has no MASQUE proxy, so the proxy is masque-proxy.py, the console twin's fixture: Python's
+# surl can be the proxy (recipe masque-serve-a-masque-proxy). A stand-in is used here because it knows
+# surl.test, a name this machine does not, so the proxy is masque-proxy.py, the console twin's fixture: Python's
 # standard library alone, speaking what the `masque` extension option speaks (RFC 9298 CONNECT-UDP over
 # an HTTP/1.1 upgrade) and relaying each datagram to the target over UDP. surl.test is a name only the
 # proxy knows (--host), so a transfer to it that works went through the proxy. through-the-proxy.cs
