@@ -1,0 +1,64 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+# key MUST equal the folder name and never changes once published.
+schema: 2
+key: ohttp-relay-run-a-relay-and-gateway-in-csharp
+title: Running an Oblivious HTTP Relay and Gateway from C#
+protocols: [ohttp-relay]
+tier: advanced
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, SurlObliviousRelay, SurlEventQuery, ObliviousRequestEvent, SurlServerStartException, CurlClient, CurlRequest, CurlResponse, CurlException]
+exit-codes: [0, 1]
+references: [rfc9458, surl-readme, curl-adr-1157, curl-adr-1625]
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: Two SurlServer instances play the relay and the gateway; the request sent through them is answered from the gateway's files, and the gateway publishes the method, URL and status it found inside the seal.
+    program: relay-and-gateway.cs
+    args: [fetch]
+    expect:
+      exit: 0
+      stdout: "200 hello from surl\nthe gateway opened: GET http://surl.test/hello.txt, answered 200\n"
+
+  - id: who-saw-what
+    claim: Neither half receives the client's own User-Agent in the clear, and the relay never receives the name of the file asked for.
+    program: relay-and-gateway.cs
+    args: [who-saw-what]
+    expect:
+      exit: 0
+      stdout: "200 hello from surl\nrelay saw my-agent: False, hello.txt: False\ngateway saw my-agent: False\n"
+
+  - id: same-key
+    claim: A gateway started again with the same OhttpKey opens requests sealed with the configuration a client saved earlier.
+    program: relay-and-gateway.cs
+    args: [same-key]
+    expect:
+      exit: 0
+      stdout: "200 hello from surl\n"
+
+  - id: new-key
+    claim: A gateway with no OhttpKey makes its own, so saved keys are refused and the client throws HttpReturnedError (22), naming the relay's 422.
+    program: relay-and-gateway.cs
+    args: [new-key]
+    expect:
+      exit: 0
+      stdout: "CurlException 22 HttpReturnedError: The Oblivious HTTP relay returned error: 422\n"
+
+  - id: gateway-down
+    claim: With the gateway stopped the relay answers 502, and the client throws HttpReturnedError (22).
+    program: relay-and-gateway.cs
+    args: [gateway-down]
+    expect:
+      exit: 0
+      stdout: "CurlException 22 HttpReturnedError: The Oblivious HTTP relay returned error: 502\n"
+
+  - id: bad-key
+    claim: An OhttpKey that is not 64 hexadecimal digits refuses the start with a SurlServerStartException whose message does not repeat the value.
+    program: relay-and-gateway.cs
+    args: [bad-key]
+    expect:
+      exit: 1
+      stdout-matches: '^\d+ CouldNotReadFile: (?!.*not a key).*64 hexadecimal digits'

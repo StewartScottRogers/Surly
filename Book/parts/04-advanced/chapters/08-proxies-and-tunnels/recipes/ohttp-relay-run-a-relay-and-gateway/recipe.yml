@@ -1,0 +1,166 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+# Both halves of Oblivious HTTP (RFC 9458) are surl processes. surl.test is a name nobody resolves.
+# trial-gateway keeps no key file and trial-relay names gateways that cannot work, so each failure
+# has its own path. A port only named, never listened on, needs ready: none, which still waits for
+# surl's own "Listening on" line.
+schema: 2
+key: ohttp-relay-run-a-relay-and-gateway
+title: Running an Oblivious HTTP Relay and Gateway
+protocols: [ohttp-relay]
+tier: advanced
+surl-options: [--ohttp-gateway, --ohttp-key, --ohttp-relay, --ohttp-relay-insecure, --directory, --self-signed, -v, --log-file]
+curl-options: [--ohttp-relay, --ohttp-keys, -s, -S, -o, -w, -k, --max-time]
+exit-codes: [0, 1, 2, 22, 37]
+references: [rfc9458, rfc9540, surl-readme, curl-adr-1157]
+
+fixtures:
+  site/hello.txt: "hello from surl\n"
+
+setup:
+  - openssl rand -hex -out gateway.key 32
+
+servers:
+  gateway:
+    command: surl --directory site --ohttp-gateway /gateway --ohttp-key gateway.key -v --log-file gateway.log http://127.0.0.1:{{port}}/
+    ready: port
+  relay:
+    command: surl --ohttp-relay /relay=http://127.0.0.1:{{port}}/gateway -v --log-file relay.log http://127.0.0.1:{{port2}}/
+    ready: port
+  trial-gateway:
+    command: surl --ohttp-gateway /gateway http://127.0.0.1:{{port3}}/
+    ready: port
+  secure-gateway:
+    command: surl --ohttp-gateway /gateway --self-signed https://127.0.0.1:{{port4}}/
+    ready: port
+  trial-relay:
+    command: surl --ohttp-relay /new=http://127.0.0.1:{{port3}}/gateway --ohttp-relay /secure=https://127.0.0.1:{{port4}}/gateway --ohttp-relay /nobody=http://127.0.0.1:{{port7}}/gateway --ohttp-relay /outside=http://192.0.2.1/gateway http://127.0.0.1:{{port5}}/
+    ready: none
+  trusting-relay:
+    command: surl --ohttp-relay-insecure --ohttp-relay /secure=https://127.0.0.1:{{port4}}/gateway http://127.0.0.1:{{port6}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: curl seals a request to the gateway's key, posts it to surl's relay, and prints the file surl's gateway answers with, exit 0.
+    run: curl --ohttp-relay http://127.0.0.1:{{port2}}/relay --ohttp-keys http://127.0.0.1:{{port}}/gateway http://surl.test/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+
+  - id: the-gateway-sees-what-is-asked
+    fixtures: {site/plan.txt: "the plan\n"}
+    claim: The gateway's log names the request inside the seal, GET /plan.txt, and the status it was answered with.
+    run: curl -s -o {{null}} --ohttp-relay http://127.0.0.1:{{port2}}/relay --ohttp-keys http://127.0.0.1:{{port}}/gateway http://surl.test/plan.txt && grep -o "sealed GET /plan.txt was answered 200" gateway.log
+    expect:
+      exit: 0
+      stdout: "sealed GET /plan.txt was answered 200\n"
+
+  - id: the-relay-does-not
+    claim: The relay's log, which holds the bytes it received and sent, never holds plan.txt; grep counts 0 lines and exits 1.
+    run: grep -c plan.txt relay.log
+    expect:
+      exit: 1
+      stdout: "0\n"
+
+  - id: the-relay-passes-on-no-client-header
+    claim: The relay's own post to the gateway carries Host, Content-Type, Content-Length, Connection and Accept and nothing else, so curl's User-Agent stops at the relay.
+    run: grep -A 6 "< POST /gateway" gateway.log
+    expect:
+      exit: 0
+      stdout-matches: '^#\d+ < POST /gateway HTTP/1\.1\\r\\n\n#\d+ < Host: 127\.0\.0\.1:\d+\\r\\n\n#\d+ < Content-Type: message/ohttp-req\\r\\n\n#\d+ < Content-Length: \d+\\r\\n\n#\d+ < Connection: close\\r\\n\n#\d+ < Accept: message/ohttp-res\\r\\n\n#\d+ < \\r\\n\n'
+
+  - id: a-sealed-404
+    claim: A file the gateway does not have is a 404 inside the seal, which curl reports as the answer, exit 0.
+    run: curl -s -o {{null}} -w "%{response_code}\n" --ohttp-relay http://127.0.0.1:{{port2}}/relay --ohttp-keys http://127.0.0.1:{{port}}/gateway http://surl.test/missing.txt
+    expect:
+      exit: 0
+      stdout: "404\n"
+
+  - id: the-relay-hands-that-404-back-as-200
+    claim: The relay's log says 200 for every one of those requests, so a relay cannot tell a sealed 404 from a sealed file; grep finds no other status and exits 1.
+    run: 'grep "POST /relay: " relay.log | grep -v "200, the gateway.s answer was returned as it came"'
+    expect:
+      exit: 1
+      stdout: ""
+
+  - id: the-well-known-path
+    claim: The gateway hands out its key configuration at /.well-known/ohttp-gateway as well as at its own path, as application/ohttp-keys.
+    run: curl -s -o gateway.keys -w "%{response_code} %{content_type}\n" http://127.0.0.1:{{port}}/.well-known/ohttp-gateway
+    expect:
+      exit: 0
+      stdout: "200 application/ohttp-keys\n"
+
+  - id: saved-keys-survive-a-restart
+    claim: With --ohttp-key the gateway starts again with the same key, so a client that saved the configuration is still answered.
+    restart: gateway
+    run: curl -sS --ohttp-relay http://127.0.0.1:{{port2}}/relay --ohttp-keys gateway.keys http://surl.test/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+
+  - id: a-gateway-without-a-key-file
+    claim: Without --ohttp-key the gateway makes a key at start, and a client that saves its configuration is answered while that gateway runs; this one serves no files, so the answer is a sealed 404.
+    run: curl -s -o trial.keys http://127.0.0.1:{{port3}}/gateway && curl -sS --ohttp-relay http://127.0.0.1:{{port5}}/new --ohttp-keys trial.keys http://surl.test/hello.txt
+    expect:
+      exit: 0
+      stdout: "404 Not Found\n"
+
+  - id: saved-keys-without-a-key-file
+    claim: After that gateway starts again it has a new key, so the saved one is refused with 422, which the relay hands back, and curl exits 22.
+    restart: trial-gateway
+    run: curl -sS --ohttp-relay http://127.0.0.1:{{port5}}/new --ohttp-keys trial.keys http://surl.test/hello.txt
+    expect:
+      exit: 22
+      stderr-contains: "curl: (22) The Oblivious HTTP relay returned error: 422"
+
+  - id: a-plain-request-to-the-relay
+    claim: The relay path takes only a POST of message/ohttp-req; an ordinary GET of it is answered 405.
+    run: curl -s -o {{null}} -w "%{response_code}\n" http://127.0.0.1:{{port2}}/relay
+    expect:
+      exit: 0
+      stdout: "405\n"
+
+  - id: a-gateway-that-is-down
+    claim: A relay whose gateway nobody answers at says 502, and curl exits 22 naming the relay.
+    run: curl -sS --ohttp-relay http://127.0.0.1:{{port5}}/nobody --ohttp-keys gateway.keys http://surl.test/hello.txt
+    expect:
+      exit: 22
+      stderr-contains: "curl: (22) The Oblivious HTTP relay returned error: 502"
+
+  - id: a-gateway-outside-loopback
+    claim: A relay whose gateway is not on this machine gives the same 502, since surl's relay connects to loopback addresses only until --proxy-allow-origin widens it.
+    run: curl -sS --ohttp-relay http://127.0.0.1:{{port5}}/outside --ohttp-keys gateway.keys http://surl.test/hello.txt
+    expect:
+      exit: 22
+      stderr-contains: "curl: (22) The Oblivious HTTP relay returned error: 502"
+
+  - id: an-https-gateway-is-checked
+    claim: A relay checks an https gateway's certificate; one made with --self-signed is not trusted, so it is 502 at the relay and exit 22 at curl.
+    run: curl -sS -k --max-time 25 --ohttp-relay http://127.0.0.1:{{port5}}/secure --ohttp-keys https://127.0.0.1:{{port4}}/gateway http://surl.test/hello.txt
+    expect:
+      exit: 22
+      stderr-contains: "curl: (22) The Oblivious HTTP relay returned error: 502"
+
+  - id: an-https-gateway-trusted-anyway
+    claim: With surl's --ohttp-relay-insecure the relay accepts the same certificate, and the sealed answer comes back, exit 0; this gateway serves no files, so it is a 404.
+    run: curl -sS -k --max-time 25 --ohttp-relay http://127.0.0.1:{{port6}}/secure --ohttp-keys https://127.0.0.1:{{port4}}/gateway http://surl.test/hello.txt
+    expect:
+      exit: 0
+      stdout: "404 Not Found\n"
+
+  - id: a-key-file-that-is-no-key
+    fixtures: {not-a-key.txt: "not a key\n"}
+    claim: A key file that does not hold 64 hexadecimal digits stops surl at start, exit 37, and the message does not repeat the file's text.
+    run: surl --ohttp-gateway /gateway --ohttp-key not-a-key.txt http://127.0.0.1:0/
+    expect:
+      exit: 37
+      stderr-contains: "surl: (37) Oblivious HTTP key file not-a-key.txt must hold one private key as 64 hexadecimal digits"
+
+  - id: a-relay-needs-its-gateway
+    claim: surl's --ohttp-relay without a gateway URL is a bad command line, exit 2.
+    run: surl --ohttp-relay /relay http://127.0.0.1:0/
+    expect:
+      exit: 2
+      stderr-contains: "surl: option --ohttp-relay: must be <path>=<gateway URL>"

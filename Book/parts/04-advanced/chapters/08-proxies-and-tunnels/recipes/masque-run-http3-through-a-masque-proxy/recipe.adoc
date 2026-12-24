@@ -11,7 +11,7 @@ Your network lets traffic out only through a Hypertext Transfer Protocol (HTTP) 
 
 ==== Solution
 
-Give `curl --masque` the proxy's Uniform Resource Identifier (URI) template, and ask for HTTP/3 with `--http3-only`. `surl` serves HTTP/3; it has no MASQUE (Multiplexed Application Substrate over QUIC Encryption) proxy, so a short Python program plays the proxy your network gives you. It uses Python's standard library alone:
+Give `curl --masque` the proxy's Uniform Resource Identifier (URI) template, and ask for HTTP/3 with `--http3-only`. `surl` serves HTTP/3. A short Python program plays the MASQUE (Multiplexed Application Substrate over QUIC Encryption) proxy your network gives you, one that knows a name this machine does not; `surl` can be the proxy too (see <<masque-serve-a-masque-proxy>>). The program uses Python's standard library alone:
 
 [source,python]
 ----
@@ -62,6 +62,7 @@ include::.generated/claims.adoc[]
 
 ==== See Also
 
+* <<masque-serve-a-masque-proxy>> for `surl` itself as the proxy, with a login and a limit.
 * <<https-serve-http3>> for the HTTP/3 server on its own.
 * <<https-tunnel-through-a-proxy>> for a proxy that carries TCP only.
 * <<wireguard-fetch-through-a-wireguard-tunnel>> for a tunnel `curl` makes itself.

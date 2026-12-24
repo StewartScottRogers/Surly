@@ -1,0 +1,5 @@
+$TTL 60
+@    IN SOA ns.example.test. host.example.test. 1 7200 3600 1209600 300
+@    IN NS  ns.example.test.
+ns   IN A   127.0.0.1
+api  IN A   127.0.0.1

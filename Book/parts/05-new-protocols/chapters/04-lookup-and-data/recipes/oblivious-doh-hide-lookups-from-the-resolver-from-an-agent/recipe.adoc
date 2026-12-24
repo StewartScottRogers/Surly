@@ -11,7 +11,7 @@ Your artificial intelligence (AI) agent fetches by host name with Model Context 
 
 ==== Solution
 
-Write the agent{apos}s side as a C# program on the official MCP software development kit (SDK). It has `surl-mcp` serve a DNS zone and the service beside it, seeds the zone with `add_dns_zone`, and makes one `curl` tool call with `--odoh-proxy` and `--odoh-target`. `surl` has no ODoH proxy or target, so `odoh.py`, the same short Python program as in <<oblivious-doh-hide-lookups-from-the-resolver>>, plays both, using Python{apos}s standard library alone:
+Write the agent{apos}s side as a C# program on the official MCP software development kit (SDK). It has `surl-mcp` serve a DNS zone and the service beside it, seeds the zone with `add_dns_zone`, and makes one `curl` tool call with `--odoh-proxy` and `--odoh-target`. `odoh.py`, the same short Python program as in <<oblivious-doh-hide-lookups-from-the-resolver>>, plays the proxy and the target, using Python{apos}s standard library alone; `surl-mcp` can start servers that are both (see <<oblivious-doh-run-a-proxy-and-target-from-an-agent>>):
 
 [source,python]
 ----
@@ -60,6 +60,7 @@ include::.generated/claims.adoc[]
 
 ==== See Also
 
+* <<oblivious-doh-run-a-proxy-and-target-from-an-agent>> for `surl-mcp` servers as the proxy and the target.
 * <<oblivious-doh-hide-lookups-from-the-resolver>> for the same task on the console.
 * <<oblivious-doh-hide-lookups-from-the-resolver-in-csharp>> for the same task in C#.
 * <<encrypted-dns-look-up-names-over-tls-or-quic-from-an-agent>> for one encrypted resolver over DNS over Transport Layer Security (TLS).

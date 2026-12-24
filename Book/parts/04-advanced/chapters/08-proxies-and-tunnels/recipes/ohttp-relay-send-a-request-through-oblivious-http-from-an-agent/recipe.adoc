@@ -11,7 +11,7 @@ Your artificial intelligence (AI) agent must send a request to a server without 
 
 ==== Solution
 
-Write the agent's side as a C# program on the official MCP software development kit (SDK): it calls `curl-mcp`{apos}s `curl` tool with `--ohttp-relay`, the relay's address, and `--ohttp-keys`, the gateway's key configuration. A `surl-mcp` server is the target. `surl` has no Oblivious HTTP relay or gateway, so `ohttp.py`, the same short Python program as in <<ohttp-relay-send-a-request-through-oblivious-http>>, plays both, started once as each. It uses Python's standard library alone:
+Write the agent's side as a C# program on the official MCP software development kit (SDK): it calls `curl-mcp`{apos}s `curl` tool with `--ohttp-relay`, the relay's address, and `--ohttp-keys`, the gateway's key configuration. A `surl-mcp` server is the target. `ohttp.py`, the same short Python program as in <<ohttp-relay-send-a-request-through-oblivious-http>>, plays the relay and the gateway, started once as each: `surl`{apos}s own gateway passes nothing on to a server behind it (see <<ohttp-relay-run-a-relay-and-gateway-from-an-agent>>). It uses Python's standard library alone:
 
 [source,python]
 ----
@@ -66,6 +66,7 @@ include::.generated/claims.adoc[]
 
 ==== See Also
 
+* <<ohttp-relay-run-a-relay-and-gateway-from-an-agent>> for `surl-mcp` servers as the relay and the gateway.
 * <<ohttp-relay-send-a-request-through-oblivious-http>> for the same relay and gateway on the console, with more of the ways the transfer fails.
 * <<http-run-a-test-proxy-from-an-agent>> for an ordinary forwarding proxy, from an agent.
 * <<masque-run-http3-through-a-masque-proxy-from-an-agent>> for HTTP/3 through a proxy, from an agent.

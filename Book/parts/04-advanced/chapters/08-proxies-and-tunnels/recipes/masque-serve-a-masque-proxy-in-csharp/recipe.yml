@@ -1,0 +1,57 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+# key MUST equal the folder name and never changes once published.
+# Curl.Api 0.4.0-preview.31's masque option sends no login, so the login is tested with HttpClient.
+schema: 2
+key: masque-serve-a-masque-proxy-in-csharp
+title: Serving a MASQUE Proxy from C#
+protocols: [masque]
+tier: advanced
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, SurlEventQuery, MasqueTunnelEvent, SurlServerStartException, CurlClient, CurlRequest, CurlResponse, CurlHttpOptions, CurlTlsOptions, CurlTlsPeerOptions, CurlException]
+exit-codes: [0, 1]
+references: [rfc9298, surl-readme, curl-adr-1153, curl-adr-1625]
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: A SurlServer with a masque listen URL carries a Curl.Api fetch over HTTP/3 to another SurlServer, and its event for the closed tunnel names that server and counts datagrams both ways.
+    program: masque-proxy.cs
+    args: [fetch]
+    expect:
+      exit: 0
+      stdout: "HTTP/3.0 200 hello from surl\nconnect-udp tunnel closed, to our server: True, datagrams both ways: True\n"
+
+  - id: outside-loopback
+    claim: A tunnel to an address outside loopback is refused, 403 with the reason in Proxy-Status, and opened, 101, once --proxy-allow-origin names its range.
+    program: masque-proxy.cs
+    args: [outside-loopback]
+    expect:
+      exit: 0
+      stdout: "loopback only: 403 surl; error=destination_ip_prohibited\n192.0.2.0/24 allowed: 101\n"
+
+  - id: no-login
+    claim: A proxy with an account refuses a tunnel asked for without a login, and Curl.Api throws CouldntConnect (7) naming the 407.
+    program: masque-proxy.cs
+    args: [no-login]
+    expect:
+      exit: 0
+      stdout: "CurlException 7 CouldntConnect: MASQUE proxy refused the connect-udp upgrade with status 407\n"
+
+  - id: login
+    claim: The wrong password is 407 and the right one opens the tunnel, 101.
+    program: masque-proxy.cs
+    args: [login]
+    expect:
+      exit: 0
+      stdout: "wrong password: 407\nright password: 101\n"
+
+  - id: no-certificate
+    claim: A masque listen URL with no certificate refuses the start with a SurlServerStartException whose ExitCode is CertificateProblem.
+    program: masque-proxy.cs
+    args: [no-certificate]
+    expect:
+      exit: 1
+      stdout-matches: '^CertificateProblem: .*needs a certificate'

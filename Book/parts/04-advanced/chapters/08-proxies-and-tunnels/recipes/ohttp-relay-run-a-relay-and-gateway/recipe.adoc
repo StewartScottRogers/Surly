@@ -1,0 +1,66 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[ohttp-relay-run-a-relay-and-gateway]]
+=== Running an Oblivious HTTP Relay and Gateway
+
+==== Problem
+
+You want both halves of Oblivious HTTP (Hypertext Transfer Protocol), the relay that sees who asks and the gateway that sees what is asked, from `surl` itself, to test a client against.
+
+==== Solution
+
+Start one `surl` as the gateway, with a key it keeps in a file, and a second as the relay, pointed at the first. Then send a request through the pair with `curl`:
+
+include::.generated/solution.adoc[]
+
+In Git Bash on Windows, run `export MSYS_NO_PATHCONV=1` first. Without it the shell rewrites `/gateway` as a disk path before `surl` sees it.
+
+==== Discussion
+
+Oblivious HTTP splits a request between two servers that do not share what they know (<<rfc9458>>). The relay sees the client{apos}s address and a sealed body. The gateway opens the body, but its connection comes from the relay.
+
+Both programs have an option called `--ohttp-relay`, and they are the two ends of one connection. On `surl` it means "be a relay": `/relay=http://127.0.0.1:8080/gateway` is the path to answer at, an equals sign, and the gateway{apos}s address.
+
+On `curl` it means "send through this relay", and takes the relay{apos}s address alone. `curl` also needs `--ohttp-keys`, the address or file of the gateway{apos}s public key.
+
+`--ohttp-gateway /gateway` makes that path of `surl` the gateway. A `GET` of it hands out the key configuration as `application/ohttp-keys`, and so does `/.well-known/ohttp-gateway`, the path a client may look at when it knows only the server{apos}s name (<<rfc9540>>).
+
+A sealed `POST` to the gateway is opened, and `surl` answers the request inside from its own content, here the files under `--directory site`. It does not go on to another server: `surl.test` is a name nobody resolves, and the file comes back all the same.
+
+`-v` has each server log every exchange, and `--log-file` puts the log in a file, which shows who learned what. The gateway{apos}s log names the sealed `GET /plan.txt` and its status. The relay{apos}s log holds the bytes it received and sent, and `plan.txt` is nowhere in it.
+
+The relay makes its own post to the gateway, with five headers and nothing of the client{apos}s. `curl`{apos}s `User-Agent` stops at the relay.
+
+A status inside the seal is for the client alone. For a file the gateway does not have, `curl` reports `404` and exits `0`, while the relay logs the same `200` it logs for every other request.
+
+Plan for the key. With `--ohttp-key gateway.key`, a file of 64 hexadecimal digits from `openssl rand`, the gateway has the same key after a restart, and clients that saved the configuration carry on. Keep that file private: whoever holds it can open the requests.
+
+Without `--ohttp-key`, `surl` makes a key at each start. Saved configurations then stop working at the next one: the gateway answers `422`, the relay hands that back, and `curl` exits `22`. A client that fetches the configuration for each run, as in the Solution, does not notice.
+
+A file that is not a key stops `surl` at start with exit `37`, and the message does not repeat what the file holds.
+
+The relay is as strict as any `surl` listener. Its path takes only a `POST` of `message/ohttp-req`, so an ordinary `GET` is `405`. An `--ohttp-relay` value with no gateway address is a bad command line, exit `2`.
+
+When the relay cannot reach its gateway it answers `502`, and `curl` exits `22` with the relay{apos}s status in the message. A gateway that is down, one outside this machine and one whose certificate is not trusted all look the same from the client, so ask the relay{apos}s log which path was asked for.
+
+The relay connects to loopback addresses only, so that nobody can use it to reach other machines. `--proxy-allow-origin` widens that when the gateway is on another host (<<surl-readme>>).
+
+An `https` gateway has its certificate checked, because a relay that trusts any certificate can be made to post to an impostor. `--ohttp-relay-insecure` turns the check off, for a test gateway that `surl` serves with a throwaway `--self-signed` certificate. `curl`{apos}s `-k` is separate: it is `curl` not checking that gateway when it fetches the key.
+
+`-s` keeps `curl` quiet, `-S` still shows an error, `-o` sends the body to a file or to nowhere, `-w` prints what it is asked for, and `--max-time` bounds a request that gets no answer.
+
+Two processes on one machine show the split in the logs, not on the network. For real privacy the relay and the gateway must be run by different people (<<rfc9458>>).
+
+If what you are testing is `curl`{apos}s side, its errors above all, see <<ohttp-relay-send-a-request-through-oblivious-http>>. If you want a proxy that reaches other servers, use <<http-run-a-test-proxy>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<ohttp-relay-send-a-request-through-oblivious-http>> for the client{apos}s side, with a small Python relay and gateway that pass requests on to a server behind them.
+* <<ohttp-relay-run-a-relay-and-gateway-in-csharp>> for the same pair inside a C# test.
+* <<oblivious-doh-run-a-proxy-and-target>> for the same split applied to name lookups.
+* <<http-run-a-test-proxy>> for an ordinary forwarding proxy.
+* <<rfc9458>>, <<rfc9540>>, <<curl-adr-1157>>, <<surl-readme>>.

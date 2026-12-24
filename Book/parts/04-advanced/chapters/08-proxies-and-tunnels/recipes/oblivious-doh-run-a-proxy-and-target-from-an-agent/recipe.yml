@@ -1,0 +1,51 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp or curl-mcp, the two programs as an
+# AI agent drives them (ADR-0008). Each case runs a C# program on the official MCP SDK that starts
+# both hosts from PATH and calls their tools. key MUST equal the folder name and never changes.
+schema: 2
+key: oblivious-doh-run-a-proxy-and-target-from-an-agent
+title: Running an Oblivious DNS Proxy and Target from an Agent
+protocols: [oblivious-doh]
+tier: advanced
+surface: mcp
+mcp-tools: [start_server, add_dns_zone, get_events, curl]
+surl-options: [--dns-transport, --self-signed, --odoh-target, --odoh-proxy, --odoh-proxy-insecure]
+curl-options: [--odoh-proxy, --odoh-target, -k, -s, -S, --max-time]
+exit-codes: [0, 1]
+references: [rfc9230, surl-readme, curl-readme, curl-adr-1127]
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: Two servers started with start_server play the proxy and the target; the curl tool fetches by a name only the target's zone holds, get_events shows no name in the proxy's event, and the target's events name both questions.
+    program: proxy-and-target.cs
+    args: [look-up]
+    expect:
+      exit: 0
+      stdout: "orders api: up\nproxy saw a name: False, answered 200\ntarget saw: A api.example.test, NOERROR\ntarget saw: AAAA api.example.test, NOERROR\n"
+
+  - id: a-zone-added-later
+    claim: A name in no zone is curl exit 6; after add_dns_zone gives the running target that zone, the same call works.
+    program: proxy-and-target.cs
+    args: [not-in-zone]
+    expect:
+      exit: 0
+      stdout: "curl exit 6\ncurl: (6) Could not resolve host: api.other.test\norders api: up\n"
+
+  - id: strict-proxy
+    claim: Without --odoh-proxy-insecure the proxy does not trust the target's throwaway certificate; curl says only that the name did not resolve, and the proxy's event has the status, 502.
+    program: proxy-and-target.cs
+    args: [strict-proxy]
+    expect:
+      exit: 0
+      stdout: "curl exit 6\ncurl: (6) Could not resolve host: api.example.test\nproxy saw a name: False, answered 502\n"
+
+  - id: no-https
+    claim: start_server refuses --odoh-target on a DNS listener that does not serve HTTPS, and names the option that is missing.
+    program: proxy-and-target.cs
+    args: [no-https]
+    expect:
+      exit: 1
+      stdout-matches: '^start_server refused: 2 FailedInit\n.*--odoh-target: needs a dns listen URL that serves https \(--dns-transport https\)'

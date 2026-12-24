@@ -1,0 +1,49 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[ohttp-relay-run-a-relay-and-gateway-from-an-agent]]
+=== Running an Oblivious HTTP Relay and Gateway from an Agent
+
+==== Problem
+
+Your artificial intelligence (AI) agent is testing an Oblivious HTTP (Hypertext Transfer Protocol) client. It must start both halves, the relay that sees who asks and the gateway that sees what is asked, and check what each learned, with Model Context Protocol (MCP) tool calls and no shell.
+
+==== Solution
+
+Call `start_server` twice, first for the gateway and then for the relay with the gateway{apos}s address, send a request with `curl-mcp`{apos}s `curl` tool, and ask `wait_for_event` what the gateway opened. This C# program on the official MCP software development kit (SDK) makes the calls an agent would:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+The program starts `surl-mcp` and `curl-mcp` by name, each confined to the folder it runs in by `SURL_MCP_ROOT` and `CURL_MCP_ROOT`.
+
+`start_server` takes `surl`{apos}s own options in `arguments` (<<surl-readme>>). `--ohttp-gateway /gateway` makes that path the gateway, which answers sealed requests from the files the call gave it.
+
+`--ohttp-relay /relay=` and the gateway{apos}s address, taken from the first call{apos}s `bound_urls`, makes the second server the relay. Start the gateway first, since its port is not known until then.
+
+The `curl` tool takes `curl`{apos}s options in `args` (<<curl-readme>>). There `--ohttp-relay` means the relay to send through, not one to run, and `--ohttp-keys` is the gateway{apos}s public key, which an earlier call saved in `gateway.keys` with `-o` (<<curl-adr-1157>>). `-s` keeps `curl` quiet and `-S` still shows an error.
+
+`surl.test` is a name nobody resolves, so the file can only have come through the pair.
+
+Oblivious HTTP is about who knows what (<<rfc9458>>), and the agent can check both halves. `wait_for_event` with the kind `oblivious_request` returns the method, scheme, authority, path and status the gateway found inside the seal.
+
+`get_exchanges` on the relay returns the bytes it received. A chunk that is not text comes in Base64 and says so in its `encoding`, so decode it before searching. The sealed request is there; the name `hello.txt` is not.
+
+A gateway makes a new key at each start. After `stop_server` and another `start_server` the saved key is out of date: the gateway answers `422`, the relay hands that back, and the `curl` tool reports exit `22`. Fetch the key again after every restart.
+
+When the gateway is stopped and the relay is not, the status is `502` with the same exit code. Those two numbers are how the agent tells a stale key from a server that is gone.
+
+A relay with no gateway address is refused at once. `start_server` returns a tool error with `surl`{apos}s `exit_code` and its message in `lines`, which names the form it wants.
+
+If the agent only needs to send through a relay somebody else runs, see <<ohttp-relay-send-a-request-through-oblivious-http-from-an-agent>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<ohttp-relay-run-a-relay-and-gateway>> for the same pair on the console, with a key that outlives a restart and an `https` gateway.
+* <<ohttp-relay-send-a-request-through-oblivious-http-from-an-agent>> for the client{apos}s side, with a small Python relay and gateway.
+* <<oblivious-doh-run-a-proxy-and-target-from-an-agent>> for the same split applied to name lookups.
+* <<rfc9458>>, <<curl-adr-1157>>, <<surl-readme>>, <<curl-readme>>.

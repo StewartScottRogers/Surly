@@ -1,0 +1,150 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+# Both halves of Oblivious DoH (RFC 9230) are surl processes. example.test is a zone only the
+# target holds, so a fetch from api.example.test that works was looked up through the pair.
+# careful-proxy is a proxy without --odoh-proxy-insecure and a target without --odoh-key, so each
+# default has a server of its own.
+schema: 2
+key: oblivious-doh-run-a-proxy-and-target
+title: Running an Oblivious DNS Proxy and Target
+protocols: [oblivious-doh]
+tier: advanced
+surl-options: [--dns-transport, --odoh-target, --odoh-key, --odoh-proxy, --odoh-proxy-insecure, --directory, --cert, --key, -v, --log-file]
+curl-options: [--odoh-proxy, --odoh-target, --doh-url, --cacert, -s, -S, -o, -w, -d, -H, --max-time]
+exit-codes: [0, 1, 2, 6, 37]
+references: [rfc9230, rfc1035, surl-readme, curl-adr-1127]
+
+fixtures:
+  zones/.surl/dns/example.test.zone: |
+    $TTL 60
+    @    IN SOA ns.example.test. host.example.test. 1 7200 3600 1209600 300
+    @    IN NS  ns.example.test.
+    ns   IN A   127.0.0.1
+    api  IN A   127.0.0.1
+  site/status.txt: "orders api: up\n"
+
+setup:
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
+  - openssl rand -hex -out target.key 32
+
+servers:
+  target:
+    command: surl --dns-transport https --cert server.pem --key server.key --odoh-target --odoh-key target.key --directory zones dns://127.0.0.1:{{port}}/
+    ready: port
+  proxy:
+    command: surl --dns-transport https --cert server.pem --key server.key --odoh-proxy --odoh-proxy-insecure -v --log-file proxy.log dns://127.0.0.1:{{port2}}/
+    ready: port
+  service:
+    command: surl --directory site http://127.0.0.1:{{port3}}/
+    ready: port
+  careful-proxy:
+    command: surl --dns-transport https --cert server.pem --key server.key --odoh-proxy --odoh-target dns://127.0.0.1:{{port4}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: curl looks api.example.test up through surl's proxy and target, gets the address in the target's zone, and fetches the file from it, exit 0.
+    run: curl --cacert server.pem --odoh-proxy https://127.0.0.1:{{port2}}/odoh-proxy --odoh-target https://127.0.0.1:{{port}}/dns-query http://api.example.test:{{port3}}/status.txt
+    expect:
+      exit: 0
+      stdout: "orders api: up\n"
+
+  - id: the-proxy-sees-the-target
+    claim: The proxy's log shows a POST to /odoh-proxy naming the target's address and path.
+    run: grep -o "< POST /odoh-proxy?targethost=[^ ]* HTTP" proxy.log
+    expect:
+      exit: 0
+      stdout-matches: '^< POST /odoh-proxy\?targethost=127\.0\.0\.1%3A\d+&targetpath=/dns-query HTTP\n'
+
+  - id: the-proxy-does-not-see-the-name
+    claim: The name looked up is nowhere in the proxy's log, which holds the sealed bytes it passed on; grep counts 0 lines and exits 1.
+    run: grep -c example proxy.log
+    expect:
+      exit: 1
+      stdout: "0\n"
+
+  - id: a-name-the-zone-lacks
+    claim: A name the target's zone does not hold cannot be resolved through the pair, exit 6.
+    run: curl -sS --max-time 20 --cacert server.pem --odoh-proxy https://127.0.0.1:{{port2}}/odoh-proxy --odoh-target https://127.0.0.1:{{port}}/dns-query http://old-api.example.test:{{port3}}/status.txt
+    expect:
+      exit: 6
+      stderr-contains: "curl: (6) Could not resolve host: old-api.example.test"
+
+  - id: the-target-is-an-ordinary-resolver-too
+    claim: The same /dns-query answers plain DNS over HTTPS, so --doh-url gets the same address with no proxy and nothing hidden.
+    run: curl -sS --max-time 20 --cacert server.pem --doh-url https://127.0.0.1:{{port}}/dns-query http://api.example.test:{{port3}}/status.txt
+    expect:
+      exit: 0
+      stdout: "orders api: up\n"
+
+  - id: where-the-key-is
+    claim: The target hands out its public key at /.well-known/odohconfigs.
+    run: curl -sS --cacert server.pem -o first.configs -w "%{response_code}\n" https://127.0.0.1:{{port}}/.well-known/odohconfigs
+    expect:
+      exit: 0
+      stdout: "200\n"
+
+  - id: a-proxy-has-no-key
+    claim: A surl that is only the proxy has no such path, 404.
+    run: curl -sS --cacert server.pem -o {{null}} -w "%{response_code}\n" https://127.0.0.1:{{port2}}/.well-known/odohconfigs
+    expect:
+      exit: 0
+      stdout: "404\n"
+
+  - id: the-key-survives-a-restart
+    claim: With surl's --odoh-key the target hands out the same configuration after a restart.
+    restart: target
+    run: curl -sS --cacert server.pem -o second.configs https://127.0.0.1:{{port}}/.well-known/odohconfigs && cmp first.configs second.configs
+    expect:
+      exit: 0
+      stdout: ""
+
+  - id: save-a-throwaway-key
+    claim: A target started without --odoh-key hands out a configuration as well.
+    run: curl -sS --cacert server.pem -o third.configs -w "%{response_code}\n" https://127.0.0.1:{{port4}}/.well-known/odohconfigs
+    expect:
+      exit: 0
+      stdout: "200\n"
+
+  - id: a-throwaway-key-changes
+    claim: Without --odoh-key that configuration is another one after a restart; cmp finds a difference and exits 1.
+    restart: careful-proxy
+    run: curl -sS --cacert server.pem -o fourth.configs https://127.0.0.1:{{port4}}/.well-known/odohconfigs && cmp -s third.configs fourth.configs
+    expect:
+      exit: 1
+
+  - id: the-proxy-checks-the-target
+    claim: Without surl's --odoh-proxy-insecure the proxy does not trust the target's self-made certificate, and the lookup fails, exit 6.
+    run: curl -sS --max-time 20 --cacert server.pem --odoh-proxy https://127.0.0.1:{{port4}}/odoh-proxy --odoh-target https://127.0.0.1:{{port}}/dns-query http://api.example.test:{{port3}}/status.txt
+    expect:
+      exit: 6
+      stderr-contains: "curl: (6) Could not resolve host: api.example.test"
+
+  - id: ask-the-proxy-why
+    claim: Posted to directly, that proxy says why in its Proxy-Status field, 502 and tls_protocol_error.
+    run: curl -sS --cacert server.pem -o {{null}} -w "%{response_code} %header{proxy-status}\n" -H "Content-Type:application/oblivious-dns-message" -d x "https://127.0.0.1:{{port4}}/odoh-proxy?targethost=127.0.0.1:{{port}}&targetpath=/dns-query"
+    expect:
+      exit: 0
+      stdout: "502 surl; error=tls_protocol_error\n"
+
+  - id: a-target-outside-loopback
+    claim: The proxy refuses a target that is not on this machine, 403.
+    run: curl -sS --cacert server.pem -o {{null}} -w "%{response_code} %header{proxy-status}\n" -H "Content-Type:application/oblivious-dns-message" -d x "https://127.0.0.1:{{port2}}/odoh-proxy?targethost=192.0.2.1&targetpath=/dns-query"
+    expect:
+      exit: 0
+      stdout: "403 surl; error=http_request_denied\n"
+
+  - id: needs-https
+    claim: surl's --odoh-target on a dns listener that does not serve https is refused at start, exit 2.
+    run: surl --odoh-target dns://127.0.0.1:0/
+    expect:
+      exit: 2
+      stderr-contains: "surl: (2) --odoh-target: needs a dns listen URL that serves https (--dns-transport https)"
+
+  - id: a-key-file-that-is-no-key
+    claim: A key file that does not hold 64 hexadecimal digits stops surl at start, exit 37.
+    run: surl --dns-transport https --cert server.pem --key server.key --odoh-target --odoh-key server.pem dns://127.0.0.1:0/
+    expect:
+      exit: 37
+      stderr-contains: "surl: (37)"

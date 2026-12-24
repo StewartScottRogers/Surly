@@ -1,0 +1,56 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+# key MUST equal the folder name and never changes once published.
+schema: 2
+key: oblivious-doh-run-a-proxy-and-target-in-csharp
+title: Running an Oblivious DNS Proxy and Target from C#
+protocols: [oblivious-doh]
+tier: advanced
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, SurlDnsZone, SurlEventQuery, ObliviousDnsEvent, SurlServerStartException, CurlClient, CurlRequest, CurlResponse, CurlTlsOptions, CurlTlsPeerOptions, CurlException]
+exit-codes: [0, 1]
+references: [rfc9230, surl-readme, curl-adr-1127, curl-adr-1625]
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: Two SurlServer instances play the proxy and the target; a fetch by name works through them, the proxy's event names the target and no host name, and the target's events name both questions, A and AAAA.
+    program: proxy-and-target.cs
+    args: [look-up]
+    expect:
+      exit: 0
+      stdout: "200 orders api: up\nproxy saw: our target True, name \"\", answered 200\ntarget saw: A api.example.test, NOERROR\ntarget saw: AAAA api.example.test, NOERROR\n"
+
+  - id: not-in-zone
+    claim: A name the zone does not hold throws CouldntResolveHost (6).
+    program: proxy-and-target.cs
+    args: [not-in-zone]
+    expect:
+      exit: 0
+      stdout: "CurlException 6 CouldntResolveHost: Could not resolve host: old-api.example.test\n"
+
+  - id: strict-proxy
+    claim: Without OdohProxyInsecure the proxy does not trust the target's throwaway certificate; the client only learns that the name did not resolve, and the proxy's event has the status, 502.
+    program: proxy-and-target.cs
+    args: [strict-proxy]
+    expect:
+      exit: 0
+      stdout: "CurlException 6 CouldntResolveHost: Could not resolve host: api.example.test\nproxy saw: our target True, name \"\", answered 502\n"
+
+  - id: target-down
+    claim: With the target stopped the exception's message names it, since the client fetches the key from the target itself.
+    program: proxy-and-target.cs
+    args: [target-down]
+    expect:
+      exit: 0
+      stdout: "CurlException 6 CouldntResolveHost: Could not resolve host: api.example.test (Oblivious DoH target unreachable)\n"
+
+  - id: no-https
+    claim: OdohTarget on a dns listener that does not serve HTTPS refuses the start with a SurlServerStartException that names the missing option.
+    program: proxy-and-target.cs
+    args: [no-https]
+    expect:
+      exit: 1
+      stdout-matches: '^FailedInit: .*--odoh-target: needs a dns listen URL that serves https \(--dns-transport https\)'

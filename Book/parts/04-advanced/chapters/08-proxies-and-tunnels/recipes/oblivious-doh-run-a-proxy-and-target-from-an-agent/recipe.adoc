@@ -1,0 +1,49 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[oblivious-doh-run-a-proxy-and-target-from-an-agent]]
+=== Running an Oblivious DNS Proxy and Target from an Agent
+
+==== Problem
+
+Your artificial intelligence (AI) agent is testing a client that hides its Domain Name System (DNS) lookups. It must run an Oblivious DNS over HTTPS (ODoH) proxy and target that answer from a zone of its own, and check what each learned, with Model Context Protocol (MCP) tool calls and no shell.
+
+==== Solution
+
+Call `start_server` for the target, for the proxy and for the service the name leads to, give the target a zone with `add_dns_zone`, fetch by name with `curl-mcp`{apos}s `curl` tool, and read both halves' events with `get_events`. This C# program on the official MCP software development kit (SDK) makes the calls an agent would:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+ODoH splits a lookup between two servers (<<rfc9230>>). The proxy sees who asks and a sealed question; the target opens the question, which comes to it from the proxy.
+
+The program starts `surl-mcp` and `curl-mcp` by name, each confined to the folder it runs in by `SURL_MCP_ROOT` and `CURL_MCP_ROOT`.
+
+`start_server` takes `surl`{apos}s options in `arguments` (<<surl-readme>>). `--odoh-target` and `--odoh-proxy` choose the part a server plays. Both parts work only over Hypertext Transfer Protocol Secure (HTTPS), so each server also gets `--dns-transport https`, and `--self-signed` for a throwaway certificate.
+
+Without `--dns-transport https` the call is refused, with `surl`{apos}s exit code and a message that names the option.
+
+`add_dns_zone` gives a running target a zone, as the text of a zone file. It works at any time: a name that was not found is found once its zone is there, with no restart.
+
+The `curl` tool takes `curl`{apos}s options in `args` (<<curl-readme>>). There `--odoh-proxy` and `--odoh-target` are the addresses of the two servers to use, not switches (<<curl-adr-1127>>).
+
+`-k` has `curl` accept the throwaway certificates. `-s` keeps it quiet, `-S` still shows an error, and `--max-time` bounds a lookup that gets no answer.
+
+`get_events` with the kind `oblivious_dns` returns one event for each question a half handled. The target{apos}s have the name, the record type and the answer{apos}s code. `curl` asks for an address of each kind, `A` and `AAAA`. The proxy{apos}s event has the target it posted to and no name at all.
+
+A client that asked the target directly would get the same file, so an agent testing a client should check that the proxy has an event.
+
+The proxy checks the target{apos}s certificate unless `--odoh-proxy-insecure` is given, which belongs in a test only. When the check fails, `curl` says only that the name did not resolve, exit `6`. The proxy{apos}s event has the status it answered, `502`.
+
+If the agent only needs hidden lookups through servers somebody else runs, see <<oblivious-doh-hide-lookups-from-the-resolver-from-an-agent>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<oblivious-doh-run-a-proxy-and-target>> for the same pair on the console, with a key that outlives a restart.
+* <<oblivious-doh-hide-lookups-from-the-resolver-from-an-agent>> for the client{apos}s side, with a small Python proxy and target.
+* <<ohttp-relay-run-a-relay-and-gateway-from-an-agent>> for the same split applied to a whole request.
+* <<rfc9230>>, <<curl-adr-1127>>, <<surl-readme>>, <<curl-readme>>.

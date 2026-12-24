@@ -1,0 +1,53 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[ohttp-relay-run-a-relay-and-gateway-in-csharp]]
+=== Running an Oblivious HTTP Relay and Gateway from C#
+
+==== Problem
+
+You want a C# test to run both halves of Oblivious HTTP (Hypertext Transfer Protocol), the relay that sees who asks and the gateway that sees what is asked, in its own process, and to check what each half learned.
+
+==== Solution
+
+Start two `SurlServer` instances, one with `OhttpGatewayPath` and one with an entry in `OhttpRelays`, send a request through them, and wait for the event the gateway publishes:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+Oblivious HTTP splits a request between two servers that do not share what they know (<<rfc9458>>). The relay sees the client and a sealed body. The gateway opens the body, but its connection comes from the relay.
+
+`OhttpGatewayPath` on `SurlServerOptions` makes one path of the first server the gateway. It is `surl`{apos}s `--ohttp-gateway`. A `GET` of the path hands out the public key; a sealed `POST` is opened and answered from the same server{apos}s `Files`.
+
+`OhttpRelays` takes one `SurlObliviousRelay` for each relay: the path to answer at, and the gateway{apos}s address, taken here from `BoundUrl`. It is `surl`{apos}s `--ohttp-relay`. The relay connects to loopback addresses only; `--proxy-allow-origin` in `AdditionalArguments` widens that (<<surl-readme>>).
+
+`CurlClient` is the client. Its `CurlRequest.ExtensionOptions` carries two of `curl`{apos}s options by name (<<curl-adr-1625>>). There `ohttp-relay` means the relay to send through, not one to run, and `ohttp-keys` is a file or address with the gateway{apos}s key (<<curl-adr-1157>>). The program saves the key to `gateway.keys`, as a client that runs for a long time would.
+
+The `CurlResponse` is the gateway{apos}s sealed answer, opened. `surl.test` is a name nobody resolves, so the answer can only have come through the pair.
+
+For each request it opens, the gateway publishes an `ObliviousRequestEvent` with the method, scheme, authority, path and status it found inside. `WaitForEventAsync` with a `SurlEventQuery` for `SurlEventKind.ObliviousRequest` waits for it, so the test can assert on what was asked rather than on bytes.
+
+`RecordExchanges` keeps what each server received. The relay{apos}s record holds neither `hello.txt` nor the client{apos}s `User-Agent`, `my-agent`. The gateway{apos}s does not hold `my-agent` in the clear either, since it travelled inside the seal.
+
+`OhttpKey` is the gateway{apos}s private key as 64 hexadecimal digits, held in memory. Two gateways with the same key open the same requests, so a saved configuration outlives the server that gave it.
+
+Left `null`, it has each server make its own key. The program then sends with a key the new gateway never had: the gateway answers `422`, the relay hands that back, and `Curl.Api` throws a `CurlException` with `Code` `HttpReturnedError`. A client under test should fetch the configuration again when that happens.
+
+With the gateway stopped, the relay answers `502` and the exception is the same kind, with that status in its message.
+
+A value that is no key refuses the start. `StartAsync` throws `SurlServerStartException` with `ExitCode` `CouldNotReadFile`, and the message does not repeat the value.
+
+Both servers here share one process, which is what a test wants and what a deployment must not do: the split means something only when different people run the two halves (<<rfc9458>>).
+
+If the subject of your test is `Curl.Api`{apos}s own behaviour with a relay, see <<ohttp-relay-send-a-request-through-oblivious-http-in-csharp>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<ohttp-relay-run-a-relay-and-gateway>> for the same pair on the console, with an `https` gateway and the relay{apos}s limits.
+* <<ohttp-relay-send-a-request-through-oblivious-http-in-csharp>> for the client{apos}s side, with a small Python pair that passes requests on to a server behind it.
+* <<oblivious-doh-run-a-proxy-and-target-in-csharp>> for the same split applied to name lookups.
+* <<rfc9458>>, <<curl-adr-1157>>, <<curl-adr-1625>>, <<surl-readme>>.
