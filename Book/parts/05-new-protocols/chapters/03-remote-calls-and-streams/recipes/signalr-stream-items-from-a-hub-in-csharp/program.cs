@@ -8,7 +8,7 @@
 //   wrong-type       invoke Count as an ordinary call, then stream Echo
 //   invalid-argument stream Count with -1
 //   refused          negotiate with a hub that allows no anonymous client
-#:package Surly.Surl.Api@0.4.0-preview.29
+#:package Surly.Surl.Api@0.4.0-preview.30
 
 using System.Net;
 using System.Net.WebSockets;

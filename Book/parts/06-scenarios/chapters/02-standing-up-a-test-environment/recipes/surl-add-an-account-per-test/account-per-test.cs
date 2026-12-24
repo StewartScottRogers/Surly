@@ -6,7 +6,7 @@
 //   overlap        two tests' accounts at once: what one can read of the other's files
 //   imap           a test account over IMAP
 //   leftover       a test that never removed its account, and the next run that adds it again
-#:package Surly.Surl.Api@0.4.0-preview.29
+#:package Surly.Surl.Api@0.4.0-preview.30
 #:package Surly.Curl.Api@0.4.0-preview.30
 
 using Curl.Api;
