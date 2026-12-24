@@ -13,7 +13,7 @@ Next: when shard 5 has passed (`gh run rerun 51496332047 --failed` if it got no 
 
 ## Re-pin to Curl v0.4.0-preview.31
 
-Branch `verify-run/curl-31` stands on `verify-run/surl-32` and also pins Curl v0.4.0-preview.31 (1aacee858f). Its CI run is 51553553206. Curl now requires a log inclusion proof in a Sigstore bundle; the three `sigstore-*` recipes have new test bundles, made by `Book/build/sigstore_log.py`, and pass on Windows.
+Branch `verify-run/curl-31` stands on `verify-run/surl-32` and also pins Curl v0.4.0-preview.31 (1aacee858f). Its CI run is 51559418101. Curl now requires a log inclusion proof in a Sigstore bundle; the three `sigstore-*` recipes have new test bundles, made by `Book/build/sigstore_log.py`, and pass on Windows. Twelve more recipes follow other changes in Curl; none is a fault of Curl.
 
 Next: merge `verify-run/surl-32` first, as above. When the Curl run has results for every shard and nothing new is broken, merge this branch too, delete this entry, push, check the website, and reply to Curl's release message.
 
@@ -29,3 +29,4 @@ Next: merge `verify-run/surl-32` first, as above. When the Curl run has results 
 
 - `coverage.py` finds no triplet of recipes for `ntlm` (ADR-0023): plan and write one.
 - Replace the recipes' stand-in servers with Surl's new real ones, and update about 80 `recipe.yml` comments that name surl 0.1.18.
+- `imap-file-mail-into-a-folder` chains COPY, STORE and EXPUNGE with `--next`: if COPY fails, curl goes on and deletes the original. Weigh `--fail-early` there, as in the POP3 recipes (CREATE fails when the folder exists).
