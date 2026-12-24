@@ -1,0 +1,41 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[sigstore-verify-with-a-public-key-in-csharp]]
+=== Verifying a Download Signed with a Key from C#
+
+==== Problem
+
+Your installer downloads a release signed with a key the publisher keeps, not with a short-lived certificate. You want the download to fail in your .NET code unless that key signed it.
+
+==== Solution
+
+Give the request three extension options, `sigstore-bundle`, `sigstore-key` and `sigstore-trusted-root`, and treat a `CurlException` as a refusal. The tests serve the release in process:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+The program is an MSTest class, so each outcome is a test you can keep. `SurlServerOptions` asks `SurlServer` for a free port on this machine, and `server.Files.PutAsync` puts the release there before each test.
+
+`ExtensionOptions` on `CurlRequest` holds pairs of a name and a value. The names are `curl`{apos}s option names without the dashes, so `sigstore-key` is `--sigstore-key`: the path of the publisher{apos}s public key, as a Privacy-Enhanced Mail (PEM) file. Ship that file with the installer; do not fetch it from the server that has the download.
+
+`sigstore-bundle` is the file that holds the signature and the transparency log entry for it (<<sigstore-bundle>>), and `sigstore-trusted-root` names the log. This recipe{apos}s keys and log are stand-ins made for it. For a release logged in Sigstore{apos}s public log, leave `sigstore-trusted-root` out.
+
+`CurlClient` reports every failed check as a `CurlException`. Its `Code` is 60 when the key in `other.pub` did not make the signature, and 60 when the served file has changed; `Message` says which. `DownloadAsync` reads `CurlResponse.Body` to its end before it returns, so the installer has the whole verified file or an exception.
+
+The test host changes the current folder, so the program remembers the first one with a module initializer and builds full paths from it.
+
+A key takes the place of an identity (<<curl-adr-1772>>). With `sigstore-identity` instead, this bundle is refused, code 60, because it holds no certificate to name one. With both options the code is 2, the usage error.
+
+If the publisher signs with a short-lived certificate, use <<sigstore-verify-a-signed-download-in-csharp>>, which checks who signed rather than which key.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<sigstore-verify-with-a-public-key>> for the same check on the console, with more of its refusals.
+* <<sigstore-verify-with-a-public-key-from-an-agent>> for the same check driven by an agent.
+* <<sigstore-verify-a-signed-download-in-csharp>> for a release signed with a short-lived certificate.
+* <<sigstore-bundle>>, <<curl-adr-1772>>, <<curl-adr-1758>>.

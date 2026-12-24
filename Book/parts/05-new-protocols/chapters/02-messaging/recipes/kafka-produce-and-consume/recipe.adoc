@@ -43,4 +43,5 @@ include::.generated/claims.adoc[]
 
 * <<mqtt5-publish-and-subscribe>> for the MQTT 5 side of the bus.
 * <<amqp-send-and-receive>> for a broker whose messages are taken off a queue rather than kept.
+* <<kafka-read-compressed-batches>> for a broker that serves its batches compressed, as real ones do.
 * <<surl-readme>>, <<curl-readme>>, <<curl-protocols>>, <<kafka-protocol>>, <<mqtt5>>, <<rfc8446>>.

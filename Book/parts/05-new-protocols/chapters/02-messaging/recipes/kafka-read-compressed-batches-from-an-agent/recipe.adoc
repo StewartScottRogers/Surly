@@ -1,0 +1,41 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[kafka-read-compressed-batches-from-an-agent]]
+=== Reading Compressed Kafka Batches from an Agent
+
+==== Problem
+
+Real brokers send compressed record batches. You want an agent to check that a consumer reads each codec, and that the batches it read really were compressed.
+
+==== Solution
+
+The program is the agent{apos}s side: it starts a broker with `surl-mcp`{apos}s `start_server`, fills a topic with `publish_message`, consumes it with `curl-mcp`{apos}s `curl` tool, and reads what the broker sent with `get_exchanges`:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+The two hosts speak the Model Context Protocol (MCP) (<<mcp-spec>>). `start_server` takes the listen URL, port `0` for a free one, and `surl`{apos}s other options in `arguments`. `--kafka-fetch-compression` names the codec for every batch the broker serves: `gzip`, `snappy`, `lz4`, `zstd`, or `none`, the default (<<surl-readme>>).
+
+A word outside that list is a tool error with `exit_code` 2, and `lines` names the option. An agent that guessed `brotli` learns it from the answer and not from a test that checked nothing.
+
+`publish_message` puts one record in the topic at a time. The `curl` tool then reads the topic from its start and prints one record to a line in `standardOutput` (<<curl-readme>>). To check another consumer, have the agent run that one against the address in `bound_urls`.
+
+Three correct records do not show that anything was compressed, so the agent should not stop there. `get_exchanges` gives every chunk of bytes that crossed the connection with its `direction` and `encoding`; Kafka{apos}s bytes are not text, so `data` is base64.
+
+A Kafka batch{apos}s header names its codec (<<kafka-protocol>>), and each codec starts its data with bytes of its own: `1F 8B 08` for gzip, `82`, the word `SNAPPY` and a zero for snappy, `04 22 4D 18` for LZ4 and `28 B5 2F FD` for Zstandard (<<rfc8878>>). The program looks for all four in what the broker sent and prints the ones it finds.
+
+With `none` the records arrive the same way and no mark is found. That is what an agent would see if it forgot the option.
+
+`--allow-anonymous` lets the consumer in without a login. It loosens security, so keep it to a broker on `127.0.0.1` that lives as long as the check. To use an account, see <<kafka-log-in-over-tls-from-an-agent>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<kafka-read-compressed-batches>> for the same check on the console, with four brokers and their traces.
+* <<kafka-read-compressed-batches-in-csharp>> for the same check from a C# test.
+* <<kafka-read-a-topic-log-from-an-agent>> for reading the broker{apos}s own log instead of the wire.
+* <<surl-readme>>, <<curl-readme>>, <<kafka-protocol>>, <<rfc8878>>, <<mcp-spec>>.

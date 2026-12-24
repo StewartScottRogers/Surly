@@ -1,0 +1,54 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[sigstore-verify-with-a-public-key]]
+=== Verifying a Download Signed with a Key
+
+==== Problem
+
+A release is signed with a key the publisher keeps, not with a short-lived certificate. You want the download refused unless that key signed it.
+
+==== Solution
+
+Serve the release, then download it with `--sigstore-bundle` naming the release's bundle, `--sigstore-key` naming the publisher's public key, and `--sigstore-trusted-root` naming the transparency log you trust:
+
+include::.generated/solution.adoc[]
+
+Stop `surl` with `kill %1`.
+
+==== Discussion
+
+A Sigstore bundle is a JavaScript Object Notation (JSON) file that travels beside a release. It holds the digest of the file, a signature over it, and the transparency log entry that recorded the signature (<<sigstore-bundle>>).
+
+When the publisher keeps a key of their own, the bundle holds no certificate. It has a hint in its place, `release-2026` here, that says which key was used. Nothing vouches for the hint, so `curl` does not compare it: with the hint changed the release still verifies (<<curl-adr-1772>>).
+
+What counts is `release.pub`, the publisher's public key as a Privacy-Enhanced Mail (PEM) file. `--sigstore-key` names it, and `curl` accepts a signature only from that key. Get the file from somewhere other than the server that has the download, and keep it where that server cannot change it.
+
+This recipe{apos}s keys and log are stand-ins made for it. `trusted-root.json` names the test log that signed the entry in the bundle. Without `--sigstore-trusted-root` `curl` trusts Sigstore{apos}s public log, which is right for a release logged there and refuses this one.
+
+`--directory site` makes `surl` serve the folder from disk (<<surl-readme>>). `curl` holds the body back until the digest, the signature and the log entry have all been checked, and only then writes it to the name `-o` gives. `-f` turns an error page into a failure of its own, `-s` hides the progress meter and `-S` keeps the error line (<<curl-manual>>).
+
+With another publisher{apos}s key the refusal is exit 60, `the bundle's signature does not verify with the key of --sigstore-key`, and no file is left behind. A file that changed on the server is exit 60 too, for its digest, and a good copy saved earlier under the same name stays as it was.
+
+The advice `curl` prints after an exit 60, about a server's legitimacy, is written for failures of Transport Layer Security (TLS). The line before it is the one to read.
+
+A key takes the place of an identity. `--sigstore-key` with `--sigstore-identity` is a usage error, exit 2. An identity alone is refused with exit 60, because this bundle has no certificate to hold one.
+
+The reverse holds as well: a bundle of the same release signed with a certificate is refused when you gave a key. Nobody can swap your publisher{apos}s key for a certificate of their own.
+
+The log is still checked. A bundle whose entry does not prove that the log holds it is refused, although the signature is good (<<curl-adr-1758>>). The proof is what lets a publisher find a signature they never made, which is the warning that a key has leaked.
+
+A key file with no public key in it is exit 26. `--sigstore-key` without `--sigstore-bundle` is exit 2 and downloads nothing, rather than a file nobody checked.
+
+A key does not expire by itself, and whoever steals it can sign as the publisher. If your publisher signs from a build service and publishes an identity, use <<sigstore-verify-a-signed-download>>, which needs no key to be handed out.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<sigstore-verify-with-a-public-key-in-csharp>> for the same check from a C# installer.
+* <<sigstore-verify-with-a-public-key-from-an-agent>> for the same check driven by an agent.
+* <<sigstore-verify-a-signed-download>> for a release signed with a short-lived certificate, where you name the signer{apos}s identity instead of a key.
+* <<checksum-verify-a-download-against-its-digest>> for a release with a published digest and no signature.
+* <<sigstore-bundle>>, <<curl-adr-1772>>, <<curl-adr-1758>>, <<surl-readme>>, <<curl-manual>>.

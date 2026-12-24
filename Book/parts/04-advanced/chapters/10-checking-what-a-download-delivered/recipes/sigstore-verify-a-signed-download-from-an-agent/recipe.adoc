@@ -52,4 +52,5 @@ include::.generated/claims.adoc[]
 * <<sigstore-verify-a-signed-download>> for the same check on the console, with a case for each way a bundle fails.
 * <<sigstore-verify-a-signed-download-in-csharp>> for the same check from a C# installer through `Curl.Api`.
 * <<checksum-verify-a-download-against-its-digest-from-an-agent>> for a download checked against a published digest.
+* <<sigstore-verify-with-a-public-key-from-an-agent>> for a release signed with a key the publisher keeps.
 * <<sigstore-bundle>>, <<curl-adr-1101>>, <<curl-adr-1696>>, <<curl-adr-1758>>, <<surl-readme>>, <<curl-manual>>.

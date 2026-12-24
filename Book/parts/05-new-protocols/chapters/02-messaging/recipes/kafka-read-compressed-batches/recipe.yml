@@ -1,0 +1,116 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+schema: 2
+key: kafka-read-compressed-batches
+title: Reading Compressed Kafka Batches
+protocols: [kafka]
+tier: new-protocols
+surl-options: [--allow-anonymous, --kafka-fetch-compression, --trace]
+curl-options: [-s, -S, -d, --next]
+exit-codes: [0, 2, 56]
+references: [surl-readme, curl-readme, kafka-protocol, rfc8878]
+
+fixtures:
+  order.json: |
+    {"order":1001,"lines":[{"sku":"A-17","quantity":1},{"sku":"A-18","quantity":1},{"sku":"A-19","quantity":1}]}
+
+# One broker for each codec, each writing the bytes it receives and sends to its own trace. default has no codec
+# option. closed is the gzip broker without --allow-anonymous.
+servers:
+  gzip:
+    command: surl --allow-anonymous --kafka-fetch-compression gzip --trace gzip.txt kafka://127.0.0.1:{{port}}/
+    ready: port
+  snappy:
+    command: surl --allow-anonymous --kafka-fetch-compression snappy --trace snappy.txt kafka://127.0.0.1:{{port2}}/
+    ready: port
+  lz4:
+    command: surl --allow-anonymous --kafka-fetch-compression lz4 --trace lz4.txt kafka://127.0.0.1:{{port3}}/
+    ready: port
+  zstd:
+    command: surl --allow-anonymous --kafka-fetch-compression zstd --trace zstd.txt kafka://127.0.0.1:{{port4}}/
+    ready: port
+  default:
+    command: surl --allow-anonymous --trace default.txt kafka://127.0.0.1:{{port5}}/
+    ready: port
+  closed:
+    command: surl --kafka-fetch-compression gzip kafka://127.0.0.1:{{port6}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: curl produces one record to each of the four brokers, then consumes it from each, and prints the same record four times, once for each codec, exit 0.
+    run: curl -sS -d @order.json kafka://127.0.0.1:{{port}}/orders kafka://127.0.0.1:{{port2}}/orders kafka://127.0.0.1:{{port3}}/orders kafka://127.0.0.1:{{port4}}/orders --next -sS kafka://127.0.0.1:{{port}}/orders kafka://127.0.0.1:{{port2}}/orders kafka://127.0.0.1:{{port3}}/orders kafka://127.0.0.1:{{port4}}/orders
+    expect:
+      exit: 0
+      stdout: "{\"order\":1001,\"lines\":[{\"sku\":\"A-17\",\"quantity\":1},{\"sku\":\"A-18\",\"quantity\":1},{\"sku\":\"A-19\",\"quantity\":1}]}\n{\"order\":1001,\"lines\":[{\"sku\":\"A-17\",\"quantity\":1},{\"sku\":\"A-18\",\"quantity\":1},{\"sku\":\"A-19\",\"quantity\":1}]}\n{\"order\":1001,\"lines\":[{\"sku\":\"A-17\",\"quantity\":1},{\"sku\":\"A-18\",\"quantity\":1},{\"sku\":\"A-19\",\"quantity\":1}]}\n{\"order\":1001,\"lines\":[{\"sku\":\"A-17\",\"quantity\":1},{\"sku\":\"A-18\",\"quantity\":1},{\"sku\":\"A-19\",\"quantity\":1}]}\n"
+
+  - id: gzip-on-the-wire
+    claim: The gzip broker's trace holds 1f 8b 08, the bytes a gzip stream starts with, once, in the one batch it served.
+    run: 'grep -c "1f 8b 08" gzip.txt'
+    expect:
+      exit: 0
+      stdout: "1\n"
+
+  - id: snappy-on-the-wire
+    claim: The snappy broker's trace holds the marker 82 53 4e 41 50 50 59 00, a byte and the word SNAPPY, once.
+    run: 'grep -c "82 53 4e 41 50 50 59 00" snappy.txt'
+    expect:
+      exit: 0
+      stdout: "1\n"
+
+  - id: lz4-on-the-wire
+    claim: The lz4 broker's trace holds 04 22 4d 18, the bytes an LZ4 frame starts with, once.
+    run: 'grep -c "04 22 4d 18" lz4.txt'
+    expect:
+      exit: 0
+      stdout: "1\n"
+
+  - id: zstd-on-the-wire
+    claim: The zstd broker's trace holds 28 b5 2f fd, the bytes a Zstandard frame starts with, once.
+    run: 'grep -c "28 b5 2f fd" zstd.txt'
+    expect:
+      exit: 0
+      stdout: "1\n"
+
+  - id: many-records
+    claim: Three records produced one at a time to the gzip broker are consumed in order, one per line.
+    run: curl -sS -d placed kafka://127.0.0.1:{{port}}/events --next -sS -d packed kafka://127.0.0.1:{{port}}/events --next -sS -d shipped kafka://127.0.0.1:{{port}}/events --next -sS kafka://127.0.0.1:{{port}}/events
+    expect:
+      exit: 0
+      stdout: "placed\npacked\nshipped\n"
+
+  - id: one-batch
+    claim: The three records came back in one compressed batch; the gzip trace holds one more gzip stream than before, not three.
+    run: 'grep -c "1f 8b 08" gzip.txt'
+    expect:
+      exit: 0
+      stdout: "2\n"
+
+  - id: default-reads
+    claim: A broker with no --kafka-fetch-compression serves the same record, and curl prints it the same way.
+    run: curl -sS -d @order.json kafka://127.0.0.1:{{port5}}/orders --next -sS kafka://127.0.0.1:{{port5}}/orders
+    expect:
+      exit: 0
+      stdout: "{\"order\":1001,\"lines\":[{\"sku\":\"A-17\",\"quantity\":1},{\"sku\":\"A-18\",\"quantity\":1},{\"sku\":\"A-19\",\"quantity\":1}]}\n"
+
+  - id: default-is-uncompressed
+    claim: That broker's trace holds none of the four codecs' marks, so by default a consumer is not tested against compression at all.
+    run: 'grep -c -e "1f 8b 08" -e "53 4e 41 50 50 59" -e "04 22 4d 18" -e "28 b5 2f fd" default.txt'
+    expect:
+      exit: 1
+      stdout: "0\n"
+
+  - id: unknown-codec
+    claim: A codec surl does not have, such as brotli, is refused at start with exit 2.
+    run: surl --allow-anonymous --kafka-fetch-compression brotli kafka://127.0.0.1:{{port7}}/
+    expect:
+      exit: 2
+      stderr-contains: "option --kafka-fetch-compression: is badly used here"
+
+  - id: no-login-refused
+    claim: Without --allow-anonymous the broker closes a connection that does not log in, and curl exits 56.
+    run: curl -sS kafka://127.0.0.1:{{port6}}/orders
+    expect:
+      exit: 56
+      stdout: ""

@@ -1,0 +1,48 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[grpcs-require-a-client-certificate-in-csharp]]
+=== Requiring a Client Certificate for gRPC from C#
+
+==== Problem
+
+Your services prove who they are with certificates. You want a test in your own .NET code with a gRPC server that refuses a caller with no certificate or the wrong one.
+
+==== Solution
+
+The program starts the server in process with `CaCertificateFile` naming the authority a caller{apos}s certificate must come from, and calls the built-in `Echo` method. Its two arguments pick the server and the caller:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+This is mutual Transport Layer Security (TLS): each side checks the other{apos}s certificate (<<rfc8446>>). gRPC runs over HTTP/2, version 2 of the Hypertext Transfer Protocol (<<grpc-http2>>), and `grpcs` is that inside TLS, so the check is over before the first call.
+
+`SurlServerOptions` holds `CertificateFile` and `KeyFile`, the server{apos}s own, and `CaCertificateFile`, which is `surl --cacert`. The last is what makes the server ask a caller for a certificate; without it a caller with none gets a reply (<<surl-readme>>).
+
+`CurlClient` takes the caller{apos}s side in `CurlClientOptions`. `CurlTlsOptions.Origin` is a `CurlTlsPeerOptions`: `CertificateAuthorityFile` trusts the server, and `Certificate`, `CertificateType` and `KeyPassword` name a PKCS #12 (P12) file with the caller{apos}s certificate and key. A P12 file works on every platform (<<curl-readme>>). `Timeout` ends a call that hangs.
+
+A `CurlRequest` with `POST` carries the request message as JavaScript Object Notation (JSON), and `CurlResponse.Body` is the reply.
+
+A caller with no certificate, or with one another authority signed, is refused in the handshake. `SendAsync` throws `CurlException`, and its code is the TLS library{apos}s account of a closed connection, which differs by platform. Do not assert on it.
+
+Assert on the server{apos}s log instead. `Log` takes a `TextWriter`, and its line says which mistake it was: `the client sent none` or `the client's certificate is not trusted`. The server writes it on its own thread, so the program waits for the line.
+
+A certificate does not log a caller in. On the server `no-way-in` the right certificate passes the handshake and the call then ends in `grpc-status 16 (UNAUTHENTICATED)`, `CurlException` with code 22.
+
+So the first server sets `AllowAnonymous`, which loosens security and makes `surl` warn, but leaves the certificate check as it is. The certificate is then all a caller needs.
+
+The server `with-login` has a `SurlAccount` instead, and the caller adds `CurlAuthenticationOptions`. It needs both: the right password without a certificate is refused in the handshake.
+
+If only the server needs a certificate, use <<grpcs-call-over-tls-in-csharp>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<grpcs-require-a-client-certificate>> for the same server on the console, which also shows the certificate and key as separate files.
+* <<grpcs-require-a-client-certificate-from-an-agent>> for the same check driven by an agent.
+* <<grpcs-call-over-tls-in-csharp>> for gRPC over TLS where only the server has a certificate.
+* <<https-require-a-client-certificate-in-csharp>> for the same requirement on a web server.
+* <<surl-readme>>, <<curl-readme>>, <<grpc-http2>>, <<rfc8446>>.

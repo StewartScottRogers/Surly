@@ -1,0 +1,53 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[kafka-read-compressed-batches]]
+=== Reading Compressed Kafka Batches
+
+==== Problem
+
+Real brokers send compressed record batches. You want to check that a consumer reads each codec.
+
+==== Solution
+
+Start one `surl` for each codec with `--kafka-fetch-compression`, produce the same record to all four, and consume it from each. Here `curl` is the consumer; point your own at the same addresses:
+
+include::.generated/solution.adoc[]
+
+Each `surl` runs in the background; `kill %1`, `kill %2` and so on stop them.
+
+==== Discussion
+
+A Kafka broker sends records to a consumer in batches, and a batch{apos}s header names the codec its records are compressed with (<<kafka-protocol>>). The consumer has to undo it. A consumer that lacks a codec works against every test broker that never compresses, and fails on the first real topic that does.
+
+`--kafka-fetch-compression` takes `gzip`, `snappy`, `lz4` or `zstd`, and `surl` then compresses every batch it serves with that codec (<<surl-readme>>). It is one codec for the whole broker, which is why the Solution starts four. Any other word, such as `brotli`, is refused at start with exit 2.
+
+The producer has no say in it. `curl` with `-d @order.json` sends the record from the file uncompressed, to each URL in turn, and the broker compresses it on the way out. After `--next`, `curl` reads the four topics from their start and prints the record four times (<<curl-readme>>). `-s` hides the progress meter and `-S` keeps the error line.
+
+Four correct records do not show that anything was compressed. `--trace` does: it writes every byte the broker receives and sends to a file, in hexadecimal. Each codec starts its data with bytes of its own, and each trace holds them once:
+
+* gzip: `1f 8b 08`
+* snappy: `82 53 4e 41 50 50 59 00`, a byte and the word `SNAPPY`
+* LZ4: `04 22 4d 18`
+* Zstandard (zstd): `28 b5 2f fd` (<<rfc8878>>)
+
+`grep` looks for them within one line of 16 bytes. A longer topic name moves the batch along and can split a mark over two lines, so keep the name `orders`, or another of six letters.
+
+A batch can hold many records. Three records produced one at a time come back in order from a single batch, one gzip stream and not three, so this also checks that the consumer goes on past the first record.
+
+Without the option `surl` compresses nothing. The record arrives all the same and the trace has none of the four marks, so a consumer that passes against a default `surl` has not been tested for this.
+
+`--allow-anonymous` lets the consumer in without a login. It loosens security and `surl` warns about it at start. Without it the broker closes the connection and `curl` exits `56`. To keep the login, use an account as in <<kafka-log-in-over-tls>>.
+
+This recipe tests consumers only. It says nothing about a producer that compresses, because `curl` does not.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<kafka-read-compressed-batches-in-csharp>> for the same check from a C# test.
+* <<kafka-read-compressed-batches-from-an-agent>> for the same check driven by an agent.
+* <<kafka-produce-and-consume>> for producing and consuming in general, with uncompressed batches.
+* <<kafka-replay-a-topic-from-an-offset>> for reading from the middle of a topic.
+* <<surl-readme>>, <<curl-readme>>, <<kafka-protocol>>, <<rfc8878>>.

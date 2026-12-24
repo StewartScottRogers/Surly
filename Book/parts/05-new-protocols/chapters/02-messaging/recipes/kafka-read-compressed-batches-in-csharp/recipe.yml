@@ -1,0 +1,63 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+schema: 2
+key: kafka-read-compressed-batches-in-csharp
+title: Reading Compressed Kafka Batches from C#
+protocols: [kafka]
+tier: new-protocols
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, SurlExchangeRecord, SurlServerStartException, CurlClient, CurlRequest, CurlResponse]
+exit-codes: [0, 2]
+references: [surl-readme, curl-readme, kafka-protocol, rfc8878]
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: Curl.Api consumes three records from a batch the broker compressed with gzip, the bytes the broker recorded as sent hold gzip's mark and no other codec's, and they are fewer than the records' own.
+    program: program.cs
+    args: ["gzip"]
+    expect:
+      exit: 0
+      stdout: "consumed 3 records, as published: True\ncodec marks sent: gzip\nsent fewer bytes than the records hold: True\n"
+
+  - id: snappy
+    claim: The same holds for snappy.
+    program: program.cs
+    args: ["snappy"]
+    expect:
+      exit: 0
+      stdout: "consumed 3 records, as published: True\ncodec marks sent: snappy\nsent fewer bytes than the records hold: True\n"
+
+  - id: lz4
+    claim: The same holds for lz4.
+    program: program.cs
+    args: ["lz4"]
+    expect:
+      exit: 0
+      stdout: "consumed 3 records, as published: True\ncodec marks sent: lz4\nsent fewer bytes than the records hold: True\n"
+
+  - id: zstd
+    claim: The same holds for zstd.
+    program: program.cs
+    args: ["zstd"]
+    expect:
+      exit: 0
+      stdout: "consumed 3 records, as published: True\ncodec marks sent: zstd\nsent fewer bytes than the records hold: True\n"
+
+  - id: uncompressed
+    claim: With the codec none, which is the default, the same records are consumed, no codec's mark is sent, and the bytes sent are more than the records hold.
+    program: program.cs
+    args: ["none"]
+    expect:
+      exit: 0
+      stdout: "consumed 3 records, as published: True\ncodec marks sent: none\nsent fewer bytes than the records hold: False\n"
+
+  - id: unknown-codec
+    claim: A codec surl does not have, such as brotli, makes StartAsync throw SurlServerStartException with ExitCode 2, FailedInit.
+    program: program.cs
+    args: ["brotli"]
+    expect:
+      exit: 2
+      stdout: "broker refused to start: 2 FailedInit\n"

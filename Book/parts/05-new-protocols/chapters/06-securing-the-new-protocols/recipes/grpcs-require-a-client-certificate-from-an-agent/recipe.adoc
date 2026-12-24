@@ -1,0 +1,44 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[grpcs-require-a-client-certificate-from-an-agent]]
+=== Requiring a Client Certificate for gRPC from an Agent
+
+==== Problem
+
+Your services prove who they are with certificates. You want an agent to start a gRPC server that refuses a caller with no certificate or the wrong one, and to check that it does.
+
+==== Solution
+
+The program is the agent{apos}s side: it starts the server with `surl-mcp`{apos}s `start_server`, calls the built-in `Echo` method with `curl-mcp`{apos}s `curl` tool, and, when the call is refused, asks the server with `wait_for_event` how far the caller got:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+The two hosts speak the Model Context Protocol (MCP) (<<mcp-spec>>). `SURL_MCP_ROOT` and `CURL_MCP_ROOT` confine them to the folder the program runs in, where `openssl` wrote the certificates, so the agent names those files without a path.
+
+`start_server` takes `surl`{apos}s options in `arguments`. `--cert` and `--key` are the server{apos}s own certificate and key. `--cacert ca.pem` names the authority a caller{apos}s certificate must come from, and it is what makes the server ask for one; without it a caller with none gets the reply (<<surl-readme>>).
+
+The `curl` tool takes `curl`{apos}s arguments. `--cacert server.pem` trusts the server, and `--cert client.p12:s3cret` with `--cert-type P12` presents the caller{apos}s certificate and key from one PKCS #12 (P12) file. `-d` is the request message as JavaScript Object Notation (JSON) (<<curl-readme>>, <<grpc-http2>>).
+
+A caller with no certificate or a stranger{apos}s is refused in the handshake of Transport Layer Security (TLS) (<<rfc8446>>). The `exitCode` for that is the TLS library{apos}s and differs by platform, so an agent should not match one number. It is not 22, which is a call the server answered with a gRPC status.
+
+`wait_for_event` gives firmer ground. The `exchange_ended` event of the refused connection has a `received_byte_count` of 0: the server never read a call.
+
+The certificate opens the door and does no more. `surl` does not take the name in it for an account, so without `--allow-anonymous` the right certificate still ends in exit 22, `UNAUTHENTICATED`, with bytes received.
+
+`--allow-anonymous` loosens security, and `surl` warns about it, but it leaves the certificate check as it is. An agent should add it only next to `--cacert`, as here, or give the server an account with `--user`.
+
+If only the server needs a certificate, use <<grpcs-call-over-tls-from-an-agent>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<grpcs-require-a-client-certificate>> for the same server on the console, with an account as well.
+* <<grpcs-require-a-client-certificate-in-csharp>> for the same server and caller from C#.
+* <<grpcs-call-over-tls-from-an-agent>> for gRPC over TLS where only the server has a certificate.
+* <<https-require-a-client-certificate-from-an-agent>> for the same requirement on a web server.
+* <<surl-readme>>, <<curl-readme>>, <<grpc-http2>>, <<rfc8446>>, <<mcp-spec>>.

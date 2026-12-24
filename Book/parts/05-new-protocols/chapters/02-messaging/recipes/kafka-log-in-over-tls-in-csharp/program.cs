@@ -27,7 +27,7 @@ bool shouldTrustCertificate = caseName != "tls-untrusted";
 
 await using SurlServer server = await SurlServer.StartAsync(BrokerOptions());
 
-// The record the account is to read: the server's own produce, since a Curl.Api POST does not produce.
+// The record the account is to read: put there by the server itself, so only the consumer's login is on trial.
 await server.Messages.PublishAsync("orders", Encoding.UTF8.GetBytes("first"));
 
 CurlRequest consumeRequest = ConsumeRequest();

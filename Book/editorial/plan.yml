@@ -688,7 +688,7 @@ recipes:
   part: 03-secure-servers
   chapter: 04-directories-and-windows-logins
   surface: console
-  protocols: &id087
+  protocols: &id086
   - http
   - ntlm
   task: A client logs in to a Windows web server with NT LAN Manager (NTLM) or Negotiate, and you want a local Hypertext Transfer
@@ -15721,47 +15721,12 @@ recipes:
   batch: depth-g
   status: drafted
   triplet: coap-change-a-resource
-- key: kafka-log-in-with-a-token
-  title: Logging In to Kafka with a Token
-  part: 05-new-protocols
-  chapter: 02-messaging
-  surface: console
-  protocols: &id083
-  - kafka
-  - kafkas
-  task: Your Kafka clients log in with a token instead of a password. You want to test that login, and its refusals, against
-    surl.
-  batch: depth-h
-  status: drafted
-  triplet: kafka-log-in-with-a-token
-- key: kafka-log-in-with-a-token-in-csharp
-  title: Logging In to Kafka with a Token from C#
-  part: 05-new-protocols
-  chapter: 02-messaging
-  surface: csharp
-  protocols: *id083
-  task: Your Kafka clients log in with a token instead of a password. You want to test that login, and its refusals, against
-    surl.
-  batch: depth-h
-  status: drafted
-  triplet: kafka-log-in-with-a-token
-- key: kafka-log-in-with-a-token-from-an-agent
-  title: Logging In to Kafka with a Token from an Agent
-  part: 05-new-protocols
-  chapter: 02-messaging
-  surface: mcp
-  protocols: *id083
-  task: Your Kafka clients log in with a token instead of a password. You want to test that login, and its refusals, against
-    surl.
-  batch: depth-h
-  status: drafted
-  triplet: kafka-log-in-with-a-token
 - key: kafka-read-compressed-batches
   title: Reading Compressed Kafka Batches
   part: 05-new-protocols
   chapter: 02-messaging
   surface: console
-  protocols: &id084
+  protocols: &id083
   - kafka
   task: Real brokers send compressed record batches. You want to check that a consumer reads each codec.
   batch: depth-h
@@ -15772,7 +15737,7 @@ recipes:
   part: 05-new-protocols
   chapter: 02-messaging
   surface: csharp
-  protocols: *id084
+  protocols: *id083
   task: Real brokers send compressed record batches. You want to check that a consumer reads each codec.
   batch: depth-h
   status: drafted
@@ -15782,7 +15747,7 @@ recipes:
   part: 05-new-protocols
   chapter: 02-messaging
   surface: mcp
-  protocols: *id084
+  protocols: *id083
   task: Real brokers send compressed record batches. You want to check that a consumer reads each codec.
   batch: depth-h
   status: drafted
@@ -15792,7 +15757,7 @@ recipes:
   part: 05-new-protocols
   chapter: 06-securing-the-new-protocols
   surface: console
-  protocols: &id085
+  protocols: &id084
   - grpcs
   task: Your services prove who they are with certificates. You want a gRPC server that refuses a caller with no certificate
     or the wrong one.
@@ -15804,7 +15769,7 @@ recipes:
   part: 05-new-protocols
   chapter: 06-securing-the-new-protocols
   surface: csharp
-  protocols: *id085
+  protocols: *id084
   task: Your services prove who they are with certificates. You want a gRPC server that refuses a caller with no certificate
     or the wrong one.
   batch: depth-h
@@ -15815,7 +15780,7 @@ recipes:
   part: 05-new-protocols
   chapter: 06-securing-the-new-protocols
   surface: mcp
-  protocols: *id085
+  protocols: *id084
   task: Your services prove who they are with certificates. You want a gRPC server that refuses a caller with no certificate
     or the wrong one.
   batch: depth-h
@@ -15826,7 +15791,7 @@ recipes:
   part: 04-advanced
   chapter: 10-checking-what-a-download-delivered
   surface: console
-  protocols: &id086
+  protocols: &id085
   - sigstore
   task: A release is signed with a key the publisher keeps, not with a short-lived certificate. You want the download refused
     unless that key signed it.
@@ -15838,7 +15803,7 @@ recipes:
   part: 04-advanced
   chapter: 10-checking-what-a-download-delivered
   surface: csharp
-  protocols: *id086
+  protocols: *id085
   task: A release is signed with a key the publisher keeps, not with a short-lived certificate. You want the download refused
     unless that key signed it.
   batch: depth-h
@@ -15849,7 +15814,7 @@ recipes:
   part: 04-advanced
   chapter: 10-checking-what-a-download-delivered
   surface: mcp
-  protocols: *id086
+  protocols: *id085
   task: A release is signed with a key the publisher keeps, not with a short-lived certificate. You want the download refused
     unless that key signed it.
   batch: depth-h
@@ -15860,7 +15825,7 @@ recipes:
   part: 03-secure-servers
   chapter: 04-directories-and-windows-logins
   surface: csharp
-  protocols: *id087
+  protocols: *id086
   task: A client logs in to a Windows web server with NT LAN Manager (NTLM) or Negotiate, and you want a local Hypertext Transfer
     Protocol (HTTP) server that asks for that login and checks it.
   batch: depth-g
@@ -15871,7 +15836,7 @@ recipes:
   part: 03-secure-servers
   chapter: 04-directories-and-windows-logins
   surface: mcp
-  protocols: *id087
+  protocols: *id086
   task: A client logs in to a Windows web server with NT LAN Manager (NTLM) or Negotiate, and you want a local Hypertext Transfer
     Protocol (HTTP) server that asks for that login and checks it.
   batch: depth-g
