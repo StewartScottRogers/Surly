@@ -1,0 +1,39 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[coap-change-a-resource-from-an-agent]]
+=== Changing a Resource over CoAP from an Agent
+
+==== Problem
+
+You want an agent to run a stand-in for a device that takes writes over the Constrained Application Protocol (CoAP), change its resources, and report what the device really holds afterwards.
+
+==== Solution
+
+The program starts two Model Context Protocol (MCP) hosts, has `surl-mcp` start the server, changes the resource with `curl-mcp`, and reads the server's store after each change:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`start_server` takes the listen Uniform Resource Locator (URL), the resource in `files`, and `surl`{apos}s own options in `arguments` (<<surl-readme>>). A write needs two of them. `--allow-uploads` lets clients change the files, and `--allow-anonymous` lets a client with no login do so, since plain CoAP carries none (<<surl-adr-0097>>).
+
+The `curl` tool runs `curl`{apos}s arguments. `-X` is the method, `-d` the payload, `-sS` leaves out all but an error, and `-i` puts the CoAP response code into `standardOutput`.
+
+That code is the only sign of a refusal. `exitCode` is `0` for `4.05` and `4.01` as well as for `2.04`, so an agent told to "check that curl succeeded" would report a write that never happened. Read the code, or add `-f` as <<coap-change-a-resource>> does.
+
+`read_file` returns the resource from the server's store as `text`, and an error when it is gone. It sends no CoAP request and is allowed whatever the server's options are, so it shows the truth about each change, refused ones included.
+
+`PUT` replaces the value. `POST` adds to its end, a choice the CoAP standard leaves to the server (<<rfc7252>>). An agent asked to "post the new setpoint" should therefore use `PUT`.
+
+An agent that needs the resource in some state before a test does not need CoAP for it: `put_file` writes it on any server, as <<coap-watch-a-resource-change-from-an-agent>> shows.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<coap-change-a-resource>> for the same on the console, and what an account and `coaps` do to a write.
+* <<coap-change-a-resource-in-csharp>> for the same in a C# test, with no hosts.
+* <<coap-watch-a-resource-change-from-an-agent>> for a client that is told when the resource changes.
+* <<rfc7252>>, <<surl-adr-0097>>, <<surl-readme>>, <<mcp-spec>>.

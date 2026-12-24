@@ -33,4 +33,5 @@ include::.generated/claims.adoc[]
 
 * <<coap-watch-a-resource-change>> for the same task on the console.
 * <<coap-watch-a-resource-change-from-an-agent>> for the same task run by an agent.
+* <<coap-change-a-resource-in-csharp>> for the changes themselves: replace, add to and delete, and each refusal.
 * <<rfc7641>>, <<rfc7252>>, <<surl-readme>>, <<curl-protocols>>.

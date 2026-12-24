@@ -5,8 +5,9 @@
 # What is not here: HTTP/3 (the program opens ws:// URLs, and the option refuses h3 for those), and
 # sending a message. A CurlRequest has no member for the data curl's -d sends as a message: the
 # program reads the message the server sends, and nothing is claimed about sending (see the task Log).
-# Surl.Api has no extended CONNECT server (Surl request item 7), so the HTTP/2 server is ASP.NET
-# Core's Kestrel in the program; Surl.Api serves the HTTP/1.1 cases.
+# The HTTP/2 server stands for one that is not surl: ASP.NET Core's Kestrel, in the program. Surl.Api
+# serves the HTTP/1.1 cases; its own extended CONNECT server is
+# ws-extended-connect-serve-websockets-over-http2-in-csharp.
 schema: 2
 key: ws-extended-connect-open-a-websocket-over-http2-in-csharp
 title: Opening a WebSocket over HTTP/2 or HTTP/3 in C#
@@ -40,7 +41,7 @@ cases:
       stdout: "CurlException 22 HttpReturnedError\nRefused WebSocket upgrade: 400\n"
 
   - id: no-falling-back
-    claim: Against a Surl.Api server, which speaks HTTP/1.1 only, the option is not answered by an upgrade instead; Curl.Api throws CurlException 16 Http2 for the missing SETTINGS frame.
+    claim: Against a Surl.Api server left at its defaults, which takes the HTTP/1.1 upgrade only, the option is not answered by an upgrade instead; Curl.Api throws CurlException 16 Http2 for the missing SETTINGS frame.
     program: program.cs
     args: [surl]
     expect:

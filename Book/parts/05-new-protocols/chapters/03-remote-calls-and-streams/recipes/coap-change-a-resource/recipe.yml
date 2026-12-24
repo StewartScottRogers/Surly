@@ -1,0 +1,151 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+schema: 2
+key: coap-change-a-resource
+title: Changing a Resource over CoAP
+protocols: [coap]
+tier: new-protocols
+surl-options: [--directory, --allow-anonymous, --allow-uploads, --user, --self-signed]
+curl-options: [-X, -d, -i, -f, -s, -S, -u, -k, --retry, --retry-all-errors, --retry-delay]
+exit-codes: [0, 22]
+references: [rfc7252, surl-adr-0097, surl-readme, curl-protocols]
+
+fixtures:
+  site/thermostat.txt: "setpoint=68"
+
+# CoAP listens on UDP only, so there is no TCP port to wait for (ready: none); the cases that meet a
+# server first retry until it answers. main is the recipe: both options. readonly lacks
+# --allow-uploads, locked lacks --allow-anonymous, private lacks it too and has an account, and
+# secure is locked over DTLS. Those four hold no files: every write to them is refused.
+servers:
+  readonly:
+    command: surl --allow-anonymous coap://127.0.0.1:{{port2}}/
+    ready: none
+  locked:
+    command: surl --allow-uploads coap://127.0.0.1:{{port3}}/
+    ready: none
+  private:
+    command: surl --allow-uploads --user device:s3cret coap://127.0.0.1:{{port4}}/
+    ready: none
+  secure:
+    command: surl --allow-uploads --self-signed coaps://127.0.0.1:{{port5}}/
+    ready: none
+  main:
+    command: surl --directory site --allow-anonymous --allow-uploads coap://127.0.0.1:{{port}}/
+    ready: none
+
+cases:
+  - id: before
+    claim: Before any change the resource reads setpoint=68; --retry 5 --retry-all-errors --retry-delay 1 tries again until surl answers.
+    run: curl -s --retry 5 --retry-all-errors --retry-delay 1 coap://127.0.0.1:{{port}}/thermostat.txt
+    timeout: 60
+    expect:
+      exit: 0
+      stdout: "setpoint=68"
+
+  - id: solution
+    role: solution
+    claim: A PUT replaces the resource with the data given to -d; the next GET reads setpoint=70, and so does the file in the served folder.
+    fixtures:
+      site/thermostat.txt: "setpoint=68"
+    run: curl -X PUT -d "setpoint=70" coap://127.0.0.1:{{port}}/thermostat.txt && curl coap://127.0.0.1:{{port}}/thermostat.txt
+    expect:
+      exit: 0
+      stdout: "setpoint=70"
+      files: {site/thermostat.txt: "setpoint=70"}
+
+  - id: put-replaces
+    claim: With -i, a PUT to a resource that exists is answered 2.04 Changed.
+    fixtures:
+      site/thermostat.txt: "setpoint=68"
+    run: curl -s -i -X PUT -d "setpoint=70" coap://127.0.0.1:{{port}}/thermostat.txt
+    expect:
+      exit: 0
+      stdout: "CoAP/1.0 2.04\n\n"
+
+  - id: put-creates
+    claim: A PUT to a resource that does not exist is answered 2.01 Created and makes the file.
+    run: curl -s -X DELETE coap://127.0.0.1:{{port}}/fan.txt && curl -s -i -X PUT -d "speed=2" coap://127.0.0.1:{{port}}/fan.txt
+    expect:
+      exit: 0
+      stdout: "CoAP/1.0 2.01\n\n"
+      files: {site/fan.txt: "speed=2"}
+
+  - id: post-appends
+    claim: A POST to a file adds to its end instead of replacing it; a POST of ;fan=on to setpoint=68 reads back setpoint=68;fan=on.
+    fixtures:
+      site/thermostat.txt: "setpoint=68"
+    run: curl -s -X POST -d ";fan=on" coap://127.0.0.1:{{port}}/thermostat.txt && curl -s coap://127.0.0.1:{{port}}/thermostat.txt
+    expect:
+      exit: 0
+      stdout: "setpoint=68;fan=on"
+
+  - id: delete
+    claim: A DELETE is answered 2.02 Deleted, and a GET after it is answered 4.04 Not Found.
+    fixtures:
+      site/thermostat.txt: "setpoint=68"
+    run: curl -s -i -X DELETE coap://127.0.0.1:{{port}}/thermostat.txt && curl -s -i coap://127.0.0.1:{{port}}/thermostat.txt
+    expect:
+      exit: 0
+      stdout: "CoAP/1.0 2.02\n\nCoAP/1.0 4.04\n\n"
+
+  - id: delete-missing
+    claim: A DELETE of a resource that is not there is answered 2.02 as well.
+    run: curl -s -i -X DELETE coap://127.0.0.1:{{port}}/never-was.txt
+    expect:
+      exit: 0
+      stdout: "CoAP/1.0 2.02\n\n"
+
+  - id: no-such-folder
+    claim: A PUT into a folder that does not exist is answered 4.04 and creates nothing.
+    run: curl -s -i -X PUT -d "setpoint=70" coap://127.0.0.1:{{port}}/hall/thermostat.txt
+    expect:
+      exit: 0
+      stdout: "CoAP/1.0 4.04\n\n"
+
+  - id: no-uploads
+    claim: Without --allow-uploads, a PUT is answered 4.05 Method Not Allowed; curl still exits 0, and a GET shows that nothing was made.
+    run: curl -s -i --retry 5 --retry-all-errors --retry-delay 1 -X PUT -d "setpoint=70" coap://127.0.0.1:{{port2}}/thermostat.txt && curl -s -i coap://127.0.0.1:{{port2}}/thermostat.txt
+    timeout: 60
+    expect:
+      exit: 0
+      stdout: "CoAP/1.0 4.05\n\nCoAP/1.0 4.04\n\n"
+
+  - id: refusal-as-a-failure
+    claim: With -f, the same refusal makes curl exit 22, naming the code.
+    run: curl -s -S -f -X PUT -d "setpoint=70" coap://127.0.0.1:{{port2}}/thermostat.txt
+    expect:
+      exit: 22
+      stdout: ""
+      stderr-contains: "curl: (22) The requested URL returned error: 4.05"
+
+  - id: no-anonymous
+    claim: With --allow-uploads but not --allow-anonymous, a PUT is answered 4.01 Unauthorized, though the server has no account.
+    run: curl -s -i --retry 5 --retry-all-errors --retry-delay 1 -X PUT -d "setpoint=70" coap://127.0.0.1:{{port3}}/thermostat.txt
+    timeout: 60
+    expect:
+      exit: 0
+      stdout: "CoAP/1.0 4.01\n\n"
+
+  - id: account-does-not-help
+    claim: An account does not open writes over plain CoAP; with -u and the right password, the PUT is answered 4.01.
+    run: curl -s -i --retry 5 --retry-all-errors --retry-delay 1 -u device:s3cret -X PUT -d "setpoint=70" coap://127.0.0.1:{{port4}}/thermostat.txt
+    timeout: 60
+    expect:
+      exit: 0
+      stdout: "CoAP/1.0 4.01\n\n"
+
+  - id: account-closes-reads
+    claim: The account closes reads as well; a GET is answered 4.01.
+    run: curl -s -i coap://127.0.0.1:{{port4}}/thermostat.txt
+    expect:
+      exit: 0
+      stdout: "CoAP/1.0 4.01\n\n"
+
+  - id: encrypted-is-not-enough
+    claim: Over coaps, a client that did not say who it is gets 4.01 for its PUT, as over plain CoAP.
+    run: curl -s -i --retry 5 --retry-all-errors --retry-delay 1 -k -X PUT -d "setpoint=70" coaps://127.0.0.1:{{port5}}/thermostat.txt
+    timeout: 60
+    expect:
+      exit: 0
+      stdout: "CoAP/1.0 4.01\n\n"

@@ -11,7 +11,7 @@ You want an agent to subscribe over a WebSocket subprotocol, such as the Simple 
 
 ==== Solution
 
-An agent starts a WebSocket server with `surl-mcp`, has `curl-mcp` run `curl --ws-subprotocol` against it, reads what came back, and reads from the server's record what it received. `surl` speaks none of the three subprotocols, so its server echoes each message, which shows what your server would receive:
+An agent starts a WebSocket server with `surl-mcp`, has `curl-mcp` run `curl --ws-subprotocol` against it, reads what came back, and reads from the server's record what it received. The server is started to echo each message rather than answer it, which shows what your server would receive:
 
 include::.generated/solution.adoc[]
 
@@ -33,7 +33,7 @@ Each frame ends with a NUL byte, as STOMP requires. `standardOutput` keeps it, a
 
 `get_exchanges` of `surl-mcp` answers what the server saw: the request head and the `101` head as text, and the WebSocket bytes as `base64` chunks. The request head carries `Sec-WebSocket-Protocol` with the name alone, without its argument.
 
-The `101` names no subprotocol, because `surl` picks none, and `curl` sends its messages anyway: it does not check the server's choice (<<curl-adr-1085>>). The bytes the server sent back are one frame per message, each a text frame (opcode `1`), which shows that `curl` sent each opening message as a text message of its own.
+The `101` names no subprotocol, because this server was not told to speak one, and `curl` sends its messages anyway: it does not check the server's choice (<<curl-adr-1085>>). The bytes the server sent back are one frame per message, each a text frame (opcode `1`), which shows that `curl` sent each opening message as a text message of its own.
 
 The messages go out back to back. `curl` does not wait for STOMP's `CONNECTED`, WAMP's `WELCOME` or graphql-transport-ws's `connection_ack` before it subscribes, and it sends no reply afterwards: no `pong`, no `GOODBYE`, no `ACK` (<<curl-adr-1085>>).
 
@@ -53,6 +53,7 @@ include::.generated/claims.adoc[]
 
 ==== See Also
 
+* <<ws-subprotocol-serve-a-named-subprotocol-from-an-agent>> for a server that answers in these subprotocols and sends events.
 * <<ws-subprotocol-speak-a-subprotocol-over-websocket>> for the same task on the console.
 * <<ws-receive-a-file-from-an-agent>> for a plain WebSocket from an agent, with no subprotocol.
 * <<stomp-send-to-a-queue>> for STOMP over TCP, sending and subscribing.

@@ -1,0 +1,45 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[ws-subprotocol-serve-a-named-subprotocol-in-csharp]]
+=== Serving a Named WebSocket Subprotocol from C#
+
+==== Problem
+
+Your .NET client subscribes over a WebSocket in graphql-transport-ws, the Web Application Messaging Protocol (WAMP) or the Simple Text Oriented Messaging Protocol (STOMP), and you want a C# test that hosts the server, sends it an event, and checks each step of the conversation.
+
+==== Solution
+
+Name the subprotocols in `SurlServerOptions.WebSocketSubprotocols`, publish with `SurlServer.Messages` once the client has subscribed, and read the steps from the server's events:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`SurlServerOptions` is `surl`{apos}s command line as properties. `WebSocketSubprotocols` is `--ws-subprotocol`, one entry for each name the server speaks: `graphql-transport-ws`, `wamp.2.json` and `v12.stomp` (<<surl-adr-0225>>). The server agrees one of the names the client offers and speaks that (<<rfc6455>>).
+
+`RequireWebSocketSubprotocol` is `--ws-subprotocol-required`. A client that names none is refused `400`, which the `CurlClient` here reports as a `CurlException` with the `Code` `HttpReturnedError`, `22`. Off, the default, lets such a client in with a plain WebSocket, and a test would pass for the wrong reason.
+
+`Messages.PublishAsync` of `SurlServer` puts a message on the server's bus in process. No second protocol is opened to publish with, so the test needs neither an account nor `AllowAnonymous`.
+
+The topic follows the subprotocol. `curl`{apos}s GraphQL subscription is to the topic `graphql`, and the message must be a JavaScript Object Notation (JSON) object, since it becomes the `payload` of `next` (<<graphql-ws-protocol>>). WAMP's `com.example.tick` is `com/example/tick` on the bus (<<wamp-spec>>), and STOMP's `/topic/ticks` is `ticks` (<<stomp12>>).
+
+The order matters. The bus keeps nothing for a client that subscribes later, so the program waits until the server has recorded the `subscribe` message, then half a second more, before it publishes. A message published too soon is lost, and the test would wait for it in vain.
+
+`WebSocketSubprotocolEvent` is one step of the conversation. `RecordExchanges` keeps them, and `FindEvents` with a `SurlEventQuery` of kind `WebSocketSubprotocol` returns them in order. `Phase` says whether the names were agreed, or a message received or sent, and `MessageType` is that message's type in the subprotocol's own words.
+
+That is the assertion to copy: compare the types with the ones your client should send. `Text` holds the whole message when the type is not enough.
+
+The client here is a `CurlRequest` with `ws-subprotocol` in `ExtensionOptions`, `curl`{apos}s option of the same name, which sends the opening messages (<<curl-adr-1085>>). Its response body is every message back to back and has no end, so the program reads until the message has come, and thirty seconds stop it if none does.
+
+If your client only needs its messages sent back, set `WebSocketEcho` instead: see <<ws-test-a-chat-round-trip>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<ws-subprotocol-serve-a-named-subprotocol>> for the same server on the console, and what each subprotocol's answers look like.
+* <<ws-subprotocol-serve-a-named-subprotocol-from-an-agent>> for the same from an agent.
+* <<ws-subprotocol-speak-a-subprotocol-over-websocket-in-csharp>> for the client side against a server that is not `surl`.
+* <<rfc6455>>, <<graphql-ws-protocol>>, <<wamp-spec>>, <<stomp12>>, <<surl-adr-0225>>, <<curl-adr-1085>>, <<surl-readme>>.

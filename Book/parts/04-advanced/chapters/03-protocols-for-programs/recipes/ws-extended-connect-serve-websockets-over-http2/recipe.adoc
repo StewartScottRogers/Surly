@@ -1,0 +1,54 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[ws-extended-connect-serve-websockets-over-http2]]
+=== Serving WebSockets over HTTP/2 and HTTP/3
+
+==== Problem
+
+You are testing a client that opens its WebSockets inside an HTTP/2 or HTTP/3 connection, and you want a local `surl` that accepts them.
+
+==== Solution
+
+Give `surl` `--ws-extended-connect` once for each version, a `wss` listen URL for HTTP/2 and an `https` one for HTTP/3, then open a WebSocket with `curl`{apos}s own `--ws-extended-connect`:
+
+include::.generated/solution.adoc[]
+
+Stop `surl` with `kill %1`. The checked claims below also run three more `surl`: two echo servers and one without the option.
+
+==== Discussion
+
+Over version 1.1 of the Hypertext Transfer Protocol (HTTP), a WebSocket takes over the whole connection with an upgrade (<<rfc6455>>). HTTP/2 and HTTP/3 carry many streams on one connection, so there a client opens a WebSocket on one stream, with an extended `CONNECT` whose `:protocol` is `websocket` (<<rfc8441>>, <<rfc9220>>).
+
+Both programs have an option called `--ws-extended-connect`, and they are two sides of one thing. On `surl` it says which versions the server takes such a WebSocket over, and it may be given twice (<<surl-adr-0227>>). On `curl` it says which version to open this one with (<<curl-adr-1111>>).
+
+`surl --ws-extended-connect h2` works on the `ws` and `wss` listeners. A `wss` one runs over Transport Layer Security (TLS), here with the certificate `--cert` and the key `--key`, and `--cacert server.pem` makes `curl` trust it. A `ws` one takes HTTP/2 in clear.
+
+`surl --ws-extended-connect h3` works on the `https` listeners, and needs `--http3`. The WebSocket goes to the `https` port, though the client writes `wss://`. HTTP/2 to that `https` port is refused, and `curl` exits `16`.
+
+What is served does not change. `--directory site` sends `site/hello.txt` as one message, whichever version opened the WebSocket. With `--ws-echo` in its place, `surl` sends each message back, and `curl`{apos}s `-d` gives it one to send.
+
+An echo server does not close first. `--idle-timeout 1` makes `surl` close a WebSocket that has been quiet for a second, so `curl` ends with exit `0`. In the HTTP/3 claim `curl` ends the wait itself after the 8 seconds of `-m`, exit `28`.
+
+For the file over HTTP/3, this recipe checks the message and not how `curl` ends. When `surl` closes a WebSocket over HTTP/3, the `curl` this book is checked with exits `2` in most runs, after writing the whole message. A script should compare the message.
+
+The older way in stays open. On the same `wss` port a client that sends the HTTP/1.1 upgrade gets the same file, so one server tests both kinds of client.
+
+A path `surl` does not have is answered `404` in place of the `200` that opens the WebSocket. `curl` exits `16` over HTTP/2 and names the status; `-s` hides its progress meter and `-S` keeps that message.
+
+The option is off by default, so a `surl` without it is a good stand-in for a server that cannot do this. A `ws` listener then answers HTTP/1.1, and `curl` exits `16`. An `https` listener with `--http3` does not advertise the setting that allows a WebSocket, and `curl` exits `95`, its code for an HTTP/3 error.
+
+`surl` refuses a combination that could never work, with exit `2`: the option with no `ws` or `wss` listen URL, or `h3` without `--http3`.
+
+If your client only sends the HTTP/1.1 upgrade, you need none of this: see <<ws-receive-a-file-as-a-message>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<ws-extended-connect-serve-websockets-over-http2-in-csharp>> to check in a C# test which version a client used, and <<ws-extended-connect-serve-websockets-over-http2-from-an-agent>> for the same from an agent.
+* <<ws-extended-connect-open-a-websocket-over-http2>> for the client side: what `curl` sends, and what it does with a server that is not `surl`.
+* <<ws-subprotocol-serve-a-named-subprotocol>> to agree what the messages mean.
+* <<https-serve-http3>> for HTTP/3 itself.
+* <<rfc8441>>, <<rfc9220>>, <<rfc6455>>, <<surl-adr-0227>>, <<curl-adr-1111>>, <<surl-readme>>.

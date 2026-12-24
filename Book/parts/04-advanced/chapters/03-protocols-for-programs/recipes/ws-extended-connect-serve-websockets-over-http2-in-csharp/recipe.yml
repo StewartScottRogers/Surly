@@ -1,0 +1,60 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+# key MUST equal the folder name and never changes once published.
+# The program reads exactly the file's bytes and then stops: over HTTP/3, Curl v0.4.0-preview.31 can
+# report an error after surl closes the WebSocket, a fault reported to Curl (see the console recipe).
+schema: 2
+key: ws-extended-connect-serve-websockets-over-http2-in-csharp
+title: Serving WebSockets over HTTP/2 and HTTP/3 from C#
+protocols: [ws-extended-connect]
+tier: advanced
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, SurlEventQuery, WebSocketOpenedEvent, CurlClient, CurlRequest, CurlTlsOptions, CurlException]
+exit-codes: [0]
+references: [rfc8441, rfc9220, surl-adr-0227, curl-adr-1111, surl-readme]
+
+fixtures: {}
+
+# No servers: block. The program hosts its own server through Surl.Api.
+
+cases:
+  - id: solution
+    role: solution
+    claim: A SurlServer with h2 in WebSocketExtendedConnect sends its file to a client that opens the WebSocket over HTTP/2, and its WebSocketOpenedEvent says HTTP/2 and the wss listener.
+    program: program.cs
+    args: [h2]
+    expect:
+      exit: 0
+      stdout: "message: hello from surl\nWebSockets the server opened: 1\n/hello.txt over HTTP/2, on the wss listener\n"
+
+  - id: over-http3
+    claim: With h3 there too and --http3 in AdditionalArguments, a client that opens the WebSocket over HTTP/3 at the https listener's port gets the file, and the event says HTTP/3 and the https listener.
+    program: program.cs
+    args: [h3]
+    expect:
+      exit: 0
+      stdout: "message: hello from surl\nWebSockets the server opened: 1\n/hello.txt over HTTP/3, on the https listener\n"
+
+  - id: upgrade-told-apart
+    claim: A client that sends the HTTP/1.1 upgrade gets the same file from the same server, and the event says HTTP/1.1.
+    program: program.cs
+    args: [h1]
+    expect:
+      exit: 0
+      stdout: "message: hello from surl\nWebSockets the server opened: 1\n/hello.txt over HTTP/1.1, on the wss listener\n"
+
+  - id: h2-off-by-default
+    claim: A server whose WebSocketExtendedConnect is empty refuses the WebSocket over HTTP/2; SendAsync throws a CurlException, and the server opened none.
+    program: program.cs
+    args: [h2, "off"]
+    expect:
+      exit: 0
+      stdout-matches: '\Arefused: [^\n]+\n(?:[^\n]+\n)*?WebSockets the server opened: 0\n\Z'
+
+  - id: h3-off-by-default
+    claim: The same server refuses it over HTTP/3, and the CurlException's Code is Http3, 95.
+    program: program.cs
+    args: [h3, "off"]
+    expect:
+      exit: 0
+      stdout-matches: '\Arefused: Http3 \(95\): The server does not allow a WebSocket over HTTP/3[^\n]*\nWebSockets the server opened: 0\n\Z'

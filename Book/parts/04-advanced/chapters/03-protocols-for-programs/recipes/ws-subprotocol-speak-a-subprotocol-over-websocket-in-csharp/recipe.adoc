@@ -11,7 +11,7 @@ Your C# test must open a WebSocket that speaks graphql-transport-ws, the Simple 
 
 ==== Solution
 
-Send a `CurlRequest` to the `ws://` URL with the extension option `ws-subprotocol` set to the subprotocol's name and what it needs. `surl` and `Surl.Api` speak none of the three over WebSocket, so the program starts a small server of its own that does, and prints what each side saw:
+Send a `CurlRequest` to the `ws://` URL with the extension option `ws-subprotocol` set to the subprotocol's name and what it needs. The program starts a small server of its own, standing for yours, and prints what each side saw:
 
 include::.generated/solution.adoc[]
 
@@ -49,6 +49,7 @@ include::.generated/claims.adoc[]
 
 ==== See Also
 
+* <<ws-subprotocol-serve-a-named-subprotocol-in-csharp>> for a `SurlServer` that speaks all three, so that a test needs no server of its own.
 * <<ws-subprotocol-speak-a-subprotocol-over-websocket>> for the same task on the console.
 * <<ws-subprotocol-speak-a-subprotocol-over-websocket-from-an-agent>> for the same task from an agent.
 * <<ws-list-a-folder-over-websocket-in-csharp>> for a plain WebSocket read by hand.

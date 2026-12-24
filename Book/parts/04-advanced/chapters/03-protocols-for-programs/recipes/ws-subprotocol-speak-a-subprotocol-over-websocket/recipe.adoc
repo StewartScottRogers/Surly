@@ -11,7 +11,7 @@ Your server speaks the Simple Text Oriented Messaging Protocol (STOMP) 1.2, the 
 
 ==== Solution
 
-Give `curl --ws-subprotocol` the subprotocol's name and what it needs, and a `ws://` URL. `surl` speaks none of the three subprotocols over WebSocket, so here it echoes each message back, which shows what your server would receive:
+Give `curl --ws-subprotocol` the subprotocol's name and what it needs, and a `ws://` URL. Here `surl` echoes each message back instead of answering it, which shows what your server would receive:
 
 include::.generated/solution.adoc[]
 
@@ -53,6 +53,7 @@ include::.generated/claims.adoc[]
 
 ==== See Also
 
+* <<ws-subprotocol-serve-a-named-subprotocol>> for a `surl` that answers in these subprotocols and sends events.
 * <<ws-receive-a-file-as-a-message>> for a plain WebSocket with no subprotocol.
 * <<wss-send-and-receive-messages-over-tls>> for messages both ways over Transport Layer Security (TLS).
 * <<stomp-send-to-a-queue>> for STOMP over TCP, sending and subscribing.

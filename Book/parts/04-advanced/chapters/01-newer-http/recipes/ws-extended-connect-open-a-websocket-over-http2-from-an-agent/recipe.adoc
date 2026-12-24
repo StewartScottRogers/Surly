@@ -11,7 +11,7 @@ Your artificial intelligence (AI) agent has to open a WebSocket on a server that
 
 ==== Solution
 
-Write the agent's side as a C# program on the official MCP software development kit (SDK): it starts `surl-mcp` and `curl-mcp`, starts an HTTP/2 front in front of `surl-mcp`{apos}s WebSocket server, and calls `curl-mcp`{apos}s `curl` tool with `--ws-extended-connect h2`. `surl-mcp` serves WebSockets by the HTTP/1.1 upgrade only, so the front stands in for the HTTP/2 server your team runs: it takes the extended CONNECT and hands the WebSocket to `surl-mcp`, which still sends every message. It is a short Python program using the standard library alone:
+Write the agent's side as a C# program on the official MCP software development kit (SDK): it starts `surl-mcp` and `curl-mcp`, starts an HTTP/2 front in front of `surl-mcp`{apos}s WebSocket server, and calls `curl-mcp`{apos}s `curl` tool with `--ws-extended-connect h2`. The front stands in for the HTTP/2 server your team runs, and logs the request it receives: it takes the extended CONNECT and hands the WebSocket to `surl-mcp`, which sends every message. When you do not need that, `surl-mcp`{apos}s server can take it itself (<<ws-extended-connect-serve-websockets-over-http2-from-an-agent>>). It is a short Python program using the standard library alone:
 
 [source,python]
 ----
@@ -48,13 +48,13 @@ Once the stream is open, the frames are the WebSocket frames of RFC 6455, unchan
 
 Without the option, `curl` opens the same `ws://` URL with the HTTP/1.1 upgrade, and `surl-mcp`{apos}s server answers it directly. A server that takes the upgrade needs nothing more, and this is the wrong recipe for it.
 
-`curl` does not fall back. Asked for `h2` and pointed at `surl-mcp`{apos}s server, which answers HTTP/1.1 where HTTP/2 settings belong, it fails rather than try the upgrade. The call is a tool error: `failure` has `kind` `CurlExit` and `exitCode` `16`, the HTTP/2 error, with `curl`{apos}s message in `standardError`, and the program exits `1`.
+`curl` does not fall back. Asked for `h2` and pointed at `surl-mcp`{apos}s server, started here to take the upgrade only, which answers HTTP/1.1 where HTTP/2 settings belong, it fails rather than try the upgrade. The call is a tool error: `failure` has `kind` `CurlExit` and `exitCode` `16`, the HTTP/2 error, with `curl`{apos}s message in `standardError`, and the program exits `1`.
 
 An HTTP/2 server has to say it takes extended CONNECT, by advertising `SETTINGS_ENABLE_CONNECT_PROTOCOL` in its first `SETTINGS` frame (<<rfc8441>>). One that does not is never asked, and `curl` exits `16`, naming the setting. The `bare` scenario starts the front with `--no-connect-protocol` to show it. `curl` does not ask anyway.
 
 An extended CONNECT answered with anything but a `2xx` status is a refused WebSocket, exit `16`, and the message names the status. Here the front passes on `surl-mcp`{apos}s `404` for a file that is not there.
 
-`h3` runs the same over HTTP/3, which always runs over Transport Layer Security (TLS), so `h3` with a `ws://` URL is refused at once, exit `1`. Any value but `h2` or `h3` is refused as a bad command line, exit `2`. This recipe shows HTTP/3 only as that refusal; no WebSocket is opened over it.
+`h3` runs the same over HTTP/3, which always runs over Transport Layer Security (TLS), so `h3` with a `ws://` URL is refused at once, exit `1`. Any value but `h2` or `h3` is refused as a bad command line, exit `2`. This recipe shows HTTP/3 only as that refusal; <<ws-extended-connect-serve-websockets-over-http2-from-an-agent>> opens a WebSocket over it.
 
 The `curl` tool with `--extended-help` lists the features this `curl` adds. The line for `ws-extended-connect` says it has no URL scheme and one option.
 
@@ -64,6 +64,7 @@ include::.generated/claims.adoc[]
 
 ==== See Also
 
+* <<ws-extended-connect-serve-websockets-over-http2-from-an-agent>> for `surl-mcp`{apos}s server taking WebSockets over HTTP/2 and HTTP/3, with no front.
 * <<ws-extended-connect-open-a-websocket-over-http2>> for the same task on the console.
 * <<ws-extended-connect-open-a-websocket-over-http2-in-csharp>> for the same task in C#.
 * <<ws-receive-a-file-from-an-agent>> for the same file over the HTTP/1.1 upgrade.

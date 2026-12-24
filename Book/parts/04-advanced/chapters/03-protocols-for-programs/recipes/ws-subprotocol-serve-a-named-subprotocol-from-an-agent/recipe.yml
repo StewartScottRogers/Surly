@@ -1,0 +1,58 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008). Each case
+# runs program.cs, a C# program on the official MCP SDK that starts both hosts from PATH. The WAMP and
+# STOMP answers carry numbers surl draws at random, so those cases match them by shape.
+schema: 2
+key: ws-subprotocol-serve-a-named-subprotocol-from-an-agent
+title: Serving a Named WebSocket Subprotocol from an Agent
+protocols: [ws-subprotocol]
+tier: advanced
+surface: mcp
+mcp-tools: [start_server, curl, publish_message, get_events]
+surl-options: [--ws-subprotocol, --ws-subprotocol-required]
+curl-options: [--ws-subprotocol, -m, -sS]
+exit-codes: [0]
+references: [rfc6455, graphql-ws-protocol, wamp-spec, stomp12, surl-adr-0225, curl-adr-1085, surl-readme, mcp-spec]
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: While a curl call subscribes in graphql-transport-ws, a JSON object the agent publishes to the topic graphql with publish_message reaches it as next; the call ends at -m 10 with exitCode 28, and get_events lists the five steps in order.
+    program: program.cs
+    args: [graphql]
+    expect:
+      exit: 0
+      stdout: |
+        exitCode 28
+        received: {"type":"connection_ack"}{"id":"1","type":"next","payload":{"data":{"tick":1}}}
+        agreed: graphql-transport-ws
+        client: connection_init
+        server: connection_ack
+        client: subscribe
+        server: next
+
+  - id: wamp-event
+    claim: In wamp.2.json, a message published to com/example/tick reaches the subscription to com.example.tick as an EVENT.
+    program: program.cs
+    args: [wamp]
+    expect:
+      exit: 0
+      stdout-matches: '\AexitCode 28\nreceived: \[2,\d+,\{"roles":\{"broker":\{\}\}\}\]\[33,1,(\d+)\]\[36,\1,\d+,\{\},\["72"\]\]\nagreed: wamp\.2\.json\nclient: HELLO\nserver: WELCOME\nclient: SUBSCRIBE\nserver: SUBSCRIBED\nserver: EVENT\n\Z'
+
+  - id: stomp-message
+    claim: In v12.stomp, a message published to ticks reaches the subscription to /topic/ticks as a MESSAGE frame.
+    program: program.cs
+    args: [stomp]
+    expect:
+      exit: 0
+      stdout-matches: '\AexitCode 28\nreceived: CONNECTED\|[^\n]*<NUL>MESSAGE\|[^\n]*\|\|72<NUL>\nagreed: v12\.stomp\nclient: CONNECT\nserver: CONNECTED\nclient: SUBSCRIBE\nserver: MESSAGE\n\Z'
+
+  - id: none-named-refused
+    claim: With --ws-subprotocol-required, a call that names no subprotocol is refused 400, exitCode 22.
+    program: program.cs
+    args: [none]
+    expect:
+      exit: 0
+      stdout: "exitCode 22\ncurl: (22) Refused WebSocket upgrade: 400\n"

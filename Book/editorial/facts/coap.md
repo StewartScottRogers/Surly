@@ -43,3 +43,9 @@ coap-get-a-resource, coaps-serve-over-dtls (and twins)
 - Curl.Api has no observe option (`CurlRequest` extension settings are DNS only): the C# twin observes over a raw `UdpClient` (CON GET, token, Observe option 0x60, Uri-Path 0x5D 0x01 + 14-byte name; ACK each CON notification with `60 00 mid`). Curl.Api CoAP `PUT`/`DELETE` work: `Headers.First().Key` is `CoAP/1.0 2.04` / `2.02` / `4.05` / `4.01`.
 - Agent: run the observing `curl` call as a background task; the registration is done once `get_exchanges(scheme: "coap")` shows a `sent` chunk for it. One `ready: none` console server per UDP port; `ready: port` would wait on UDP ports and fail.
 - Do not reuse another writer's scratch folder or ports near 47xxx: they are shared on this machine.
+
+## Changing resources (coap-change-a-resource + twins; Surl .32 / Curl .31, 2026-12-24, windows)
+- With `--allow-uploads --allow-anonymous`: PUT 2.04 (2.01 if new), POST to a file appends (2.04), POST to a folder makes a randomly named file (2.01), DELETE 2.02 even when nothing was there, PUT into a missing folder 4.04. `curl -X PATCH` exits 2.
+- Without `--allow-uploads` 4.05; without `--allow-anonymous` 4.01. An account adds nothing for plain coap (`-u` ignored) and closes reads too; with `--allow-anonymous` as well, all is open again. coaps with only a server certificate: writes 4.01.
+- curl exits 0 on every one of these; `-f` gives 22.
+- FAULT (Surl .32): `StoreChangedEvent.ExchangeId` is null for a CoAP PUT; it is set for the same PUT over HTTP.

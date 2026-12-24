@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # Executable specification. key MUST equal the folder name and never changes once published.
-# surl 0.1.18 serves no STOMP, WAMP or graphql-transport-ws over WebSocket (its stomp:// server is
-# STOMP over TCP), and it does not answer Sec-WebSocket-Protocol. So surl --ws-echo is the server:
+# The subject is what curl sends, so surl --ws-echo is the server, not surl --ws-subprotocol, which
+# answers instead (ws-subprotocol-serve-a-named-subprotocol):
 # it sends back every message curl sends, which shows the opening messages exactly as a real
 # subprotocol server would receive them. curl sends them and then waits for the server's answers,
 # which never come here, so -m 2 ends each transfer, exit 28. Only the case outputs on Windows
