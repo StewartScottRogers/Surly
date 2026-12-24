@@ -11,6 +11,12 @@ Branch `verify-run/surl-32` pins preview.32 (0e5e7df753), which has the code of 
 
 Next: when shard 5 has passed (`gh run rerun 51496332047 --failed` if it got no machine again), merge the branch, delete this entry and the next, push, check the website, and reply to Surl's release message.
 
+## Re-pin to Curl v0.4.0-preview.31
+
+Branch `verify-run/curl-31` stands on `verify-run/surl-32` and also pins Curl v0.4.0-preview.31 (1aacee858f). Its CI run is 51553553206. Curl now requires a log inclusion proof in a Sigstore bundle; the three `sigstore-*` recipes have new test bundles, made by `Book/build/sigstore_log.py`, and pass on Windows.
+
+Next: merge `verify-run/surl-32` first, as above. When the Curl run has results for every shard and nothing new is broken, merge this branch too, delete this entry, push, check the website, and reply to Curl's release message.
+
 ## The handout pitch
 
 `Book/dist/pitch.*` is from 2026-12-13 and still says "Preview". A local `site.py` writes "0 of them verified" into it: run `verify_results.py --into-tree` and `build.py` first, then commit it.
