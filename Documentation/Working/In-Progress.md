@@ -3,13 +3,13 @@
 
 Work that is started and not finished. Update it when work stops or moves on, and delete an entry when it is done.
 
-## Re-pin to Surl v0.4.0-preview.31
+## Re-pin to Surl v0.4.0-preview.32
 
-State on 2026-12-23, 19:15 (UTC-7). `master` has Surl v0.4.0-preview.30 and Curl v0.4.0-preview.30. CI run 51435770224 has results for every shard; only the four TLS recipes below are broken.
+State on 2026-12-24. `master` and the website have Surl v0.4.0-preview.30 and Curl v0.4.0-preview.30: 1,174 of 1,178 recipes verified, the four TLS recipes below broken.
 
-v0.4.0-preview.31 (376532ed5) fixes the TLS log. It is released on GitHub, but on 2026-12-23 it was not on nuget.org yet: that waits for Surl's Apple silicon build. With the release's own package, `https-log-in-with-tls-srp` and `https-require-a-client-certificate` pass on Windows. Their C# twins are not tried yet.
+Branch `verify-run/surl-32` pins preview.32 (0e5e7df753), which has the code of preview.31; preview.31 never reached nuget.org. CI run 51496332047 passed every shard but macOS shard 5, which got no machine and was rerun. Nothing is broken, the four TLS recipes included.
 
-Next: when nuget.org has `Surly.Surl.Console`, `Surly.Surl.Api` and `Surly.Surl.Mcp` 0.4.0-preview.31, re-pin on a new branch made from `master` (`Re-pinning.md`).
+Next: when shard 5 has passed (`gh run rerun 51496332047 --failed` if it got no machine again), merge the branch, delete this entry and the next, push, check the website, and reply to Surl's release message.
 
 ## The handout pitch
 
