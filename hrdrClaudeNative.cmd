@@ -36,7 +36,7 @@ REM      [1/7] Ensure git            (installs if missing)
 REM      [2/7] Ensure Node.js / npm  (installs/updates to the LTS)
 REM      [3/7] Ensure Claude Code    (installs/updates via npm, plus ByteRover and asciidoctor)
 REM      [4/7] Ensure herdr          (installs/updates the terminal multiplexer)
-REM      [5/7] Clone / update repo   (into %USERPROFILE%\Surly)
+REM      [5/7] Clone / update repo   (git pull --ff-only on every start)
 REM      [6/7] Ensure herdr server   (starts a compatible one if needed)
 REM      [7/7] Launch Claude         (as a tracked pane anchored to the repo)
 REM
@@ -47,9 +47,10 @@ REM  are installed, running each install unless status confirms it already is.
 REM
 REM  WHERE IT RUNS THE REPO FROM
 REM  ---------------------------
-REM  * Saved in the ROOT of ANY git checkout -> uses that checkout as-is, whatever
-REM    repository it belongs to. No path in this file is hard-coded. (It is the
-REM    script's own folder that counts, not the caller's current directory.)
+REM  * Saved in the ROOT of ANY git checkout -> uses that checkout, whatever
+REM    repository it belongs to, and pulls its latest changes first. No path in
+REM    this file is hard-coded. (It is the script's own folder that counts, not
+REM    the caller's current directory.)
 REM  * Saved anywhere else (e.g. Downloads) -> clones a fresh copy into
 REM    %USERPROFILE%\Surly.
 REM
@@ -322,22 +323,37 @@ call :ensure_integration copilot
 
 
 REM -----------------------------------------------------------------------------
-REM  [5/7]  Clone or update the repo  (skipped when using an in-place checkout)
+REM  [5/7]  Clone or update the repo
 REM -----------------------------------------------------------------------------
-REM  We only touch the DEFAULT clone location. If REPO_DIR points at a checkout the
-REM  script was launched from, we leave that working tree strictly alone.
+REM  Every start begins with the latest changes from the remote, in whichever
+REM  checkout is used. The pull only fast-forwards: git refuses when it would
+REM  overwrite uncommitted work or when both sides have commits, and offline it
+REM  fails. Then we warn and start anyway; Claude's own start hook
+REM  (.claude\hooks\pull-at-start.sh) tells Claude why.
 echo [5/7] Preparing the repository ...
-if /I not "%REPO_DIR%"=="%DEFAULT_REPO_DIR%" goto :repo_ready
+if exist "%REPO_DIR%\.git" goto :repo_update
 
-if exist "%REPO_DIR%\.git" (
-    echo       updating existing checkout ...
-    "%GIT%" -C "%REPO_DIR%" pull --ff-only
-) else (
-    echo       cloning into "%REPO_DIR%" ...
-    "%GIT%" clone "%REPO_URL%" "%REPO_DIR%"
-    if errorlevel 1 (
-        set "ERRMSG=could not clone %REPO_URL%. Check your network connection and retry."
-        goto :die
+echo       cloning into "%REPO_DIR%" ...
+"%GIT%" clone "%REPO_URL%" "%REPO_DIR%"
+if errorlevel 1 (
+    set "ERRMSG=could not clone %REPO_URL%. Check your network connection and retry."
+    goto :die
+)
+goto :repo_ready
+
+:repo_update
+echo       pulling the latest changes ...
+set "PULL_FROM="
+for /f "delims=" %%H in ('call "%GIT%" -C "%REPO_DIR%" rev-parse HEAD 2^>nul') do set "PULL_FROM=%%H"
+REM  The pull can replace this very file, and cmd reads a script from disk while it
+REM  runs, so it would carry on at the wrong place in the new one. cmd reads a whole
+REM  ( ) block before running it, so inside one we can still start the new file.
+(
+    "%GIT%" -C "%REPO_DIR%" pull --ff-only || echo       WARNING: could not pull, so this copy may be old. Starting anyway.
+    if /I "%SELF_DIR%"=="%REPO_DIR%" if defined PULL_FROM if not defined LAUNCHER_RESTARTED "%GIT%" -C "%REPO_DIR%" diff --quiet %PULL_FROM% HEAD -- "%~nx0" || (
+        echo       this launcher was updated - starting the new one ...
+        set "LAUNCHER_RESTARTED=1"
+        "%~f0" %*
     )
 )
 
