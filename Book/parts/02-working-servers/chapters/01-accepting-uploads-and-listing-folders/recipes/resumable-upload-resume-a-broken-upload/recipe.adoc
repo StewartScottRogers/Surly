@@ -23,7 +23,7 @@ A resumable upload splits the work. The client first creates an upload resource 
 
 `--resumable-upload` has no Uniform Resource Locator (URL) scheme of its own. It takes over an `http` or `https` transfer that has a `-T` body, and leaves every other transfer to `curl` as before (<<curl-adr-1151>>).
 
-`surl` takes resumable uploads when it is started with `--resumable-uploads` (<<surl-readme>>), but it does not break them on purpose, so the uploads here go to `upload-server.py`, a stand-in written with Python's standard library alone, which the recipe makes and starts on its own port. Nothing here claims how a real upload server behaves, only what `curl` sends and how it resumes.
+`surl` takes resumable uploads when it is started with `--resumable-uploads` (<<surl-readme>>), and breaks them on purpose with `--fault`: see <<resumable-upload-take-uploads-that-resume>>. It always offers tus, so `curl` never uses the draft with it. To show both, the uploads here go to `upload-server.py`, a stand-in written with Python's standard library alone, which the recipe makes and starts on its own port. Nothing here claims how a real upload server behaves, only what `curl` sends and how it resumes.
 
 The stand-in breaks every upload on purpose. On the first append it keeps 40 of the file's 110 bytes and resets the connection without an answer. It closes the connection after every answer it does give, so each request goes on a fresh one.
 
@@ -61,6 +61,7 @@ include::.generated/claims.adoc[]
 
 ==== See Also
 
+* <<resumable-upload-take-uploads-that-resume>> for `surl` as the server, breaking the upload itself.
 * <<resumable-upload-resume-a-broken-upload-in-csharp>> for the same broken upload resumed from a C# test.
 * <<resumable-upload-resume-a-broken-upload-from-an-agent>> for the same upload resumed by an agent.
 * <<http-accept-uploads>> for plain uploads that `surl` stores.

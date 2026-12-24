@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 // An MSTest class that mirrors a WebDAV folder tree with Curl.Api and its `webdav-sync` extension option,
 // then checks that the local copy matches the server's own folder, share/, file for file.
-// The WebDAV server is dav-server.py, a stand-in, because Surl.Api has none; one test shows what Surl.Api answers.
+// The WebDAV server is dav-server.py, a stand-in that can give bad answers; one test shows what Surl.Api answers without WebDav.
 // Run: dotnet run mirror-a-folder.cs [-- --filter Name=<test method>]
 #:sdk MSTest.Sdk@4.5.3
 #:package Surly.Surl.Api@0.4.0-preview.32
@@ -180,7 +180,7 @@ public sealed class WebDavMirrorTests
     }
 
     [TestMethod]
-    public async Task Surl_has_no_webdav_server_so_the_listing_fails_with_501()
+    public async Task Surl_without_WebDav_answers_the_listing_501()
     {
         var options = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" }, AllowAnonymous = true };
         options.Files["notes.txt"] = "Buy milk.\n"u8.ToArray();

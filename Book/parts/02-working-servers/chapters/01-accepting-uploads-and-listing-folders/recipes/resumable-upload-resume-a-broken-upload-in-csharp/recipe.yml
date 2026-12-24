@@ -1,6 +1,7 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # Executable specification for a recipe whose subject is a .NET library (ADR-0008).
-# surl takes resumable uploads only with --resumable-uploads, and does not break them on purpose, so
+# Surl.Api takes resumable uploads with ResumableUploads and breaks them with a fault (recipe
+# resumable-upload-take-uploads-that-resume-in-csharp), but it always offers tus, so the draft is never used. So
 # the server that takes the upload is upload-server.py, the console twin's stand-in plus one address,
 # /log/<name>, which tells a test
 # what the server saw. The recipe claims what Curl.Api sends and how it resumes, not how a real

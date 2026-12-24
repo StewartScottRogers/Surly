@@ -1,0 +1,54 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[webdav-tools-serve-a-webdav-collection]]
+=== Serving a WebDAV Collection
+
+==== Problem
+
+You want `surl` to answer Web Distributed Authoring and Versioning (WebDAV) listings for a folder, so you can test a client that lists or mirrors a collection.
+
+==== Solution
+
+Add `--webdav` to a `surl` that serves the folder, and point the client at it; here `curl` lists the folder with `--webdav-list`:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+WebDAV extends the Hypertext Transfer Protocol (HTTP) so that a client can treat a server as a file system. A folder is a _collection_, and a client reads one with the `PROPFIND` method, which is answered `207 Multi-Status` with the properties of each member (<<rfc4918>>).
+
+`--webdav` turns those answers on for the folder `--directory share` names. `--webdav-list` prints `surl`{apos}s answer cut into tabs: kind, length, last-modified date and path, the folder itself first. The dates are the files{apos} own, so yours will differ.
+
+`--webdav-sync mirror` walks the same tree and downloads it. The second run in `mirror` finds each file `current`, because `surl` reports the same length and date as before. That is the check for a client that mirrors: run it twice and expect the second run to fetch nothing.
+
+`surl` answers one level at a time. A `PROPFIND` whose `Depth` is `infinity` is refused with 403 and the condition `propfind-finite-depth`, and so is one with no `Depth`, which means the same (<<rfc4918>>). No option loosens this. A client that expects the whole tree in one answer finds that out here.
+
+`--webdav` is off by default because it lists folders. A plain `GET` of the folder is still 404 without `--list-directories`, but `PROPFIND` shows the names all the same, and `surl` says so in a warning, which `--log-file` keeps in `surl.log`. Use it for tests, not on a folder whose names are private.
+
+Without `--webdav`, `PROPFIND` is answered `501 Not Implemented` and `curl` ends with exit `22`. The test server for that has `--allow-anonymous`, so that the method is refused and not the missing login.
+
+Reading needs no login until you add an account. With `--user alice:s3cret` a listing without one is refused 401, and so is a wrong password.
+
+`--digest` matters on plain HTTP. Without it `-u`, which gives `curl` the name and password, sends them in the clear, and `surl` refuses that with 403. `--allow-plaintext-auth` loosens that for a client that can send nothing else (<<surl-readme>>).
+
+Writing needs `--allow-uploads` as well as `--webdav`. Without it `MKCOL`, which makes a folder, is answered 405.
+
+With it and a login, `-X MKCOL` makes `drafts/`, `-T` puts a file in it, and both answer 201. This server has no `--directory`, so it keeps its files in memory and starts empty each time. `COPY`, `MOVE`, `DELETE` and locks are there too (<<surl-readme>>).
+
+Plan for a sync that stops part way. The server `flaky` uses `--fault` to answer the first `GET` of `b.txt` 503. `curl` stops there with exit `22` and keeps `a.txt`. The same command again fetches only `b.txt`, so a script can repeat the sync until it exits 0.
+
+To see what `curl` does with a server{apos}s answers, such as a body that is not a listing or a path that climbs out of the folder, use <<webdav-tools-list-and-sync-a-collection>>. For a folder page in a browser, `--list-directories` is enough: <<http-list-a-directory>>.
+
+`-s` and `-S` keep the meter off the screen and the errors on it, `-H` sets the `Depth`, `-o` throws a body away, and `-w` prints the status code (<<curl-manual>>). Stop `surl` with `kill %1`.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<webdav-tools-list-and-sync-a-collection>> for `curl`{apos}s side: what is downloaded, replaced, kept or refused.
+* <<webdav-tools-serve-a-webdav-collection-in-csharp>> for the same collection served inside a C# test.
+* <<webdav-tools-serve-a-webdav-collection-from-an-agent>> for the same collection served by an agent.
+* <<http-list-a-directory>> for a listing without WebDAV.
+* <<rfc4918>>, <<surl-readme>>, <<curl-manual>>.

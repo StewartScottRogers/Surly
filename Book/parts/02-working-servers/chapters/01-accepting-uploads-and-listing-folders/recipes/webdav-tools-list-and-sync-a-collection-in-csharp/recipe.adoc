@@ -51,7 +51,9 @@ It serves the files under `share/` and answers `403` under `/locked/`, a body th
 
 Nothing here claims how a real WebDAV server behaves, only what `Curl.Api` sends and what it does with the answers.
 
-`Surl.Api` has no WebDAV server, so it cannot be the server here. One test starts `SurlServer`, configured by `SurlServerOptions` with a file and anonymous access, and lists it: `Surl.Api` answers `PROPFIND` with `501 Not Implemented`, and the request throws with code `22`. For a folder listing from `surl` itself, see <<http-list-a-directory>>.
+`Surl.Api` serves WebDAV when `SurlServerOptions.WebDav` is set, but it gives no bad answers, so it is not the server here: see <<webdav-tools-serve-a-webdav-collection-in-csharp>>.
+
+One test starts `SurlServer`, configured by `SurlServerOptions` with a file and anonymous access but not `WebDav`, and lists it: `Surl.Api` answers `PROPFIND` with `501 Not Implemented`, and the request throws with code `22`. For a folder listing without WebDAV, see <<http-list-a-directory>>.
 
 Use this recipe to keep a local copy of a WebDAV folder from C# and test it. To do the same from the shell, see <<webdav-tools-list-and-sync-a-collection>>. To send files to a server, see <<http-accept-uploads>>. <<curl-readme>> describes `Curl.Api`, <<surl-readme>> describes `Surl.Api`, and <<mstest-documentation>> the attributes the test class uses.
 
@@ -61,5 +63,6 @@ include::.generated/claims.adoc[]
 
 * <<webdav-tools-list-and-sync-a-collection>> for the same folder listed and synced from the shell.
 * <<webdav-tools-list-and-sync-a-collection-from-an-agent>> for the same folder listed and synced by an agent.
-* <<http-list-a-directory>> for the folder listing `surl` does give.
+* <<webdav-tools-serve-a-webdav-collection-in-csharp>> for `SurlServer` as the WebDAV server.
+* <<http-list-a-directory>> for a folder listing without WebDAV.
 * <<rfc4918>>, <<curl-adr-1164>>, <<curl-adr-1625>>, <<curl-readme>>, <<surl-readme>>, <<mstest-documentation>>.

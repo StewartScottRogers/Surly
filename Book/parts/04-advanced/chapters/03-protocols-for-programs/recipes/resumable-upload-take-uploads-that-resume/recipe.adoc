@@ -1,0 +1,63 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[resumable-upload-take-uploads-that-resume]]
+=== Taking Uploads That Resume
+
+==== Problem
+
+You want `surl` to take a large upload that breaks and carries on from where it stopped, by tus or by the Internet Engineering Task Force (IETF) draft, so you can test the client that sends it.
+
+==== Solution
+
+Add `--resumable-uploads` to a `surl` that takes uploads, and a `--fault` that cuts the first try, so that the client has something to resume:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+A plain upload over the Hypertext Transfer Protocol (HTTP) is one `PUT`; if the connection breaks, the client starts again. A resumable one creates an upload first, then appends to it, and after a break asks how much the server kept. Two protocols do this: tus (<<tus-protocol>>) and the IETF draft (<<resumable-upload-draft>>).
+
+`--resumable-uploads` makes `surl` speak both. It needs `--allow-uploads`, without which it is refused at the start with exit `2`: a server that takes no uploads has none to resume.
+
+The `--fault` rule breaks the upload on purpose. `drop` closes the connection, `after-received-bytes=40` once 40 bytes of the body are in, `command=PATCH` on an append, and `times=1` only once. `curl --resumable-upload` then sends the other 70 bytes, and the file `surl` serves afterwards is whole.
+
+Read `surl`{apos}s log to see that the client resumed and did not start again. `-v` with `--log-file surl.log` writes a line for each step: the upload created, cut after 40 bytes, found `at 40 of 110` by a `HEAD`, and finished `at 110 of 110`. This works for any client, not only `curl`.
+
+An upload that is not finished is not a file. The server that cuts every append leaves `report.txt` answered 404, so nothing reads half a file. `curl` gives up after a few tries, with exit `56`.
+
+Without `--resumable-uploads`, `surl` offers neither protocol and `curl` falls back to one plain `PUT`. The same cut then ends the upload with exit `56`.
+
+`--resumable-upload-lifetime` sets how many seconds an upload may lie untouched; the default is 3600 (<<surl-readme>>). Then `surl` forgets it. Here it is 3 seconds, and a second fault rule, `delay`, holds the client{apos}s `HEAD` for 6, as if the client had come back too late.
+
+`surl` answers that `HEAD` 404. `curl` exits `22` and says the upload is incomplete; it does not start again by itself. A second run of the same command does, and goes through. Test that your client does one or the other, and does not report success.
+
+`surl` offers tus and the draft together, and `curl` then takes tus. To test a client of the draft, or to see what it must send, run the script `by-the-draft.sh`, which needs a POSIX shell (Git Bash on Windows):
+
+[source,sh]
+----
+include::by-the-draft.sh[]
+----
+
+By the draft the first part is a `PUT` with `Upload-Complete: ?0`, and the answer{apos}s `Location` is where the upload lives. A `HEAD` there gives the offset. The last part is a `PATCH` with `Upload-Complete: ?1`, and the file then exists.
+
+An append must start where the server stopped. From offset 3, when `surl` holds 6 bytes, it is answered 409 with the right offset in `Upload-Offset`, and nothing is changed. A client that reads that field can correct itself.
+
+A login applies as to any upload. `--allow-anonymous` lets the client in without one; with `--user` in its place, an upload with no login is answered 401. Give `curl` the option `-f`, or it prints the refusal and exits 0. `--digest` keeps the password `-u` gives from crossing plain HTTP in the clear.
+
+These servers have no `--directory`, so they keep files in memory. Name a folder with it to keep what is uploaded.
+
+If your uploads are small, or your client can afford to start again, a plain upload is enough: <<http-accept-uploads>>. For what `curl` does with other servers{apos} answers, use <<resumable-upload-resume-a-broken-upload>>.
+
+`-T` names the file to upload, `-X`, `-H` and `--data-binary` build the draft{apos}s requests by hand, `-s` and `-S` hide the meter but not the errors, and `-o` and `-w` print a status or a header in place of the body (<<curl-manual>>). Stop `surl` with `kill %1`.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<resumable-upload-resume-a-broken-upload>> for `curl`{apos}s side: which protocol it picks, each request it sends, and how often it tries.
+* <<resumable-upload-take-uploads-that-resume-in-csharp>> for the same server inside a C# test.
+* <<resumable-upload-take-uploads-that-resume-from-an-agent>> for the same server run by an agent.
+* <<http-accept-uploads>> for plain uploads.
+* <<tus-protocol>>, <<resumable-upload-draft>>, <<surl-readme>>, <<curl-manual>>.

@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 // An agent lists a WebDAV collection through curl-mcp's curl tool with --webdav-list, syncs it into
 // a local folder with --webdav-sync, and checks each synced file against the server's copy.
-// surl-mcp has no WebDAV server, so the collection is served by dav-server.py on the port given;
-// one scenario starts a surl-mcp server to show what --webdav-list gets from it.
+// The collection is served by dav-server.py on the port given, a stand-in that can give bad answers;
+// one scenario starts a surl-mcp server without --webdav to show what --webdav-list gets from it.
 // Run: dotnet run webdav.cs -- <scenario> <port of dav-server.py>
 //   sync          sync the collection into mirror/, then compare each file with a transfer GET
 //   list          list the collection

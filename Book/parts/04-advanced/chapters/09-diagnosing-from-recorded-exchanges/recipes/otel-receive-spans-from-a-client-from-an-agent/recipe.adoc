@@ -1,0 +1,49 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[otel-receive-spans-from-a-client-from-an-agent]]
+=== Receiving the Spans a Client Sends from an Agent
+
+==== Problem
+
+Your artificial intelligence (AI) agent runs a client that exports OpenTelemetry spans, and you want the agent to check what was sent without running a collector.
+
+==== Solution
+
+Write the agent{apos}s side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK): it starts a server that receives spans with `surl-mcp`{apos}s `start_server`, runs the client, and reads the spans back with `run_store_operation`:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`StdioClientTransport` starts each host by name from `PATH`, and `SURL_MCP_ROOT` and `CURL_MCP_ROOT` confine both to the folder the program runs in. `mcp.json` beside this recipe is the same configuration for an agent{apos}s own client. The argument after `--` picks the scenario.
+
+OpenTelemetry records one piece of work as a trace, made of spans. A client sends its spans to a collector in the OpenTelemetry Protocol (OTLP), here with a `POST` to `/v1/traces` (<<otlp-spec>>).
+
+`start_server` takes `surl`{apos}s own options in `arguments`. `--otlp-receiver` makes the server answer that `POST` as a collector does and keep each span in a store named `otlp`. `--allow-anonymous` lets the client in without a login (<<surl-readme>>). Port `0` picks a free port, which `bound_urls` reports.
+
+The client is `curl`, run by `curl-mcp`{apos}s `curl` tool (<<curl-readme>>). `--otel-endpoint` names the receiver, and `curl` posts one span after its transfer. `--no-progress-meter` keeps `standardError` empty unless there is a warning (<<curl-manual>>).
+
+`run_store_operation` takes the server, the store, the operation and its `arguments`. `read_spans` answers a list of spans under `result`. Its filters save the agent from reading them all: `trace_id` for one trace, `status` for what failed.
+
+An agent should choose the trace itself. The program gives the client a `traceparent` header with `-H` (<<w3c-trace-context>>), then asks for that trace-id, so what it finds is its own request and no other.
+
+After one good request and one answered 404, `curl` exits 0 both times. `read_spans` with `status` `error` finds the failed one. The spans say what the exit code does not.
+
+The `clear` operation empties the store, so one server can serve several checks in a row.
+
+When the receiver is busy, the trace is lost and the work is not. A `--fault` rule answers the first export 503: `curl` exits 0, warns in `standardError`, and the store is empty. An agent that finds no span should read `standardError` before it says the client is not traced.
+
+Without `--otlp-receiver` the export is answered 405 and `read_spans` is a tool error, `no store named 'otlp' has operations`. That message means the server was started without the option, not that no span was sent.
+
+Use this when the agent checks a client{apos}s telemetry. To trace the agent{apos}s own transfers, use <<otel-trace-transfers-with-opentelemetry-from-an-agent>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<otel-receive-spans-from-a-client>> for the same check from the shell, with logs, a path prefix and exports that do not decode.
+* <<otel-receive-spans-from-a-client-in-csharp>> for the same check in a C# test.
+* <<otel-trace-transfers-with-opentelemetry-from-an-agent>> for tracing an agent{apos}s own transfers.
+* <<otlp-spec>>, <<w3c-trace-context>>, <<surl-readme>>, <<curl-readme>>, <<curl-manual>>.

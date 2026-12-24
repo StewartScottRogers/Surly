@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # Executable specification. key MUST equal the folder name and never changes once published.
-# surl has no OpenTelemetry collector (Surl request 2026-12-10T2320, item 2: an answer of the
-# test's own to a POST). A second surl with -v stands in for one: it refuses the export POST with
+# surl receives spans with --otlp-receiver (recipe otel-receive-spans-from-a-client). This recipe is
+# about what curl sends, so a second surl without it, with -v, stands in for a collector: it refuses the export POST with
 # 401, as it refuses any anonymous POST, but its log holds the whole request, the span JSON
 # included, on one line. curl treats the 401 as a failed export, which the cases show changes
 # nothing about the transfer. Each case runs one curl, so a case that makes a log is followed by
@@ -56,7 +56,7 @@ cases:
       stdout-matches: '#(\d+) < POST /v1/traces HTTP/1\.1\\r\\n\n(?:#\1 < [^\n]*\n)*?#\1 < Content-Type: application/json\\r\\n\n(?:#\1 < [^\n]*\n)*?#\1 < \{"resourceSpans":\[\{"resource":\{"attributes":\[\{"key":"service\.name","value":\{"stringValue":"curl"\}\}\]\},"scopeSpans":\[\{"scope":\{"name":"curl"\},"spans":\[\{"traceId":"[0-9a-f]{32}","spanId":"[0-9a-f]{16}","name":"GET","kind":3,"startTimeUnixNano":"\d+","endTimeUnixNano":"\d+","attributes":\[\{"key":"http\.request\.method","value":\{"stringValue":"GET"\}\},\{"key":"url\.full","value":\{"stringValue":"http://127\.0\.0\.1:\d+/hello\.txt"\}\},\{"key":"server\.address","value":\{"stringValue":"127\.0\.0\.1"\}\},\{"key":"server\.port","value":\{"intValue":"\d+"\}\},\{"key":"http\.response\.status_code","value":\{"intValue":"200"\}\}\]\}\]\}\]\}\]\}\n'
 
   - id: surl-is-no-collector
-    claim: surl has no collector to give, so it answers the anonymous POST with 401 Unauthorized, as it answers any, after logging what was sent.
+    claim: Without --otlp-receiver surl is no collector, so it answers the anonymous POST with 401 Unauthorized, as it answers any, after logging what was sent.
     run: curl -s "file://{{dir}}/collector.log"
     expect:
       exit: 0

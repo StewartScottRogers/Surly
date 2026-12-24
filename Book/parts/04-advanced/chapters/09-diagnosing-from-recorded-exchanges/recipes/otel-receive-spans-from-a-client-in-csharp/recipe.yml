@@ -1,0 +1,61 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+# key MUST equal the folder name and never changes once published.
+schema: 2
+key: otel-receive-spans-from-a-client-in-csharp
+title: Receiving the Spans a Client Sends from C#
+protocols: [otel]
+tier: advanced
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, SurlFault, SurlEventQuery, SurlEventKind, SurlStoreResult, StoreName, StoreArgumentValue, SurlNotFoundException, CurlClient, CurlRequest, CurlResponse]
+exit-codes: [0]
+references: [otlp-spec, w3c-trace-context, surl-readme, curl-readme, mstest-documentation]
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: With OtlpReceiver on, the client's request leaves one span in the trace the test chose, named GET, of kind client, status unset, with the span id the test gave, the URL fetched and the service curl.
+    program: receive-spans.cs
+    timeout: 300
+    args: [--no-ansi, --filter, Name=The_clients_request_is_one_span_in_the_tests_trace]
+    expect:
+      exit: 0
+      stdout-matches: '(?s)Test run summary: Passed!.*total: 1\s+failed: 0\s+succeeded: 1'
+
+  - id: failed-request
+    claim: After one good request and one answered 404, asking for spans of status error gives the failed one alone.
+    program: receive-spans.cs
+    timeout: 300
+    args: [--no-ansi, --filter, Name=Only_the_request_that_failed_is_an_error_span]
+    expect:
+      exit: 0
+      stdout-matches: '(?s)Test run summary: Passed!.*total: 1\s+failed: 0\s+succeeded: 1'
+
+  - id: sent-in-the-background
+    claim: WaitForEventAsync for a change to the otlp store returns once an export posted half a second later is in, and the span is then there to read.
+    program: receive-spans.cs
+    timeout: 300
+    args: [--no-ansi, --filter, Name=A_span_sent_in_the_background_is_waited_for]
+    expect:
+      exit: 0
+      stdout-matches: '(?s)Test run summary: Passed!.*total: 1\s+failed: 0\s+succeeded: 1'
+
+  - id: busy-receiver
+    claim: When a fault rule answers the export 503, the client's request still ends with 200 and the store holds no span.
+    program: receive-spans.cs
+    timeout: 300
+    args: [--no-ansi, --filter, Name=A_busy_receiver_loses_the_span_and_not_the_request]
+    expect:
+      exit: 0
+      stdout-matches: '(?s)Test run summary: Passed!.*total: 1\s+failed: 0\s+succeeded: 1'
+
+  - id: off-by-default
+    claim: Without OtlpReceiver the request still ends with 200, and RunStoreOperationAsync throws SurlNotFoundException, as there is no otlp store.
+    program: receive-spans.cs
+    timeout: 300
+    args: [--no-ansi, --filter, Name=Without_the_receiver_there_is_no_store_to_read]
+    expect:
+      exit: 0
+      stdout-matches: '(?s)Test run summary: Passed!.*total: 1\s+failed: 0\s+succeeded: 1'

@@ -1,0 +1,142 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+# main serves the client's file and receives its spans; the control endpoint, on a port of its own,
+# is how the test reads them. The cases run in order against one server, so those that read the
+# store say which export they mean by a trace id or a filter, and clear comes last.
+schema: 2
+key: otel-receive-spans-from-a-client
+title: Receiving the Spans a Client Sends
+protocols: [otel]
+tier: advanced
+surl-options: [--otlp-receiver, --otlp-path-prefix, --allow-anonymous, --directory, --control, --control-token-file, --fault]
+curl-options: [--otel-endpoint, --json, -X, -H, -s, -w]
+exit-codes: [0, 2]
+references: [otlp-spec, w3c-trace-context, surl-readme, curl-manual]
+
+fixtures:
+  site/hello.txt: "hello from surl\n"
+  token.txt: "otel-recipe-control-token-0123456789\n"
+  control.hdr: "Authorization: Bearer otel-recipe-control-token-0123456789\n"
+  one-trace.json: |
+    {"arguments":{"trace_id":"4bf92f3577b34da6a3ce929d0e0e4736"}}
+  failed-spans.json: |
+    {"arguments":{"status":"error"}}
+  log-record.json: |
+    {"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"billing"}}]},
+     "scopeLogs":[{"logRecords":[{"timeUnixNano":"1","severityNumber":17,"body":{"stringValue":"card refused"}}]}]}]}
+
+# prefixed takes exports under /otel only, and answers the first of them 503. plain has no receiver.
+# login has the receiver but not --allow-anonymous.
+servers:
+  main:
+    command: surl --directory site --allow-anonymous --otlp-receiver --control http://127.0.0.1:{{port2}}/ --control-token-file token.txt http://127.0.0.1:{{port}}/
+    ready: port
+  prefixed:
+    command: surl --allow-anonymous --otlp-receiver --otlp-path-prefix /otel --fault "error;scheme=http;path=/otel/v1/traces;reply=503;times=1" --control http://127.0.0.1:{{port4}}/ --control-token-file token.txt http://127.0.0.1:{{port3}}/
+    ready: port
+  plain:
+    command: surl --allow-anonymous http://127.0.0.1:{{port5}}/
+    ready: port
+  login:
+    command: surl --otlp-receiver http://127.0.0.1:{{port6}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: With --otlp-receiver surl takes curl's span, so curl fetches the file with no warning and exit 0, and read_spans on the control endpoint answers the one span, named GET, of kind client, with the URL fetched, status code 200 and status unset, from the service curl.
+    run: curl --no-progress-meter --otel-endpoint http://127.0.0.1:{{port}}/v1/traces http://127.0.0.1:{{port}}/hello.txt && curl -s -H @control.hdr -X POST http://127.0.0.1:{{port2}}/v1/stores/otlp/operations/read_spans
+    expect:
+      exit: 0
+      stdout-matches: '\Ahello from surl\n\{"store":"otlp","operation":"read_spans","kind":"read","result":\{"dropped":0,"has_more":false,"spans":\[\{"sequence":1,"signal":"traces",[^{}]*"path":"/v1/traces","trace_id":"[0-9a-f]{32}","span_id":"[0-9a-f]{16}",[^{}]*"name":"GET","kind":"client","start_time_unix_nano":"\d+","end_time_unix_nano":"\d+","attributes":"\[.*http://127\.0\.0\.1:\d+/hello\.txt.*http\.response\.status_code.*200.*\]",[^{}]*"status_code":"unset".*"resource_attributes":"\[.*service\.name.*curl.*"scope_name":"curl".*\}\]\}\}\Z'
+
+  - id: no-warning
+    claim: The receiver answers the export 200, so curl writes nothing to standard error.
+    run: curl --no-progress-meter --otel-endpoint http://127.0.0.1:{{port}}/v1/traces http://127.0.0.1:{{port}}/hello.txt 2>&1
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+
+  - id: one-trace
+    claim: A test that gives the client a traceparent asks for that trace id and gets that request's span alone, whatever else the store holds.
+    run: 'curl -s -H "traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01" --otel-endpoint http://127.0.0.1:{{port}}/v1/traces http://127.0.0.1:{{port}}/hello.txt && curl -s -H @control.hdr --json @one-trace.json http://127.0.0.1:{{port2}}/v1/stores/otlp/operations/read_spans'
+    expect:
+      exit: 0
+      stdout-matches: '\Ahello from surl\n(?!.*"trace_id".*"trace_id").*"trace_id":"4bf92f3577b34da6a3ce929d0e0e4736","span_id":"00f067aa0ba902b7"'
+
+  - id: failed-spans
+    claim: After a request answered 404, asking for the spans whose status is error gives that one span, for /missing.txt.
+    run: curl -s --otel-endpoint http://127.0.0.1:{{port}}/v1/traces http://127.0.0.1:{{port}}/missing.txt && curl -s -H @control.hdr --json @failed-spans.json http://127.0.0.1:{{port2}}/v1/stores/otlp/operations/read_spans
+    expect:
+      exit: 0
+      stdout-matches: '\A404 Not Found\n(?!.*"trace_id".*"trace_id").*/missing\.txt.*"status_code":"error"'
+
+  - id: logs-too
+    claim: The receiver takes logs at /v1/logs as well, answers an export it can read with an empty JSON object, and read_logs gives the record back.
+    run: curl -s --json @log-record.json http://127.0.0.1:{{port}}/v1/logs && curl -s -H @control.hdr -X POST http://127.0.0.1:{{port2}}/v1/stores/otlp/operations/read_logs
+    expect:
+      exit: 0
+      stdout-matches: '\A\{\}\{"store":"otlp","operation":"read_logs".*"severity_number":17,.*"body":"card refused"'
+
+  - id: malformed-export
+    claim: An export that is not OpenTelemetry JSON is answered 400 with the reason, invalid json.
+    run: curl -s --json nonsense -w " %{http_code}\n" http://127.0.0.1:{{port}}/v1/traces
+    expect:
+      exit: 0
+      stdout: "{\"code\":3,\"message\":\"invalid json\"} 400\n"
+
+  - id: control-needs-the-token
+    claim: The control endpoint answers only a request that carries its token; without it, unauthorized.
+    run: curl -s -X POST http://127.0.0.1:{{port2}}/v1/stores/otlp/operations/read_spans
+    expect:
+      exit: 0
+      stdout-matches: '\A\{"error":"unauthorized",'
+
+  - id: clear-between-tests
+    claim: The clear operation empties the store, so the next test starts with no spans.
+    run: curl -s -H @control.hdr -X POST http://127.0.0.1:{{port2}}/v1/stores/otlp/operations/clear && curl -s -H @control.hdr -X POST http://127.0.0.1:{{port2}}/v1/stores/otlp/operations/read_spans
+    expect:
+      exit: 0
+      stdout-matches: '"operation":"clear".*"operation":"read_spans".*"spans":\[\]\}\}\Z'
+
+  - id: a-busy-collector-loses-the-span
+    claim: When the receiver answers the export 503, curl warns, still exits 0 and does not send the span again, so the store holds none.
+    run: curl --no-progress-meter --otel-endpoint http://127.0.0.1:{{port3}}/otel/v1/traces http://127.0.0.1:{{port}}/hello.txt 2>&1 && curl -s -H @control.hdr -X POST http://127.0.0.1:{{port4}}/v1/stores/otlp/operations/read_spans
+    expect:
+      exit: 0
+      stdout-matches: 'Warning: OTLP export to http://127\.0\.0\.1:\d+/otel/v1/traces failed: the collector answered HTTP/1\.1 503 Service Unavailable.*"spans":\[\]\}\}\Z'
+
+  - id: under-a-prefix
+    claim: With --otlp-path-prefix /otel the receiver takes traces at /otel/v1/traces.
+    run: curl --no-progress-meter --otel-endpoint http://127.0.0.1:{{port3}}/otel/v1/traces http://127.0.0.1:{{port}}/hello.txt 2>&1 && curl -s -H @control.hdr -X POST http://127.0.0.1:{{port4}}/v1/stores/otlp/operations/read_spans
+    expect:
+      exit: 0
+      stdout-matches: '\Ahello from surl\n\{.*"path":"/otel/v1/traces"'
+
+  - id: prefix-replaces-the-path
+    claim: With the prefix, the path without it is no receiver, and a POST there is answered 405.
+    run: curl --no-progress-meter --otel-endpoint http://127.0.0.1:{{port3}}/v1/traces http://127.0.0.1:{{port}}/hello.txt 2>&1
+    expect:
+      exit: 0
+      stdout-matches: 'failed: the collector answered HTTP/1\.1 405 Method Not Allowed'
+
+  - id: off-by-default
+    claim: Without --otlp-receiver surl answers the export 405, and curl says so in a warning; the fetch still exits 0.
+    run: curl --no-progress-meter --otel-endpoint http://127.0.0.1:{{port5}}/v1/traces http://127.0.0.1:{{port}}/hello.txt 2>&1
+    expect:
+      exit: 0
+      stdout-matches: 'failed: the collector answered HTTP/1\.1 405 Method Not Allowed'
+
+  - id: login-comes-first
+    claim: With the receiver but without --allow-anonymous, surl refuses an export that carries no login with 401.
+    run: curl --no-progress-meter --otel-endpoint http://127.0.0.1:{{port6}}/v1/traces http://127.0.0.1:{{port}}/hello.txt 2>&1
+    expect:
+      exit: 0
+      stdout-matches: 'failed: the collector answered HTTP/1\.1 401 Unauthorized'
+
+  - id: prefix-needs-the-receiver
+    claim: --otlp-path-prefix without --otlp-receiver is refused at the start, exit 2.
+    run: surl --allow-anonymous --otlp-path-prefix /otel http://127.0.0.1:{{port7}}/
+    expect:
+      exit: 2
+      stderr-contains: "surl: option --otlp-path-prefix: needs --otlp-receiver"

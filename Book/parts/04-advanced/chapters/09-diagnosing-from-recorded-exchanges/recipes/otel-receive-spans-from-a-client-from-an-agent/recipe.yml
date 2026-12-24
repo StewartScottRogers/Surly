@@ -1,0 +1,63 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008).
+# key MUST equal the folder name and never changes once published.
+schema: 2
+key: otel-receive-spans-from-a-client-from-an-agent
+title: Receiving the Spans a Client Sends from an Agent
+protocols: [otel]
+tier: advanced
+surface: mcp
+mcp-tools: [start_server, run_store_operation, curl]
+surl-options: [--otlp-receiver, --allow-anonymous, --fault]
+curl-options: [--otel-endpoint, -H, --no-progress-meter]
+exit-codes: [0]
+references: [otlp-spec, w3c-trace-context, surl-readme, curl-readme, curl-manual]
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: The curl tool fetches hello.txt with the agent's traceparent and no warning, and run_store_operation with read_spans and that trace id finds one span, GET, client, status unset, for /hello.txt, in the agent's trace.
+    program: receive-spans.cs
+    args: ['one-trace']
+    timeout: 120
+    expect:
+      exit: 0
+      stdout: "curl hello.txt: exitCode 0\nread_spans: 1 found\n  GET, client, status unset, /hello.txt, in the agent's trace: yes\n"
+
+  - id: failed-only
+    claim: After one good and one failed request, read_spans with status error finds the failed one alone, though curl exits 0 for both.
+    program: receive-spans.cs
+    args: ['failed']
+    timeout: 120
+    expect:
+      exit: 0
+      stdout: "curl hello.txt: exitCode 0\ncurl missing.txt: exitCode 0\nread_spans: 1 found\n  GET, client, status error, /missing.txt, in the agent's trace: yes\n"
+
+  - id: clear-between-checks
+    claim: The clear operation empties the store, so the next check starts with no spans.
+    program: receive-spans.cs
+    args: ['clear']
+    timeout: 120
+    expect:
+      exit: 0
+      stdout: "curl hello.txt: exitCode 0\nread_spans: 0 found\n"
+
+  - id: busy-receiver
+    claim: When the receiver answers the export 503, curl still exits 0 and warns in standardError, and the store holds no span.
+    program: receive-spans.cs
+    args: ['busy']
+    timeout: 120
+    expect:
+      exit: 0
+      stdout: "curl hello.txt: exitCode 0\nWarning: OTLP export to <server>/v1/traces failed: the collector answered HTTP/1.1 503 Service Unavailable\nread_spans: 0 found\n"
+
+  - id: off-by-default
+    claim: Without --otlp-receiver the export is answered 405, and read_spans is a tool error because there is no store named otlp.
+    program: receive-spans.cs
+    args: ['off']
+    timeout: 120
+    expect:
+      exit: 0
+      stdout: "curl hello.txt: exitCode 0\nWarning: OTLP export to <server>/v1/traces failed: the collector answered HTTP/1.1 405 Method Not Allowed\nread_spans: tool error: no store named 'otlp' has operations\n"

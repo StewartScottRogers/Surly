@@ -1,0 +1,65 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[otel-receive-spans-from-a-client]]
+=== Receiving the Spans a Client Sends
+
+==== Problem
+
+Your client exports OpenTelemetry spans, and you want a test to check what it sent without running a collector.
+
+==== Solution
+
+Start `surl` with `--otlp-receiver` and a control endpoint, point the client{apos}s exporter at `surl`, and read the spans back from `surl`{apos}s `otlp` store:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+OpenTelemetry records one piece of work as a trace, made of spans. A client sends its spans to a collector in the OpenTelemetry Protocol (OTLP), here over the Hypertext Transfer Protocol (HTTP): a `POST` to `/v1/traces` (<<otlp-spec>>).
+
+`--otlp-receiver` makes `surl` answer that `POST` as a collector does. It reads the export, keeps each span in a store named `otlp`, and answers 200. The store is in memory and nothing is sent on, so this is a receiver for tests, not a tracing back end (<<surl-readme>>).
+
+The client here is `curl`. `--otel-endpoint` gives it the receiver{apos}s traces Uniform Resource Locator (URL); it fetches the file and then posts one span. An export that is accepted leaves nothing on standard error. `--no-progress-meter` keeps the meter out of the way and lets a warning through.
+
+`--directory site` also makes this `surl` the server the client fetches from. Your client can call any server; only its exporter needs this address.
+
+`--control` opens a second listener for the test, on loopback only, and `--control-token-file` names the file with the token every request there must carry. `control.hdr` holds that token as a header, which `-H @control.hdr` sends. Without it the answer is `unauthorized`.
+
+A `POST`, which `-X POST` makes with no body, to `/v1/stores/otlp/operations/read_spans` answers the spans in JavaScript Object Notation (JSON), oldest first. Each has its trace-id, span-id, name, kind, times, status and the resource it came from. The attributes are a string that itself holds JSON.
+
+Do not search that answer when `surl` can. `read_spans` takes `arguments`, such as `trace_id` or `status`, and answers only the spans that fit; `--json @one-trace.json` sends them from a file.
+
+The surest way to find your own span is to choose its trace. The case `one-trace` gives the client a `traceparent` header (<<w3c-trace-context>>) and then asks for that trace-id, so spans from other requests do not matter.
+
+`{"status":"error"}` finds what failed: after a 404, the one span for `/missing.txt`. A test that expects no failures checks that this list is empty.
+
+`curl` sends its span before it exits, so the test can read at once. A client that exports in the background may not have sent yet; repeat the read until the span is there or a time limit passes.
+
+The receiver takes logs at `/v1/logs` in the same way, and `read_logs` reads them back.
+
+An export `surl` cannot read is answered 400 with the reason, `invalid json` here. That is worth more to an exporter{apos}s author than a stand-in that answers 200 to anything.
+
+`clear` empties the store. Run it between tests that share a server, or give each test a server of its own.
+
+Plan for a collector that is busy. The case `a-busy-collector-loses-the-span` uses `--fault` to answer the first export 503: `curl` warns, exits 0, does not try again, and the store stays empty. The transfer worked and its trace is lost, so test your own client{apos}s answer to this too.
+
+`--otlp-path-prefix /otel` moves the receiver to `/otel/v1/traces`, for an exporter whose base URL has a path. The path without the prefix then answers 405, and the option without `--otlp-receiver` is refused, exit 2. In Git Bash on Windows, run `export MSYS_NO_PATHCONV=1` first, or the shell rewrites `/otel` as a disk path.
+
+The receiver is off by default. Without `--otlp-receiver` the export is answered 405, and `curl` says so in a warning but still exits 0. So a test must read the spans, not the exit code.
+
+A login comes first, as for any `POST`. `--allow-anonymous` lets the client in without one; without that option the export is refused with 401.
+
+This recipe checks what a client exports. To see what `curl` puts in a span and when, use <<otel-trace-transfers-with-opentelemetry>>; to keep whole exchanges, bodies included, use <<har-record-transfers-to-a-har-file>>.
+
+`-s` keeps `curl` quiet and `-w` prints the status code (<<curl-manual>>). Stop `surl` with `kill %1`.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<otel-trace-transfers-with-opentelemetry>> for the client{apos}s side: the `traceparent`, the span{apos}s fields, and failed transfers.
+* <<otel-receive-spans-from-a-client-in-csharp>> for the same check in a C# test.
+* <<otel-receive-spans-from-a-client-from-an-agent>> for the same check by an agent.
+* <<otlp-spec>>, <<w3c-trace-context>>, <<surl-readme>>, <<curl-manual>>.

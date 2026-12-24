@@ -21,7 +21,7 @@ OpenTelemetry follows one piece of work across services as a trace, made of span
 
 `--otel-endpoint` is the whole switch. Its value is the collector's traces URL, used as given, so a local collector on OTLP's default port is `http://localhost:4318/v1/traces` (<<otlp-spec>>). Without the option `curl` sends no `traceparent`, as `-v`, which writes the request `curl` sends to standard error, shows.
 
-`surl` has no OpenTelemetry collector. The second `surl` here stands in for one: started with `-v` and `--log-file collector.log`, it logs every request it gets, the span `curl` posts included, and refuses it, as it refuses any anonymous `POST`, with 401 Unauthorized.
+`surl` can be a collector: see <<otel-receive-spans-from-a-client>>. Here the second `surl` is not one, so that its log shows exactly what `curl` posts and the recipe can show a refusal. It is started with `-v` and `--log-file collector.log`: it logs every request it gets, the span `curl` posts included, and refuses it, as it refuses any anonymous `POST`, with 401 Unauthorized.
 
 The first `surl` serves the files under `site` with `--directory site` and logs its requests to `server.log` the same way, so the cases can read both logs back with a `file://` URL.
 
@@ -33,7 +33,7 @@ The span's attributes are the method, the full URL, the server's address and por
 
 The collector's answer does not change the transfer. Here `surl` answers 401, and `curl` writes `Warning: OTLP export to ... failed: the collector answered HTTP/1.1 401 Unauthorized` to standard error, still exits 0 and still prints the file.
 
-What `curl` does with a collector that accepts the span this recipe cannot show, since `surl` has no way to answer the `POST` with 200.
+When the collector accepts the span, `curl` writes no warning; <<otel-receive-spans-from-a-client>> shows it.
 
 `-s` drops the warning. `--log-file curl.log` keeps it, as a `warning` line from the `otel` component that names the endpoint and the answer. When no collector listens at all, the warning says `could not connect` and the exit code is still the transfer's.
 
@@ -61,6 +61,7 @@ include::.generated/claims.adoc[]
 
 ==== See Also
 
+* <<otel-receive-spans-from-a-client>> for `surl` as the receiver, and a test that reads the spans back.
 * <<har-record-transfers-to-a-har-file>> for recording the transfers to a file.
 * <<http-log-every-exchange>> for `surl`{apos}s log of what it was sent.
 * <<w3c-trace-context>>, <<otlp-spec>>, <<surl-readme>>, <<curl-manual>>.

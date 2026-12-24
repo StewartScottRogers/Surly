@@ -1,0 +1,49 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[otel-receive-spans-from-a-client-in-csharp]]
+=== Receiving the Spans a Client Sends from C#
+
+==== Problem
+
+Your client exports OpenTelemetry spans, and you want a C# test to check what it sent without running a collector.
+
+==== Solution
+
+Start a `SurlServer` with `OtlpReceiver` in the test, point the client{apos}s exporter at it, and read the spans back with `RunStoreOperationAsync`. The test class below does it with the Microsoft Testing framework (MSTest):
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+OpenTelemetry records one piece of work as a trace, made of spans. A client sends its spans to a collector in the OpenTelemetry Protocol (OTLP), here with a `POST` to `/v1/traces` (<<otlp-spec>>).
+
+`SurlServerOptions.OtlpReceiver` is `surl --otlp-receiver`: the server answers that `POST` as a collector does and keeps each span in a store named `otlp`. `AllowAnonymous` lets the client in without a login, which a `POST` otherwise needs (<<surl-readme>>).
+
+The client in these tests is `CurlClient`. The extension option `otel-endpoint` in `CurlRequest` names the receiver, and the client posts one span after its transfer; `CurlResponse` has the status (<<curl-readme>>). Put your own client in `FetchTracedAsync` and keep the rest.
+
+`RunStoreOperationAsync` runs an operation of a store by name: `StoreName` is the store, `read_spans` the operation, and each argument is a `StoreArgumentValue`. `SurlStoreResult.Json` holds the answer. A span{apos}s attributes are a string that itself holds JavaScript Object Notation (JSON).
+
+Give the client a `traceparent` header of your own (<<w3c-trace-context>>) and ask for that `trace_id`. The span the test gets is then the one its own request made.
+
+To find what failed, ask for `status` `error`. After one good request and one answered 404, only the second is there.
+
+`curl` sends its span before the call returns. Many clients send theirs in the background, so a test that reads at once may be too early. `WaitForEventAsync` waits for the store to change: a `SurlEventQuery` with `SurlEventKind.StoreChanged` and the store{apos}s name, and a time limit. It needs `RecordExchanges`.
+
+Each test has its own server on a free port, so no test sees another{apos}s spans and nothing needs clearing.
+
+A collector can be busy. `SurlFault.ProtocolError` answers the first export 503, and the span is lost: the request still ends with 200, and the store is empty. Check that your client treats its own telemetry the same way, and does not fail the work because the trace could not be sent.
+
+The receiver is off by default. Without it the request still succeeds, and reading throws `SurlNotFoundException`, because there is no `otlp` store. A test that only checks the status would not notice.
+
+Use this when the spans are what you test. To check the `traceparent` on the wire and each field of the span, use <<otel-trace-transfers-with-opentelemetry-in-csharp>>. <<mstest-documentation>> describes the attributes the test class uses.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<otel-receive-spans-from-a-client>> for the same check from the shell, with logs, a path prefix and exports that do not decode.
+* <<otel-receive-spans-from-a-client-from-an-agent>> for the same check by an agent.
+* <<otel-trace-transfers-with-opentelemetry-in-csharp>> for what `Curl.Api` puts in a span and when.
+* <<otlp-spec>>, <<w3c-trace-context>>, <<surl-readme>>, <<curl-readme>>, <<mstest-documentation>>.

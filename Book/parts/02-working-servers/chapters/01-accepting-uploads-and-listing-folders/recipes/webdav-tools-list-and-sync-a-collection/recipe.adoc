@@ -21,7 +21,7 @@ WebDAV extends the Hypertext Transfer Protocol (HTTP) with methods for treating 
 
 `--webdav-list` and `--webdav-sync` have no Uniform Resource Locator (URL) scheme of their own. They ride on an ordinary `http` or `https` transfer, so a login, a proxy or Transport Layer Security (TLS) apply to them as to any other request (<<curl-adr-1164>>).
 
-`surl` has no WebDAV server, so the folder here is served by `dav-server.py`, a stand-in written with Python's standard library alone, which the recipe makes and starts on its own port. It serves the files under `share/`. Nothing here claims how a real WebDAV server behaves, only what `curl` sends and what it does with the answers.
+`surl` serves such a folder with `--webdav`: see <<webdav-tools-serve-a-webdav-collection>>. This recipe also needs a server that gives bad answers, so the folder here is served by `dav-server.py`, a stand-in written with Python's standard library alone, which the recipe makes and starts on its own port. It serves the files under `share/`. Nothing here claims how a real WebDAV server behaves, only what `curl` sends and what it does with the answers.
 
 The stand-in gives every entry the same last-modified time, 1 December 2025 at 09:00 Greenwich Mean Time (GMT), so the output reads the same on every run. A real server reports each file's own.
 
@@ -51,7 +51,7 @@ A `PROPFIND` answered with anything but `207` ends the transfer with exit `22`, 
 
 A `207` whose body is not a multistatus document ends it with exit `8`, a reply `curl` cannot read. The stand-in sends plain text under `/garbled/`. In a sync, the first failure ends the run, and the files already downloaded stay (<<curl-adr-1164>>).
 
-`surl` answers `PROPFIND` with `501 Not Implemented`, so `--webdav-list` against it also ends with exit `22`. It is started here with `--directory site`, which serves a copy of `notes.txt` from its own folder, and `--allow-anonymous`, which skips the login. For a folder listing from `surl` itself, see <<http-list-a-directory>>.
+Without `--webdav`, `surl` answers `PROPFIND` with `501 Not Implemented`, so `--webdav-list` against it also ends with exit `22`. It is started here with `--directory site`, which serves a copy of `notes.txt` from its own folder, and `--allow-anonymous`, which skips the login. For a folder listing without WebDAV, see <<http-list-a-directory>>.
 
 The two options cannot be used together, and `--webdav-sync` needs a folder name; either mistake is refused with exit `2` before anything is sent. On a URL that is not `http` or `https`, such as `ftp`, either option fails with exit `1` without contacting the server (<<curl-adr-1164>>).
 
@@ -69,5 +69,6 @@ include::.generated/claims.adoc[]
 
 * <<webdav-tools-list-and-sync-a-collection-in-csharp>> for the same folder listed and synced from a C# test.
 * <<webdav-tools-list-and-sync-a-collection-from-an-agent>> for the same folder listed and synced by an agent.
-* <<http-list-a-directory>> for the folder listing `surl` does give.
+* <<webdav-tools-serve-a-webdav-collection>> for `surl` as the WebDAV server.
+* <<http-list-a-directory>> for a folder listing without WebDAV.
 * <<rfc4918>>, <<curl-adr-1164>>, <<surl-readme>>, <<curl-manual>>.

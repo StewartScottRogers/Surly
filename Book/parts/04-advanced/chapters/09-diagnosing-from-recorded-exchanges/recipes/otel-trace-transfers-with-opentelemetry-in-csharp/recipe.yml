@@ -2,8 +2,8 @@
 # Executable specification for a recipe whose subject is a .NET library (ADR-0008).
 # key MUST equal the folder name and never changes once published.
 # Curl.Api names curl's --otel-endpoint as the extension option otel-endpoint (CurlRequest.ExtensionOptions).
-# Surl has no OpenTelemetry collector (Surl request 2026-12-11T1520, item 23), so the program hosts its own
-# with HttpListener, which keeps each export and answers 200, as a real collector does. The file server is
+# Surl receives spans with OtlpReceiver (recipe otel-receive-spans-from-a-client-in-csharp) but keeps them decoded.
+# This recipe checks the POST as it was sent, so the program hosts a collector with HttpListener, which keeps each export and answers 200, as a real collector does. The file server is
 # Surl.Api's SurlServer. Only the case outputs on Windows have been run.
 schema: 2
 key: otel-trace-transfers-with-opentelemetry-in-csharp

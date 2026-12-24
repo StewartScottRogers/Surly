@@ -2,8 +2,9 @@
 # Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008).
 # Each case runs resume.cs, a C# program on the official MCP SDK that starts the hosts from PATH;
 # its first argument picks the scenario, its second is the stand-in's port.
-# surl-mcp's servers take resumable uploads only with --resumable-uploads, and do not break them on
-# purpose. So the server that takes the uploads is upload-server.py, the same stand-in as the console
+# surl-mcp's servers take resumable uploads with --resumable-uploads and break them with add_fault
+# (recipe resumable-upload-take-uploads-that-resume-from-an-agent), but always offer tus, so curl never
+# uses the draft with them. So the server that takes the uploads is upload-server.py, the same stand-in as the console
 # twin's, with Python's standard library alone;
 # the recipe claims nothing about upload servers, only what curl sends through curl-mcp and how it
 # resumes. surl-mcp appears in one case, without that option, which shows the plain
