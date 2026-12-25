@@ -45,7 +45,7 @@ The API in this recipe is `gql-server.py`, the stand-in the console recipe uses,
 
 It is not a GraphQL engine. It knows one field, `book(id:)`, and answers introspection with a fixed schema.
 
-`surl` and `Surl.Api` have no GraphQL server and cannot answer a `POST` with a body of their own, so they are not in this recipe. At `/echo` the stand-in sends back the request it was given, which is how the case shows what is sent.
+`surl` and `Surl.Api` have no GraphQL server. They can script a fixed answer to a `POST`, as <<graphql-query-an-api>> shows, but not one that depends on the query, so they are not in this recipe. At `/echo` the stand-in sends back the request it was given, which is how the case shows what is sent.
 
 Nothing here claims how a real GraphQL server behaves, only what `Curl.Api` sends and how the feature reports the answer.
 

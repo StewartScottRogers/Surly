@@ -45,7 +45,7 @@ A batch of notifications alone gets no replies. The service answers with an empt
 
 `curl` refuses before it sends anything when it cannot build the calls. Params that are not valid JSON end with exit code `2`, so the call is a tool error. With `-S`, `standardError` carries `curl`{apos}s message, which names the call.
 
-`surl` has no JSON-RPC server, and `surl-mcp`{apos}s `start_server` has no argument that answers a `POST` with a body of its own. The `surl-has-no-jsonrpc` case starts a server with `start_server` and sends it the call.
+`surl` has no JSON-RPC server. `surl-mcp`{apos}s `start_server` can script a fixed answer to a `POST` in its `seeds` (<<surl-readme>>), the same for every call, and <<jsonrpc-call-a-method>> shows one. The `surl-has-no-jsonrpc` case starts a server with `start_server` and sends it the call.
 
 To `surl` the `POST` is a write, and it wants a login for a write, so it refuses with `401 Unauthorized`. `-f` turns that into exit code `22`, a tool error, and `-S` keeps `curl`{apos}s message in `standardError`.
 
@@ -53,7 +53,7 @@ Writes are off by default because a server that accepts them is a decision for w
 
 `-o refused.txt` writes the refusal page to a file in the folder, so `standardOutput` is empty. `get_exchanges`, which answers what each client sent the server, shows that `POST /rpc` arrived (<<surl-readme>>).
 
-So the service in this recipe is `rpc-server.py`, the same stand-in as the console recipe's, written with Python's standard library alone. The recipe makes it and starts it on its own port.
+The cases here need replies that depend on the calls, so the service is `rpc-server.py`, the same stand-in as the console recipe's, written with Python's standard library alone. The recipe makes it and starts it on its own port.
 
 It knows three methods, `subtract`, `sum` and `log`, and echoes the request at `/echo`. Nothing here claims how a real JSON-RPC service behaves, only what `curl-mcp` sends and answers.
 

@@ -1,8 +1,9 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # Executable specification. key MUST equal the folder name and never changes once published.
 # --openapi is a curl option with no URL scheme and no server of its own: it turns one operation of
-# an OpenAPI 3 description into an ordinary HTTP request. surl 0.1.18 has no OpenAPI server; it
-# serves the GET operation's file from a folder, and refuses the POST with 401. What curl sends for
+# an OpenAPI 3 description into an ordinary HTTP request. surl has no OpenAPI server; it
+# serves the GET operation's file from a folder, and refuses the POST with 401. A scripted
+# answer (--seed routes:add_route) would be a fixed one, which does not show the request. What curl sends for
 # the other operations is shown by echo-server.py, a stand-in written with Python's standard library
 # alone that answers every request with a description of it. The recipe claims nothing about real
 # APIs, only the request curl builds. Only the case outputs on Windows have been run.

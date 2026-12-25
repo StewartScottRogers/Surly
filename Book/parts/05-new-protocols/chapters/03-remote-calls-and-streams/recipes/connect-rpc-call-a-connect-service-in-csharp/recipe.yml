@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # Executable specification for a recipe whose subject is a .NET library (ADR-0008).
-# surl 0.1.18 has no Connect server, so the service is connect-server.py, a stand-in in Python's
+# surl has no Connect server, and a scripted answer is a fixed one, so the service is connect-server.py, a stand-in in Python's
 # standard library, the same as in the console twin; the recipe claims nothing about Connect
 # servers, only what Curl.Api sends and how it hands back the replies.
 schema: 2

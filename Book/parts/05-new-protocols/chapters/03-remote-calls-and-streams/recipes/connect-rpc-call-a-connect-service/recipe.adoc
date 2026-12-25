@@ -53,9 +53,11 @@ Quote the `-d` value, since JSON is full of characters the shell wants for itsel
 
 `curl` speaks only the JSON codec. It has no schema to build a Protocol Buffers message from. It offers no compression, sends every call as a `POST`, and shows nothing of the end-of-stream message's metadata (<<curl-adr-1139>>).
 
-`surl` has no Connect server: no such subject in its help, and no option to answer a `POST` with a body of its own. To it the `POST` is a write to a file, and it wants a login for that, so it answers `401 Unauthorized`; with `-f`, `curl` exits `22`.
+`surl` has no Connect server: no such subject in its help. To it the `POST` is a write to a file, and it wants a login for that, so it answers `401 Unauthorized`; with `-f`, `curl` exits `22`.
 
-So the service in this recipe is `connect-server.py`, a stand-in written with Python's standard library alone, which the recipe makes and starts on its own port. Its `greet.v1.GreetService` has one unary procedure, `Greet`, and one server-streaming procedure, `GreetMany`; both refuse a message with no `name`. Its `/broken/Stream` address ends a stream without the end-of-stream message.
+It can be given a unary reply to send: `--seed` with `routes:add_route` names a method, a path and a body, and `--allow-anonymous` drops the login (<<surl-readme>>). `surl` does not read the message, so whoever calls is greeted as Ada.
+
+This recipe needs replies that depend on the message. So its service is `connect-server.py`, a stand-in written with Python's standard library alone, which the recipe makes and starts on its own port. Its `greet.v1.GreetService` has one unary procedure, `Greet`, and one server-streaming procedure, `GreetMany`; both refuse a message with no `name`. Its `/broken/Stream` address ends a stream without the end-of-stream message.
 
 Nothing here claims how a real Connect service behaves, only what `curl` sends and how it writes the replies.
 

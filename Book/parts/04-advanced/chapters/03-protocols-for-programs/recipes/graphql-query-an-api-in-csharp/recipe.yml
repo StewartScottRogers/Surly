@@ -1,8 +1,8 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # Executable specification for a recipe whose subject is a .NET library (ADR-0008).
 # key MUST equal the folder name and never changes once published.
-# surl 0.1.18 and Surl.Api have no GraphQL server and no way to answer a POST with a body of their own,
-# so the API is gql-server.py, the console twin's stand-in: Python's standard library alone, one query
+# surl and Surl.Api have no GraphQL server. A scripted answer (SurlServerOptions.Seeds) is fixed, and
+# these cases need answers that depend on the query, so the API is gql-server.py, the console twin's stand-in: Python's standard library alone, one query
 # field, introspection, not a GraphQL engine. The recipe claims only what Curl.Api sends and how it reads
 # the answer. query-the-api.cs starts it on a free port. The feature lists errors on the process's
 # standard error, which Curl.Api takes from CurlRequest.StandardError, so the program gives the request a StringWriter.

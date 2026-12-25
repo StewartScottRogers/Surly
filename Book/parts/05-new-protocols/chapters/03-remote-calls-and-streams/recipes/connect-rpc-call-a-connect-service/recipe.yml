@@ -1,17 +1,18 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # Executable specification. key MUST equal the folder name and never changes once published.
-# surl 0.1.18 has no Connect server (no connect subject in surl -V or surl --help) and has no
-# option to answer a POST with a body of its own. So the service is connect-server.py, a stand-in
+# surl has no Connect server (no connect subject in surl -V or surl --help). A scripted answer (--seed
+# routes:add_route) answers a POST, with one fixed body: the surl-scripted-answer case shows it. The
+# other cases need replies that depend on the message, or show it. So the service is connect-server.py, a stand-in
 # written with Python's standard library alone, with one unary and one server-streaming
 # procedure; the recipe claims nothing about Connect servers, only what curl sends and how it
-# writes the replies. surl appears in one case, refusing the POST. Only the case outputs on
+# writes the replies. surl also refuses the POST in one case. Only the case outputs on
 # Windows have been run.
 schema: 1
 key: connect-rpc-call-a-connect-service
 title: Calling a Connect RPC Service
 protocols: [connect-rpc]
 tier: new-protocols
-surl-options: []
+surl-options: [--seed, --allow-anonymous]
 curl-options: [--connect-rpc, --jsonrpc, -d, -m, -f, -s, -S, --extended-help]
 exit-codes: [0, 2, 8, 22]
 references: [connect-protocol, curl-adr-1139, curl-adr-1262, surl-readme, curl-manual]
@@ -127,13 +128,17 @@ fixtures:
 
     ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
 
-# main is the stand-in service; surl, which has no Connect server, is on the second port.
+# main is the stand-in service; surl, which has no Connect server, is on the second port, and on the
+# third with a scripted answer for the POST.
 servers:
   main:
     command: python3 connect-server.py {{port}}
     ready: port
   surl:
     command: surl http://127.0.0.1:{{port2}}/
+    ready: port
+  surl-scripted:
+    command: 'surl --allow-anonymous --seed "routes:add_route;method=POST;path=/greet.v1.GreetService/Greet;content_type=application/json;body={\"greeting\":\"Hello, Ada.\"}%0A" http://127.0.0.1:{{port3}}/'
     ready: port
 
 cases:
@@ -233,6 +238,13 @@ cases:
     expect:
       exit: 22
       stderr-contains: "The requested URL returned error: 401"
+
+  - id: surl-scripted-answer
+    claim: Given a scripted answer for POST /greet.v1.GreetService/Greet, surl sends that reply message to any unary call, and curl writes it, exit 0.
+    run: 'curl -s --connect-rpc unary -d "{\"name\":\"Ada\"}" http://127.0.0.1:{{port3}}/greet.v1.GreetService/Greet'
+    expect:
+      exit: 0
+      stdout: "{\"greeting\":\"Hello, Ada.\"}\n"
 
   - id: curl-describes-the-feature
     claim: curl --extended-help lists connect-rpc as a feature with no URL scheme and its one option.

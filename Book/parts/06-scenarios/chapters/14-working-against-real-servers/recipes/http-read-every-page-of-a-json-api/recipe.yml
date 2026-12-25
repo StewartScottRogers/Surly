@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # Executable specification. key MUST equal the folder name and never changes once published.
-# surl 0.1.18 cannot send a Link header: it has no option that adds a response header field (the
-# surl-sends-no-link cases). So the pages come from api-server.py, a stand-in written with Python's
+# surl can add a Link header to a file (--add-header, the surl-can-add-one case), but the pages here
+# go by the query string, want a login and break on purpose. So the pages come from api-server.py, a stand-in written with Python's
 # standard library alone, and surl is the other host that one next link leads to.
 # The loop is walk.sh, run with sh, so that the same script runs on all three platforms.
 schema: 1

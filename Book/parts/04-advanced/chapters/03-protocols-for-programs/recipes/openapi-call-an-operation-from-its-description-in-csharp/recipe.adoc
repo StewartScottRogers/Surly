@@ -39,7 +39,7 @@ It throws a `CurlException` whose `Code` is the console's exit code, `2` here, a
 
 The relative server URL is refused because `/v1` names no host, so there is nowhere to send the request. Passing a server URL, as the solution does, is the way past it.
 
-`Surl.Api` has no OpenAPI server and no way to answer a request with a body of its own, so the stand-in is a small `HttpListener` inside `program.cs`.
+`Surl.Api` has no OpenAPI server. It can script a fixed answer to a request, but not one that says what arrived, so the stand-in is a small `HttpListener` inside `program.cs`.
 
 It answers every request with one line describing the request it got. Nothing here claims how a real API behaves, only what `Curl.Api` builds from the description. To test your own API, point the same request at it.
 

@@ -53,9 +53,11 @@ A batch of notifications alone gets no replies, so the service answers with an e
 
 Quote the whole value, since it holds spaces and `;`. Inside double quotes the quotes of the JSON are written `\"`, as the params-by-name case shows; a params array of numbers needs none.
 
-`surl` has no JSON-RPC server: no `jsonrpc` subject in its help, and no option to answer a `POST` with a body of its own. To it the `POST` is a write to a file, and it wants a login for that, so it answers `401 Unauthorized`; with `-f`, `curl` exits `22`.
+`surl` has no JSON-RPC server: no `jsonrpc` subject in its help. To it the `POST` is a write to a file, and it wants a login for that, so it answers `401 Unauthorized`; with `-f`, `curl` exits `22`.
 
-So the service in this recipe is `rpc-server.py`, a stand-in written with Python's standard library alone, which the recipe makes and starts on its own port. It knows three methods, `subtract`, `sum` and `log`, and answers a batch last call first so that the pairing shows.
+It can be given an answer to send: `--seed` with `routes:add_route` names a method, a path and a body, and `--allow-anonymous` drops the login (<<surl-readme>>). `surl` does not read the call, so every call gets the same reply with the same id, and a batch gets no more than that.
+
+This recipe needs replies that depend on the calls. So its service is `rpc-server.py`, a stand-in written with Python's standard library alone, which the recipe makes and starts on its own port. It knows three methods, `subtract`, `sum` and `log`, and answers a batch last call first so that the pairing shows.
 
 Nothing here claims how a real JSON-RPC service behaves, only what `curl` sends and how it prints the replies.
 

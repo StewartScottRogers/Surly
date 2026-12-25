@@ -4,8 +4,8 @@
 # The mcp twin of dane-check-a-certificate-against-tlsa-records, and like it the refusing side only:
 # curl --dane validates TLSA records from the IANA root trust anchors built into curl (Curl ADR-1156),
 # and no local server can sign a zone from the real root, so the accepting side (a signed, matching
-# record) is not shown; the task's Log and the Decisions-Inbox have it. surl-mcp's add_dns_zone, like
-# surl 0.1.18's zone files, refuses TLSA by name, so the record is written in the RFC 3597 form, TYPE52.
+# record) is not shown; the task's Log and the Decisions-Inbox have it. The record is
+# written in the RFC 3597 form, TYPE52; add_dns_zone takes TLSA by name too (tlsa-by-name).
 # Only the case outputs on Windows have been run.
 schema: 2
 key: dane-check-a-certificate-against-tlsa-records-from-an-agent

@@ -33,7 +33,7 @@ The program matches the replies to the calls by id, which is what a test of a se
 
 `curl` refuses before it sends anything when it cannot build the calls. Params that are not valid JSON make `SendAsync` throw a `CurlException`, and the case shows that the service received no request. Its message is the command line's: `--jsonrpc: the params of subtract are not valid JSON.`
 
-`Surl.Api` has no JSON-RPC server, and no way to answer a `POST` with a body of its own.
+`Surl.Api` has no JSON-RPC server. It can script a fixed answer to a `POST`, as <<jsonrpc-call-a-method>> shows, but not a reply that depends on the call.
 
 So the service here is a small `HttpListener` inside `program.cs`, with three methods, `subtract`, `sum` and `log`.
 

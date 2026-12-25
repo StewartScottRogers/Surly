@@ -1,17 +1,19 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # Executable specification. key MUST equal the folder name and never changes once published.
-# surl 0.1.18 has no gRPC-Web server: its gRPC server answers a gRPC-Web call with grpc-status 12,
-# and its HTTP server takes the POST as a write and refuses it with 401. So the service is
+# surl's gRPC server takes a gRPC-Web call, but has no Greeter; its HTTP server takes the POST as a
+# write and refuses it with 401. A scripted answer (--seed routes:add_route) sends one fixed reply: the
+# surl-scripted-answer case shows it. The other cases need replies that depend on the message, broken
+# ones, or a view of the request. So the service is
 # grpc-web-server.py, a stand-in written with Python's standard library alone, with one unary
 # method; the recipe claims nothing about gRPC-Web servers, only what curl sends and how it reads
-# the replies. surl appears in two cases, refusing. Only the case outputs on Windows have been run.
+# the replies. surl also refuses in two cases. Only the case outputs on Windows have been run.
 # schema 2 for setup:, which makes the request message, whose bytes a text fixture cannot hold.
 schema: 2
 key: grpc-web-call-a-grpc-web-service
 title: Calling a gRPC-Web Service
 protocols: [grpc-web]
 tier: new-protocols
-surl-options: []
+surl-options: [--seed, --allow-anonymous]
 curl-options: [--grpc-web, --no-grpc-web, --data-binary, -d, -F, -f, -i, -s, -S, --http2-prior-knowledge, --connect-rpc, --extended-help]
 exit-codes: [0, 2, 8, 22, 61]
 references: [grpc-web-protocol, grpc-http2, protobuf-encoding, curl-adr-1132, surl-readme, curl-manual]
@@ -143,6 +145,9 @@ servers:
   surlgrpc:
     command: surl grpc://127.0.0.1:{{port3}}/
     ready: port
+  surlscripted:
+    command: 'surl --allow-anonymous --seed "routes:add_route;method=POST;path=/greet.v1.Greeter/SayHello;content_type=application/grpc-web+proto;body_base64=AAAAAA0KC0hlbGxvLCBBZGEugAAAABBncnBjLXN0YXR1czogMA0K" http://127.0.0.1:{{port4}}/'
+    ready: port
 
 cases:
   - id: solution
@@ -249,6 +254,13 @@ cases:
     expect:
       exit: 22
       stdout-matches: '(?ms)\AHTTP/2 200\s.*^content-type: application/grpc-web\+proto\s*$.*^grpc-status: 16\s*$.*^grpc-message: unauthenticated\s*$'
+
+  - id: surl-scripted-answer
+    claim: Given a scripted answer whose body is a whole gRPC-Web reply in base64, surl sends it to the call, and curl writes the message and exits 0.
+    run: curl -s --grpc-web --data-binary @ada.bin http://127.0.0.1:{{port4}}/greet.v1.Greeter/SayHello
+    expect:
+      exit: 0
+      stdout: "\n\x0bHello, Ada."
 
   - id: curl-describes-the-feature
     claim: curl --extended-help lists grpc-web as a feature with no URL scheme and its two options.

@@ -6,8 +6,8 @@
 # only: surl's DNS listener (dns://) plays the resolver and serves an unsigned TLSA record, and
 # curl refuses the certificate it would otherwise accept. The accepting side (a secure, matching
 # record) needs a zone signed from the root and is not shown; the task's Log and the
-# Decisions-Inbox have it. surl 0.1.18 refuses TLSA by name in a zone file, so the record is
-# written in the RFC 3597 generic form, TYPE52; the growing Surl request has the row.
+# Decisions-Inbox have it. surl takes TLSA by name in a zone file too (the last case);
+# the solution writes the RFC 3597 generic form, TYPE52, which any server takes.
 # A wildcard owner, *._tcp.www, answers for whatever port verify gives the HTTPS listener.
 # Only the case outputs on Windows have been run.
 schema: 2

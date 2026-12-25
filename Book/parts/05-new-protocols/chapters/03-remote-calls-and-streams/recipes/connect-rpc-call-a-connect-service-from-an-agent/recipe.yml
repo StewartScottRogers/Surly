@@ -2,8 +2,8 @@
 # Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008).
 # Each case runs call-the-service.cs, a C# program on the official MCP SDK that starts the hosts
 # from PATH; its first argument picks the scenario, its second is the service's port.
-# surl-mcp 0.1.18 has no Connect server and start_server has no way to answer a POST with a body
-# of its own (item 2 of the Surl request, Documentation/Bug-Reports/2026-12-10T2320-Surl-bug-report.md).
+# surl-mcp has no Connect server. start_server's seeds can script an answer to a POST, but only a
+# fixed one, and these cases need replies that depend on the message.
 # So the service is connect-server.py, the console twin's stand-in, with Python's standard library
 # alone; the recipe claims only what curl-mcp sends and answers. surl-mcp appears in one case,
 # refusing the POST. curl-mcp's transfer tool has no field for --connect-rpc, so the calls go

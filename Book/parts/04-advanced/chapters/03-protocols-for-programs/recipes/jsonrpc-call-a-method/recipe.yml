@@ -1,17 +1,18 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # Executable specification. key MUST equal the folder name and never changes once published.
-# surl 0.1.18 has no JSON-RPC server (no jsonrpc subject in surl --help) and has no option to
-# answer a POST with a body of its own. So the service is rpc-server.py, a stand-in written with
+# surl has no JSON-RPC server (no jsonrpc subject in surl --help). A scripted answer (--seed
+# routes:add_route) answers a POST, with one fixed body: the surl-scripted-answer case shows it. The
+# other cases need answers that depend on the call, or show it. So the service is rpc-server.py, a stand-in written with
 # Python's standard library alone, which knows three methods and answers a batch last call first;
 # the recipe claims nothing about JSON-RPC servers, only what curl sends and how it prints the
-# replies. surl appears in one case, refusing the POST. Only the case outputs on Windows have
+# replies. surl also refuses the POST in one case. Only the case outputs on Windows have
 # been run.
 schema: 1
 key: jsonrpc-call-a-method
 title: Calling a JSON-RPC 2.0 Method over HTTP
 protocols: [jsonrpc]
 tier: advanced
-surl-options: []
+surl-options: [--seed, --allow-anonymous]
 curl-options: [--jsonrpc, --graphql, -d, -H, -f, -s, -S, --extended-help]
 exit-codes: [0, 2, 22]
 references: [jsonrpc2, curl-adr-1028, curl-adr-1262, surl-readme, curl-manual]
@@ -120,13 +121,17 @@ fixtures:
 
     ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
 
-# main is the stand-in service; surl, which has no JSON-RPC server, is on the second port.
+# main is the stand-in service; surl, which has no JSON-RPC server, is on the second port, and on the
+# third with a scripted answer for the POST.
 servers:
   main:
     command: python3 rpc-server.py {{port}}
     ready: port
   surl:
     command: surl http://127.0.0.1:{{port2}}/
+    ready: port
+  surl-scripted:
+    command: 'surl --allow-anonymous --seed "routes:add_route;method=POST;path=/rpc;content_type=application/json;body={\"jsonrpc\": \"2.0\", \"result\": 19, \"id\": 1}%0A" http://127.0.0.1:{{port3}}/'
     ready: port
 
 cases:
@@ -261,6 +266,13 @@ cases:
     expect:
       exit: 22
       stderr-contains: "The requested URL returned error: 401"
+
+  - id: surl-scripted-answer
+    claim: Given a scripted answer for POST /rpc, surl sends that Response object to any call, and curl prints it, exit 0.
+    run: curl -s --jsonrpc "subtract [42,23]" http://127.0.0.1:{{port3}}/rpc
+    expect:
+      exit: 0
+      stdout: "{\"jsonrpc\": \"2.0\", \"result\": 19, \"id\": 1}\n"
 
   - id: curl-describes-the-feature
     claim: curl --extended-help lists jsonrpc as a feature with no URL scheme and its one option.

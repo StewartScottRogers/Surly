@@ -43,13 +43,13 @@ A failed stream comes back with the status `200`, and its end-of-stream message 
 
 A stream that stops without an end-of-stream message is not a Connect stream at all. The tool answers exit code `8`, a weird server reply, and a tool error, so the agent does not take the cut-off stream for a whole one (<<curl-adr-1139>>).
 
-`surl` has no Connect server, and `surl-mcp`{apos}s `start_server` has no argument that answers a `POST` with a body of its own. The `surl-has-no-connect` case starts a server with `start_server`, which answers the address it bound in `bound_urls`, and sends it the call.
+`surl` has no Connect server. `surl-mcp`{apos}s `start_server` can script a fixed answer to a `POST` in its `seeds` (<<surl-readme>>), the same for every message, and <<connect-rpc-call-a-connect-service>> shows one. The `surl-has-no-connect` case starts a server with `start_server`, which answers the address it bound in `bound_urls`, and sends it the call.
 
 To `surl` the `POST` is a write, and it wants a login for a write, so it refuses with `401 Unauthorized`. `-f` turns that into exit code `22`, a tool error. `-o refused.txt` writes the refusal page to a file in the folder, so `standardOutput` is empty.
 
 `get_exchanges`, which answers what each client sent the server, shows that `POST /greet.v1.GreetService/Greet` arrived (<<surl-readme>>).
 
-So the service in this recipe is `connect-server.py`, the same stand-in as the console recipe's, written with Python's standard library alone. The recipe makes it and starts it on its own port. Nothing here claims how a real Connect service behaves, only what `curl-mcp` sends and answers.
+The cases here need replies that depend on the message, so the service is `connect-server.py`, the same stand-in as the console recipe's, written with Python's standard library alone. The recipe makes it and starts it on its own port. Nothing here claims how a real Connect service behaves, only what `curl-mcp` sends and answers.
 
 `curl` speaks only the JSON codec, with no compression. For a service that speaks gRPC rather than Connect, see <<grpc-read-a-server-stream-from-an-agent>>. To try a call by hand, use <<connect-rpc-call-a-connect-service>> on the console.
 

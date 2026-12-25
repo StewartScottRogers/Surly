@@ -41,7 +41,7 @@ A call type other than `unary` or `stream` throws with code `2`, `FailedInit`, b
 
 `Curl.Api` speaks only the JSON codec. It has no schema to build a Protocol Buffers message from, and it shows nothing of the end-of-stream message's metadata (<<curl-adr-1139>>).
 
-This recipe has no `Surl.Api` server. `surl` has no Connect server: no such subject in its help, and no option to answer a `POST` with a body of its own (<<surl-readme>>).
+This recipe has no `Surl.Api` server. `surl` has no Connect server: no such subject in its help. It can script a fixed answer to a `POST` (<<surl-readme>>), as <<connect-rpc-call-a-connect-service>> shows, but not a reply that depends on the message.
 
 So the service is `connect-server.py`, a stand-in written with Python's standard library alone, which the recipe makes and starts on its own port.
 

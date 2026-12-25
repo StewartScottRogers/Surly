@@ -4,8 +4,8 @@
 # The csharp twin of dane-check-a-certificate-against-tlsa-records, and like it the refusing side
 # only: curl --dane validates TLSA records from the IANA root trust anchors built into curl
 # (Curl ADR-1156), and no local server can sign a zone from the real root. Curl.Api names --dane as
-# the extension option dane (CurlRequest.ExtensionOptions). surl 0.1.18's zone seeding refuses TLSA
-# by name, so the record is written in the RFC 3597 form, TYPE52.
+# the extension option dane (CurlRequest.ExtensionOptions). The record is written in the
+# RFC 3597 form, TYPE52; zone seeding takes TLSA by name too (by-name).
 schema: 2
 key: dane-check-a-certificate-against-tlsa-records-in-csharp
 title: Checking a Server Certificate against DANE TLSA Records in C#

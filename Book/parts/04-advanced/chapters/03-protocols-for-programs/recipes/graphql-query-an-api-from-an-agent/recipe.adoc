@@ -47,13 +47,13 @@ Variables that are not a JSON object, a list in the `not-an-object` case, make `
 
 `curl-mcp` also refuses before `curl` runs, and `--graphql` names a file. A query file outside the folder `CURL_MCP_ROOT` names, `../book.graphql` in the `outside-the-folder` case, is a tool error of kind `PathRefused`. That answer has no exit code, and its text names the option and the folder.
 
-`surl` has no GraphQL server, and `surl-mcp`{apos}s `start_server` has no argument that answers a `POST` with a body of its own. The `surl-has-no-graphql` case starts a server with `start_server` and sends it the query.
+`surl` has no GraphQL server. `surl-mcp`{apos}s `start_server` can script a fixed answer to a `POST` in its `seeds` (<<surl-readme>>), the same for every query, and <<graphql-query-an-api>> shows one. The `surl-has-no-graphql` case starts a server with `start_server` and sends it the query.
 
-To `surl` the `POST` is a write, and it wants a login for a write, so it refuses with `401 Unauthorized`. This recipe tried no option to loosen that. <<graphql-query-an-api>> shows `surl` still refusing, with `403 Forbidden`, when it has an account and allows uploads.
+To `surl` the `POST` is a write, and it wants a login for a write, so it refuses with `401 Unauthorized`. This recipe tried no option to loosen that. The console recipe also shows `surl` still refusing, with `403 Forbidden`, when it has an account and allows uploads.
 
 `-f` turns that into exit code `22`, and `-S` keeps `curl`{apos}s message in `standardError`. `-o refused.txt` writes the refusal page to a file in the folder, so `standardOutput` is empty. `get_exchanges`, which answers what each client sent the server, shows that `POST /graphql` arrived (<<surl-readme>>).
 
-So the API in this recipe is `gql-server.py`, the same stand-in as the console recipe's, written with Python's standard library alone. The recipe makes it and starts it on its own port.
+The cases here need answers that depend on the query, so the API is `gql-server.py`, the same stand-in as the console recipe's, written with Python's standard library alone. The recipe makes it and starts it on its own port.
 
 It is not a GraphQL engine. It knows one field, `book(id:)`, answers introspection with a fixed schema of two types, and echoes the request at `/echo`. Nothing here claims how a real GraphQL server behaves, only what `curl-mcp` sends and answers.
 

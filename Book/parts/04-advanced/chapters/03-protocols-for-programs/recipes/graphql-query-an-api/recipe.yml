@@ -1,17 +1,18 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # Executable specification. key MUST equal the folder name and never changes once published.
-# surl 0.1.18 has no GraphQL server (no graphql subject in surl --help) and has no option to
-# answer a POST with a body of its own. So the API is gql-server.py, a stand-in written with
+# surl has no GraphQL server (no graphql subject in surl --help). A scripted answer (--seed
+# routes:add_route) answers a POST, with one fixed body: the surl-scripted-answer case shows it. The
+# other cases need answers that depend on the request, or show it. So the API is gql-server.py, a stand-in written with
 # Python's standard library alone, which knows one query field and answers introspection; it is
 # not a GraphQL engine, and the recipe claims nothing about GraphQL servers, only what curl sends
-# and how it reads the answer. surl appears in one case, refusing the POST. Only the case outputs
+# and how it reads the answer. surl also refuses the POST in two cases. Only the case outputs
 # on Windows have been run.
 schema: 1
 key: graphql-query-an-api
 title: Querying a GraphQL API
 protocols: [graphql]
 tier: advanced
-surl-options: [--user, --allow-uploads, --directory]
+surl-options: [--user, --allow-uploads, --directory, --seed, --allow-anonymous]
 curl-options: [--graphql, --graphql-variables, --graphql-operation, --graphql-introspect, --jsonrpc, -H, -f, -u, -s, -S, -o, --extended-help]
 exit-codes: [0, 2, 22, 26]
 references: [graphql-spec, graphql-over-http, curl-adr-1026, curl-adr-1262, surl-readme, curl-manual]
@@ -134,7 +135,8 @@ fixtures:
     ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
 
 # main is the stand-in API; surl, which has no GraphQL server, is on the second port, and on the
-# third with an account and uploads allowed (a case the reviewer added, rubric item 7).
+# third with an account and uploads allowed (a case the reviewer added, rubric item 7). On the
+# fourth it has a scripted answer for the POST.
 servers:
   main:
     command: python3 gql-server.py {{port}}
@@ -144,6 +146,9 @@ servers:
     ready: port
   surl-open:
     command: surl --user alice:s3cret --allow-uploads --directory . http://127.0.0.1:{{port3}}/
+    ready: port
+  surl-scripted:
+    command: 'surl --allow-anonymous --seed "routes:add_route;method=POST;path=/graphql;content_type=application/json;body={\"data\": {\"book\": {\"title\": \"Ask Again Later\"}}}%0A" http://127.0.0.1:{{port4}}/'
     ready: port
 
 cases:
@@ -237,13 +242,20 @@ cases:
       exit: 22
       stderr-contains: "The requested URL returned error: 401"
 
-  # Added by the reviewer (rubric item 7): no surl option loosens the refusal.
+  # Added by the reviewer (rubric item 7): an account and uploads do not loosen the refusal.
   - id: surl-open-still-refuses
     claim: Not even an account and --allow-uploads make surl take the POST; with the login it answers 403 Forbidden, so with -f curl exits 22.
     run: curl -sS -f -u alice:s3cret --graphql book.graphql --graphql-variables @book-1.json -o {{null}} http://127.0.0.1:{{port3}}/graphql
     expect:
       exit: 22
       stderr-contains: "The requested URL returned error: 403"
+
+  - id: surl-scripted-answer
+    claim: Given a scripted answer for POST /graphql, surl sends that body to any query, and curl writes it as it came, exit 0.
+    run: curl -s --graphql book.graphql --graphql-variables @book-1.json http://127.0.0.1:{{port4}}/graphql
+    expect:
+      exit: 0
+      stdout: "{\"data\": {\"book\": {\"title\": \"Ask Again Later\"}}}\n"
 
   - id: curl-describes-the-feature
     claim: curl --extended-help lists graphql as a feature with no URL scheme and its options.
