@@ -10,7 +10,7 @@
 //   scram-256      kafka offering SCRAM-SHA-256 only, a wrong password
 //   only-plain     kafka told to offer PLAIN only, the right password
 //   loosened       kafka with AllowPlaintextAuthentication, a wrong password
-#:package Surly.Surl.Api@0.4.0-preview.33
+#:package Surly.Surl.Api@0.4.0-preview.35
 #:package Surly.Curl.Api@0.4.0-preview.31
 
 using System.Text;

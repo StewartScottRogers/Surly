@@ -14,7 +14,7 @@
 //   missing-object            a get of a name that holds nothing
 //   uploads-off               a put to a server with AllowUploads off
 //   uploads-off-reads         reads from that server
-#:package Surly.Surl.Api@0.4.0-preview.33
+#:package Surly.Surl.Api@0.4.0-preview.35
 #:package Surly.Curl.Api@0.4.0-preview.31
 
 using System.Text;

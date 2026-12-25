@@ -8,7 +8,7 @@
 //   non-member     Carol tries to read team
 //   store          the folders each owner has, as the server's store lists them
 //   typo           a member's address misspelt in the options
-#:package Surly.Surl.Api@0.4.0-preview.33
+#:package Surly.Surl.Api@0.4.0-preview.35
 #:package Surly.Curl.Api@0.4.0-preview.31
 
 using System.Text;

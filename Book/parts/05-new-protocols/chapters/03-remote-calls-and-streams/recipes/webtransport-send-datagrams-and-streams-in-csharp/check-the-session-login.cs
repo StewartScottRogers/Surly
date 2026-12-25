@@ -10,7 +10,7 @@
 //   none        no login            wrong     a wrong password
 //   untrusted   log in, but do not trust the certificate
 //   no-cert     host webtransport with no certificate
-#:package Surly.Surl.Api@0.4.0-preview.33
+#:package Surly.Surl.Api@0.4.0-preview.35
 #:package Surly.Curl.Api@0.4.0-preview.31
 
 using System.Text;

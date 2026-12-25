@@ -5,7 +5,7 @@
 // Run: dotnet run through-socks.cs [-- <case>]
 //   (no argument)  HTTP and FTP through the proxy, then the proxy's connections
 //   locked         FTP through the proxy to a service that takes no anonymous login
-#:package Surly.Surl.Api@0.4.0-preview.33
+#:package Surly.Surl.Api@0.4.0-preview.35
 #:package Surly.Curl.Api@0.4.0-preview.31
 
 using System.Text.RegularExpressions;

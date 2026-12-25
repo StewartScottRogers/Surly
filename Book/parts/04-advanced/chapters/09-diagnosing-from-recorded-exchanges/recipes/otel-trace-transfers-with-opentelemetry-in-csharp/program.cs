@@ -8,7 +8,7 @@
 //   not-found  a fetch of a file that is not there
 //   refused    a fetch from a port nothing listens on
 //   untraced   one fetch without otel-endpoint
-#:package Surly.Surl.Api@0.4.0-preview.33
+#:package Surly.Surl.Api@0.4.0-preview.35
 #:package Surly.Curl.Api@0.4.0-preview.31
 
 using System.Net;

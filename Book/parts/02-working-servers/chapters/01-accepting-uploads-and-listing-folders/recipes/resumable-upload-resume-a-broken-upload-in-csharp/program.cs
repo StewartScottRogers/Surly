@@ -10,7 +10,7 @@
 //   no-location  a creation the server answers with no Location
 //   misspelt     an extension option name that does not exist
 //   surl         Surl.Api as the server, not told to take resumable uploads
-#:package Surly.Surl.Api@0.4.0-preview.33
+#:package Surly.Surl.Api@0.4.0-preview.35
 #:package Surly.Curl.Api@0.4.0-preview.31
 
 using System.Text;

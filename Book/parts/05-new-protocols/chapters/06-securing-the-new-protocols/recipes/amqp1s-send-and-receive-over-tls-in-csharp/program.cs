@@ -12,7 +12,7 @@
 //   untrusted-certificate    amqp1s with no certificate to trust
 //   nothing-waiting          a receive at an address nothing was sent to
 //   needs-a-certificate      start an amqp1s listener with no certificate
-#:package Surly.Surl.Api@0.4.0-preview.33
+#:package Surly.Surl.Api@0.4.0-preview.35
 #:package Surly.Curl.Api@0.4.0-preview.31
 
 using System.Text;

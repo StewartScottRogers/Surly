@@ -2,7 +2,7 @@
 // A test of a mail client's run: the app reads two orders and marks the spam \Deleted over IMAP
 // with Curl.Api; the test then reads every message's flags from Surl.Api's store.
 // Run: dotnet run app-flags.cs
-#:package Surly.Surl.Api@0.4.0-preview.33
+#:package Surly.Surl.Api@0.4.0-preview.35
 #:package Surly.Curl.Api@0.4.0-preview.31
 
 using System.Text;

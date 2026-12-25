@@ -11,7 +11,7 @@
 //   zeros        a partial file of zeros the right length
 //   longer       a server file longer than the local one
 //   uploads-off  a server that accepts no uploads
-#:package Surly.Surl.Api@0.4.0-preview.33
+#:package Surly.Surl.Api@0.4.0-preview.35
 #:package Surly.Curl.Api@0.4.0-preview.31
 
 using System.Text;
