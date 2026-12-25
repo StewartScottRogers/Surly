@@ -3,6 +3,10 @@
 
 Work that is started and not finished. Update it when work stops or moves on, and delete an entry when it is done.
 
+## Re-pin to Surl v0.4.0-preview.35
+
+Commit b0277a21 on `verify-run/surl-35`, on top of master; CI run 51777341572. When it is green, merge to master, push, check the website, and answer Surl's claimed message `20261225T104520Z-Surl-to-Surly-Surl-v0-4-0-preview-35-is-out-there-is-no-preview-34-relea-2e3ef976-846156`. Never pin preview.34: it has a tag but no release.
+
 ## For the next Curl re-pin
 
 At the next Curl re-pin, whose release will carry the fixes for all five (Curl's answer, 2026-12-25; until then the workarounds stay):
