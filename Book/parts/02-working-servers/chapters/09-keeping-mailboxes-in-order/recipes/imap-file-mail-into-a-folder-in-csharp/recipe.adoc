@@ -25,7 +25,7 @@ The store is the check. `ListMailboxesAsync` returns one `SurlMailboxInfo` per f
 
 A copy keeps the original{apos}s flags. Order 2 flagged with `STORE 2 +FLAGS (\Flagged)` and copied is found in `Archive` by a `FLAGGED` search, as message 1 there, while `INBOX` still names message 2. `MOVE 1 Archive` is the copy and the removal in one command: the store goes from `INBOX 3` to `INBOX 2` and `Archive` holds UID 1.
 
-A refusal arrives as a `CurlException`, whose `Code` is `curl`{apos}s exit code, 21, `Quote command returned error`. The exception does not carry the server{apos}s `NO` line; the store shows that nothing changed. A second `CREATE Archive` is refused and the store still lists one `Archive`. `COPY 1 Nowhere` into a folder that does not exist is refused and no folder appears. `COPY 9 Archive` for a message `INBOX` does not have is refused and `Archive` stays empty. The agent recipe and the console recipe show the server{apos}s reply for each.
+A refusal arrives as a `CurlException`, whose `Code` is `curl`{apos}s exit code, 21, `Quote command returned error`. It also ends the filing: after a refused `COPY`, the `STORE` and `EXPUNGE` that remove the original are never sent. The exception does not carry the server{apos}s `NO` line; the store shows that nothing changed. A second `CREATE Archive` is refused and the store still lists one `Archive`. `COPY 1 Nowhere` into a folder that does not exist is refused and no folder appears. `COPY 9 Archive` for a message `INBOX` does not have is refused and `Archive` stays empty. The agent recipe and the console recipe show the server{apos}s reply for each.
 
 include::.generated/claims.adoc[]
 

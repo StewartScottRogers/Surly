@@ -6,6 +6,7 @@
 //   exists         CREATE a folder that exists
 //   no-folder      COPY into a folder that does not exist
 //   no-message     COPY a message number the folder does not have
+//   stops          file into a folder that does not exist: nothing is deleted
 //   keeps          COPY alone
 //   flags          COPY a flagged message
 //   deleted        mark a message deleted, no EXPUNGE
@@ -56,6 +57,11 @@ switch (caseName)
     case "no-message":
         await SendCommandAsync("", "CREATE Archive");
         await ReportRefusalAsync("INBOX", "COPY 9 Archive");
+        Console.WriteLine($"folders: {await DescribeFolderCountsAsync()}");
+        return 0;
+
+    case "stops":
+        await ReportStoppedFilingAsync();
         Console.WriteLine($"folders: {await DescribeFolderCountsAsync()}");
         return 0;
 }
@@ -177,9 +183,34 @@ async Task ReportMarkedButNotExpungedAsync()
     Console.WriteLine($"marked: {await DescribeFolderCountsAsync()}");
 }
 
-// One IMAP command with -X; the folder in the URL is selected first.
-async Task<JsonElement> SendCommandAsync(string folder, string command) =>
-    await RunCurlAsync("-u", OwnerCredentials, "-X", command, imapUrl + folder);
+// One IMAP command with -X; the folder in the URL is selected first. A refused command stops the program,
+// so a COPY that failed is never followed by the STORE and EXPUNGE that delete the original.
+async Task<JsonElement> SendCommandAsync(string folder, string command)
+{
+    JsonElement answer = await RunCurlAsync("-u", OwnerCredentials, "-X", command, imapUrl + folder);
+    int exitCode = answer.GetProperty("exitCode").GetInt32();
+    if (exitCode != 0)
+    {
+        throw new InvalidOperationException($"{command}: curl exit {exitCode}");
+    }
+
+    return answer;
+}
+
+async Task ReportStoppedFilingAsync()
+{
+    try
+    {
+        await SendCommandAsync("INBOX", "COPY 1 Nowhere");
+        await SendCommandAsync("INBOX", @"STORE 1 +FLAGS (\Deleted)");
+        await SendCommandAsync("INBOX", "EXPUNGE");
+        Console.WriteLine("filed");
+    }
+    catch (InvalidOperationException refused)
+    {
+        Console.WriteLine($"stopped at {refused.Message}");
+    }
+}
 
 // A refusal is curl's exit code and the server's tagged reply, read from -v.
 async Task ReportRefusalAsync(string folder, string command)

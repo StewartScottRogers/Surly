@@ -48,6 +48,14 @@ cases:
       exit: 0
       stdout-matches: "^COPY\\ 9\\ Archive:\\ curl\\ exit\\ 21,\\ <\\ A004\\ BAD\\ Invalid\\ message\\ sequence\\ number\\nfolders:\\ Archive\\ 0,\\ INBOX\\ 3\\n$"
 
+  - id: refused-copy-deletes-nothing
+    claim: "A refused COPY stops the filing before STORE and EXPUNGE are sent, and INBOX still holds all 3 messages."
+    program: file-mail.cs
+    args: ["stops"]
+    expect:
+      exit: 0
+      stdout-matches: "^stopped\\ at\\ COPY\\ 1\\ Nowhere:\\ curl\\ exit\\ 21\\nfolders:\\ INBOX\\ 3\\n$"
+
   - id: copy-keeps-the-original
     claim: "COPY 2 alone leaves INBOX at 3 messages and puts 1 in Archive."
     program: file-mail.cs

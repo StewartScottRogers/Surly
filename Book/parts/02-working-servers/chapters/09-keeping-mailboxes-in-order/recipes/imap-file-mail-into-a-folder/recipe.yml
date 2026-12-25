@@ -6,7 +6,7 @@ title: Filing Mail into a Folder
 protocols: [imap, smtp]
 tier: working-servers
 surl-options: [--mail-domain, --mailbox]
-curl-options: [-u, -X, -s, -S, -v, -o, --crlf, --mail-from, --mail-rcpt, -T, --next, --retry, --retry-all-errors, --retry-delay]
+curl-options: [-u, -X, -s, -S, -v, -o, --fail-early, --crlf, --mail-from, --mail-rcpt, -T, --next, --retry, --retry-all-errors, --retry-delay]
 exit-codes: [0, 21]
 references: [surl-readme, curl-manual, rfc9051]
 
@@ -32,7 +32,7 @@ cases:
   - id: solution
     role: solution
     claim: CREATE makes the folder Archive, COPY 1 puts order 1 in it, STORE marks the original deleted and EXPUNGE removes it; INBOX then holds 2 messages and Archive 1.
-    run: curl -s -u ann@example.com:annpass -X "CREATE Archive" imap://127.0.0.1:{{port2}}/ --next -s -u ann@example.com:annpass -X "COPY 1 Archive" imap://127.0.0.1:{{port2}}/INBOX --next -s -u ann@example.com:annpass -X "STORE 1 +FLAGS (\Deleted)" imap://127.0.0.1:{{port2}}/INBOX --next -s -u ann@example.com:annpass -X "EXPUNGE" imap://127.0.0.1:{{port2}}/INBOX --next -s -u ann@example.com:annpass -X "STATUS INBOX (MESSAGES)" imap://127.0.0.1:{{port2}}/ --next -s -u ann@example.com:annpass -X "STATUS Archive (MESSAGES)" imap://127.0.0.1:{{port2}}/
+    run: curl --fail-early -s -u ann@example.com:annpass -X "CREATE Archive" imap://127.0.0.1:{{port2}}/ --next -s -u ann@example.com:annpass -X "COPY 1 Archive" imap://127.0.0.1:{{port2}}/INBOX --next -s -u ann@example.com:annpass -X "STORE 1 +FLAGS (\Deleted)" imap://127.0.0.1:{{port2}}/INBOX --next -s -u ann@example.com:annpass -X "EXPUNGE" imap://127.0.0.1:{{port2}}/INBOX --next -s -u ann@example.com:annpass -X "STATUS INBOX (MESSAGES)" imap://127.0.0.1:{{port2}}/ --next -s -u ann@example.com:annpass -X "STATUS Archive (MESSAGES)" imap://127.0.0.1:{{port2}}/
     expect:
       exit: 0
       stdout: "* 1 FETCH (FLAGS (\\Deleted))\n* 1 EXPUNGE\n* STATUS INBOX (MESSAGES 2)\n* STATUS Archive (MESSAGES 1)\n"
@@ -58,6 +58,19 @@ cases:
       exit: 21
       stderr-contains: "BAD Invalid message sequence number"
 
+  - id: refused-copy-deletes-nothing
+    claim: With --fail-early a refused COPY ends the run with exit 21, and STORE and EXPUNGE are never sent, so nothing is printed and the original is not deleted.
+    run: curl --fail-early -s -u ann@example.com:annpass -X "COPY 1 Nowhere" imap://127.0.0.1:{{port2}}/INBOX --next -s -u ann@example.com:annpass -X "STORE 1 +FLAGS (\Deleted)" imap://127.0.0.1:{{port2}}/INBOX --next -s -u ann@example.com:annpass -X "EXPUNGE" imap://127.0.0.1:{{port2}}/INBOX
+    expect:
+      exit: 21
+      stdout: ""
+
+  - id: original-still-there
+    claim: After the refused COPY, INBOX still holds its 2 messages and none is marked deleted.
+    run: curl -s -u ann@example.com:annpass -X "STATUS INBOX (MESSAGES)" imap://127.0.0.1:{{port2}}/ --next -s -u ann@example.com:annpass "imap://127.0.0.1:{{port2}}/INBOX?DELETED"
+    expect:
+      exit: 0
+      stdout: "* STATUS INBOX (MESSAGES 2)\n* SEARCH\n"
 
   - id: copy-keeps-the-original
     claim: COPY alone leaves the message where it was; after COPY 1 Archive of order 2, INBOX still holds 2 messages and Archive holds 2.

@@ -27,6 +27,8 @@ A copy keeps the original{apos}s flags: order 2 flagged and copied is found in `
 
 An agent that sent a wrong command reads the refusal from `-v`, where the server{apos}s tagged line shows, and from `exitCode` `21`, `curl`{apos}s code for a command the server refused. `CREATE Archive` again is `NO [ALREADYEXISTS] Mailbox already exists`. `COPY 1 Nowhere` is `NO [TRYCREATE] Mailbox does not exist`, the hint to create the folder first. `COPY 9 Archive` is `BAD Invalid message sequence number`. In each case `list_mailboxes` shows nothing changed.
 
+An agent must check `exitCode` after every command of a chain that ends in a deletion. Here a refused command stops the program, so a `COPY` into a folder that does not exist is not followed by the `STORE` and `EXPUNGE` that would remove the only copy, and `INBOX` still holds three.
+
 include::.generated/claims.adoc[]
 
 ==== See Also
