@@ -1,10 +1,10 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 // A test that sends an order through Curl.Api with its SHA-256 digest fields and checks that a
 // response whose body does not match its digest is refused (RFC 9530), with the Curl.Api extension
-// option content-digest, which is `curl --content-digest`. Surl.Api sends no Content-Digest or
-// Repr-Digest with anything it serves and has no setting to add a response header, so the API
-// is DigestApi below, on System.Net.HttpListener, as the console recipe's digest-server.py is.
-// Run: dotnet run program.cs [-- request|plain|own-field|repr|sha-512|garbled|md5|unchecked|changed|changed-repr|surl]
+// option content-digest, which is `curl --content-digest`. A SurlServer serves the reports, whose
+// digest fields ResponseHeaders gives; DigestApi below, on System.Net.HttpListener, takes the order,
+// because Surl.Api does not check a digest it is sent.
+// Run: dotnet run program.cs [-- request|plain|own-field|repr|repr-sha-512|sha-512|garbled|md5|unchecked|changed|changed-repr|none]
 //   (no argument) post the order with the option and read what the API judged of its fields,
 //                 then fetch a report whose Content-Digest does not match, which is refused
 //   repr-sha-512  fetch a report whose Repr-Digest is SHA-512
@@ -18,7 +18,7 @@
 //   unchecked     fetch a report with a wrong digest and no option
 //   changed       fetch a report whose Content-Digest does not match its body
 //   changed-repr  fetch a report whose Repr-Digest does not match its body
-//   surl          fetch a file from a Surl.Api server, which sends no digest field
+//   none          fetch a report the server sends with no digest field
 #:package Surly.Surl.Api@0.4.0-preview.35
 #:package Surly.Curl.Api@0.4.0-preview.31
 
@@ -32,12 +32,10 @@ using Surl.Api;
 byte[] order = Encoding.UTF8.GetBytes("{\"order\": 1017, \"item\": \"spare fuse\", \"quantity\": 3}\n");
 string scenario = args.Length > 0 ? args[0] : "";
 
-if (scenario == "surl")
-{
-    return await FetchFromSurlAsync();
-}
+byte[] report = Encoding.UTF8.GetBytes("{\"status\": \"green\", \"checked\": 42}\n");
 
 await using DigestApi api = DigestApi.Start();
+await using SurlServer reportServer = await SurlServer.StartAsync(CreateReportServerOptions(report));
 await using CurlClient client = CurlClient.Create();
 
 switch (scenario)
@@ -80,6 +78,9 @@ switch (scenario)
     case "changed-repr":
         await GetReportAsync("/report-changed-repr.json", withOption: true);
         break;
+    case "none":
+        await GetReportWithNoDigestAsync();
+        break;
     default:
         await GetReportAsync("/report.json", withOption: true);
         break;
@@ -103,10 +104,10 @@ async Task PostOrderAsync(bool withOption, string? ownContentDigest = null)
     await PrintOutcomeAsync(request);
 }
 
-// Gets one of the API's reports, which carries the digest field its path stands for.
+// Gets one of the reports, which carries the digest field its path stands for.
 async Task GetReportAsync(string path, bool withOption)
 {
-    var request = new CurlRequest(HttpMethod.Get, $"{api.BaseUrl}{path}")
+    var request = new CurlRequest(HttpMethod.Get, new Uri(reportServer.BoundUrl, path).ToString())
     {
         ExtensionOptions = DigestOption(withOption),
     };
@@ -133,39 +134,65 @@ async Task PrintOutcomeAsync(CurlRequest request)
     }
 }
 
-// surl serves the file as it is: no digest field to check, so the option has nothing to refuse.
-async Task<int> FetchFromSurlAsync()
+// No item of ResponseHeaders names this report: no digest field to check, so the option has nothing to refuse.
+async Task GetReportWithNoDigestAsync()
 {
-    var serverOptions = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" } };
-    serverOptions.Files["report.json"] = DigestApi.Report;
-    await using SurlServer server = await SurlServer.StartAsync(serverOptions);
-    await using CurlClient surlClient = CurlClient.Create();
-
-    var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}report.json")
+    var request = new CurlRequest(HttpMethod.Get, new Uri(reportServer.BoundUrl, "/report-plain.json").ToString())
     {
         ExtensionOptions = DigestOption(withOption: true),
     };
-    CurlResponse response = await surlClient.SendAsync(request, CancellationToken.None);
+    CurlResponse response = await client.SendAsync(request, CancellationToken.None);
     await using Stream body = response.Body;
     string text = await new StreamReader(body).ReadToEndAsync();
     bool sendsDigest = response.Headers.Any(header =>
         header.Key.Equals("Content-Digest", StringComparison.OrdinalIgnoreCase) ||
         header.Key.Equals("Repr-Digest", StringComparison.OrdinalIgnoreCase));
     Console.WriteLine($"{(int)response.StatusCode}: {text.TrimEnd()}; digest field sent: {sendsDigest}");
-    return 0;
 }
 
-// An API that sends and checks Digest Fields: GET answers the report with the digest fields its
-// path stands for; POST answers one line for each digest field it was sent, with a correct
-// Content-Digest of the answer.
+// Each item of ResponseHeaders is one `surl --add-header`: a path, then the field added to its answer.
+static SurlServerOptions CreateReportServerOptions(byte[] report)
+{
+    string good = DigestApi.Sha256Field(report);
+    string wrong = DigestApi.Sha256Field(Encoding.UTF8.GetBytes("a report from yesterday"));
+    string goodSha512 = $"sha-512=:{Convert.ToBase64String(SHA512.HashData(report))}:";
+    string md5OfAnotherBody = $"md5=:{Convert.ToBase64String(MD5.HashData("anything at all"u8))}:";
+
+    var options = new SurlServerOptions
+    {
+        ListenUrls = { "http://127.0.0.1:0" },
+        ResponseHeaders =
+        {
+            $"/report.json=Content-Digest: {good}",
+            $"/report-sha512.json=Content-Digest: {goodSha512}",
+            $"/report-repr.json=Repr-Digest: {good}",
+            $"/report-repr-sha512.json=Repr-Digest: {goodSha512}",
+            $"/report-changed.json=Content-Digest: {wrong}",
+            $"/report-changed-repr.json=Repr-Digest: {wrong}",
+            $"/report-md5.json=Content-Digest: {md5OfAnotherBody}",
+            "/report-garbled.json=Content-Digest: sha-256=not a byte sequence",
+        },
+    };
+
+    string[] reportNames =
+    [
+        "report.json", "report-sha512.json", "report-repr.json", "report-repr-sha512.json", "report-changed.json",
+        "report-changed-repr.json", "report-md5.json", "report-garbled.json", "report-plain.json",
+    ];
+    foreach (string reportName in reportNames)
+    {
+        options.Files[reportName] = report;
+    }
+
+    return options;
+}
+
+// An API that checks Digest Fields: it answers one line for each digest field it was sent, with a
+// correct Content-Digest of the answer.
 sealed class DigestApi : IAsyncDisposable
 {
-    public static readonly byte[] Report = Encoding.UTF8.GetBytes("{\"status\": \"green\", \"checked\": 42}\n");
-
     readonly HttpListener listener = new();
     readonly Task serving;
-    readonly string good = Sha256Field(Report);
-    readonly string wrong = Sha256Field(Encoding.UTF8.GetBytes("a report from yesterday"));
 
     public string BaseUrl { get; }
     public string LastRequestFields { get; private set; } = "";
@@ -187,7 +214,7 @@ sealed class DigestApi : IAsyncDisposable
         return new DigestApi(freePort);
     }
 
-    static string Sha256Field(byte[] body) => "sha-256=:" + Convert.ToBase64String(SHA256.HashData(body)) + ":";
+    public static string Sha256Field(byte[] body) => "sha-256=:" + Convert.ToBase64String(SHA256.HashData(body)) + ":";
 
     async Task ServeAsync()
     {
@@ -210,46 +237,18 @@ sealed class DigestApi : IAsyncDisposable
     {
         HttpListenerResponse response = context.Response;
         response.ContentType = "text/plain";
-        byte[] body;
 
-        if (context.Request.HttpMethod == "POST")
-        {
-            using var received = new MemoryStream();
-            context.Request.InputStream.CopyTo(received);
-            byte[] sent = received.ToArray();
-            body = Encoding.UTF8.GetBytes(
-                Verdict("Content-Digest", context.Request.Headers["Content-Digest"], sent) + "\n" +
-                Verdict("Repr-Digest", context.Request.Headers["Repr-Digest"], sent) + "\n");
-            LastRequestFields = string.Join("\n", new[] { "Want-Content-Digest", "Want-Repr-Digest", "Content-Digest", "Repr-Digest" }
-                .Select(name => $"{name}: {context.Request.Headers[name] ?? "not sent"}"));
-            response.Headers["Content-Digest"] = Sha256Field(body);
-        }
-        else
-        {
-            (string Name, string Value)? field = context.Request.Url!.AbsolutePath switch
-            {
-                "/report.json" => ("Content-Digest", good),
-                "/report-sha512.json" => ("Content-Digest", "sha-512=:" + Convert.ToBase64String(SHA512.HashData(Report)) + ":"),
-                "/report-repr.json" => ("Repr-Digest", good),
-                "/report-repr-sha512.json" => ("Repr-Digest", "sha-512=:" + Convert.ToBase64String(SHA512.HashData(Report)) + ":"),
-                "/report-changed.json" => ("Content-Digest", wrong),
-                "/report-changed-repr.json" => ("Repr-Digest", wrong),
-                "/report-md5.json" => ("Content-Digest", "md5=:" + Convert.ToBase64String(MD5.HashData("anything at all"u8)) + ":"),
-                "/report-garbled.json" => ("Content-Digest", "sha-256=not a byte sequence"),
-                _ => null,
-            };
-            if (field is null)
-            {
-                response.StatusCode = 404;
-                body = [];
-            }
-            else
-            {
-                response.Headers[field.Value.Name] = field.Value.Value;
-                body = Report;
-            }
-        }
+        using var received = new MemoryStream();
+        context.Request.InputStream.CopyTo(received);
+        byte[] sent = received.ToArray();
+        byte[] body = Encoding.UTF8.GetBytes(
+            Verdict("Content-Digest", context.Request.Headers["Content-Digest"], sent) + "\n" +
+            Verdict("Repr-Digest", context.Request.Headers["Repr-Digest"], sent) + "\n");
+        string[] digestFieldNames = ["Want-Content-Digest", "Want-Repr-Digest", "Content-Digest", "Repr-Digest"];
+        LastRequestFields = string.Join("\n", digestFieldNames
+            .Select(name => $"{name}: {context.Request.Headers[name] ?? "not sent"}"));
 
+        response.Headers["Content-Digest"] = Sha256Field(body);
         response.ContentLength64 = body.Length;
         response.OutputStream.Write(body);
         response.Close();

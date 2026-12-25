@@ -2,7 +2,7 @@
 // An agent posts an order through curl-mcp's curl tool with --content-digest, so the order carries
 // its digest fields and the API's answer is checked against its own, and downloads reports the same
 // way, keeping one only when curl exits 0. The API is digest-server.py on the port given;
-// surl-mcp's start_server shows a server that sends no digest.
+// a surl-mcp server serves the reports, each with the digest field its path stands for.
 // Run: dotnet run digest-agent.cs -- <case> <port of digest-server.py>
 //   post            post order.json with its digest fields and read the API's verdict
 //   request-fields  show the digest fields the curl tool sent with the order
@@ -14,7 +14,7 @@
 //   sha512          download a report whose only digest is a matching sha-512
 //   md5             download a report whose only digest is md5, which curl does not check
 //   transfer        fetch the changed report with curl-mcp's transfer tool instead
-//   surl            download a report a surl-mcp server sends, with no digest at all
+//   none            download a report sent with no digest at all
 #:package ModelContextProtocol.Core@2.4.0
 
 using System.Text.Json;
@@ -28,20 +28,22 @@ string apiUrl = $"http://127.0.0.1:{apiPort}";
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
 await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+string reportsUrl = await StartReportServerAsync(surl);
 
 int exitCode = scenario switch
 {
     "post" => await PostTheOrderAsync(curl, apiUrl, ["--content-digest"]),
     "request-fields" => await ShowTheRequestDigestFieldsAsync(curl, apiUrl),
     "without-option" => await PostTheOrderAsync(curl, apiUrl, []),
-    "download" => await DownloadIntoPlaceAsync(curl, $"{apiUrl}/report.json", "report.json"),
-    "changed" => await DownloadAgainOverAGoodCopyAsync(curl, apiUrl, $"{apiUrl}/report-changed.json"),
-    "changed-repr" => await DownloadAgainOverAGoodCopyAsync(curl, apiUrl, $"{apiUrl}/report-changed-repr.json"),
-    "to-stdout" => await DownloadToStandardOutputAsync(curl, $"{apiUrl}/report-changed.json"),
-    "sha512" => await DownloadIntoPlaceAsync(curl, $"{apiUrl}/report-sha512.json", "report.json"),
-    "md5" => await DownloadIntoPlaceAsync(curl, $"{apiUrl}/report-md5.json", "report.json"),
-    "transfer" => await FetchWithTransferAsync(curl, $"{apiUrl}/report-changed.json"),
-    "surl" => await DownloadFromSurlAsync(curl, workingFolder),
+    "download" => await DownloadIntoPlaceAsync(curl, $"{reportsUrl}/report.json", "report.json"),
+    "changed" => await DownloadAgainOverAGoodCopyAsync(curl, reportsUrl, $"{reportsUrl}/report-changed.json"),
+    "changed-repr" => await DownloadAgainOverAGoodCopyAsync(curl, reportsUrl, $"{reportsUrl}/report-changed-repr.json"),
+    "to-stdout" => await DownloadToStandardOutputAsync(curl, $"{reportsUrl}/report-changed.json"),
+    "sha512" => await DownloadIntoPlaceAsync(curl, $"{reportsUrl}/report-sha512.json", "report.json"),
+    "md5" => await DownloadIntoPlaceAsync(curl, $"{reportsUrl}/report-md5.json", "report.json"),
+    "transfer" => await FetchWithTransferAsync(curl, $"{reportsUrl}/report-changed.json"),
+    "none" => await DownloadIntoPlaceAsync(curl, $"{reportsUrl}/report-plain.json", "report.json"),
     _ => throw new ArgumentException($"no such case: {scenario}"),
 };
 
@@ -103,9 +105,9 @@ static async Task<int> DownloadIntoPlaceAsync(McpClient curl, string url, string
 }
 
 // Keeps a good copy first, so a refusal can be seen to leave it as it was.
-static async Task<int> DownloadAgainOverAGoodCopyAsync(McpClient curl, string apiUrl, string changedUrl)
+static async Task<int> DownloadAgainOverAGoodCopyAsync(McpClient curl, string reportsUrl, string changedUrl)
 {
-    await DownloadIntoPlaceAsync(curl, $"{apiUrl}/report.json", "report.json");
+    await DownloadIntoPlaceAsync(curl, $"{reportsUrl}/report.json", "report.json");
     return await DownloadIntoPlaceAsync(curl, changedUrl, "report.json");
 }
 
@@ -145,18 +147,28 @@ static async Task<int> FetchWithTransferAsync(McpClient curl, string url)
     return isError ? 1 : 0;
 }
 
-// surl-mcp serves the same report from memory and sends no digest field with it.
-static async Task<int> DownloadFromSurlAsync(McpClient curl, string workingFolder)
+// start_server takes surl's own options in arguments. Each --add-header names a path and a field, which
+// surl adds to its answer for that path as given: the digests here are right or wrong on purpose.
+static async Task<string> StartReportServerAsync(McpClient surl)
 {
-    await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
+    string[] digestFields =
+    [
+        "/report.json=Content-Digest: sha-256=:yspsFetMY9MEhA8xujCnPCS9YIqoseE/bXr6C/olktg=:",
+        "/report-sha512.json=Content-Digest: sha-512=:L7s5qrN+G2tWCDP99Ux/L+//M9wrzvW4MntMcWHadPp/qyW2jQM8qikJh+1iVB1alXl7FNW+ZU5h+peixWQ9yA==:",
+        "/report-changed.json=Content-Digest: sha-256=:L2zsxNhDAosdZ7oRugXKBLm4RoByiEzErq9DdfbSYic=:",
+        "/report-changed-repr.json=Repr-Digest: sha-256=:L2zsxNhDAosdZ7oRugXKBLm4RoByiEzErq9DdfbSYic=:",
+        "/report-md5.json=Content-Digest: md5=:3MCXW2Zyi+AxWrrlloN5yw==:",
+    ];
+    string[] reportNames =
+        ["report.json", "report-sha512.json", "report-changed.json", "report-changed-repr.json", "report-md5.json", "report-plain.json"];
     CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
     {
         ["listen_urls"] = new[] { "http://127.0.0.1:0" },
-        ["files"] = new Dictionary<string, string> { ["report.json"] = File.ReadAllText("site/report.json") },
+        ["files"] = reportNames.ToDictionary(name => name, _ => "{\"status\": \"green\", \"checked\": 42}\n"),
+        ["arguments"] = digestFields.SelectMany(field => new[] { "--add-header", field }).ToArray(),
     });
     JsonElement server = started.StructuredContent!.Value;
-    string surlUrl = server.GetProperty("bound_urls")[0].GetString()!.TrimEnd('/');
-    return await DownloadIntoPlaceAsync(curl, $"{surlUrl}/report.json", "report.json");
+    return server.GetProperty("bound_urls")[0].GetString()!.TrimEnd('/');
 }
 
 // curl checks sha-256 and sha-512 and ignores any other algorithm, so only those count as checked.

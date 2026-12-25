@@ -2,9 +2,8 @@
 # Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008).
 # Each case runs pace-the-quota.cs, a C# program on the official MCP SDK that starts the hosts
 # from PATH; its first argument picks the scenario, its second is the API's port.
-# surl-mcp 0.1.18 keeps no request quota and sends no RateLimit or RateLimit-Policy field, and
-# start_server has no argument to add a response header (item 3 of the Surl request,
-# Documentation/Bug-Reports/2026-12-10T2320-Surl-bug-report.md). So the API with a quota is
+# surl keeps no quota. start_server's arguments take --add-header, which sends a RateLimit field, but
+# the same one every time, not a quota that runs out and resets. So the API with a quota is
 # quota-server.py, the console twin's fixture, with Python's standard library alone, and surl-mcp
 # serves a page in one case, to show a server that keeps none. curl-mcp's transfer tool has no
 # field for --ratelimit-pace, so the pacing is done through its curl tool, or by the agent itself.

@@ -41,11 +41,11 @@ Without the option, `curl` sends the third request at once, into the empty quota
 
 `-s` (`--silent`) keeps `curl` quiet, so only the bodies reach the terminal. `-D -` writes the response fields to standard output, and `-o` with the null device throws the body away, which is how the fields themselves are shown.
 
-`surl` has no server for this: it keeps no quota, sends no `RateLimit` or `RateLimit-Policy` field, and has no option to add a field to its responses (<<surl-readme>>).
+`surl` keeps no quota. Its `--add-header` sends a `RateLimit` field with a path you name, the same one every time (<<surl-readme>>): told `r=0;t=3` that way, `curl` holds its second request. That tests a client's waiting, not a quota that runs out and resets.
 
 So the API in this recipe is `quota-server.py`, a small server written with Python's standard library alone, which the recipe makes and starts on its own port. It counts each query string apart, so every command here starts with a fresh quota.
 
-`surl`, with `--directory site` to serve the files under `site`, shows a server that keeps no quota: with `--ratelimit-pace` both requests are served, and `curl` has nothing to wait for.
+`surl`, with `--directory site` to serve the files under `site`, also shows an answer with no `RateLimit` field: with `--ratelimit-pace` both requests are served, and `curl` has nothing to wait for.
 
 Use this recipe when the server tells you its quota. When it only refuses, with `429` or `503` and perhaps a `Retry-After`, use `--retry` instead, as in <<http-retry-a-flaky-endpoint>>. To keep to a rate you choose yourself, whatever the server says, `--rate` paces by count and `--limit-rate` by bytes (<<curl-manual>>).
 

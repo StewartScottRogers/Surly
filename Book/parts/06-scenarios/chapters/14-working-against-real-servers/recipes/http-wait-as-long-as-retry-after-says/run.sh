@@ -6,6 +6,7 @@ cd "$(dirname "$0")"
 mkdir -p site
 printf '%s\n' 'report ready' > site/report.txt
 printf '%s\n' 'report ready' > site/second.txt
+printf '%s\n' 'report ready' > site/third.txt
 cat > busy-server.py <<'EOF'
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # A stand-in for a busy server, in Python's standard library alone. It keeps each request

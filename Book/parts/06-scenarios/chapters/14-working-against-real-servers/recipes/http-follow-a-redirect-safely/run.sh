@@ -73,6 +73,7 @@ class Handler(BaseHTTPRequestHandler):
 ThreadingHTTPServer(("127.0.0.1", int(port)), Handler).serve_forever()
 EOF
 surl --directory site --allow-anonymous http://127.0.0.1:8081/ ftp://127.0.0.1:8082/ &
+surl --seed "routes:add_route;method=GET;path=/old.txt;status=302;headers=Location: http://127.0.0.1:8081/report.txt" http://127.0.0.1:8085/ &
 python3 redirect-server.py 8080 8081 8082 8083 &
 sleep 1
 curl -s -o /dev/null http://127.0.0.1:8081/report.txt && curl -sSL --max-redirs 5 --proto-redir "=http,https" -w "%{http_code} after %{num_redirects} redirects from %{url_effective}\n" http://127.0.0.1:8080/report.txt

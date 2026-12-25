@@ -119,9 +119,8 @@ fixtures:
 # A root, an intermediate it signed, and a leaf the intermediate signed for 127.0.0.1, as in
 # https-serve-a-certificate-chain. Then two logs' keys (Elliptic Curve P-256), a list for each,
 # and a second copy of the leaf with an SCT from the first log. Made here, never committed.
-# The authorities' names are this recipe's own: surl on Windows leaves each intermediate it serves
-# in the user's CA store, and with dozens named "Test Intermediate" there surl 0.1.18 crashes
-# building the chain (row 20 of the growing Surl request).
+# The authorities' names are this recipe's own, so no other
+# recipe's certificate can stand in for one of them.
 setup:
   - openssl req -x509 -newkey rsa:2048 -nodes -keyout root.key -out root.pem -days 30 -subj "/CN=Transparency Test Root" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign"
   - openssl req -newkey rsa:2048 -nodes -keyout inter.key -out inter.csr -subj "/CN=Transparency Test Intermediate"

@@ -1,9 +1,8 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # Executable specification for a recipe whose subject is a .NET library (ADR-0008).
 # key MUST equal the folder name and never changes once published.
-# surl 0.1.18 sends no RateLimit or RateLimit-Policy field and keeps no quota, and has no option to
-# add a response header (asked for in the Surl request of 2026-12-10, item 3). So the API with a
-# quota is a small server inside program.cs, on System.Net.HttpListener; Surl.Api serves a page in
+# surl keeps no quota. SurlServerOptions.ResponseHeaders can send a RateLimit field, but the same one
+# every time, not a quota that runs out and resets. So the API with a quota is a small server inside program.cs, on System.Net.HttpListener; Surl.Api serves a page in
 # one case, to show a server that sends no fields. Each run starts a new server, so each has a
 # fresh quota. Only the case outputs on Windows have been run.
 schema: 2

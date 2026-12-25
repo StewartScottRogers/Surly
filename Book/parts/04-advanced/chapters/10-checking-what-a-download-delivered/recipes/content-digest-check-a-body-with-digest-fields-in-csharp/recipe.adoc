@@ -11,7 +11,7 @@ Your C# test sends an order through `Curl.Api` with a `Content-Digest`, and you 
 
 ==== Solution
 
-Start the application programming interface (API) the program hosts, then send the order with the `content-digest` option (named in `curl --extended-help`), which adds the digest fields to the request and checks the ones on the answer. The first two lines are the API's verdict on the order; the rest is the refusal of a report whose body does not match its digest:
+Start the application programming interface (API) and the report server the program hosts, then send the order with the `content-digest` option (named in `curl --extended-help`), which adds the digest fields to the request and checks the ones on the answer. The first two lines are the API's verdict on the order; the rest is the refusal of a report whose body does not match its digest:
 
 include::.generated/solution.adoc[]
 
@@ -23,11 +23,11 @@ For a plain body sent whole the two are the same bytes and carry the same value.
 
 Each field is a Structured Fields Dictionary (<<rfc9651>>): an algorithm name, then the hash as a Byte Sequence, base64 between colons.
 
-`Surl.Api` has no server for this. It sends no digest field with anything it serves and has no setting to add a header to its answers (<<surl-readme>>).
+`Surl.Api` serves the reports. Each item of `SurlServerOptions.ResponseHeaders` is a path and a field to add to its answer, which is how a report gets a digest, right or wrong on purpose (<<surl-readme>>). `Surl.Api` works out no digest itself, and does not check one it is sent.
 
-So the API in this recipe is `DigestApi`, in `program.cs`, built on `System.Net.HttpListener`.
+So the API that takes the order is `DigestApi`, in `program.cs`, built on `System.Net.HttpListener`.
 
-To a `POST` it answers one line for each digest field of the request, `matches`, `does not match` or `not sent`, and puts a correct `Content-Digest` on that answer. To a `GET` it answers a small report with the digest field its path stands for, right or wrong on purpose.
+To a `POST` it answers one line for each digest field of the request, `matches`, `does not match` or `not sent`, and puts a correct `Content-Digest` on that answer.
 
 `CurlRequest.ExtensionOptions` is a list of option names and values, named as `curl --extended-help` names them. `new("content-digest", null)` is the option `--content-digest`; it is a flag, so its value is `null` (<<curl-adr-1625>>).
 
@@ -49,7 +49,7 @@ The option is the switch: a request that does not name it is not checked, and a 
 
 A `CurlClient` sends each request with `SendAsync` and returns a `CurlResponse` whose `Body` is a stream; that stream is where the check fails.
 
-In the `surl` scenario a `SurlServer`, started from `SurlServerOptions` with the report in `Files`, serves the same report with no digest field, so the option has nothing to refuse and the request passes. A digest you send is only worth something if the server checks it.
+In the `none` scenario the same `SurlServer` serves a report that no item of `ResponseHeaders` names, so the option has nothing to refuse and the request passes. A digest you send is only worth something if the server checks it.
 
 A digest proves the body was not changed on the way, not who sent it: anyone who can change the body can change the field beside it. To check a download against a digest published somewhere else, use <<checksum-verify-a-download-against-its-digest-in-csharp>>.
 

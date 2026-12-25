@@ -21,7 +21,7 @@ The API allows two requests in each window of three seconds, and says so in two 
 
 `RateLimit-Policy: "default";q=2;w=3` is the policy, a quota `q` of 2 in a window `w` of 3 seconds. `RateLimit: "default";r=1;t=3` is the state, `r` requests remaining for the next `t` seconds.
 
-`surl` has no server for this: it keeps no quota and has no option to add a field to its responses (<<surl-readme>>). So the API is a class inside `program.cs`, on `System.Net.HttpListener`.
+`surl` keeps no quota. It can send a `RateLimit` field you give it, as <<ratelimit-pace-wait-for-a-rate-limit-to-reset>> shows, but the same one every time, not a quota that runs out and resets (<<surl-readme>>). So the API is a class inside `program.cs`, on `System.Net.HttpListener`.
 
 It numbers each window and each request in it, and writes the numbers in the body, so a case reads from the answers alone when a request was admitted: a third answer in `window 2` was sent after the first window ran out.
 

@@ -2,10 +2,9 @@
 # Executable specification for a recipe whose subject is a .NET library (ADR-0008).
 # key MUST equal the folder name and never changes once published.
 #
-# Surl.Api 0.1.18 sends no Content-Digest or Repr-Digest field with anything it serves and has no setting to add a response header (the Surl request, item 3,
-# Documentation/Bug-Reports/2026-12-11T1520-Surl-bug-report.md). So the API in this recipe is
-# DigestApi in program.cs, on System.Net.HttpListener, as the console twin's digest-server.py is.
-# A Surl.Api server serves the report in one case, to show a server that sends no digest field.
+# SurlServerOptions.ResponseHeaders gives each report the digest field its path stands for, right or
+# wrong, so Surl.Api serves the reports. It does not check a digest it is sent, so the API that takes
+# the order is DigestApi in program.cs, on System.Net.HttpListener.
 # Only the outputs on Windows have been run.
 schema: 2
 key: content-digest-check-a-body-with-digest-fields-in-csharp
@@ -20,7 +19,7 @@ references: [rfc9530, rfc9651, curl-adr-1094, curl-adr-1625, surl-readme]
 
 fixtures: {}
 
-# No servers: block. The program hosts its own API and, in one case, a Surl.Api server.
+# No servers: block. The program hosts its own API and a Surl.Api server.
 
 cases:
   - id: solution
@@ -136,10 +135,10 @@ cases:
       exit: 0
       stdout: "200: {\"status\": \"green\", \"checked\": 42}\n"
 
-  - id: surl-sends-none
-    claim: A Surl.Api server sends no digest field with a file it serves, so there is nothing to check, and the request passes.
+  - id: no-field-sent
+    claim: A Surl.Api server sends no digest field with a file ResponseHeaders does not name, so there is nothing to check, and the request passes.
     program: program.cs
-    args: [surl]
+    args: [none]
     expect:
       exit: 0
       stdout: "200: {\"status\": \"green\", \"checked\": 42}; digest field sent: False\n"

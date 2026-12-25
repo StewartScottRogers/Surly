@@ -23,9 +23,9 @@ Each is a Structured Fields Dictionary (<<rfc9651>>): an algorithm name, then th
 
 The program is the agent's MCP client: `StdioClientTransport` starts each host by name from `PATH`, and `CURL_MCP_ROOT` and `SURL_MCP_ROOT` confine them to the folder it runs in. `mcp.json` beside this recipe is the same configuration for an agent's own client. The first argument after `--` picks the scenario; the second is the API's port.
 
-`surl` has no server for this: it sends no digest field with what it serves, and `start_server` has no argument to add a header to its answers. So the API is `digest-server.py`, the console recipe's fixture, written with Python's standard library alone, which the recipe makes and starts on its own port.
+`surl-mcp`{apos}s `start_server` serves the reports, from memory on a free port, and answers its address in `bound_urls`. Its `arguments` take `surl`{apos}s own `--add-header`, which gives a path a field to send: here a digest, right or wrong on purpose (<<surl-readme>>). `surl` does not check a digest it is sent, so the API that takes the orders is `digest-server.py`, the console recipe's fixture, written with Python's standard library alone, which the recipe makes and starts on its own port.
 
-To a `POST` it answers one line for each digest field of the request, `matches`, `does not match` or `not sent`, with a correct `Content-Digest` on that answer. To a `GET` it answers a small report with the digest fields its comments name, right or wrong on purpose.
+To a `POST` it answers one line for each digest field of the request, `matches`, `does not match` or `not sent`, with a correct `Content-Digest` on that answer.
 
 `curl-mcp`{apos}s `curl` tool takes `curl`{apos}s own command line as `args` and answers in JavaScript Object Notation (JSON) text: `exitCode`, `standardOutput` and `standardError`, each with its `content`, and `failure` when `curl` exits nonzero. Every file `-o` writes, and every file `--data-binary @` reads, must lie inside `CURL_MCP_ROOT`.
 
@@ -45,7 +45,7 @@ To download, the agent writes to `report.json.part` with `--remove-on-error` and
 
 `exitCode` 0 does not say that a digest was checked. A digest in an algorithm `curl` does not check, such as `md5` (Message Digest 5), is ignored, as <<rfc9530>> lets a recipient do, and an answer with no digest at all passes too. So the agent asks `-w "%header{content-digest}|%header{repr-digest}"` for the fields themselves and reports `checked` only for `sha-256` or `sha-512`.
 
-`surl-mcp`{apos}s `start_server` shows the second case: it starts a server on a free port with the report in memory and answers its address in `bound_urls`. The report it serves carries no digest field, the tool answers `exitCode` 0, and the agent says `none sent, nothing checked`.
+The `no-field-sent` case shows the second one: the report it asks for is one no `--add-header` names, the tool answers `exitCode` 0, and the agent says `none sent, nothing checked`.
 
 `curl-mcp`{apos}s `transfer` tool has no field for `--content-digest`; its fields run from `url` to `maxBodyBytes`. Asked for the report whose `Content-Digest` does not match, it answers `statusCode` 200 with no `isError`, the field as the server wrote it, and the body. For a checked body an agent uses the `curl` tool.
 

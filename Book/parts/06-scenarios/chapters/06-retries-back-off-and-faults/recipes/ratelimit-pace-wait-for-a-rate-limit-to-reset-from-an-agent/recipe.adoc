@@ -43,7 +43,7 @@ So an agent that uses `transfer` can pace itself. This one reads `RateLimit` fro
 
 The program reads the one member this API sends with a regular expression. An agent facing an API with several policies, or one that leaves `t` out, has more of the draft to follow than that. When `t` is missing, the `curl` tool with `--ratelimit-pace` holds for the policy's window `w` instead, and the third request still lands in window 2.
 
-`surl` has no server for this: it keeps no quota, and `surl-mcp`{apos}s `start_server` has no argument to add a field to its responses (<<surl-readme>>). So the API in this recipe is `quota-server.py`, the console recipe's fixture, written with Python's standard library alone, which the recipe makes and starts on its own port.
+`surl` keeps no quota. `surl-mcp`{apos}s `start_server` can have it send a `RateLimit` field, with `--add-header` in `arguments`, but the same one every time, not a quota that runs out and resets (<<surl-readme>>). So the API in this recipe is `quota-server.py`, the console recipe's fixture, written with Python's standard library alone, which the recipe makes and starts on its own port.
 
 It counts each query string apart, so every scenario starts with a fresh quota.
 

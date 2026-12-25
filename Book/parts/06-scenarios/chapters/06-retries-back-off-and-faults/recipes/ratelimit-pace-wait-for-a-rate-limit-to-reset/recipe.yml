@@ -1,9 +1,9 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # Executable specification. key MUST equal the folder name and never changes once published.
-# surl 0.1.18 sends no RateLimit or RateLimit-Policy field and keeps no request quota, and has
-# no option to add a response header (asked for in the Surl request of 2026-12-10, item 3). So
-# the API with a quota is quota-server.py, a fixture written with Python's standard library
-# alone, and surl serves a page in one case, to show a server that sends no fields. Each case
+# surl keeps no request quota. --add-header has it send a RateLimit field, the same every time, which is
+# enough for curl to wait on (the surl-fixed-field case), but not for a quota that runs out and resets.
+# So the API with a quota is quota-server.py, a fixture written with Python's standard library alone,
+# and surl also serves a page with no such field. Each case
 # asks with a query string of its own, so each has a fresh quota on the same running server.
 # Only the case outputs on Windows have been run.
 schema: 1
@@ -11,7 +11,7 @@ key: ratelimit-pace-wait-for-a-rate-limit-to-reset
 title: Pacing Requests by the Server's RateLimit Fields
 protocols: [ratelimit-pace]
 tier: scenarios
-surl-options: [--directory]
+surl-options: [--directory, --add-header]
 curl-options: [--ratelimit-pace, --no-ratelimit-pace, -s, -f, -Z, --parallel-max, -D, -o, --extended-help]
 exit-codes: [0, 22]
 references: [ratelimit-headers-draft, curl-adr-1106, rfc6585, rfc9651, surl-readme, curl-manual]
@@ -19,6 +19,17 @@ references: [ratelimit-headers-draft, curl-adr-1106, rfc6585, rfc9651, surl-read
 fixtures:
   site/page.txt: |
     The page you asked for. Ask as often as you like; nobody is counting.
+  site/used-up.txt: |
+    Always the last request of its quota, or so the field says.
+  timed.sh: |
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # Runs a command and says whether it took 2 seconds or more. Exits with the command's exit code.
+    # Usage: sh timed.sh <command> [<argument>...]
+    started=$(date +%s)
+    "$@"
+    status=$?
+    if [ $(($(date +%s) - started)) -ge 2 ]; then echo "2 seconds or more"; else echo "under 2 seconds"; fi
+    exit "$status"
   quota-server.py: |
     # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
     # An API with a quota, in Python's standard library alone: two requests in each window of
@@ -80,10 +91,10 @@ fixtures:
 
     ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
 
-# main is surl, which sends no RateLimit field; quota is the fixture that keeps a quota.
+# main is surl, which sends a RateLimit field with one file only; quota is the fixture that keeps a quota.
 servers:
   main:
-    command: surl --directory site http://127.0.0.1:{{port}}/
+    command: 'surl --directory site --add-header "/used-up.txt=RateLimit: \"default\";r=0;t=3" http://127.0.0.1:{{port}}/'
     ready: port
   quota:
     command: python3 quota-server.py {{port2}}
@@ -155,11 +166,19 @@ cases:
       stdout: "200 window 1, request 1\n200 window 1, request 2\n429 quota used up\n"
 
   - id: surl-sends-none
-    claim: From surl, which keeps no quota and sends no RateLimit field, --ratelimit-pace changes nothing, and both requests are served.
+    claim: For a page surl sends with no RateLimit field, --ratelimit-pace changes nothing, and both requests are served.
     run: curl --ratelimit-pace -s http://127.0.0.1:{{port}}/page.txt http://127.0.0.1:{{port}}/page.txt
     expect:
       exit: 0
       stdout: "The page you asked for. Ask as often as you like; nobody is counting.\nThe page you asked for. Ask as often as you like; nobody is counting.\n"
+
+  - id: surl-fixed-field
+    claim: When surl's --add-header says the quota is used up for 3 seconds, --ratelimit-pace holds the second request, and the two take at least 2 seconds by the whole-second clock.
+    run: sh timed.sh curl --ratelimit-pace -s http://127.0.0.1:{{port}}/used-up.txt http://127.0.0.1:{{port}}/used-up.txt
+    timeout: 30
+    expect:
+      exit: 0
+      stdout: "Always the last request of its quota, or so the field says.\nAlways the last request of its quota, or so the field says.\n2 seconds or more\n"
 
   - id: curl-describes-the-feature
     claim: curl --extended-help lists ratelimit-pace as a feature with no URL scheme and its two options.

@@ -37,7 +37,9 @@ A `POST` does not always survive. After a `302`, `curl` asks the new address wit
 
 Do not add `-X POST` to a `-d` request that follows redirects. `-d` already makes it a `POST`, and `-X` forces the word onto the later request too: after a `302` the new address gets a `POST` with no body.
 
-`surl`{apos}s `--fault` answers errors, not redirects: it refuses a reply of `302 Found` and exits `2`. The redirects here come from `redirect-server.py`, a stand-in written with Python's standard library, which the recipe makes and starts.
+`surl` can send a redirect of its own. `--seed` with `routes:add_route` scripts an answer: a method, a path, a status and header fields, here `302` and a `Location` (<<surl-readme>>). `--fault` is not the way to do it: it answers errors, so it refuses a reply of `302 Found` and exits `2`.
+
+Some cases also need the server to say which login, method and body reached it, which a scripted answer cannot. So the other redirects here come from `redirect-server.py`, a stand-in written with Python's standard library, which the recipe makes and starts.
 
 `surl` is where they lead: it holds the files, over the Hypertext Transfer Protocol (HTTP) and the File Transfer Protocol (FTP), and for the login cases a second `surl` keeps `private/` behind a login.
 

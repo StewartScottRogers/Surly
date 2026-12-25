@@ -1,7 +1,8 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # Executable specification. key MUST equal the folder name and never changes once published.
-# surl 0.1.18 sends no redirect: it has no option for a Location answer and refuses a 3xx --fault
-# reply (the surl-sends-no-redirect case). So the redirects come from redirect-server.py, a stand-in
+# surl sends a redirect when a scripted answer (--seed routes:add_route) gives it one: the
+# surl-scripted-redirect case. A --fault reply cannot (surl-fault-is-no-redirect). The cases also need a
+# server that says which login, method and body arrived. So the redirects come from redirect-server.py, a stand-in
 # written with Python's standard library alone, and surl is where they lead: it holds the files
 # (main), over http and ftp, and a folder behind a login (private).
 schema: 1
@@ -9,7 +10,7 @@ key: http-follow-a-redirect-safely
 title: Following a Redirect Safely
 protocols: [http]
 tier: scenarios
-surl-options: [--directory, --allow-anonymous, --user, --allow-plaintext-auth, --fault]
+surl-options: [--directory, --allow-anonymous, --user, --allow-plaintext-auth, --fault, --seed]
 curl-options: [-L, --max-redirs, --proto-redir, -u, -H, --location-trusted, -d, -X, --post302, -f, -s, -S, -o, -w]
 exit-codes: [0, 1, 2, 22, 47]
 references: [rfc9110, curl-manual, surl-readme]
@@ -91,6 +92,9 @@ servers:
   private:
     command: surl --directory private --user ann:secret --allow-plaintext-auth http://127.0.0.1:{{port4}}/
     ready: port
+  scripted:
+    command: 'surl --seed "routes:add_route;method=GET;path=/old.txt;status=302;headers=Location: http://127.0.0.1:{{port2}}/report.txt" http://127.0.0.1:{{port6}}/'
+    ready: none
   redirects:
     command: python3 redirect-server.py {{port}} {{port2}} {{port3}} {{port4}}
     ready: port
@@ -240,7 +244,14 @@ cases:
       exit: 0
       stdout: "POST body: none\n"
 
-  - id: surl-sends-no-redirect
+  - id: surl-scripted-redirect
+    claim: Given a scripted answer with status 302 and a Location, surl sends the redirect, and -L follows it to the file.
+    run: curl -sSL -w "%{num_redirects}\n" http://127.0.0.1:{{port6}}/old.txt
+    expect:
+      exit: 0
+      stdout: "Quarterly report: sales rose in the north.\n1\n"
+
+  - id: surl-fault-is-no-redirect
     claim: surl refuses a --fault rule whose reply is a redirect, and exits 2 at start.
     run: surl --fault "error;scheme=http;reply=302 Found" http://127.0.0.1:{{port5}}/
     expect:

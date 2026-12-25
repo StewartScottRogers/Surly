@@ -25,13 +25,13 @@ For a plain body sent whole the two are the same bytes and carry the same value.
 
 Each field is a Structured Fields Dictionary (<<rfc9651>>): an algorithm name, then the hash as a Byte Sequence, base64 between colons, such as `sha-256=:NX9y...:`.
 
-`surl` has no server for this. It sends no digest field with anything it serves, does not check one it is sent, and has no option to add a header to its answers.
+`surl` sends a digest field when `--add-header` gives it one for a path, and sends it as given, right or wrong. That is how it serves the reports the cases download (<<surl-readme>>). It works out no digest itself, and does not check one it is sent.
 
-So the API in this recipe is `digest-server.py`, a small server written with Python's standard library alone, which the recipe makes beside the order and starts on its own port.
+So the API that takes the order is `digest-server.py`, a small server written with Python's standard library alone, which the recipe makes beside the order and starts on its own port.
 
-To a `POST` or `PUT` it answers one line for each field of the request, `matches`, `does not match` or `not sent`, and puts a correct `Content-Digest` on that answer. To a `GET` it answers a small report with the digest fields its comments name, right or wrong on purpose.
+To a `POST` or `PUT` it answers one line for each field of the request, `matches`, `does not match` or `not sent`, and puts a correct `Content-Digest` on that answer.
 
-`surl`, with `--directory store` to keep files under `store`, `--allow-uploads` to take a `PUT` and `--allow-anonymous` to take it without an account, is the server that takes an upload and sends no digest.
+A second `surl`, with `--directory store` to keep files under `store`, `--allow-uploads` to take a `PUT` and `--allow-anonymous` to take it without an account, is the server that takes an upload and sends no digest.
 
 `--content-digest` does three things. Every request asks for the server's digests with `Want-Content-Digest` and `Want-Repr-Digest`, preferring SHA-256 (Secure Hash Algorithm, 256-bit) to SHA-512.
 
@@ -45,7 +45,7 @@ A `Content-Digest` you give yourself with `-H` is sent as you wrote it, right or
 
 `surl` does not: it stores the order under a `Content-Digest` that does not match, `201 Created`. A digest you send is only worth something if the server checks it.
 
-In the two uploads to `surl`, `-w "%{http_code}\n"` prints the status after the transfer, and in the case that asks `surl` for a file, `-D -` writes the answer's header lines to standard output, where no digest field appears.
+In the two uploads to `surl`, `-w "%{http_code}\n"` prints the status after the transfer, and in the case that asks it for a file, `-D -` writes the answer's header lines to standard output, where no digest field appears.
 
 When an answer's body does not match its digest, `curl` fails the transfer with exit 56 and names the field and the algorithm: `Content-Digest sha-256 does not match the response body`. 56 is `curl`{apos}s code for data received wrongly; there is no code of its own for a failed integrity check.
 
