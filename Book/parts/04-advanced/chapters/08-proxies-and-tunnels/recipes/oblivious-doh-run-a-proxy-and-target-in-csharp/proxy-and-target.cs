@@ -7,7 +7,7 @@
 //   strict-proxy     the proxy checks the target's certificate, as it does unless told otherwise
 //   target-down      the target stops and the proxy stays
 //   no-https         a start with OdohTarget on a DNS listener that does not serve HTTPS
-#:package Surly.Surl.Api@0.4.0-preview.32
+#:package Surly.Surl.Api@0.4.0-preview.33
 #:package Surly.Curl.Api@0.4.0-preview.31
 
 using Curl.Api;

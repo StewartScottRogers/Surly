@@ -5,7 +5,7 @@
 //   events        each service fetches its file, one guesses wrong; read who fetched what (the default)
 //   one-client    the same fetches, both made through one client and so one connection
 //   not-recorded  the same server with RecordExchanges left off
-#:package Surly.Surl.Api@0.4.0-preview.32
+#:package Surly.Surl.Api@0.4.0-preview.33
 #:package Surly.Curl.Api@0.4.0-preview.31
 
 using System.Text;

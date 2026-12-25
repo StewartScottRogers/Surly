@@ -121,16 +121,16 @@ cases:
       stderr-contains: "the jump host refused to connect to files.test port 80 (RFC 4254 reason code 2)"
 
   - id: name-without-its-address
-    claim: A listed name whose address is not listed is not reached either; the client is told connect failed, reason code 2, and surl's log says NotAllowed.
-    run: sh trust.sh {{port6}} jump_key > by_name_host && ssh -n -F none -i jump_key -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=by_name_host -p {{port6}} -W 0xc0000201:80 alice@127.0.0.1 || grep -o "0xc0000201:80 failed. NotAllowed" by-name.log
+    claim: A listed name whose address is not listed is not reached either; the client is told connect failed, reason code 2, and surl's log says that none of its addresses is listed.
+    run: sh trust.sh {{port6}} jump_key > by_name_host && ssh -n -F none -i jump_key -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=by_name_host -p {{port6}} -W 0xc0000201:80 alice@127.0.0.1 || grep -o "0xc0000201:80 refused.*none of the addresses.*" by-name.log
     timeout: 60
     expect:
       exit: 0
-      stdout: "0xc0000201:80 failed: NotAllowed\n"
+      stdout-matches: '^0xc0000201:80 refused: the host and port pass, but none of the addresses the host resolves to is loopback or listed\s*$'
       stderr-contains: "open failed: connect failed"
 
   - id: name-with-its-address
-    claim: With its address listed too, surl does try the name; this address cannot be connected to, so the log gives a failed connection as the reason, not NotAllowed.
+    claim: With its address listed too, surl does try the name; this address cannot be connected to, so the log gives a failed connection as the reason, not the list.
     run: ssh -n -F none -i jump_key -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=by_name_host -p {{port6}} -W 0xffffffff:80 alice@127.0.0.1 || grep -o "0xffffffff:80 failed. .*" by-name.log
     timeout: 60
     expect:

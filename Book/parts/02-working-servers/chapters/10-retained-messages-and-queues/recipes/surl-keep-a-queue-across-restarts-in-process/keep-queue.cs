@@ -10,7 +10,7 @@
 //   unknown        EnqueueAsync to a queue the server was not started with
 //   inuse          a second server on the folder while the first runs
 //   nocreate       a browse of the unknown queue after its EnqueueAsync was refused
-#:package Surly.Surl.Api@0.4.0-preview.32
+#:package Surly.Surl.Api@0.4.0-preview.33
 
 using System.Text;
 using Surl.Api;

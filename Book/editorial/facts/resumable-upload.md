@@ -8,7 +8,7 @@ Checked against: surl 0.4.0-preview.32 (Surl 0e5e7df753), curl 0.4.0-preview.31 
 - Unfinished uploads live in memory under `/.surl-uploads/<id>`; the file's own name is 404 until the last byte. Finished by tus: 204. By the draft: 201. Wrong offset by the draft: 409 with the right `Upload-Offset`.
 - Expired (`--resumable-upload-lifetime`, seconds): 404. `curl` exits 22, `The upload is incomplete: the server answered HEAD with 404`, and does not start again. To show it: `--fault "delay;stage=command;command=HEAD;ms=20000;times=1"` with a lifetime of 12 (`stage=command` is required), or a moved `TimeProvider`.
 - Refused login: `curl` prints the 401 and exits 0 unless `-f` is given.
-- The help and the `Surl.Api` documentation name an `uploads` store (`seed_upload`, `list_uploads`); this build does not hold it: `no store named 'uploads' is held by this instance`.
+- The `uploads` store (`seed_upload`, `list_uploads`) is held with `--resumable-uploads` since surl 0.4.0-preview.33: `--seed 'uploads:seed_upload;path=/resumed.bin;length=11;bytes=hello'` starts with an upload half done (Surl's message of 2026-12-24; no recipe shows it).
 
 ## Recipes
 resumable-upload-take-uploads-that-resume, resumable-upload-resume-a-broken-upload, and their `-in-csharp` and `-from-an-agent` twins.

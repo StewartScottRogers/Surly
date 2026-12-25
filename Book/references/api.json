@@ -1,6 +1,6 @@
 {
  "packages": {
-  "Surly.Surl.Api": "0.4.0-preview.32",
+  "Surly.Surl.Api": "0.4.0-preview.33",
   "Surly.Curl.Api": "0.4.0-preview.31",
   "Surly.Libcurl": "0.4.0-preview.31"
  },
@@ -14095,7 +14095,7 @@
      "kind": "property",
      "name": "AfterBytes",
      "signature": "long? AfterBytes { get; init; }",
-     "summary": "How many bytes a `SurlFault.DropConnection` at accept lets the server send before it drops (`after-bytes`)."
+     "summary": "How many bytes a `SurlFault.DropConnection` lets the server send before it drops (`after-bytes`): at accept, bytes of the connection; with `SurlFault.Stage` `FaultStage.Command`, body bytes of one HTTP or HTTPS response, which alone is cut (amendment 6)."
     },
     {
      "kind": "property",
@@ -17221,7 +17221,7 @@
      "kind": "property",
      "name": "TcpForwardingDestinations",
      "signature": "IReadOnlyList<string>? TcpForwardingDestinations { get; set; }",
-     "summary": "The destinations beside loopback a logged-in SSH client may open channels to (`--tcp-forwarding-destination`, once each, in order; `*`, `host`, `host:port`, `10.1.0.0/16:443`, `[::1]:8000-8100`), each warned on start. None by default. Needs `SurlServerOptions.AllowTcpForwarding`: a list without it is refused with `surl`'s exit code and text, as is a text that is not a destination. A null item is an `ArgumentException`; assigning `null` leaves it empty."
+     "summary": "The destinations beside loopback a logged-in SSH client may open channels to (`--tcp-forwarding-destination`, once each, in order; `*`, `host`, `host:port`, `10.1.0.0/16:443`, `[::1]:8000-8100`), each warned on start. A listed name allows no address: the addresses it resolves to are reached only when they are loopback or listed too. None by default. Needs `SurlServerOptions.AllowTcpForwarding`: a list without it is refused with `surl`'s exit code and text, as is a text that is not a destination. A null item is an `ArgumentException`; assigning `null` leaves it empty."
     },
     {
      "kind": "property",
@@ -18857,6 +18857,11 @@
     },
     {
      "kind": "method",
+     "name": "CommitOffset",
+     "signature": "MessageBusOutcome CommitOffset(string? account, string group, string topic, long offset, int leaderEpoch, string? metadata, BusExchange? exchange)"
+    },
+    {
+     "kind": "method",
      "name": "GetCommittedOffset",
      "signature": "BusCommittedOffset? GetCommittedOffset(string group, string topic)"
     },
@@ -18889,6 +18894,11 @@
      "kind": "method",
      "name": "Publish",
      "signature": "BusPublishResult Publish(BusMessage message, string? account)"
+    },
+    {
+     "kind": "method",
+     "name": "Publish",
+     "signature": "BusPublishResult Publish(BusMessage message, string? account, BusExchange? exchange)"
     },
     {
      "kind": "method",
@@ -18932,6 +18942,11 @@
     },
     {
      "kind": "method",
+     "name": "CreateLog",
+     "signature": "MessageBusOutcome CreateLog(string topic, BusExchange? exchange)"
+    },
+    {
+     "kind": "method",
      "name": "LoadAsync",
      "signature": "Task<BusSaveResult> LoadAsync(MessageBusFiles busFiles, CancellationToken cancellationToken = default)"
     },
@@ -18949,6 +18964,16 @@
      "kind": "method",
      "name": "PublishToQueue",
      "signature": "MessageBusOutcome PublishToQueue(string queueName, BusMessage message, string? account)"
+    },
+    {
+     "kind": "method",
+     "name": "PublishToQueue",
+     "signature": "MessageBusOutcome PublishToQueue(string queueName, BusMessage message, string? account, BusExchange? exchange)"
+    },
+    {
+     "kind": "method",
+     "name": "PublishToQueue",
+     "signature": "MessageBusOutcome PublishToQueue(string queueName, BusMessage message, string? account, bool onlyWhenConsumed, BusExchange? exchange)"
     },
     {
      "kind": "method",
@@ -19304,6 +19329,11 @@
      "kind": "property",
      "name": "ReadsRequestBody",
      "signature": "bool ReadsRequestBody { get; init; }"
+    },
+    {
+     "kind": "property",
+     "name": "CutsResponseBody",
+     "signature": "bool CutsResponseBody { get; init; }"
     }
    ]
   },

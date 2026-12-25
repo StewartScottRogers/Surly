@@ -6,7 +6,7 @@
 //   asked         ask for a hint curl does not send of its own accord
 //   misspelled    a rule that names a file the server does not have
 //   refused       a critical hint that is not asked for
-#:package Surly.Surl.Api@0.4.0-preview.32
+#:package Surly.Surl.Api@0.4.0-preview.33
 #:package Surly.Curl.Api@0.4.0-preview.31
 
 using Curl.Api;

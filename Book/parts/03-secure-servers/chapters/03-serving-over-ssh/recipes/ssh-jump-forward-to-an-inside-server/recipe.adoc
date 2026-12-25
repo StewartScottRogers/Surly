@@ -40,7 +40,7 @@ A name that is not listed is refused, and so is a listed name on another port. `
 
 Reason code `1` means administratively prohibited (<<rfc4254>>): what the client asked for is not on the list, and `surl` did not try.
 
-Code `2` means connect failed, and has several causes: the server is down, the name does not resolve, as `files.test` does not here, or the name is listed and its address is not. Start `surl` with `-v`, and `--log-file` if you want a file, to tell them apart: the last one is logged as `NotAllowed`.
+Code `2` means connect failed, and has several causes: the server is down, the name does not resolve, as `files.test` does not here, or the name is listed and its address is not. Start `surl` with `-v`, and `--log-file` if you want a file, to tell them apart: for the last one it says that `none of the addresses the host resolves to is loopback or listed`. The warning at start says so too.
 
 The inside server can speak the SSH File Transfer Protocol (SFTP) instead. That makes it a second SSH server, and `curl` treats it as one. `-u bob:inner` is its login, separate from the jump host{apos}s: `alice` gets no further than the jump, and the inside server refuses her with exit `67`.
 

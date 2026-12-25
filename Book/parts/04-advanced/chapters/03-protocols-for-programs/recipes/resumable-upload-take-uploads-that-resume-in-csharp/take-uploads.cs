@@ -4,7 +4,7 @@
 // client is Curl.Api with its resumable-upload option; one test speaks the IETF draft by hand.
 // Run: dotnet run take-uploads.cs [-- --filter Name=<test method>]
 #:sdk MSTest.Sdk@4.5.3
-#:package Surly.Surl.Api@0.4.0-preview.32
+#:package Surly.Surl.Api@0.4.0-preview.33
 #:package Surly.Curl.Api@0.4.0-preview.31
 
 using System.Net;

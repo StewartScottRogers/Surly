@@ -4,7 +4,7 @@
 //   server  certificate-only (a certificate is enough), with-login (a certificate and an account),
 //           no-way-in (a certificate, no account), unchecked (no certificate asked for)
 //   caller  billing (the authority's certificate), stranger (another authority's), none
-#:package Surly.Surl.Api@0.4.0-preview.32
+#:package Surly.Surl.Api@0.4.0-preview.33
 #:package Surly.Curl.Api@0.4.0-preview.31
 
 using System.Text.Json.Nodes;
