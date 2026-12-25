@@ -293,14 +293,17 @@ async Task<JsonElement> StoreChangedEventsAsync()
 }
 
 // How many objects the server has stored for requests. The object that was there before the sync was seeded,
-// not put, so it has no exchange behind it.
+// not put, so it has no exchange behind it. A put also stores the object's metadata, a change of its own.
 async Task<int> CountStoredPutsAsync()
 {
     JsonElement events = await StoreChangedEventsAsync();
     return events.GetProperty("events")
         .EnumerateArray()
+        .Where(IsAWrite)
         .Count(HasAnExchangeBehindIt);
 }
+
+bool IsAWrite(JsonElement storeChange) => storeChange.GetProperty("change").GetString() == "written";
 
 bool HasAnExchangeBehindIt(JsonElement storeChange) =>
     storeChange.TryGetProperty("exchange_id", out JsonElement exchangeId)
