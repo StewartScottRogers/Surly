@@ -41,11 +41,11 @@ A value that breaks the grammar, such as a `Priority` of `u=1.5.5`, is reported 
 
 Without `--structured-fields` `curl` parses nothing and both variables are unknown. `--no-structured-fields` after `--structured-fields` turns it off again; the later of the two wins.
 
-`surl` has no server for this: it sends no Structured Field with what it serves, and has no option to add a header to its responses.
+`surl` computes none of these fields. `--add-header "/page.txt=Cache-Status: ExampleCache; hit; ttl=30"` adds one to every answer for that path, as written, so `surl` can stand in for any cache. Give the option again for each field; the same name twice makes two lines (<<surl-readme>>).
 
-So the server in this recipe is `sf-server.py`, a small server written with Python's standard library alone, which the recipe makes beside the page and starts on its own port. It answers each path with the same page and the fields its comments name.
+It does not check the value, which is how the broken `Priority` gets sent. A page that no `--add-header` names is served with no Structured Field, and `%{structured_fields}` is empty.
 
-`surl`, with `--directory site` to serve the files under `site`, shows a server that sends none: from it `%{structured_fields}` is empty.
+`--directory site` serves the files under `site`. Stop the server with `kill %1`.
 
 Use this recipe to see what a cache or a server says in its structured headers, typed, without writing a parser. To check that a body matches its `Content-Digest`, rather than read the digest, use <<content-digest-check-a-body-with-digest-fields>> instead.
 

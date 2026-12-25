@@ -21,9 +21,7 @@ A Structured Field is a header whose value follows one grammar, the one in <<rfc
 
 `Cache-Status` is one (<<rfc9211>>): each cache on the path adds a member to its List, a Token naming the cache, with parameters saying what it did. `Priority` is another (<<rfc9218>>): a Dictionary in which `u` is the urgency and `i` says the response may be used as it arrives.
 
-`Surl.Api` has no server for this. It sends no Structured Field with anything it serves and has no setting to add a header to its answers (<<surl-readme>>).
-
-So the server in this recipe is `FieldsApi`, in `program.cs`, built on `System.Net.HttpListener`. It answers each path with the same page and the fields its comments name.
+The server is a `SurlServer`, `surl` in the test's own process. Each item of `SurlServerOptions.ResponseHeaders` is one `--add-header` of `surl`: a path, `=`, then the field to add to every answer for it (<<surl-readme>>). The value is sent as written and not checked, so the test can send a broken one, and the same name twice makes two lines.
 
 `CurlRequest.ExtensionOptions` is a list of option names and values, named as `curl --extended-help` names them. `new("structured-fields", null)` is the option `--structured-fields`; it is a flag, so its value is `null` (<<curl-adr-1625>>).
 
@@ -45,7 +43,7 @@ The other fields are still read and `SendAsync` throws nothing, so a test that m
 
 A request without the option is parsed no further, and the results are empty in the same way.
 
-In the `surl` scenario a `SurlServer`, started from `SurlServerOptions` with the page in `Files`, serves the same page with no Structured Field, so the results are empty.
+In the `none` scenario the page is one that no item of `ResponseHeaders` names. The server sends it with no Structured Field, so the results are empty.
 
 Use this recipe to see what a cache or a server says in its structured headers, typed, from a test. To read the same fields on the console, use <<structured-fields-read-typed-response-fields>> instead.
 

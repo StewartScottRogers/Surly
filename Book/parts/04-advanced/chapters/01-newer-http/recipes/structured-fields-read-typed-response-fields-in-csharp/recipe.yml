@@ -2,11 +2,8 @@
 # Executable specification for a recipe whose subject is a .NET library (ADR-0008).
 # key MUST equal the folder name and never changes once published.
 #
-# Surl.Api 0.1.18 sends no Structured Field in any response it serves and has no setting to add a
-# response header (the Surl request, item 3, Documentation/Bug-Reports/2026-12-11T1520-Surl-bug-report.md).
-# So the server in this recipe is FieldsApi in program.cs, on System.Net.HttpListener, as the
-# console twin's sf-server.py is; a Surl.Api server serves the page in one case, to show a server
-# that sends none. Only the outputs on Windows have been run.
+# SurlServerOptions.ResponseHeaders is surl's --add-header: it adds the fields each case needs, valid or not,
+# to the answers for one path. Only the outputs on Windows have been run.
 schema: 2
 key: structured-fields-read-typed-response-fields-in-csharp
 title: Reading Structured Response Fields in C#
@@ -20,7 +17,7 @@ references: [rfc9651, rfc9211, rfc9218, rfc9110, curl-adr-1152, curl-adr-1625, c
 
 fixtures: {}
 
-# No servers: block. The program hosts its own server and, in one case, a Surl.Api server.
+# No servers: block. The program hosts its own Surl.Api server.
 
 cases:
   - id: solution
@@ -72,10 +69,10 @@ cases:
       exit: 0
       stdout: "fields: []\n"
 
-  - id: surl-sends-none
-    claim: A Surl.Api server sends no Structured Field with a file it serves, so from it the results hold an empty structured_fields.
+  - id: no-field-sent
+    claim: A Surl.Api server sends no Structured Field with a file ResponseHeaders does not name, so from it the results hold an empty structured_fields.
     program: program.cs
-    args: [surl]
+    args: [none]
     expect:
       exit: 0
       stdout: "fields: []\n"

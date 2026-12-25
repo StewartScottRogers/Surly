@@ -11,7 +11,7 @@ Your site sits behind caches that say what they did in a `Cache-Status` header. 
 
 ==== Solution
 
-Write the agent's side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK): it starts `curl-mcp`, runs `curl --structured-fields` through the `curl` tool with `-w` asking for `Cache-Status`, and decides from the typed answer:
+Write the agent's side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK): it starts a server through `surl-mcp`, runs `curl --structured-fields` through the `curl` tool with `-w` asking for `Cache-Status`, and decides from the typed answer:
 
 include::.generated/solution.adoc[]
 
@@ -19,7 +19,7 @@ include::.generated/solution.adoc[]
 
 A Structured Field is a Hypertext Transfer Protocol (HTTP) header whose value follows one grammar, the one in <<rfc9651>>: a List, a Dictionary or a single Item, each item a typed value with parameters after it. `Cache-Status` is one (<<rfc9211>>): each cache on the path adds a member, a Token naming the cache, with parameters saying what it did.
 
-The program is the agent's MCP client: `StdioClientTransport` starts each host by name from `PATH`, and `CURL_MCP_ROOT` and `SURL_MCP_ROOT` confine them to the folder it runs in. `mcp.json` beside this recipe is the same configuration for an agent's own client. The first argument after `--` picks the scenario; the second is the site's port.
+The program is the agent's MCP client: `StdioClientTransport` starts each host by name from `PATH`, and `CURL_MCP_ROOT` and `SURL_MCP_ROOT` confine them to the folder it runs in. `mcp.json` beside this recipe is the same configuration for an agent's own client. The argument after `--` picks the scenario.
 
 `curl-mcp`{apos}s `curl` tool takes `curl`{apos}s own command line as `args` and answers `exitCode`, `standardOutput` and `standardError`. `--structured-fields` works there as on the console: `curl` parses every field of the response it knows to be structured, and nothing else (<<curl-adr-1152>>).
 
@@ -41,11 +41,9 @@ Without `--structured-fields` `curl` parses nothing, so the same variable is unk
 
 `curl-mcp`{apos}s `transfer` tool answers the headers as the server wrote them, `ExampleCache; hit; ttl=30`, and its answer has no field of typed values: `statusCode`, `headers`, `body`, `info`, `failure`, `isError` and `isBodyTruncated`. It has no field for `--structured-fields` either. For typed fields an agent uses the `curl` tool.
 
-`surl` has no server for this: it sends no Structured Field with what it serves, and `start_server` has no argument to add a header. So the site in this recipe is `sf-server.py`, the console recipe's fixture, written with Python's standard library alone, which the recipe makes and starts on its own port.
+The site is a server that `surl-mcp`{apos}s `start_server` starts on a free port, with the pages in memory. Its `arguments` are options of `surl`: each `--add-header` names a path and a field, and `surl` adds the field to every answer for that path, as written, whether it parses or not. The answer holds `server_id`, which names the server in later calls, and `bound_urls`, the address it listens on.
 
-`surl-mcp`{apos}s `start_server` shows a server that sends none. It starts a server on a free port with the page in memory and answers `server_id`, which names it in later calls, and `bound_urls`, the address it listens on.
-
-`get_exchanges` answers that server's exchanges, each with its `chunks`, the bytes received and sent. The program reads the head of the reply and finds no `Cache-Status`, and `%{structured_fields}` is empty: the agent cannot tell.
+`get_exchanges` answers that server's exchanges, each with its `chunks`, the bytes received and sent. For a page that no `--add-header` names, the program reads the head of the reply and finds no `Cache-Status`, and `%{structured_fields}` is empty: the agent cannot tell.
 
 Use this recipe when an agent has to judge a response by what the caches on its path said (<<curl-readme>>, <<surl-readme>>). With no agent in the loop, <<structured-fields-read-typed-response-fields>> reads the same fields from the console.
 

@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 // An agent asks curl-mcp's curl tool for a response's Structured Fields, typed by
 // --structured-fields, and decides from Cache-Status whether the response came from a cache.
-// The site is sf-server.py on the port given; surl-mcp's start_server shows a server that sends none.
-// Run: dotnet run read-cache-status.cs -- <case> <port of sf-server.py>
+// The site is a server surl-mcp starts, whose --add-header arguments add the fields to its answers.
+// Run: dotnet run read-cache-status.cs -- <case>
 //   decide          read Cache-Status of /page.txt, typed, and decide
 //   every-field     read every known Structured Field of /page.txt
 //   two-caches      read a Cache-Status that two caches wrote, and decide
@@ -10,7 +10,7 @@
 //   no-field        read a response that has no Cache-Status
 //   without-option  ask for Cache-Status without --structured-fields
 //   transfer        fetch /page.txt with curl-mcp's transfer tool instead
-//   surl            read the fields of a page a surl-mcp server sends
+//   none            read the fields of a page the server sends with none
 #:package ModelContextProtocol.Core@2.4.0
 
 using System.Diagnostics;
@@ -20,12 +20,15 @@ using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
 string scenario = args[0];
-int sitePort = int.Parse(args[1]);
-string siteUrl = $"http://127.0.0.1:{sitePort}";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
+await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
 await using McpClient curl = await StartHostAsync("curl-mcp", "CURL_MCP_ROOT", workingFolder);
+
+JsonElement site = await StartSiteAsync(surl);
+string serverId = site.GetProperty("server_id").GetString()!;
+string siteUrl = site.GetProperty("bound_urls")[0].GetString()!.TrimEnd('/');
 
 bool isError = scenario switch
 {
@@ -36,11 +39,35 @@ bool isError = scenario switch
     "no-field" => await ReadCacheStatusAndDecideAsync(curl, $"{siteUrl}/unstructured"),
     "without-option" => await ReadCacheStatusWithoutTheOptionAsync(curl, $"{siteUrl}/page.txt"),
     "transfer" => await FetchWithTransferAsync(curl, $"{siteUrl}/page.txt"),
-    "surl" => await ReadFieldsFromSurlAsync(curl, workingFolder),
+    "none" => await ReadPageWithNoFieldAsync(surl, curl, serverId, $"{siteUrl}/plain.txt"),
     _ => throw new ArgumentException($"no such case: {scenario}"),
 };
 
 return isError ? 1 : 0;
+
+// start_server takes surl's own options in arguments. Each --add-header names a path and a field, which
+// surl adds to every answer for that path as written, whether it parses or not.
+static async Task<JsonElement> StartSiteAsync(McpClient surl)
+{
+    string[] addedFields =
+    [
+        "/page.txt=Cache-Status: ExampleCache; hit; ttl=30",
+        "/page.txt=Priority: u=1, i",
+        "/two-caches=Cache-Status: ExampleCache; fwd=uri-miss; stored",
+        "/two-caches=Cache-Status: OriginShield; hit; ttl=-5",
+        "/broken=Priority: u=1.5.5",
+        "/broken=Cache-Status: ExampleCache; hit",
+        "/unstructured=Cache-Control: max-age=30",
+    ];
+    string[] pageNames = ["page.txt", "plain.txt", "two-caches", "broken", "unstructured"];
+    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
+    {
+        ["listen_urls"] = new[] { "http://127.0.0.1:0" },
+        ["files"] = pageNames.ToDictionary(name => name, _ => "The page you asked for. Do not ask again.\n"),
+        ["arguments"] = addedFields.SelectMany(field => new[] { "--add-header", field }).ToArray(),
+    });
+    return started.StructuredContent!.Value;
+}
 
 // The solution: one field, typed by curl, and the decision taken from its typed value.
 static async Task<bool> ReadCacheStatusAndDecideAsync(McpClient curl, string url)
@@ -97,21 +124,11 @@ static async Task<bool> FetchWithTransferAsync(McpClient curl, string url)
     return result.IsError is true;
 }
 
-// surl-mcp serves the same page from memory; it sends no Structured Field.
-static async Task<bool> ReadFieldsFromSurlAsync(McpClient curl, string workingFolder)
+// No --add-header names this page, so surl sends no Structured Field with it.
+static async Task<bool> ReadPageWithNoFieldAsync(McpClient surl, McpClient curl, string serverId, string url)
 {
-    await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
-    CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
-    {
-        ["listen_urls"] = new[] { "http://127.0.0.1:0" },
-        ["files"] = new Dictionary<string, string> { ["page.txt"] = File.ReadAllText("site/page.txt") },
-    });
-    JsonElement server = started.StructuredContent!.Value;
-    string serverId = server.GetProperty("server_id").GetString()!;
-    string surlUrl = server.GetProperty("bound_urls")[0].GetString()!.TrimEnd('/');
-
     CurlAnswer answer = await RunCurlAsync(curl,
-        ["--structured-fields", "-s", "-o", "body.txt", "-w", "[%{structured_fields}]", $"{surlUrl}/page.txt"]);
+        ["--structured-fields", "-s", "-o", "body.txt", "-w", "[%{structured_fields}]", url]);
     Console.WriteLine($"from surl: exitCode {answer.ExitCode}, structured fields {answer.StandardOutput}");
 
     List<string> responseHeads = await ReadResponseHeadsAsync(surl, serverId, expectedCount: 1);
