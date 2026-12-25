@@ -323,6 +323,7 @@ def recipe_markdown(r, body, ctx):
         out += ["## Servers (background)", "\n".join(
             f"- {name}: `{substitute(s['command'], shown)}`"
             + (" (ready: no check)" if s.get("ready", "port") != "port" else " (ready: port open)")
+            + (" (" + " and ".join(s["platforms"]) + " only)" if s.get("platforms") else "")
             for name, s in spec["servers"].items())]
 
     cases = []

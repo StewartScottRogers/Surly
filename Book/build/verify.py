@@ -411,6 +411,9 @@ def verify_recipe(recipe, spec, bins):
         if why:
             failures.append(why)
         for name, server in ([] if failures else servers.items()):
+            # platforms: a server that can start on some platforms only (a Hyper-V socket) is left out elsewhere.
+            if server.get("platforms") and PLATFORM not in server["platforms"]:
+                continue
             procs[name], why = start_server(name, server, root, values, ports, bins)
             if why:
                 failures.append(why)

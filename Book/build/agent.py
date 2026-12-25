@@ -170,7 +170,8 @@ def recipe_record(r, entry, spec, recipe_dir, related, effects, build):
                 "readyWhen": ("every {{port}} placeholder in the command accepts a TCP connection"
                               + (", and surl has printed one \"Listening on\" line per listen URL (up to 10 s)"
                                  if s["command"].split()[0] == "surl" else ""))
-                if s.get("ready", "port") == "port" else "no check; wait briefly after starting it"}
+                if s.get("ready", "port") == "port" else "no check; wait briefly after starting it",
+                **({"platforms": s["platforms"]} if s.get("platforms") else {})}
                for n, s in (spec.get("servers") or {}).items()]
     programs = sorted({c["program"] for c in spec["cases"] if "program" in c})
     record = {
@@ -285,7 +286,8 @@ def schema(site):
             "servers": s("Long-running listeners, started in the background before the cases and stopped after.", type="array",
                          items={"type": "object", "required": ["name", "command", "background", "readyWhen"],
                                 "properties": {"name": {"type": "string"}, "command": {"type": "string"},
-                                               "background": {"const": True}, "readyWhen": {"type": "string"}}}),
+                                               "background": {"const": True}, "readyWhen": {"type": "string"},
+                                               "platforms": s("Start it only on these (windows, linux, macos).", **strs)}}),
             "seed": s("Shell lines run after the servers are ready and before the first case; each must exit 0.", **strs),
             "cases": s("The checked claims, run in order.", type="array", items=case),
             "cleanup": {"type": "string"}, "idempotent": s("Running the recipe again gives the same result.", type="boolean"),

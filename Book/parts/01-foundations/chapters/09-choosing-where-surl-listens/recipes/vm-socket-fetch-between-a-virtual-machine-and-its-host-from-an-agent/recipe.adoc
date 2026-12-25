@@ -13,32 +13,25 @@ You want an artificial intelligence (AI) agent to check a Hypertext Transfer Pro
 
 Write the agent{apos}s side as a C# program on the official MCP software development kit (SDK). It calls `curl-mcp`{apos}s `curl` tool with `--vm-socket` and the socket{apos}s address, the virtual machine (VM) and the service, before an ordinary `http://` URL.
 
-`surl` has no vsock or Hyper-V listener and this machine runs no virtual machine, so the guest{apos}s service is a `surl-mcp` server on a local port, behind the same PowerShell relay as <<vm-socket-fetch-between-a-virtual-machine-and-its-host>>.
-
-The relay listens on a Hyper-V socket in this machine{apos}s own loopback partition and carries each connection to the server{apos}s Transmission Control Protocol (TCP) port. It needs Windows and PowerShell 7 (`pwsh`):
-
-[source,powershell]
-----
-include::hv-relay.ps1[]
-----
+This machine runs no virtual machine, so a `surl-mcp` server plays the guest{apos}s service, listening on a Hyper-V socket in this machine{apos}s own loopback partition. The program needs Windows:
 
 include::.generated/solution.adoc[]
 
 ==== Discussion
 
-`StdioClientTransport` starts each host by name from `PATH`, and `SURL_MCP_ROOT` and `CURL_MCP_ROOT` confine both to the folder the program runs in. The first argument after `--` picks the scenario; the second is a free port for the server, from which the service{apos}s Globally Unique Identifier (GUID) is built.
+`StdioClientTransport` starts each host by name from `PATH`, and `SURL_MCP_ROOT` and `CURL_MCP_ROOT` confine both to the folder the program runs in. The argument after `--` picks the scenario.
 
 A vsock and a Hyper-V socket are the sockets between a virtual machine and its host: no network card, no address, no route, only the hypervisor carrying the bytes (<<hyperv-sockets>>). `--vm-socket` makes every connection of the transfer open one of them instead of a TCP connection, and the request goes through it unchanged (<<curl-adr-1109>>).
 
-The value says which kind. A Hyper-V socket is the VM and the service, two GUIDs joined by a colon. A vsock is a context id, the number that names a machine to the hypervisor, and a port. Here the VM is `loopback`, this machine{apos}s own partition, which stands in for the guest (<<curl-adr-1109>>).
+The value says which kind. A Hyper-V socket is the VM and the service, two Globally Unique Identifiers (GUIDs) joined by a colon. A vsock is a context id, the number that names a machine to the hypervisor, and a port. Here the VM is `loopback`, this machine{apos}s own partition, which stands in for the guest (<<curl-adr-1109>>).
 
-The service GUID is the one the service was registered under. This recipe builds it from the port number in the template Microsoft gives for services a Linux guest offers over vsock: the port in hexadecimal, then `-facb-11e6-bd58-64006a7986d3` (<<hyperv-sockets>>).
+The service GUID is the one the service was registered under (<<hyperv-sockets>>). Here the program makes a new one for each run, so that nothing else listens on it.
 
 The agent uses `curl-mcp`{apos}s `curl` tool, which runs `curl`{apos}s own command line, so `--vm-socket` goes in as `curl`{apos}s own words. `-s` keeps it quiet, `-S` still shows an error, and `-w "%{http_code}\n"` adds the status after the body (<<curl-manual>>).
 
-`start_server` starts the `surl` that plays the guest{apos}s service, on `127.0.0.1` and the port, with `hello.txt` in `files`. Its answer{apos}s `log_lines` begins with the `Listening on` line. `surl` can listen on a vsock or a Hyper-V socket itself, with `--vm-socket` (<<surl-readme>>); the relay stands in for that, as it would for a server that has no such option.
+`start_server` starts the `surl` that plays the guest{apos}s service, with `hello.txt` in `files` and `surl`{apos}s own `--vm-socket` in `arguments`. It listens on that socket instead of a Transmission Control Protocol (TCP) port, so its listen URL, `http://localhost/`, opens no port (<<surl-readme>>). Its answer{apos}s `log_lines` begins with the `Listening on` line, which names the socket.
 
-The program starts `hv-relay.ps1` itself, waits for its `Relaying` line, and stops it by its own process handle when the scenario ends. A real service in a guest listens on its own socket and needs no relay: the `curl` tool call is the whole recipe.
+A real service in a guest needs only the `curl` tool call.
 
 The URL still says what to ask for, but not where to connect. With `+http://guest.example:1/hello.txt+` nothing is looked up and nothing connects to port `1`; the answer is `200`. `get_exchanges` shows the only place those names went: the request{apos}s `Host: guest.example:1` header.
 

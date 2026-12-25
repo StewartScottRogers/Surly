@@ -96,11 +96,10 @@ def load_spec(recipe_dir):
             sys.exit(f"{where}: {field} must be a list of command lines")
         if lines and spec["schema"] < 2:
             sys.exit(f"{where}: {field} needs schema: 2")
+    for name, server in (spec.get("servers") or {}).items():
+        check_platforms(server, f"{where}: server {name}")
     for c in spec["cases"]:
-        if "platforms" in c:
-            bad = [p for p in c["platforms"] if p not in ("windows", "linux", "macos")] if isinstance(c["platforms"], list) else [c["platforms"]]
-            if bad or not c["platforms"]:
-                sys.exit(f"{where}: case {c['id']}: platforms is a list of windows, linux, macos; not {bad}")
+        check_platforms(c, f"{where}: case {c['id']}")
         if "restart" in c:
             names = c["restart"] if isinstance(c["restart"], list) else [c["restart"]]
             unknown = [n for n in names if n not in (spec.get("servers") or {})]
@@ -109,6 +108,16 @@ def load_spec(recipe_dir):
             c["restart"] = names
     spec["verified"] = load_verified(recipe_dir)
     return spec
+
+
+def check_platforms(entry, where):
+    """Stop unless platforms:, when a server or a case has it, lists only known platforms."""
+    if "platforms" not in entry:
+        return
+    named = entry["platforms"]
+    bad = [p for p in named if p not in ("windows", "linux", "macos")] if isinstance(named, list) else [named]
+    if bad or not named:
+        sys.exit(f"{where}: platforms is a list of windows, linux, macos; not {bad}")
 
 
 def load_verified(recipe_dir):

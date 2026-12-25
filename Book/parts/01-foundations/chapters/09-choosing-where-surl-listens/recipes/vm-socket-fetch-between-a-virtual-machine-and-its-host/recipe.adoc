@@ -11,19 +11,7 @@ A service inside a virtual machine answers Hypertext Transfer Protocol (HTTP) on
 
 ==== Solution
 
-Give `curl --vm-socket` the socket's address, the virtual machine (VM) and the service, and an ordinary `http://` URL. `surl` has no vsock or Hyper-V listener and this machine runs no virtual machine, so a short PowerShell relay plays the guest's service: it listens on a Hyper-V socket in this machine{apos}s own loopback partition and carries each connection to `surl`{apos}s Transmission Control Protocol (TCP) port.
-
-[source,powershell]
-----
-include::hv-relay.ps1[]
-----
-
-The script below starts the relay, waits until it listens, runs `curl --vm-socket` with the arguments it is given, and stops the relay afterwards. It needs Windows, a Portable Operating System Interface (POSIX) shell (Git Bash) and PowerShell 7 (`pwsh`):
-
-[source,sh]
-----
-include::through-a-vm-socket.sh[]
-----
+Give `curl --vm-socket` the socket's address, the virtual machine (VM) and the service, and an ordinary `http://` URL. This machine runs no virtual machine, so `surl` plays the guest's service, listening with its own `--vm-socket` on a Hyper-V socket in this machine{apos}s loopback partition. It needs Windows:
 
 include::.generated/solution.adoc[]
 
@@ -37,15 +25,15 @@ Each has well-known names for the machines that need no GUID or number (<<curl-a
 
 Here the VM is `loopback`, this machine{apos}s own partition, which stands in for the guest. From the host, a real guest is named by its VM GUID (<<hyperv-sockets>>).
 
-The service GUID is the one the service was registered under; this recipe builds it from the port number in the template Microsoft gives for services that a Linux guest offers over vsock, the port in hexadecimal followed by `-facb-11e6-bd58-64006a7986d3` (<<hyperv-sockets>>).
+The service GUID is the one the service was registered under. `surl` takes a port number in its place, here `5000`, and turns it into a GUID by the template Microsoft gives for services that a Linux guest offers over vsock: the port in hexadecimal followed by `-facb-11e6-bd58-64006a7986d3` (<<hyperv-sockets>>). `curl` wants the GUID itself, and `5000` is `00001388` in hexadecimal.
 
 The URL still says what to ask for, but not where to connect. Its host and port are never looked up or connected to: they only go into the request, so `+http://guest.example:1/hello.txt+` is answered `200` like any other name. Whoever answers on the socket decides what those names mean.
 
 `-s` keeps `curl` quiet, `-S` still shows an error, `-o` sends the body to nowhere, and `-w` prints the status code.
 
-`surl` can listen on a vsock or a Hyper-V socket itself, with `--vm-socket` (<<surl-readme>>). The socket in this recipe belongs to `hv-relay.ps1` instead, as it would for a server that has no such option; the script relays it to a `surl` on a local port; `--directory site` has that `surl` serve the files under `site`.
+On `surl`{apos}s side, `--vm-socket hyperv:loopback:5000` listens on that socket instead of a Transmission Control Protocol (TCP) port, so its `http://localhost/` opens no port (<<surl-readme>>). `--directory site` serves the files under `site`.
 
-A real service in a guest listens on its own socket and needs no relay: `curl --vm-socket` with that guest{apos}s VM and service is the whole recipe.
+A real service in a guest needs only the last line: `curl --vm-socket` with that guest{apos}s VM and service.
 
 A service that nothing listens on is a connection that failed: `curl` exits `7`, `Failed to connect to the Hyper-V socket`, and writes `loopback` out as the GUID it stands for.
 
@@ -57,7 +45,7 @@ A value that is neither a context id and port nor a VM and service, such as `gue
 
 `--vm-socket` and `--unix-socket` each say what the transfer runs over, so the two together are refused as a bad command line too, exit `2`.
 
-An `https://` URL runs its Transport Layer Security (TLS) handshake over the socket itself (<<curl-adr-1109>>). The relay here leads to a plain-HTTP `surl`, so the handshake fails and `curl` exits `35`.
+An `https://` URL runs its Transport Layer Security (TLS) handshake over the socket itself (<<curl-adr-1109>>). This `surl` speaks plain HTTP, so the handshake fails and `curl` exits `35`.
 
 If the guest does have a network, this is the wrong recipe: reach the service at its address and port with no option at all. A service on a socket file in the same machine wants <<http-listen-on-a-unix-socket>>, and one on a Windows named pipe wants <<npipe-fetch-over-a-named-pipe>>.
 
@@ -68,6 +56,6 @@ include::.generated/claims.adoc[]
 ==== See Also
 
 * <<vm-socket-fetch-between-a-virtual-machine-and-its-host-in-csharp>> for the same task from C# with `Curl.Api`.
-* <<npipe-fetch-over-a-named-pipe>> for the same relay idea with a Windows named pipe.
+* <<npipe-fetch-over-a-named-pipe>> for the same idea with a Windows named pipe.
 * <<http-listen-on-a-unix-socket>> for a Unix socket file, which `surl` serves itself.
 * <<hyperv-sockets>>, <<vsock-man>>, <<curl-adr-1109>>.

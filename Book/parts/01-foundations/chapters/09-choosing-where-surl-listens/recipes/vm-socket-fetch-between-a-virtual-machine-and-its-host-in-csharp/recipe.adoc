@@ -11,7 +11,7 @@ Your C# host-side test talks to a service in a guest virtual machine (VM) over a
 
 ==== Solution
 
-Put `vm-socket` and the socket's address, the virtual machine and the service, in `CurlRequest.ExtensionOptions`, and give the request an ordinary `http://` URL. `Surl.Api` has no vsock or Hyper-V listener and this machine runs no virtual machine, so the program also plays the guest's service: a short relay listens on a Hyper-V socket in this machine{apos}s own loopback partition and carries each connection to the in-process `SurlServer`{apos}s Transmission Control Protocol (TCP) port. The program needs Windows:
+Put `vm-socket` and the socket's address, the virtual machine and the service, in `CurlRequest.ExtensionOptions`, and give the request an ordinary `http://` URL. This machine runs no virtual machine, so the program also plays the guest's service: a `Surl.Api` server that listens on a Hyper-V socket in this machine{apos}s own loopback partition. The program needs Windows:
 
 include::.generated/solution.adoc[]
 
@@ -29,11 +29,11 @@ Each has well-known names for the machines that need no GUID or number (<<curl-a
 
 Here the VM is `loopback`, this machine{apos}s own partition, which stands in for the guest; from the host, a real guest is named by its VM GUID (<<hyperv-sockets>>).
 
-The service GUID is the one the service was registered under; the program builds it from the server{apos}s port in the template Microsoft gives for services that a Linux guest offers over vsock, the port in hexadecimal followed by `-facb-11e6-bd58-64006a7986d3` (<<hyperv-sockets>>).
+The service GUID is the one the service was registered under (<<hyperv-sockets>>). Here the program makes a new one for each run, so that nothing else listens on it.
 
-`SurlServerOptions` listens on `http://127.0.0.1:0`, and `SurlServer.BoundUrl` gives the port the operating system chose. `SurlServer` listens on TCP ports and Unix socket files, never on a vsock or a Hyper-V socket (<<surl-readme>>), so the socket in this recipe belongs to the program{apos}s relay, which `SendAsync` reaches and which passes the bytes on to `SurlServer`.
+`SurlServerOptions.VmSocket` is `surl --vm-socket`, and takes the same address with `hyperv:` in front. The server then listens on that socket instead of a Transmission Control Protocol (TCP) port, so its listen URL, `http://localhost/`, opens no port (<<surl-readme>>).
 
-A real service in a guest listens on its own socket and would need no relay, so only the socket address in the request would change; no case here ran against a real guest. The `CurlRequest` is a `CurlRequest` like any other; its `CurlResponse` is read as usual, and `StopAsync` ends the server.
+For a real service in a guest, only the socket address in the request would change; no case here ran against a real guest. The `CurlRequest` is a `CurlRequest` like any other; its `CurlResponse` is read as usual, and `StopAsync` ends the server.
 
 The URL still says what to ask for, but not where to connect. Its host and port are never looked up or connected to: they only go into the request, so `+http://guest.example:1/hello.txt+` is answered `200` like any other name. Whoever answers on the socket decides what those names mean.
 
