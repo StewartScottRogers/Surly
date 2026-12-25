@@ -1,0 +1,42 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[http-log-in-with-ntlm-in-csharp]]
+=== Logging In over HTTP with NTLM from C#
+
+==== Problem
+
+Your .NET code calls an intranet web server that wants an NT LAN Manager (NTLM) login, and you want a C# test that needs no Windows domain and proves that NTLM, and not another method, let the client in.
+
+==== Solution
+
+Host a `SurlServer` that accepts NTLM, log in, and read the verdict from the server's events:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`SurlServerOptions` is `surl`{apos}s command line as properties. A `SurlAccount` in `Accounts` is the login to check against, and once there is one, every request needs a login. `AuthenticationMethods` is `--auth`: naming `ntlm` makes the server accept and offer that method alone (<<surl-readme>>).
+
+NTLM must be asked for because it is weak. Its response is computed from a hash of the password, so anyone who captures one can try passwords against it offline (<<ms-nlmp>>). Left empty, `AuthenticationMethods` means the defaults, and the server offers Digest over the Hypertext Transfer Protocol (HTTP).
+
+On the client, `CurlAuthenticationOptions` holds the `UserPassword` and the method. `HttpAuthenticationMethods.Ntlm` is `--ntlm`. curl 8.24.0 dropped NTLM, and this `curl` keeps it as an extended feature, in its library too (<<curl-adr-1644>>, <<curl-readme>>).
+
+NTLM takes several messages on one connection. The `CurlClient` sends them inside one `SendAsync`, so the `CurlRequest` is written like any other and the `CurlResponse` is the last answer.
+
+A refused login does not throw. `StatusCode` is `401`, and the `WWW-Authenticate` headers name what the server would accept (<<rfc9110>>). Print them when a login fails: `offered: Digest` or `offered: Negotiate` means the server was never willing to take NTLM, which no change of password can mend.
+
+A `200` alone does not say how the client got in. `LoginJudgedEvent` does: `RecordExchanges` keeps the events, `FindEvents` with a `SurlEventQuery` of kind `LoginJudged` returns them, and each has a `Mechanism`, an `Account` and `IsAccepted`. This is the assertion that fails on the day your code falls back to another method.
+
+No event means no login was checked. `Basic` is refused `403` that way over `http://`, since it would send the password in clear.
+
+If you can choose the method, choose <<http-log-in-with-digest>>, or any method over Transport Layer Security (TLS).
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<http-log-in-with-ntlm>> for the same on the console, and what `--negotiate` does.
+* <<http-log-in-with-ntlm-from-an-agent>> for the NTLM messages one by one.
+* <<surl-readme>>, <<rfc9110>>, <<ms-nlmp>>, <<curl-adr-1644>>, <<curl-readme>>.

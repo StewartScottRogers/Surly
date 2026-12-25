@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 // A test checks that a request through Curl.Api carries a traceparent, and that the span curl exports
-// for it reaches a collector. Surl has no OpenTelemetry collector, so the program hosts its own with
+// for it reaches a collector. The test reads the export as it was sent, so the program hosts its own with
 // HttpListener: it keeps each POST it is sent and answers 200, as a real collector does.
 // Run: dotnet run program.cs [-- <scenario>]
 //   traced     one fetch with the extension option otel-endpoint (the default)
@@ -8,7 +8,7 @@
 //   not-found  a fetch of a file that is not there
 //   refused    a fetch from a port nothing listens on
 //   untraced   one fetch without otel-endpoint
-#:package Surly.Surl.Api@0.4.0-preview.32
+#:package Surly.Surl.Api@0.4.0-preview.33
 #:package Surly.Curl.Api@0.4.0-preview.31
 
 using System.Net;

@@ -11,7 +11,7 @@ Your C# test must fetch over Hypertext Transfer Protocol (HTTP) version 3 throug
 
 ==== Solution
 
-Give the `CurlRequest` one extension option, `masque`, whose value is the proxy's Uniform Resource Identifier (URI) template, and ask for `HttpVersion.Http3Only`. `Surl.Api` serves HTTP/3, but it has no MASQUE proxy, so a short Python program plays the proxy your network gives you. It uses Python's standard library alone:
+Give the `CurlRequest` one extension option, `masque`, whose value is the proxy's Uniform Resource Identifier (URI) template, and ask for `HttpVersion.Http3Only`. `Surl.Api` serves HTTP/3. A short Python program plays the proxy your network gives you, one that knows a name this machine does not; `Surl.Api` can be the proxy too (see <<masque-serve-a-masque-proxy-in-csharp>>). The program uses Python's standard library alone:
 
 [source,python]
 ----
@@ -58,6 +58,7 @@ include::.generated/claims.adoc[]
 
 ==== See Also
 
+* <<masque-serve-a-masque-proxy-in-csharp>> for `Surl.Api` itself as the proxy.
 * <<masque-run-http3-through-a-masque-proxy>> for the same proxy on the console.
 * <<masque-run-http3-through-a-masque-proxy-from-an-agent>> for the same proxy driven by an agent.
 * <<https-tunnel-through-a-proxy-in-csharp>> for a proxy that carries TCP only.

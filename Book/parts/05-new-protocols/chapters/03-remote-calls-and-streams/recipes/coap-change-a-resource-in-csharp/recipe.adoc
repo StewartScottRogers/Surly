@@ -1,0 +1,41 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[coap-change-a-resource-in-csharp]]
+=== Changing a Resource over CoAP from C#
+
+==== Problem
+
+Your .NET code writes to devices over the Constrained Application Protocol (CoAP), and you want a C# test that hosts the device, lets your code change it, and checks what the device then holds.
+
+==== Solution
+
+Host a `SurlServer` that allows writes, send the change, and read the resource from the server's own store:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`SurlServerOptions` is `surl`{apos}s command line as properties. `Files` holds the resource as it is before the test, and nothing is written to disk, so each test starts from the same `setpoint=68` (<<surl-readme>>).
+
+`AllowUploads` lets clients change the files, and `AllowAnonymous` lets a client with no login do it, which over plain CoAP is every client (<<surl-adr-0097>>). Leave out the first and a `PUT` is answered `4.05`; leave out the second and it is answered `4.01`. Both make good tests of how your code takes a refusal.
+
+`Files.ReadAsync` of the `SurlServer` returns the resource as `SurlFileContents`, with its `Bytes`. It reads the store and sends no CoAP request, so a client that writes the wrong thing and reads it back wrongly cannot pass. When the resource is gone it throws `SurlNotFoundException`.
+
+The device here is a `CurlClient`. A `CurlRequest` takes the method, and `CurlContent.FromBytes` makes its payload; put your own CoAP client in its place and keep the rest.
+
+Read the answer with care. `StatusCode` of `CurlResponse` is for the Hypertext Transfer Protocol (HTTP), and a CoAP code is the first of `Headers` instead (<<curl-readme>>). A refusal does not throw either, so a test that only awaits `SendAsync` passes when nothing was written.
+
+`PUT` replaces the resource, or creates it and is answered `2.01`. `POST` adds to its end, which the CoAP standard leaves to each server (<<rfc7252>>). If your code sends `POST` to set a value, this test shows `setpoint=68;fan=on`, and another server may have hidden it.
+
+If your code waits to be told of a change, see <<coap-watch-a-resource-change-in-csharp>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<coap-change-a-resource>> for the same on the console, and what an account and `coaps` do to a write.
+* <<coap-change-a-resource-from-an-agent>> for the same from an agent.
+* <<http-create-and-replace-a-file-in-csharp>> for the same task over HTTP.
+* <<rfc7252>>, <<surl-adr-0097>>, <<surl-readme>>, <<curl-readme>>.

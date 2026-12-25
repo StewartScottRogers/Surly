@@ -1,0 +1,131 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008).
+schema: 2
+key: sigstore-verify-with-a-public-key-from-an-agent
+title: Verifying a Download Signed with a Key from an Agent
+protocols: [sigstore]
+tier: advanced
+surface: mcp
+mcp-tools: [start_server, put_file, curl]
+exit-codes: [0, 26, 60]
+references: [sigstore-bundle, curl-adr-1772, surl-readme, curl-manual, mcp-spec]
+
+# The same keys, trusted root and bundle as the console twin: a release key and a second key made for the recipe, and a test
+# log standing in for Rekor (build/sigstore_log.py). No private key was kept.
+fixtures:
+  release.pub: |
+    -----BEGIN PUBLIC KEY-----
+    MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEcEKOVySKiuao6vAwJn1OEe5zBJI2
+    nhDgll+Zz03wSOS5ASmut2WmPtMSy3WcgzTcvPz7aioBDDiGoLpgNX1gMw==
+    -----END PUBLIC KEY-----
+  other.pub: |
+    -----BEGIN PUBLIC KEY-----
+    MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEKJXzyDNxcFb2Ln7v7ZW2xALyW7so
+    6r7VRBwGHlJHPH9+GvxzGKeo0ob/Cq4dgCfCl9fLomV3hde74S2M0tNuzA==
+    -----END PUBLIC KEY-----
+  trusted-root.json: |
+    {
+      "mediaType": "application/vnd.dev.sigstore.trustedroot+json;version=0.1",
+      "tlogs": [
+        {
+          "baseUrl": "https://log.example.org",
+          "hashAlgorithm": "SHA2_256",
+          "publicKey": {
+            "rawBytes": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEzphEfHKDllsce4OaLW1vxGDdoMboqgLEARowh9We7kVIRYA+zWAQ1cJQAz8KQrf5dQTnuyEH+MnpWmdPjMLbYQ==",
+            "keyDetails": "PKIX_ECDSA_P256_SHA_256",
+            "validFor": {
+              "start": "2026-01-01T00:00:00Z"
+            }
+          },
+          "logId": {
+            "keyId": "agnpTdYsZ4+deCjyD1YkJTJN8vNPo69bKHOpnWKZWmc="
+          }
+        }
+      ]
+    }
+  tool-2.4.1.bin.sigstore.json: |
+    {
+      "mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json",
+      "verificationMaterial": {
+        "publicKey": {
+          "hint": "release-2026"
+        },
+        "tlogEntries": [
+          {
+            "logIndex": "4",
+            "logId": {
+              "keyId": "agnpTdYsZ4+deCjyD1YkJTJN8vNPo69bKHOpnWKZWmc="
+            },
+            "kindVersion": {
+              "kind": "hashedrekord",
+              "version": "0.0.1"
+            },
+            "integratedTime": "1793613900",
+            "inclusionPromise": {
+              "signedEntryTimestamp": "MEQCIFyWXojMDCtrAp+CnGF2KZTJTEs1F2Y3gkZVj3yzs97IAiA+OvBP4oh/Z310NpHwNIKGRuaNm+yW4MhxE/W+y+AnDQ=="
+            },
+            "inclusionProof": {
+              "logIndex": "4",
+              "rootHash": "LS24D83NPsSQ22W1SNO0b8Pp4tX3ow0jVthIE/I2OhI=",
+              "treeSize": "5",
+              "hashes": [
+                "B7gGsLWQmO2myCJOvFWjXepi5w6fU8iQVJFNJB4YMLk="
+              ],
+              "checkpoint": {
+                "envelope": "log.example.org\n5\nLS24D83NPsSQ22W1SNO0b8Pp4tX3ow0jVthIE/I2OhI=\n\n\u2014 log.example.org agnpTTBGAiEA03D6yceKzRZimYTwku1QbYgnrq5kSoO4viy6ml7Rit4CIQDeXqfDmuXljn3m+CxavEzg0k4D0x5ySoPNPmORjTbiVA==\n"
+              }
+            },
+            "canonicalizedBody": "eyJhcGlWZXJzaW9uIjoiMC4wLjEiLCJraW5kIjoiaGFzaGVkcmVrb3JkIiwic3BlYyI6eyJkYXRhIjp7Imhhc2giOnsiYWxnb3JpdGhtIjoic2hhMjU2IiwidmFsdWUiOiJhYjNmN2QyYzczMTZlZjA1NjQ1NWZjYzYyOGZjYjM2NzBlY2UwZDk2MzZhMGJmODllNzIwODlhOGFlMzYyYTA4In19LCJzaWduYXR1cmUiOnsiY29udGVudCI6Ik1FVUNJSHVEMmtPOTdSYldzd24zMVlzSFNIYlpJci9RWXo3TUYzdGpER1dUTTYxR0FpRUF1dHJBMVBQc2JSWlJDbEtwamoyejJ3VWdSREoyeERVSE4ybmVWaUtWQVNzPSIsInB1YmxpY0tleSI6eyJjb250ZW50IjoiTFMwdExTMUNSVWRKVGlCUVZVSk1TVU1nUzBWWkxTMHRMUzBLVFVacmQwVjNXVWhMYjFwSmVtb3dRMEZSV1VsTGIxcEplbW93UkVGUlkwUlJaMEZGWTBWTFQxWjVVMHRwZFdGdk5uWkJkMHB1TVU5RlpUVjZRa3BKTWdwdWFFUm5iR3dyV25vd00zZFRUMU0xUVZOdGRYUXlWMjFRZEUxVGVUTlhZMmQ2VkdOMlVIbzNZV2x2UWtSRWFVZHZUSEJuVGxneFowMTNQVDBLTFMwdExTMUZUa1FnVUZWQ1RFbERJRXRGV1MwdExTMHRDZz09In19fX0="
+          }
+        ]
+      },
+      "messageSignature": {
+        "messageDigest": {
+          "algorithm": "SHA2_256",
+          "digest": "qz99LHMW7wVkVfzGKPyzZw7ODZY2oL+J5yCJqK42Kgg="
+        },
+        "signature": "MEUCIHuD2kO97RbWswn31YsHSHbZIr/QYz7MF3tjDGWTM61GAiEAutrA1PPsbRZRClKpjj2z2wUgRDJ2xDUHN2neViKVASs="
+      }
+    }
+
+cases:
+  - id: solution
+    role: solution
+    claim: The curl tool run with --sigstore-bundle, --sigstore-key and --sigstore-trusted-root exits 0 when the key in release.pub made the bundle's signature, and tool-2.4.1.bin is written.
+    program: program.cs
+    args: [signed]
+    expect:
+      exit: 0
+      stdout: "exitCode 0\non disk: tool 2.4.1, as released\n"
+
+  - id: another-key-refused
+    claim: With another publisher's public key the curl tool answers exitCode 60, standardError says the signature does not verify with that key, and nothing is written.
+    program: program.cs
+    args: [other-key]
+    expect:
+      exit: 60
+      stdout: "exitCode 60\ncurl: (60) --sigstore-bundle: the bundle's signature does not verify with the key of --sigstore-key\non disk: nothing\n"
+
+  - id: changed-file-refused
+    claim: After put_file changes the served file its digest is not the bundle's, the curl tool answers exitCode 60, and nothing is written.
+    program: program.cs
+    args: [changed]
+    expect:
+      exit: 60
+      stdout: "exitCode 60\ncurl: (60) --sigstore-bundle: the download's SHA-2 digest is not the bundle's message digest\non disk: nothing\n"
+
+  - id: missing-key-option
+    claim: When the agent leaves out --sigstore-key and gives an identity, the curl tool answers exitCode 60 and says the bundle is signed with a managed key.
+    program: program.cs
+    args: [by-identity]
+    expect:
+      exit: 60
+      stdout: "exitCode 60\ncurl: (60) --sigstore-bundle: the bundle is signed with a managed key, and --sigstore-key does not name it\non disk: nothing\n"
+
+  - id: not-a-key
+    claim: A --sigstore-key file that holds no public key is exitCode 26, and nothing is written.
+    program: program.cs
+    args: [not-a-key]
+    expect:
+      exit: 26
+      stdout: "exitCode 26\ncurl: (26) --sigstore-key: trusted-root.json holds no readable PEM public key of a supported kind\non disk: nothing\n"

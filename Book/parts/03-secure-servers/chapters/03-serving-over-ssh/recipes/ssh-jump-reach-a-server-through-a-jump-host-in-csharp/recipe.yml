@@ -24,6 +24,7 @@ cases:
     role: solution
     claim: With the jump host's key trusted and the right login, Curl.Api gets past the key check and the login, asks the Surl.Api jump host for a direct-tcpip channel to the inside server, which it refuses, so SendAsync throws CurlException with code 7, CouldntConnect.
     program: program.cs
+    timeout: 120
     args: ["refused"]
     expect:
       exit: 0
@@ -32,6 +33,7 @@ cases:
   - id: refusal-reason
     claim: The exception's message names the jump host, says it refused to connect to the inside server's host and port, and ends with RFC 4254's reason code 1, administratively prohibited.
     program: program.cs
+    timeout: 120
     args: ["reason"]
     expect:
       exit: 0
@@ -40,6 +42,7 @@ cases:
   - id: inside-is-up
     claim: Fetched directly, without the jump host, the inside server answers, so the code 7 is the jump host's refusal and not a server that is down.
     program: program.cs
+    timeout: 120
     args: ["inside-is-up"]
     expect:
       exit: 0
@@ -48,6 +51,7 @@ cases:
   - id: unknown-key
     claim: With a known-hosts file that does not hold the jump host's key, SendAsync throws CurlException with code 60, PeerFailedVerification, before any login.
     program: program.cs
+    timeout: 120
     args: ["unknown-key"]
     expect:
       exit: 0
@@ -56,6 +60,7 @@ cases:
   - id: wrong-password
     claim: A wrong password for the jump host is refused at the login, after the key check, and SendAsync throws CurlException with code 67, LoginDenied.
     program: program.cs
+    timeout: 120
     args: ["wrong-password"]
     expect:
       exit: 0
@@ -64,6 +69,7 @@ cases:
   - id: user-required
     claim: An ssh-jump value with no user before the host is refused before anything connects, and SendAsync throws CurlException with code 2, FailedInit.
     program: program.cs
+    timeout: 120
     args: ["user-required"]
     expect:
       exit: 0

@@ -27,13 +27,13 @@ RFC 9220 does the same over HTTP/3, the version of HTTP that runs over QUIC (<<r
 
 The `CurlClient` sends the request. Here the `CurlResponse` body is the message the server sends. The program reads it to the end and prints it.
 
-`Surl.Api` has no server for this: `SurlServer` serves a WebSocket by the HTTP/1.1 upgrade only (<<surl-readme>>). So the program starts an ASP.NET Core Kestrel server on a free loopback port, with `HttpProtocols.Http2`. It accepts the WebSocket by extended `CONNECT` and sends one message before it closes.
+The server stands for one of your own. The program starts an ASP.NET Core Kestrel server on a free loopback port, with `HttpProtocols.Http2`. It accepts the WebSocket by extended `CONNECT` and sends one message before it closes. A `SurlServer` can take the extended `CONNECT` too, once `WebSocketExtendedConnect` says so: see <<ws-extended-connect-serve-websockets-over-http2-in-csharp>>.
 
 A `SurlServer` serving `hello.txt` over `ws://`, set up with a `SurlServerOptions`, is also in the program, for the cases that need an HTTP/1.1 server.
 
 Two things the recipe does not do. It does not send a message: a `CurlRequest` has no member for message data, so the program only reads. And it does not use HTTP/3, which needs a `wss://` URL; the value `h3` with a `ws://` one is refused, as a case shows.
 
-The option is exact about the server. Against a `SurlServer`, which speaks HTTP/1.1, the request is not answered by an upgrade instead: `Curl.Api` throws a `CurlException` with code `Http2`, 16, because no HTTP/2 `SETTINGS` frame came back.
+The option is exact about the server. Against this `SurlServer`, which has nothing in `WebSocketExtendedConnect` and speaks HTTP/1.1, the request is not answered by an upgrade instead: `Curl.Api` throws a `CurlException` with code `Http2`, 16, because no HTTP/2 `SETTINGS` frame came back.
 
 Without the option, the same request against the Kestrel server makes the HTTP/1.1 upgrade. HTTP/2 has no upgrade, so the server refuses with 400, `HttpReturnedError`, 22. Against the `SurlServer` the request without the option works, and the body is the file.
 
@@ -47,5 +47,6 @@ include::.generated/claims.adoc[]
 
 ==== See Also
 
+* <<ws-extended-connect-serve-websockets-over-http2-in-csharp>> for a `SurlServer` that takes WebSockets over HTTP/2 and HTTP/3, and tells you which one a client used.
 * <<ws-extended-connect-open-a-websocket-over-http2>> for the same task on the console, where `-d` sends a message.
 * <<curl-adr-1111>>, <<curl-adr-1625>>, <<rfc8441>>, <<rfc9220>>, <<surl-readme>>.

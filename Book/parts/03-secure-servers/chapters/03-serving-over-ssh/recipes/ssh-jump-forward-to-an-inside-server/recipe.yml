@@ -1,0 +1,154 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+# Everything runs on one machine, so the inside servers are on loopback, which surl forwards to
+# without being told. What --tcp-forwarding-destination adds is shown by the reason code: 1 for a
+# destination that is not on the list, 2 for one that is but was not reached. files.test is a name
+# that never resolves (RFC 6761), so nothing leaves the machine but a name lookup.
+# by-name shows that a listed name's address must be listed too, without a second machine:
+# 0xc0000201 and 0xffffffff are names to surl's list, but every system resolves them, with no
+# lookup, to 192.0.2.1 and 255.255.255.255. curl would turn them into addresses itself, so these
+# two cases use OpenSSH's ssh -W, which sends the name as it is.
+schema: 2
+key: ssh-jump-forward-to-an-inside-server
+title: Reaching an Inside Server Through Surl
+protocols: [ssh-jump, sftp, http]
+tier: secure-servers
+surl-options: [--allow-tcp-forwarding, --tcp-forwarding-destination, --hostkey, --user, --directory, --authorized-keys, -v, --log-file]
+curl-options: [--ssh-jump, --knownhosts, -u, -s, -S]
+exit-codes: [0, 2, 7, 60, 67]
+references: [surl-adr-0051-forwarding, curl-adr-1167, rfc4254, surl-readme]
+
+fixtures:
+  site/hello.txt: "hello from the inside\n"
+  reports/june.txt: "the June figures\n"
+  trust.sh: |
+    #!/bin/sh
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # Prints a known-hosts line for the SSH server on <port> of this machine: its address in
+    # OpenSSH's [host]:port form, then the type and public key from <key>.pub.
+    # Usage: sh trust.sh <port> <key>
+    printf '[127.0.0.1]:%s %s\n' "$1" "$(cut -d ' ' -f 1,2 "$2.pub")"
+
+setup:
+  - ssh-keygen -q -t rsa -b 3072 -N "" -f jump_key
+  - ssh-keygen -q -t rsa -b 3072 -N "" -f inside_key
+  - sh trust.sh {{port}} jump_key > known_hosts
+  - sh trust.sh {{port3}} inside_key >> known_hosts
+
+# main is the jump host; web and files are the inside servers; closed is a jump host without
+# --allow-tcp-forwarding, for the refusal; by-name lists two names and the address of only one.
+servers:
+  main:
+    command: surl --hostkey jump_key --user alice:s3cret --allow-tcp-forwarding --tcp-forwarding-destination files.test:80 --tcp-forwarding-destination 192.0.2.10:80 sftp://127.0.0.1:{{port}}/
+    ready: port
+  web:
+    command: surl --directory site http://127.0.0.1:{{port2}}/
+    ready: port
+  files:
+    command: surl --directory reports --hostkey inside_key --user bob:inner sftp://127.0.0.1:{{port3}}/
+    ready: port
+  closed:
+    command: surl --hostkey jump_key --user alice:s3cret sftp://127.0.0.1:{{port4}}/
+    ready: port
+  by-name:
+    command: surl --hostkey jump_key --authorized-keys alice:jump_key.pub --allow-tcp-forwarding --tcp-forwarding-destination 0xc0000201:80 --tcp-forwarding-destination 0xffffffff:80 --tcp-forwarding-destination 255.255.255.255:80 -v --log-file by-name.log sftp://127.0.0.1:{{port6}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: curl logs in to surl's SSH server and fetches a file from an HTTP server behind it, over the connection surl opens for it.
+    run: curl --knownhosts known_hosts --ssh-jump alice:s3cret@127.0.0.1:{{port}} http://127.0.0.1:{{port2}}/hello.txt
+    timeout: 60
+    expect:
+      exit: 0
+      stdout: "hello from the inside\n"
+
+  - id: sftp-behind-the-jump
+    claim: An SFTP server behind the jump host works the same way, with its own login in -u and its own line in the known-hosts file.
+    run: curl -sS --knownhosts known_hosts --ssh-jump alice:s3cret@127.0.0.1:{{port}} -u bob:inner sftp://127.0.0.1:{{port3}}/june.txt
+    timeout: 60
+    expect:
+      exit: 0
+      stdout: "the June figures\n"
+
+  - id: inside-login-is-its-own
+    claim: The jump host's account opens nothing behind it; alice's login is refused by the inside server with exit 67, and the message does not blame the jump host.
+    run: curl -sS --knownhosts known_hosts --ssh-jump alice:s3cret@127.0.0.1:{{port}} -u alice:s3cret sftp://127.0.0.1:{{port3}}/june.txt
+    timeout: 60
+    expect:
+      exit: 67
+      stderr-contains: "curl: (67) Login denied"
+
+  - id: inside-key-is-checked
+    claim: The inside SSH server's key is checked as well; with only the jump host's line in the known-hosts file, curl exits 60.
+    run: sh trust.sh {{port}} jump_key > jump_only && curl -sS --knownhosts jump_only --ssh-jump alice:s3cret@127.0.0.1:{{port}} -u bob:inner sftp://127.0.0.1:{{port3}}/june.txt
+    timeout: 60
+    expect:
+      exit: 60
+      stdout: ""
+
+  - id: not-on-the-list
+    claim: A name that is not listed is refused without being tried; curl exits 7 with RFC 4254's reason code 1.
+    run: curl -sS --knownhosts known_hosts --ssh-jump alice:s3cret@127.0.0.1:{{port}} http://payroll.test/
+    timeout: 60
+    expect:
+      exit: 7
+      stderr-contains: "the jump host refused to connect to payroll.test port 80 (RFC 4254 reason code 1)"
+
+  - id: loopback-only
+    claim: Without an entry of its own an address outside loopback is refused as well, 192.0.2.11 with reason code 1.
+    run: curl -sS --knownhosts known_hosts --ssh-jump alice:s3cret@127.0.0.1:{{port}} http://192.0.2.11/
+    timeout: 60
+    expect:
+      exit: 7
+      stderr-contains: "the jump host refused to connect to 192.0.2.11 port 80 (RFC 4254 reason code 1)"
+
+  - id: wrong-port
+    claim: A listed host with a port is listed for that port only; files.test on port 81 is refused with reason code 1.
+    run: curl -sS --knownhosts known_hosts --ssh-jump alice:s3cret@127.0.0.1:{{port}} http://files.test:81/
+    timeout: 60
+    expect:
+      exit: 7
+      stderr-contains: "the jump host refused to connect to files.test port 81 (RFC 4254 reason code 1)"
+
+  - id: listed-but-down
+    claim: A listed name passes the list, but files.test does not resolve here, so the refusal carries reason code 2, connect failed, instead of 1.
+    run: curl -sS --knownhosts known_hosts --ssh-jump alice:s3cret@127.0.0.1:{{port}} http://files.test/
+    timeout: 60
+    expect:
+      exit: 7
+      stderr-contains: "the jump host refused to connect to files.test port 80 (RFC 4254 reason code 2)"
+
+  - id: name-without-its-address
+    claim: A listed name whose address is not listed is not reached either; the client is told connect failed, reason code 2, and surl's log says that none of its addresses is listed.
+    run: sh trust.sh {{port6}} jump_key > by_name_host && ssh -n -F none -i jump_key -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=by_name_host -p {{port6}} -W 0xc0000201:80 alice@127.0.0.1 || grep -o "0xc0000201:80 refused.*none of the addresses.*" by-name.log
+    timeout: 60
+    expect:
+      exit: 0
+      stdout-matches: '^0xc0000201:80 refused: the host and port pass, but none of the addresses the host resolves to is loopback or listed\s*$'
+      stderr-contains: "open failed: connect failed"
+
+  - id: name-with-its-address
+    claim: With its address listed too, surl does try the name; this address cannot be connected to, so the log gives a failed connection as the reason, not the list.
+    run: ssh -n -F none -i jump_key -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=by_name_host -p {{port6}} -W 0xffffffff:80 alice@127.0.0.1 || grep -o "0xffffffff:80 failed. .*" by-name.log
+    timeout: 60
+    expect:
+      exit: 0
+      stdout-matches: '^0xffffffff:80 failed: (Unreachable|Refused|TimedOut)\s*$'
+      stderr-contains: "open failed: connect failed"
+
+  - id: forwarding-off
+    claim: Without --allow-tcp-forwarding the same login on another surl may not reach even that machine's own servers; curl exits 7 with reason code 1.
+    run: sh trust.sh {{port4}} jump_key > closed_host && curl -sS --knownhosts closed_host --ssh-jump alice:s3cret@127.0.0.1:{{port4}} http://127.0.0.1:{{port2}}/hello.txt
+    timeout: 60
+    expect:
+      exit: 7
+      stderr-contains: "(RFC 4254 reason code 1)"
+
+  - id: list-needs-the-switch
+    claim: --tcp-forwarding-destination alone does not turn forwarding on; surl refuses to start without --allow-tcp-forwarding, exit 2.
+    run: surl --hostkey jump_key --user alice:s3cret --tcp-forwarding-destination files.test:80 sftp://127.0.0.1:{{port5}}/
+    expect:
+      exit: 2
+      stderr-contains: "surl: (2) --tcp-forwarding-destination needs --allow-tcp-forwarding"

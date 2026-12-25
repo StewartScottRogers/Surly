@@ -1,0 +1,49 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[compression-dictionary-serve-a-dictionary-in-csharp]]
+=== Serving a Shared Compression Dictionary from C#
+
+==== Problem
+
+Your C# client keeps the dictionaries a site offers. You want a test server that offers one, answers with pages compressed against it, and says afterwards whether your client used it.
+
+==== Solution
+
+Start a `Surl.Api` server with a `SurlCompressionDictionary`, fetch the dictionary and then a page, and compare the size on the wire with and without it:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+A compression dictionary is a file the client already holds. The server compresses a page against it, so only the difference is sent (<<rfc9842>>). Here the dictionary is the part that every page of the site has in common.
+
+`SurlCompressionDictionary` names the dictionary's path on the server, the paths it is good for in `Match`, and an `Id` for the client to send back. It goes in `SurlServerOptions.CompressionDictionaries`, and is `surl --compression-dictionary` on the console. The dictionary and the page are ordinary entries of `Files`.
+
+The client's side, sent with a `CurlClient`, is a different option with the same name. `new("compression-dictionary", folder)` in `CurlRequest.ExtensionOptions` makes `Curl.Api` keep in that folder what servers offer, and use it on later requests (<<curl-adr-1154>>). The program uses an empty temporary folder, so an earlier run cannot help it.
+
+`Curl.Api` hands back the decoded page, so its length shows no saving. The size on the wire is the `Content-Length` header of the `CurlResponse`. The 424-byte page arrives in under 200 bytes. The program checks a limit and not a number, because the number moves with the compressor's version.
+
+A client that uses no dictionary gets the page whole, with status `200` as always. That is how a broken client looks as well, so a test has to check the size or the coding and not only the page.
+
+The server can also say. `RunStoreOperationAsync` with the `StoreName` `compression_dictionaries` and the operation `read_uses` returns a `SurlStoreResult` that lists each page sent compressed, with the dictionary, the coding, and the sizes before and after. Use it to test a client whose traffic you cannot see.
+
+In the `codings` case the request names the dictionary by hand: the SHA-256 (Secure Hash Algorithm, 256-bit) hash of its bytes, in base64 between colons. The server then answers in the coding the request accepts, `dcb` for Brotli or `dcz` for Zstandard. `Curl.Api` was not asked to use a dictionary there, so it does not decode the body.
+
+`server.Files.PutAsync` replaces the dictionary while the server runs. The old hash then names nothing, so a client with the old copy gets the whole page until it fetches the new one. Test this, since every new release of a site does it.
+
+RFC 9842 allows dictionaries only over `https` (<<rfc9842>>). `Curl.Api` also uses them over plain `http`, which keeps this test short. A browser may not, so give a browser an `https` address.
+
+A path that does not start with a slash makes `SurlServer.StartAsync` throw a `SurlServerStartException`, and nothing starts.
+
+To test a client that is a program, <<compression-dictionary-serve-a-dictionary>> does the same with two commands.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<compression-dictionary-serve-a-dictionary>> for the same server on the console.
+* <<compression-dictionary-serve-a-dictionary-from-an-agent>> for the same server started by an agent.
+* <<compression-dictionary-receive-a-dictionary-compressed-response-in-csharp>> for the client's side: what `Curl.Api` stores and sends, and a body it refuses to decode.
+* <<rfc9842>>, <<curl-adr-1154>>, <<surl-readme>>, <<curl-readme>>.

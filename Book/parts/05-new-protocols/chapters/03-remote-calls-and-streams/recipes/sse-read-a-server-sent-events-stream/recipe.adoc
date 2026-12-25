@@ -43,9 +43,9 @@ A server error is not an event stream, so it is not repeated either. A `404` her
 
 `curl` does not reconnect after a network error either. A refused connection, on a port where nothing listens, ends with exit `7` at once, so a script sees the failure instead of a silent retry loop (<<curl-adr-1067>>).
 
-`surl` has no event server: `-V`, which lists its protocols, names no `sse`, and it has no option to send a content type or a body of its own. Started with `--directory site`, it serves the files in `site/`; a file of event text among them comes as `text/plain`, so `curl --sse` writes it as it is, once, and stops.
+`surl` serves event streams too, with an option of its own that is also named `--sse`: see <<sse-serve-a-file-as-events>>. Without it, a file of event text in the folder `--directory site` serves comes as `text/plain`, so `curl --sse` writes it as it is, once, and stops.
 
-So the stream in this recipe comes from `sse-server.py`, a stand-in written with Python's standard library alone, which the recipe makes and starts on its own port. Nothing here claims how a real event server behaves, only what `curl` sends, what it writes and when it reconnects.
+This recipe needs a stream with faults `surl` will not serve: an event the closed connection cuts off, on the first connection only, and other text on the next. So it comes from `sse-server.py`, a stand-in written with Python's standard library alone, which the recipe makes and starts on its own port. Nothing here claims how a real event server behaves, only what `curl` sends, what it writes and when it reconnects.
 
 Use this recipe to watch or capture a stream from a shell or a script. When messages must go both ways, a WebSocket is the protocol for it, as in <<wss-send-and-receive-messages-over-tls>>; for a stream of replies to one remote call, see <<grpc-read-a-server-stream>>; for an ASP.NET Core SignalR hub, see <<signalr-stream-items-from-a-hub>>.
 
@@ -55,6 +55,7 @@ include::.generated/claims.adoc[]
 
 ==== See Also
 
+* <<sse-serve-a-file-as-events>> for an event stream of your own, served by `surl`.
 * <<sse-read-a-server-sent-events-stream-in-csharp>> for the same stream read from a C# test.
 * <<sse-read-a-server-sent-events-stream-from-an-agent>> for the same stream watched by an agent.
 * <<grpc-read-a-server-stream>> for a server stream of replies to a remote call.

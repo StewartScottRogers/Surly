@@ -4,7 +4,7 @@
 //   server    logged (the leaf carries an SCT) or unlogged (the same leaf without one)
 //   list      a log list file for require-sct; none leaves the option off; no-value gives it no list
 //   insecure  also turn off the client's own certificate check (curl -k)
-#:package Surly.Surl.Api@0.4.0-preview.32
+#:package Surly.Surl.Api@0.4.0-preview.33
 #:package Surly.Curl.Api@0.4.0-preview.31
 
 using Curl.Api;

@@ -1,0 +1,61 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+# key MUST equal the folder name and never changes once published.
+schema: 2
+key: resumable-upload-take-uploads-that-resume-in-csharp
+title: Taking Uploads That Resume from C#
+protocols: [resumable-upload]
+tier: advanced
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, SurlFault, SurlFaultScope, FaultStage, CurlClient, CurlRequest, CurlContent, CurlResponse, CurlException, CurlCode]
+exit-codes: [0]
+references: [tus-protocol, resumable-upload-draft, surl-readme, curl-readme, mstest-documentation]
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: A fault rule cuts the first append after 400 bytes; the client ends with 204, the server serves the whole file, and the server's record shows appends from offset 0 and from 400 and no other.
+    program: take-uploads.cs
+    timeout: 300
+    args: [--no-ansi, --filter, Name=A_broken_upload_carries_on_from_where_it_stopped]
+    expect:
+      exit: 0
+      stdout-matches: '(?s)Test run summary: Passed!.*total: 1\s+failed: 0\s+succeeded: 1'
+
+  - id: expired
+    claim: When the clock passes ResumableUploadLifetimeSeconds before the client asks for the offset, the server answers 404 and the client throws CurlException with Code HttpReturnedError, saying the upload is incomplete.
+    program: take-uploads.cs
+    timeout: 300
+    args: [--no-ansi, --filter, Name=An_upload_that_expired_is_reported_as_incomplete]
+    expect:
+      exit: 0
+      stdout-matches: '(?s)Test run summary: Passed!.*total: 1\s+failed: 0\s+succeeded: 1'
+
+  - id: by-the-draft
+    claim: By the IETF draft an append from offset 3 to an upload that holds 6 bytes is answered 409 with Upload-Offset 6, one from offset 6 is answered 201, and the file is then whole.
+    program: take-uploads.cs
+    timeout: 300
+    args: [--no-ansi, --filter, Name=By_the_draft_an_append_must_start_where_the_server_stopped]
+    expect:
+      exit: 0
+      stdout-matches: '(?s)Test run summary: Passed!.*total: 1\s+failed: 0\s+succeeded: 1'
+
+  - id: off-by-default
+    claim: Without ResumableUploads the client sends one plain PUT, and the same cut throws CurlException with Code RecvError.
+    program: take-uploads.cs
+    timeout: 300
+    args: [--no-ansi, --filter, Name=Without_ResumableUploads_the_same_break_ends_the_upload]
+    expect:
+      exit: 0
+      stdout-matches: '(?s)Test run summary: Passed!.*total: 1\s+failed: 0\s+succeeded: 1'
+
+  - id: needs-allow-uploads
+    claim: ResumableUploads without AllowUploads is an ArgumentException at start.
+    program: take-uploads.cs
+    timeout: 300
+    args: [--no-ansi, --filter, Name=ResumableUploads_without_AllowUploads_does_not_start]
+    expect:
+      exit: 0
+      stdout-matches: '(?s)Test run summary: Passed!.*total: 1\s+failed: 0\s+succeeded: 1'

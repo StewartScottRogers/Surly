@@ -1,0 +1,47 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[privacy-pass-require-a-token-for-a-path-in-csharp]]
+=== Requiring a Private Token for a Path from C#
+
+==== Problem
+
+You want `surl` to demand a Privacy Pass token for one path, and to issue the tokens too, so a client that answers the challenge can be tested without an outside issuer.
+
+==== Solution
+
+Host both parts in the test: `RequirePrivateTokenPaths` guards the path and `PrivacyPassIssuer` signs the tokens; the client answers with the `privacy-pass` option:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+Privacy Pass lets a site, the origin, ask for proof that an issuer vouched for a client without learning which client it is (<<rfc9576>>). `SurlServer` can be the origin, the issuer or both (<<surl-adr-0224>>).
+
+`SurlServerOptions.RequirePrivateTokenPaths` holds the guarded paths; one that ends in a slash covers everything beneath it. A request there without a token is answered `401` with a `PrivateToken` challenge (<<rfc9577>>). Other paths are served as before.
+
+`PrivacyPassIssuer` turns the issuer on. In `Curl.Api` the client's part is one entry in `CurlRequest.ExtensionOptions`: `privacy-pass` with the issuer's address. `CurlClient` meets the challenge, gets a token and asks again inside one `SendAsync`; `CurlResponse` is the last answer.
+
+`AllowAnonymous` is a loosening the issuer needs. A token is asked for with a `POST` and no login, which `SurlServer` refuses otherwise; `SendAsync` then throws a `CurlException` with the code `LoginDenied`. It does not open the guarded path: a request with no token gets its `401` all the same.
+
+A test need not ask an issuer. `RunStoreOperationAsync` with `mint_token` in the `privacy_pass` store signs a token for one path and one host, and gives back the value of the `Authorization` field. Hand it to a client that can send a header but not ask for a token.
+
+A minted token also shows what a token is good for. It works once. It works on its own path only: sent to another guarded path it is refused, and is still good for its own afterwards.
+
+`list_spent` reads back how many tokens the server has taken. Two fetches spend two: `CurlClient` gets a new token each time. `StoreName` and `StoreArgumentValue` name the store and the arguments, and `SurlStoreResult.Json` holds the answer.
+
+Issuer and origin can be two servers. The test makes a Rivest-Shamir-Adleman (RSA) key of 2048 bits (<<rfc9578>>), gives the private half to the issuer as `PrivacyPassKey` and the public half to the origin as `PrivacyPassTokenKey`. The origin then runs without `AllowAnonymous`.
+
+If the keys do not match, the client finds out first: the issuer's directory does not list the key in the challenge, and `SendAsync` throws with the code `WeirdServerReply`.
+
+The recipe uses plain HTTP inside one process. Use it when the client under test speaks Privacy Pass. When the server should know who is calling, <<http-require-a-login>> is the way.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<privacy-pass-require-a-token-for-a-path>> for the same server on the command line.
+* <<privacy-pass-require-a-token-for-a-path-from-an-agent>> for the same server run by an agent.
+* <<privacy-pass-answer-a-private-token-challenge-in-csharp>> for an issuer that refuses or forges.
+* <<rfc9576>>, <<rfc9577>>, <<rfc9578>>, <<surl-adr-0224>>.

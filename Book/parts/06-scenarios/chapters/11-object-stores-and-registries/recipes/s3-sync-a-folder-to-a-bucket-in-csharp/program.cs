@@ -15,7 +15,7 @@
 //   uploads-off         a put to a bucket with AllowUploads off
 //   nothing-arrived     a get after that refused put
 //   listing-off         a listing of a bucket with ListDirectories off
-#:package Surly.Surl.Api@0.4.0-preview.32
+#:package Surly.Surl.Api@0.4.0-preview.33
 #:package Surly.Curl.Api@0.4.0-preview.31
 
 using System.Security.Cryptography;
@@ -256,10 +256,12 @@ async Task<Dictionary<string, ListedObject>> ListSizesAndETagsAsync()
 }
 
 // How many objects the server has stored for requests, as the store's own change events tell it. The object
-// that was there before the sync was seeded, not put, so it has no request behind it.
+// that was there before the sync was seeded, not put, so it has no request behind it. A put also stores the
+// object's metadata, which is a change of its own.
 int CountStoredPuts() => server
     .FindEvents(new SurlEventQuery { Store = StoreKind.Content })
-    .Count(e => e.ExchangeId is not null);
+    .OfType<StoreChangedEvent>()
+    .Count(storeChange => storeChange.Change == StoreChange.Written && storeChange.ExchangeId is not null);
 
 // What a refusal says: the exception's code and, from its message, the status and error code.
 async Task<string> DescribeRefusalAsync(Func<Task> call)

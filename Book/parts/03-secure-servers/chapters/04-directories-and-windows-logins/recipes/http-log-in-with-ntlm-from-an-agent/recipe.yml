@@ -1,0 +1,65 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008). Each case
+# runs program.cs, a C# program on the official MCP SDK that starts both hosts from PATH.
+schema: 2
+key: http-log-in-with-ntlm-from-an-agent
+title: Logging In over HTTP with NTLM from an Agent
+protocols: [http, ntlm]
+tier: secure-servers
+surface: mcp
+mcp-tools: [start_server, curl, get_exchanges, get_events]
+surl-options: [--user, --auth]
+curl-options: [--ntlm, -u, -f, -sS]
+exit-codes: [0]
+references: [surl-readme, rfc9110, ms-nlmp, curl-adr-1644, mcp-spec]
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: curl --ntlm logs in as alice, exitCode 0; get_exchanges shows NTLM messages 1, 2 and 3 on the way, and get_events one login, by NTLM, accepted.
+    program: program.cs
+    args: [login]
+    expect:
+      exit: 0
+      stdout: |
+        exitCode 0
+        hello from surl
+        curl: GET /hello.txt [NTLM message 1]
+        surl: 401 Unauthorized [NTLM message 2]
+        curl: GET /hello.txt [NTLM message 3]
+        surl: 200 OK
+        logins judged: 1
+        NTLM as alice: accepted
+
+  - id: wrong-password
+    claim: With a wrong password the same three messages cross, the last answer is 401, exitCode is 22, and the one login is refused.
+    program: program.cs
+    args: [wrong]
+    expect:
+      exit: 0
+      stdout: |
+        exitCode 22
+        curl: GET /hello.txt [NTLM message 1]
+        surl: 401 Unauthorized [NTLM message 2]
+        curl: GET /hello.txt [NTLM message 3]
+        surl: 401 Unauthorized [NTLM]
+        logins judged: 1
+        NTLM as alice: refused
+
+  - id: basic-refused-in-clear
+    claim: Without --ntlm, curl sends Basic; the server answers 403, exitCode 22, and judges no login.
+    program: program.cs
+    args: [basic]
+    expect:
+      exit: 0
+      stdout: "exitCode 22\ncurl: GET /hello.txt [Basic]\nsurl: 403 Forbidden\nlogins judged: 0\n"
+
+  - id: off-by-default
+    claim: A server started without --auth answers NTLM message 1 with 401 and offers Digest; exitCode is 22, and no login is judged.
+    program: program.cs
+    args: [defaults]
+    expect:
+      exit: 0
+      stdout: "exitCode 22\ncurl: GET /hello.txt [NTLM message 1]\nsurl: 401 Unauthorized [Digest]\nlogins judged: 0\n"

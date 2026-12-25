@@ -37,6 +37,7 @@ include::.generated/claims.adoc[]
 
 ==== See Also
 
+* <<coap-change-a-resource>> for `PUT`, `POST` and `DELETE`, and what a write needs.
 * <<tftp-download-a-file>> for another file server on UDP.
 * <<https-serve-with-your-own-certificate>> for a certificate `curl` can verify.
 * <<mcp-call-a-tool>> and <<webtransport-open-a-stream>> for the other extended servers in this chapter.

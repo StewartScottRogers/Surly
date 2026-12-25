@@ -1,0 +1,61 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+# key MUST equal the folder name and never changes once published.
+schema: 2
+key: webdav-tools-serve-a-webdav-collection-in-csharp
+title: Serving a WebDAV Collection from C#
+protocols: [webdav-tools]
+tier: advanced
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, SurlAccount, SurlFault, CurlClient, CurlRequest, CurlResponse, CurlException, CurlCode]
+exit-codes: [0]
+references: [rfc4918, surl-readme, curl-readme, mstest-documentation]
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: With WebDav on, a client that mirrors the collection downloads both files, the one in the sub-folder too, and each local copy has the server's text.
+    program: serve-collection.cs
+    timeout: 300
+    args: [--no-ansi, --filter, Name=The_mirror_holds_what_the_server_holds]
+    expect:
+      exit: 0
+      stdout-matches: '(?s)Test run summary: Passed!.*total: 1\s+failed: 0\s+succeeded: 1'
+
+  - id: changed-on-the-server
+    claim: After the test changes one file with server.Files, the next mirror downloads that file and finds the other current.
+    program: serve-collection.cs
+    timeout: 300
+    args: [--no-ansi, --filter, Name=Only_a_file_that_changed_on_the_server_is_fetched_again]
+    expect:
+      exit: 0
+      stdout-matches: '(?s)Test run summary: Passed!.*total: 1\s+failed: 0\s+succeeded: 1'
+
+  - id: broken-off
+    claim: When a fault rule answers one file 503 the client throws, naming the file, and the next mirror keeps the file it had and fetches the missing one.
+    program: serve-collection.cs
+    timeout: 300
+    args: [--no-ansi, --filter, Name=A_sync_that_broke_off_is_finished_by_the_next_one]
+    expect:
+      exit: 0
+      stdout-matches: '(?s)Test run summary: Passed!.*total: 1\s+failed: 0\s+succeeded: 1'
+
+  - id: login
+    claim: On a server with an account, a listing with no login is refused 401 and the client throws.
+    program: serve-collection.cs
+    timeout: 300
+    args: [--no-ansi, --filter, Name=With_an_account_the_listing_needs_its_login]
+    expect:
+      exit: 0
+      stdout-matches: '(?s)Test run summary: Passed!.*total: 1\s+failed: 0\s+succeeded: 1'
+
+  - id: off-by-default
+    claim: Without WebDav the listing is answered 501 and the client throws CurlException with Code HttpReturnedError.
+    program: serve-collection.cs
+    timeout: 300
+    args: [--no-ansi, --filter, Name=Without_WebDav_the_listing_is_not_implemented]
+    expect:
+      exit: 0
+      stdout-matches: '(?s)Test run summary: Passed!.*total: 1\s+failed: 0\s+succeeded: 1'

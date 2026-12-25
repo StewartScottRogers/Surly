@@ -1,0 +1,48 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[oauth2-refresh-an-expired-token-from-an-agent]]
+=== Refreshing an Expired Token from an Agent
+
+==== Problem
+
+Access tokens expire while your client is still working. You want it to use its refresh token, and to know what happens when that has expired or been used already.
+
+==== Solution
+
+Have the agent start the token issuer through `surl-mcp`, approve the client's sign-in itself, and run the same `curl` command a second time:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+The program plays the agent. It speaks the Model Context Protocol (MCP) to two hosts, `surl-mcp` for the server and `curl-mcp` for the client, both confined to one folder.
+
+`start_server` starts `surl` with the options in `arguments`. `--oauth2-public-client app` turns its OAuth 2.0 token issuer on. `--oauth2-token-lifetime` and `--oauth2-refresh-lifetime` set how long the two tokens of a sign-in live: the access token that opens the application programming interface (API), and the refresh token that buys the next pair (<<rfc6749>>).
+
+A refresh token comes only from a sign-in. An agent has no browser, so the client uses the device flow (<<rfc8628>>): `--oauth2-device` with `--oauth2-device-url` gets a code, and `curl` waits while a person approves it elsewhere.
+
+Here the agent is that person. While the `curl` call is under way it reads the code with `run_store_operation`, `list_device_codes` in the `oauth2` store, and approves it with `approve_device` for `alice`. The waiting call then ends with the file.
+
+The second call is the same command. `curl` finds the pair in the folder `--oauth2-token-cache` names, under the same `--oauth2-client-id`. It counts a token as expired 30 seconds early (<<curl-adr-1034>>), so it refreshes a 20 second token on every call, and nobody is asked for anything.
+
+`get_events` with the kind `store_changed` shows that it did: `refresh-1` is written at the sign-in and deleted when it is used, and `refresh-2` takes its place. The events hold names, never a token.
+
+An agent can end a session itself: `revoke_refresh_token` with the identifier. The next refresh is refused, and a refresh token past its lifetime, one second in the last case, is refused the same way.
+
+`curl` does not report that refusal. It starts a new sign-in and waits (<<curl-adr-1045>>), so to the agent the tool call hangs. Always give `--max-time`: the call then ends in exit `28`, and `To sign in, open` in `standardError` says why. The agent's next step is a person, not a retry.
+
+`--user` makes the account the tokens stand for, and an account is what makes `surl` ask for a login at all. `--cert` and `--key` are the server's certificate, which `--cacert` makes `curl` trust. `-s` and `-S` leave only errors in `standardError`, and `-f` turns an answer like `401` into exit `22`.
+
+An agent that holds a secret of its own needs no sign-in and gets no refresh token; see <<oauth2-get-a-token-and-call-an-api-from-an-agent>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<oauth2-refresh-an-expired-token>> for the refresh request itself, and the answer to a used token.
+* <<oauth2-refresh-an-expired-token-in-csharp>> for the same expiry on a clock the test moves.
+* <<oauth2-log-in-on-a-device-without-a-browser-from-an-agent>> for the device flow alone.
+* <<oauth2-log-a-person-in-with-pkce-from-an-agent>> for the other sign-in that gives a refresh token.
+* <<rfc6749>>, <<rfc8628>>, <<curl-adr-1034>>, <<curl-adr-1045>>, <<surl-adr-0211>>.

@@ -17,7 +17,7 @@ include::.generated/solution.adoc[]
 
 ==== Discussion
 
-`surl` issues no tokens and checks none against an identity provider. `--user :tok-abc123` is an account with an empty user name, whose password is the token (<<surl-readme>>). A test supplies whatever string its client will send (<<rfc6750>>).
+`surl` issues no tokens unless `--oauth2-client` is given (<<oauth2-issue-tokens-from-surl>>), and it checks none against an identity provider. `--user :tok-abc123` is an account with an empty user name, whose password is the token (<<surl-readme>>). A test supplies whatever string its client will send (<<rfc6750>>).
 
 The `--cert` and `--key` files come from `openssl` in the recipe, never from a fixture. The mailboxes are ordinary ones, `--mailbox` with `--mail-domain`.
 

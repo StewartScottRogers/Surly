@@ -11,7 +11,7 @@ The service you need is reachable only over your team's WireGuard network, and y
 
 ==== Solution
 
-Give `curl --wireguard` the wg-quick file the team handed you, `wg0.conf`, and an ordinary URL with the service's address on the team network. `surl` has no WireGuard listener and this machine is on no WireGuard network, so a short Python program plays the team's side of the tunnel: it answers the WireGuard handshake on a User Datagram Protocol (UDP) port and hands each Transmission Control Protocol (TCP) connection that comes through the tunnel to `surl`{apos}s TCP port. It uses Python's standard library alone:
+Give `curl --wireguard` the wg-quick file the team handed you, `wg0.conf`, and an ordinary URL with the service's address on the team network. This machine is on no WireGuard network, so a short Python program plays the team's side of the tunnel: it answers the WireGuard handshake on a User Datagram Protocol (UDP) port and hands each Transmission Control Protocol (TCP) connection that comes through the tunnel to `surl`{apos}s TCP port. It uses Python's standard library alone:
 
 [source,python]
 ----
@@ -67,6 +67,7 @@ include::.generated/claims.adoc[]
 
 ==== See Also
 
+* <<wireguard-serve-a-wireguard-peer>> for `surl`{apos}s own WireGuard peer, which needs no Python; it answers for one address, where the peer here answers for a whole network.
 * <<socks5-relay-through-a-socks-proxy>> for a proxy instead of a tunnel.
 * <<vm-socket-fetch-between-a-virtual-machine-and-its-host>> for another connection `curl` makes itself.
 * <<wireguard-paper>>, <<wg-quick-man>>, <<curl-adr-1159>>, <<curl-adr-1161>>.

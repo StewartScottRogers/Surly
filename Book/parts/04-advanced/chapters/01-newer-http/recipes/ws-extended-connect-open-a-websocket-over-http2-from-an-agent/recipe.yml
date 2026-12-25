@@ -3,10 +3,11 @@
 # AI agent drives them (ADR-0008). Each case runs open.cs, a C# program on the official MCP SDK that
 # starts both hosts from PATH; its first argument picks the scenario, its second is the front's port.
 #
-# surl-mcp serves WebSockets by the HTTP/1.1 upgrade only (Surl request item 7), so the HTTP/2 side is
+# The server here stands for one that is not surl (surl-mcp's own is
+# ws-extended-connect-serve-websockets-over-http2-from-an-agent), so the HTTP/2 side is
 # ws-h2-front.py, the console twin's fixture: Python's standard library alone. open.cs starts it in
 # front of the surl-mcp server and stops it again. It takes extended CONNECT (RFC 8441) and hands each
-# WebSocket to surl-mcp, so surl-mcp still serves every message. Neither speaks HTTP/3, so h3 is shown
+# WebSocket to surl-mcp, so surl-mcp still serves every message. The front does not speak HTTP/3, so h3 is shown
 # only as a refusal.
 schema: 2
 key: ws-extended-connect-open-a-websocket-over-http2-from-an-agent

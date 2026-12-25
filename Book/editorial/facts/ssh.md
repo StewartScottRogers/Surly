@@ -75,3 +75,10 @@ sftp-list-and-make-folders, sftp-list-and-make-folders-in-csharp, sftp-list-and-
 
 ## SFTP equivalents of FTP commands (ftp-plan-a-move-from-recorded-traffic, Surl v0.1.8 9f8005dff / Curl 2145a49eae, 2026-11-25, windows)
 - `-T --append` appends over SFTP (exit 0); `-Q "rm /in/x"` deletes; `-Q "rename /a /b"` onto an existing `/b` is exit 21 `rename "/a" to "/b" failed: Operation failed` (FTP RNTO replaces); `-Q "rm /b" -Q "rename /a /b"` works. `curl -I sftp://.../f` exits 0 and prints nothing (no Last-Modified); the long listing (folder URL, no `-l`) gives size and date. `-Q "chmod 644 /f"`: exit 21 `Attempt to set SFTP stats ... Operation not supported by SFTP server` (FTP `SITE CHMOD` is 504).
+
+## Forwarding (ssh-jump), 2026-12-24, Surl v0.4.0-preview.32, Curl v0.4.0-preview.31, windows
+- `--allow-tcp-forwarding` (loosens, warns): a login may open `direct-tcpip` to loopback of surl's machine, any port. No option narrows that. `--tcp-forwarding-destination <host>[:<ports>]` adds others; alone it is exit 2. A listed name passes only the first check: the address it resolves to must be loopback or listed too (`-v` logs `refused: the host and port pass, but none of the addresses the host resolves to is loopback or listed`, the client gets code 2; before surl 0.4.0-preview.33 it logged `failed: NotAllowed`).
+- Refusals reach curl as exit 7 with RFC 4254's reason code: 1 not allowed (surl did not try), 2 listed but not reached (down, not resolved, or a listed name whose address is not listed). A `.test` name gives a portable code 2.
+- curl `--ssh-jump user:pw@host:port`: an `sftp://` target has its own `-u`, and its key needs its own known-hosts line.
+- Events: `SshForwardedChannelEvent` / `ssh_forwarded_channel` (opened, closed, refused with `reason_code`); none at all when forwarding is off. surl-mcp refuses a destination that is not loopback unless started with `--allow-non-loopback`.
+- Two surls cannot share one `--directory`: exit 124.

@@ -2,8 +2,8 @@
 # Executable specification for a recipe whose subject is a .NET library (ADR-0008).
 # key MUST equal the folder name and never changes once published.
 #
-# Surl.Api 0.1.18 sends no Use-As-Dictionary and no dcb or dcz response (row in the Surl request,
-# Documentation/Bug-Reports/2026-12-10T2320-Surl-bug-report.md), so the site that does is
+# Some cases need answers Surl.Api would not send (dcb to a client that takes dcz, the wrong
+# dictionary's hash), so the site is
 # DictionarySite in program.cs, on System.Net.HttpListener. The .NET libraries have no Brotli or
 # Zstandard encoder that takes a dictionary, so it compresses nothing: it sends two streams made once
 # from the two scripts, the same two as the console twin's dict-server.py. Curl.Api turning them back
@@ -83,7 +83,7 @@ cases:
       stdout: "/app.v1.js: 200, 252 bytes decoded, 252 bytes on the wire, first line \"// app.js, version 1\"\nCurlException 61 BadContentEncoding\n"
 
   - id: surl-offers-none
-    claim: A Surl.Api server sends no Use-As-Dictionary, so with the option the files arrive whole and the store folder stays empty.
+    claim: A Surl.Api server given no CompressionDictionaries sends no Use-As-Dictionary, so with the option the files arrive whole and the store folder stays empty.
     program: program.cs
     args: [surl]
     expect:

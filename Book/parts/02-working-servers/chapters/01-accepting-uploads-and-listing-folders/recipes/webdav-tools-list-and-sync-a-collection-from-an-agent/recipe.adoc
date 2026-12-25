@@ -21,7 +21,7 @@ include::.generated/solution.adoc[]
 
 Web Distributed Authoring and Versioning (WebDAV) extends the Hypertext Transfer Protocol (HTTP) with methods for treating a server as a file system (<<rfc4918>>). A folder is a collection, and the `PROPFIND` method asks a collection for its members and their properties. The answer is `207 Multi-Status`, an Extensible Markup Language (XML) document with one `response` for each member.
 
-`surl-mcp` has no WebDAV server, so the folder here is served by `dav-server.py`, the console recipe{apos}s stand-in, written with Python{apos}s standard library alone and started on its own port. It serves the files under `share/`. Nothing here claims how a real WebDAV server behaves, only what `curl` does with the answers through `curl-mcp`.
+A `surl-mcp` server serves such a folder with `--webdav`: see <<webdav-tools-serve-a-webdav-collection-from-an-agent>>. This recipe also needs a server that gives bad answers, so the folder here is served by `dav-server.py`, the console recipe{apos}s stand-in, written with Python{apos}s standard library alone and started on its own port. It serves the files under `share/`. Nothing here claims how a real WebDAV server behaves, only what `curl` does with the answers through `curl-mcp`.
 
 The stand-in gives every entry the same last-modified time, 1 December 2025 at 09:00 Greenwich Mean Time (GMT), so the output reads the same on every run. A real server reports each file{apos}s own.
 
@@ -53,7 +53,7 @@ A `207` whose body is not a multistatus document ends with exit code `8`, a repl
 
 The `transfer` tool can send a `PROPFIND` too, with `method` set and a `Depth` header, and returns the `207` answer as it came. That is a multistatus document, here three entries, which the agent would have to read itself. `--webdav-list` through the `curl` tool does that reading for it.
 
-Against `surl` the listing fails. The program starts a server with `surl-mcp`{apos}s `start_server`, on port `0` so the system picks a free one, with `--allow-anonymous`, which skips the login (<<surl-readme>>). It answers `PROPFIND` with `501 Not Implemented`, and `--webdav-list` ends with exit code `22`. For a folder listing `surl` does give, see <<http-list-a-servers-files-from-an-agent>>.
+Against a `surl` without `--webdav` the listing fails. The program starts a server with `surl-mcp`{apos}s `start_server`, on port `0` so the system picks a free one, with `--allow-anonymous`, which skips the login (<<surl-readme>>). It answers `PROPFIND` with `501 Not Implemented`, and `--webdav-list` ends with exit code `22`. For a folder listing without WebDAV, see <<http-list-a-servers-files-from-an-agent>>.
 
 The program{apos}s exit code is the agent{apos}s verdict: `0` when `curl` did what was asked, `1` otherwise.
 
@@ -67,5 +67,6 @@ include::.generated/claims.adoc[]
 
 * <<webdav-tools-list-and-sync-a-collection>> for the same folder listed and synced on the console.
 * <<webdav-tools-list-and-sync-a-collection-in-csharp>> for the same folder listed and synced from a C# test.
-* <<http-list-a-servers-files-from-an-agent>> for the folder listing `surl` does give an agent.
+* <<http-list-a-servers-files-from-an-agent>> for a folder listing without WebDAV.
+* <<webdav-tools-serve-a-webdav-collection-from-an-agent>> for a WebDAV server the agent runs itself.
 * <<rfc4918>>, <<curl-adr-1164>>, <<surl-readme>>, <<curl-manual>>.

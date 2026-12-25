@@ -1,0 +1,51 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[oauth2-log-a-person-in-with-pkce-in-csharp]]
+=== Logging a Person In with PKCE from C#
+
+==== Problem
+
+Your .NET app logs a person in with an authorization code and Proof Key for Code Exchange (PKCE), and reads who they are from an ID token. You want a test that runs the whole login in one process, with no browser and no real identity provider.
+
+==== Solution
+
+Host the identity provider with `SurlServer`, start the app's request, and let the test do what the person does: log in at the address the app shows and follow the redirect:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`SurlServerOptions` describes the provider, and `SurlServer` runs it. `OAuth2PublicClients` names the app, which holds no secret. `SurlOAuth2RedirectUri` is the one address its codes may go to, port included, so the test picks a free port first. `SurlOAuth2User` lets the `SurlAccount` for alice log in this way and gives her an email address (<<surl-adr-0211>>).
+
+The app here is one `CurlRequest` with the extension option `oauth2-pkce`. `CurlClient` listens on the redirect port and writes the sign-in address to `CurlRequest.StandardError`, which is any `TextWriter` (<<curl-adr-1045>>). `SignInPrompt` is one that completes a task when the address has been written.
+
+The person is a second request. The server has no login page and takes HTTP Basic, set with `CurlAuthenticationOptions`. `CurlHttpOptions` with `FollowLocation` follows the redirect to the app, as a browser would. The app's `SendAsync` then returns its `CurlResponse`.
+
+To test your own app, start it instead of the first request and send the second to the address it opens.
+
+With a wrong password the browser still ends on the app's page, `200`. The refusal reaches the app: `CurlException` with `Code` `LoginDenied`. So assert on the app.
+
+The other cases make the requests one at a time. `ProofKey` holds a random verifier and sends only its hash first (<<rfc7636>>). `GetCodeAsync` does not follow the redirect, and reads the code from its `Location`, so it needs no listener. `ExchangeAsync` trades code and verifier for tokens (<<rfc6749>>, section 4.1.3).
+
+The scope `openid` adds the ID token, a signed JSON Web Token (JWT) (<<rfc7519>>), where JSON is JavaScript Object Notation. The scope `email` puts the address in it. A client checks the issuer, that `aud` is itself, that `nonce` is the one it sent, and the signature (<<openid-connect-core>>, section 3.1.3.7).
+
+The key for the signature is at the `jwks_uri` that `/.well-known/openid-configuration` names. The server makes a P-256 elliptic curve key at start, so `ECDsa` checks it. The same signature over other claims fails, which is the check your app must not skip.
+
+A code lives 60 seconds. The server counts them on its `TimeProvider`, so `MovableClock` makes a late code without a wait: `invalid_grant`.
+
+A code is good once. A second use may mean that someone stole it, so the server refuses it and also ends the token the first use gave. An app that retries its exchange after a lost answer logs its own user out.
+
+`SelfSigned` makes a certificate, and `CurlTlsOptions` with `CurlTlsPeerOptions` trusts that one alone.
+
+For a program with no person, use <<oauth2-issue-tokens-from-surl-in-csharp>>; for a device with no browser, <<oauth2-log-in-on-a-device-without-a-browser-in-csharp>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<oauth2-log-a-person-in-with-pkce>> for the same login on the console, and what an unregistered redirect address does.
+* <<oauth2-log-a-person-in-with-pkce-from-an-agent>> for an agent that plays the person.
+* <<oauth2-refresh-an-expired-token-in-csharp>> for the refresh token this login also gives.
+* <<rfc6749>>, <<rfc7636>>, <<rfc7519>>, <<openid-connect-core>>, <<surl-adr-0211>>, <<curl-adr-1045>>.

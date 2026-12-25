@@ -1,8 +1,8 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # Executable specification for a recipe whose subject is a .NET library (ADR-0008).
 # key MUST equal the folder name and never changes once published.
-# Surl.Api and surl 0.1.18 have no WebDAV server: they answer PROPFIND 501 Not Implemented. So the
-# collection is served by dav-server.py, the console twin's stand-in (Python's standard library alone);
+# Surl.Api serves WebDAV with SurlServerOptions.WebDav (recipe webdav-tools-serve-a-webdav-collection-in-csharp),
+# but it gives no broken or hostile listing. So the collection is served by dav-server.py, the console twin's stand-in (Python's standard library alone);
 # the recipe claims nothing about WebDAV servers, only what Curl.Api sends and what it does with the answers.
 # mirror-a-folder.cs starts it on a free port and checks the local copy against share/, the folder it serves.
 # One test starts Surl.Api in process to show what it answers. Each case runs one test method, chosen with
@@ -117,7 +117,7 @@ fixtures:
 
     ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
 
-# main is the stand-in WebDAV server; surl, which has no WebDAV server, serves its own folder, site/, on the second port
+# main is the stand-in WebDAV server; surl, started without --webdav, serves its own folder, site/, on the second port
 # (surl keeps its state in the folder it serves, so it cannot share share/ with the stand-in).
 
 # No servers: block. The test class starts the stand-in itself, and hosts Surl.Api in process for one test.
@@ -197,10 +197,10 @@ cases:
       stdout-matches: '(?s)Test run summary: Passed!.*total: 1\s+failed: 0\s+succeeded: 1'
 
   - id: surl-has-no-webdav
-    claim: Surl.Api answers PROPFIND 501 Not Implemented, so webdav-list against it throws CurlException with exit code 22.
+    claim: Surl.Api without WebDav answers PROPFIND 501 Not Implemented, so webdav-list against it throws CurlException with exit code 22.
     program: mirror-a-folder.cs
     timeout: 300
-    args: [--no-ansi, --filter, Name=Surl_has_no_webdav_server_so_the_listing_fails_with_501]
+    args: [--no-ansi, --filter, Name=Surl_without_WebDav_answers_the_listing_501]
     expect:
       exit: 0
       stdout-matches: '(?s)Test run summary: Passed!.*total: 1\s+failed: 0\s+succeeded: 1'

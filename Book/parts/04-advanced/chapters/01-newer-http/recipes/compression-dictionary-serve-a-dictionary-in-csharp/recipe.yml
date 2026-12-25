@@ -1,0 +1,61 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+# key MUST equal the folder name and never changes once published.
+# How many bytes a page takes depends on the compressor's version, so the program prints whether an
+# answer came under a limit, not how long it was.
+schema: 2
+key: compression-dictionary-serve-a-dictionary-in-csharp
+title: Serving a Shared Compression Dictionary from C#
+protocols: [compression-dictionary]
+tier: advanced
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, SurlCompressionDictionary, SurlStoreResult, SurlServerStartException, StoreName, CurlClient, CurlRequest, CurlResponse]
+exit-codes: [0]
+references: [rfc9842, curl-adr-1154, surl-readme, curl-readme]
+triplet: compression-dictionary-serve-a-dictionary
+
+fixtures: {}
+
+# No servers: block. The program hosts its own server through Surl.Api.
+
+cases:
+  - id: solution
+    role: solution
+    claim: A client that keeps template.html as a dictionary gets the 424-byte page as dcz in fewer than 200 bytes on the wire, decoded to the page as it is; a client without a dictionary gets all 424.
+    program: program.cs
+    args: []
+    expect:
+      exit: 0
+      stdout: "dictionary: whole, no coding\nwith it: under 200 bytes, dcz, page intact True\nwithout it: whole, no coding, page intact True\n"
+
+  - id: what-the-server-recorded
+    claim: The server's read_uses operation names the page, the dictionary and the coding of each answer that used one, with its size before and after.
+    program: program.cs
+    args: [uses]
+    expect:
+      exit: 0
+      stdout: "/pages/monday.html used /template.html as dcz: 424 bytes became fewer than 200\n"
+
+  - id: either-coding
+    claim: A request that names the dictionary by its hash and takes dcb alone is answered dcb, and one that takes dcz alone dcz, each under 200 bytes.
+    program: program.cs
+    args: [codings]
+    expect:
+      exit: 0
+      stdout: "dcb: under 200 bytes, dcb\ndcz: under 200 bytes, dcz\n"
+
+  - id: changed-dictionary
+    claim: When the test puts a new template.html in the running server, a client with the old copy gets the page whole, and a compressed one again once it has fetched the new.
+    program: program.cs
+    args: [changed]
+    expect:
+      exit: 0
+      stdout: "old copy: whole, no coding, page intact True\nnew copy: under 200 bytes, dcz, page intact True\n"
+
+  - id: path-needs-a-slash
+    claim: A dictionary path that does not start with a slash stops StartAsync with a SurlServerStartException.
+    program: program.cs
+    args: [refused]
+    expect:
+      exit: 0
+      stdout-matches: '\ASurlServerStartException: [^\n]*must start with ''/''[^\n]*\n\Z'

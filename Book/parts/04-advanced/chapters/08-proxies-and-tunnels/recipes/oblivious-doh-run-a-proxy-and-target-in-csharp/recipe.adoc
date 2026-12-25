@@ -1,0 +1,51 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[oblivious-doh-run-a-proxy-and-target-in-csharp]]
+=== Running an Oblivious DNS Proxy and Target from C#
+
+==== Problem
+
+You want a C# test to run an Oblivious DNS over HTTPS (ODoH) proxy and target that answer from your own zone, and to check that a client{apos}s Domain Name System (DNS) lookups are hidden from the proxy.
+
+==== Solution
+
+Start one `SurlServer` with `OdohTarget` and a zone, a second with `OdohProxy`, and a third as the service the name leads to. Fetch by name through them, then read the events each half recorded:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+ODoH splits a lookup between two servers (<<rfc9230>>). The proxy sees who asks and a sealed question; the target opens the question, which comes to it from the proxy.
+
+`OdohTarget` and `OdohProxy` on `SurlServerOptions` are the switches `--odoh-target` and `--odoh-proxy` of `surl`. Both work on the DNS listener, and only over Hypertext Transfer Protocol Secure (HTTPS), so `AdditionalArguments` carries `--dns-transport https`, which has no property of its own (<<surl-readme>>).
+
+Leave that out and `StartAsync` throws `SurlServerStartException`. Its message names the option that is missing.
+
+`DnsZones` holds the target{apos}s zones in memory, each a `SurlDnsZone` with the zone{apos}s name and its text as a zone file. Nothing is read from disk.
+
+`SelfSigned` gives each server a throwaway certificate. The proxy would refuse the target{apos}s, so `OdohProxyInsecure` turns that check off, for a test. `VerifyPeer = false` in the `CurlTlsPeerOptions` of the request{apos}s `CurlTlsOptions` does the same for the client.
+
+`CurlClient` is the client. The two entries in `CurlRequest.ExtensionOptions` have the same names as `surl`{apos}s switches but mean something else (<<curl-adr-1625>>): `odoh-proxy` and `odoh-target` are the addresses of the servers to use (<<curl-adr-1127>>).
+
+`api.example.test` exists only in the target{apos}s zone, so a `CurlResponse` with the file in it is proof that the lookup worked. A name the zone lacks throws a `CurlException` with `Code` `CouldntResolveHost`.
+
+`RecordExchanges` has each server keep its events as well as its bytes, and `FindEvents` with a `SurlEventQuery` returns them. An `ObliviousDnsEvent` has the `Role` of the half that published it. The proxy{apos}s names the target it posted to and has an empty `Name`. The target{apos}s have the name and type of each question.
+
+Assert on both when you test your own client. A client that skips the proxy would still get its answer, and only the proxy{apos}s missing event would show it.
+
+A client learns little when the proxy cannot use the target: the name did not resolve, and no more. The proxy{apos}s event has the reason in `Status`, here `502` for a certificate it does not trust.
+
+A target that is down is named in the message, because `Curl.Api` fetches the target{apos}s public key from the target itself before it asks.
+
+If the subject of your test is `Curl.Api`{apos}s own lookups, see <<oblivious-doh-hide-lookups-from-the-resolver-in-csharp>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<oblivious-doh-run-a-proxy-and-target>> for the same pair on the console, with a key that outlives a restart.
+* <<oblivious-doh-hide-lookups-from-the-resolver-in-csharp>> for the client{apos}s side, against a small Python proxy and target.
+* <<ohttp-relay-run-a-relay-and-gateway-in-csharp>> for the same split applied to a whole request.
+* <<rfc9230>>, <<curl-adr-1127>>, <<curl-adr-1625>>, <<surl-readme>>.

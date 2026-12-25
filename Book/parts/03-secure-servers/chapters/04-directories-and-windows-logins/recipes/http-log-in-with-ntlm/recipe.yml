@@ -5,12 +5,12 @@
 schema: 1
 key: http-log-in-with-ntlm
 title: Logging In over HTTP with NTLM
-protocols: [http]
+protocols: [http, ntlm]
 tier: secure-servers
 surl-options: [--directory, --auth, -u]
 curl-options: [--ntlm, --negotiate, -u, -f, -i, -s, -S, -o, -w]
 exit-codes: [0, 22]
-references: [surl-readme, rfc9110, ms-nlmp, curl-changes]
+references: [surl-readme, rfc9110, ms-nlmp, curl-changes, curl-adr-1644]
 
 fixtures:
   site/hello.txt: "hello from surl\n"

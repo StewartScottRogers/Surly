@@ -1,0 +1,47 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[sse-serve-a-file-as-events-from-an-agent]]
+=== Serving a File as an Event Stream from an Agent
+
+==== Problem
+
+Your artificial intelligence (AI) agent is testing a client that reads Server-Sent Events. It needs a server with a fixed list of events, a way to break the stream, and a record of what the client asked for.
+
+==== Solution
+
+Write the agent's side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK). It starts a server with `surl-mcp`{apos}s `start_server` and `--sse`, and reads the stream with `curl-mcp`:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+Server-Sent Events is a one-way stream over the Hypertext Transfer Protocol (HTTP). The file holds the stream's own text: `id:`, `event:` and `data:` lines, and a blank line after each event (<<whatwg-sse>>).
+
+`start_server` has no field for event streams, so its `arguments` carry `surl`{apos}s own `--sse /orders=orders.txt`, a path and a file. The file must be in the folder `SURL_MCP_ROOT` names. No shell stands between, so nothing needs quoting. The address comes back in `bound_urls`.
+
+The client here is `curl-mcp`{apos}s `curl` tool with `curl`{apos}s `--sse`, which reads events and reconnects (<<curl-adr-1067>>). It is the other program's option of the same name, and takes no file. For another client, give it the address and read the server's record afterwards.
+
+The tool answers once `curl` has ended. That happens because the stream is finite: after event 3 `curl` asks for more, `surl` says there is none, and `curl` stops. `-m 30` is a limit in case it does not, and `-s` keeps the progress meter away.
+
+In the `resume` case `--fault` cuts one answer off after 300 bytes, headers included, which falls inside event 2. The client loses the half event and nothing else.
+
+What the client did is on record. `run_store_operation` runs an operation of a server's store by name; events are in the store `sse`. `read_connections` lists each stream begun with the `Last-Event-ID` it was asked for: none, then `1`. An agent can judge any client by it, without trusting the client's own report.
+
+The `live` case has no file. `--seed "sse:add_stream;path=/live;open=true;retry_ms=100"` makes a stream that does not end. The agent starts the client, asks `list_streams` until one reader waits, adds an event with `add_event`, and lets the client go with `end_stream`.
+
+The `login` case adds an account with `--user`. The stream then needs a login: without one `curl` ends with exit code `22`, because `-f` makes the server's refusal a failure, and with `--digest` and `-u` it reads every event.
+
+A file whose last event has no blank line after it is refused. `start_server` answers a tool error with the file and the line, so the agent can mend the file and try again.
+
+An agent that has the console can do the first case with two commands: <<sse-serve-a-file-as-events>>. To watch a stream that is already there, see <<sse-read-a-server-sent-events-stream-from-an-agent>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<sse-serve-a-file-as-events>> for the same file served on the console.
+* <<sse-serve-a-file-as-events-in-csharp>> for the same stream in a C# test.
+* <<sse-read-a-server-sent-events-stream-from-an-agent>> for an agent that watches a stream until the event it waits for.
+* <<whatwg-sse>>, <<curl-adr-1067>>, <<surl-readme>>, <<curl-readme>>.

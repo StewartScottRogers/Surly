@@ -1,0 +1,63 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[ws-subprotocol-serve-a-named-subprotocol]]
+=== Serving a Named WebSocket Subprotocol
+
+==== Problem
+
+Your client speaks GraphQL subscriptions, the Web Application Messaging Protocol (WAMP) or the Simple Text Oriented Messaging Protocol (STOMP) over a WebSocket, and you want a local `surl` that agrees the subprotocol, sends it events, and refuses a client that names none.
+
+==== Solution
+
+Name each subprotocol with `surl --ws-subprotocol`, subscribe with `curl`{apos}s own `--ws-subprotocol`, and publish a message for the subscription to receive. The test is a short script that needs a Portable Operating System Interface (POSIX) shell (Git Bash on Windows):
+
+[source,sh]
+----
+include::subscribe.sh[]
+----
+
+include::.generated/solution.adoc[]
+
+Stop `surl` with `kill %1`. The checked claims below also run a second `surl`, which speaks STOMP alone and does not insist on it.
+
+==== Discussion
+
+A subprotocol is an agreement about what a WebSocket's messages mean. The client offers names in the `Sec-WebSocket-Protocol` header of its request, and the server answers with the one it chose (<<rfc6455>>). `curl`{apos}s `-v` shows the answer, `< Sec-WebSocket-Protocol: v12.stomp`.
+
+Both programs have an option called `--ws-subprotocol`. `surl`{apos}s takes one name, may be given three times, and makes the server speak each (<<surl-adr-0225>>). `curl`{apos}s takes a name and an argument, and sends that subprotocol's opening messages (<<curl-adr-1085>>).
+
+`surl` has no events of its own to send. A subscription is to a topic on its message bus, which every messaging protocol it serves shares, so the script publishes over Message Queuing Telemetry Transport (MQTT) on the second listen URL. `-d` is the message, read from the file named after `@`.
+
+`graphql-transport-ws` is the GraphQL subscription protocol (<<graphql-ws-protocol>>). `surl` does not run the GraphQL operation. The subscription `curl` opens has no operation name, so it is to the topic `graphql`, and each message published there arrives as one `next`, with the message as its `payload`.
+
+That payload has to be a JavaScript Object Notation (JSON) object. Anything else arrives as an `error` message that says so, which is worth a test of its own.
+
+`wamp.2.json` is WAMP in JSON (<<wamp-spec>>). `surl` is a broker: it answers `WELCOME`, then `SUBSCRIBED`, then an `EVENT` for each message. The dots of the topic `com.example.tick` become slashes on the bus, so the publisher writes `com/example/tick`.
+
+`v12.stomp` is STOMP 1.2 (<<stomp12>>). `surl` answers `CONNECTED`, then a `MESSAGE` frame for each message. A subscription to `/topic/ticks` is to the bus topic `ticks`. Each frame ends with a NUL byte, which the script prints as a new line.
+
+A subscription is sent only what is published after it. An earlier message is lost to it: the subscriber gets `connection_ack` and then silence. If your own test is flaky, check this order first.
+
+So the script waits for an answer before it publishes: `connection_ack`, WAMP's `SUBSCRIBED`, which is message type 33, or `CONNECTED`. Only WAMP confirms the subscription itself. The other two answers can come a moment before it, so the script publishes again if nothing arrives in 5 seconds.
+
+`--ws-subprotocol-required` refuses a client that names none with `400 Bad Request`; `curl` exits `22`, and `-S` shows the reason though `-s` keeps it quiet otherwise. Without it, such a client is let in and told nothing.
+
+What it then gets is a plain WebSocket, here the file under `--directory site`. That holds for a client that asked for WAMP too, so a wrong or missing subprotocol looks like a working connection. Leave the option on unless plain clients share the port.
+
+`--allow-anonymous` is there for the publisher: with no account, MQTT refuses everyone unless it is given. It lets anyone who can reach the ports publish and subscribe, so keep it to a test on your own machine.
+
+`surl` never ends a subscription, so `-m` or `kill` ends `curl`; after `-m` it exits `28`. Any name but these three is refused when `surl` starts, exit `2`.
+
+If your messages are your own and have no named subprotocol, use `--ws-echo` or a file: see <<ws-receive-a-file-as-a-message>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<ws-subprotocol-serve-a-named-subprotocol-in-csharp>> and <<ws-subprotocol-serve-a-named-subprotocol-from-an-agent>>, which publish without MQTT and read the conversation back from the server.
+* <<ws-subprotocol-speak-a-subprotocol-over-websocket>> for the client side: exactly what `curl` sends in each subprotocol.
+* <<ws-extended-connect-serve-websockets-over-http2>> to take the WebSocket over HTTP/2 or HTTP/3.
+* <<stomp-send-to-a-queue>> for STOMP without a WebSocket.
+* <<rfc6455>>, <<graphql-ws-protocol>>, <<wamp-spec>>, <<stomp12>>, <<surl-adr-0225>>, <<curl-adr-1085>>, <<surl-readme>>.

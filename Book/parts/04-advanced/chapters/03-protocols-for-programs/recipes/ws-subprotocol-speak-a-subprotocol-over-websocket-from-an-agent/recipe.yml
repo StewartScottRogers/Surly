@@ -1,9 +1,9 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008).
 # Each case runs program.cs, a C# program on the official MCP SDK that starts both hosts from PATH;
-# its argument picks the --ws-subprotocol value. surl 0.1.18 serves no STOMP, WAMP or
-# graphql-transport-ws over WebSocket and does not answer Sec-WebSocket-Protocol, so surl-mcp's
-# server runs with --ws-echo: it sends back each message curl sends, which shows the opening messages
+# its argument picks the --ws-subprotocol value. The subject is what curl sends, so
+# surl-mcp's server runs with --ws-echo, not --ws-subprotocol, which answers instead
+# (ws-subprotocol-serve-a-named-subprotocol-from-an-agent): it sends back each message curl sends, which shows the opening messages
 # as a real subprotocol server would receive them. The answers a real server would send never come,
 # so -m 2 ends each transfer, exitCode 28. Only the case outputs on Windows have been run.
 schema: 2

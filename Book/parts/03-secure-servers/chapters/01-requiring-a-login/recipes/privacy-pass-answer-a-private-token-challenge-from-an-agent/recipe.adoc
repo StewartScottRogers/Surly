@@ -41,7 +41,7 @@ Without `--privacy-pass` the challenge goes unanswered: the 401 is the answer, a
 
 The `transfer` tool makes one request from fields rather than a command line. It has no field for Privacy Pass, so it does not answer the challenge: the origin's 401 comes back as `statusCode` 401 with the challenge in its headers, not a tool error. For Privacy Pass, use the `curl` tool.
 
-`surl` has no Privacy Pass origin or issuer, and `surl-mcp` none either. So the origin and the issuer are `privacy-pass-stand-in.py`, the console recipe's stand-in in Python's standard library alone, on ports 8080 and 8081. It makes a fresh RSA key each time it starts, which takes a second or two.
+`surl` can be the origin and the issuer itself, as <<privacy-pass-require-a-token-for-a-path-from-an-agent>> shows, but it never forges an answer. So here both are `privacy-pass-stand-in.py`, the console recipe's stand-in in Python's standard library alone, on ports 8080 and 8081. It makes a fresh RSA key each time it starts, which takes a second or two.
 
 The origin challenges every request without a good token: one that answers a challenge it sent and has not taken before, names the issuer's key, and whose signature holds. A request it takes, and any under `/open/`, goes on to the `surl` server. The issuer's `/refusing` and `/forging` addresses answer 403 and random bytes, for the failures above.
 
@@ -61,5 +61,6 @@ include::.generated/claims.adoc[]
 
 * <<privacy-pass-answer-a-private-token-challenge>> for the same request on the console.
 * <<privacy-pass-answer-a-private-token-challenge-in-csharp>> for the same request from a C# test.
+* <<privacy-pass-require-a-token-for-a-path-from-an-agent>> for `surl` as the site and the issuer.
 * <<oauth2-get-a-token-and-call-an-api-from-an-agent>> for a site that wants an access token instead.
 * <<rfc9576>>, <<rfc9577>>, <<rfc9578>>, <<rfc9474>>, <<curl-adr-1110>>, <<curl-adr-1119>>, <<surl-readme>>, <<curl-readme>>.

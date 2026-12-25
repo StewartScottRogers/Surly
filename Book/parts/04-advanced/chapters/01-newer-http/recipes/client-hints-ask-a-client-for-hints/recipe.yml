@@ -1,0 +1,111 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+# curl reads neither Accept-CH nor Critical-CH: the cases curl-does-not-answer and
+# nor-over-https show it, so a hint beyond the three of --client-hints is sent with -H.
+schema: 2
+key: client-hints-ask-a-client-for-hints
+title: Asking a Client for Hints
+protocols: [client-hints]
+tier: advanced
+surl-options: [--directory, --accept-ch, --critical-ch, --vary, --cert, --key]
+curl-options: [-H, --client-hints, --cacert, -s, -o, -w]
+exit-codes: [0, 2]
+references: [rfc8942, ua-client-hints, client-hints-infrastructure, surl-readme]
+
+fixtures:
+  site/menu.html: "<h1>Full menu, with pictures</h1>\n"
+  site/menu-phone.html: "<h1>Menu</h1>\n"
+  models/menu.html: "<h1>Full menu, with pictures</h1>\n"
+  models/menu-model.html: "<h1>Menu for your model</h1>\n"
+
+setup:
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=localhost" -addext "subjectAltName=DNS:localhost,IP:127.0.0.1"
+
+# main picks by Sec-CH-UA-Mobile, one of the three hints sent unasked. critical picks by whether
+# the client gives its model, which has to be asked for, and has a rule whose file is missing.
+servers:
+  main:
+    command: surl --directory site --accept-ch "/menu.html=Sec-CH-UA-Mobile" --vary "/menu.html=Sec-CH-UA-Mobile:?1=menu-phone.html" http://127.0.0.1:{{port}}/
+    ready: port
+  critical:
+    command: surl --directory models --accept-ch "*=Sec-CH-UA-Model" --critical-ch "*=Sec-CH-UA-Model" --vary "/menu.html=Sec-CH-UA-Model:*=menu-model.html" --vary "/menu.html=Sec-CH-UA-Mobile:?1=menu-phnoe.html" --cert server.pem --key server.key http://127.0.0.1:{{port2}}/ https://127.0.0.1:{{port3}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: A request that says it comes from a phone, Sec-CH-UA-Mobile ?1, gets menu-phone.html at the address /menu.html.
+    run: 'curl -H "Sec-CH-UA-Mobile: ?1" http://127.0.0.1:{{port}}/menu.html'
+    expect:
+      exit: 0
+      stdout: "<h1>Menu</h1>\n"
+
+  - id: not-a-phone
+    claim: curl's --client-hints says ?0, not a phone, which no rule matches, so surl serves menu.html itself.
+    run: curl --client-hints http://127.0.0.1:{{port}}/menu.html
+    expect:
+      exit: 0
+      stdout: "<h1>Full menu, with pictures</h1>\n"
+
+  - id: no-hints-at-all
+    claim: A client that sends no hints gets menu.html too, with an Accept-CH that asks for Sec-CH-UA-Mobile and a Vary that names it.
+    run: curl -s -w "Accept-CH %header{accept-ch}, Vary %header{vary}\n" http://127.0.0.1:{{port}}/menu.html
+    expect:
+      exit: 0
+      stdout: "<h1>Full menu, with pictures</h1>\nAccept-CH Sec-CH-UA-Mobile, Vary Sec-CH-UA-Mobile\n"
+
+  - id: pretend-to-be-a-phone
+    claim: With --client-hints, -H replaces the one hint curl gets wrong for a phone, and the phone's page comes back.
+    run: 'curl --client-hints -H "Sec-CH-UA-Mobile: ?1" http://127.0.0.1:{{port}}/menu.html'
+    expect:
+      exit: 0
+      stdout: "<h1>Menu</h1>\n"
+
+  - id: only-the-named-path
+    claim: A path the pattern does not match asks for nothing; menu-phone.html fetched by its own name has no Accept-CH and no Vary.
+    run: curl -s -w "Accept-CH [%header{accept-ch}] Vary [%header{vary}]\n" http://127.0.0.1:{{port}}/menu-phone.html
+    expect:
+      exit: 0
+      stdout: "<h1>Menu</h1>\nAccept-CH [] Vary []\n"
+
+  - id: a-hint-the-client-was-asked-for
+    claim: A client that answers the request for Sec-CH-UA-Model gets the page kept for it; the answer marks that hint in Critical-CH and lists it in Vary.
+    run: 'curl -s -w "Critical-CH %header{critical-ch}, Vary %header{vary}\n" -H "Sec-CH-UA-Model: \"Surly Tab 9\"" http://127.0.0.1:{{port2}}/menu.html'
+    expect:
+      exit: 0
+      stdout-matches: '\A<h1>Menu for your model</h1>\nCritical-CH Sec-CH-UA-Model, Vary (?=.*Sec-CH-UA-Model)(?=.*Sec-CH-UA-Mobile).*\n\Z'
+
+  - id: curl-does-not-answer
+    claim: curl does not act on being asked. With --client-hints it takes the answer marked Critical-CH as it is, and its next request to the same address still gives no model, so the full page comes twice.
+    run: curl -s --client-hints -w "asked for %header{critical-ch}\n" http://127.0.0.1:{{port2}}/menu.html http://127.0.0.1:{{port2}}/menu.html
+    expect:
+      exit: 0
+      stdout: "<h1>Full menu, with pictures</h1>\nasked for Sec-CH-UA-Model\n<h1>Full menu, with pictures</h1>\nasked for Sec-CH-UA-Model\n"
+
+  - id: nor-over-https
+    claim: Over https, where RFC 8942 has a client heed Accept-CH, curl still does not.
+    run: curl -s --client-hints --cacert server.pem -w "asked for %header{critical-ch}\n" https://127.0.0.1:{{port3}}/menu.html https://127.0.0.1:{{port3}}/menu.html
+    expect:
+      exit: 0
+      stdout: "<h1>Full menu, with pictures</h1>\nasked for Sec-CH-UA-Model\n<h1>Full menu, with pictures</h1>\nasked for Sec-CH-UA-Model\n"
+
+  - id: misspelled-file
+    claim: A rule that matches but names a file surl does not have answers 404; it does not fall back to the page.
+    run: 'curl -s -o {{null}} -w "%{http_code}\n" -H "Sec-CH-UA-Mobile: ?1" http://127.0.0.1:{{port2}}/menu.html'
+    expect:
+      exit: 0
+      stdout: "404\n"
+
+  - id: critical-needs-accept
+    claim: A hint in --critical-ch that no --accept-ch with the same pattern asks for is refused, exit 2.
+    run: surl --critical-ch "/menu.html=Sec-CH-UA-Model" http://127.0.0.1:{{port4}}/
+    expect:
+      exit: 2
+      stderr-contains: "surl: option --critical-ch: the hint Sec-CH-UA-Model is not in an --accept-ch item with the same pattern"
+
+  - id: not-by-login
+    claim: --vary will not pick a file by Authorization, exit 2.
+    run: surl --vary "/menu.html=Authorization:*=menu-phone.html" http://127.0.0.1:{{port4}}/
+    expect:
+      exit: 2
+      stderr-contains: "surl: option --vary: the field Authorization cannot select a file"

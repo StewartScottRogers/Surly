@@ -1,0 +1,54 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[oauth2-log-in-on-a-device-without-a-browser]]
+=== Logging In on a Device Without a Browser
+
+==== Problem
+
+Your device or command-line program shows a code and waits while a person approves it on their phone. You want to test the waiting, the approval and the refusal, with no phone and no person.
+
+==== Solution
+
+Make `surl` the identity provider and give it a control endpoint, through which the test decides for the person. `device.sh` starts the device, here `curl`, reads the code it shows, and approves it. It needs a POSIX shell, which is Git Bash on Windows:
+
+include::.generated/solution.adoc[]
+
+Stop `surl` with `kill %1`.
+
+==== Discussion
+
+This is the device authorization grant (<<rfc8628>>). The device asks for a pair of codes. It shows the short one, the user code, with an address, and keeps asking the token endpoint with the long one until the person has decided.
+
+`curl` plays the device with `--oauth2-device`, which names the token endpoint, and `--oauth2-device-url`, which names the endpoint that gives the codes. It prints the address and the user code on standard error (<<curl-adr-1045>>). `--oauth2-client-id` names the device, and the empty `--oauth2-token-cache` makes every run a new login.
+
+On the server, `--oauth2-public-client tv` registers a client with no secret and turns the device endpoint on, at `/oauth2/device` (<<surl-adr-0211>>). `--user alice:secret` makes the account and closes the files.
+
+`surl` has no page for the person: a `GET` of the address answers a note saying so. The decision is an operation of the `oauth2` store instead, `approve_device` or `deny_device` with the `user_code`, posted to the address `--control` names. `--control-token-file` holds the token those requests must carry; without it they are `401`.
+
+Name the `account` when you approve. It is who the token stands for, and `list_tokens` shows it as the `subject`. The operation does not check that the account exists, so a misspelt name is approved too: spell it as `--user` does. `approve-as.sh` shows one.
+
+The device polls every five seconds, the `interval` it was given, so an approval shows up at its next poll and not at once. Allow for that in a test's time limit.
+
+A denied code ends the wait: `access_denied`, and exit `67`. Your device should say so and offer a new code.
+
+If nobody decides, the device goes on polling. A code lives 600 seconds, and no option shortens that. Here `--max-time` ends `curl` first, with exit `28`. To see a code expire in a test, move the server's clock, as <<oauth2-log-in-on-a-device-without-a-browser-in-csharp>> does.
+
+`poll.sh` shows what the device hears while it waits. `authorization_pending` means ask again. `slow_down` means it asked too soon and must add five seconds to its interval (<<rfc8628>>, section 3.5). A device that takes either for a failure gives up on a person who is still typing.
+
+`--directory` is the folder the device reads from, and `--cert`, `--key` and `--cacert` are the certificate `openssl` made.
+
+In the scripts, `-d` posts a form and `--json` a JavaScript Object Notation (JSON) body, `-H` adds the control token, and `--next` starts a second request in the same run. `-X POST` posts with no body. `-s` with `-S` hides the progress meter but not the errors.
+
+Use <<oauth2-log-a-person-in-with-pkce>> when the program can open a browser: a code that can be approved from anywhere can also be approved by someone who was tricked into it (<<rfc8628>>, section 5.4).
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<oauth2-log-in-on-a-device-without-a-browser-in-csharp>> for the same login in a C# test, with the code's expiry.
+* <<oauth2-log-in-on-a-device-without-a-browser-from-an-agent>> for an agent that approves the code.
+* <<oauth2-refresh-an-expired-token>> for the refresh token this login also gives.
+* <<oauth2-issue-tokens-from-surl>> for a program with no person behind it.
+* <<rfc8628>>, <<rfc6749>>, <<surl-adr-0211>>, <<curl-adr-1045>>.

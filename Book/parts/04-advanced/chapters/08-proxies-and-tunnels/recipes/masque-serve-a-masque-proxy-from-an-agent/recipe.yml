@@ -1,0 +1,56 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp or curl-mcp, the two programs as an
+# AI agent drives them (ADR-0008). Each case runs a C# program on the official MCP SDK that starts
+# both hosts from PATH and calls their tools. key MUST equal the folder name and never changes.
+# curl 0.4.0-preview.31's --masque sends no login, so the login is tested with the upgrade request itself.
+schema: 2
+key: masque-serve-a-masque-proxy-from-an-agent
+title: Serving a MASQUE Proxy from an Agent
+protocols: [masque]
+tier: advanced
+surface: mcp
+mcp-tools: [start_server, get_events, curl]
+surl-options: [--self-signed, --http3, --proxy-user]
+curl-options: [--masque, --http3-only, --http1.1, -k, -s, -S, -w, -H, --max-time]
+exit-codes: [0, 1]
+references: [rfc9298, surl-readme, curl-readme, curl-adr-1153]
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: A masque listen URL given to start_server is a proxy; the curl tool fetches over HTTP/3 through it, and get_events returns the closed tunnel with its target and a count of datagrams.
+    program: masque-proxy.cs
+    args: [fetch]
+    timeout: 120
+    expect:
+      exit: 0
+      stdout: "hello from surl\nconnect-udp tunnel closed, to our server: True, carried datagrams: True\n"
+
+  - id: outside-loopback
+    claim: A target outside loopback is refused with 403, curl exits 7, and the proxy keeps an event for the refused tunnel.
+    program: masque-proxy.cs
+    args: [outside-loopback]
+    timeout: 120
+    expect:
+      exit: 0
+      stdout: "curl exit 7 curl: (7) MASQUE proxy refused the connect-udp upgrade with status 403\nconnect-udp tunnel refused, to our server: False, carried datagrams: False\n"
+
+  - id: login
+    claim: With --proxy-user a tunnel asked for with no login or a wrong one is 407, and with the right one it opens, 101, until --max-time ends it.
+    program: masque-proxy.cs
+    args: [login]
+    timeout: 120
+    expect:
+      exit: 0
+      stdout: "curl exit 7 curl: (7) MASQUE proxy refused the connect-udp upgrade with status 407\n407\n101\ncurl exit 28\n"
+
+  - id: no-certificate
+    claim: start_server refuses a masque listen URL with no certificate, exit code 58.
+    program: masque-proxy.cs
+    args: [no-certificate]
+    timeout: 120
+    expect:
+      exit: 1
+      stdout: "start_server refused: 58 CertificateProblem\n"

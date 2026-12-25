@@ -1,0 +1,47 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[resumable-upload-take-uploads-that-resume-in-csharp]]
+=== Taking Uploads That Resume from C#
+
+==== Problem
+
+You want `surl` to take a large upload that breaks and carries on from where it stopped, inside a C# test, so the test can check that the client resumes and does not start again.
+
+==== Solution
+
+Start a `SurlServer` with `ResumableUploads` and a fault that cuts the first append, run the client, and compare what the server holds and the offsets it was sent. The test class below does it with the Microsoft Testing framework (MSTest):
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+A resumable upload is created first and then appended to. After a break the client asks how much the server kept and sends the rest. `surl` speaks two protocols for it: tus (<<tus-protocol>>) and the Internet Engineering Task Force (IETF) draft (<<resumable-upload-draft>>).
+
+`SurlServerOptions.ResumableUploads` turns both on. It needs `AllowUploads`; without it the server does not start, and `StartAsync` throws `ArgumentException`. `AllowAnonymous` lets the client upload without a login (<<surl-readme>>).
+
+`SurlFault.DropConnection` breaks the upload. `Command` `PATCH` picks the append, `AfterReceivedBytes` says how much of it the server keeps, and `Times` 1 lets the next one through.
+
+The client in these tests is `CurlClient` with the extension option `resumable-upload`: a `CurlRequest` whose `Body` is a `CurlContent`, answered with a `CurlResponse` (<<curl-readme>>). Put your own client in `UploadAsync` and keep the rest.
+
+A whole file at the end does not show that the client resumed; it may have sent everything twice. With `RecordExchanges` the server keeps what it was sent, and the test reads the `Upload-Offset` of each append: 0, then 400, and no other.
+
+An upload left alone for `ResumableUploadLifetimeSeconds` is forgotten. The test does not wait an hour for that. It gives the server a `TimeProvider` of its own and moves it.
+
+`Faults.AddOverride` runs a piece of the test when a request in its `SurlFaultScope` arrives. Here it moves the clock as the client{apos}s `HEAD` comes in at `FaultStage.Command`, and returns `null`, no fault. The server then answers 404, and the client throws `CurlException`: the upload is incomplete.
+
+`Curl.Api` takes tus when the server offers both, so the draft is spoken by hand with `HttpClient`. An append from offset 3, when the server holds 6 bytes, is answered 409 with the right offset in `Upload-Offset`. The next append from 6 is answered 201 and the file is whole.
+
+Without `ResumableUploads` the client falls back to one plain `PUT`, and the same cut ends it: `CurlException` with `Code` `CurlCode.RecvError`.
+
+For uploads small enough to send again, a plain upload is enough: <<http-upload-several-files-at-once-in-csharp>>. <<mstest-documentation>> describes the attributes the test class uses.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<resumable-upload-take-uploads-that-resume>> for the same server from the shell, with its log of each step.
+* <<resumable-upload-take-uploads-that-resume-from-an-agent>> for the same server run by an agent.
+* <<resumable-upload-resume-a-broken-upload-in-csharp>> for what `Curl.Api` does with other servers{apos} answers.
+* <<tus-protocol>>, <<resumable-upload-draft>>, <<surl-readme>>, <<curl-readme>>, <<mstest-documentation>>.

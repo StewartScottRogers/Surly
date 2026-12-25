@@ -1,0 +1,132 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+# Dates in a listing are the files' own, so the cases match their shape; sync output names local
+# paths with the platform's separator, so those cases match either.
+schema: 2
+key: webdav-tools-serve-a-webdav-collection
+title: Serving a WebDAV Collection
+protocols: [webdav-tools]
+tier: advanced
+surl-options: [--webdav, --directory, --allow-uploads, --allow-anonymous, --user, --log-file, --fault]
+curl-options: [--webdav-list, --webdav-sync, --digest, -u, -X, -H, -T, -s, -S, -o, -w]
+exit-codes: [0, 22]
+references: [rfc4918, surl-readme, curl-manual]
+
+fixtures:
+  share/notes.txt: |
+    Buy milk.
+    Call the plumber.
+  share/photos/rome.txt: |
+    Rome, day one.
+  share2/a.txt: "first\n"
+  share2/b.txt: "second\n"
+
+# main serves share/ to anyone who reads. team takes writes from alice and keeps its files in memory.
+# plain has no --webdav. readonly has --webdav and no login, but not --allow-uploads. flaky answers
+# the first GET of b.txt 503. A folder belongs to one surl at a time, so flaky has its own.
+servers:
+  main:
+    command: surl --directory share --webdav --log-file surl.log http://127.0.0.1:{{port}}/
+    ready: port
+  team:
+    command: surl --webdav --allow-uploads --user alice:s3cret http://127.0.0.1:{{port2}}/
+    ready: port
+  plain:
+    command: surl --allow-anonymous http://127.0.0.1:{{port3}}/
+    ready: port
+  readonly:
+    command: surl --webdav --allow-anonymous http://127.0.0.1:{{port4}}/
+    ready: port
+  flaky:
+    command: surl --directory share2 --webdav --fault "error;scheme=http;command=GET;path=/b.txt;reply=503;times=1" http://127.0.0.1:{{port5}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: With --webdav surl answers --webdav-list with the folder itself and each direct member, kind, length, date and path, and exit 0.
+    run: curl -sS --webdav-list http://127.0.0.1:{{port}}/
+    expect:
+      exit: 0
+      stdout-matches: '\Acollection\t-\t(\w{3}, \d\d \w{3} \d{4} \d\d:\d\d:\d\d GMT)\t/\nfile\t28\t\w{3}, [^\t]+ GMT\t/notes\.txt\ncollection\t-\t\w{3}, [^\t]+ GMT\t/photos/\n\Z'
+
+  - id: mirror
+    claim: --webdav-sync copies the whole tree from surl into a new folder, and a second run finds every file current, because surl reports the length and date it did before.
+    run: curl -sS --webdav-sync mirror http://127.0.0.1:{{port}}/ && curl -sS --webdav-sync mirror http://127.0.0.1:{{port}}/
+    expect:
+      exit: 0
+      stdout-matches: '\Adownloaded\tmirror[\\/]notes\.txt\ndownloaded\tmirror[\\/]photos[\\/]rome\.txt\ncurrent\tmirror[\\/]notes\.txt\ncurrent\tmirror[\\/]photos[\\/]rome\.txt\n\Z'
+      files:
+        mirror/notes.txt: "Buy milk.\nCall the plumber.\n"
+        mirror/photos/rome.txt: "Rome, day one.\n"
+
+  - id: whole-tree-refused
+    claim: A PROPFIND with Depth infinity, or with no Depth, is answered 403 with the propfind-finite-depth condition; surl never walks the tree.
+    run: 'curl -s -X PROPFIND -H "Depth: infinity" -w " %{http_code}\n" http://127.0.0.1:{{port}}/ && curl -s -o {{null}} -X PROPFIND -w "%{http_code}\n" http://127.0.0.1:{{port}}/'
+    expect:
+      exit: 0
+      stdout-matches: '<D:propfind-finite-depth />.* 403\n403\n\Z'
+
+  - id: listing-is-not-loosened-for-get
+    claim: The same folder asked for with a plain GET is still 404, as --list-directories was not given, and surl logs a warning that --webdav lists folders all the same.
+    run: curl -s -w "%{http_code}\n" http://127.0.0.1:{{port}}/ && grep -- --webdav surl.log
+    expect:
+      exit: 0
+      stdout: "404 Not Found\n404\nsurl: warning: --webdav lists folders to PROPFIND although --list-directories is not given\n"
+
+  - id: without-webdav
+    claim: Without --webdav surl answers PROPFIND 501, and curl ends with exit 22.
+    run: curl -sS --webdav-list http://127.0.0.1:{{port3}}/
+    expect:
+      exit: 22
+      stderr-contains: "curl: (22) The server answered PROPFIND with 501, not 207 Multistatus"
+
+  - id: writes-need-uploads
+    claim: With --webdav but not --allow-uploads, making a folder is answered 405.
+    run: curl -s -o {{null}} -w "%{http_code}\n" -X MKCOL http://127.0.0.1:{{port4}}/new/
+    expect:
+      exit: 0
+      stdout: "405\n"
+
+  - id: login-guards-the-listing
+    claim: On a server with an account, a listing with no login is refused 401, exit 22.
+    run: curl -sS --webdav-list http://127.0.0.1:{{port2}}/
+    expect:
+      exit: 22
+      stderr-contains: "The server answered PROPFIND with 401, not 207 Multistatus"
+
+  - id: wrong-password
+    claim: A wrong password is refused 401 too.
+    run: curl -sS --digest -u alice:wrong --webdav-list http://127.0.0.1:{{port2}}/
+    expect:
+      exit: 22
+      stderr-contains: "The server answered PROPFIND with 401, not 207 Multistatus"
+
+  - id: basic-over-plain-http
+    claim: Without --digest curl offers the password in the clear, which surl refuses over plain HTTP with 403.
+    run: curl -sS -u alice:s3cret --webdav-list http://127.0.0.1:{{port2}}/
+    expect:
+      exit: 22
+      stderr-contains: "The server answered PROPFIND with 403, not 207 Multistatus"
+
+  - id: write-and-list
+    claim: With --allow-uploads and a login, MKCOL makes a folder, 201, a PUT puts a file in it, 201, and the listing shows it.
+    run: curl -s --digest -u alice:s3cret -X MKCOL -w "%{http_code}\n" http://127.0.0.1:{{port2}}/drafts/ && curl -s --digest -u alice:s3cret -T share/notes.txt -w "%{http_code}\n" http://127.0.0.1:{{port2}}/drafts/ && curl -sS --digest -u alice:s3cret --webdav-list http://127.0.0.1:{{port2}}/drafts/
+    expect:
+      exit: 0
+      stdout-matches: '\A201\n201\ncollection\t-\t[^\t]+\t/drafts/\nfile\t28\t[^\t]+\t/drafts/notes\.txt\n\Z'
+
+  - id: sync-stops-part-way
+    claim: When surl answers one file 503, the sync stops there with exit 22 and keeps what it had.
+    run: curl -sS --webdav-sync copy http://127.0.0.1:{{port5}}/
+    expect:
+      exit: 22
+      stdout-matches: '\Adownloaded\tcopy[\\/]a\.txt\n\Z'
+      stderr-contains: "curl: (22) The server answered GET /b.txt with 503"
+
+  - id: run-it-again
+    claim: Running the same sync again fetches only what is missing.
+    run: curl -sS --webdav-sync copy http://127.0.0.1:{{port5}}/
+    expect:
+      exit: 0
+      stdout-matches: '\Acurrent\tcopy[\\/]a\.txt\ndownloaded\tcopy[\\/]b\.txt\n\Z'

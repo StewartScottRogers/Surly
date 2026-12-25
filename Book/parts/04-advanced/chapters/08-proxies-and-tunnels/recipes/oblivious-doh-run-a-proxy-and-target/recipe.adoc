@@ -1,0 +1,60 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[oblivious-doh-run-a-proxy-and-target]]
+=== Running an Oblivious DNS Proxy and Target
+
+==== Problem
+
+You want an Oblivious DNS over HTTPS (ODoH) proxy and target that answer from your own zones, to test a client that hides its Domain Name System (DNS) lookups.
+
+==== Solution
+
+Write a zone, start one `surl` as the target that answers from it and a second as the proxy in front of the target, and give `curl` both. A third `surl` is the service the looked-up name leads to:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+Oblivious DNS over HTTPS splits a lookup between two servers (<<rfc9230>>). The proxy sees the client{apos}s address and a sealed question. The target opens the question, but it comes from the proxy.
+
+Both programs have options called `--odoh-proxy` and `--odoh-target`. On `surl` they are switches with no value: "be a proxy", "be a target". On `curl` each takes the Uniform Resource Locator (URL) of the server that plays that part, and both must be given.
+
+`surl` puts both parts on its DNS listener, and only over Hypertext Transfer Protocol Secure (HTTPS). `--dns-transport https` has a `dns://` listen URL serve that, with the certificate and key named by `--cert` and `--key`. Without it `--odoh-target` is refused at start, exit `2`.
+
+The target reads its zones from `--directory`: the file `.surl/dns/example.test.zone` under it holds the zone `example.test` as a master file (<<rfc1035>>). `api.example.test` exists nowhere else, so the file `curl` printed is proof that the lookup went through the pair. A name the zone does not hold is exit `6`.
+
+The proxy answers at `/odoh-proxy` and the target at `/dns-query`. With `-v` and `--log-file` the proxy logs what it handles: the target{apos}s address and path are there, and the name looked up is not.
+
+The same `/dns-query` answers plain DNS over HTTPS. `curl` with `--doh-url` gets the same address from it, with nobody in between and nothing hidden. That is a quick way to tell a wrong zone from a wrong proxy.
+
+The target{apos}s public key is at `/.well-known/odohconfigs`, and `curl` fetches it from the target itself before it asks anything (<<curl-adr-1127>>). So the target does see the client{apos}s address, though not with a question. A `surl` that is only the proxy answers `404` there.
+
+`--odoh-key target.key` reads the private key, 64 hexadecimal digits from `openssl rand`, so the configuration is the same after a restart. Keep that file private: whoever holds it can open the questions.
+
+Without `--odoh-key` each start makes a new key, and a client that saved the old configuration must fetch it again. A file that holds no key stops `surl` with exit `37`.
+
+The proxy checks the target{apos}s certificate, because one that trusts any certificate can be made to hand questions to an impostor. A certificate made by `openssl` fails that check, so this test proxy runs with `--odoh-proxy-insecure`.
+
+`--cacert server.pem` is separate. It is how `curl` trusts the same certificate on its own connections to both servers.
+
+When the proxy cannot use the target, `curl` says only that it could not resolve the host, exit `6`. Ask the proxy instead: post anything to it with `-d`, name the message type with `-H`, and print the `Proxy-Status` field with `-w`. Here it says `tls_protocol_error`.
+
+The proxy reaches loopback addresses only and refuses any other target with `403`, so that nobody can use it to reach other machines. `--proxy-allow-origin` widens that (<<surl-readme>>).
+
+`-s` keeps `curl` quiet, `-S` still shows an error, `-o` sends the body to a file or to nowhere, and `--max-time` bounds a lookup that gets no answer.
+
+Two processes on one machine test a client; they hide nothing. For that, different people must run the proxy and the target (<<rfc9230>>).
+
+If you want `curl`{apos}s side in detail, see <<oblivious-doh-hide-lookups-from-the-resolver>>. If a client only needs encrypted lookups, one server will do: see <<encrypted-dns-look-up-names-over-tls-or-quic>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<oblivious-doh-hide-lookups-from-the-resolver>> for the client{apos}s side and its failures, against a small Python proxy and target.
+* <<oblivious-doh-run-a-proxy-and-target-in-csharp>> for the same pair inside a C# test.
+* <<ohttp-relay-run-a-relay-and-gateway>> for the same split applied to a whole request.
+* <<encrypted-dns-look-up-names-over-tls-or-quic>> for encrypted lookups with nobody in between.
+* <<rfc9230>>, <<curl-adr-1127>>, <<rfc1035>>, <<surl-readme>>.

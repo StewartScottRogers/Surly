@@ -1,0 +1,53 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[masque-serve-a-masque-proxy-from-an-agent]]
+=== Serving a MASQUE Proxy from an Agent
+
+==== Problem
+
+Your artificial intelligence (AI) agent needs a proxy that carries HTTP/3 (Hypertext Transfer Protocol version 3) traffic, with a login and a limit on where it may connect, and must check what went through it, with Model Context Protocol (MCP) tool calls and no shell.
+
+==== Solution
+
+Call `start_server` with a `masque://` listen URL (Uniform Resource Locator), fetch through it with `curl-mcp`{apos}s `curl` tool, and read the tunnel{apos}s event with `get_events`. This C# program on the official MCP software development kit (SDK) makes the calls an agent would:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+HTTP/3 runs over the User Datagram Protocol (UDP), which an ordinary proxy does not carry. MASQUE (Multiplexed Application Substrate over QUIC Encryption) is the set of standards for a proxy that does (<<rfc9298>>).
+
+The program starts `surl-mcp` and `curl-mcp` by name, each confined to the folder it runs in by `SURL_MCP_ROOT` and `CURL_MCP_ROOT`.
+
+`start_server` is called twice: with `https://` and `--http3` for the server to reach, and with `masque://` for the proxy (<<surl-readme>>). Port `0` lets the system pick, and `bound_urls` in the answer says which port it was.
+
+A `masque://` listen URL needs a certificate, and `--self-signed` makes a throwaway one. Without it the call is refused with `surl`{apos}s exit code `58`.
+
+The `transfer` tool has no field for MASQUE, so the program uses the `curl` tool, which takes `curl`{apos}s options in `args` (<<curl-readme>>). `--masque` takes the proxy{apos}s template, and `curl` puts the target where the braces are (<<curl-adr-1153>>).
+
+`--http3-only` keeps the fetch to HTTP/3, the only traffic that goes through the proxy; over TCP it would go straight to the server (<<masque-run-http3-through-a-masque-proxy>>).
+
+`-k` accepts the throwaway certificates. It turns off the check of the server behind the proxy too, so keep it to servers the agent started. `-s` keeps `curl` quiet, `-S` still shows an error, and `--max-time` bounds the call.
+
+`get_events` with the kind `masque_tunnel` returns what the proxy did. The event for a closed tunnel has its target and the datagrams and bytes carried each way. That tells the agent whether its client used the proxy at all.
+
+The proxy connects to loopback addresses only, so that nobody can use it to reach other machines. Another target is refused with `403`, the `curl` tool reports exit `7`, and the proxy keeps an event with the state `refused` and the address asked for. `--proxy-allow-origin` in `arguments` adds a range of addresses.
+
+`--proxy-user` in `arguments` adds an account when the proxy starts, and then every tunnel needs its login. A request without one is `407`.
+
+This release of `curl` has no way to send a login with `--masque`. The program tests the login with the request `--masque` itself starts with, an upgrade to `connect-udp`, which `--http1.1` allows and three `-H` options spell out. A fourth gives the login.
+
+`-w` prints the status: `407` for the wrong password, `101` for the right one. After `101` the tunnel is open and `curl` waits in it until `--max-time` ends the call with exit `28`, which here is success.
+
+If the agent{apos}s client does not use HTTP/3, this is the wrong proxy: see <<http-run-a-test-proxy-from-an-agent>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<masque-serve-a-masque-proxy>> for the same proxy on the console, with a range allowed and the tunnel for whole packets.
+* <<masque-run-http3-through-a-masque-proxy-from-an-agent>> for the client{apos}s side and its errors, against a small Python proxy.
+* <<http-run-a-test-proxy-from-an-agent>> for a proxy that carries ordinary HTTP.
+* <<rfc9298>>, <<surl-readme>>, <<curl-readme>>, <<curl-adr-1153>>.

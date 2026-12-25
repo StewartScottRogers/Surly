@@ -7,7 +7,7 @@
 //   wrong-sender     the app sends from noreply@example.org
 //   wrong-recipient  the app mails an@example.com instead of ann@example.com
 //   no-plaintext     the server keeps its default, no password in clear without TLS
-#:package Surly.Surl.Api@0.4.0-preview.32
+#:package Surly.Surl.Api@0.4.0-preview.33
 #:package Surly.Curl.Api@0.4.0-preview.31
 
 using System.Net;

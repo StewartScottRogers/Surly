@@ -11,7 +11,7 @@ Your server takes WebSockets over HTTP/2 with extended CONNECT, not the HTTP/1.1
 
 ==== Solution
 
-Give `curl --ws-extended-connect h2` the `ws://` URL. `surl` serves WebSockets by the HTTP/1.1 upgrade only, so a short Python program plays the HTTP/2 server your team runs: it takes the extended CONNECT and hands the WebSocket to `surl`, which still sends every message. It uses Python's standard library alone:
+Give `curl --ws-extended-connect h2` the `ws://` URL. Here a short Python program plays the HTTP/2 server your team runs, so that you can see the request it receives: it takes the extended CONNECT and hands the WebSocket to `surl`, which sends every message. When you do not need that, `surl` can take the extended CONNECT itself, with an option of its own (<<ws-extended-connect-serve-websockets-over-http2>>). It uses Python's standard library alone:
 
 [source,python]
 ----
@@ -40,7 +40,7 @@ Once the stream is open, the frames are the WebSocket frames of RFC 6455, unchan
 
 Without the option, `curl` opens the same `ws://` URL with the HTTP/1.1 upgrade, and `surl` answers it directly. The option is for a server that wants extended CONNECT; a server that takes the upgrade needs nothing more.
 
-`curl` does not fall back. Asked for `h2`, it fails rather than try the HTTP/1.1 upgrade (<<curl-adr-1111>>). Pointed at `surl` itself, which answers HTTP/1.1 where HTTP/2 settings belong, it exits `16`, the HTTP/2 error.
+`curl` does not fall back. Asked for `h2`, it fails rather than try the HTTP/1.1 upgrade (<<curl-adr-1111>>). Pointed at `surl` itself, started here without that option, which answers HTTP/1.1 where HTTP/2 settings belong, it exits `16`, the HTTP/2 error.
 
 An HTTP/2 server has to say it takes extended CONNECT, by advertising `SETTINGS_ENABLE_CONNECT_PROTOCOL` in its first `SETTINGS` frame (<<rfc8441>>). One that does not is never asked, and `curl` exits `16`, naming the setting. The `bare-front` server in this recipe leaves the setting out to show it.
 
@@ -50,7 +50,7 @@ An extended CONNECT the server answers with anything but a `2xx` status is a ref
 
 For `wss://`, the connection is TLS, and `curl` asks for `h2` by Application-Layer Protocol Negotiation (ALPN) in the handshake (<<curl-adr-1111>>). `--cacert server.pem` has `curl` trust the front's certificate, made by the `openssl` line in setup.
 
-`h3` runs the same over HTTP/3, which always runs over TLS, so `h3` with a `ws://` URL is refused at once, exit `1`. Neither `surl` nor this front speaks extended CONNECT over HTTP/3, so a WebSocket over HTTP/3 is not shown here. If your server takes extended CONNECT over HTTP/3 only, this recipe shows the option but not a working connection.
+`h3` runs the same over HTTP/3, which always runs over TLS, so `h3` with a `ws://` URL is refused at once, exit `1`. This front does not speak HTTP/3; <<ws-extended-connect-serve-websockets-over-http2>> shows a working WebSocket over it, with `surl` as the server.
 
 If your server takes the HTTP/1.1 upgrade, this is the wrong recipe: use the plain `ws://` and `wss://` recipes in See Also, which need no option and no front.
 
@@ -62,6 +62,7 @@ include::.generated/claims.adoc[]
 
 ==== See Also
 
+* <<ws-extended-connect-serve-websockets-over-http2>> for `surl` as the server, over HTTP/2 and HTTP/3, with no front.
 * <<ws-receive-a-file-as-a-message>> for the same file over the HTTP/1.1 upgrade.
 * <<wss-send-and-receive-messages-over-tls>> for messages both ways over TLS.
 * <<http-choose-the-http-version>> for HTTP/2 with prior knowledge for ordinary requests.

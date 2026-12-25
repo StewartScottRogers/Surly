@@ -1,0 +1,49 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[dpop-demand-a-proof-with-every-token-in-csharp]]
+=== Demanding a Proof with Every Token from C#
+
+==== Problem
+
+A stolen bearer token works for anyone. You want a server that takes a token only with proof of the key it was issued to, so you can test that your client sends one.
+
+==== Solution
+
+Host the server in the test with `SurlServerOptions.DpopRequired`, run your client against it, and read from the server's record why it refused what it refused:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+Demonstrating Proof of Possession (DPoP) ties an access token to a key pair: each request carries a signed proof beside the token, and a copied token alone is worth nothing (<<rfc9449>>). `DpopRequired`, on `SurlServerOptions`, makes `SurlServer` take a token no other way.
+
+A `SurlOAuth2Client` turns the server's token issuer on. The client asks for a token with a proof, so the token is of type `DPoP` and bound to the key that signed it (<<surl-adr-0223>>).
+
+In `Curl.Api` the proof is an entry in `CurlRequest.ExtensionOptions`: `dpop`, and the file with the private key. `CurlAuthenticationOptions.XOAuth2Bearer` is the token. Your own client goes in the place of `CallTheApiAsync`; the server side stays as it is.
+
+`DpopRequired` alone does not close the server: a request with no token at all is still served, as <<dpop-demand-a-proof-with-every-token>> shows. `SurlServer` asks for a login only once it has a `SurlAccount`, so the program adds one; `bearer` as the one entry in `AuthenticationMethods` leaves a token as the only way in.
+
+A client sees no more than `401 Unauthorized` and a challenge, and an ordinary one stops there. The server knows more. With `RecordExchanges` on, `FindEvents`, given a `SurlEventQuery` for the kind `SurlEventKind.Dpop`, gives each `DpopEvent`: `bearer-not-allowed` is a client that sends no proof (<<rfc6750>>), `token-key-mismatch` a proof by a key that is not the token's.
+
+Assert on that reason. A test that only checks for `401` passes just as well when the client is refused for something else.
+
+A token you choose yourself is a `SurlAccount` with an empty name. It is bound to no key, so any proof will do until `DpopBind` holds the thumbprint of the right one. `ThumbprintOf` works it out: the SHA-256 hash of the public key written in one fixed form (<<rfc7638>>).
+
+`DpopNonce` makes the server want a value of its own in each proof. The first is refused, the nonce goes out, and `CurlClient` signs again, all inside one `SendAsync`; your client has to do the same. `DpopAlgorithms` limits the signatures: here a Rivest-Shamir-Adleman (RSA) key is refused where ES256, the P-256 curve, is wanted.
+
+A proof carries the time it was made, and the server takes it only near its own time, 300 seconds either way. `TimeProvider` puts the server ten minutes ahead, and a proof that is right in all else is `iat-too-old`. A client on a machine with a wrong clock fails so.
+
+With no token to take, neither an account with an empty name nor an OAuth 2.0 client, `StartAsync` throws a `SurlServerStartException` whose `Lines` say so.
+
+`openssl` makes the certificate and the keys. `CurlTlsOptions` with `CurlTlsPeerOptions` makes `CurlClient` trust the certificate, and `CurlResponse` carries the status and the body.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<dpop-demand-a-proof-with-every-token>> for the same server on the command line, and the challenges it sends.
+* <<dpop-demand-a-proof-with-every-token-from-an-agent>> for the same server run by an agent.
+* <<dpop-bind-a-token-to-a-key-in-csharp>> for what `Curl.Api` puts in a proof.
+* <<rfc9449>>, <<rfc7638>>, <<rfc6750>>, <<surl-adr-0223>>.

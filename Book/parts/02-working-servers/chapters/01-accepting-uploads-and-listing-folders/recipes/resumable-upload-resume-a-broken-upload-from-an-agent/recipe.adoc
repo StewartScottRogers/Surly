@@ -23,7 +23,7 @@ A plain upload over the Hypertext Transfer Protocol (HTTP) is one `PUT` request.
 
 A resumable upload splits the work. The client creates an upload resource on the server, then appends bytes to it. After a break it asks the resource for its offset, the number of bytes kept, and appends from there. Two protocols do this: tus 1.0 (<<tus-protocol>>) and the Internet Engineering Task Force (IETF) draft, Resumable Uploads for HTTP (<<resumable-upload-draft>>).
 
-A `surl` server takes resumable uploads when `start_server`{apos}s `arguments` hold `--resumable-uploads` (<<surl-readme>>), but it does not break them on purpose, so the uploads here go to `upload-server.py`, the console recipe{apos}s stand-in, written with Python{apos}s standard library alone and started on its own port. Nothing here claims how a real upload server behaves, only what `curl` sends through `curl-mcp` and how it resumes.
+A `surl` server takes resumable uploads when `start_server`{apos}s `arguments` hold `--resumable-uploads` (<<surl-readme>>), and breaks them on purpose with `--fault`: see <<resumable-upload-take-uploads-that-resume-from-an-agent>>. It always offers tus, so `curl` never uses the draft with it. To show both, the uploads here go to `upload-server.py`, the console recipe{apos}s stand-in, written with Python{apos}s standard library alone and started on its own port. Nothing here claims how a real upload server behaves, only what `curl` sends through `curl-mcp` and how it resumes.
 
 The stand-in breaks every upload on purpose. On the first append it keeps 40 of the file{apos}s 110 bytes and resets the connection without an answer. It closes the connection after every answer it does give.
 
@@ -63,6 +63,7 @@ include::.generated/claims.adoc[]
 
 ==== See Also
 
+* <<resumable-upload-take-uploads-that-resume-from-an-agent>> for a server the agent runs and breaks itself.
 * <<resumable-upload-resume-a-broken-upload>> for the same broken upload resumed on the console, with `--no-resumable-upload`.
 * <<resumable-upload-resume-a-broken-upload-in-csharp>> for the same upload resumed from a C# test.
 * <<http-recover-from-a-dropped-connection-from-an-agent>> for a dropped download retried by an agent.

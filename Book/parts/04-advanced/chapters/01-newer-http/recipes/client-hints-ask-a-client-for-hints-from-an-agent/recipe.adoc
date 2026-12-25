@@ -1,0 +1,45 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[client-hints-ask-a-client-for-hints-from-an-agent]]
+=== Asking a Client for Hints from an Agent
+
+==== Problem
+
+Your artificial intelligence (AI) agent has to check that a page made for phones reaches phones, or find out which client hints a program sends when a server asks for them.
+
+==== Solution
+
+Write the agent's side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK). It starts a server that asks for a hint and picks a page by it, fetches the page as two clients would, and reads which hint decided each answer:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+A server asks for client hints with the `Accept-CH` response header, and the client may put them on its later requests (<<rfc8942>>). `Sec-CH-UA-Mobile` says whether the client is a phone: `?1` for yes, `?0` for no.
+
+`start_server` has no fields for this, so its `arguments` carry `surl`{apos}s own options. `--accept-ch` names a path and the hint to ask for. `--vary` says which file to serve when a header has a value. A request that no rule matches gets the path's own file.
+
+The `curl` tool plays both clients. `-H` sends the hint a phone would. `--client-hints` sends the three `curl` has of its own, which say it is not a phone. `-w` adds the status and the `Accept-CH` header after the page, and `-s` keeps the progress meter away.
+
+The agent does not have to guess why a page was chosen. `wait_for_event` with the kind `client_hint_rule_applied` answers one event for each request to a path that has rules: the header and the value that decided it, or rule number 0 when none did. `after_sequence` makes it wait for the next one.
+
+That works for a client the agent does not control. Start the server, give the person or the program its address, and wait for the event.
+
+`curl` does not act on being asked. In the `asked` case the server wants `Sec-CH-UA-Model`, and marks it critical with `--critical-ch`. Neither the first request nor the second gives it; the agent has to read what was asked for and add it with `-H`.
+
+A browser does act on it, over `https`, and for a critical hint starts the navigation again (<<client-hints-infrastructure>>). So this test says what the server does for each hint, not what a browser will send.
+
+A rule that names a missing file does not stop the server from starting. The clients it matches get `404` and the others get the page, so fetch the path once for each rule. A `--critical-ch` hint that no `--accept-ch` asks for is a tool error.
+
+An agent that has the console can do this with two commands: <<client-hints-ask-a-client-for-hints>>, which also serves `https`.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<client-hints-ask-a-client-for-hints>> for the same server on the console.
+* <<client-hints-ask-a-client-for-hints-in-csharp>> for the same server in a C# test.
+* <<client-hints-send-user-agent-client-hints-from-an-agent>> for exactly which hints `curl-mcp` sends, and to which addresses.
+* <<rfc8942>>, <<client-hints-infrastructure>>, <<surl-readme>>, <<curl-readme>>.

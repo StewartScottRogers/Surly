@@ -1,0 +1,137 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+schema: 2
+key: grpcs-require-a-client-certificate
+title: Requiring a Client Certificate for gRPC
+protocols: [grpcs]
+tier: new-protocols
+surl-options: [--cert, --key, --cacert, --allow-anonymous, --user, --log-file]
+curl-options: [-s, -S, -d, -u, --cacert, --cert, --cert-type, --key]
+exit-codes: [0, 2, 22, 58]
+references: [surl-readme, curl-readme, curl-manual, grpc-http2, rfc8446]
+
+# ca.pem is the test authority, and it signs the certificate of the billing service. Another authority signs a stranger with
+# the same name. server.pem is the server's own certificate. Each client certificate is packed with its key into a P12 file
+# under the passphrase s3cret.
+setup:
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.pem -days 30 -subj "/CN=Test Service CA" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign"
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout other-ca.key -out other-ca.pem -days 30 -subj "/CN=Other Service CA" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign"
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
+  - openssl req -newkey rsa:2048 -nodes -keyout client.key -out client.csr -subj "/CN=billing"
+  - openssl x509 -req -in client.csr -CA ca.pem -CAkey ca.key -CAcreateserial -out client.pem -days 30
+  - openssl req -newkey rsa:2048 -nodes -keyout stranger.key -out stranger.csr -subj "/CN=billing"
+  - openssl x509 -req -in stranger.csr -CA other-ca.pem -CAkey other-ca.key -CAcreateserial -out stranger.pem -days 30
+  - openssl pkcs12 -export -in client.pem -inkey client.key -out client.p12 -passout pass:s3cret
+  - openssl pkcs12 -export -in stranger.pem -inkey stranger.key -out stranger.p12 -passout pass:s3cret
+
+# main: the certificate is all a caller needs. login: a certificate and an account. strict: a certificate, no account and
+# no --allow-anonymous. open: --cacert left out.
+servers:
+  main:
+    command: surl --cert server.pem --key server.key --cacert ca.pem --allow-anonymous --log-file calls.log grpcs://127.0.0.1:{{port}}/
+    ready: port
+  login:
+    command: surl --cert server.pem --key server.key --cacert ca.pem --user alice:s3cret --log-file login.log grpcs://127.0.0.1:{{port2}}/
+    ready: port
+  strict:
+    command: surl --cert server.pem --key server.key --cacert ca.pem grpcs://127.0.0.1:{{port3}}/
+    ready: port
+  open:
+    command: surl --cert server.pem --key server.key --allow-anonymous grpcs://127.0.0.1:{{port4}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: A caller that presents the certificate the test authority signed, from a P12 file with its passphrase, calls surl.test.Echo/Echo and gets the reply, exit 0, with no password.
+    run: curl -sS --cacert server.pem --cert client.p12:s3cret --cert-type P12 -d "{\"message\":\"hello\"}" grpcs://127.0.0.1:{{port}}/surl.test.Echo/Echo
+    expect:
+      exit: 0
+      stdout: "{\n  \"message\": \"hello\"\n}\n"
+
+  - id: no-certificate
+    claim: A caller with no certificate is refused in the handshake and gets no gRPC status; curl exits nonzero, with a code that depends on the platform, so the check is that it failed.
+    run: curl -sS --cacert server.pem -d "{\"message\":\"hello\"}" grpcs://127.0.0.1:{{port}}/surl.test.Echo/Echo || echo refused
+    expect:
+      exit: 0
+      stdout: "refused\n"
+
+  - id: log-names-the-missing-one
+    claim: The server's log says of that caller that the client sent no certificate.
+    run: 'sleep 1 && grep -c "TLS handshake failed: The remote certificate was rejected: the client sent none" calls.log'
+    expect:
+      exit: 0
+      stdout: "1\n"
+
+  - id: other-authority
+    claim: A certificate for the same name, billing, signed by another authority is refused the same way.
+    run: curl -sS --cacert server.pem --cert stranger.p12:s3cret --cert-type P12 -d "{\"message\":\"hello\"}" grpcs://127.0.0.1:{{port}}/surl.test.Echo/Echo || echo refused
+    expect:
+      exit: 0
+      stdout: "refused\n"
+
+  - id: log-names-the-wrong-one
+    claim: The log says of the stranger that its certificate is not trusted, so the two mistakes can be told apart on the server.
+    run: 'sleep 1 && grep -c "TLS handshake failed: The remote certificate was rejected: the client.s certificate is not trusted" calls.log'
+    expect:
+      exit: 0
+      stdout: "1\n"
+
+  - id: certificate-is-not-a-login
+    claim: Without --allow-anonymous the right certificate gets past the handshake and the call is refused with grpc-status 16, UNAUTHENTICATED, exit 22, because the certificate stands for no account.
+    run: curl -sS --cacert server.pem --cert client.p12:s3cret --cert-type P12 -d "{\"message\":\"hello\"}" grpcs://127.0.0.1:{{port3}}/surl.test.Echo/Echo
+    expect:
+      exit: 22
+      stdout: ""
+      stderr-contains: "grpc-status 16 (UNAUTHENTICATED)"
+
+  - id: certificate-and-login
+    claim: With --user instead, a caller with both the certificate and the account's password gets the reply.
+    run: curl -sS --cacert server.pem --cert client.p12:s3cret --cert-type P12 -u alice:s3cret -d "{\"message\":\"hello\"}" grpcs://127.0.0.1:{{port2}}/surl.test.Echo/Echo
+    expect:
+      exit: 0
+      stdout: "{\n  \"message\": \"hello\"\n}\n"
+
+  - id: login-without-certificate
+    claim: The right password does not make up for a missing certificate; the call fails.
+    run: curl -sS --cacert server.pem -u alice:s3cret -d "{\"message\":\"hello\"}" grpcs://127.0.0.1:{{port2}}/surl.test.Echo/Echo || echo refused
+    expect:
+      exit: 0
+      stdout: "refused\n"
+
+  - id: log-names-the-missing-one-with-login
+    claim: The log of the server with an account says that caller failed in the handshake, because it sent no certificate, so the password was never judged.
+    run: 'sleep 1 && grep -c "TLS handshake failed: The remote certificate was rejected: the client sent none" login.log'
+    expect:
+      exit: 0
+      stdout: "1\n"
+
+  - id: without-cacert
+    claim: Without --cacert the server asks for no certificate, and with --allow-anonymous a caller with none gets the reply.
+    run: curl -sS --cacert server.pem -d "{\"message\":\"hello\"}" grpcs://127.0.0.1:{{port4}}/surl.test.Echo/Echo
+    expect:
+      exit: 0
+      stdout: "{\n  \"message\": \"hello\"\n}\n"
+
+  - id: pem-on-windows
+    platforms: [windows]
+    claim: On Windows curl reads a client certificate from a P12 file only; a certificate and key in PEM files are refused before any call, exit 58.
+    run: curl -sS --cacert server.pem --cert client.pem --key client.key -d "{\"message\":\"hello\"}" grpcs://127.0.0.1:{{port}}/surl.test.Echo/Echo
+    expect:
+      exit: 58
+      stderr-contains: "Failed to import cert file client.pem"
+
+  - id: pem-elsewhere
+    platforms: [linux, macos]
+    claim: On Linux and macOS curl also takes the certificate and its key as PEM files, and gets the reply.
+    run: curl -sS --cacert server.pem --cert client.pem --key client.key -d "{\"message\":\"hello\"}" grpcs://127.0.0.1:{{port}}/surl.test.Echo/Echo
+    expect:
+      exit: 0
+      stdout: "{\n  \"message\": \"hello\"\n}\n"
+
+  - id: cacert-missing
+    claim: A --cacert file that does not exist is refused at start, exit 2, so the server never runs without the check.
+    run: surl --cert server.pem --key server.key --cacert missing.pem grpcs://127.0.0.1:{{port5}}/
+    expect:
+      exit: 2
+      stderr-contains: "The file 'missing.pem' provided to --cacert does not exist"

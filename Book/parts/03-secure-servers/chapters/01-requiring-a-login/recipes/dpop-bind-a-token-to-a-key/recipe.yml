@@ -1,8 +1,8 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # Executable specification. key MUST equal the folder name and never changes once published.
-# surl 0.1.18 has no DPoP resource server: no dpop subject in surl --help all, and a request with
-# Authorization: DPoP is refused (case surl-alone-refuses-dpop). So the API's front is dpop-gate.py,
-# a stand-in in Python's standard library alone that checks each proof, ES256 signature included,
+# surl demands proofs itself with --dpop-required (recipe dpop-demand-a-proof-with-every-token), but
+# its record leaves out what a proof held, which is this recipe's subject. So the API's front is
+# dpop-gate.py, a stand-in in Python's standard library alone that checks each proof, ES256 signature included,
 # and passes the requests it takes on to surl with the token as Bearer, so surl still decides
 # whether the token is good. The recipe claims what curl sends and how it answers the nonce
 # challenge, not how a real DPoP server behaves. Only the case outputs on Windows have been run.
@@ -296,7 +296,7 @@ cases:
       stderr-contains: "curl: (22) The requested URL returned error: 401"
 
   - id: surl-alone-refuses-dpop
-    claim: surl itself does not take a token sent as Authorization DPoP; it answers 401, exit 22 with -f, which is why the recipe has a front.
+    claim: surl without --dpop-required does not take a token sent as Authorization DPoP; it answers 401, exit 22 with -f.
     run: curl -sS -f --dpop dpop.pem --oauth2-bearer t0ken-bound-to-a-key --cacert server.pem https://127.0.0.1:{{port}}/hello.txt
     expect:
       exit: 22

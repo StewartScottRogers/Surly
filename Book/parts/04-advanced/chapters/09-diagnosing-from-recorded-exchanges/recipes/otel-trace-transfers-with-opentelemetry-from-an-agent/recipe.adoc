@@ -23,7 +23,7 @@ OpenTelemetry follows one piece of work across services as a trace, made of span
 
 `start_server` starts two servers, each on port `0`, so the system picks a free port and `bound_urls` reports it. The first serves `hello.txt` from memory, given in `files`. The second serves nothing and stands in for the collector.
 
-`surl` has no OpenTelemetry collector. The stand-in refuses the export, as `surl` refuses any anonymous `POST`, with 401 Unauthorized, but it records the whole request first, and that record is what the agent reads.
+A `surl-mcp` server can receive spans itself: see <<otel-receive-spans-from-a-client-from-an-agent>>. This one is started without that option, so that the agent reads the export as it was sent and sees a refusal. The stand-in refuses the export, as `surl` refuses any anonymous `POST`, with 401 Unauthorized, but it records the whole request first, and that record is what the agent reads.
 
 The `curl` tool runs `curl` with the arguments it is given and answers in JavaScript Object Notation (JSON): `exitCode`, `standardOutput`, `standardError` and `failure` (<<curl-readme>>). A nonzero exit is still an answer, marked as a tool error.
 
@@ -45,7 +45,7 @@ To put the transfer into the agent{apos}s own trace, give the `curl` tool `-H` w
 
 The collector{apos}s answer does not change the transfer. With `-s` dropped and `--no-progress-meter` in its place, which drops only the meter, `standardError` holds `Warning: OTLP export to ... failed: the collector answered HTTP/1.1 401 Unauthorized`, and the tool still answers exit 0 with no `failure`. An agent that wants to know the trace arrived reads `standardError`, not `exitCode`.
 
-What `curl` does with a collector that accepts the span this recipe cannot show, since `surl` has no way to answer the `POST` with 200.
+When the collector accepts the span, `curl` writes no warning; <<otel-receive-spans-from-a-client-from-an-agent>> shows it.
 
 When nothing listens on the port, `curl` exits 7, could not connect, and `curl-mcp` reports a tool error of kind `CurlExit`. The collector still gets a span: no status code, `error.type` `CouldntConnect`, status 2, error. A failed call is in the trace too, which is the point of tracing it.
 
@@ -59,6 +59,7 @@ include::.generated/claims.adoc[]
 
 ==== See Also
 
+* <<otel-receive-spans-from-a-client-from-an-agent>> for a server that receives the spans and lets the agent ask for them.
 * <<otel-trace-transfers-with-opentelemetry>> for the same tracing on the console, with a 404, `-f` and an endpoint that is not a URL.
 * <<har-record-transfers-to-a-har-file-from-an-agent>> for recording an agent{apos}s transfers to a file.
 * <<http-see-what-the-client-sent-from-an-agent>> for `get_exchanges` on its own.

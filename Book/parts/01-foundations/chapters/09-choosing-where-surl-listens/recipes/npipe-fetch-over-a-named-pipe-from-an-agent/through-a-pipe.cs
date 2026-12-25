@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
-// An agent fetches a file through a Windows named pipe with curl-mcp's curl tool. surl-mcp has no
-// named-pipe listener, so a relay in this program plays the Windows service: it makes the pipe and
+// An agent fetches a file through a Windows named pipe with curl-mcp's curl tool. A relay in
+// this program plays the Windows service that owns the pipe: it makes the pipe and
 // carries each connection to the TCP port of a surl-mcp server.
 // Run: dotnet run through-a-pipe.cs -- <case>
 //   fetch               fetch hello.txt through the pipe, with the pipe listed in CURL_MCP_SOCKETS (the default)

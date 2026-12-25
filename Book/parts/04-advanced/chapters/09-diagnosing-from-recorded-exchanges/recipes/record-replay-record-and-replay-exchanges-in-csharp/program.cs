@@ -10,7 +10,7 @@
 //   head         replay the recorded URL with HEAD, a method the folder does not hold
 //   record-404   record a 404 the server answers: a response, so it is recorded
 //   replay-404   replay that 404, with no server
-#:package Surly.Surl.Api@0.4.0-preview.32
+#:package Surly.Surl.Api@0.4.0-preview.33
 #:package Surly.Curl.Api@0.4.0-preview.31
 
 using Curl.Api;

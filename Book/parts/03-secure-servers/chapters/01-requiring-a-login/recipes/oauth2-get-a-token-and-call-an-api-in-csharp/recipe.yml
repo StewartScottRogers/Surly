@@ -1,8 +1,8 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # Executable specification for a recipe whose subject is a .NET library (ADR-0008).
 # key MUST equal the folder name and never changes once published.
-# Surl.Api has no OAuth 2.0 authorization server, so the token endpoint is a stand-in, an HttpListener
-# in the program that knows one client and one grant; the recipe claims nothing about real servers,
+# Surl.Api issues tokens itself (oauth2-issue-tokens-from-surl-in-csharp); the token endpoint here is a
+# stand-in, an HttpListener in the program that knows one client and one grant and keeps the last request; the recipe claims nothing about real servers,
 # only what Curl.Api sends, caches and refuses. Curl.Api names curl's --oauth2-* options as extension
 # options (CurlRequest.ExtensionOptions). Only the case outputs on Windows have been run.
 schema: 2

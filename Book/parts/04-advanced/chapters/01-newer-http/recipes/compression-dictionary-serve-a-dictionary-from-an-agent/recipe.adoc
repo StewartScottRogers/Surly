@@ -1,0 +1,47 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[compression-dictionary-serve-a-dictionary-from-an-agent]]
+=== Serving a Shared Compression Dictionary from an Agent
+
+==== Problem
+
+Your artificial intelligence (AI) agent has to find out what a shared compression dictionary would save on a set of pages, or whether a client really uses the one it is offered.
+
+==== Solution
+
+Write the agent's side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK). It starts a server that offers the dictionary with `surl-mcp`{apos}s `start_server`, and fetches the page with `curl-mcp`, with the dictionary and without it:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+A compression dictionary is a file the client already holds. The server compresses a page against it and sends only the difference (<<rfc9842>>). Here `template.html` is what the site's pages have in common.
+
+`start_server` has no field for dictionaries. Its `files` hold the template and the page in memory, and its `arguments` carry `surl`{apos}s own `--compression-dictionary /template.html;match=/pages/*;id=diner`: a path on the server, the paths it is good for, and a name.
+
+The `curl` tool's `--compression-dictionary` belongs to the other program and means something else: a folder where `curl` keeps the dictionaries it is offered (<<curl-adr-1154>>). It is inside the folder `CURL_MCP_ROOT` names. The program uses one folder for each case, so one cannot help another.
+
+`-w "%{size_download}"` makes `curl` report what crossed the network, `-o` puts the decoded page in a file, and `-s` keeps the progress meter out of the answer. The page takes under 200 bytes with the dictionary and 637 without. The exact number moves with the compressor's version, so judge it against a limit.
+
+A client that ignores the dictionary still gets its page and exit code `0`. So the agent should not infer from a good page that the dictionary was used.
+
+The server knows. `run_store_operation` with the store `compression_dictionaries` and the operation `read_uses` lists each answer that used one, with the coding: here `dcz`, which is Zstandard with a dictionary. The plain fetch is not in the list. This works for any client, not only `curl`.
+
+`put_file` replaces the dictionary while the server runs. A client with the old copy then gets whole pages until it fetches the new one, which is what happens to visitors after a site changes its template.
+
+RFC 9842 allows dictionaries only over `https` (<<rfc9842>>). `curl` also uses them over plain `http`, which keeps this test short. A browser may not, so give a browser an `https` address.
+
+A key `surl` does not know makes `start_server` a tool error that names the three it does.
+
+An agent that has the console needs only two commands: <<compression-dictionary-serve-a-dictionary>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<compression-dictionary-serve-a-dictionary>> for the same server on the console.
+* <<compression-dictionary-serve-a-dictionary-in-csharp>> for the same server in a C# test.
+* <<compression-dictionary-receive-a-dictionary-compressed-response-from-an-agent>> for an agent fetching from a site that already compresses against a dictionary.
+* <<rfc9842>>, <<curl-adr-1154>>, <<surl-readme>>, <<curl-readme>>.

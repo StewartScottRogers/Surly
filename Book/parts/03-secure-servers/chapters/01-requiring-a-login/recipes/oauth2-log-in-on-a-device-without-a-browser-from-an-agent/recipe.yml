@@ -1,0 +1,59 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp or curl-mcp, the two programs as an
+# AI agent drives them (ADR-0008). Each case runs a C# program on the official MCP SDK that starts
+# both hosts from PATH and calls their tools. key MUST equal the folder name and never changes.
+schema: 2
+key: oauth2-log-in-on-a-device-without-a-browser-from-an-agent
+title: Logging In on a Device Without a Browser from an Agent
+protocols: [oauth2]
+tier: secure-servers
+surface: mcp
+mcp-tools: [start_server, run_store_operation, curl]
+surl-options: [--cert, --key, --user, --oauth2-public-client]
+curl-options: [--oauth2-device, --oauth2-device-url, --oauth2-client-id, --oauth2-token-cache, --max-time, --cacert, -s, -S]
+exit-codes: [0]
+references: [rfc8628, surl-adr-0211, curl-adr-1045, surl-readme, curl-readme]
+
+fixtures: {}
+
+# A certificate for 127.0.0.1, good for 30 days, signed by its own key; never committed.
+setup:
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
+
+cases:
+  - id: solution
+    role: solution
+    claim: While the device's curl tool call is still running, the agent reads the pending user code from list_device_codes and approves it for alice; the device's call then answers exitCode 0 and the file, and its token stands for alice.
+    program: program.cs
+    args: [approve]
+    timeout: 180
+    expect:
+      exit: 0
+      stdout: "tv: pending\ndevice: exitCode 0 hello to the television\ntoken: alice, for tv\n"
+
+  - id: denied
+    claim: After deny_device the device's next poll is refused with access_denied, exitCode 67.
+    program: program.cs
+    args: [deny]
+    timeout: 180
+    expect:
+      exit: 0
+      stdout: "tv: pending\ndevice: exitCode 67 curl: (67) The token endpoint refused the request: access_denied (The resource owner denied the request.).\n"
+
+  - id: nobody-answers
+    claim: When nobody decides, the device's call runs until its --max-time and answers exitCode 28.
+    program: program.cs
+    args: [ignore]
+    timeout: 180
+    expect:
+      exit: 0
+      stdout-matches: '\Adevice: exitCode 28 curl: \(28\) [^\n]*\n\Z'
+
+  - id: unknown-code
+    claim: Approving a user code no device was given is a tool error that says so.
+    program: program.cs
+    args: [unknown]
+    timeout: 180
+    expect:
+      exit: 0
+      stdout-matches: '\Atool error: True\n[^\n]*There is no device code with that user code'

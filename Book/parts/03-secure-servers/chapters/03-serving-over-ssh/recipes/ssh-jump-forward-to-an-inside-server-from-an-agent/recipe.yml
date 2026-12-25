@@ -1,0 +1,77 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp or curl-mcp, the two programs as an
+# AI agent drives them (ADR-0008). key MUST equal the folder name and never changes.
+# files.test is a name that never resolves (RFC 6761), and 192.0.2.11 is refused before it is
+# tried, so nothing leaves the machine but a name lookup.
+schema: 2
+key: ssh-jump-forward-to-an-inside-server-from-an-agent
+title: Reaching an Inside Server Through Surl from an Agent
+protocols: [ssh-jump, http]
+tier: secure-servers
+surface: mcp
+mcp-tools: [start_server, curl, wait_for_event, get_events]
+surl-options: [--allow-tcp-forwarding, --tcp-forwarding-destination, --hostkey, --user]
+curl-options: [--ssh-jump, --knownhosts, -s, -S]
+exit-codes: [0, 1, 7, 67]
+references: [surl-adr-0051-forwarding, curl-adr-1167, rfc4254, surl-readme]
+
+fixtures: {}
+
+setup:
+  - ssh-keygen -q -t rsa -b 3072 -N "" -f jump_key
+
+cases:
+  - id: solution
+    role: solution
+    claim: A surl-mcp SSH server started with --allow-tcp-forwarding passes curl-mcp's request on to an HTTP server on the same machine, and its ssh_forwarded_channel events say the channel to it was opened for alice and closed.
+    program: jump-host.cs
+    args: [forward]
+    timeout: 180
+    expect:
+      exit: 0
+      stdout: "hello from the inside\nalice to the inside server: opened\nalice to the inside server: closed\n"
+
+  - id: elsewhere
+    claim: An address outside the jump host's loopback is refused; the curl tool fails with curl's exit 7 and the event has phase refused and reason code 1.
+    program: jump-host.cs
+    args: [elsewhere]
+    timeout: 180
+    expect:
+      exit: 1
+      stdout: "failure: CurlExit 7\nalice to 192.0.2.11:80: refused, reason 1\n"
+
+  - id: destination-needs-the-host
+    claim: --tcp-forwarding-destination with a server elsewhere is refused by surl-mcp itself, and nothing starts, unless whoever started surl-mcp gave it --allow-non-loopback.
+    program: jump-host.cs
+    args: [not-yours]
+    timeout: 180
+    expect:
+      exit: 1
+      stdout: "not started: refused: the forwarding destination files.test:80 is not loopback; only whoever starts surl-mcp can allow it, with --allow-non-loopback\n"
+
+  - id: listed-but-down
+    claim: On a surl-mcp started with --allow-non-loopback the listed name passes the list, but it does not resolve here, so the event has reason code 2 instead of 1.
+    program: jump-host.cs
+    args: [listed]
+    timeout: 180
+    expect:
+      exit: 1
+      stdout: "failure: CurlExit 7\nalice to files.test:80: refused, reason 2\n"
+
+  - id: forwarding-off
+    claim: Without --allow-tcp-forwarding the request for the inside server fails with curl's exit 7 and there is no ssh_forwarded_channel event.
+    program: jump-host.cs
+    args: ["off"]
+    timeout: 180
+    expect:
+      exit: 1
+      stdout: "failure: CurlExit 7\nno channel was considered\n"
+
+  - id: wrong-login
+    claim: A wrong password for the jump host is curl's exit 67, and no channel is asked for.
+    program: jump-host.cs
+    args: [wrong-login]
+    timeout: 180
+    expect:
+      exit: 1
+      stdout: "failure: CurlExit 67\nno channel was considered\n"

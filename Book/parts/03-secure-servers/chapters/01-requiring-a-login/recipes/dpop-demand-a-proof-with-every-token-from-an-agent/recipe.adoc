@@ -1,0 +1,47 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[dpop-demand-a-proof-with-every-token-from-an-agent]]
+=== Demanding a Proof with Every Token from an Agent
+
+==== Problem
+
+A stolen bearer token works for anyone. You want a server that takes a token only with proof of the key it was issued to, so you can test that your client sends one.
+
+==== Solution
+
+Have the agent start `surl` with `--dpop-required` through `surl-mcp`, run the client through `curl-mcp`, and ask the server for its own account of each refusal:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+Demonstrating Proof of Possession (DPoP) ties an access token to a key pair. Each request carries a proof signed with the private key, and a copied token alone is refused (<<rfc9449>>).
+
+The program plays the agent. It speaks the Model Context Protocol (MCP) to two hosts, both confined to the folder that holds the certificate and the keys, so `--dpop client.pem` is a file `curl-mcp` may read.
+
+`start_server` takes the options of `surl` in `arguments`. `--dpop-required` turns the demand on, and `--oauth2-client app:s3cret` makes the server issue tokens.
+
+`--dpop-required` alone does not close the server: a request with no token at all is still served, as <<dpop-demand-a-proof-with-every-token>> shows. `--user` makes `surl` ask for a login, and `--auth bearer` leaves a token as the only one.
+
+The `curl` tool does the client's part in one call: `--oauth2-client-credentials`, with `--oauth2-client-id` and `--oauth2-client-secret`, asks for a token, and `--dpop` proves the key both then and when the token is used (<<curl-adr-1145>>). The server binds the token to that key (<<surl-adr-0223>>).
+
+An empty `--oauth2-token-cache` keeps nothing, so each call asks for a new token and no earlier one hides a fault.
+
+Two things must fail. A client with no `--dpop` sends its token as `Bearer` (<<rfc6750>>). A thief has the token, sent with `--oauth2-bearer`, and a key of his own. `-f` turns both into exit `22` with the same words, `error: 401`, so from the client's side an agent cannot tell them apart.
+
+`get_events` with the kind `dpop` can. The first is `bearer-not-allowed`: the client under test sends no proof, and that is what to fix. The second is `token-key-mismatch` after `proof_accepted`: the proof was good, the key was the wrong one. Have the agent report the reason, not the `401`.
+
+`--dpop-nonce` makes the server want a value of its own in every proof. The record shows the first proof refused, a nonce issued, and the second proof taken, all inside one tool call. In that case the token is one the agent chose, `--user :t0ken`, an account with an empty name.
+
+To get hold of a token to steal, the agent asks the token endpoint itself, with `-d` for the form. `--cert` and `--key` are the server's certificate, `--cacert` makes `curl` trust it, and `-s` and `-S` leave only errors in `standardError`.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<dpop-demand-a-proof-with-every-token>> for the same server on the command line, a key bound by hand, and a replayed proof.
+* <<dpop-demand-a-proof-with-every-token-in-csharp>> for the same server inside a C# test.
+* <<dpop-bind-a-token-to-a-key-from-an-agent>> for what `curl` puts in a proof.
+* <<rfc9449>>, <<rfc6750>>, <<curl-adr-1145>>, <<surl-adr-0223>>.

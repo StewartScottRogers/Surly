@@ -1,0 +1,58 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[coap-change-a-resource]]
+=== Changing a Resource over CoAP
+
+==== Problem
+
+You are testing a device that writes, replaces and deletes resources over the Constrained Application Protocol (CoAP), and you want a local server that lets it, and one that refuses it.
+
+==== Solution
+
+Start `surl` with writes allowed for anyone, `PUT` the new value with `curl`, and read it back:
+
+include::.generated/solution.adoc[]
+
+`surl` listens on User Datagram Protocol (UDP) only, so no open port tells a script when it is ready. Stop `surl` with `kill %1`. The checked claims below also run four more `surl`, one for each kind of refusal.
+
+==== Discussion
+
+CoAP has the methods of the Hypertext Transfer Protocol (HTTP) in small datagrams (<<rfc7252>>). `surl` serves the files of `--directory site` as resources, and a method that changes a resource changes the file (<<surl-adr-0097>>).
+
+`-X` names the method and `-d` is the payload. `curl` ends with exit `0` whatever the answer, so `-i` is the way to see the response code: `2.01` Created, `2.04` Changed, `2.02` Deleted. `-s` hides the progress meter.
+
+`PUT` replaces. The answer is `2.04` when the resource was there and `2.01` when it was not, so a device can tell the two apart. The folder must exist: a `PUT` into one that does not is answered `4.04`, and nothing is made.
+
+`POST` to a file adds to its end. The CoAP standard leaves the effect of `POST` to the server (<<rfc7252>>), and this is `surl`{apos}s choice. A device that sends `POST` where it means `PUT` works against some servers and leaves `setpoint=68;fan=on` here, which is a fault worth finding.
+
+`DELETE` is answered `2.02` even when there was nothing to delete, so the answer does not prove that a resource existed. A `GET` afterwards is answered `4.04`.
+
+A write needs two options, because it is refused for two reasons. `--allow-uploads` lets clients change the served files at all; without it a write is answered `4.05`, Method Not Allowed.
+
+`--allow-anonymous` lets a client that has not logged in do it. Plain CoAP carries no login, so without this option every write is answered `4.01`, Unauthorized, though a server with no account still serves reads (<<surl-readme>>).
+
+Both are off by default. With both, anyone who can reach the port can replace or delete every file, so use them on your own machine and on a folder you can lose.
+
+An account is not a way round this. With `--user device:s3cret` the write is still `4.01`, and `-u` changes nothing, since there is nowhere in a CoAP request to put it. The account also closes reads, because the server now has something to protect.
+
+Nor is encryption enough. `coaps` is CoAP over Datagram Transport Layer Security (DTLS). The claim below gives `surl` a throwaway certificate with `--self-signed`, which `-k` accepts unverified. Datagrams are then encrypted, but the client has still not said who it is, and the write is `4.01`.
+
+`surl` accepts a write without `--allow-anonymous` from a device that proves itself with a pre-shared key or a client certificate (<<surl-adr-0097>>). This `curl` has CoAP over DTLS (<<curl-protocols>>) but offers neither of them: see <<coaps-serve-over-dtls>>.
+
+In a script, give the first request `--retry 5` for up to five more tries, `--retry-all-errors` so that any error counts, and `--retry-delay 1` for a second between them. That covers the time `surl` takes to start.
+
+Use `-f` as well. A refusal then ends `curl` with exit `22`, and `-S` shows the code though `-s` is given.
+
+If the device only reads, use <<coap-get-a-resource>>, which needs neither option.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<coap-change-a-resource-in-csharp>> for the same in a C# test, and <<coap-change-a-resource-from-an-agent>> from an agent.
+* <<coap-get-a-resource>> for reading, and how an account and `coaps` change that.
+* <<coap-watch-a-resource-change>> for a gateway that is told when the resource changes.
+* <<http-create-and-replace-a-file>> for the same task over HTTP.
+* <<rfc7252>>, <<surl-adr-0097>>, <<surl-readme>>, <<curl-protocols>>.

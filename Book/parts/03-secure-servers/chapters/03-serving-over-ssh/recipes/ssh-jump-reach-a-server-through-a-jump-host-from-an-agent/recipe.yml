@@ -2,7 +2,8 @@
 # Executable specification for a recipe whose subject is surl-mcp or curl-mcp, the two programs as an
 # AI agent drives them (ADR-0008). Each case runs through-a-jump-host.cs, a C# program on the official
 # MCP SDK that starts both hosts from PATH; its one argument picks the scenario.
-# surl 0.1.18 refuses every direct-tcpip channel (surl ADR-0051), so no case shows a fetch that
+# Started without --allow-tcp-forwarding, surl refuses every direct-tcpip channel (surl ADR-0051), and
+# this recipe is about the refusal (ssh-jump-forward-to-an-inside-server forwards), so no fetch
 # succeeds through the jump host: the solution is the refusal, read from both sides, as in the
 # console twin ssh-jump-reach-a-server-through-a-jump-host.
 schema: 2

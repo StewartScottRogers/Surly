@@ -17,7 +17,7 @@ include::.generated/solution.adoc[]
 
 ==== Discussion
 
-`SurlServerOptions` is `surl`{apos}s command line as properties. The one listen URL is Hypertext Transfer Protocol Secure (HTTPS), and `SelfSigned` makes a throwaway certificate for it (<<rfc8446>>). `Accounts` holds two `SurlAccount` entries: `app` with its password, and one with an empty user name, which is how `surl` holds a Bearer token (<<rfc6750>>). `surl` issues no tokens; `token.txt` is a file that holds one, so fetching it with the password plays the token endpoint. `RecordExchanges` keeps the events the test reads.
+`SurlServerOptions` is `surl`{apos}s command line as properties. The one listen URL is Hypertext Transfer Protocol Secure (HTTPS), and `SelfSigned` makes a throwaway certificate for it (<<rfc8446>>). `Accounts` holds two `SurlAccount` entries: `app` with its password, and one with an empty user name, which is how `surl` holds a Bearer token (<<rfc6750>>). `surl` issues no tokens unless `OAuth2Clients` is set (<<oauth2-issue-tokens-from-surl-in-csharp>>); here `token.txt` is a file that holds one, so fetching it with the password plays the token endpoint. `RecordExchanges` keeps the events the test reads.
 
 `CurlHttpMessageHandler` is an `HttpMessageHandler` that sends each request through a `CurlClient`, so `new HttpClient(handler)` is an ordinary `HttpClient` whose transfers are Curl{apos}s. The `CurlClient` is made with `CurlClientOptions` whose `Tls` is a `CurlTlsOptions` with a `CurlTlsPeerOptions` holding the server's own certificate, `SelfSignedCertificatePem`, as `CertificateAuthorityBlob`: verification stays on and trusts exactly that certificate. The handler does not own the client, so the test disposes it.
 

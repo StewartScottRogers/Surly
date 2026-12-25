@@ -1,0 +1,60 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+# key MUST equal the folder name and never changes once published.
+schema: 2
+key: sse-serve-a-file-as-events-in-csharp
+title: Serving a File as an Event Stream from C#
+protocols: [sse]
+tier: new-protocols
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, SurlSseStream, SurlStoreResult, SurlFault, SurlAccount, SurlServerStartException, StoreName, StoreArgumentValue, CurlClient, CurlRequest, CurlResponse, CurlAuthenticationOptions]
+exit-codes: [0]
+references: [whatwg-sse, curl-adr-1067, surl-readme, curl-readme, mstest-documentation]
+triplet: sse-serve-a-file-as-events
+
+fixtures: {}
+
+# No servers: block. Each test starts its own Surl.Api server.
+# Each case runs one test method of the class, chosen with MSTest's --filter.
+
+cases:
+  - id: solution
+    role: solution
+    claim: A Surl.Api server holding an event file's text as a SurlSseStream sends a client its three events in the text's order and with their names, and tells it to stop when it asks for more, so the client's read ends.
+    program: serve-events.cs
+    args: [--no-ansi, --filter, Name=A_client_reads_every_event_of_the_file_in_order]
+    expect:
+      exit: 0
+      stdout-matches: '(?s)Test run summary: Passed!.*total: 1\s+failed: 0\s+succeeded: 1'
+
+  - id: cut-off-and-resumed
+    claim: When a SurlFault cuts the first answer off after 300 bytes, inside event 2, the client still has each event once, and the server's read_connections shows a first stream with no Last-Event-ID and a second with Last-Event-ID 1.
+    program: serve-events.cs
+    args: [--no-ansi, --filter, Name=A_client_cut_off_inside_event_2_resumes_after_event_1]
+    expect:
+      exit: 0
+      stdout-matches: '(?s)Test run summary: Passed!.*total: 1\s+failed: 0\s+succeeded: 1'
+
+  - id: event-added-while-a-client-waits
+    claim: A stream opened with Open true keeps its client after the last event; an event the test adds with add_event reaches that client, and end_stream ends its read.
+    program: serve-events.cs
+    args: [--no-ansi, --filter, Name=An_event_added_later_reaches_the_client_that_waits]
+    expect:
+      exit: 0
+      stdout-matches: '(?s)Test run summary: Passed!.*total: 1\s+failed: 0\s+succeeded: 1'
+
+  - id: login-required
+    claim: With an account in SurlServerOptions the stream answers 401 without a login, and the same request with Digest and the account's password reads every event.
+    program: serve-events.cs
+    args: [--no-ansi, --filter, Name=With_an_account_the_stream_needs_its_login]
+    expect:
+      exit: 0
+      stdout-matches: '(?s)Test run summary: Passed!.*total: 1\s+failed: 0\s+succeeded: 1'
+
+  - id: unfinished-event-refused
+    claim: Text whose last event is not followed by a blank line stops StartAsync with a SurlServerStartException that says so.
+    program: serve-events.cs
+    args: [--no-ansi, --filter, Name=Events_that_do_not_end_in_a_blank_line_refuse_the_start]
+    expect:
+      exit: 0
+      stdout-matches: '(?s)Test run summary: Passed!.*total: 1\s+failed: 0\s+succeeded: 1'

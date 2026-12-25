@@ -3,7 +3,9 @@
 # AI agent drives them (ADR-0008). Each case runs through-the-relay.cs, a C# program on the official
 # MCP SDK that starts both hosts from PATH; its first argument picks the scenario, the second and
 # third are free ports for the relay and the gateway.
-# surl-mcp 0.1.18 starts surl, which has no Oblivious HTTP relay or gateway, so both are ohttp.py,
+# surl can be the relay and the gateway (recipe ohttp-relay-run-a-relay-and-gateway), but its gateway
+# answers from its own content and passes nothing on to a server behind it. Here the target is a
+# server of its own, and each half logs what it saw, so both are ohttp.py,
 # the same fixture as the console twin's, with Python's standard library alone, started once as
 # each. The surl-mcp server is the target behind the gateway. surl.test is a name only the gateway
 # knows (--host), so a transfer to it that works went through the pair.

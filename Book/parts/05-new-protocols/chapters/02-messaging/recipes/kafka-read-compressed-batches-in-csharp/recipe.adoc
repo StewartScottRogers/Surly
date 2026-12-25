@@ -1,0 +1,41 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[kafka-read-compressed-batches-in-csharp]]
+=== Reading Compressed Kafka Batches from C#
+
+==== Problem
+
+Real brokers send compressed record batches. You want a test in your own .NET code that checks a consumer reads each codec.
+
+==== Solution
+
+The program starts a broker in process that compresses with the codec you name, publishes three records, consumes them, and checks in the broker{apos}s own record that the batch really was compressed. Put your consumer in `ConsumeAsync`:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+A Kafka broker sends records in batches, and each batch{apos}s header names the codec its records are compressed with (<<kafka-protocol>>). The consumer has to undo it, and a test broker that never compresses does not show whether it can.
+
+`SurlServerOptions` has no property for the codec, so the program passes `surl`{apos}s own option, `--kafka-fetch-compression`, in `AdditionalArguments`. The words are `gzip`, `snappy`, `lz4`, `zstd` and `none`, the default (<<surl-readme>>). Any other makes `SurlServer.StartAsync` throw `SurlServerStartException` with `ExitCode` 2, so a typing error cannot turn into a test of nothing.
+
+`broker.Messages.PublishAsync` puts the records in the topic without a client. `CurlClient` stands for the consumer under test: a `CurlRequest` with `GET` reads the topic from its start, and `CurlResponse.Body` holds one record to a line (<<curl-readme>>). `Timeout` in `CurlClientOptions` ends a read that hangs.
+
+Records that arrive intact do not prove compression. `RecordExchanges` makes the server keep the bytes of every connection, and `Exchanges` gives them back as one `SurlExchangeRecord` each, whose `Sent` is what the broker sent.
+
+Each codec starts its data with bytes of its own: `1F 8B 08` for gzip, `82`, the word `SNAPPY` and a zero for snappy, `04 22 4D 18` for LZ4 and `28 B5 2F FD` for Zstandard (<<rfc8878>>). The program looks for all four, so it also shows that no other codec was used.
+
+The second sign is size. The three records repeat themselves, and with any codec the broker sends fewer bytes than the records hold. With `none` it sends more. Do not test for that with short records: a batch has a header of its own, and there is little to save.
+
+`AllowAnonymous` lets the consumer in without a login. It loosens security and `surl` warns about it, which is acceptable for a broker that lives inside one test on `127.0.0.1`. To test with a login, see <<kafka-log-in-over-tls-in-csharp>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<kafka-read-compressed-batches>> for the same check on the console, with four brokers and their traces.
+* <<kafka-read-compressed-batches-from-an-agent>> for the same check driven by an agent.
+* <<kafka-replay-a-topic-from-an-offset-in-csharp>> for reading from the middle of a topic.
+* <<surl-readme>>, <<curl-readme>>, <<kafka-protocol>>, <<rfc8878>>.

@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # Executable specification. key MUST equal the folder name and never changes once published.
-# surl 0.1.18 listens on TCP (or a Unix socket) only, never on a Windows named pipe, so the pipe
+# surl's own pipe is in npipe-serve-on-a-named-pipe. Here the pipe belongs to another service and
 # is made by pipe-relay.ps1, a fixture that relays it to surl's TCP port: it stands in for the
 # Windows service. through-a-pipe.sh starts the relay, waits until the pipe exists, and runs
 # curl --npipe. The script, not the case, writes \\.\pipe\<name>: no quoting of those backslashes

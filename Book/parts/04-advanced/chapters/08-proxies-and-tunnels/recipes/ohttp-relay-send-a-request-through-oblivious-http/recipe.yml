@@ -1,6 +1,8 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # Executable specification. key MUST equal the folder name and never changes once published.
-# surl 0.1.18 has no Oblivious HTTP relay or gateway, so both are ohttp.py, a fixture written
+# surl can be the relay and the gateway (recipe ohttp-relay-run-a-relay-and-gateway), but its gateway
+# answers from its own content and passes nothing on to a server behind it. Here the target is a
+# server of its own, and each half logs what it saw, so both are ohttp.py, a fixture written
 # with Python's standard library alone, started twice: once as the relay and once as the
 # gateway. It speaks what curl --ohttp-relay speaks (Curl ADR-1157): RFC 9458 encapsulation
 # with DHKEM(X25519, HKDF-SHA256), HKDF-SHA256 and ChaCha20-Poly1305, around RFC 9292

@@ -1,0 +1,42 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[http-log-in-with-ntlm-from-an-agent]]
+=== Logging In over HTTP with NTLM from an Agent
+
+==== Problem
+
+An NT LAN Manager (NTLM) login to an intranet web server fails, and you want an agent to reproduce it against a local server and say at which step it went wrong.
+
+==== Solution
+
+The program starts two Model Context Protocol (MCP) hosts, logs in with `curl-mcp` to a server that `surl-mcp` runs, and reads both the messages that crossed and the server's verdict:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`start_server` takes the listen Uniform Resource Locator (URL), the file in `files`, and `surl`{apos}s own options in `arguments`. `--user` adds the account, and `--auth ntlm` makes NTLM the one method the server accepts and offers over the Hypertext Transfer Protocol (HTTP) (<<surl-readme>>).
+
+The `curl` tool runs `curl`{apos}s arguments. `--ntlm` logs in with NTLM, which curl 8.24.0 dropped and this `curl` keeps as an extended feature (<<curl-adr-1644>>). `-u` is the login, `-f` turns a refusal into `exitCode` `22`, and `-sS` leaves out all but an error.
+
+`exitCode` `22` says only that the server refused. The wrong password, the wrong method and a server that does not take NTLM all end the same way, so the agent asks the server.
+
+`get_exchanges` returns the bytes that crossed. NTLM is three messages, each in base64 in a header (<<ms-nlmp>>): `curl` opens with message 1, `surl` answers `401` with its challenge, message 2, and `curl` proves the password with message 3. The first `401` is therefore part of a good login, and not a failure.
+
+The step that is missing names the fault. Message 1 answered with `Digest` is a server that does not accept NTLM, here one started without `--auth` (<<rfc9110>>). A `401` after message 3 is a wrong password. `Basic` is a client that never tried NTLM, and `403` is the server refusing a password sent in clear.
+
+`get_events` with the kind `login_judged` gives the verdict without any decoding: the `mechanism`, the `account` and `is_accepted`. No event means that no password was ever checked, so changing it cannot help.
+
+`get_exchanges` holds what a client sent, message 3 included, and passwords can be tried against that offline. Use a made-up password, as here, when an agent will read the record.
+
+If your test is in C# already, <<http-log-in-with-ntlm-in-csharp>> reads the same verdict with no hosts.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<http-log-in-with-ntlm>> for the same on the console, and what `--negotiate` does.
+* <<http-log-in-with-digest>> for the login `surl` offers by default.
+* <<surl-readme>>, <<rfc9110>>, <<ms-nlmp>>, <<curl-adr-1644>>, <<mcp-spec>>.

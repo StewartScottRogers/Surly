@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # Executable specification. key MUST equal the folder name and never changes once published.
-# surl 0.1.18 has no Privacy Pass origin or issuer: no privacy-pass subject in surl --help all,
-# and no way to answer 401 with a PrivateToken challenge. So the origin and the issuer are
+# surl is an origin and an issuer itself (recipe privacy-pass-require-a-token-for-a-path), but one
+# that never refuses, forges or shows what it was sent, which the cases here need. So both are
 # privacy-pass-stand-in.py, a stand-in in Python's standard library alone that challenges,
 # issues Blind RSA tokens, checks them and serves the file. surl is not used: the build prints
 # only the servers whose port the solution names, and curl never reaches a surl behind the

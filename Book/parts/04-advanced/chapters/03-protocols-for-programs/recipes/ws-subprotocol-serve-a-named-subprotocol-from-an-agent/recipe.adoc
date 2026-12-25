@@ -1,0 +1,45 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[ws-subprotocol-serve-a-named-subprotocol-from-an-agent]]
+=== Serving a Named WebSocket Subprotocol from an Agent
+
+==== Problem
+
+You want an agent to run a server that speaks GraphQL subscriptions, the Web Application Messaging Protocol (WAMP) or the Simple Text Oriented Messaging Protocol (STOMP) over a WebSocket, send an event to a subscriber, and check what each side said.
+
+==== Solution
+
+The program starts two Model Context Protocol (MCP) hosts, has `surl-mcp` start the server, leaves a `curl-mcp` call subscribed while it publishes a message, and reads the conversation back:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`start_server` takes the listen Uniform Resource Locator (URL) and `surl`{apos}s own options in `arguments` (<<surl-readme>>). `--ws-subprotocol`, once for each name, makes the server speak that subprotocol, and `--ws-subprotocol-required` refuses a client that names none it speaks (<<surl-adr-0225>>). It answers a `server_id` and the `bound_urls`.
+
+The `curl` tool runs `curl`{apos}s arguments. Its `--ws-subprotocol` is another option of the same name: one value holding the subprotocol and what to subscribe to, which `curl` turns into the opening messages (<<curl-adr-1085>>). `-sS` keeps all but an error out of the way.
+
+A subscription has no end, so `-m 10` sets how long the call listens, and `exitCode` `28` is the expected answer. The call returns only then. The program therefore starts it and goes on without awaiting it; an agent that can make only one tool call at a time cannot publish while it listens.
+
+`publish_message` puts a message on the server's bus, as a client of any messaging protocol would. `topic` follows the subprotocol: `graphql` for the GraphQL subscription `curl` sends (<<graphql-ws-protocol>>), `com/example/tick` for WAMP's `com.example.tick` (<<wamp-spec>>), and `ticks` for STOMP's `/topic/ticks` (<<stomp12>>).
+
+For GraphQL the message must be a JavaScript Object Notation (JSON) object. `payload` is text, so the agent passes the object as a string.
+
+`get_events` with the kind `web_socket_subprotocol` lists the conversation. `phase` is `negotiated`, `received_message` or `sent_message`, and `message_type` is the type in the subprotocol's own words. The program uses it three times: to wait for the subscription, to see that the message was passed on, and at the end to print every step.
+
+Do not skip the first wait. A subscription is sent only what is published after it, so a message published too soon is lost. The server records the subscription just before it acts on it, so the program also publishes again if the message is not passed on in three seconds.
+
+A call that names no subprotocol is answered `400`, `exitCode` `22`, before any WebSocket opens (<<rfc6455>>). An agent that sees this should look at what its client offers, not at the server.
+
+If the messages have no named subprotocol, start the server with `--ws-echo` or with a file instead: see <<ws-receive-a-file-from-an-agent>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<ws-subprotocol-serve-a-named-subprotocol>> for the same server on the console, and what happens when the name is not required.
+* <<ws-subprotocol-serve-a-named-subprotocol-in-csharp>> for the same in a C# test, with no hosts.
+* <<ws-subprotocol-speak-a-subprotocol-over-websocket-from-an-agent>> for the client side against a server that is not `surl`.
+* <<rfc6455>>, <<graphql-ws-protocol>>, <<wamp-spec>>, <<stomp12>>, <<surl-adr-0225>>, <<curl-adr-1085>>, <<surl-readme>>, <<mcp-spec>>.

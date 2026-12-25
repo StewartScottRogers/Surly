@@ -11,7 +11,7 @@ Your C# test must send a request to a server through an Oblivious HTTP (Hypertex
 
 ==== Solution
 
-Give the `CurlRequest` two extension options, `ohttp-relay` with the relay's address and `ohttp-keys` with the gateway's key configuration, and an ordinary URL for the target. `Surl.Api` has no Oblivious HTTP relay or gateway, so a short Python program plays both, started once as each, in front of a `SurlServer` that is the target. It uses Python's standard library alone:
+Give the `CurlRequest` two extension options, `ohttp-relay` with the relay's address and `ohttp-keys` with the gateway's key configuration, and an ordinary URL for the target. A `SurlServer` is the target. In front of it a short Python program plays the relay and the gateway, started once as each: a `Surl.Api` gateway answers from its own files and passes nothing on to a server behind it (see <<ohttp-relay-run-a-relay-and-gateway-in-csharp>>). It uses Python's standard library alone:
 
 [source,python]
 ----
@@ -62,6 +62,7 @@ include::.generated/claims.adoc[]
 
 ==== See Also
 
+* <<ohttp-relay-run-a-relay-and-gateway-in-csharp>> for `Surl.Api` itself as the relay and the gateway.
 * <<ohttp-relay-send-a-request-through-oblivious-http>> for the same request on the console.
 * <<ohttp-relay-send-a-request-through-oblivious-http-from-an-agent>> for the same request driven by an agent.
 * <<http-run-a-test-proxy-in-csharp>> for an ordinary forwarding proxy.

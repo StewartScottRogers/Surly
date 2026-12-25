@@ -1,0 +1,45 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008). Each case
+# runs program.cs, a C# program on the official MCP SDK that starts both hosts from PATH.
+# The server echoes and never closes, so -m ends each WebSocket. A server that closes one over HTTP/3
+# can make curl-mcp v0.4.0-preview.31 answer "An error occurred invoking 'curl'", a fault reported to
+# Curl.
+schema: 2
+key: ws-extended-connect-serve-websockets-over-http2-from-an-agent
+title: Serving WebSockets over HTTP/2 and HTTP/3 from an Agent
+protocols: [ws-extended-connect]
+tier: advanced
+surface: mcp
+mcp-tools: [start_server, curl, get_events]
+surl-options: [--ws-echo, --self-signed, --http3, --ws-extended-connect]
+curl-options: [--ws-extended-connect, -d, -k, -m, -sS]
+exit-codes: [0]
+references: [rfc8441, rfc9220, surl-adr-0227, curl-adr-1111, surl-readme, mcp-spec]
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: A server started with --ws-extended-connect h2 and h3 sends back a message over each, takes the HTTP/1.1 upgrade as well, and get_events lists the three WebSockets by version, 2, 3 and 1.1.
+    program: program.cs
+    args: [both]
+    expect:
+      exit: 0
+      stdout: "h2: exitCode 28, came back: \"hello over h2\"\nh3: exitCode 28, came back: \"hello over h3\"\nupgrade: exitCode 28, came back: \"\"\nopened over HTTP/2, HTTP/3, HTTP/1.1\n"
+
+  - id: h2-only
+    claim: Started with h2 alone, the server refuses the WebSocket over HTTP/3, exitCode 95, and get_events lists the other two.
+    program: program.cs
+    args: [h2-only]
+    expect:
+      exit: 0
+      stdout: "h2: exitCode 28, came back: \"hello over h2\"\nh3: exitCode 95, came back: \"\"\nupgrade: exitCode 28, came back: \"\"\nopened over HTTP/2, HTTP/1.1\n"
+
+  - id: neither
+    claim: Started without the option, the server refuses both, with nothing sent back, and get_events lists the upgrade alone.
+    program: program.cs
+    args: [neither]
+    expect:
+      exit: 0
+      stdout-matches: '\Ah2: exitCode (?!0,|28,)\d+, came back: ""\nh3: exitCode 95, came back: ""\nupgrade: exitCode 28, came back: ""\nopened over HTTP/1\.1\n\Z'

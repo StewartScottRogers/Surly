@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # Executable specification. key MUST equal the folder name and never changes once published.
-# surl 0.1.18 has no WireGuard listener, and the book's test machines have no WireGuard
-# network. So the team's side of the tunnel is played by wg-peer.py, a fixture
+# The book's test machines have no WireGuard network, and surl's own peer (wireguard-serve-a-
+# wireguard-peer) answers for its one address, not for every address in AllowedIPs. So the team's side of the tunnel is played by wg-peer.py, a fixture
 # written with Python's standard library alone: it answers the WireGuard handshake on a UDP
 # port, opens the IPv4 packets that come through the tunnel and hands each TCP connection in them to
 # surl's TCP port. through-the-tunnel.sh points wg0.conf's Endpoint at that UDP port (the

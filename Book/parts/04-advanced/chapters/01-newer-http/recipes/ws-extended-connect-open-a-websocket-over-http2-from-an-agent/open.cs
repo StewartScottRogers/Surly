@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 // An agent opens a WebSocket over HTTP/2 by extended CONNECT (RFC 8441) with curl-mcp's curl tool.
-// surl-mcp serves the WebSocket by the HTTP/1.1 upgrade only, so the program starts ws-h2-front.py,
-// the HTTP/2 front, in front of it and stops it on the way out.
+// surl-mcp's server, started here without --ws-extended-connect, takes the HTTP/1.1 upgrade only, so the
+// program starts ws-h2-front.py, an HTTP/2 front, in front of it and stops it on the way out.
 // Run: dotnet run open.cs -- <case> <front port>
 //   text       --ws-extended-connect h2 to the front, for hello.txt (the default)
 //   sent       the same, then the request the front logged

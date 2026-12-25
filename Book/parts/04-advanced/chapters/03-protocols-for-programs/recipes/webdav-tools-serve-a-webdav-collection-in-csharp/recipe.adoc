@@ -1,0 +1,45 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[webdav-tools-serve-a-webdav-collection-in-csharp]]
+=== Serving a WebDAV Collection from C#
+
+==== Problem
+
+You want `surl` to answer Web Distributed Authoring and Versioning (WebDAV) listings for a folder inside a C# test, so the test can check a client that lists or mirrors a collection.
+
+==== Solution
+
+Start a `SurlServer` with `WebDav` on and the files in memory, and run the client against it. The test class below does it with the Microsoft Testing framework (MSTest):
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+WebDAV lets a client treat a web server as a file system. A folder is a _collection_, and a client reads one with the `PROPFIND` method, which is answered `207 Multi-Status` with the properties of each member (<<rfc4918>>).
+
+`SurlServerOptions.WebDav` is `surl --webdav`. `Files` holds the collection in memory, each file under its path, so the test needs no folder on disk and starts from the same state each time (<<surl-readme>>).
+
+The client in these tests is `CurlClient` with the extension option `webdav-sync`, given in `CurlRequest`. The body of its `CurlResponse` has one line for each file: `downloaded` or `current`, a tab, and the local path (<<curl-readme>>). Put your own client in `MirrorAsync` and keep the rest.
+
+`server.Files.PutAsync` changes the collection while the server runs. That is the test a mirroring client needs: change one file, run it again, and expect that file `downloaded` and the other `current`.
+
+A mirror can break off half way. `SurlFault.ProtocolError` answers one `GET` of `rome.txt` 503. The first run throws `CurlException`, whose message names the file. The next keeps the file it had and fetches the missing one.
+
+Reading needs no login until the server has an account. With a `SurlAccount` added, a listing with no login is refused 401.
+
+`WebDav` is off by default, because it lists folders to anyone who may read them, whatever `ListDirectories` says. Without it the listing is answered 501, and the client throws with `Code` `CurlCode.HttpReturnedError`. That test sets `AllowAnonymous`, so the refusal is of the method and not of the missing login.
+
+Each test makes its own server and its own mirror folder, and removes the folder afterwards.
+
+This recipe tests the server{apos}s side of a client. For what `curl` does with a hostile or broken listing, use <<webdav-tools-list-and-sync-a-collection-in-csharp>>. <<mstest-documentation>> describes the attributes the test class uses.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<webdav-tools-serve-a-webdav-collection>> for the same collection from the shell, with uploads, logins and the refusals.
+* <<webdav-tools-serve-a-webdav-collection-from-an-agent>> for the same collection served by an agent.
+* <<webdav-tools-list-and-sync-a-collection-in-csharp>> for the client{apos}s side.
+* <<rfc4918>>, <<surl-readme>>, <<curl-readme>>, <<mstest-documentation>>.

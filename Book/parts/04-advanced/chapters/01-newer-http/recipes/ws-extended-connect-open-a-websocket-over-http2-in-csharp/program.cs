@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 // Opens a WebSocket by extended CONNECT over HTTP/2 (RFC 8441) through Curl.Api and reads the
-// message the server sends. Surl.Api has no extended CONNECT server, so the HTTP/2 server here
-// is a few lines of ASP.NET Core Kestrel; Surl.Api serves the WebSocket over HTTP/1.1 only.
+// message the server sends. The HTTP/2 server here stands for your own: a few
+// lines of ASP.NET Core Kestrel. The Surl.Api server, at its defaults, takes the HTTP/1.1 upgrade only.
 // Run: dotnet run program.cs [-- surl | without | surl-without | h1 | h3 | misspelt]
 //   (no argument) ws-extended-connect h2 against the Kestrel HTTP/2 server
 //   surl          ws-extended-connect h2 against a Surl.Api server, which speaks HTTP/1.1
@@ -11,7 +11,7 @@
 //   h3            the value h3 with a ws:// URL
 //   misspelt      the option named ws-extended-connec
 #:sdk Microsoft.NET.Sdk.Web
-#:package Surly.Surl.Api@0.4.0-preview.32
+#:package Surly.Surl.Api@0.4.0-preview.33
 #:package Surly.Curl.Api@0.4.0-preview.31
 
 using System.Net;

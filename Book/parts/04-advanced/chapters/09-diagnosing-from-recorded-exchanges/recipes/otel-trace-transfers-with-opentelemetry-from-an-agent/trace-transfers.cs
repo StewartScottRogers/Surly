@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 // An agent fetches through curl-mcp's curl tool with --otel-endpoint, then checks with surl-mcp's
 // get_exchanges that the request carried a traceparent and that the span curl exported belongs to it.
-// surl has no OpenTelemetry collector, so a second surl-mcp server stands in for one: it records the
+// A second surl-mcp server, without --otlp-receiver, stands in for a collector: it records the
 // export POST and refuses it with 401, as it refuses any anonymous POST.
 // Run: dotnet run trace-transfers.cs -- <scenario>
 //   one       one fetch with a trace of its own (the default)

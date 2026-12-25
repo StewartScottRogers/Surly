@@ -47,7 +47,7 @@ The API is `surl` over Hypertext Transfer Protocol Secure (HTTPS), where Transpo
 
 `--directory site` is the folder it serves, and `--user :t0ken-from-the-server` gives it one account with an empty user name, whose password `surl` reads as the one Bearer token it accepts (<<surl-readme>>).
 
-`surl` has no OAuth 2.0 authorization server: no `oauth2` subject in its help, and no option to answer a `POST` with a body of its own. So the token endpoint is `token-server.py`, a stand-in in Python's standard library alone, on port 8081.
+`surl` can issue tokens itself, and <<oauth2-issue-tokens-from-surl>> shows it. This recipe is about what `curl` sends and keeps, so its token endpoint is `token-server.py`, a stand-in in Python's standard library alone, on port 8081, which can say what it was asked.
 
 It knows one client, `app` with secret `s3cret`, and one grant, and hands out the token `surl` holds. Its `/grants` and `/last` addresses count the tokens it has given and show the last request, which is how the cases see what `curl` sent. Nothing here claims how a real authorization server behaves.
 
@@ -65,5 +65,7 @@ include::.generated/claims.adoc[]
 
 * <<oauth2-get-a-token-and-call-an-api-in-csharp>> for the same token got from a C# service.
 * <<oauth2-get-a-token-and-call-an-api-from-an-agent>> for the same call made from an agent.
+* <<oauth2-issue-tokens-from-surl>> for `surl` as the token endpoint, with no script, and an expired token refused.
+* <<oauth2-log-a-person-in-with-pkce>> and <<oauth2-log-in-on-a-device-without-a-browser>> for the logins with a person.
 * <<http-accept-a-bearer-token>> for the API's side: one token accepted, the rest refused.
 * <<rfc6749>>, <<rfc6750>>, <<rfc8446>>, <<rfc8628>>, <<rfc7636>>, <<curl-adr-1075>>, <<curl-adr-1034>>, <<curl-adr-1045>>, <<curl-adr-1563>>, <<surl-readme>>.

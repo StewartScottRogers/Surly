@@ -50,3 +50,14 @@ ws-receive-a-file-as-a-message, ws-list-a-folder-over-websocket (+ -in-csharp, -
 - `--ws-echo` (no SurlServerOptions property: `AdditionalArguments.Add("--ws-echo")`): every whole client message comes back as sent; three `SendTextAsync` then three `ReceiveAsync` give the three `Text` messages in order. `CloseAsync(1000, "done")` is answered with a `Close`, `CloseStatus` 1000. Without `--ws-echo` a path that is no file is refused: `ConnectWebSocketAsync` throws `CurlException` 22.
 - `--max-message 1k` and a 2000-byte message: the server answers `Close` 1009, no echo.
 - `RecordExchanges`: after `ExchangeEnded`, `server.Exchanges.Single().Sent` is the `HTTP/1.1 101 Switching Protocols` head then unmasked frames (`0x81 len text`... `0x88 0x02 0x03 0xE8`).
+
+## Serving extended CONNECT (ws-extended-connect-serve-websockets-over-http2 + twins; Surl .32 / Curl .31, 2026-12-24, windows)
+- `surl --ws-extended-connect h2` (needs a ws/wss URL) takes RFC 8441 on ws (prior knowledge) and wss (ALPN), and still takes the HTTP/1.1 upgrade. `h3` needs `--http3`, an https URL and a ws/wss URL; the client writes `wss://` to the https port. Off by default. Usage errors exit 2.
+- Refusals: h2 404 is curl 16, h3 404 is 95; option off: 16 (ws), 35 on Windows (wss, platform wording), 95 (h3).
+- API `SurlServerOptions.WebSocketExtendedConnect`; `--http3` goes in `AdditionalArguments`. `WebSocketOpenedEvent` / `web_socket_opened` has `HttpVersion` 1.1, 2 or 3.
+- FAULT (Curl .31): after surl closes a WebSocket over h3, curl often exits 2 with "asked QUIC stream 0 to stop sending, with application error 256", though the whole message came. In curl-mcp the call can answer `An error occurred invoking 'curl'.` An echo server with `-m` (exit 28) avoids it.
+
+## Serving subprotocols (ws-subprotocol-serve-a-named-subprotocol + twins; Surl .32 / Curl .31, 2026-12-24, windows)
+- `surl --ws-subprotocol` takes graphql-transport-ws, wamp.2.json or v12.stomp, repeatable; `--ws-subprotocol-required` answers 400 (curl 22) to a client naming none it speaks. Without it such a client gets a plain WebSocket.
+- Events come from the shared message bus: publish over mqtt://, `server.Messages.PublishAsync` or surl-mcp `publish_message`. Topics: curl's GraphQL subscription is `graphql` (JSON object only, else an `error` message); WAMP `a.b.c` is `a/b/c`; STOMP `/topic/x` is `x`.
+- Nothing published before the subscription is delivered, retained or not. Wait for the server's `subscribe` event (`WebSocketSubprotocolEvent` / `web_socket_subprotocol`) and publish; it is recorded just before the bus subscription is made, so publish again if no sent step (`next`, `EVENT`, `MESSAGE`) follows in a few seconds. Only WAMP's `SUBSCRIBED` confirms the subscription.

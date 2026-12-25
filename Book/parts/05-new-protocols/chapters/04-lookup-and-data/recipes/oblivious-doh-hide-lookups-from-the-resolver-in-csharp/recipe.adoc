@@ -11,7 +11,7 @@ Your C# test must check that `Curl.Api` resolves its host through an Oblivious D
 
 ==== Solution
 
-Serve a test zone over DNS with `surl`, and the service beside it. `surl` has no ODoH proxy or target, so the same short Python program as in the console recipe plays both. Then name the two as extension options on a `CurlRequest`:
+Serve a test zone over DNS with `surl`, and the service beside it. The same short Python program as in the console recipe plays the proxy and the target; `Surl.Api` can be both itself (see <<oblivious-doh-run-a-proxy-and-target-in-csharp>>). Then name the two as extension options on a `CurlRequest`:
 
 include::.generated/solution.adoc[]
 
@@ -47,6 +47,7 @@ include::.generated/claims.adoc[]
 
 ==== See Also
 
+* <<oblivious-doh-run-a-proxy-and-target-in-csharp>> for `Surl.Api` itself as the proxy and the target.
 * <<oblivious-doh-hide-lookups-from-the-resolver>> for the same task on the console.
 * <<oblivious-doh-hide-lookups-from-the-resolver-from-an-agent>> for the same task run by an agent.
 * <<encrypted-dns-look-up-names-over-tls-or-quic-in-csharp>> for one encrypted resolver, in C#.

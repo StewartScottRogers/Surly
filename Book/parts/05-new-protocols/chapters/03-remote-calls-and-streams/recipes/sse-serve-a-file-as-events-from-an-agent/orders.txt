@@ -1,0 +1,15 @@
+retry: 100
+: orders of the day
+
+id: 1
+event: order
+data: placed
+
+id: 2
+event: order
+data: packed by Pat, who was in no hurry
+data: two boxes, one of them dented
+
+id: 3
+data: shipped
+

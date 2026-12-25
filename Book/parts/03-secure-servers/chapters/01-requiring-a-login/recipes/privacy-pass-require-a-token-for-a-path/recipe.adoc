@@ -1,0 +1,55 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[privacy-pass-require-a-token-for-a-path]]
+=== Requiring a Private Token for a Path
+
+==== Problem
+
+You want `surl` to demand a Privacy Pass token for one path, and to issue the tokens too, so a client that answers the challenge can be tested without an outside issuer.
+
+==== Solution
+
+Name the path with `--require-private-token` and turn the issuer on with `--privacy-pass-issuer`; `curl` with `--privacy-pass` gets a token from the one and hands it to the other:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+Privacy Pass lets a site ask for proof that somebody vouched for a client without learning which client it is. Two parties take part: the issuer signs tokens, and the origin, the site itself, takes them (<<rfc9576>>). `surl` can be either, or both in one process as here (<<surl-adr-0224>>).
+
+`--require-private-token /private/` makes `surl` the origin for that path. The slash at the end covers everything beneath it; without one the option covers a single file, such as `/report.txt`. Every other path is served as before.
+
+A request with no token is answered `401 Unauthorized` with `WWW-Authenticate: PrivateToken`. The field holds a `challenge`, which the token must answer, and `token-key`, the issuer's public key (<<rfc9577>>). With `-f` that is exit `22`. A client that does not know the scheme stops here.
+
+`--privacy-pass-issuer` makes `surl` the issuer: it publishes its address and key in a directory and signs what clients send it. `--privacy-pass` gives `curl` the issuer's address. From the bare origin `curl` finds the rest in that directory (<<curl-adr-1119>>), gets a token and repeats the request with it (<<curl-adr-1110>>).
+
+The token is a blind signature by an RSA (Rivest-Shamir-Adleman) key: the issuer signs without seeing what it signed (<<rfc9578>>). `surl` makes the key at each start, and prints its identifier after `Listening on`.
+
+`--allow-anonymous` is there for the issuer. Asking for a token is a `POST`, and `surl` takes one only from a client that has logged in. `curl` sends no login to the issuer, so without the option the token request is refused, 401, and `curl` ends in exit `67`, `The issuer answered 401 without a token.`
+
+The option is a loosening, and `surl` warns about it at start: anyone who can reach the issuer can have a token. The guarded path stays guarded, and a made-up token is refused there. A real issuer decides whom to vouch for; this recipe leaves that out.
+
+A token works once. Sent again it is refused with a new challenge, so a client that keeps its token for the next request fails. `-v` shows the token it sent; the case puts it in a file and sends it again with `-K`. `-i` shows the header of the answer.
+
+To keep the loosening off the server that guards the file, run two. The issuer signs with a key you made, `--privacy-pass-key issuer.key`. The origin gets the public half, `--privacy-pass-token-key issuer.pem`, and needs neither an issuer of its own nor `--allow-anonymous`.
+
+The two have to match. Pointed at an issuer with another key, `curl` sees that the issuer's directory does not list the key in the challenge and stops with exit `8`, before it asks for a token. The same happens when an issuer without `--privacy-pass-key` was started again, since its key is new.
+
+A guarded path with neither `--privacy-pass-issuer` nor `--privacy-pass-token-key` is a path nobody could open, and `surl` does not start: exit `2`.
+
+In Git Bash on Windows a word that starts with a slash is turned into a Windows path before `surl` sees it. Run `export MSYS_NO_PATHCONV=1` first there.
+
+`--directory site` is the folder served. `-s` hides the progress meter and `-S` keeps error messages. The recipe uses plain Hypertext Transfer Protocol (HTTP) on one machine; elsewhere give `surl` a certificate, since whoever reads a token on its way can spend it first.
+
+Use this recipe when the client under test speaks Privacy Pass. When you want to know who is calling, a token that hides it is the wrong tool; see <<http-require-a-login>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<privacy-pass-require-a-token-for-a-path-in-csharp>> for the same server inside a C# test.
+* <<privacy-pass-require-a-token-for-a-path-from-an-agent>> for the same server run by an agent.
+* <<privacy-pass-answer-a-private-token-challenge>> for what `curl` does with the challenge, and an issuer that refuses or forges.
+* <<rfc9576>>, <<rfc9577>>, <<rfc9578>>, <<curl-adr-1110>>, <<curl-adr-1119>>, <<surl-adr-0224>>.

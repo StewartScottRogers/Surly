@@ -1,0 +1,42 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[ws-extended-connect-serve-websockets-over-http2-from-an-agent]]
+=== Serving WebSockets over HTTP/2 and HTTP/3 from an Agent
+
+==== Problem
+
+You want an agent to run a server that takes WebSockets over HTTP/2 and HTTP/3, and to report which version each client came in on.
+
+==== Solution
+
+The program starts two Model Context Protocol (MCP) hosts, has `surl-mcp` start an echo server, opens three WebSockets to it with `curl-mcp`, and reads the server's events:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`start_server`, a `surl-mcp` tool, takes the listen Uniform Resource Locators (URLs) and `surl`{apos}s own options in `arguments` (<<surl-readme>>). It answers a `server_id` and the `bound_urls`, with the free ports it took.
+
+`--ws-extended-connect` in those `arguments` is `surl`{apos}s: `h2` lets the `wss` listener take a WebSocket on an HTTP/2 stream, and `h3` lets the `https` listener take one on an HTTP/3 stream, which also needs `--http3` (<<surl-adr-0227>>, <<rfc8441>>, <<rfc9220>>). `--ws-echo` sends each message back, and `--self-signed` makes a throwaway certificate.
+
+The `curl` tool of `curl-mcp` runs `curl`{apos}s arguments and answers JavaScript Object Notation (JSON). Its `--ws-extended-connect` is the client's half: it opens the WebSocket over the one version named (<<curl-adr-1111>>). `-d` is the message to send, `-k` accepts the throwaway certificate unverified, and `-sS` leaves only an error in `standardError`.
+
+An agent has to change one thing in the address. The WebSocket over HTTP/3 goes to the port of the `https` listener, but `curl` wants the scheme `wss`, so the program swaps the scheme and keeps the port.
+
+`exitCode` `28` is the good answer here. The echo server never closes a WebSocket, so `-m 8` ends each one after eight seconds, and what came back is in `standardOutput`. An agent that reads the exit code alone would call this a failure.
+
+`get_events` with the kind `web_socket_opened` is the proof. Each event has the `http_version` a WebSocket came in on: `2`, `3`, and `1.1` for the call without the option, which used the HTTP/1.1 upgrade. A client that fell back would show here and nowhere else.
+
+A server started with `h2` alone refuses HTTP/3, and `curl` answers `exitCode` `95`. One started without the option refuses both and still takes the upgrade. In each case the events list only what was opened, so an agent should compare the count with what it expected.
+
+If a C# test can host the server itself, <<ws-extended-connect-serve-websockets-over-http2-in-csharp>> needs no hosts.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<ws-extended-connect-serve-websockets-over-http2>> for the same server on the console, and what each listener refuses.
+* <<ws-extended-connect-open-a-websocket-over-http2-from-an-agent>> for the client side against a server that is not `surl`.
+* <<rfc8441>>, <<rfc9220>>, <<surl-adr-0227>>, <<curl-adr-1111>>, <<surl-readme>>, <<mcp-spec>>.

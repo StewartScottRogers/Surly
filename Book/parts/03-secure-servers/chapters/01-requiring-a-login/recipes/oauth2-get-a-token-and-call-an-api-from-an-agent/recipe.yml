@@ -2,10 +2,9 @@
 # Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008).
 # Each case runs call-the-api.cs, a C# program on the official MCP SDK that starts both hosts
 # from PATH; its first argument picks the scenario, its second is the token endpoint's port.
-# surl-mcp 0.1.18 has no OAuth 2.0 authorization server, as surl has none (item 16 of the Surl
-# request, Documentation/Bug-Reports/2026-12-10T2320-Surl-bug-report.md). So the token endpoint
-# is token-server.py, the console twin's stand-in with the device grant (RFC 8628) added; the
-# recipe claims what curl-mcp sends, caches and answers, not how a real authorization server
+# surl issues tokens itself (oauth2-issue-tokens-from-surl-from-an-agent). The token endpoint here
+# is token-server.py, which reports the requests it got: the console twin's stand-in with the
+# device grant (RFC 8628) added; the recipe claims what curl-mcp sends, caches and answers, not how a real authorization server
 # behaves. The API is a surl server the program starts through surl-mcp, holding the one token
 # the stand-in hands out. curl-mcp's transfer tool has no field for an OAuth 2.0 flow, so the
 # calls go through its curl tool. Only the outputs on Windows have been run.

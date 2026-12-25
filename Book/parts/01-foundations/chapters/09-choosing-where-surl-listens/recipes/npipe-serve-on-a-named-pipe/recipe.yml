@@ -1,0 +1,115 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+# There is no servers: block, because surl refuses --named-pipe off Windows and verify would then
+# count the server as broken on Linux and macOS. on-a-pipe.sh starts surl instead, waits for its
+# "Listening on" line, runs one command and stops it. The script also writes the pipe's full name,
+# \\.\pipe\<name>, in place of the word PIPE: no quoting of those backslashes survives cmd, sh
+# and PowerShell alike. The refusals of a bad command line are the same on every platform.
+schema: 1
+key: npipe-serve-on-a-named-pipe
+title: Serving on a Named Pipe
+protocols: [npipe]
+tier: foundations
+surl-options: [--named-pipe, --directory, --unix-socket]
+curl-options: [--npipe, -s, -S]
+exit-codes: [0, 2, 7, 45]
+references: [ms-named-pipes, surl-adr-0217, curl-adr-1021]
+
+fixtures:
+  site/hello.txt: "hello over a pipe\n"
+  on-a-pipe.sh: |
+    #!/bin/sh
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # Starts surl on the Windows named pipe <name>, waits until it listens, runs <command>, then
+    # stops surl. The word PIPE in the command becomes the pipe's full name, \\.\pipe\<name>.
+    # Exits with the command's exit code.
+    # Usage: sh on-a-pipe.sh <name> <listen URL> <command> [<argument>...]
+    name=$1; url=$2; shift 2
+
+    surl --directory site --named-pipe "$name" "$url" > surl.out 2>&1 &
+    surl=$!
+    tries=0
+    until grep -q '^Listening on ' surl.out; do
+      if ! kill -0 "$surl" 2>/dev/null; then cat surl.out >&2; exit 1; fi
+      tries=$((tries + 1))
+      if [ "$tries" -ge 300 ]; then echo "surl wrote no Listening line" >&2; kill "$surl"; exit 1; fi
+      sleep 0.1
+    done
+    cat surl.out
+
+    for argument; do
+      shift
+      if [ "$argument" = PIPE ]; then argument='\\.\pipe\'"$name"; fi
+      set -- "$@" "$argument"
+    done
+    "$@"
+    status=$?
+    kill "$surl"
+    wait "$surl" 2>/dev/null
+    exit "$status"
+
+cases:
+  - id: solution
+    role: solution
+    platforms: [windows]
+    claim: surl --named-pipe answers on a Windows named pipe, says so in its Listening line, and curl --npipe fetches a file through that pipe.
+    run: sh on-a-pipe.sh surly-{{port}} http://localhost:{{port}}/ curl --npipe PIPE -sS http://localhost:{{port}}/hello.txt
+    timeout: 60
+    expect:
+      exit: 0
+      stdout-matches: '\AListening on http://localhost:\d+/ over npipe:////\./pipe/surly-\d+\nhello over a pipe\n\Z'
+
+  - id: no-port-open
+    platforms: [windows]
+    claim: The listen URL's port is not opened; while surl serves on the pipe, the same URL fetched without --npipe finds nothing listening, exit 7.
+    run: sh on-a-pipe.sh surly-{{port}} http://localhost:{{port}}/ curl -sS http://localhost:{{port}}/hello.txt
+    timeout: 60
+    expect:
+      exit: 7
+      stderr-contains: "curl: (7) Failed to connect to localhost"
+
+  - id: name-in-use
+    platforms: [windows]
+    claim: A second surl on a pipe name that exists already does not start; it exits 45 and says the pipe exists.
+    run: sh on-a-pipe.sh surly-{{port}} http://localhost/ surl --named-pipe surly-{{port}} http://localhost/
+    timeout: 60
+    expect:
+      exit: 45
+      stderr-contains: ": the pipe exists already"
+
+  - id: one-listen-url
+    claim: A pipe carries one listen URL; two are refused as a bad command line, exit 2.
+    run: surl --named-pipe surly-{{port}} http://localhost/ ftp://localhost/
+    expect:
+      exit: 2
+      stderr-contains: "surl: option --named-pipe: serves one listen URL, and 2 were given"
+
+  - id: streams-only
+    claim: A pipe carries a stream of bytes, so a scheme that listens on the User Datagram Protocol, such as tftp, is refused with exit 2.
+    run: surl --named-pipe surly-{{port}} tftp://localhost/
+    expect:
+      exit: 2
+      stderr-contains: "surl: option --named-pipe: tftp listens on UDP"
+
+  - id: no-slashes
+    claim: The name with forward slashes is refused with exit 2; the bare name, or the full one with backslashes, is what surl takes.
+    run: surl --named-pipe //./pipe/surly-{{port}} http://localhost/
+    expect:
+      exit: 2
+      stderr-contains: "surl: option --named-pipe: the pipe name holds a slash"
+
+  - id: not-with-unix-socket
+    claim: A server has one endpoint, so --named-pipe and --unix-socket together are refused with exit 2.
+    run: surl --named-pipe surly-{{port}} --unix-socket surl.sock http://localhost/
+    expect:
+      exit: 2
+      stderr-contains: "surl: option --named-pipe: cannot be used with --unix-socket"
+
+  - id: windows-only
+    platforms: [linux, macos]
+    claim: On Linux and macOS there are no Windows named pipes, so surl does not start and exits 45.
+    run: surl --named-pipe surly-{{port}} http://localhost/
+    timeout: 60
+    expect:
+      exit: 45
+      stderr-contains: "Windows named pipes exist only on Windows"

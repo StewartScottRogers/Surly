@@ -1,0 +1,154 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+# surl is the provider and the device's own server; the test decides for the person through surl's
+# control endpoint. A device code lives 600 seconds and no option changes that, so its expiry is a
+# case of the C# recipe, which moves the server's clock.
+schema: 2
+key: oauth2-log-in-on-a-device-without-a-browser
+title: Logging In on a Device Without a Browser
+protocols: [oauth2]
+tier: secure-servers
+surl-options: [--directory, --cert, --key, --user, --oauth2-public-client, --control, --control-token-file]
+curl-options: [--oauth2-device, --oauth2-device-url, --oauth2-client-id, --oauth2-token-cache, --cacert, --max-time, --json, --next, -d, -H, -X, -s, -S]
+exit-codes: [0, 28, 67]
+references: [rfc6749, rfc8628, surl-adr-0211, curl-adr-1045]
+
+fixtures:
+  site/hello.txt: "hello to the television\n"
+  control-token.txt: "control-token-0123456789abcdefghij\n"
+  device.sh: |
+    #!/bin/sh
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # Runs the device, reads the code it shows, and decides for the person. Exits as the device does.
+    # Usage: sh device.sh <base URL> <control URL> <approve|deny|ignore> <seconds the device waits>
+    base=$1
+    control=$2
+    : > device-errors.txt
+    curl -sS --max-time "$4" --cacert server.pem \
+      --oauth2-device "${base}oauth2/token" --oauth2-device-url "${base}oauth2/device" \
+      --oauth2-client-id tv --oauth2-token-cache "" \
+      "${base}hello.txt" > device-output.txt 2> device-errors.txt &
+    device=$!
+
+    tries=0
+    until user_code=$(grep -o 'code [A-Z]*-[A-Z]*$' device-errors.txt | cut -d ' ' -f 2) && [ -n "$user_code" ]; do
+      tries=$((tries + 1))
+      [ "$tries" -lt 150 ] || break
+      sleep 0.2
+    done
+
+    decide() {
+      curl -sS -H "Authorization: Bearer $(head -n 1 control-token.txt)" --json "{\"arguments\":{$2}}" \
+        "${control}v1/stores/oauth2/operations/$1"
+      echo
+    }
+    case $3 in
+      approve) decide approve_device "\"user_code\":\"$user_code\",\"account\":\"alice\"" ;;
+      deny) decide deny_device "\"user_code\":\"$user_code\"" ;;
+      *) echo "nobody answers" ;;
+    esac
+
+    wait "$device"
+    device_exit=$?
+    cat device-output.txt
+    grep '^curl:' device-errors.txt >&2
+    exit "$device_exit"
+  poll.sh: |
+    #!/bin/sh
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # Asks for a device code, then polls twice with no pause, and prints the two answers' errors.
+    # Usage: sh poll.sh <base URL>
+    device_code=$(curl -sS --cacert server.pem -d client_id=tv "$1oauth2/device" | sed 's/.*"device_code":"\([^"]*\)".*/\1/')
+    form="client_id=tv&device_code=$device_code&grant_type=urn:ietf:params:oauth:grant-type:device_code"
+    curl -sS --cacert server.pem -d "$form" "$1oauth2/token" \
+      --next -sS --cacert server.pem -d "$form" "$1oauth2/token" | grep -o '"error":"[^"]*"'
+
+  approve-as.sh: |
+    #!/bin/sh
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # Asks for a device code, approves it for the account given, and lists the device codes.
+    # Usage: sh approve-as.sh <base URL> <control URL> <account>
+    user_code=$(curl -sS --cacert server.pem -d client_id=tv "$1oauth2/device" | sed 's/.*"user_code":"\([^"]*\)".*/\1/')
+    authorization="Authorization: Bearer $(head -n 1 control-token.txt)"
+    curl -sS -H "$authorization" --json "{\"arguments\":{\"user_code\":\"$user_code\",\"account\":\"$3\"}}" \
+      "$2v1/stores/oauth2/operations/approve_device"
+    curl -sS -H "$authorization" -X POST "$2v1/stores/oauth2/operations/list_device_codes"
+
+# A certificate for 127.0.0.1, good for 30 days, signed by its own key; never committed.
+setup:
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
+
+servers:
+  main:
+    command: surl --directory site --cert server.pem --key server.key --user alice:secret --oauth2-public-client tv --control http://127.0.0.1:{{port2}} --control-token-file control-token.txt https://127.0.0.1:{{port}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: The device shows a code and waits; the test approves the code for alice through the control endpoint, and the device's next poll gets a token and then the file, exit 0.
+    run: sh device.sh https://127.0.0.1:{{port}}/ http://127.0.0.1:{{port2}}/ approve 60
+    timeout: 90
+    expect:
+      exit: 0
+      stdout: "{\"store\":\"oauth2\",\"operation\":\"approve_device\",\"kind\":\"seed\",\"result\":{}}\nhello to the television\n"
+
+  - id: token-is-the-persons
+    claim: The token stands for the account the approval named; list_tokens shows its client tv and its subject alice.
+    run: 'curl -sS -X POST -H "Authorization: Bearer control-token-0123456789abcdefghij" http://127.0.0.1:{{port2}}/v1/stores/oauth2/operations/list_tokens'
+    expect:
+      exit: 0
+      stdout-matches: '"client":"tv","subject":"alice"'
+
+  - id: denied
+    claim: When the test denies the code, the device's next poll is refused with access_denied and curl exits 67.
+    run: sh device.sh https://127.0.0.1:{{port}}/ http://127.0.0.1:{{port2}}/ deny 60
+    timeout: 90
+    expect:
+      exit: 67
+      stdout: "{\"store\":\"oauth2\",\"operation\":\"deny_device\",\"kind\":\"seed\",\"result\":{}}\n"
+      stderr-contains: "curl: (67) The token endpoint refused the request: access_denied (The resource owner denied the request.)."
+
+  - id: nobody-answers
+    claim: When nobody decides, the device keeps waiting, and --max-time 20 ends it with exit 28.
+    run: sh device.sh https://127.0.0.1:{{port}}/ http://127.0.0.1:{{port2}}/ ignore 20
+    timeout: 90
+    expect:
+      exit: 28
+      stdout: "nobody answers\n"
+      stderr-contains: "curl: (28)"
+
+  - id: control-needs-its-token
+    claim: A request to the control endpoint without the control token is refused, 401.
+    run: curl -sS -X POST -w " %{response_code}\n" http://127.0.0.1:{{port2}}/v1/stores/oauth2/operations/list_device_codes
+    expect:
+      exit: 0
+      stdout-matches: '"error":"unauthorized".* 401\r?\n\Z'
+
+  - id: unknown-account
+    claim: approve_device takes an account that no --user names, and the code is approved for that name.
+    run: sh approve-as.sh https://127.0.0.1:{{port}}/ http://127.0.0.1:{{port2}}/ alicia
+    expect:
+      exit: 0
+      stdout-matches: '"state":"approved","account":"alicia"'
+
+  - id: device-answer
+    claim: The device endpoint answers a device_code, a user_code of eight letters with a hyphen, the verification_uri, expires_in 600 and interval 5.
+    run: curl -sS --cacert server.pem -d client_id=tv https://127.0.0.1:{{port}}/oauth2/device
+    expect:
+      exit: 0
+      stdout-matches: '\A\{"device_code":"[A-Za-z0-9_-]{43}","user_code":"[A-Z]{4}-[A-Z]{4}","verification_uri":"https://127\.0\.0\.1:\d+/oauth2/device","expires_in":600,"interval":5\}\Z'
+
+  - id: polled-too-soon
+    claim: A poll before the decision is answered authorization_pending, and a second one sooner than the interval slow_down.
+    run: sh poll.sh https://127.0.0.1:{{port}}/
+    expect:
+      exit: 0
+      stdout: "\"error\":\"authorization_pending\"\n\"error\":\"slow_down\"\n"
+
+  - id: no-page
+    claim: The verification address has no form; a GET of it answers a note naming approve_device.
+    run: curl -sS --cacert server.pem https://127.0.0.1:{{port}}/oauth2/device
+    expect:
+      exit: 0
+      stdout-matches: "approves a device code through its oauth2 store operation approve_device, not through a page"

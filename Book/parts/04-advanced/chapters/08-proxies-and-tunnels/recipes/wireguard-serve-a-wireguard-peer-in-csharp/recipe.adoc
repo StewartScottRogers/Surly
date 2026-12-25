@@ -1,0 +1,53 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[wireguard-serve-a-wireguard-peer-in-csharp]]
+=== Serving a WireGuard Peer from C#
+
+==== Problem
+
+Your .NET test needs the far end of a WireGuard tunnel, and you want `Surl.Api` to be it, in the test{apos}s own process, with no kernel module and no administrator rights.
+
+==== Solution
+
+Give the server a `wireguard://` listen URL and an `http://` one whose host is the server{apos}s address inside the tunnel, list the client{apos}s public key, and read back the server{apos}s own:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`SurlServerOptions.ListenUrls` holds both ends of the job. `wireguard://127.0.0.1:0` is the User Datagram Protocol (UDP) port the encrypted packets arrive on, and port `0` takes a free one.
+
+`+http://10.77.0.1/+` is a Hypertext Transfer Protocol (HTTP) server inside the tunnel, because `10.77.0.1` is the tunnel address `surl` uses unless told otherwise (<<surl-adr-0219>>).
+
+A WireGuard peer is known by its public key (<<wireguard-paper>>), so each side needs the other{apos}s. The program does not give the server one: `SurlServer` makes a key at each start, and its `WireGuardPublicKey` property is what the client{apos}s file needs. A test that wants the same key each time sets `WireGuardPrivateKey` to the key itself in base64, not to a file name.
+
+The client{apos}s key goes the other way. `SurlWireGuardPeer` names one client by its public key, and `ClientAddress` is the one tunnel address that client may use. The program carries test keys; decode a private one and it says `never for real`.
+
+`WriteWireGuardFile` puts all this in a wg-quick file. `Curl.Api` takes it as the extension option `wireguard`, the name `--wireguard` has on the command line (<<curl-adr-1625>>), in `CurlRequest.ExtensionOptions`.
+
+`CurlClient` then runs its end of the tunnel in this process too (<<curl-adr-1159>>), and `CurlResponse` is read as for any request.
+
+The server{apos}s view is the part a test can use. Each handshake whose key the server can read is a `LoginJudgedEvent`: `Account` is the client{apos}s public key and `IsAccepted` the verdict. `FindEvents` with a `SurlEventQuery` for that kind finds them.
+
+With `RecordExchanges` on, `Exchanges` lists the requests, and the client{apos}s address there is `10.77.0.2`, the one inside the tunnel.
+
+That view matters most when the tunnel fails. WireGuard does not answer a key it does not know (<<wireguard-paper>>), so the stranger{apos}s `SendAsync` throws a `CurlException` whose `Code` is `OperationTimedOut` (28), after the ten seconds `CurlClientOptions.ConnectTimeout` allows.
+
+The client cannot tell that from a dead network. The server can: it recorded a refused login.
+
+`WireGuardAcceptAnyPeer` lets every key in, so the stranger gets the file. It is off by default because anyone who can reach the port could then use every server inside the tunnel. It saves a test from listing a client key it makes on the spot.
+
+A listed key that is not whole stops the start. `StartAsync` throws a `SurlServerStartException`, whose `ExitCode` is the `2` that `surl` would exit with and whose `Message` is what it would print.
+
+The tunnel ends at `surl`, which passes nothing on to other machines. If the code under test needs to reach real servers through a middleman, use a proxy, as in <<socks5-relay-through-a-socks-proxy-in-csharp>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<wireguard-serve-a-wireguard-peer>> for the same peer on the console, with a key of your own and the refusals in full.
+* <<wireguard-serve-a-wireguard-peer-from-an-agent>> for the same peer started by an agent.
+* <<wireguard-fetch-through-a-wireguard-tunnel-in-csharp>> for the client{apos}s side and the mistakes in a wg-quick file.
+* <<wireguard-paper>>, <<surl-adr-0219>>, <<curl-adr-1159>>, <<curl-adr-1625>>, <<surl-readme>>.

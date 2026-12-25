@@ -1,0 +1,58 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[oauth2-log-a-person-in-with-pkce]]
+=== Logging a Person In with PKCE
+
+==== Problem
+
+Your app logs a person in through the browser with an authorization code and Proof Key for Code Exchange (PKCE). You want to run that whole flow in a test, with no browser and no real identity provider.
+
+==== Solution
+
+Make `surl` the identity provider, run your app against it, and let a second `curl` do the browser's part: open the address the app shows, log in, and follow the redirect back. `sign-in.sh` does both, with `curl` as the app. It needs a POSIX shell, which is Git Bash on Windows:
+
+include::.generated/solution.adoc[]
+
+Stop `surl` with `kill %1`.
+
+==== Discussion
+
+In this flow the app never sees the password. It sends the person to the provider's authorization endpoint, the provider sends them back to the app with a short-lived code, and the app exchanges the code for a token (<<rfc6749>>, section 4.1).
+
+`--oauth2-pkce` runs the app's side (<<curl-adr-1075>>). It names the token endpoint, and `--oauth2-authorize-url` names the authorization endpoint. `curl` prints the address to open on standard error and listens for the redirect on 127.0.0.1, at the port `--oauth2-redirect-port` gives. `--oauth2-client-id` says which app is asking, and the empty `--oauth2-token-cache` makes every run a fresh login.
+
+`surl`{apos}s authorization endpoint has no page. The person logs in with Hypertext Transfer Protocol (HTTP) Basic, so `curl` with `-u alice:secret` is enough; with no login the answer is `401`. `-L` follows the redirect to the app, and the `200` the script prints is the app's own "You can close this window" page.
+
+To test your own app, replace the first `curl` in `sign-in.sh`, take the address from wherever your app sends the browser, and keep the second.
+
+On the server, `--oauth2-public-client notes` registers an app with no secret, as an app on a person's machine cannot keep one. `--oauth2-redirect-uri` is the one address codes for it may go to, port included. `--user` makes the account, and `--oauth2-user` lets it log in this way (<<surl-adr-0211>>).
+
+A wrong password comes back to the app as `error=access_denied` in the redirect, and `curl` exits `67`. The browser still shows `200`, so check the app and not the browser. An account that no `--oauth2-user` names is refused the same way, with its right password.
+
+Plan for the redirect address that does not match. The provider cannot trust it, so it answers the browser `400` and sends nobody back. The app hears nothing at all. Here `--max-time` ends the wait with exit `28`; an app with no limit of its own waits on.
+
+The proof key protects the code on its way back. The app makes up a secret verifier, sends only its hash, the challenge, at the start, and shows the verifier with the code (<<rfc7636>>). `exchange.sh` makes those requests one at a time, with the example key from that document.
+
+A code shown with another verifier is `invalid_grant`, so a stolen code is no use alone. A code works once: the second time is `invalid_grant` too. `surl` wants a proof key of every client (<<surl-adr-0211>>), and a request without one goes back with `invalid_request`.
+
+`exchange.sh` also asks for the scope `openid`, which adds an ID token: a JSON Web Token (JWT), claims in signed JavaScript Object Notation (JSON) (<<rfc7519>>), saying who logged in (<<openid-connect-core>>). `sub` is the account, `aud` the client, and `nonce` the value the app sent. The email address comes from `--oauth2-user`, and is there because the request also asked for the scope `email`.
+
+`claims.py` needs Python 3 and only decodes the token. A real client also checks its signature, which <<oauth2-log-a-person-in-with-pkce-in-csharp>> does. `curl` has no use for an ID token and does not show it.
+
+`--directory` is the folder the app's server guards, and `--cert`, `--key` and `--cacert` are the certificate `openssl` made, which the provider needs because it takes passwords.
+
+In the scripts, `-d` posts a form field, `-o` puts a page aside, `-w` prints one fact about the answer, and `-s` with `-S` hides the progress meter but not the errors.
+
+Use <<oauth2-log-in-on-a-device-without-a-browser>> when the app cannot open a browser or receive a redirect, and <<oauth2-issue-tokens-from-surl>> when no person is involved.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<oauth2-log-a-person-in-with-pkce-in-csharp>> for the flow in a C# test, with the ID token's signature checked.
+* <<oauth2-log-a-person-in-with-pkce-from-an-agent>> for an agent that plays the person.
+* <<oauth2-refresh-an-expired-token>> for the refresh token this flow also gives.
+* <<oauth2-get-a-token-and-call-an-api>> for a program that logs in as itself.
+* <<rfc6749>>, <<rfc7636>>, <<rfc7519>>, <<openid-connect-core>>, <<surl-adr-0211>>, <<curl-adr-1075>>, <<curl-adr-1045>>.

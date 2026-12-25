@@ -1,0 +1,47 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[webdav-tools-serve-a-webdav-collection-from-an-agent]]
+=== Serving a WebDAV Collection from an Agent
+
+==== Problem
+
+Your artificial intelligence (AI) agent tests a client that mirrors a Web Distributed Authoring and Versioning (WebDAV) collection, and you want it to serve the collection itself and change it between runs.
+
+==== Solution
+
+Write the agent{apos}s side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK): it starts a WebDAV server with `surl-mcp`{apos}s `start_server`, runs the client, changes a file with `put_file`, and runs the client again:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`StdioClientTransport` starts each host by name from `PATH`, and `SURL_MCP_ROOT` and `CURL_MCP_ROOT` confine both to the folder the program runs in. `mcp.json` beside this recipe is the same configuration for an agent{apos}s own client. The argument after `--` picks the scenario.
+
+WebDAV lets a client treat a web server as a file system. A folder is a _collection_, and a client reads one with the `PROPFIND` method, which is answered `207 Multi-Status` with the properties of each member (<<rfc4918>>).
+
+`start_server` takes the files in `files`, by path, and holds them in memory. `--webdav` in `arguments` makes the server answer `PROPFIND` for them (<<surl-readme>>). Port `0` picks a free port, which `bound_urls` reports.
+
+The client is `curl`, run by `curl-mcp`{apos}s `curl` tool (<<curl-readme>>). `--webdav-sync mirror` copies the collection into `mirror` and writes one line for each file. `curl` writes local paths with the platform{apos}s separator; the program prints `/`.
+
+`put_file` writes a file into the running server, as an upload would, with no login or upload option needed: it is the agent{apos}s own change. The second run then downloads that file and finds the other `current`. A client that fetched both, or neither, would have failed the test.
+
+`--webdav-list` shows one level of the collection: the folder itself, then each member, with its kind, length, date and path. An agent can use it to see what the client will see.
+
+With `--user` the server has an account, and a listing with no login is refused 401, exit `22`. `-u` gives the login, and `--digest` keeps the password from crossing plain Hypertext Transfer Protocol (HTTP) in the clear.
+
+Without `--webdav` the listing is answered 501, exit `22`. If an agent reads `501` here, the server was started without the option. That scenario adds `--allow-anonymous`, so the refusal is of the method and not of the missing login.
+
+`-s` keeps the progress meter out of the answer and `-S` lets an error message through (<<curl-manual>>).
+
+Use this when the agent tests a client. When it only needs the files of a WebDAV folder that exists, use <<webdav-tools-list-and-sync-a-collection-from-an-agent>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<webdav-tools-serve-a-webdav-collection>> for the same collection from the shell, with uploads and the refusals.
+* <<webdav-tools-serve-a-webdav-collection-in-csharp>> for the same collection inside a C# test.
+* <<webdav-tools-list-and-sync-a-collection-from-an-agent>> for the client{apos}s side.
+* <<rfc4918>>, <<surl-readme>>, <<curl-readme>>, <<curl-manual>>.

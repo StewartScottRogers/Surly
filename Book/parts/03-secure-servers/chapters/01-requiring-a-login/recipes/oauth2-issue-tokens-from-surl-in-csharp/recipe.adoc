@@ -1,0 +1,46 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[oauth2-issue-tokens-from-surl-in-csharp]]
+=== Issuing Test Tokens from Surl from C#
+
+==== Problem
+
+Your .NET client gets an OAuth 2.0 token before it calls an application programming interface (API), and your test needs a server that issues the token and checks it. You also want to see the token expire without waiting an hour.
+
+==== Solution
+
+Host one `SurlServer` with an account, an OAuth 2.0 client and a clock your test moves; call it with the client you are testing, here `Curl.Api`:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`SurlServerOptions.OAuth2Clients` holds each `SurlOAuth2Client`, an identifier (ID) and a secret, as `--oauth2-client` does on the console. One is enough to turn on the token endpoint at `/oauth2/token` (<<surl-adr-0211>>), which takes the client credentials grant (<<rfc6749>>, section 4.4).
+
+The `SurlAccount` is there to close the files. A client is not an account, and a server with no account serves a `GET` that carries no token, as <<oauth2-issue-tokens-from-surl>> shows. With the account, a request with no token is `401`.
+
+The client side is four extension options on the `CurlRequest`, named as `curl` names them. `CurlClient` gets the token, sends it as `Authorization: Bearer` (<<rfc6750>>) and gives you the API's answer as a `CurlResponse`.
+
+A wrong secret gets no token, and `SendAsync` throws `CurlException` with `Code` `LoginDenied`. The endpoint's own error is in the message.
+
+`OAuth2TokenLifetime` is one hour, and the server counts it on `SurlServerOptions.TimeProvider`. `MovableClock` is the real clock plus whatever the test adds, so `Advance` makes the hour pass at once.
+
+The client does not see that clock. Its cache still holds a token it believes in, so it sends it and gets `401` with `error="invalid_token"`. `Curl.Api` does not drop a refused token from its cache; the third call turns the cache off and gets a new one (<<curl-adr-1034>>).
+
+A token can also stop working before its time. `RunStoreOperationAsync` runs an operation of a store the server holds, here the `oauth2` store: `list_tokens` gives each token's ID, and `revoke_token` ends one. The answer is a `SurlStoreResult`, whose `Json` never holds a token's value.
+
+`SelfSigned` makes the server a certificate, and `CurlTlsOptions` with a `CurlTlsPeerOptions` makes the client trust that one alone. The provider needs `https`: on a plain `http` listen URL the server refuses to start, as <<oauth2-issue-tokens-from-surl>> shows, unless `OAuth2AllowPlainHttp` is set, which lets secrets and tokens cross the network in clear text.
+
+Use this when the program holds its own credentials. When a person logs in, use <<oauth2-log-a-person-in-with-pkce-in-csharp>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<oauth2-issue-tokens-from-surl>> for the same server on the console.
+* <<oauth2-issue-tokens-from-surl-from-an-agent>> for the same server run by an agent.
+* <<oauth2-get-a-token-and-call-an-api-in-csharp>> for the client's side: its cache, scopes and what it sends, against a token endpoint written by hand.
+* <<oauth2-refresh-an-expired-token-in-csharp>> for a client that replaces an expired token itself.
+* <<rfc6749>>, <<rfc6750>>, <<surl-adr-0211>>, <<curl-adr-1034>>, <<surl-readme>>, <<curl-readme>>.

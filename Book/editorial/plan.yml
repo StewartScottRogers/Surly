@@ -688,12 +688,14 @@ recipes:
   part: 03-secure-servers
   chapter: 04-directories-and-windows-logins
   surface: console
-  protocols:
+  protocols: &id086
   - http
+  - ntlm
   task: A client logs in to a Windows web server with NT LAN Manager (NTLM) or Negotiate, and you want a local Hypertext Transfer
     Protocol (HTTP) server that asks for that login and checks it.
   batch: pilot-2026-11-19
   status: accepted
+  triplet: http-log-in-with-ntlm
 - key: ldap-bind-with-ntlm
   title: Binding to a Directory with NTLM
   part: 03-secure-servers
@@ -15023,3 +15025,820 @@ recipes:
     and to stop at the end.
   status: accepted
   batch: batch-19
+- key: oauth2-issue-tokens-from-surl
+  title: Issuing Test Tokens from Surl
+  part: 03-secure-servers
+  chapter: 01-requiring-a-login
+  surface: console
+  protocols: &id062
+  - oauth2
+  task: Your client gets a token before it calls an API. You want surl to issue the token and guard the API with it, with
+    no stand-in to write, and to see an expired token refused.
+  batch: depth-a
+  status: drafted
+  triplet: oauth2-issue-tokens-from-surl
+- key: oauth2-issue-tokens-from-surl-in-csharp
+  title: Issuing Test Tokens from Surl from C#
+  part: 03-secure-servers
+  chapter: 01-requiring-a-login
+  surface: csharp
+  protocols: *id062
+  task: Your client gets a token before it calls an API. You want surl to issue the token and guard the API with it, with
+    no stand-in to write, and to see an expired token refused.
+  batch: depth-a
+  status: drafted
+  triplet: oauth2-issue-tokens-from-surl
+- key: oauth2-issue-tokens-from-surl-from-an-agent
+  title: Issuing Test Tokens from Surl from an Agent
+  part: 03-secure-servers
+  chapter: 01-requiring-a-login
+  surface: mcp
+  protocols: *id062
+  task: Your client gets a token before it calls an API. You want surl to issue the token and guard the API with it, with
+    no stand-in to write, and to see an expired token refused.
+  batch: depth-a
+  status: drafted
+  triplet: oauth2-issue-tokens-from-surl
+- key: oauth2-log-a-person-in-with-pkce
+  title: Logging a Person In with PKCE
+  part: 03-secure-servers
+  chapter: 01-requiring-a-login
+  surface: console
+  protocols: &id063
+  - oauth2
+  task: Your app logs a person in through the browser with an authorization code and a proof key. You want to run that whole
+    flow in a test, with no browser and no real identity provider.
+  batch: depth-a
+  status: drafted
+  triplet: oauth2-log-a-person-in-with-pkce
+- key: oauth2-log-a-person-in-with-pkce-in-csharp
+  title: Logging a Person In with PKCE from C#
+  part: 03-secure-servers
+  chapter: 01-requiring-a-login
+  surface: csharp
+  protocols: *id063
+  task: Your app logs a person in through the browser with an authorization code and a proof key. You want to run that whole
+    flow in a test, with no browser and no real identity provider.
+  batch: depth-a
+  status: drafted
+  triplet: oauth2-log-a-person-in-with-pkce
+- key: oauth2-log-a-person-in-with-pkce-from-an-agent
+  title: Logging a Person In with PKCE from an Agent
+  part: 03-secure-servers
+  chapter: 01-requiring-a-login
+  surface: mcp
+  protocols: *id063
+  task: Your app logs a person in through the browser with an authorization code and a proof key. You want to run that whole
+    flow in a test, with no browser and no real identity provider.
+  batch: depth-a
+  status: drafted
+  triplet: oauth2-log-a-person-in-with-pkce
+- key: oauth2-log-in-on-a-device-without-a-browser
+  title: Logging In on a Device Without a Browser
+  part: 03-secure-servers
+  chapter: 01-requiring-a-login
+  surface: console
+  protocols: &id064
+  - oauth2
+  task: A device shows a code and waits while a person approves it elsewhere. You want to test the waiting, the approval and
+    the refusal.
+  batch: depth-a
+  status: drafted
+  triplet: oauth2-log-in-on-a-device-without-a-browser
+- key: oauth2-log-in-on-a-device-without-a-browser-in-csharp
+  title: Logging In on a Device Without a Browser from C#
+  part: 03-secure-servers
+  chapter: 01-requiring-a-login
+  surface: csharp
+  protocols: *id064
+  task: A device shows a code and waits while a person approves it elsewhere. You want to test the waiting, the approval and
+    the refusal.
+  batch: depth-a
+  status: drafted
+  triplet: oauth2-log-in-on-a-device-without-a-browser
+- key: oauth2-log-in-on-a-device-without-a-browser-from-an-agent
+  title: Logging In on a Device Without a Browser from an Agent
+  part: 03-secure-servers
+  chapter: 01-requiring-a-login
+  surface: mcp
+  protocols: *id064
+  task: A device shows a code and waits while a person approves it elsewhere. You want to test the waiting, the approval and
+    the refusal.
+  batch: depth-a
+  status: drafted
+  triplet: oauth2-log-in-on-a-device-without-a-browser
+- key: oauth2-refresh-an-expired-token
+  title: Refreshing an Expired Token
+  part: 03-secure-servers
+  chapter: 01-requiring-a-login
+  surface: console
+  protocols: &id065
+  - oauth2
+  task: Access tokens expire while your client is still working. You want it to use its refresh token, and to know what happens
+    when that has expired or been used already.
+  batch: depth-b
+  status: drafted
+  triplet: oauth2-refresh-an-expired-token
+- key: oauth2-refresh-an-expired-token-in-csharp
+  title: Refreshing an Expired Token from C#
+  part: 03-secure-servers
+  chapter: 01-requiring-a-login
+  surface: csharp
+  protocols: *id065
+  task: Access tokens expire while your client is still working. You want it to use its refresh token, and to know what happens
+    when that has expired or been used already.
+  batch: depth-b
+  status: drafted
+  triplet: oauth2-refresh-an-expired-token
+- key: oauth2-refresh-an-expired-token-from-an-agent
+  title: Refreshing an Expired Token from an Agent
+  part: 03-secure-servers
+  chapter: 01-requiring-a-login
+  surface: mcp
+  protocols: *id065
+  task: Access tokens expire while your client is still working. You want it to use its refresh token, and to know what happens
+    when that has expired or been used already.
+  batch: depth-b
+  status: drafted
+  triplet: oauth2-refresh-an-expired-token
+- key: dpop-demand-a-proof-with-every-token
+  title: Demanding a Proof with Every Token
+  part: 03-secure-servers
+  chapter: 01-requiring-a-login
+  surface: console
+  protocols: &id066
+  - dpop
+  task: A stolen bearer token works for anyone. You want a server that takes a token only with proof of the key it was issued
+    to, so you can test that your client sends one.
+  batch: depth-b
+  status: drafted
+  triplet: dpop-demand-a-proof-with-every-token
+- key: dpop-demand-a-proof-with-every-token-in-csharp
+  title: Demanding a Proof with Every Token from C#
+  part: 03-secure-servers
+  chapter: 01-requiring-a-login
+  surface: csharp
+  protocols: *id066
+  task: A stolen bearer token works for anyone. You want a server that takes a token only with proof of the key it was issued
+    to, so you can test that your client sends one.
+  batch: depth-b
+  status: drafted
+  triplet: dpop-demand-a-proof-with-every-token
+- key: dpop-demand-a-proof-with-every-token-from-an-agent
+  title: Demanding a Proof with Every Token from an Agent
+  part: 03-secure-servers
+  chapter: 01-requiring-a-login
+  surface: mcp
+  protocols: *id066
+  task: A stolen bearer token works for anyone. You want a server that takes a token only with proof of the key it was issued
+    to, so you can test that your client sends one.
+  batch: depth-b
+  status: drafted
+  triplet: dpop-demand-a-proof-with-every-token
+- key: privacy-pass-require-a-token-for-a-path
+  title: Requiring a Private Token for a Path
+  part: 03-secure-servers
+  chapter: 01-requiring-a-login
+  surface: console
+  protocols: &id067
+  - privacy-pass
+  task: You want surl to demand a Privacy Pass token for one path, and to issue the tokens too, so a client that answers the
+    challenge can be tested without an outside issuer.
+  batch: depth-b
+  status: drafted
+  triplet: privacy-pass-require-a-token-for-a-path
+- key: privacy-pass-require-a-token-for-a-path-in-csharp
+  title: Requiring a Private Token for a Path from C#
+  part: 03-secure-servers
+  chapter: 01-requiring-a-login
+  surface: csharp
+  protocols: *id067
+  task: You want surl to demand a Privacy Pass token for one path, and to issue the tokens too, so a client that answers the
+    challenge can be tested without an outside issuer.
+  batch: depth-b
+  status: drafted
+  triplet: privacy-pass-require-a-token-for-a-path
+- key: privacy-pass-require-a-token-for-a-path-from-an-agent
+  title: Requiring a Private Token for a Path from an Agent
+  part: 03-secure-servers
+  chapter: 01-requiring-a-login
+  surface: mcp
+  protocols: *id067
+  task: You want surl to demand a Privacy Pass token for one path, and to issue the tokens too, so a client that answers the
+    challenge can be tested without an outside issuer.
+  batch: depth-b
+  status: drafted
+  triplet: privacy-pass-require-a-token-for-a-path
+- key: ohttp-relay-run-a-relay-and-gateway
+  title: Running an Oblivious HTTP Relay and Gateway
+  part: 04-advanced
+  chapter: 08-proxies-and-tunnels
+  surface: console
+  protocols: &id068
+  - ohttp-relay
+  task: You want both halves of Oblivious HTTP, the relay that sees who asks and the gateway that sees what is asked, from
+    surl itself, to test a client against.
+  batch: depth-c
+  status: drafted
+  triplet: ohttp-relay-run-a-relay-and-gateway
+- key: ohttp-relay-run-a-relay-and-gateway-in-csharp
+  title: Running an Oblivious HTTP Relay and Gateway from C#
+  part: 04-advanced
+  chapter: 08-proxies-and-tunnels
+  surface: csharp
+  protocols: *id068
+  task: You want both halves of Oblivious HTTP, the relay that sees who asks and the gateway that sees what is asked, from
+    surl itself, to test a client against.
+  batch: depth-c
+  status: drafted
+  triplet: ohttp-relay-run-a-relay-and-gateway
+- key: ohttp-relay-run-a-relay-and-gateway-from-an-agent
+  title: Running an Oblivious HTTP Relay and Gateway from an Agent
+  part: 04-advanced
+  chapter: 08-proxies-and-tunnels
+  surface: mcp
+  protocols: *id068
+  task: You want both halves of Oblivious HTTP, the relay that sees who asks and the gateway that sees what is asked, from
+    surl itself, to test a client against.
+  batch: depth-c
+  status: drafted
+  triplet: ohttp-relay-run-a-relay-and-gateway
+- key: oblivious-doh-run-a-proxy-and-target
+  title: Running an Oblivious DNS Proxy and Target
+  part: 04-advanced
+  chapter: 08-proxies-and-tunnels
+  surface: console
+  protocols: &id069
+  - oblivious-doh
+  task: You want an Oblivious DNS over HTTPS proxy and target that answer from your own zones, to test a client that hides
+    its lookups.
+  batch: depth-c
+  status: drafted
+  triplet: oblivious-doh-run-a-proxy-and-target
+- key: oblivious-doh-run-a-proxy-and-target-in-csharp
+  title: Running an Oblivious DNS Proxy and Target from C#
+  part: 04-advanced
+  chapter: 08-proxies-and-tunnels
+  surface: csharp
+  protocols: *id069
+  task: You want an Oblivious DNS over HTTPS proxy and target that answer from your own zones, to test a client that hides
+    its lookups.
+  batch: depth-c
+  status: drafted
+  triplet: oblivious-doh-run-a-proxy-and-target
+- key: oblivious-doh-run-a-proxy-and-target-from-an-agent
+  title: Running an Oblivious DNS Proxy and Target from an Agent
+  part: 04-advanced
+  chapter: 08-proxies-and-tunnels
+  surface: mcp
+  protocols: *id069
+  task: You want an Oblivious DNS over HTTPS proxy and target that answer from your own zones, to test a client that hides
+    its lookups.
+  batch: depth-c
+  status: drafted
+  triplet: oblivious-doh-run-a-proxy-and-target
+- key: masque-serve-a-masque-proxy
+  title: Serving a MASQUE Proxy
+  part: 04-advanced
+  chapter: 08-proxies-and-tunnels
+  surface: console
+  protocols: &id070
+  - masque
+  task: You want a proxy that carries HTTP/3 traffic, from surl itself, with a login and a limit on where it may connect.
+  batch: depth-c
+  status: drafted
+  triplet: masque-serve-a-masque-proxy
+- key: masque-serve-a-masque-proxy-in-csharp
+  title: Serving a MASQUE Proxy from C#
+  part: 04-advanced
+  chapter: 08-proxies-and-tunnels
+  surface: csharp
+  protocols: *id070
+  task: You want a proxy that carries HTTP/3 traffic, from surl itself, with a login and a limit on where it may connect.
+  batch: depth-c
+  status: drafted
+  triplet: masque-serve-a-masque-proxy
+- key: masque-serve-a-masque-proxy-from-an-agent
+  title: Serving a MASQUE Proxy from an Agent
+  part: 04-advanced
+  chapter: 08-proxies-and-tunnels
+  surface: mcp
+  protocols: *id070
+  task: You want a proxy that carries HTTP/3 traffic, from surl itself, with a login and a limit on where it may connect.
+  batch: depth-c
+  status: drafted
+  triplet: masque-serve-a-masque-proxy
+- key: wireguard-serve-a-wireguard-peer
+  title: Serving a WireGuard Peer
+  part: 04-advanced
+  chapter: 08-proxies-and-tunnels
+  surface: console
+  protocols: &id071
+  - wireguard
+  task: You want surl to be the far end of a WireGuard tunnel, so a client's tunnel can be tested with no kernel module and
+    no administrator rights.
+  batch: depth-d
+  status: drafted
+  triplet: wireguard-serve-a-wireguard-peer
+- key: wireguard-serve-a-wireguard-peer-in-csharp
+  title: Serving a WireGuard Peer from C#
+  part: 04-advanced
+  chapter: 08-proxies-and-tunnels
+  surface: csharp
+  protocols: *id071
+  task: You want surl to be the far end of a WireGuard tunnel, so a client's tunnel can be tested with no kernel module and
+    no administrator rights.
+  batch: depth-d
+  status: drafted
+  triplet: wireguard-serve-a-wireguard-peer
+- key: wireguard-serve-a-wireguard-peer-from-an-agent
+  title: Serving a WireGuard Peer from an Agent
+  part: 04-advanced
+  chapter: 08-proxies-and-tunnels
+  surface: mcp
+  protocols: *id071
+  task: You want surl to be the far end of a WireGuard tunnel, so a client's tunnel can be tested with no kernel module and
+    no administrator rights.
+  batch: depth-d
+  status: drafted
+  triplet: wireguard-serve-a-wireguard-peer
+- key: ssh-jump-forward-to-an-inside-server
+  title: Reaching an Inside Server Through Surl
+  part: 03-secure-servers
+  chapter: 03-serving-over-ssh
+  surface: console
+  protocols: &id072
+  - ssh-jump
+  task: You want surl to be a jump host that does forward, to the inside servers you name and to no others.
+  batch: depth-d
+  status: drafted
+  triplet: ssh-jump-forward-to-an-inside-server
+- key: ssh-jump-forward-to-an-inside-server-in-csharp
+  title: Reaching an Inside Server Through Surl from C#
+  part: 03-secure-servers
+  chapter: 03-serving-over-ssh
+  surface: csharp
+  protocols: *id072
+  task: You want surl to be a jump host that does forward, to the inside servers you name and to no others.
+  batch: depth-d
+  status: drafted
+  triplet: ssh-jump-forward-to-an-inside-server
+- key: ssh-jump-forward-to-an-inside-server-from-an-agent
+  title: Reaching an Inside Server Through Surl from an Agent
+  part: 03-secure-servers
+  chapter: 03-serving-over-ssh
+  surface: mcp
+  protocols: *id072
+  task: You want surl to be a jump host that does forward, to the inside servers you name and to no others.
+  batch: depth-d
+  status: drafted
+  triplet: ssh-jump-forward-to-an-inside-server
+- key: npipe-serve-on-a-named-pipe
+  title: Serving on a Named Pipe
+  part: 01-foundations
+  chapter: 09-choosing-where-surl-listens
+  surface: console
+  protocols: &id073
+  - npipe
+  task: On Windows you want surl to answer on a named pipe, so programs on the machine can reach it with no port open.
+  batch: depth-d
+  status: drafted
+  triplet: npipe-serve-on-a-named-pipe
+- key: npipe-serve-on-a-named-pipe-in-csharp
+  title: Serving on a Named Pipe from C#
+  part: 01-foundations
+  chapter: 09-choosing-where-surl-listens
+  surface: csharp
+  protocols: *id073
+  task: On Windows you want surl to answer on a named pipe, so programs on the machine can reach it with no port open.
+  batch: depth-d
+  status: drafted
+  triplet: npipe-serve-on-a-named-pipe
+- key: npipe-serve-on-a-named-pipe-from-an-agent
+  title: Serving on a Named Pipe from an Agent
+  part: 01-foundations
+  chapter: 09-choosing-where-surl-listens
+  surface: mcp
+  protocols: *id073
+  task: On Windows you want surl to answer on a named pipe, so programs on the machine can reach it with no port open.
+  batch: depth-d
+  status: drafted
+  triplet: npipe-serve-on-a-named-pipe
+- key: otel-receive-spans-from-a-client
+  title: Receiving the Spans a Client Sends
+  part: 04-advanced
+  chapter: 09-diagnosing-from-recorded-exchanges
+  surface: console
+  protocols: &id074
+  - otel
+  task: Your client exports OpenTelemetry spans. You want surl to receive them, so a test can check what was sent without
+    running a collector.
+  batch: depth-e
+  status: drafted
+  triplet: otel-receive-spans-from-a-client
+- key: otel-receive-spans-from-a-client-in-csharp
+  title: Receiving the Spans a Client Sends from C#
+  part: 04-advanced
+  chapter: 09-diagnosing-from-recorded-exchanges
+  surface: csharp
+  protocols: *id074
+  task: Your client exports OpenTelemetry spans. You want surl to receive them, so a test can check what was sent without
+    running a collector.
+  batch: depth-e
+  status: drafted
+  triplet: otel-receive-spans-from-a-client
+- key: otel-receive-spans-from-a-client-from-an-agent
+  title: Receiving the Spans a Client Sends from an Agent
+  part: 04-advanced
+  chapter: 09-diagnosing-from-recorded-exchanges
+  surface: mcp
+  protocols: *id074
+  task: Your client exports OpenTelemetry spans. You want surl to receive them, so a test can check what was sent without
+    running a collector.
+  batch: depth-e
+  status: drafted
+  triplet: otel-receive-spans-from-a-client
+- key: webdav-tools-serve-a-webdav-collection
+  title: Serving a WebDAV Collection
+  part: 04-advanced
+  chapter: 03-protocols-for-programs
+  surface: console
+  protocols: &id075
+  - webdav-tools
+  task: You want surl to answer WebDAV listings for a folder, so a client that lists or mirrors a collection can be tested.
+  batch: depth-e
+  status: drafted
+  triplet: webdav-tools-serve-a-webdav-collection
+- key: webdav-tools-serve-a-webdav-collection-in-csharp
+  title: Serving a WebDAV Collection from C#
+  part: 04-advanced
+  chapter: 03-protocols-for-programs
+  surface: csharp
+  protocols: *id075
+  task: You want surl to answer WebDAV listings for a folder, so a client that lists or mirrors a collection can be tested.
+  batch: depth-e
+  status: drafted
+  triplet: webdav-tools-serve-a-webdav-collection
+- key: webdav-tools-serve-a-webdav-collection-from-an-agent
+  title: Serving a WebDAV Collection from an Agent
+  part: 04-advanced
+  chapter: 03-protocols-for-programs
+  surface: mcp
+  protocols: *id075
+  task: You want surl to answer WebDAV listings for a folder, so a client that lists or mirrors a collection can be tested.
+  batch: depth-e
+  status: drafted
+  triplet: webdav-tools-serve-a-webdav-collection
+- key: resumable-upload-take-uploads-that-resume
+  title: Taking Uploads That Resume
+  part: 04-advanced
+  chapter: 03-protocols-for-programs
+  surface: console
+  protocols: &id076
+  - resumable-upload
+  task: You want surl to take a large upload that breaks and carries on from where it stopped, by tus or by the IETF draft.
+  batch: depth-e
+  status: drafted
+  triplet: resumable-upload-take-uploads-that-resume
+- key: resumable-upload-take-uploads-that-resume-in-csharp
+  title: Taking Uploads That Resume from C#
+  part: 04-advanced
+  chapter: 03-protocols-for-programs
+  surface: csharp
+  protocols: *id076
+  task: You want surl to take a large upload that breaks and carries on from where it stopped, by tus or by the IETF draft.
+  batch: depth-e
+  status: drafted
+  triplet: resumable-upload-take-uploads-that-resume
+- key: resumable-upload-take-uploads-that-resume-from-an-agent
+  title: Taking Uploads That Resume from an Agent
+  part: 04-advanced
+  chapter: 03-protocols-for-programs
+  surface: mcp
+  protocols: *id076
+  task: You want surl to take a large upload that breaks and carries on from where it stopped, by tus or by the IETF draft.
+  batch: depth-e
+  status: drafted
+  triplet: resumable-upload-take-uploads-that-resume
+- key: sse-serve-a-file-as-events
+  title: Serving a File as an Event Stream
+  part: 05-new-protocols
+  chapter: 03-remote-calls-and-streams
+  surface: console
+  protocols: &id077
+  - sse
+  task: You want a server that sends a fixed list of events, so a client that reads Server-Sent Events can be tested for order,
+    names and reconnecting.
+  batch: depth-f
+  status: drafted
+  triplet: sse-serve-a-file-as-events
+- key: sse-serve-a-file-as-events-in-csharp
+  title: Serving a File as an Event Stream from C#
+  part: 05-new-protocols
+  chapter: 03-remote-calls-and-streams
+  surface: csharp
+  protocols: *id077
+  task: You want a server that sends a fixed list of events, so a client that reads Server-Sent Events can be tested for order,
+    names and reconnecting.
+  batch: depth-f
+  status: drafted
+  triplet: sse-serve-a-file-as-events
+- key: sse-serve-a-file-as-events-from-an-agent
+  title: Serving a File as an Event Stream from an Agent
+  part: 05-new-protocols
+  chapter: 03-remote-calls-and-streams
+  surface: mcp
+  protocols: *id077
+  task: You want a server that sends a fixed list of events, so a client that reads Server-Sent Events can be tested for order,
+    names and reconnecting.
+  batch: depth-f
+  status: drafted
+  triplet: sse-serve-a-file-as-events
+- key: compression-dictionary-serve-a-dictionary
+  title: Serving a Shared Compression Dictionary
+  part: 04-advanced
+  chapter: 01-newer-http
+  surface: console
+  protocols: &id078
+  - compression-dictionary
+  task: You want surl to offer a dictionary and answer with responses compressed against it, so a client's use of dictionaries
+    can be tested and the saving measured.
+  batch: depth-f
+  status: drafted
+  triplet: compression-dictionary-serve-a-dictionary
+- key: compression-dictionary-serve-a-dictionary-in-csharp
+  title: Serving a Shared Compression Dictionary from C#
+  part: 04-advanced
+  chapter: 01-newer-http
+  surface: csharp
+  protocols: *id078
+  task: You want surl to offer a dictionary and answer with responses compressed against it, so a client's use of dictionaries
+    can be tested and the saving measured.
+  batch: depth-f
+  status: drafted
+  triplet: compression-dictionary-serve-a-dictionary
+- key: compression-dictionary-serve-a-dictionary-from-an-agent
+  title: Serving a Shared Compression Dictionary from an Agent
+  part: 04-advanced
+  chapter: 01-newer-http
+  surface: mcp
+  protocols: *id078
+  task: You want surl to offer a dictionary and answer with responses compressed against it, so a client's use of dictionaries
+    can be tested and the saving measured.
+  batch: depth-f
+  status: drafted
+  triplet: compression-dictionary-serve-a-dictionary
+- key: client-hints-ask-a-client-for-hints
+  title: Asking a Client for Hints
+  part: 04-advanced
+  chapter: 01-newer-http
+  surface: console
+  protocols: &id079
+  - client-hints
+  task: You want surl to ask for client hints and pick the file it serves by what the client answers, such as a small page
+    for a phone.
+  batch: depth-f
+  status: drafted
+  triplet: client-hints-ask-a-client-for-hints
+- key: client-hints-ask-a-client-for-hints-in-csharp
+  title: Asking a Client for Hints from C#
+  part: 04-advanced
+  chapter: 01-newer-http
+  surface: csharp
+  protocols: *id079
+  task: You want surl to ask for client hints and pick the file it serves by what the client answers, such as a small page
+    for a phone.
+  batch: depth-f
+  status: drafted
+  triplet: client-hints-ask-a-client-for-hints
+- key: client-hints-ask-a-client-for-hints-from-an-agent
+  title: Asking a Client for Hints from an Agent
+  part: 04-advanced
+  chapter: 01-newer-http
+  surface: mcp
+  protocols: *id079
+  task: You want surl to ask for client hints and pick the file it serves by what the client answers, such as a small page
+    for a phone.
+  batch: depth-f
+  status: drafted
+  triplet: client-hints-ask-a-client-for-hints
+- key: ws-extended-connect-serve-websockets-over-http2
+  title: Serving WebSockets over HTTP/2 and HTTP/3
+  part: 04-advanced
+  chapter: 03-protocols-for-programs
+  surface: console
+  protocols: &id080
+  - ws-extended-connect
+  task: You want surl to accept a WebSocket opened inside an HTTP/2 or HTTP/3 connection, so a client that does so can be
+    tested.
+  batch: depth-g
+  status: drafted
+  triplet: ws-extended-connect-serve-websockets-over-http2
+- key: ws-extended-connect-serve-websockets-over-http2-in-csharp
+  title: Serving WebSockets over HTTP/2 and HTTP/3 from C#
+  part: 04-advanced
+  chapter: 03-protocols-for-programs
+  surface: csharp
+  protocols: *id080
+  task: You want surl to accept a WebSocket opened inside an HTTP/2 or HTTP/3 connection, so a client that does so can be
+    tested.
+  batch: depth-g
+  status: drafted
+  triplet: ws-extended-connect-serve-websockets-over-http2
+- key: ws-extended-connect-serve-websockets-over-http2-from-an-agent
+  title: Serving WebSockets over HTTP/2 and HTTP/3 from an Agent
+  part: 04-advanced
+  chapter: 03-protocols-for-programs
+  surface: mcp
+  protocols: *id080
+  task: You want surl to accept a WebSocket opened inside an HTTP/2 or HTTP/3 connection, so a client that does so can be
+    tested.
+  batch: depth-g
+  status: drafted
+  triplet: ws-extended-connect-serve-websockets-over-http2
+- key: ws-subprotocol-serve-a-named-subprotocol
+  title: Serving a Named WebSocket Subprotocol
+  part: 04-advanced
+  chapter: 03-protocols-for-programs
+  surface: console
+  protocols: &id081
+  - ws-subprotocol
+  task: Your client speaks GraphQL, WAMP or STOMP over a WebSocket. You want surl to agree the subprotocol, answer in it,
+    and refuse a client that names none.
+  batch: depth-g
+  status: drafted
+  triplet: ws-subprotocol-serve-a-named-subprotocol
+- key: ws-subprotocol-serve-a-named-subprotocol-in-csharp
+  title: Serving a Named WebSocket Subprotocol from C#
+  part: 04-advanced
+  chapter: 03-protocols-for-programs
+  surface: csharp
+  protocols: *id081
+  task: Your client speaks GraphQL, WAMP or STOMP over a WebSocket. You want surl to agree the subprotocol, answer in it,
+    and refuse a client that names none.
+  batch: depth-g
+  status: drafted
+  triplet: ws-subprotocol-serve-a-named-subprotocol
+- key: ws-subprotocol-serve-a-named-subprotocol-from-an-agent
+  title: Serving a Named WebSocket Subprotocol from an Agent
+  part: 04-advanced
+  chapter: 03-protocols-for-programs
+  surface: mcp
+  protocols: *id081
+  task: Your client speaks GraphQL, WAMP or STOMP over a WebSocket. You want surl to agree the subprotocol, answer in it,
+    and refuse a client that names none.
+  batch: depth-g
+  status: drafted
+  triplet: ws-subprotocol-serve-a-named-subprotocol
+- key: coap-change-a-resource
+  title: Changing a Resource over CoAP
+  part: 05-new-protocols
+  chapter: 03-remote-calls-and-streams
+  surface: console
+  protocols: &id082
+  - coap
+  task: You want a device to write, replace and delete a resource over CoAP, and to be refused when it may not.
+  batch: depth-g
+  status: drafted
+  triplet: coap-change-a-resource
+- key: coap-change-a-resource-in-csharp
+  title: Changing a Resource over CoAP from C#
+  part: 05-new-protocols
+  chapter: 03-remote-calls-and-streams
+  surface: csharp
+  protocols: *id082
+  task: You want a device to write, replace and delete a resource over CoAP, and to be refused when it may not.
+  batch: depth-g
+  status: drafted
+  triplet: coap-change-a-resource
+- key: coap-change-a-resource-from-an-agent
+  title: Changing a Resource over CoAP from an Agent
+  part: 05-new-protocols
+  chapter: 03-remote-calls-and-streams
+  surface: mcp
+  protocols: *id082
+  task: You want a device to write, replace and delete a resource over CoAP, and to be refused when it may not.
+  batch: depth-g
+  status: drafted
+  triplet: coap-change-a-resource
+- key: kafka-read-compressed-batches
+  title: Reading Compressed Kafka Batches
+  part: 05-new-protocols
+  chapter: 02-messaging
+  surface: console
+  protocols: &id083
+  - kafka
+  task: Real brokers send compressed record batches. You want to check that a consumer reads each codec.
+  batch: depth-h
+  status: drafted
+  triplet: kafka-read-compressed-batches
+- key: kafka-read-compressed-batches-in-csharp
+  title: Reading Compressed Kafka Batches from C#
+  part: 05-new-protocols
+  chapter: 02-messaging
+  surface: csharp
+  protocols: *id083
+  task: Real brokers send compressed record batches. You want to check that a consumer reads each codec.
+  batch: depth-h
+  status: drafted
+  triplet: kafka-read-compressed-batches
+- key: kafka-read-compressed-batches-from-an-agent
+  title: Reading Compressed Kafka Batches from an Agent
+  part: 05-new-protocols
+  chapter: 02-messaging
+  surface: mcp
+  protocols: *id083
+  task: Real brokers send compressed record batches. You want to check that a consumer reads each codec.
+  batch: depth-h
+  status: drafted
+  triplet: kafka-read-compressed-batches
+- key: grpcs-require-a-client-certificate
+  title: Requiring a Client Certificate for gRPC
+  part: 05-new-protocols
+  chapter: 06-securing-the-new-protocols
+  surface: console
+  protocols: &id084
+  - grpcs
+  task: Your services prove who they are with certificates. You want a gRPC server that refuses a caller with no certificate
+    or the wrong one.
+  batch: depth-h
+  status: drafted
+  triplet: grpcs-require-a-client-certificate
+- key: grpcs-require-a-client-certificate-in-csharp
+  title: Requiring a Client Certificate for gRPC from C#
+  part: 05-new-protocols
+  chapter: 06-securing-the-new-protocols
+  surface: csharp
+  protocols: *id084
+  task: Your services prove who they are with certificates. You want a gRPC server that refuses a caller with no certificate
+    or the wrong one.
+  batch: depth-h
+  status: drafted
+  triplet: grpcs-require-a-client-certificate
+- key: grpcs-require-a-client-certificate-from-an-agent
+  title: Requiring a Client Certificate for gRPC from an Agent
+  part: 05-new-protocols
+  chapter: 06-securing-the-new-protocols
+  surface: mcp
+  protocols: *id084
+  task: Your services prove who they are with certificates. You want a gRPC server that refuses a caller with no certificate
+    or the wrong one.
+  batch: depth-h
+  status: drafted
+  triplet: grpcs-require-a-client-certificate
+- key: sigstore-verify-with-a-public-key
+  title: Verifying a Download Signed with a Key
+  part: 04-advanced
+  chapter: 10-checking-what-a-download-delivered
+  surface: console
+  protocols: &id085
+  - sigstore
+  task: A release is signed with a key the publisher keeps, not with a short-lived certificate. You want the download refused
+    unless that key signed it.
+  batch: depth-h
+  status: drafted
+  triplet: sigstore-verify-with-a-public-key
+- key: sigstore-verify-with-a-public-key-in-csharp
+  title: Verifying a Download Signed with a Key from C#
+  part: 04-advanced
+  chapter: 10-checking-what-a-download-delivered
+  surface: csharp
+  protocols: *id085
+  task: A release is signed with a key the publisher keeps, not with a short-lived certificate. You want the download refused
+    unless that key signed it.
+  batch: depth-h
+  status: drafted
+  triplet: sigstore-verify-with-a-public-key
+- key: sigstore-verify-with-a-public-key-from-an-agent
+  title: Verifying a Download Signed with a Key from an Agent
+  part: 04-advanced
+  chapter: 10-checking-what-a-download-delivered
+  surface: mcp
+  protocols: *id085
+  task: A release is signed with a key the publisher keeps, not with a short-lived certificate. You want the download refused
+    unless that key signed it.
+  batch: depth-h
+  status: drafted
+  triplet: sigstore-verify-with-a-public-key
+- key: http-log-in-with-ntlm-in-csharp
+  title: Logging In over HTTP with NTLM from C#
+  part: 03-secure-servers
+  chapter: 04-directories-and-windows-logins
+  surface: csharp
+  protocols: *id086
+  task: A client logs in to a Windows web server with NT LAN Manager (NTLM) or Negotiate, and you want a local Hypertext Transfer
+    Protocol (HTTP) server that asks for that login and checks it.
+  batch: depth-g
+  status: drafted
+  triplet: http-log-in-with-ntlm
+- key: http-log-in-with-ntlm-from-an-agent
+  title: Logging In over HTTP with NTLM from an Agent
+  part: 03-secure-servers
+  chapter: 04-directories-and-windows-logins
+  surface: mcp
+  protocols: *id086
+  task: A client logs in to a Windows web server with NT LAN Manager (NTLM) or Negotiate, and you want a local Hypertext Transfer
+    Protocol (HTTP) server that asks for that login and checks it.
+  batch: depth-g
+  status: drafted
+  triplet: http-log-in-with-ntlm

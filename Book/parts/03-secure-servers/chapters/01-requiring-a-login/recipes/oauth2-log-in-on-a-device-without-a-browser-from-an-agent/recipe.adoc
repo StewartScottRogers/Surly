@@ -1,0 +1,48 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[oauth2-log-in-on-a-device-without-a-browser-from-an-agent]]
+=== Logging In on a Device Without a Browser from an Agent
+
+==== Problem
+
+Your artificial intelligence (AI) agent tests a device that shows a code and waits while a person approves it elsewhere. You want the agent to be that person: to approve the code, to refuse it, or to leave the device waiting.
+
+==== Solution
+
+Write the agent's side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK): it starts the identity provider through `surl-mcp`, leaves the device's `curl` call running, and approves the code through `surl`{apos}s `oauth2` store:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+The device authorization grant gives the device a user code to show, and the device asks the token endpoint again and again until someone has decided (<<rfc8628>>). `start_server` with `--oauth2-public-client tv` registers the device and turns the grant on; `--user alice:secret` makes the person (<<surl-adr-0211>>).
+
+The `curl` tool plays the device. `--oauth2-device` names the token endpoint, `--oauth2-device-url` the endpoint that gives the codes, and `--oauth2-client-id` the device. The empty `--oauth2-token-cache` makes every call a new login.
+
+That call does not answer until the login is over. `curl` prints the user code on standard error (<<curl-adr-1045>>), but the tool gives it back only at the end, too late to approve. So the agent keeps the call open and makes others beside it.
+
+The code comes from the server instead. `run_store_operation` with the `oauth2` store's `list_device_codes` lists each user code, its client and its state, `pending` until someone decides. Then `approve_device` takes the `user_code` and the `account` the token is to stand for.
+
+The device asks every five seconds, so its answer comes within one interval of the approval. `list_tokens` then shows the token's `subject` as alice.
+
+`deny_device` ends the wait the other way, `access_denied` and `exitCode` 67.
+
+With no decision the device waits on. A code lives 600 seconds, so give the device's call a `--max-time`: `exitCode` 28 is then the device giving up. An agent that waits for the call before it decides gets this result every time.
+
+A user code no device was given is a tool error, so a mistyped one shows at once. The account is not checked in that way: give it as `--user` does (<<oauth2-log-in-on-a-device-without-a-browser>>).
+
+`--cert`, `--key` and `--cacert` are the certificate `openssl` made, and `-s` with `-S` hides the progress meter but not the errors.
+
+When the app under test opens a browser, use <<oauth2-log-a-person-in-with-pkce-from-an-agent>>. When there is no person at all, use <<oauth2-issue-tokens-from-surl-from-an-agent>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<oauth2-log-in-on-a-device-without-a-browser>> for the same login on the console, and the answers a device gets while it waits.
+* <<oauth2-log-in-on-a-device-without-a-browser-in-csharp>> for the same login in a C# test, with the code's expiry.
+* <<oauth2-refresh-an-expired-token-from-an-agent>> for the refresh token this login also gives.
+* <<oauth2-get-a-token-and-call-an-api-from-an-agent>> for the device grant against a script that approves by itself.
+* <<rfc8628>>, <<surl-adr-0211>>, <<curl-adr-1045>>, <<surl-readme>>, <<curl-readme>>.

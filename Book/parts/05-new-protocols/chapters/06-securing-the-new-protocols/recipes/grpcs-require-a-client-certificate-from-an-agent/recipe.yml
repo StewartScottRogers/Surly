@@ -1,0 +1,74 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008).
+schema: 2
+key: grpcs-require-a-client-certificate-from-an-agent
+title: Requiring a Client Certificate for gRPC from an Agent
+protocols: [grpcs]
+tier: new-protocols
+surface: mcp
+mcp-tools: [start_server, curl, wait_for_event]
+exit-codes: [0, 1]
+references: [surl-readme, curl-readme, grpc-http2, rfc8446, mcp-spec]
+
+fixtures: {}
+
+# ca.pem is the test authority, and it signs the certificate of the billing service. Another authority signs a stranger with
+# the same name. server.pem is the server's own certificate. Each client certificate is packed with its key into a P12 file
+# under the passphrase s3cret.
+setup:
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.pem -days 30 -subj "/CN=Test Service CA" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign"
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout other-ca.key -out other-ca.pem -days 30 -subj "/CN=Other Service CA" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign"
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
+  - openssl req -newkey rsa:2048 -nodes -keyout client.key -out client.csr -subj "/CN=billing"
+  - openssl x509 -req -in client.csr -CA ca.pem -CAkey ca.key -CAcreateserial -out client.pem -days 30
+  - openssl req -newkey rsa:2048 -nodes -keyout stranger.key -out stranger.csr -subj "/CN=billing"
+  - openssl x509 -req -in stranger.csr -CA other-ca.pem -CAkey other-ca.key -CAcreateserial -out stranger.pem -days 30
+  - openssl pkcs12 -export -in client.pem -inkey client.key -out client.p12 -passout pass:s3cret
+  - openssl pkcs12 -export -in stranger.pem -inkey stranger.key -out stranger.p12 -passout pass:s3cret
+
+cases:
+  - id: solution
+    role: solution
+    claim: The curl tool, presenting the P12 certificate the test authority signed, calls surl.test.Echo/Echo on a grpcs server started with --cacert and gets the reply.
+    program: program.cs
+    args: ["certificate-only", "billing"]
+    timeout: 90
+    expect:
+      exit: 0
+      stdout: "{\n  \"message\": \"hello\"\n}\n"
+
+  - id: no-certificate
+    claim: With no certificate the curl tool fails in the handshake, and the server's exchange_ended event counts 0 bytes received, so no call was read.
+    program: program.cs
+    args: ["certificate-only", "none"]
+    timeout: 90
+    expect:
+      exit: 1
+      stdout: "refused in the handshake\nbytes the server received after the handshake: 0\n"
+
+  - id: other-authority
+    claim: A certificate for the same name signed by another authority is refused the same way.
+    program: program.cs
+    args: ["certificate-only", "stranger"]
+    timeout: 90
+    expect:
+      exit: 1
+      stdout: "refused in the handshake\nbytes the server received after the handshake: 0\n"
+
+  - id: certificate-is-not-a-login
+    claim: Without --allow-anonymous and without an account, the right certificate gets past the handshake, the server receives the call, and it is refused with a gRPC status, exitCode 22.
+    program: program.cs
+    args: ["no-way-in", "billing"]
+    timeout: 90
+    expect:
+      exit: 1
+      stdout: "refused with a gRPC status\nbytes the server received after the handshake: more than 0\n"
+
+  - id: without-cacert
+    claim: Without --cacert the server asks for no certificate, and the curl tool with none gets the reply.
+    program: program.cs
+    args: ["unchecked", "none"]
+    timeout: 90
+    expect:
+      exit: 0
+      stdout: "{\n  \"message\": \"hello\"\n}\n"

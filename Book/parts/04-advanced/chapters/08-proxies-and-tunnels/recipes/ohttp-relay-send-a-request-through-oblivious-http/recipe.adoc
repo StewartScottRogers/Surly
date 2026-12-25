@@ -11,7 +11,7 @@ You want a server to get your request without learning your address, and `curl` 
 
 ==== Solution
 
-Give `curl --ohttp-relay` the relay's address and `--ohttp-keys` the gateway's key configuration, and ask for the target's URL as usual. `surl` is the target; it has no Oblivious HTTP relay or gateway, so a short Python program plays both, started once as each. It uses Python's standard library alone:
+Give `curl --ohttp-relay` the relay's address and `--ohttp-keys` the gateway's key configuration, and ask for the target's URL as usual. `surl` is the target. The relay and the gateway are a short Python program, started once as each: `surl`{apos}s own gateway answers from its own files and passes nothing on to a server behind it (see <<ohttp-relay-run-a-relay-and-gateway>>). It uses Python's standard library alone:
 
 [source,python]
 ----
@@ -76,6 +76,7 @@ include::.generated/claims.adoc[]
 
 ==== See Also
 
+* <<ohttp-relay-run-a-relay-and-gateway>> for `surl` itself as the relay and the gateway.
 * <<http-run-a-test-proxy>> for an ordinary forwarding proxy.
 * <<masque-run-http3-through-a-masque-proxy>> for HTTP/3 through a proxy.
 * <<rfc9458>>, <<rfc9292>>, <<rfc9540>>, <<curl-adr-1157>>.

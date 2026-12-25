@@ -1,0 +1,65 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[dpop-demand-a-proof-with-every-token]]
+=== Demanding a Proof with Every Token
+
+==== Problem
+
+A stolen bearer token works for anyone. You want a server that takes a token only with proof of the key it was issued to, so you can test that your client sends one.
+
+==== Solution
+
+Start `surl` as a token issuer with `--dpop-required`, and have `curl` ask for a token and use it with the same private key, named by `--dpop`:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+Demonstrating Proof of Possession (DPoP) ties an access token to a key pair. With each request the client sends a proof, a short signed statement naming the request and the token. Whoever copies the token without the private key cannot make one (<<rfc9449>>).
+
+`--dpop-required` turns the demand on. From then on `surl` takes a token only as `Authorization: DPoP` with one good proof beside it. It is stricter than the default, so `surl` prints no warning.
+
+`--dpop-required` alone does not close the server: a request with no token at all is still served. `surl` asks for a login only once it has an account, so `--user admin:s3cret` is there to turn that on, and `--auth bearer` leaves a token as the only way to log in.
+
+`--oauth2-client app:s3cret` makes `surl` issue tokens as an OAuth 2.0 server does. `curl` asks for one with `--oauth2-client-credentials`, which names the token endpoint, and with the client's name and secret, `--oauth2-client-id` and `--oauth2-client-secret`.
+
+`--dpop client.pem` signs a proof for that request too, so `surl` knows the key when it makes the token, and binds the token to it (<<surl-adr-0223>>). The key is a Privacy-Enhanced Mail (PEM) file on the P-256 curve; the third `openssl` line of the setup makes another, for the thief.
+
+This is the test for your client: a client that sends no proof fails. `curl` without `--dpop` gets a token, sends it as `Bearer` (<<rfc6750>>), and is answered `401 Unauthorized` with `WWW-Authenticate: DPoP error="invalid_token"`.
+
+The theft fails in each form it can take. The copied token is refused as `Bearer`. With a proof by the thief's own key it is refused as well, `invalid_token`: the proof is good, the key is not the token's. The same token with a proof by its own key is taken.
+
+Copying the proof along with the token does not help either. Each proof carries an identifier `surl` takes once, so the same request sent again word for word is answered `invalid_dpop_proof`. `-v` shows both header fields in full; the case puts them in a file for `-K`, as `-H` would send them.
+
+You may want a token you already know instead of one the server makes. `--user :t0ken`, an account with no name, is such a token, which `curl` sends with `--oauth2-bearer`. It is bound to no key, so a proof by any key is enough; that tests that a proof is sent, not whose it is.
+
+`--dpop-bind` closes that gap: it takes the thumbprint of the one key allowed. A thumbprint is a hash, by the Secure Hash Algorithm SHA-256, of the public key in a fixed form (<<rfc7638>>). `thumbprint.sh` works it out for a P-256 key and writes the option to `bind.conf`, which `surl` reads with `-K`.
+
+[source,sh]
+----
+include::thumbprint.sh[]
+----
+
+`--dpop-nonce` makes `surl` demand a value of its own in every proof, so a proof cannot be made in advance. The first request is answered `401` with `use_dpop_nonce` and a `DPoP-Nonce` field; `curl` signs a new proof holding it and sends the request again (<<curl-adr-1145>>). A client that treats every `401` as final fails here.
+
+`--dpop-alg ES256` narrows the signatures taken from the three `surl` knows, ES256, PS256 and RS256. `curl` signs with ES256 for a P-256 key and RS256 for an RSA (Rivest-Shamir-Adleman) key, so the RSA key is refused, `invalid_dpop_proof`, and the challenge lists what would do.
+
+`surl` with `--dpop-required` and no token to take, neither `--user` with an empty name nor an OAuth 2.0 client, does not start: exit `2`.
+
+`--directory` names the folder served, and `--cert` and `--key` the certificate and key of the Hypertext Transfer Protocol Secure (HTTPS) listener, where Transport Layer Security (TLS) hides the token on its way (<<rfc8446>>). `--cacert` makes `curl` trust it.
+
+`--oauth2-token-cache` is the folder `curl` keeps the token in, in clear, which is where the thief finds it; an empty name keeps nothing. `-i` shows an answer's header, `-o` puts its body elsewhere, `-s` hides the progress meter and `-S` keeps error messages.
+
+Use this recipe to test a client. When your own server is the thing under test and `curl` the client, see <<dpop-bind-a-token-to-a-key>>. When a token alone is enough for you, <<http-accept-a-bearer-token>> is simpler.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<dpop-demand-a-proof-with-every-token-in-csharp>> for the same server inside a C# test.
+* <<dpop-demand-a-proof-with-every-token-from-an-agent>> for the same server run by an agent.
+* <<dpop-bind-a-token-to-a-key>> for what `curl` puts in a proof, field by field.
+* <<oauth2-issue-tokens-from-surl>> for the token issuer without DPoP.
+* <<rfc9449>>, <<rfc7638>>, <<rfc6750>>, <<rfc8446>>, <<curl-adr-1145>>, <<surl-adr-0223>>.

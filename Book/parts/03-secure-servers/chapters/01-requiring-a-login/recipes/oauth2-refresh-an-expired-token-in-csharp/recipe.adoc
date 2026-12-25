@@ -1,0 +1,50 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[oauth2-refresh-an-expired-token-in-csharp]]
+=== Refreshing an Expired Token from C#
+
+==== Problem
+
+Access tokens expire while your client is still working. You want it to use its refresh token, and to know what happens when that has expired or been used already.
+
+==== Solution
+
+Host the token issuer in the test with `SurlServer`, give it a clock the test can move, and let time pass between two calls of the client:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+An OAuth 2.0 access token dies soon; the refresh token beside it lives longer and buys the next pair (<<rfc6749>>, section 6). `SurlServer` is the token issuer and the application programming interface (API) in one process. `SurlServerOptions` sets both lifetimes, 20 seconds and a day.
+
+`TimeProvider` is the server's clock. `OffsetClock` is the real time plus an offset, so a day passes in one assignment.
+
+The client is a `CurlRequest` with the options `curl` has on the command line, given by name in `ExtensionOptions`. `oauth2-pkce` is the sign-in by Proof Key for Code Exchange (PKCE, <<rfc7636>>), and `oauth2-token-cache` is the folder that keeps the tokens from one call to the next.
+
+A refresh token comes only from a sign-in, so somebody has to sign in once. `CurlClient` writes the address to open to `CurlRequest.StandardError`. `SignInNotice` catches it there, and the test opens it in the person's place, with a second `CurlRequest` whose `CurlAuthenticationOptions` hold the password.
+
+That request follows the redirect back to the waiting client, `CurlHttpOptions.FollowLocation`. The server sends the code only to the address in `SurlOAuth2RedirectUri`, and lets only the account in `SurlOAuth2User` sign in; `SurlAccount` is that account.
+
+`CurlClient` has a clock of its own, which the test does not move. It counts a token as expired 30 seconds early (<<curl-adr-1034>>), so with a 20 second token it refreshes on every call. The first access token, sent by hand, shows that the server's clock is what kills it.
+
+When the refresh token is dead as well, the client signs in again (<<curl-adr-1045>>). It does so after a day, after `RunStoreOperationAsync` revokes the token, and when a copy of the cache has used it first. `StoreName` and `StoreArgumentValue` name the store and the token's identifier, `refresh-1`.
+
+A new sign-in is not an error: `SendAsync` waits for the person. A service with nobody to ask should pass a cancellation token that gives up.
+
+Clocks that disagree are the case to plan for. With a token that lasts an hour and a server two hours ahead, the client sees no reason to refresh. It sends the dead token and gets `401 Unauthorized`; it does not refresh because of the answer, and it keeps the token. Your code has to handle that `401`.
+
+The server speaks HTTPS with `server.pem`, and `CurlTlsOptions` with `CurlTlsPeerOptions` makes the client trust it. `CurlResponse` carries the status and the body.
+
+Use this recipe when a person signs in. A service with its own secret gets no refresh token and needs none; see <<oauth2-get-a-token-and-call-an-api-in-csharp>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<oauth2-refresh-an-expired-token>> for the refresh request itself, and the answer to a used token.
+* <<oauth2-refresh-an-expired-token-from-an-agent>> for the same test made by an agent.
+* <<oauth2-log-a-person-in-with-pkce-in-csharp>> for the sign-in alone.
+* <<oauth2-log-in-on-a-device-without-a-browser-in-csharp>> for the other sign-in that gives a refresh token.
+* <<rfc6749>>, <<rfc7636>>, <<curl-adr-1034>>, <<curl-adr-1045>>, <<surl-adr-0211>>.

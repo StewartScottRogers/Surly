@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 // An agent opens a WebSocket subprotocol with curl-mcp's curl tool and --ws-subprotocol, reads what
 // came back, and reads from surl-mcp's exchange record what the server received and sent.
-// surl serves none of the three subprotocols, so surl-mcp's server echoes each message instead.
+// surl-mcp's server echoes each message rather than answering it, which shows what curl sent.
 // Over the official MCP SDK.
 // Run: dotnet run program.cs -- <mode>
 //   graphql         graphql-transport-ws with a subscription operation

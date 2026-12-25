@@ -1,0 +1,72 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008).
+# key MUST equal the folder name and never changes once published.
+schema: 2
+key: sse-serve-a-file-as-events-from-an-agent
+title: Serving a File as an Event Stream from an Agent
+protocols: [sse]
+tier: new-protocols
+surface: mcp
+mcp-tools: [start_server, run_store_operation, curl]
+exit-codes: [0, 22]
+references: [whatwg-sse, curl-adr-1067, surl-readme, curl-readme]
+triplet: sse-serve-a-file-as-events
+
+fixtures:
+  orders.txt: |+
+    retry: 100
+    : orders of the day
+
+    id: 1
+    event: order
+    data: placed
+
+    id: 2
+    event: order
+    data: packed by Pat, who was in no hurry
+    data: two boxes, one of them dented
+
+    id: 3
+    data: shipped
+
+cases:
+  - id: solution
+    role: solution
+    claim: start_server with surl's --sse serves orders.txt as an event stream, and curl-mcp's curl tool with curl's --sse reads its three events in the file's order and with their names, exit code 0.
+    program: serve-events.cs
+    args: [serve]
+    expect:
+      exit: 0
+      stdout: "curl exit code 0\nevent: order | id: 1 | data: placed\nevent: order | id: 2 | data: packed by Pat, who was in no hurry | data: two boxes, one of them dented\nevent: message | id: 3 | data: shipped\n"
+
+  - id: cut-off-and-resumed
+    claim: With a fault rule that cuts the first answer off inside event 2, the client still has each event once, and read_connections shows a first stream with no Last-Event-ID and a second with Last-Event-ID 1.
+    program: serve-events.cs
+    args: [resume]
+    expect:
+      exit: 0
+      stdout: "curl exit code 0\nevent: order | id: 1 | data: placed\nevent: order | id: 2 | data: packed by Pat, who was in no hurry | data: two boxes, one of them dented\nevent: message | id: 3 | data: shipped\nstream begun, Last-Event-ID none\nstream begun, Last-Event-ID 1\n"
+
+  - id: event-added-while-a-client-waits
+    claim: A stream seeded with open=true keeps a client waiting; the event the agent adds with add_event reaches it, and end_stream ends its read, exit code 0.
+    program: serve-events.cs
+    args: [live]
+    expect:
+      exit: 0
+      stdout: "curl exit code 0\nevent: notice | id: 1 | data: the soup is off\n"
+
+  - id: login-required
+    claim: With an account the stream is refused to a client without a login, exit code 22 with -f and no events, and read whole by one that logs in with --digest.
+    program: serve-events.cs
+    args: [login]
+    expect:
+      exit: 0
+      stdout: "curl exit code 22\ncurl exit code 0\nevent: order | id: 1 | data: placed\nevent: order | id: 2 | data: packed by Pat, who was in no hurry | data: two boxes, one of them dented\nevent: message | id: 3 | data: shipped\n"
+
+  - id: unfinished-event-refused
+    claim: A file whose last event is not followed by a blank line makes start_server a tool error that names the file and the line, and starts nothing.
+    program: serve-events.cs
+    args: [refused]
+    expect:
+      exit: 0
+      stdout: "tool error True\nsurl: (2) option --sse: unfinished.txt: line 2: the last event is not followed by a blank line\n"

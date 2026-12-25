@@ -1,0 +1,52 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+# key MUST equal the folder name and never changes once published.
+# Curl.Api, like curl, does not act on Accept-CH or Critical-CH; the case asked shows it.
+schema: 2
+key: client-hints-ask-a-client-for-hints-in-csharp
+title: Asking a Client for Hints from C#
+protocols: [client-hints]
+tier: advanced
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, SurlServerStartException, SurlEventQuery, ClientHintRuleAppliedEvent, CurlClient, CurlRequest, CurlResponse]
+exit-codes: [0]
+references: [rfc8942, client-hints-infrastructure, surl-readme, curl-readme]
+triplet: client-hints-ask-a-client-for-hints
+
+fixtures: {}
+
+# No servers: block. The program hosts its own server through Surl.Api.
+
+cases:
+  - id: solution
+    role: solution
+    claim: A Surl.Api server that asks for Sec-CH-UA-Mobile gives menu-phone.html to a request with ?1, and menu.html to Curl.Api's own hints and to a request with none; its event for each request says which rule it applied, if any, and every answer carries Accept-CH and Vary.
+    program: program.cs
+    args: []
+    expect:
+      exit: 0
+      stdout: "a phone: 200 short menu; Sec-CH-UA-Mobile is ?1\n  Accept-CH: Sec-CH-UA-Mobile\n  Vary: Sec-CH-UA-Mobile\ncurl's own hints: 200 full menu; no rule matched\n  Accept-CH: Sec-CH-UA-Mobile\n  Vary: Sec-CH-UA-Mobile\nno hint: 200 full menu; no rule matched\n  Accept-CH: Sec-CH-UA-Mobile\n  Vary: Sec-CH-UA-Mobile\n"
+
+  - id: asked
+    claim: Asked for Sec-CH-UA-Model in Accept-CH and Critical-CH, Curl.Api does not send it, not on the first request nor on the next; a request the test adds it to gets the other page.
+    program: program.cs
+    args: [asked]
+    expect:
+      exit: 0
+      stdout: "first request: 200 full menu; no rule matched\n  Accept-CH: Sec-CH-UA-Model\n  Critical-CH: Sec-CH-UA-Model\n  Vary: Sec-CH-UA-Model\nsecond request: 200 full menu; no rule matched\n  Accept-CH: Sec-CH-UA-Model\n  Critical-CH: Sec-CH-UA-Model\n  Vary: Sec-CH-UA-Model\nhint added: 200 short menu; Sec-CH-UA-Model is \"Surly 9\"\n  Accept-CH: Sec-CH-UA-Model\n  Critical-CH: Sec-CH-UA-Model\n  Vary: Sec-CH-UA-Model\n"
+
+  - id: misspelled-file
+    claim: A rule that names a file the server does not have starts without complaint; the request that matches it is answered 404, and one that does not gets the page.
+    program: program.cs
+    args: [misspelled]
+    expect:
+      exit: 0
+      stdout: "a phone: 404 404 Not Found; Sec-CH-UA-Mobile is ?1\nno hint: 200 full menu; no rule matched\n  Vary: Sec-CH-UA-Mobile\n"
+
+  - id: critical-needs-accept
+    claim: A critical hint that is not also in AcceptClientHints stops StartAsync with a SurlServerStartException that names it.
+    program: program.cs
+    args: [refused]
+    expect:
+      exit: 0
+      stdout-matches: '\ASurlServerStartException: option --critical-ch: the hint Sec-CH-UA-Model is not in an --accept-ch item with the same pattern\n'

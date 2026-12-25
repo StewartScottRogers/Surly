@@ -1,12 +1,11 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 // An MSTest class that reads a Server-Sent Events stream through Curl.Api and checks that no event is lost
-// when the connection drops and the reader reconnects with Last-Event-ID. Curl.Api has no setting for
-// curl's --sse, so the reader parses the events and reconnects itself; one test runs the curl program
-// with --sse against the same stream to compare. surl has no event server, so the stream comes from a
-// stand-in the test hosts in process; one test shows what Surl.Api serves in its place.
+// when the connection drops and the reader reconnects with Last-Event-ID. The reader is the
+// test's own, as an app's might be; one test runs the curl program with --sse against the same stream
+// to compare. The stream ends in half an event, which surl refuses to serve, so it comes from a stand-in the test hosts in process; one test shows event text Surl.Api serves as a file.
 // Run: dotnet run read-the-stream.cs [-- --filter Name=<test method>]
 #:sdk MSTest.Sdk@4.5.3
-#:package Surly.Surl.Api@0.4.0-preview.32
+#:package Surly.Surl.Api@0.4.0-preview.33
 #:package Surly.Curl.Api@0.4.0-preview.31
 
 using System.Collections.Concurrent;
@@ -257,7 +256,7 @@ public sealed class EventStreamReader(CurlClient client)
     }
 }
 
-// A stand-in event server, because surl has none. GET /ticks with no Last-Event-ID: retry 100 ms, events 1 and 2
+// A stand-in event server, because surl serves only whole events. GET /ticks with no Last-Event-ID: retry 100 ms, events 1 and 2
 // (a comment and an unknown field among them), the start of event 9, then the connection drops. With
 // Last-Event-ID 2: event 3, then it drops again. Any other GET /ticks: 204 No Content, which stops a reader.
 // Any other path: 404. It records the Last-Event-ID of every request it reads.

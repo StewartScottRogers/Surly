@@ -1,0 +1,133 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+# Both programs have an option named --ws-subprotocol: surl's answers in a subprotocol, curl's opens
+# one and sends its first messages. The answers carry session and message numbers surl draws at
+# random, so those cases match them by shape.
+schema: 2
+key: ws-subprotocol-serve-a-named-subprotocol
+title: Serving a Named WebSocket Subprotocol
+protocols: [ws-subprotocol]
+tier: advanced
+surl-options: [--ws-subprotocol, --ws-subprotocol-required, --allow-anonymous, --directory]
+curl-options: [--ws-subprotocol, -m, -d, -v, -s, -S]
+exit-codes: [0, 2, 22, 28]
+references: [rfc6455, graphql-ws-protocol, wamp-spec, stomp12, surl-adr-0225, curl-adr-1085, surl-readme]
+
+fixtures:
+  site/hello.txt: "hello from surl\n"
+  tick.json: '{"data":{"tick":1}}'
+  reading.txt: "72"
+  subscribe.sh: |
+    #!/bin/sh
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # Usage: sh subscribe.sh WS_PORT MQTT_PORT SUBPROTOCOL ANSWER TOPIC FILE. One curl subscribes over
+    # the WebSocket. Once the server has sent it ANSWER, a second curl publishes FILE to TOPIC over
+    # MQTT. Then the script prints all the subscriber was sent, with STOMP's NUL bytes as new lines.
+    curl -s -m 60 --ws-subprotocol "$3" "ws://127.0.0.1:$1/" > seen.txt &
+    subscriber=$!
+    tries=0
+    until grep -q -s -F "$4" seen.txt || [ "$tries" -ge 40 ]; do
+      tries=$((tries + 1))
+      sleep 0.5
+    done
+    answered=$(wc -c < seen.txt)
+    tries=0
+    until [ "$(wc -c < seen.txt)" -gt "$answered" ] || [ "$tries" -ge 40 ]; do
+      # The answer can come just before the subscription is in, and a message sent then is lost.
+      # So the message is published now, and again after each 5 seconds with nothing received.
+      if [ $((tries % 10)) -eq 0 ]; then
+        curl -s -m 5 -d "@$6" "mqtt://127.0.0.1:$2/$5"
+      fi
+      tries=$((tries + 1))
+      sleep 0.5
+    done
+    kill "$subscriber"
+    tr '\000' '\n' < seen.txt
+
+# main is the recipe: the three subprotocols, required, and MQTT on the second port to publish with.
+# optional serves STOMP alone and does not require it, with a file for clients that name nothing.
+servers:
+  main:
+    command: surl --allow-anonymous --ws-subprotocol graphql-transport-ws --ws-subprotocol wamp.2.json --ws-subprotocol v12.stomp --ws-subprotocol-required ws://127.0.0.1:{{port}}/ mqtt://127.0.0.1:{{port2}}/
+    ready: port
+  optional:
+    command: surl --directory site --ws-subprotocol v12.stomp ws://127.0.0.1:{{port3}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: A graphql-transport-ws client is answered connection_ack, and a JSON object published to the topic graphql over MQTT reaches its subscription as one next message.
+    run: sh subscribe.sh {{port}} {{port2}} "graphql-transport-ws subscription { tick }" connection_ack graphql tick.json
+    timeout: 60
+    expect:
+      exit: 0
+      stdout: '{"type":"connection_ack"}{"id":"1","type":"next","payload":{"data":{"tick":1}}}'
+
+  - id: wamp-event
+    claim: A wamp.2.json client is answered WELCOME and SUBSCRIBED, and a message on the topic com/example/tick reaches its subscription to com.example.tick as an EVENT whose argument is the text.
+    run: sh subscribe.sh {{port}} {{port2}} "wamp.2.json realm1 com.example.tick" "[33," com/example/tick reading.txt
+    timeout: 60
+    expect:
+      exit: 0
+      stdout-matches: '\A\[2,\d+,\{"roles":\{"broker":\{\}\}\}\]\[33,1,(\d+)\]\[36,\1,\d+,\{\},\["72"\]\]\Z'
+
+  - id: stomp-message
+    claim: A v12.stomp client is answered CONNECTED, and a message on the topic ticks reaches its subscription to /topic/ticks as a MESSAGE frame.
+    run: sh subscribe.sh {{port}} {{port2}} "v12.stomp /topic/ticks" CONNECTED ticks reading.txt
+    timeout: 60
+    expect:
+      exit: 0
+      stdout-matches: '\ACONNECTED\nversion:1\.2\n[^\x00]*\n\nMESSAGE\ndestination:/topic/ticks\n(?:[a-z-]+:[^\n]*\n)*subscription:0\n(?:[a-z-]+:[^\n]*\n)*\n72\n\Z'
+
+  - id: answer-names-one
+    claim: The 101 names the subprotocol surl agreed, in Sec-WebSocket-Protocol, as curl -v shows.
+    run: curl -s -v -m 3 --ws-subprotocol v12.stomp ws://127.0.0.1:{{port}}/
+    expect:
+      exit: 28
+      stderr-contains: "< Sec-WebSocket-Protocol: v12.stomp"
+
+  - id: too-early
+    claim: A message published before the client subscribes is not kept for it; the subscriber gets connection_ack and nothing more until -m 3 ends it, exit 28.
+    run: curl -s -d @tick.json mqtt://127.0.0.1:{{port2}}/graphql && curl -s -m 3 --ws-subprotocol "graphql-transport-ws subscription { tick }" ws://127.0.0.1:{{port}}/
+    expect:
+      exit: 28
+      stdout: '{"type":"connection_ack"}'
+
+  - id: graphql-needs-an-object
+    claim: A published message that is not a JSON object reaches a graphql-transport-ws subscription as an error message, not as next.
+    run: sh subscribe.sh {{port}} {{port2}} "graphql-transport-ws subscription { tick }" connection_ack graphql reading.txt
+    timeout: 60
+    expect:
+      exit: 0
+      stdout: '{"type":"connection_ack"}{"id":"1","type":"error","payload":[{"message":"The message on topic graphql is not a JSON object"}]}'
+
+  - id: none-named-refused
+    claim: With --ws-subprotocol-required, a client that names no subprotocol is refused 400 Bad Request, and curl exits 22.
+    run: curl -s -S -m 10 ws://127.0.0.1:{{port}}/
+    expect:
+      exit: 22
+      stdout: ""
+      stderr-contains: "curl: (22) Refused WebSocket upgrade: 400"
+
+  - id: none-named-allowed
+    claim: Without --ws-subprotocol-required, a client that names none gets a plain WebSocket, here the file at the path, exit 0.
+    run: curl -s ws://127.0.0.1:{{port3}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+
+  - id: another-named-allowed
+    claim: Without --ws-subprotocol-required, a client that names a subprotocol the server does not speak is not refused either; it gets the file, and no WAMP answer.
+    run: curl -s --ws-subprotocol "wamp.2.json realm1" ws://127.0.0.1:{{port3}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+
+  - id: unknown-name
+    claim: surl --ws-subprotocol takes one of the three names; any other is refused at start, exit 2.
+    run: surl --ws-subprotocol mqtt ws://127.0.0.1:0/ 2>&1
+    timeout: 10
+    expect:
+      exit: 2
+      stdout-matches: '^surl: option --ws-subprotocol: the name must be graphql-transport-ws, wamp\.2\.json or v12\.stomp\n'

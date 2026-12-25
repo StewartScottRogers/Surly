@@ -1,0 +1,47 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[npipe-serve-on-a-named-pipe-in-csharp]]
+=== Serving on a Named Pipe from C#
+
+==== Problem
+
+Your Windows program talks to a service over a named pipe, and your .NET test needs a stand-in for that service that opens no port and never clashes with another test{apos}s pipe.
+
+==== Solution
+
+Set `NamedPipe` to `*` so the server makes up a name, and give the client the name it reports in `BoundNamedPipe`:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`SurlServerOptions.NamedPipe` is `--named-pipe`: the server listens on a Windows named pipe (<<ms-named-pipes>>) instead of a port. A name of your own works too. With `*` the server picks `surl-` and 32 hexadecimal digits (<<surl-adr-0217>>), as port `0` picks a free port.
+
+`SurlServer.BoundNamedPipe` is the name in full, `\\.\pipe\` and the rest. It is the one thing the client has to be told.
+
+`ListenUrls` still holds a URL. It picks the protocol, here the Hypertext Transfer Protocol (HTTP), and it is what the client writes in its request. It opens no port: a `CurlRequest` for the same URL without the pipe throws a `CurlException` whose `Code` is `CouldntConnect` (7).
+
+`Curl.Api` takes the pipe as the extension option `npipe`, the name `--npipe` has on the command line (<<curl-adr-1625>>, <<curl-adr-1021>>). `CurlClient` sends the request through it and `CurlResponse` is read as usual.
+
+The program under test need not know `curl` at all. .NET{apos}s own `HttpClient` (<<dotnet-httpclient>>) does the same with a `ConnectCallback` that opens a `NamedPipeClientStream`; that class wants the name without `\\.\pipe\`.
+
+Side by side is where `*` pays. Two servers with the same listen URL run at once, each on its own pipe, so tests in parallel need no list of free ports.
+
+A name of your own can be taken. Then `StartAsync` throws a `SurlServerStartException` whose `ExitCode` is `45`, as for a port in use, and whose `Message` names the pipe.
+
+With `RecordExchanges` on, `Exchanges` lists what was served. A pipe has no address for its caller, so `Client` is `npipe:` and the pipe{apos}s name, not an address and a port.
+
+Only the Windows account that runs the test can open the pipe, and only from this machine (<<surl-adr-0217>>). If the client runs as another account, use a port.
+
+On Linux and macOS the start is refused with the same exit code `45`. A test that must run there as well wants a socket file, as in <<http-listen-on-a-unix-socket-in-csharp>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<npipe-serve-on-a-named-pipe>> for the same server on the console, and what `--named-pipe` refuses.
+* <<npipe-serve-on-a-named-pipe-from-an-agent>> for the same server started by an agent.
+* <<npipe-fetch-over-a-named-pipe-in-csharp>> for the client{apos}s side, against a pipe some other service made.
+* <<ms-named-pipes>>, <<surl-adr-0217>>, <<curl-adr-1021>>, <<curl-adr-1625>>, <<surl-readme>>.

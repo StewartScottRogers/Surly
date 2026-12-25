@@ -1,0 +1,54 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008).
+# key MUST equal the folder name and never changes once published.
+schema: 2
+key: webdav-tools-serve-a-webdav-collection-from-an-agent
+title: Serving a WebDAV Collection from an Agent
+protocols: [webdav-tools]
+tier: advanced
+surface: mcp
+mcp-tools: [start_server, put_file, curl]
+surl-options: [--webdav, --allow-anonymous, --user]
+curl-options: [--webdav-sync, --webdav-list, --digest, -u, -s, -S]
+exit-codes: [0, 22]
+references: [rfc4918, surl-readme, curl-readme, curl-manual]
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: curl mirrors the collection start_server serves, both files; after put_file changes notes.txt, a second run downloads that file, finds the other current, and the copy holds the new text.
+    program: serve-collection.cs
+    args: ['changed']
+    timeout: 120
+    expect:
+      exit: 0
+      stdout: "curl: exitCode 0\ndownloaded	mirror/notes.txt\ndownloaded	mirror/photos/rome.txt\nput_file /notes.txt: tool error: no\ncurl: exitCode 0\ndownloaded	mirror/notes.txt\ncurrent	mirror/photos/rome.txt\nmirror/notes.txt: Buy milk and eggs.\n"
+
+  - id: list
+    claim: A listing gives the folder itself, its file and its sub-folder, each with kind, length, date and path.
+    program: serve-collection.cs
+    args: ['list']
+    timeout: 120
+    expect:
+      exit: 0
+      stdout-matches: '\Acurl: exitCode 0\ncollection\t-\t\w{3}, \d\d \w{3} \d{4} \d\d:\d\d:\d\d GMT\t/\nfile\t10\t\w{3}, \d\d \w{3} \d{4} \d\d:\d\d:\d\d GMT\t/notes\.txt\ncollection\t-\t\w{3}, \d\d \w{3} \d{4} \d\d:\d\d:\d\d GMT\t/photos/\n\Z'
+
+  - id: login
+    claim: On a server with an account the listing is refused 401, exit 22, with no login, and answered with the right one.
+    program: serve-collection.cs
+    args: ['login']
+    timeout: 120
+    expect:
+      exit: 0
+      stdout-matches: '\Acurl: exitCode 22\ncurl: \(22\) The server answered PROPFIND with 401, not 207 Multistatus\ncurl: exitCode 0\ncollection\t-\t\w{3}, \d\d \w{3} \d{4} \d\d:\d\d:\d\d GMT\t/\nfile\t10\t\w{3}, \d\d \w{3} \d{4} \d\d:\d\d:\d\d GMT\t/notes\.txt\ncollection\t-\t\w{3}, \d\d \w{3} \d{4} \d\d:\d\d:\d\d GMT\t/photos/\n\Z'
+
+  - id: off-by-default
+    claim: Without --webdav the listing is answered 501, exit 22.
+    program: serve-collection.cs
+    args: ['off']
+    timeout: 120
+    expect:
+      exit: 0
+      stdout: "curl: exitCode 22\ncurl: (22) The server answered PROPFIND with 501, not 207 Multistatus\n"

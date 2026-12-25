@@ -2,8 +2,7 @@
 # Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008).
 # Each case runs watch-the-stream.cs, a C# program on the official MCP SDK that starts the hosts
 # from PATH; its first argument picks the scenario, its second is the stream's port.
-# surl-mcp 0.1.18 has no Server-Sent Events server and start_server has no way to answer with a
-# content type of its own (item 12 of the Surl request, Documentation/Bug-Reports/2026-12-10T2320-Surl-bug-report.md).
+# surl's own --sse serves whole events only, and this stream has one cut off half-way.
 # So the stream is sse-server.py, the console twin's stand-in, with Python's standard library
 # alone; the recipe claims only what curl-mcp sends and answers. surl-mcp appears in one case,
 # serving a file of event text as text/plain. curl-mcp's transfer tool has no field for --sse, so
@@ -149,8 +148,8 @@ cases:
       exit: 0
       stdout: "statusCode 200, tool error no\nbody: retry: 100\nbody: : a comment, which the client drops\nbody: id: 1\nbody: event: tick\nbody: data: one\nbody: id: 2\nbody: colour: blue\nbody: data: two\nbody: data: lines\nbody: id: 9\nbody: data: cut off\n"
 
-  - id: surl-has-no-event-server
-    claim: surl has no event server; a file of event text a server surl-mcp started serves comes as text/plain, so the curl tool with --sse answers it as it is, exit code 0, and get_exchanges shows one exchange, with no reconnection.
+  - id: served-file-is-no-stream
+    claim: A server surl-mcp starts without surl's own --sse serves a file of event text as text/plain, so the curl tool with --sse answers it as it is, exit code 0, and get_exchanges shows one exchange, with no reconnection.
     program: watch-the-stream.cs
     args: [surl, "{{port}}"]
     expect:

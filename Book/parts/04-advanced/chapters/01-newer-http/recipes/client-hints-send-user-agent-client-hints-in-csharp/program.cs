@@ -4,7 +4,7 @@
 // Run: dotnet run program.cs [-- off]
 //   (no argument) the request carries the extension option client-hints
 //   off           the request carries no extension option
-#:package Surly.Surl.Api@0.4.0-preview.32
+#:package Surly.Surl.Api@0.4.0-preview.33
 #:package Surly.Curl.Api@0.4.0-preview.31
 
 using System.Text;

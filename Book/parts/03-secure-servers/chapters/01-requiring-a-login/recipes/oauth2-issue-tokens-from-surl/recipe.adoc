@@ -1,0 +1,54 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[oauth2-issue-tokens-from-surl]]
+=== Issuing Test Tokens from Surl
+
+==== Problem
+
+Your client gets an OAuth 2.0 token before it calls an application programming interface (API). You want `surl` to issue the token and guard the API with it, with no stand-in to write, and to see an expired token refused.
+
+==== Solution
+
+Give `surl` a client with `--oauth2-client` and an account with `--user`, so its files need a login; then point your client at `/oauth2/token` on the same server:
+
+include::.generated/solution.adoc[]
+
+Stop `surl` with `kill %1`.
+
+==== Discussion
+
+`--oauth2-client app:s3cret` registers one client, its identifier (ID) before the first colon and its secret after, and turns the token endpoint on at `/oauth2/token` (<<surl-adr-0211>>). The endpoint takes the client credentials grant, the one for a program acting for itself (<<rfc6749>>, section 4.4).
+
+`curl` asks for the token there with `--oauth2-client-credentials`, `--oauth2-client-id` and `--oauth2-client-secret`, then sends it to `hello.txt` as `Authorization: Bearer` (<<rfc6750>>). `--oauth2-token-cache ""` keeps no copy, so every run asks for a new token.
+
+`--user alice:secret` is what closes the files. A client is not an account: a `surl` with `--oauth2-client` and no account serves a `GET` that carries no token, `200`, and refuses only a wrong one, `401`. A test against it passes when your client sends nothing at all, so check the refusal too. Here a request with no token is `401`, and exit `22` with `-f`.
+
+The token endpoint's answer is JavaScript Object Notation (JSON): a random `access_token`, the type `Bearer` and `expires_in`. `-u` and `-d` make the same request by hand, for a client that has no OAuth 2.0 support of its own.
+
+A wrong secret gets no token. `curl` prints the endpoint's `invalid_client` and exits `67`. The secret opens the token endpoint and nothing else: sent to `hello.txt` as a password, it is `401`.
+
+A token lives 3600 seconds. `--oauth2-token-lifetime` changes that, and the second server uses it to give tokens one second.
+
+`use-token.sh` gets a token, keeps it for three seconds and then sends it with `--oauth2-bearer`. The first server still takes it. The second answers `401` with `error="invalid_token"` in `WWW-Authenticate`, which is what your client should read as "get another token". The script needs a POSIX shell: Git Bash on Windows.
+
+`curl`{apos}s own flow does not show you that refusal, because it counts a token as expired 30 seconds early and asks again (<<curl-adr-1034>>). That is why the script holds the token itself.
+
+A client that cannot ask for a token can still be tested. `--seed "oauth2:issue_token;client=app;value=known-token"` puts a token of your choosing in at start, as if the endpoint had issued it.
+
+The endpoint takes a secret and hands out a token, so `surl` refuses to start it on a plain `http` listen URL, exit `2`. `--oauth2-allow-http` turns that check off: secrets and tokens then cross the network in clear text, so keep it to a test on your own machine. The `openssl` line makes the certificate that `--cert` and `--key` serve and `--cacert` trusts.
+
+`--directory` names the folder of files to guard. `-s` hides `curl`{apos}s progress meter and `-S` puts error messages back. `-w` prints the status where that is all a case looks at, and `-o` puts the body elsewhere.
+
+Use this for a program that holds its own credentials. When a person logs in, use <<oauth2-log-a-person-in-with-pkce>>, or <<oauth2-log-in-on-a-device-without-a-browser>> when the program has no browser. The client credentials grant gives no refresh token; <<oauth2-refresh-an-expired-token>> shows the grants that do.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<oauth2-get-a-token-and-call-an-api>> for `curl`{apos}s side: the token cache, scopes and what `curl` refuses to send. Its token endpoint is a script; here it is `surl`.
+* <<oauth2-issue-tokens-from-surl-in-csharp>> for the same server in a C# test, with an hour passing at once.
+* <<oauth2-issue-tokens-from-surl-from-an-agent>> for the same server run by an agent.
+* <<http-accept-a-bearer-token>> for one fixed token and no token endpoint.
+* <<rfc6749>>, <<rfc6750>>, <<surl-readme>>, <<surl-adr-0211>>, <<curl-adr-1034>>.

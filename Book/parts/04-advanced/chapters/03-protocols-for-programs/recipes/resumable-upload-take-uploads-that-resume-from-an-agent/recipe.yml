@@ -1,0 +1,50 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008).
+# key MUST equal the folder name and never changes once published.
+# The words after Recv failure are the operating system's, so that case matches only curl's own.
+schema: 2
+key: resumable-upload-take-uploads-that-resume-from-an-agent
+title: Taking Uploads That Resume from an Agent
+protocols: [resumable-upload]
+tier: advanced
+surface: mcp
+mcp-tools: [start_server, add_fault, read_file, get_exchanges, curl]
+surl-options: [--resumable-uploads, --resumable-upload-lifetime, --allow-uploads, --allow-anonymous]
+curl-options: [--resumable-upload, -T, -s, -S]
+exit-codes: [0, 22, 56]
+references: [tus-protocol, surl-readme, curl-readme, curl-manual]
+
+fixtures:
+  report.txt: |
+    Quarterly report, part one: sales rose in the north.
+    Part two: the south held steady.
+    Part three: costs fell.
+
+cases:
+  - id: solution
+    role: solution
+    claim: add_fault breaks the first append after 40 bytes, curl still exits 0, read_file finds all 110 bytes, and get_exchanges shows appends from offsets 0 and 40.
+    program: take-uploads.cs
+    args: ['broken']
+    timeout: 120
+    expect:
+      exit: 0
+      stdout: "add_fault drop;after-received-bytes=40;command=PATCH;times=1: tool error: no\ncurl: exitCode 0\nread_file: 110 bytes of 110\nappended from: 0, 40\n"
+
+  - id: expired
+    claim: When the upload has expired by the time curl asks for its offset, curl exits 22 and says it is incomplete, and read_file finds no file.
+    program: take-uploads.cs
+    args: ['expired']
+    timeout: 120
+    expect:
+      exit: 0
+      stdout: "add_fault drop;after-received-bytes=40;command=PATCH;times=1: tool error: no\nadd_fault delay;stage=command;command=HEAD;ms=20000;times=1: tool error: no\ncurl: exitCode 22\ncurl: (22) The upload is incomplete: the server answered HEAD with 404.\nread_file: tool error: No file at /report.txt.\nappended from: 0\n"
+
+  - id: off-by-default
+    claim: Without --resumable-uploads curl sends one plain PUT, the same cut ends it with exit 56, and nothing is stored.
+    program: take-uploads.cs
+    args: ['off']
+    timeout: 120
+    expect:
+      exit: 0
+      stdout-matches: '\Aadd_fault drop;after-received-bytes=40;command=PUT;times=1: tool error: no\ncurl: exitCode 56\ncurl: \(56\) [^\n]+\nread_file: tool error: No file at /report\.txt\.\nappended from: nothing\n\Z'

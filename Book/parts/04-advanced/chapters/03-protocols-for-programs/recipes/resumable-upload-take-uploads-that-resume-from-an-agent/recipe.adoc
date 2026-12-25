@@ -1,0 +1,47 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[resumable-upload-take-uploads-that-resume-from-an-agent]]
+=== Taking Uploads That Resume from an Agent
+
+==== Problem
+
+Your artificial intelligence (AI) agent tests a client that uploads large files, and you want it to break an upload on purpose and see whether the client carries on from where it stopped.
+
+==== Solution
+
+Write the agent{apos}s side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK): it starts a server that takes resumable uploads, breaks the first append with `add_fault`, runs the client, and checks the result with `read_file` and `get_exchanges`:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`StdioClientTransport` starts each host by name from `PATH`, and `SURL_MCP_ROOT` and `CURL_MCP_ROOT` confine both to the folder the program runs in. `mcp.json` beside this recipe is the same configuration for an agent{apos}s own client. The argument after `--` picks the scenario.
+
+A resumable upload is created first and then appended to. After a break the client asks how much the server kept and sends the rest. The client here is `curl`, run by `curl-mcp`{apos}s `curl` tool: `--resumable-upload` with `-T report.txt`, by the tus protocol (<<tus-protocol>>, <<curl-readme>>).
+
+`start_server` takes `surl`{apos}s options in `arguments`. `--resumable-uploads` makes the server take such uploads, `--allow-uploads` lets it take any, and `--allow-anonymous` lets the client in without a login (<<surl-readme>>). Port `0` picks a free port, which `bound_urls` reports.
+
+`add_fault` adds a fault rule to the running server, written as `surl --fault` takes it: drop the connection once 40 bytes of a `PATCH` are in, one time. The rule is added after the start, so an agent can first try the upload whole and then break it.
+
+`read_file` reads the finished file from the server. All 110 bytes are there. That alone does not show the client resumed, since it may have sent everything again.
+
+`get_exchanges` does show it. It returns what each client sent, and the program takes the `Upload-Offset` of every append: 0, then 40.
+
+An upload lies untouched only so long. `--resumable-upload-lifetime 12` is 12 seconds, and a second fault holds the client{apos}s next question for 20. The upload is then gone, `curl` exits `22` saying it is incomplete, and `read_file` finds nothing. The agent should send the file again from the start.
+
+Without `--resumable-uploads`, `curl` falls back to one plain `PUT`. The same cut ends it with exit `56`, and nothing is stored. When an agent sees `appended from: nothing`, the client sent no append; check first that the server was started with the option.
+
+`-s` keeps the progress meter out of the answer and `-S` lets an error message through (<<curl-manual>>).
+
+For uploads small enough to send again, use <<http-upload-several-files-at-once-from-an-agent>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<resumable-upload-take-uploads-that-resume>> for the same server from the shell, with the IETF draft and a login.
+* <<resumable-upload-take-uploads-that-resume-in-csharp>> for the same server inside a C# test.
+* <<resumable-upload-resume-a-broken-upload-from-an-agent>> for the client{apos}s side.
+* <<tus-protocol>>, <<surl-readme>>, <<curl-readme>>, <<curl-manual>>.

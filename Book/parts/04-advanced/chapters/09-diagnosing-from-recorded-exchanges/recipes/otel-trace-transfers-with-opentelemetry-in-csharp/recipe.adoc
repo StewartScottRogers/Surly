@@ -23,7 +23,7 @@ OpenTelemetry follows one piece of work across services as a trace, made of span
 
 `SurlServer.StartAsync` hosts the file server in the program, on a free port because `SurlServerOptions.ListenUrls` names port `0`, with one file, `hello.txt`. `RecordExchanges` keeps the bytes of each request it receives, which is how the program reads the `traceparent` the server was sent (<<surl-readme>>).
 
-`surl` has no OpenTelemetry collector, so the program hosts one of its own with `HttpListener`. It keeps each `POST` it is sent and answers 200 with `{}`, as a real collector does. The recipe proves what `curl` sends, not what a particular tracing back end does with it.
+`SurlServer` can receive spans itself: see <<otel-receive-spans-from-a-client-in-csharp>>, the shorter way when the spans are all you test. This program reads the `POST` as it was sent, so it hosts a collector of its own with `HttpListener`. It keeps each `POST` it is sent and answers 200 with `{}`, as a real collector does. The recipe proves what `curl` sends, not what a particular tracing back end does with it.
 
 `CurlClient.SendAsync` returns a `CurlResponse`, whose `StatusCode` the program prints and whose `Body` it reads to the end, so the transfer completes.
 
@@ -51,6 +51,7 @@ include::.generated/claims.adoc[]
 
 ==== See Also
 
+* <<otel-receive-spans-from-a-client-in-csharp>> for `SurlServer` as the receiver.
 * <<otel-trace-transfers-with-opentelemetry>> for the same task from the console.
 * <<otel-trace-transfers-with-opentelemetry-from-an-agent>> for the same task from an agent.
 * <<har-record-transfers-to-a-har-file-in-csharp>> for recording the transfers to a file.

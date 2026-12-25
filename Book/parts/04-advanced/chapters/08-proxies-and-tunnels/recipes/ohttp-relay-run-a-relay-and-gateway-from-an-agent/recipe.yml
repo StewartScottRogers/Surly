@@ -1,0 +1,64 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp or curl-mcp, the two programs as an
+# AI agent drives them (ADR-0008). Each case runs a C# program on the official MCP SDK that starts
+# both hosts from PATH and calls their tools. key MUST equal the folder name and never changes.
+schema: 2
+key: ohttp-relay-run-a-relay-and-gateway-from-an-agent
+title: Running an Oblivious HTTP Relay and Gateway from an Agent
+protocols: [ohttp-relay]
+tier: advanced
+surface: mcp
+mcp-tools: [start_server, stop_server, wait_for_event, get_exchanges, curl]
+surl-options: [--ohttp-gateway, --ohttp-relay]
+curl-options: [--ohttp-relay, --ohttp-keys, -s, -S, -o]
+exit-codes: [0, 1]
+references: [rfc9458, surl-readme, curl-readme, curl-adr-1157]
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: Two servers started with start_server play the gateway and the relay; the curl tool gets the gateway's file through them, and wait_for_event returns the request the gateway found inside the seal.
+    program: relay-and-gateway.cs
+    args: [fetch]
+    timeout: 120
+    expect:
+      exit: 0
+      stdout: "hello from surl\nthe gateway opened: GET http://surl.test/hello.txt, answered 200\n"
+
+  - id: who-saw-what
+    claim: get_exchanges on the relay shows a message/ohttp-req and nowhere the name of the file asked for.
+    program: relay-and-gateway.cs
+    args: [who-saw-what]
+    timeout: 120
+    expect:
+      exit: 0
+      stdout: "hello from surl\nthe relay received a sealed request: True\nthe relay received the file's name: False\n"
+
+  - id: new-key
+    claim: A gateway stopped and started again has a new key, so a request sealed with the saved one is refused with 422 and curl exits 22.
+    program: relay-and-gateway.cs
+    args: [new-key]
+    timeout: 120
+    expect:
+      exit: 1
+      stdout: "curl exit 22\ncurl: (22) The Oblivious HTTP relay returned error: 422\n"
+
+  - id: gateway-down
+    claim: With the gateway stopped the relay answers 502, and curl exits 22.
+    program: relay-and-gateway.cs
+    args: [gateway-down]
+    timeout: 120
+    expect:
+      exit: 1
+      stdout: "curl exit 22\ncurl: (22) The Oblivious HTTP relay returned error: 502\n"
+
+  - id: no-gateway
+    claim: start_server refuses a relay with no gateway address and returns surl's exit code and message.
+    program: relay-and-gateway.cs
+    args: [no-gateway]
+    timeout: 120
+    expect:
+      exit: 1
+      stdout-matches: '^start_server refused: 2 FailedInit\noption --ohttp-relay: must be <path>=<gateway URL>'

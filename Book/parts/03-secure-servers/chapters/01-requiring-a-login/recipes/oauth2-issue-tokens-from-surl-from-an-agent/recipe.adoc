@@ -1,0 +1,45 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[oauth2-issue-tokens-from-surl-from-an-agent]]
+=== Issuing Test Tokens from Surl from an Agent
+
+==== Problem
+
+Your artificial intelligence (AI) agent tests a client that gets an OAuth 2.0 token before it calls an application programming interface (API). You want the agent to stand up a server that issues the token and guards the API, and to end a token's life when the test needs it.
+
+==== Solution
+
+Write the agent's side as a C# program on the official Model Context Protocol (MCP) software development kit (SDK): it starts the server through `surl-mcp` with a client and an account, then calls it through `curl-mcp`:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`start_server` takes `surl`{apos}s own options in `arguments`. `--oauth2-client app:s3cret` registers a client by its identifier (ID) and secret and turns on the token endpoint at `/oauth2/token` (<<surl-adr-0211>>), which gives a token by the client credentials grant (<<rfc6749>>, section 4.4).
+
+`--user alice:secret` closes the files, since a client alone does not: <<oauth2-issue-tokens-from-surl>> shows a server with no account serving a call that carries no token. With the account, a call with no token is `401`, and `-f` turns that into `exitCode` 22.
+
+The `curl` tool runs `curl` with the arguments given and answers `exitCode`, `standardOutput` and `standardError` (<<curl-readme>>). With `--oauth2-client-credentials`, `--oauth2-client-id` and `--oauth2-client-secret` it gets the token itself, so the agent never sees it. The empty `--oauth2-token-cache` means a new token for every call.
+
+A wrong secret is `exitCode` 67, with the endpoint's `invalid_client` in `standardError`.
+
+To test what happens to an old token, the agent has to hold one. It makes the token request by hand with `-u` and `-d`, reads `access_token` from the answer, and sends it with `--oauth2-bearer` as `Authorization: Bearer` (<<rfc6750>>).
+
+`--oauth2-token-lifetime 1` gives tokens one second. The agent waits three and gets `401`.
+
+`run_store_operation` ends a token at once, with no waiting. In the `oauth2` store, `list_tokens` names each token by ID and client, and `revoke_token` takes the ID. The store never gives out a token's value, so an agent reading it cannot leak one.
+
+The server needs `https`, so the `openssl` line makes a certificate, `--cert` and `--key` serve it, and `--cacert` trusts it. `-s` hides `curl`{apos}s progress meter and `-S` puts error messages back.
+
+Use this for a program that holds its own credentials. When a person has to log in, see <<oauth2-log-a-person-in-with-pkce-from-an-agent>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<oauth2-issue-tokens-from-surl>> for the same server on the console.
+* <<oauth2-issue-tokens-from-surl-in-csharp>> for the same server in a C# test, on a clock the test moves.
+* <<oauth2-get-a-token-and-call-an-api-from-an-agent>> for the client's side: the token cache and the folder it must stay in, against a token endpoint in a script.
+* <<rfc6749>>, <<rfc6750>>, <<surl-adr-0211>>, <<surl-readme>>, <<curl-readme>>.

@@ -1,0 +1,51 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[masque-serve-a-masque-proxy-in-csharp]]
+=== Serving a MASQUE Proxy from C#
+
+==== Problem
+
+You want a C# test to run a proxy that carries HTTP/3 (Hypertext Transfer Protocol version 3) traffic, with a login and a limit on where it may connect, and to check what went through it.
+
+==== Solution
+
+Start a `SurlServer` with a `masque://` listen URL (Uniform Resource Locator) and point the client{apos}s `masque` option at it. A second `SurlServer` is the HTTP/3 server to reach:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+HTTP/3 runs over the User Datagram Protocol (UDP), which an ordinary proxy does not carry. MASQUE (Multiplexed Application Substrate over QUIC Encryption) is the set of standards for a proxy that does (<<rfc9298>>).
+
+`ListenUrls` on `SurlServerOptions` takes the proxy{apos}s address, and `BoundUrl` gives the port it got. QUIC is always encrypted, so the proxy needs a certificate, here a throwaway one from `SelfSigned`. Without one `StartAsync` throws `SurlServerStartException` with `ExitCode` `CertificateProblem`.
+
+The HTTP/3 server is another `SurlServer`, with `--http3` in `AdditionalArguments`.
+
+On the client, a `CurlRequest` carries the proxy in `ExtensionOptions` as `masque` (<<curl-adr-1625>>). Its value is a template: `CurlClient` puts the target where the braces are (<<curl-adr-1153>>).
+
+`Http3Only` in `CurlHttpOptions` keeps the request to HTTP/3, the only traffic that goes through the proxy; over TCP it would go straight to the server (<<masque-run-http3-through-a-masque-proxy>>). A `CurlResponse` therefore came through the proxy.
+
+ `VerifyPeer = false` in the `CurlTlsPeerOptions` of the request{apos}s `CurlTlsOptions` accepts the throwaway certificates of both servers. It turns off the check of the server behind the proxy too, so keep it to tests against servers you started.
+
+With `RecordExchanges` on, the proxy keeps a `MasqueTunnelEvent` for each tunnel. A `SurlEventQuery` for `SurlEventKind.MasqueTunnel` finds them. The one for a closed tunnel has the target and the datagrams counted each way, which is what to assert on when the client is your own.
+
+The proxy connects to loopback addresses only, so that nobody can use it to reach other machines. Any other target is `403`, with the reason in the `Proxy-Status` field. `--proxy-allow-origin` in `AdditionalArguments` adds a range (<<surl-readme>>).
+
+`--proxy-user` in the same list adds an account, and then every tunnel needs its login. A request without one is refused with `407`; `Curl.Api` reports it as a `CurlException` with `Code` `CouldntConnect`.
+
+This release of `Curl.Api` has no way to send a login with `masque`, so `AskForTunnelAsync` tests it with .NET{apos}s own `HttpClient`. It sends what a MASQUE client sends first, an HTTP/1.1 upgrade to `connect-udp`, with a `Proxy-Authorization` field. The wrong password is `407`; the right one is `101`, an open tunnel.
+
+`HttpClient` stops there. It opens the tunnel and sends no datagrams through it, which is enough to test the login and the limit.
+
+If your code does not use HTTP/3, this is the wrong proxy: see <<http-run-a-test-proxy-in-csharp>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<masque-serve-a-masque-proxy>> for the same proxy on the console, with the tunnel for whole packets, CONNECT-IP.
+* <<masque-run-http3-through-a-masque-proxy-in-csharp>> for the client{apos}s side and its errors, against a small Python proxy.
+* <<http-run-a-test-proxy-in-csharp>> for a proxy that carries ordinary HTTP.
+* <<rfc9298>>, <<surl-readme>>, <<curl-adr-1153>>, <<curl-adr-1625>>.

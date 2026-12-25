@@ -39,7 +39,7 @@ A key file that is not there stops `curl` before anything is sent, exit code `26
 
 The `transfer` tool makes one request from fields rather than a command line. It has no field for a DPoP key or a token, so its request carries neither, and the front's `401` with `error="invalid_token"` comes back as an answer, not a tool error. `caFile` is its `--cacert`. For DPoP, use the `curl` tool.
 
-`surl` has no DPoP resource server, and `surl-mcp` none either: a token sent to the `surl` server as `Authorization: DPoP` is refused, 401. So the API's front is `dpop-gate.py`, the console recipe's stand-in in Python's standard library alone.
+`surl` can demand proofs itself, as <<dpop-demand-a-proof-with-every-token-from-an-agent>> shows; without that option it refuses a token sent as `Authorization: DPoP`, 401. Its events do not show what a proof held, and that is the subject here. So the API's front is `dpop-gate.py`, the console recipe's stand-in in Python's standard library alone.
 
 The front checks each proof's type, its signature against the key in its header, its method and URL, the token's hash, the time, that its identifier is new and that its nonce is current.
 
@@ -61,4 +61,5 @@ include::.generated/claims.adoc[]
 
 * <<dpop-bind-a-token-to-a-key>> for the same call on the console.
 * <<dpop-bind-a-token-to-a-key-in-csharp>> for the same call from a C# test.
+* <<dpop-demand-a-proof-with-every-token-from-an-agent>> for `surl` as the server that wants the proof.
 * <<rfc9449>>, <<rfc6750>>, <<rfc8446>>, <<curl-adr-1145>>, <<surl-readme>>, <<curl-readme>>.

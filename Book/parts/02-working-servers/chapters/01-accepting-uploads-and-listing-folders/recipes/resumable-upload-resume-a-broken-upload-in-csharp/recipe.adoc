@@ -23,7 +23,7 @@ include::.generated/solution.adoc[]
 
 `resumable-upload` has no Uniform Resource Locator (URL) scheme. It takes over an `http` or `https` upload and leaves every other request alone (<<curl-adr-1151>>).
 
-`surl` takes resumable uploads when it is started with `--resumable-uploads` (<<surl-readme>>), but it does not break them on purpose, so the upload goes to `upload-server.py`, a stand-in written with Python's standard library alone, which the recipe makes and starts.
+`surl` takes resumable uploads when it is started with `--resumable-uploads` (<<surl-readme>>), and breaks them on purpose with `--fault`: see <<resumable-upload-take-uploads-that-resume-in-csharp>>. It always offers tus, so `curl` never uses the draft with it. To show both, the upload goes to `upload-server.py`, a stand-in written with Python's standard library alone, which the recipe makes and starts.
 
 It keeps 40 of the file's 110 bytes on the first append and resets the connection. The recipe claims what `Curl.Api` sends and how it resumes, not how a real upload server behaves.
 
@@ -51,6 +51,7 @@ include::.generated/claims.adoc[]
 
 ==== See Also
 
+* <<resumable-upload-take-uploads-that-resume-in-csharp>> for `SurlServer` as the server, breaking the upload itself.
 * <<resumable-upload-resume-a-broken-upload>> for the same upload on the console, with the request lines `curl` prints.
 * <<resumable-upload-resume-a-broken-upload-from-an-agent>> for the same upload from an agent.
 * <<http-upload-several-files-at-once-in-csharp>> for plain uploads from C#.

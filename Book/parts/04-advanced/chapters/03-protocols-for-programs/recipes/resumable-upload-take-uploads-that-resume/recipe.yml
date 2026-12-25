@@ -1,0 +1,151 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+# surl breaks its own uploads here with --fault, so no stand-in is needed. surl offers tus and the
+# draft at once and curl then takes tus, so the draft is sent by hand from by-the-draft.sh.
+# Every server keeps its files in memory. expiry waits longer before its HEAD than an upload
+# lives, so the upload is gone by the time curl asks for it.
+schema: 2
+key: resumable-upload-take-uploads-that-resume
+title: Taking Uploads That Resume
+protocols: [resumable-upload]
+tier: advanced
+surl-options: [--resumable-uploads, --resumable-upload-lifetime, --allow-uploads, --allow-anonymous, --user, --fault, -v, --log-file]
+curl-options: [--resumable-upload, -T, -X, -H, -f, -s, -S, -o, -w, --digest, -u, --data-binary]
+exit-codes: [0, 2, 22, 56]
+references: [tus-protocol, resumable-upload-draft, surl-readme, curl-manual]
+
+fixtures:
+  report.txt: |
+    Quarterly report, part one: sales rose in the north.
+    Part two: the south held steady.
+    Part three: costs fell.
+  by-the-draft.sh: |
+    #!/bin/sh
+    # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+    # Sends "hello world" to <base>/draft.txt in two parts, by the IETF draft, and prints what
+    # the server answers. Usage: sh by-the-draft.sh <base URL without a slash at the end>
+    base=$1
+    version="Upload-Draft-Interop-Version: 6"
+
+    upload=$(curl -s -o /dev/null -w "%header{location}" -X PUT -H "$version" \
+      -H "Upload-Complete: ?0" --data-binary "hello " "$base/draft.txt")
+    echo "before the end, draft.txt: $(curl -s -o /dev/null -w "%{http_code}" "$base/draft.txt")"
+    echo "kept: $(curl -s -o /dev/null -w "%header{upload-offset}" --head -H "$version" "$base$upload")"
+
+    append() {
+      curl -s -o /dev/null -w "%{http_code}, offset %header{upload-offset}" -X PATCH -H "$version" \
+        -H "Upload-Complete: ?1" -H "Content-Type: application/partial-upload" \
+        -H "Upload-Offset: $1" --data-binary "world" "$base$upload"
+    }
+    echo "append from 3: $(append 3)"
+    echo "append from 6: $(append 6)"
+    curl -s -w "\n" "$base/draft.txt"
+
+# main cuts the first append after 40 bytes. stubborn cuts every append after 10. plain has no
+# --resumable-uploads and cuts the first upload. login takes uploads from alice. steady breaks nothing.
+servers:
+  main:
+    command: surl --allow-uploads --allow-anonymous --resumable-uploads --fault "drop;after-received-bytes=40;command=PATCH;times=1" -v --log-file surl.log http://127.0.0.1:{{port}}/
+    ready: port
+  stubborn:
+    command: surl --allow-uploads --allow-anonymous --resumable-uploads --fault "drop;after-received-bytes=10;command=PATCH" http://127.0.0.1:{{port2}}/
+    ready: port
+  plain:
+    command: surl --allow-uploads --allow-anonymous --fault "drop;after-received-bytes=40;command=PUT;times=1" http://127.0.0.1:{{port3}}/
+    ready: port
+  login:
+    command: surl --allow-uploads --resumable-uploads --user alice:s3cret http://127.0.0.1:{{port4}}/
+    ready: port
+  expiry:
+    command: surl --allow-uploads --allow-anonymous --resumable-uploads --resumable-upload-lifetime 12 --fault "drop;after-received-bytes=40;command=PATCH;times=1" --fault "delay;stage=command;command=HEAD;ms=20000;times=1" http://127.0.0.1:{{port5}}/
+    ready: port
+  steady:
+    command: surl --allow-uploads --allow-anonymous --resumable-uploads http://127.0.0.1:{{port6}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: surl cuts the first append after 40 bytes, curl carries on from there and exits 0, and surl then serves the whole file.
+    run: curl -sS --resumable-upload -T report.txt http://127.0.0.1:{{port}}/report.txt && curl -s http://127.0.0.1:{{port}}/report.txt
+    expect:
+      exit: 0
+      stdout: "Quarterly report, part one: sales rose in the north.\nPart two: the south held steady.\nPart three: costs fell.\n"
+
+  - id: the-log-shows-the-break
+    claim: surl's log shows the upload created, cut after 40 bytes by the fault rule, found at 40 of 110 by the client's HEAD, and finished at 110 of 110.
+    run: grep -E "(POST|PATCH|HEAD) .*(upload|cut)" surl.log
+    expect:
+      exit: 0
+      stdout-matches: 'POST /report\.txt: 201, upload ([0-9a-f]{32}) created for /report\.txt.*PATCH /\.surl-uploads/\1: the request body was cut after 40 bytes received and the connection dropped, unanswered, by fault rule.*HEAD /\.surl-uploads/\1: 200, upload \1 is at 40 of 110.*PATCH /\.surl-uploads/\1: 204, upload \1 is at 110 of 110'
+
+  - id: never-gets-through
+    claim: When surl cuts every append after 10 bytes, curl gives up in the end with exit 56.
+    run: curl -sS --resumable-upload -T report.txt http://127.0.0.1:{{port2}}/report.txt
+    expect:
+      exit: 56
+      stderr-contains: "curl: (56)"
+
+  - id: no-half-file
+    claim: The unfinished upload is not a file yet, so a GET of its name is answered 404.
+    run: curl -s -o {{null}} -w "%{http_code}\n" http://127.0.0.1:{{port2}}/report.txt
+    expect:
+      exit: 0
+      stdout: "404\n"
+
+  - id: without-the-option
+    claim: Without --resumable-uploads the same client falls back to one plain PUT, and a cut ends it with exit 56.
+    run: curl -sS --resumable-upload -T report.txt http://127.0.0.1:{{port3}}/report.txt
+    expect:
+      exit: 56
+      stderr-contains: "curl: (56)"
+
+  - id: upload-expired
+    claim: An upload left untouched for longer than --resumable-upload-lifetime is gone; curl's HEAD is answered 404 and curl exits 22, saying the upload is incomplete.
+    run: curl -sS --resumable-upload -T report.txt http://127.0.0.1:{{port5}}/report.txt
+    timeout: 90
+    expect:
+      exit: 22
+      stderr-contains: "curl: (22) The upload is incomplete: the server answered HEAD with 404"
+
+  - id: start-again
+    claim: Sent again from the start, the upload goes through.
+    run: curl -sS --resumable-upload -T report.txt -w "%{http_code}\n" http://127.0.0.1:{{port5}}/report.txt
+    expect:
+      exit: 0
+      stdout: "204\n"
+
+  - id: by-the-draft
+    claim: By the IETF draft surl keeps the first part under a resource of its own, reports its offset, refuses an append from another offset with 409 and the right offset, and stores the file, 201, when the last part arrives.
+    run: sh by-the-draft.sh http://127.0.0.1:{{port6}}
+    expect:
+      exit: 0
+      stdout: "before the end, draft.txt: 404\nkept: 6\nappend from 3: 409, offset 6\nappend from 6: 201, offset 11\nhello world\n"
+
+  - id: login-refused
+    claim: Without --allow-anonymous and with no login, surl refuses the upload 401, and with -f curl exits 22.
+    run: curl -sS -f --resumable-upload -T report.txt http://127.0.0.1:{{port4}}/report.txt
+    expect:
+      exit: 22
+      stderr-contains: "curl: (22) The requested URL returned error: 401"
+
+  - id: login-refused-without-f
+    claim: Without -f curl prints the refusal and exits 0.
+    run: curl -sS --resumable-upload -T report.txt http://127.0.0.1:{{port4}}/report.txt
+    expect:
+      exit: 0
+      stdout: "401 Unauthorized\n"
+
+  - id: login-accepted
+    claim: With the account's name and password the same upload is taken, 204.
+    run: curl -sS -f --digest -u alice:s3cret --resumable-upload -T report.txt -w "%{http_code}\n" http://127.0.0.1:{{port4}}/report.txt
+    expect:
+      exit: 0
+      stdout: "204\n"
+
+  - id: needs-allow-uploads
+    claim: --resumable-uploads without --allow-uploads is refused at the start, exit 2.
+    run: surl --resumable-uploads http://127.0.0.1:{{port7}}/
+    expect:
+      exit: 2
+      stderr-contains: "needs --allow-uploads"

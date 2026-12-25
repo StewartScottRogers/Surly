@@ -1,0 +1,58 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+# key MUST equal the folder name and never changes once published.
+schema: 2
+key: http-log-in-with-ntlm-in-csharp
+title: Logging In over HTTP with NTLM from C#
+protocols: [http, ntlm]
+tier: secure-servers
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, SurlAccount, SurlEventQuery, LoginJudgedEvent, CurlClient, CurlRequest, CurlResponse, CurlAuthenticationOptions, HttpAuthenticationMethods]
+exit-codes: [0]
+references: [surl-readme, rfc9110, ms-nlmp, curl-adr-1644, curl-readme]
+
+fixtures: {}
+
+# No servers: block. The program hosts its own server through Surl.Api.
+
+cases:
+  - id: solution
+    role: solution
+    claim: With ntlm in AuthenticationMethods, a SurlServer answers a CurlClient that logs in with HttpAuthenticationMethods.Ntlm with 200 and the file, and its LoginJudgedEvent says NTLM, alice, accepted.
+    program: program.cs
+    args: [login]
+    expect:
+      exit: 0
+      stdout: "200: hello from surl\njudged: NTLM login as alice, accepted\n"
+
+  - id: wrong-password
+    claim: A wrong password is answered 401 with no exception, and the event says the login was refused.
+    program: program.cs
+    args: [wrong]
+    expect:
+      exit: 0
+      stdout: "401: 401 Unauthorized\noffered: NTLM\njudged: NTLM login as alice, refused\n"
+
+  - id: basic-refused-in-clear
+    claim: HttpAuthenticationMethods.Basic with the right password is answered 403 by the same server, and no login was judged.
+    program: program.cs
+    args: [basic]
+    expect:
+      exit: 0
+      stdout: "403: 403 Forbidden\n"
+
+  - id: off-by-default
+    claim: A server whose AuthenticationMethods is left empty answers the NTLM client 401, offers Digest alone, and judges nothing.
+    program: program.cs
+    args: [defaults]
+    expect:
+      exit: 0
+      stdout: "401: 401 Unauthorized\noffered: Digest\n"
+
+  - id: negotiate-is-not-ntlm
+    claim: A server that accepts negotiate and not ntlm answers it 401 and offers Negotiate.
+    program: program.cs
+    args: [negotiate]
+    expect:
+      exit: 0
+      stdout: "401: 401 Unauthorized\noffered: Negotiate\n"

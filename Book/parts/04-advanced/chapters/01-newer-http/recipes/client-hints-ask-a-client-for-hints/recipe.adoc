@@ -1,0 +1,49 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[client-hints-ask-a-client-for-hints]]
+=== Asking a Client for Hints
+
+==== Problem
+
+You want `surl` to ask for client hints and pick the file it serves by what the client answers, such as a small page for a phone.
+
+==== Solution
+
+Ask for the hint with `--accept-ch`, name the phone's file with `--vary`, and send the hint a phone would:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+Client hints are request headers in which a client describes itself. A server says which ones it wants in the `Accept-CH` response header, and the client may send them on its later requests (<<rfc8942>>). Here the files are those `--directory site` serves.
+
+`--accept-ch "/menu.html=Sec-CH-UA-Mobile"` puts `Accept-CH: Sec-CH-UA-Mobile` on every answer for `/menu.html`. The part before the equals sign is a path; `*` in it stands for any text. A path no pattern matches, such as `/menu-phone.html`, asks for nothing.
+
+`--vary "/menu.html=Sec-CH-UA-Mobile:?1=menu-phone.html"` does the choosing. It reads: for this path, if this header has this value, serve this file. `?1` is how a hint says yes, and the question mark is an ordinary character here. The address stays `/menu.html`.
+
+A request that no rule matches gets `menu.html` itself, whether it says `?0` or sends no hint at all. Every answer for the path carries `Vary: Sec-CH-UA-Mobile`, so that a cache does not hand a phone's page to a desktop.
+
+`curl` does not answer `Accept-CH`. It sends the hints it was told to send and no others, whatever the server asks for. With `--client-hints` it sends three, one of them `Sec-CH-UA-Mobile: ?0`, so it gets the full page. To be a phone, set the header with `-H`, which replaces `curl`{apos}s own.
+
+A browser does answer. It sends the hint on later requests, and only if the page came over `https`: a client must ignore `Accept-CH` over plain `http` (<<rfc8942>>). `surl` sends it over both, so that a test can see it. For a test with a browser, add an `https` address with `--cert` and `--key`, as the `critical` server here does.
+
+The first answer is therefore a guess for any hint that has to be asked for. `--critical-ch` adds `Critical-CH`, which tells a browser to start the navigation again with the hint when it did not send it (<<client-hints-infrastructure>>). `curl` does not do that either: it takes the first answer, and its next request still gives no `Sec-CH-UA-Model`.
+
+So a passing `curl` test proves what the server sends for each hint. It does not prove that a browser will send the hint, or start again. Test that with the browser.
+
+Each hint in `--critical-ch` must also be in an `--accept-ch` with the same pattern, or `surl` exits with `2`. It also refuses to choose a file by `Authorization`, exit `2`: that header holds a secret, and `surl` reports the value a rule matched.
+
+The mistake to plan for is a misspelled file name in `--vary`. `surl` starts, and the clients that match the rule get `404` while everyone else sees the page. Fetch the path once for each rule.
+
+Git Bash on Windows rewrites values that start with `/` into Windows paths. Run `export MSYS_NO_PATHCONV=1` first, or use PowerShell. In the cases, `-s` hides the progress meter, `-o` throws the body away, `-w` prints response headers, and `--cacert` trusts the certificate made for the `https` address. Stop the server with `kill %1`.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<client-hints-ask-a-client-for-hints-in-csharp>> for the same server in a C# test.
+* <<client-hints-ask-a-client-for-hints-from-an-agent>> for the same server started by an agent.
+* <<client-hints-send-user-agent-client-hints>> for the client's side: exactly which hints `curl` sends, and to which addresses.
+* <<rfc8942>>, <<ua-client-hints>>, <<client-hints-infrastructure>>, <<surl-readme>>.

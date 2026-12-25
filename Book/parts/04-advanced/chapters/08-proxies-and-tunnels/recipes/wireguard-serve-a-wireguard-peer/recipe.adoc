@@ -1,0 +1,71 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[wireguard-serve-a-wireguard-peer]]
+=== Serving a WireGuard Peer
+
+==== Problem
+
+You want `surl` to be the far end of a WireGuard tunnel, so a client{apos}s tunnel can be tested with no kernel module and no administrator rights.
+
+==== Solution
+
+Give `surl` two listen URLs: a `wireguard://` one for the tunnel, and an `http://` one whose host is `surl`{apos}s own address inside it, `10.77.0.1`. The client needs a wg-quick file, which this script writes; it needs a Portable Operating System Interface (POSIX) shell (Git Bash on Windows):
+
+[source,sh]
+----
+include::client-file.sh[]
+----
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+WireGuard carries network packets between peers as encrypted User Datagram Protocol (UDP) datagrams, and each peer is known by its public key (<<wireguard-paper>>). Normally each end is a network interface, which takes an administrator to make (<<wg-quick-man>>).
+
+Here neither end is. `surl` and `curl` each run the tunnel, and a small Transmission Control Protocol and Internet Protocol (TCP/IP) stack inside it, in their own process (<<surl-adr-0219>>, <<curl-adr-1159>>). Nothing on the machine{apos}s network changes, and there is nothing to undo afterwards.
+
+`wireguard://127.0.0.1:8080/` is the UDP port the encrypted datagrams go to. `+http://10.77.0.1:80/+` is a Hypertext Transfer Protocol (HTTP) server like any other, except that its host is the tunnel address `surl` uses unless told otherwise, so it is served inside the tunnel. `--directory site` gives it its files.
+
+That server is nowhere else. A plain request to the same port number on `127.0.0.1` finds nothing listening, exit `7`.
+
+`--wireguard-private-key` names the file holding `surl`{apos}s own key. `--wireguard-peer` lists a client by its public key, and after the comma the one tunnel address that client may use. Give it once for each client (<<surl-adr-0219>>).
+
+The client{apos}s file mirrors that. `PrivateKey` and `Address` are the client{apos}s own, `PublicKey` is `surl`{apos}s, `Endpoint` is the UDP port, and `AllowedIPs` says which addresses go through the tunnel. `curl --wireguard` reads it as `wg-quick` would.
+
+The keys here are test keys, and look like it: decode one and it says `never for real`. Do not use them for anything that matters, since they are printed in a book.
+
+For keys of your own, `openssl rand -base64 32` prints a private key, because any 32 bytes will do, as the sentences here show.
+
+This script prints the public key that goes with it, as `wg pubkey` does. The `openssl` that comes with macOS may not know this kind of key, so the case for it runs on Windows and Linux only:
+
+[source,sh]
+----
+include::public-key.sh[]
+----
+
+Run it on the client{apos}s key for `--wireguard-peer`. Run it on `surl.key` as well when you change that one, and put the answer in the `PublicKey` line of `client-file.sh`, which holds the test key{apos}s.
+
+A client that is not listed gets no answer at all. WireGuard is silent to strangers by design, so that a scan does not find it (<<wireguard-paper>>). `curl` cannot tell that silence from a slow network, and `--connect-timeout 5` is what ends the wait, exit `28`.
+
+The listed client using a different address, `10.77.0.3` here, ends the same way: the key is good, but its packets are dropped. When a tunnel times out, check both keys, then `Address`.
+
+A mistake `surl` can see is refused at the start, exit `2`. A client key cut short in pasting is one. A key for `surl` with no client listed is another, since nobody could use the tunnel.
+
+`--wireguard-accept-any-peer` lets every key in, from any address, and `surl` warns about it at start (<<surl-adr-0219>>). It is not the default because anyone who can reach the port and knows `surl`{apos}s public key can then reach every server inside the tunnel. It suits a test that makes a new client key on each run.
+
+Inside the tunnel, a port no listen URL names is reset, so `curl` fails with exit `7` and does not wait. Another address is different: `surl` answers for its own and passes nothing on, so `10.77.0.9` is silence and exit `28`.
+
+That makes this the wrong recipe for reaching a real network. `surl` is the last stop, not a gateway. To send a test{apos}s traffic on to other servers, run a proxy instead, as in <<socks5-relay-through-a-socks-proxy>>.
+
+`-s` hides the progress meter in the cases and `-S` still shows an error. Stop the server with `kill %1`.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<wireguard-fetch-through-a-wireguard-tunnel>> for the client{apos}s side: what `curl` does with a wg-quick file someone gave you, and the mistakes in it that `curl` reports.
+* <<wireguard-serve-a-wireguard-peer-in-csharp>> and <<wireguard-serve-a-wireguard-peer-from-an-agent>> for the same peer from a program.
+* <<masque-serve-a-masque-proxy>> for another way to carry traffic over UDP, one that does pass it on.
+* <<wireguard-paper>>, <<wg-quick-man>>, <<surl-adr-0219>>, <<curl-adr-1159>>.

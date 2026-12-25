@@ -18,7 +18,7 @@ Serve a test zone, a master file at `site/.surl/dns/example.test.zone`, over DNS
 include::site/.surl/dns/example.test.zone[]
 ----
 
-`surl` has no ODoH proxy or target, so a short Python program plays both, using Python{apos}s standard library alone. The target opens each query and asks `surl`{apos}s DNS listener; the proxy passes sealed queries on:
+A short Python program plays the proxy and the target, using Python{apos}s standard library alone, and logs what each sees; `surl` can be both itself (see <<oblivious-doh-run-a-proxy-and-target>>). The target opens each query and asks `surl`{apos}s DNS listener; the proxy passes sealed queries on:
 
 [source,python]
 ----
@@ -63,6 +63,7 @@ include::.generated/claims.adoc[]
 
 ==== See Also
 
+* <<oblivious-doh-run-a-proxy-and-target>> for `surl` itself as the proxy and the target.
 * <<oblivious-doh-hide-lookups-from-the-resolver-in-csharp>> for the same task in C#.
 * <<oblivious-doh-hide-lookups-from-the-resolver-from-an-agent>> for the same task run by an agent.
 * <<encrypted-dns-look-up-names-over-tls-or-quic>> for one encrypted resolver over DNS over TLS.

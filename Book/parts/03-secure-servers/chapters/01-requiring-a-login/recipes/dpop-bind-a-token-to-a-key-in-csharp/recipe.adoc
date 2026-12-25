@@ -43,11 +43,11 @@ A good proof does not make a wrong token good: the gate lets the request through
 
 A request `curl` refuses before it sends anything throws a `CurlException`: a key file that cannot be read or holds only a public key, `dpop` with no value, and an option name the extensions do not know. The cases check the message text, not `Code`.
 
-`surl` has no DPoP resource server: no `dpop` subject in its help, and a token sent as `Authorization: DPoP` is refused (<<surl-readme>>). The console recipe, <<dpop-bind-a-token-to-a-key>>, holds the case that shows it.
+`surl` can demand proofs itself; <<dpop-demand-a-proof-with-every-token-in-csharp>> does it in the test's own process. Its record does not show what a proof held, and that is the subject here.
 
 So the API's front is `dpop-gate.py`, a stand-in in Python's standard library alone. It checks each proof's type, signature, method, URL, token hash, time, identifier and nonce, and passes the requests it takes on to `surl` with the token as `Bearer`.
 
-`surl` holds the token as `--user :t0ken-bound-to-a-key`, an account with an empty user name, and serves `site/hello.txt` from `--directory site`. The recipe claims what `Curl.Api` sends and how it answers the challenge, not how a real DPoP server behaves.
+`surl` holds the token as `--user :t0ken-bound-to-a-key`, an account with an empty user name (<<surl-readme>>), and serves `site/hello.txt` from `--directory site`. The recipe claims what `Curl.Api` sends and how it answers the challenge, not how a real DPoP server behaves.
 
 Both listen on HTTP carried over Transport Layer Security (TLS), called HTTPS, which hides the token on its way (<<rfc8446>>). `surl` takes the certificate and key as `--cert` and `--key`; the gate loads the same pair.
 
@@ -61,4 +61,5 @@ include::.generated/claims.adoc[]
 
 * <<dpop-bind-a-token-to-a-key>> for the same call on the console.
 * <<dpop-bind-a-token-to-a-key-from-an-agent>> for the same call made from an agent.
+* <<dpop-demand-a-proof-with-every-token-in-csharp>> for `SurlServer` as the server that wants the proof.
 * <<rfc9449>>, <<rfc6750>>, <<rfc8446>>, <<curl-adr-1145>>, <<surl-readme>>.

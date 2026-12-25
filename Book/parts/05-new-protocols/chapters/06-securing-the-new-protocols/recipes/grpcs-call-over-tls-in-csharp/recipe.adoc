@@ -34,4 +34,5 @@ include::.generated/claims.adoc[]
 * <<grpcs-call-over-tls>> for the same call on the console, with a request message.
 * <<grpcs-call-over-tls-from-an-agent>> for an agent making it through `surl-mcp` and `curl-mcp`.
 * <<https-refuse-clients-below-tls-1-3-in-csharp>> for more of `CurlTlsPeerOptions`.
+* <<grpcs-require-a-client-certificate-in-csharp>> for a server that also asks the caller for a certificate.
 * <<surl-readme>>, <<curl-readme>>.

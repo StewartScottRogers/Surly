@@ -1,0 +1,66 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[oauth2-refresh-an-expired-token]]
+=== Refreshing an Expired Token
+
+==== Problem
+
+Access tokens expire while your client is still working. You want it to use its refresh token, and to know what happens when that has expired or been used already.
+
+==== Solution
+
+Run `surl` as the token issuer with a 10 second access token, sign in once, let the token expire and run the same `curl` command again; it refreshes the token from its cache:
+
+include::.generated/solution.adoc[]
+
+`sign-in.sh` stands in for the person. It needs a POSIX (Portable Operating System Interface) shell, Git Bash on Windows:
+
+[source,sh]
+----
+include::sign-in.sh[]
+----
+
+==== Discussion
+
+An OAuth 2.0 server gives a client an access token that dies soon and a refresh token that lives longer. When the first has expired, the client trades the second for a new pair and nobody signs in again (<<rfc6749>>, section 6).
+
+`surl` is the server and the application programming interface (API) at once. `--oauth2-public-client app` turns its token issuer on and names a client that has no secret. `--oauth2-token-lifetime 10` makes each access token last 10 seconds; the default is an hour.
+
+A refresh token comes only from a sign-in by a person. The one here is the authorization code grant with Proof Key for Code Exchange (PKCE, <<rfc7636>>), `--oauth2-pkce`: `curl` prints an address, waits on `--oauth2-redirect-port`, and gets a code there once somebody has logged in at the address.
+
+`--oauth2-user alice` lets the account `--user alice:s3cret` log in, and `--oauth2-redirect-uri` is the one place `surl` sends the code to. It has to name the same port as `curl`. `surl` has no web page for this: the second `curl` in the script sends the password with `-u` and follows the redirect with `-L`.
+
+`--oauth2-token-cache tokens` is where `curl` keeps the pair, in clear, in `tokens/curl-oauth2-tokens.json`. The cache is found again by the token endpoint, `--oauth2-client-id` and the scope, so the second command has to name the same ones.
+
+The access token alone is no use after its lifetime. Sent with `--oauth2-bearer`, which the case reads from a file with `-K`, it is answered `401 Unauthorized` and `error="invalid_token"` (<<rfc6750>>). `-i` shows the answer's header.
+
+`curl` does not wait for that answer. It counts a token as expired 30 seconds before its time (<<curl-adr-1034>>), so with a 10 second lifetime it refreshes on every run. That is what makes a short `--oauth2-token-lifetime` a good test of refreshing: no case has to hit the right moment.
+
+A refresh replaces both tokens. `surl` marks the old refresh token used and refuses it from then on, `400 Bad Request` with `invalid_grant`. By hand the refresh is a `POST` to the token endpoint, sent with `-d`: `grant_type=refresh_token`, the token, and the client's name.
+
+Plan for the copied cache. Two jobs that start from copies of one file race: the first refresh wins, and the other holds a used token. Give each job its own sign-in and its own cache folder.
+
+`--oauth2-refresh-lifetime 1` makes the refresh tokens of the second server last one second; the default is a day. An expired one gets the same `invalid_grant` as a used one.
+
+Either way `curl` drops the refused token from the cache and starts the sign-in again: it prints `To sign in, open this address in a browser:` and waits (<<curl-adr-1045>>). In a job with nobody at the screen that wait is a hang, so give the command `--max-time`; it ends in exit `28`.
+
+A person signing in again is the only way back, and it works at once: the cache holds a new pair and the API answers.
+
+A program with its own secret needs none of this. The client credentials grant, which `--oauth2-client job:s3cret` allows, answers with no refresh token, because the program can ask again whenever it likes.
+
+`--directory` names the folder served, `--cert` and `--key` the certificate and key that Transport Layer Security (TLS, <<rfc8446>>) needs, and `--cacert` makes `curl` trust that certificate. `--oauth2-authorize-url` is where the person logs in. `-s` hides the progress meter, `-S` keeps error messages, and `-o` puts an answer in a file.
+
+`surl` issues real tokens but is a stand-in for tests: anyone who can read its command line can sign in (<<surl-adr-0211>>).
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<oauth2-refresh-an-expired-token-in-csharp>> for the same expiry on a clock the test moves.
+* <<oauth2-refresh-an-expired-token-from-an-agent>> for the same refresh made by an agent.
+* <<oauth2-log-a-person-in-with-pkce>> for the sign-in itself.
+* <<oauth2-log-in-on-a-device-without-a-browser>> for the other sign-in that gives a refresh token.
+* <<oauth2-get-a-token-and-call-an-api>> for a program that holds its own secret.
+* <<rfc6749>>, <<rfc6750>>, <<rfc7636>>, <<rfc8446>>, <<curl-adr-1034>>, <<curl-adr-1045>>, <<surl-adr-0211>>.

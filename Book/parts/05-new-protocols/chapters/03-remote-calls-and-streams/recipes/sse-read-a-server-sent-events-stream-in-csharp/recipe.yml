@@ -1,10 +1,10 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # Executable specification for a recipe whose subject is a .NET library (ADR-0008).
 # key MUST equal the folder name and never changes once published.
-# Curl.Api 0.4.0-preview.17 has no setting for curl's --sse (its one extension record is CurlDnsOptions), so the
+# The subject is an app's own reader, not Curl.Api's sse extension option, so the
 # test's reader parses the events and reconnects itself; one case runs the curl program with --sse against the
-# same stream. Surl 0.1.18 has no event server (Surl request row 12), so the stream comes from a stand-in the
-# test hosts in process; one case shows what Surl.Api serves in its place. Only Windows has been run.
+# same stream. Surl.Api serves whole events only and this stream has one cut off half-way, so it comes from a stand-in the
+# test hosts in process; one case shows event text Surl.Api serves as a file. Only Windows has been run.
 schema: 2
 key: sse-read-a-server-sent-events-stream-in-csharp
 title: Reading a Server-Sent Events Stream in C#

@@ -1,0 +1,19 @@
+{
+  "mediaType": "application/vnd.dev.sigstore.trustedroot+json;version=0.1",
+  "tlogs": [
+    {
+      "baseUrl": "https://log.example.org",
+      "hashAlgorithm": "SHA2_256",
+      "publicKey": {
+        "rawBytes": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEzphEfHKDllsce4OaLW1vxGDdoMboqgLEARowh9We7kVIRYA+zWAQ1cJQAz8KQrf5dQTnuyEH+MnpWmdPjMLbYQ==",
+        "keyDetails": "PKIX_ECDSA_P256_SHA_256",
+        "validFor": {
+          "start": "2026-01-01T00:00:00Z"
+        }
+      },
+      "logId": {
+        "keyId": "agnpTdYsZ4+deCjyD1YkJTJN8vNPo69bKHOpnWKZWmc="
+      }
+    }
+  ]
+}

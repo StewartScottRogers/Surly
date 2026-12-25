@@ -1,10 +1,11 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # Executable specification. key MUST equal the folder name and never changes once published.
-# surl 0.1.18 serves WebSockets only by the HTTP/1.1 upgrade, so the HTTP/2 side is
+# The server here stands for one that is not surl (surl's own is
+# ws-extended-connect-serve-websockets-over-http2), so the HTTP/2 side is
 # ws-h2-front.py, a fixture written with Python's standard library alone. It takes extended
 # CONNECT (RFC 8441) and hands each WebSocket to surl with the HTTP/1.1 upgrade, then relays
-# the frames unchanged, so surl still serves every byte of every message. Neither surl nor the
-# fixture speaks HTTP/3, so --ws-extended-connect h3 is shown only as a refusal. Only the case
+# the frames unchanged, so surl still serves every byte of every message. The
+# fixture does not speak HTTP/3, so --ws-extended-connect h3 is shown only as a refusal. Only the case
 # outputs on Windows have been run.
 schema: 2
 key: ws-extended-connect-open-a-websocket-over-http2

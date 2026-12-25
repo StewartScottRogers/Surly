@@ -34,4 +34,5 @@ include::.generated/claims.adoc[]
 * <<grpcs-call-over-tls>> for the same call on the console.
 * <<grpcs-call-over-tls-in-csharp>> for it from a C# test with `Surl.Api` and `Curl.Api`.
 * <<grpc-call-with-a-proto-file-from-an-agent>> for gRPC from an agent without TLS.
+* <<grpcs-require-a-client-certificate-from-an-agent>> for a server that also asks the caller for a certificate.
 * <<surl-readme>>, <<curl-readme>>.

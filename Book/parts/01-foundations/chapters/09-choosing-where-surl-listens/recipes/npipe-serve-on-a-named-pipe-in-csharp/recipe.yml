@@ -1,0 +1,79 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+# key MUST equal the folder name and never changes once published.
+# Windows named pipes exist only on Windows, so every case but the last is Windows-only.
+schema: 2
+key: npipe-serve-on-a-named-pipe-in-csharp
+title: Serving on a Named Pipe from C#
+protocols: [npipe]
+tier: foundations
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, SurlServerStartException, CurlClient, CurlRequest, CurlResponse, CurlException]
+exit-codes: [0]
+references: [ms-named-pipes, surl-adr-0217, curl-adr-1021, curl-adr-1625, dotnet-httpclient, surl-readme]
+
+fixtures: {}
+
+# No servers: block. The program hosts its server through Surl.Api.
+
+cases:
+  - id: solution
+    role: solution
+    platforms: [windows]
+    claim: A SurlServer whose NamedPipe is * listens on a pipe with a name it makes up, BoundNamedPipe says which, and a CurlRequest with the npipe extension option fetches a file through it; the server records the client as that pipe.
+    program: serve-on-a-pipe.cs
+    args: [fetch]
+    timeout: 120
+    expect:
+      exit: 0
+      stdout: "the server chose a pipe: True\nhello over a pipe\nclient: npipe:<name>\n"
+
+  - id: http-client
+    platforms: [windows]
+    claim: .NET's own HttpClient, given a NamedPipeClientStream to connect with, fetches the same file, so the pipe serves any client that can open one.
+    program: serve-on-a-pipe.cs
+    args: [http-client]
+    timeout: 120
+    expect:
+      exit: 0
+      stdout: "the server chose a pipe: True\nhello over a pipe\n"
+
+  - id: no-port-open
+    platforms: [windows]
+    claim: The listen URL opens no port; the same request without the npipe option throws CurlException 7.
+    program: serve-on-a-pipe.cs
+    args: [no-port]
+    timeout: 120
+    expect:
+      exit: 0
+      stdout: "the server chose a pipe: True\nCurlException 7 CouldntConnect\n"
+
+  - id: side-by-side
+    platforms: [windows]
+    claim: Two servers with NamedPipe set to * run at the same time on pipes of their own, though both have the same listen URL.
+    program: serve-on-a-pipe.cs
+    args: [side-by-side]
+    timeout: 120
+    expect:
+      exit: 0
+      stdout: "the server chose a pipe: True\nsame pipe: False\nsame URL: True\n"
+
+  - id: name-in-use
+    platforms: [windows]
+    claim: A server asked for a pipe name that another has already does not start; StartAsync throws SurlServerStartException with exit code 45.
+    program: serve-on-a-pipe.cs
+    args: [named]
+    timeout: 120
+    expect:
+      exit: 0
+      stdout-matches: '\Athe server chose a pipe: True\nnot started, 45: .*the pipe exists already\n\Z'
+
+  - id: windows-only
+    platforms: [linux, macos]
+    claim: On Linux and macOS StartAsync throws SurlServerStartException with exit code 45, because Windows named pipes exist only on Windows.
+    program: serve-on-a-pipe.cs
+    args: [fetch]
+    timeout: 120
+    expect:
+      exit: 0
+      stdout-matches: '\Anot started, 45: .*Windows named pipes exist only on Windows\n\Z'

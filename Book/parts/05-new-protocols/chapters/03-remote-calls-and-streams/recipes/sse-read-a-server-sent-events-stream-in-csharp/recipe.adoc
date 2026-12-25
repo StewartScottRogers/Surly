@@ -19,7 +19,7 @@ include::.generated/solution.adoc[]
 
 Server-Sent Events is a one-way stream over the Hypertext Transfer Protocol (HTTP): the server answers a `GET` with the content type `text/event-stream` and writes events, each a few `field: value` lines ended by an empty line (<<whatwg-sse>>). When the connection closes, the client waits and asks again, sending `Last-Event-ID` with the id of the last event it read, so the server can carry on after it.
 
-On the console, `curl --sse` does that reading and reconnecting (<<curl-adr-1067>>). `Curl.Api` has no setting for it: `CurlRequest` carries no Server-Sent Events option, and its only record for one of `curl`{apos}s extended protocols is for the Domain Name System (DNS) (<<curl-readme>>). So the test does the reading itself, in `EventStreamReader`, a class in the test file, and uses `Curl.Api` for each connection.
+On the console, `curl --sse` does that reading and reconnecting (<<curl-adr-1067>>). `Curl.Api` does it too when `CurlRequest.ExtensionOptions` holds `new("sse", null)`, as <<sse-serve-a-file-as-events-in-csharp>> shows (<<curl-readme>>). This test does the reading itself, as an app with its own reader does, in `EventStreamReader`, a class in the test file, and uses `Curl.Api` for each connection.
 
 `CurlClient.SendAsync` sends a `CurlRequest` and returns a `CurlResponse`, whose body the reader reads from `CurlResponse.Body` until the server closes the connection. The reader asks with `Accept: text/event-stream` and `Cache-Control: no-cache`, and with `Last-Event-ID` once it has read an event with an id.
 
@@ -41,7 +41,7 @@ The test looks `curl` up on the `PATH` itself: on Windows, `Process.Start("curl"
 
 An error status is not an event stream. A `404 Not Found` stops the reader after one request, with no events.
 
-`surl` has no event server: it cannot answer with `text/event-stream` (<<surl-readme>>). So the stream comes from `StandInEventServer`, a class in the same file on a `TcpListener`, that the test class starts once and stops at the end.
+`Surl.Api` serves event streams as well, but only whole ones (<<surl-readme>>). This stream ends in half an event, so it comes from `StandInEventServer`, a class in the same file on a `TcpListener`, that the test class starts once and stops at the end.
 
 A `SurlServer` started with `SurlServerOptions` holding the same event text as an in-memory file answers it `200` as `text/plain`, and the reader dispatches nothing and does not ask again. Nothing here claims how a real event server behaves, only what the reader and `curl` do with the stream they are given.
 
@@ -53,6 +53,7 @@ include::.generated/claims.adoc[]
 
 ==== See Also
 
+* <<sse-serve-a-file-as-events-in-csharp>> for a stream served by `Surl.Api`, with no stand-in.
 * <<sse-read-a-server-sent-events-stream>> for the same stream read from the shell with `curl --sse`.
 * <<sse-read-a-server-sent-events-stream-from-an-agent>> for the same stream watched by an agent.
 * <<grpc-read-a-server-stream-in-csharp>> for a server stream of replies read in C#.

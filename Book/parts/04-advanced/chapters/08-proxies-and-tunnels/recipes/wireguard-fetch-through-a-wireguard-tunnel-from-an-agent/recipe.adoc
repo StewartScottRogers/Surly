@@ -11,7 +11,7 @@ Your artificial intelligence (AI) agent must fetch from a host on a private Wire
 
 ==== Solution
 
-Write the agent's side as a C# program on the official MCP software development kit (SDK): it calls `curl-mcp`{apos}s `curl` tool with `--wireguard wg0.conf` and an ordinary Uniform Resource Locator (URL) with the host's address on the team network. `surl` has no WireGuard listener and this machine is on no WireGuard network, so a `surl-mcp` server plays the host, and `wg-peer.py`, the same short Python program as in <<wireguard-fetch-through-a-wireguard-tunnel>>, plays the team's side of the tunnel. It answers the WireGuard handshake on a User Datagram Protocol (UDP) port and hands each Transmission Control Protocol (TCP) connection in the tunnel to the server's TCP port:
+Write the agent's side as a C# program on the official MCP software development kit (SDK): it calls `curl-mcp`{apos}s `curl` tool with `--wireguard wg0.conf` and an ordinary Uniform Resource Locator (URL) with the host's address on the team network. This machine is on no WireGuard network, so a `surl-mcp` server plays the host, and `wg-peer.py`, the same short Python program as in <<wireguard-fetch-through-a-wireguard-tunnel>>, plays the team's side of the tunnel. It answers the WireGuard handshake on a User Datagram Protocol (UDP) port and hands each Transmission Control Protocol (TCP) connection in the tunnel to the server's TCP port:
 
 [source,python]
 ----
@@ -58,6 +58,7 @@ include::.generated/claims.adoc[]
 
 ==== See Also
 
+* <<wireguard-serve-a-wireguard-peer-from-an-agent>> for `surl-mcp`{apos}s own WireGuard peer, which needs no Python; it answers for one address, where the peer here answers for a whole network.
 * <<wireguard-fetch-through-a-wireguard-tunnel>> for the same tunnel on the console.
 * <<vm-socket-fetch-between-a-virtual-machine-and-its-host-from-an-agent>> for another connection `curl` makes itself, from an agent.
 * <<socks5-relay-through-a-socks-proxy-from-an-agent>> for a proxy instead of a tunnel.

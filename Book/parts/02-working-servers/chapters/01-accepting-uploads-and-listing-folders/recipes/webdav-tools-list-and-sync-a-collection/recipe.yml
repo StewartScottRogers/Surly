@@ -1,9 +1,9 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # Executable specification. key MUST equal the folder name and never changes once published.
-# surl 0.1.18 has no WebDAV server: it answers PROPFIND 501 Not Implemented. So the collection
-# is served by dav-server.py, a stand-in written with Python's standard library alone; the recipe
+# surl serves WebDAV with --webdav (recipe webdav-tools-serve-a-webdav-collection), but it gives no
+# broken or hostile listing. So the collection is served by dav-server.py, a stand-in written with Python's standard library alone; the recipe
 # claims nothing about WebDAV servers, only what curl sends and what it does with the answers.
-# surl appears in one case, which shows what --webdav-list gets from it. The stand-in reports one
+# surl appears in one case, without --webdav, which shows what --webdav-list gets from it. The stand-in reports one
 # fixed last-modified time for every entry, so the listing reads the same on every run. Sync
 # output names local paths with the platform's separator, so those cases match either. Only the
 # case outputs on Windows have been run.
@@ -120,7 +120,7 @@ fixtures:
 
     ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
 
-# main is the stand-in WebDAV server; surl, which has no WebDAV server, serves its own folder, site/, on the second port
+# main is the stand-in WebDAV server; surl, started without --webdav, serves its own folder, site/, on the second port
 # (surl keeps its state in the folder it serves, so it cannot share share/ with the stand-in).
 servers:
   main:
@@ -247,7 +247,7 @@ cases:
       stdout: "Buy milk.\nCall the plumber.\n"
 
   - id: surl-has-no-webdav
-    claim: surl answers PROPFIND 501 Not Implemented, so --webdav-list against it ends with exit 22.
+    claim: surl without --webdav answers PROPFIND 501 Not Implemented, so --webdav-list against it ends with exit 22.
     run: curl -sS --webdav-list http://127.0.0.1:{{port2}}/
     expect:
       exit: 22

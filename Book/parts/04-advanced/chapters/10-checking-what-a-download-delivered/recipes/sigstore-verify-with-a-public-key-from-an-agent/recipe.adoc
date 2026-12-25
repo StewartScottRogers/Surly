@@ -1,0 +1,43 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[sigstore-verify-with-a-public-key-from-an-agent]]
+=== Verifying a Download Signed with a Key from an Agent
+
+==== Problem
+
+A release is signed with a key the publisher keeps, not with a short-lived certificate. You want your agent to keep the download only if that key signed it.
+
+==== Solution
+
+The program is the agent{apos}s side: it starts `surl-mcp`, which serves the release, and `curl-mcp`, whose `curl` tool downloads it with `--sigstore-key` naming the publisher{apos}s public key:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+The two hosts speak the Model Context Protocol (MCP) (<<mcp-spec>>). `SURL_MCP_ROOT` and `CURL_MCP_ROOT` confine them to the folder the program runs in, which holds the key, the bundle and the trusted root, so the agent names those files without a path.
+
+`start_server` serves the release from memory on a free port and answers with a `server_id` and the address in `bound_urls`. `put_file` replaces the served file in the `changed` case, which stands for a mirror that serves something else (<<surl-readme>>).
+
+The `curl` tool takes `curl`{apos}s own arguments as a list. `--sigstore-bundle` is the file that holds the signature (<<sigstore-bundle>>), `--sigstore-key` the public key that must have made it (<<curl-adr-1772>>), and `--sigstore-trusted-root` the transparency log to trust. The keys and the log are stand-ins made for this recipe.
+
+`-fsS` keeps the answer to an error line, and `-o` names the file (<<curl-manual>>).
+
+The answer is JavaScript Object Notation (JSON) in a text block. `exitCode` is what the agent should decide by: 0 means every check passed and the file was written. After a refusal nothing new is written under that name, so there is no unchecked file for a later step to pick up. A good copy saved there earlier stays, so the file being there proves nothing: check `exitCode`.
+
+The first line of `standardError` says why. With another publisher{apos}s key it is exit 60 and `the bundle's signature does not verify with the key of --sigstore-key`; after the served file changed it is exit 60 for the digest.
+
+An agent that leaves out the key and offers an identity instead gets exit 60 and `the bundle is signed with a managed key`, which tells it what to ask for. It should ask a person for the key, not take one from the server that has the download. A file that holds no public key is exit 26.
+
+For a release signed with a short-lived certificate, use <<sigstore-verify-a-signed-download-from-an-agent>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<sigstore-verify-with-a-public-key>> for the same check on the console, with more of its refusals.
+* <<sigstore-verify-with-a-public-key-in-csharp>> for the same check from a C# installer.
+* <<sigstore-verify-a-signed-download-from-an-agent>> for a release signed with a short-lived certificate.
+* <<sigstore-bundle>>, <<curl-adr-1772>>, <<surl-readme>>, <<curl-manual>>, <<mcp-spec>>.

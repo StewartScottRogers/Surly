@@ -1,0 +1,55 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+# key MUST equal the folder name and never changes once published.
+# Only the server's clock moves. The device polls in real time, every five seconds.
+schema: 2
+key: oauth2-log-in-on-a-device-without-a-browser-in-csharp
+title: Logging In on a Device Without a Browser from C#
+protocols: [oauth2]
+tier: secure-servers
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, SurlAccount, SurlStoreResult, SurlStoreOperationRefusedException, CurlClient, CurlRequest, CurlResponse, CurlException, CurlTlsOptions, CurlTlsPeerOptions]
+exit-codes: [0]
+references: [rfc8628, surl-adr-0211, curl-adr-1045]
+
+fixtures: {}
+
+# No servers: block. The program hosts the provider through Surl.Api.
+
+cases:
+  - id: solution
+    role: solution
+    claim: Curl.Api shows a user code through CurlRequest.StandardError and waits; after the test runs approve_device with that code and the account alice, SendAsync returns status 200 and the file, and the token stands for alice.
+    program: program.cs
+    args: [approve]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "device: 200 hello to the television\ntoken: alice, for tv\n"
+
+  - id: denied
+    claim: After deny_device, SendAsync throws CurlException with Code LoginDenied and access_denied in the message.
+    program: program.cs
+    args: [deny]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "device: LoginDenied: The token endpoint refused the request: access_denied (The resource owner denied the request.).\n"
+
+  - id: expired
+    claim: When the server's clock passes the code's 600 seconds with no decision, the device's next poll is answered expired_token and SendAsync throws CurlException with Code OperationTimedOut.
+    program: program.cs
+    args: [expire]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "device: OperationTimedOut: The token endpoint refused the request: expired_token (The device code has expired.).\n"
+
+  - id: too-late
+    claim: Approving a code that has expired is refused with SurlStoreOperationRefusedException, and the device still ends with OperationTimedOut.
+    program: program.cs
+    args: [too-late]
+    timeout: 300
+    expect:
+      exit: 0
+      stdout: "approve_device: oauth2: approve_device was refused: The device code is no longer pending: it was decided, collected or expired.\ndevice: OperationTimedOut: The token endpoint refused the request: expired_token (The device code has expired.).\n"

@@ -11,7 +11,7 @@ Your artificial intelligence (AI) agent must reach a Hypertext Transfer Protocol
 
 ==== Solution
 
-Write the agent's side as a C# program on the official MCP software development kit (SDK): it calls `curl-mcp`{apos}s `curl` tool with `--http3-only` and `--masque`, the proxy's Uniform Resource Identifier (URI) template. A `surl-mcp` server serves HTTP/3. `surl` has no MASQUE proxy, so `masque-proxy.py`, the same short Python program as in <<masque-run-http3-through-a-masque-proxy>>, plays the proxy your network gives you. It uses Python's standard library alone:
+Write the agent's side as a C# program on the official MCP software development kit (SDK): it calls `curl-mcp`{apos}s `curl` tool with `--http3-only` and `--masque`, the proxy's Uniform Resource Identifier (URI) template. A `surl-mcp` server serves HTTP/3. `masque-proxy.py`, the same short Python program as in <<masque-run-http3-through-a-masque-proxy>>, plays the proxy your network gives you, one that knows a name this machine does not; `surl-mcp` can start the proxy too (see <<masque-serve-a-masque-proxy-from-an-agent>>). The program uses Python's standard library alone:
 
 [source,python]
 ----
@@ -56,6 +56,7 @@ include::.generated/claims.adoc[]
 
 ==== See Also
 
+* <<masque-serve-a-masque-proxy-from-an-agent>> for a `surl-mcp` server as the proxy.
 * <<masque-run-http3-through-a-masque-proxy>> for the same proxy on the console.
 * <<https-tunnel-through-a-proxy-from-an-agent>> for a proxy that carries TCP only, from an agent.
 * <<wireguard-fetch-through-a-wireguard-tunnel-from-an-agent>> for a tunnel `curl` makes itself, from an agent.

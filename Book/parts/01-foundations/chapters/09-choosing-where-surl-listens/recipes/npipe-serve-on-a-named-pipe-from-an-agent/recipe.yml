@@ -1,0 +1,69 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp or curl-mcp, the two programs as an
+# AI agent drives them (ADR-0008). key MUST equal the folder name and never changes.
+# Windows named pipes exist only on Windows, so every case but the last is Windows-only.
+schema: 2
+key: npipe-serve-on-a-named-pipe-from-an-agent
+title: Serving on a Named Pipe from an Agent
+protocols: [npipe]
+tier: foundations
+surface: mcp
+mcp-tools: [start_server, curl, transfer, get_exchanges]
+surl-options: [--named-pipe]
+curl-options: [--npipe, -s, -S]
+exit-codes: [0, 1, 7, 45]
+references: [ms-named-pipes, surl-adr-0217, curl-adr-1021, surl-readme, curl-readme]
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    platforms: [windows]
+    claim: start_server with --named-pipe * puts surl-mcp's server on a pipe it names itself and returns the name as named_pipe; curl-mcp's curl tool fetches a file through it with --npipe, and get_exchanges names the pipe as the client.
+    program: serve-on-a-pipe.cs
+    args: [fetch]
+    timeout: 180
+    expect:
+      exit: 0
+      stdout: "hello over a pipe\nthe server was called by npipe:<name>\n"
+
+  - id: not-listed
+    platforms: [windows]
+    claim: curl-mcp opens no pipe that CURL_MCP_SOCKETS does not list; without that variable the curl tool answers PathRefused, runs nothing, and the server is not called.
+    program: serve-on-a-pipe.cs
+    args: [not-listed]
+    timeout: 180
+    expect:
+      exit: 1
+      stdout-matches: '\Afailure: PathRefused\nRefused --npipe: .*CURL_MCP_SOCKETS does not list.*\nthe server was called by no one\n\Z'
+
+  - id: no-port-open
+    platforms: [windows]
+    claim: The listen URL opens no port; the transfer tool, which has no field for a pipe, fails on it with curl's exit 7.
+    program: serve-on-a-pipe.cs
+    args: [no-port]
+    timeout: 180
+    expect:
+      exit: 1
+      stdout-matches: '\Afailure: CurlExit\n.*curl exit code 7 \(CouldntConnect\)\nthe server was called by no one\n\Z'
+
+  - id: name-taken
+    platforms: [windows]
+    claim: A second start_server on a pipe that exists already is refused with surl's exit code 45.
+    program: serve-on-a-pipe.cs
+    args: [name-taken]
+    timeout: 180
+    expect:
+      exit: 1
+      stdout: "second server not started: surl: (45) Could not bind <pipe>: the pipe exists already\n"
+
+  - id: windows-only
+    platforms: [linux, macos]
+    claim: On Linux and macOS start_server with --named-pipe is refused, because Windows named pipes exist only on Windows.
+    program: serve-on-a-pipe.cs
+    args: [fetch]
+    timeout: 180
+    expect:
+      exit: 1
+      stdout-matches: '\Anot started: .*Windows named pipes exist only on Windows'

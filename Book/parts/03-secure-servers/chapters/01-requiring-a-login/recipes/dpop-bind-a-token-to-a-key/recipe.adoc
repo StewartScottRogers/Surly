@@ -35,7 +35,7 @@ Without `--dpop` the same token goes as `Bearer`, and the front refuses it, 401;
 
 A key file that cannot be read, or holds only a public key, stops the run before anything is sent, exit `26`, with `Failed to read a DPoP private key from` and the file's name.
 
-`surl` has no DPoP resource server: no `dpop` subject in its help, and a token sent as `Authorization: DPoP` is refused, 401. So the API's front is `dpop-gate.py`, a stand-in in Python's standard library alone, on port 8081.
+`surl` can demand proofs itself, as <<dpop-demand-a-proof-with-every-token>> shows; without that option it refuses a token sent as `Authorization: DPoP`, 401. Its record does not show what a proof held, and that is the subject here. So the API's front is `dpop-gate.py`, a stand-in in Python's standard library alone, on port 8081.
 
 The stand-in checks each proof's type, its ES256 signature against the key in its header, its method and URL, the token's hash, the time, that its identifier is new and that its nonce is current. A request it takes goes on to `surl` with the token as `Bearer`.
 
@@ -57,5 +57,6 @@ include::.generated/claims.adoc[]
 
 * <<dpop-bind-a-token-to-a-key-in-csharp>> for the same call from a C# test.
 * <<dpop-bind-a-token-to-a-key-from-an-agent>> for the same call made from an agent.
+* <<dpop-demand-a-proof-with-every-token>> for `surl` as the server that wants the proof.
 * <<http-accept-a-bearer-token>> for an API that takes the token alone.
 * <<rfc9449>>, <<rfc6750>>, <<rfc8446>>, <<curl-adr-1145>>, <<surl-readme>>.

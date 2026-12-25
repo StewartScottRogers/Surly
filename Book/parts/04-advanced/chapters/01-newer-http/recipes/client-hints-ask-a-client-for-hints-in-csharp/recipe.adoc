@@ -1,0 +1,45 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[client-hints-ask-a-client-for-hints-in-csharp]]
+=== Asking a Client for Hints from C#
+
+==== Problem
+
+Your C# client sends client hints, or should. You want a test server that asks for them, picks a page by the answer, and tells the test which hint it went by.
+
+==== Solution
+
+Give `SurlServerOptions` the hints to ask for and the file to serve for each answer, send requests with different hints, and read the server's event for each:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+A server asks for client hints with the `Accept-CH` response header, and the client may put them on its later requests (<<rfc8942>>). `Sec-CH-UA-Mobile` says whether the client is a phone: `?1` for yes, `?0` for no.
+
+`SurlServerOptions.AcceptClientHints` is `surl --accept-ch` on the console: a path, an equals sign, and the hints to ask for. `ClientHintVariants` is `--vary`: for this path, if this header has this value, serve this file. A request that no rule matches gets the path's own file.
+
+The client is a `CurlClient`. One `CurlRequest` sets the hint in `Headers`, as a phone would send it. Another uses `new("client-hints", null)` in `ExtensionOptions`, which sends the three hints `curl` has of its own. They say it is not a phone. The third sends none.
+
+The page alone does not say why it was chosen. With `RecordExchanges` on, the server keeps a `ClientHintRuleAppliedEvent` for each request to a path that has rules, with the field and value that decided it, or a `RuleNumber` of 0 when none did.
+
+`WaitForEventAsync` takes a `SurlEventQuery` with the kind and the last sequence number seen, so each request is matched with its own event. Use this to test a client you did not write: point it at the server and read what it sent.
+
+`Curl.Api` does not act on being asked. In the `asked` case the server wants `Sec-CH-UA-Model` and marks it critical, and neither the first request nor the second gives it. A browser would, over `https`; for a hint in `Critical-CH` it starts the navigation again (<<client-hints-infrastructure>>). Code that calls `Curl.Api` reads `Accept-CH` from `CurlResponse.Headers` and adds the hint itself.
+
+A rule that names a missing file does not stop the server from starting. The clients it matches get `404`, and the others notice nothing, so send one request for each rule.
+
+`CriticalClientHints` only accepts hints that `AcceptClientHints` also asks for, with the same path pattern. Otherwise `StartAsync` throws a `SurlServerStartException`.
+
+For a client that is a program, or a browser, start the server on the console as in <<client-hints-ask-a-client-for-hints>>, which also serves `https`.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<client-hints-ask-a-client-for-hints>> for the same server on the console.
+* <<client-hints-ask-a-client-for-hints-from-an-agent>> for the same server started by an agent.
+* <<client-hints-send-user-agent-client-hints-in-csharp>> for exactly which hints `Curl.Api` sends.
+* <<rfc8942>>, <<client-hints-infrastructure>>, <<surl-readme>>, <<curl-readme>>.

@@ -2,11 +2,10 @@
 # Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008).
 # Each case runs webdav.cs, a C# program on the official MCP SDK that starts the hosts from PATH;
 # its first argument picks the scenario, its second is the stand-in's port.
-# surl-mcp 0.1.18 has no WebDAV server (row 14 of the Surl request,
-# Documentation/Bug-Reports/2026-12-10T2320-Surl-bug-report.md): it answers PROPFIND 501 Not
-# Implemented. So the collection is served by dav-server.py, the same stand-in as the console twin's,
+# A surl-mcp server serves WebDAV with --webdav (recipe webdav-tools-serve-a-webdav-collection-from-an-agent),
+# but it gives no broken or hostile listing. So the collection is served by dav-server.py, the same stand-in as the console twin's,
 # with Python's standard library alone; the recipe claims nothing about WebDAV servers, only what curl
-# does through curl-mcp with the answers. surl-mcp appears in one case, which shows what --webdav-list
+# does through curl-mcp with the answers. surl-mcp appears in one case, without --webdav, which shows what --webdav-list
 # gets from it. The program writes / for the platform's path separator in curl's sync lines, so the
 # outputs read the same everywhere. Only the outputs on Windows have been run.
 schema: 2
@@ -122,7 +121,7 @@ fixtures:
     ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
 
 
-# The stand-in WebDAV server; surl-mcp, which has no WebDAV server, is started by the program.
+# The stand-in WebDAV server; a surl-mcp server without --webdav is started by the program.
 servers:
   main:
     command: python3 dav-server.py {{port}}
@@ -227,7 +226,7 @@ cases:
       stdout: "transfer PROPFIND: statusCode 207, tool error: no\nbody: a multistatus document, 3 entries, left for the agent to read\n"
 
   - id: surl-has-no-webdav
-    claim: A server started with surl-mcp's start_server answers PROPFIND 501 Not Implemented, so --webdav-list against it ends with exit code 22.
+    claim: A server started with surl-mcp's start_server and no --webdav answers PROPFIND 501 Not Implemented, so --webdav-list against it ends with exit code 22.
     program: webdav.cs
     args: [surl, "{{port}}"]
     expect:

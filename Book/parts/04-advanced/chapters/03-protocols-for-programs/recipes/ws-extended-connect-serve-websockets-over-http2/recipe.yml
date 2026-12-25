@@ -1,0 +1,124 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification. key MUST equal the folder name and never changes once published.
+# Both programs have an option named --ws-extended-connect: surl's takes such a WebSocket, curl's
+# opens one. The file read over HTTP/3 (over-http3) claims the message and not curl's exit code: in
+# Curl v0.4.0-preview.31 curl ends 0 or 2 after surl closes a WebSocket over HTTP/3, a fault reported
+# to Curl. "|| exit 0" is there for that alone; the messages-over-http3 case ends before any close.
+schema: 2
+key: ws-extended-connect-serve-websockets-over-http2
+title: Serving WebSockets over HTTP/2 and HTTP/3
+protocols: [ws-extended-connect]
+tier: advanced
+surl-options: [--ws-extended-connect, --directory, --http3, --cert, --key, --ws-echo, --idle-timeout]
+curl-options: [--ws-extended-connect, --cacert, -d, -m, -s, -S]
+exit-codes: [0, 2, 16, 28, 95]
+references: [rfc8441, rfc9220, rfc6455, surl-adr-0227, curl-adr-1111, surl-readme]
+
+fixtures:
+  site/hello.txt: "hello from surl\n"
+
+# The certificate names 127.0.0.1. It is made here, never committed.
+setup:
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
+
+# main is the recipe: the wss listener takes WebSockets over HTTP/1.1 and HTTP/2, the https listener
+# over HTTP/3. echo sends each message back and is reached over HTTP/3; clear is an echo server over
+# ws://, with no TLS, that closes a WebSocket idle for three seconds. plain has HTTP/3 but not the option.
+servers:
+  main:
+    command: surl --directory site --cert server.pem --key server.key --http3 --ws-extended-connect h2 --ws-extended-connect h3 wss://127.0.0.1:{{port}}/ https://127.0.0.1:{{port2}}/
+    ready: port
+  echo:
+    command: surl --ws-echo --cert server.pem --key server.key --http3 --ws-extended-connect h3 wss://127.0.0.1:{{port3}}/ https://127.0.0.1:{{port4}}/
+    ready: port
+  clear:
+    command: surl --ws-echo --idle-timeout 3 --ws-extended-connect h2 ws://127.0.0.1:{{port5}}/
+    ready: port
+  plain:
+    command: surl --cert server.pem --key server.key --http3 ws://127.0.0.1:{{port6}}/ https://127.0.0.1:{{port7}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: surl started with --ws-extended-connect h2 takes the WebSocket curl opens by extended CONNECT over HTTP/2 on its wss listener and sends the file as one message, exit 0.
+    run: curl --cacert server.pem --ws-extended-connect h2 wss://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+
+  - id: over-http3
+    claim: With --ws-extended-connect h3 and --http3, the https listener takes a WebSocket opened over HTTP/3, and curl writes the file it is sent.
+    run: curl -s -m 20 --cacert server.pem --ws-extended-connect h3 wss://127.0.0.1:{{port2}}/hello.txt || exit 0
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+
+  - id: messages-over-http3
+    claim: Messages go both ways over HTTP/3; surl --ws-echo sends back what curl -d sent, and -m 8 ends the WebSocket the server leaves open, exit 28.
+    run: curl -s -m 8 --cacert server.pem -d "hello, surl" --ws-extended-connect h3 wss://127.0.0.1:{{port4}}/
+    expect:
+      exit: 28
+      stdout: "hello, surl"
+
+  - id: messages-in-clear
+    claim: On a ws listener surl takes HTTP/2 with no TLS; it sends back what curl -d sent, and with --idle-timeout 3 closes the WebSocket after three idle seconds, exit 0.
+    run: curl -s -d "hello, surl" --ws-extended-connect h2 ws://127.0.0.1:{{port5}}/
+    expect:
+      exit: 0
+      stdout: "hello, surl"
+
+  - id: upgrade-still-served
+    claim: The wss listener still takes the HTTP/1.1 upgrade; curl without its option reads the same file on the same port, exit 0.
+    run: curl -s --cacert server.pem wss://127.0.0.1:{{port}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "hello from surl\n"
+
+  - id: missing-file
+    claim: An extended CONNECT for a path surl does not have is answered 404 and no WebSocket opens; curl names the status and exits 16.
+    run: curl -s -S --cacert server.pem --ws-extended-connect h2 wss://127.0.0.1:{{port}}/missing.txt
+    expect:
+      exit: 16
+      stdout: ""
+      stderr-contains: "the extended CONNECT was answered with :status 404, not 2xx"
+
+  - id: wrong-listener
+    claim: HTTP/2 to the https listener is refused; it does not advertise extended CONNECT there, and curl exits 16.
+    run: curl -s -S --cacert server.pem --ws-extended-connect h2 wss://127.0.0.1:{{port2}}/hello.txt
+    expect:
+      exit: 16
+      stdout: ""
+      stderr-contains: "The server did not advertise SETTINGS_ENABLE_CONNECT_PROTOCOL"
+
+  - id: h2-off-by-default
+    claim: Without surl's --ws-extended-connect, a ws listener speaks HTTP/1.1 only, and curl --ws-extended-connect h2 exits 16.
+    run: curl -s -S --ws-extended-connect h2 ws://127.0.0.1:{{port6}}/hello.txt
+    expect:
+      exit: 16
+      stdout: ""
+      stderr-contains: "while we expected SETTINGS frame"
+
+  - id: h3-off-by-default
+    claim: Without surl's --ws-extended-connect, an https listener with --http3 does not allow a WebSocket over HTTP/3, and curl exits 95.
+    run: curl -s -S -m 20 --cacert server.pem --ws-extended-connect h3 wss://127.0.0.1:{{port7}}/hello.txt
+    expect:
+      exit: 95
+      stdout: ""
+      stderr-contains: "The server does not allow a WebSocket over HTTP/3"
+
+  - id: h2-needs-a-websocket-listener
+    claim: surl --ws-extended-connect with no ws or wss listen URL is refused at start, exit 2.
+    run: surl --ws-extended-connect h2 http://127.0.0.1:0/ 2>&1
+    timeout: 10
+    expect:
+      exit: 2
+      stdout-matches: '^surl: option ws-extended-connect: needs a ws or wss listen URL\n'
+
+  - id: h3-needs-http3
+    claim: surl --ws-extended-connect h3 with an https listen URL but no --http3 is refused at start, exit 2.
+    run: surl --cert server.pem --key server.key --ws-extended-connect h3 ws://127.0.0.1:0/ https://127.0.0.1:0/ 2>&1
+    timeout: 10
+    expect:
+      exit: 2
+      stdout-matches: '^surl: option ws-extended-connect: h3 needs --http3\n'

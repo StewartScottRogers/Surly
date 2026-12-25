@@ -1,0 +1,43 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[ws-extended-connect-serve-websockets-over-http2-in-csharp]]
+=== Serving WebSockets over HTTP/2 and HTTP/3 from C#
+
+==== Problem
+
+Your client should open its WebSockets over HTTP/2 or HTTP/3, and you want a C# test that hosts the server and proves which version the client really used.
+
+==== Solution
+
+Name the versions in `SurlServerOptions.WebSocketExtendedConnect`, let the client connect, and read the server's `WebSocketOpenedEvent`:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+A client opens a WebSocket over version 2 or 3 of the Hypertext Transfer Protocol (HTTP) with an extended `CONNECT` on one stream of the connection (<<rfc8441>>, <<rfc9220>>). A client that cannot, or that quietly falls back, sends the HTTP/1.1 upgrade instead. The message it receives is the same, so the message alone proves nothing.
+
+`WebSocketOpenedEvent` is what tells them apart. `RecordExchanges` makes the `SurlServer` keep its events, and `FindEvents` with a `SurlEventQuery` of kind `WebSocketOpened` returns one for each WebSocket opened. `HttpVersion` is `1.1`, `2` or `3`, `Path` is what the client asked for, and `Scheme` is the listener it came to.
+
+`SurlServerOptions` is `surl`{apos}s command line as properties. `WebSocketExtendedConnect` is `--ws-extended-connect`, one entry for each time the option is given (<<surl-adr-0227>>). `h2` applies to the `wss` listener. `h3` applies to the `https` one, and needs `--http3`, which has no property of its own and goes in `AdditionalArguments`.
+
+So the two WebSockets go to two ports. For HTTP/3 the program takes the port of the `https` listener, the second of `BoundUrls`, and still writes the scheme as `wss`.
+
+`SelfSigned` makes a certificate for Transport Layer Security (TLS) when the server starts. `SelfSignedCertificatePem` hands it to the client's `CurlTlsOptions`, so verification stays on and no certificate file is needed.
+
+The client here is a `CurlClient`. Its `CurlRequest` carries `ws-extended-connect` in `ExtensionOptions`, which is `curl`{apos}s option of the same name and not the server's (<<curl-adr-1111>>). Put your own client in its place and keep the last lines, which are the test.
+
+The body of the response is the message. The program reads as many bytes as the file has and stops. Over HTTP/3, reading on until the server's close can throw in the `Curl.Api` this book is checked with, though the message is whole.
+
+With `WebSocketExtendedConnect` left empty, the default, the server takes the upgrade only. `SendAsync` throws a `CurlException` for either version, and the server has no event to show. Over HTTP/3 its `Code` is `Http3`, `95`. Use such a server to test what your client does when it must fall back.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<ws-extended-connect-serve-websockets-over-http2>> for the same server on the console, and what each listener refuses.
+* <<ws-extended-connect-serve-websockets-over-http2-from-an-agent>> for the same from an agent.
+* <<ws-extended-connect-open-a-websocket-over-http2-in-csharp>> for the client side against a server that is not `surl`.
+* <<rfc8441>>, <<rfc9220>>, <<surl-adr-0227>>, <<curl-adr-1111>>, <<surl-readme>>.
