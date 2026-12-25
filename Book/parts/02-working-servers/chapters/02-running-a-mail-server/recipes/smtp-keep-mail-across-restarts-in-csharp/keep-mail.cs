@@ -11,7 +11,7 @@
 //   memory         the same test with no DataDirectory
 //   same           the message's bytes and the INBOX's UIDVALIDITY, before and after
 //   missing        a DataDirectory that does not exist
-#:package Surly.Surl.Api@0.4.0-preview.33
+#:package Surly.Surl.Api@0.4.0-preview.35
 #:package Surly.Curl.Api@0.4.0-preview.31
 
 using System.Text;

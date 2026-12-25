@@ -8,7 +8,7 @@
 //   roomy          room for 2,000 exchanges
 //   no-session     room for 2,000; the app never opens its session
 //   kept-open      room for 2,000; the app keeps its connections open
-#:package Surly.Surl.Api@0.4.0-preview.33
+#:package Surly.Surl.Api@0.4.0-preview.35
 #:package Surly.Curl.Api@0.4.0-preview.31
 
 using System.Collections.Concurrent;

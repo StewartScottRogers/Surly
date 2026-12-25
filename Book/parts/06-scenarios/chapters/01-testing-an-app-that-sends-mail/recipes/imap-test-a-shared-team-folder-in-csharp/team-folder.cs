@@ -5,7 +5,7 @@
 //   (no argument)  the test: append as ann, read as both, flag as bob, search as ann
 //   non-member     carol, who is not a member, tries to read the folder
 //   deliver        the test seeds mail for team@example.com through Surl.Api
-#:package Surly.Surl.Api@0.4.0-preview.33
+#:package Surly.Surl.Api@0.4.0-preview.35
 #:package Surly.Curl.Api@0.4.0-preview.31
 
 using Curl.Api;

@@ -9,7 +9,7 @@
 //   wildcard       a map whose NATS side holds a wildcard
 //   locked         the map without AllowAnonymous: a NATS publish with no login
 //   late           an MQTT publish first, then a NATS subscriber that waits two seconds for it
-#:package Surly.Surl.Api@0.4.0-preview.33
+#:package Surly.Surl.Api@0.4.0-preview.35
 #:package Surly.Curl.Api@0.4.0-preview.31
 
 using System.Text;

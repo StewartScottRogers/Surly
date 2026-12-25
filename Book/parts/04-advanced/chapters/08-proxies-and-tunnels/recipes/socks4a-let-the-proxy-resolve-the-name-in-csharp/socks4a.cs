@@ -5,7 +5,7 @@
 //   name         socks4a://: the client sends the name localhost and the server resolves it (the default)
 //   address      socks4://: the client resolves the name itself, through Resolve, and sends an address
 //   client-name  socks4a:// with a name only the client knows, origin.test: the server cannot resolve it
-#:package Surly.Surl.Api@0.4.0-preview.33
+#:package Surly.Surl.Api@0.4.0-preview.35
 #:package Surly.Curl.Api@0.4.0-preview.31
 
 using Curl.Api;

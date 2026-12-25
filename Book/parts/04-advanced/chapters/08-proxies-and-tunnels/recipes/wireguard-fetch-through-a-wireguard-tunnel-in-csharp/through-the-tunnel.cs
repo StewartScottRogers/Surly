@@ -11,7 +11,7 @@
 //   missing-file     a wg-quick file that does not exist
 //   cut-short        a wg-quick file whose peer public key was cut short in pasting
 //   https            an https URL: the service behind the peer speaks plain HTTP
-#:package Surly.Surl.Api@0.4.0-preview.33
+#:package Surly.Surl.Api@0.4.0-preview.35
 #:package Surly.Curl.Api@0.4.0-preview.31
 
 using System.Diagnostics;

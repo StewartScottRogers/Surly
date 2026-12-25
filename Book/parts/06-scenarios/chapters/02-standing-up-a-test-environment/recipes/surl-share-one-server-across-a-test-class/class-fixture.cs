@@ -5,7 +5,7 @@
 //   (no argument)  the three tests in order, each after a reset
 //   reverse        the same tests in the opposite order
 //   no-reset       in order, with no reset between tests
-#:package Surly.Surl.Api@0.4.0-preview.33
+#:package Surly.Surl.Api@0.4.0-preview.35
 #:package Surly.Curl.Api@0.4.0-preview.31
 
 using System.Text;

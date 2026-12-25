@@ -4,7 +4,7 @@
 // option; one test posts an export itself, as a client's background exporter would.
 // Run: dotnet run receive-spans.cs [-- --filter Name=<test method>]
 #:sdk MSTest.Sdk@4.5.3
-#:package Surly.Surl.Api@0.4.0-preview.33
+#:package Surly.Surl.Api@0.4.0-preview.35
 #:package Surly.Curl.Api@0.4.0-preview.31
 
 using System.Text;

@@ -15,7 +15,7 @@
 //   outside       fetch /lib.js, which the dictionary's match pattern does not cover
 //   wrong         fetch a dcb answer that names a dictionary the client did not offer
 //   surl          fetch version 2 from a Surl.Api server, which offers no dictionary
-#:package Surly.Surl.Api@0.4.0-preview.33
+#:package Surly.Surl.Api@0.4.0-preview.35
 #:package Surly.Curl.Api@0.4.0-preview.31
 
 using System.Net;

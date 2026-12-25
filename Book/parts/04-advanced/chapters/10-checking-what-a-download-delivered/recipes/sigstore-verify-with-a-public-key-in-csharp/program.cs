@@ -4,7 +4,7 @@
 // are `curl --sigstore-bundle` and its companions. Surl.Api serves the file.
 // Run: dotnet run program.cs [-- --filter Name=<test method>]
 #:sdk MSTest.Sdk@4.5.3
-#:package Surly.Surl.Api@0.4.0-preview.33
+#:package Surly.Surl.Api@0.4.0-preview.35
 #:package Surly.Curl.Api@0.4.0-preview.31
 
 using System.Runtime.CompilerServices;

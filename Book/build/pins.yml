@@ -1,5 +1,5 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # The Surl and Curl commits the book is verified against, on Windows and in CI (.github/workflows/verify.yml).
 # Full 40-character commits (actions/checkout needs them). Change both together, after a full verify on the new builds (a "re-pin").
-surl: f882f45097e4b71c8e717fabae5441a5dbdad8d4   # Surl v0.4.0-preview.33, 2026-12-25
+surl: 6aa19e5e14ca4704a079c4c445eaabcb1dea0f15   # Surl v0.4.0-preview.35, 2026-12-25
 curl: 1aacee858f2d094f133deec5fb047013338969ef   # Curl v0.4.0-preview.31, 2026-12-24

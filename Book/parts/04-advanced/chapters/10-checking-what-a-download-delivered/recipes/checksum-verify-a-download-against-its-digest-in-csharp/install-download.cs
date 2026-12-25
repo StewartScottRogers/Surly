@@ -8,7 +8,7 @@
 //   upper-case    give the algorithm and the digest in capitals
 //   no-algorithm  give a digest without its algorithm
 //   missing       download a file the server does not have (a 404 page is hashed too)
-#:package Surly.Surl.Api@0.4.0-preview.33
+#:package Surly.Surl.Api@0.4.0-preview.35
 #:package Surly.Curl.Api@0.4.0-preview.31
 
 using Curl.Api;

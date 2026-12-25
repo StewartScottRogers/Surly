@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 // Makes a gRPC server fail calls with chosen statuses and reads the statuses back, with Surl.Api and the
 // framework's HttpClient, in one process. Run: dotnet run program.cs
-#:package Surly.Surl.Api@0.4.0-preview.33
+#:package Surly.Surl.Api@0.4.0-preview.35
 
 using System.Buffers.Binary;
 using System.Net;

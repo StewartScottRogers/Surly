@@ -5,7 +5,7 @@
 //   app         one server, handed to the app (the default)
 //   twice       two servers at once, as two parallel test runs would start them
 //   fixed-port  a second server asking for the port the first one bound
-#:package Surly.Surl.Api@0.4.0-preview.33
+#:package Surly.Surl.Api@0.4.0-preview.35
 #:package Surly.Curl.Api@0.4.0-preview.31
 
 using Curl.Api;

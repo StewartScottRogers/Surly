@@ -7,7 +7,7 @@
 //   outside  an origin outside loopback, 192.0.2.1
 //   refused  an origin that is allowed but not listening, 127.0.0.1:1
 //   socks5   a SOCKS5 client on the SOCKS4 listener
-#:package Surly.Surl.Api@0.4.0-preview.33
+#:package Surly.Surl.Api@0.4.0-preview.35
 #:package Surly.Curl.Api@0.4.0-preview.31
 
 using Curl.Api;
