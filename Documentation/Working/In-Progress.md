@@ -21,7 +21,13 @@ At the next Surl re-pin, whose release will carry the fixes for all seven (Surl'
 - A `drop` rule can name one event stream: `sse-serve-a-file-as-events` can use `stage=command;path=/orders`.
 - The `uploads` store exists: correct `Book/editorial/facts/resumable-upload.md`; a case could seed an unfinished upload.
 
-Keep `-k` in the MASQUE recipes until Curl fixes its cancelled TLS read.
+At the next Curl re-pin, whose release will carry the fixes for all five (Curl's answer, 2026-12-25; until then the workarounds stay):
+
+- Compression dictionaries work over `https` only, loopback included: every `compression-dictionary-*` recipe that uses `http://127.0.0.1` moves to `https`.
+- `over-http3` in the `ws-extended-connect-serve-websockets-over-http2` recipe: exit 0, so drop `|| exit 0` and the words about the fault.
+- `masque-serve-a-masque-proxy` and twins: try `--cacert` in place of `-k` (Curl's fault, 22d86334be), and correct the reason given.
+- `Curl.Api` keeps the response headers with `dpop`.
+- `--oauth2-pkce` and `--oauth2-device` write to the `--stderr` file.
 
 Not planned: Kerberos `--keytab`, DANE that passes, GraphQL, JSON-RPC, Connect, gRPC-Web and OpenAPI, and a Kafka login with a token (Surl does not offer it, Surl ADR-0105).
 
