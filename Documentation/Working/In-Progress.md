@@ -14,14 +14,6 @@ At the next Curl re-pin, whose release will carry the fixes for all five (Curl's
 - `masque-serve-a-masque-proxy` and twins: try `--cacert` in place of `-k` (Curl's fault, 22d86334be), and correct the reason given.
 - `Curl.Api` keeps the response headers with `dpop`.
 - `--oauth2-pkce` and `--oauth2-device` write to the `--stderr` file.
+- Delete `site/report.json` from `content-digest-check-a-body-with-digest-fields` and its `-from-an-agent` twin: nothing uses them since `reports/` replaced them. Any earlier, the website would show both recipes as untested until the next full verify run.
 
 Not planned as recipes: Kerberos `--keytab`, DANE that passes, GraphQL, JSON-RPC, Connect, gRPC-Web and OpenAPI, and a Kafka login with a token (Surl does not offer it, Surl ADR-0105).
-
-## The handout pitch
-
-`Book/dist/pitch.*` is from 2026-12-13 and still says "Preview". A local `site.py` writes "0 of them verified" into it: run `verify_results.py --into-tree` and `build.py` first, then commit it.
-
-## Smaller things
-
-- Replace the recipes' stand-in servers with Surl's new real ones, and update about 80 `recipe.yml` comments that name surl 0.1.18.
-- `imap-file-mail-into-a-folder` chains COPY, STORE and EXPUNGE with `--next`: if COPY fails, curl goes on and deletes the original. Weigh `--fail-early` there, as in the POP3 recipes (CREATE fails when the folder exists).
