@@ -739,6 +739,7 @@ Every recipe puts a `surl` that listens face to face with a `curl` that talks to
 
 - **Recipes that run.** A recipe is an executable specification. Every claim the text makes is a test case run against the two programs, and the book prints the result beside the claim.
 - **Simple to hard.** Ordered by difficulty, not by protocol. Open at any page; each recipe stands alone.
+
 ## How it is made
 
 Surl, Curl, their NuGet packages, this book and its website are created, maintained and extended in dark factories: unattended production lines operated by Claude agents, with Stewart Rogers setting the direction.
@@ -755,7 +756,7 @@ Landing page: {SITE_URL} · Source: {REPO}
 """
     (DIST / "pitch.md").write_text(md, encoding="utf-8")
     txt = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", r"\1 (\2)", md)
-    txt = re.sub(r"[*`#]+ ?", "", txt)
+    txt = re.sub(r"^#+ |[*`]", "", txt, flags=re.M)
     (DIST / "pitch.txt").write_text(txt, encoding="utf-8")
     print(f"site at {OUT / 'index.html'}; distribution in {DIST}")
 
