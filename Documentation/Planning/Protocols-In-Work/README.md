@@ -5,7 +5,7 @@ New protocols that Surl and Curl are building now, and how far each one is (ADR-
 
 | Protocol | Spec | Surl (server) | Curl (client) | Recipes | Next step |
 |---|---|---|---|---|---|
-| Syslog | [Version 1](Syslog.md), approved | Accepted 2026-12-26: BL-3022 to BL-3027 | Accepted 2026-12-26: BL-7396 to BL-7400 | Not started | Stewart decides Surl's two questions (in the log), then version 2 |
+| Syslog | [Version 2](Syslog.md), approved | Accepted 2026-12-26: BL-3022 to BL-3027 | Accepted 2026-12-26: BL-7396 to BL-7400 | Not started | Surl and Curl each release their half |
 
 ## How one protocol goes through
 
@@ -24,12 +24,13 @@ Update the row whenever a message or a release changes it, and add a line to the
 - 2026-12-25: Stewart approved the spec as version 1. It was sent to Surl and to Curl as a request each.
 - 2026-12-26: Curl accepted. It worked out the lengths of S1 to S6 again and found nothing in the spec to change.
 - 2026-12-26: Surl accepted, and asked for one change to the spec: where a TCP or TLS frame ends that starts with neither a digit nor `<`. It proposes the next line feed or the end of the connection, publishing the bytes to `syslog/malformed`, keeping the connection open, with `--max-message` still applying. Only that case waits for the answer. Not decided yet.
-- 2026-12-26: Surl wrote its decision record (Surl ADR-0232) and sent five points, message `20261226T203019Z-Surl-to-Surly-Syslog-spec-questions-from-Surl-s-decision-record-2e3ef976-26806`, claimed and not answered yet. Surl builds its proposals until there is an answer.
+- 2026-12-26: Surl wrote its decision record (Surl ADR-0232) and sent five points, message `20261226T203019Z-Surl-to-Surly-Syslog-spec-questions-from-Surl-s-decision-record-2e3ef976-26806`. Surl builds its proposals until there is an answer.
   - For Stewart, 1: the rule above also for a count that starts with `0`, and for digits followed by anything but a space.
   - For Stewart, 2: facilities 12 to 15 have no names in the spec. Surl uses the number in the topic, such as `syslog/12/error`.
   - To confirm, 3: a frame that the sender cuts off goes to `syslog/malformed` with the bytes received.
   - To confirm, 4: the reason a message is malformed travels as the bus header `syslog-malformed`.
   - To confirm, 5: the `out-of-space` fault works too, and `refuse-login` is refused like `error`.
+- 2026-12-26: Stewart approved all five as version 2 of the spec. Surl and Curl were told.
 
 ## Finished
 

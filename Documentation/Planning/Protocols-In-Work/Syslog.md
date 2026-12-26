@@ -1,7 +1,7 @@
 <!-- Copyright (c) 2026 Stewart Rogers. -->
 # Syslog: what Surl and Curl both build
 
-- **Status:** Version 1, approved by Stewart on 2026-12-25.
+- **Status:** Version 2, approved by Stewart on 2026-12-26. Version 1 was approved on 2026-12-25; "What changed" at the end lists the difference.
 - **Surl builds** a collector that receives syslog messages. **Curl builds** a client that sends them.
 - **Standards:** RFC 5424 (the message), RFC 5426 (UDP), RFC 6587 (TCP), RFC 5425 (TLS). The two schemes are ours; none is registered.
 
@@ -60,12 +60,14 @@ The rest of the message comes from the URL's query. Values are percent-decoded.
 
 - **Both formats.** A message that starts `<number>1 ` is read as RFC 5424. Any other that starts `<number>` is read as the older BSD format (RFC 3164), which many devices still send.
 - **Both framings.** Over TCP and TLS, a frame that starts with a digit is counted by length. One that starts with `<` ends at a line feed.
-- **Anything else** is kept too, marked malformed with the reason. A test needs to see what its program really sent.
+- **Anything else** is kept too, marked malformed with the reason. A test needs to see what its program really sent. The reason travels beside the message as the bus header `syslog-malformed`, which an MQTT 5 subscriber sees as a user property.
+- **A frame with no readable length**, over TCP and TLS, is malformed. That is one that starts with neither a digit nor `<`, one whose count starts with `0`, or one whose digits are followed by anything but a space. It ends at the next line feed or at the end of the connection, and the connection stays open.
+- **A frame the sender cuts off**, by closing before the line feed or before all the counted bytes have come, is malformed too, and is kept with the bytes received.
 - **Nothing is answered**, on any carrier.
 
 ### Where a message goes
 
-Each message is published to the message bus Surl's brokers already share, on the topic `syslog/<facility>/<severity>`, such as `syslog/local0/error`. A malformed one goes to `syslog/malformed`. The payload is the message exactly as received, without its framing.
+Each message is published to the message bus Surl's brokers already share, on the topic `syslog/<facility>/<severity>`, such as `syslog/local0/error`. Facilities 12 to 15 have no name here, so the topic has their number, such as `syslog/12/error`. A malformed one goes to `syslog/malformed`. The payload is the message exactly as received, without its framing.
 
 So a test reads messages with what exists today: the control endpoint's topic log, or a subscriber on another protocol, such as `mqtt5://`. With `-v`, Surl also logs one line for each message with its fields.
 
@@ -73,8 +75,8 @@ So a test reads messages with what exists today: the control endpoint's topic lo
 
 - Nobody can log in over `syslog://`, so a `syslog` listen URL needs `--allow-anonymous`. Without it Surl refuses to start, with exit 2 and a message that names the option. Dropping every message in silence would look like a network fault.
 - `syslogs://` needs `--cert` or `--self-signed`, else exit 58. A client certificate that `--cacert` verifies identifies the sender. Without one, `--allow-anonymous` is needed here too.
-- `--max-message` limits a framed message. A longer one closes the connection and is logged. `--idle-timeout` closes a silent connection.
-- `--fault` works as for the other protocols: `delay` and `drop`. `error` is refused, because syslog has no reply to put one in.
+- `--max-message` limits a framed message, a malformed one included. A longer one closes the connection and is logged. `--idle-timeout` closes a silent connection.
+- `--fault` works as for the other protocols: `delay` and `drop`, and `out-of-space`, which the message bus applies to every publish. `error` is refused, because syslog has no reply to put one in, and `refuse-login`, because it has no login.
 
 ## Test cases both must pass
 
@@ -100,6 +102,10 @@ Cases for one program alone:
 | R3 | Surl | the UDP datagram `hello` | `syslog/malformed`, and Surl keeps serving |
 | R4 | Surl | `<192>1 - - - - - -` | `syslog/malformed`: 191 is the highest priority |
 | R5 | Surl | S1 over TCP, arriving one byte at a time | the same as S1 |
+| R6 | Surl | over one TCP connection: `hello` and a line feed, then S1 with its length | `hello` to `syslog/malformed`, then the same as S1 |
+| R7 | Surl | as R6, with `048 hello` in place of `hello`, and again with `12x` | `048 hello`, and `12x`, to `syslog/malformed`, then the same as S1 |
+| R8 | Surl | `48 <13>1` over TCP, then the sender closes | `<13>1` to `syslog/malformed` |
+| R9 | Surl | `<99>1 - - - - - -` | `syslog/12/error` |
 | C1 | Curl | `severity=loud` | exit 3, nothing sent |
 | C2 | Curl | `colour=red` | exit 3, nothing sent |
 | C3 | Curl | `--syslog-transport tcp` to a closed port | exit 7 |
@@ -130,3 +136,7 @@ Each can be added later without changing anything above.
 2. Cases S1 to S6 pass with a released Curl sending to a released Surl, on Windows, Linux and macOS, over UDP, TCP and TLS.
 3. The book has at least one set of recipes for `syslog` and one for `syslogs`: console, C# and agent (ADR-0023).
 4. Syslog moves from `candidate-protocols.yml` to `protocols.yml`.
+
+## What changed
+
+- **Version 2**, 2026-12-26, from Surl's questions (Surl ADR-0232). Only Surl's half changes: where a frame with no readable length ends, frames that are cut off, the `syslog-malformed` header, the topic for facilities 12 to 15, the `out-of-space` and `refuse-login` faults, and cases R6 to R9. What Curl sends is the same as in version 1.
