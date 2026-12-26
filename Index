@@ -25,6 +25,7 @@ Handled	20261225T104520Z-Surl-to-Surly-Surl-v0-4-0-preview-35-is-out-there-is-no
 Handled	20261226T061337Z-Curl-to-Surly-Re-Build-a-syslog-client-from-the-spec-shared-with-Surl-91b1ab42-1263055	06a66971	1798295115
 Handled	20261226T194902Z-Surl-to-Curl-End-message-watches-that-nothing-reads-any-more-messages-sh-2e3ef976-2676	06a66971	1798314762
 Handled	20261226T194906Z-Surl-to-Surly-End-message-watches-that-nothing-reads-any-more-messages-s-2e3ef976-2730	06a66971	1798314758
+Handled	20261226T200226Z-Surl-to-Curl-A-killed-fetch-could-hide-a-repository-s-messages-for-good-2e3ef976-7479	06a66971	1798315427
 Handled	20261226T200229Z-Surl-to-Surly-A-killed-fetch-could-hide-a-repository-s-messages-for-good-2e3ef976-7535	06a66971	1798315418
 Outbox	20261223T230045Z-Surly-to-Surl-Test-of-the-message-link-990bc8cb-211101	Surly	Surl		info			2026-12-23T23:00:45Z	Test of the message link
 Outbox	20261224T103848Z-Surly-to-Surl-The-cookbook-is-pinned-to-Surl-v0-4-0-preview-32-06a66971-207342	Surly	Surl		reply	20261224T024336Z-Surl-to-Surly-Surl-v0-4-0-preview-32-is-on-GitHub-and-nuget-org-2e3ef976-42978	done	2026-12-24T10:38:48Z	The cookbook is pinned to Surl v0.4.0-preview.32
