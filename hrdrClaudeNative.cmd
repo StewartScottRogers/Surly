@@ -62,12 +62,11 @@ REM    connection is needed.
 REM  * The repo is public, so cloning needs no credentials.
 REM  * Claude Code will ask you to sign in on first run -- that cannot be baked in.
 REM
-REM  CUSTOMISING THE MODEL
-REM  ---------------------
-REM      setx CLAUDE_MODEL "claude-opus-5-6"
-REM  (default below is "opus", a moving alias Claude Code resolves to the newest
-REM   Opus release at launch -- today Opus 5.6 -- so this script does not go stale
-REM   when a better model ships. Set CLAUDE_MODEL to pin an exact id instead.)
+REM  THE MODEL
+REM  ---------
+REM  Always the latest Sonnet: "sonnet" is a moving alias that Claude Code, updated in
+REM  step 3, resolves at launch. A CLAUDE_MODEL from outside is ignored on purpose:
+REM  every pane this script opened passes its own on, so an old value would win.
 REM
 REM  IMPLEMENTATION NOTE
 REM  -------------------
@@ -80,7 +79,7 @@ REM ============================================================================
 REM -----------------------------------------------------------------------------
 REM  Configuration
 REM -----------------------------------------------------------------------------
-if not defined CLAUDE_MODEL set "CLAUDE_MODEL=opus"
+set "CLAUDE_MODEL=sonnet"
 set "REPO_URL=https://github.com/StewartScottRogers/Surly.git"
 set "DEFAULT_REPO_DIR=%USERPROFILE%\Surly"
 REM  The herdr workspace Claude always opens in. Step 7 reuses the workspace with
