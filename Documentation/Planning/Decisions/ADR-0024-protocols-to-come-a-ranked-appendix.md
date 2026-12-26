@@ -20,5 +20,6 @@ The author will keep adding protocols to Surl and Curl, possibly hundreds, and w
 ## Consequences
 
 - The first round, on 2026-12-09, has 100 entries: 88 candidates and 12 rejected. The top five are an OpenID Connect provider, Syslog, ACME, an OTLP receiver and Memcached.
+- On 2026-12-25 three entries left the list, because Surl has them: the OpenID Connect provider, the OTLP receiver and the WebDAV server. They are in the OAuth 2.0, OpenTelemetry and WebDAV entries of `protocols.yml`. 85 candidates remain. A re-pin checks the list against what the new release offers.
 - The scores are judgements. The author may change any of them, or the weights, in the data file.
 - Fixing the website's whole-book page to include this appendix showed that the page had lost all the appendices and the references when "Recipes by protocol" was renamed "The Protocols". `site.py` now finds them by the new name.

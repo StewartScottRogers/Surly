@@ -381,7 +381,7 @@ protocols:
     schemes: [webdav-tools]
     options: ['--webdav-list', '--no-webdav-list', '--webdav-sync']
     standard: RFC 4918
-    summary: 'Lists a WebDAV collection from a PROPFIND, and syncs a collection tree into a local folder.'
+    summary: 'Lists a WebDAV collection from a PROPFIND, and syncs a collection tree into a local folder. Surl serves such a collection with its own --webdav.'
     cites: [rfc4918]
   - name: HTTP disk cache
     schemes: [cache-dir]
@@ -429,7 +429,7 @@ protocols:
     schemes: [oauth2]
     options: ['--oauth2-client-credentials', '--oauth2-device', '--oauth2-pkce', '--oauth2-client-id', '--oauth2-client-secret', '--oauth2-scope', '--oauth2-device-url', '--oauth2-authorize-url', '--oauth2-redirect-port', '--oauth2-token-cache']
     standard: RFC 6749; RFC 8628 (device flow); RFC 7636 (PKCE); RFC 6750 (Bearer tokens)
-    summary: 'Gets OAuth 2.0 access tokens by the client credentials, device and PKCE flows, caches and refreshes them, and sends them as Bearer tokens.'
+    summary: 'Gets OAuth 2.0 access tokens by the client credentials, device and PKCE flows, caches and refreshes them, and sends them as Bearer tokens. Surl can be the provider that issues them, with OpenID Connect ID tokens.'
     cites: [rfc6749, rfc8628, rfc7636, rfc6750]
   - name: DPoP (proof of possession)
     schemes: [dpop]
@@ -495,7 +495,7 @@ protocols:
     schemes: [otel]
     options: ['--otel-endpoint']
     standard: OTLP/HTTP (OpenTelemetry Protocol); W3C Trace Context
-    summary: 'Traces HTTP transfers: sends a W3C traceparent with each request and exports each transfer''s client span to an OTLP/HTTP collector as JSON.'
+    summary: 'Traces HTTP transfers: sends a W3C traceparent with each request and exports each transfer''s client span to an OTLP/HTTP collector as JSON. Surl can be that collector, with its own --otlp-receiver.'
     cites: [otlp-spec, w3c-trace-context]
   - name: 'Code generation (C# and PowerShell)'
     schemes: [code-generation]

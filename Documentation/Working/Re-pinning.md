@@ -10,7 +10,7 @@ Start a re-pin without asking when Surl or Curl publishes a numbered release (`v
 5. **Derived files**: `python3 Book/build/api_extract.py` and `python3 Book/build/curl_needed.py`; lint and the build stop until both are done. Then `python3 Book/build/build.py`, which rewrites every `mcp.json`, `run.sh` and `run.ps1`: `pin.py` does not touch them.
 6. **Lint, commit, push the branch**, and let CI verify. Verify locally only to diagnose a failure: `verify.py --no-write <key>`.
 7. **Read the results**: `gh run download <run> -n verified-<os>-latest-<shard>` and look in `verify.log` for `: broken`. Run a broken recipe alone, twice, before calling it a regression. Then fix the recipe or report the program (`Working-Rules.md`).
-8. **New protocols**: `python3 Book/build/coverage.py` lists any without a triplet (ADR-0023).
+8. **New protocols**: `python3 Book/build/coverage.py` lists any without a triplet (ADR-0023). Then take out of `Book/references/candidate-protocols.yml` every entry the release now has (ADR-0024).
 9. **Merge** when nothing is broken but faults already reported, run `site.py`, push, and check the website. Keep the results: the website takes them from the newest verify run with the same pins, and marks a recipe changed since that run as a draft.
 
 ## Known traps

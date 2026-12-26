@@ -11,6 +11,8 @@
 # status (candidate | rejected); researched (the date of the research round that last checked it).
 # The score is 0.4 use + 0.3 stand-in + 0.15 open + 0.15 ease; build.py computes it, never edit it in.
 # An entry adopted by Surl or Curl moves to protocols.yml and ADR-0023 plans its recipes.
+# Every entry was checked against what Surl v0.4.0-preview.35 and Curl v0.4.0-preview.31 offer on 2026-12-25;
+# the standards themselves were not researched again. Check it again at each re-pin.
 candidates:
 
   # ---- Identity, certificates and security ----
@@ -22,17 +24,6 @@ candidates:
     what: How a client gets a TLS certificate without a person. It asks a certificate authority for one, proves it controls the name by an HTTP-01, DNS-01 or TLS-ALPN-01 challenge, and downloads the certificate.
     why: Every TLS test needs certificates, and certificates expire. A Surl ACME authority, like Let's Encrypt's Pebble test server, would let a test rehearse issuing and renewing offline, and Surl already serves the HTTP and DNS that the challenges use.
     scores: {use: 9, stand-in: 9, open: 10, ease: 5}
-    status: candidate
-    researched: 2026-12-09
-
-  - name: OpenID Connect provider
-    schemes: []
-    kind: protocol
-    for: surl
-    standard: OpenID Connect Core 1.0 and Discovery 1.0; RFC 6749 (OAuth 2.0); RFC 7517 (JSON Web Key)
-    what: The identity layer on OAuth 2.0. A provider publishes its discovery document and signing keys, logs users in, and issues ID tokens and access tokens.
-    why: Almost every service a test drives wants a token. Curl already gets tokens by three OAuth flows, but there is no stand-in issuer to get them from. A Surl provider with fixed users, keys and expiry would make those tests offline and repeatable.
-    scores: {use: 9, stand-in: 10, open: 9, ease: 6}
     status: candidate
     researched: 2026-12-09
 
@@ -53,7 +44,7 @@ candidates:
     for: surl
     standard: RFC 4120; RFC 4559 (SPNEGO over HTTP)
     what: The ticket server behind Windows domain and many Unix logins. A client gets a ticket-granting ticket and then service tickets that prove who it is.
-    why: Curl's --negotiate cannot be tested without a domain, and the fitness reviews list it as untested. A Surl KDC with a fixed realm and accounts, paired with Surl's HTTP, IMAP and SMB, would make single sign-on testable on any machine.
+    why: Surl can check a Kerberos ticket (--keytab), but nothing in Surly issues one, so Curl's --negotiate cannot be tested without a domain, and the fitness reviews list it as untested. A Surl KDC with a fixed realm and accounts, paired with Surl's HTTP, IMAP and SMB, would make single sign-on testable on any machine.
     scores: {use: 7, stand-in: 9, open: 10, ease: 3}
     status: candidate
     researched: 2026-12-09
@@ -147,17 +138,6 @@ candidates:
     researched: 2026-12-09
 
   # ---- Observability ----
-  - name: OpenTelemetry Protocol (OTLP) receiver
-    schemes: []
-    kind: protocol
-    for: surl
-    standard: OpenTelemetry Protocol specification 1.x
-    what: How traces, metrics and logs are sent to a collector, as protobuf or JSON over HTTP or gRPC.
-    why: Curl already exports its own traces with --otel-endpoint, but nothing in Surly receives them. A Surl collector that records what arrived would let a test check an application's telemetry, which many teams now require.
-    scores: {use: 8, stand-in: 9, open: 9, ease: 7}
-    status: candidate
-    researched: 2026-12-09
-
   - name: Syslog
     schemes: [syslog, syslogs]
     kind: protocol
@@ -464,7 +444,7 @@ candidates:
     for: both
     standard: RFC 3550
     what: How audio and video packets are carried in real time, with sequence numbers, timestamps and RTCP reports on loss and jitter.
-    why: Surl already serves RTSP, which sets RTP sessions up but does not carry them. Adding RTP would let a recipe play a stream end to end.
+    why: Surl already sends RTP and RTCP inside its RTSP connection. It does not send or receive them on their own over UDP, which is how phones, video bridges and most players use them; that would let a recipe test a media path end to end.
     scores: {use: 4, stand-in: 6, open: 10, ease: 5}
     status: candidate
     researched: 2026-12-09
@@ -644,17 +624,6 @@ candidates:
     what: Address books on a WebDAV server, each contact a vCard.
     why: The contacts half of CalDAV, built on the same WebDAV server, so little extra work once CalDAV exists.
     scores: {use: 5, stand-in: 8, open: 10, ease: 6}
-    status: candidate
-    researched: 2026-12-09
-
-  - name: WebDAV server in Surl
-    schemes: [dav, davs]
-    kind: protocol
-    for: surl
-    standard: RFC 4918; schemes proposed (used by GNOME and KDE)
-    what: "HTTP with folders: PROPFIND lists properties, MKCOL makes folders, COPY, MOVE and LOCK manage files."
-    why: Curl already lists and syncs WebDAV folders, but Surl cannot serve one, so those recipes need another server. It is also the base CalDAV and CardDAV need.
-    scores: {use: 7, stand-in: 8, open: 10, ease: 6}
     status: candidate
     researched: 2026-12-09
 
