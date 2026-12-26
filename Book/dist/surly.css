@@ -164,6 +164,11 @@ footer { padding: 48px 20px 64px; color: var(--muted); font-size: 15px; border-t
 @media print {
   body { background: white; color: black; } .hero img, .hero .cover { box-shadow:none; } .hero .cover .cover-film, .hero .cover .cover-live { display:none; } .hero .cover .cover-still { display:block; } .cta, nav.bar, .prevnext { display:none; }
   .book { border: none; padding: 0; }
+  /* Nothing scrolls on paper, so long lines wrap; a box or a heading is not split from what it holds. */
+  pre { white-space: pre-wrap; overflow: visible; overflow-wrap: anywhere; } pre.endpoints { white-space: pre-line; }
+  .card, .lane, .joint, .stat, .parts > li, table.audience tr { break-inside: avoid; }
+  h2, h3 { break-after: avoid; } .author { break-inside: avoid; }
+  .flow, .arrows { grid-template-columns: repeat(3, 1fr); } .arrows span + span { display: inline; }
 }
 
 /* Folded sections: the whole book, the contents and a recipe's claims and references.

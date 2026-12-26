@@ -149,9 +149,19 @@ def stage_of(ident):
 
 def with_ribbon(cover, stage):
     """The cover with the stage's ribbon across its foot. It has the place and size (the lowest 13%) of the
-    ribbon the publisher's catalog lays over this same picture, so the two never show as a pair."""
+    ribbon the publisher's catalog lays over this same picture, so the two never show as a pair.
+    The author, the line below and the imprint stand where the ribbon goes, so they move up clear of it;
+    "Preview edition" is left out, because the ribbon names the stage."""
     if not stage:
         return cover
+    for low, clear in (('<text x="96" y="1380"', '<text x="96" y="1262"'),
+                       ('<text x="96" y="1430"', '<text x="96" y="1364"'),
+                       ('<g transform="translate(1104 1510)"', '<g transform="translate(96 1310)"'),
+                       ('text-anchor="end">\n    <text x="0" y="0"', 'text-anchor="start">\n    <text x="0" y="0"'),
+                       ('    <text x="0" y="38" font-size="22" fill="#6B5E4D">Preview edition</text>\n', "")):
+        if cover.count(low) != 1:
+            sys.exit(f"images/cover.svg: expected one {low!r}, to move it clear of the stage's ribbon")
+        cover = cover.replace(low, clear)
     ribbon = (f'  <g id="stage-ribbon"><rect x="0" y="1392" width="1200" height="208" fill="#E8752A"/>'
               f'<text x="609" y="1528" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="90" '
               f'font-weight="800" letter-spacing="18" fill="#1C1A17" text-anchor="middle">'

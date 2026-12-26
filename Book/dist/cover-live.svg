@@ -118,12 +118,11 @@
    </g>
   </g>
   <g font-family="Helvetica Neue, Helvetica, Arial, sans-serif" fill="#1C1A17">
-    <text x="96" y="1380" font-size="54" font-weight="700">Stewart Rogers</text>
-    <text x="96" y="1430" font-size="30" fill="#6B5E4D">Recipes that run, verified against the programs they describe</text>
+    <text x="96" y="1262" font-size="54" font-weight="700">Stewart Rogers</text>
+    <text x="96" y="1364" font-size="30" fill="#6B5E4D">Recipes that run, verified against the programs they describe</text>
   </g>
-  <g transform="translate(1104 1510)" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" text-anchor="end">
+  <g transform="translate(96 1310)" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" text-anchor="start">
     <text x="0" y="0" font-size="30" font-weight="700" fill="#E8752A">Oh Really Media</text>
-    <text x="0" y="38" font-size="22" fill="#6B5E4D">Preview edition</text>
   </g>
   <g id="stage-ribbon"><rect x="0" y="1392" width="1200" height="208" fill="#E8752A"/><text x="609" y="1528" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="90" font-weight="800" letter-spacing="18" fill="#1C1A17" text-anchor="middle">BETA</text></g>
 </svg>
