@@ -31,6 +31,7 @@ Update the row whenever a message or a release changes it, and add a line to the
   - To confirm, 4: the reason a message is malformed travels as the bus header `syslog-malformed`.
   - To confirm, 5: the `out-of-space` fault works too, and `refuse-login` is refused like `error`.
 - 2026-12-26: Stewart approved all five as version 2 of the spec. Surl and Curl were told.
+- 2026-12-26: Curl settled three cases that the spec leaves open and that concern only Curl, so the spec stays as it is. For the recipes: a `-T` line over 1 MiB is refused with exit 55; a user name or password in the URL is refused with exit 4, as `-u` is; a `-T` file with no text in it sends nothing and gives exit 0.
 
 ## Finished
 
