@@ -5,7 +5,7 @@ New protocols that Surl and Curl are building now, and how far each one is (ADR-
 
 | Protocol | Spec | Surl (server) | Curl (client) | Recipes | Next step |
 |---|---|---|---|---|---|
-| Syslog | [Version 1](Syslog.md), approved | Asked 2026-12-25 | Accepted 2026-12-26: BL-7396 to BL-7400 | Not started | Surl answers the request |
+| Syslog | [Version 1](Syslog.md), approved | Accepted 2026-12-26: BL-3022 to BL-3027 | Accepted 2026-12-26: BL-7396 to BL-7400 | Not started | Stewart decides Surl's question on malformed frames (in the log) |
 
 ## How one protocol goes through
 
@@ -23,6 +23,7 @@ Update the row whenever a message or a release changes it, and add a line to the
 - 2026-12-25: Stewart approved starting Syslog. Draft 1 of its spec written.
 - 2026-12-25: Stewart approved the spec as version 1. It was sent to Surl and to Curl as a request each.
 - 2026-12-26: Curl accepted. It worked out the lengths of S1 to S6 again and found nothing in the spec to change.
+- 2026-12-26: Surl accepted, and asked for one change to the spec: where a TCP or TLS frame ends that starts with neither a digit nor `<`. It proposes the next line feed or the end of the connection, publishing the bytes to `syslog/malformed`, keeping the connection open, with `--max-message` still applying. Only that case waits for the answer. Not decided yet.
 
 ## Finished
 
