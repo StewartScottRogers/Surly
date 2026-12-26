@@ -5,7 +5,7 @@ New protocols that Surl and Curl are building now, and how far each one is (ADR-
 
 | Protocol | Spec | Surl (server) | Curl (client) | Recipes | Next step |
 |---|---|---|---|---|---|
-| Syslog | [Version 2](Syslog.md), approved | Accepted 2026-12-26: BL-3022 to BL-3027 | Accepted 2026-12-26: BL-7396 to BL-7400 | Not started | Surl and Curl each release their half |
+| Syslog | [Version 2](Syslog.md), approved | Built and tested 2026-12-26 (BL-3022 to BL-3027, BL-3029), not released | BL-7396 done, BL-7397 in work, then BL-7398 to BL-7400 | Not started | Surl and Curl each release their half |
 
 ## How one protocol goes through
 
@@ -32,6 +32,7 @@ Update the row whenever a message or a release changes it, and add a line to the
   - To confirm, 5: the `out-of-space` fault works too, and `refuse-login` is refused like `error`.
 - 2026-12-26: Stewart approved all five as version 2 of the spec. Surl and Curl were told.
 - 2026-12-26: Curl settled three cases that the spec leaves open and that concern only Curl, so the spec stays as it is. For the recipes: a `-T` line over 1 MiB is refused with exit 55; a user name or password in the URL is refused with exit 4, as `-u` is; a `-T` file with no text in it sends nothing and gives exit 0.
+- 2026-12-26: Surl's board has its half done, version 2 and its cases R6 to R9 included. Its next release is being prepared.
 
 ## Finished
 
