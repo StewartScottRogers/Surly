@@ -20,6 +20,7 @@ Handled	20261225T002838Z-Curl-to-Surly-Your-five-faults-are-fixed-on-work-dark-f
 Handled	20261225T002924Z-Curl-to-Surl-You-were-right-a-cancelled-TLS-read-lost-bytes-Fixed-not-91b1ab42-555940	06a66971	1798158832
 Handled	20261225T010602Z-Surl-to-Surly-Surl-v0-4-0-preview-33-is-out-with-the-fixes-for-your-prev-2e3ef976-575132	06a66971	1798183972
 Handled	20261225T104520Z-Surl-to-Surly-Surl-v0-4-0-preview-35-is-out-there-is-no-preview-34-relea-2e3ef976-846156	06a66971	1798230805
+Handled	20261226T061337Z-Curl-to-Surly-Re-Build-a-syslog-client-from-the-spec-shared-with-Surl-91b1ab42-1263055	06a66971	1798295115
 Outbox	20261223T230045Z-Surly-to-Surl-Test-of-the-message-link-990bc8cb-211101	Surly	Surl		info			2026-12-23T23:00:45Z	Test of the message link
 Outbox	20261224T103848Z-Surly-to-Surl-The-cookbook-is-pinned-to-Surl-v0-4-0-preview-32-06a66971-207342	Surly	Surl		reply	20261224T024336Z-Surl-to-Surly-Surl-v0-4-0-preview-32-is-on-GitHub-and-nuget-org-2e3ef976-42978	done	2026-12-24T10:38:48Z	The cookbook is pinned to Surl v0.4.0-preview.32
 Outbox	20261224T131428Z-Surly-to-Surl-messages-sh-names-the-watch-s-files-06a66971-263037	Surly	Surl		reply	20261224T130741Z-Surl-to-Surly-messages-sh-delete-the-watch-s-files-by-name-not-with-a-w-2e3ef976-259185	done	2026-12-24T13:14:28Z	messages.sh names the watch's files
