@@ -5,7 +5,7 @@ New protocols that Surl and Curl are building now, and how far each one is (ADR-
 
 | Protocol | Spec | Surl (server) | Curl (client) | Recipes | Next step |
 |---|---|---|---|---|---|
-| Syslog | [Version 1](Syslog.md), approved | Not asked yet | Not asked yet | Not started | Send it to both |
+| Syslog | [Version 1](Syslog.md), approved | Asked 2026-12-25 | Asked 2026-12-25 | Not started | Both answer the request |
 
 ## How one protocol goes through
 
@@ -21,7 +21,7 @@ Update the row whenever a message or a release changes it, and add a line to the
 ## Log
 
 - 2026-12-25: Stewart approved starting Syslog. Draft 1 of its spec written.
-- 2026-12-25: Stewart approved the spec as version 1.
+- 2026-12-25: Stewart approved the spec as version 1. It was sent to Surl and to Curl as a request each.
 
 ## Finished
 
