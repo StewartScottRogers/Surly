@@ -1,7 +1,7 @@
 <!-- Copyright (c) 2026 Stewart Rogers. -->
 # Syslog: what Surl and Curl both build
 
-- **Status:** Draft 1, 2026-12-25, waiting for Stewart's approval. Not sent to Surl or Curl.
+- **Status:** Version 1, approved by Stewart on 2026-12-25.
 - **Surl builds** a collector that receives syslog messages. **Curl builds** a client that sends them.
 - **Standards:** RFC 5424 (the message), RFC 5426 (UDP), RFC 6587 (TCP), RFC 5425 (TLS). The two schemes are ours; none is registered.
 
