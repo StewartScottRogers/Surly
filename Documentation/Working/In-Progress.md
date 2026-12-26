@@ -17,3 +17,7 @@ At the next Curl re-pin, whose release will carry the fixes for all five (Curl's
 - Delete `site/report.json` from `content-digest-check-a-body-with-digest-fields` and its `-from-an-agent` twin: nothing uses them since `reports/` replaced them. Any earlier, the website would show both recipes as untested until the next full verify run.
 
 Not planned as recipes: Kerberos `--keytab`, DANE that passes, GraphQL, JSON-RPC, Connect, gRPC-Web and OpenAPI, and a Kafka login with a token (Surl does not offer it, Surl ADR-0105).
+
+## Syslog, in Surl and Curl
+
+`Documentation/Planning/Protocols-In-Work/README.md` says where it stands and what comes next (ADR-0034).

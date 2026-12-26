@@ -38,6 +38,7 @@ Architecture decision records for the Surly monorepo. One file per decision, num
 - [ADR-0031](ADR-0031-each-record-says-which-curl-runs-it.md) - Each recipe's JSON, index entry and Markdown carry `curl: any | surly`, derived by the build from its schemes and options against what the pinned curl has beyond upstream; `any` does not promise a pass with an upstream build.
 - [ADR-0032](ADR-0032-a-small-index-for-agents.md) - `index-small.json` carries what picks a recipe, and says once how to build its addresses; `llms.txt` offers it first; the full index entry gains `sideEffects`.
 - [ADR-0033](ADR-0033-the-repository-carries-everything-the-work-needs.md) - A clone is enough to work from any computer, and any computer can be retired; `Documentation/Working/` holds the rules, procedures and unfinished work that a session's memory used to hold.
+- [ADR-0034](ADR-0034-one-spec-for-a-protocol-surl-and-curl-build-together.md) - A protocol being built is "in work", tracked on one page in `Protocols-In-Work/`; Surl and Curl build it at the same time from one spec the author approves; extends ADR-0024.
 
 ## Open
 

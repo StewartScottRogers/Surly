@@ -8,7 +8,7 @@
 # is); why (why it was chosen, or for a rejected entry why it was rejected); scores (1 to 10 each:
 # use = how many people use it, stand-in = how much a test wants a stand-in server for it,
 # open = how open and stable its standard is, ease = how little work it is to build, 10 = least);
-# status (candidate | rejected); researched (the date of the research round that last checked it).
+# status (candidate | in work: Surl and Curl are building it, ADR-0034 | rejected); researched (the date of the research round that last checked it).
 # The score is 0.4 use + 0.3 stand-in + 0.15 open + 0.15 ease; build.py computes it, never edit it in.
 # An entry adopted by Surl or Curl moves to protocols.yml and ADR-0023 plans its recipes.
 # Every entry was checked against what Surl v0.4.0-preview.35 and Curl v0.4.0-preview.31 offer on 2026-12-25;
@@ -146,7 +146,7 @@ candidates:
     what: The standard log message format and its transports. Each message has a priority, a timestamp, a host, an application and structured data.
     why: Nearly every server, appliance and container platform sends syslog, and testing that it does is awkward. A Surl collector that records messages, and Curl sending one, would be quick to build and widely useful.
     scores: {use: 8, stand-in: 9, open: 10, ease: 8}
-    status: candidate
+    status: in work
     researched: 2026-12-09
 
   - name: Prometheus scrape and remote write

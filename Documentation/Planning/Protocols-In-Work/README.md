@@ -1,0 +1,27 @@
+<!-- Copyright (c) 2026 Stewart Rogers. -->
+# Protocols in work
+
+New protocols that Surl and Curl are building now, and how far each one is (ADR-0034). The ranked list they are picked from is `Book/references/candidate-protocols.yml`.
+
+| Protocol | Spec | Surl (server) | Curl (client) | Recipes | Next step |
+|---|---|---|---|---|---|
+| Syslog | [Draft 1](Syslog.md) | Not asked yet | Not asked yet | Not started | Stewart approves the spec |
+
+## How one protocol goes through
+
+1. Stewart picks it. Its entry in `candidate-protocols.yml` gets the status `in work`, and a row here.
+2. A session here writes its spec: the URLs, ports, options, security defaults, what is left out, and test cases with exact bytes. Stewart approves it.
+3. The spec goes to Surl and to Curl as a `request` message each, with a link to the commit that holds it. Each decides how to build its half, and tests against programs that are not ours until the other has a release.
+4. A question or a change comes back as a message. Wording that changes nothing is settled here. Anything that changes the spec goes to Stewart, then to both programs at once, as a new draft number.
+5. When both have released it, the book moves to those releases (`Documentation/Working/Re-pinning.md`), the shared cases are run between the two, and the recipes are written.
+6. The entry moves to `protocols.yml`, and its row moves to the list below.
+
+Update the row whenever a message or a release changes it, and add a line to the log.
+
+## Log
+
+- 2026-12-25: Stewart approved starting Syslog. Draft 1 of its spec written.
+
+## Finished
+
+None yet.

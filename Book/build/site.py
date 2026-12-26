@@ -349,12 +349,14 @@ def write_book_pages(values, index, titles):
     from build import candidate_rows
     candidates = candidate_rows()
     ranked = [c for c in candidates if c["status"] == "candidate"]
+    in_work = sum(c["status"] == "in work" for c in candidates)
     body.append(f'<details class="fold part" id="protocols-to-come"><summary><h2>Protocols to Come</h2>'
-                f'<span class="count">{len(ranked)} candidates</span></summary>'
-                '<p>Protocols and oddities Surl and Curl might add, ranked from the most appropriate to the least by '
+                f'<span class="count">{len(ranked)} candidates, {in_work} in work</span></summary>'
+                '<p>Protocols and oddities Surl and Curl might add. Those in work come first; the rest are ranked '
+                'from the most appropriate to the least by '
                 'use (40%), the need for a stand-in server (30%), an open standard (15%) and ease of building (15%).</p>')
     for c in candidates:
-        label = f'{c["rank"]}.' if c["status"] == "candidate" else "Rejected:"
+        label = f'{c["rank"]}.' if c["status"] == "candidate" else f'{c["status"].capitalize()}:'
         reason = "Why it was rejected" if c["status"] == "rejected" else "Why it was chosen"
         schemes = ", ".join(f"<code>{html.escape(s)}</code>" for s in c["schemes"]) or "No scheme of its own"
         body.append(f'<details class="fold chapter" id="{html.escape(c["id"])}">'

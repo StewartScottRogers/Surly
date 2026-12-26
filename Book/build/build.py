@@ -425,21 +425,22 @@ def protocols_appendix(by_proto):
 
 
 SCORE_WEIGHTS = {"use": 0.4, "stand-in": 0.3, "open": 0.15, "ease": 0.15}
+CANDIDATE_STATUSES = ("in work", "candidate", "rejected")     # in the order they are listed
 
 
 def candidate_rows():
-    """references/candidate-protocols.yml (ADR-0024), each with its score and anchor id: candidates
-    ranked by score, highest first, then the rejected ones, also by score. Ties go by name."""
+    """references/candidate-protocols.yml (ADR-0024), each with its score and anchor id: those in
+    work, then the candidates ranked by score, highest first, then the rejected ones, also by score. Ties go by name."""
     data = yaml.safe_load((BOOK / "references" / "candidate-protocols.yml").read_text(encoding="utf-8"))["candidates"]
     rows = []
     for c in data:
-        if set(c["scores"]) != set(SCORE_WEIGHTS) or c["status"] not in ("candidate", "rejected"):
+        if set(c["scores"]) != set(SCORE_WEIGHTS) or c["status"] not in CANDIDATE_STATUSES:
             sys.exit(f"candidate-protocols.yml: {c['name']} needs scores {sorted(SCORE_WEIGHTS)} "
-                     "and status candidate or rejected")
+                     f"and a status from {', '.join(CANDIDATE_STATUSES)}")
         score = round(sum(c["scores"][k] * w for k, w in SCORE_WEIGHTS.items()), 2)
         slug = re.sub(r"[^a-z0-9]+", "-", c["name"].lower()).strip("-")
         rows.append({**c, "score": score, "id": "candidate-" + slug})
-    rows.sort(key=lambda c: (c["status"] != "candidate", -c["score"], c["name"].lower()))
+    rows.sort(key=lambda c: (CANDIDATE_STATUSES.index(c["status"]), -c["score"], c["name"].lower()))
     rank = 0
     for c in rows:
         if c["status"] == "candidate":
@@ -453,6 +454,7 @@ def candidates_appendix():
     rows = candidate_rows()
     chosen = [c for c in rows if c["status"] == "candidate"]
     rejected = [c for c in rows if c["status"] == "rejected"]
+    in_work = [c for c in rows if c["status"] == "in work"]
     cell = lambda t: str(t).replace("|", "\\|")
     schemes = lambda c: ", ".join(f"`{s}`" for s in c["schemes"]) or "none of its own"
     serves = {"surl": "Surl (a stand-in server)", "curl": "Curl (a client)", "both": "Surl and Curl"}
@@ -472,6 +474,12 @@ def candidates_appendix():
                 f"Researched:: {c['researched']}\n")
 
     header = "[cols=\"1,6,4,2,2,1\",options=\"header\"]\n|===\n| {} | Protocol | Schemes | Kind | For | Score\n"
+    being_built = ""
+    if in_work:
+        being_built = ("=== In work\n\nChosen to be built next in Surl and Curl, from one shared specification.\n\n"
+                       + header.format("No.") + table(in_work, lambda c: in_work.index(c) + 1) + "\n|===\n"
+                       + "".join(section(c, f"In work: {c['name']}").replace("\n=== ", "\n==== ") for c in in_work)
+                       + "\n=== Candidates\n\n")
     return ("[appendix]\n== Protocols to Come\n\n"
             "Protocols and oddities that Surl, Curl and this book do not have yet: a list to pick from when adding "
             "new ones. An oddity is a feature, format or way of working rather than a plain new protocol. "
@@ -482,7 +490,7 @@ def candidates_appendix():
             "how open and stable its standard is (open, 15%); and how little work it is to build (ease, 15%). "
             f"{len(chosen)} candidates are ranked below, from the most appropriate to the least, "
             f"then {len(rejected)} rejected entries with the reason, so that later rounds do not propose them again.\n\n"
-            + header.format("Rank") + table(chosen, lambda c: c["rank"]) + "\n|===\n"
+            + being_built + header.format("Rank") + table(chosen, lambda c: c["rank"]) + "\n|===\n"
             + "\n:sectnums!:\n"
             + "".join(section(c, f"{c['rank']}. {c['name']}") for c in chosen)
             + "\n=== Rejected\n\n" + header.format("No.")
