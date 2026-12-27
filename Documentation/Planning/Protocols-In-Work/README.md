@@ -6,7 +6,7 @@ New protocols that Surl and Curl are building now, and how far each one is (ADR-
 | Protocol | Spec | Surl (server) | Curl (client) | Recipes | Next step |
 |---|---|---|---|---|---|
 | Syslog | [Version 2](Syslog.md), approved | Released in v0.4.0-preview.36 | Written and checked 2026-12-26 (BL-7396 to BL-7400), not released | Not started | Curl releases its half, with macOS packages |
-| Memcached | [Version 1](Memcached.md), approved | Accepted 2026-12-27 | Asked 2026-12-26 | Not started | Curl answers the request |
+| Memcached | [Version 1](Memcached.md), approved | Accepted 2026-12-27 | Accepted 2026-12-27 | Not started | Surl and Curl each build and release their half |
 
 ## How one protocol goes through
 
@@ -41,6 +41,7 @@ Update the row whenever a message or a release changes it, and add a line to the
 - 2026-12-27: Surl released its half of Syslog in v0.4.0-preview.36. Cases S1 to S6 and R1 to R9 pass against it from outside, over UDP and TCP on Windows.
 - 2026-12-26: Stewart approved Memcached draft 2 as version 1 of the spec. It was sent to Surl and to Curl as a request each, and its entry in `candidate-protocols.yml` is now `in work`.
 - 2026-12-27: Surl accepted Memcached and has started, with a decision record first.
+- 2026-12-27: Curl accepted Memcached and has started. It will also run its client against memcached 1.6.39 itself, and report any case where the real server differs from the spec. A Curl release needs Stewart's own yes, given in Curl's session.
 
 ## Finished
 
