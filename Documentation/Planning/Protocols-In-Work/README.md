@@ -42,6 +42,14 @@ Update the row whenever a message or a release changes it, and add a line to the
 - 2026-12-26: Stewart approved Memcached draft 2 as version 1 of the spec. It was sent to Surl and to Curl as a request each, and its entry in `candidate-protocols.yml` is now `in work`.
 - 2026-12-27: Surl accepted Memcached and has started, with a decision record first.
 - 2026-12-27: Curl accepted Memcached and has started. It will also run its client against memcached 1.6.39 itself, and report any case where the real server differs from the spec. A Curl release needs Stewart's own yes, given in Curl's session.
+- 2026-12-27: Surl decided how it builds Memcached (Surl ADR-0234) and sent seven questions on version 1, message `20261227T130744Z-Surl-to-Surly-Seven-questions-about-version-1-of-the-memcached-spec-2e3ef976-352167`, claimed and not answered yet. None stops the work or changes Curl's half. Waiting for Stewart, as version 2:
+  1. A value of exactly 1048576 bytes: store it, as the spec says, or refuse it, as memcached does, because it counts the key and a header too?
+  2. `append` or `prepend` that would pass 1 MiB: `NOT_STORED` and the old value kept, as memcached does?
+  3. A login of more than two words: refuse it, as the spec says, or use the first two, as memcached does?
+  4. Add `CLIENT_ERROR bad command line termination` for a login whose data does not end with `\r\n`?
+  5. A right login over `memcached://` without `--allow-plaintext-auth`: refused under `--allow-anonymous` too?
+  6. Accept control characters in a key, as memcached does?
+  7. Close the connection without a reply on an unknown command whose line ends in `HTTP/x`, as memcached does?
 
 ## Finished
 
