@@ -6,7 +6,7 @@ New protocols that Surl and Curl are building now, and how far each one is (ADR-
 | Protocol | Spec | Surl (server) | Curl (client) | Recipes | Next step |
 |---|---|---|---|---|---|
 | Syslog | [Version 2](Syslog.md), approved | Released in v0.4.0-preview.36 | Written and checked 2026-12-26 (BL-7396 to BL-7400), not released | Not started | Curl releases its half, with macOS packages |
-| Memcached | [Draft 2](Memcached.md), not approved | Told 2026-12-26, nothing to build yet | Told 2026-12-26, nothing to build yet | Not started | Stewart approves the spec, or changes it |
+| Memcached | [Version 1](Memcached.md), approved | Asked 2026-12-26 | Asked 2026-12-26 | Not started | Surl and Curl answer the request |
 
 ## How one protocol goes through
 
@@ -39,6 +39,7 @@ Update the row whenever a message or a release changes it, and add a line to the
 - 2026-12-26: Memcached. ohreallymedia passed on that Stewart picked it as the next protocol, in its session that day. Draft 1 of its spec written; its replies were read from memcached 1.6.39's source and not yet tried against a running one. Its entry in `candidate-protocols.yml` stays `candidate` until Stewart approves the spec, because `in work` tells readers that it is being built.
 - 2026-12-26: Surl and Curl each sent remarks on Memcached draft 1, and draft 2 takes them all in. The largest: a login sent to a server that needs none is stored as an item, password and all, so Curl asks with `version` first. For the `memcacheds` recipes on Windows, the note on private CAs above holds too.
 - 2026-12-27: Surl released its half of Syslog in v0.4.0-preview.36. Cases S1 to S6 and R1 to R9 pass against it from outside, over UDP and TCP on Windows.
+- 2026-12-26: Stewart approved Memcached draft 2 as version 1 of the spec. It was sent to Surl and to Curl as a request each, and its entry in `candidate-protocols.yml` is now `in work`.
 
 ## Finished
 

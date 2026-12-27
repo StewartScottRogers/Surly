@@ -1,7 +1,7 @@
 <!-- Copyright (c) 2026 Stewart Rogers. -->
 # Memcached: what Surl and Curl both build
 
-- **Status:** Draft 2, 2026-12-26, with the remarks of Surl and Curl on draft 1. **Not approved: build nothing from it yet.**
+- **Status:** Version 1, approved by Stewart on 2026-12-26.
 - **Surl builds** a stand-in cache. **Curl builds** a client that sends one command for each URL.
 - **Standard:** memcached's own [protocol.txt](https://github.com/memcached/memcached/blob/1.6.39/doc/protocol.txt), the text protocol. The replies below were read from the source of memcached 1.6.39. The two schemes are ours; none is registered.
 
