@@ -829,6 +829,23 @@ Methods worth keeping:
 - `wsl -- bash -c "..."` loses `$VAR`; put the commands in a script file and run that.
 - The Windows HTTP/2 upload hang shows in about 1 of 10 single 3 MB uploads to a raw-frame mock, but rarely with Node's server.
 
+## New uses in the 2026-12-27 review
+
+This run was on a machine with no cached `curlreview/*` images and no WSL Ubuntu.
+
+- 🟢 `balabit/syslog-ng:latest` (new, not pinned): `syslog` and `syslogs` collector over UDP, TCP and TLS, with mutual TLS.
+  A collector that requires a client certificate shows whether a rejected sender is told.
+- 🟢 `ubuntu:26.04` with apt `rsyslog` and `rsyslog-gnutls`: a second syslog collector. With apt `curl` (8.18) it is also
+  an SMB reference.
+- 🟢 `python:3.14-trixie` with pip `python-qpid-proton`: an AMQP 1.0 server for aborted deliveries and map or list bodies.
+- 🟢 `nginx:1.30.8-alpine` and `nginx:1.28.3-alpine` with `http2 on`, a static file, `keepalive_timeout 0` and
+  `lingering_close off`: an early answer to an HTTP/2 upload followed by a close.
+- 🟢 `linuxserver/openssh-server`: add `PerSourcePenalties no`, or repeated failed logins get the client blocked.
+- 🟢 `curlimages/curl:8.24.0`: the Linux reference, run directly or as a root filesystem under `chroot` in WSL.
+
+Method: without a WSL Ubuntu, `docker create ubuntu:26.04`, `docker export` it and `wsl --import` the file as a temporary
+distro. It reaches containers published on `127.0.0.1`. Remove it with `wsl --unregister` when the run ends.
+
 ## Open follow-ups
 
 - Smoke-test still-untested pairings: gophers and smbs behind HAProxy, squid NTLM,
