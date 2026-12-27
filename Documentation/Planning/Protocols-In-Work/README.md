@@ -5,7 +5,7 @@ New protocols that Surl and Curl are building now, and how far each one is (ADR-
 
 | Protocol | Spec | Surl (server) | Curl (client) | Recipes | Next step |
 |---|---|---|---|---|---|
-| Syslog | [Version 2](Syslog.md), approved | Built and tested 2026-12-26 (BL-3022 to BL-3027, BL-3029), not released | Written and checked 2026-12-26 (BL-7396 to BL-7400), not released | Not started | Surl and Curl each release their half |
+| Syslog | [Version 2](Syslog.md), approved | Released in v0.4.0-preview.36 | Written and checked 2026-12-26 (BL-7396 to BL-7400), not released | Not started | Curl releases its half, with macOS packages |
 | Memcached | [Draft 2](Memcached.md), not approved | Told 2026-12-26, nothing to build yet | Told 2026-12-26, nothing to build yet | Not started | Stewart approves the spec, or changes it |
 
 ## How one protocol goes through
@@ -38,6 +38,7 @@ Update the row whenever a message or a release changes it, and add a line to the
   - For the shared TLS runs and the `syslogs` recipes: on Windows, `--cacert` with a private CA whose certificates say nothing about revocation ends with exit 60. This is the known Windows behaviour in `Book/editorial/facts/tls.md`, where the book uses `--ssl-no-revoke`. Curl suggests the narrower `--ssl-revoke-best-effort`: try it first. A single self-signed certificate usually needs neither. Not measured by Curl on Linux or macOS.
 - 2026-12-26: Memcached. ohreallymedia passed on that Stewart picked it as the next protocol, in its session that day. Draft 1 of its spec written; its replies were read from memcached 1.6.39's source and not yet tried against a running one. Its entry in `candidate-protocols.yml` stays `candidate` until Stewart approves the spec, because `in work` tells readers that it is being built.
 - 2026-12-26: Surl and Curl each sent remarks on Memcached draft 1, and draft 2 takes them all in. The largest: a login sent to a server that needs none is stored as an item, password and all, so Curl asks with `version` first. For the `memcacheds` recipes on Windows, the note on private CAs above holds too.
+- 2026-12-27: Surl released its half of Syslog in v0.4.0-preview.36. Cases S1 to S6 and R1 to R9 pass against it from outside, over UDP and TCP on Windows.
 
 ## Finished
 
