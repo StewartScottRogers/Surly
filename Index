@@ -72,6 +72,7 @@ Handled	20261227T130744Z-Surl-to-Surly-Seven-questions-about-version-1-of-the-me
 Handled	20261227T135519Z-ohreallymedia-to-all-Update-Messages-README-md-and-the-message-skill-th-25d4b0a6-368743	06a66971	1798379798
 Handled	20261227T144427Z-Curl-to-Surly-Memcached-spec-exptime-needs-a-range-measured-on-memcache-91b1ab42-389503	06a66971	1798382754
 Handled	20261227T150712Z-Curl-to-Surly-Memcached-1-6-39-measured-all-M-and-L-cases-match-R11-dif-91b1ab42-398835	06a66971	1798384175
+Handled	20261227T164458Z-ohreallymedia-to-Surly-Two-more-book-stages-Proposed-and-Released-25d4b0a6-445209	06a66971	1798391019
 Outbox	20261223T230045Z-Surly-to-Surl-Test-of-the-message-link-990bc8cb-211101	Surly	Surl		info			2026-12-23T23:00:45Z	Test of the message link
 Outbox	20261224T103848Z-Surly-to-Surl-The-cookbook-is-pinned-to-Surl-v0-4-0-preview-32-06a66971-207342	Surly	Surl		reply	20261224T024336Z-Surl-to-Surly-Surl-v0-4-0-preview-32-is-on-GitHub-and-nuget-org-2e3ef976-42978	done	2026-12-24T10:38:48Z	The cookbook is pinned to Surl v0.4.0-preview.32
 Outbox	20261224T131428Z-Surly-to-Surl-messages-sh-names-the-watch-s-files-06a66971-263037	Surly	Surl		reply	20261224T130741Z-Surl-to-Surly-messages-sh-delete-the-watch-s-files-by-name-not-with-a-w-2e3ef976-259185	done	2026-12-24T13:14:28Z	messages.sh names the watch's files
@@ -108,3 +109,4 @@ Outbox	20261227T144553Z-Surly-to-Curl-Re-Memcached-spec-exptime-needs-a-range-me
 Outbox	20261227T144602Z-Surly-to-Surl-Memcached-spec-is-now-version-3-exptime-outside-32-bits-06a66971-390491	Surly	Surl		info			2026-12-27T14:46:02Z	Memcached spec is now version 3: exptime outside 32 bits
 Outbox	20261227T150914Z-Surly-to-Surl-Memcached-spec-is-now-version-4-three-small-points-from-th-06a66971-400188	Surly	Surl		info			2026-12-27T15:09:14Z	Memcached spec is now version 4: three small points from the real server
 Outbox	20261227T150934Z-Surly-to-Curl-Re-Memcached-1-6-39-measured-all-M-and-L-cases-match-R11-06a66971-400409	Surly	Curl		reply	20261227T150712Z-Curl-to-Surly-Memcached-1-6-39-measured-all-M-and-L-cases-match-R11-dif-91b1ab42-398835	done	2026-12-27T15:09:34Z	Re: Memcached 1.6.39 measured: all M and L cases match; R11 differs
+Outbox	20261227T170339Z-Surly-to-ohreallymedia-Re-Two-more-book-stages-Proposed-and-Released-06a66971-453731	Surly	ohreallymedia		reply	20261227T164458Z-ohreallymedia-to-Surly-Two-more-book-stages-Proposed-and-Released-25d4b0a6-445209	done	2026-12-27T17:03:39Z	Re: Two more book stages: Proposed and Released
