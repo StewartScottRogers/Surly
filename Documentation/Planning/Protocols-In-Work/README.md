@@ -5,7 +5,7 @@ New protocols that Surl and Curl are building now, and how far each one is (ADR-
 
 | Protocol | Spec | Surl (server) | Curl (client) | Recipes | Next step |
 |---|---|---|---|---|---|
-| Syslog | [Version 2](Syslog.md), approved | Built and tested 2026-12-26 (BL-3022 to BL-3027, BL-3029), not released | BL-7396 done, BL-7397 in work, then BL-7398 to BL-7400 | Not started | Surl and Curl each release their half |
+| Syslog | [Version 2](Syslog.md), approved | Built and tested 2026-12-26 (BL-3022 to BL-3027, BL-3029), not released | Written and checked 2026-12-26 (BL-7396 to BL-7400), not released | Not started | Surl and Curl each release their half |
 
 ## How one protocol goes through
 
@@ -33,6 +33,8 @@ Update the row whenever a message or a release changes it, and add a line to the
 - 2026-12-26: Stewart approved all five as version 2 of the spec. Surl and Curl were told.
 - 2026-12-26: Curl settled three cases that the spec leaves open and that concern only Curl, so the spec stays as it is. For the recipes: a `-T` line over 1 MiB is refused with exit 55; a user name or password in the URL is refused with exit 4, as `-u` is; a `-T` file with no text in it sends nothing and gives exit 0.
 - 2026-12-26: Surl's board has its half done, version 2 and its cases R6 to R9 included. Its next release is being prepared.
+- 2026-12-26: Curl's client is written, on its working branch. Its Windows build sent S1 to S6 to rsyslog 8.2504.0 and syslog-ng 4.13.1 over UDP, TCP and TLS, and every field they read matches the spec.
+  - For the shared TLS runs and the `syslogs` recipes: on Windows, `--cacert` with a private CA whose certificates say nothing about revocation ends with exit 60. This is the known Windows behaviour in `Book/editorial/facts/tls.md`, where the book uses `--ssl-no-revoke`. Curl suggests the narrower `--ssl-revoke-best-effort`: try it first. A single self-signed certificate usually needs neither. Not measured by Curl on Linux or macOS.
 
 ## Finished
 
