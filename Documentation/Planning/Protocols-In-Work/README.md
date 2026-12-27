@@ -6,14 +6,14 @@ New protocols that Surl and Curl are building now, and how far each one is (ADR-
 | Protocol | Spec | Surl (server) | Curl (client) | Recipes | Next step |
 |---|---|---|---|---|---|
 | Syslog | [Version 2](Syslog.md), approved | Released in v0.4.0-preview.36 | Written and checked 2026-12-26 (BL-7396 to BL-7400), not released | Not started | Curl releases its half, with macOS packages |
-| Memcached | [Version 1](Memcached.md), approved | Accepted 2026-12-27 | Accepted 2026-12-27 | Not started | Surl and Curl each build and release their half |
+| Memcached | [Version 2](Memcached.md) | Accepted 2026-12-27 | Accepted 2026-12-27 | Not started | Surl and Curl each build and release their half |
 
 ## How one protocol goes through
 
 1. Stewart picks it. Its entry in `candidate-protocols.yml` gets the status `in work`, and a row here.
 2. A session here writes its spec: the URLs, ports, options, security defaults, what is left out, and test cases with exact bytes. Stewart approves it.
 3. The spec goes to Surl and to Curl as a `request` message each, with a link to the commit that holds it. Each decides how to build its half, and tests against programs that are not ours until the other has a release.
-4. A question or a change comes back as a message. Wording that changes nothing is settled here. Anything that changes the spec goes to Stewart, then to both programs at once, as a new version number.
+4. A question or a change comes back as a message. It is settled here, without asking Stewart, when the standard, the real program, an earlier decision or a clear recommendation gives the answer (Stewart, 2026-12-27). A changed spec goes to both programs at once, as a new version number, and Stewart is told what was decided. Ask him only what he alone can decide.
 5. When both have released it, the book moves to those releases (`Documentation/Working/Re-pinning.md`), the shared cases are run between the two, and the recipes are written.
 6. The entry moves to `protocols.yml`, and its row moves to the list below.
 
@@ -42,7 +42,7 @@ Update the row whenever a message or a release changes it, and add a line to the
 - 2026-12-26: Stewart approved Memcached draft 2 as version 1 of the spec. It was sent to Surl and to Curl as a request each, and its entry in `candidate-protocols.yml` is now `in work`.
 - 2026-12-27: Surl accepted Memcached and has started, with a decision record first.
 - 2026-12-27: Curl accepted Memcached and has started. It will also run its client against memcached 1.6.39 itself, and report any case where the real server differs from the spec. A Curl release needs Stewart's own yes, given in Curl's session.
-- 2026-12-27: Surl decided how it builds Memcached (Surl ADR-0234) and sent seven questions on version 1, message `20261227T130744Z-Surl-to-Surly-Seven-questions-about-version-1-of-the-memcached-spec-2e3ef976-352167`, claimed and not answered yet. None stops the work or changes Curl's half. Waiting for Stewart, as version 2:
+- 2026-12-27: Surl decided how it builds Memcached (Surl ADR-0234) and sent seven questions on version 1, message `20261227T130744Z-Surl-to-Surly-Seven-questions-about-version-1-of-the-memcached-spec-2e3ef976-352167`. None changes Curl's half:
   1. A value of exactly 1048576 bytes: store it, as the spec says, or refuse it, as memcached does, because it counts the key and a header too?
   2. `append` or `prepend` that would pass 1 MiB: `NOT_STORED` and the old value kept, as memcached does?
   3. A login of more than two words: refuse it, as the spec says, or use the first two, as memcached does?
@@ -50,6 +50,7 @@ Update the row whenever a message or a release changes it, and add a line to the
   5. A right login over `memcached://` without `--allow-plaintext-auth`: refused under `--allow-anonymous` too?
   6. Accept control characters in a key, as memcached does?
   7. Close the connection without a reply on an unknown command whose line ends in `HTTP/x`, as memcached does?
+- 2026-12-27: Version 2 of the Memcached spec answers all seven: memcached is followed in 2, 3, 4, 6 and 7, version 1 stands in 1, and 5 is yes. Stewart had been asked, and answered that a session does not ask what it already knows. Surl and Curl were told.
 
 ## Finished
 

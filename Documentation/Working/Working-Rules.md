@@ -10,6 +10,12 @@ The author's standing rules for anyone, person or AI session, working here. `Boo
 - Stop only processes you started, by their process ID (`Factory/Policy/Lanes.md`).
 - Never delete with a wildcard: no `rm *`, `rm -rf dir/*` or `Remove-Item *` (author, 2026-12-24). List what is there first, then name each file or folder to remove, so that the command can be judged safe. Subagents and factory lanes too.
 
+## Deciding
+
+- This is a dark factory: do not ask the author a question whose answer you already know (author, 2026-12-27). If you have a clear recommendation, act on it, write down what was decided and why, and tell him afterwards.
+- Ask only what he alone can decide: which protocol comes next, the first version of its spec, money, anything that cannot be undone, and whatever another rule here keeps for him.
+- Do not repeat a waiting question in every message.
+
 ## Starting a session
 
 - Every session starts from the latest changes on GitHub (author, 2026-12-23). `.claude/settings.json` runs `.claude/hooks/pull-at-start.sh` when Claude starts or resumes. It only fast-forwards the branch that is checked out, and never merges, stashes or discards.
