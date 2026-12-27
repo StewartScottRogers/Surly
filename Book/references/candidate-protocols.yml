@@ -368,7 +368,7 @@ candidates:
     what: A cache spoken in short text commands (get, set, delete and the newer meta commands) over TCP.
     why: Still the cache behind many large sites. Its text protocol is close to Redis in shape, so it would be quick to add next to Surl's redis.
     scores: {use: 8, stand-in: 8, open: 7, ease: 9}
-    status: candidate
+    status: in work
     researched: 2026-12-09
 
   - name: Apache Cassandra native protocol
