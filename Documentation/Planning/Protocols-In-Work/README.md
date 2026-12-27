@@ -6,7 +6,7 @@ New protocols that Surl and Curl are building now, and how far each one is (ADR-
 | Protocol | Spec | Surl (server) | Curl (client) | Recipes | Next step |
 |---|---|---|---|---|---|
 | Syslog | [Version 2](Syslog.md), approved | Built and tested 2026-12-26 (BL-3022 to BL-3027, BL-3029), not released | Written and checked 2026-12-26 (BL-7396 to BL-7400), not released | Not started | Surl and Curl each release their half |
-| Memcached | [Draft 1](Memcached.md), not approved | Told 2026-12-26, nothing to build yet | Told 2026-12-26, nothing to build yet | Not started | Stewart approves the spec, or changes it |
+| Memcached | [Draft 2](Memcached.md), not approved | Told 2026-12-26, nothing to build yet | Told 2026-12-26, nothing to build yet | Not started | Stewart approves the spec, or changes it |
 
 ## How one protocol goes through
 
@@ -37,6 +37,7 @@ Update the row whenever a message or a release changes it, and add a line to the
 - 2026-12-26: Curl's client is written, on its working branch. Its Windows build sent S1 to S6 to rsyslog 8.2504.0 and syslog-ng 4.13.1 over UDP, TCP and TLS, and every field they read matches the spec.
   - For the shared TLS runs and the `syslogs` recipes: on Windows, `--cacert` with a private CA whose certificates say nothing about revocation ends with exit 60. This is the known Windows behaviour in `Book/editorial/facts/tls.md`, where the book uses `--ssl-no-revoke`. Curl suggests the narrower `--ssl-revoke-best-effort`: try it first. A single self-signed certificate usually needs neither. Not measured by Curl on Linux or macOS.
 - 2026-12-26: Memcached. ohreallymedia passed on that Stewart picked it as the next protocol, in its session that day. Draft 1 of its spec written; its replies were read from memcached 1.6.39's source and not yet tried against a running one. Its entry in `candidate-protocols.yml` stays `candidate` until Stewart approves the spec, because `in work` tells readers that it is being built.
+- 2026-12-26: Surl and Curl each sent remarks on Memcached draft 1, and draft 2 takes them all in. The largest: a login sent to a server that needs none is stored as an item, password and all, so Curl asks with `version` first. For the `memcacheds` recipes on Windows, the note on private CAs above holds too.
 
 ## Finished
 

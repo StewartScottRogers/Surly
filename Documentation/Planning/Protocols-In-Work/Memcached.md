@@ -1,7 +1,7 @@
 <!-- Copyright (c) 2026 Stewart Rogers. -->
 # Memcached: what Surl and Curl both build
 
-- **Status:** Draft 1, 2026-12-26. **Not approved: build nothing from it yet.**
+- **Status:** Draft 2, 2026-12-26, with the remarks of Surl and Curl on draft 1. **Not approved: build nothing from it yet.**
 - **Surl builds** a stand-in cache. **Curl builds** a client that sends one command for each URL.
 - **Standard:** memcached's own [protocol.txt](https://github.com/memcached/memcached/blob/1.6.39/doc/protocol.txt), the text protocol. The replies below were read from the source of memcached 1.6.39. The two schemes are ours; none is registered.
 
@@ -34,13 +34,22 @@ The path is the command and its arguments, as in `redis://`. Each part is percen
 | `/stats` | none | one `STAT` line for each |
 
 - **A value is written exactly as stored**, with nothing added, so `-o` saves the same bytes that went in. Every other reply is written as a line that ends with a line feed.
-- `-d ""` stores an empty value. A storage command with neither `-d` nor `-T` ends with exit 2.
+- `-d ""` stores an empty value. A storage command with neither `-d` nor `-T` ends with exit 2, and so does any other command with one of them. Nothing is sent.
+- `-T <file>` with a URL that ends in a slash, such as `/set/`, adds the file's name as the key, as curl does everywhere.
+- The length goes first, so `-T -` from a pipe is read to its end before anything is sent. Curl holds at most 64 MiB of it; more ends with exit 55, and nothing is sent.
 - `exptime` and `flags` go in the query. `exptime` means what memcached means by it: 0 is never, up to 2592000 is seconds from now, more is a Unix time, and below 0 is expired already. `flags` is 0 to 4294967295. Both are 0 when not given, except that `gat` and `touch` need an `exptime`. Only `set`, `add` and `replace` take `flags`; they, `gat` and `touch` take `exptime`.
 - A malformed URL ends with exit 3, and nothing is sent. That is an unknown command or query key, a key given twice, a missing or extra part, a value out of range, or a cache key that is empty, longer than 250 bytes, or holds a space or a control character.
 
 ### Logging in
 
-`-u user:password`, or the same in the URL, sends memcached's text login once for each connection, before the first command: `set auth 0 0 <length>`, then the user name, a space and the password. A name or password that is empty or holds a space or a control character cannot be sent this way: exit 67, and nothing is sent.
+With `-u user:password`, or the same in the URL, Curl first asks on each new connection whether the server wants a login, by sending `version`:
+
+- `CLIENT_ERROR unauthenticated` means yes. Curl sends memcached's text login: `set auth 0 0 <length>`, then the user name, a space and the password.
+- `VERSION` means no. Curl does not send the password, and goes on with the command.
+
+It asks first because the login looks like any other `set`. A server that needs no login would store the password under the key `auth`, where everyone who reaches the server can read it.
+
+A name or password that is empty or holds a space or a control character cannot be sent this way: exit 67, before connecting.
 
 ### When it does not work
 
@@ -64,13 +73,18 @@ A missing key is an error so that a script can tell it from an empty value.
 - **Commands:** `get`, `gets`, `gat`, `gats`, `set`, `add`, `replace`, `append`, `prepend`, `cas`, `delete`, `incr`, `decr`, `touch`, `flush_all` (with its delay), `version`, `verbosity`, `stats` and `quit`. `noreply`, several keys in one `get`, and commands sent without waiting for replies all work, because client libraries use them.
 - **Any other command** gets `ERROR`, and the connection stays open.
 - **Items** live in memory and go when the server stops. Nothing is removed to make room. They are apart from the Redis keys.
-- **A value over 1 MiB** (1048576 bytes) gets `SERVER_ERROR object too large for cache`, as memcached's own default does. Its bytes are read and dropped, and an older value under that key goes too.
+- **A value over 1 MiB** (1048576 bytes) gets `SERVER_ERROR object too large for cache`, as memcached's own default does. Its bytes are read and dropped. After a `set`, an older value under that key goes too; after any other command it stays.
+- **`decr` to a shorter number** stores it padded with spaces to the old length, as memcached does, while the reply has no padding. A test then meets what the real server does.
+- **`version`** answers `VERSION 1.6.39`, the version whose behaviour is followed, because client libraries read it as a number. It is not Surl's own version.
+- **`stats`** has at least `pid`, `uptime`, `time`, `version`, `curr_connections`, `total_connections`, `cmd_get`, `cmd_set`, `get_hits`, `get_misses`, `curr_items`, `total_items`, `bytes` and `limit_maxbytes`, then `END`.
 - **A test can** seed, read, list and reset the items from outside the protocol, as it can for Redis keys. How is Surl's decision.
 
 ### Who may use it
 
-- As with `redis://`, a client must log in unless `--allow-anonymous` is given. Before that, every command gets `CLIENT_ERROR unauthenticated`.
-- The login is the text one above. A right one gets `STORED`; a wrong one gets `CLIENT_ERROR authentication failure`.
+- As with `redis://`, a client must log in unless `--allow-anonymous` is given.
+- Before that, a `set` with any key is a login, as in memcached. A right one gets `STORED`, a wrong one `CLIENT_ERROR authentication failure`, and one whose data is not two words `CLIENT_ERROR bad authentication token format`. Nothing is stored.
+- Every other line gets `CLIENT_ERROR unauthenticated`. Data after it is not skipped, so it counts as a line of its own.
+- A client may log in where it need not. When the key is `auth`, Surl has accounts and the login is right, Surl answers `STORED` and stores nothing, to keep the password out of the cache. Any other `set` is an ordinary one.
 - Over `memcached://` the password crosses in clear text, so even a right one is refused unless `--allow-plaintext-auth` is given.
 - `memcacheds://` needs `--cert` or `--self-signed`, else exit 58.
 
@@ -104,11 +118,12 @@ They run in this order on one empty cache. **Curl must send exactly these bytes,
 
 With an account `alice:s3cret`, and `--allow-plaintext-auth` when there is no TLS:
 
-| Case | Sent with | Login sent first | Reply | Exit |
+| Case | Sent with | Curl sends | Surl answers | Exit |
 |---|---|---|---|---|
-| L1 | `-u alice:s3cret` | `set auth 0 0 12\r\nalice s3cret\r\n` | `STORED\r\n`, then the command runs | that of the command |
-| L2 | `-u alice:wrong` | `set auth 0 0 11\r\nalice wrong\r\n` | `CLIENT_ERROR authentication failure\r\n` | 67 |
-| L3 | no `-u`, `/get/greeting` | nothing; `get greeting\r\n` is sent | `CLIENT_ERROR unauthenticated\r\n` | 67 |
+| L1 | `-u alice:s3cret` | `version\r\n`; then `set auth 0 0 12\r\nalice s3cret\r\n`; then the command | `CLIENT_ERROR unauthenticated\r\n`; then `STORED\r\n`; then the command's reply | that of the command |
+| L2 | `-u alice:wrong` | `version\r\n`; then `set auth 0 0 11\r\nalice wrong\r\n` | `CLIENT_ERROR unauthenticated\r\n`; then `CLIENT_ERROR authentication failure\r\n` | 67 |
+| L3 | no `-u`, `/get/greeting` | `get greeting\r\n` | `CLIENT_ERROR unauthenticated\r\n` | 67 |
+| L4 | `-u alice:s3cret`, to a Surl with `--allow-anonymous` | `version\r\n`; then the command, and never the password | `VERSION 1.6.39\r\n`; then the command's reply | that of the command |
 
 Cases for one program alone:
 
@@ -122,17 +137,25 @@ Cases for one program alone:
 | R6 | Surl | `set greeting 0 0 5\r\nhelloXX` | `CLIENT_ERROR bad data chunk\r\n` |
 | R7 | Surl | `GET greeting\r\n`, then M2 | `ERROR\r\n`, then the reply to M2: names are lower case |
 | R8 | Surl | M1, arriving one byte at a time | the same as M1 |
+| R9 | Surl | `set <251 bytes> 0 0 5\r\nhello\r\n` | `CLIENT_ERROR bad command line format\r\n`, then `ERROR\r\n`, because the data is not skipped |
+| R10 | Surl | after M10 and M11, `get visits\r\n` | `VALUE visits 0 2\r\n0 \r\nEND\r\n`: a `0` and a space |
+| R11 | Surl | before login, `add k 0 0 5\r\nhello\r\n` | `CLIENT_ERROR unauthenticated\r\n`, twice |
+| R12 | Surl | before login, `set k 0 0 5\r\nhello\r\n` | `CLIENT_ERROR bad authentication token format\r\n` |
+| R13 | Surl | a stored key, then `replace` and then `set` of 1048577 bytes to it | `SERVER_ERROR object too large for cache\r\n` each time; the old value is there after `replace` and gone after `set` |
+| R14 | Surl | with an account and `--allow-anonymous`, the login of L1 sent as it is | `STORED\r\n`, and no item `auth` |
 | C1 | Curl | `/get/two%20words`, and a key of 251 bytes | exit 3, nothing sent |
 | C2 | Curl | `/fetch/greeting`, and `/get/greeting?colour=red` | exit 3, nothing sent |
 | C3 | Curl | `/set/greeting` with neither `-d` nor `-T` | exit 2, nothing sent |
 | C4 | Curl | `memcacheds://` to a self-signed certificate, without `-k` or `--cacert` | exit 60 |
+| C5 | Curl | `/get/greeting` with `-d x` | exit 2, nothing sent |
+| C6 | Curl | `-T note.txt` with `/set/`, and `/set/` with `-d x` | the key `note.txt`; exit 3, nothing sent |
 
 ## Working at the same time
 
 Neither program waits for the other. Until both have a release, each tests against programs that are not ours:
 
 - **Surl** answers at least two client libraries, such as pymemcache and libmemcached.
-- **Curl** talks to memcached itself, with and without its login (`-Y`) and its TLS (`-Z`).
+- **Curl** talks to memcached itself, with and without its login (`-Y`) and its TLS (`-Z`), and checks that `-u` leaves no item `auth` on one without a login.
 
 Expected bytes come from the standard and the tables above, never from the other program.
 
@@ -149,6 +172,6 @@ Each can be added later without changing anything above.
 ## Done when
 
 1. Surl and Curl have each released it, with their own tests, help and AI help.
-2. Cases M1 to M17 and L1 to L3 pass with a released Curl and a released Surl, on Windows, Linux and macOS, over TCP and TLS.
+2. Cases M1 to M17 and L1 to L4 pass with a released Curl and a released Surl, on Windows, Linux and macOS, over TCP and TLS.
 3. The book has at least one set of recipes for `memcached` and one for `memcacheds`: console, C# and agent (ADR-0023).
 4. Memcached moves from `candidate-protocols.yml` to `protocols.yml`.
