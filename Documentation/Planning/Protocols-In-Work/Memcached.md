@@ -1,9 +1,9 @@
 <!-- Copyright (c) 2026 Stewart Rogers. -->
 # Memcached: what Surl and Curl both build
 
-- **Status:** Version 3, 2026-12-27. Stewart approved version 1 on 2026-12-26; "What changed" at the end lists the difference.
+- **Status:** Version 4, 2026-12-27. Stewart approved version 1 on 2026-12-26; "What changed" at the end lists the difference.
 - **Surl builds** a stand-in cache. **Curl builds** a client that sends one command for each URL.
-- **Standard:** memcached's own [protocol.txt](https://github.com/memcached/memcached/blob/1.6.39/doc/protocol.txt), the text protocol. The replies below were read from the source of memcached 1.6.39. The two schemes are ours; none is registered.
+- **Standard:** memcached's own [protocol.txt](https://github.com/memcached/memcached/blob/1.6.39/doc/protocol.txt), the text protocol. The replies below were read from the source of memcached 1.6.39. Curl then sent M1 to M17 and L1 to L4 to a running one, without TLS, and every reply matched. The two schemes are ours; none is registered.
 
 This file says only what the two programs must agree on. How each one builds its half is its own decision. The standard wins over this file: a conflict is a fault here, to be reported.
 
@@ -75,7 +75,7 @@ A missing key is an error so that a script can tell it from an empty value.
 - **A key** may hold control characters, as in memcached, although the standard says it must not. Curl does not send them.
 - **Items** live in memory and go when the server stops. Nothing is removed to make room. They are apart from the Redis keys.
 - **A value over 1 MiB** (1048576 bytes) gets `SERVER_ERROR object too large for cache`. A value of exactly 1 MiB is stored; memcached refuses it, because its limit counts the key and a header too. Its bytes are read and dropped. After a `set`, an older value under that key goes too; after any other command it stays. An `append` or `prepend` that would make a stored value pass 1 MiB gets `NOT_STORED`, and the stored value stays.
-- **An `exptime` that does not fit in 32 bits** is treated as in memcached, with the normal reply: the low 32 bits count, as a signed number. So 4294967296 is 0 and never expires, and 2147483648 is below 0 and expired already. One that does not fit in 64 bits is refused.
+- **An `exptime` that does not fit in 32 bits** is treated as in memcached, with the normal reply: the low 32 bits count, as a signed number. So 4294967296 is 0 and never expires, and 2147483648 is below 0 and expired already. One that does not fit in 64 bits is refused. For `flags` over 4294967295 the low 32 bits are kept.
 - **`decr` to a shorter number** stores it padded with spaces to the old length, as memcached does, while the reply has no padding. A test then meets what the real server does.
 - **`version`** answers `VERSION 1.6.39`, the version whose behaviour is followed, because client libraries read it as a number. It is not Surl's own version.
 - **`stats`** has at least `pid`, `uptime`, `time`, `version`, `curr_connections`, `total_connections`, `cmd_get`, `cmd_set`, `get_hits`, `get_misses`, `curr_items`, `total_items`, `bytes` and `limit_maxbytes`, then `END`.
@@ -85,7 +85,7 @@ A missing key is an error so that a script can tell it from an empty value.
 
 - As with `redis://`, a client must log in unless `--allow-anonymous` is given.
 - Before that, a `set` with any key is a login, as in memcached. A right one gets `STORED`, a wrong one `CLIENT_ERROR authentication failure`, and one whose data has fewer than two words `CLIENT_ERROR bad authentication token format`. Words after the second are ignored. Data that does not end with `\r\n` gets `CLIENT_ERROR bad command line termination`. Nothing is stored.
-- Every other line gets `CLIENT_ERROR unauthenticated`. Data after it is not skipped, so it counts as a line of its own.
+- Every other line gets `CLIENT_ERROR unauthenticated`. Data after it is not skipped, so it counts as a line of its own. Each line gets its own reply. memcached sends only the last one when it reads several lines at once, so its answer depends on how the bytes arrive; a stand-in must answer the same way every time.
 - A client may log in where it need not. When the key is `auth`, Surl has accounts and the login is right, Surl answers `STORED` and stores nothing, to keep the password out of the cache. Any other `set` is an ordinary one.
 - Over `memcached://` the password crosses in clear text, so even a right one is refused unless `--allow-plaintext-auth` is given. That holds under `--allow-anonymous` too: the answer is `CLIENT_ERROR authentication failure`, and nothing is stored.
 - `memcacheds://` needs `--cert` or `--self-signed`, else exit 58.
@@ -152,6 +152,7 @@ Cases for one program alone:
 | R19 | Surl | `POST / HTTP/1.1\r\n` when no login is needed | no reply, and the connection closes |
 | R20 | Surl | `touch greeting 4294967296\r\n`, then `touch greeting 2147483648\r\n`, with a `get` after each | `TOUCHED\r\n` each time; the key is there after the first and gone after the second |
 | R21 | Surl | `touch greeting 9223372036854775808\r\n` | `CLIENT_ERROR invalid exptime argument\r\n` |
+| R22 | Surl | `set greeting 0 0 5\r\nhelloXX\r\n` | `CLIENT_ERROR bad data chunk\r\n`, then `ERROR\r\n` for the empty line that is left |
 | C1 | Curl | `/get/two%20words`, and a key of 251 bytes | exit 3, nothing sent |
 | C2 | Curl | `/fetch/greeting`, and `/get/greeting?colour=red` | exit 3, nothing sent |
 | C3 | Curl | `/set/greeting` with neither `-d` nor `-T` | exit 2, nothing sent |
@@ -188,5 +189,6 @@ Each can be added later without changing anything above.
 
 ## What changed
 
+- **Version 4**, 2026-12-27, from what Curl measured on memcached 1.6.39: a reply for each line before a login, although memcached may send fewer; `flags` over 32 bits; and case R22. What Curl sends is the same.
 - **Version 3**, 2026-12-27, from what Curl measured on memcached 1.6.39: the range of `exptime`, what Surl does with one outside it, and cases R20, R21 and C7.
 - **Version 2**, 2026-12-27, from Surl's seven questions (Surl ADR-0234). Only Surl's half changes: a value of exactly 1 MiB, an `append` or `prepend` that passes it, logins with more than two words or without `\r\n`, a password in clear text under `--allow-anonymous`, control characters in a key, lines that end in `HTTP/`, and cases R14 to R19. Where memcached and version 1 differed, memcached was followed, except for the plain 1 MiB limit. What Curl sends is the same.
