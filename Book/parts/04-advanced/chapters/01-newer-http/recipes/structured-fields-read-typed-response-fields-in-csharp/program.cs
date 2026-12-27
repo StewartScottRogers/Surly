@@ -10,7 +10,7 @@
 //   unstructured  fetch a response with only a Cache-Control field
 //   plain         fetch /page.txt without the option
 //   none          fetch /plain.txt, which the server sends with no Structured Field
-#:package Surly.Surl.Api@0.4.0-preview.35
+#:package Surly.Surl.Api@0.4.0-preview.36
 #:package Surly.Curl.Api@0.4.0-preview.31
 
 using Curl.Api;
