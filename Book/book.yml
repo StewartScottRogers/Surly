@@ -10,12 +10,17 @@ edition: 1
 year: 2026
 copyright: "Copyright (c) 2026 Stewart Rogers."
 
-# How finished the book is. A stage puts a ribbon on every cover, a banner on every page of the website,
-# and its name in the front page's title and in llms.txt. To take the marking off, delete the `stage` line
+# How finished the book is, in this order: proposed, alpha, beta, released. A stage puts a ribbon on every
+# cover and its name in llms.txt. One with a `banner` is unfinished: the banner stands on every page of the
+# website, and the stage's name in the front page's title. Released has none, because it warns of nothing. To take the marking off, delete the `stage` line
 # and leave `stages` for next time. The publisher's catalog marks its own pages (`stage` in
 # ohreallymedia's site/catalog.json): change both.
 stage: beta
 stages:
+  proposed:
+    label: Proposed
+    short: Planned
+    banner: "This book is planned, and nobody is writing it yet. What this page says about it may change."
   alpha:
     label: Alpha
     short: In the works
@@ -24,3 +29,6 @@ stages:
     label: Beta
     short: Still being tested
     banner: "The recipes are here to use, but some are not yet verified on every platform, and anything here may change."
+  released:
+    label: Released
+    short: Finished and published

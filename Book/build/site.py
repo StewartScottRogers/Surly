@@ -136,7 +136,7 @@ def film_code_svg():
 
 
 def stage_of(ident):
-    """The stage book.yml gives the book ({"label", "short", "banner"}), or None. An unknown stage stops
+    """The stage book.yml gives the book ({"label", "short", and "banner" if unfinished}), or None. An unknown stage stops
     the build: a typo must not publish the book without its warning."""
     name = ident.get("stage")
     if not name:
@@ -145,6 +145,18 @@ def stage_of(ident):
     if name not in stages:
         sys.exit(f"book.yml: unknown stage {name!r}; stages defines: {', '.join(stages) or 'none'}")
     return stages[name]
+
+
+def warning_of(stage):
+    """The stage of an unfinished book, or None. A stage without a "banner", such as released, warns of nothing."""
+    return stage if stage and stage.get("banner") else None
+
+
+def stage_note(stage):
+    """The stage in one line, for llms.txt: "Beta, still being tested." and its banner, if it has one."""
+    if not stage:
+        return ""
+    return " ".join(filter(None, [f"{stage['label']}, {stage['short'].lower()}.", stage.get("banner")]))
 
 
 def with_ribbon(cover, stage):
@@ -171,7 +183,7 @@ def with_ribbon(cover, stage):
 
 
 def stage_banner(stage):
-    if not stage:
+    if not warning_of(stage):
         return ""
     label = html.escape(stage["label"])
     return (f'<aside class="stage-banner" aria-label="{label} notice"><p><strong>{label}: '
@@ -690,8 +702,8 @@ def main():
               "status_html": status_html, "parts_html": parts_html, "site_url": SITE_URL,
               "keywords": html.escape(", ".join(SEO_KEYWORDS)),
               "stage_label": stage_label, "stage_banner": stage_banner(stage),
-              "stage_in_title": f" ({stage['label'].lower()})" if stage else "",
-              "stage_note": f"{stage['label']}, {stage['short'].lower()}. {stage['banner']}" if stage else ""}
+              "stage_in_title": f" ({stage['label'].lower()})" if warning_of(stage) else "",
+              "stage_note": stage_note(stage)}
     values["cover_jsonld"] = json_ld({
         "@context": "https://schema.org", "@type": "Book", "name": f'{ident["title"]}: {ident["subtitle"]}',
         "url": SITE_URL, "author": {"@type": "Person", "name": ident["author"]}, "inLanguage": "en",
