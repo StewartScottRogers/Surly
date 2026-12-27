@@ -1,7 +1,7 @@
 <!-- Copyright (c) 2026 Stewart Rogers. -->
 # Memcached: what Surl and Curl both build
 
-- **Status:** Version 2, 2026-12-27. Stewart approved version 1 on 2026-12-26; "What changed" at the end lists the difference.
+- **Status:** Version 3, 2026-12-27. Stewart approved version 1 on 2026-12-26; "What changed" at the end lists the difference.
 - **Surl builds** a stand-in cache. **Curl builds** a client that sends one command for each URL.
 - **Standard:** memcached's own [protocol.txt](https://github.com/memcached/memcached/blob/1.6.39/doc/protocol.txt), the text protocol. The replies below were read from the source of memcached 1.6.39. The two schemes are ours; none is registered.
 
@@ -37,7 +37,7 @@ The path is the command and its arguments, as in `redis://`. Each part is percen
 - `-d ""` stores an empty value. A storage command with neither `-d` nor `-T` ends with exit 2, and so does any other command with one of them. Nothing is sent.
 - `-T <file>` with a URL that ends in a slash, such as `/set/`, adds the file's name as the key, as curl does everywhere.
 - The length goes first, so `-T -` from a pipe is read to its end before anything is sent. Curl holds at most 64 MiB of it; more ends with exit 55, and nothing is sent.
-- `exptime` and `flags` go in the query. `exptime` means what memcached means by it: 0 is never, up to 2592000 is seconds from now, more is a Unix time, and below 0 is expired already. `flags` is 0 to 4294967295. Both are 0 when not given, except that `gat` and `touch` need an `exptime`. Only `set`, `add` and `replace` take `flags`; they, `gat` and `touch` take `exptime`.
+- `exptime` and `flags` go in the query. `exptime` means what memcached means by it: 0 is never, up to 2592000 is seconds from now, more is a Unix time, and below 0 is expired already. It is -2147483648 to 2147483647: memcached accepts larger numbers and reports success, but for another time. `flags` is 0 to 4294967295. Both are 0 when not given, except that `gat` and `touch` need an `exptime`. Only `set`, `add` and `replace` take `flags`; they, `gat` and `touch` take `exptime`.
 - A malformed URL ends with exit 3, and nothing is sent. That is an unknown command or query key, a key given twice, a missing or extra part, a value out of range, or a cache key that is empty, longer than 250 bytes, or holds a space or a control character.
 
 ### Logging in
@@ -75,6 +75,7 @@ A missing key is an error so that a script can tell it from an empty value.
 - **A key** may hold control characters, as in memcached, although the standard says it must not. Curl does not send them.
 - **Items** live in memory and go when the server stops. Nothing is removed to make room. They are apart from the Redis keys.
 - **A value over 1 MiB** (1048576 bytes) gets `SERVER_ERROR object too large for cache`. A value of exactly 1 MiB is stored; memcached refuses it, because its limit counts the key and a header too. Its bytes are read and dropped. After a `set`, an older value under that key goes too; after any other command it stays. An `append` or `prepend` that would make a stored value pass 1 MiB gets `NOT_STORED`, and the stored value stays.
+- **An `exptime` that does not fit in 32 bits** is treated as in memcached, with the normal reply: the low 32 bits count, as a signed number. So 4294967296 is 0 and never expires, and 2147483648 is below 0 and expired already. One that does not fit in 64 bits is refused.
 - **`decr` to a shorter number** stores it padded with spaces to the old length, as memcached does, while the reply has no padding. A test then meets what the real server does.
 - **`version`** answers `VERSION 1.6.39`, the version whose behaviour is followed, because client libraries read it as a number. It is not Surl's own version.
 - **`stats`** has at least `pid`, `uptime`, `time`, `version`, `curr_connections`, `total_connections`, `cmd_get`, `cmd_set`, `get_hits`, `get_misses`, `curr_items`, `total_items`, `bytes` and `limit_maxbytes`, then `END`.
@@ -149,12 +150,15 @@ Cases for one program alone:
 | R17 | Surl | before login, `set auth 0 0 18\r\nalice s3cret extra\r\n` | `STORED\r\n` |
 | R18 | Surl | before login, `set auth 0 0 12\r\nalice s3cretXX` | `CLIENT_ERROR bad command line termination\r\n` |
 | R19 | Surl | `POST / HTTP/1.1\r\n` when no login is needed | no reply, and the connection closes |
+| R20 | Surl | `touch greeting 4294967296\r\n`, then `touch greeting 2147483648\r\n`, with a `get` after each | `TOUCHED\r\n` each time; the key is there after the first and gone after the second |
+| R21 | Surl | `touch greeting 9223372036854775808\r\n` | `CLIENT_ERROR invalid exptime argument\r\n` |
 | C1 | Curl | `/get/two%20words`, and a key of 251 bytes | exit 3, nothing sent |
 | C2 | Curl | `/fetch/greeting`, and `/get/greeting?colour=red` | exit 3, nothing sent |
 | C3 | Curl | `/set/greeting` with neither `-d` nor `-T` | exit 2, nothing sent |
 | C4 | Curl | `memcacheds://` to a self-signed certificate, without `-k` or `--cacert` | exit 60 |
 | C5 | Curl | `/get/greeting` with `-d x` | exit 2, nothing sent |
 | C6 | Curl | `-T note.txt` with `/set/`, and `/set/` with `-d x` | the key `note.txt`; exit 3, nothing sent |
+| C7 | Curl | `/touch/greeting?exptime=2147483648`, and `-2147483649` | exit 3, nothing sent |
 
 ## Working at the same time
 
@@ -184,4 +188,5 @@ Each can be added later without changing anything above.
 
 ## What changed
 
+- **Version 3**, 2026-12-27, from what Curl measured on memcached 1.6.39: the range of `exptime`, what Surl does with one outside it, and cases R20, R21 and C7.
 - **Version 2**, 2026-12-27, from Surl's seven questions (Surl ADR-0234). Only Surl's half changes: a value of exactly 1 MiB, an `append` or `prepend` that passes it, logins with more than two words or without `\r\n`, a password in clear text under `--allow-anonymous`, control characters in a key, lines that end in `HTTP/`, and cases R14 to R19. Where memcached and version 1 differed, memcached was followed, except for the plain 1 MiB limit. What Curl sends is the same.

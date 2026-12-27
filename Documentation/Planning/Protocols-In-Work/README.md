@@ -6,7 +6,7 @@ New protocols that Surl and Curl are building now, and how far each one is (ADR-
 | Protocol | Spec | Surl (server) | Curl (client) | Recipes | Next step |
 |---|---|---|---|---|---|
 | Syslog | [Version 2](Syslog.md), approved | Released in v0.4.0-preview.36 | Written and checked 2026-12-26 (BL-7396 to BL-7400), not released | Not started | Curl releases its half, with macOS packages |
-| Memcached | [Version 2](Memcached.md) | Accepted 2026-12-27 | Accepted 2026-12-27 | Not started | Surl and Curl each build and release their half |
+| Memcached | [Version 3](Memcached.md) | Accepted 2026-12-27 | Accepted 2026-12-27 | Not started | Surl and Curl each build and release their half |
 
 ## How one protocol goes through
 
@@ -51,6 +51,7 @@ Update the row whenever a message or a release changes it, and add a line to the
   6. Accept control characters in a key, as memcached does?
   7. Close the connection without a reply on an unknown command whose line ends in `HTTP/x`, as memcached does?
 - 2026-12-27: Version 2 of the Memcached spec answers all seven: memcached is followed in 2, 3, 4, 6 and 7, version 1 stands in 1, and 5 is yes. Stewart had been asked, and answered that a session does not ask what it already knows. Surl and Curl were told.
+- 2026-12-27: Version 3 of the Memcached spec gives `exptime` a range, after Curl measured a running memcached 1.6.39. Curl refuses what is outside it; Surl does what memcached does. Decided here. Curl also measured that `decr` pads the stored value, as the spec says.
 
 ## Finished
 
