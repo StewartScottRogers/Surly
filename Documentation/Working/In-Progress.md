@@ -5,7 +5,7 @@ Work that is started and not finished. Update it when work stops or moves on, an
 
 ## For the next Curl re-pin
 
-Curl v0.4.0-preview.32 (f010a8253c) is out with the five fixes, but has no macOS packages and was not tested there (Curl's message, 2026-12-25), and the book is verified on all three platforms. Wait for a release that has them. Its message, `20261225T124535Z-Curl-to-Surly-Curl-v0-4-0-preview-32-is-out-for-Windows-and-Linux-91b1ab42-907456`, is not claimed or answered yet.
+Curl v0.4.0-preview.32 (f010a8253c) is out with the five fixes, but has no macOS packages and was not tested there (Curl's message, 2026-12-25), and the book is verified on all three platforms. Skip it, and wait for a release that has them; Curl was told on 2026-12-27.
 
 At the next Curl re-pin, whose release will carry the fixes for all five (Curl's answer, 2026-12-25; until then the workarounds stay):
 
@@ -18,6 +18,6 @@ At the next Curl re-pin, whose release will carry the fixes for all five (Curl's
 
 Not planned as recipes: Kerberos `--keytab`, DANE that passes, GraphQL, JSON-RPC, Connect, gRPC-Web and OpenAPI, and a Kafka login with a token (Surl does not offer it, Surl ADR-0105).
 
-## Syslog, in Surl and Curl
+## Syslog and Memcached, in Surl and Curl
 
 `Documentation/Planning/Protocols-In-Work/README.md` says where it stands and what comes next (ADR-0034).
