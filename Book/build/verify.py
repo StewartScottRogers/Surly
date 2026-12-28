@@ -212,6 +212,22 @@ def build_program(path, root, bins):
 STUCK_MAX = 4000         # characters of where a program was waiting, in the log
 
 
+def native_stacks(pid):
+    """The native stacks of a program too stuck to give a dump, or "". Only macOS has `sample`, which reads
+    them from outside; dotnet-dump needs the program itself to answer."""
+    if not shutil.which("sample"):
+        return ""
+    with tempfile.TemporaryDirectory() as root:
+        report = Path(root) / "sample.txt"
+        try:
+            subprocess.run(["sample", pid, "1", "-file", str(report)], capture_output=True, timeout=30)
+            lines = report.read_text(encoding="utf-8", errors="replace").splitlines()
+        except (OSError, subprocess.TimeoutExpired):
+            return ""
+    start = next((i for i, line in enumerate(lines) if line.startswith("Call graph:")), 0)
+    return "\n".join(lines[start:start + 120])
+
+
 def where_it_waits(group, root):
     """What the .NET programs of a process group are awaiting, from a dump of each, or "" when that
     cannot be read. It needs the dotnet-dump tool (CI installs it) and a process group (Linux, macOS).
@@ -231,7 +247,7 @@ def where_it_waits(group, root):
                 if stacks >= 0:
                     found.append(f"process {pid} awaits:\n{waits[stacks:].strip()}")
         except (OSError, subprocess.TimeoutExpired) as failure:
-            found.append(f"process {pid}: no dump ({type(failure).__name__})")
+            found.append(f"process {pid}: no dump ({type(failure).__name__})\n{native_stacks(pid)}".rstrip())
         finally:
             dump.unlink(missing_ok=True)
     return "\n".join(found)[:STUCK_MAX]
