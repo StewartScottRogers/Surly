@@ -122,6 +122,10 @@ nav.bar a:hover, nav.bar a[aria-current] { color: var(--accent); }
 .book h1 { font-size: clamp(36px, 5vw, 56px); margin: 24px 0 12px; }
 .book h3 { font: 700 20px/1.2 var(--sans); margin: 22px 0 6px; color: var(--accent); }
 .book h4 { font: 700 18px/1.2 var(--sans); margin: 20px 0 6px; color: var(--accent); }
+/* A recipe on its own page: its title is the h1 and its sections h2, in the sizes they have in the book. */
+.book > .recipe-page h1 { font: 700 30px/1.15 var(--sans); letter-spacing:-0.02em; margin: 20px 0 8px; }
+.book > .recipe-page h2 { font: 700 20px/1.2 var(--sans); letter-spacing: normal; margin: 22px 0 6px; color: var(--accent); }
+.book > .recipe-page h3 { font-size: 18px; margin-top: 20px; }
 .book pre { background:var(--sand); padding: 12px 14px; overflow:auto; font: 15px/1.45 var(--mono); }
 .book code { font: 0.95em var(--mono); }
 .book pre code { font-size: inherit; }
@@ -167,7 +171,7 @@ footer { padding: 48px 20px 64px; color: var(--muted); font-size: 15px; border-t
   /* Nothing scrolls on paper, so long lines wrap; a box or a heading is not split from what it holds. */
   pre { white-space: pre-wrap; overflow: visible; overflow-wrap: anywhere; } pre.endpoints { white-space: pre-line; }
   .card, .lane, .joint, .stat, .parts > li, table.audience tr { break-inside: avoid; }
-  h2, h3 { break-after: avoid; } .author { break-inside: avoid; }
+  h1, h2, h3 { break-after: avoid; } .author { break-inside: avoid; }
   .flow, .arrows { grid-template-columns: repeat(3, 1fr); } .arrows span + span { display: inline; }
 }
 

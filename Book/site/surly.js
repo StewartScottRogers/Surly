@@ -77,14 +77,15 @@
       var page = new DOMParser().parseFromString(text, "text/html");
       var body = page.querySelector("article.book");
       if (!body) { holder.textContent = ""; return; }
-      var heading = body.querySelector("h2"); if (heading) heading.remove();
+      var heading = body.querySelector("h1"); if (heading) heading.remove();
       var refs = body.querySelector("#_references"); if (refs) refs.remove();
       // Links in the recipe's page are relative to recipes/; here they are relative to the book.
       body.querySelectorAll("a[href]").forEach(function (a) {
         var h = a.getAttribute("href");
         if (!/^([a-z][a-z0-9+.-]*:|#|\/)/.test(h)) a.setAttribute("href", "recipes/" + h);
       });
-      holder.innerHTML = body.innerHTML;
+      // Its headings stand one level lower here, under the part and the chapter.
+      holder.innerHTML = body.innerHTML.replace(/<(\/?)h([1-5])\b/g, function (_, slash, n) { return "<" + slash + "h" + (+n + 1); });
     }).catch(function () { holder.textContent = ""; holder.removeAttribute("data-loaded"); });
   }
   document.addEventListener("toggle", function (e) {

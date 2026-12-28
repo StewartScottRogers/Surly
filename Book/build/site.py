@@ -290,6 +290,12 @@ def fold_claims_and_references(content):
     return content
 
 
+def raised_headings(content):
+    """A recipe's text with every heading one level up, for its own page: in the book its title is an h2
+    under the part and chapter, and on its own page it is the h1. The ids stay."""
+    return re.sub(r"<(/?)h([2-6])\b", lambda m: f"<{m.group(1)}h{int(m.group(2)) - 1}", content)
+
+
 def search_text(r):
     """What the contents page's search looks in besides the item's own text (its title and Problem,
     which surly.js reads from the page): key, surface, protocols, options, types, tools."""
@@ -409,7 +415,8 @@ def write_book_pages(values, index, titles):
             links.append(f'<a class="next" href="{nxt["key"]}.html"><span>Next</span><b>{html.escape(nxt["title"])}</b></a>')
         prevnext = '<nav class="prevnext" aria-label="Recipe">' + "".join(links) + "</nav>"
         (OUT / "recipes" / f'{r["key"]}.html').write_text(
-            page(values, r["title"], r["problem"], content + recipe_types_html(r), root="../", crumbs=crumbs, prevnext=prevnext,
+            page(values, r["title"], r["problem"],
+                 f'<div class="recipe-page">{raised_headings(content + recipe_types_html(r))}</div>', root="../", crumbs=crumbs, prevnext=prevnext,
                  path=f'recipes/{r["key"]}.html', og_type="article", ld=recipe_ld(values, r),
                  markdown=f'recipes/{r["key"]}.md'), encoding="utf-8")
 
@@ -645,6 +652,20 @@ def check_links(out):
     print(f"links: every internal link and anchor in {len(pages)} pages resolves")
 
 
+def check_headings(out):
+    """Fail the build if a page does not have exactly one h1, before its other headings, or skips a level on
+    the way down. Every recipe page lacked its h1 until 2026-12-28. A page that only forwards has no headings."""
+    wrong = []
+    pages = [p for p in out.rglob("*.html") if 'http-equiv="refresh"' not in p.read_text(encoding="utf-8")]
+    for p in pages:
+        levels = [int(n) for n in re.findall(r"<h([1-6])\b", p.read_text(encoding="utf-8"))]
+        if levels[:1] != [1] or levels.count(1) != 1 or any(b > a + 1 for a, b in zip(levels, levels[1:])):
+            wrong.append(f"{p.relative_to(out)}: h{', h'.join(map(str, levels[:12]))}")
+    if wrong:
+        sys.exit(f"{len(wrong)} page(s) with headings out of order, for example:\n  " + "\n  ".join(wrong[:20]))
+    print(f"headings: one h1 and no skipped level in {len(pages)} pages")
+
+
 def render_png_and_pdf():
     script = f"""
 const {{chromium}} = require('playwright');
@@ -725,6 +746,7 @@ def main():
         "schemaVersion": 1, "label": "recipes verified", "message": f"{verified:,} of {total:,}",
         "color": "2E7D32" if verified else "lightgrey"}), encoding="utf-8")
     check_links(OUT)
+    check_headings(OUT)
     made_images = render_png_and_pdf()
 
     # Distribution copies of the pitch.
