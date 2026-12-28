@@ -9,7 +9,7 @@
 //   not-an-address      give vm-socket a value that is no address
 //   no-wildcard         give vm-socket the all-zero GUID
 //   not-with-unix       give vm-socket and UnixSocketPath together
-#:package Surly.Surl.Api@0.4.0-preview.36
+#:package Surly.Surl.Api@0.4.0-preview.37
 #:package Surly.Curl.Api@0.4.0-preview.31
 
 using Curl.Api;

@@ -5,7 +5,7 @@
 //   (no argument)  fetch report.csv as app with the right password: the assertion holds
 //   <path>         fetch this path instead
 //   <password>     log in with this password instead
-#:package Surly.Surl.Api@0.4.0-preview.36
+#:package Surly.Surl.Api@0.4.0-preview.37
 #:package Surly.Curl.Api@0.4.0-preview.31
 
 using System.Text;

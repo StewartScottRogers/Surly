@@ -1,6 +1,6 @@
 {
  "packages": {
-  "Surly.Surl.Api": "0.4.0-preview.36",
+  "Surly.Surl.Api": "0.4.0-preview.37",
   "Surly.Curl.Api": "0.4.0-preview.31",
   "Surly.Libcurl": "0.4.0-preview.31"
  },
@@ -14714,6 +14714,224 @@
   {
    "package": "Surly.Surl.Api",
    "namespace": "Surl.Api",
+   "name": "SurlMemcachedItem",
+   "fullName": "Surl.Api.SurlMemcachedItem",
+   "declaration": "sealed record SurlMemcachedItem",
+   "isSupporting": false,
+   "members": [
+    {
+     "kind": "constructor",
+     "name": "SurlMemcachedItem",
+     "signature": "SurlMemcachedItem(SurlMemcachedItemInfo Info, ReadOnlyMemory<byte> Value)",
+     "summary": "One live memcached item read back by `SurlServerMemcachedItems`.GetAsync.",
+     "parameters": {
+      "Info": "The item's key, flags, `cas` number, size and expiry.",
+      "Value": "A copy of the value's bytes."
+     }
+    },
+    {
+     "kind": "property",
+     "name": "Info",
+     "signature": "SurlMemcachedItemInfo Info { get; init; }",
+     "summary": "The item's key, flags, `cas` number, size and expiry."
+    },
+    {
+     "kind": "property",
+     "name": "Value",
+     "signature": "ReadOnlyMemory<byte> Value { get; init; }",
+     "summary": "A copy of the value's bytes."
+    },
+    {
+     "kind": "property",
+     "name": "Text",
+     "signature": "string Text { get; }",
+     "summary": "The value read as UTF-8; invalid bytes read as the replacement character, so use `SurlMemcachedItem.Value` for exact bytes."
+    }
+   ],
+   "summary": "One live memcached item read back by `SurlServerMemcachedItems`.GetAsync.",
+   "parameters": {
+    "Info": "The item's key, flags, `cas` number, size and expiry.",
+    "Value": "A copy of the value's bytes."
+   }
+  },
+  {
+   "package": "Surly.Surl.Api",
+   "namespace": "Surl.Api",
+   "name": "SurlMemcachedItemInfo",
+   "fullName": "Surl.Api.SurlMemcachedItemInfo",
+   "declaration": "sealed record SurlMemcachedItemInfo",
+   "isSupporting": false,
+   "members": [
+    {
+     "kind": "constructor",
+     "name": "SurlMemcachedItemInfo",
+     "signature": "SurlMemcachedItemInfo(ReadOnlyMemory<byte> KeyBytes, uint Flags, ulong Cas, long ByteCount, DateTimeOffset? ExpiresAt)",
+     "summary": "One live memcached item as `SurlServerMemcachedItems`.ListAsync lists it: everything but its value.",
+     "parameters": {
+      "KeyBytes": "The key's bytes, as a client or a seed wrote them.",
+      "Flags": "The number stored with the value.",
+      "Cas": "The number of the change that stored the value, as `gets` answers it.",
+      "ByteCount": "The bytes the value holds.",
+      "ExpiresAt": "When the item expires, or `null` when it never does."
+     }
+    },
+    {
+     "kind": "property",
+     "name": "KeyBytes",
+     "signature": "ReadOnlyMemory<byte> KeyBytes { get; init; }",
+     "summary": "The key's bytes, as a client or a seed wrote them."
+    },
+    {
+     "kind": "property",
+     "name": "Flags",
+     "signature": "uint Flags { get; init; }",
+     "summary": "The number stored with the value."
+    },
+    {
+     "kind": "property",
+     "name": "Cas",
+     "signature": "ulong Cas { get; init; }",
+     "summary": "The number of the change that stored the value, as `gets` answers it."
+    },
+    {
+     "kind": "property",
+     "name": "ByteCount",
+     "signature": "long ByteCount { get; init; }",
+     "summary": "The bytes the value holds."
+    },
+    {
+     "kind": "property",
+     "name": "ExpiresAt",
+     "signature": "DateTimeOffset? ExpiresAt { get; init; }",
+     "summary": "When the item expires, or `null` when it never does."
+    },
+    {
+     "kind": "property",
+     "name": "Key",
+     "signature": "string Key { get; }",
+     "summary": "The key read as UTF-8; invalid bytes read as the replacement character, so use `SurlMemcachedItemInfo.KeyBytes` for exact bytes."
+    }
+   ],
+   "summary": "One live memcached item as `SurlServerMemcachedItems`.ListAsync lists it: everything but its value.",
+   "parameters": {
+    "KeyBytes": "The key's bytes, as a client or a seed wrote them.",
+    "Flags": "The number stored with the value.",
+    "Cas": "The number of the change that stored the value, as `gets` answers it.",
+    "ByteCount": "The bytes the value holds.",
+    "ExpiresAt": "When the item expires, or `null` when it never does."
+   }
+  },
+  {
+   "package": "Surly.Surl.Api",
+   "namespace": "Surl.Api",
+   "name": "SurlMemcachedItemPage",
+   "fullName": "Surl.Api.SurlMemcachedItemPage",
+   "declaration": "sealed record SurlMemcachedItemPage",
+   "isSupporting": false,
+   "members": [
+    {
+     "kind": "constructor",
+     "name": "SurlMemcachedItemPage",
+     "signature": "SurlMemcachedItemPage(IReadOnlyList<SurlMemcachedItemInfo> Items, bool HasMore)",
+     "summary": "A page of live memcached items in ordinal order of their key bytes.",
+     "parameters": {
+      "Items": "At most the limit asked for, each after the key the listing started from.",
+      "HasMore": "Whether matching items beyond these remain."
+     }
+    },
+    {
+     "kind": "property",
+     "name": "Items",
+     "signature": "IReadOnlyList<SurlMemcachedItemInfo> Items { get; init; }",
+     "summary": "At most the limit asked for, each after the key the listing started from."
+    },
+    {
+     "kind": "property",
+     "name": "HasMore",
+     "signature": "bool HasMore { get; init; }",
+     "summary": "Whether matching items beyond these remain."
+    }
+   ],
+   "summary": "A page of live memcached items in ordinal order of their key bytes.",
+   "parameters": {
+    "Items": "At most the limit asked for, each after the key the listing started from.",
+    "HasMore": "Whether matching items beyond these remain."
+   }
+  },
+  {
+   "package": "Surly.Surl.Api",
+   "namespace": "Surl.Api",
+   "name": "SurlMemcachedSeed",
+   "fullName": "Surl.Api.SurlMemcachedSeed",
+   "declaration": "sealed record SurlMemcachedSeed",
+   "isSupporting": false,
+   "members": [
+    {
+     "kind": "constructor",
+     "name": "SurlMemcachedSeed",
+     "signature": "SurlMemcachedSeed(ReadOnlyMemory<byte> Key, ReadOnlyMemory<byte> Value, TimeSpan? Expiry = null, uint Flags = 0)",
+     "summary": "An item the server's memcached cache holds before any listener binds, held in `SurlServerOptions.MemcachedItems`. A reset returns the cache to it. A start checks it: a key that is not 1 to 250 bytes with no space, carriage return or line feed, a value over 1048576 bytes or an expiry outside 1 millisecond to 365 days is an `ArgumentException`.",
+     "parameters": {
+      "Key": "The key, 1 to 250 bytes with no space, carriage return or line feed.",
+      "Value": "The value, which may be empty; at most 1048576 bytes.",
+      "Expiry": "How long the item lives on `SurlServerOptions.TimeProvider`, measured from the start and again from each reset, 1 millisecond to 365 days, or `null`, the default, for no expiry.",
+      "Flags": "The number a client reads with the value, 0 by default."
+     }
+    },
+    {
+     "kind": "constructor",
+     "name": "SurlMemcachedSeed",
+     "signature": "SurlMemcachedSeed(string key, string value, TimeSpan? expiry = null, uint flags = 0)",
+     "summary": "A key and a value written as UTF-8.",
+     "parameters": {
+      "key": "The key, at least one character.",
+      "value": "The value, which may be empty.",
+      "expiry": "How long the item lives, or `null`, the default, for no expiry.",
+      "flags": "The number a client reads with the value, 0 by default."
+     },
+     "exceptions": [
+      {
+       "type": "ArgumentNullException",
+       "when": "`key` or `value` is null."
+      }
+     ]
+    },
+    {
+     "kind": "property",
+     "name": "Key",
+     "signature": "ReadOnlyMemory<byte> Key { get; init; }",
+     "summary": "The key, 1 to 250 bytes with no space, carriage return or line feed."
+    },
+    {
+     "kind": "property",
+     "name": "Value",
+     "signature": "ReadOnlyMemory<byte> Value { get; init; }",
+     "summary": "The value, which may be empty; at most 1048576 bytes."
+    },
+    {
+     "kind": "property",
+     "name": "Expiry",
+     "signature": "TimeSpan? Expiry { get; init; }",
+     "summary": "How long the item lives on `SurlServerOptions.TimeProvider`, measured from the start and again from each reset, 1 millisecond to 365 days, or `null`, the default, for no expiry."
+    },
+    {
+     "kind": "property",
+     "name": "Flags",
+     "signature": "uint Flags { get; init; }",
+     "summary": "The number a client reads with the value, 0 by default."
+    }
+   ],
+   "summary": "An item the server's memcached cache holds before any listener binds, held in `SurlServerOptions.MemcachedItems`. A reset returns the cache to it. A start checks it: a key that is not 1 to 250 bytes with no space, carriage return or line feed, a value over 1048576 bytes or an expiry outside 1 millisecond to 365 days is an `ArgumentException`.",
+   "parameters": {
+    "Key": "The key, 1 to 250 bytes with no space, carriage return or line feed.",
+    "Value": "The value, which may be empty; at most 1048576 bytes.",
+    "Expiry": "How long the item lives on `SurlServerOptions.TimeProvider`, measured from the start and again from each reset, 1 millisecond to 365 days, or `null`, the default, for no expiry.",
+    "Flags": "The number a client reads with the value, 0 by default."
+   }
+  },
+  {
+   "package": "Surly.Surl.Api",
+   "namespace": "Surl.Api",
    "name": "SurlMessagePage",
    "fullName": "Surl.Api.SurlMessagePage",
    "declaration": "sealed record SurlMessagePage",
@@ -15614,7 +15832,7 @@
      "kind": "method",
      "name": "StartAsync",
      "signature": "static Task<SurlServer> StartAsync(SurlServerOptions options, CancellationToken cancellationToken = default)",
-     "summary": "Starts a server on every listen URL in `options` and returns once every listener has bound. Before any binds, its stores hold the start-time seeds `SurlServerOptions.RedisKeys`, `SurlServerOptions.DirectoryLdif` and `SurlServerOptions.DnsZones` give, applied in that order.",
+     "summary": "Starts a server on every listen URL in `options` and returns once every listener has bound. Before any binds, its stores hold the start-time seeds `SurlServerOptions.RedisKeys`, `SurlServerOptions.MemcachedItems`, `SurlServerOptions.DirectoryLdif` and `SurlServerOptions.DnsZones` give, applied in that order.",
      "returns": "The running server.",
      "parameters": {
       "options": "What to serve.",
@@ -15636,6 +15854,10 @@
       {
        "type": "SurlSeedRefusedException",
        "when": "A store refused a start-time seed, or no listen URL serves it; nothing is left bound or locked."
+      },
+      {
+       "type": "SurlStoreOperationRefusedException",
+       "when": "The memcached cache refused one of `SurlServerOptions.MemcachedItems`, or no `memcached` or `memcacheds` listen URL is served; nothing is left bound or locked."
       },
       {
        "type": "OperationCanceledException",
@@ -15868,6 +16090,12 @@
      "name": "Keys",
      "signature": "SurlServerKeys Keys { get; }",
      "summary": "The server's Redis keyspace, to seed string keys."
+    },
+    {
+     "kind": "property",
+     "name": "MemcachedItems",
+     "signature": "SurlServerMemcachedItems MemcachedItems { get; }",
+     "summary": "The server's memcached items, to seed, read and list them; the store `memcached`, held when a `memcached` or `memcacheds` listen URL is served."
     },
     {
      "kind": "property",
@@ -16588,6 +16816,158 @@
     }
    ],
    "summary": "A running `SurlServer`'s mail store, as a test seeds it: the one store `smtp` delivers into and `imap` and `pop3` read. Thread-safe."
+  },
+  {
+   "package": "Surly.Surl.Api",
+   "namespace": "Surl.Api",
+   "name": "SurlServerMemcachedItems",
+   "fullName": "Surl.Api.SurlServerMemcachedItems",
+   "declaration": "sealed class SurlServerMemcachedItems",
+   "isSupporting": false,
+   "members": [
+    {
+     "kind": "method",
+     "name": "SetAsync",
+     "signature": "Task SetAsync(string key, string value, TimeSpan? expiry = null, uint flags = 0, CancellationToken cancellationToken = default)",
+     "summary": "Sets an item as `set` would, its key and value written as UTF-8, replacing the one under the key; the fault plan is not consulted. Publishes as the bytes overload does.",
+     "returns": "A task that completes once the item is written.",
+     "parameters": {
+      "key": "The key, 1 to 250 bytes as UTF-8 with no space, carriage return or line feed.",
+      "value": "The value, at most 1048576 bytes as UTF-8.",
+      "expiry": "How long the item lives, or `null` for no expiry.",
+      "flags": "The number a client reads with the value.",
+      "cancellationToken": "Cancels the seed before it starts."
+     },
+     "exceptions": [
+      {
+       "type": "ArgumentNullException",
+       "when": "`key` or `value` is null."
+      },
+      {
+       "type": "ArgumentException",
+       "when": "The key or value is not one the cache takes."
+      },
+      {
+       "type": "ArgumentOutOfRangeException",
+       "when": "`expiry` is outside 1 millisecond to 365 days."
+      },
+      {
+       "type": "SurlStoreOperationRefusedException",
+       "when": "The cache is at a bound, or no `memcached` or `memcacheds` listen URL is served."
+      },
+      {
+       "type": "ObjectDisposedException",
+       "when": "The server was stopped."
+      }
+     ]
+    },
+    {
+     "kind": "method",
+     "name": "SetAsync",
+     "signature": "Task SetAsync(ReadOnlyMemory<byte> key, ReadOnlyMemory<byte> value, TimeSpan? expiry = null, uint flags = 0, CancellationToken cancellationToken = default)",
+     "summary": "Sets an item from raw bytes as `set` would, replacing the one under the key; the fault plan is not consulted. Publishes a `StoreChangedEvent` with `StoreChange.Seeded` for the store `memcached`. A reset drops what is set here, and sets an item `SurlServerOptions.MemcachedItems` gave back to its start-time value.",
+     "returns": "A task that completes once the item is written.",
+     "parameters": {
+      "key": "The key, 1 to 250 bytes with no space, carriage return or line feed.",
+      "value": "The value, at most 1048576 bytes, whatever `--max-filesize` says.",
+      "expiry": "How long the item lives, or `null` for no expiry.",
+      "flags": "The number a client reads with the value.",
+      "cancellationToken": "Cancels the seed before it starts."
+     },
+     "exceptions": [
+      {
+       "type": "ArgumentException",
+       "when": "The key or value is not one the cache takes."
+      },
+      {
+       "type": "ArgumentOutOfRangeException",
+       "when": "`expiry` is outside 1 millisecond to 365 days."
+      },
+      {
+       "type": "SurlStoreOperationRefusedException",
+       "when": "The cache is at a bound, or no `memcached` or `memcacheds` listen URL is served."
+      },
+      {
+       "type": "ObjectDisposedException",
+       "when": "The server was stopped."
+      }
+     ]
+    },
+    {
+     "kind": "method",
+     "name": "GetAsync",
+     "signature": "Task<SurlMemcachedItem> GetAsync(string key, CancellationToken cancellationToken = default)",
+     "summary": "Reads one live item back, its key written as UTF-8, as the bytes overload does.",
+     "returns": "The item.",
+     "parameters": {
+      "key": "The key.",
+      "cancellationToken": "Cancels the read."
+     },
+     "exceptions": [
+      {
+       "type": "ArgumentNullException",
+       "when": "`key` is null."
+      },
+      {
+       "type": "SurlNotFoundException",
+       "when": "The key is absent or expired, or no `memcached` or `memcacheds` listen URL is served."
+      },
+      {
+       "type": "ObjectDisposedException",
+       "when": "The server was stopped."
+      }
+     ]
+    },
+    {
+     "kind": "method",
+     "name": "GetAsync",
+     "signature": "Task<SurlMemcachedItem> GetAsync(ReadOnlyMemory<byte> key, CancellationToken cancellationToken = default)",
+     "summary": "Reads one live item back from raw key bytes. Publishes nothing, asks no fault rule and removes nothing.",
+     "returns": "The item.",
+     "parameters": {
+      "key": "The key's bytes.",
+      "cancellationToken": "Cancels the read."
+     },
+     "exceptions": [
+      {
+       "type": "SurlNotFoundException",
+       "when": "The key is absent or expired, or no `memcached` or `memcacheds` listen URL is served."
+      },
+      {
+       "type": "ObjectDisposedException",
+       "when": "The server was stopped."
+      }
+     ]
+    },
+    {
+     "kind": "method",
+     "name": "ListAsync",
+     "signature": "Task<SurlMemcachedItemPage> ListAsync(string pattern, string? afterKey = null, int limit = 100, CancellationToken cancellationToken = default)",
+     "summary": "Lists live items whose key matches a glob, read as Redis reads `KEYS`, in ordinal order of the key bytes, one page at a time and without their values. Publishes nothing and asks no fault rule.",
+     "returns": "The page; empty when no `memcached` or `memcacheds` listen URL is served.",
+     "parameters": {
+      "pattern": "The glob, matched on bytes as its UTF-8 bytes; `*` lists every item.",
+      "afterKey": "The last key seen, or `null` to start at the first.",
+      "limit": "The most items to return, 1 to 1000.",
+      "cancellationToken": "Cancels the listing."
+     },
+     "exceptions": [
+      {
+       "type": "ArgumentNullException",
+       "when": "`pattern` is null."
+      },
+      {
+       "type": "SurlReadRefusedException",
+       "when": "The limit is outside 1 to 1000."
+      },
+      {
+       "type": "ObjectDisposedException",
+       "when": "The server was stopped."
+      }
+     ]
+    }
+   ],
+   "summary": "A running `SurlServer`'s memcached items, as a test seeds, reads and lists them without speaking memcached: the one cache the `memcached` and `memcacheds` listen URLs answer from, apart from the Redis keys. Thread-safe."
   },
   {
    "package": "Surly.Surl.Api",
@@ -17564,6 +17944,12 @@
      "name": "RedisKeys",
      "signature": "IReadOnlyList<SurlRedisKey>? RedisKeys { get; set; }",
      "summary": "The string keys the Redis keyspace holds before any listener binds, set in order (a later one replaces an earlier one of the same database and key); none by default, and not a `surl` option. A reset returns the keyspace to them; a server with a `SurlServerOptions.DataDirectory` or a share on disk refuses a reset of every store, and resets the keyspace when `StoreKind.Keyspace` is named. Each publishes a `StoreChangedEvent` with `StoreChange.Seeded`; the fault plan is not consulted. A null item, an empty key, a database outside 0 to 15 or an expiry outside 1 millisecond to 365 days is an `ArgumentException`. A key the keyspace refuses, or any key when no `redis` or `rediss` listen URL is served (the extended servers off included), refuses the start with a `SurlSeedRefusedException`. Assigning `null` leaves it empty."
+    },
+    {
+     "kind": "property",
+     "name": "MemcachedItems",
+     "signature": "IReadOnlyList<SurlMemcachedSeed>? MemcachedItems { get; set; }",
+     "summary": "The items the memcached cache holds before any listener binds, set in order (a later one replaces an earlier one of the same key); none by default, and not a `surl` option (`--seed memcached:set_item` is, in `SurlServerOptions.Seeds`). A reset returns the cache to them, each expiry measured again. Each publishes a `StoreChangedEvent` with `StoreChange.Seeded`; the fault plan is not consulted. A null item, a key that is not 1 to 250 bytes with no space, carriage return or line feed, a value over 1048576 bytes or an expiry outside 1 millisecond to 365 days is an `ArgumentException`. An item past the cache's bounds, or any item when no `memcached` or `memcacheds` listen URL is served (the extended servers off included), refuses the start with a `SurlStoreOperationRefusedException`. Assigning `null` leaves it empty."
     },
     {
      "kind": "property",
