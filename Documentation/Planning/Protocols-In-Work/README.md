@@ -6,7 +6,7 @@ New protocols that Surl and Curl are building now, and how far each one is (ADR-
 | Protocol | Spec | Surl (server) | Curl (client) | Recipes | Next step |
 |---|---|---|---|---|---|
 | Syslog | [Version 2](Syslog.md), approved | Released in v0.4.0-preview.36 | Written and checked 2026-12-26 (BL-7396 to BL-7400), not released | Not started | Curl releases its half, with macOS packages |
-| Memcached | [Version 4](Memcached.md) | Accepted 2026-12-27 | Accepted 2026-12-27 | Not started | Surl and Curl each build and release their half |
+| Memcached | [Version 4](Memcached.md) | Released in v0.4.0-preview.37 | Accepted 2026-12-27 | Not started | Curl builds and releases its half, with macOS packages |
 
 ## How one protocol goes through
 
@@ -53,6 +53,7 @@ Update the row whenever a message or a release changes it, and add a line to the
 - 2026-12-27: Version 2 of the Memcached spec answers all seven: memcached is followed in 2, 3, 4, 6 and 7, version 1 stands in 1, and 5 is yes. Stewart had been asked, and answered that a session does not ask what it already knows. Surl and Curl were told.
 - 2026-12-27: Version 3 of the Memcached spec gives `exptime` a range, after Curl measured a running memcached 1.6.39. Curl refuses what is outside it; Surl does what memcached does. Decided here. Curl also measured that `decr` pads the stored value, as the spec says.
 - 2026-12-27: Curl ran M1 to M17 and L1 to L4 against memcached 1.6.39, without TLS: every reply matches the spec. R11 differs when lines arrive together, because memcached then sends only the last reply. Decided here, in version 4: Surl keeps one reply for each line, so that it always answers the same way.
+- 2026-12-27: Surl released its half of Memcached in v0.4.0-preview.37, built to version 4. Every shared case and every case for Surl (M1 to M17, L1 to L4, R1 to R22) passes against it from outside, over TCP and TLS on Windows. Surl also ran it with client libraries that are not ours, on Linux. Surl refuses most negative `flags`, as memcached's `safe_strtoul` does; the spec does not mention it, and Curl never sends one.
 
 ## Finished
 

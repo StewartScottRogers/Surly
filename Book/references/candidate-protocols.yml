@@ -11,7 +11,7 @@
 # status (candidate | in work: Surl and Curl are building it, ADR-0034 | rejected); researched (the date of the research round that last checked it).
 # The score is 0.4 use + 0.3 stand-in + 0.15 open + 0.15 ease; build.py computes it, never edit it in.
 # An entry adopted by Surl or Curl moves to protocols.yml and ADR-0023 plans its recipes.
-# Every entry was checked against what Surl v0.4.0-preview.36 and Curl v0.4.0-preview.31 offer on 2026-12-27;
+# Every entry was checked against what Surl v0.4.0-preview.37 and Curl v0.4.0-preview.31 offer on 2026-12-27;
 # the standards themselves were not researched again. Check it again at each re-pin.
 candidates:
 
