@@ -87,4 +87,4 @@ cases:
     run: surl --aihelp limits
     expect:
       exit: 0
-      stdout-matches: 'Each limit is 0 for no limit:.*an exchange idle this long is closed, counting only silence the peer causes: while a `delay` fault holds the server the idle clock is stopped, so the wait never closes the connection; default 120\.\r?\n- `-m, --max-time <seconds>`: the longest one exchange may take; default 3600\.'
+      stdout-matches: 'Each limit is 0 for no limit:.*an exchange idle this long is closed, counting only silence the peer causes: while a `delay` fault holds the server the idle clock is stopped, so the wait never closes the connection; default 120\. A QUIC connection [^\r\n]*\r?\n- `-m, --max-time <seconds>`: the longest one exchange may take; default 3600\.'
