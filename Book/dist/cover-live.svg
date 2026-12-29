@@ -124,5 +124,5 @@
   <g transform="translate(96 1310)" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" text-anchor="start">
     <text x="0" y="0" font-size="30" font-weight="700" fill="#E8752A">Oh Really Media</text>
   </g>
-  <g id="stage-ribbon"><rect x="0" y="1392" width="1200" height="208" fill="#E8752A"/><text x="609" y="1528" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="90" font-weight="800" letter-spacing="18" fill="#1C1A17" text-anchor="middle">BETA</text></g>
+  <g id="stage-ribbon"><rect x="0" y="1392" width="1200" height="208" fill="#E8752A"/><text x="609" y="1528" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="90" font-weight="800" letter-spacing="18" fill="#1C1A17" text-anchor="middle">RELEASED</text></g>
 </svg>
