@@ -33,7 +33,7 @@ Without the option, `curl` sends the third request at once, into the empty quota
 
 `-f` (`--fail`) makes an HTTP error a failure: the `429` answer's body is not written, and `curl` exits 22. With `--ratelimit-pace` the same command exits 0, because no request is refused. In a script, `-f` is what makes the difference visible.
 
-`-Z` (`--parallel`) starts the transfers together. The hold is set only when an answer arrives, and all three requests are sent before any answer does, so there is nothing to hold yet and one of them is refused.
+`-Z` (`--parallel`) starts the transfers together. The hold is set only when an answer arrives, and all three requests are sent before any answer does, so there is nothing to hold yet and one of them is refused. The `/slow` path of this server keeps each answer back for a second, so that the three are always on their way first.
 
 `--parallel-max 1` lets only one run at a time; then each waits on the hold the last answer set, and none is refused.
 
