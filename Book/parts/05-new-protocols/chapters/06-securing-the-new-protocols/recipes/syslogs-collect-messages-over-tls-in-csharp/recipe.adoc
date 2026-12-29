@@ -1,0 +1,37 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[syslogs-collect-messages-over-tls-in-csharp]]
+=== Collecting Syslog Messages over TLS in C#
+
+==== Problem
+
+Your program sends its log over Transport Layer Security (TLS), and you want a C# test that checks what it sends and that it refuses a collector it should not trust. You want the collector inside the test.
+
+==== Solution
+
+Give a `SurlServer` a certificate and a `syslogs` listener, send a message to it with a client that trusts the certificate, and read the message back. The `openssl` line makes the certificate and its key:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`SurlServerOptions.ListenUrls` holds `syslogs://127.0.0.1:0`, syslog inside TLS on a free port (<<rfc5425>>, <<surl-readme>>). `CertificateFile` and `KeyFile` name the certificate and its key. Without them `SurlServer.StartAsync` throws a `SurlServerStartException`.
+
+`AllowAnonymous` takes messages from clients that have no certificate of their own. It is a loosening, for a test on one machine.
+
+`CurlClient` plays the program that logs. `CurlTlsPeerOptions.CertificateAuthorityFile`, inside `CurlTlsOptions` and `CurlClientOptions`, trusts the certificate. The body of the `CurlRequest` is the text, and the URL{apos}s query sets the rest of the message (<<curl-readme>>, <<rfc5424>>).
+
+`server.Messages`, a `SurlServerMessages`, reads the log of the topic named for the message{apos}s facility and severity. `ReadLogAsync` answers a `SurlLogPage`. Before a message has reached the topic it throws `SurlNotFoundException`, so the program reads until the message is there, for at most ten seconds.
+
+The second case is the one to copy for your own program. A client that does not trust the certificate must fail, here with a `CurlException` of code `60`, and nothing may reach the collector. If your program{apos}s message is in the log all the same, it does not check certificates.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<syslogs-collect-messages-over-tls>> for the same on the console, and for who may send.
+* <<syslogs-collect-messages-over-tls-from-an-agent>> for the same from an agent.
+* <<syslog-check-what-a-program-logs-in-csharp>> for several messages, the older format and malformed ones.
+* <<rfc5425>>, <<rfc5424>>, <<surl-readme>>, <<curl-readme>>.

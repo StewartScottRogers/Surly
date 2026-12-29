@@ -1,0 +1,41 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[memcached-store-and-read-a-value-from-an-agent]]
+=== Storing and Reading a Value in Memcached from an Agent
+
+==== Problem
+
+Your program keeps values in Memcached, and you want an artificial intelligence (AI) agent to give it a cache, fill it, and see what the program left there. The agent has Model Context Protocol (MCP) tools and no shell.
+
+==== Solution
+
+Write the agent{apos}s side as a C# program on the official MCP software development kit (SDK). It starts a cache with `surl-mcp`, seeds and reads it with the store{apos}s own operations, and uses it as a client with `curl-mcp`:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+The program starts `surl-mcp` and `curl-mcp`, the MCP servers for `surl` and `curl`, by name from the path, each confined to the program{apos}s folder (<<mcp-spec>>). `start_server` takes the listen URL, here `memcached` on a free port, and answers the `server_id` and the URL it bound.
+
+`arguments` passes `surl`{apos}s own options. `--allow-anonymous` lets a client in with no login, a loosening for a test on one machine (<<surl-readme>>). To keep it out, see <<memcacheds-log-in-over-tls-from-an-agent>>.
+
+`run_store_operation` works on a store inside the server, with no client and no login. The `memcached` store has three operations: `set_item`, `read_item` and `list_items`.
+
+A key or a value in Memcached may hold any bytes, so `set_item` and `read_item` take and give both as base64. Plain text is a tool error that says so. Some plain words happen to be valid base64 and are taken without an error, as the wrong bytes, so encode every time.
+
+`list_items` takes a pattern, as plain text, and answers the keys with their sizes but no values. That is the call for an agent that wants to know what a program left.
+
+The `curl` tool plays the program under test. The URL path is the Memcached command and its key, `-d` is the value to store, `-s` keeps the progress meter out of the answer and `-S` keeps the error text (<<curl-readme>>, <<memcached-protocol>>).
+
+A key that is not there is an error both ways: `read_item` is a tool error, `No such key`, and `curl` exits `78`, which `curl-mcp` reports as a tool error too.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<memcached-store-and-read-a-value>> for every command on the console.
+* <<memcached-store-and-read-a-value-in-csharp>> for the same from a C# test.
+* <<redis-seed-keys-from-an-agent>> for a Redis store, which has tools of its own.
+* <<memcached-protocol>>, <<mcp-spec>>, <<surl-readme>>, <<curl-readme>>.

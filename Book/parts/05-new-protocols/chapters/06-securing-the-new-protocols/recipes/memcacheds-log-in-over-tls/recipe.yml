@@ -1,0 +1,73 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+schema: 2
+key: memcacheds-log-in-over-tls
+title: Logging In to Memcached over TLS
+protocols: [memcacheds]
+tier: new-protocols
+surl-options: [--cert, --key, --user]
+curl-options: [--cacert, -k, -u, -d, --next, -s, -S]
+exit-codes: [0, 58, 60, 67]
+references: [surl-readme, curl-readme, memcached-protocol, rfc8446]
+
+# The certificate and its key are made here, never committed.
+setup:
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
+
+servers:
+  main:
+    command: surl --cert server.pem --key server.key --user alice:s3cret memcacheds://127.0.0.1:{{port}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: Over memcacheds curl trusts the certificate with --cacert, logs in as alice with -u, stores a value and reads it back in one run, with no loosening option on surl.
+    run: curl -s --cacert server.pem -u alice:s3cret -d hello memcacheds://127.0.0.1:{{port}}/set/greeting --next -s --cacert server.pem -u alice:s3cret memcacheds://127.0.0.1:{{port}}/get/greeting
+    expect:
+      exit: 0
+      stdout: "STORED\nhello"
+
+  - id: wrong-password
+    claim: A wrong password is refused, exit 67.
+    run: curl -s -S --cacert server.pem -u alice:wrong memcacheds://127.0.0.1:{{port}}/get/greeting
+    expect:
+      exit: 67
+      stdout: ""
+      stderr-contains: "curl: (67) The memcached server refused the login"
+
+  - id: unknown-user
+    claim: A user name surl has no account for gets the same words as a wrong password.
+    run: curl -s -S --cacert server.pem -u bob:s3cret memcacheds://127.0.0.1:{{port}}/get/greeting
+    expect:
+      exit: 67
+      stdout: ""
+      stderr-contains: "curl: (67) The memcached server refused the login"
+
+  - id: no-login
+    claim: A client that sends no login is refused with other words, CLIENT_ERROR unauthenticated, and exits 67 as well.
+    run: curl -s -S --cacert server.pem memcacheds://127.0.0.1:{{port}}/get/greeting
+    expect:
+      exit: 67
+      stdout: ""
+      stderr-contains: "CLIENT_ERROR unauthenticated"
+
+  - id: untrusted-certificate
+    claim: Without --cacert curl does not trust the certificate and exits 60.
+    run: curl -s -S -u alice:s3cret memcacheds://127.0.0.1:{{port}}/get/greeting
+    expect:
+      exit: 60
+      stdout: ""
+
+  - id: insecure
+    claim: With -k curl skips the check and the login works, which shows the certificate was all that was wrong.
+    run: curl -s -k -u alice:s3cret -d hello memcacheds://127.0.0.1:{{port}}/set/other
+    expect:
+      exit: 0
+      stdout: "STORED\n"
+
+  - id: needs-a-certificate
+    claim: surl will not start a memcacheds listener without a certificate, exit 58.
+    run: surl --user alice:s3cret memcacheds://127.0.0.1:{{port2}}/
+    expect:
+      exit: 58
+      stderr-contains: "needs a certificate"

@@ -1,0 +1,92 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+schema: 1
+key: syslog-check-what-a-program-logs
+title: Checking What a Program Logs to Syslog
+protocols: [syslog, mqtt5]
+tier: new-protocols
+surl-options: [--allow-anonymous, --topic, --mqtt5-disconnect-after-retained]
+curl-options: [-d, --next, -s, -S, -u, --syslog-transport]
+exit-codes: [0, 2, 3, 4, 7]
+references: [surl-readme, curl-readme, rfc5424, rfc5426, rfc6587, mqtt5]
+
+# main: a syslog collector and an MQTT 5 broker in one surl. What the first receives, the second hands out.
+servers:
+  main:
+    command: surl --allow-anonymous --topic "syslog/#;retain" --mqtt5-disconnect-after-retained syslog://127.0.0.1:{{port}}/ mqtt5://127.0.0.1:{{port2}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: curl sends one syslog message over UDP with facility local0, severity error and application backup; read back from the topic syslog/local0/error over MQTT 5, it is the whole RFC 5424 message, byte for byte.
+    run: curl -s -d "disk full" "syslog://127.0.0.1:{{port}}/?facility=local0&severity=error&app=backup&host=web1&time=2026-12-25T10:00:00Z" --next -s mqtt5://127.0.0.1:{{port2}}/syslog/local0/error
+    expect:
+      exit: 0
+      stdout: "<131>1 2026-12-25T10:00:00Z web1 backup - - - disk full"
+
+  - id: defaults
+    claim: With no facility, severity or application in the URL the message is user, notice and curl, priority 13, on the topic syslog/user/notice.
+    run: curl -s -d hello "syslog://127.0.0.1:{{port}}/?host=web1&time=2026-12-25T10:00:00Z" --next -s mqtt5://127.0.0.1:{{port2}}/syslog/user/notice
+    expect:
+      exit: 0
+      stdout: "<13>1 2026-12-25T10:00:00Z web1 curl - - - hello"
+
+  - id: over-tcp
+    claim: With --syslog-transport tcp the message goes over TCP to the same port, and is collected without the length that framed it.
+    run: curl -s --syslog-transport tcp -d "over tcp" "syslog://127.0.0.1:{{port}}/?severity=info&host=web1&time=2026-12-25T10:00:00Z" --next -s mqtt5://127.0.0.1:{{port2}}/syslog/user/info
+    expect:
+      exit: 0
+      stdout: "<14>1 2026-12-25T10:00:00Z web1 curl - - - over tcp"
+
+  - id: structured-data
+    claim: sd in the URL adds structured data, percent-encoded there and plain in the message.
+    run: curl -s -d shipped "syslog://127.0.0.1:{{port}}/?severity=alert&host=web1&time=2026-12-25T10:00:00Z&sd=%5Border%4032473%20id%3D%227%22%5D" --next -s mqtt5://127.0.0.1:{{port2}}/syslog/user/alert
+    expect:
+      exit: 0
+      stdout: "<9>1 2026-12-25T10:00:00Z web1 curl - - [order@32473 id=\"7\"] shipped"
+
+  - id: nobody-listening-over-udp
+    claim: Over UDP a message to a port nobody listens on is still sent, exit 0 and no error, since syslog has no reply.
+    run: curl -s -S -d lost syslog://127.0.0.1:1/
+    expect:
+      exit: 0
+      stdout: ""
+      stderr: ""
+
+  - id: nobody-listening-over-tcp
+    claim: Over TCP the same port is a refused connection, exit 7.
+    run: curl -s -S --syslog-transport tcp -d lost syslog://127.0.0.1:1/
+    expect:
+      exit: 7
+      stdout: ""
+
+  - id: unknown-severity
+    claim: A severity RFC 5424 does not know is a malformed URL, exit 3.
+    run: curl -s -S -d hello "syslog://127.0.0.1:{{port}}/?severity=loud"
+    expect:
+      exit: 3
+      stdout: ""
+      stderr-contains: "RFC 5424 does not allow"
+
+  - id: nothing-to-send
+    claim: With no -d there is nothing to send, exit 2.
+    run: curl -s -S syslog://127.0.0.1:{{port}}/
+    expect:
+      exit: 2
+      stdout: ""
+      stderr-contains: "has nothing to send"
+
+  - id: no-login
+    claim: Syslog has no login, so curl refuses -u, exit 4, and does not ignore it.
+    run: curl -s -S -u alice:s3cret -d hello syslog://127.0.0.1:{{port}}/
+    expect:
+      exit: 4
+      stdout: ""
+      stderr-contains: "syslog:// has no login"
+
+  - id: anonymous-must-be-allowed
+    claim: Without --allow-anonymous surl does not start a syslog listener, exit 2, and says which option is missing.
+    run: surl syslog://127.0.0.1:{{port3}}/
+    expect:
+      exit: 2
+      stderr-contains: "syslog:// needs --allow-anonymous: nobody can log in over it"

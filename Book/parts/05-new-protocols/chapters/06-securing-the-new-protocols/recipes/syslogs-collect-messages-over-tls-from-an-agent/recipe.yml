@@ -1,0 +1,48 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008).
+# Each case runs program.cs, a C# program on the official MCP SDK that starts both hosts from PATH.
+schema: 2
+key: syslogs-collect-messages-over-tls-from-an-agent
+title: Collecting Syslog Messages over TLS from an Agent
+protocols: [syslogs]
+tier: new-protocols
+surface: mcp
+mcp-tools: [start_server, read_log, curl]
+curl-options: [--cacert, -d, -s, -S]
+exit-codes: [0, 1]
+references: [surl-readme, curl-readme, rfc5424, rfc5425, mcp-spec]
+triplet: syslogs-collect-messages-over-tls
+
+setup:
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: A message the curl tool sends over syslogs with --cacert, exit code 0, is in the log read_log reads from its topic, whole.
+    program: program.cs
+    args: [trusted]
+    timeout: 60
+    expect:
+      exit: 0
+      stdout: "curl: exit 0\nread_log syslog/local0/error: <131>1 2026-12-25T10:00:00Z web1 backup - - - disk full\n"
+
+  - id: untrusted-certificate
+    claim: Without --cacert the curl tool does not trust the certificate, exit code 60, and the topic has no log.
+    program: program.cs
+    args: [untrusted]
+    timeout: 60
+    expect:
+      exit: 1
+      stdout: "curl: exit 60\nread_log syslog/local0/error: tool error, No log for topic syslog/local0/error.\n"
+
+  - id: needs-a-certificate
+    claim: start_server with a syslogs listener and no --cert is a tool error with surl's exit code 58, CertificateProblem.
+    program: program.cs
+    args: [no-certificate]
+    timeout: 60
+    expect:
+      exit: 1
+      stdout: "start_server: exit_code 58 (CertificateProblem)\n"

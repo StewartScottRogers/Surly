@@ -1,0 +1,56 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+schema: 2
+key: syslog-check-what-a-program-logs-in-csharp
+title: Checking What a Program Logs to Syslog in C#
+protocols: [syslog]
+tier: new-protocols
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, SurlServerMessages, SurlLogPage, SurlNotFoundException, CurlClient, CurlRequest, CurlException]
+exit-codes: [0, 3]
+references: [surl-readme, curl-readme, rfc5424, rfc3164]
+triplet: syslog-check-what-a-program-logs
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: Two messages sent to one facility and severity are both in the log of the topic syslog/local0/error, in the order they were sent, each the whole RFC 5424 message.
+    program: program.cs
+    args: []
+    expect:
+      exit: 0
+      stdout: "syslog/local0/error\n  0 <131>1 2026-12-25T10:00:00Z web1 backup - - - disk full\n  1 <131>1 2026-12-25T10:00:00Z web1 backup - - - giving up\n"
+
+  - id: older-format
+    claim: A message in the older BSD format is collected as it was sent, on the topic its priority names, syslog/auth/crit for 34.
+    program: program.cs
+    args: [older-format]
+    expect:
+      exit: 0
+      stdout: "syslog/auth/crit\n  0 <34>Oct 11 22:14:15 mymachine su: 'su root' failed for lonvick\n"
+
+  - id: malformed
+    claim: A datagram that is not syslog at all is kept too, on the topic syslog/malformed.
+    program: program.cs
+    args: [malformed]
+    expect:
+      exit: 0
+      stdout: "syslog/malformed\n  0 disk full\n"
+
+  - id: nothing-logged
+    claim: A topic no message has reached has no log, and ReadLogAsync throws SurlNotFoundException.
+    program: program.cs
+    args: [nothing-logged]
+    expect:
+      exit: 0
+      stdout: "syslog/local0/error: no log\n"
+
+  - id: unknown-severity
+    claim: A severity RFC 5424 does not know makes SendAsync throw CurlException with code 3.
+    program: program.cs
+    args: [unknown-severity]
+    expect:
+      exit: 3
+      stdout-matches: '\Acurl error 3: RFC 5424 does not allow "loud"'

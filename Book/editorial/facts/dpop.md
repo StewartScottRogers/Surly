@@ -8,4 +8,4 @@ Checked against: surl 0.4.0-preview.32 (Surl 0e5e7df753), curl (Curl 1aacee858f,
 - A provider token is bound to the key that signed the token request; `token_type` is `DPoP`. A `--user :tok` token is bound to nothing without `--dpop-bind <thumbprint>`.
 - curl signs with ES256 for a P-256 key and RS256 for an RSA key; it has no way to send PS256. The thumbprint is `dpop_jkt` in its token cache.
 - Events: Surl.Api `DpopEvent` (`RecordExchanges` on), surl-mcp `get_events` kind `dpop`: `action`, `path`, `reason` (`bearer-not-allowed`, `token-key-mismatch`, `nonce-required`, `algorithm-not-allowed`, `iat-too-old`).
-- Curl.Api: with the `dpop` extension option `CurlResponse.Headers` is empty, on 200 and 401 alike (reported 2026-12-24); console `-i` is right. Set `HttpAuthentication = Bearer` with `XOAuth2Bearer` for a request without `dpop`, or no token is sent.
+- Curl.Api: with the `dpop` extension option `CurlResponse.Headers` is empty, on 200 and 401 alike (reported 2026-12-24; Curl says v0.4.0-preview.33 fixes it, not checked here); console `-i` is right. Set `HttpAuthentication = Bearer` with `XOAuth2Bearer` for a request without `dpop`, or no token is sent.

@@ -1,0 +1,54 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008).
+# Each case runs program.cs, a C# program on the official MCP SDK that starts both hosts from PATH.
+schema: 2
+key: syslog-check-what-a-program-logs-from-an-agent
+title: Checking What a Program Logs to Syslog from an Agent
+protocols: [syslog]
+tier: new-protocols
+surface: mcp
+mcp-tools: [start_server, read_log, curl]
+curl-options: [-s, -S, -d, --syslog-transport]
+exit-codes: [0, 1]
+references: [surl-readme, curl-readme, rfc5424, mcp-spec]
+triplet: syslog-check-what-a-program-logs
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: A message the curl tool sends over UDP, exit code 0, is in the log read_log reads from the topic syslog/local0/error, the whole RFC 5424 message.
+    program: program.cs
+    args: [udp]
+    timeout: 60
+    expect:
+      exit: 0
+      stdout: "curl: exit 0\nread_log syslog/local0/error: <131>1 2026-12-25T10:00:00Z web1 backup - - - disk full\n"
+
+  - id: over-tcp
+    claim: With --syslog-transport tcp the same message is collected over TCP, and reads the same.
+    program: program.cs
+    args: [tcp]
+    timeout: 60
+    expect:
+      exit: 0
+      stdout: "curl: exit 0\nread_log syslog/local0/error: <131>1 2026-12-25T10:00:00Z web1 backup - - - disk full\n"
+
+  - id: nothing-logged
+    claim: read_log of a topic no message has reached is a tool error that says there is no log.
+    program: program.cs
+    args: [nothing-logged]
+    timeout: 60
+    expect:
+      exit: 1
+      stdout: "read_log syslog/local0/error: tool error, No log for topic syslog/local0/error.\n"
+
+  - id: anonymous-must-be-allowed
+    claim: start_server with a syslog listener and no --allow-anonymous is a tool error with surl's exit code 2.
+    program: program.cs
+    args: [closed]
+    timeout: 60
+    expect:
+      exit: 1
+      stdout-matches: '\Astart_server: exit_code 2 \(\w+\)\r?\n\Z'

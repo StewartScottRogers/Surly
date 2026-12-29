@@ -1,0 +1,43 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[memcached-store-and-read-a-value-in-csharp]]
+=== Storing and Reading a Value in Memcached in C#
+
+==== Problem
+
+Your program keeps values in Memcached, and you want a C# test to run its own cache, with no server to install. You want the test to put values in before the program runs, and to check what the program left behind.
+
+==== Solution
+
+Start a `SurlServer` with a `memcached` listener. Seed and read the cache through `server.MemcachedItems`, and let a client use it over the protocol:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`SurlServerOptions.ListenUrls` holds `memcached://127.0.0.1:0`, a cache on a free port (<<surl-readme>>). `SurlServer.StartAsync` returns once it is listening, and `BoundUrl` has the port. The values live in memory and go when the server is disposed.
+
+`server.MemcachedItems`, a `SurlServerMemcachedItems`, is the test{apos}s own way in, with no client and no login. `SetAsync` stores a value and takes an optional `TimeSpan` for its life. `GetAsync` answers a `SurlMemcachedItem`: `Text` is the value and `Info` has its flags, size and expiry.
+
+The program under test comes in over the network. Here `CurlClient` plays it: the path of a `CurlRequest` is the Memcached command and its key, and `Body` is the value to store (<<curl-readme>>, <<memcached-protocol>>). The `Body` of the `CurlResponse` is the value, or the server{apos}s one-word answer.
+
+A key that is not there is an exception on both sides. `GetAsync` throws `SurlNotFoundException`, and `SendAsync` throws a `CurlException` with code `78`. An empty value is not an exception, so the two cannot be confused.
+
+`add` stores only when the key is not there. The second `add` throws code `25`, and the first value stays.
+
+A test of an expired key need not wait: `touch` with `exptime=-1` expires it at once.
+
+`AllowAnonymous` lets a client in with no login, a loosening for a test on one machine. Without it a client needs a `SurlAccount` in `Accounts` and sends it with `CurlAuthenticationOptions`.
+
+Over plain `memcached` even the right password is refused, code `67`, because it would cross in clear. <<memcacheds-log-in-over-tls-in-csharp>> logs in over Transport Layer Security (TLS), and needs no loosening.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<memcached-store-and-read-a-value>> for the same cache on the console, with counters.
+* <<memcached-store-and-read-a-value-from-an-agent>> for the same from an agent.
+* <<redis-expire-a-key-in-csharp>> for a Redis store in a C# test.
+* <<memcached-protocol>>, <<surl-readme>>, <<curl-readme>>.

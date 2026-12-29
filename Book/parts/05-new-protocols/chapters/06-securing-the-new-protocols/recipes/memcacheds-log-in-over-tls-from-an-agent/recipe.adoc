@@ -1,0 +1,38 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[memcacheds-log-in-over-tls-from-an-agent]]
+=== Logging In to Memcached over TLS from an Agent
+
+==== Problem
+
+Your program logs in to Memcached, and the password must not cross the network in clear. You want an artificial intelligence (AI) agent, with Model Context Protocol (MCP) tools and no shell, to start a cache that takes the login over Transport Layer Security (TLS) and to check that a wrong one is refused.
+
+==== Solution
+
+Write the agent{apos}s side as a C# program on the official MCP software development kit (SDK). It starts the cache with `surl-mcp`, with a certificate and one account, and logs in with `curl-mcp`. The `openssl` line makes the certificate and its key:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+The program starts both MCP servers by name from the path, each confined to the program{apos}s folder, which holds the certificate (<<mcp-spec>>). `start_server` takes a `memcacheds` listen URL, Memcached inside TLS (<<rfc8446>>), and `surl`{apos}s own options in `arguments` (<<surl-readme>>).
+
+`--user alice:s3cret` is the account, and `--cert` and `--key` name the certificate and its key. No loosening option is needed. Without a certificate the call is a tool error that carries `surl`{apos}s exit code, `58`.
+
+The `curl` tool takes `curl`{apos}s own arguments, one list item each (<<curl-readme>>). `--cacert` trusts the certificate, which signed itself, and `-u` is the login. `-d` is the value to store, `-s` hides the progress meter and `-S` keeps the error text. The URL path is the Memcached command (<<memcached-protocol>>).
+
+A nonzero exit code is a tool error, and an agent should read which one it is. `60` means the certificate was not trusted, and `67` that the login was refused.
+
+Forgetting the login gives a stranger answer. In Memcached{apos}s text protocol a login is itself a `set`, so the server reads the first `set` of a client with no login as a bad login. `curl` then exits `8`, with `bad authentication token format`. An agent that meets those words should add `-u`.
+
+An agent that only wants to seed or read the cache needs no login: `run_store_operation` does it from inside, as in <<memcached-store-and-read-a-value-from-an-agent>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<memcacheds-log-in-over-tls>> for the same login on the console.
+* <<memcacheds-log-in-over-tls-in-csharp>> for the same from a C# program.
+* <<memcached-protocol>>, <<mcp-spec>>, <<rfc8446>>, <<surl-readme>>, <<curl-readme>>.

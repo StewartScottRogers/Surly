@@ -1,0 +1,42 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[memcacheds-log-in-over-tls]]
+=== Logging In to Memcached over TLS
+
+==== Problem
+
+Your program logs in to Memcached, and the password must not cross the network in clear. You want a local cache that takes the login over Transport Layer Security (TLS) and refuses a wrong one.
+
+==== Solution
+
+Give `surl` a certificate and one account. `curl` trusts the certificate with `--cacert` and logs in with `-u`. The `openssl` line makes the certificate and its key:
+
+include::.generated/solution.adoc[]
+
+Stop `surl` with `kill %1`.
+
+==== Discussion
+
+`memcacheds://` is `memcached://` inside TLS from the first byte (<<surl-readme>>, <<rfc8446>>). `--cert` and `--key` name the certificate and its key. Without them `surl` does not start, exit `58`.
+
+`--user alice:s3cret` is the account. No loosening option is needed, since the password crosses encrypted. Over plain `memcached://` the same login is refused, as <<memcached-store-and-read-a-value>> shows.
+
+The certificate signed itself, so nothing on the machine trusts it, and `curl` exits `60`. `--cacert server.pem` trusts that one certificate. `-k` skips the check instead; it works, but then any server will do, so keep it out of a script.
+
+`-d` is the value to store. `--next` starts a second transfer, which needs its own `--cacert` and `-u`. `-s` hides the progress meter, and `-S` still shows an error (<<curl-readme>>).
+
+In Memcached{apos}s text protocol a login looks like storing a value (<<memcached-protocol>>). So `curl` first asks whether the server wants a login at all, and sends the password only if it does. A cache with no login would store the password for everyone to read.
+
+A wrong password and an unknown user get the same answer, so a stranger cannot learn which names exist. No login at all gets another: `CLIENT_ERROR unauthenticated`. All three exit `67`.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<memcacheds-log-in-over-tls-in-csharp>> for the same login from a C# program.
+* <<memcacheds-log-in-over-tls-from-an-agent>> for the same from an agent.
+* <<memcached-store-and-read-a-value>> for the commands.
+* <<rediss-log-in-over-tls>> for Redis.
+* <<memcached-protocol>>, <<rfc8446>>, <<surl-readme>>, <<curl-readme>>.

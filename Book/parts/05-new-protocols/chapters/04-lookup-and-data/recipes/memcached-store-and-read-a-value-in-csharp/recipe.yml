@@ -1,0 +1,56 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is a .NET library (ADR-0008).
+schema: 2
+key: memcached-store-and-read-a-value-in-csharp
+title: Storing and Reading a Value in Memcached in C#
+protocols: [memcached]
+tier: new-protocols
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, SurlServerMemcachedItems, SurlMemcachedItem, SurlNotFoundException, SurlAccount, CurlClient, CurlRequest, CurlResponse, CurlAuthenticationOptions, CurlException]
+exit-codes: [0, 25, 67, 78]
+references: [surl-readme, curl-readme, memcached-protocol]
+triplet: memcached-store-and-read-a-value
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: A value the test sets with MemcachedItems.SetAsync is read by Curl.Api with get, and a value Curl.Api stores with set is read by the test with MemcachedItems.GetAsync.
+    program: program.cs
+    args: []
+    expect:
+      exit: 0
+      stdout: "get greeting: hello\nset visits: STORED\nthe server holds visits: 9\n"
+
+  - id: missing-key
+    claim: For a key the cache does not hold, Curl.Api throws CurlException with code 78 and MemcachedItems.GetAsync throws SurlNotFoundException.
+    program: program.cs
+    args: [missing]
+    expect:
+      exit: 78
+      stdout: "the server holds no nobody\nget nobody: curl error 78, The memcached server has no such key\n"
+
+  - id: add-only-once
+    claim: A second add of one key throws CurlException with code 25, NOT_STORED, and the first value stays.
+    program: program.cs
+    args: [add-twice]
+    expect:
+      exit: 25
+      stdout: "add once: STORED\nadd once: curl error 25, memcached server answered: NOT_STORED\nthe server holds once: first\n"
+
+  - id: expired-key
+    claim: A value set with an expiry of one minute has a time in ExpiresAt; after touch with exptime=-1 it is gone from both views.
+    program: program.cs
+    args: [expire]
+    expect:
+      exit: 78
+      stdout: "session expires: True\ntouch session: TOUCHED\nthe server holds no session\nget session: curl error 78, The memcached server has no such key\n"
+
+  - id: password-in-clear-refused
+    claim: With an account and neither AllowAnonymous nor AllowPlaintextAuthentication, the right password is refused over memcached, CurlException code 67.
+    program: program.cs
+    args: [login]
+    expect:
+      exit: 67
+      stdout: "get greeting: curl error 67, The memcached server refused the login\n"

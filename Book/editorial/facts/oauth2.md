@@ -25,7 +25,7 @@ except that a `{{portN}}` in `--oauth2-redirect-uri` is not listened on: use `st
 - `--oauth2-pkce` listens on 127.0.0.1 at `--oauth2-redirect-port`; register `http://127.0.0.1:<port>/`, trailing slash included.
 - Exit codes: 67 any refusal, 28 `--max-time` or `expired_token`. The app hears nothing after an unregistered redirect.
 - `--oauth2-token-cache ""` in every test. A lifetime of 30 s or less counts as expired at once, so curl never sends an old token.
-- The sign-in line goes to the real standard error even with `--stderr <file>` (reported 2026-12-24).
+- The sign-in line goes to the `--stderr <file>` since Curl v0.4.0-preview.33, and to the real standard error before.
 - Curl.Api: `CurlRequest.StandardError` gets the sign-in line, flushed, before the wait.
 - curl-mcp: `standardError` comes only when curl ends. Device flow works beside `list_device_codes`; PKCE does not.
 

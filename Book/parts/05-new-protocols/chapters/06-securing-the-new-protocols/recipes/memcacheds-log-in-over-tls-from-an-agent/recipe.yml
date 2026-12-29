@@ -1,0 +1,66 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+# Executable specification for a recipe whose subject is surl-mcp and curl-mcp (ADR-0008).
+# Each case runs program.cs, a C# program on the official MCP SDK that starts both hosts from PATH.
+schema: 2
+key: memcacheds-log-in-over-tls-from-an-agent
+title: Logging In to Memcached over TLS from an Agent
+protocols: [memcacheds]
+tier: new-protocols
+surface: mcp
+mcp-tools: [start_server, curl]
+curl-options: [--cacert, -u, -d, -s, -S]
+exit-codes: [0, 1]
+references: [surl-readme, curl-readme, memcached-protocol, mcp-spec, rfc8446]
+triplet: memcacheds-log-in-over-tls
+
+setup:
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
+
+fixtures: {}
+
+cases:
+  - id: solution
+    role: solution
+    claim: Over memcacheds the curl tool, with --cacert and -u alice:s3cret, stores a value and reads it back, exit code 0 each time, on a server with no loosening option.
+    program: program.cs
+    args: ["alice:s3cret"]
+    timeout: 60
+    expect:
+      exit: 0
+      stdout: "curl set/greeting: exit 0, STORED\ncurl get/greeting: exit 0, hello\n"
+
+  - id: wrong-password
+    claim: A wrong password is refused, curl exit code 67, a tool error.
+    program: program.cs
+    args: ["alice:wrong"]
+    timeout: 60
+    expect:
+      exit: 1
+      stdout: "curl set/greeting: exit 67, curl: (67) The memcached server refused the login\n"
+
+  - id: no-login
+    claim: With no login the server reads the set itself as a login, and a bad one, so curl ends with exit code 8 and the words bad authentication token format.
+    program: program.cs
+    args: ["none"]
+    timeout: 60
+    expect:
+      exit: 1
+      stdout: "curl set/greeting: exit 8, curl: (8) memcached server answered: CLIENT_ERROR bad authentication token format\n"
+
+  - id: untrusted-certificate
+    claim: Without --cacert the curl tool does not trust the certificate, exit code 60.
+    program: program.cs
+    args: ["alice:s3cret", "untrusted"]
+    timeout: 60
+    expect:
+      exit: 1
+      stdout-matches: '\Acurl set/greeting: exit 60, curl: \(60\) '
+
+  - id: needs-a-certificate
+    claim: start_server with a memcacheds listener and no --cert is a tool error with surl's exit code 58, CertificateProblem.
+    program: program.cs
+    args: ["alice:s3cret", "no-certificate"]
+    timeout: 60
+    expect:
+      exit: 1
+      stdout: "start_server: exit_code 58 (CertificateProblem)\n"

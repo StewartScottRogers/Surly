@@ -92,6 +92,12 @@ Every off-site source the recipes lean on, under a stable key. A recipe cites th
 * [[[rfc7858]]] Hu, Z., Zhu, L., Heidemann, J., Mankin, A., Wessels, D., Hoffman, P. _Specification for DNS over Transport Layer Security (TLS)_, RFC 7858, May 2016. https://www.rfc-editor.org/rfc/rfc7858
 * [[[rfc4501]]] Josefsson, S. _Domain Name System Uniform Resource Identifiers_, RFC 4501, May 2006. https://www.rfc-editor.org/rfc/rfc4501
 * [[[redis-resp]]] Redis. _Redis serialization protocol specification_. https://redis.io/docs/latest/develop/reference/protocol-spec/
+* [[[memcached-protocol]]] Memcached. _The memcached text protocol_ (protocol.txt, version 1.6.39). https://github.com/memcached/memcached/blob/1.6.39/doc/protocol.txt
+* [[[rfc5424]]] Gerhards, R. _The Syslog Protocol_, RFC 5424, March 2009. https://www.rfc-editor.org/rfc/rfc5424
+* [[[rfc5425]]] Miao, F., Ma, Y., Salowey, J. _Transport Layer Security (TLS) Transport Mapping for Syslog_, RFC 5425, March 2009. https://www.rfc-editor.org/rfc/rfc5425
+* [[[rfc5426]]] Okmianski, A. _Transmission of Syslog Messages over UDP_, RFC 5426, March 2009. https://www.rfc-editor.org/rfc/rfc5426
+* [[[rfc6587]]] Gerhards, R., Lonvick, C. _Transmission of Syslog Messages over TCP_, RFC 6587, April 2012. https://www.rfc-editor.org/rfc/rfc6587
+* [[[rfc3164]]] Lonvick, C. _The BSD Syslog Protocol_, RFC 3164, August 2001. https://www.rfc-editor.org/rfc/rfc3164
 * [[[mqtt311]]] Banks, A., Gupta, R. (eds.) _MQTT Version 3.1.1_, OASIS Standard, October 2014. https://docs.oasis-open.org/mqtt/mqtt/v3.1.1/mqtt-v3.1.1.html
 * [[[rfc3986]]] Berners-Lee, T., Fielding, R., Masinter, L. _Uniform Resource Identifier (URI): Generic Syntax_, RFC 3986, January 2005. https://www.rfc-editor.org/rfc/rfc3986
 * [[[rfc4291]]] Hinden, R., Deering, S. _IP Version 6 Addressing Architecture_, RFC 4291, February 2006. https://www.rfc-editor.org/rfc/rfc4291

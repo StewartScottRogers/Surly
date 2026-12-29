@@ -1,0 +1,49 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[memcached-store-and-read-a-value]]
+=== Storing and Reading a Value in Memcached
+
+==== Problem
+
+Your program keeps values in Memcached, and you want a local cache to test it against, with no server to install. You want to store a value, read it back, and tell a missing key from an empty value.
+
+==== Solution
+
+Start `surl` as a Memcached server open to everyone, then store a value and read it in one `curl` run:
+
+include::.generated/solution.adoc[]
+
+Stop `surl` with `kill %1`.
+
+==== Discussion
+
+Memcached is a cache: a program keeps a value under a key for a while, and must cope when the key is gone. `surl` serves its text protocol at `memcached://` (<<memcached-protocol>>, <<surl-readme>>). The values live in memory and go when `surl` stops.
+
+The URL path is the command and its arguments. `-d` gives the value to `set`, and `--next` starts a second transfer with options of its own, here a `get` with no data (<<curl-readme>>). `-s` keeps the progress meter out of the output; `-S`, which the refusals below add, still shows an error.
+
+`curl` writes a value exactly as it is stored, so there is no line feed after `hello`. Every other answer, such as `STORED`, is a line.
+
+A missing key and an empty value both write nothing. The exit code tells them apart: `78` for a key that is not there, `0` for a value that is empty.
+
+`set` replaces whatever is there. `add` stores only when the key is not there, and a second `add` exits `25`. That is how several programs agree on which of them does a job.
+
+`?exptime=60` gives a value 60 seconds to live, and `touch` sets a new limit without sending the value again. A limit below zero expires the key at once, so a test of an expired key need not wait. An expired key and one never set look the same.
+
+`incr` and `decr` change a stored number on the server and write the new one. `decr` stops at zero. On a value that is not a number both are errors, exit `8`.
+
+`--allow-anonymous` lets a client in with no login. It is a loosening, for a test on one machine, and `surl` warns about it. Without it, a client must have an account, which `--user` adds, and one with no login is refused, exit `67`.
+
+With an account, `-u` gives `curl` the login. Over `memcached://` the password would cross the network in clear, so `surl` refuses even the right one unless `--allow-plaintext-auth` is given. To log in without that loosening, use Transport Layer Security (TLS), as in <<memcacheds-log-in-over-tls>>.
+
+`surl` does not answer the newer meta commands (`mg`, `ms` and their kin). To test a program that needs lists, hashes or publish and subscribe, see Redis in <<redis-set-and-get-a-key>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<memcached-store-and-read-a-value-in-csharp>> for the same cache inside a C# test.
+* <<memcached-store-and-read-a-value-from-an-agent>> for an agent that seeds the cache and reads what a program left.
+* <<memcacheds-log-in-over-tls>> for a cache with accounts.
+* <<memcached-protocol>>, <<surl-readme>>, <<curl-readme>>.

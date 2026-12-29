@@ -1,0 +1,43 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[syslog-check-what-a-program-logs]]
+=== Checking What a Program Logs to Syslog
+
+==== Problem
+
+Your program sends its log to a syslog server, and you want to see exactly what it sends. You want a local collector, and a way for a script to read each message back.
+
+==== Solution
+
+Run `surl` as a syslog collector and an MQTT broker at once. What arrives over syslog is handed out over MQTT. Here `curl` plays the program that logs, then reads its message back:
+
+include::.generated/solution.adoc[]
+
+Stop `surl` with `kill %1`.
+
+==== Discussion
+
+Syslog is the log format of servers, routers and printers (<<rfc5424>>). The number in front, `131`, is the facility times eight plus the severity. Facility `local0` is 16 and severity `error` is 3.
+
+Syslog is send-only: the collector never answers. So `surl` publishes each message to a topic, `syslog/`, the facility, `/` and the severity, and any of its brokers can hand it out (<<surl-readme>>). The payload is the message as it arrived.
+
+`--topic "syslog/#;retain"` keeps the last message of each topic for a reader that comes later. `--mqtt5-disconnect-after-retained` ends the read once that has been sent, so `curl` exits and does not wait for more (<<mqtt5>>). To read every message in order, use the log of the topic, as in <<syslog-check-what-a-program-logs-in-csharp>>.
+
+`curl` sends the text of `-d`, and the URL{apos}s query sets the rest: `facility`, `severity`, `app`, `host` and `time`, and `sd` for structured data. Leave out `host` and `time`, and `curl` uses this computer{apos}s name and the present time (<<curl-readme>>). `--next` starts the second transfer with options of its own. `-s` hides the progress meter, and `-S` still shows an error.
+
+By default `curl` sends over the User Datagram Protocol (UDP), as most programs do (<<rfc5426>>). Exit `0` then means sent, not received: a message to a port where nobody listens also exits `0`.
+
+`--syslog-transport tcp` sends over the Transmission Control Protocol (TCP), where a missing collector is exit `7`. There each message goes with its length in front (<<rfc6587>>), which `surl` takes off. `surl` listens on both at once, on one port.
+
+`--allow-anonymous` is needed, because nobody can log in over syslog. Without it `surl` does not start, and says so. For the same reason `curl` refuses `-u`. To know who sends, and to keep the messages private, use <<syslogs-collect-messages-over-tls>>.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<syslog-check-what-a-program-logs-in-csharp>> for a test that checks every message, and what it does with malformed ones.
+* <<syslog-check-what-a-program-logs-from-an-agent>> for an agent that reads a program{apos}s log.
+* <<syslogs-collect-messages-over-tls>> for syslog over TLS.
+* <<rfc5424>>, <<rfc5426>>, <<rfc6587>>, <<mqtt5>>, <<surl-readme>>, <<curl-readme>>.

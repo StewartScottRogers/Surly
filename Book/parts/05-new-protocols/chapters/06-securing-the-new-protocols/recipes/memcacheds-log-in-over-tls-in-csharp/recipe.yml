@@ -1,0 +1,56 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+schema: 2
+key: memcacheds-log-in-over-tls-in-csharp
+title: Memcached Logins over TLS in C#
+protocols: [memcacheds]
+tier: new-protocols
+surface: csharp
+api-types: [SurlServer, SurlServerOptions, SurlAccount, CurlClient, CurlClientOptions, CurlTlsOptions, CurlTlsPeerOptions, CurlAuthenticationOptions, CurlRequest, CurlResponse, CurlException]
+exit-codes: [0, 60, 67]
+references: [surl-readme, curl-readme, memcached-protocol, rfc8446]
+triplet: memcacheds-log-in-over-tls
+
+setup:
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
+
+cases:
+  - id: solution
+    role: solution
+    claim: Over memcacheds the right password reads the seeded value, with the certificate trusted and no loosening option on the server.
+    program: program.cs
+    args: ["alice", "s3cret"]
+    expect:
+      exit: 0
+      stdout: "read: hello\n"
+
+  - id: wrong-password
+    claim: A wrong password makes SendAsync throw CurlException with code 67, LoginDenied.
+    program: program.cs
+    args: ["alice", "wrong"]
+    expect:
+      exit: 67
+      stdout: "refused: curl code 67 LoginDenied: The memcached server refused the login\n"
+
+  - id: unknown-user
+    claim: A user name the server has no account for gives the same message, word for word, as a wrong password.
+    program: program.cs
+    args: ["bob", "s3cret"]
+    expect:
+      exit: 67
+      stdout: "refused: curl code 67 LoginDenied: The memcached server refused the login\n"
+
+  - id: no-login
+    claim: A request with no login is code 67 too, with another message, CLIENT_ERROR unauthenticated.
+    program: program.cs
+    args: ["none", "none"]
+    expect:
+      exit: 67
+      stdout: "refused: curl code 67 LoginDenied: memcached server answered: CLIENT_ERROR unauthenticated\n"
+
+  - id: untrusted-certificate
+    claim: With no certificate authority file the client does not trust the certificate and SendAsync throws code 60.
+    program: program.cs
+    args: ["alice", "s3cret", "untrusted"]
+    expect:
+      exit: 60
+      stdout-matches: '\Arefused: curl code 60 PeerFailedVerification'

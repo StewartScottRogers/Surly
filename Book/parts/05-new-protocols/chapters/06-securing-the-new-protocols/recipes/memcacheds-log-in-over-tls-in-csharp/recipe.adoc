@@ -1,0 +1,37 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[memcacheds-log-in-over-tls-in-csharp]]
+=== Memcached Logins over TLS in C#
+
+==== Problem
+
+Your program logs in to Memcached, and the password must not cross the network in clear. You want a C# test with a cache of its own that takes the login over Transport Layer Security (TLS) and refuses a wrong one.
+
+==== Solution
+
+Give a `SurlServer` a certificate and one account, and a `CurlClient` the certificate to trust and the login. The `openssl` line makes the certificate and its key:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+`SurlServerOptions.ListenUrls` holds `memcacheds://127.0.0.1:0`, Memcached inside TLS on a free port (<<surl-readme>>, <<rfc8446>>). `CertificateFile` and `KeyFile` name the certificate and its key, and `Accounts` holds a `SurlAccount`. `SurlServer.StartAsync` needs no loosening option, since the password crosses encrypted.
+
+`server.MemcachedItems` puts the value in before the client comes, with no login.
+
+The client side has two parts. `CurlTlsPeerOptions.CertificateAuthorityFile`, inside `CurlTlsOptions` and `CurlClientOptions`, trusts the certificate; `CurlAuthenticationOptions` on the `CurlRequest` is the login (<<curl-readme>>). The path of the request is the Memcached command, `get/greeting` (<<memcached-protocol>>), and the `Body` of the `CurlResponse` is the value.
+
+A refusal is a `CurlException`, and `Code` says which. An untrusted certificate is `60`. A wrong password and an unknown user are `67` with the same message, so a stranger cannot learn which names exist.
+
+No login at all is `67` too, with the message `CLIENT_ERROR unauthenticated`. A test that must tell the two apart reads the message.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<memcacheds-log-in-over-tls>> for the same login on the console.
+* <<memcacheds-log-in-over-tls-from-an-agent>> for the same from an agent.
+* <<memcached-store-and-read-a-value-in-csharp>> for the commands, with no login.
+* <<memcached-protocol>>, <<rfc8446>>, <<surl-readme>>, <<curl-readme>>.

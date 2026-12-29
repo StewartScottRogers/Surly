@@ -1,0 +1,83 @@
+# Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
+schema: 2
+key: syslogs-collect-messages-over-tls
+title: Collecting Syslog Messages over TLS
+protocols: [syslogs, mqtt5]
+tier: new-protocols
+surl-options: [--allow-anonymous, --cert, --key, --cacert, --topic, --mqtt5-disconnect-after-retained]
+curl-options: [--cacert, -k, -d, --next, --ssl-reqd, -s, -S]
+exit-codes: [0, 2, 58, 60, 64]
+references: [surl-readme, curl-readme, rfc5424, rfc5425, mqtt5]
+
+# The certificate and its key are made here, never committed.
+setup:
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
+
+# main: a collector over TLS that any client may send to, and an MQTT 5 broker that hands the messages out.
+# known: a collector that takes messages only from clients with a certificate.
+servers:
+  main:
+    command: surl --allow-anonymous --cert server.pem --key server.key --topic "syslog/#;retain" --mqtt5-disconnect-after-retained syslogs://127.0.0.1:{{port}}/ mqtt5://127.0.0.1:{{port2}}/
+    ready: port
+  known:
+    command: surl --cert server.pem --key server.key --cacert server.pem syslogs://127.0.0.1:{{port3}}/
+    ready: port
+
+cases:
+  - id: solution
+    role: solution
+    claim: curl trusts the certificate with --cacert and sends one message over syslogs; read back from its topic over MQTT 5, it is the whole message, byte for byte.
+    run: curl -s --cacert server.pem -d "disk full" "syslogs://127.0.0.1:{{port}}/?facility=local0&severity=error&app=backup&host=web1&time=2026-12-25T10:00:00Z" --next -s mqtt5://127.0.0.1:{{port2}}/syslog/local0/error
+    expect:
+      exit: 0
+      stdout: "<131>1 2026-12-25T10:00:00Z web1 backup - - - disk full"
+
+  - id: untrusted-certificate
+    claim: Without --cacert curl does not trust the collector's certificate and exits 60.
+    run: curl -s -S -d hello syslogs://127.0.0.1:{{port}}/
+    expect:
+      exit: 60
+      stdout: ""
+
+  - id: wrong-name
+    claim: The certificate names 127.0.0.1 and nothing else, so sending to localhost is refused even with --cacert, exit 60.
+    run: curl -s -S --cacert server.pem -d hello syslogs://localhost:{{port}}/
+    expect:
+      exit: 60
+      stdout: ""
+
+  - id: insecure
+    claim: With -k curl skips the check and the message is collected.
+    run: curl -s -k -d "not checked" "syslogs://127.0.0.1:{{port}}/?severity=info&host=web1&time=2026-12-25T10:00:00Z" --next -s mqtt5://127.0.0.1:{{port2}}/syslog/user/info
+    expect:
+      exit: 0
+      stdout: "<14>1 2026-12-25T10:00:00Z web1 curl - - - not checked"
+
+  - id: sender-must-be-known
+    claim: A collector started with --cacert and no --allow-anonymous refuses a client that has no certificate, and curl fails.
+    run: curl -s --cacert server.pem -d hello syslogs://127.0.0.1:{{port3}}/ || echo refused
+    expect:
+      exit: 0
+      stdout: "refused\n"
+
+  - id: plain-syslog-is-not-tls
+    claim: --ssl-reqd with a syslog:// URL is refused, exit 64, and names syslogs://.
+    run: curl -s -S --ssl-reqd -d hello syslog://127.0.0.1:{{port}}/
+    expect:
+      exit: 64
+      stdout: ""
+      stderr-contains: "use syslogs://"
+
+  - id: needs-a-certificate
+    claim: surl will not start a syslogs listener without a certificate, exit 58.
+    run: surl --allow-anonymous syslogs://127.0.0.1:{{port4}}/
+    expect:
+      exit: 58
+      stderr-contains: "needs a certificate"
+
+  - id: who-may-send
+    claim: Given a certificate but neither --cacert nor --allow-anonymous, surl does not start, exit 2, and names both options.
+    run: surl --cert server.pem --key server.key syslogs://127.0.0.1:{{port4}}/
+    expect:
+      exit: 2
+      stderr-contains: "syslogs:// needs --cacert or --allow-anonymous"

@@ -1,0 +1,37 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[syslogs-collect-messages-over-tls-from-an-agent]]
+=== Collecting Syslog Messages over TLS from an Agent
+
+==== Problem
+
+Your program sends its log over Transport Layer Security (TLS), and you want an artificial intelligence (AI) agent to see what it sends and to check that it refuses a collector it should not trust. The agent has Model Context Protocol (MCP) tools and no shell.
+
+==== Solution
+
+Write the agent{apos}s side as a C# program on the official MCP software development kit (SDK). It starts a collector with a certificate using `surl-mcp`, sends a message with `curl-mcp` as the program would, and reads it back. The `openssl` line makes the certificate and its key:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+The program starts both MCP servers by name from the path, each confined to the program{apos}s folder, which holds the certificate (<<mcp-spec>>). `start_server` takes a `syslogs` listen URL, syslog inside TLS (<<rfc5425>>), and `surl`{apos}s own options in `arguments` (<<surl-readme>>).
+
+`--cert` and `--key` name the certificate and its key. Without them the call is a tool error with `surl`{apos}s exit code, `58`. `--allow-anonymous` takes messages from clients that have no certificate of their own, a loosening for a test on one machine.
+
+The `curl` tool plays the program that logs. `--cacert` trusts the certificate, `-d` is the text, `-s` hides the progress meter and `-S` keeps the error text (<<curl-readme>>). The URL{apos}s query sets the rest of the message (<<rfc5424>>).
+
+`read_log` reads the topic named for the message{apos}s facility and severity. Syslog has no reply, so the program asks until the message is there, for at most ten seconds.
+
+A client that does not trust the certificate must fail, here with exit code `60`, and `read_log` must then find no log for the topic. If the message is there all the same, the program under test does not check certificates, and that is what the agent should report.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<syslogs-collect-messages-over-tls>> for the same on the console, and for who may send.
+* <<syslogs-collect-messages-over-tls-in-csharp>> for the same from a C# test.
+* <<syslog-check-what-a-program-logs-from-an-agent>> for plain syslog.
+* <<rfc5425>>, <<rfc5424>>, <<mcp-spec>>, <<surl-readme>>, <<curl-readme>>.

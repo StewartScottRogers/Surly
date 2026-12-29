@@ -169,6 +169,16 @@ protocols:
     standard: Redis serialization protocol (RESP)
     summary: Commands to an in-memory key and value store, with expiry and publish and subscribe.
     cites: [redis-resp]
+  - name: Memcached
+    schemes: [memcached, memcacheds]
+    standard: Memcached protocol.txt (the text protocol)
+    summary: Values kept under keys for a while in an in-memory cache, with counters; no lists, no channels.
+    cites: [memcached-protocol]
+  - name: Syslog
+    schemes: [syslog, syslogs]
+    standard: RFC 5424; RFC 5426 (UDP); RFC 6587 (TCP); RFC 5425 (TLS)
+    summary: Log messages sent one way to a collector, each with a facility, a severity, a time, a host and an application.
+    cites: [rfc5424, rfc5425, rfc5426, rfc6587, rfc3164]
   - name: Extensible Messaging and Presence Protocol (XMPP)
     schemes: [xmpp, xmpps]
     standard: RFC 6120; RFC 6121 (instant messaging)

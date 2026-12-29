@@ -1,0 +1,39 @@
+// Copyright (c) 2026 Stewart Rogers. Prose CC BY-ND 4.0; example code Apache 2.0.
+// Metadata lives in recipe.yml. The blocks included from .generated/ are written by the build.
+include::.generated/attributes.adoc[]
+
+[[syslog-check-what-a-program-logs-from-an-agent]]
+=== Checking What a Program Logs to Syslog from an Agent
+
+==== Problem
+
+Your program sends its log to a syslog server, and you want an artificial intelligence (AI) agent to see what it sends. The agent has Model Context Protocol (MCP) tools and no shell.
+
+==== Solution
+
+Write the agent{apos}s side as a C# program on the official MCP software development kit (SDK). It starts a collector with `surl-mcp`, sends a message with `curl-mcp` as the program would, and reads the message back:
+
+include::.generated/solution.adoc[]
+
+==== Discussion
+
+The program starts `surl-mcp` and `curl-mcp`, the MCP servers for `surl` and `curl`, by name from the path, each confined to the program{apos}s folder (<<mcp-spec>>). `start_server` takes a `syslog` listen URL and answers the `server_id` and, in `bound_urls`, the URL with its port. That port is what the program under test needs.
+
+`--allow-anonymous`, in `arguments`, is needed because nobody can log in over syslog. Without it the call is a tool error with `surl`{apos}s exit code, `2` (<<surl-readme>>).
+
+`surl` publishes each message on a topic named for its facility and severity, here `syslog/local0/error`. `read_log` reads the log of that topic, oldest message first, and takes nothing away. Each record{apos}s `text` is the message as it was sent (<<rfc5424>>).
+
+The `curl` tool plays the program that logs. `-d` is the text and the URL{apos}s query sets the rest, `-s` hides the progress meter and `-S` keeps the error text (<<curl-readme>>). `--syslog-transport` chooses the carrier: `udp`, the User Datagram Protocol (UDP), which is the default, or `tcp`, the Transmission Control Protocol (TCP).
+
+Exit code `0` from `curl` means the message was sent. Syslog has no reply, so it does not mean the message arrived, and an agent should not report that it did. The proof is `read_log`.
+
+Until a message arrives, `read_log` is a tool error, `No log for topic`. The program asks again for up to ten seconds. After that an agent can say that the program logged nothing of that facility and severity.
+
+include::.generated/claims.adoc[]
+
+==== See Also
+
+* <<syslog-check-what-a-program-logs>> for the same on the console.
+* <<syslog-check-what-a-program-logs-in-csharp>> for a C# test, with malformed messages and the older format.
+* <<kafka-read-a-topic-log-from-an-agent>> for more of `read_log`.
+* <<rfc5424>>, <<mcp-spec>>, <<surl-readme>>, <<curl-readme>>.
