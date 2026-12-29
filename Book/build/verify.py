@@ -30,10 +30,10 @@ Usage:  python3 build/verify.py [-j N] [key ...]   (all recipes when no key is g
 Exit:   0 when every recipe passed; 1 when any failed or the binaries are missing.
 Then run build.py so the book shows the new status.
 """
-import collections, datetime, os, platform, random, re, shlex, shutil, socket, subprocess, sys, tempfile, threading, time
+import base64, collections, datetime, hashlib, os, platform, random, re, shlex, shutil, socket, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 import yaml
-from recipes import (PORT_NAMES, recipes, substitute, book_values, dir_url_path, posix_values, windows_values, programs,
+from recipes import (PORT_NAMES, served_chain, recipes, substitute, book_values, dir_url_path, posix_values, windows_values, programs,
                      program_packages, mcp_hosts, MCP_HOSTS)
 from mcp import Host, McpError
 
@@ -367,6 +367,17 @@ def listener_count(command):
     return count
 
 
+def remove_intermediates(root, chain_file):
+    """Take the certificates of a served chain out of the Windows user's CA store, by thumbprint: a surl stopped by
+    force leaves them there (served_chain in recipes.py)."""
+    if not chain_file or not (Path(root) / chain_file).is_file():
+        return
+    pem = (Path(root) / chain_file).read_text(encoding="utf-8")
+    for body in re.findall(r"-----BEGIN CERTIFICATE-----(.+?)-----END", pem, re.S):
+        thumbprint = hashlib.sha1(base64.b64decode(body)).hexdigest()
+        subprocess.run(["certutil", "-user", "-delstore", "CA", thumbprint], capture_output=True)
+
+
 def start_server(name, server, root, values, ports, bins):
     """Start one server and wait until it is ready; returns (process, why it failed or None)."""
     cmd = resolve(substitute(server["command"], values), bins)
@@ -475,6 +486,9 @@ def verify_recipe(recipe, spec, bins):
         for p in procs.values():
             p.kill()
             p.wait()
+        if WINDOWS:
+            for server in servers.values():
+                remove_intermediates(root, served_chain(spec, server["command"]))
         shutil.rmtree(root, ignore_errors=True)
     return results, failures, observed
 

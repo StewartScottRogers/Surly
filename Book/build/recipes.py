@@ -176,6 +176,15 @@ def setup_commands(spec, values):
     return [substitute(c, values) for c in spec.get("setup") or []]
 
 
+def served_chain(spec, command):
+    """The file a surl command serves a certificate chain from (--cert), or None. On Windows, .NET puts the chain's
+    intermediates into the user's CA store, and surl takes them out only when it is asked to stop: whoever stops it by
+    force (run.ps1, verify.py) must take them out. Only a recipe whose setup makes an intermediate serves such a chain."""
+    makes_intermediate = "intermediate" in " ".join(setup_commands(spec, {})).lower()
+    found = re.search(r"--cert (\S+)", command)
+    return found.group(1) if makes_intermediate and found else None
+
+
 def seed_commands(spec, values):
     """The commands that put things into the running servers before the first case."""
     return [substitute(c, values) for c in spec.get("seed") or []]

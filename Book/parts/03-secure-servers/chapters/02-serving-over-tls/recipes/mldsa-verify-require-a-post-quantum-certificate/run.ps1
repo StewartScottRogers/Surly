@@ -22,4 +22,13 @@ cmd /c 'cat rsa-leaf.pem rsa-inter.pem > classic.pem'
 cmd /c 'cat forged-leaf.pem pq-inter.pem > forged.pem'
 $server0 = Start-Process surl -ArgumentList '--directory', 'pq', '--cert', 'pq.pem', '--key', 'leaf.key', 'https://127.0.0.1:8080/' -PassThru -NoNewWindow
 Start-Sleep 1
-try { curl.exe -s --no-sessionid --ssl-no-revoke --cacert root.pem --mldsa-verify https://127.0.0.1:8080/hello.txt } finally { Stop-Process $server0 }
+# Stopping surl by force leaves the chain's intermediate in your CA certificate store: take exactly that one out.
+function Remove-Intermediates($chainFile) {
+  $store = New-Object Security.Cryptography.X509Certificates.X509Store 'CA', 'CurrentUser'
+  $store.Open('ReadWrite')
+  [regex]::Matches([IO.File]::ReadAllText((Join-Path $PWD $chainFile)), '(?s)-----BEGIN CERTIFICATE-----(.+?)-----END') | ForEach-Object {
+    $store.Remove((New-Object Security.Cryptography.X509Certificates.X509Certificate2 (, [Convert]::FromBase64String($_.Groups[1].Value))))
+  }
+  $store.Close()
+}
+try { curl.exe -s --no-sessionid --ssl-no-revoke --cacert root.pem --mldsa-verify https://127.0.0.1:8080/hello.txt } finally { Stop-Process $server0 -PassThru | Wait-Process; Remove-Intermediates 'pq.pem' }

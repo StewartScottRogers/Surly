@@ -24,10 +24,24 @@ Needs:  python3 with PyYAML; asciidoctor on PATH (npm install -g asciidoctor)
 import json, re, shlex, shutil, subprocess, sys
 from pathlib import Path
 import yaml
-from recipes import (BOOK, without_asciidoc_marks, PS_DIR, recipes, book_values, server_commands, solution_servers, setup_commands, seed_commands, solution_case, case_command,
+from recipes import (BOOK, served_chain, without_asciidoc_marks, PS_DIR, recipes, book_values, server_commands, solution_servers, setup_commands, seed_commands, solution_case, case_command,
                      programs, versions_text, mcp_hosts, protocols_and_features)
 
 GEN, OUT = BOOK / "generated", BOOK / "out"
+
+
+# On Windows a served chain's intermediates stay in the user's CA store when surl is stopped by force (served_chain).
+PS_REMOVE_INTERMEDIATES = [
+    "# Stopping surl by force leaves the chain's intermediate in your CA certificate store: take exactly that one out.",
+    "function Remove-Intermediates($chainFile) {",
+    "  $store = New-Object Security.Cryptography.X509Certificates.X509Store 'CA', 'CurrentUser'",
+    "  $store.Open('ReadWrite')",
+    "  [regex]::Matches([IO.File]::ReadAllText((Join-Path $PWD $chainFile)), '(?s)-----BEGIN CERTIFICATE-----(.+?)-----END') | ForEach-Object {",
+    "    $store.Remove((New-Object Security.Cryptography.X509Certificates.X509Certificate2 (, [Convert]::FromBase64String($_.Groups[1].Value))))",
+    "  }",
+    "  $store.Close()",
+    "}",
+]
 
 
 def shell_block(lines, lang="shell"):
@@ -356,8 +370,13 @@ def write_recipe_files(recipe, spec):
         ps.append("Start-Sleep 1")
         ps += [c.replace("curl ", "curl.exe ", 1) if c.startswith("curl ") else c
                for c in seed_commands(spec, ps_values)]
+        chains = sorted({chain for s in servers if (chain := served_chain(spec, s))})
+        if chains:
+            ps += PS_REMOVE_INTERMEDIATES
         ps.append("try { " + ps_cmd + " } finally { "
-                  + "; ".join(f"Stop-Process $server{i}" for i in range(len(servers))) + " }")
+                  + "; ".join([f"Stop-Process $server{i} -PassThru | Wait-Process" if chains else f"Stop-Process $server{i}"
+                               for i in range(len(servers))]
+                              + [f"Remove-Intermediates '{chain}'" for chain in chains]) + " }")
     else:
         ps.append(ps_cmd)
     (recipe / "run.ps1").write_text("\n".join(ps) + "\n", encoding="utf-8")
