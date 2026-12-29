@@ -5,7 +5,7 @@ New protocols that Surl and Curl are building now, and how far each one is (ADR-
 
 | Protocol | Spec | Surl (server) | Curl (client) | Recipes | Next step |
 |---|---|---|---|---|---|
-| None now | | | | | Stewart picks the next one |
+| None: on hold until the book is released (ADR-0035) | | | | | |
 
 ## How one protocol goes through
 
