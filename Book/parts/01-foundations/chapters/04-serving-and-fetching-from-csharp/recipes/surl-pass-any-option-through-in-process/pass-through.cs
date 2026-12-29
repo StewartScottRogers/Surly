@@ -8,8 +8,8 @@
 //   override       AllowUploads = true, then --no-allow-uploads among the arguments
 //   host-option    --log-file, an option that belongs to a host
 //   bad-value      --max-request-head abc
-#:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.34
+#:package Surly.Surl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.0
 
 using Curl.Api;
 using Curl.Api.Options.Authentication;

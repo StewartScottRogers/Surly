@@ -4,8 +4,8 @@
 // and text the server refuses. The client here is Curl.Api with its sse option; put your own in its place.
 // Run: dotnet run serve-events.cs [-- --filter Name=<test method>]
 #:sdk MSTest.Sdk@4.5.3
-#:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.34
+#:package Surly.Surl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.0
 
 using Curl.Api;
 using Curl.Api.Options.Authentication;

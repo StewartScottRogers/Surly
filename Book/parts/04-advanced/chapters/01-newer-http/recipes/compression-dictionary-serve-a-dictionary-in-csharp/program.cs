@@ -7,8 +7,8 @@
 //   codings       name the dictionary by hand, taking dcb alone and then dcz alone
 //   changed       change the dictionary while the server runs
 //   refused       a dictionary path that does not start with a slash
-#:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.34
+#:package Surly.Surl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.0
 
 using System.Security.Cryptography;
 using System.Text;

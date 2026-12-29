@@ -8,7 +8,7 @@
 //   bad-login      the app's password is wrong; the app exits first
 //   late           the test waits only after the app has exited
 //   no-record      the server was started without RecordExchanges
-#:package Surly.Surl.Api@0.4.0-preview.38
+#:package Surly.Surl.Api@1.0.0
 
 using System.Diagnostics;
 using System.Text;

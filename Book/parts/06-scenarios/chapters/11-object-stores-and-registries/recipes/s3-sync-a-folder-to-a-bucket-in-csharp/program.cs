@@ -15,8 +15,8 @@
 //   uploads-off         a put to a bucket with AllowUploads off
 //   nothing-arrived     a get after that refused put
 //   listing-off         a listing of a bucket with ListDirectories off
-#:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.34
+#:package Surly.Surl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.0
 
 using System.Security.Cryptography;
 using System.Text;

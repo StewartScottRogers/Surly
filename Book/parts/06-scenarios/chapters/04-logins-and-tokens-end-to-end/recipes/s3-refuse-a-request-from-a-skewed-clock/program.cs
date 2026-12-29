@@ -8,8 +8,8 @@
 //   behind    the clock 20 minutes behind
 //   message   the refusal's code and message, whole
 //   record    what the server's record shows for the refused request
-#:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.34
+#:package Surly.Surl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.0
 
 using System.Text;
 using Curl.Api;

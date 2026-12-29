@@ -5,8 +5,8 @@
 //   agent         the same with a User-Agent set on the client
 //   requests      two requests on one client, then how many exchanges were recorded
 //   off           recording left off, then what reading Exchanges does
-#:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.34
+#:package Surly.Surl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.0
 
 using System.Diagnostics;
 using System.Text;

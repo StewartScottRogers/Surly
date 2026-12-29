@@ -3,8 +3,8 @@
 // name, the wrong password, the same login over plain grpc, and an empty request.
 // Run: dotnet run program.cs [-- case]   (case: trusted, the default, untrusted, wrong-name, wrong-password,
 //                                         in-clear, empty, no-certificate)
-#:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.34
+#:package Surly.Surl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.0
 
 using System.Text.Json.Nodes;
 using Curl.Api;

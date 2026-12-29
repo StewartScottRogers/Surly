@@ -5,8 +5,8 @@
 //   (no argument)  the token over imaps and over plain imap, then what the server advertised and judged
 //   loose          the same token over plain imap on a server with AllowPlaintextAuthentication
 //   one            a server that offers OAUTHBEARER alone, and a client that insists on XOAUTH2
-#:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.34
+#:package Surly.Surl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.0
 
 using System.Net.Sockets;
 using System.Text;

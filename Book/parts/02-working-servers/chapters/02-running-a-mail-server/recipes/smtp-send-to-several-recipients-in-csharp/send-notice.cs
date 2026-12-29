@@ -12,8 +12,8 @@
 //   allowfails     Fay and Carol, with MailRecipientAllowFails
 //   unknown        Gus and an address in the domain that is no mailbox
 //   twice          Hal twice and Ivy once
-#:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.34
+#:package Surly.Surl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.0
 
 using System.Collections.Concurrent;
 using System.Text;

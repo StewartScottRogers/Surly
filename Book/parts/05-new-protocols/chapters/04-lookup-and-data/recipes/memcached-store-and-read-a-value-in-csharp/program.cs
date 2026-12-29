@@ -6,8 +6,8 @@
 //   add-twice      add stores a key only once
 //   expire         a value with a limit, then expired at once
 //   login          an account whose password would cross in clear
-#:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.34
+#:package Surly.Surl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.0
 
 using System.Text;
 using Curl.Api;

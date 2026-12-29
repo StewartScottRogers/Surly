@@ -5,8 +5,8 @@
 //   solution   three messages and a close
 //   too-big    a message past the server's --max-message
 //   no-echo    a server without --ws-echo
-#:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.34
+#:package Surly.Surl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.0
 
 using System.Text;
 using Curl.Api;

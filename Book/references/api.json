@@ -1,8 +1,8 @@
 {
  "packages": {
-  "Surly.Surl.Api": "0.4.0-preview.38",
-  "Surly.Curl.Api": "0.4.0-preview.34",
-  "Surly.Libcurl": "0.4.0-preview.34"
+  "Surly.Surl.Api": "1.0.0",
+  "Surly.Curl.Api": "1.0.0",
+  "Surly.Libcurl": "1.0.0"
  },
  "types": [
   {
@@ -17630,6 +17630,13 @@
      "signature": "TimeSpan? MaxTime { get; set; }",
      "default": "null",
      "summary": "The longest time one exchange may take (`--max-time`), or `null`, the default, for `surl`'s 3600 seconds. `TimeSpan.Zero` and `Timeout.InfiniteTimeSpan` mean no limit, as `0` does; any other negative duration is misuse."
+    },
+    {
+     "kind": "property",
+     "name": "ShutdownGracePeriod",
+     "signature": "TimeSpan? ShutdownGracePeriod { get; set; }",
+     "default": "null",
+     "summary": "How long stopping or disposing the server waits for exchanges still open, such as a connection a client keeps alive, before cancelling them (`--shutdown-grace`), or `null`, the default, for `surl`'s 5 seconds. `TimeSpan.Zero` cancels them at once, which a test that is done with its server wants. Any negative duration is misuse, `Timeout.InfiniteTimeSpan` included."
     },
     {
      "kind": "property",

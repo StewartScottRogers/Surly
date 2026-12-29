@@ -6,8 +6,8 @@
 //   no-plaintext  the same, with --no-allow-plaintext-auth added after the file
 //   <file>        another config file in place of test-env.conf, such as broken.conf
 //   urls-in-file  with-urls.conf, which names its own listen URLs, and none in code
-#:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.34
+#:package Surly.Surl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.0
 
 using Curl.Api;
 using Curl.Api.Errors;

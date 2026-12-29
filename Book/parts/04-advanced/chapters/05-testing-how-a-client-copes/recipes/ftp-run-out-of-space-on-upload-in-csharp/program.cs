@@ -9,8 +9,8 @@
 //   old        upload it to /backups-old, beside /backups
 //   fills      /staging fills up while the server runs, then has space again
 //   closed     upload it to a server that takes no uploads at all
-#:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.34
+#:package Surly.Surl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.0
 
 using Curl.Api;
 using Curl.Api.Errors;

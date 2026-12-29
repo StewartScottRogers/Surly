@@ -7,8 +7,8 @@
 //   basic      the same account by Basic, to the server that accepts only NTLM
 //   defaults   NTLM to a server left at its defaults
 //   negotiate  NTLM to a server that accepts only Negotiate
-#:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.34
+#:package Surly.Surl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.0
 
 using Curl.Api;
 using Curl.Api.Options.Authentication;

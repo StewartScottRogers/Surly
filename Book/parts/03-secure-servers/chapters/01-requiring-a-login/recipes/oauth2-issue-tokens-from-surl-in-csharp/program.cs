@@ -7,8 +7,8 @@
 //   wrong-secret   ask for a token with a wrong client secret
 //   expired        keep a token for an hour, send it again, then get a new one
 //   revoked        revoke a token through Surl's oauth2 store, then send it again
-#:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.34
+#:package Surly.Surl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.0
 
 using System.Text;
 using System.Text.Json;

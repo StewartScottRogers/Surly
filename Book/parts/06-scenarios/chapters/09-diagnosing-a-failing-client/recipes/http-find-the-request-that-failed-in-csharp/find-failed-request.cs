@@ -4,8 +4,8 @@
 // Run: dotnet run find-failed-request.cs [-- clean]
 //   (no argument)  fetch reports 1 to 50; report 37 is missing
 //   clean          fetch reports 1 to 36, which are all there
-#:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.34
+#:package Surly.Surl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.0
 
 using System.Diagnostics;
 using System.Text;

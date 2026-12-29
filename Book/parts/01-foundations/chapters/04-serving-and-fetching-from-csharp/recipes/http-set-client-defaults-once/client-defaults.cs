@@ -6,8 +6,8 @@
 //   override      the second request sets its own user agent
 //   bare          the same three requests through a client with no options
 //   timeout       a request to a path the server holds for 5 seconds
-#:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.34
+#:package Surly.Surl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.0
 
 using System.Diagnostics;
 using System.Text;

@@ -2,8 +2,8 @@
 // Serves text and binary files from memory with Surl.Api, nested paths included, and fetches them with Curl.Api.
 // Run: dotnet run serve-memory.cs [-- path ...]   (the paths default to the three files below)
 //      dotnet run serve-memory.cs -- --key <key>  (add a key of your own to Files and fetch it)
-#:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.34
+#:package Surly.Surl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.0
 
 using Curl.Api;
 using Surl.Api;

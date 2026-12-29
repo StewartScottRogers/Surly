@@ -7,8 +7,8 @@
 //   no-login          fetch through a proxy that asks for a login, with none
 //   login             fetch through that proxy with the wrong password, then the right one
 //   no-certificate    a start with a masque listen URL and no certificate
-#:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.34
+#:package Surly.Surl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.0
 
 using System.Net.Http.Headers;
 using Curl.Api;

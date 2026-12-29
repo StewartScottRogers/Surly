@@ -2,7 +2,7 @@
 // Sends each message to a WebSocket server with libcurl's curl_ws_send and prints what
 // curl_ws_recv brings back, through Libcurl, the libcurl API for C#.
 // Run: dotnet run ws-echo.cs -- <ws-url> <message>...
-#:package Surly.Libcurl@0.4.0-preview.34
+#:package Surly.Libcurl@1.0.0
 
 using System.Buffers.Binary;
 using System.Text;

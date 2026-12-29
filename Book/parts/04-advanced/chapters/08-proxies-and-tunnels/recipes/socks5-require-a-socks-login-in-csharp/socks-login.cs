@@ -5,8 +5,8 @@
 //   server  open (passwords in clear allowed, the default) or strict (as surl starts by default)
 //   login   right (the default), none, wrong, unknown (a user with no account),
 //           or split (the right login as separate user name and password)
-#:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.34
+#:package Surly.Surl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.0
 
 using Curl.Api;
 using Curl.Api.Errors;

@@ -4,8 +4,8 @@
 // The WebDAV server is dav-server.py, a stand-in that can give bad answers; one test shows what Surl.Api answers without WebDav.
 // Run: dotnet run mirror-a-folder.cs [-- --filter Name=<test method>]
 #:sdk MSTest.Sdk@4.5.3
-#:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.34
+#:package Surly.Surl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.0
 
 using System.Diagnostics;
 using System.Runtime.CompilerServices;

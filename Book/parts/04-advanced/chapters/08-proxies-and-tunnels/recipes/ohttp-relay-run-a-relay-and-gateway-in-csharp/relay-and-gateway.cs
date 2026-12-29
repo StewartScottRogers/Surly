@@ -8,8 +8,8 @@
 //   new-key        the gateway is replaced by one that makes its own key
 //   gateway-down   the gateway stops and the relay stays
 //   bad-key        a start with an OhttpKey that is not a key
-#:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.34
+#:package Surly.Surl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.0
 
 using System.Security.Cryptography;
 using System.Text;

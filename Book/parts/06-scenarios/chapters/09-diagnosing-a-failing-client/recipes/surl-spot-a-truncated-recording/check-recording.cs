@@ -7,8 +7,8 @@
 //   roomy          surl's default room: the check passes
 //   events         room for every exchange, but for only 10 events
 //   not-recording  RecordExchanges off: there is no record to check
-#:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.34
+#:package Surly.Surl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.0
 
 using System.Text;
 using Curl.Api;

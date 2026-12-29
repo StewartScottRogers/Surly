@@ -6,8 +6,8 @@
 //   accounts  add, change and remove TLS-SRP accounts while the server runs
 //   not-srp   the same calls on a server started without TLS-SRP
 //   tls13     TLS-SRP with --tlsv1.3
-#:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.34
+#:package Surly.Surl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.0
 
 using Curl.Api;
 using Curl.Api.Errors;

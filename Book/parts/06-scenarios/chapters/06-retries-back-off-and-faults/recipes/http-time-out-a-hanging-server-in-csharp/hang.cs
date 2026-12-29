@@ -6,8 +6,8 @@
 //             cancel:  a CancellationToken cancelled after 2 s
 //             none:    no limit
 //   retries   how many retries the client may make after a timeout (0 if not given)
-#:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.34
+#:package Surly.Surl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.0
 
 using System.Diagnostics;
 using Curl.Api;

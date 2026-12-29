@@ -8,8 +8,8 @@
 //   closed-issuer   an issuer that wants a login for its token requests
 //   elsewhere       an issuer and an origin apart, sharing a key made here
 //   wrong-issuer    an issuer whose key the origin does not trust
-#:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.34
+#:package Surly.Surl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.0
 
 using System.Security.Cryptography;
 using Curl.Api;

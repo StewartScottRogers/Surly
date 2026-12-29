@@ -4,8 +4,8 @@
 // Run: dotnet run progress.cs -- <case>
 //   upload   to a server that takes uploads (the default)
 //   refused  to a server that does not (no AllowUploads)
-#:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.34
+#:package Surly.Surl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.0
 
 using System.Security.Cryptography;
 using Curl.Api;

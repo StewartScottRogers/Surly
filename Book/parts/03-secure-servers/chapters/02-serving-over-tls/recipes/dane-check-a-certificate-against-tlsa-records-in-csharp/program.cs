@@ -9,8 +9,8 @@
 //   by-address    reach the server by its address, dane naming a resolver that is not there
 //   record        ask the DNS server for the TLSA record itself
 //   by-name       the same, from a zone that writes the record as TLSA, not TYPE52
-#:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.34
+#:package Surly.Surl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.0
 
 using System.Text;
 using Curl.Api;

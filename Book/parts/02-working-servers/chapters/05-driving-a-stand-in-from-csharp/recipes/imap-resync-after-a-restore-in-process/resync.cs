@@ -10,8 +10,8 @@
 //   reset          STATUS after ResetAsync instead of a restore
 //   again          the same snapshot restored twice
 //   past-end       a UID search that starts above the largest UID
-#:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.34
+#:package Surly.Surl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.0
 
 using System.Text;
 using System.Text.RegularExpressions;

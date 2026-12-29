@@ -10,8 +10,8 @@
 //   unaffected     the notice goes to ann and cy, and the rule never acts
 //   log            the server's log lines for the refusal and the stored message
 //   curl           the same notice sent with Curl.Api, which abandons it, then with MailRecipientAllowFails
-#:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.34
+#:package Surly.Surl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.0
 
 using System.Net;
 using System.Net.Mail;

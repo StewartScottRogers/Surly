@@ -7,8 +7,8 @@
 //   listed      ask for the server it lists, which does not exist here
 //   off         the same as forward, on a jump host that does not allow forwarding
 //   list-alone  a jump host with a list and AllowTcpForwarding left off
-#:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.34
+#:package Surly.Surl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.0
 
 using Curl.Api;
 using Curl.Api.Errors;
