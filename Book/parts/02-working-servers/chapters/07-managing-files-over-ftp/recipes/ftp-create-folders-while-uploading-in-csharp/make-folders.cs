@@ -8,7 +8,7 @@
 //   uploads-off   a server that accepts no uploads, with folder creation on
 //   no-login      a server that accepts no anonymous login
 #:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.33
+#:package Surly.Curl.Api@0.4.0-preview.34
 
 using System.Text;
 using Curl.Api;

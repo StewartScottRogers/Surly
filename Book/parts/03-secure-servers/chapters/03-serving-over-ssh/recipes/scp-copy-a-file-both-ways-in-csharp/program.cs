@@ -8,7 +8,7 @@
 //   wrong-password  the same download with a wrong password
 //   uploads-off     the upload, to a server that does not allow uploads
 #:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.33
+#:package Surly.Curl.Api@0.4.0-preview.34
 
 using System.Security.Cryptography;
 using System.Text;

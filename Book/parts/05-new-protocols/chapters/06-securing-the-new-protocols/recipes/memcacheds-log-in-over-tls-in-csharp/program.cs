@@ -3,7 +3,7 @@
 // Run: dotnet run program.cs -- <user> <password> [untrusted]
 //   "none" as the user sends no login; "untrusted" leaves the certificate untrusted.
 #:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.33
+#:package Surly.Curl.Api@0.4.0-preview.34
 
 using Curl.Api;
 using Curl.Api.Errors;

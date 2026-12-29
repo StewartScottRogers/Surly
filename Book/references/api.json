@@ -1,8 +1,8 @@
 {
  "packages": {
   "Surly.Surl.Api": "0.4.0-preview.38",
-  "Surly.Curl.Api": "0.4.0-preview.33",
-  "Surly.Libcurl": "0.4.0-preview.33"
+  "Surly.Curl.Api": "0.4.0-preview.34",
+  "Surly.Libcurl": "0.4.0-preview.34"
  },
  "types": [
   {
@@ -3069,7 +3069,7 @@
      "kind": "property",
      "name": "Method",
      "signature": "HttpMethod Method { get; init; }",
-     "summary": "The request method: `GET` and `HEAD` map to libcurl's own, `POST` to `CURLOPT_POST`, any other to `CURLOPT_CUSTOMREQUEST`."
+     "summary": "The request method: `GET` and `HEAD` map to libcurl's own, `POST` to `CURLOPT_POST`, any other to `CURLOPT_CUSTOMREQUEST`. A `PUT` with a `CurlRequest.Body` that is not multipart is an upload, as `curl -T`, but to an extension's scheme that takes only `-d`."
     },
     {
      "kind": "property",
@@ -3120,7 +3120,7 @@
      "kind": "property",
      "name": "Body",
      "signature": "CurlContent? Body { get; init; }",
-     "summary": "The request body, or `null` for none: bytes (`CURLOPT_POSTFIELDS` with their size; a byte array converts implicitly), a stream (`CurlContent.FromStream`) or a multipart body (`CurlMultipartContent`). A body sent with a method other than `POST` keeps that method. Default `null`."
+     "summary": "The request body, or `null` for none: bytes (`CURLOPT_POSTFIELDS` with their size; a byte array converts implicitly), a stream (`CurlContent.FromStream`) or a multipart body (`CurlMultipartContent`). To a scheme curl or an extension uploads to (`ftp`, `smtp`, `s3`, `kafka` and the like) a body is an upload whatever the method. Elsewhere a body sent with a method other than `POST` keeps that method, but a `PUT` that is an upload (`CurlRequest.Method`). Default `null`."
     },
     {
      "kind": "property",

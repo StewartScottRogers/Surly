@@ -8,7 +8,7 @@
 //   other-version  the URL serves a version the control file does not describe
 //   not-control    the control file is not a control file
 #:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.33
+#:package Surly.Curl.Api@0.4.0-preview.34
 
 using System.Text;
 using Curl.Api;

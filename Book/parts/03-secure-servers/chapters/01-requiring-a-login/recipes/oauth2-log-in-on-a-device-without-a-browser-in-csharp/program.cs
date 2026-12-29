@@ -7,7 +7,7 @@
 //   expire     decide nothing, and move the server's clock past the code's 600 seconds
 //   too-late   approve a code that has expired
 #:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.33
+#:package Surly.Curl.Api@0.4.0-preview.34
 
 using System.Text;
 using System.Text.Json;

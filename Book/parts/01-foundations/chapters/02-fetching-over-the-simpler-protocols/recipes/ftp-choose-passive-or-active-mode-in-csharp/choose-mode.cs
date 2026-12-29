@@ -7,7 +7,7 @@
 //   refused       the same fetch from a server that accepts no anonymous login
 //   log           the server's own log of a passive and an active fetch
 #:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.33
+#:package Surly.Curl.Api@0.4.0-preview.34
 
 using System.Diagnostics;
 using System.Text;

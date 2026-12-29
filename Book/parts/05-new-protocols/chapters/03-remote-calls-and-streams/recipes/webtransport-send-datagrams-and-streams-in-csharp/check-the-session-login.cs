@@ -11,7 +11,7 @@
 //   untrusted   log in, but do not trust the certificate
 //   no-cert     host webtransport with no certificate
 #:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.33
+#:package Surly.Curl.Api@0.4.0-preview.34
 
 using System.Text;
 using Curl.Api;

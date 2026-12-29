@@ -9,7 +9,7 @@
 //   no-uploads     the same PUT, to a server without AllowUploads
 //   no-anonymous   the same PUT, to a server without AllowAnonymous
 #:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.33
+#:package Surly.Curl.Api@0.4.0-preview.34
 
 using System.Text;
 using Curl.Api;
