@@ -22,7 +22,7 @@ Any TLS scheme (`https`, `mqtts`, `ftps`, `wss`, ...) needs a certificate; `read
 - `--cacert server.pem` trusts a self-signed certificate (it is its own authority); without it curl exits 60. A name the certificate lacks (`localhost` vs `IP:127.0.0.1`) also exits 60.
 - `--tls-max 1.2` against a `--tlsv1.3` server, and `--tlsv1.3` against `--tls-max 1.2`: exit 35, stdout empty. The wording (`Recv failure: Connection was reset` or `SEC_E_ILLEGAL_MESSAGE`) is the TLS library's (schannel here): match `curl: (35)` only.
 - `curl` with no version option works against a `--tlsv1.3` server (it offers 1.3), on Windows and Linux.
-- macOS: surl serves TLS 1.3 only to a client that offers nothing older (Surl ADR-0157), else TLS 1.2 (SslStream). See `platforms.md`.
+- macOS: TLS 1.3 works, but with the default range a client that offers 1.2 too gets 1.2. See `platforms.md`.
 - `-w '%{ssl_version}'` is not a variable in this curl.
 - `--proto =https` with an `http://` URL: exit 1, `curl: (1) Protocol "http" is disabled`, nothing sent. Curl.Api `CurlNetworkOptions.Protocols = "https"`: `CurlException` `UnsupportedProtocol`. curl-mcp: `curl` tool only (`transfer` has no protocols field).
 - One surl serves `http://` and `https://` listen URLs side by side with one `--cert`/`--key`; `--trace-ascii` names each exchange's scheme (`opened: https from`).

@@ -48,7 +48,6 @@ cases:
 
   - id: default-client-negotiates-1-3
     claim: A curl with no version option still gets through the --tlsv1.3 server, because it offers TLS 1.3 as well as older versions.
-    platforms: [windows, linux]
     run: curl --cacert server.pem https://127.0.0.1:{{port}}/hello.txt
     expect:
       exit: 0
@@ -90,12 +89,3 @@ cases:
     expect:
       exit: 2
       stdout-matches: '^surl: option --tls-max: is badly used here\n'
-
-  - id: default-client-on-macos
-    claim: On macOS a curl with no version option is refused by the --tlsv1.3 server, exit 35, since surl serves TLS 1.3 there only to a client that offers nothing older.
-    platforms: [macos]
-    run: curl --cacert server.pem https://127.0.0.1:{{port}}/hello.txt
-    expect:
-      exit: 35
-      stdout: ""
-      stderr-contains: "curl: (35)"

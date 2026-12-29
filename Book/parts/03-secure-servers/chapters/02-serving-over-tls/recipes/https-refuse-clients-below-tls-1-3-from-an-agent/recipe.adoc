@@ -27,8 +27,6 @@ Against the `--tlsv1.3` server the TLS 1.2 client exits `35`, the code for a fai
 
 A range with nothing in it, `--tlsv1.3` with `--tls-max 1.2`, never starts: `start_server` is a tool error whose text is `surl`{apos}s own refusal, and the program exits `2`. An agent reads the message and fixes the arguments, as a person would after the same mistake on the console.
 
-On macOS `surl` serves TLS 1.3 only to a client that offers nothing older, as the second client here does. A client that offers 1.2 as well gets 1.2 there, and is refused by a server that wants 1.3 (the console twin{apos}s case `default-client-on-macos`).
-
 include::.generated/claims.adoc[]
 
 ==== See Also
