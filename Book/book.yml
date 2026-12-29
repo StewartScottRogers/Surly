@@ -17,13 +17,14 @@ copyright: "Copyright (c) 2026 Stewart Rogers."
 #   beta      every planned chapter has recipes, but some checks or the programs themselves are not final
 #   released  every recipe is verified on Windows, Linux and macOS, the programs are no longer previews,
 #             and Stewart says yes
+# Stewart moved this book to released on 2026-12-29, ahead of version 1.0.0 of Surl and Curl (ADR-0035, amended).
 # When the book reaches a new stage, change it here and send ohreallymedia a message: its catalog marks its
 # own pages (`stage` in site/catalog.json), and the two change together.
 #
 # A stage puts a ribbon on every cover and its name in llms.txt. One with a `banner` is unfinished: the banner
 # stands on every page of the website, and the stage's name in the front page's title. Released has none,
 # because it warns of nothing. To take the marking off, delete the `stage` line and leave `stages`.
-stage: beta
+stage: released
 stages:
   proposed:
     label: Proposed

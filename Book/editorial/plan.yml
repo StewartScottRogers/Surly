@@ -15850,7 +15850,7 @@ recipes:
   protocols: [memcached]
   task: Your program keeps values in Memcached, and you want a local cache to test it against, with no server to install. You want to store a value, read it back, and tell a missing key from an empty value.
   batch: syslog-memcached
-  status: drafted
+  status: accepted
   triplet: memcached-store-and-read-a-value
 - key: memcached-store-and-read-a-value-in-csharp
   title: Storing and Reading a Value in Memcached in C#
@@ -15860,7 +15860,7 @@ recipes:
   protocols: [memcached]
   task: Your program keeps values in Memcached, and you want a C# test to run its own cache, with no server to install. You want the test to put values in before the program runs, and to check what the program left behind.
   batch: syslog-memcached
-  status: drafted
+  status: accepted
   triplet: memcached-store-and-read-a-value
 - key: memcached-store-and-read-a-value-from-an-agent
   title: Storing and Reading a Value in Memcached from an Agent
@@ -15870,7 +15870,7 @@ recipes:
   protocols: [memcached]
   task: Your program keeps values in Memcached, and you want an artificial intelligence (AI) agent to give it a cache, fill it, and see what the program left there. The agent has Model Context Protocol (MCP) tools and no shell.
   batch: syslog-memcached
-  status: drafted
+  status: accepted
   triplet: memcached-store-and-read-a-value
 - key: memcacheds-log-in-over-tls
   title: Logging In to Memcached over TLS
@@ -15880,7 +15880,7 @@ recipes:
   protocols: [memcacheds]
   task: Your program logs in to Memcached, and the password must not cross the network in clear. You want a local cache that takes the login over Transport Layer Security (TLS) and refuses a wrong one.
   batch: syslog-memcached
-  status: drafted
+  status: accepted
   triplet: memcacheds-log-in-over-tls
 - key: memcacheds-log-in-over-tls-in-csharp
   title: Memcached Logins over TLS in C#
@@ -15890,7 +15890,7 @@ recipes:
   protocols: [memcacheds]
   task: Your program logs in to Memcached, and the password must not cross the network in clear. You want a C# test with a cache of its own that takes the login over Transport Layer Security (TLS) and refuses a wrong one.
   batch: syslog-memcached
-  status: drafted
+  status: accepted
   triplet: memcacheds-log-in-over-tls
 - key: memcacheds-log-in-over-tls-from-an-agent
   title: Logging In to Memcached over TLS from an Agent
@@ -15900,7 +15900,7 @@ recipes:
   protocols: [memcacheds]
   task: Your program logs in to Memcached, and the password must not cross the network in clear. You want an artificial intelligence (AI) agent, with Model Context Protocol (MCP) tools and no shell, to start a cache that takes the login over Transport Layer Security (TLS) and to check that a wrong one is refused.
   batch: syslog-memcached
-  status: drafted
+  status: accepted
   triplet: memcacheds-log-in-over-tls
 - key: syslog-check-what-a-program-logs
   title: Checking What a Program Logs to Syslog
@@ -15910,7 +15910,7 @@ recipes:
   protocols: [syslog, mqtt5]
   task: Your program sends its log to a syslog server, and you want to see exactly what it sends. You want a local collector, and a way for a script to read each message back.
   batch: syslog-memcached
-  status: drafted
+  status: accepted
   triplet: syslog-check-what-a-program-logs
 - key: syslog-check-what-a-program-logs-in-csharp
   title: Checking What a Program Logs to Syslog in C#
@@ -15920,7 +15920,7 @@ recipes:
   protocols: [syslog]
   task: Your program sends its log to a syslog server, and you want a C# test that checks every message it sends, in order. You want the collector inside the test, with nothing to install.
   batch: syslog-memcached
-  status: drafted
+  status: accepted
   triplet: syslog-check-what-a-program-logs
 - key: syslog-check-what-a-program-logs-from-an-agent
   title: Checking What a Program Logs to Syslog from an Agent
@@ -15930,7 +15930,7 @@ recipes:
   protocols: [syslog]
   task: Your program sends its log to a syslog server, and you want an artificial intelligence (AI) agent to see what it sends. The agent has Model Context Protocol (MCP) tools and no shell.
   batch: syslog-memcached
-  status: drafted
+  status: accepted
   triplet: syslog-check-what-a-program-logs
 - key: syslogs-collect-messages-over-tls
   title: Collecting Syslog Messages over TLS
@@ -15940,7 +15940,7 @@ recipes:
   protocols: [syslogs, mqtt5]
   task: Your program sends its log over Transport Layer Security (TLS), because log lines hold names and addresses. You want a local collector to test that against, and to see what happens when the certificate is wrong.
   batch: syslog-memcached
-  status: drafted
+  status: accepted
   triplet: syslogs-collect-messages-over-tls
 - key: syslogs-collect-messages-over-tls-in-csharp
   title: Collecting Syslog Messages over TLS in C#
@@ -15950,7 +15950,7 @@ recipes:
   protocols: [syslogs]
   task: Your program sends its log over Transport Layer Security (TLS), and you want a C# test that checks what it sends and that it refuses a collector it should not trust. You want the collector inside the test.
   batch: syslog-memcached
-  status: drafted
+  status: accepted
   triplet: syslogs-collect-messages-over-tls
 - key: syslogs-collect-messages-over-tls-from-an-agent
   title: Collecting Syslog Messages over TLS from an Agent
@@ -15960,5 +15960,5 @@ recipes:
   protocols: [syslogs]
   task: Your program sends its log over Transport Layer Security (TLS), and you want an artificial intelligence (AI) agent to see what it sends and to check that it refuses a collector it should not trust. The agent has Model Context Protocol (MCP) tools and no shell.
   batch: syslog-memcached
-  status: drafted
+  status: accepted
   triplet: syslogs-collect-messages-over-tls
