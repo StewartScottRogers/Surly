@@ -667,19 +667,34 @@ def check_headings(out):
 
 
 def render_png_and_pdf():
+    """cover.png and dist/pitch.pdf. The browser is given the pages under the website's address, so that a link in the
+    PDF leads to the website and not to a folder of the computer that made it."""
     script = f"""
 const {{chromium}} = require('playwright');
+const fs = require('fs'), path = require('path');
+const site = {json.dumps(OUT.as_posix())}, dist = {json.dumps(DIST.as_posix())}, home = {json.dumps(SITE_URL)};
+const types = {{'.html': 'text/html', '.svg': 'image/svg+xml', '.css': 'text/css', '.js': 'text/javascript',
+               '.jpg': 'image/jpeg', '.png': 'image/png'}};
 (async () => {{
   const b = await chromium.launch();
-  let p = await b.newPage({{viewport: {{width: 1200, height: 1600}}, deviceScaleFactor: 1}});
-  await p.goto('file://{OUT}/cover.svg');
-  await p.screenshot({{path: '{OUT}/cover.png'}});
-  p = await b.newPage({{viewport: {{width: 1000, height: 1400}}}});
-  await p.goto('file://{OUT}/index.html');
+  const c = await b.newContext({{deviceScaleFactor: 1}});
+  await c.route('**/*', r => {{
+    const url = r.request().url();
+    const file = path.join(site, decodeURIComponent(url.slice(home.length).split(/[?#]/)[0]));
+    if (!url.startsWith(home) || !fs.existsSync(file)) return r.abort();
+    return r.fulfill({{body: fs.readFileSync(file), contentType: types[path.extname(file)] || 'application/octet-stream'}});
+  }});
+  let p = await c.newPage();
+  await p.setViewportSize({{width: 1200, height: 1600}});
+  await p.goto(home + 'cover.svg');
+  await p.screenshot({{path: site + '/cover.png'}});
+  p = await c.newPage();
+  await p.setViewportSize({{width: 1000, height: 1400}});
+  await p.goto(home + 'index.html');
   await p.emulateMedia({{media: 'print'}});
-  await p.pdf({{path: '{DIST}/pitch.pdf', format: 'Letter', printBackground: true, margin: {{top: '0.6in', bottom: '0.6in', left: '0.6in', right: '0.6in'}}}});
+  await p.pdf({{path: dist + '/pitch.pdf', format: 'Letter', printBackground: true, margin: {{top: '0.6in', bottom: '0.6in', left: '0.6in', right: '0.6in'}}}});
   await b.close();
-}})();
+}})().catch(e => {{ console.error(e.stack); process.exit(1); }});
 """
     r = subprocess.run(["node", "-e", script], capture_output=True, text=True, cwd=BOOK)
     if r.returncode:
