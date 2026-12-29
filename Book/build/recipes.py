@@ -180,7 +180,7 @@ def served_chain(spec, command):
     """The file a surl command serves a certificate chain from (--cert), or None. On Windows, .NET puts the chain's
     intermediates into the user's CA store, and surl takes them out only when it is asked to stop: whoever stops it by
     force (run.ps1, verify.py) must take them out. Only a recipe whose setup makes an intermediate serves such a chain."""
-    makes_intermediate = "intermediate" in " ".join(setup_commands(spec, {})).lower()
+    makes_intermediate = "intermediate" in str(spec.get("setup") or "").lower()
     found = re.search(r"--cert (\S+)", command)
     return found.group(1) if makes_intermediate and found else None
 
