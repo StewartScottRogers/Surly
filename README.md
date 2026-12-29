@@ -60,7 +60,7 @@ You need the [.NET 10 SDK](https://dotnet.microsoft.com/download).
 dotnet tool install -g Surly.Surl.Console                      # the surl command
 mkdir site && echo '<h1>Hello from surl</h1>' > site/index.html
 surl --directory site http://127.0.0.1:8080/ &                 # serve the folder
-dotnet dnx Surly.Curl@0.4.0-preview.22 --yes -- -i http://127.0.0.1:8080/index.html
+dotnet dnx Surly.Curl@1.0.0 --yes -- -i http://127.0.0.1:8080/index.html
 ```
 
 ```http
@@ -72,7 +72,7 @@ Content-Length: 25
 <h1>Hello from surl</h1>
 ```
 
-That's the heart of the recipe [*Serving a Small Website*](https://surly.ohreallymedia.com/recipes/http-serve-a-small-website.html). There are 1,173 more.
+That's the heart of the recipe [*Serving a Small Website*](https://surly.ohreallymedia.com/recipes/http-serve-a-small-website.html). There are 1,263 more.
 
 ## The book in numbers
 

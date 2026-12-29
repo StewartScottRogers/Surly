@@ -36,7 +36,7 @@ Everything the recipes run can be downloaded; nothing needs building. Every pack
 `Surly.Curl.Mcp` | The two Model Context Protocol (MCP) hosts, .NET tools | `dotnet tool install --global`, below, or `dnx` in each agent recipe{apos}s `mcp.json`
 |===
 
-The search shows each package{apos}s latest version; the recipes were verified against the versions this book names, so install those with `--version`. The link already includes pre-release versions, which the Curl packages need while they are previews.
+The search shows each package{apos}s latest version; the recipes were verified against the versions this book names, so install those with `--version`.
 
 `curl` is the .NET tool `Surly.Curl` on nuget.org. With .NET 10 installed:
 

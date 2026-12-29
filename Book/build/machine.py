@@ -504,7 +504,7 @@ def getting_started_markdown(site, index):
 
 requires: .NET SDK 10 or later (packages target net10.0; net10.0 and later projects can reference them)
 packages: https://www.nuget.org/packages?q=Surly.&prerel=true
-versions: exact, as below; Surly.Curl* are previews, so `dotnet add package` needs `--version` or `--prerelease`
+versions: exact, as below; without `--version`, `dotnet add package` takes the latest release, which can be newer
 
 ## Choose
 
