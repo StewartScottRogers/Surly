@@ -1,6 +1,6 @@
 {
  "packages": {
-  "Surly.Surl.Api": "0.4.0-preview.37",
+  "Surly.Surl.Api": "0.4.0-preview.38",
   "Surly.Curl.Api": "0.4.0-preview.31",
   "Surly.Libcurl": "0.4.0-preview.31"
  },

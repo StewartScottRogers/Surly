@@ -9,7 +9,7 @@
 //   wrong-password a wrong password
 //   no-plaintext   a right password, with no AllowPlaintextAuthentication
 //   bad-grant      three grants that name no account or group
-#:package Surly.Surl.Api@0.4.0-preview.37
+#:package Surly.Surl.Api@0.4.0-preview.38
 #:package Surly.Curl.Api@0.4.0-preview.31
 
 using System.Text;

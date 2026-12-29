@@ -14,7 +14,7 @@
 //   outside        the app publishes outside the declared filter
 //   no-filter      a broker with no topic filter
 //   closed         a broker with no AllowAnonymous
-#:package Surly.Surl.Api@0.4.0-preview.37
+#:package Surly.Surl.Api@0.4.0-preview.38
 #:package Surly.Curl.Api@0.4.0-preview.31
 
 using System.Text;

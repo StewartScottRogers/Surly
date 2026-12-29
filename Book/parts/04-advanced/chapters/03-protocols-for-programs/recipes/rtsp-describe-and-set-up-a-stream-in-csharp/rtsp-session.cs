@@ -4,7 +4,7 @@
 // then checks, in what the server recorded, that PLAY sent it.
 // Run: dotnet run rtsp-session.cs [-- --filter Name=<test method>]
 #:sdk MSTest.Sdk@4.5.3
-#:package Surly.Surl.Api@0.4.0-preview.37
+#:package Surly.Surl.Api@0.4.0-preview.38
 #:package Surly.Curl.Api@0.4.0-preview.31
 
 using System.Text;
