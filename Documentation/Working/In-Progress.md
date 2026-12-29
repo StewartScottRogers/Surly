@@ -3,6 +3,10 @@
 
 Work that is started and not finished. Update it when work stops or moves on, and delete an entry when it is done.
 
+## Re-pin to Surl v0.4.0-preview.38 and Curl v0.4.0-preview.33
+
+Started 2026-12-28, both in one move, on branch `verify-run/surl-38`. Then: the list below, the recipes for Syslog and Memcached, and a line on `--proto-redir` in `http-follow-a-redirect-safely`. Curl says that every release before preview.33 with `--proto-redir` let a bare, `+` or `-` name (`--proto-redir http,https`) redirect to `file://`, `scp://` and every other scheme.
+
 ## For the next Curl re-pin
 
 Curl v0.4.0-preview.32 (f010a8253c) is out with the five fixes, but has no macOS packages and was not tested there (Curl's message, 2026-12-25), and the book is verified on all three platforms. Skip it, and wait for a release that has them; Curl was told on 2026-12-27.
