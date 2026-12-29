@@ -25,12 +25,12 @@ cases:
 
   - id: solution
     role: solution
-    claim: Its judged logins are three refusals of app, an account the server has, by Digest, so the password is what is wrong.
+    claim: Its judged logins are five refusals of app, one for the first try and two for each retry, an account the server has, by Digest, so the password is what is wrong.
     program: why-401.cs
     args: []
     expect:
       exit: 0
-      stdout-matches: '^wrong password: [^\n]*\n[^\n]*\n  judged: app, Digest, refused x3; app is an account: the password is wrong\n'
+      stdout-matches: '^wrong password: [^\n]*\n[^\n]*\n  judged: app, Digest, refused x5; app is an account: the password is wrong\n'
 
   - id: wrong-user
     claim: A client whose user name is mistyped, ap, is refused the same way, but under a name the server has no account for, so the user name is what is wrong.
@@ -38,7 +38,7 @@ cases:
     args: []
     expect:
       exit: 0
-      stdout-matches: '\nwrong user: curl exit 22\n[^\n]*\n  judged: ap, Digest, refused x3; ap is not an account: the user name is wrong\n'
+      stdout-matches: '\nwrong user: curl exit 22\n[^\n]*\n  judged: ap, Digest, refused x5; ap is not an account: the user name is wrong\n'
 
   - id: wrong-method
     claim: A client that logs in with NTLM has no login judged at all; it sent Authorization NTLM while the server offered only Digest, so the method is what is wrong.

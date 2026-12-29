@@ -34,12 +34,12 @@ cases:
       stdout-matches: '\nother: 200 0, exit 0\n'
 
   - id: hammering
-    claim: With --retry-all-errors added, curl retries the 401 three times; get_events counts four logins judged for app, all refused by the rule.
+    claim: With --retry-all-errors added, curl retries the 401 three times; get_events counts seven logins judged for app, one for the first try and two for each retry, all refused by the rule.
     program: login-once.cs
     args: [hammering]
     expect:
       exit: 0
-      stdout: "add_fault: f1\napp: 401 3, exit 22\nother: 200 0, exit 0\nlogins judged for app: 4, refused by the rule: 4\n"
+      stdout: "add_fault: f1\napp: 401 3, exit 22\nother: 200 0, exit 0\nlogins judged for app: 7, refused by the rule: 7\n"
 
   - id: lifted
     claim: After remove_fault f1 the same client logs in as app at the first try, one login judged and none refused by the rule.

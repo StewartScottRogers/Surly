@@ -23,7 +23,7 @@ The client is `curl`, run by the `curl` tool with the argument list given, its o
 
 What proves the client stopped is what the server saw. `get_events` with `kinds` `login_judged` and `account` `app` answers each login judged for `app`; `is_refused_by_fault` is `true` when the rule, not the password, refused it. The careful client leaves one.
 
-`--retry-all-errors` is the hammering client: it retries every error, the `401` that `-f` made included, so the same password goes out three more times. `get_events` then counts four logins for `app`, all refused by the rule. After `remove_fault` with the rule's `fault_id`, the careful client logs in as `app` at the first try: one login judged, none refused by the rule. An agent that checks a client this way reads the count, not the client's own report.
+`--retry-all-errors` is the hammering client: it retries every error, the `401` that `-f` made included, so it tries three more times. `get_events` then counts seven logins for `app`, all refused by the rule: one for the first try and two for each retry, because `curl` first answers the challenge it kept from the last `401`, and then the new one. After `remove_fault` with the rule's `fault_id`, the careful client logs in as `app` at the first try: one login judged, none refused by the rule. An agent that checks a client this way reads the count, not the client's own report.
 
 include::.generated/claims.adoc[]
 

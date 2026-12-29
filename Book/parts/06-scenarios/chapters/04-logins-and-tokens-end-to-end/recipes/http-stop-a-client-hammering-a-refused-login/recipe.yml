@@ -65,9 +65,10 @@ cases:
       stdout: "401 3\n"
       stderr-contains: "curl: (22) The requested URL returned error: 401"
 
+  # The id is from when curl logged in once per try; since v0.4.0-preview.34 it keeps the challenge, as curl 8.24.0 does.
   - id: server-saw-four-logins
-    claim: That server's log holds four refused logins for app, one per try.
+    claim: That server's log holds seven refused logins for app, one for the first try and two for each retry.
     run: 'grep -c "Login refused: Digest app" hammer.log'
     expect:
       exit: 0
-      stdout: "4\n"
+      stdout: "7\n"

@@ -34,7 +34,11 @@ What proves the client stopped is what the server saw, not what the client says.
 
 Without `-f`, a `401` is a finished transfer, not an error: `curl` makes no retry and exits 0, and the program reading its output has to look at the status itself.
 
-`--retry-all-errors` is the hammering client. It makes `curl` retry every error, the `401` that `-f` produced included, so the same password goes out three more times, each refused, and `curl` exits 22 with `401 3`. On the second server, with a log of its own, `grep -c` counts four refused logins for one request. A client that must not do this never retries a `401` with the same credentials; it asks for new ones or gives up.
+`--retry-all-errors` is the hammering client. It makes `curl` retry every error, the `401` that `-f` produced included, so it tries three more times, each refused, and exits 22 with `401 3`. On the second server, with a log of its own, `grep -c` counts seven refused logins for one request.
+
+That is more than one for each try. A Digest login answers a challenge from the server, and `curl` keeps the last one: a retry first answers the old challenge, is refused, and then answers the new one that came with the `401`. So the first try is one login and each retry is two, and an account that locks after five wrong passwords is locked by the second retry.
+
+ A client that must not do this never retries a `401` with the same credentials; it asks for new ones or gives up.
 
 include::.generated/claims.adoc[]
 
