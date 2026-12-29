@@ -1,9 +1,6 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # Executable specification. key MUST equal the folder name and never changes once published.
 # surl is both the HTTP/3 server and the MASQUE proxy in front of it.
-# curl 0.4.0-preview.33's --masque sends a login in an Authorization field, and surl's 407 asks for
-# Proxy-Authorization (reported to Curl, 2026-12-28), so login-proxy is asked with the plain HTTP/1.1
-# upgrade --masque itself uses, with the login in a header.
 schema: 2
 key: masque-serve-a-masque-proxy
 title: Serving a MASQUE Proxy
@@ -115,18 +112,18 @@ cases:
       stderr-contains: "curl: (7) MASQUE proxy refused the connect-udp upgrade with status 407"
 
   - id: the-wrong-password
-    claim: A wrong password is 407 as well.
-    run: 'curl -s --cacert server.pem --http1.1 --max-time 8 -w "%{response_code}\n" -H "Connection: Upgrade" -H "Upgrade: connect-udp" -H "Capsule-Protocol: ?1" -H "Proxy-Authorization: Basic YWxpY2U6d3Jvbmc=" https://127.0.0.1:{{port3}}/.well-known/masque/udp/127.0.0.1/{{port}}/'
+    claim: A wrong password in the template is 407 as well, and curl exits 7.
+    run: curl -sS --cacert server.pem --max-time 20 --http3-only --masque "https://alice:wrong@127.0.0.1:{{port3}}/.well-known/masque/udp/{target_host}/{target_port}/" https://127.0.0.1:{{port}}/hello.txt
     expect:
-      exit: 0
-      stdout: "407\n"
+      exit: 7
+      stderr-contains: "curl: (7) MASQUE proxy refused the connect-udp upgrade with status 407"
 
   - id: the-right-login
-    claim: The right login opens the tunnel, 101, held until --max-time ends it, exit 28.
-    run: 'curl -s --cacert server.pem --http1.1 --max-time 8 -w "%{response_code}\n" -H "Connection: Upgrade" -H "Upgrade: connect-udp" -H "Capsule-Protocol: ?1" -H "Proxy-Authorization: Basic YWxpY2U6czNjcmV0" https://127.0.0.1:{{port3}}/.well-known/masque/udp/127.0.0.1/{{port}}/'
+    claim: With the right login in the template curl fetches the file through the proxy, exit 0.
+    run: curl -s --cacert server.pem --max-time 20 --http3-only --masque "https://alice:s3cret@127.0.0.1:{{port3}}/.well-known/masque/udp/{target_host}/{target_port}/" https://127.0.0.1:{{port}}/hello.txt
     expect:
-      exit: 28
-      stdout: "101\n"
+      exit: 0
+      stdout: "hello from surl\n"
 
   - id: the-proxy-logs-its-tunnels
     claim: The proxy's log holds one line for the one tunnel it opened and none for the logins it refused.

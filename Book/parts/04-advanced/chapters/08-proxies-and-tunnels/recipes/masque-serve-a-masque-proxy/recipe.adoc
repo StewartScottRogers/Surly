@@ -42,9 +42,7 @@ To see why a target was refused, ask for the tunnel with an ordinary request. Th
 
 A tunnel that opens is answered `101`. `curl` then has nothing to send through it and waits, so `--max-time` ends the test with exit `28`.
 
-With `--proxy-user alice:s3cret` every tunnel needs a login. One asked for without a login, or with the wrong password, is `407`.
-
-This release of `curl` cannot log in to this proxy with `--masque`. It takes a login in the template, as `https://alice:s3cret@...`, but sends it in an `Authorization` field, and a `407` asks for `Proxy-Authorization`; that has been reported. So the login is tested with the same ordinary request and a `Proxy-Authorization` field, which holds `alice:s3cret` in Base64. Your own client must send that field with its request.
+With `--proxy-user alice:s3cret` every tunnel needs a login, and `curl` takes it in the template: `--masque "https://alice:s3cret@127.0.0.1:8082/..."`. A tunnel asked for without a login, or with the wrong password, is `407`, and `curl` exits `7`.
 
 `-v` and `--log-file` have the proxy write what it does to a file. `MASQUE upgrade connect-udp is opened` is there once, for the login that was accepted, so the log is the place to count the tunnels that opened.
 

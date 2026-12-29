@@ -2,7 +2,6 @@
 # Executable specification for a recipe whose subject is surl-mcp or curl-mcp, the two programs as an
 # AI agent drives them (ADR-0008). Each case runs a C# program on the official MCP SDK that starts
 # both hosts from PATH and calls their tools. key MUST equal the folder name and never changes.
-# curl 0.4.0-preview.31's --masque sends no login, so the login is tested with the upgrade request itself.
 schema: 2
 key: masque-serve-a-masque-proxy-from-an-agent
 title: Serving a MASQUE Proxy from an Agent
@@ -11,7 +10,7 @@ tier: advanced
 surface: mcp
 mcp-tools: [start_server, get_events, curl]
 surl-options: [--self-signed, --http3, --proxy-user]
-curl-options: [--masque, --http3-only, --http1.1, -k, -s, -S, -w, -H, --max-time]
+curl-options: [--masque, --http3-only, -k, -s, -S, --max-time]
 exit-codes: [0, 1]
 references: [rfc9298, surl-readme, curl-readme, curl-adr-1153]
 
@@ -38,13 +37,13 @@ cases:
       stdout: "curl exit 7 curl: (7) MASQUE proxy refused the connect-udp upgrade with status 403\nconnect-udp tunnel refused, to our server: False, carried datagrams: False\n"
 
   - id: login
-    claim: With --proxy-user a tunnel asked for with no login or a wrong one is 407, and with the right one it opens, 101, until --max-time ends it.
+    claim: With --proxy-user a fetch with no login or a wrong one in the template is refused with 407, curl exit 7, and one with the right login gets the file.
     program: masque-proxy.cs
     args: [login]
     timeout: 120
     expect:
       exit: 0
-      stdout: "curl exit 7 curl: (7) MASQUE proxy refused the connect-udp upgrade with status 407\n407\n101\ncurl exit 28\n"
+      stdout: "curl exit 7 curl: (7) MASQUE proxy refused the connect-udp upgrade with status 407\ncurl exit 7 curl: (7) MASQUE proxy refused the connect-udp upgrade with status 407\nhello from surl\n"
 
   - id: no-certificate
     claim: start_server refuses a masque listen URL with no certificate, exit code 58.

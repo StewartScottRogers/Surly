@@ -1,17 +1,16 @@
 // Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 // Runs a MASQUE proxy as a Surl.Api server in front of an HTTP/3 server, fetches through it with
-// Curl.Api, and tests its limit and its login with a plain HttpClient.
+// Curl.Api, with and without a login, and tests its limit with a plain HttpClient.
 // Run: dotnet run masque-proxy.cs -- <scenario>
 //   fetch             fetch over HTTP/3 through the proxy and print the tunnel's event (the default)
 //   outside-loopback  a target outside loopback, before and after --proxy-allow-origin
 //   no-login          fetch through a proxy that asks for a login, with none
-//   login             ask that proxy for a tunnel with the wrong password, then the right one
+//   login             fetch through that proxy with the wrong password, then the right one
 //   no-certificate    a start with a masque listen URL and no certificate
 #:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.33
+#:package Surly.Curl.Api@0.4.0-preview.34
 
 using System.Net.Http.Headers;
-using System.Text;
 using Curl.Api;
 using Curl.Api.Errors;
 using Curl.Api.Options.Http;
@@ -46,8 +45,8 @@ switch (scenario)
 
         break;
     case "login":
-        Console.WriteLine($"wrong password: {await AskForTunnelAsync(proxy, "127.0.0.1", web.BoundUrl.Port, "alice:wrong")}");
-        Console.WriteLine($"right password: {await AskForTunnelAsync(proxy, "127.0.0.1", web.BoundUrl.Port, "alice:s3cret")}");
+        Console.WriteLine($"wrong password: {await FetchThroughAsync(proxy, "alice:wrong@")}");
+        Console.WriteLine($"right password: {await FetchThroughAsync(proxy, "alice:s3cret@")}");
         break;
 }
 
@@ -77,9 +76,10 @@ static async Task<SurlServer> StartMasqueProxyAsync(string[] extraArguments)
     return await SurlServer.StartAsync(options);
 }
 
-async Task<string> FetchThroughAsync(SurlServer proxy)
+// The login, when there is one, stands before the proxy's address: "alice:s3cret@".
+async Task<string> FetchThroughAsync(SurlServer proxy, string login = "")
 {
-    string template = $"https://127.0.0.1:{proxy.BoundUrl.Port}/.well-known/masque/udp/{{target_host}}/{{target_port}}/";
+    string template = $"https://{login}127.0.0.1:{proxy.BoundUrl.Port}/.well-known/masque/udp/{{target_host}}/{{target_port}}/";
     await using CurlClient client = CurlClient.Create();
     var request = new CurlRequest(HttpMethod.Get, $"https://127.0.0.1:{web.BoundUrl.Port}/hello.txt")
     {
@@ -102,7 +102,7 @@ async Task<string> FetchThroughAsync(SurlServer proxy)
 }
 
 // What a MASQUE client sends first: an HTTP/1.1 upgrade to connect-udp. 101 means the tunnel is open.
-static async Task<string> AskForTunnelAsync(SurlServer proxy, string host, int port, string? login = null)
+static async Task<string> AskForTunnelAsync(SurlServer proxy, string host, int port)
 {
     using var handler = new HttpClientHandler
     {
@@ -114,11 +114,6 @@ static async Task<string> AskForTunnelAsync(SurlServer proxy, string host, int p
     request.Headers.Connection.Add("Upgrade");
     request.Headers.Upgrade.Add(new ProductHeaderValue("connect-udp"));
     request.Headers.Add("Capsule-Protocol", "?1");
-    if (login is not null)
-    {
-        string credentials = Convert.ToBase64String(Encoding.UTF8.GetBytes(login));
-        request.Headers.ProxyAuthorization = new AuthenticationHeaderValue("Basic", credentials);
-    }
 
     using HttpResponseMessage response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
     bool hasReason = response.Headers.TryGetValues("Proxy-Status", out IEnumerable<string>? reasons);

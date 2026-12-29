@@ -4,12 +4,11 @@
 // Run: dotnet run masque-proxy.cs -- <scenario>
 //   fetch             fetch over HTTP/3 through the proxy and read the tunnel's event (the default)
 //   outside-loopback  a target outside loopback
-//   login             a proxy with an account, asked for tunnels with no login, a wrong one and the right one
+//   login             fetch through a proxy with an account: with no login, a wrong one and the right one
 //   no-certificate    a masque listen URL with no certificate
 #:package ModelContextProtocol.Core@2.4.0
 
 using System.Diagnostics;
-using System.Text;
 using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
@@ -43,8 +42,8 @@ switch (scenario)
         break;
     case "login":
         await FetchThroughProxyAsync($"https://127.0.0.1:{web.Port}/hello.txt");
-        await AskForTunnelAsync("alice:wrong");
-        await AskForTunnelAsync("alice:s3cret");
+        await FetchThroughProxyAsync($"https://127.0.0.1:{web.Port}/hello.txt", "alice:wrong@");
+        await FetchThroughProxyAsync($"https://127.0.0.1:{web.Port}/hello.txt", "alice:s3cret@");
         break;
     default:
         await FetchThroughProxyAsync($"https://127.0.0.1:{web.Port}/hello.txt");
@@ -83,23 +82,11 @@ async Task<RunningServer> StartServerAsync(string listenUrl, string[] surlArgume
     return new RunningServer(server.GetProperty("server_id").GetString()!, boundUrl.Port);
 }
 
-async Task FetchThroughProxyAsync(string url)
+// The login, when there is one, stands before the proxy's address: "alice:s3cret@".
+async Task FetchThroughProxyAsync(string url, string login = "")
 {
-    string template = $"https://127.0.0.1:{proxy.Port}/.well-known/masque/udp/{{target_host}}/{{target_port}}/";
+    string template = $"https://{login}127.0.0.1:{proxy.Port}/.well-known/masque/udp/{{target_host}}/{{target_port}}/";
     await RunCurlAsync(["-sS", "-k", "--max-time", "20", "--http3-only", "--masque", template, url]);
-}
-
-// What a MASQUE client sends first: an HTTP/1.1 upgrade. 101 opens the tunnel, and curl waits in it until --max-time.
-async Task AskForTunnelAsync(string login)
-{
-    string credentials = Convert.ToBase64String(Encoding.UTF8.GetBytes(login));
-    await RunCurlAsync(
-    [
-        "-s", "-k", "--http1.1", "--max-time", "8", "-w", "%{response_code}\n",
-        "-H", "Connection: Upgrade", "-H", "Upgrade: connect-udp", "-H", "Capsule-Protocol: ?1",
-        "-H", $"Proxy-Authorization: Basic {credentials}",
-        $"https://127.0.0.1:{proxy.Port}/.well-known/masque/udp/127.0.0.1/{web.Port}/",
-    ]);
 }
 
 async Task RunCurlAsync(string[] curlArguments)

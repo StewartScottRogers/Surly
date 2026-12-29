@@ -1,7 +1,6 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0. See Book/LICENSE-CODE.txt.
 # Executable specification for a recipe whose subject is a .NET library (ADR-0008).
 # key MUST equal the folder name and never changes once published.
-# Curl.Api 0.4.0-preview.31's masque option sends no login, so the login is tested with HttpClient.
 schema: 2
 key: masque-serve-a-masque-proxy-in-csharp
 title: Serving a MASQUE Proxy from C#
@@ -44,13 +43,13 @@ cases:
       stdout: "CurlException 7 CouldntConnect: MASQUE proxy refused the connect-udp upgrade with status 407\n"
 
   - id: login
-    claim: The wrong password is 407 and the right one opens the tunnel, 101.
+    claim: With the login in the template, the wrong password is a CurlException naming the 407, and the right one fetches the file.
     program: masque-proxy.cs
     args: [login]
     timeout: 120
     expect:
       exit: 0
-      stdout: "wrong password: 407\nright password: 101\n"
+      stdout: "wrong password: CurlException 7 CouldntConnect: MASQUE proxy refused the connect-udp upgrade with status 407\nright password: HTTP/3.0 200 hello from surl\n"
 
   - id: no-certificate
     claim: A masque listen URL with no certificate refuses the start with a SurlServerStartException whose ExitCode is CertificateProblem.
