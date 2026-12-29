@@ -12,7 +12,7 @@
 //   entry-password  carol with her password in her directory entry and no directory account
 //   own       bob with his directory password, then ops, and how many logins the directory judged
 #:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.31
+#:package Surly.Curl.Api@0.4.0-preview.33
 
 using Curl.Api;
 using Surl.Api;

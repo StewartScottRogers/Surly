@@ -6,7 +6,7 @@
 //   default        the default server: no timestamp, APOP refused, Curl.Api logs in with CRAM-MD5
 //   both           APOP and CRAM-MD5 named together
 #:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.31
+#:package Surly.Curl.Api@0.4.0-preview.33
 
 using System.Net.Sockets;
 using System.Security.Cryptography;

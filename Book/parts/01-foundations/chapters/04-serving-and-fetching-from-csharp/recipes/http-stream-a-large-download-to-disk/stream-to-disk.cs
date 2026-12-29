@@ -5,7 +5,7 @@
 //   (no argument) stream the body to a file, a buffer at a time
 //   buffer        read the whole body into memory first, then write it
 #:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.31
+#:package Surly.Curl.Api@0.4.0-preview.33
 
 using System.Security.Cryptography;
 using Curl.Api;

@@ -9,7 +9,7 @@
 //   refused    a fetch from a port nothing listens on
 //   untraced   one fetch without otel-endpoint
 #:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.31
+#:package Surly.Curl.Api@0.4.0-preview.33
 
 using System.Net;
 using System.Net.Sockets;

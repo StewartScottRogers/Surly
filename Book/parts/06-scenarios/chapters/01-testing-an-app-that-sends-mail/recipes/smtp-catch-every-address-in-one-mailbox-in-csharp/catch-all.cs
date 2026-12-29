@@ -7,7 +7,7 @@
 //   no-catch-all   the same three mails to a server with no catch-all
 //   other-domain   one mail to an address outside the mail domain
 #:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.31
+#:package Surly.Curl.Api@0.4.0-preview.33
 
 using System.Net;
 using System.Net.Mail;

@@ -12,7 +12,7 @@
 //   without-trace  the same, then what the client heard, and whether it sent DATA
 //   all-refused    one request for two outside addresses, with MailRecipientAllowFails
 #:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.31
+#:package Surly.Curl.Api@0.4.0-preview.33
 
 using System.Collections.Concurrent;
 using System.Text;

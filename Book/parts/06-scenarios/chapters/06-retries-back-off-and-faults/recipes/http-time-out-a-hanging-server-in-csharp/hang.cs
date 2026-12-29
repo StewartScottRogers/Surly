@@ -7,7 +7,7 @@
 //             none:    no limit
 //   retries   how many retries the client may make after a timeout (0 if not given)
 #:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.31
+#:package Surly.Curl.Api@0.4.0-preview.33
 
 using System.Diagnostics;
 using Curl.Api;

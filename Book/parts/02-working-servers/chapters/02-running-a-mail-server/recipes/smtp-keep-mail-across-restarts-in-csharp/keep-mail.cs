@@ -12,7 +12,7 @@
 //   same           the message's bytes and the INBOX's UIDVALIDITY, before and after
 //   missing        a DataDirectory that does not exist
 #:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.31
+#:package Surly.Curl.Api@0.4.0-preview.33
 
 using System.Text;
 using Curl.Api;

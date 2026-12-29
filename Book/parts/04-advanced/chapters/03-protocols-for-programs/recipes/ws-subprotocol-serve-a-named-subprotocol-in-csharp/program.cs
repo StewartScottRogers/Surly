@@ -7,7 +7,7 @@
 //   stomp     subscribe in v12.stomp
 //   none      open a WebSocket that names no subprotocol
 #:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.31
+#:package Surly.Curl.Api@0.4.0-preview.33
 
 using System.Diagnostics;
 using System.Text;

@@ -5,7 +5,7 @@
 //           no-way-in (a certificate, no account), unchecked (no certificate asked for)
 //   caller  billing (the authority's certificate), stranger (another authority's), none
 #:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.31
+#:package Surly.Curl.Api@0.4.0-preview.33
 
 using System.Text.Json.Nodes;
 using Curl.Api;

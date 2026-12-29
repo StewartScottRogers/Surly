@@ -7,7 +7,7 @@
 //   imap           a test account over IMAP
 //   leftover       a test that never removed its account, and the next run that adds it again
 #:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.31
+#:package Surly.Curl.Api@0.4.0-preview.33
 
 using Curl.Api;
 using Curl.Api.Errors;

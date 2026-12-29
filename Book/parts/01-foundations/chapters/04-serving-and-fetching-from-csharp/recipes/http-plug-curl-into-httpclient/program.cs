@@ -7,7 +7,7 @@
 //   reuse      three GETs on one HttpClient: how many connections each handler opened
 //   timeout    GET a path the server holds for 5 s, with HttpClient.Timeout at 1 s
 #:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.31
+#:package Surly.Curl.Api@0.4.0-preview.33
 
 using System.Diagnostics;
 using System.Text;

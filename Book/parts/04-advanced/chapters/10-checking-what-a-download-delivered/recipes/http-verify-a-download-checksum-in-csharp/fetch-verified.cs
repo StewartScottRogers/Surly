@@ -7,7 +7,7 @@
 //   changed       keep a good copy, change the served file, and download it again
 //   missing       download a file the server does not have
 #:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.31
+#:package Surly.Curl.Api@0.4.0-preview.33
 
 using System.Security.Cryptography;
 using Curl.Api;

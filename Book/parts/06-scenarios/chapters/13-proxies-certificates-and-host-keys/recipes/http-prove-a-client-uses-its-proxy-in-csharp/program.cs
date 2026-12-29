@@ -5,7 +5,7 @@
 //   proxied  the client fetches hello.txt and prices.json through the proxy
 //   bypass   it fetches hello.txt through the proxy, then once more without it
 #:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.31
+#:package Surly.Curl.Api@0.4.0-preview.33
 
 using System.Text;
 using Curl.Api;

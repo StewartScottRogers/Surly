@@ -9,7 +9,7 @@
 //   wrong      a wrong password on each listener
 //   locked     a server with no AllowPlaintextAuthentication
 #:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.31
+#:package Surly.Curl.Api@0.4.0-preview.33
 
 using System.Text;
 using Curl.Api;

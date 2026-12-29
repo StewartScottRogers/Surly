@@ -9,7 +9,7 @@
 //   host-option    --log-file, an option that belongs to a host
 //   bad-value      --max-request-head abc
 #:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.31
+#:package Surly.Curl.Api@0.4.0-preview.33
 
 using Curl.Api;
 using Curl.Api.Options.Authentication;

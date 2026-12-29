@@ -9,7 +9,7 @@
 //   twice     a job queued after the first restart, then a second and a third restart
 //   memory    the same test with no DataDirectory
 #:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.31
+#:package Surly.Curl.Api@0.4.0-preview.33
 
 using System.Text;
 using Curl.Api;

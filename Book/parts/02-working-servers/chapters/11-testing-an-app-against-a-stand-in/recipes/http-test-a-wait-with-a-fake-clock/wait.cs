@@ -8,7 +8,7 @@
 //   longer-name    the app uploads a name that only starts like the report's; the wait times out
 //   no-advance     the app never uploads and the clock is never moved; only the real-time guard ends the wait
 #:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.31
+#:package Surly.Curl.Api@0.4.0-preview.33
 
 using System.Diagnostics;
 using Curl.Api;

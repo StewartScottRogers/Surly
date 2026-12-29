@@ -8,7 +8,7 @@
 //   insecure       skip the check against that server
 //   revocation     trust ca.pem, without NoRevoke
 #:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.31
+#:package Surly.Curl.Api@0.4.0-preview.33
 
 using Curl.Api;
 using Curl.Api.Errors;

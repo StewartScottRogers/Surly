@@ -5,7 +5,7 @@
 //   (no argument)  the viewer on IMAP, SMTP and POP3; app, which has no restriction, on all three
 //   wrong          the viewer's IMAP login with a wrong password
 #:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.31
+#:package Surly.Curl.Api@0.4.0-preview.33
 
 using System.Text;
 using Curl.Api;

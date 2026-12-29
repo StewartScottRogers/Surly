@@ -1,8 +1,8 @@
 {
  "packages": {
   "Surly.Surl.Api": "0.4.0-preview.38",
-  "Surly.Curl.Api": "0.4.0-preview.31",
-  "Surly.Libcurl": "0.4.0-preview.31"
+  "Surly.Curl.Api": "0.4.0-preview.33",
+  "Surly.Libcurl": "0.4.0-preview.33"
  },
  "types": [
   {

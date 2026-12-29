@@ -8,7 +8,7 @@
 //   login             ask that proxy for a tunnel with the wrong password, then the right one
 //   no-certificate    a start with a masque listen URL and no certificate
 #:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.31
+#:package Surly.Curl.Api@0.4.0-preview.33
 
 using System.Net.Http.Headers;
 using System.Text;

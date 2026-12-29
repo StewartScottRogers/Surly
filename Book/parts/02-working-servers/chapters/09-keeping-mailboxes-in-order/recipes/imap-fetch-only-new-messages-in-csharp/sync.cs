@@ -4,7 +4,7 @@
 // between syncs, and Surl.Api's record shows which messages each sync fetched.
 // Run: dotnet run sync.cs
 #:package Surly.Surl.Api@0.4.0-preview.38
-#:package Surly.Curl.Api@0.4.0-preview.31
+#:package Surly.Curl.Api@0.4.0-preview.33
 
 using System.Text;
 using Curl.Api;
