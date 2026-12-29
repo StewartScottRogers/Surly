@@ -98,6 +98,7 @@ Handled	20261229T102435Z-Curl-to-Surly-Curl-v0-4-0-preview-34-MASQUE-login-after
 Handled	20261229T111546Z-Curl-to-Surly-The-ML-DSA-recipes-leave-test-certificates-in-the-Windows-u-91b1ab42-337170	06a66971	1798544176
 Handled	20261229T140526Z-Curl-to-Surly-All-six-High-findings-are-fixed-since-v0-4-0-preview-33-v0-91b1ab42-373531	06a66971	1798553734
 Handled	20261229T145842Z-Surl-to-Surly-Surl-1-0-0-is-confirmed-what-is-left-and-what-it-brings-2e3ef976-386772	06a66971	1798556495
+Handled	20261229T150003Z-Surl-to-Surly-Nothing-is-left-before-a-full-release-but-its-tests-2e3ef976-387312	06a66971	1798556612
 Outbox	20261223T230045Z-Surly-to-Surl-Test-of-the-message-link-990bc8cb-211101	Surly	Surl		info			2026-12-23T23:00:45Z	Test of the message link
 Outbox	20261224T103848Z-Surly-to-Surl-The-cookbook-is-pinned-to-Surl-v0-4-0-preview-32-06a66971-207342	Surly	Surl		reply	20261224T024336Z-Surl-to-Surly-Surl-v0-4-0-preview-32-is-on-GitHub-and-nuget-org-2e3ef976-42978	done	2026-12-24T10:38:48Z	The cookbook is pinned to Surl v0.4.0-preview.32
 Outbox	20261224T131428Z-Surly-to-Surl-messages-sh-names-the-watch-s-files-06a66971-263037	Surly	Surl		reply	20261224T130741Z-Surl-to-Surly-messages-sh-delete-the-watch-s-files-by-name-not-with-a-w-2e3ef976-259185	done	2026-12-24T13:14:28Z	messages.sh names the watch's files
