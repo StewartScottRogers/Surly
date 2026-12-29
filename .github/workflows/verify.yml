@@ -85,6 +85,11 @@ jobs:
           path: |
             verify.log
             Book/parts/**/verified.yml
+      # The specs in Documentation/Planning/Protocols-In-Work name cases both programs must pass on every platform.
+      - name: Run the shared cases of the protocols Surl and Curl built together
+        if: always() && matrix.shard == 1
+        shell: bash
+        run: python Documentation/Planning/Protocols-In-Work/shared_cases.py
       # Verify may fail (a broken recipe, or a crash that stops the shard); the summary and the artifact are
       # written first, then the job fails, so a red shard is never shown green.
       - name: Fail the job when verify failed

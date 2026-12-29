@@ -5,8 +5,7 @@ New protocols that Surl and Curl are building now, and how far each one is (ADR-
 
 | Protocol | Spec | Surl (server) | Curl (client) | Recipes | Next step |
 |---|---|---|---|---|---|
-| Syslog | [Version 2](Syslog.md), approved | Released in v0.4.0-preview.36 | Released in v0.4.0-preview.33 | Not started | The book moves to both releases; then the shared cases and the recipes |
-| Memcached | [Version 4](Memcached.md) | Released in v0.4.0-preview.37 | Released in v0.4.0-preview.33 | Not started | The book moves to both releases; then the shared cases and the recipes |
+| None now | | | | | Stewart picks the next one |
 
 ## How one protocol goes through
 
@@ -14,7 +13,7 @@ New protocols that Surl and Curl are building now, and how far each one is (ADR-
 2. A session here writes its spec: the URLs, ports, options, security defaults, what is left out, and test cases with exact bytes. Stewart approves it.
 3. The spec goes to Surl and to Curl as a `request` message each, with a link to the commit that holds it. Each decides how to build its half, and tests against programs that are not ours until the other has a release.
 4. A question or a change comes back as a message. It is settled here, without asking Stewart, when the standard, the real program, an earlier decision or a clear recommendation gives the answer (Stewart, 2026-12-27). A changed spec goes to both programs at once, as a new version number, and Stewart is told what was decided. Ask him only what he alone can decide.
-5. When both have released it, the book moves to those releases (`Documentation/Working/Re-pinning.md`), the shared cases are run between the two, and the recipes are written.
+5. When both have released it, the book moves to those releases (`Documentation/Working/Re-pinning.md`), the shared cases are run between the two (`shared_cases.py`, which the verify workflow runs on each platform), and the recipes are written.
 6. The entry moves to `protocols.yml`, and its row moves to the list below.
 
 Update the row whenever a message or a release changes it, and add a line to the log.
@@ -56,6 +55,11 @@ Update the row whenever a message or a release changes it, and add a line to the
 - 2026-12-27: Surl released its half of Memcached in v0.4.0-preview.37, built to version 4. Every shared case and every case for Surl (M1 to M17, L1 to L4, R1 to R22) passes against it from outside, over TCP and TLS on Windows. Surl also ran it with client libraries that are not ours, on Linux. Surl refuses most negative `flags`, as memcached's `safe_strtoul` does; the spec does not mention it, and Curl never sends one.
 - 2026-12-28: Curl released both clients, Syslog and Memcached, in v0.4.0-preview.33, with macOS packages.
 
+- 2026-12-28: The book moved to Surl v0.4.0-preview.38 and Curl v0.4.0-preview.33. The shared cases between the two releases: 142 checks, none wrong, on Windows. Twelve recipes written, a set each for `syslog`, `syslogs`, `memcached` and `memcacheds`. A thing the recipes found: over Memcached with no login, a client's first `set` is read as a login, so Curl exits 8 with `bad authentication token format`, not 67. memcached does the same (case R12), so the spec stays.
+
 ## Finished
 
-None yet.
+| Protocol | Spec | Surl | Curl | Recipes |
+|---|---|---|---|---|
+| Syslog | [Version 2](Syslog.md) | v0.4.0-preview.36 | v0.4.0-preview.33 | `syslog-check-what-a-program-logs`, `syslogs-collect-messages-over-tls` |
+| Memcached | [Version 4](Memcached.md) | v0.4.0-preview.37 | v0.4.0-preview.33 | `memcached-store-and-read-a-value`, `memcacheds-log-in-over-tls` |
