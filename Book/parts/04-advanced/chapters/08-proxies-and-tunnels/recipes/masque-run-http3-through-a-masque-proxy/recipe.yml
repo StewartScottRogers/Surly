@@ -250,19 +250,19 @@ cases:
       exit: 7
       stderr-contains: "curl: (7) Failed to connect to 127.0.0.1:"
 
-  - id: tcp-goes-direct
-    claim: --masque replaces only the connections curl makes over UDP; a transfer over TCP goes straight to the server, so it gets HTTP/2 even with no proxy listening.
-    run: curl --cacert server.pem -s -o {{null}} -w "%{http_version}\n" --masque "http://127.0.0.1:{{port3}}/udp/{target_host}/{target_port}/" https://127.0.0.1:{{port}}/hello.txt
+  - id: tcp-is-refused
+    claim: --masque carries UDP alone and never lets a transfer past the proxy; one that needs TCP, here because neither --http3 nor --http3-only is given, fails with exit 7, though the server can be reached.
+    run: curl --cacert server.pem -sS --masque "http://127.0.0.1:{{port2}}/udp/{target_host}/{target_port}/" https://127.0.0.1:{{port}}/hello.txt
     expect:
-      exit: 0
-      stdout: "2\n"
+      exit: 7
+      stderr-contains: "curl: (7) --masque carries only UDP, such as HTTP/3, so no TCP connection to 127.0.0.1 port"
 
-  - id: http3-falls-back
-    claim: With --http3 rather than --http3-only, a proxy that cannot be reached is no failure; curl falls back to TCP, straight to the server, and gets HTTP/2.
-    run: curl --http3 --cacert server.pem -s -o {{null}} -w "%{http_version}\n" --masque "http://127.0.0.1:{{port3}}/udp/{target_host}/{target_port}/" https://127.0.0.1:{{port}}/hello.txt
+  - id: http3-does-not-fall-back
+    claim: --http3 alone would fall back to TCP; with --masque it does not, so a proxy that cannot be reached is exit 7, as with --http3-only.
+    run: curl --http3 --cacert server.pem -sS --masque "http://127.0.0.1:{{port3}}/udp/{target_host}/{target_port}/" https://127.0.0.1:{{port}}/hello.txt
     expect:
-      exit: 0
-      stdout: "2\n"
+      exit: 7
+      stderr-contains: "curl: (7) Failed to connect to 127.0.0.1:"
 
   - id: http3-through-a-working-proxy
     claim: With --http3 and a proxy that answers, curl uses HTTP/3 through it.
@@ -293,8 +293,8 @@ cases:
       stderr-contains: "MASQUE URI template does not expand to an http or https URI"
 
   - id: curl-describes-masque
-    claim: curl --extended-help lists masque as a feature with no URL scheme and one option, and says CONNECT-UDP leaves the name to the proxy.
+    claim: curl --extended-help lists masque as a feature with no URL scheme and one option, says TCP is never tunnelled and never sent directly, and says CONNECT-UDP leaves the name to the proxy.
     run: curl --extended-help
     expect:
       exit: 0
-      stdout-matches: '(?m)^masque: Proxies UDP \(CONNECT-UDP, RFC 9298\) or IP \(CONNECT-IP, RFC 9484\) through an HTTP proxy, so QUIC and HTTP/3 run through it; the template.s variables pick which\. CONNECT-UDP hands the proxy the target.s host name to resolve, so the local resolver never sees it\. Schemes: none\. Options: --masque <value>\.$'
+      stdout-matches: '(?m)^masque: Proxies UDP \(CONNECT-UDP, RFC 9298\) or IP \(CONNECT-IP, RFC 9484\) through an HTTP proxy, so QUIC and HTTP/3 run through it; the template.s variables pick which\. [^\n]*CONNECT-UDP hands the proxy the target.s host name to resolve, so the local resolver never sees it\. TCP is never tunnelled and never sent directly: [^\n]*Schemes: none\. Options: --masque <value>\.$'

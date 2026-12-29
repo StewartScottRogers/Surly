@@ -18,7 +18,7 @@ fixtures: {}
 cases:
   - id: solution
     role: solution
-    claim: One add_ldap_entries call adds the tree's top and three users, entry_count 5, and an anonymous search through curl-mcp for each user's uid finds that user.
+    claim: One add_ldap_entries call adds the tree's top and three users, entry_count 5, and a search through curl-mcp for each user's uid, with a made-up login, finds that user.
     program: provision-users.cs
     args: []
     expect:
@@ -58,7 +58,7 @@ cases:
       stdout: "added: refused\nread back: 0 []\nread back: userPassword absent\nsearch ann: curl exit 39\nsearch ben: curl exit 39\nsearch cat: curl exit 39\n"
 
   - id: anonymous-needs-allowing
-    claim: Without --allow-anonymous the same users are added, but a search with an empty name and password is refused, curl exit 38 on every platform.
+    claim: Without --allow-anonymous the same users are added, but a search with a made-up login is refused, curl exit 38 on every platform.
     program: provision-users.cs
     args: [strict]
     expect:

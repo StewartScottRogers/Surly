@@ -49,9 +49,9 @@ cases:
       stdout: "refused bare.bin: 2 FailedInit\n--checksum expects <alg>:<hex>: sha1, sha224, sha256, sha384, sha512, sha512-224 or sha512-256 and a digest of its length\n"
 
   - id: missing-file
-    claim: A file the server does not have is a 404 whose page is hashed like any body; the digest differs, so it is refused as a mismatch with code 61, not as a 404, and nothing is written.
+    claim: A file the server does not have is a 404, which the checksum option refuses with code 22 and a message naming the status, without hashing the error page, and nothing is written.
     program: install-download.cs
     args: [missing]
     expect:
-      exit: 61
-      stdout: "refused tool-2.5.0.bin: 61 BadContentEncoding\nchecksum mismatch: expected sha256:ab3f7d2c7316ef056455fcc628fcb3670ece0d9636a0bf89e72089a8ae362a08, got sha256:5099d27284c2257d2983450585cbd4bede6475519755508047e213d985cbc7c9\n"
+      exit: 22
+      stdout: "refused tool-2.5.0.bin: 22 HttpReturnedError\nThe requested URL returned error: 404 (--checksum verifies no error response)\n"

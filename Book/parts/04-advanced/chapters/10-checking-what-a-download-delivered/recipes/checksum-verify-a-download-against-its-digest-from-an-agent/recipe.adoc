@@ -31,7 +31,7 @@ When the digests differ the tool answers `exitCode` 61, flagged as a tool error 
 
 `--remove-on-error` deletes the output file when the transfer fails. It deletes whatever `-o` named, even a good copy saved there earlier, as the console twin's case `good-copy-overwritten` shows (<<checksum-verify-a-download-against-its-digest>>), so the agent downloads to `tool-2.4.1.bin.part` and moves it over `tool-2.4.1.bin` only after exit 0. A refused download then leaves the good copy as it was and no `.part` behind.
 
-`-f` makes a `404` fail first, `exitCode` 22, before any digest is taken; without it the error page would be hashed and refused as a mismatch, which is true but misleading (the console twin's case `missing-file-without-f`).
+`-f` makes a `404` fail first, `exitCode` 22, before any digest is taken; `--checksum` does the same without it, since it hashes no error page (the console twin's case `missing-file-without-f`).
 
 `-s` hides the progress meter and `-S` keeps the error line (<<curl-manual>>). The program returns the exit code the tool reported, so a caller sees 0, 2, 22 or 61 as it would from the console.
 

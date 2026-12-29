@@ -17,7 +17,7 @@ surface: mcp
 mcp-tools: [curl, transfer, start_server]
 curl-options: [--webdav-list, --webdav-sync, -s, -S, -v]
 surl-options: [--allow-anonymous]
-exit-codes: [0, 8, 22]
+exit-codes: [0, 8, 22, 23]
 references: [rfc4918, curl-adr-1164, surl-readme, curl-manual]
 
 fixtures:
@@ -186,12 +186,12 @@ cases:
       stdout: "first sync: exitCode 0\nsecond sync:\ncurl: exitCode 0, failure null, tool error: no\nstandardOutput:\ncurrent\tnewer/notes.txt\ncurrent\tnewer/photos/my trip.txt\ncurrent\tnewer/photos/rome.txt\nnewer/notes.txt: Buy eggs.\nCall the plumber.\n"
 
   - id: escaping-path-refused
-    claim: An entry whose path climbs out of the collection is refused, not followed; the sync writes a refused line and still exits 0.
+    claim: An entry whose path climbs out of the collection is refused, not followed; the sync writes a refused line and ends with exit code 23, since the copy is incomplete, which curl-mcp reports as a tool error.
     program: webdav.cs
     args: [escape, "{{port}}"]
     expect:
-      exit: 0
-      stdout: "curl: exitCode 0, failure null, tool error: no\nstandardOutput:\nrefused\t/escape/../outside.txt\n"
+      exit: 1
+      stdout: "curl: exitCode 23, failure CurlExit, tool error: yes\nstandardOutput:\nrefused\t/escape/../outside.txt\nerror: curl: (23) --webdav-sync: the copy is incomplete, refused /escape/../outside.txt\n"
 
   - id: not-207-is-22
     claim: A PROPFIND answered with anything but 207, here 403, ends with exit code 22, which curl-mcp reports as a tool error of kind CurlExit, and the message says which status came back.

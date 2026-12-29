@@ -50,7 +50,10 @@ if (scenario == "refused")
 }
 
 await using SurlServer server = await SurlServer.StartAsync(ServeTheDiner(dictionaryPath: "/template.html"));
-await using CurlClient client = CurlClient.Create();
+await using CurlClient client = CurlClient.Create(new CurlClientOptions
+{
+    Tls = new CurlTlsOptions { Origin = new CurlTlsPeerOptions { CertificateAuthorityFile = "server.pem" } },
+});
 
 // The folder Curl.Api keeps dictionaries in, as `curl --compression-dictionary <folder>` does; empty at first.
 string dictionaryFolder = Directory.CreateTempSubdirectory("dictionaries-").FullName;
@@ -90,7 +93,9 @@ static SurlServerOptions ServeTheDiner(string dictionaryPath)
 {
     var options = new SurlServerOptions
     {
-        ListenUrls = { "http://127.0.0.1:0" },
+        ListenUrls = { "https://127.0.0.1:0" },
+        CertificateFile = "server.pem",
+        KeyFile = "server.key",
         CompressionDictionaries = { new SurlCompressionDictionary(dictionaryPath, Match: "/pages/*", Id: "diner") },
     };
     options.Files["template.html"] = Encoding.UTF8.GetBytes(Template);

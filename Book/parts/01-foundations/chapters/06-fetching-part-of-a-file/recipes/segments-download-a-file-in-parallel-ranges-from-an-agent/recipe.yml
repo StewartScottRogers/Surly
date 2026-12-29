@@ -18,12 +18,12 @@ fixtures: {}
 cases:
   - id: solution
     role: solution
-    claim: The curl tool with --segments 4 writes copy.bin inside CURL_MCP_ROOT, 40000 bytes with the original's SHA-256 digest; -w reports the first segment's 206 and Content-Range bytes 0-9999/40000 but the whole 40000 bytes downloaded; and get_exchanges holds curl's bytes=0-0 probe followed by the four ranges of 10000 bytes.
+    claim: The curl tool with --segments 4 writes copy.bin inside CURL_MCP_ROOT, 40000 bytes with the original's SHA-256 digest; -w reports one download, 200 with no Content-Range and all 40000 bytes; and get_exchanges holds curl's bytes=0-0 probe followed by the four ranges of 10000 bytes.
     program: segments.cs
     args: [four]
     expect:
       exit: 0
-      stdout: "exitCode: 0\nstandardOutput: 206 bytes 0-9999/40000 40000\nfailure: null, tool error: no\ncopy.bin: 40000 bytes, SHA-256 identical\nserver received 5 Range headers\n  Range: bytes=0-0\n  Range: bytes=0-9999\n  Range: bytes=10000-19999\n  Range: bytes=20000-29999\n  Range: bytes=30000-39999\n"
+      stdout: "exitCode: 0\nstandardOutput: 200  40000\nfailure: null, tool error: no\ncopy.bin: 40000 bytes, SHA-256 identical\nserver received 5 Range headers\n  Range: bytes=0-0\n  Range: bytes=0-9999\n  Range: bytes=10000-19999\n  Range: bytes=20000-29999\n  Range: bytes=30000-39999\n"
 
   - id: one-segment
     claim: With --segments 1 the download is an ordinary one, answered 200 with no Content-Range, the copy still 40000 bytes with the same digest, and the server receives no Range header at all, not even the probe.

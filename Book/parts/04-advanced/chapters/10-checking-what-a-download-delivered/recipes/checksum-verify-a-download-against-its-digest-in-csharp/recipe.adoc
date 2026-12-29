@@ -35,7 +35,7 @@ A refused download then leaves the good copy kept earlier as it was, and no part
 
 A digest given without its algorithm is refused before any transfer: the exception has code 2, `FailedInit`, and the message lists the algorithms.
 
-A `404 Not Found` page is a body like any other. The option compares its digest with the published one, so it is refused as a mismatch, code 61, and not as a 404. Status checking is yours to add, if the message should say 404.
+A `404 Not Found` page is not the file, so the option does not hash it. `SendAsync` throws a `CurlException` with code 22, `HttpReturnedError`, whose message names the status, so a missing file and a changed one can be told apart. Without the option a 404 is an ordinary `CurlResponse`.
 
 A digest only helps if it comes from somewhere the attacker cannot also change: the release page over Hypertext Transfer Protocol Secure (HTTPS), a signed announcement, the project's own repository. A digest fetched from the same mirror as the file proves only that the mirror is consistent.
 

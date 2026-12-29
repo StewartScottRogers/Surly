@@ -25,9 +25,7 @@ A segment joined in the wrong place would show in the comparison.
 
 `curl` splits the one GET into range requests (<<rfc9110>>), fetches them in parallel and joins the bodies in order; the test proves the joined body, not the parallelism. `CurlResponse.Body` is the joined file; the program reads it into memory and compares it with the original, by digest and then byte for byte, and prints `identical to the original: True`.
 
-`StatusCode` is `206`, not `200`, though the body is the whole file. A test that checks for `200` after a segmented download will think it failed; check the length and the bytes instead.
-
-This recipe does not claim what the headers of that response hold. The console recipe shows `curl` reporting the first segment's `Content-Range`; this program reads the headers of `CurlResponse` and finds no `Content-Range` in them, and no case here proves more than the status.
+`StatusCode` is `200`, as for an ordinary download, though the server answered each range with `206`. So the status does not say whether the file came in parts; the length and the bytes say whether all of it came.
 
 A count of 1 is an ordinary download: one request, answered `200`.
 

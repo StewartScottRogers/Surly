@@ -161,7 +161,7 @@ cases:
       stdout-matches: '(?s)Test run summary: Passed!.*total: 1\s+failed: 0\s+succeeded: 1'
 
   - id: escaping-path-refused
-    claim: An entry whose path climbs out of the collection is refused, not followed; the response body is one refused line, and nothing is written outside the local folder.
+    claim: An entry whose path climbs out of the collection is refused, not followed; the request throws CurlException with exit code 23 and a message naming the path, and nothing is written outside the local folder.
     program: mirror-a-folder.cs
     timeout: 300
     args: [--no-ansi, --filter, Name=A_path_that_climbs_out_of_the_collection_is_refused]

@@ -194,6 +194,14 @@ cases:
       exit: 0
       stdout: "Quarterly report: sales rose in the north.\n"
 
+  # Before v0.4.0-preview.33, a list without the "=" let a redirect lead to every scheme, file included.
+  - id: proto-redir-without-equals-refuses-dict
+    claim: The list without the = adds to the four schemes redirects may use by default and to no others, so a redirect to dict is still refused, exit 1.
+    run: curl -sSL --proto-redir http,https http://127.0.0.1:{{port}}/dict
+    expect:
+      exit: 1
+      stderr-contains: "curl: (1)"
+
   - id: proto-redir-refuses
     claim: --proto-redir "=http,https" refuses the same redirect to ftp with exit 1, and nothing is fetched.
     run: curl -sSL --proto-redir "=http,https" http://127.0.0.1:{{port}}/ftp/report.txt

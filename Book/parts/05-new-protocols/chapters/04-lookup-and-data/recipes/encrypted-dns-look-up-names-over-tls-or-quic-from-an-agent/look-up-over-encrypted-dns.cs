@@ -9,7 +9,7 @@
 //   name-not-in-zone       the same call for old-api.example.test, a name the zone does not hold
 //   separate-ports         report whether the two transports, given port 0, got ports of their own
 //   quic-listener-answers  ask the DNS over QUIC listener for api.example.test with a dns:// URL
-//   quic-ignores-cacert    fetch api.example.test with --dns-over-quic and --cacert
+//   quic                   fetch api.example.test with --dns-over-quic and --cacert
 //   one-resolver           give --dns-over-tls and --dns-over-quic together
 //   udp-and-quic-one-port  start plain UDP and QUIC on one port, the number given after the case
 #:package ModelContextProtocol.Core@2.4.0
@@ -98,7 +98,7 @@ string[] curlArguments = scenario switch
     "quic-listener-answers" =>
         [.. commonArguments, "--dns-transport", "quic", .. trustTestCertificate, "--dns-json",
          dnsOverQuicUrl + "api.example.test"],
-    "quic-ignores-cacert" =>
+    "quic" =>
         [.. commonArguments, "--dns-over-quic", quicResolver, .. trustTestCertificate, statusUrl],
     "one-resolver" =>
         [.. commonArguments, "--dns-over-tls", tlsResolver, "--dns-over-quic", quicResolver,

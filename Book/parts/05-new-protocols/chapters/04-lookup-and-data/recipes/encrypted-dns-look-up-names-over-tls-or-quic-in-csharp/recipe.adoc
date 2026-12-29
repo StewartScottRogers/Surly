@@ -35,7 +35,7 @@ With neither, the certificate is not trusted and the lookup fails. A self-made c
 
 `dns-over-quic`, `--dns-over-quic` on the command line, is the other option of the pair, and only one of the two may be named on a request: both together are refused before any lookup, with curl error `2`, as the command line refuses them.
 
-Aimed at the DoQ listener of this server it does not work. Given the same certificate file, it still does not trust the certificate. It judges the certificate against the system{apos}s trust store alone (<<curl-adr-1070>>), and the test server{apos}s self-made certificate is not in it, so the lookup fails with curl error `6`. Against a test server, use `dns-over-tls`; use `dns-over-quic` only for a DoQ server whose certificate the system already trusts.
+Aimed at the DoQ listener of this server, with the same certificate file, it finds the name and the fetch succeeds (<<curl-adr-1070>>). Versions of `Curl.Api` before 0.4.0-preview.33 checked a DoQ server{apos}s certificate against the system{apos}s trust store alone, so there the lookup fails with curl error `6`.
 
 The program exits `0` when the fetch is answered. It exits `1` when `SendAsync` throws, and the line it prints names the host and the curl error code.
 

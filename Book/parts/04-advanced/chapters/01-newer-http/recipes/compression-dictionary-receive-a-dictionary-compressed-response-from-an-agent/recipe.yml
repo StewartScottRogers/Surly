@@ -16,7 +16,7 @@ protocols: [compression-dictionary]
 tier: advanced
 surface: mcp
 mcp-tools: [curl, transfer, start_server, get_exchanges]
-curl-options: [--compression-dictionary, -s, -S, -o, -w]
+curl-options: [--compression-dictionary, --cacert, -s, -S, -o, -w]
 exit-codes: [0, 61]
 references: [rfc9842, rfc7932, rfc8878, curl-adr-1154, surl-readme, curl-readme]
 
@@ -55,6 +55,7 @@ fixtures:
     # Usage: python3 dict-server.py <port>
     import base64
     import hashlib
+    import ssl
     import sys
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     import socketserver
@@ -111,8 +112,15 @@ fixtures:
                 self.answer(PLAIN, [vary])
 
 
-    ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
+    server = ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)      # curl uses a dictionary over https only
+    context.load_cert_chain("server.pem", "server.key")
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    server.serve_forever()
 
+# The certificate names 127.0.0.1. It is made here, never committed.
+setup:
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
 
 # site is the fixture that offers a dictionary; surl-mcp's server is started by the program.
 servers:

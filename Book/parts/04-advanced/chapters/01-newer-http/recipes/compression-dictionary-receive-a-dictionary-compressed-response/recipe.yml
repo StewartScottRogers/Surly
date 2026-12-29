@@ -8,13 +8,13 @@
 # decoding them back to app.v2.js is the proof that it used the stored dictionary. surl serves
 # the same file in one case, to show a server that offers no dictionary. Only the case outputs
 # on Windows have been run.
-schema: 1
+schema: 2
 key: compression-dictionary-receive-a-dictionary-compressed-response
 title: Receiving Responses Compressed with a Shared Dictionary
 protocols: [compression-dictionary]
 tier: advanced
-surl-options: [--directory]
-curl-options: [--compression-dictionary, --compressed, -H, -s, -S, -o, -w, -D, --extended-help]
+surl-options: [--directory, --cert, --key]
+curl-options: [--compression-dictionary, --cacert, --compressed, -H, -s, -S, -o, -w, -D, --extended-help]
 exit-codes: [0, 61]
 references: [rfc9842, rfc7932, rfc8878, rfc9110, curl-adr-1154, surl-readme, curl-manual]
 
@@ -53,6 +53,7 @@ fixtures:
     # Usage: python3 dict-server.py <port>
     import base64
     import hashlib
+    import ssl
     import sys
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     import socketserver
@@ -109,13 +110,21 @@ fixtures:
                 self.answer(PLAIN, [vary])
 
 
-    ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
+    server = ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)      # curl uses a dictionary over https only
+    context.load_cert_chain("server.pem", "server.key")
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    server.serve_forever()
+
+# The certificate names 127.0.0.1. It is made here, never committed.
+setup:
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
 
 # main is surl without its own --compression-dictionary, so it offers none; site is the fixture that does. Each case that reads
 # dict.log asks with a query of its own, such as ?header, so grep finds that request alone.
 servers:
   main:
-    command: surl --directory site http://127.0.0.1:{{port}}/
+    command: surl --directory site --cert server.pem --key server.key https://127.0.0.1:{{port}}/
     ready: port
   site:
     command: python3 dict-server.py {{port2}}
@@ -125,7 +134,7 @@ cases:
   - id: solution
     role: solution
     claim: curl stores the dictionary app.v1.js offers, then gets app.v2.js as 55 bytes of dcb instead of 252 and writes it decoded, exit 0.
-    run: curl --compression-dictionary dicts -s -o app.v1.js http://127.0.0.1:{{port2}}/app.v1.js && curl --compression-dictionary dicts -s -o app.v2.js -w "%{size_download} bytes\n" http://127.0.0.1:{{port2}}/app.v2.js
+    run: curl --cacert server.pem --compression-dictionary dicts -s -o app.v1.js https://127.0.0.1:{{port2}}/app.v1.js && curl --cacert server.pem --compression-dictionary dicts -s -o app.v2.js -w "%{size_download} bytes\n" https://127.0.0.1:{{port2}}/app.v2.js
     expect:
       exit: 0
       stdout: "55 bytes\n"
@@ -142,7 +151,7 @@ cases:
 
   - id: the-store-is-a-folder
     claim: The store is the folder named, holding each dictionary as its bytes under the hex of their SHA-256 hash with .dictionary after it, beside a .metadata file of the same name.
-    run: curl --compression-dictionary dicts -s -o {{null}} http://127.0.0.1:{{port2}}/app.v1.js
+    run: curl --cacert server.pem --compression-dictionary dicts -s -o {{null}} https://127.0.0.1:{{port2}}/app.v1.js
     expect:
       exit: 0
       stdout: ""
@@ -167,7 +176,7 @@ cases:
 
   - id: zstandard
     claim: curl decodes dcz, the Zstandard form, against the same dictionary, here 63 bytes on the wire, exit 0.
-    run: curl --compression-dictionary dicts -s -o dcz.js -w "%{size_download} bytes\n" "http://127.0.0.1:{{port2}}/app.v2.js?coding=dcz"
+    run: curl --cacert server.pem --compression-dictionary dicts -s -o dcz.js -w "%{size_download} bytes\n" "https://127.0.0.1:{{port2}}/app.v2.js?coding=dcz"
     expect:
       exit: 0
       stdout: "63 bytes\n"
@@ -184,28 +193,28 @@ cases:
 
   - id: without-the-option
     claim: Without --compression-dictionary curl names no dictionary, so the site sends all 252 bytes.
-    run: curl -s -o plain.js -w "%{size_download} bytes\n" "http://127.0.0.1:{{port2}}/app.v2.js?plain" && grep "?plain " dict.log
+    run: curl --cacert server.pem -s -o plain.js -w "%{size_download} bytes\n" "https://127.0.0.1:{{port2}}/app.v2.js?plain" && grep "?plain " dict.log
     expect:
       exit: 0
       stdout: "252 bytes\nGET /app.v2.js?plain Available-Dictionary: - Dictionary-ID: - Accept-Encoding: -\n"
 
   - id: outside-the-match
     claim: A URL the match pattern does not cover gets no Available-Dictionary, even from the same site.
-    run: curl --compression-dictionary dicts -s -o {{null}} -w "%{http_code}\n" http://127.0.0.1:{{port2}}/lib.js && grep "GET /lib.js " dict.log
+    run: curl --cacert server.pem --compression-dictionary dicts -s -o {{null}} -w "%{http_code}\n" https://127.0.0.1:{{port2}}/lib.js && grep "GET /lib.js " dict.log
     expect:
       exit: 0
       stdout: "404\nGET /lib.js Available-Dictionary: - Dictionary-ID: - Accept-Encoding: -\n"
 
   - id: header-wins
     claim: When -H sets Accept-Encoding, curl advertises no dictionary at all, since the codings are then the user's choice.
-    run: 'curl --compression-dictionary dicts -H "Accept-Encoding: gzip" -s -o {{null}} "http://127.0.0.1:{{port2}}/app.v2.js?header" && grep "?header " dict.log'
+    run: 'curl --cacert server.pem --compression-dictionary dicts -H "Accept-Encoding: gzip" -s -o {{null}} "https://127.0.0.1:{{port2}}/app.v2.js?header" && grep "?header " dict.log'
     expect:
       exit: 0
       stdout: "GET /app.v2.js?header Available-Dictionary: - Dictionary-ID: - Accept-Encoding: gzip\n"
 
   - id: with-compressed
     claim: With --compressed, curl offers its usual codings with dcb and dcz after them, and still decodes the dcb answer.
-    run: curl --compression-dictionary dicts --compressed -s -o compressed.js -w "%{size_download} bytes\n" "http://127.0.0.1:{{port2}}/app.v2.js?compressed" && grep "?compressed " dict.log
+    run: curl --cacert server.pem --compression-dictionary dicts --compressed -s -o compressed.js -w "%{size_download} bytes\n" "https://127.0.0.1:{{port2}}/app.v2.js?compressed" && grep "?compressed " dict.log
     expect:
       exit: 0
       stdout: "55 bytes\nGET /app.v2.js?compressed Available-Dictionary: :+AElap2ke5XcMZFIHRcqcCxfwy1a4bztARJR7B9AaEc=: Dictionary-ID: \"app\" Accept-Encoding: deflate, gzip, br, zstd, dcb, dcz\n"
@@ -222,14 +231,14 @@ cases:
 
   - id: wrong-dictionary
     claim: A dcb answer whose header names a dictionary other than the one curl offered fails the transfer, exit 61, the code for a body curl cannot decode.
-    run: curl --compression-dictionary dicts -sS -o wrong.js "http://127.0.0.1:{{port2}}/app.v2.js?coding=wrong-hash"
+    run: curl --cacert server.pem --compression-dictionary dicts -sS -o wrong.js "https://127.0.0.1:{{port2}}/app.v2.js?coding=wrong-hash"
     expect:
       exit: 61
       stderr-contains: "curl: (61) Failed to decode the dcb body: the stream header is WrongDictionary"
 
   - id: surl-offers-none
     claim: From a surl started without its own --compression-dictionary, curl's option changes nothing and the file arrives whole, exit 0.
-    run: curl --compression-dictionary surl-dicts -s -o from-surl.js -w "%{size_download} bytes\n" http://127.0.0.1:{{port}}/app.v2.js
+    run: curl --cacert server.pem --compression-dictionary surl-dicts -s -o from-surl.js -w "%{size_download} bytes\n" https://127.0.0.1:{{port}}/app.v2.js
     expect:
       exit: 0
       stdout: "252 bytes\n"
@@ -238,7 +247,7 @@ cases:
   # whether or not surl offered a dictionary; this case looks at surl's headers for app.v1.js.
   - id: surl-sends-no-use-as-dictionary
     claim: That surl's response for app.v1.js carries no Use-As-Dictionary header, so grep counts none and exits 1.
-    run: curl -s -D - -o {{null}} http://127.0.0.1:{{port}}/app.v1.js | grep -ci "use-as-dictionary"
+    run: curl --cacert server.pem -s -D - -o {{null}} https://127.0.0.1:{{port}}/app.v1.js | grep -ci "use-as-dictionary"
     expect:
       exit: 1
       stdout: "0\n"
@@ -248,4 +257,4 @@ cases:
     run: curl --extended-help
     expect:
       exit: 0
-      stdout-matches: '(?m)^compression-dictionary: Stores shared dictionaries a server offers with Use-As-Dictionary and uses them to receive dcb \(Brotli\) and dcz \(Zstandard\) responses \(RFC 9842\)\. Schemes: none\. Options: --compression-dictionary <value>\.$'
+      stdout-matches: '(?m)^compression-dictionary: Stores shared dictionaries a server offers with Use-As-Dictionary and uses them to receive dcb \(Brotli\) and dcz \(Zstandard\) responses, over https only, never over http \(RFC 9842\)\. Schemes: none\. Options: --compression-dictionary <value>\.$'

@@ -23,7 +23,7 @@ The challenge comes as `401 Unauthorized` with `WWW-Authenticate: PrivateToken`.
 
 `--privacy-pass http://127.0.0.1:8081/token-request` is the issuer's request Uniform Resource Locator (URL). `curl` sends the first request as usual. When the answer is a 401 with such a challenge, it drops that answer, gets a token from the issuer and sends the request once more with `Authorization: PrivateToken token="..."` (<<curl-adr-1110>>).
 
-The token is of type 2, Blind Rivest-Shamir-Adleman (RSA): a signature by the issuer's 2048-bit RSA key (<<rfc9578>>). `curl` hides the bytes it wants signed behind a random factor before it sends them, and takes the factor out of the answer afterwards (<<rfc9474>>).
+The token here is of type 2, Blind Rivest-Shamir-Adleman (RSA): a signature by the issuer's 2048-bit RSA key (<<rfc9578>>). `curl` hides the bytes it wants signed behind a random factor before it sends them, and takes the factor out of the answer afterwards (<<rfc9474>>).
 
 So the issuer signs without seeing what it signed, and cannot match the token the origin gets to the request it answered (<<rfc9576>>). The stand-in's issuer keeps every message it was sent and every signature it sent back, and none of them is the token.
 

@@ -96,19 +96,19 @@ cases:
       exit: 0
       stdout-matches: '^206 "[^"]+"\n$'
 
-  - id: first-segment
-    claim: The status and headers curl reports are those of the first segment, 206 with Content-Range bytes 0-74/300, a quarter of the file, while the size downloaded is the whole 300 bytes.
+  - id: reported-as-one
+    claim: curl reports the download as one, status 200 with no Content-Range and all 300 bytes, though the server answered each range 206.
     run: curl -s -o {{null}} --segments 4 -w "%{http_code} %header{content-range} %{size_download}\n" http://127.0.0.1:{{port}}/records.txt
     expect:
       exit: 0
-      stdout: "206 bytes 0-74/300 300\n"
+      stdout: "200  300\n"
 
   - id: uneven-split
-    claim: When the length does not divide evenly the earlier segments are one byte longer, so 64 segments of 300 bytes start with a 5-byte segment, bytes 0-4.
+    claim: A length the count does not divide is no matter; 64 segments of 300 bytes come back as one 200 with all 300 bytes.
     run: curl -s -o {{null}} --segments 64 -w "%{http_code} %header{content-range} %{size_download}\n" http://127.0.0.1:{{port}}/records.txt
     expect:
       exit: 0
-      stdout: "206 bytes 0-4/300 300\n"
+      stdout: "200  300\n"
 
   - id: one-segment
     claim: --segments 1 is an ordinary download, one request answered 200.

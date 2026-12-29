@@ -69,13 +69,13 @@ cases:
       exit: 0
       stdout: "curl exit 0\napi.example.test: NOERROR, 127.0.0.1\n"
 
-  - id: quic-ignores-cacert
-    claim: --dns-over-quic does not take --cacert, so it cannot trust the test server's certificate; the lookup of a name the zone holds fails and curl exits 6.
+  - id: quic
+    claim: --dns-over-quic takes --cacert as --dns-over-tls does; the name is looked up over QUIC and the file fetched, curl exit 0.
     program: look-up-over-encrypted-dns.cs
-    args: [quic-ignores-cacert]
+    args: [quic]
     expect:
-      exit: 1
-      stdout: "curl exit 6\ncurl: (6) Could not resolve host: api.example.test\n"
+      exit: 0
+      stdout: "curl exit 0\norders api: up\n"
 
   - id: one-resolver
     claim: --dns-over-tls and --dns-over-quic in one call are refused before any lookup, curl exit 2.

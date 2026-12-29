@@ -36,5 +36,5 @@ member: cn=alice,ou=people,dc=example,dc=com
 EOF
 surl --directory site --allow-anonymous ldap://127.0.0.1:8080/ &
 sleep 1
-curl -u : "ldap://127.0.0.1:8080/ou=people,dc=example,dc=com?mail?one?(sn=B*)"
+curl -u guest:guest "ldap://127.0.0.1:8080/ou=people,dc=example,dc=com?mail?one?(sn=B*)"
 kill $(jobs -p)

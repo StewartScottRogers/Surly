@@ -5,8 +5,9 @@ set -e
 case "$0" in *run.sh) cd "$(dirname "$0")" ;; esac
 mkdir -p site
 printf '%s\n' 'hello from surl' > site/hello.txt
-surl --directory site --self-signed --http3 https://127.0.0.1:8080/ &
-surl --self-signed masque://127.0.0.1:8081/ &
+openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
+surl --directory site --cert server.pem --key server.key --http3 https://127.0.0.1:8080/ &
+surl --cert server.pem --key server.key masque://127.0.0.1:8081/ &
 sleep 1
-curl -k --max-time 20 --http3-only --masque "https://127.0.0.1:8081/.well-known/masque/udp/{target_host}/{target_port}/" -w "HTTP/%{http_version}\n" https://127.0.0.1:8080/hello.txt
+curl --cacert server.pem --max-time 20 --http3-only --masque "https://127.0.0.1:8081/.well-known/masque/udp/{target_host}/{target_port}/" -w "HTTP/%{http_version}\n" https://127.0.0.1:8080/hello.txt
 kill $(jobs -p)

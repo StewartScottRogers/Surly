@@ -27,6 +27,8 @@ A `CurlClient`, made once with `CurlClient.Create()`, sends every request, and t
 
 The folder is the store (<<curl-adr-1154>>). When a response carries `Use-As-Dictionary`, `Curl.Api` keeps the body there under the hexadecimal form of its Secure Hash Algorithm 256 (SHA-256) hash, with `.dictionary` after it, beside a `.metadata` file of what it needs to match it later.
 
+`Curl.Api` does this over `https` alone, as RFC 9842 asks (<<rfc9842>>), on loopback too. So both servers here have a certificate for Transport Layer Security (TLS), which the `openssl` line makes. `CertificateAuthorityFile` in `CurlTlsPeerOptions`, the `Origin` of the client's `CurlTlsOptions`, has the client trust it.
+
 The server's `Use-As-Dictionary` header has a `match`, a pattern of the Uniform Resource Locators (URLs) the dictionary is good for, here `/app.*.js` on the same site, and an `id`, a name the server chooses, here `app`.
 
 On a later request to a URL the pattern covers, `Curl.Api` sends three headers: `Available-Dictionary`, the stored dictionary's SHA-256 hash, `Dictionary-ID`, its `id`, and `Accept-Encoding: dcb, dcz`, which says it can take either coding.
@@ -37,7 +39,7 @@ A request to a URL outside the pattern, such as `/lib.js`, carries none of them;
 
 `Curl.Api` checks that hash against the dictionary it offered, decodes the body, and the `CurlResponse.Body` the program reads is the 252 bytes of `app.v2.js`. The program has no step that decodes: the extension option does it.
 
-`Surl.Api` can serve dictionaries: see <<compression-dictionary-serve-a-dictionary-in-csharp>>. This recipe also needs an answer made with the wrong dictionary, and a `dcb` one, where `surl` sends `dcz`. So the site in this recipe is `DictionarySite` in `program.cs`, a small server on `System.Net.HttpListener`, which the program starts on a free port. 
+`Surl.Api` can serve dictionaries: see <<compression-dictionary-serve-a-dictionary-in-csharp>>. This recipe also needs an answer made with the wrong dictionary, and a `dcb` one, where `surl` sends `dcz`. So the site in this recipe is `DictionarySite` in `program.cs`, a small server on .NET{apos}s `TcpListener` and `SslStream`, which the program starts on a free port.
 
 It serves `app.v1.js` with `Use-As-Dictionary: match="/app.*.js", id="app"`, and keeps each request's three headers in a list the cases print.
 

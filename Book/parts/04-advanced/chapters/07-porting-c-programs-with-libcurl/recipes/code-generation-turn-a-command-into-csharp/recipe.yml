@@ -60,11 +60,11 @@ cases:
       stdout: "hello from surl\n"
 
   - id: what-the-powershell-holds
-    claim: get.ps1 is one Invoke-RestMethod line with the URL, the method, no redirects, and the switches that skip header validation and the error-status check.
+    claim: Under a comment that names the options left out, get.ps1 is one Invoke-RestMethod line with the URL, the method, no redirects, and the switches that skip header validation and the error-status check.
     run: curl -s "file://{{dir}}/get.ps1"
     expect:
       exit: 0
-      stdout-matches: '\A# Written by curl --powershell: the requests this command line sends, with Invoke-RestMethod\.\s*Invoke-RestMethod -Uri ''http://127\.0\.0\.1:\d+/hello\.txt'' -Method Get -MaximumRedirection 0 -SkipHeaderValidation -SkipHttpErrorCheck\s*\Z'
+      stdout-matches: '\A# Written by curl --powershell: the requests this command line sends, with Invoke-RestMethod\.\r?\n# Left out: [^\n]*\n\s*Invoke-RestMethod -Uri ''http://127\.0\.0\.1:\d+/hello\.txt'' -Method Get -MaximumRedirection 0 -SkipHeaderValidation -SkipHttpErrorCheck\s*\Z'
 
   - id: powershell-runs
     claim: pwsh -File get.ps1 fetches the same file and prints it, exit 0.
@@ -136,7 +136,7 @@ cases:
         fail.ps1: null
 
   - id: fail-csharp-does-not-fail
-    claim: The generated C# does not carry -f; it prints surl's 404 text and exits 0.
+    claim: The generated C# does not carry -f, as a comment in it says; it prints surl's 404 text and exits 0.
     run: dotnet run fail.cs
     timeout: 300
     expect:
@@ -159,12 +159,12 @@ cases:
       files:
         put.cs: null
 
-  - id: upload-has-no-body
-    claim: put.cs keeps the method, PUT, but sends no body, since curl reads an upload only while it sends it.
+  - id: upload-holds-the-file
+    claim: put.cs sends a PUT whose body is the file's text, written into the program as UTF-8 bytes.
     run: curl -s "file://{{dir}}/put.cs"
     expect:
       exit: 0
-      stdout-matches: '\A(?![\s\S]*ByteArrayContent)[\s\S]*new HttpMethod\("PUT"\), "http://127\.0\.0\.1:\d+/up\.txt"\)'
+      stdout-matches: 'new HttpMethod\("PUT"\), "http://127\.0\.0\.1:\d+/up\.txt"\)\)\s*\{\s*request\.Content = new ByteArrayContent\(Encoding\.UTF8\.GetBytes\("hello from surl\\n"\)\);'
 
   - id: cookie
     claim: A request with a cookie given with -b gives exit 0 and writes cookie.cs.
@@ -174,12 +174,12 @@ cases:
       files:
         cookie.cs: null
 
-  - id: cookie-left-out
-    claim: cookie.cs has no Cookie field; cookie options are not carried into the generated code.
+  - id: cookie-kept
+    claim: cookie.cs sends the cookie as a Cookie field.
     run: curl -s "file://{{dir}}/cookie.cs"
     expect:
       exit: 0
-      stdout-matches: '\A(?![\s\S]*Cookie)[\s\S]*new HttpMethod\("GET"\)'
+      stdout-matches: 'request\.Headers\.TryAddWithoutValidation\("Cookie", "session=abc"\);'
 
   - id: digest-login
     claim: With --digest -u ann:secret curl logs in to the server with an account and gets the file, exit 0.
@@ -188,20 +188,34 @@ cases:
       exit: 0
       stdout: "hello from surl\n"
 
-  - id: login-written-as-basic
-    claim: login.ps1 sends the account as a Basic Authorization field, the user name and password in base64, not as a Digest login.
+  - id: digest-login-left-out
+    claim: login.ps1 holds no login; a comment says that curl answered the server's challenge and that this code does not.
     run: curl -s "file://{{dir}}/login.ps1"
     expect:
       exit: 0
-      stdout-matches: '-Headers @\{ ''Authorization'' = ''Basic YW5uOnNlY3JldA=='' \}'
+      stdout-matches: '\A(?![\s\S]*(?:ann|YW5u))[\s\S]*# Left out: curl authenticates by answering the server''s challenge \(--digest, [^\n]*so it sends no Authorization field\.'
 
-  - id: basic-forbidden
-    claim: Run, login.ps1 is answered 403 Forbidden, since surl forbids a password sent in clear over http, and exits 0.
+  - id: digest-script-refused
+    claim: Run, login.ps1 is answered 401 Unauthorized, since it brings no login, and exits 0.
     run: pwsh -NoProfile -File login.ps1
     timeout: 60
     expect:
       exit: 0
-      stdout-matches: '\A403 Forbidden\n\s*\Z'
+      stdout-matches: '\A401 Unauthorized\n\s*\Z'
+
+  - id: basic-login
+    claim: With -u and no --digest curl sends the password in clear, which surl forbids over http, 403 Forbidden, and exits 0.
+    run: curl -s -u ann:secret --powershell basic.ps1 http://127.0.0.1:{{port2}}/hello.txt
+    expect:
+      exit: 0
+      stdout: "403 Forbidden\n"
+
+  - id: basic-login-written
+    claim: basic.ps1 sends the account as a Basic Authorization field, the user name and password in base64.
+    run: curl -s "file://{{dir}}/basic.ps1"
+    expect:
+      exit: 0
+      stdout-matches: '-Headers @\{ ''Authorization'' = ''Basic YW5uOnNlY3JldA=='' \}'
 
   - id: no-standard-output
     claim: A dash for standard output is refused with exit 2 and a message naming the option.

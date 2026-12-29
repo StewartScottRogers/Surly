@@ -3,7 +3,7 @@
 // Run: dotnet run code-generation.cs -- <case>
 //   get             fetch a file with --csharp get.cs and --powershell get.ps1 (the default)
 //   post            a POST with a header and a body, written to post.cs and post.ps1
-//   login           a Digest login to a server with an account, written to login.ps1
+//   login           a Basic login to a server with an account, written to login.ps1
 //   refused         the same fetch from a server stopped first, written to refused.cs
 //   missing-folder  --csharp into a folder that does not exist
 //   standard-output --csharp - (standard output)
@@ -46,7 +46,7 @@ string[] curlArguments = scenario switch
 {
     "get" => ["-s", "--csharp", "get.cs", "--powershell", "get.ps1", helloUrl],
     "post" => ["-s", "-H", "X-Trace: run-42", "-d", "name=surly&size=16", "--csharp", "post.cs", "--powershell", "post.ps1", helloUrl],
-    "login" => ["-s", "--digest", "-u", "ann:secret", "--powershell", "login.ps1", helloUrl],
+    "login" => ["-s", "-u", "ann:secret", "--powershell", "login.ps1", helloUrl],
     "refused" => ["-s", "--csharp", "refused.cs", helloUrl],
     "missing-folder" => ["--csharp", "nosuch/get.cs", helloUrl],
     "standard-output" => ["--csharp", "-", helloUrl],

@@ -41,9 +41,7 @@ The second `dns://` URL answers DoQ. A `curl` call with that URL and the name as
 
 `--dns-over-quic` is the other option of the pair, and only one of the two may be given: both in one call are refused before any lookup, `curl` exit `2`.
 
-Against this server `--dns-over-quic` does not work, though its listener answers: it does not take `--cacert`, and judges the certificate against the system{apos}s trust store alone (<<curl-adr-1070>>), which a test server{apos}s self-made certificate is not in. With `--cacert` the lookup of `api.example.test` still fails, exit `6`.
-
-So against a test server, use `--dns-over-tls`, as the Solution does. Use `--dns-over-quic` only for a DoQ server whose certificate the system already trusts.
+`--dns-over-quic` works like its twin, `--cacert` included (<<curl-adr-1070>>): `api.example.test` is found and the file fetched. Hosts before v0.4.0-preview.33 checked a DoQ server{apos}s certificate against the system{apos}s trust store alone, so there the same call ends with exit `6`.
 
 The program exits `0` when the `curl` call succeeded and `1` when it or `start_server` failed, after printing the exit code each answered. This recipe makes `curl` resolve through an encrypted server; to read the server{apos}s answers instead, see <<dns-resolve-names-over-tls-from-an-agent>>.
 

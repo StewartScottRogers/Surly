@@ -33,7 +33,7 @@ In the `codings` case the request names the dictionary by hand: the SHA-256 (Sec
 
 `server.Files.PutAsync` replaces the dictionary while the server runs. The old hash then names nothing, so a client with the old copy gets the whole page until it fetches the new one. Test this, since every new release of a site does it.
 
-RFC 9842 allows dictionaries only over `https` (<<rfc9842>>). `Curl.Api` also uses them over plain `http`, which keeps this test short. A browser may not, so give a browser an `https` address.
+RFC 9842 allows dictionaries only over `https` (<<rfc9842>>), and `Curl.Api` keeps to that on loopback too: from an `http` address it gets every page whole, with no error. So the server has a certificate for Transport Layer Security (TLS), which the `openssl` line makes. `CertificateAuthorityFile` in `CurlTlsPeerOptions`, the `Origin` of the client's `CurlTlsOptions`, has the client trust it.
 
 A path that does not start with a slash makes `SurlServer.StartAsync` throw a `SurlServerStartException`, and nothing starts.
 

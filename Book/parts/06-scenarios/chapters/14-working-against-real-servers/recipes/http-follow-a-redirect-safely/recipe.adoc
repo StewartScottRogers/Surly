@@ -27,7 +27,9 @@ A server can redirect to an address that redirects back. `curl` gives up with ex
 
 A redirect can change the scheme. By default `-L` follows one from `http` to `ftp`, and refuses one to `dict` with exit `1` (<<curl-manual>>). `--proto-redir "=http,https"` allows those two and nothing else, and `--proto-redir =https` refuses every redirect to a plain `http` address.
 
-Keep the `=`. It means only these; without it the list is added to the schemes already allowed, and the redirect to `ftp` is still followed.
+Keep the `=`. It means only these; without it the list is added to the schemes a redirect may use already, `http`, `https`, `ftp` and `ftps`, and the redirect to `ftp` is still followed.
+
+Versions of this project{apos}s `curl` before v0.4.0-preview.33 went further: a list without the `=` let a server redirect to any scheme, `file` and `scp` among them. If a script of yours leaves the `=` out, update `curl` or add it.
 
 The login is the part to watch. `-u` is sent again when the redirect stays on the same server. It is not sent to another host name, and not to another port of the same host. A login you wrote yourself with `-H "Authorization: ..."` is held back from another host in the same way.
 

@@ -57,4 +57,5 @@ cat > site/pages/monday.html <<'EOF'
 </body>
 </html>
 EOF
+openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
 dotnet run serve-dictionary.cs -- save

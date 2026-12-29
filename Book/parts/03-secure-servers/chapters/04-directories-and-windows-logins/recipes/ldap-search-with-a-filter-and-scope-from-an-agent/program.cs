@@ -97,12 +97,12 @@ static async Task<JsonElement> AddEntriesAsync(McpClient surl, LdapServer server
     return added.StructuredContent!.Value;
 }
 
-// curl-mcp's curl tool runs curl's own arguments and answers in text, as JSON. -u : is the anonymous bind.
+// curl-mcp's curl tool runs curl's own arguments and answers in text, as JSON. -u guest:guest is made up.
 // Each entry prints on one line, its DN and attributes, and the exit code stands for the error message,
 // so neither the layout nor the wording of the LDAP library underneath matters.
 static async Task SearchAsync(McpClient curl, LdapServer server, string label, string search)
 {
-    string[] curlArguments = ["-s", "-S", "-u", ":", server.Url + search];
+    string[] curlArguments = ["-s", "-S", "-u", "guest:guest", server.Url + search];
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
     JsonElement answer = ReadJsonAnswer(result);
     string searchOutput = answer.GetProperty("standardOutput").GetProperty("content").GetString()!;

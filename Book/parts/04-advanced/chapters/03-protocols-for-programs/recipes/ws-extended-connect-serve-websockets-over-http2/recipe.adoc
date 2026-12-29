@@ -31,8 +31,6 @@ What is served does not change. `--directory site` sends `site/hello.txt` as one
 
 An echo server does not close first. `--idle-timeout 3` makes `surl` close a WebSocket that has been quiet for three seconds, so `curl` ends with exit `0`. In the HTTP/3 claim `curl` ends the wait itself after the 8 seconds of `-m`, exit `28`.
 
-For the file over HTTP/3, compare the message and not the exit code. When `surl` closes a WebSocket over HTTP/3, the `curl` this book is checked with exits `2` in most runs, after writing the whole message. That is a fault in `curl`, reported to it, and the reason the claim below ends in `|| exit 0`.
-
 The older way in stays open. On the same `wss` port a client that sends the HTTP/1.1 upgrade gets the same file, so one server tests both kinds of client.
 
 A path `surl` does not have is answered `404` in place of the `200` that opens the WebSocket. `curl` exits `16` over HTTP/2 and names the status; `-s` hides its progress meter and `-S` keeps that message.

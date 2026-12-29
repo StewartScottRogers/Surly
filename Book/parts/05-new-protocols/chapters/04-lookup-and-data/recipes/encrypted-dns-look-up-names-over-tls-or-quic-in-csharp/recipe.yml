@@ -54,13 +54,13 @@ cases:
       exit: 1
       stdout: "old-api.example.test: curl error 6\n"
 
-  - id: quic-ignores-trust
-    claim: The extension option dns-over-quic, aimed at the server's DNS over QUIC listener with the same certificate file, does not trust the test certificate, and the lookup fails with curl error 6.
+  - id: quic
+    claim: The extension option dns-over-quic, aimed at the server's DNS over QUIC listener with the same certificate file, trusts the test certificate, and the fetch gets 200 and the file.
     program: program.cs
     args: [quic]
     expect:
-      exit: 1
-      stdout: "api.example.test: curl error 6\n"
+      exit: 0
+      stdout: "200 orders api: up\n"
 
   - id: one-resolver
     claim: Naming dns-over-tls and dns-over-quic on one request is refused before any lookup, as the command line refuses it, with curl error 2.

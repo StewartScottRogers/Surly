@@ -41,9 +41,9 @@ The refusal is still an answer, so `exitCode` is 0. The file is written all the 
 
 A login is where an agent has to look before it hands a file over. For this case `start_server` is given `--user ann:secret` in its `arguments`, an account the server asks for.
 
-`-u ann:secret` gives `curl` the user name and password, and `--digest` makes it log in with Digest, which never sends the password (<<rfc7616>>), so it gets the file.
+`-u ann:secret` gives `curl` the user name and password, and `curl` sends them as a `Basic` `Authorization` field (<<rfc7617>>). `surl` forbids a password in clear over `http` and answers 403 Forbidden, but the file is written.
 
-`login.ps1` carries the login as a `Basic` `Authorization` field instead (<<rfc7617>>). That is base64, not a secret: the program decodes it to `ann:secret`. Have the agent check for it, and do not keep the file where a password in it would leak.
+`login.ps1` carries the same field. That is base64, not a secret: the program decodes it to `ann:secret`. With `--digest`, which never sends the password (<<rfc7616>>), the code holds no login and a comment says so. Have the agent check for a password, and do not keep the file where a password in it would leak.
 
 When nothing listens, here after `stop_server` stopped the server, the fetch fails with `exitCode` 7, could not connect, and `refused.cs` is there anyway: `curl` writes the file before the transfer.
 
@@ -53,7 +53,7 @@ A folder that does not exist is the quiet failure. `nosuch/get.cs` is not writte
 
 A file outside `CURL_MCP_ROOT`, such as `../get.cs`, is refused by `curl-mcp` before `curl` runs: a tool error with `failure` kind `PathRefused` naming `--csharp`, and `exitCode` null because nothing ran. To write elsewhere, give `curl-mcp` a root that holds that place.
 
-Through the same tool, `--extended-help` lists `code-generation` among the features with no URL scheme, with its two options (<<curl-manual>>). Cookies, Transport Layer Security (TLS), proxy and timeout options are left out of the code (<<curl-adr-1138>>).
+Through the same tool, `--extended-help` lists `code-generation` among the features with no URL scheme, with its two options (<<curl-manual>>). Transport Layer Security (TLS) options, cookie files and retries are left out of the code, and the comment at its top says so (<<curl-adr-1138>>).
 
 This recipe is the wrong choice when the agent should keep a record of what it sent rather than code that sends it again: use <<har-record-transfers-to-a-har-file-from-an-agent>>. When the agent only needs one request{apos}s answer, the `transfer` tool reads it without a command line (<<http-run-curl-from-an-agent>>).
 

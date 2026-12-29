@@ -43,7 +43,7 @@ Whether an edit survives depends on its length, so an agent that edits should wo
 
 A copy of the right length but older than the server{apos}s is downloaded again; the program sets one back to 2020 to show it. A local file the server does not list, here `extra.txt`, is left alone: the sync goes one way and never deletes or uploads (<<curl-adr-1164>>).
 
-A listing can name a path outside the collection, such as `/escape/../outside.txt`. `curl` refuses to follow it, writes `refused` and the path, and carries on with exit code `0`. An agent should read `standardOutput` for `refused` lines rather than trust the exit code alone.
+A listing can name a path outside the collection, such as `/escape/../outside.txt`. `curl` refuses to follow it, writes `refused` and the path, and carries on with the rest. The call then ends with exit code `23`, a tool error: the copy is not complete, and the `refused` lines in `standardOutput` say what is missing.
 
 The folder named by `--webdav-sync` is checked by `curl-mcp` itself, as it checks `-o`. `../outside` resolves outside `CURL_MCP_ROOT`, so the call is refused before `curl` runs: the `failure` is of kind `PathRefused`, there is no exit code, and no folder is made. The root is the limit: a folder inside `CURL_MCP_ROOT` is accepted.
 

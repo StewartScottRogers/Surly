@@ -19,13 +19,13 @@ fixtures: {}
 cases:
   - id: solution
     role: solution
-    claim: The extension option segments with the value 4 downloads the 40000-byte file as four ranges, the response is 206 and its body is 40000 bytes identical to the original byte for byte.
+    claim: The extension option segments with the value 4 downloads the 40000-byte file as four ranges, the response is 200 and its body is 40000 bytes identical to the original byte for byte.
     program: program.cs
     args: [four]
     timeout: 300
     expect:
       exit: 0
-      stdout: "206\n40000 bytes\nidentical to the original: True\nstopped: Ok\n"
+      stdout: "200\n40000 bytes\nidentical to the original: True\nstopped: Ok\n"
 
   - id: one-segment
     claim: A count of 1 is an ordinary download, answered 200 with the whole file, identical to the original.

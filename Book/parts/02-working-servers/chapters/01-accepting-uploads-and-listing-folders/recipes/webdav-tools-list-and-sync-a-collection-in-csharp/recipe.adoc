@@ -41,7 +41,7 @@ A file whose length differs is downloaded again and replaced, so a local edit to
 
 A local file the server does not list, such as `extra.txt` here, is left where it is: the sync goes one way and did not delete it. Use a different tool if the folder must match the server exactly.
 
-A server's listing can name a path outside the collection, such as `/escape/../outside.txt`. The feature refuses to follow it, so that a listing cannot make the program write outside the folder it was given. The body is one `refused` line, nothing is written outside the folder, and the request does not throw. No option tested loosens this refusal.
+A server's listing can name a path outside the collection, such as `/escape/../outside.txt`. The feature refuses to follow it, so that a listing cannot make the program write outside the folder it was given. Nothing is written outside the folder, the other entries are copied, and the request then throws a `CurlException` with exit code `23` whose message names the path, because the copy is not complete. No option tested loosens this refusal.
 
 A feature that cannot do its job makes `CurlClient` throw `CurlException`, whose `Code` is the exit code `curl` would have given. A `PROPFIND` answered with anything but `207`, here `403`, throws with code `22`, and the message gives the status. A `207` whose body is not a multistatus document throws with code `8`. `webdav-list` and `webdav-sync` together throw with code `2`, `FailedInit`, before anything is sent.
 

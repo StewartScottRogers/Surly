@@ -25,7 +25,7 @@ Neither option changes what `curl` does: the body still goes to standard output 
 
 `dotnet run get.cs` builds and runs it with .NET 10 or later; it fetches the same file from `surl` and prints it.
 
-`get.ps1` is one `Invoke-RestMethod` line with the Uniform Resource Locator (URL), the method and `-MaximumRedirection 0`. It always adds `-SkipHeaderValidation`, since `curl` sends fields as given, and `-SkipHttpErrorCheck`, since `curl` does not fail on an error status. `pwsh -File get.ps1` runs it with PowerShell 7 and prints the same file.
+Both files start with a comment that names the options this code never carries (<<curl-adr-1138>>). Under it, `get.ps1` is one `Invoke-RestMethod` line with the Uniform Resource Locator (URL), the method and `-MaximumRedirection 0`. It always adds `-SkipHeaderValidation`, since `curl` sends fields as given, and `-SkipHttpErrorCheck`, since `curl` does not fail on an error status. `pwsh -File get.ps1` runs it with PowerShell 7 and prints the same file.
 
 A header given with `-H` becomes a `TryAddWithoutValidation` call in the C# and an entry in `-Headers` in the PowerShell. A body given with `-d` becomes a `ByteArrayContent` of its UTF-8 bytes, or `-Body` with the same bytes, and the method becomes `POST`.
 
@@ -35,19 +35,17 @@ The body's `Content-Type`, `application/x-www-form-urlencoded`, goes on the cont
 
 One command with several URLs gives one program that sends them in the order given. `-L` sets `AllowAutoRedirect` and allows 50 redirects, `curl`{apos}s limit (<<curl-manual>>); `--compressed` sets `AutomaticDecompression` to every encoding. In the PowerShell each URL is its own `Invoke-RestMethod` line, with `-MaximumRedirection 50`.
 
-The code is the request, not the whole command, and some options do not survive the trip.
+The code is the request, not the whole command, and some options do not survive the trip. The files say which: a `Left out` comment names each one your command used.
 
 `-f` makes `curl` exit 22, Hypertext Transfer Protocol (HTTP) error, for the missing file, but the generated code has no such check: the C# prints `surl`{apos}s `404 Not Found` and exits 0, and so does the PowerShell. Check `response.StatusCode` yourself, or leave out `-SkipHttpErrorCheck`, if a failure should stop the program.
 
-`-T` keeps its method, `PUT`, but not its body. `curl` reads an upload only while it sends it, so there is nothing to write into the code; `put.cs` sends an empty `PUT`. Add the file's content yourself.
+`-T` keeps its method, `PUT`, and its body: the file's text is written into the program, up to 1 mebibyte of it. So `put.cs` sends the file as it was when the code was written, not as it is when the code runs.
 
-Cookies given with `-b` are left out; so are the Transport Layer Security (TLS), proxy and timeout options, which `HttpClient` and `Invoke-RestMethod` set in ways too different for a partial mapping to be safe (<<curl-adr-1138>>).
+A cookie given as `-b name=value` becomes a `Cookie` field. The Transport Layer Security (TLS) options, cookie files and retries are left out, since `HttpClient` and `Invoke-RestMethod` set them in ways too different for a partial mapping to be safe (<<curl-adr-1138>>).
 
-A login is written as a `Basic` `Authorization` field, the user name and password in base64 (<<rfc7617>>), whatever `curl` did.
+A login depends on how `curl` made it. `-u ann:secret` gives the user name and password, and `--digest` makes `curl` log in with Digest, which answers a question from the server and never sends the password (<<rfc7616>>), so it gets the file. The code cannot answer such a question: it holds no login, a comment says so, and `surl` answers it 401 Unauthorized.
 
-Here `curl` logs in to the server with an account: `-u ann:secret` gives the user name and password, and `--digest` makes it log in with Digest, which never sends the password (<<rfc7616>>), so it gets the file. The script it writes sends `Basic YW5uOnNlY3JldA==`, which is `ann:secret` for anyone who reads it.
-
-`surl` forbids a password sent in clear over `http` (<<surl-readme>>) and answers the script 403 Forbidden. Read the generated code before you run it against a real server, and do not keep it where a password in it would leak.
+Without `--digest`, `curl` sends the password itself, as a `Basic` `Authorization` field in base64 (<<rfc7617>>), and the code does too: `Basic YW5uOnNlY3JldA==` is `ann:secret` for anyone who reads the file. `surl` forbids that over `http` (<<surl-readme>>), 403 Forbidden. Do not keep such a file where a password in it would leak.
 
 `-` for standard output is refused with exit 2 and a message naming the option: the code would be mixed with the response body on the same stream. Give a file name.
 

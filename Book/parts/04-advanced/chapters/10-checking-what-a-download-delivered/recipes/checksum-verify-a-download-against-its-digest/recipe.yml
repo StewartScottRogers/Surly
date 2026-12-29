@@ -81,11 +81,11 @@ cases:
       stderr-contains: "curl: (22) The requested URL returned error: 404"
 
   - id: missing-file-without-f
-    claim: Without -f the 404 page is what gets hashed, and the transfer is refused as a mismatch, exit 61.
+    claim: Without -f a 404 fails too, exit 22, since --checksum hashes no error page; the message says so.
     run: curl -sS --remove-on-error --checksum sha256:ab3f7d2c7316ef056455fcc628fcb3670ece0d9636a0bf89e72089a8ae362a08 -o tool-2.5.0.bin http://127.0.0.1:{{port}}/tool-2.5.0.bin
     expect:
-      exit: 61
-      stderr-contains: "checksum mismatch: expected sha256:ab3f7d2c7316ef056455fcc628fcb3670ece0d9636a0bf89e72089a8ae362a08"
+      exit: 22
+      stderr-contains: "curl: (22) The requested URL returned error: 404 (--checksum verifies no error response)"
 
   - id: changed-file-refused
     claim: When the served file has changed, curl fails the transfer, exit 61, and names the expected and the received digest on standard error.

@@ -55,19 +55,19 @@ await SearchAsync(client, server, "not", "ou=people,dc=example,dc=com?cn?one?(!(
 await SearchAsync(client, server, "no match", "ou=people,dc=example,dc=com?cn?one?(cn=zed)");
 await SearchAsync(client, server, "missing base", "ou=nowhere,dc=example,dc=com?cn?one?(cn=alice)");
 
-// Without AllowAnonymous the same anonymous search is refused.
+// Without AllowAnonymous the same search is refused: no account has this login.
 var strictOptions = new SurlServerOptions { ListenUrls = { "ldap://127.0.0.1:0" } };
 await using SurlServer strict = await SurlServer.StartAsync(strictOptions);
 await SearchAsync(client, strict, "strict", "dc=example,dc=com?cn?sub?(cn=alice)");
 return 0;
 
-// One search as an anonymous client (an empty name and password, curl's -u :). The entries print as one line,
+// One search with a made-up login, which AllowAnonymous accepts unchecked. The entries print as one line,
 // each DN with its attributes, so the layout of the LDAP library underneath does not matter.
 static async Task SearchAsync(CurlClient client, SurlServer server, string label, string search)
 {
     var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{search}")
     {
-        Authentication = new CurlAuthenticationOptions { UserPassword = ":" },
+        Authentication = new CurlAuthenticationOptions { UserPassword = "guest:guest" },
     };
     try
     {

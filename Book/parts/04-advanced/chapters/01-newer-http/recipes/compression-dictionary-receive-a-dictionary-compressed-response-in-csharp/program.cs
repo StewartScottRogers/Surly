@@ -2,7 +2,7 @@
 // Fetches a script that a site offers as a shared dictionary, then its next version, which the site
 // sends compressed against that dictionary (RFC 9842), through Curl.Api's compression-dictionary
 // extension option. Some cases need answers Surl.Api would not send, so the site is
-// DictionarySite below, on System.Net.HttpListener. The .NET libraries have no Brotli or
+// DictionarySite below, on TcpListener and SslStream. The .NET libraries have no Brotli or
 // Zstandard encoder that takes a dictionary, so the site compresses nothing: it sends two streams
 // made once from the two scripts, and the comment on each says how. Curl.Api turning them back into
 // version 2 is the proof that it used the stored dictionary.
@@ -19,7 +19,10 @@
 #:package Surly.Curl.Api@0.4.0-preview.33
 
 using System.Net;
+using System.Net.Security;
+using System.Net.Sockets;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using Curl.Api;
 using Curl.Api.Errors;
@@ -27,6 +30,10 @@ using Surl.Api;
 
 string scenario = args.Length > 0 ? args[0] : "";
 string dictionaryFolder = Path.GetFullPath("dicts");
+var trustTheServerCertificate = new CurlClientOptions
+{
+    Tls = new CurlTlsOptions { Origin = new CurlTlsPeerOptions { CertificateAuthorityFile = "server.pem" } },
+};
 
 if (scenario == "surl")
 {
@@ -34,7 +41,7 @@ if (scenario == "surl")
 }
 
 await using DictionarySite site = DictionarySite.Start();
-await using CurlClient client = CurlClient.Create();
+await using CurlClient client = CurlClient.Create(trustTheServerCertificate);
 
 try
 {
@@ -106,11 +113,16 @@ async Task Fetch(string pathAndQuery, bool withDictionaryFolder)
 async Task<int> FetchFromSurlAsync()
 {
     string surlDictionaryFolder = Path.GetFullPath("surl-dicts");
-    var serverOptions = new SurlServerOptions { ListenUrls = { "http://127.0.0.1:0" } };
+    var serverOptions = new SurlServerOptions
+    {
+        ListenUrls = { "https://127.0.0.1:0" },
+        CertificateFile = "server.pem",
+        KeyFile = "server.key",
+    };
     serverOptions.Files["app.v1.js"] = DictionarySite.VersionOne;
     serverOptions.Files["app.v2.js"] = DictionarySite.VersionTwo;
     await using SurlServer server = await SurlServer.StartAsync(serverOptions);
-    await using CurlClient surlClient = CurlClient.Create();
+    await using CurlClient surlClient = CurlClient.Create(trustTheServerCertificate);
 
     foreach (string name in new[] { "app.v1.js", "app.v2.js" })
     {
@@ -155,108 +167,132 @@ sealed class DictionarySite : IAsyncDisposable
     static readonly byte[] DcbMagic = [0xFF, 0x44, 0x43, 0x42];                   // RFC 9842 section 4
     static readonly byte[] DczMagic = [0x5E, 0x2A, 0x4D, 0x18, 0x20, 0x00, 0x00, 0x00]; // RFC 9842 section 5
 
-    readonly HttpListener listener = new();
-    readonly Task serving;
+    readonly TcpListener listener = new(IPAddress.Loopback, 0);
+    readonly X509Certificate2 certificate = LoadServerCertificate();
     readonly byte[] dictionaryHash = SHA256.HashData(VersionOne);
+    readonly Task serving;
 
     public string BaseUrl { get; }
     public List<string> RequestLog { get; } = [];
     public int LastBytesOnTheWire { get; private set; }
 
-    DictionarySite(int port)
+    DictionarySite()
     {
-        BaseUrl = $"http://127.0.0.1:{port}";
-        listener.Prefixes.Add($"{BaseUrl}/");
         listener.Start();
+        BaseUrl = $"https://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}";
         serving = ServeAsync();
     }
 
-    public static DictionarySite Start()
+    public static DictionarySite Start() => new();
+
+    // Windows cannot serve with the key as CreateFromPemFile holds it, so it goes through PKCS #12 once.
+    static X509Certificate2 LoadServerCertificate()
     {
-        var probe = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
-        probe.Start();
-        int freePort = ((IPEndPoint)probe.LocalEndpoint).Port;
-        probe.Stop();
-        return new DictionarySite(freePort);
+        using X509Certificate2 fromPem = X509Certificate2.CreateFromPemFile("server.pem", "server.key");
+        return X509CertificateLoader.LoadPkcs12(fromPem.Export(X509ContentType.Pkcs12), password: null);
     }
 
+    // One request on each connection, one connection at a time: all that these fetches need.
     async Task ServeAsync()
     {
-        while (listener.IsListening)
+        while (true)
         {
-            HttpListenerContext context;
+            TcpClient connection;
             try
             {
-                context = await listener.GetContextAsync();
+                connection = await listener.AcceptTcpClientAsync();
             }
-            catch (Exception ex) when (ex is HttpListenerException or ObjectDisposedException)
+            catch (Exception stopped) when (stopped is SocketException or ObjectDisposedException)
             {
                 return;
             }
-            Answer(context);
+
+            using (connection)
+            {
+                await AnswerAsync(connection);
+            }
         }
     }
 
-    void Answer(HttpListenerContext context)
+    async Task AnswerAsync(TcpClient connection)
     {
-        string pathAndQuery = context.Request.Url!.PathAndQuery;
-        string path = context.Request.Url.AbsolutePath;
-        string query = context.Request.Url.Query;
-        string offered = context.Request.Headers["Available-Dictionary"] ?? "-";
-        string dictionaryId = context.Request.Headers["Dictionary-ID"] ?? "-";
-        string acceptEncoding = context.Request.Headers["Accept-Encoding"] ?? "-";
-        string[] acceptedCodings = acceptEncoding.Split(',', StringSplitOptions.TrimEntries);
-        RequestLog.Add($"GET {pathAndQuery} Available-Dictionary: {offered} Dictionary-ID: {dictionaryId} Accept-Encoding: {acceptEncoding}");
+        await using var stream = new SslStream(connection.GetStream());
+        await stream.AuthenticateAsServerAsync(certificate);
 
-        HttpListenerResponse response = context.Response;
-        response.ContentType = "text/javascript";
+        (string pathAndQuery, Dictionary<string, string> requestHeaders) = await ReadRequestHeadAsync(stream);
+        string offeredDictionary = requestHeaders.GetValueOrDefault("Available-Dictionary", "-");
+        string dictionaryId = requestHeaders.GetValueOrDefault("Dictionary-ID", "-");
+        string acceptEncoding = requestHeaders.GetValueOrDefault("Accept-Encoding", "-");
+        RequestLog.Add($"GET {pathAndQuery} Available-Dictionary: {offeredDictionary} Dictionary-ID: {dictionaryId} Accept-Encoding: {acceptEncoding}");
 
-        byte[]? body;
+        SiteResponse response = ChooseResponse(pathAndQuery, offeredDictionary, acceptEncoding.Split(',', StringSplitOptions.TrimEntries));
+        string responseHead = string.Join("\r\n",
+        [
+            $"HTTP/1.1 {response.Status}",
+            "Content-Type: text/javascript",
+            $"Content-Length: {response.Body.Length}",
+            "Connection: close",
+            .. response.Headers,
+            "\r\n",
+        ]);
+        LastBytesOnTheWire = response.Body.Length;
+        await stream.WriteAsync((byte[])[.. Encoding.ASCII.GetBytes(responseHead), .. response.Body]);
+    }
+
+    static async Task<(string PathAndQuery, Dictionary<string, string> Headers)> ReadRequestHeadAsync(Stream stream)
+    {
+        using var reader = new StreamReader(stream, Encoding.ASCII, leaveOpen: true);
+        string requestLine = await reader.ReadLineAsync() ?? "";
+        var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        while (await reader.ReadLineAsync() is { Length: > 0 } headerLine)
+        {
+            string[] nameAndValue = headerLine.Split(':', 2, StringSplitOptions.TrimEntries);
+            headers[nameAndValue[0]] = nameAndValue[1];
+        }
+
+        string pathAndQuery = requestLine.Split(' ')[1];
+        return (pathAndQuery, headers);
+    }
+
+    SiteResponse ChooseResponse(string pathAndQuery, string offeredDictionary, string[] acceptedCodings)
+    {
+        string[] pathThenQuery = pathAndQuery.Split('?', 2);
+        string path = pathThenQuery[0];
+        string query = pathThenQuery.ElementAtOrDefault(1) ?? "";
+
         if (path == "/app.v1.js")
         {
-            response.Headers["Use-As-Dictionary"] = "match=\"/app.*.js\", id=\"app\"";
-            body = VersionOne;
-        }
-        else if (path == "/app.v2.js")
-        {
-            response.Headers["Vary"] = "Accept-Encoding, Available-Dictionary";
-            bool namesOurDictionary = offered == $":{Convert.ToBase64String(dictionaryHash)}:";
-            if (namesOurDictionary && query == "?coding=dcz" && acceptedCodings.Contains("dcz"))
-            {
-                response.Headers["Content-Encoding"] = "dcz";
-                body = [.. DczMagic, .. dictionaryHash, .. ZstandardStream];
-            }
-            else if (namesOurDictionary && query == "?coding=wrong-hash" && acceptedCodings.Contains("dcb"))
-            {
-                response.Headers["Content-Encoding"] = "dcb";
-                body = [.. DcbMagic, .. new byte[32], .. BrotliStream];
-            }
-            else if (namesOurDictionary && acceptedCodings.Contains("dcb"))
-            {
-                response.Headers["Content-Encoding"] = "dcb";
-                body = [.. DcbMagic, .. dictionaryHash, .. BrotliStream];
-            }
-            else
-            {
-                body = VersionTwo;
-            }
-        }
-        else
-        {
-            response.StatusCode = 404;
-            body = [];
+            return new SiteResponse("200 OK", VersionOne, "Use-As-Dictionary: match=\"/app.*.js\", id=\"app\"");
         }
 
-        LastBytesOnTheWire = body.Length;
-        response.ContentLength64 = body.Length;
-        response.OutputStream.Write(body);
-        response.Close();
+        if (path != "/app.v2.js")
+        {
+            return new SiteResponse("404 Not Found", []);
+        }
+
+        const string Vary = "Vary: Accept-Encoding, Available-Dictionary";
+        bool namesOurDictionary = offeredDictionary == $":{Convert.ToBase64String(dictionaryHash)}:";
+        bool canSendBrotli = namesOurDictionary && acceptedCodings.Contains("dcb");
+        bool canSendZstandard = namesOurDictionary && acceptedCodings.Contains("dcz");
+
+        return query switch
+        {
+            "coding=dcz" when canSendZstandard =>
+                new SiteResponse("200 OK", [.. DczMagic, .. dictionaryHash, .. ZstandardStream], "Content-Encoding: dcz", Vary),
+            "coding=wrong-hash" when canSendBrotli =>
+                new SiteResponse("200 OK", [.. DcbMagic, .. new byte[32], .. BrotliStream], "Content-Encoding: dcb", Vary),
+            _ when canSendBrotli =>
+                new SiteResponse("200 OK", [.. DcbMagic, .. dictionaryHash, .. BrotliStream], "Content-Encoding: dcb", Vary),
+            _ => new SiteResponse("200 OK", VersionTwo, Vary),
+        };
     }
 
     public async ValueTask DisposeAsync()
     {
         listener.Stop();
-        listener.Close();
         await serving;
+        certificate.Dispose();
     }
+
+    sealed record SiteResponse(string Status, byte[] Body, params string[] Headers);
 }

@@ -94,14 +94,14 @@ static async Task<string> SeedAsync(SurlServer server, string ldif)
     }
 }
 
-// One search as an anonymous client (an empty name and password, curl's -u :). The entries print as
+// One search with a made-up login, which AllowAnonymous accepts unchecked. The entries print as
 // one line, each DN with its attributes, sorted, so the layout of the LDAP library underneath does
 // not matter.
 static async Task<string> SearchAsync(CurlClient client, SurlServer server, string search)
 {
     var request = new CurlRequest(HttpMethod.Get, $"{server.BoundUrl}{search}")
     {
-        Authentication = new CurlAuthenticationOptions { UserPassword = ":" },
+        Authentication = new CurlAuthenticationOptions { UserPassword = "guest:guest" },
     };
     try
     {

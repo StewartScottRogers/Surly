@@ -4,7 +4,7 @@
 #
 # Some cases need answers Surl.Api would not send (dcb to a client that takes dcz, the wrong
 # dictionary's hash), so the site is
-# DictionarySite in program.cs, on System.Net.HttpListener. The .NET libraries have no Brotli or
+# DictionarySite in program.cs, on TcpListener and SslStream. The .NET libraries have no Brotli or
 # Zstandard encoder that takes a dictionary, so it compresses nothing: it sends two streams made once
 # from the two scripts, the same two as the console twin's dict-server.py. Curl.Api turning them back
 # into version 2 is the proof that it used the stored dictionary. A Surl.Api server serves the same
@@ -16,11 +16,15 @@ title: Receiving Responses Compressed with a Shared Dictionary in C#
 protocols: [compression-dictionary]
 tier: advanced
 surface: csharp
-api-types: [SurlServer, SurlServerOptions, CurlClient, CurlRequest, CurlResponse, CurlException]
+api-types: [SurlServer, SurlServerOptions, CurlClient, CurlRequest, CurlResponse, CurlTlsOptions, CurlTlsPeerOptions, CurlException]
 exit-codes: [0]
 references: [rfc9842, rfc7932, rfc8878, curl-adr-1154, curl-adr-1625, surl-readme]
 
 fixtures: {}
+
+# The certificate names 127.0.0.1. It is made here, never committed.
+setup:
+  - openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
 
 # No servers: block. The program hosts its own site and, in one case, a Surl.Api server.
 
@@ -40,7 +44,7 @@ cases:
     args: [store]
     expect:
       exit: 0
-      stdout: "/app.v1.js: 200, 252 bytes decoded, 252 bytes on the wire, first line \"// app.js, version 1\"\nf801256a9da47b95dc3191481d172a702c5fc32d5ae1bced011251ec1f406847.dictionary, 252 bytes\nf801256a9da47b95dc3191481d172a702c5fc32d5ae1bced011251ec1f406847.metadata, 126 bytes\n"
+      stdout: "/app.v1.js: 200, 252 bytes decoded, 252 bytes on the wire, first line \"// app.js, version 1\"\nf801256a9da47b95dc3191481d172a702c5fc32d5ae1bced011251ec1f406847.dictionary, 252 bytes\nf801256a9da47b95dc3191481d172a702c5fc32d5ae1bced011251ec1f406847.metadata, 127 bytes\n"
 
   - id: what-curl-sent
     claim: For a URL the stored dictionary's match pattern covers, Curl.Api sent the dictionary's hash in Available-Dictionary, its id in Dictionary-ID, and Accept-Encoding dcb, dcz; it sent none of them before it held the dictionary, and sent them when it fetched app.v1.js again, which the pattern covers too.

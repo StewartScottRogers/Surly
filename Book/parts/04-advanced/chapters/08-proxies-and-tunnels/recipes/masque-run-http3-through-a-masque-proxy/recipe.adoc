@@ -38,11 +38,9 @@ Those packets carry the target's address, so the target must be an address; a ho
 
 The proxy decides what it will carry. Any answer to the upgrade other than `101` is exit `7`, and the message names the status. This proxy answers `403` for a name it cannot resolve and `404` for a path it does not serve, the usual sign that the template was copied wrong. A proxy that nobody answers at is exit `7` too, `Failed to connect`.
 
-`--masque` replaces only the connections `curl` makes over UDP. A transfer over TCP, with no `--http3` at all, goes straight to the server, here over HTTP/2, even when no proxy is listening.
+`--masque` carries UDP and nothing else, and `curl` does not go around it. A transfer that needs TCP, because neither `--http3` nor `--http3-only` is given or because a redirect leads to `http://`, fails with exit `7`. Nothing reaches the server by a road you did not choose.
 
-`--http3-only` means HTTP/3 or nothing. `--http3` means HTTP/3 if it works: when the proxy cannot be reached, `curl` falls back to TCP, straight to the server, and the transfer still succeeds over HTTP/2. With a proxy that answers, `--http3` goes through it over HTTP/3.
-
-On a network that lets nothing out but the proxy, there is no direct road for that fallback to take. Use `--http3-only` when HTTP/3 through the proxy is the point.
+`--http3-only` means HTTP/3 or nothing. Without `--masque`, `--http3` means HTTP/3 if it works and TCP if it does not. With `--masque` there is no such fallback, so the two do the same, and `--http3-only` is the one that says so.
 
 A template `curl` cannot use is a bad command line, exit `2`, before anything is sent: one that names neither pair of variables, one that names `{target_host}` without `{target_port}`, or one whose scheme is not `http` or `https`.
 

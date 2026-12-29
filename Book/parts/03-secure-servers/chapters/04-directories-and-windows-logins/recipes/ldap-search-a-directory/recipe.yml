@@ -9,7 +9,7 @@ protocols: [ldap]
 tier: secure-servers
 surl-options: [--directory, --allow-plaintext-auth, -u]
 curl-options: [-u, -s, -S]
-exit-codes: [0, 38, 39]
+exit-codes: [0, 3, 38, 39]
 references: [surl-readme, rfc4511, rfc4516]
 
 # The directory surl serves: one LDAP Data Interchange Format (LDIF) file, read at start.
@@ -156,14 +156,14 @@ cases:
       stdout: ""
       stderr-contains: "LDAP: cannot bind"
 
-  - id: anonymous-bind-refused-on-openldap
-    claim: On Linux and macOS the anonymous bind (-u :) is refused too, exit 38, worded LDAP cannot bind.
+  - id: empty-login-refused-on-openldap
+    claim: On Linux and macOS curl refuses an empty login (-u with only a colon) itself, exit 3, as a bad URL, and sends no bind.
     platforms: [linux, macos]
     run: 'curl -s -S -u : "ldap://127.0.0.1:{{port}}/"'
     expect:
-      exit: 38
+      exit: 3
       stdout: ""
-      stderr-contains: "LDAP: cannot bind"
+      stderr-contains: "curl: (3) LDAP local: bad URL"
 
   - id: no-user-binds-anonymously-on-openldap
     claim: On Linux and macOS, with no -u at all, the bind is refused the same way, exit 38, worded LDAP cannot bind; there is no Windows user to log in as.

@@ -15,7 +15,7 @@ fixtures: {}
 cases:
   - id: solution
     role: solution
-    claim: An agent starts an LDAP server with --allow-anonymous through surl-mcp, add_ldap_entries seeds six entries from LDIF text, and curl-mcp's curl tool, binding anonymously with -u :, finds bob alone with a one-level search under ou=people for (sn=B*), exit 0.
+    claim: An agent starts an LDAP server with --allow-anonymous through surl-mcp, add_ldap_entries seeds six entries from LDIF text, and curl-mcp's curl tool, with the made-up login -u guest:guest, finds bob alone with a one-level search under ou=people for (sn=B*), exit 0.
     program: program.cs
     args: []
     expect:
@@ -71,7 +71,7 @@ cases:
       stdout-matches: '\nmissing base: 0 \[\] exit 39\n'
 
   - id: anonymous-refused
-    claim: On a server started without --allow-anonymous, the same anonymous search is refused and curl exits 38, the code for a failed bind.
+    claim: On a server started without --allow-anonymous, the same search, whose login no account has, is refused and curl exits 38, the code for a failed bind.
     program: program.cs
     args: []
     expect:

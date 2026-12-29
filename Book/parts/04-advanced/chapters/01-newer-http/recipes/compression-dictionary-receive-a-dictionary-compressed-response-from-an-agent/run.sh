@@ -40,6 +40,7 @@ cat > dict-server.py <<'EOF'
 # Usage: python3 dict-server.py <port>
 import base64
 import hashlib
+import ssl
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import socketserver
@@ -96,8 +97,13 @@ class Handler(BaseHTTPRequestHandler):
             self.answer(PLAIN, [vary])
 
 
-ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
+server = ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler)
+context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)      # curl uses a dictionary over https only
+context.load_cert_chain("server.pem", "server.key")
+server.socket = context.wrap_socket(server.socket, server_side=True)
+server.serve_forever()
 EOF
+openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
 python3 dict-server.py 8080 &
 sleep 1
 dotnet run fetch-with-dictionary.cs -- compare 8080

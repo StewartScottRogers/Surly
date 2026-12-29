@@ -41,7 +41,7 @@ cases:
       stdout-matches: '\nhttp: <h1>Demo shop</h1>\ndns: www\.shop\.test\. 300 IN A 127\.0\.0\.1\nimap: Subject: Your order 42\n$'
 
   - id: no-login
-    claim: Seeding needed no login, but a client still does; with none, Redis refuses at HELLO (exit 67), LDAP refuses the anonymous bind (exit 38) and MQTT refuses the connect (exit 8).
+    claim: Seeding needed no login, but a client still does; with none, Redis refuses at HELLO (exit 67), LDAP refuses the search (exit 38) and MQTT refuses the connect (exit 8).
     program: program.cs
     args: [no-login]
     expect:

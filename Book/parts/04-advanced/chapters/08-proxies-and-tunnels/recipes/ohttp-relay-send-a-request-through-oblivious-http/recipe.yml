@@ -489,4 +489,4 @@ cases:
     run: curl --extended-help
     expect:
       exit: 0
-      stdout-matches: '(?m)^ohttp-relay: Sends HTTP requests as Oblivious HTTP through a relay, encapsulated to a gateway''s key configuration \(RFC 9458, RFC 9540\)\. Schemes: none\. Options: --ohttp-relay <value>, --ohttp-keys <value>\.$'
+      stdout-matches: '(?m)^ohttp-relay: Sends HTTP requests as Oblivious HTTP through a relay, encapsulated to a gateway''s key configuration \(RFC 9458, RFC 9540\)\. .*Schemes: none\. Options: --ohttp-relay <value>, --ohttp-keys <value>\.$'

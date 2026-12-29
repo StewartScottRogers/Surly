@@ -36,11 +36,11 @@ The DoT lookup verifies the server{apos}s certificate with the call{apos}s own t
 
 With neither, the certificate is not trusted and the lookup fails. Through the resolver that failure is exit `6`, `Could not resolve host`, the same code a name the zone does not hold, `old-api.example.test`, gives.
 
-`--dns-over-quic` is the other option of the pair, and only one of the two may be given: both together are refused before any lookup, exit `2`. Against this server it does not work, though the DoQ listener answers: `curl`{apos}s `dns://` URL with `--dns-transport quic` and `--cacert` gets `NOERROR` and the A record, time to live (TTL) `300`.
+`--dns-over-quic` is the other option of the pair, and only one of the two may be given: both together are refused before any lookup, exit `2` (<<curl-adr-1070>>). It works like its twin, `--cacert` and `-k` included, and with neither the lookup fails with exit `6`.
 
-But `--dns-over-quic` takes neither `--cacert` nor `-k`; it judges the certificate against the system{apos}s trust store alone (<<curl-adr-1070>>), and a test server{apos}s self-made certificate is not in it. The lookup of `api.example.test` fails with exit `6` under either option.
+DoT and DoQ hide the same thing. DoT is a TCP connection, which more networks let through; DoQ is UDP, which some block. To ask the DoQ listener directly, use `curl`{apos}s `dns://` URL with `--dns-transport quic`: it gets `NOERROR` and the A record, time to live (TTL) `300`.
 
-When `curl`{apos}s DoT resolver was given the call{apos}s trust options, its DoQ resolver was left as it was (<<curl-adr-1353>>). So against a test server, use `--dns-over-tls`. Use `--dns-over-quic` only for a DoQ server whose certificate the system already trusts.
+Versions of `curl` before v0.4.0-preview.33 checked a DoQ server{apos}s certificate against the system{apos}s trust store alone, so there `--dns-over-quic` fails against a test server.
 
 This recipe makes `curl` resolve through an encrypted server. To query the server directly and read its answers, see <<dns-resolve-names-over-tls>>; for plain DNS, see <<dns-look-up-a-name>>.
 

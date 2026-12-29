@@ -13,6 +13,7 @@
 # Usage: python3 dict-server.py <port>
 import base64
 import hashlib
+import ssl
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import socketserver
@@ -69,4 +70,8 @@ class Handler(BaseHTTPRequestHandler):
             self.answer(PLAIN, [vary])
 
 
-ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
+server = ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler)
+context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)      # curl uses a dictionary over https only
+context.load_cert_chain("server.pem", "server.key")
+server.socket = context.wrap_socket(server.socket, server_side=True)
+server.serve_forever()

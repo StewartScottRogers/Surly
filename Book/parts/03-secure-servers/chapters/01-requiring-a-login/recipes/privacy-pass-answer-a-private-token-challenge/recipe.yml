@@ -418,4 +418,4 @@ cases:
     run: curl --extended-help
     expect:
       exit: 0
-      stdout-matches: '(?m)^privacy-pass: Answers an HTTP 401 PrivateToken challenge with a publicly verifiable Privacy Pass token \(Blind RSA, token type 2\).* Schemes: none\. Options: --privacy-pass <value>\.$'
+      stdout-matches: '(?m)^privacy-pass: Answers an HTTP 401 PrivateToken challenge with a Privacy Pass token, privately verifiable \(VOPRF, token type 1\) or publicly verifiable \(Blind RSA, token type 2\).* Schemes: none\. Options: --privacy-pass <value>\.$'

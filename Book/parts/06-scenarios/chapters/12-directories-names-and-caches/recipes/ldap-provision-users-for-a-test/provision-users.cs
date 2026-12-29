@@ -4,7 +4,7 @@
 // Run: dotnet run provision-users.cs [-- <mode>]
 //   (no argument)  the set is added, read back, searched for, then the server is reset
 //   bad-batch      the set holds one user whose parent does not exist
-//   strict         a server without --allow-anonymous, searched with no name and password
+//   strict         a server without --allow-anonymous, searched with a login no account has
 #:package ModelContextProtocol.Core@2.4.0
 
 using System.Text;
@@ -156,14 +156,14 @@ async Task PrintDirectoryReadBackAsync()
     Console.WriteLine($"read back: userPassword {passwordAttribute}");
 }
 
-// One anonymous search (an empty name and password, curl's -u :) through curl-mcp's curl tool.
+// One search, with a made-up login, through curl-mcp's curl tool.
 // The entries print as one line, so the layout of the LDAP library underneath does not matter;
 // a failure prints curl's exit code.
 async Task<string> SearchAsync(string search)
 {
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
     {
-        ["args"] = new[] { "-s", "-S", "-u", ":", serverUrl + search },
+        ["args"] = new[] { "-s", "-S", "-u", "guest:guest", serverUrl + search },
     });
     using JsonDocument answer = JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text);
     int exitCode = answer.RootElement.GetProperty("exitCode").GetInt32();

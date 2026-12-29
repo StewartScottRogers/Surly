@@ -29,6 +29,8 @@ The server offers a dictionary with a `Use-As-Dictionary` header on an ordinary 
 
 The folder outlives the call, so a later `curl` tool call that names it uses the dictionary, as the second fetch in the Solution does. Each scenario in the program names a folder of its own, so none sees another's dictionary.
 
+`curl` does this over `https` alone, as RFC 9842 asks (<<rfc9842>>), on loopback too. So both servers here have a certificate for Transport Layer Security (TLS), which the `openssl` line makes, and the program puts `--cacert server.pem` before every `curl` command, and `caFile` in the `transfer` call, to have it trusted.
+
 On the next request to a Uniform Resource Locator (URL) the pattern covers, `curl` sends three headers: `Available-Dictionary`, the stored dictionary's SHA-256 hash; `Dictionary-ID`, its `id`; and `Accept-Encoding: dcb, dcz`. The site answers `dcb`, Brotli primed with the dictionary (<<rfc7932>>), and `curl` writes the 252 bytes decoded.
 
 Without the option `curl` names no dictionary, so the site sends `app.v2.js` as it is: 252 bytes on the network, and the same file on disk. That pair of numbers, 55 and 252, is the comparison the agent came for.
@@ -47,7 +49,7 @@ The fixture writes each request's three headers to `dict.log`, and the program p
 
 `surl-mcp`{apos}s `start_server`, without `surl`{apos}s own `--compression-dictionary`, shows a server that offers no dictionary. It starts a server on a free port with both files in memory and answers `server_id`, which names the server in later calls, and `bound_urls`, the address it listens on.
 
-`get_exchanges` answers that server's exchanges, each with its `chunks`, the bytes received and sent. The program reads the head of each reply it sent and finds no `Use-As-Dictionary`. So `curl` stores nothing, and `app.v2.js` arrives whole, 252 bytes.
+`get_exchanges` answers that server's exchanges, each with its `chunks`, the bytes received and sent. `--http1.1` keeps those bytes readable, since HTTP/2 packs its header fields. The program reads the head of each reply it sent and finds no `Use-As-Dictionary`. So `curl` stores nothing, and `app.v2.js` arrives whole, 252 bytes.
 
 `curl-mcp`{apos}s `transfer` tool has no field for a dictionary store, so a `transfer` call names no dictionary and gets the full 252 bytes. For dictionary compression an agent uses the `curl` tool.
 

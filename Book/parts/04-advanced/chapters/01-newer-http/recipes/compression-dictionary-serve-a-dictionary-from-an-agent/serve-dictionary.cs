@@ -67,8 +67,8 @@ return 0;
 async Task<CallToolResult> StartServerAsync(string dictionaryOption) =>
     await surl.CallToolAsync("start_server", new Dictionary<string, object?>
     {
-        ["listen_urls"] = new[] { "http://127.0.0.1:0" },
-        ["arguments"] = new[] { "--compression-dictionary", dictionaryOption },
+        ["listen_urls"] = new[] { "https://127.0.0.1:0" },
+        ["arguments"] = new[] { "--cert", "server.pem", "--key", "server.key", "--compression-dictionary", dictionaryOption },
         ["files"] = new Dictionary<string, string>
         {
             ["template.html"] = File.ReadAllText("site/template.html"),
@@ -117,10 +117,13 @@ async Task PrintDictionaryUsesAsync()
     Console.WriteLine($"answers that used a dictionary: {uses.GetArrayLength()}");
 }
 
-// curl-mcp's curl tool takes curl's own command line and answers JSON.
+// curl-mcp's curl tool takes curl's own command line and answers JSON. --cacert trusts the server's certificate.
 async Task<JsonElement> RunCurlAsync(string[] commandLine)
 {
-    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = commandLine });
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
+    {
+        ["args"] = (string[])["--cacert", "server.pem", .. commandLine],
+    });
     using JsonDocument answer = JsonDocument.Parse(TextOf(result));
     return answer.RootElement.Clone();
 }

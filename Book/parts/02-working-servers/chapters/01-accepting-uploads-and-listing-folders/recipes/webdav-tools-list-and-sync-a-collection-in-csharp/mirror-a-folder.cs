@@ -34,6 +34,7 @@ public sealed class WebDavMirrorTests
 {
         private const int HttpReturnedErrorExitCode = 22;
     private const int WeirdServerReplyExitCode = 8;
+    private const int WriteErrorExitCode = 23;
     private const int FailedInitExitCode = 2;
 
     private static readonly string ServerFolder = Path.Combine(StartFolder.Path, "share");
@@ -140,9 +141,11 @@ public sealed class WebDavMirrorTests
     [TestMethod]
     public async Task A_path_that_climbs_out_of_the_collection_is_refused()
     {
-        string[] lines = await SyncAsync($"{davUrl}escape/");
+        var request = new CurlRequest(HttpMethod.Get, $"{davUrl}escape/") { ExtensionOptions = [new("webdav-sync", mirrorFolder)] };
+        CurlException failure = await ExpectFailureAsync(() => SendAsync(request));
 
-        CollectionAssert.AreEqual(new[] { "refused\t/escape/../outside.txt" }, lines);
+        Assert.AreEqual(WriteErrorExitCode, (int)failure.Code);
+        StringAssert.Contains(failure.Message, "the copy is incomplete, refused /escape/../outside.txt");
         Assert.IsFalse(File.Exists(Path.Combine(mirrorFolder, "outside.txt")));
         Assert.IsFalse(File.Exists(Path.Combine(Path.GetDirectoryName(mirrorFolder)!, "outside.txt")));
     }

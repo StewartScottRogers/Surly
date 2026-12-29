@@ -3,7 +3,8 @@
 if ($PSScriptRoot) { Set-Location $PSScriptRoot }
 New-Item -ItemType Directory -Force -Path 'site' | Out-Null
 [IO.File]::WriteAllText((Join-Path $PWD 'site/hello.txt'), "hello from surl`n")
-$server0 = Start-Process surl -ArgumentList '--directory', 'site', '--self-signed', '--http3', 'https://127.0.0.1:8080/' -PassThru -NoNewWindow
-$server1 = Start-Process surl -ArgumentList '--self-signed', 'masque://127.0.0.1:8081/' -PassThru -NoNewWindow
+cmd /c 'openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"'
+$server0 = Start-Process surl -ArgumentList '--directory', 'site', '--cert', 'server.pem', '--key', 'server.key', '--http3', 'https://127.0.0.1:8080/' -PassThru -NoNewWindow
+$server1 = Start-Process surl -ArgumentList '--cert', 'server.pem', '--key', 'server.key', 'masque://127.0.0.1:8081/' -PassThru -NoNewWindow
 Start-Sleep 1
-try { curl.exe -k --max-time 20 --http3-only --masque "https://127.0.0.1:8081/.well-known/masque/udp/{target_host}/{target_port}/" -w "HTTP/%{http_version}\n" https://127.0.0.1:8080/hello.txt } finally { Stop-Process $server0; Stop-Process $server1 }
+try { curl.exe --cacert server.pem --max-time 20 --http3-only --masque "https://127.0.0.1:8081/.well-known/masque/udp/{target_host}/{target_port}/" -w "HTTP/%{http_version}\n" https://127.0.0.1:8080/hello.txt } finally { Stop-Process $server0; Stop-Process $server1 }

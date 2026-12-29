@@ -133,12 +133,12 @@ static async Task<string> ReadDirectoryAsync(McpClient surl, RunningServer serve
     return read.Content.OfType<TextContentBlock>().Single().Text;
 }
 
-// curl-mcp's curl tool runs curl's own arguments and answers in text, as JSON. -u : is the anonymous
+// curl-mcp's curl tool runs curl's own arguments and answers in text, as JSON. -u gives a made-up
 // bind. Each entry prints on one line, its DN and attributes, sorted, and the exit code stands for the
 // error message, so neither the layout nor the wording of the LDAP library underneath matters.
 static async Task<string> SearchAsync(McpClient curl, RunningServer server, string search)
 {
-    string[] curlArguments = ["-s", "-S", "-u", ":", server.Url + search];
+    string[] curlArguments = ["-s", "-S", "-u", "guest:guest", server.Url + search];
     CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = curlArguments });
     JsonElement answer = ReadJsonAnswer(result);
     string[] entries = DescribeEntriesSorted(ReadStandardOutput(answer));

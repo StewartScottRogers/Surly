@@ -25,11 +25,11 @@ include::.generated/solution.adoc[]
 
 Ranges may be joined only when a strong validator says they are of the same version of the file (<<rfc9110>>).
 
-What `curl` reports afterwards is a little of each. The status and headers are the first segment's: with the body sent to nowhere by `-o` and `curl` kept quiet by `-s`, `-w` prints `206` and `Content-Range: bytes 0-74/300`, a quarter of the file.
+`curl` reports the download as the one file it is. With the body sent to nowhere by `-o` and `curl` kept quiet by `-s`, `-w` prints the status `200` and no `Content-Range`, though the server answered each range with `206`. A script that tests for `200` needs no change.
 
 The size downloaded, `%{size_download}`, is the whole 300 bytes. A script that checks for `200` after a segmented download will think it failed; check the size, or the file, instead.
 
-The count is split as evenly as it goes. When the length does not divide by it the earlier segments take one byte more, so `--segments 64` on 300 bytes starts with a segment of bytes `0-4`. `--segments 1` is an ordinary download, one request answered `200`.
+The count need not divide the length: `--segments 64` on 300 bytes gives the same file. `--segments 1` is an ordinary download, one request answered `200`.
 
 There are no more than 64 segments; a count of 0 or above 64 is refused with exit `2` and the message `--segments expects a whole number from 1 to 64`.
 

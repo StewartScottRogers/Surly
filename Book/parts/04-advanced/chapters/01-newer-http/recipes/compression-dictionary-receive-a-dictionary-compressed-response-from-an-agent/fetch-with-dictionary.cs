@@ -20,7 +20,7 @@ using ModelContextProtocol.Protocol;
 
 string scenario = args[0];
 int sitePort = int.Parse(args[1]);
-string siteUrl = $"http://127.0.0.1:{sitePort}";
+string siteUrl = $"https://127.0.0.1:{sitePort}";
 
 // Both hosts are confined to this folder: SURL_MCP_ROOT and CURL_MCP_ROOT name it.
 string workingFolder = Directory.GetCurrentDirectory();
@@ -115,7 +115,8 @@ static async Task<CurlAnswer> FetchFromSurlAsync(McpClient curl, string workingF
     await using McpClient surl = await StartHostAsync("surl-mcp", "SURL_MCP_ROOT", workingFolder);
     CallToolResult started = await surl.CallToolAsync("start_server", new Dictionary<string, object?>
     {
-        ["listen_urls"] = new[] { "http://127.0.0.1:0" },
+        ["listen_urls"] = new[] { "https://127.0.0.1:0" },
+        ["arguments"] = new[] { "--cert", "server.pem", "--key", "server.key" },
         ["files"] = new Dictionary<string, string>
         {
             ["app.v1.js"] = File.ReadAllText("site/app.v1.js"),
@@ -146,6 +147,7 @@ static async Task<CurlAnswer> FetchWithTransferAsync(McpClient curl, string site
     CallToolResult result = await curl.CallToolAsync("transfer", new Dictionary<string, object?>
     {
         ["url"] = $"{siteUrl}/app.v2.js?transfer",
+        ["caFile"] = "server.pem",
     });
     using JsonDocument answer = JsonDocument.Parse(ReadAnswerText(result));
     string body = answer.RootElement.GetProperty("body").GetProperty("content").GetString()!;
@@ -180,11 +182,16 @@ static async Task<McpClient> StartHostAsync(string command, string rootVariable,
     return await McpClient.CreateAsync(new StdioClientTransport(transportOptions));
 }
 
+// Every server here has the certificate in server.pem, so every command trusts it. HTTP/1.1 keeps the
+// heads get_exchanges records readable text.
 // curl-mcp's curl tool takes curl's own command line and answers exitCode, standardOutput,
 // standardError and, for a failure, its kind.
 static async Task<CurlAnswer> RunCurlAsync(McpClient curl, List<string> commandLine)
 {
-    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?> { ["args"] = commandLine });
+    CallToolResult result = await curl.CallToolAsync("curl", new Dictionary<string, object?>
+    {
+        ["args"] = (string[])["--cacert", "server.pem", "--http1.1", .. commandLine],
+    });
     using JsonDocument answer = JsonDocument.Parse(ReadAnswerText(result));
     JsonElement root = answer.RootElement;
     JsonElement failure = root.GetProperty("failure");

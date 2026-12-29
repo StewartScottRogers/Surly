@@ -73,7 +73,7 @@ cases:
       stdout-matches: '\nmissing base: CurlException 39 LdapSearchFailed\n'
 
   - id: anonymous-refused
-    claim: Without AllowAnonymous, the same anonymous search throws CurlException with code 38, LdapCannotBind.
+    claim: Without AllowAnonymous, the same search, whose login no account has, throws CurlException with code 38, LdapCannotBind.
     program: program.cs
     args: []
     expect:

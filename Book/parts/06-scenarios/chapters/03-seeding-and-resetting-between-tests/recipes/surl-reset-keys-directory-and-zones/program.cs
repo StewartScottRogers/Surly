@@ -137,12 +137,12 @@ async Task<string> RedisAsync(string command)
     return text == "" ? "null" : text;
 }
 
-// Entries under the root, an anonymous search (curl's -u :). A tree with no root is curl exit 39.
+// Entries under the root, a search with a made-up login. A tree with no root is curl exit 39.
 async Task<string> EntriesAsync()
 {
     var search = new CurlRequest(HttpMethod.Get, $"{ldapUrl}dc=example,dc=com?cn?sub?(objectClass=*)")
     {
-        Authentication = new CurlAuthenticationOptions { UserPassword = ":" },
+        Authentication = new CurlAuthenticationOptions { UserPassword = "guest:guest" },
     };
     try
     {

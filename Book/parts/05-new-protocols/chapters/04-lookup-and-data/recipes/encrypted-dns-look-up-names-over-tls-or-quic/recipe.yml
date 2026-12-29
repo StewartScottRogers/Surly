@@ -84,19 +84,26 @@ cases:
       exit: 0
       stdout-matches: 'status: NOERROR,[\s\S]*;; ANSWER SECTION:\napi\.example\.test\.\t300\tIN\tA\t127\.0\.0\.1\n'
 
-  - id: quic-ignores-cacert
-    claim: --dns-over-quic does not take --cacert, so it cannot trust the test server's certificate; the lookup of a name the zone holds fails and curl exits 6.
+  - id: quic-trusted
+    claim: --dns-over-quic takes --cacert as --dns-over-tls does; the name is looked up over QUIC and the file fetched, exit 0.
     run: curl -sS --max-time 10 --dns-over-quic 127.0.0.1:{{port}} --cacert server.pem http://api.example.test:{{port2}}/status.txt
+    expect:
+      exit: 0
+      stdout: "orders api: up\n"
+
+  - id: quic-untrusted
+    claim: With --dns-over-quic and neither --cacert nor -k, the self-made certificate is not trusted, the name cannot be resolved and curl exits 6.
+    run: curl -sS --max-time 10 --dns-over-quic 127.0.0.1:{{port}} http://api.example.test:{{port2}}/status.txt
     expect:
       exit: 6
       stderr-contains: "Could not resolve host: api.example.test"
 
-  - id: quic-ignores-insecure
-    claim: --dns-over-quic does not take -k either; the lookup fails the same way, exit 6.
+  - id: quic-insecure
+    claim: --dns-over-quic takes -k too; the check is skipped and the lookup and fetch succeed, exit 0.
     run: curl -sS --max-time 10 --dns-over-quic 127.0.0.1:{{port}} -k http://api.example.test:{{port2}}/status.txt
     expect:
-      exit: 6
-      stderr-contains: "Could not resolve host: api.example.test"
+      exit: 0
+      stdout: "orders api: up\n"
 
   - id: one-resolver
     claim: --dns-over-tls and --dns-over-quic together are refused before any lookup, exit 2.

@@ -152,7 +152,7 @@ async Task FetchAsTheDemosClientsAsync()
 async Task AskWithNoLoginAsync()
 {
     Console.WriteLine($"redis: exitCode {ExitCode(await CurlAsync("-s", redisUrl + "GET/cart:ann"))}");
-    Console.WriteLine($"ldap: exitCode {ExitCode(await CurlAsync("-s", "-u", ":", ldapUrl + "dc=example,dc=com??sub?(uid=ann)"))}");
+    Console.WriteLine($"ldap: exitCode {ExitCode(await CurlAsync("-s", ldapUrl + "dc=example,dc=com??sub?(uid=ann)"))}");
     Console.WriteLine($"mqtt: exitCode {ExitCode(await CurlAsync("-s", "--max-time", "5", mqttUrl + "shop/status"))}");
 }
 

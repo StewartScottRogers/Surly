@@ -45,7 +45,7 @@ A file `curl` downloads is written under a temporary name first and renamed over
 
 The sync goes one way and never deletes. A local file the server does not list, such as `extra.txt` here, is left where it is, and nothing is ever uploaded (<<curl-adr-1164>>). Use a different tool if the folder must match the server exactly.
 
-A server's listing can name a path outside the collection, such as `/escape/../outside.txt`. `curl` refuses to follow it, writes `refused` and the path, and carries on; the sync still exits `0`. The refusal is the default so a listing cannot make `curl` write outside the folder you named, and no option loosens it. A name Windows cannot hold is refused the same way on every platform (<<curl-adr-1164>>).
+A server's listing can name a path outside the collection, such as `/escape/../outside.txt`. `curl` refuses to follow it, writes `refused` and the path, and carries on with the rest; the sync then exits `23`, because the copy is not complete. The refusal is the default so a listing cannot make `curl` write outside the folder you named, and no option loosens it. A name Windows cannot hold is refused the same way on every platform (<<curl-adr-1164>>).
 
 A `PROPFIND` answered with anything but `207` ends the transfer with exit `22`, as `--fail` would, and the message gives the status. The stand-in answers `403 Forbidden` under `/locked/`.
 

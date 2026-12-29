@@ -14,7 +14,7 @@ protocols: [webdav-tools]
 tier: working-servers
 surl-options: [--directory, --allow-anonymous]
 curl-options: [--webdav-list, --no-webdav-list, --webdav-sync, -s, -S, -v, --extended-help]
-exit-codes: [0, 1, 2, 8, 22]
+exit-codes: [0, 1, 2, 8, 22, 23]
 references: [rfc4918, curl-adr-1164, surl-readme, curl-manual]
 
 fixtures:
@@ -198,11 +198,12 @@ cases:
         newer/photos/rome.txt: "Rome, day two.\n"
 
   - id: escaping-path-refused
-    claim: An entry whose path climbs out of the collection is refused, not followed; the sync writes a refused line and still exits 0.
+    claim: An entry whose path climbs out of the collection is refused, not followed; the sync writes a refused line, copies the rest and exits 23, since the copy is incomplete.
     run: curl -sS --webdav-sync safe http://127.0.0.1:{{port}}/escape/
     expect:
-      exit: 0
+      exit: 23
       stdout: "refused\t/escape/../outside.txt\n"
+      stderr-contains: "curl: (23) --webdav-sync: the copy is incomplete, refused /escape/../outside.txt"
 
   - id: not-207-is-22
     claim: A PROPFIND answered with anything but 207, here 403, ends the transfer with exit 22 and says which status came back.
@@ -258,4 +259,4 @@ cases:
     run: curl --extended-help
     expect:
       exit: 0
-      stdout-matches: '(?m)^webdav-tools: Lists a WebDAV collection from a PROPFIND and syncs a collection tree into a local folder \(RFC 4918\)\. Schemes: none\. Options: --webdav-list, --no-webdav-list, --webdav-sync <value>\.$'
+      stdout-matches: '(?m)^webdav-tools: Lists a WebDAV collection from a PROPFIND and syncs a collection tree into a local folder \(RFC 4918\)\. .*Schemes: none\. Options: --webdav-list, --no-webdav-list, --webdav-sync <value>\.$'

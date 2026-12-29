@@ -27,7 +27,7 @@ A `masque://` listen URL needs a certificate, and `--self-signed` makes a throwa
 
 The `transfer` tool has no field for MASQUE, so the program uses the `curl` tool, which takes `curl`{apos}s options in `args` (<<curl-readme>>). `--masque` takes the proxy{apos}s template, and `curl` puts the target where the braces are (<<curl-adr-1153>>).
 
-`--http3-only` keeps the fetch to HTTP/3, the only traffic that goes through the proxy; over TCP it would go straight to the server (<<masque-run-http3-through-a-masque-proxy>>).
+`--http3-only` keeps the fetch to HTTP/3, the only traffic the proxy carries; over TCP it would fail (<<masque-run-http3-through-a-masque-proxy>>).
 
 `-k` accepts the throwaway certificates. It turns off the check of the server behind the proxy too, so keep it to servers the agent started. `-s` keeps `curl` quiet, `-S` still shows an error, and `--max-time` bounds the call.
 
@@ -37,7 +37,7 @@ The proxy connects to loopback addresses only, so that nobody can use it to reac
 
 `--proxy-user` in `arguments` adds an account when the proxy starts, and then every tunnel needs its login. A request without one is `407`.
 
-This release of `curl` has no way to send a login with `--masque`. The program tests the login with the request `--masque` itself starts with, an upgrade to `connect-udp`, which `--http1.1` allows and three `-H` options spell out. A fourth gives the login.
+This release of `curl` sends a login given in the template in an `Authorization` field, and a `407` asks for `Proxy-Authorization`; that has been reported. So the program tests the login with the request `--masque` itself starts with, an upgrade to `connect-udp`, which `--http1.1` allows and three `-H` options spell out. A fourth gives the login.
 
 `-w` prints the status: `407` for the wrong password, `101` for the right one. After `101` the tunnel is open and `curl` waits in it until `--max-time` ends the call with exit `28`, which here is success.
 
