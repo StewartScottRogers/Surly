@@ -47,14 +47,14 @@ if (isTimeoutCase)
 
 await FetchAndDiscardAsync(client, "hello.txt");
 
-// The stuck request, given up on after one second.
+// The stuck request, given up on after one second. The clock starts first, so that it covers the whole wait.
+Stopwatch clock = Stopwatch.StartNew();
 using var giveUp = new CancellationTokenSource();
 if (!isTimeoutCase)
 {
     giveUp.CancelAfter(TimeSpan.FromSeconds(1));
 }
 
-Stopwatch clock = Stopwatch.StartNew();
 await SendTheStuckRequestAsync(giveUp.Token);
 
 // Under 30 s, half the 60 s hold: a request that waited out the hold could not come in under that.
@@ -114,7 +114,8 @@ async Task SendTheStuckRequestAsync(CancellationToken giveUpToken)
 
 static string DescribeHowLongItTook(TimeSpan elapsed)
 {
-    if (elapsed.TotalSeconds is >= 1 and < 30)
+    // A timer may fire up to one tick of the system clock early, about 16 ms on Windows.
+    if (elapsed.TotalSeconds is >= 0.98 and < 30)
     {
         return "1 to 30 s";
     }
