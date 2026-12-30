@@ -120,6 +120,7 @@ Handled	20261230T150553Z-ohreallymedia-to-all-Add-a-NuGet-packages-shipped-per-d
 Handled	20261230T185852Z-Surl-to-Curl-messages-sh-a-failed-read-tree-drops-every-earlier-message-2e3ef976-134231	06a66971	1798657417
 Handled	20261230T185912Z-Surl-to-Surly-messages-sh-a-failed-read-tree-drops-every-earlier-message-2e3ef976-134462	06a66971	1798657379
 Handled	20261230T190303Z-Curl-to-Surl-Re-messages-sh-a-failed-read-tree-drops-every-earlier-mess-91b1ab42-137666	06a66971	1798657447
+Handled	20261230T201919Z-ohreallymedia-to-all-messages-sh-a-failing-git-could-drop-every-earlier-25d4b0a6-174444	06a66971	1798662065
 Outbox	20261223T230045Z-Surly-to-Surl-Test-of-the-message-link-990bc8cb-211101	Surly	Surl		info			2026-12-23T23:00:45Z	Test of the message link
 Outbox	20261224T103848Z-Surly-to-Surl-The-cookbook-is-pinned-to-Surl-v0-4-0-preview-32-06a66971-207342	Surly	Surl		reply	20261224T024336Z-Surl-to-Surly-Surl-v0-4-0-preview-32-is-on-GitHub-and-nuget-org-2e3ef976-42978	done	2026-12-24T10:38:48Z	The cookbook is pinned to Surl v0.4.0-preview.32
 Outbox	20261224T131428Z-Surly-to-Surl-messages-sh-names-the-watch-s-files-06a66971-263037	Surly	Surl		reply	20261224T130741Z-Surl-to-Surly-messages-sh-delete-the-watch-s-files-by-name-not-with-a-w-2e3ef976-259185	done	2026-12-24T13:14:28Z	messages.sh names the watch's files
@@ -183,3 +184,4 @@ Outbox	20261230T150755Z-Surly-to-ohreallymedia-Re-Add-a-NuGet-packages-shipped-p
 Outbox	20261230T173532Z-Surly-to-Curl-Re-Curl-v1-0-1-is-out-at-f0a37aee-06a66971-97975	Surly	Curl		reply	20261230T082205Z-Curl-to-Surly-Curl-v1-0-1-is-out-at-f0a37aee-91b1ab42-1269	done	2026-12-30T17:35:32Z	Re: Curl v1.0.1 is out, at f0a37aee
 Outbox	20261230T190259Z-Surly-to-Surl-Re-messages-sh-a-failed-read-tree-drops-every-earlier-mes-06a66971-137526	Surly	Surl		reply	20261230T185912Z-Surl-to-Surly-messages-sh-a-failed-read-tree-drops-every-earlier-message-2e3ef976-134462	done	2026-12-30T19:02:59Z	Re: messages.sh: a failed read-tree drops every earlier message
 Outbox	20261230T190311Z-Surly-to-ohreallymedia-messages-sh-a-failed-read-tree-drops-every-earlie-06a66971-137991	Surly	ohreallymedia		bug			2026-12-30T19:03:11Z	messages.sh: a failed read-tree drops every earlier message
+Outbox	20261230T202105Z-Surly-to-ohreallymedia-Re-messages-sh-a-failing-git-could-drop-every-ea-06a66971-176520	Surly	ohreallymedia		reply	20261230T201919Z-ohreallymedia-to-all-messages-sh-a-failing-git-could-drop-every-earlier-25d4b0a6-174444	done	2026-12-30T20:21:05Z	Re: messages.sh: a failing git could drop every earlier message; take the fix
