@@ -8,7 +8,7 @@
 //   expired        keep a token for an hour, send it again, then get a new one
 //   revoked        revoke a token through Surl's oauth2 store, then send it again
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.1
 
 using System.Text;
 using System.Text.Json;

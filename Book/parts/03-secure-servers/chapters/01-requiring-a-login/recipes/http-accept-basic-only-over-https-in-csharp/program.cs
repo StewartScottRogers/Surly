@@ -2,7 +2,7 @@
 // Serves HTTPS and plain HTTP with Basic as the only method, and tries both with Curl.Api, in one process.
 // Run: dotnet run program.cs
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.1
 
 using System.Text;
 using Curl.Api;

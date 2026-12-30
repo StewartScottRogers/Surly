@@ -11,7 +11,7 @@
 //   misspelt     an extension option name that does not exist
 //   surl         Surl.Api as the server, not told to take resumable uploads
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.1
 
 using System.Text;
 using Curl.Api;

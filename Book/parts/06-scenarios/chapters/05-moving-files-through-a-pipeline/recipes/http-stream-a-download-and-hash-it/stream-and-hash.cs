@@ -5,7 +5,7 @@
 //   whole    the server sends the whole file (the default)
 //   dropped  the server drops the connection after 1,000,000 bytes
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.1
 
 using System.Security.Cryptography;
 using Curl.Api;

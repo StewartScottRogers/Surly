@@ -13,7 +13,7 @@
 //   rset           DELE each, then RSET, then the end of the session
 //   rset-kept      the same, and a new session's listing
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.1
 
 using System.Text;
 using Curl.Api;

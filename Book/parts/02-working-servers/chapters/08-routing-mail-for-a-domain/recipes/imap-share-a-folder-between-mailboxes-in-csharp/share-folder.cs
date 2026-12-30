@@ -9,7 +9,7 @@
 //   store          the folders each owner has, as the server's store lists them
 //   typo           a member's address misspelt in the options
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.1
 
 using System.Text;
 using Curl.Api;

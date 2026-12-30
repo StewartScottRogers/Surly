@@ -10,7 +10,7 @@
 //   text-answer         allow transfers, read the dig-like text and not the JSON
 //   no-incremental-type ask for IXFR
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.1
 
 using System.Text.Json;
 using Curl.Api;

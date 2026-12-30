@@ -8,7 +8,7 @@
 //   side-by-side  start two servers at once and compare their pipes
 //   named         ask for a name that another server has already
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.1
 
 using System.IO.Pipes;
 using System.Net;

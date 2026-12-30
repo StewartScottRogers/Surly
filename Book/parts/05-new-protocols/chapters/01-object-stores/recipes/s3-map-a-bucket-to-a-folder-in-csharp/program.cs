@@ -2,7 +2,7 @@
 // Maps a bucket onto a folder of an in-process Surl.Api server and reads, lists and writes it with
 // Curl.Api. Run: dotnet run program.cs
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.1
 
 using System.Text;
 using Curl.Api;

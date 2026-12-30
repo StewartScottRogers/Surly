@@ -2,7 +2,7 @@
 // Seeds the LDAP directory of a running Surl.Api server from LDIF text, in steps, and reads it back
 // two ways: searched over LDAP with Curl.Api, and exported as LDIF. Run: dotnet run program.cs
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.1
 
 using Curl.Api;
 using Curl.Api.Errors;

@@ -5,7 +5,7 @@
 //          uri: new Uri(baseUri, name)
 //   name   one file name to ask for; with none, all three awkward names
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.1
 
 using Curl.Api;
 using Curl.Api.Errors;

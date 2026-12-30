@@ -5,7 +5,7 @@
 //   (no argument) HTTP/1.0, HTTP/1.1 and HTTP/2 with prior knowledge
 //   upgrade       HTTP/2 without prior knowledge: an HTTP/1.1 request offering to upgrade
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.1
 
 using System.Diagnostics;
 using System.Text;

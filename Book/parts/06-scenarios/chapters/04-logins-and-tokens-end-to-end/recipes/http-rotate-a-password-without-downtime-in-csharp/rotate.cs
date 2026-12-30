@@ -8,7 +8,7 @@
 //   last          Accounts.Remove of the only account, then a GET with no login
 //   open-session  an FTP connection logged in as app-v1 before the removal, used after it
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.1
 
 using System.Text;
 using Curl.Api;

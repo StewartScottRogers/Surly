@@ -14,7 +14,7 @@
 //   late-rule      no rule at start; one is added during the test, then removed
 //   bad-shape      a rule whose reply is not in IMAP's shape
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.1
 
 using System.Text;
 using System.Text.RegularExpressions;

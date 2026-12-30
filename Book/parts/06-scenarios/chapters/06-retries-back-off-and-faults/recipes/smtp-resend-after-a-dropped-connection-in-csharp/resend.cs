@@ -9,7 +9,7 @@
 //   data           the first DATA command drops the connection, before the message is accepted
 //   quit           the first QUIT drops the connection, after the message was accepted
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.1
 
 using System.Text;
 using System.Text.RegularExpressions;

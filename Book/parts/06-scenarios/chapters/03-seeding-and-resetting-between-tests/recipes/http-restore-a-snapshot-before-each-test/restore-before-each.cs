@@ -9,7 +9,7 @@
 //   reset          ResetAsync before each test instead of RestoreAsync
 //   strict         without AllowPlaintextAuthentication
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.1
 
 using System.Text;
 using Curl.Api;

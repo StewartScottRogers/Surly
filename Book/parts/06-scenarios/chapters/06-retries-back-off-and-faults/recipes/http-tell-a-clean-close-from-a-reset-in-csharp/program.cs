@@ -6,7 +6,7 @@
 //   graceful  the cut closes the connection cleanly (the default)
 //   reset     the cut resets the connection
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.1
 
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;

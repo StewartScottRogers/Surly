@@ -7,7 +7,7 @@
 //   no-close  the same, when the program disposes the socket without CloseAsync
 //   missing   a path the server does not have
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.1
 
 using System.Security.Cryptography;
 using Curl.Api;

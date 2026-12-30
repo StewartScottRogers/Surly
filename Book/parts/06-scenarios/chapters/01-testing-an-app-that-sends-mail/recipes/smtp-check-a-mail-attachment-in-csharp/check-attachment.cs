@@ -8,7 +8,7 @@
 //   no-attachment  the app forgets the attachment
 //   no-plaintext   the server keeps its default, no password in clear without TLS
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.1
 
 using System.Net;
 using System.Net.Mail;

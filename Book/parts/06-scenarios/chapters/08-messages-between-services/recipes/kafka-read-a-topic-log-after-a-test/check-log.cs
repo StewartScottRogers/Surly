@@ -12,7 +12,7 @@
 //   past-the-end  a read from an offset past the end
 //   no-topic      a read of a topic nobody wrote to
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.1
 
 using System.Text;
 using Curl.Api;

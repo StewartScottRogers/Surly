@@ -8,7 +8,7 @@
 //   stream-deadline a stream cut by a 1S grpc-timeout
 //   header          whether the limit goes to the server as grpc-timeout
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.1
 
 using System.Diagnostics;
 using System.Text;

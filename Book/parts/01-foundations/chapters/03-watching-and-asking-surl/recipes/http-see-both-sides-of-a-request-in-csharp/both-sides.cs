@@ -6,7 +6,7 @@
 //   no-login   the same upload with no login
 //   allowed    log in with Digest; the server allows uploads
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.1
 
 using System.Diagnostics;
 using System.Text;

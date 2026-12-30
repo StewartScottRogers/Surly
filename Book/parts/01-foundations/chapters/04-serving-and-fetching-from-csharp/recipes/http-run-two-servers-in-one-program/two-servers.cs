@@ -5,7 +5,7 @@
 //   (no argument) start both on port 0 and fetch from each
 //   same-port     start the second on the address and port the first one bound
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.1
 
 using Curl.Api;
 using Surl.Api;

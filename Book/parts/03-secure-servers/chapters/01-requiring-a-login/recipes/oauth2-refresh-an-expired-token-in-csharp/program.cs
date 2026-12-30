@@ -9,7 +9,7 @@
 //   copied       two calls from copies of one token cache
 //   wrong-clock  an access token the server calls expired and the client does not
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.1
 
 using System.Net;
 using System.Net.Sockets;

@@ -8,7 +8,7 @@
 //   changed       change the dictionary while the server runs
 //   refused       a dictionary path that does not start with a slash
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.1
 
 using System.Security.Cryptography;
 using System.Text;

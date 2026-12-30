@@ -11,7 +11,7 @@
 //   no-login       no login at all
 //   clear          a right password, with no AllowPlaintextAuthentication
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.1
 
 using System.Text;
 using Curl.Api;

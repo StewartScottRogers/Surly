@@ -3,7 +3,7 @@
 // download takes longer than a time limit, ported call for call to C# with Libcurl.
 // Each line names the C call it stands for.
 // Run: dotnet run fetch.cs -- <url> <seconds> [quiet]
-#:package Surly.Libcurl@1.0.0
+#:package Surly.Libcurl@1.0.1
 
 using System.Diagnostics;
 using Curl.Api.Callbacks;

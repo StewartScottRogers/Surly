@@ -6,7 +6,7 @@
 //   other-server   restore the snapshot into a second server
 //   on-disk        reset and snapshot a server whose files are on disk
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.1
 
 using Curl.Api;
 using Curl.Api.Options.Authentication;

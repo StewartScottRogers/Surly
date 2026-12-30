@@ -14,7 +14,7 @@
 //   uploads-off-rmd RMD on that server, of a folder with a file in it
 //   no-login        MKD on a server that accepts no anonymous login
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.1
 
 using System.Text;
 using System.Text.RegularExpressions;

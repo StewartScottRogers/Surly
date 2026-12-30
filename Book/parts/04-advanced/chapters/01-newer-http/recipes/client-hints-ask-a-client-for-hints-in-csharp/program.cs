@@ -7,7 +7,7 @@
 //   misspelled    a rule that names a file the server does not have
 //   refused       a critical hint that is not asked for
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.1
 
 using Curl.Api;
 using Surl.Api;

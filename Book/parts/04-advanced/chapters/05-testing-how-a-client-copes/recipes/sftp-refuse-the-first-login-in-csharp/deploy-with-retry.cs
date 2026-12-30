@@ -7,7 +7,7 @@
 //   one-attempt    refuse one attempt; the client tries once
 //   wrong-password refuse two attempts; the client retries once with a wrong password
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.1
 
 using System.Text;
 using Curl.Api;

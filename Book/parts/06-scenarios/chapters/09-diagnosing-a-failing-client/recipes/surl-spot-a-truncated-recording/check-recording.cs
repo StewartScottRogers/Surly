@@ -8,7 +8,7 @@
 //   events         room for every exchange, but for only 10 events
 //   not-recording  RecordExchanges off: there is no record to check
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.0
+#:package Surly.Curl.Api@1.0.1
 
 using System.Text;
 using Curl.Api;
