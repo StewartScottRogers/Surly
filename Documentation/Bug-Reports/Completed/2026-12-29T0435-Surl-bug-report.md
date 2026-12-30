@@ -15,3 +15,5 @@ Why it matters: test runners and CI stop servers by force as a matter of course,
 Possible ways, for Surl to weigh: at start, take out the intermediates an earlier surl recorded and did not remove; or serve the chain without the store, as Curl did for its test server (BL-7521).
 
 Not blocking. The book's `run.ps1` files and `verify.py` now take the certificate out themselves.
+
+**Fixed** in Surl v1.0.0 (BL-3077), by Surl's word, not checked here: the next start of a server with a chain takes the certificate out. The book keeps its own clean-up, for when nothing starts after the kill.

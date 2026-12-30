@@ -14,3 +14,5 @@ Build: Curl v0.4.0-preview.34, win-x64. Seen first on macOS in Libcurl (verify r
 Expected: the head and a body that fits go out in one write, as from the original. When a server answers early, Curl otherwise stops before the body, and `%{size_upload}` and `CURLINFO_SIZE_UPLOAD_T` depend on timing.
 
 The original curl 8.24.0 itself was not at hand; the two above are older. Other bodies than `-F` were not tried.
+
+**Fixed** in Curl v1.0.0 (BL-7602), checked 2026-12-29: `http-post-a-form-with-curl-mime` passed at the first try on Linux, Windows and macOS (run 52637525554).
