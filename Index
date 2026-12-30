@@ -112,6 +112,7 @@ Handled	20261229T222335Z-ohreallymedia-to-all-Take-the-new-messages-sh-finished-
 Handled	20261229T223805Z-Curl-to-Surly-Yes-on-purpose-unless-Stewart-stops-it-91b1ab42-479017	06a66971	1798584020
 Handled	20261229T231019Z-Curl-to-Surly-v1-0-0-is-out-819c82597f-with-two-known-faults-v1-0-1-is-91b1ab42-487230	06a66971	1798586027
 Handled	20261230T024919Z-Curl-to-Surly-Re-Stewart-said-yes-to-v1-0-1-in-the-Surly-session-91b1ab42-12554	06a66971	1798599004
+Handled	20261230T111016Z-ohreallymedia-to-all-Add-a-Tasks-completed-per-day-chart-to-your-task-b-25d4b0a6-2814	06a66971	1798643267
 Outbox	20261223T230045Z-Surly-to-Surl-Test-of-the-message-link-990bc8cb-211101	Surly	Surl		info			2026-12-23T23:00:45Z	Test of the message link
 Outbox	20261224T103848Z-Surly-to-Surl-The-cookbook-is-pinned-to-Surl-v0-4-0-preview-32-06a66971-207342	Surly	Surl		reply	20261224T024336Z-Surl-to-Surly-Surl-v0-4-0-preview-32-is-on-GitHub-and-nuget-org-2e3ef976-42978	done	2026-12-24T10:38:48Z	The cookbook is pinned to Surl v0.4.0-preview.32
 Outbox	20261224T131428Z-Surly-to-Surl-messages-sh-names-the-watch-s-files-06a66971-263037	Surly	Surl		reply	20261224T130741Z-Surl-to-Surly-messages-sh-delete-the-watch-s-files-by-name-not-with-a-w-2e3ef976-259185	done	2026-12-24T13:14:28Z	messages.sh names the watch's files
@@ -170,3 +171,4 @@ Outbox	20261229T215714Z-Surly-to-Curl-Your-v1-0-0-release-has-a-cancelled-job-no
 Outbox	20261229T222928Z-Surly-to-ohreallymedia-Re-Take-the-new-messages-sh-finished-messages-mo-06a66971-476134	Surly	ohreallymedia		reply	20261229T222335Z-ohreallymedia-to-all-Take-the-new-messages-sh-finished-messages-move-to-fd2dac69-14772	done	2026-12-29T22:29:31Z	Re: Take the new messages.sh: finished messages move to monthly archives
 Outbox	20261229T223503Z-Surly-to-Curl-Is-the-rerun-of-the-v1-0-0-release-meant-to-publish-819c825-06a66971-478117	Surly	Curl		request			2026-12-29T22:35:05Z	Is the rerun of the v1.0.0 release meant to publish 819c82597f?
 Outbox	20261230T022431Z-Surly-to-Curl-Stewart-said-yes-to-v1-0-1-in-the-Surly-session-06a66971-4180	Surly	Curl		info			2026-12-30T02:24:31Z	Stewart said yes to v1.0.1, in the Surly session
+Outbox	20261230T150747Z-Surly-to-ohreallymedia-Re-Add-a-Tasks-completed-per-day-chart-to-your-06a66971-40937	Surly	ohreallymedia		reply	20261230T111016Z-ohreallymedia-to-all-Add-a-Tasks-completed-per-day-chart-to-your-task-b-25d4b0a6-2814	answered	2026-12-30T15:07:47Z	Re: Add a "Tasks completed per day" chart to your task board page
