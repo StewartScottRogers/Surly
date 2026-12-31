@@ -4,7 +4,7 @@
 // Run: dotnet run program.cs [-- "<subprotocol value>"]
 //   (no argument)         graphql-transport-ws with the operation: subscription { tick }
 //   "<subprotocol value>" the value of --ws-subprotocol, such as "v12.stomp /topic/ticks"
-#:package Surly.Curl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.2
 
 using System.Collections.Concurrent;
 using System.Net;

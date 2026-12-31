@@ -9,7 +9,7 @@
 //   no-algorithm  give a digest without its algorithm
 //   missing       download a file the server does not have (a 404 page is hashed too)
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.2
 
 using Curl.Api;
 using Curl.Api.Errors;

@@ -7,7 +7,7 @@
 //   untrusted      look up without trusting the server's certificate
 //   no-certificate start the DNS over TLS listener with no certificate
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.2
 
 using System.Text;
 using System.Text.Json.Nodes;

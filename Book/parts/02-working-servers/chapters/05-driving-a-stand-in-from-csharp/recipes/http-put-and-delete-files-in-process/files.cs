@@ -14,7 +14,7 @@
 //   hidden         put a path whose name starts with a dot
 //   dot-files      the same put and a GET, on a server with ServeDotFiles
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.2
 
 using System.Text;
 using Curl.Api;

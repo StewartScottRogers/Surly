@@ -8,7 +8,7 @@
 //   account-dtls an account: read over coaps            anonymous  an account and AllowAnonymous, plain coap
 //   psk          an account and no certificate, coaps   nothing    coaps with no certificate and no account
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.2
 
 using Curl.Api;
 using Curl.Api.Errors;

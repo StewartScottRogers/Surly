@@ -3,7 +3,7 @@
 // and checks that a refused seed left nothing behind and that a client is refused the same way.
 // Run: dotnet run catch-the-refusal.cs
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.2
 
 using Curl.Api;
 using Curl.Api.Options.Authentication;

@@ -9,7 +9,7 @@
 //   broken         an app that never writes its cache: the test's check fails
 //   no-plaintext   the server keeps its default and refuses the app's password over Redis
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.2
 
 using System.Diagnostics;
 using System.Text;

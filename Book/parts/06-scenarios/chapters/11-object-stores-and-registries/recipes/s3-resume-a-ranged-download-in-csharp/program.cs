@@ -9,7 +9,7 @@
 //   short    a range of 1,000,000 bytes, under the cut
 //   refused  a range signed with a wrong secret
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.2
 
 using System.Security.Cryptography;
 using Curl.Api;

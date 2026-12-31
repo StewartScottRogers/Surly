@@ -5,7 +5,7 @@
 //   bob             seed a message for an account the server does not have
 //   wrong-password  seed as usual, then fetch with the wrong password
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.2
 
 using Curl.Api;
 using Curl.Api.Errors;

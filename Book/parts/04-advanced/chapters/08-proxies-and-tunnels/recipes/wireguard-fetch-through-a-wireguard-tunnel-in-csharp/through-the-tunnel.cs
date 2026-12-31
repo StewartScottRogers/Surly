@@ -12,7 +12,7 @@
 //   cut-short        a wg-quick file whose peer public key was cut short in pasting
 //   https            an https URL: the service behind the peer speaks plain HTTP
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.2
 
 using System.Diagnostics;
 using System.Net;

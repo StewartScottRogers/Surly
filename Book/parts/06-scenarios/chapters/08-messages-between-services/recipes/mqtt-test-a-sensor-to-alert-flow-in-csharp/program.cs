@@ -6,7 +6,7 @@
 //   solution   the boiler reads 81.5 against a limit of 75
 //   quiet      readings at or under the limit, and a sensor that never published
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.2
 
 using System.Globalization;
 using System.Text;

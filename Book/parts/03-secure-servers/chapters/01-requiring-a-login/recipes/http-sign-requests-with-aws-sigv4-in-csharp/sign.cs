@@ -2,7 +2,7 @@
 // A C# file-based app: `dotnet run sign.cs -- SCENARIO`.
 //   fetch (the default), wrong, unknown, unsigned, password, scope, missing, events, default, default-wrong
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.2
 
 using Curl.Api;
 using Curl.Api.Options.Authentication;

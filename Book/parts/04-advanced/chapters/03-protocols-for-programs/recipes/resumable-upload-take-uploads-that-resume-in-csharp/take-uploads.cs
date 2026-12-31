@@ -5,7 +5,7 @@
 // Run: dotnet run take-uploads.cs [-- --filter Name=<test method>]
 #:sdk MSTest.Sdk@4.5.3
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.2
 
 using System.Net;
 using System.Net.Http.Headers;

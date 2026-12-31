@@ -7,7 +7,7 @@
 //   uncapped  no cap on the client
 //   retry     no cap, and each 503 sent again a second later, up to ten times
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.2
 
 using System.Security.Cryptography;
 using Curl.Api;

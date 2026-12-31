@@ -11,7 +11,7 @@
 //   pages          the tag list two at a time, following the Link header
 //   anonymous      a registry with AllowAnonymous and no account, listed with no token
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.2
 
 using System.Text;
 using System.Text.Json;

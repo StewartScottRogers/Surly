@@ -7,7 +7,7 @@
 //   too-long   send a line of 9000 characters
 //   banner     read the banner and the terminal type the client announces
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.2
 
 using System.Text;
 using Curl.Api;

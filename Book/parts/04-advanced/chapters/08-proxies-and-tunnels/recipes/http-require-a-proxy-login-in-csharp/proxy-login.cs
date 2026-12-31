@@ -12,7 +12,7 @@
 //   swapped       the origin's account at the proxy, then the proxy's account at the origin
 //   events        the logins the server judged during a fetch
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.2
 
 using Curl.Api;
 using Curl.Api.Options.Authentication;

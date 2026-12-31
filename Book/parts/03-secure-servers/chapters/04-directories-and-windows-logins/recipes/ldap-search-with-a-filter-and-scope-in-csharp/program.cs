@@ -2,7 +2,7 @@
 // Searches an LDAP directory by base, scope, filter and attributes with Surl.Api and Curl.Api, in one process.
 // Run: dotnet run program.cs
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.2
 
 using Curl.Api;
 using Curl.Api.Errors;

@@ -5,7 +5,7 @@
 //   start   when the server starts: seconds after the first refused attempt (2 if not given),
 //           0 for before the client, or never
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.2
 
 using System.Net;
 using System.Net.Sockets;

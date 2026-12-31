@@ -9,7 +9,7 @@
 //   none          NoOptions: no options in the request
 //   missing       a file the server does not have
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.2
 
 using System.Diagnostics;
 using System.Security.Cryptography;

@@ -6,7 +6,7 @@
 //   login   right (the default), none, wrong, unknown (a user with no account),
 //           or split (the right login as separate user name and password)
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.2
 
 using Curl.Api;
 using Curl.Api.Errors;

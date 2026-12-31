@@ -9,7 +9,7 @@
 //   no-uploads    the same CoAP PUT to a server without AllowUploads
 //   no-anonymous  the same CoAP PUT to a server without AllowAnonymous
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.2
 
 using System.Net.Sockets;
 using System.Text;

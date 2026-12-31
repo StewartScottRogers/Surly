@@ -10,7 +10,7 @@
 //   limit-zero     a page of 0
 //   empty          a mailbox with no messages
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.2
 
 using System.Text;
 using Curl.Api;

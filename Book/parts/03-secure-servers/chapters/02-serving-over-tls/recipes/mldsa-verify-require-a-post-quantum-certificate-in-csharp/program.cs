@@ -6,7 +6,7 @@
 //   insecure    also turn off the client's own certificate check (curl -k)
 //   system-tls  keep session ids on, so Windows uses its own TLS library (the default) unless verify is given
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.2
 
 using Curl.Api;
 using Curl.Api.Errors;

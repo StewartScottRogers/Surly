@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Stewart Rogers. Apache License 2.0.
 # Written by build/curl_needed.py from the pinned curl (ADR-0031). Never edit by hand.
-version: 1.0.1
+version: 1.0.2
 schemes:
 - abfs
 - abfss

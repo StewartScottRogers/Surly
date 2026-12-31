@@ -7,7 +7,7 @@
 //   second-readonly  a second server on the readonly folder, read from it
 //   second-writable  a second server on the writable folder
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.2
 
 using Curl.Api;
 using Surl.Api;

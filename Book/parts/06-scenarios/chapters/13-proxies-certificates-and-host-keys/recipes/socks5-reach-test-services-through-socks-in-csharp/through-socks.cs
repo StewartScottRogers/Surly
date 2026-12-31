@@ -6,7 +6,7 @@
 //   (no argument)  HTTP and FTP through the proxy, then the proxy's connections
 //   locked         FTP through the proxy to a service that takes no anonymous login
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.2
 
 using System.Text.RegularExpressions;
 using Curl.Api;

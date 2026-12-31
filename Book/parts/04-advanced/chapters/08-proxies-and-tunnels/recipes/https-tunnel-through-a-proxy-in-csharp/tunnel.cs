@@ -9,7 +9,7 @@
 //   proxy-only   through the https proxy, trusting only the origin's certificate
 //   refused      through a proxy whose fault rule answers CONNECT with 503
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.2
 
 using System.Text;
 using Curl.Api;

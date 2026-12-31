@@ -9,7 +9,7 @@
 //   wrong-password  a wrong password for the jump host
 //   user-required   a jump host with no user in front of the host
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.2
 
 using System.Text;
 using Curl.Api;

@@ -8,7 +8,7 @@
 //   reopen    remove the token, then ResetAsync
 //   anonymous the same server started with AllowAnonymous
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.2
 
 using System.Text;
 using Curl.Api;

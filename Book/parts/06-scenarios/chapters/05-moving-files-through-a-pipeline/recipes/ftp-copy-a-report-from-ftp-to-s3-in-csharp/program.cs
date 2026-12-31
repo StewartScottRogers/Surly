@@ -6,7 +6,7 @@
 //   missing     the hop for a report the FTP server does not have
 //   plain       the hop with the FTP login sent to the plain ftp:// listener
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.2
 
 using Curl.Api;
 using Curl.Api.Errors;

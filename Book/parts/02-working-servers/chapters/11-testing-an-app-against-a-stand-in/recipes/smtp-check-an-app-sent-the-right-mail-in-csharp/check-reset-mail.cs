@@ -3,7 +3,7 @@
 // the test waits for each delivery, then checks recipient, subject and link in the stored copy.
 // Run: dotnet run check-reset-mail.cs
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.2
 
 using System.Text;
 using System.Text.RegularExpressions;

@@ -8,7 +8,7 @@
 //   no-filter-log  as no-filter, then a Kafka consumer reads the topic
 //   no-anonymous   a producer with no login, on a server without AllowAnonymous
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.2
 
 using System.Text;
 using Curl.Api;

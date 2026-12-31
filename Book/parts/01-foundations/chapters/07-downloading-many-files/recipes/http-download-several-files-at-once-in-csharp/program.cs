@@ -2,7 +2,7 @@
 // A C# file-based app: `dotnet run program.cs -- SCENARIO`. Package versions are the book's pins in
 // Book/build/packages.yml; build/pin.py rewrites these lines, and lint checks they match.
 #:package Surly.Surl.Api@1.0.0
-#:package Surly.Curl.Api@1.0.1
+#:package Surly.Curl.Api@1.0.2
 
 using System.Diagnostics;
 using System.Text;
