@@ -27,7 +27,7 @@ The `curl` tool plays the program that logs. `-d` is the text and the URL{apos}s
 
 Exit code `0` from `curl` means the message was sent. Syslog has no reply, so it does not mean the message arrived, and an agent should not report that it did. The proof is `read_log`.
 
-Until a message arrives, `read_log` is a tool error, `No log for topic`. The program asks again for up to ten seconds. After that an agent can say that the program logged nothing of that facility and severity.
+Until a message arrives, `read_log` is a tool error, `No log for topic`. The program asks again for up to ten seconds. Then it stops with a `TimeoutException` that says nothing was logged to that topic.
 
 include::.generated/claims.adoc[]
 

@@ -7,7 +7,7 @@ include::.generated/attributes.adoc[]
 
 ==== Problem
 
-Your program sends its log to a syslog server, and you want to see exactly what it sends. You want a local collector, and a way for a script to read each message back.
+Your program sends its log to a syslog server, and you want to see exactly what it sends. You want a local collector, and a way for a script to read back the last message of each facility and severity.
 
 ==== Solution
 
@@ -25,7 +25,7 @@ Syslog is send-only: the collector never answers. So `surl` publishes each messa
 
 `--topic "syslog/#;retain"` keeps the last message of each topic for a reader that comes later. `--mqtt5-disconnect-after-retained` ends the read once that has been sent, so `curl` exits and does not wait for more (<<mqtt5>>). To read every message in order, use the log of the topic, as in <<syslog-check-what-a-program-logs-in-csharp>>.
 
-`curl` sends the text of `-d`, and the URL{apos}s query sets the rest: `facility`, `severity`, `app`, `host` and `time`, and `sd` for structured data. Leave out `host` and `time`, and `curl` uses this computer{apos}s name and the present time (<<curl-readme>>). `--next` starts the second transfer with options of its own. `-s` hides the progress meter, and `-S` still shows an error.
+`curl` sends the text of `-d`, and the URL{apos}s query sets the rest: `facility`, `severity`, `app`, `host` and `time`, and `sd` for structured data. Leave out `host` and `time`, and `curl` uses this computer{apos}s name and the present time (<<curl-readme>>). The message is read by a second command, a second later: syslog has no reply, so a read made at once can return the message before it, or nothing. `-s` hides the progress meter, and `-S` still shows an error.
 
 By default `curl` sends over the User Datagram Protocol (UDP), as most programs do (<<rfc5426>>). Exit `0` then means sent, not received: a message to a port where nobody listens also exits `0`.
 

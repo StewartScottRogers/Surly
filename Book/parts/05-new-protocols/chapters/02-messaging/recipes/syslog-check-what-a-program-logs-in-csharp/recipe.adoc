@@ -7,7 +7,7 @@ include::.generated/attributes.adoc[]
 
 ==== Problem
 
-Your program sends its log to a syslog server, and you want a C# test that checks every message it sends, in order. You want the collector inside the test, with nothing to install.
+Your program sends its log to a syslog server, and you want a C# test that checks the messages it sends, in order. You want the collector inside the test, with nothing to install.
 
 ==== Solution
 

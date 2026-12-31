@@ -23,7 +23,7 @@ include::.generated/solution.adoc[]
 
 The program under test comes in over the network. Here `CurlClient` plays it: the path of a `CurlRequest` is the Memcached command and its key, and `Body` is the value to store (<<curl-readme>>, <<memcached-protocol>>). The `Body` of the `CurlResponse` is the value, or the server{apos}s one-word answer.
 
-A key that is not there is an exception on both sides. `GetAsync` throws `SurlNotFoundException`, and `SendAsync` throws a `CurlException` with code `78`. An empty value is not an exception, so the two cannot be confused.
+A key that is not there is an exception on both sides. `GetAsync` throws `SurlNotFoundException`, and `SendAsync` throws a `CurlException` with code `78`.
 
 `add` stores only when the key is not there. The second `add` throws code `25`, and the first value stays.
 

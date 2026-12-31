@@ -23,13 +23,15 @@ Stop `surl` with `kill %1`.
 
 A syslog collector never answers, so `surl` publishes each message on a topic named for its facility and severity (<<surl-readme>>). `--topic "syslog/#;retain"` keeps the last one for a reader that comes later, and `--mqtt5-disconnect-after-retained` ends the read once it has been sent (<<mqtt5>>).
 
-`curl` sends the text of `-d`, and the URL{apos}s query sets the facility, the severity and the rest (<<curl-readme>>). `--next` starts the second transfer. `-s` hides the progress meter, and `-S` still shows an error.
+`curl` sends the text of `-d`, and the URL{apos}s query sets the facility, the severity and the rest (<<curl-readme>>). The message is read a second later, because a collector never says that it has it. `-s` hides the progress meter, and `-S` still shows an error.
 
 The certificate signed itself, so `curl` trusts it only with `--cacert`. Without that, or under a name the certificate does not carry, `curl` exits `60`. A program that logs over TLS should fail the same way; one that does not is not checking.
 
 `-k` skips the check. The message then arrives, but it would arrive at any server that asked for it.
 
-`surl` also wants to know who sends. `--allow-anonymous` takes messages from anyone, a loosening for a test on one machine. With `--cacert` on `surl` in its place, only a client with a certificate from that authority may send, and `curl` without one fails; which exit code it gives depends on the TLS library. With neither, `surl` does not start, exit `2`.
+`surl` also wants to know who sends. `--allow-anonymous` takes messages from anyone, a loosening for a test on one machine.
+
+With `--cacert` on `surl` in its place, only a client with a certificate from that authority may send, and `curl` without one fails; which exit code it gives depends on the TLS library. With neither, `surl` does not start, exit `2`.
 
 `--ssl-reqd` tells `curl` never to send in clear. With a `syslog://` URL that is exit `64`, since plain syslog has no way to switch to TLS. Put it in a script whose URL comes from a setting.
 

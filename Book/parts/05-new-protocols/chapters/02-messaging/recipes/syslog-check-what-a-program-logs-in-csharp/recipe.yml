@@ -24,7 +24,7 @@ cases:
       stdout: "syslog/local0/error\n  0 <131>1 2026-12-25T10:00:00Z web1 backup - - - disk full\n  1 <131>1 2026-12-25T10:00:00Z web1 backup - - - giving up\n"
 
   - id: older-format
-    claim: A message in the older BSD format is collected as it was sent, on the topic its priority names, syslog/auth/crit for 34.
+    claim: A message in the older Berkeley Software Distribution (BSD) format is collected as it was sent, on the topic its priority names, syslog/auth/crit for 34.
     program: program.cs
     args: [older-format]
     expect:

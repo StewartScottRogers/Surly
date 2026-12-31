@@ -80,7 +80,12 @@ async Task<JsonElement> WaitForLogAsync(string topic)
     CallToolResult result = await ReadLogAsync(topic);
     while (result.IsError == true)
     {
-        await Task.Delay(100, patience.Token);
+        if (patience.IsCancellationRequested)
+        {
+            throw new TimeoutException($"Nothing was logged to {topic} in ten seconds.");
+        }
+
+        await Task.Delay(100);
         result = await ReadLogAsync(topic);
     }
 

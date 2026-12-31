@@ -25,7 +25,7 @@ The client side has two parts. `CurlTlsPeerOptions.CertificateAuthorityFile`, in
 
 A refusal is a `CurlException`, and `Code` says which. An untrusted certificate is `60`. A wrong password and an unknown user are `67` with the same message, so a stranger cannot learn which names exist.
 
-No login at all is `67` too, with the message `CLIENT_ERROR unauthenticated`. A test that must tell the two apart reads the message.
+A `get` with no login at all is `67` too, with the message `CLIENT_ERROR unauthenticated`. A test that must tell the two apart reads the message.
 
 include::.generated/claims.adoc[]
 

@@ -6,5 +6,5 @@ case "$0" in *run.sh) cd "$(dirname "$0")" ;; esac
 openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
 surl --allow-anonymous --cert server.pem --key server.key --topic "syslog/#;retain" --mqtt5-disconnect-after-retained syslogs://127.0.0.1:8080/ mqtt5://127.0.0.1:8081/ &
 sleep 1
-curl -s --cacert server.pem -d "disk full" "syslogs://127.0.0.1:8080/?facility=local0&severity=error&app=backup&host=web1&time=2026-12-25T10:00:00Z" --next -s mqtt5://127.0.0.1:8081/syslog/local0/error
+curl -s --cacert server.pem -d "disk full" "syslogs://127.0.0.1:8080/?facility=local0&severity=error&app=backup&host=web1&time=2026-12-25T10:00:00Z" && sleep 1 && curl -s mqtt5://127.0.0.1:8081/syslog/local0/error
 kill $(jobs -p)

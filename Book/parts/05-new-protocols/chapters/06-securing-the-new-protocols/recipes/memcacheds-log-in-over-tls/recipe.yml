@@ -44,12 +44,19 @@ cases:
       stderr-contains: "curl: (67) The memcached server refused the login"
 
   - id: no-login
-    claim: A client that sends no login is refused with other words, CLIENT_ERROR unauthenticated, and exits 67 as well.
+    claim: A get that sends no login is refused with other words, CLIENT_ERROR unauthenticated, and exits 67 as well.
     run: curl -s -S --cacert server.pem memcacheds://127.0.0.1:{{port}}/get/greeting
     expect:
       exit: 67
       stdout: ""
       stderr-contains: "CLIENT_ERROR unauthenticated"
+
+  - id: no-login-set
+    claim: A set that sends no login is refused with exit 8, CLIENT_ERROR bad authentication token format.
+    run: curl -s -S --cacert server.pem -d x memcacheds://127.0.0.1:{{port}}/set/a
+    expect:
+      exit: 8
+      stderr-contains: "CLIENT_ERROR bad authentication token format"
 
   - id: untrusted-certificate
     claim: Without --cacert curl does not trust the certificate and exits 60.

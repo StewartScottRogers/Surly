@@ -45,7 +45,7 @@ cases:
       stdout: "set_item user:1: done\nset_item user:2: done\nset_item visits: done\nlist_items user:*: user:1 (3 bytes), user:2 (5 bytes)\n"
 
   - id: value-is-base64
-    claim: A key or a value given to set_item as plain text is a tool error that asks for base64.
+    claim: Text that is not valid base64, given to set_item as a key or a value, is a tool error that asks for base64.
     program: program.cs
     args: [plain-text]
     timeout: 60

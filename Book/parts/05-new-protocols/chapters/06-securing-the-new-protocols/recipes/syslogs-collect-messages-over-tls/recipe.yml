@@ -5,7 +5,7 @@ title: Collecting Syslog Messages over TLS
 protocols: [syslogs, mqtt5]
 tier: new-protocols
 surl-options: [--allow-anonymous, --cert, --key, --cacert, --topic, --mqtt5-disconnect-after-retained]
-curl-options: [--cacert, -k, -d, --next, --ssl-reqd, -s, -S]
+curl-options: [--cacert, -k, -d, --ssl-reqd, -s, -S]
 exit-codes: [0, 2, 58, 60, 64]
 references: [surl-readme, curl-readme, rfc5424, rfc5425, mqtt5]
 
@@ -26,8 +26,8 @@ servers:
 cases:
   - id: solution
     role: solution
-    claim: curl trusts the certificate with --cacert and sends one message over syslogs; read back from its topic over MQTT 5, it is the whole message, byte for byte.
-    run: curl -s --cacert server.pem -d "disk full" "syslogs://127.0.0.1:{{port}}/?facility=local0&severity=error&app=backup&host=web1&time=2026-12-25T10:00:00Z" --next -s mqtt5://127.0.0.1:{{port2}}/syslog/local0/error
+    claim: curl trusts the certificate with --cacert and sends one message over syslogs; read back a second later from its topic over MQTT 5, it is the whole message, byte for byte.
+    run: curl -s --cacert server.pem -d "disk full" "syslogs://127.0.0.1:{{port}}/?facility=local0&severity=error&app=backup&host=web1&time=2026-12-25T10:00:00Z" && sleep 1 && curl -s mqtt5://127.0.0.1:{{port2}}/syslog/local0/error
     expect:
       exit: 0
       stdout: "<131>1 2026-12-25T10:00:00Z web1 backup - - - disk full"
@@ -48,7 +48,7 @@ cases:
 
   - id: insecure
     claim: With -k curl skips the check and the message is collected.
-    run: curl -s -k -d "not checked" "syslogs://127.0.0.1:{{port}}/?severity=info&host=web1&time=2026-12-25T10:00:00Z" --next -s mqtt5://127.0.0.1:{{port2}}/syslog/user/info
+    run: curl -s -k -d "not checked" "syslogs://127.0.0.1:{{port}}/?severity=info&host=web1&time=2026-12-25T10:00:00Z" && sleep 1 && curl -s mqtt5://127.0.0.1:{{port2}}/syslog/user/info
     expect:
       exit: 0
       stdout: "<14>1 2026-12-25T10:00:00Z web1 curl - - - not checked"

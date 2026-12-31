@@ -5,5 +5,5 @@ set -e
 case "$0" in *run.sh) cd "$(dirname "$0")" ;; esac
 surl --allow-anonymous --topic "syslog/#;retain" --mqtt5-disconnect-after-retained syslog://127.0.0.1:8080/ mqtt5://127.0.0.1:8081/ &
 sleep 1
-curl -s -d "disk full" "syslog://127.0.0.1:8080/?facility=local0&severity=error&app=backup&host=web1&time=2026-12-25T10:00:00Z" --next -s mqtt5://127.0.0.1:8081/syslog/local0/error
+curl -s -d "disk full" "syslog://127.0.0.1:8080/?facility=local0&severity=error&app=backup&host=web1&time=2026-12-25T10:00:00Z" && sleep 1 && curl -s mqtt5://127.0.0.1:8081/syslog/local0/error
 kill $(jobs -p)

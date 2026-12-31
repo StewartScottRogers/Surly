@@ -4,4 +4,4 @@ if ($PSScriptRoot) { Set-Location $PSScriptRoot }
 cmd /c 'openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.pem -days 30 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"'
 $server0 = Start-Process surl -ArgumentList '--allow-anonymous', '--cert', 'server.pem', '--key', 'server.key', '--topic', '"syslog/#;retain"', '--mqtt5-disconnect-after-retained', 'syslogs://127.0.0.1:8080/', 'mqtt5://127.0.0.1:8081/' -PassThru -NoNewWindow
 Start-Sleep 1
-try { curl.exe -s --cacert server.pem -d "disk full" "syslogs://127.0.0.1:8080/?facility=local0&severity=error&app=backup&host=web1&time=2026-12-25T10:00:00Z" --next -s mqtt5://127.0.0.1:8081/syslog/local0/error } finally { Stop-Process $server0 }
+try { curl.exe -s --cacert server.pem -d "disk full" "syslogs://127.0.0.1:8080/?facility=local0&severity=error&app=backup&host=web1&time=2026-12-25T10:00:00Z" && sleep 1 && curl -s mqtt5://127.0.0.1:8081/syslog/local0/error } finally { Stop-Process $server0 }

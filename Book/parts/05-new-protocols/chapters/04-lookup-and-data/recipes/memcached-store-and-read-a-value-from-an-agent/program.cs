@@ -70,8 +70,9 @@ async Task<McpClient> StartHostAsync(string command, string rootVariable)
 // A Memcached key and value are bytes, so the store takes and gives both as base64.
 async Task SetItemAsync(string key, string value)
 {
-    await RunStoreAsync("set_item", new() { ["key"] = ToBase64(key), ["value"] = ToBase64(value) });
-    Console.WriteLine($"set_item {key}: done");
+    CallToolResult result = await RunStoreAsync("set_item", new() { ["key"] = ToBase64(key), ["value"] = ToBase64(value) });
+    string outcome = result.IsError == true ? $"tool error, {TextOf(result)}" : "done";
+    Console.WriteLine($"set_item {key}: {outcome}");
 }
 
 async Task ReadItemAsync(string key)
