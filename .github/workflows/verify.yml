@@ -14,6 +14,10 @@ on:
     branches: ["verify-run/**"]
 permissions:
   contents: read
+# A newer push to the same branch replaces the run before it, so that no Mac works on a commit nobody will merge.
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   verify:
     strategy:
