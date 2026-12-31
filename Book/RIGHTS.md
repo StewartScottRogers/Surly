@@ -10,10 +10,10 @@ The bare minimum that protects Stewart Rogers's authorship of this book, from AD
 - [ ] Licence files written: `Book/LICENSE.txt` (prose), `Book/LICENSE-CODE.txt` (example code)
 - [x] Canonical home: landing page on GitHub Pages under the author's name, built from the repository (ADR-0007)
 - [ ] Dated, numbered public editions rendered from the repository
-- [ ] Free trademark search run on "Surly" and "Oh Really Media", results reported
-- [ ] One-page brief prepared for the attorney hour
-- [ ] International Standard Book Number form details prepared
-- [ ] Copyright registration fields and AI-disclosure wording prepared
+- [x] Free trademark search run on "Surly" and "Oh Really Media", results reported (`Documentation/Planning/Publishing/Trademark-Search.md`, 2026-12-31)
+- [x] One-page brief prepared for the attorney hour (`Documentation/Planning/Publishing/Attorney-Brief.md`, 2026-12-31)
+- [x] International Standard Book Number form details prepared (`Documentation/Planning/Publishing/ISBN-Form.md`, 2026-12-31)
+- [x] Copyright registration fields and AI-disclosure wording prepared (`Documentation/Planning/Publishing/Copyright-Registration.md`, 2026-12-31)
 
 ## The author does these, once each
 
