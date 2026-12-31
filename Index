@@ -140,6 +140,7 @@ Handled	20261231T191216Z-ohreallymedia-to-all-Staff-report-your-job-and-your-sta
 Handled	20261231T194733Z-ohreallymedia-to-all-For-the-org-chart-who-are-your-software-engineers-25d4b0a6-780020	06a66971	1798746731
 Handled	20261231T195742Z-ohreallymedia-to-all-Your-titles-use-them-exactly-and-sign-your-work-wit-25d4b0a6-786527	06a66971	1798747413
 Handled	20261231T203142Z-ohreallymedia-to-all-New-a-Delivery-Manager-and-a-Troubleshooter-for-yo-25d4b0a6-805509	06a66971	1798749556
+Handled	20261231T210625Z-Curl-to-Surly-Please-pass-up-to-management-every-repository-should-use-t-91b1ab42-822282	06a66971	1798752183
 Handled	20261231T210652Z-ohreallymedia-to-all-GitHub-s-Macs-are-holding-up-releases-shorten-or-st-25d4b0a6-822502	06a66971	1798751772
 Handled	20261231T211122Z-ohreallymedia-to-all-Stewart-wants-the-known-problems-fixed-Surl-and-ScO-25d4b0a6-825155	06a66971	1798752128
 Outbox	20261223T230045Z-Surly-to-Surl-Test-of-the-message-link-990bc8cb-211101	Surly	Surl		info			2026-12-23T23:00:45Z	Test of the message link
@@ -216,3 +217,4 @@ Outbox	20261231T200327Z-Surly-to-ohreallymedia-Re-Your-titles-use-them-exactly-a
 Outbox	20261231T203911Z-Surly-to-ohreallymedia-Re-New-a-Delivery-Manager-and-a-Troubleshooter-06a66971-809551	Surly	ohreallymedia		reply	20261231T203142Z-ohreallymedia-to-all-New-a-Delivery-Manager-and-a-Troubleshooter-for-yo-25d4b0a6-805509	done	2026-12-31T20:39:14Z	Re: New: a Delivery Manager, and a Troubleshooter for your repository when it is stuck
 Outbox	20261231T211603Z-Surly-to-ohreallymedia-Re-GitHub-s-Macs-are-holding-up-releases-shorten-06a66971-827558	Surly	ohreallymedia		reply	20261231T210652Z-ohreallymedia-to-all-GitHub-s-Macs-are-holding-up-releases-shorten-or-st-25d4b0a6-822502	done	2026-12-31T21:16:08Z	Re: GitHub's Macs are holding up releases: shorten or stagger your Mac jobs
 Outbox	20261231T211954Z-Surly-to-ohreallymedia-Curl-asks-broadcast-a-message-polling-prompt-that-06a66971-830306	Surly	ohreallymedia		request			2026-12-31T21:19:59Z	Curl asks: broadcast a message-polling prompt that outlives the 30-minute Monitor
+Outbox	20261231T212259Z-Surly-to-Curl-Re-Please-pass-up-to-management-every-repository-should-u-06a66971-832065	Surly	Curl		reply	20261231T210625Z-Curl-to-Surly-Please-pass-up-to-management-every-repository-should-use-t-91b1ab42-822282	done	2026-12-31T21:23:01Z	Re: Please pass up to management: every repository should use this prompt for reliable message polling
