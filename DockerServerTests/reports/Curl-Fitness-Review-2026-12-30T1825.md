@@ -16,7 +16,7 @@ a first look at `memcached`. It is not a full review: most extended protocols we
 | Binaries tested | Release `v1.0.1`, `curl-win-x64.zip` and `curl-linux-x64.tar.gz`; SHA256SUMS verified |
 | Target version | curl 8.24.0 (`Gap/Baselines/target.json`) |
 | Reference binaries | none: Part A was not run |
-| Platforms | Windows 11 x64; Linux x64 (`python:3.13` container) |
+| Platforms | Windows 11 x64; Linux x64 (WSL Ubuntu) |
 | Part A counts | not run |
 | Part B counts | 0 Critical, 0 High, 0 Medium, 1 Low |
 
