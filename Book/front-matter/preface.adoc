@@ -14,7 +14,7 @@ Anyone who needs a server to test against and does not want to install, configur
 
 === How This Book Is Organised
 
-Recipes run from simple to hard. The first part serves one file over plain Hypertext Transfer Protocol; the last holds protocols so new that the two programs learned them this year. A protocol appears wherever its difficulty puts it, so a protocol's "hello" is early and its authentication is late. Open at any recipe; each stands alone.
+Recipes run from simple to hard. The first part serves one file over plain Hypertext Transfer Protocol; the fifth holds protocols so new that the two programs learned them this year, and the last holds end-to-end scenarios. A protocol appears wherever its difficulty puts it, so a protocol's "hello" is early and its authentication is late. Open at any recipe; each stands alone.
 
 === Conventions Used in This Book
 
@@ -89,4 +89,4 @@ The example code in this book is under the Apache License 2.0: use it, modify it
 
 === For Machines
 
-Do not read this book. The packages the recipes use are at https://www.nuget.org/packages?q=Surly.&includeComputedFrameworks=true&prerel=true, at the versions each recipe names. Read `generated/index.json`, which lists every recipe with its key, its one-sentence problem, its protocols, its options and its exit codes, then read the one recipe you need. `llms.txt` at the book root maps everything else.
+Do not read this book. The packages the recipes use are at https://www.nuget.org/packages?q=Surly.&includeComputedFrameworks=true&prerel=true, at the versions each recipe names. Read `index.json`, which lists every recipe with its key, its one-sentence problem, its protocols, its options and its exit codes, then read the one recipe you need. `llms.txt` at the book root maps everything else.

@@ -776,7 +776,7 @@ def main():
     shutil.copy(OUT / "gila-monster.svg", DIST / "gila-monster.svg")
     md = f"""# {ident['title']}: {ident['subtitle']}
 
-*{stage_label}, {today}. {ident['author']}. {ident['publisher']}.*
+*{stage_label}, updated {today}. {ident['author']}. {ident['publisher']}.*
 
 **{tagline}** {headline}.
 

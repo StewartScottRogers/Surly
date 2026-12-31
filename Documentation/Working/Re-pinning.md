@@ -15,6 +15,7 @@ Start a re-pin without asking when Surl or Curl publishes a numbered release (`v
 
 ## Known traps
 
+- The website takes its counts from the newest verify run with these pins, finished or not complete. After the merge, do not push the `verify-run/` branch again: that starts a new run, and if it is partial the front page undercounts. If it happens, rerun its failed jobs, then run `gh workflow run book.yml`.
 - macOS jobs can fail with "not acquired by Runner" when GitHub has no free Macs. Rerun them with `gh run rerun <run> --failed`, and do not publish before they pass, or their recipes show as partial.
 - `Surly.*` versions repeat across local builds, so `env.sh` sets a fresh `NUGET_PACKAGES`. Do not verify against the global cache.
 - On Windows each `curl` takes 1 to 3 seconds to start, and newly built programs can be held for minutes by a virus scan. A script with many curls needs a `timeout:` above 30 seconds.

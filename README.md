@@ -10,7 +10,7 @@
 [![Recipes verified](https://img.shields.io/endpoint?url=https%3A%2F%2Fsurly.ohreallymedia.com%2Fbadge-verified.json&style=for-the-badge)](https://surly.ohreallymedia.com/verification.html)
 
 [![Platforms](https://img.shields.io/badge/runs_on-Linux_·_macOS_·_Windows-1C1A17)](https://surly.ohreallymedia.com/verification.html)
-[![Protocols](https://img.shields.io/badge/protocols-40-1C1A17)](https://surly.ohreallymedia.com/contents.html#protocols)
+[![Protocols](https://img.shields.io/badge/protocols-42-1C1A17)](https://surly.ohreallymedia.com/contents.html#protocols)
 [![.NET](https://img.shields.io/badge/.NET-10-512BD4)](https://dotnet.microsoft.com/)
 [![NuGet](https://img.shields.io/badge/nuget-Surly.*-004880)](https://www.nuget.org/packages?q=Surly.&prerel=true)
 [![For AI agents](https://img.shields.io/badge/for_AI_agents-llms.txt-6B5E4D)](https://surly.ohreallymedia.com/llms.txt)
@@ -42,7 +42,7 @@
 - **Curl:** a drop-in curl, rewritten in C# on .NET 10.
 - **Surl** ("Server URL"): the server on the other end. For every request curl can make, Surl answers it.
 
-**One cookbook** that shows them working together, in 1,174 recipes. Each comes three ways:
+**One cookbook** that shows them working together, in 1,264 recipes. Each comes three ways:
 
 | | Surface | How you use it |
 |---|---|---|
@@ -60,7 +60,7 @@ You need the [.NET 10 SDK](https://dotnet.microsoft.com/download).
 dotnet tool install -g Surly.Surl.Console                      # the surl command
 mkdir site && echo '<h1>Hello from surl</h1>' > site/index.html
 surl --directory site http://127.0.0.1:8080/ &                 # serve the folder
-dotnet dnx Surly.Curl@1.0.0 --yes -- -i http://127.0.0.1:8080/index.html
+dotnet dnx Surly.Curl@1.0.2 --yes -- -i http://127.0.0.1:8080/index.html
 ```
 
 ```http
@@ -78,11 +78,11 @@ That's the heart of the recipe [*Serving a Small Website*](https://surly.ohreall
 
 | | |
 |---|---|
-| 📖 **1,174** recipes | in six parts, Problem / Solution / Discussion |
-| 🌐 **40** protocols, 44 more curl features | HTTP/1.1 to HTTP/3, FTP, SMTP, IMAP, MQTT, LDAP, SSH, WebSocket, gRPC, S3, CoAP and more ([The Protocols](https://surly.ohreallymedia.com/contents.html#protocols)) |
+| 📖 **1,264** recipes | in six parts, Problem / Solution / Discussion |
+| 🌐 **42** protocols, 45 more curl features | HTTP/1.1 to HTTP/3, FTP, SMTP, IMAP, MQTT, LDAP, SSH, WebSocket, gRPC, S3, CoAP and more ([The Protocols](https://surly.ohreallymedia.com/contents.html#protocols)) |
 | ✅ **3** platforms | every recipe run as a test on Linux, macOS and Windows |
-| 🔮 **88** protocols to come | ranked candidates for the next editions ([Protocols to Come](https://surly.ohreallymedia.com/contents.html#protocols-to-come)) |
-| 📐 **30** decisions | each with its reasons, in [`Documentation/Planning/Decisions/`](Documentation/Planning/Decisions/README.md) |
+| 🔮 **83** protocols to come | ranked candidates for the next editions ([Protocols to Come](https://surly.ohreallymedia.com/contents.html#protocols-to-come)) |
+| 📐 **35** decisions | each with its reasons, in [`Documentation/Planning/Decisions/`](Documentation/Planning/Decisions/README.md) |
 
 ## Built for people and for AI agents
 
