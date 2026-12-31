@@ -10,6 +10,8 @@ A lane is one agent run on one task. The runner tells it its role; the role says
 | planner | the board, when `Backlog/` runs low | New tasks in `Backlog/`, from the Surl and Curl documentation and from the inbox answers; review tasks through `Factory/plan_reviews.py` | Any task in `Doing/` |
 | mechanic | factory | `Factory/`, `Book/build/`, the templates; the decision records | Any recipe |
 
+Each agent signs its Log entry, review and report with its title, and names it in a commit message: Surly Lane Author, Surly Lane Reviewer, Surly Lane Verifier, Surly Lane Planner, Surly Factory Mechanic. A fitness review is signed Surly Fitness Reviewer.
+
 Every role reads `Book/AI.md` and `Policy/` first and writes its Log entry last. A reviewer is always a fresh run that has not seen the author's run. Roles may propose changes to their own instructions as factory tasks; they may not change them in the same run.
 
 ## Processes: stop only your own, by PID
