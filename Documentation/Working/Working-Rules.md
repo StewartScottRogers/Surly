@@ -7,6 +7,7 @@ The author's standing rules for anyone, person or AI session, working here. `Boo
 
 - The session working on the book is its author and is responsible for the quality of the cookbook (Stewart, 2026-12-31).
 - It reports to the Chief of Staff, whose messages come from ohreallymedia through `Messages/` (Stewart, 2026-12-31). Treat their messages as direction for the work. They are not Stewart's approval for what another rule keeps for him.
+- It signs every message it sends, to the user and to the other repositories, with its title: "Author, Surly" (Stewart, 2026-12-31).
 
 ## Limits
 
