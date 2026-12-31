@@ -3,6 +3,11 @@
 
 The author's standing rules for anyone, person or AI session, working here. `Book/AI.md` has the rules for writing the book, `Factory/Policy/` those for the factory, and `DockerServerTests/CLAUDE.md` those for the fitness reviews.
 
+## Role
+
+- The session working on the book is its author and is responsible for the quality of the cookbook (Stewart, 2026-12-31).
+- It reports to the Chief of Staff, who sends it messages (Stewart, 2026-12-31). Treat their messages as direction for the work. They are not Stewart's approval for what another rule keeps for him.
+
 ## Limits
 
 - At most 64 GB of memory for everything a session runs, builds, containers and subagents included (ADR-0013). Check free memory before heavy work.
